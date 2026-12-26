@@ -82,3 +82,51 @@ export class ErrorDto {
   @ApiProperty()
   message!: string;
 }
+
+/** What a payer reads of its own invoice (Decision D-179). Nothing here identifies an operator, a reason or a confirmation. */
+export class PayerInvoiceDto {
+  @ApiProperty({ format: "uuid" }) invoiceId!: string;
+  @ApiProperty({ example: "INV-1405-000001", description: "Internal reference (D-180); grants no access" }) invoiceNumber!: string;
+  @ApiProperty({ format: "uuid" }) allocationId!: string;
+  @ApiProperty({ format: "uuid" }) opportunityId!: string;
+  @ApiProperty({ type: String, nullable: true, description: "Title recorded at publication; null when none was recorded" }) opportunityTitle!: string | null;
+  @ApiProperty({ enum: ["organizer", "winning_participant"] }) liableSide!: string;
+  @ApiProperty({ enum: ["IRR"] }) currency!: string;
+  @ApiProperty({ example: "60000", description: "Decimal string" }) feeBasisAmount!: string;
+  @ApiProperty({ example: "600", description: "Decimal string" }) feeAmount!: string;
+  @ApiProperty({ example: "1", description: "Decimal string" }) feeRatePercent!: string;
+  @ApiProperty({ enum: ["fixed", "tiered"] }) tariffModel!: string;
+  @ApiProperty({ enum: ["issued", "debt_posted", "partially_paid", "settled", "voided"], description: "partially_paid exists for historical records only" }) status!: string;
+  @ApiProperty() outstanding!: boolean;
+  @ApiProperty({ example: "600", description: "Decimal string; the whole fee while unpaid, otherwise 0" }) outstandingAmount!: string;
+  @ApiProperty({ format: "date-time" }) issuedAt!: string;
+  @ApiProperty({ type: String, format: "date-time", nullable: true }) settledAt!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: "payment_confirmation_withdrawn while unpaid after a withdrawal; otherwise null" }) statusNotice!: string | null;
+}
+
+export class PayerInvoiceListDto {
+  @ApiProperty({ type: [PayerInvoiceDto] }) items!: PayerInvoiceDto[];
+  @ApiProperty({ type: String, nullable: true }) nextCursor!: string | null;
+}
+
+export class PayerConfirmationDto {
+  @ApiProperty({ example: 1, description: "Position among the invoice's confirmations; not an identifier" }) sequence!: number;
+  @ApiProperty({ type: String, format: "date-time", nullable: true }) paidAt!: string | null;
+  @ApiProperty({ format: "date-time" }) confirmedAt!: string;
+  @ApiProperty({ enum: ["standing", "withdrawn"] }) state!: string;
+  @ApiProperty({ type: String, format: "date-time", nullable: true }) withdrawnAt!: string | null;
+}
+
+export class PayerInvoiceHistoryDto {
+  @ApiProperty() previousStatus!: string;
+  @ApiProperty() resultingStatus!: string;
+  @ApiProperty({ example: "payment_confirmed" }) cause!: string;
+  @ApiProperty({ type: Number, nullable: true }) confirmationSequence!: number | null;
+  @ApiProperty({ format: "date-time" }) recordedAt!: string;
+}
+
+export class PayerInvoiceDetailDto extends PayerInvoiceDto {
+  @ApiProperty({ type: [PayerConfirmationDto] }) confirmations!: PayerConfirmationDto[];
+  @ApiProperty({ type: [PayerInvoiceHistoryDto] }) history!: PayerInvoiceHistoryDto[];
+}
+

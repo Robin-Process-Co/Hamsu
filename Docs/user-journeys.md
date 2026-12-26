@@ -87,8 +87,8 @@ Critical edge paths are embedded in each journey’s **Edge cases** subsection.
 1. Select non-Iranian; collect nationality + email; terms; uniqueness on email.
 2. Email OTP → password → limited dashboard (same sequencing as RA1).
 3. Verification case collects identity info, mobile (E.164), passport (`country_of_issuance` + `passport_number`), passport image.
-4. Authorized support reviews identity and mobile as **separate** decisions (`verification_check` / `support_decision`). No blanket video/video-call or Iranian-mobile requirement.
-5. Manual mobile verification does not imply SMS delivery support or usable recovery mobile; SMS auth not activated for unsupported destinations.
+4. Authorized support reviews identity and mobile as **separate** decisions (`verification_check` / `support_decision`). No blanket video/video-call or Iranian-mobile requirement. Replaced in part by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP.
+5. Manual mobile verification does not imply SMS delivery support or usable recovery mobile; SMS auth not activated for unsupported destinations. Replaced in part by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP.
 
 **Edge cases:** Passport composite duplicate → existing-account recovery (RA11). Document upload ≠ verified identity.
 
@@ -239,7 +239,7 @@ Critical edge paths are embedded in each journey’s **Edge cases** subsection.
 1. Organizer creates/edits opportunity in `Draft` (main app → `opportunity-service` / `PG-opportunity`).
 2. Organizer submits for approval: `Draft` → `Pending approval` (`state-machines.md` §4.2).
 3. Approver approves under configured routing: → `Published` (§4.3). Rejection returns to `Draft` (§4.4).
-4. At configured start: `Published` → `Active` (§4.5). System job may drive activation. At this transition, mutable published parameters **lock** and the then-effective configuration version is **bound** (D-069); later global config publish does not rewrite those locked values. Currency/unit settings already locked at publication (D-016).
+4. At configured start: `Published` → `Active` (§4.5). System job may drive activation. At this transition, mutable published parameters **lock** and the then-effective configuration version is **bound** (D-069); later global config publish does not rewrite those locked values. Currency/unit settings already locked at publication (D-016). Exceptions (approved, not yet implemented): D-227, D-232, D-236 and D-238 govern when a start does not happen.
 5. Events outboxed from `PG-opportunity`; notifications per `notifications.md` for configured classes.
 6. Audit: covered mutating actions under D-072; fail-closed if audit cannot be **durably accepted or reliably outboxed** for covered **mutations** (D-083). Sensitive reads/exports: durable capture **before** content release (D-117).
 
@@ -247,7 +247,7 @@ Critical edge paths are embedded in each journey’s **Edge cases** subsection.
 
 **Edge cases:**
 
-- Daily publication limit / minimum lead time `X`: configuration-backed—do not hard-code journey outcomes (`state-machines.md` §4.3).
+- Daily publication limit / minimum lead time `X`: configuration-backed—do not hard-code journey outcomes (`state-machines.md` §4.3). D-215, D-232 and D-241 restore quota in the cases they name.
 - `Active` → `Extended` → `Active` for bidding extension: **not utilized** (D-025).
 - Admin supervision reads may use Admin→main read path (D-058); writes go through admin command APIs (D-059).
 
@@ -269,7 +269,7 @@ Critical edge paths are embedded in each journey’s **Edge cases** subsection.
 
 **Edge cases:**
 
-- Price/quantity step validation: absolute grids (D-011 / D-012).
+- Price/quantity step validation: absolute grids (D-011 / D-012); all quantities and final allocations on the step (D-235, not yet implemented).
 - Automatic bidding enable/interval/re-enable: D-004 schedules—must not bypass eligibility or Active guard.
 - Opportunity not Active / lock contention: reject without writing `PG-opportunity`.
 
@@ -287,10 +287,10 @@ Offer durability: `offer` head + `offer_version` rows (D-105).
 
 **Happy path:**
 
-1. Competition-end job: `Active` → `Ended` (`state-machines.md` §4.7).
+1. Competition-end job: `Active` → `Ended` (`state-machines.md` §4.7). Exception (approved, not yet implemented): a competition frozen for identity reasons whose end has passed is cancelled without winners (D-243 item 3).
 2. Fee FX fixation at competition-end per `fx-rate-policy.md` (age ≤15m default, discrepancy ≤1.0% via (max−min)/mid among age-valid sources—D-093 / D-099). If invalid and no fallback: **hold** path → see J8.
-3. Enter allocation per state machine; multi-winner/remainder per D-006 / D-008 / D-009 as applicable.
-4. In one `PG-competition` transaction: persist `allocation` rows (D-108) and create **separate invoices per liable party** on that allocation—uniqueness `(allocation_id, liable_party_id)` (D-109; **not** one invoice total per allocation; organizer + winner separately per fees §2).
+3. Enter allocation per state machine; multi-winner/remainder per D-006 / D-008 / D-009 as applicable. Exception (approved, not yet implemented): a competition frozen for identity reasons whose end has passed is cancelled without winners (D-243 item 3).
+4. In one `PG-competition` transaction: persist `allocation` rows (D-108) and create **separate invoices per liable party** on that allocation—uniqueness `(allocation_id, liable_party_id)` (D-109; **not** one invoice total per allocation; organizer + winner separately per fees §2). Exception (D-205, approved): while issuance control disables invoices, a pending obligation is recorded instead of an invoice.
 5. Opportunity progresses to `Closed, allocated` or `Closed, no winner` per guards—do not mislabel remainder handling (D-006 notes).
 6. `contract-service` creates **one** platform `commitment` per opaque `allocation_id` (D-111) with per-party signature tracks; emits/consumes events as defined—**no** cross-DB write transaction spanning competition and contract.
 7. Volume ledger effects wait for closed-allocated **and** full fee settlement (D-028)—not at invoice creation alone.
@@ -316,7 +316,7 @@ Offer durability: `offer` head + `offer_version` rows (D-105).
 
 **Edge cases:**
 
-- Deadline expiry releases reservation (D-038); reserve progression → J6.
+- Deadline expiry releases reservation (D-038); reserve progression → J6. Exceptions (approved, not yet implemented): under revocation the reservation is held for legal review, under passport expiry it is released without penalty (D-237); D-240 and D-242 also apply.
 - Provider outage: provider retry and/or admin replay—**no** alternate mark-signed path (D-073).
 - Temporary dependency staleness: re-check/retry before grant (D-064).
 
@@ -402,7 +402,7 @@ Offer durability: `offer` head + `offer_version` rows (D-105).
 1. Notification-service accepts domain event; creates `notification_record`; attempts provider sends.
 2. Retries up to configured max (default 5) within TTL (default 24h)—D-094 / D-077.
 3. On exhaustion: mark failed; **do not** change business opportunity/commitment/payment state.
-4. Critical classes: in-app + email default; SMS optional Admin-configured (D-095); no recipient opt-out (D-096); Persian bodies (D-097). Quiet-hours: critical bypass (D-080).
+4. Critical classes: in-app + email default; SMS optional Admin-configured (D-095); no recipient opt-out (D-096); Persian bodies (D-097). Quiet-hours: critical bypass (D-080). Amended by D-206 item 3 and D-230 items 2 and 3 (approved, not yet implemented): those govern SMS and language.
 
 **Edge cases:**
 

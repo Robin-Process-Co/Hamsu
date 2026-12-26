@@ -1,4 +1,5 @@
 import { parseDecimal } from "../domain/decimal";
+import { paymentEventsEnabled } from "../infra/financial-switches";
 import { query, withTransaction } from "../infra/db";
 import { cancelPendingJobs, scheduleJob } from "../infra/jobs";
 import type { EventHandler } from "../infra/amqp";
@@ -6,6 +7,7 @@ import type { Envelope } from "../infra/outbox";
 import { AUTOBID_JOB, stopInstructions } from "./offers";
 import { END_JOB, finalizeAllocation } from "./closure";
 import { bumpLock, lockCompetition } from "./store";
+import { onPaymentConfirmationWithdrawn, onPaymentConfirmed } from "./volume-ledger";
 
 function text(payload: Record<string, unknown>, key: string): string {
   const value = payload[key];
@@ -178,7 +180,7 @@ export const onParticipantComplianceChanged: EventHandler = async (envelope) => 
   );
 };
 
-export const EVENT_HANDLERS: Record<string, EventHandler> = {
+const MARKET_HANDLERS: Record<string, EventHandler> = {
   "opportunity.participant_compliance_changed": onParticipantComplianceChanged,
   "opportunity.published": onOpportunityPublished,
   "opportunity.activated": onOpportunityActivated,
@@ -186,4 +188,27 @@ export const EVENT_HANDLERS: Record<string, EventHandler> = {
   "commitment.signed": onCommitmentSigned,
 };
 
-export const EVENT_BINDINGS = Object.keys(EVENT_HANDLERS);
+/** Defence in depth: a payment handler taken while the switch was on does not apply an event after it went off. */
+const whenEnabled = (handler: EventHandler): EventHandler => async (envelope) => {
+  if (!paymentEventsEnabled()) throw new Error("Payment events are not enabled");
+  await handler(envelope);
+};
+const PAYMENT_HANDLERS: Record<string, EventHandler> = {
+  "payment.confirmed": whenEnabled(onPaymentConfirmed),
+  "payment.confirmation_withdrawn": whenEnabled(onPaymentConfirmationWithdrawn),
+};
+/** The two events that are held in the parking queue, never applied and never dropped, while their switch is off. */
+export const PAYMENT_EVENT_KEYS = Object.keys(PAYMENT_HANDLERS);
+
+/**
+ * The events this service applies now. The two payment events are in it only while their
+ * switch is on (`financial-switches.ts`); while it is off the consumer holds them (`amqp.ts`).
+ */
+export function eventHandlers(): Record<string, EventHandler> {
+  return paymentEventsEnabled() ? { ...MARKET_HANDLERS, ...PAYMENT_HANDLERS } : { ...MARKET_HANDLERS };
+}
+
+/** What the consumer is told about held events, read once per connection. */
+export function heldPaymentEvents(inbox: string): { keys: string[]; queue: string; apply: boolean } {
+  return { keys: PAYMENT_EVENT_KEYS, queue: `${inbox}.payment-held`, apply: paymentEventsEnabled() };
+}

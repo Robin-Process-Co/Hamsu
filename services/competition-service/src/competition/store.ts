@@ -37,6 +37,9 @@ export type Competition = {
 export type FeeConditions = {
   tariffModel: "fixed" | "tiered";
   fixedPercent: string | null;
+  /** Bound Tiered window and schedule (D-155, D-166, D-170); null when the bound model is Fixed. */
+  tieredWindowDays: number | null;
+  tieredSchedule: Array<{ upTo: string | null; percent: string }> | null;
   responseDeadlineHours: string;
   signatureDeadlineHours: string;
   configVersionId: string;
@@ -50,6 +53,8 @@ function feeConditionsOf(value: unknown, versionId: unknown): FeeConditions | nu
   return {
     tariffModel: c.tariffModel,
     fixedPercent: typeof c.fixedPercent === "string" ? c.fixedPercent : null,
+    tieredWindowDays: typeof c.tieredWindowDays === "number" && Number.isInteger(c.tieredWindowDays) ? c.tieredWindowDays : null,
+    tieredSchedule: Array.isArray(c.tieredSchedule) ? c.tieredSchedule : null,
     responseDeadlineHours: c.responseDeadlineHours,
     signatureDeadlineHours: c.signatureDeadlineHours,
     configVersionId: versionId,

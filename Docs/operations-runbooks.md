@@ -1,5 +1,7 @@
 # Operations Runbooks (MVP)
 
+Decision D-236 items 40 to 48 (approved, not yet implemented): planned disruptive Maintenance needs an expected start and end and is blocked while it conflicts with competitions, reservations or commercial deadlines.
+
 ## Source, scope, and ownership
 
 - **Authority:** This Markdown file under `Docs/`, authorized by Decision D-098 and listed under Decision D-002 official filenames (as amended by D-098).
@@ -363,7 +365,7 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 
 ### 1.12 Marketplace database migrations — development (D-084, owner authorization 2026-12-23)
 
-`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity`, `competition` and `config` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql`. `config` was added with the configuration platform; whether that database is empty or already has a Flyway history on the host has not been checked, and the rule below stops the deployment if it holds objects without a history.
+`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity`, `competition`, `config` and `contract` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql`. `config` was added with the configuration platform and `contract` with the payment confirmation tables (D-176); whether those databases are empty or already have a Flyway history on the host has not been checked, and the rule below stops the deployment if it holds objects without a history.
 
 - Each database must exist and be owned by `hamsu`.
 - A database without `flyway_schema_history` must hold no objects; anything else is drift and stops the deployment. A history with a failed row also stops it.
@@ -371,7 +373,7 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 - The password comes from the Compose secret file into the container environment only. Output is one status line per database with the version before and after.
 - `V4__catalog_initial_data.sql` seeds units, packaging, delivery bases, categories and template versions. It seeds no products.
 
-The other application services (`contract`, `notification`, `audit`, `config`) are rebuilt from the deployed SHA on every deployment; their placeholder `V1__bootstrap.sql` files are not applied by this step. Every host-built application image carries `org.opencontainers.image.revision`, and `deploy-vps` fails if a container runs an image of another revision.
+The same step applies the migrations of `config` and `contract` (`marketplace-flyway-dev.sh` names the four databases `opportunity`, `competition`, `config` and `contract`). The remaining application services (`notification`, `audit`) are rebuilt from the deployed SHA on every deployment; their placeholder `V1__bootstrap.sql` files are not applied by this step. Every host-built application image carries `org.opencontainers.image.revision`, and `deploy-vps` fails if a container runs an image of another revision.
 
 Before the first run on a server, take the encrypted backup and restore drill of §2.2a. Rollback is a restore of that backup; Flyway down-migrations are not used.
 
@@ -484,8 +486,8 @@ No external alert channel exists yet, so these events are visible in container l
 2. File sync, then `infra/scripts/release-readiness.sh` (see "Financial hold" below). It refuses the release if a running service or the new configuration has a `FINANCIAL_*` value other than `false` or an `EVENT_DEDUP_TTL_SECONDS`, because none is approved, or if a database or the broker cannot be read. It prints database states, row counts and queue lengths. Then read-only checks that every database can be migrated (`marketplace-flyway-dev.sh --check`) and that the Admin realm can take the clients (`admin-idp-clients-provision.sh --check`), then `infra/scripts/predeploy-backup.sh`: encrypted dump of both PostgreSQL servers, integrity check, and a restore into throw-away containers. A failure stops the release before any container changes.
    - `infra/scripts/access-inventory.sh` then records roles, owners and grants in `var/backups/access-inventory.txt` (root only); the log shows counts.
    - Backups are kept as `var/backups/predeploy-<UTC time>`; nothing deletes them. The passphrase is created once on the host and never printed. Its custody follows Decision D-194.
-3. The financial hold, then identity, then the marketplace migrations with Flyway validation before and after, then all services from the same SHA except the two held ones.
-4. Kong with the declarative file of the SHA, the edge, and the provisioning scripts. Then `release-readiness.sh --before`: every other service runs the released commit with everything financial off. Only then `competition-service` and `contract-service` start, and `--started` reads at once what they really run with. Then the final probes. `infra/scripts/postdeploy-verify.sh` fails the run if a secret, the signing keys, a new table or the Admin sign-in page is missing. It also prints how many invoices and competitions exist. `release-readiness.sh --after` is the last check: every application service runs, runs only the released commit, and has every financial capability off.
+3. The src directories on the server are made equal to those of the SHA (`infra/scripts/release-sources.py`, see "Rollback") and every image is built. Then the financial hold, then identity, then the marketplace migrations with Flyway validation before and after, then all services from the same SHA except the two held ones.
+4. Kong with the declarative file of the SHA, the edge, and the provisioning scripts. Then `release-readiness.sh --before`: every other service runs the released commit with everything financial off. Only then `competition-service` and `contract-service` start, and `--started` reads at once what they really run with. Then the final probes. `infra/scripts/postdeploy-verify.sh` fails the run if a secret, the signing keys, a new table or the Admin sign-in page is missing. It also prints how many invoices and competitions exist. `release-readiness.sh --after` is the last check: every application service runs, runs only the released commit, and has every financial capability off. It then prints `after_counts`: unsent events, invoices, and queues and bindings for payment events as the new release left them (information only).
    - If the run stops after identity-service was replaced, Admin sign-in can be closed. Correct the cause and dispatch the same SHA again.
 
 Between the start of the new services and the end of provisioning, Admin commands are refused for some minutes. Nothing falls back to an older authorization path.
@@ -512,8 +514,10 @@ After a restart of the broker alone, `opportunity-service` and `competition-serv
 
 A return to a revision before the fixed host name starts the broker as a node of another name. The login is made again from `.env`, but queued messages stay behind on the node `rabbit@rabbitmq` in the volume, and `--check` does not see them. Read the queues before such a return; if messages wait, the owner decides.
 
-**Rollback.** Migrations are additive and are not reversed. The migration step accepts pending files but no applied migration that is missing from the release, so dispatching an older SHA after new migrations stops there, after identity-service was already replaced. Use one of these:
+**Rollback.** Migrations are additive and are not reversed. The migration step accepts pending files but no applied migration that is missing from the release, so a server without the newer migration files refuses the older revision. The file synchronization deletes no migration file: normally the newer ones are still there, and this check does not stop an older SHA. If the newer release ended before its migrations ran, the older SHA would apply them. Such a direct return has not been tested. Use one of these:
 - **Preferred:** a forward fix through a pull request.
+- **Source files follow the revision, migrations do not.** The file synchronization of a deployment deletes nothing. `infra/scripts/release-sources.py` therefore compares `services/*/src`, `packages/*/src`, `admin/src` and `frontend/src` on the server with a list made from the released commit, before any image is built. A file with another content stops the release. A file the revision does not have is written to `var/backups/stale-sources-<UTC time>.tar.gz` (root only), read back and then removed; the log shows counts. `flyway/sql` and everything outside these directories stay: scripts, configuration and `public/` files that only a newer release has remain on the server. Never remove anything from a `flyway/sql` directory by hand.
+- **After competition V10 the earlier code cannot close a competition that has winners.** The invoice insert of the earlier code carries no number, V10 requires one, and the transaction is rolled back. Nothing is lost and no unnumbered invoice is created; the competition stays open until the newer code runs again. Known from the migration and the earlier source, not from a test. A competition left open this way makes `release-readiness.sh` refuse the next release, unless the release before is marked as unfinished (`var/release-unfinished`): an unfinished release may always be completed.
 - **Revert release:** a pull request that restores the earlier code and keeps every migration file, then `deploy-vps` with its SHA. Services and Admin Panel return together. This reopens the weaknesses the release closed (D-161: operator identity), so treat it as an incident and keep Admin commands to a minimum.
 - **After every return to an older revision:** run `runtime-secrets.py --finish` and then `--verify` (§1.2; the file of the newer release stays on the server), because older releases reset one client secret. The return is not complete before `verify=PASS`. Never take a value back from an encrypted copy of the settings (`var/backups/settings-*.json.enc`); it exists to reach a server that kept an older value.
 - **Data damage only:** restore the pre-deployment backup (§2.3) after owner authorization. Everything written since the backup is lost.
@@ -661,7 +665,7 @@ Carried out by the owner in the owner's own session. What it covers and where th
 
 1. Identify channel (email/SMS/in-app pipeline) and provider errors.
 2. Confirm retry policy: exponential backoff, max **5** attempts, **24h** TTL, then **failed** without changing business state (D-077 / D-094).
-3. Critical classes still require in-app + email defaults (D-095); SMS only if Admin-enabled. Critical bypasses quiet hours (D-080); no critical opt-out (D-096). MVP bodies are **Persian-only** (D-097).
+3. Critical classes still require in-app + email defaults (D-095); SMS only if Admin-enabled. Critical bypasses quiet hours (D-080); no critical opt-out (D-096). MVP bodies are **Persian-only** (D-097). Amended by D-206 item 3 and D-230 items 2 and 3 (approved, not yet implemented): those govern the SMS channel and the language.
 4. Inspect notification-service queues/DLQs (D-065); replay only via **admin-triggered idempotent** replay where applicable (D-062).
 5. Restore provider credentials/connectivity; flush poison messages via DLQ runbook.
 6. Verify a critical test notice (e.g. non-prod) delivers in-app + email; confirm failed historical items remain failed unless explicitly re-enqueued.
@@ -845,3 +849,46 @@ Initial settings; revised after the runtime inventory. Nothing here authorizes d
 | Non-critical technical queues | set per queue when one exists, with recorded reason | ordinary: more than 1000 ready messages |
 
 A new queue records purpose, producer, consumer, event contract, class, retention, retry, recovery and alerts before it is declared.
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-204 — Platform Maintenance Mode
+
+**Replaced in part:** the open start-time question is decided by D-227; the choice of window in item 6 is replaced, for disruptive Maintenance, by D-236 items 40 to 48.
+
+- **Decision:**
+  1. The Admin Panel has a Maintenance section: activation, deactivation, effective status, configurable Persian and English announcement with preview, confirmation, history and audit. No deployment scheduler or infrastructure orchestration; the mode stops no container, runs no script, migration or pipeline.
+  2. Activation and deactivation are exclusive to the Super Admin, enforced in the backend, not delegable by role assignment; authentication, MFA and reauthentication stay.
+  3. While active, no new tender or auction competition commences, enforced in the backend including scheduled activation and against races. The announcement shows on every authenticated user's dashboard, without internal detail or completion promises; no mandatory SMS or email.
+  4. Existing competitions and reservations complete before downtime; nothing is terminated, invalidated, cancelled or extended (D-025), and no emergency commercial policy is added without owner approval; a genuine emergency conflict is escalated.
+  5. The state survives restarts and deployments; if it cannot be determined, no new competition commences.
+  6. The technical team chooses the window (preferably night) after checking affected competitions and reservations, under existing backup, migration, recovery, security and deployment governance, verifies health, data and event integrity, authentication, authorization and acceptance, and then the Super Admin deactivates. Deactivation enables no otherwise disabled function, changes no published condition and starts no expired competition.
+- **Technical determination TD-014 (MasterAgent, as delegated):** the only commencement path is the scheduled activation in `opportunity-service`; it keeps the authoritative state and its history and checks it in the same database transaction that activates (row lock), so activation and maintenance serialize. The Admin Panel changes it through an internal Super Admin call; announcement text is versioned through the configuration mechanism; dashboards read the state from the backend. A missing or unreadable state counts as active for commencement. Permission: `system:maintenance`, held only by the Super Admin (D-189), never assignable.
+- **Open:** a published opportunity whose start time falls inside maintenance. Until decided, the feature is not activated with such an opportunity pending.
+- **Amendment (2026-12-26, owner approval of OD-034):** a start time that falls inside maintenance is decided by D-227; two cases it does not state are open there.
+- **Amendment (2026-12-26, OD-044):** planned Maintenance occurs outside the permitted competition operating hours (D-236). Under D-236 item 39 it is planned around all previously approved competition schedules, including exceptions and approved remainders.
+- **Amendment (2026-12-26, OD-044 Part 5):** planned disruptive Maintenance has an expected start and end set by the Super Admin and is blocked while it conflicts with competitions, reservations or commercial deadlines (D-236 items 40 to 48). This replaces the earlier open choice of window in item 6 for such Maintenance.
+
+#### D-205 — Independent invoice issuance control
+
+- **Decision:**
+  1. The Admin Panel financial settings have an Invoice Issuance control (enabled/disabled, effective status, Persian and English labels, confirmation, history, audit), changeable without redeployment, independent of Maintenance Mode and other financial switches.
+  2. Only the Super Admin changes it, enforced in the backend, not assignable; authentication, MFA and reauthentication stay.
+  3. It is enforced on every invoice-generation path, including closing, scheduled, event-driven, retry, recovery and administrative ones, without races or duplicates; if the state cannot be determined, no invoice is issued.
+  4. Disabling deletes or voids nothing and removes no debt, contract, payment obligation, payment, settled volume or audit record; obligations awaiting an invoice are preserved and reconciled.
+  5. Re-enabling respects every other financial gate; pending obligations are processed only when activation and reconciliation prerequisites are met, under their original terms, without duplicates.
+  6. Creating, merging or deploying the control authorizes no real invoice issuance. No new fee, penalty or deadline is introduced.
+- **Technical determination TD-015 (MasterAgent, as delegated):** `competition-service`, the only issuer today, owns the state and history. Invoices are created in the allocation transaction, which reads the state under a row lock; when disabled or absent it records instead one pending obligation per allocation and liable side (amount basis, rate, tariff version, parties, time) in the same transaction and issues no invoice or invoice event. Reconciliation is an explicit, audited, idempotent Super Admin action after prerequisites, unique per allocation and side. Default is disabled. Permission: `financial:invoice_issuance`, Super Admin only (D-189).
+
+#### D-206 — System Monitoring and Alerts
+
+- **Decision:**
+  1. The Admin Panel has a monitoring section: overview with healthy, unhealthy, unavailable, unknown and stale kept apart; categories, severity, technical recipients (mobile and email), channels, history, occurrence, recovery and resolution, delivery status, configuration history and audit.
+  2. The Super Admin controls alert configuration and recipients, enforced in the backend; read access follows central RBAC.
+  3. Critical alerts go by SMS, email and the panel; ordinary alerts by email and the panel; with deduplication, recovery detection, rate limiting and delivery-failure tracking; an unresolved critical failure is never silently suppressed.
+  4. Infrastructure monitoring and critical delivery do not depend solely on the application, its database or `notification-service`; a monitor on the same server is not evidence of server-outage detection; limitations are reported.
+  5. No paid service, server or platform without approval. Real SMS waits for the approved SMS infrastructure; simulated is never reported as real.
+  6. Alerts, logs, repository and CI carry no recipient data, credentials or sensitive detail.
+- **Technical determination TD-016 (MasterAgent, as delegated; Agent1 confirms in design):** three parts without new paid resources: (a) a small watcher on the existing server, outside the application services, with its own last valid configuration and history, checking services, databases, broker and queues, synchronization, certificates, backups, disk and resources; (b) an external observer as a scheduled GitHub Actions workflow probing only public health addresses, printing only status, whose failure notifies by GitHub; (c) the panel as configuration and visibility. Permissions: `system_monitoring:view` (delegable), `system_monitoring:configure` (Super Admin only).

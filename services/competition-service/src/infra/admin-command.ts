@@ -1,6 +1,6 @@
 import { type AdminCommandCaller, consumeOperatorToken, headerValue, type HeaderBag, requireAdminCommandCaller } from "@hamsu/shared";
 import { getPool } from "./db";
-import { badRequest, forbidden } from "./errors";
+import { badRequest, forbidden, unavailable } from "./errors";
 
 /**
  * Internal marketplace commands of the Admin Panel (Decisions D-141, D-149, D-161, D-163).
@@ -38,6 +38,19 @@ export function requireCommandPermission(command: string, statedPermission: unkn
     throw forbidden("PERMISSION_KEY_NOT_APPROVED", "Command was not authorized with the required permission");
   }
   return required;
+}
+
+/**
+ * Decision D-168: withdrawing a payment confirmation belongs to the singleton Super Admin
+ * alone and is not a Permission Catalog key. A service can only know who the operator is
+ * from a token the Admin IdP signed for that operator (Decision D-161). The operator token
+ * is checked for the marketplace commands above, but no check exists yet that the operator
+ * is the singleton Super Admin, and a header written by the caller proves nothing. So the
+ * financial commands are closed: every request is refused here, whatever it states. They
+ * open only with that check and the owner's approval of the correction workflow.
+ */
+export function refuseFinancialCommand(): never {
+  throw unavailable("FINANCIAL_COMMAND_DISABLED", "This command is not available until operator authentication is integrated");
 }
 
 export function requireReason(value: unknown): string {

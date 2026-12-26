@@ -1,5 +1,9 @@
 # KYC and Eligibility (MVP)
 
+Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
+
+Decision D-239 (approved, not yet implemented): identity verification is Verified, Expired (automatic at passport expiry) or Revoked (authorized decision for invalid evidence, fraud or erroneous verification); the two invalid states keep distinct recovery and consequences.
+
 ## Source and policy
 
 - **Source:** `Final v4.9.docx`
@@ -61,7 +65,7 @@ Each account is one `actor` in a transaction.
 - Document access is restricted to users and administrative roles authorized by RBAC.
 - The admin panel manages verification status. **Final** approve/reject of submitted verification/eligibility cases requires Decision D-076 permission `kyc:decide` (day-one default: `super_admin`; others need explicit grant). Decision **D-141** places that permission check in the Admin backend. Identity applies the case decision after authenticating the Admin backend client `hamsu-admin-kyc-command`. Identity does not resolve Admin RBAC. Support review of non-Iranian identity/mobile requires **explicit** scoped permissions reconciled in `rbac.md`—queue access alone is insufficient.
 - Every approval, rejection, status change, and administrative decision is recorded in the Audit Log.
-- The platform must not activate offer-submission rights when a required verification check is incomplete, expired, rejected, or under review.
+- The platform must not activate offer-submission rights when a required verification check is incomplete, expired, revoked (D-239), rejected, or under review.
 - Granular checks (ownership match, SMS access, visual KYC, KYB, authority) must remain distinguishable in the data model (`data-models.md` `verification_check`).
 
 ## 3. Verification configuration
@@ -89,6 +93,8 @@ The following values are configured in the admin panel. They are not hard-coded 
 
 ### Verification statuses
 
+Decision D-239 (approved, not yet implemented): Verified corresponds to `approved`; Revoked is a new status distinct from `rejected` (a request that was never valid); the other statuses stay. TD-026: the state of the verification and the state of a new request are kept apart until a renewal is approved.
+
 The system must support, at minimum, the following operational states:
 
 - `not_started`
@@ -97,6 +103,7 @@ The system must support, at minimum, the following operational states:
 - `approved`
 - `rejected`
 - `expired`
+- `revoked` (D-239, approved, not yet implemented)
 
 The exact provider-specific statuses may be mapped to these platform statuses through configuration.
 
@@ -104,7 +111,7 @@ Rules:
 
 - `approved` is required for identity verification.
 - Legal entities also require approved authority verification for the authorized representative.
-- `rejected`, `expired`, or `under_review` status does not permit offer submission.
+- `rejected`, `expired`, `revoked` (D-239, not yet implemented), or `under_review` status does not permit offer submission.
 - Status changes must record the actor, timestamp, reason where applicable, and source of the decision.
 
 ### Verification SLA
@@ -167,10 +174,10 @@ A foreign user may submit an offer only after all of the following are complete:
 
 - Foreign users are not excluded from the MVP.
 - Foreign (non-Iranian) individuals follow the registration and support-review path in `user-registration-authentication.md` §§2.3 and 9 (journeys RA2 / RA11).
-- Email registration with limited dashboard after email verification + password is allowed; identity/passport and mobile are reviewed by authorized support as **separate** decisions.
+- Email registration with limited dashboard after email verification + password is allowed; identity/passport and mobile are reviewed by authorized support as **separate** decisions. Replaced by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP.
 - No general recorded-video or video-call requirement is approved for non-Iranian applicants. During the MVP they use an Iranian mobile number with mandatory SMS verification, and their identity is reviewed manually (D-209, D-210). The mobile step is not built yet.
 - Iranian national-ID/mobile matching is not a general requirement for non-Iranian applicants.
-- Manual mobile verification ≠ SMS delivery support ≠ usable recovery mobile; SMS authentication must not be activated for unsupported destinations.
+- Manual mobile verification ≠ SMS delivery support ≠ usable recovery mobile; SMS authentication must not be activated for unsupported destinations. Replaced by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP.
 - Passport uniqueness uses `country_of_issuance` (two-letter code) + `passport_number`; renewal preserves stable `user_account_id` and trading party after continuity review (D-172).
 - The admin panel manages the foreign-document workflow.
 - The workflow must identify the current review status and the next required action.
@@ -185,7 +192,7 @@ A foreign user may submit an offer only after all of the following are complete:
 - The request must include the documents configured for the company and the proposed representative.
 - The existing representative remains the active representative until the replacement is approved.
 - The proposed representative cannot submit offers on behalf of the company before authority verification is approved.
-- During a representative change, the admin panel may restrict offer submission when the existing representative no longer has valid authority or when required documents are missing.
+- During a representative change, the admin panel may restrict offer submission when the existing representative no longer has valid authority or when required documents are missing. Amended by D-201 item 5 and TD-012: on known loss of authority the representative is deactivated at once.
 - Approval or rejection of a representative change is performed by a holder of `kyc:decide` under Decision D-076 / RBAC.
 - The decision, reason, documents, previous representative, proposed representative, and effective time are recorded in the Audit Log.
 - The source does not define a separate automatic approval path for representative changes. No automatic approval is enabled by default.
@@ -377,3 +384,60 @@ Each line needs a real provider answer and explicit live-test authorization. A s
 | K5 | An operator with `kyc:decide` approves and rejects; one without it is refused |
 | K6 | After approval, marketplace participation is unchanged |
 | K7 | Logs and audit hold no identity number, code, video or credential |
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-201 — One representative with signing authority per company in the MVP
+
+- **Decision:**
+  1. For each company the MVP recognizes one verified representative with verified legal signing authority. Company, person, signing authority and their link to the canonical company identity are verified; association, membership or a CEO relationship alone establishes no signing authority. Without verified authority there is no binding acceptance and no applicable commercial activity.
+  2. That representative accepts undertakings for the company with a dedicated SMS code to their own verified mobile number. The acceptance is bound to company, representative, authority, undertaking version, activity, transaction, code verification and time, and is distinct from personal acceptance (D-198).
+  3. Deferred until after the MVP: organization charts, internal hierarchies, departments, several internal operator levels, employee role management, delegated signing authority, internal maker-checker or multi-level approval, internal permission matrices. No service or infrastructure is built for them.
+  4. Admin Panel governance (Super Admin, dynamic roles, permission registry, approval workflows, administrative RBAC and audit) is unaffected.
+  5. A representative whose authority expired or was revoked accepts nothing further; history and past evidence are preserved. This activates no trading.
+- **Technical determination TD-012 (MasterAgent, as delegated):** replacement follows `kyc-eligibility.md` §6: request with documents, decision by a `kyc:decide` holder, the current representative stays active until approval, then one atomic switch (previous superseded). A representative known to have lost authority is deactivated at once, and the company has no accepting person until the approval. Unfinished acceptance transactions of the previous representative are void. Accepted undertakings remain the company's; the legal review of final wording confirms this.
+
+#### D-207 — Document preservation and confidentiality for the MVP
+
+- **Decision:**
+  1. Winners' documents are preserved with the competition records; unsuccessful participants' documents are preserved confidentially.
+  2. Organizer access stays within approved disclosure; no access for other participants; administrative access only by approved permissions; winning or retention discloses nothing (D-148 unchanged).
+  3. No new automatic deletion; previously approved category periods are preserved; nothing is deleted under a dispute, preservation duty or legal hold; no production document or backup is deleted on this approval.
+  4. Private storage, backend authorization on every retrieval, and audit of confidential document operations.
+  5. Indefinite temporary preservation is not a final legal policy; a comprehensive policy is prepared before production activation; unrelated delivery is not blocked.
+
+#### D-221 — Passport expiration policy
+
+- **Decision:**
+  1. Passport expiry dates are recorded in foreign users' identity records.
+  2. Advance expiry notifications are sent through the existing notification system; schedules are configurable in the Admin Panel.
+  3. No new commercial activity after expiry. Existing contracts, obligations, account access and history are preserved.
+  4. A user submits renewed passport details and images; restrictions lift only after successful verification and authorized approval.
+  5. Previous and renewed passport records are kept; the canonical identity ID does not change.
+- **Open:** the notification schedule, channels and languages (no default is approved); the day boundary of expiry and whether it applies to the representative of a foreign company; what applies to activity already running (valid offers, automatic bidding, published opportunities, reserve places, allocations awaiting confirmation or signature), which must not be inferred (state-machines.md §12.3).
+- **Amendment (2026-12-26, OD-038):** effects on activity already running, the day boundary of expiry and foreign company representatives are decided by D-229; reminders by D-230.
+
+#### D-222 — Fraudulent or invalid identity evidence
+
+- **Decision:**
+  1. Authorized Admin Panel reviewers can revoke identity verification; reasons and supporting evidence are recorded.
+  2. New commercial activity is blocked immediately when invalid evidence is confirmed; affected users are told of the status change.
+  3. Accounts, identity records and history are preserved. Existing contracts, obligations and financial records are not automatically invalidated; affected cases go to legal review where necessary.
+  4. Replacement evidence and re-verification requests are allowed; eligibility returns only after authorized re-verification and clearance of applicable restrictions.
+  5. Reviewer decisions and status transitions are audited. Invalidated evidence is preserved confidentially under D-207 and the retention policies.
+- **Open:** the permission key for revocation (D-056 applies; a new authority is the owner's); what applies to activity already running, as under D-221.
+- **Clarification (not part of the owner's text; from the independent review):** the notice names the new status and the way to re-verify, not the evidence or internal reasons.
+- **Amendment (2026-12-26, OD-038):** effects on activity already running, the day boundary of expiry and foreign company representatives are decided by D-229; reminders by D-230.
+
+#### D-223 — Canonical identity and account reactivation
+
+- **Decision:**
+  1. One immutable canonical identity per natural or legal person; repeated registration creates no duplicate.
+  2. A change of mobile number or passport, or a document renewal, does not change the canonical identity ID.
+  3. An existing account is recovered through secure identity matching and re-verification, after review of why it was closed or deactivated.
+  4. Restrictions, debts, obligations and suspensions remain; registering again does not bypass them. Reactivation needs successful verification and clearance of applicable restrictions.
+  5. Commercial, financial, contractual and identity history is preserved; recovery and reactivation are audited.
+  6. Iranian and foreign users are treated alike through the shared identity architecture.
+- **Clarification (not part of the owner's text; existing account-existence rule, `design-system.md`):** a repeated registration does not reveal to the applicant that an account exists.

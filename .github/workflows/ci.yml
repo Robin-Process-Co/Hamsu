@@ -313,14 +313,15 @@ jobs:
         with:
           node-version: "26.15.1"
           cache: npm
-      - name: Create the competition and config databases
+      - name: Create the competition, config and contract databases
         run: |
           docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE competition"
           docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE config"
+          docker exec "${{ job.services.postgres.id }}" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE contract"
       - name: Flyway — V1 baseline, upgrade, repeat and validate
         run: |
           set -euo pipefail
-          for service in opportunity competition config; do
+          for service in opportunity competition config contract; do
             fly() {
               docker run --rm --network host \
                 -v "$PWD/services/${service}-service/flyway/sql:/flyway/sql:ro" \
@@ -350,9 +351,94 @@ jobs:
           docker exec -i "$pg" psql -U hamsu -d competition_upgrade -v ON_ERROR_STOP=1 -q < services/competition-service/test/integration/upgrade-v2-fixture.sql
           fly migrate
           docker exec -i "$pg" psql -U hamsu -d competition_upgrade -v ON_ERROR_STOP=1 -At < services/competition-service/test/integration/upgrade-verify.sql | grep -q "upgrade verified"
+          docker exec -i "$pg" psql -U hamsu -d competition_upgrade -v ON_ERROR_STOP=1 -At < services/competition-service/test/integration/v10-verify.sql | grep -q "v10 verified"
+      - name: Flyway — competition V10 refuses a database that holds invoices, changes nothing, and passes on a valid retry (D-180)
+        run: |
+          set -euo pipefail
+          pg="${{ job.services.postgres.id }}"
+          docker exec "$pg" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE competition_v10"
+          fly() {
+            docker run --rm --network host \
+              -v "$PWD/services/competition-service/flyway/sql:/flyway/sql:ro" \
+              "$FLYWAY_IMAGE" \
+              -url="jdbc:postgresql://localhost:5432/competition_v10" -user=hamsu -password=test \
+              -locations=filesystem:/flyway/sql "$@"
+          }
+          sql() { docker exec -i "$pg" psql -U hamsu -d competition_v10 -v ON_ERROR_STOP=1 -At "$@"; }
+          # Everything that must be identical before and after a refused V10: the whole schema,
+          # the migration history and the invoice row itself.
+          state() {
+            docker exec "$pg" pg_dump -U hamsu -d competition_v10 --schema-only --no-owner | grep -v '^\\\(un\)\?restrict ' | sha256sum
+            sql -c "SELECT version, checksum, success FROM flyway_schema_history ORDER BY installed_rank" | sha256sum
+            sql -c "SELECT md5(i::text) FROM invoice i ORDER BY invoice_id"
+          }
+          # The supported baseline before V10, holding one invoice.
+          fly -target=9 migrate
+          sql -q < services/competition-service/test/integration/v10-populated-fixture.sql
+          test "$(sql -c 'SELECT count(*) FROM invoice')" = "1"
+          state > /tmp/v10-before.txt
+          for attempt in first repeated; do
+            if fly migrate > "/tmp/v10-$attempt.log" 2>&1; then
+              echo "V10 must stop on a database that holds invoices ($attempt attempt)"; cat "/tmp/v10-$attempt.log"; exit 1
+            fi
+            echo "V10 $attempt attempt refused: $(grep -o "V10 invoice numbering (D-180): 1 existing invoice row(s) found[^\"]*" "/tmp/v10-$attempt.log" | head -1)"
+            grep -q "1 existing invoice row(s) found" "/tmp/v10-$attempt.log"
+            state > /tmp/v10-after.txt
+            diff /tmp/v10-before.txt /tmp/v10-after.txt
+            test "$(sql -c "SELECT count(*) FROM flyway_schema_history WHERE version = '10'")" = "0"
+            test "$(sql -c "SELECT count(*) FROM information_schema.tables WHERE table_name = 'invoice_number_counter'")" = "0"
+            test "$(sql -c "SELECT count(*) FROM information_schema.columns WHERE table_name = 'invoice' AND column_name LIKE 'number%'")" = "0"
+          done
+          echo "V10 refused twice; schema, history and the invoice row are byte-identical"
+          # A valid retry. Only in this throwaway database, the synthetic row is removed to stand
+          # for an invoice table that is empty at the gate; no repair, baseline or clean is used.
+          sql -c "DELETE FROM invoice WHERE invoice_id = '1f000000-0000-4000-8000-000000000001'"
+          fly migrate
+          fly migrate | tee /tmp/v10-repeat.log
+          grep -q "No migration necessary" /tmp/v10-repeat.log
+          fly validate
+          sql < services/competition-service/test/integration/v10-verify.sql | grep -q "v10 verified"
+      - name: Flyway — the deployed baseline (V5) takes the whole integrated sequence V6 to V11
+        run: |
+          set -euo pipefail
+          pg="${{ job.services.postgres.id }}"
+          # An isolated representation of the baseline read on the development host on 2026-12-24:
+          # opportunity and competition at V5, built from the same files whose checksums matched.
+          for service in opportunity competition; do
+            db="${service}_baseline"
+            docker exec "$pg" psql -U hamsu -d opportunity -v ON_ERROR_STOP=1 -c "CREATE DATABASE ${db}"
+            fly() {
+              docker run --rm --network host \
+                -v "$PWD/services/${service}-service/flyway/sql:/flyway/sql:ro" \
+                "$FLYWAY_IMAGE" \
+                -url="jdbc:postgresql://localhost:5432/${db}" -user=hamsu -password=test \
+                -locations=filesystem:/flyway/sql "$@"
+            }
+            fly -target=5 migrate
+            test "$(docker exec "$pg" psql -U hamsu -d "$db" -At -c "SELECT max(version::int) FROM flyway_schema_history WHERE success")" = "5"
+            fly migrate
+            fly validate
+            docker exec "$pg" psql -U hamsu -d "$db" -At -c "SELECT 'integrated sequence ${service}: ' || string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success AND version IS NOT NULL"
+          done
+          docker exec "$pg" psql -U hamsu -d competition_baseline -At -c "SELECT string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success" | grep -qx "1,2,3,4,5,6,7,8,9,10,11"
+          docker exec -i "$pg" psql -U hamsu -d competition_baseline -v ON_ERROR_STOP=1 -At < services/competition-service/test/integration/v10-verify.sql | grep -q "v10 verified"
+      - name: The competition-service image has a usable Solar Hijri calendar (D-180)
+        run: |
+          set -euo pipefail
+          docker build -q -f services/competition-service/Dockerfile -t hamsu/competition-service:ci-calendar .
+          docker run --rm --network none hamsu/competition-service:ci-calendar node -e '
+            const n = require("./dist/competition/invoice-number");
+            for (const [year, start] of n.KNOWN_YEAR_STARTS) {
+              const at = Date.parse(start);
+              const got = [n.solarHijriYear(new Date(at - 1)), n.solarHijriYear(new Date(at))];
+              if (got[0] !== year - 1 || got[1] !== year) { console.error("wrong year at", start, got); process.exit(1); }
+            }
+            console.log("image calendar verified: node " + process.version + ", icu " + process.versions.icu + ", tz " + process.versions.tz
+              + ", years " + n.KNOWN_YEAR_STARTS.map((y) => y[0]).join(","));
+          '
       - run: npm install
       - run: npm run build:shared
-      - run: npm run lint -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/config-service
+      - run: npm run lint -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/config-service -w @hamsu/contract-service
       - run: npm test -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/config-service
       - name: Config service integration tests
         run: npm run test:integration -w @hamsu/config-service
@@ -368,8 +454,14 @@ jobs:
         run: npm run test:integration -w @hamsu/competition-service
         env:
           DATABASE_URL: postgres://hamsu:test@localhost:5432/competition
+          # The real producer-to-consumer test runs contract-service's code against its own database.
+          CONTRACT_DATABASE_URL: postgres://hamsu:test@localhost:5432/contract
           RABBITMQ_URL: amqp://hamsu:test@localhost:5672
           RABBITMQ_MANAGEMENT_URL: http://localhost:15672
+      - name: Contract service integration tests
+        run: npm run test:integration -w @hamsu/contract-service
+        env:
+          DATABASE_URL: postgres://hamsu:test@localhost:5432/contract
       - name: Main app market tests
         working-directory: frontend
         run: |
@@ -384,6 +476,7 @@ jobs:
           npm ci
           node src/lib/market-admin-policy.test.cjs
           node src/lib/config-admin-policy.test.cjs
+          node src/lib/finance-corrections-policy.test.cjs
 
   # The migration script of deploy-vps, from the versions of the release before.
   marketplace-flyway:
@@ -402,6 +495,8 @@ jobs:
         run: bash infra/scripts/access-inventory.test.sh
       - name: Release readiness with real PostgreSQL and RabbitMQ
         run: bash infra/scripts/release-readiness.test.sh
+      - name: Source files of a release (exact list, archive before removal)
+        run: bash infra/scripts/release-sources.test.sh
       - name: Storage credentials with the pinned object storage
         run: bash infra/scripts/storage-access.test.sh
 

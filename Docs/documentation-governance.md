@@ -681,7 +681,9 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Option 4)
 - **Decision:** Divisible/sequential allocation does not use multi-combination ranking tie-breaks. The first-ranked participant always receives their permitted share first; remaining allocations proceed deterministically by descending rank. If quantity remains incomplete and subsequent eligible participants or reserves do not take the remaining quantity, the system checks whether the organizer enabled Automatic Extension (`تمدید خودکار`) when creating the opportunity. If enabled, the system automatically extends the opportunity for the remaining quantity. If not enabled, the remaining quantity closes under standard remainder rules.
+- **Amendment (2026-12-26, OD-043):** partial and reserve allocations must be exact multiples of the quantity step, and the remaining quantity comes from actual allocations (D-235).
 - **Affected documents:** `competition-rules.md` Sections 13.2–13.5; `opportunity-publishing.md` partial-allocation rules; `prd-mvp.md` Section 8; `glossary.md`; `state-machines.md` Section 4.11; `admin-panel.md` competition parameters; `implementation-readiness.md` IR-04; this Decision Log.
+- **Amendment (2026-12-26, OD-048 Part 2):** the first-ranked participant receives its full offered quantity or is skipped; no offer is divided. No multi-combination reordering stands (D-245).
 - **Effect:** Rejects combination-search reordering. Defines the Automatic Extension option and remainder trigger. Operational publication shape is completed by Decision D-009.
 
 ### D-009 — Automatic Extension publishes one new remainder opportunity
@@ -692,6 +694,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:** When Automatic Extension (`تمدید خودکار`) runs for remaining quantity, the system automatically publishes one new opportunity exclusively for that remaining quantity, inheriting the same product terms, rules, and policies. This automatic extension may occur at most once for that remainder chain.
 - **Amendment (2026-12-25, D-203):** the remainder opportunity does not inherit the Minimum Total Allocation or Full Completion Required conditions; other applicable conditions are inherited.
 - **Amendment (2026-12-26, owner approvals of OD-033):** when an automatic remainder is not published and which conditions it inherits: D-224 to D-226.
+- **Amendment (2026-12-26, OD-044 Part 3):** the approval of the parent covers the projected remainder schedule and its operating-hour exceptions (D-236 items 22 to 30).
 - **Affected documents:** `competition-rules.md` Section 13.5; `opportunity-publishing.md` partial-allocation rules; `glossary.md`; `state-machines.md` Sections 4.11 and 4.11A; `admin-panel.md`; `prd-mvp.md` Section 8; `implementation-readiness.md` IR-04; this Decision Log.
 - **Effect:** Completes the operational form left open after Decision D-008. Does not reopen multi-combination reordering or invent additional remainder-chain repetitions.
 
@@ -719,7 +722,9 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Option 2)
 - **Decision:** Quantity step validation uses an absolute grid anchored at the configured minimum offer quantity. Valid quantities are `Qmin + n × quantity_step` for integers `n ≥ 0`, and must satisfy `0 < Q ≤ Qcap` and `Q ≥ Qmin`. `Qmin` itself is valid (`n = 0`).
+- **Amendment (2026-12-26, OD-043):** total quantity, minimum offer quantity, minimum allocation per winner and final allocations must also be exact multiples of the quantity step (D-235).
 - **Affected documents:** `competition-rules.md` Sections 4.3, 5.3, and 5.5A; `glossary.md` Quantity Step and Minimum Offer Quantity; `prd-mvp.md` Section 14; `implementation-readiness.md` IR-03; this Decision Log.
+- **Amendment (2026-12-26, OD-048 Part 2):** the quantity grid is unchanged; the minimum offer quantity is also the minimum allocation quantity (D-245).
 - **Effect:** Makes quantity-step offer validation executable. Does not invent numeric defaults for `Qmin` or `quantity_step`.
 - **Note:** An earlier approving message ended at the word “Initial.” Decision D-013 confirms the uniform step policy for both dimensions and closes that incomplete fragment without adding further initial-quantity rules beyond D-012.
 
@@ -729,7 +734,9 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Uniform Step Policy)
 - **Decision:** Price and quantity validations must follow consistent absolute step-grid rules. Price uses the absolute grid from the base price (Decision D-011). Quantity uses the absolute grid anchored at `Qmin` plus multiples of `quantity_step` (Decision D-012). Both dimensions must adhere to their grids for initial offers and permitted amendments.
+- **Amendment (2026-12-26, OD-043):** the quantity step applies across the whole opportunity lifecycle, not only to offers and amendments (D-235).
 - **Affected documents:** `competition-rules.md` Sections 5.3, 5.5, and 5.5A; `glossary.md` Price Step and Quantity Step; this Decision Log.
+- **Amendment (2026-12-26, OD-048 Part 2):** the grid policy is unchanged; allocations equal offered quantities (D-245).
 - **Effect:** States the unified step-adherence policy explicitly. Does not change the D-011 or D-012 formulas.
 
 ### D-014 — Exclusive competition closing boundary
@@ -840,6 +847,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Extension Interaction Clarification)
 - **Decision:** The platform does not utilize competition-time extensions. Extension interaction conflicts with Automatic Extension therefore do not apply. Workflow is: standard completion at the scheduled end time → allocation processing → subsequent Automatic Extension remainder publication for remaining unallocated quantity when enabled, or other no-winner / remainder outcomes, as defined in Decisions D-008 through D-010. Decision D-023’s Admin Panel enablement path for competition-time extensions is superseded.
 - **Affected documents:** `competition-rules.md` Section 7 and remaining-dependencies; `opportunity-publishing.md` Active/Ended transitions and admin configuration list; `admin-panel.md` competition parameters; `state-machines.md` Sections 4.6–4.8; this Decision Log.
+- **Amendment (2026-12-26, OD-047 Part 3):** an identity freeze does not extend the competition end; only affected commercial deadlines of unrestricted participants are paused (D-242).
+- **Amendment (2026-12-26, OD-047 Part 4):** a frozen competition is never extended; after its original end it is cancelled without winners (D-243).
 - **Effect:** Closes competition-time vs Automatic Extension interaction. Does not change Automatic Extension remainder rules in D-008–D-010.
 
 ### D-026 — Prepayment out of MVP
@@ -957,6 +966,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Deadlines and Timeframes specification)
 - **Decision:** Initial selected-party response deadline defaults to 24 hours from selection/invitation notification and is Admin-configurable globally or per category. Signature completion deadline defaults to 24 hours after the selected party’s acceptance/confirmation and is likewise Admin-configurable. The response clock starts on issuing the selection notification. Failure to confirm or sign within the applicable configured deadlines causes automatic reservation expiry, allocation release, and invitation of the next eligible backup under Decision D-039.
 - **Affected documents:** `commitment-contract-tracking.md` Sections 4 and 7; `admin-panel.md`; `state-machines.md` Section 6.4; `notifications.md`; `implementation-readiness.md` IR-08; this Decision Log.
+- **Amendment (2026-12-26, OD-049):** the organizer has a signature deadline identical to the selected participant’s and starting with it (D-250).
 - **Effect:** Supplies numeric commitment deadline defaults with Admin override. Does not invent provider-outage extensions of these clocks or a separate organizer signature-duration default beyond independent organizer signing under D-017.
 
 ### D-039 — Global automatic successive reserve invitation
@@ -2358,6 +2368,7 @@ This section records explicit product-owner decisions that amend documentation a
   7. **Quantity tolerance (R7).** None. There is no automatic positive or negative quantity adjustment, settlement difference or allocation rounding tolerance, and no setting for one.
 - **Explicitly unresolved (not settled here):** FX provider identities, credentials and quotation units for any non-IRR pair (the FX rules themselves are already decided: D-016, D-034–D-037, D-078, D-093, D-099).
 - **Affected documents:** `opportunity-publishing.md`; `competition-rules.md` §6; `data-models.md` §6.5; `proposals/CFG-operational-configuration.md` §5; this Decision Log.
+- **Amendment (2026-12-26, OD-044):** the maximum duration is also limited by the daily operating window (D-236 items 4 to 6).
 - **Effect:** Closes register items R1–R7. With D-159 no registry setting remains open.
 
 ### D-159 — Tiered tariff is configurable through the Admin Panel
@@ -2478,6 +2489,107 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** `notifications.md`; `proposals/CFG-operational-configuration.md` §12.2; this Decision Log.
 - **Effect:** Names the channel for the alerts of D-157. Sends nothing yet.
 - **Amendment 2026-12-25 (owner instruction):** Magfa is the default SMS provider (D-139 amendment of the same date). No automatic failover or duplicate send without an approved policy. The recipient list, provider credentials and live activation remain open.
+
+### D-174 — A completed payment dated in the future is rejected
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Final Owner Decisions: Financial Integration", 2026-12-24, §3: "The owner explicitly approves rejection of completed payments whose actual occurrence timestamp is in the future. Trusted server time is authoritative… This business policy is approved for implementation")
+- **Decision:**
+  1. A payment whose actual occurrence time (`paid_at`) is later than trusted server time is rejected, and so is any attempt to confirm it. The time of a client device never decides validity.
+  2. The rule is enforced at the authoritative backend boundary: by the producer of the confirmation, and again by the settled-volume ledger when it consumes the event. Frontend validation is a convenience only.
+  3. There is no administrative override and no clock-skew tolerance.
+  4. `paid_at`, `confirmed_at` and `created_at` stay independent. `confirmed_at` is the service clock at the confirmation and is never stated by a caller. All are stored in UTC; Tehran business days are computed from the instant (D-166).
+  5. A scheduled payment and an unfulfilled payment commitment are not completed payments: they cannot be confirmed and never enter settled volume.
+- **Explicitly unresolved (not settled here):** none.
+- **Technical determination TD-025 (MasterAgent, 2026-12-26):** no tolerance is added. The ledger admits no payment while `paid_at` is later than its trusted time. A confirmation that is consistent (`paid_at` not later than `confirmed_at`) but ahead of the ledger clock is not acknowledged and dropped: it is evaluated again under the existing retry and dead-letter policy and, if still ahead, kept in the dead letter with an alert. `paid_at` later than `confirmed_at` is rejected. Not built.
+- **Affected documents:** `fees-invoices-payment.md` §6, §7; `data-models.md` §5.4; `proposals/FEE-settlement-integration.md` part D; this Decision Log.
+- **Effect:** Makes the safeguard already in the ledger a binding rule. Activates nothing.
+
+### D-175 — Payment confirmation correction is an append-only, audited withdrawal by the Super Admin
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Final Owner Decisions: Financial Integration", 2026-12-24, §2: "The owner approves independent, append-only and audited payment confirmation correction")
+- **Decision:**
+  1. The original payment confirmation is never deleted and its evidence is never overwritten. A correction is a separate record that names the confirmation; the complete financial history is kept.
+  2. Only the Super Admin may withdraw a confirmation (D-168). The operator's identity, authority and session are validated with the approved dual-token architecture (D-161); no temporary or caller-stated authority is accepted.
+  3. A withdrawal requires a reason and records the operator identifier, the original confirmation, the time and the audit evidence. Duplicate and concurrent withdrawals of one confirmation take effect once.
+  4. Ledger entries stay immutable: the withdrawal is followed by a reversal entry, and the withdrawn volume is excluded from future eligible-volume calculations. Historical fees are not rewritten (D-028, D-029, D-168).
+  5. An administrative withdrawal is not a bank refund. It cancels no contract, allocation or commitment.
+- **Explicitly unresolved (not settled here):** the exact invoice-settlement, ledger-reversal and reconfirmation state transitions (`proposals/FEE-settlement-integration.md` §C.6), which the owner approves before operational activation; the treatment of an actual bank refund; the consequences of a withdrawal for debt and eligibility.
+- **Affected documents:** `fees-invoices-payment.md` §7; `data-models.md` §5.4; `state-machines.md` §14; `proposals/FEE-settlement-integration.md` part C; this Decision Log.
+- **Effect:** Approves the correction model. The command stays closed until the state transitions are approved and the operator authorization is integrated.
+
+### D-176 — The authoritative `payment.confirmed` producer is `contract-service`
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Final Owner Decisions: Financial Integration", 2026-12-24, §4: "Agent2 is explicitly assigned responsibility for completing the authoritative payment confirmation event producer and its financial integration")
+- **Decision:**
+  1. `payment.confirmed` originates only from an authoritative, successfully committed payment confirmation transaction in `contract-service` / `PG-contract` (D-063, D-110), written through the transactional outbox (D-065). No other payment registry and no new service is introduced.
+  2. The versioned contract (version 1) carries: event identifier and version; payment confirmation, invoice and allocation identifiers; the canonical trading-party identifier; the confirmed amount and currency; the actual payment time and the confirmation time; correlation and causation identifiers.
+  3. To publish those fields from persisted state, `payment_confirmation` also holds `paid_at`, `amount`, `currency`, `request_id`, `correlation_id` and `created_at`.
+  4. The invoice stays owned by `competition-service`. The producer reads amount, currency, allocation and liable party from the invoice owner and keeps no invoice of its own; the consumer checks the event against its invoice. Delivery of an event alone never proves a payment.
+  5. Settled volume is recognized once per confirmation: duplicate, delayed and out-of-order events write nothing twice.
+- **Explicitly unresolved (not settled here):** the confirming command and its authorization (`payment:confirm`, D-005, after the dual-token contract is merged); how "nobody confirms their own payment" is enforced; the service-to-service reads and their provisioning; whether `causation_id` joins the shared envelope.
+- **Affected documents:** `architecture.md`; `data-models.md` §5.4; `fees-invoices-payment.md` §7; `state-machines.md` §14; `proposals/FEE-settlement-integration.md` part B; this Decision Log.
+- **Effect:** Settles ownership and the event contract. The producer has no route and no publisher yet: it is not operational.
+
+### D-177 — Financial state transitions after a payment confirmation withdrawal
+
+- **Date:** 2026-12-24
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Final owner decisions and Agent2 execution directive", 2026-12-24, §2 to §6: "The approved C.6 financial decisions are final")
+- **Decision:**
+  1. **Invoice status.** After a withdrawal the invoice settlement status is recomputed only from the payment confirmations that still stand. If one remains, the invoice stays settled. If none remains, the invoice returns to the unpaid status of the existing lifecycle (`debt_posted` when debt was posted for it, otherwise `issued`) and `settled_at` is cleared. A withdrawn, rejected, invalid, duplicated or unverified confirmation is never settlement. No new invoice status is introduced and no previous status is copied back. The status is a projection; its evidence and every transition are append-only. Amount, currency, calculation basis and fee determination never change.
+  2. **Partial payments stay disabled.** No command, endpoint, UI action, workflow or event. A partial payment gives no settled volume and clears no debt. A payment confirmation is the fact of full settlement; several receipts may stand behind one confirmation, and they are not several confirmations. Existing schema elements are kept.
+  3. **Bank refunds.** An actual refund is a separate financial operation and is never represented by `payment.confirmation_withdrawn`. The refund workflow stays inactive: no command, execution, event, debt or eligibility transition, ledger adjustment, UI action or contract cancellation. A future refund policy needs separate approval (D-031 stays in force).
+  4. **Debt and eligibility.** When a withdrawal leaves an invoice unpaid, the outstanding debt and the existing debt restrictions apply again (D-017, D-032); a valid new confirmation clears them under the existing rules. No restriction or penalty is added. No contract, allocation, signed commitment, competition or marketplace transaction is cancelled, reopened or reversed, no invoice amount is changed and no historical fee is recalculated. Settlement is not a general authorization to participate.
+  5. **Order of events.** A withdrawal received before its confirmation is kept durably; the confirmation, when it arrives, never restores settlement or volume. Reconciliation reports the differences and repairs nothing.
+  6. **One correction.** The authoritative correction originates in `contract-service`. `competition-service` has no correction command and follows the event (D-175).
+- **Explicitly unresolved (not settled here):** none of the above. Activation of the commands, of the publisher and of the Tiered tariff remain separate authorizations.
+- **Affected documents:** `fees-invoices-payment.md` §7, §10; `state-machines.md` §14; `data-models.md` §4; `proposals/FEE-settlement-integration.md` part C; this Decision Log.
+- **Effect:** Supersedes the earlier behavior that left an invoice `settled` after its only confirmation was withdrawn. Activates nothing.
+
+### D-179 — Financial visibility for the payer and for Admin, and invoice status terminology
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Financial read contract and owner visibility policy", 2026-12-25, §1 to §3)
+- **Decision:**
+  1. **Payer (Main).** The payer may see the current invoice status, the original amount, the current outstanding debt, the payment date, the confirmation date, the confirmation withdrawal date, the confirmation and withdrawal history, and a later valid reconfirmation. That an earlier confirmation was withdrawn is never concealed.
+  2. **Confidential from the payer.** The internal withdrawal reason, the operator's name and identity, internal administrative notes, internal correction evidence, and security and audit records. The separation is enforced at the API and serialization layers, not by frontend visibility. Confidential information is not disclosed through API responses, notifications, exports, logs or error messages. A generic localized explanation is given when a withdrawal changes the settlement status.
+  3. **Admin.** Authorized operators access correction details according to their explicitly approved permissions; no permission is granted implicitly. The original confirmation, the withdrawal record, the reason, the verified operator, the timestamp, the evidence references, the previous and resulting invoice status and the complete audit history are preserved. Withdrawal stays restricted to the Super Admin (D-168, D-175).
+  4. **Terminology.** `issued`: صادرشده / Issued. `debt_posted`: بدهی ثبت‌شده / Debt recorded. `settled`: تسویه‌شده / Settled. `voided`: ابطال‌شده / Voided. Payment confirmation withdrawn: تأیید پرداخت لغوشده / Payment confirmation withdrawn. No invoice lifecycle state is added for presentation. A confirmation withdrawal is not invoice voiding, a bank refund or contract cancellation.
+  5. The financial services stay the source of truth; the frontend computes no financial state.
+- **Explicitly unresolved (not settled here):** the Admin permission keys for reading invoices and correction details; the wording of the generic explanation; activation of menu item M07 (`main-menu.md`, D-138). The read contract itself is a proposal (`proposals/FEE-settlement-integration.md` part E) and no route is built.
+- **Affected documents:** `fees-invoices-payment.md` §7; `proposals/FEE-settlement-integration.md` part E; this Decision Log.
+- **Effect:** Fixes what the financial reads may expose. Builds and activates nothing.
+- **Confirmation 2026-12-25** (Product owner, explicit instruction "D-179 final clarification, financial terminology and integration governance", §3 and §4): D-179 remains Confirmed. Confirmed are the payer's visibility, the confidentiality of internal correction information, the authorized Admin visibility, the terminology above, and the financial services as the source of financial state. The technical read contract (`proposals/FEE-settlement-integration.md` part E) is not approved by this decision; its pending items are listed in §E.7. "Payment confirmation withdrawn" names a financial event, not an invoice state, and is not invoice voiding, a bank refund, an allocation reversal or a contract cancellation. Presentation to align: `admin/src/lib/market-admin-labels.ts` (owned by the UI work, Agent4).
+- **Additions 2026-12-25** (Product owner, explicit instruction "Final owner decisions on D-179, E-7 and E-8", §2 to §5): (a) the payer also sees the internal invoice number (D-180) and the opportunity title; for a record without a title the opportunity identifier is shown as a clearly labelled fallback and no title is invented. (b) `partially_paid` is kept only where a legitimate historical read-only representation requires it; it is no operational filter, action or capability. (c) The approved explanation shown when a withdrawal changed the settlement status. Persian: «تأیید قبلی پرداخت شما لغو شده و وضعیت صورتحساب براساس پرداخت‌های معتبر به‌روزرسانی شده است. برای پیگیری بیشتر با پشتیبانی سامانه تماس بگیرید.» English: "Your previous payment confirmation has been withdrawn. The invoice status has been updated based on valid payments. Please contact support for further assistance." It is shown only for an actual withdrawal, implies no refund, voiding or cancellation, and authorizes no external notification. (d) The payer's list does not include the confirmation identifier. Still open: final API routes and response schemas, Admin financial read permission keys, export permissions, the authorization architecture of the `contract-service` reads and commands, production activation.
+- **Directions 2026-12-25** (Product owner, explicit instruction "D-180 acceptance review and financial integration directive", §4 to §9): (a) the read architecture of the proposal (Main: `GET /api/v1/invoices` and `GET /api/v1/invoices/{invoiceId}`; Admin: existing Admin backend over internal financial-service reads) proceeds, subject to final contract validation under TASK 17; ownership comes from the canonical trading party and current authorized representation, never from caller-supplied identifiers; a party barred from new trading still reads its own obligations; unknown and unauthorized invoices answer alike; M07 stays inactive until the gates pass; (b) Admin access uses the existing role and permission management with three independent permissions (invoices and confirmations; correction details; held-competition information), no hard-coded holder, no automatic grant, and correction-detail access is never inferred from confirmation authority; the withdrawal command stays with the singleton Super Admin; (c) an Excel export is to be proposed, not built; (d) `contract-service` uses the canonical dual-token architecture with its own read and command audiences; a financial command with unknown outcome is never replayed automatically and gets authoritative reconciliation; (e) held-competition visibility proceeds read-only, with no release, override or forced finalization; escalation goes through the shared communications platform with configurable recipients, thresholds and channels, and nothing is sent before approval. Permission names, export, thresholds and texts remain proposals: `proposals/FEE-settlement-integration.md` parts I, J and K.
+- **Approvals 2026-12-25, release readiness** (Product owner, explicit instruction "Owner directive — PR #44 financial integration and release readiness", §1 to §5 and §7 to §9): (a) the three independent Admin read permissions are named `invoice:view`, `payment_correction:view` and `competition_hold:view`; they are approved as names only: registration in the existing catalogue is its owner's step and has not happened (2026-12-25); they are granted to nobody automatically, and change neither resource-level authorization, separation of duties nor the singleton Super Admin authority for withdrawing a payment confirmation. (b) The financial Excel export of FEE-settlement-integration.md part J is approved for implementation, not for activation: separate export permissions for ordinary invoices and for payment corrections, each enforced in the backend together with the matching read authorization; at most 10,000 rows per file; a mandatory date range; one running export per operator; bounded execution and no partial file; formula-injection protection; no public link, stored file or external preview; an audit record with operator, permission, filters, row count, file hash and time; no bank details, identity documents or evidence attachments; a D-132 review before an XLSX library is introduced. No permission is granted and nothing is activated on the live environment. (c) Held-competition escalation: default thresholds of 15 minutes, 2 hours and 24 hours, three failed retries reaching the first stage early, as configurable values of the existing Admin configuration platform; the Persian and English wording of part K is approved as draft template content; delivery only through the shared communications platform, with independent template publication approval, incident correlation, deduplication, recovery notifications and cancellation of obsolete unsent messages; no real recipient and no live notification. (d) The `contract-service` audiences are named `hamsu-contract-finance-read` and `hamsu-contract-command`; identity provisioning and the dual-token infrastructure belong to the identity owner; operator identity, session, permission, service identity, resource scope and audience are all enforced; an unknown command outcome is reconciled against authoritative records and a financial command is never replayed automatically. (e) `EVENT_DEDUP_TTL_SECONDS` gets no arbitrary value: a justified recommendation is submitted (part L of the proposal); financial correctness does not depend on the Redis marker alone; before any financial publisher is enabled, durable queues and bindings, publisher confirmations, handling of unroutable messages, outbox recovery and reconciliation between the two services are demonstrated, with real producer-to-consumer delivery tested in CI. (f) One shared consumer implementation; declarations are bounded in time and a shutdown is idempotent. (g) New and changed financial API and event contracts are documented under TASK 17 with their real activation status. (h) PR #44 stays a draft until the independent review covers every change, the configuration deployment is live and accepted, the financial deployment blockers are resolved, the exact head passes CI and dependency-security, migration prerequisites and rollback are verified, the applicable independent acceptance checks are complete and the owner authorizes the merge. Tiered, partial payments, refunds and non-IRR processing stay disabled. A denied tool permission is not passed to another agent. **Status:** recorded; implementation state in FEE-settlement-integration.md parts I to N.
+
+### D-180 — Internal invoice number
+
+- **Date:** 2026-12-25
+- **Status:** Confirmed. Design approved 2026-12-25 and implemented on PR #44 (`V10__invoice_number.sql`, issuance in `closure.ts`); not merged, not deployed, applied to no live database.
+- **Approver:** Product owner (explicit instruction "Final owner decisions on D-179, E-7 and E-8", 2026-12-25, §6 to §13)
+- **Decision:**
+  1. Every invoice has a unique, immutable, human-readable internal number of the form `INV-1405-000001`: the fixed prefix `INV`, the Solar Hijri issuance year, and an annual sequential number that restarts at 1 each Solar Hijri year.
+  2. The year is taken from the authoritative server-side issuance timestamp in `Asia/Tehran`; never from browser time, a client-supplied date, a payment date or a settlement date.
+  3. One platform-wide sequence per year. No separate counters per organization, person, trading party, opportunity, competition, allocation, role or fee model. The full number is unique in Hamsu.
+  4. `competition-service`, which owns the invoice, owns the numbering, with database-backed atomic allocation and database uniqueness. No `MAX + 1`, no in-memory counter, no numbering microservice. Six digits are a minimum width; the number grows beyond 999999 without truncation or wraparound. Gapless numbering is not required.
+  5. A committed number never changes and is never reassigned, through confirmation, withdrawal, debt restoration, reconfirmation, settlement, voiding, configuration changes and recovery. A retry of an existing issuance returns the existing invoice and number.
+  6. The UUID remains the technical identifier. The number is not an authorization credential: knowing it grants no access, and no public lookup exists. It is searchable by authorized users once the read contract is approved.
+  7. It is an internal Hamsu reference, not an official tax invoice identifier and no evidence of statutory tax compliance.
+- **Explicitly unresolved (not settled here):** the numbering of invoices issued before this decision (options in `proposals/FEE-settlement-integration.md` §H.5; no backfill or renumbering is authorized); the final migration and implementation (design to be submitted before invoice issuance is modified or V10 is added); search behaviour and permission keys of the read contract.
+- **Affected documents:** `proposals/FEE-settlement-integration.md` parts E and H; `fees-invoices-payment.md` §7; this Decision Log.
+- **Effect:** Fixes the requirement. Changes no code, schema or data.
+- **Design approval 2026-12-25** (Product owner, explicit instruction "D-180 design approval and implementation authorization", §1 to §5): (a) one atomic PostgreSQL counter row per Solar Hijri year, taken in the transaction that creates the invoice; `BIGINT`; six digits minimum; gaps allowed; no calendar dependency added; (b) one trusted server-side reading is both `issued_at` and the source of the year; the runtime's calendar and time zone are verified, and issuance fails closed when they cannot be; (c) the nullable migration is **not** approved: V10 locks the invoice table, stops with a diagnostic when any row exists or the count cannot be established, numbers nothing existing, and on an empty table adds the fields as `NOT NULL` with database uniqueness, immutability and a counter that cannot be lowered, reset or deleted; (d) if invoices are found, the preferred direction is numbering before new issuance in `issued_at` order per original year, which still needs separate approval on the actual data; (e) the count at the deployment gate is taken under the infrastructure owner's authorization; no live migration, backfill or server session is authorized. Detail and acceptance matrix: `proposals/FEE-settlement-integration.md` part H.
+- **Development acceptance 2026-12-25** (Product owner, explicit instruction "D-180 acceptance review and financial integration directive", §1 to §3, §10): the design is accepted for continued development; this is not operational activation. A runtime service must not connect to PostgreSQL as a superuser; the platform-wide database authorization architecture (least-privilege runtime roles, separate migration identities) belongs to the infrastructure owner and no competing mechanism is created. The numbering rules must hold for the restricted runtime role and are tested under such a role; a number must be provably allocated by issuance (the "number ≤ counter" rule was not sufficient and is replaced: the counter moves by one and each step must end as an invoice by commit), without unsafe `SECURITY DEFINER` functions. The invoice count is taken read-only by the infrastructure owner inside the controlled deployment gate; with any invoice present V10 stops, every record is kept, a historical-numbering assessment is produced and approval is asked before any backfill; no invoice is ever deleted to satisfy the gate. The integrated sequence V6, V7/V8, V9/V10 is tested from an isolated representation of the deployed baseline, and the service image's calendar is validated before deployment.
+- **Database security 2026-12-25** (Product owner, explicit instruction "Owner directive — PR #44 financial integration and release readiness", §6): runtime and migration privileges are separated for both financial services under the platform role architecture of the infrastructure owner; restricted-role tests cover payment confirmation, withdrawal, tier determination, reconciliation and the authorized historical import; writing `volume_ledger_milestone` needs an authorization of its own that the ordinary runtime role does not hold, so that role cannot make the Tiered tariff determinable; numbering immutability, atomic issuance, append-only corrections and the fail-closed migration stay; the Solar Hijri year check at Nowruz is reviewed and its database-level limit documented (FEE-settlement-integration.md part M). **Status:** recorded; the platform grant file is not yet available, the CI fixture stands in for it.
 
 ### D-161 — Verifiable operator identity in Admin command APIs
 
@@ -2984,7 +3096,11 @@ This section records explicit product-owner decisions that amend documentation a
 - **Undertaking versions:** the remainder inherits the parent's bound versions (D-202, TD-013).
 - **Open:** which fee conditions a remainder carries after a tariff change (item 3 here against D-155 item 5); a remainder that cannot satisfy the inherited quantity rules; a remainder that would end after the delivery start.
 - **Amendment (2026-12-26, OD-033):** the three remaining remainder cases are decided by D-224 to D-226.
+- **Amendment (2026-12-26, OD-043):** the automatic remainder is calculated from actual allocations and validated against the quantity step, without rounding (D-235).
+- **Amendment (2026-12-26, OD-044 Part 3):** publication of the remainder stays automatic within the schedule and exception scope approved with the parent (D-236 items 22 to 30).
 - **Affected documents:** `competition-rules.md` §13.5, §14.4; `state-machines.md` §4.11A, §6.6; this Decision Log.
+- **Amendment (2026-12-26, OD-044):** an automatic remainder competition is subject to the operating window (D-236 item 9); what happens to one that does not fit the approved scope is open.
+- **Amendment (2026-12-26, OD-048 Part 2):** reserve and remainder processing allocate whole offers only (D-245); the removed minimum-total and full-completion conditions of a remainder stand.
 - **Effect:** Amends D-009; closes the remainder question of D-198. Implementation and release are separate.
 
 ### D-204 — Platform Maintenance Mode
@@ -3004,6 +3120,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** a published opportunity whose start time falls inside maintenance. Until decided, the feature is not activated with such an opportunity pending.
 - **Amendment (2026-12-26, owner approval of OD-034):** a start time that falls inside maintenance is decided by D-227; two cases it does not state are open there.
 - **Affected documents:** `admin-panel.md`; `state-machines.md` §4.5; `competition-rules.md`; `operations-runbooks.md`; API documentation; this Decision Log.
+- **Amendment (2026-12-26, OD-044):** planned Maintenance occurs outside the permitted competition operating hours (D-236). Under D-236 item 39 it is planned around all previously approved competition schedules, including exceptions and approved remainders.
+- **Amendment (2026-12-26, OD-044 Part 5):** planned disruptive Maintenance has an expected start and end set by the Super Admin and is blocked while it conflicts with competitions, reservations or commercial deadlines (D-236 items 40 to 48). This replaces the earlier open choice of window in item 6 for such Maintenance.
 - **Effect:** Approves Maintenance Mode. Invoice issuance control (OD-015 part 2) stays open. Activates no trading or financial operation.
 
 ### D-205 — Independent invoice issuance control
@@ -3274,7 +3392,9 @@ This section records explicit product-owner decisions that amend documentation a
   4. Existing contracts and allocations are preserved. The organizer is not penalized solely for the non-publication.
   5. The D-203 exceptions for the minimum-total allocation and full-completion requirements stand.
 - **Open:** a remaining quantity off the inherited quantity grid while smaller valid offers are possible is not published today (as implemented); whether that stays is the owner's decision.
+- **Amendment (2026-12-26, OD-043):** the open case of a remaining quantity off the quantity grid is decided by D-235.
 - **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `state-machines.md`; `audit-log.md`; `notifications.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-048 Part 2):** minimum offer quantity and minimum allocation per winner are one value; a remainder that no whole offer fits is handled as before (D-245).
 - **Effect:** Approves policy. Implements and activates nothing.
 
 ### D-225 — Fee conditions of an automatic remainder
@@ -3316,9 +3436,11 @@ This section records explicit product-owner decisions that amend documentation a
   3. Organizers and affected users are told the reason; organizers may publish new independent opportunities.
   4. Start times, end times and durations are never changed automatically; ongoing competitions are not abruptly terminated.
   5. Cancellation reasons and Super Admin actions are audited.
-- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. The unreadable-state case is decided by D-232.
+- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. The unreadable-state case is decided by D-232. (The premise "no scheduled end" is replaced by D-236 item 40 once implemented.)
 - **Open:** an automatic remainder that would be created, or would start, during maintenance (item 2 with D-009 and D-203): whether it is published, waits or is cancelled, and whether the extension is consumed. No rule is to be assumed. The unreadable state and the publication quota are decided by D-232.
 - **Affected documents:** `admin-panel.md`; `state-machines.md`; `competition-rules.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-044):** planned Maintenance is scheduled outside the permitted competition operating hours (D-236); the rules here are unchanged. Under D-236 item 39 it is planned around all previously approved competition schedules, including exceptions and approved remainders.
+- **Amendment (2026-12-26, OD-044 Part 5):** for planned disruptive Maintenance conflicts are prevented in advance (D-236 items 40 to 46); the cancellation rule of item 2 remains for a start that still falls inside Maintenance. TD-023 is amended: planned Maintenance now has an expected end.
 - **Effect:** Approves policy. Implements and activates nothing.
 
 ### D-229 — Commercial activity during passport expiry or identity revocation
@@ -3338,8 +3460,11 @@ This section records explicit product-owner decisions that amend documentation a
 | Existing contracts | Remain valid | Not automatically invalidated; legal review where required |
 
   Passport expiry takes effect at the end of the expiry date, Tehran time. The same policy applies to authorized signing representatives of foreign companies. Restrictions are enforced in the backend, affected users are notified, historical offers, activities and records are preserved and all status changes are audited.
-- **Open:** whether the ordinary consequence of a missed deadline applies while a pending signature is blocked; what happens to a held opportunity when its start time arrives or its competition is already running. No rule is to be assumed.
+- **Amendment (2026-12-26, OD-045 Part 1):** the signature deadline under expiry or revocation is decided by D-237.
+- **Amendment (2026-12-26, OD-045 Part 2):** a published opportunity and an active competition of an organizer whose identity verification is revoked are decided by D-238.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `kyc-eligibility.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-047 Part 1):** contract signing and the signature deadline of a restricted organizer are decided by D-240.
+- **Amendment (2026-12-26, OD-047 Part 3):** during an identity freeze, affected deadlines of unrestricted participants are paused (D-242).
 - **Effect:** Approves policy. Nothing is implemented or activated.
 
 ### D-230 — Identity and opportunity notification policy
@@ -3381,6 +3506,7 @@ This section records explicit product-owner decisions that amend documentation a
   3. The daily publication quota is restored for opportunities cancelled due to maintenance or verified platform failures, once per opportunity, with no carryover to later days.
   4. Rules for organizer-caused cancellations are unchanged.
 - **Affected documents:** `state-machines.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-047 Part 2):** confirmed platform or administrative verification errors are added as a ground for restoring the publication quota; the once-only rule and no carryover stand (D-241).
 - **Effect:** Approves policy. Implements nothing.
 
 ### D-234 — Unique catalog products
@@ -3397,3 +3523,333 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-024 (MasterAgent, as delegated):** a product is identified by category, grade, standard reference and name (a match in either language), compared after normalizing Unicode form, Arabic and Persian letter variants, digits, spaces and case. Inactive products count. The rule applies to creation and change.
 - **Affected documents:** `admin-panel.md`; `data-models.md`; API documentation; this Decision Log.
 - **Effect:** Approves policy. The current catalog allows duplicates until implemented.
+
+### D-235 — Unified quantity step policy
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-043)
+- **Approver:** Product owner (explicit instruction "OD-043 — Unified Quantity Step Policy")
+- **Decision:**
+  1. Total opportunity quantity, minimum offer quantity, minimum allocation per winner, offer quantities and final allocations must be exact multiples of the quantity step.
+  2. Partial allocations and reserve-winner allocations comply with the same rule.
+  3. Remaining quantities are calculated from actual allocations.
+  4. Quantities are never rounded automatically.
+  5. Validation is enforced in both frontend and backend, including automatic remainder publication.
+  6. Existing contracts and historical allocations are preserved without retroactive modification.
+  7. Incompatible existing opportunities are identified and reported for resolution; their quantities are not silently modified.
+- **Open:** none; allocation below the minimum offer quantity is closed by D-245 and existing opportunities by D-246.
+- **Affected documents:** `competition-rules.md` §5.5A; `opportunity-publishing.md`; `glossary.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-048 Part 1):** the minimum total allocation and the participant minimum acceptable quantity are multiples of the step (D-244).
+- **Amendment (2026-12-26, OD-048 Part 2):** partial allocation of an offer is prohibited; final allocations equal offered quantities (D-245).
+- **Amendment (2026-12-26, OD-048 Part 3):** how incompatible existing opportunities proceed is decided by D-246.
+- **Effect:** Reconciles D-008, D-012, D-013, D-203 and D-224. Because the minimum offer quantity is itself a multiple of the step, the D-012 grid yields only multiples of the step. Approves policy; implementation is tracked separately and current behaviour is unchanged until it is released.
+
+### D-236 — Competition operating hours: confirmed requirements
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed in part (OD-044); the remaining questions stay open
+- **Approver:** Product owner (explicit instruction "OD-044 — Competition Operating Hours and Maintenance")
+- **Decision:**
+  1. The permitted daily competition operating hours are configurable by the Super Admin through the Admin Panel, without code changes or redeployment.
+  2. All competition scheduling and operating-hour validations use the `Asia/Tehran` time zone. Timestamps remain stored in UTC.
+  3. Planned Maintenance occurs outside the permitted competition operating hours.
+- **Decision, operating window (OD-044 Part 1, 2026-12-26):**
+  4. The entire competition, from start to end, fits within the permitted operating window of a single `Asia/Tehran` calendar day.
+  5. Competitions do not extend into the following day.
+  6. The maximum competition duration respects both the existing duration limits and the configured daily operating window.
+  7. Start and end times are validated when the opportunity is created.
+  8. Clear validation errors are shown for an invalid schedule.
+  9. The same rules apply to auctions, tenders and automatic remainder competitions.
+  10. They are enforced in both frontend and backend. The window restricts competition execution, not necessarily other platform activities.
+- **Decision, competition calendar (OD-044 Part 2, 2026-12-26):**
+  11. Competition operating hours are set independently for each day of the week.
+  12. Competitions can be disabled on individual weekdays.
+  13. Official holidays and custom closure dates are configurable using the Persian calendar.
+  14. Exceptional operating hours are configurable for specific dates.
+  15. Only the Super Admin has authority to configure them.
+  16. Configuration changes need no code change or redeployment.
+  17. All configuration changes are recorded in the Audit Log.
+  18. Competition closures do not disable unrelated platform activities.
+- **Revision, operating hours exception (OD-044, 2026-12-26):**
+  19. The configured competition operating hours are the default scheduling rule, not an absolute prohibition. Items 4 to 10 are read with this item.
+  20. An authorized Admin opportunity approver or the Super Admin may explicitly approve, through the Admin Panel, a competition outside the configured operating hours.
+  21. Before that approval the Admin Panel clearly displays the requested competition schedule and its deviation from the configured operating window.
+- **Decision, remainder scheduling approval (OD-044 Part 3, 2026-12-26):**
+  22. Approval of an opportunity accounts for both the original competition and its potential automatic remainder competition.
+  23. When Automatic Extension is enabled, the Admin Panel displays the projected start and end of the remainder competition, including any deviation from the configured operating hours.
+  24. The authorized approver's initial approval covers both schedules and their applicable operating-hour exceptions.
+  25. A remainder competition within the initially approved schedule and exception scope needs no additional administrative approval.
+  26. An approved remainder schedule is not moved into standard operating hours merely because it falls outside them. Maintenance, delivery schedule and other approved business constraints are preserved.
+- **Final approval of Part 3 (OD-044, 2026-12-26):**
+  27. The initial administrative approval covers both competition schedules, including explicitly approved operating-hour exceptions, and both projected schedules and their deviations are displayed (confirms items 22 to 25).
+  28. The approved schedules are preserved: no automatic rescheduling and no additional approval for the remainder competition.
+  29. Existing Maintenance, delivery schedule and other business constraints remain enforceable.
+  30. The approval and the exception scope are recorded in the Audit Log.
+- **Decision, changes of the operating hours (OD-044 Part 4, 2026-12-26):**
+  31. New operating hours apply to drafts, pending approvals and new opportunities.
+  32. Approved but unpublished opportunities are revalidated when their schedules conflict with the new configuration.
+  33. Published opportunities, active competitions and previously approved automatic remainder schedules are preserved.
+  34. Affected opportunities are shown to the Super Admin before a configuration change is saved.
+  35. A change of operating hours never automatically cancels, stops or reschedules a published opportunity.
+  36. Authorized scheduling exceptions are preserved; a changed schedule of an unpublished opportunity requires renewed approval.
+  37. Configuration versions and opportunity-specific exception records are retained.
+  38. Previous and new settings, effective dates and operator identity are audited.
+  39. Maintenance is planned around all previously approved competition schedules, including exceptions.
+- **Decision, Maintenance and commercial deadlines (OD-044 Part 5, 2026-12-26):**
+  40. Planned disruptive Maintenance does not overlap active or scheduled competitions, approved scheduling exceptions, automatic remainder competitions, active reservations, or allocation acceptance, reserve response or contract signature deadlines.
+  41. The Super Admin specifies the expected Maintenance start and end times.
+  42. All affected activities, deadlines and scheduling conflicts are displayed in the Admin Panel.
+  43. Planned disruptive Maintenance is blocked when conflicts exist.
+  44. The earliest conflict-free Maintenance window is suggested.
+  45. Conflicts are revalidated immediately before activation.
+  46. Commercial deadlines are never shortened or extended automatically.
+  47. All checks, conflicts and actions are recorded in the Audit Log.
+  48. Emergency Maintenance remains subject to a separate owner-approved policy.
+- **Open:** the default operating hours and weekday availability (not confirmed; none is to be assumed) and what applies while none is configured; what happens when the approved remainder schedule can no longer be met because allocation closes too late (D-158) or an enforceable constraint forbids it; the remaining exception controls (including whether an exception covers running past midnight, closed weekdays, holidays or closure dates, whether a reason is required, and who may see or repeat it); how a schedule outside the hours reaches the approver when items 7 and 8 validate at creation; whether items 31 to 38 also govern changes of holidays, closure dates and closed weekdays; how item 15 relates to the independent approval of governed configuration; which setting wins when two meet on one date; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
+- **Technical note (MasterAgent):** an approved remainder schedule has no record until the remainder is created, so the lists of items 34 and 39 and the Maintenance preview take it from the parent opportunity.
+- **Affected documents:** `competition-rules.md` §4.5, §7; `opportunity-publishing.md`; `state-machines.md` §4.5, §4.11A; `admin-panel.md`; this Decision Log.
+- **Effect:** Approves requirements. Implements and activates nothing.
+
+### D-237 — Signature deadline under identity restrictions
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-045, Part 1)
+- **Approver:** Product owner (explicit instruction "OD-045 — Part 1: Signature Deadline Under Identity Restrictions")
+- **Decision:**
+  1. Passport expiry: contract signing is blocked until the renewed passport is verified; the original signature deadline is preserved without extension; if it expires, the allocation is released and the existing reserve replacement process starts; no penalty or negative behavioral count applies for passport expiry.
+  2. Identity verification revocation: contract signing is blocked and authorized review and re-verification are required; the original deadline is not automatically extended; the allocation is held until legal review determines its disposition; reserve replacement and any penalties apply only according to the authorized review outcome and existing approved policies.
+  3. Existing contracts are preserved without automatic invalidation. Affected parties are notified and all actions are recorded in the Audit Log.
+- **Amendment (2026-12-26):** OD-045 Part 2 is decided by D-238.
+- **Amendment (2026-12-26, OD-047 Part 1):** the missed deadline of a restricted organizer is decided by D-240.
+- **Affected documents:** `competition-rules.md` §14; `state-machines.md`; `kyc-eligibility.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-047 Part 3):** the deadlines of the restricted signer are unchanged; D-242 pauses only those of unrestricted participants.
+- **Amendment (2026-12-26, OD-049):** where the organizer is under identity review, D-248 is an exception to item 1: the allocation is preserved although the winner’s deadline has expired.
+- **Effect:** Reconciles D-229. Approves policy. Implements and activates nothing.
+
+### D-238 — Organizer identity verification revocation
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-045, Part 2)
+- **Approver:** Product owner (explicit instruction "OD-045 — Part 2: Organizer Identity Verification Revocation")
+- **Decision:**
+  1. Published opportunities are suspended immediately on revocation of the organizer's identity verification.
+  2. If the restriction remains at the scheduled start, the opportunity is cancelled without rescheduling. If authorized clearance occurs before the scheduled start, it proceeds under its original schedule.
+  3. Active competitions are frozen immediately: no new offers, amendments, automatic bidding, winner selection or allocation finalization.
+  4. Existing offers, rankings, quantities, prices and historical records are preserved.
+  5. Final disposition requires authorized administrative review. A frozen competition is never resumed automatically.
+  6. Offer prices, quantities, scores and rankings are not modified at discretion.
+  7. Existing valid contracts are preserved without automatic cancellation.
+  8. Participants are not penalized for disruption caused by the organizer's identity restriction.
+  9. Affected users are notified; all actions and reasons are recorded in the Audit Log.
+- **Scope:** identity verification revocation, not ordinary passport expiry.
+- **Open:** nothing further on review and resumption (decided by D-243). No rule is to be assumed.
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `admin-panel.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-047 Part 1):** unsigned contracts of a restricted organizer are decided by D-240; the other open points here stay.
+- **Amendment (2026-12-26, OD-047 Part 2):** the publication quota and organizer consequences of a cancellation are decided by D-241.
+- **Amendment (2026-12-26, OD-047 Part 3):** deadlines during the freeze are decided by D-242; the competition end is not extended.
+- **Amendment (2026-12-26, OD-047 Part 4):** resumption and final disposition of a frozen competition are decided by D-243.
+- **Effect:** Reconciles D-229. Approves policy. Nothing is implemented or activated.
+
+### D-239 — Identity verification states: Verified, Expired, Revoked
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Identity Verification Validity — Owner Clarification")
+- **Decision:**
+  1. **Verified:** valid identity verification.
+  2. **Expired:** the verification becomes invalid automatically upon passport expiry. Validity is restored only after authorized verification of the renewed passport.
+  3. **Revoked:** the verification is invalidated by an authorized administrative decision based on documented invalid evidence, identity fraud or erroneous verification. Validity is restored only after authorized review and re-verification.
+  4. Expired and Revoked are both invalid verification, with distinct triggers, recovery procedures and commercial consequences.
+  5. The approved expiry and revocation rules of D-221, D-222, D-229, D-237 and D-238 are preserved. Ordinary passport expiry is not treated as fraud and does not apply revocation consequences.
+- **Open:** how a verification that is both revoked and past its passport expiry is restored and shown; no rule is to be assumed.
+- **Technical determination TD-026 (MasterAgent):** the state of the verification (Verified, Expired, Revoked) and its cause are kept apart from the state of a new evidence request (`submitted`, `under_review`) until a renewal or re-verification is approved, so that the cause and its consequences are not lost. Verified corresponds to `approved`; Revoked is distinct from `rejected`. A notice for erroneous verification does not suggest fraud.
+- **Affected documents:** `kyc-eligibility.md`; `data-models.md`; `admin-panel.md`; this Decision Log.
+- **Effect:** Names the states of the existing policies and adds erroneous verification as a stated ground of revocation. Nothing is implemented or activated.
+
+### D-240 — Organizer identity invalidity during contract signing
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-047, Part 1)
+- **Approver:** Product owner (explicit instruction "OD-047 — Part 1: Organizer Identity Invalidity During Contract Signing")
+- **Decision:**
+  1. Contract signing by the organizer is blocked upon passport expiry or identity verification revocation.
+  2. Original signature deadlines are preserved without automatic extension.
+  3. When a deadline expires, the unsigned contract is referred to authorized administrative review for passport expiry, or to legal review for identity revocation.
+  4. Unsigned contracts are not cancelled automatically.
+  5. No organizer penalty applies solely for passport expiry. Consequences of revocation depend on the authorized review outcome.
+  6. Winning participants are not penalized for the organizer's identity restriction.
+  7. Existing valid contracts are preserved without automatic invalidation.
+  8. Affected parties are notified and all actions are recorded in the Audit Log.
+- **Open:** what a review may decide about the unsigned contract; what applies when the restriction is lifted before the organizer deadline but too late to sign in time; how a remainder waiting for this review relates to its approved schedule (D-236). The winner’s position and the organizer deadline are decided by D-247 to D-250.
+- **Affected documents:** `competition-rules.md` §14; `state-machines.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-047 Part 2):** quota and organizer consequences are decided by D-241.
+- **Amendment (2026-12-26, OD-049):** the organizer deadline it refers to is the one of D-250; the winner’s commitment, deadline and pause are decided by D-247 to D-249.
+- **Effect:** Reconciles D-229, D-237 and D-238. Approves policy. Nothing is implemented or activated.
+
+### D-241 — Publication quota and organizer consequences
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-047, Part 2)
+- **Approver:** Product owner (explicit instruction "OD-047 — Part 2: Publication Quota and Organizer Consequences")
+- **Decision:**
+  1. The publication quota is restored for verified platform failures, Maintenance-related cancellations and confirmed platform or administrative verification errors.
+  2. It is not restored for ordinary passport expiry or for revocation caused by fraudulent or invalid identity evidence.
+  3. No automatic organizer penalty applies solely because of identity revocation or passport expiry. Revocation-related consequences are determined through authorized review and existing approved policies.
+  4. Affected participants are not penalized.
+  5. Quota restoration does not remove identity restrictions.
+  6. Cancellation causes, review outcomes, penalties and quota restoration are recorded in the Audit Log.
+  7. Quota is restored only once per eligible opportunity. The restoration rules of D-232 are preserved, including no carryover to later days.
+- **Open:** which day's quota is restored when a cancellation or a confirmed error falls on a later day than the publication, given that D-232 allows no carryover. No rule is to be assumed.
+- **Affected documents:** `opportunity-publishing.md`; `audit-log.md`; this Decision Log.
+- **Effect:** Reconciles D-232, D-238 and D-240. Approves policy. Nothing is implemented or activated.
+
+### D-242 — Deadline preservation during a competition freeze
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-047, Part 3)
+- **Approver:** Product owner (explicit instruction "OD-047 — Part 3: Deadline Preservation During Competition Freeze")
+- **Decision:**
+  1. The original competition end time is preserved without extension.
+  2. New offers, offer amendments and automatic bidding are blocked during the freeze.
+  3. Affected allocation acceptance, reserve response and contract signature deadlines of unrestricted participants are paused.
+  4. The exact remaining time is recorded when each affected deadline is paused.
+  5. After authorized clearance, eligible deadlines resume with their preserved remaining time.
+  6. Unrelated activities and deadlines are not paused.
+  7. Participants are not penalized for the organizer's identity restriction.
+  8. Preserved deadlines cannot be modified at administrative discretion.
+  9. Affected users are notified; freeze, clearance and deadline calculations are audited.
+- **Scope:** an explicit exception for affected commercial deadlines, not an extension of the competition. It is the only exception to D-236 item 46, which concerns Maintenance.
+- **Technical note (MasterAgent):** a notice to participants states that the platform has paused the competition and names neither the organizer nor the identity problem before disclosure (D-017).
+- **Open:** what happens to a paused deadline when no clearance follows (cancellation or a final review outcome); whether the fee payment deadline of a participant who has signed is paused (D-033). No rule is to be assumed.
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-047 Part 4):** if the original end passes, the frozen competition is cancelled without winners (D-243).
+- **Amendment (2026-12-26, OD-049):** winner signature deadlines are also paused when the organizer is restricted during signing with no competition frozen (D-249).
+- **Effect:** Reconciles D-025, D-229, D-237 and D-238. Approves policy. Nothing is implemented or activated.
+
+### D-243 — Resumption and disposition of a frozen competition
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-047, Part 4)
+- **Approver:** Product owner (explicit instruction "OD-047 — Part 4 and Documentation Reconciliation")
+- **Decision:**
+  1. A frozen competition resumes only after valid identity clearance and explicit authorized approval, before its original end time.
+  2. It is never resumed or extended automatically.
+  3. If the original end time has passed, the frozen competition is cancelled without selecting winners.
+  4. Results are not finalized using offers preserved at the freeze.
+  5. Offer prices, quantities and rankings are never changed at discretion.
+  6. Affected participants are not penalized.
+  7. Organizer consequences and quota restoration follow D-241.
+  8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
+- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed. Also open: whether item 4 concerns only the cancelled case, because after an approved resumption the offers made before the freeze would normally stay in the ranking (D-238 item 4).
+- **Affected documents:** `competition-rules.md`; `state-machines.md`; `admin-panel.md`; `rbac.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Effect:** Completes OD-047 as approved; reconciles D-025, D-238 and D-242. Approves policy. Nothing is implemented or activated.
+
+### D-244 — Quantity threshold alignment
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-048, Part 1)
+- **Approver:** Product owner (explicit instruction "OD-048 — Part 1: Quantity Threshold Alignment")
+- **Decision:**
+  1. The minimum total allocation and the minimum acceptable quantity are exact multiples of the configured quantity step.
+  2. Invalid quantities are rejected without automatic rounding, with clear validation errors.
+  3. The frontend and the backend both enforce the rule.
+  4. Historical records and existing contracts are preserved.
+- **Open:** none; the partial allocation is decided by D-245 and existing opportunities by D-246.
+- **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `data-models.md`; `agent-coordination.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-048 Part 2):** the separate participant minimum acceptable quantity is obsolete for new terms; the rule for the minimum total allocation stands (D-245).
+- **Effect:** Completes D-235 for these two quantities. Nothing is implemented or activated.
+
+### D-245 — Mandatory full-offer allocation
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-048, Part 2, Option 2)
+- **Approver:** Product owner (explicit instruction "OD-048 — Part 2: Mandatory Full-Offer Allocation")
+- **Decision:**
+  1. Opportunity divisibility means allowing multiple winners, not dividing an individual participant's offered quantity.
+  2. Every winning offer is allocated its exact offered quantity. Partial allocation of an individual offer is prohibited.
+  3. When the remaining quantity cannot satisfy an offer in full, that offer is skipped and the next eligible offer is evaluated under the approved ranking rules.
+  4. Minimum allocation quantity means the minimum permitted offer quantity.
+  5. All-or-Nothing is mandatory for every offer. The separate participant Minimum Acceptable Quantity and the optional All-or-Nothing control are obsolete.
+  6. The same full-offer rule applies to reserve allocation.
+  7. Existing ranking, pricing, quantity-step and opportunity-level allocation requirements are preserved.
+  8. Historical allocations and existing contracts are not modified.
+- **Open:** see D-246.
+- **Technical determination TD-027 (MasterAgent):** the full-offer rule is selected by the rule version bound to a competition (`competition.rule_version`), not by date or by whether offers exist; competitions bound to an earlier version keep their behaviour. The new version is not published while an opportunity published under an earlier version has not started, or a competition of an earlier version can still produce an automatic remainder, because both would take the new version (D-069; D-246 item 3); the compatibility assessment lists them and the check is repeated immediately before publication. The registry accepts only known versions and the services refuse an unknown one; the new version is published only after the services that know it are deployed and the accepted rule text describes the whole-offer rule.
+- **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `data-models.md`; `glossary.md`; `prd-mvp.md`; `agent-coordination.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-048 Part 3):** the points listed as open here are decided by D-246 and TD-028, except those D-246 keeps open.
+- **Effect:** Supersedes the partial-allocation parts of D-008, D-012, D-013, D-203, D-224, D-235 and D-244 as stated in their amendments. Nothing is implemented or activated.
+
+### D-246 — Existing opportunity compatibility
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-048, Part 3)
+- **Approver:** Product owner (explicit instruction "OD-048 — Part 3: Existing Opportunity Compatibility")
+- **Decision:**
+  1. Organizers correct incompatible drafts and pending submissions before approval.
+  2. Approved but unpublished opportunities are revalidated, and approval is renewed where necessary.
+  3. Incompatible published and active opportunities are identified and reported; their rules are not changed automatically.
+  4. Completed competitions, historical offers, allocations and valid contracts are preserved.
+  5. Incompatible test data is corrected only with explicit authorization.
+  6. All active opportunity incompatibilities are resolved before production activation.
+  7. One unified quantity-step and full-offer allocation algorithm applies to all new opportunities.
+- **Technical determination TD-028 (MasterAgent):** a draft or pending submission with different minimum offer and minimum allocation values is incompatible and is corrected under item 1 (D-245 item 4). Reserve order keeps the existing ranking behaviour, including offers skipped in the first allocation (D-245 item 7). Leftover quantity and missed opportunity-level conditions follow from whole-offer allocation and the preserved conditions.
+- **Open:** how an active incompatibility is resolved before activation where it cannot simply run to completion (needed only if the assessment finds such a case). The activation condition of TD-027 means that no remainder of an earlier-version competition is created under the new version. No rule is to be assumed.
+- **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Completes OD-048. Changes no data and activates nothing.
+
+### D-247 — Winner commitment during organizer identity review
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-049, Part 1)
+- **Approver:** Product owner (explicit instruction "OD-049 — Part 1: Winner commitment during organizer identity review")
+- **Decision:**
+  1. The winner remains bound while the unsigned contract is under administrative or legal review because of the organizer’s identity restriction.
+  2. The allocation is preserved during the review.
+  3. The winner may request release from the commitment; upon authorized approval the winner is released without penalty.
+  4. The request, decision, reason and outcome are recorded in the audit history.
+  5. Existing valid signed contracts are preserved.
+- **Open:** which permission approves a release (no new permission or grant is approved); whether a reserve is invited after an approved release; what applies to the response (confirmation) deadline when the organizer becomes restricted after the competition closes and before the winner confirms; how a preserved allocation with no end date affects planned Maintenance (D-236 item 40). No rule is to be assumed.
+- **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-248 — Winner signature deadline during organizer identity review
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-049, Part 2)
+- **Approver:** Product owner (explicit instruction "OD-049 — Part 2: Winner signature deadline during organizer identity review")
+- **Decision:**
+  1. The winner’s allocation is preserved if their signature deadline expires during the organizer’s identity review.
+  2. The allocation is not released automatically and reserve participants are not activated.
+  3. The winner is not penalized.
+  4. The subsequent action follows the authorized review outcome and approved business rules.
+- **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-249 — Pausing winner signature deadlines
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-049, Part 3)
+- **Approver:** Product owner (explicit instruction "OD-049 — Part 3: Pausing winner signature deadlines")
+- **Decision:**
+  1. Affected winner signature deadlines are paused when the organizer becomes identity-restricted during the signing stage, even when no competition is frozen.
+  2. The exact remaining time is preserved; a deadline is never reset to its original duration.
+  3. The countdown resumes only after valid identity clearance and authorized continuation.
+  4. Affected winners are notified of pause and resumption, and every deadline transition is audited.
+  5. Unrelated contracts and opportunities are unaffected.
+- **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a winner whose own passport has expired: its deadline is not paused under D-242, and D-248 then preserves the allocation as an exception to D-237 item 1). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ. A winner who confirms while the organizer is already restricted starts with a paused deadline of full duration. Pause and release notices name neither the organizer nor the identity problem before disclosure (D-017).
+- **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-250 — Organizer signature deadline
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-049, Part 4)
+- **Approver:** Product owner (explicit instruction "OD-049 — Part 4: Organizer signature deadline")
+- **Decision:**
+  1. The organizer and the winner have identical initial contract signature deadlines.
+  2. Both deadlines start simultaneously for the same contract.
+  3. The existing configurable signature duration is used.
+  4. Previously approved identity restriction and deadline pause rules apply where applicable.
+- **Open:** what follows when an organizer with no identity restriction misses the deadline, and whether contracts already in the signing stage at activation receive an organizer deadline. No rule is to be assumed.
+- **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.

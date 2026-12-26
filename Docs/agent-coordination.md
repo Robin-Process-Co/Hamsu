@@ -74,3 +74,20 @@ Signed-in behaviour is NOT TESTED in every release. No transaction, payment, sen
 ## 8. Requests, decisions and evidence
 
 Request status is kept in the sessions. Open owner decisions are only in `OWNER-DECISIONS.md` (private, never committed). Released revision: `deploy-vps` runs. CI: checks of the exact SHA.
+
+## 9. Approved policies awaiting implementation or verification (2026-12-26)
+
+Decisions stay in the Decision Log. This table tracks work only; "not verified" is not "not implemented". The owner's activation rules are unchanged.
+
+| Decisions | Implementation | Acceptance criteria | Verification | Status |
+|---|---|---|---|---|
+| D-220 to D-223, D-229, D-230, D-237 to D-243 (identity states, restrictions, freeze, signing, quota) | REQ-20261225-236 (Agent2; identity records: Agent1) | Expiry never writes a revocation or penalty; signing and new activity blocked; exact remaining time kept; a frozen competition is never extended and is cancelled without winners after its end; quota restored once; neutral notices; audit | REQ-20261225-237 (Agent4) | not implemented or not verified |
+| D-236 (operating hours, calendar, remainder schedule, Maintenance) | REQ-20261225-238 (Agent2; releases and server: Agent1) | Whole competition inside one Tehran day window; refused at creation and on the server; approved exceptions preserved; Maintenance blocked while it conflicts; no deadline changed | REQ-20261225-239 (Agent4) | not implemented or not verified |
+| D-246 (existing opportunities) | REQ-20261225-246 (Agent2: assessment report and implementation) | Drafts and pending refused until corrected; approved unpublished revalidated and re-approved; published and active listed, unchanged; history untouched; test data changed only with explicit authorization; no production activation while an active incompatibility remains | REQ-20261225-247 (Agent4) | not implemented |
+| D-247 to D-250 (signing under organizer restriction; organizer deadline) | REQ-20261225-236 (Agent2; competition service and contract service; a clock per party; decline refused during review) | Both deadlines start together with the same duration; winner deadline pauses with exact remaining time and resumes after clearance; no reset, release or reserve on expiry under review; release only on approved request without penalty; signed contracts unchanged; notices and audit | REQ-20261225-237 (Agent4) | not implemented |
+| D-245 (whole-offer allocation) | REQ-20261225-246 (Agent2) | Every winner and reserve gets exactly the offered quantity; an offer that does not fit is skipped; no partial-acceptance inputs in forms or API; API contract updated; historical rows and contracts unchanged | REQ-20261225-247 (Agent4) | not implemented |
+| D-235, D-244 (quantity step and thresholds) | REQ-20261225-230 (Agent2) | Totals, minimums, minimum total allocation, offers and allocations on step; refused without rounding with a clear error in frontend and backend; existing incompatible opportunities reported, never edited | REQ-20261225-231 (Agent4) | not implemented or not verified |
+| D-203, D-215, D-218, D-224 to D-227, D-231, D-232, D-234 (publication, remainder, Maintenance on schedules) | REQ-20261225-242 (Agent2) | Each item of the decision has a server test and a signed-in check | REQ-20261225-243 (Agent4) | not implemented or not verified |
+| D-204 to D-208 (Maintenance Mode, invoice control, monitoring, preservation, queues) | REQ-20261225-244 (Agent1) | Each item of the decision has evidence from CI or the server; nothing activated | REQ-20261225-245 (Agent4, Admin screens) | not implemented or not verified |
+| D-189 to D-193, D-197 to D-202 (administration, approvals, undertakings) | Agent1 and Agent2; status to be confirmed against releases | Grants only as approved; signed-in acceptance | Agent4 | partly released, to be confirmed |
+| D-209, D-210 (foreign users) | Agent1 | Manual verification of the foreign party; SMS OTP not bypassed | Agent4 | not implemented or not verified |

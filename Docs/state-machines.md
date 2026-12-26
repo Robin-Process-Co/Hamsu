@@ -1,5 +1,11 @@
 # State Machines
 
+Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
+
+Decision D-236 items 40 to 48 (approved, not yet implemented): planned disruptive Maintenance needs an expected start and end and is blocked while it conflicts with competitions, reservations or commercial deadlines.
+
+Decision D-242 (approved, not yet implemented): during an identity freeze the competition end is not extended, while affected acceptance, reserve response and signature deadlines of unrestricted participants are paused and later resume with their remaining time.
+
 ## 1. Purpose and Authority
 
 This document owns lifecycle boundaries, state-transition semantics, and cross-lifecycle guards for opportunities and their associated records.
@@ -164,7 +170,7 @@ Notification terms such as review, paused, and completed do not establish additi
 
 **Guard:** The configured approval path has completed successfully; the owning organizer still has remaining daily publication quota under Decision D-020; and the scheduled start satisfies Decision D-022 (not in the past at approval, and not inside the prohibited minimum lead window from the draft-submission moment).
 
-**Effects:** Publication locks become applicable according to the owning rules. Publication does not imply that the competition has started. A successful organizer-attributed transition into `Published` consumes one unit of that organizer’s daily publication quota.
+**Effects:** Publication locks become applicable according to the owning rules. Publication does not imply that the competition has started. A successful organizer-attributed transition into `Published` consumes one unit of that organizer’s daily publication quota. Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name.
 
 Approver count, assigned roles, sequential or parallel routing, automatic-approval criteria, the organizer daily publication limit, and the minimum start lead time `X` are configuration decisions. This state machine does not hard-code an approver count, a numeric daily limit, or the value of `X`.
 
@@ -184,11 +190,13 @@ The administrative baseline mentions a default of one or more designated approva
 
 Rejection is not cancellation or permanent deletion.
 
-**Decision D-020:** There is no hard-coded per-opportunity resubmission cap. Organizer publication throughput is governed by the Admin Panel’s configurable daily publication limit. Each successful organizer-attributed transition into `Published` consumes one unit of that day’s quota; Automatic Extension remainder creations (Decision D-010) do not.
+**Decision D-020:** There is no hard-coded per-opportunity resubmission cap. Organizer publication throughput is governed by the Admin Panel’s configurable daily publication limit. Each successful organizer-attributed transition into `Published` consumes one unit of that day’s quota; Automatic Extension remainder creations (Decision D-010) do not. Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name.
 
 **Evidence:** `Docs v2.0.zip/opportunity-publishing.md`, lines 109–113.
 
 ### 4.5 Published to Active
+
+Exceptions (approved, not yet implemented): the opportunity is cancelled instead of started when the start falls in Maintenance or its state cannot be determined (D-227 item 2, D-232), and, under an organizer revocation, suspended, and cancelled only if the restriction remains at the start (D-238).
 
 **Transition:** `Published` → `Active`.
 
@@ -220,6 +228,8 @@ Extension interaction conflicts with Automatic Extension do not apply because co
 
 ### 4.7 Competition End
 
+Exception (approved, not yet implemented): a competition frozen for identity reasons whose end has passed is cancelled without winners and is not allocated (D-243 item 3).
+
 **Transition:** `Active` → `Ended`.
 
 **Initiator:** System.
@@ -242,7 +252,7 @@ This event supplies the actual competition-end reference required by the FX poli
 
 The primary source explicitly includes this transition. It is not authority for discretionary reopening, changing competition conditions, or extending after allocation announcement outside the approved rule.
 
-The continuation follows the applicable extension path. Any actual-end or FX consequence must follow `competition-rules.md` and `fx-rate-policy.md`; this document does not invent a rate-reset procedure.
+The continuation follows the applicable extension path. Any actual-end or FX consequence must follow `competition-rules.md` and `fx-rate-policy.md`; this document does not invent a rate-reset procedure. (No competition-time extensions: D-025, D-242, D-243.)
 
 **Evidence:** `Final v4.9.docx`, page 12.
 
@@ -288,6 +298,8 @@ Under Decision D-006, an opportunity may still reach `Closed, allocated` when ev
 
 ### 4.11A Automatic Extension Remainder Publication
 
+Decision D-236 items 22 to 30 (approved, not yet implemented): the parent approval also covers the projected remainder schedule and its operating-hour exceptions.
+
 **Event:** After rank-order allocation on a parent opportunity, remaining quantity is not taken by subsequent eligible participants or reserves, and Automatic Extension is enabled.
 
 **Initiator:** System.
@@ -296,7 +308,7 @@ Under Decision D-006, an opportunity may still reach `Closed, allocated` when ev
 
 **Initial state (Decision D-010):** The remainder opportunity is created directly in `Published`. Human publication approval (`Pending approval`) is skipped because the Automatic Extension option and parameters were already approved when the parent opportunity was published.
 
-**Activation:** The ordinary `Published` → `Active` transition applies when the configured competition start is reached. If the configured start is immediate or already reached, the system activates under that same rule. No separate `Scheduled` state identifier is introduced.
+**Activation:** The ordinary `Published` → `Active` transition applies when the configured competition start is reached. If the configured start is immediate or already reached, the system activates under that same rule. No separate `Scheduled` state identifier is introduced. For an automatic remainder, D-236 items 27 and 28 keep the approved schedule; what applies when that schedule has passed is open, and no activation may be assumed.
 
 Thereafter the remainder opportunity is its own lifecycle record for later transitions (extension during competition, end, allocation, closure, cancellation), subject to Decision D-009’s prohibition on a further Automatic Extension publication from that remainder chain.
 
@@ -307,6 +319,8 @@ This event does not finalize or cancel selected parent allocations and does not 
 **Decision D-203:** the remainder record omits the parent's Minimum Total Allocation and Full Completion Required conditions, keeps its other conditions and bound undertaking versions, and is created at most once per chain, idempotently.
 
 ### 4.12 Cancellation
+
+System cancellation (approved, not yet implemented): D-227, D-232, D-238 and D-243 add cancellation by the platform itself, without an automatic organizer penalty for the cancellation and without counting toward the self-cancel threshold.
 
 **Source-backed transitions (Decision D-024):**
 - `Draft` → `Cancelled` (organizer; zero penalty; does not count toward threshold `X`).
@@ -458,7 +472,7 @@ Identity-disclosure prerequisites remain owned by `commitment-contract-tracking.
 
 **Event (Decision D-038):** The configured **response** deadline expires without confirmation, or the configured **signature-completion** deadline expires after confirmation without a valid required signature.
 
-**Result:** The reservation expires automatically, the affected quantity is released, and next-reserve invitation proceeds under Section 6.5 / Decision D-039 when guards are satisfied.
+**Result:** The reservation expires automatically, the affected quantity is released, and next-reserve invitation proceeds under Section 6.5 / Decision D-039 when guards are satisfied. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249).
 
 **Documented defaults (Decision D-038):** response **24 hours** from selection notification; signature completion **24 hours** after acceptance/confirmation. Both are Admin-configurable globally or per category and must be disclosed as required by the business rules.
 
@@ -707,6 +721,10 @@ Conversely, fee non-payment after signature does not automatically cancel the go
 
 ## 12. Eligibility and Verification Dependencies
 
+The status `revoked` (D-239) does not permit submission either.
+
+Decision D-239 (approved, not yet implemented): Verified corresponds to `approved`; Revoked is a new status distinct from `rejected` (a request that was never valid); the other statuses stay. TD-026: the state of the verification and the state of a new request are kept apart until a renewal is approved.
+
 Identity verification and representative authority are independent of opportunity state.
 
 The canonical eligibility baseline supplies these operational verification identifiers:
@@ -730,13 +748,15 @@ A published, active, or `Closed, allocated` opportunity status does not override
 
 A proposed representative does not acquire submission authority before verification approval.
 
-The eligibility baseline preserves the current representative until the replacement is approved and allows configured administrative restrictions during the change process.
+The eligibility baseline preserves the current representative until the replacement is approved and allows configured administrative restrictions during the change process. Amended by D-201 item 5 and TD-012: on known loss of authority the representative is deactivated at once.
 
 A representative-change request must not silently replace the actor attributed to earlier offers or signatures.
 
 ### 12.3 Later Verification or Restriction Changes
 
-The sources do not establish a universal rule that later verification expiry, representative change, or restriction automatically invalidates every previously admitted offer or finalized allocation.
+Running activity under expiry or revocation is now decided by D-229, D-237, D-238 and D-240 (approved, not yet implemented).
+
+For expiry and revocation D-229 and the later decisions above govern. Otherwise the sources do not establish a universal rule that later verification expiry, representative change, or restriction automatically invalidates every previously admitted offer or finalized allocation.
 
 Any such effect must follow an explicit rule in the eligibility and competition owners. It must not be inferred from a verification-state transition alone.
 
@@ -744,7 +764,7 @@ Any such effect must follow an explicit rule in the eligibility and competition 
 
 ## 13. FX Availability and Financial Finalization
 
-Rate fixing uses the actual competition end, including approved extensions, under `fx-rate-policy.md`.
+Rate fixing uses the actual competition end, including approved extensions, under `fx-rate-policy.md`. (No competition-time extensions: D-025, D-242, D-243.)
 
 An applicable rate remains consistent across the opportunity, including eligible reserve replacements within the governing rules.
 
@@ -791,7 +811,8 @@ In particular:
 - `allocation.created` does not establish whether the allocation is provisional or finalized.
 - `commitment.signed` must identify the relevant commitment and party; it does not inherently mean both parties have signed.
 - `fee.invoice_issued` does not establish collection.
-- `payment.confirmed` must represent the approved financial confirmation meaning, not receipt upload.
+- `payment.confirmed` must represent the approved financial confirmation meaning, not receipt upload. It is written only together with a committed confirmation in `contract-service` (Decision D-176) and never for a payment dated after server time (Decision D-174).
+- `payment.confirmation_withdrawn` (Decision D-175) states that a confirmation no longer stands. It does not delete the confirmation, is not a bank refund, and changes no contract, allocation or commitment. Its consequences are decided by D-177 (`proposals/FEE-settlement-integration.md` §C.2): the fee invoice's settlement status is recomputed from the confirmations that still stand (`settled`, otherwise `debt_posted` or `issued`), the settled-volume credit is reversed by an appended row, and a withdrawal that arrives before its confirmation is kept so that the confirmation never counts. `competition-service` consumes it; no publisher runs yet.
 - `identity.revealed` records an authorized disclosure result; it is not permission to bypass its guard.
 - `contract.status_changed` does not represent an opportunity or payment-state change.
 
@@ -853,3 +874,141 @@ The following source limitations remain attached to their relevant transitions r
 An event name, screen label, legacy transition, or technical consistency requirement does not independently resolve a missing business guard.
 
 Implementation readiness must be assessed per lifecycle and transition. The presence of this document does not authorize enabling a transition whose required business decision remains unresolved.
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-202 — Undertaking versions are frozen at opportunity publication
+
+- **Decision:**
+  1. At publication every applicable undertaking version (general, organizer, participant, tender or auction, divisible or indivisible) is bound to the opportunity by immutable version identifier. Later edits, supersession or deactivation change nothing for that opportunity.
+  2. For its whole lifecycle (participation, offers and permitted changes, competition, reservations, reserves, allocation, contract, completion) the bound versions apply. No one must accept a newer version to continue; a user who has not accepted the bound version accepts it, with a dedicated SMS code, before the covered activity.
+  3. Opportunities published on or after a new version's effective date bind it and require its acceptance. Acceptance does not carry over between versions; it is reused only when version, identity, represented party and scope match.
+  4. Existing contracts and acceptance records stay valid. Suspension, revocation of identity or signing authority, KYC/KYB, conflict of interest, security and financial controls are not frozen. A genuine conflict with a mandatory legal or security requirement goes to the owner; conditions are never changed silently. No trading is activated.
+- **Technical determination TD-013 (MasterAgent, as delegated):** an Automatic Extension remainder opportunity inherits the parent's bound versions, because D-009 already makes it inherit the parent's terms, rules and policies and it is published without a new organizer action (D-010). Before publication the versions are those effective at publication: a version that becomes effective while a record awaits approval must be accepted by the organizer before it can be published.
+
+#### D-215 — Cancellations caused by platform failures
+
+- **Decision:**
+  1. No organizer penalty for a cancellation caused by a verified platform failure, including a platform-caused fee configuration failure; it is excluded from cancellation counts and quotas.
+  2. Cause and supporting evidence are recorded in the Audit Log; responsibility rests on verified evidence, not on the organizer's claim; history is preserved.
+  3. Policies for organizer-attributable cancellations are unchanged.
+- **Technical determination TD-019 (MasterAgent, as delegated):** each cancellation records a cause, `organizer` (default) or `platform_failure`. The second is set only from evidence the platform recorded itself (for example `activation_refused:fee_conditions_not_bound` on that record), never from organizer input. Manual classification is not offered until a permission for it is approved in the registry. A correction is a new record, not a rewrite.
+- **Amendment (2026-12-26, OD-041):** the daily publication quota is restored for cancellations due to maintenance or a verified platform failure; see D-232.
+
+#### D-222 — Fraudulent or invalid identity evidence
+
+- **Decision:**
+  1. Authorized Admin Panel reviewers can revoke identity verification; reasons and supporting evidence are recorded.
+  2. New commercial activity is blocked immediately when invalid evidence is confirmed; affected users are told of the status change.
+  3. Accounts, identity records and history are preserved. Existing contracts, obligations and financial records are not automatically invalidated; affected cases go to legal review where necessary.
+  4. Replacement evidence and re-verification requests are allowed; eligibility returns only after authorized re-verification and clearance of applicable restrictions.
+  5. Reviewer decisions and status transitions are audited. Invalidated evidence is preserved confidentially under D-207 and the retention policies.
+- **Open:** the permission key for revocation (D-056 applies; a new authority is the owner's); what applies to activity already running, as under D-221.
+- **Clarification (not part of the owner's text; from the independent review):** the notice names the new status and the way to re-verify, not the evidence or internal reasons.
+- **Amendment (2026-12-26, OD-038):** effects on activity already running, the day boundary of expiry and foreign company representatives are decided by D-229; reminders by D-230.
+
+#### D-223 — Canonical identity and account reactivation
+
+- **Decision:**
+  1. One immutable canonical identity per natural or legal person; repeated registration creates no duplicate.
+  2. A change of mobile number or passport, or a document renewal, does not change the canonical identity ID.
+  3. An existing account is recovered through secure identity matching and re-verification, after review of why it was closed or deactivated.
+  4. Restrictions, debts, obligations and suspensions remain; registering again does not bypass them. Reactivation needs successful verification and clearance of applicable restrictions.
+  5. Commercial, financial, contractual and identity history is preserved; recovery and reactivation are audited.
+  6. Iranian and foreign users are treated alike through the shared identity architecture.
+- **Clarification (not part of the owner's text; existing account-existence rule, `design-system.md`):** a repeated registration does not reveal to the applicant that an account exists.
+
+#### D-224 — Remainder that no valid offer can satisfy
+
+- **Decision:**
+  1. Minimum offer quantity, minimum allocation per winner and quantity-step requirements are preserved; no automatic remainder is published if no valid offer is possible.
+  2. The one-time Automatic Extension of that opportunity chain counts as consumed.
+  3. The reason is recorded in the Audit Log and the organizer is notified; the organizer may create a new independent opportunity with suitable conditions.
+  4. Existing contracts and allocations are preserved. The organizer is not penalized solely for the non-publication.
+  5. The D-203 exceptions for the minimum-total allocation and full-completion requirements stand.
+- **Open:** a remaining quantity off the inherited quantity grid while smaller valid offers are possible is not published today (as implemented); whether that stays is the owner's decision.
+- **Amendment (2026-12-26, OD-043):** the open case of a remaining quantity off the quantity grid is decided by D-235.
+
+#### D-226 — Remainder that would run past the delivery start
+
+- **Decision:**
+  1. Before automatic publication the remainder competition schedule is validated against the original delivery start date; it is not published if the competition cannot finish before delivery starts.
+  2. Delivery dates are never changed and the competition is never shortened to resolve the conflict.
+  3. The one-time Automatic Extension counts as consumed; the reason is recorded in the Audit Log and the organizer is notified; a new independent opportunity is allowed.
+  4. Existing contracts, allocations and delivery schedules are preserved; no penalty solely for this non-publication.
+- **Technical determination TD-022 (MasterAgent):** the offer window must end at or before 00:00 Asia/Tehran of the delivery start date. Response, signature and reserve deadlines are not counted; that they may pass the delivery start is a known limit. Without a delivery start date there is nothing to compare.
+- **Amendment (2026-12-26, OD-039):** the delivery start date stays optional; see D-231.
+
+#### D-227 — Maintenance and scheduled opportunities
+
+- **Decision:**
+  1. Before activating maintenance the Super Admin is shown the affected opportunities, their count and scheduled start and end times; windows without competition conflicts are preferred.
+  2. No new competition starts during maintenance; an opportunity whose scheduled start falls within it is cancelled, with no organizer penalty and no cancellation quota deduction.
+  3. Organizers and affected users are told the reason; organizers may publish new independent opportunities.
+  4. Start times, end times and durations are never changed automatically; ongoing competitions are not abruptly terminated.
+  5. Cancellation reasons and Super Admin actions are audited.
+- **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. The unreadable-state case is decided by D-232. (The premise "no scheduled end" is replaced by D-236 item 40 once implemented.)
+- **Open:** an automatic remainder that would be created, or would start, during maintenance (item 2 with D-009 and D-203): whether it is published, waits or is cancelled, and whether the extension is consumed. No rule is to be assumed. The unreadable state and the publication quota are decided by D-232.
+- **Amendment (2026-12-26, OD-044):** planned Maintenance is scheduled outside the permitted competition operating hours (D-236); the rules here are unchanged. Under D-236 item 39 it is planned around all previously approved competition schedules, including exceptions and approved remainders.
+- **Amendment (2026-12-26, OD-044 Part 5):** for planned disruptive Maintenance conflicts are prevented in advance (D-236 items 40 to 46); the cancellation rule of item 2 remains for a start that still falls inside Maintenance. TD-023 is amended: planned Maintenance now has an expected end.
+
+#### D-232 — Unreadable maintenance state and publication quota
+
+- **Decision:**
+  1. If the maintenance state cannot be reliably determined at the scheduled start, the competition is not activated and the opportunity is cancelled as platform-caused, with no organizer penalty and no cancellation quota deduction. It is never started automatically after recovery.
+  2. The organizer, affected users and responsible administrators are notified; the reason is recorded in the Audit Log; the organizer may create a new independent opportunity.
+  3. The daily publication quota is restored for opportunities cancelled due to maintenance or verified platform failures, once per opportunity, with no carryover to later days.
+  4. Rules for organizer-caused cancellations are unchanged.
+- **Amendment (2026-12-26, OD-047 Part 2):** confirmed platform or administrative verification errors are added as a ground for restoring the publication quota; the once-only rule and no carryover stand (D-241).
+
+#### D-243 — Resumption and disposition of a frozen competition
+
+- **Decision:**
+  1. A frozen competition resumes only after valid identity clearance and explicit authorized approval, before its original end time.
+  2. It is never resumed or extended automatically.
+  3. If the original end time has passed, the frozen competition is cancelled without selecting winners.
+  4. Results are not finalized using offers preserved at the freeze.
+  5. Offer prices, quantities and rankings are never changed at discretion.
+  6. Affected participants are not penalized.
+  7. Organizer consequences and quota restoration follow D-241.
+  8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
+- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed. Also open: whether item 4 concerns only the cancelled case, because after an approved resumption the offers made before the freeze would normally stay in the ranking (D-238 item 4).
+
+#### D-247 — Winner commitment during organizer identity review
+
+- **Decision:**
+  1. The winner remains bound while the unsigned contract is under administrative or legal review because of the organizer’s identity restriction.
+  2. The allocation is preserved during the review.
+  3. The winner may request release from the commitment; upon authorized approval the winner is released without penalty.
+  4. The request, decision, reason and outcome are recorded in the audit history.
+  5. Existing valid signed contracts are preserved.
+- **Open:** which permission approves a release (no new permission or grant is approved); whether a reserve is invited after an approved release; what applies to the response (confirmation) deadline when the organizer becomes restricted after the competition closes and before the winner confirms; how a preserved allocation with no end date affects planned Maintenance (D-236 item 40). No rule is to be assumed.
+
+#### D-248 — Winner signature deadline during organizer identity review
+
+- **Decision:**
+  1. The winner’s allocation is preserved if their signature deadline expires during the organizer’s identity review.
+  2. The allocation is not released automatically and reserve participants are not activated.
+  3. The winner is not penalized.
+  4. The subsequent action follows the authorized review outcome and approved business rules.
+
+#### D-249 — Pausing winner signature deadlines
+
+- **Decision:**
+  1. Affected winner signature deadlines are paused when the organizer becomes identity-restricted during the signing stage, even when no competition is frozen.
+  2. The exact remaining time is preserved; a deadline is never reset to its original duration.
+  3. The countdown resumes only after valid identity clearance and authorized continuation.
+  4. Affected winners are notified of pause and resumption, and every deadline transition is audited.
+  5. Unrelated contracts and opportunities are unaffected.
+- **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a winner whose own passport has expired: its deadline is not paused under D-242, and D-248 then preserves the allocation as an exception to D-237 item 1). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ. A winner who confirms while the organizer is already restricted starts with a paused deadline of full duration. Pause and release notices name neither the organizer nor the identity problem before disclosure (D-017).
+
+#### D-250 — Organizer signature deadline
+
+- **Decision:**
+  1. The organizer and the winner have identical initial contract signature deadlines.
+  2. Both deadlines start simultaneously for the same contract.
+  3. The existing configurable signature duration is used.
+  4. Previously approved identity restriction and deadline pause rules apply where applicable.
+- **Open:** what follows when an organizer with no identity restriction misses the deadline, and whether contracts already in the signing stage at activation receive an organizer deadline. No rule is to be assumed.

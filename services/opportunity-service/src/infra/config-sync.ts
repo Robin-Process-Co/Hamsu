@@ -130,7 +130,8 @@ export async function syncState(): Promise<SyncState> {
   };
 }
 
-export type ApplyResult = "applied" | "unchanged" | "ignored_older" | "conflicting_identity";
+/** `nothing_published`: the source answered, but no version exists yet; that is not a successful synchronization. */
+export type ApplyResult = "applied" | "unchanged" | "nothing_published" | "ignored_older" | "conflicting_identity";
 
 /**
  * Applies a snapshot if it is newer than the applied one. The state row serialises concurrent calls.
@@ -150,6 +151,12 @@ export async function applySnapshot(snapshot: ConfigSnapshot): Promise<ApplyResu
     if (snapshot.versionNo === applied && applied > 0 && snapshot.configVersionId !== state.applied_config_version_id) {
       await db.query("UPDATE config_sync_state SET last_attempt_at = clock_timestamp(), last_error = 'version_identity_conflict'");
       return "conflicting_identity";
+    }
+    if (snapshot.versionNo === 0) {
+      // Nothing was ever published. Reaching the source is not a synchronization (D-157): the
+      // service stays blocked until version 1 is applied, so `last_synced_at` is left as it is.
+      await db.query("UPDATE config_sync_state SET last_attempt_at = clock_timestamp(), last_error = 'nothing_published'");
+      return "nothing_published";
     }
     if (snapshot.versionNo === applied) {
       await db.query("UPDATE config_sync_state SET last_synced_at = clock_timestamp(), last_attempt_at = clock_timestamp(), last_error = NULL");

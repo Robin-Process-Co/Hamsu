@@ -69,8 +69,9 @@ export async function startWorkers(): Promise<() => Promise<void>> {
 
   // One consumer connection, started again when it is gone; the stop waits for an attempt in progress.
   stops.push(keepConsumer(
-    (onClosed) => startConsumer({
+    (onClosed, signal) => startConsumer({
       queue: INBOX,
+      signal,
       connectionName: `${INBOX} consumer`,
       bindings: [...EVENT_BINDINGS, CONFIG_PUBLISHED],
       handlers: { ...EVENT_HANDLERS, [CONFIG_PUBLISHED]: onConfigPublished },
@@ -84,12 +85,15 @@ export async function startWorkers(): Promise<() => Promise<void>> {
   // Configuration (Decisions D-104, D-116, D-153): synchronize on start, then reconcile on the
   // interval (60 s, Decision D-157) so a missed `config.published` event is recovered.
   const everySeconds = reconcileSeconds();
-  let synchronized = false;
+  let synchronized: boolean | null = null;
   const syncTick = async () => {
     const outcome = await synchronizeConfig();
     if (outcome.ok) {
-      if (outcome.result === "applied" || !synchronized) log("config_synchronized", { versionNo: outcome.versionNo, result: outcome.result });
-      synchronized = true;
+      // Nothing published is not a synchronization (D-157): it is logged as what it is, once.
+      const done = outcome.result !== "nothing_published";
+      if (!done && synchronized !== false) log("config_nothing_published", { versionNo: outcome.versionNo });
+      if (done && (outcome.result === "applied" || !synchronized)) log("config_synchronized", { versionNo: outcome.versionNo, result: outcome.result });
+      synchronized = done ? true : false;
     } else {
       synchronized = false;
       log("config_sync_failed", { code: outcome.code });

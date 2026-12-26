@@ -1,5 +1,7 @@
 # Data Models (Authoritative, MVP)
 
+Decision D-239 (approved, not yet implemented): Verified corresponds to `approved`; Revoked is a new status distinct from `rejected` (a request that was never valid); the other statuses stay. TD-026: the state of the verification and the state of a new request are kept apart until a renewal is approved.
+
 ## Source, scope, and ownership
 
 - **Authority:** This Markdown file under `Docs/`, authorized by Decisions D-102, D-115, and D-116, and listed under Decision D-002 official filenames (as amended by D-102).
@@ -227,6 +229,8 @@ Indexes: `(registration_lifecycle, status)`; `(email)`.
 UNIQUE (`national_id_number`) for non-deactivated accounts (duplicate national ID blocks new registration). The database constraint covers every account, closed ones included. The number cannot change once the account has a trading party (D-172).
 
 ### 2.1B `passport_document`
+
+Approved addition (D-221 item 1, not yet implemented): the passport expiry date is recorded.
 
 Non-Iranian (and renewal) passport evidence; stable person remains `user_account_id`.
 
@@ -647,6 +651,8 @@ Also: `outbox_message` as needed; optional `config_local_read_model`.
 
 ### 3.1 `opportunity`
 
+Approved rule (D-235, not yet implemented): quantity total, minimum, and minimum total allocation are exact multiples of the quantity step (D-244); the participant minimum acceptable quantity is obsolete for new terms (D-245).
+
 - `opportunity_id` UUID PK
 - `organizer_party_id` UUID NOT NULL (opaque)
 - `state` TEXT NOT NULL
@@ -688,6 +694,8 @@ Indexes: `(opportunity_id, decided_at)`.
 
 ### 3.3 `opportunity_cancellation`
 
+Approved (TD-019, TD-023, D-238, D-241; not yet implemented): the cancellation cause is recorded, including platform causes.
+
 - `cancellation_id` UUID PK
 - `opportunity_id` UUID NOT NULL FK → `opportunity.opportunity_id`
 - `cancelled_by_party_id` UUID NULL
@@ -711,7 +719,7 @@ Decision D-145 adds storage only. Each field below persists a rule that its cite
 | `price_unit`, `quantity_unit` | TEXT NULL | Published price unit and quantity unit (`competition-rules.md` §3.1; D-016) |
 | `price_weight`, `quantity_weight` | NUMERIC NULL | `Wp`, `Wq`; both positive and summing to 100 (`competition-rules.md` §10.1) |
 | `max_price_step` | NUMERIC NULL | Auction maximum upward step; never set for a tender (`competition-rules.md` §5.5) |
-| `min_allocation_quantity` | NUMERIC NULL | Organizer minimum for one allocation, kept apart from `qmin`, the minimum offer quantity (`competition-rules.md` §12.1) |
+| `min_allocation_quantity` | NUMERIC NULL | Organizer minimum for one allocation, kept apart from `qmin`, the minimum offer quantity (`competition-rules.md` §12.1). D-245 item 4 makes them one value for new terms. |
 | `min_total_allocation` | NUMERIC NULL | Minimum acceptable total allocation (§3.3, §13.4) |
 | `max_winner_count` | INT NULL | Maximum winner count (§3.3) |
 | `full_completion_required` | BOOLEAN NOT NULL DEFAULT FALSE | Full-quantity completion condition (§3.3) |
@@ -746,7 +754,7 @@ Indexes: `(opportunity_id, occurred_at)`.
 
 ### 3.6 `organizer_publication_day` (D-145)
 
-Counter row for the organizer daily publication limit (D-020 / D-051). The approving transaction locks this row, so concurrent approvals cannot exceed the limit. Remainder opportunities do not touch it (D-010).
+Counter row for the organizer daily publication limit (D-020 / D-051). The approving transaction locks this row, so concurrent approvals cannot exceed the limit. Remainder opportunities do not touch it (D-010). Restoration (approved, not yet implemented): D-215, D-232 and D-241 give a consumed publication quota back in the cases they name.
 
 - `organizer_party_id` UUID NOT NULL
 - `platform_day` DATE NOT NULL (platform calendar day, `Asia/Tehran`)
@@ -963,7 +971,7 @@ Storage only, as in §3.4.
 
 **`offer_version` holds accepted versions only.** `accepted` stays and is always `TRUE`. A rejected submission is never an offer version: it takes no `version_no` and no `registration_number`, and cannot become the current version (`competition-rules.md` §5.6). Rejections are kept in `offer_submission_rejection` below.
 
-**Added to `offer_version`:** `min_acceptable_quantity` NUMERIC NULL and `all_or_nothing` BOOLEAN NOT NULL DEFAULT FALSE — the participant's acceptance condition for a divisible opportunity (`competition-rules.md` §12.2). At most one of the two is set.
+**Added to `offer_version`:** `min_acceptable_quantity` NUMERIC NULL and `all_or_nothing` BOOLEAN NOT NULL DEFAULT FALSE — the participant's acceptance condition for a divisible opportunity (`competition-rules.md` §12.2). At most one of the two is set. Obsolete for new terms under D-245 (approved, not yet implemented): every offer is all-or-nothing and no minimum acceptable quantity is collected; existing rows are preserved.
 
 **Added to `offer`:** `exit_reason` TEXT NULL, `exited_at` TIMESTAMPTZ NULL, `exited_by_actor_id` TEXT NULL — withdrawal or exceptional invalidation evidence (§15, §17).
 
@@ -1038,6 +1046,66 @@ Latest compliance answer of one participant for one opportunity, built from `opp
 
 An offer on an opportunity with `participant_compliance_required` is accepted only when this row says `complete`; a missing row refuses the offer with reason `COMPLIANCE_INCOMPLETE`. A refused offer is recorded in `offer_submission_rejection` and changes nothing else (§4.11).
 
+### 4.14 Settled-volume ledger for the Tiered tariff (D-166 to D-169)
+
+Migration `V9` of `competition-service` (`V8` is reserved for the operator-token contract). Rules: `Docs/proposals/FEE-tiered-settled-volume.md`. Every ledger table in this section is append-only: an `UPDATE` or `DELETE` of a row is refused by trigger, and a correction is a new row. `invoice_number_counter` is the exception: it is not append-only, its one row per year is increased in place under its own rules below. `TRUNCATE` is refused by trigger from `V11`, which also refuses the deletion of an invoice and any change of its party, amounts, rate, tariff and issuance time; the status and settlement times of an invoice are changed by the service and are not guarded in the database. Triggers bind every role that is not a superuser: a superuser can disable them, so these rules hold in operation only once the service connects with a restricted role.
+
+Added columns:
+
+- `competition_opportunity.closed_allocated_at` TIMESTAMPTZ NULL — written once by the transaction that decides `Closed, allocated`. NULL for competitions closed before `V9`; never estimated.
+- `invoice.tier_determination_id` UUID NULL FK → `party_tier_determination`. CHECK: an invoice with `tariff_model = tiered` has one.
+- `invoice.number_year` INT NOT NULL, `invoice.number_seq` BIGINT NOT NULL, `invoice.invoice_number` TEXT generated from the two (`INV-<year>-<number, six digits minimum>`); UNIQUE (`number_year`, `number_seq`), UNIQUE (`invoice_number`); immutable after insert (Decision D-180, `V10`). The UUID `invoice_id` stays the technical identifier.
+
+`invoice_number_counter` (Decision D-180) — `solar_year` INT PK, `last_value` BIGINT NOT NULL (≥ 1). One row per Solar Hijri year, increased in the transaction that issues an invoice. It moves by exactly one, a year starts at 1, and each step must be carried by an invoice when its transaction commits; decrease, jump, reset, delete and truncate are refused by triggers. A PostgreSQL superuser can disable triggers; by the repository's development Compose file the service still connects as one, so the rule is enforced in operation only after the restricted runtime role exists (activation condition).
+
+`invoice_settlement` — one authorized payment confirmation of one invoice, as stated by `contract-service` (D-110). The system of record stays `PG-contract` (D-063); this is the consumer's copy of the fact.
+
+- `payment_confirmation_id` TEXT PK (opaque id of the confirmation)
+- `invoice_id` UUID NOT NULL FK → `invoice`
+- `confirmed_at` TIMESTAMPTZ NOT NULL — confirmation time of the owner of the fact
+- `source_event_id` UUID NULL; `source` TEXT (`event` | `import`); `recorded_at` TIMESTAMPTZ NOT NULL
+
+`party_volume_entry` — the ledger.
+
+- `entry_id` UUID PK; `entry_seq` BIGINT identity, UNIQUE
+- `trading_party_id` UUID NOT NULL — the party id supplied by `identity-service`; the same for every representative and for both roles (D-167)
+- `side` TEXT (`organizer` | `winning_participant`); `entry_type` TEXT (`credit` | `import` | `reversal`)
+- `allocation_id`, `invoice_id` (FKs), `opportunity_id`, `payment_confirmation_id` (FK → `invoice_settlement`)
+- `reverses_entry_id` UUID NULL FK → self; `correction_id` UUID NULL FK → `volume_correction`
+- `amount_irr`, `transaction_amount` NUMERIC NOT NULL — allocation amount (D-028); negative for a reversal
+- `transaction_currency` TEXT NOT NULL CHECK (`IRR`) — non-IRR volume is disabled
+- `closed_allocated_at`, `settled_at`, `qualified_at` TIMESTAMPTZ NOT NULL; CHECK `qualified_at` = the later of the two
+- `recorded_at` TIMESTAMPTZ NOT NULL — decides the first Tehran day on which the row counts (D-166)
+- `source` JSONB NOT NULL
+
+Partial UNIQUE (`payment_confirmation_id`) for rows that are not reversals: one credit per confirmation. Partial UNIQUE (`reverses_entry_id`): a credit is reversed at most once.
+
+`volume_correction` — what this service did with one `payment.confirmation_withdrawn` of `contract-service` (D-168, D-175, D-177). The authoritative withdrawal, with its reason and evidence reference, is `payment_confirmation_withdrawal` in `PG-contract` (§5.4.1). Append-only.
+
+- `correction_id` UUID PK; `withdrawal_id` TEXT UNIQUE (the producer's identifier; one withdrawal is applied once)
+- `payment_confirmation_id` TEXT UNIQUE, deliberately **without** a foreign key: a withdrawal may arrive before its confirmation and must still stop it from counting; `invoice_id` UUID FK
+- `actor_id` TEXT NOT NULL (the operator named by the event envelope); `withdrawn_at` TIMESTAMPTZ (the producer's clock); `created_at` TIMESTAMPTZ (this service's clock)
+- `confirmation_known` BOOLEAN (false when the confirmation had not arrived); `before_state` JSONB
+- `source_event_id` UUID NULL; `correlation_id`, `causation_id` TEXT NULL
+
+`invoice_status_transition` — history of the settlement status of an invoice (D-177). `invoice.status` and `invoice.settled_at` are a projection of the confirmations that still stand; every change is appended here. Append-only.
+
+- `transition_id` UUID PK; `transition_seq` BIGINT identity; `invoice_id` UUID FK
+- `previous_status`, `resulting_status` TEXT; `previous_settled_at`, `resulting_settled_at` TIMESTAMPTZ NULL
+- `cause` TEXT (`payment_confirmed` | `confirmation_withdrawn`); `payment_confirmation_id` TEXT; `correction_id` UUID NULL FK → `volume_correction`
+- `valid_confirmation_ids` JSONB (the confirmations that stood); `source_event_id` UUID NULL; `recorded_at` TIMESTAMPTZ
+
+`party_tier_determination` — the volume and tier of one party on one Tehran day under one bound configuration version; the calculation evidence of the invoices that name it (D-029).
+
+- `determination_id` UUID PK; UNIQUE (`trading_party_id`, `tehran_date`, `config_version_id`)
+- `window_days` INT; `window_start`, `window_end` TIMESTAMPTZ (start inclusive, end exclusive)
+- `volume_irr` NUMERIC ≥ 0; `tier_index` INT; `fee_rate_percent` NUMERIC; `schedule` JSONB (the bound schedule)
+- `counted_entry_ids` JSONB; `counted_entries_sha256` TEXT; `determined_at` TIMESTAMPTZ
+
+`volume_ledger_milestone` — the two prerequisites of a Tiered determination. `history_complete` is written only by the approved historical import (D-169), with the SHA-256 of the approved dry-run report and the approval reference. `trading_party_identity_confirmed` records that the identity owner's party id is confirmed as the stable trading-party identity (D-167); no code in the service writes it, and how it is recorded belongs to the identity contract (`Docs/proposals/FEE-settlement-integration.md` §A, PROPOSED). Without both, no Tiered fee is calculated and Fixed is not substituted.
+
+`invoice_settlement.paid_at` (nullable) is the payment time when the event states it: evidence only, never later than `confirmed_at` (CHECK), and never used for a window.
+
 ---
 
 ## 5. `PG-contract` (`contract-service`)
@@ -1098,6 +1166,29 @@ Partial UNIQUE: at most one row with (`invoice_id`) where `status` = `succeeded`
 Indexes: `(invoice_id)`.
 
 On success, emit `payment.confirmed` carrying at least `invoice_id` for eventual invoice status sync in `PG-competition`.
+
+**Decisions D-174 to D-176 (2026-12-24; implemented on PR #44, not merged):**
+
+- Further columns, so that `payment.confirmed` repeats persisted state (D-176): `paid_at` TIMESTAMPTZ (actual payment time; never later than `confirmed_at`, D-174), `amount` NUMERIC and `currency` TEXT (`IRR` only) as read from the invoice owner, `request_id` UUID UNIQUE (idempotency of the confirming command), `correlation_id` TEXT NULL, `created_at` TIMESTAMPTZ. A `succeeded` row has allocation, liable party, payment time, amount and currency.
+- `confirmed_at` is the service clock at the confirmation.
+- Rows are append-only (update and delete are refused).
+- "At most one successful confirmation per invoice" means one that is not withdrawn; it is enforced by a trigger that serializes the confirmations and withdrawals of one invoice.
+- `outbox_message` as in §0.
+
+#### 5.4.1 `payment_confirmation_withdrawal` (D-175)
+
+Append-only. One row per withdrawn confirmation.
+
+- `withdrawal_id` UUID PK
+- `payment_confirmation_id` UUID NOT NULL UNIQUE FK → `payment_confirmation`
+- `invoice_id` UUID NOT NULL
+- `reason` TEXT NOT NULL (not blank)
+- `evidence_reference` TEXT NULL (a reference, never the evidence)
+- `withdrawn_by_actor_id` TEXT NOT NULL
+- `withdrawn_at` TIMESTAMPTZ NOT NULL (service clock)
+- `request_id` UUID NOT NULL UNIQUE; `correlation_id` TEXT NULL; `created_at` TIMESTAMPTZ NOT NULL
+
+On insert, emit `payment.confirmation_withdrawn` with the identifiers, amount and time; never the reason or evidence. No route writes either table yet.
 
 ### 5.5 `payment_receipt`
 
@@ -1349,3 +1440,93 @@ Coverage of registration/authentication durable shape for currently specified fl
 - Template publication by a second operator: D-150 (§3.8, read from `catalog_audit`; no new column)
 - Delivery details after final allocation: D-151 (§3.13)
 - Automatic-bidding hold: D-152 (§4.8)
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-201 — One representative with signing authority per company in the MVP
+
+- **Decision:**
+  1. For each company the MVP recognizes one verified representative with verified legal signing authority. Company, person, signing authority and their link to the canonical company identity are verified; association, membership or a CEO relationship alone establishes no signing authority. Without verified authority there is no binding acceptance and no applicable commercial activity.
+  2. That representative accepts undertakings for the company with a dedicated SMS code to their own verified mobile number. The acceptance is bound to company, representative, authority, undertaking version, activity, transaction, code verification and time, and is distinct from personal acceptance (D-198).
+  3. Deferred until after the MVP: organization charts, internal hierarchies, departments, several internal operator levels, employee role management, delegated signing authority, internal maker-checker or multi-level approval, internal permission matrices. No service or infrastructure is built for them.
+  4. Admin Panel governance (Super Admin, dynamic roles, permission registry, approval workflows, administrative RBAC and audit) is unaffected.
+  5. A representative whose authority expired or was revoked accepts nothing further; history and past evidence are preserved. This activates no trading.
+- **Technical determination TD-012 (MasterAgent, as delegated):** replacement follows `kyc-eligibility.md` §6: request with documents, decision by a `kyc:decide` holder, the current representative stays active until approval, then one atomic switch (previous superseded). A representative known to have lost authority is deactivated at once, and the company has no accepting person until the approval. Unfinished acceptance transactions of the previous representative are void. Accepted undertakings remain the company's; the legal review of final wording confirms this.
+
+#### D-209 — Foreign individuals and companies are in the MVP
+
+- **Decision:**
+  1. Foreign individuals and companies are MVP users; Afghan customers are a primary target group. Nationality alone excludes no one.
+  2. They use the same account, identity, verification, eligibility, participation, undertaking, restriction and audit architecture; no separate platform or parallel workflow.
+  3. A passport is the individual's primary identity document (nationality, issuing country, number, legal name, birth date, validity, image). A company supplies registered name, country, registration number and authority, registration documents, verified representative and signing-authority evidence (D-201 applies); no Iranian identifiers are required.
+  4. Verification is manual and explicit in the Admin Panel, with approval, rejection, reasons, correction requests and history; no generic bypass; no new permission outside the registry.
+  5. Automated international verification providers are deferred; none is bought or activated without approval.
+  6. Canonical identity (D-172) is kept: identifiers are read with their jurisdiction; a renewed passport creates no new person; names alone merge nothing.
+  7. Documents follow D-207. Mobile verification and undertaking OTP stay mandatory. No new currency, international payment or cross-border settlement, and no new country restriction.
+- **Technical determination TD-018 (MasterAgent)** on `proposals/international-identity.md` §10, under the delegation in the same instruction ("Delegate routine technical decisions to MasterAgent"): documents of any country are reviewed manually with no country list, following the instruction not to add country restrictions (1, 3); passport only, following item 3 (2); registration certificate or extract plus signing-authority evidence (4); tax number and LEI optional (5); existing KYC view and decide keys cover foreign cases (6); the reviewer confirms a renewed document against the earlier one (7); joins, corrections of joins, branches, mergers and succession stay unsupported and nothing is merged automatically (9, 10, 11); beneficial owners stay uncollected pending legal advice (13); retention follows D-207 (15); existing records are counted read-only before any mapping (17).
+- **Open:** foreign mobile numbers and international SMS (separate owner decision); effect of passport expiry after approval (8); sanctions and country eligibility screening before participation (14); legal review of 13 and 14 before production.
+- **Amendment (2026-12-25, owner final approval of OD-019):** see D-210: foreign parties are in the MVP with Iranian mobile numbers and mandatory SMS verification; international numbers and SMS are deferred.
+- **Amendment (2026-12-26, owner partial approval of OD-019):** a foreign-national identification code is an optional field with an automatic Finnotech inquiry; see D-220.
+- **Amendment (2026-12-26, owner approvals of OD-019):** passport expiry (8) is decided by D-221; items 12 and 16, proposed in TD-018, are decided by D-222 and D-223. Sanctions and country screening requirements remain open.
+
+#### D-220 — Optional foreign-national identification code and inquiry
+
+- **Decision:**
+  1. Foreign nationality alone prevents neither registration nor participation under the approved eligibility rules.
+  2. Foreign users have an optional foreign-national identification code field. When it is provided, automatic verification through the Finnotech foreign-national inquiry is supported.
+  3. Without the code, the approved manual passport and document verification path applies. Unavailability of the service does not block that path.
+  4. Verification results and reviewer decisions are recorded in the Admin Panel. Identity verification and final approval requirements are unchanged; an inquiry result alone approves nothing.
+  5. Automated international sanctions and restriction-screening services are deferred until after the MVP. Legal screening requirements are a separate, open matter.
+- **Clarifications:** an inquiry result neither approves nor rejects by itself (D-140 amendment); the code is supporting evidence under D-172 and neither creates nor joins a trading party.
+
+#### D-221 — Passport expiration policy
+
+- **Decision:**
+  1. Passport expiry dates are recorded in foreign users' identity records.
+  2. Advance expiry notifications are sent through the existing notification system; schedules are configurable in the Admin Panel.
+  3. No new commercial activity after expiry. Existing contracts, obligations, account access and history are preserved.
+  4. A user submits renewed passport details and images; restrictions lift only after successful verification and authorized approval.
+  5. Previous and renewed passport records are kept; the canonical identity ID does not change.
+- **Open:** the notification schedule, channels and languages (no default is approved); the day boundary of expiry and whether it applies to the representative of a foreign company; what applies to activity already running (valid offers, automatic bidding, published opportunities, reserve places, allocations awaiting confirmation or signature), which must not be inferred (state-machines.md §12.3).
+- **Amendment (2026-12-26, OD-038):** effects on activity already running, the day boundary of expiry and foreign company representatives are decided by D-229; reminders by D-230.
+
+#### D-223 — Canonical identity and account reactivation
+
+- **Decision:**
+  1. One immutable canonical identity per natural or legal person; repeated registration creates no duplicate.
+  2. A change of mobile number or passport, or a document renewal, does not change the canonical identity ID.
+  3. An existing account is recovered through secure identity matching and re-verification, after review of why it was closed or deactivated.
+  4. Restrictions, debts, obligations and suspensions remain; registering again does not bypass them. Reactivation needs successful verification and clearance of applicable restrictions.
+  5. Commercial, financial, contractual and identity history is preserved; recovery and reactivation are audited.
+  6. Iranian and foreign users are treated alike through the shared identity architecture.
+- **Clarification (not part of the owner's text; existing account-existence rule, `design-system.md`):** a repeated registration does not reveal to the applicant that an account exists.
+
+#### D-230 — Identity and opportunity notification policy
+
+- **Decision:**
+  1. Default passport expiry reminders: 180, 90, 30 and 7 days before expiry and on the expiry date.
+  2. In-app, email and SMS, subject to approved channel activation; no live external delivery before authorized service activation.
+  3. Persian or English by the user's selected language, not nationality.
+  4. The Super Admin configures schedules, channels and bilingual templates in the Admin Panel without code changes or deployment.
+  5. Duplicates are prevented; reminders for a previous passport stop after verified renewal; sending, delivery status and failures are recorded.
+  6. The central notification infrastructure also serves identity status changes, remainder non-publication and maintenance cancellations.
+
+#### D-231 — Optional delivery start date with conditional validation
+
+- **Decision:**
+  1. The delivery start date remains optional; its absence alone does not block publication.
+  2. When given, all applicable delivery schedule validations apply, including that the competition finishes before delivery starts; a conflicting schedule is rejected at submission and at publication.
+  3. The same conditional validation applies to automatic remainder opportunities; the other OD-033 rules (D-224 to D-226) are preserved.
+- **Technical determination:** the boundary of TD-022 applies; already published opportunities are not altered.
+
+#### D-234 — Unique catalog products
+
+- **Decision:**
+  1. Duplicate catalog products with identical defining specifications are prevented; the same name with a different grade or technical specification is allowed.
+  2. A clear duplicate validation error is shown; uniqueness and idempotency are enforced in the backend against repeated clicks, retries and concurrent requests.
+  3. The exact technical uniqueness criteria are delegated to MasterAgent.
+  4. Existing duplicate records are not deleted without investigation and authorization.
+  5. Different organizers may create independent opportunities with the same catalog product.
+- **Technical determination TD-024 (MasterAgent, as delegated):** a product is identified by category, grade, standard reference and name (a match in either language), compared after normalizing Unicode form, Arabic and Persian letter variants, digits, spaces and case. Inactive products count. The rule applies to creation and change.
