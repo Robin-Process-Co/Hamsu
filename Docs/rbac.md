@@ -1126,3 +1126,108 @@ No configuration value can make them usable (TASK 14N removed the environment lo
 ### Backup and recovery management (Decisions D-187, D-191; not registered)
 
 D-187 lets the Super Admin manage backup and recovery under safety controls. No key is registered yet, so the function is available to nobody. The names are `backup:view`, `backup:run`, `backup:plan_manage`, `backup:destination_manage` and `backup:restore`; the last two belong to the Super Admin only. `backup:view` shows state, history and sanitized failures and never a key, a password or an infrastructure setting (D-194). No permission lets anyone read a recovery key, change it from the Admin Panel or turn on an active restore there (`proposals/backup-restore-design.md` §6, §8).
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-185 — Centralized RBAC and dynamic Admin role management
+
+**Replaced in part:** D-189 and D-190 govern where item 3 differs.
+
+- **Decision:**
+  1. The Admin Panel uses centralized, dynamic role-based access control, built on the existing RBAC architecture, with one authoritative permission registry. Permissions correspond to supported operations and validated backend policies; no permission is invented for a prohibited operation.
+  2. Operators can create, edit and deactivate roles, assign and remove registered permissions, assign and revoke user roles, view effective permissions and view change history, without code change or redeployment.
+  3. Newly introduced permissions are never granted automatically. Super Admin exclusive authorities and restrictions, separation of duties, D-056 and D-165 stay. Nobody grants beyond their delegation scope or approves their own change. Authorization is enforced in frontend and backend and checked at sensitive execution boundaries; revoked permissions stay unusable through old sessions or tokens; authorization changes are audited tamper-resistantly. Dynamic roles weaken no fixed security or business constraint.
+  4. The approved definitions `invoice:view`, `payment_correction:view` and `competition_hold:view` are registered through the controlled implementation process, without grants. `invoice:export`, `payment_correction:export` and every other unapproved permission or role assignment go to the owner in one permission-to-role matrix covering the implemented and planned platform. This decision approves none of them.
+- **Amendment (2026-12-25, owner decisions "OD-010 Part 1" and "Part 2"):** completed by D-189 (inherent Super Admin authority) and D-190 (fully dynamic role management). Where they differ, D-189 and D-190 govern.
+
+#### D-186 — Super Admin authority and initial configuration publication
+
+**Replaced:** items 2 and 3 are no longer in force (D-193, D-199): the Super Admin needs no second person.
+
+- **Decision:**
+  1. The Super Admin has full administrative authority, and initial platform administration is possible through that account without creating further administrative users as a precondition. Super Admin exclusive authorities and the trading prohibition stay. For administrative permissions that are approved and registered, this supersedes "super_admin included" in D-149 item 3 and D-154 item 3 and the refusal of self-grant insofar as it keeps the Super Admin from using them. Unapproved permissions stay held by nobody, and nothing is granted automatically to other operators or roles (D-185).
+  2. Operational configuration is not published without independent approval. D-153 item 8 stays: an author or editor never approves their own change. No bypass, artificial account or second account of the same person is introduced.
+  3. Both directives cannot hold for a publication made by one person. Until the owner decides, publication needs the second real person, and configuration-dependent business operations stay disabled.
+  4. One inventory of the parameters needed for the first publication, with approved and proposed values kept apart, goes to the owner for review. No commercial, financial or operational default is invented. Approved values are not reopened.
+  5. A missing first publication does not block deployment of completed interfaces and services. Disabled functionality is not reported as operational.
+- **Amendment (2026-12-25, owner decision "OD-011: Super Admin Authority and Configurable Approval Workflows"):** the unconditional maker-checker requirement for platform configuration publication is replaced by D-193; the Super Admin needs no second person.
+
+#### D-197 — Administrative offboarding, record retention and Super Admin identity
+
+- **Decision:**
+  1. Offboarded administrative accounts are disabled, not deleted. Access, sessions and effective permissions are revoked at once, further administrative operations are refused, the approved cooling-off (configurable, 24 hours by default) and conflict-of-interest clearance apply, and offboarding is audited.
+  2. Account identifiers, role and permission assignments and revocations, administrative, financial, approval and publication actions, revocations, offboarding events and clearance decisions are preserved. Historical records grant nothing, keep their attribution when a role changes, and are readable only under role-based access and confidentiality rules.
+  3. No automatic deletion until a lawful retention and deletion policy is approved. Before official launch a retention proposal covers legal requirements, accountability, financial and audit obligations, disputes, personal data, deletion and anonymization and legal holds. No legal period is invented; this is not approval to keep records forever.
+  4. Before trading activation the Super Admin's natural-person identity is registered through a secure owner-assisted mechanism, so that D-056 and D-165 hold across all accounts and roles. No identity data appears in conversations, GitHub, CI artifacts or ordinary logs; only completion is reported. The restriction is not claimed verified before registration and independent acceptance.
+
+#### D-205 — Independent invoice issuance control
+
+- **Decision:**
+  1. The Admin Panel financial settings have an Invoice Issuance control (enabled/disabled, effective status, Persian and English labels, confirmation, history, audit), changeable without redeployment, independent of Maintenance Mode and other financial switches.
+  2. Only the Super Admin changes it, enforced in the backend, not assignable; authentication, MFA and reauthentication stay.
+  3. It is enforced on every invoice-generation path, including closing, scheduled, event-driven, retry, recovery and administrative ones, without races or duplicates; if the state cannot be determined, no invoice is issued.
+  4. Disabling deletes or voids nothing and removes no debt, contract, payment obligation, payment, settled volume or audit record; obligations awaiting an invoice are preserved and reconciled.
+  5. Re-enabling respects every other financial gate; pending obligations are processed only when activation and reconciliation prerequisites are met, under their original terms, without duplicates.
+  6. Creating, merging or deploying the control authorizes no real invoice issuance. No new fee, penalty or deadline is introduced.
+- **Technical determination TD-015 (MasterAgent, as delegated):** `competition-service`, the only issuer today, owns the state and history. Invoices are created in the allocation transaction, which reads the state under a row lock; when disabled or absent it records instead one pending obligation per allocation and liable side (amount basis, rate, tariff version, parties, time) in the same transaction and issues no invoice or invoice event. Reconciliation is an explicit, audited, idempotent Super Admin action after prerequisites, unique per allocation and side. Default is disabled. Permission: `financial:invoice_issuance`, Super Admin only (D-189).
+
+#### D-222 — Fraudulent or invalid identity evidence
+
+- **Decision:**
+  1. Authorized Admin Panel reviewers can revoke identity verification; reasons and supporting evidence are recorded.
+  2. New commercial activity is blocked immediately when invalid evidence is confirmed; affected users are told of the status change.
+  3. Accounts, identity records and history are preserved. Existing contracts, obligations and financial records are not automatically invalidated; affected cases go to legal review where necessary.
+  4. Replacement evidence and re-verification requests are allowed; eligibility returns only after authorized re-verification and clearance of applicable restrictions.
+  5. Reviewer decisions and status transitions are audited. Invalidated evidence is preserved confidentially under D-207 and the retention policies.
+- **Open:** the permission key for revocation (D-056 applies; a new authority is the owner's); what applies to activity already running, as under D-221.
+- **Clarification (not part of the owner's text; from the independent review):** the notice names the new status and the way to re-verify, not the evidence or internal reasons.
+- **Amendment (2026-12-26, OD-038):** effects on activity already running, the day boundary of expiry and foreign company representatives are decided by D-229; reminders by D-230.
+
+#### D-236 — Competition operating hours: confirmed requirements
+
+The full text is in `competition-rules.md` and the Decision Log; it applies to this document where it concerns it.
+
+#### D-238 — Organizer identity verification revocation
+
+- **Decision:**
+  1. Published opportunities are suspended immediately on revocation of the organizer's identity verification.
+  2. If the restriction remains at the scheduled start, the opportunity is cancelled without rescheduling. If authorized clearance occurs before the scheduled start, it proceeds under its original schedule.
+  3. Active competitions are frozen immediately: no new offers, amendments, automatic bidding, winner selection or allocation finalization.
+  4. Existing offers, rankings, quantities, prices and historical records are preserved.
+  5. Final disposition requires authorized administrative review. A frozen competition is never resumed automatically.
+  6. Offer prices, quantities, scores and rankings are not modified at discretion.
+  7. Existing valid contracts are preserved without automatic cancellation.
+  8. Participants are not penalized for disruption caused by the organizer's identity restriction.
+  9. Affected users are notified; all actions and reasons are recorded in the Audit Log.
+- **Scope:** identity verification revocation, not ordinary passport expiry.
+- **Open:** nothing further on review and resumption (decided by D-243). No rule is to be assumed.
+- **Amendment (2026-12-26, OD-047 Part 1):** unsigned contracts of a restricted organizer are decided by D-240; the other open points here stay.
+- **Amendment (2026-12-26, OD-047 Part 2):** the publication quota and organizer consequences of a cancellation are decided by D-241.
+- **Amendment (2026-12-26, OD-047 Part 3):** deadlines during the freeze are decided by D-242; the competition end is not extended.
+- **Amendment (2026-12-26, OD-047 Part 4):** resumption and final disposition of a frozen competition are decided by D-243.
+
+#### D-239 — Identity verification states: Verified, Expired, Revoked
+
+- **Decision:**
+  1. **Verified:** valid identity verification.
+  2. **Expired:** the verification becomes invalid automatically upon passport expiry. Validity is restored only after authorized verification of the renewed passport.
+  3. **Revoked:** the verification is invalidated by an authorized administrative decision based on documented invalid evidence, identity fraud or erroneous verification. Validity is restored only after authorized review and re-verification.
+  4. Expired and Revoked are both invalid verification, with distinct triggers, recovery procedures and commercial consequences.
+  5. The approved expiry and revocation rules of D-221, D-222, D-229, D-237 and D-238 are preserved. Ordinary passport expiry is not treated as fraud and does not apply revocation consequences.
+- **Open:** how a verification that is both revoked and past its passport expiry is restored and shown; no rule is to be assumed.
+- **Technical determination TD-026 (MasterAgent):** the state of the verification (Verified, Expired, Revoked) and its cause are kept apart from the state of a new evidence request (`submitted`, `under_review`) until a renewal or re-verification is approved, so that the cause and its consequences are not lost. Verified corresponds to `approved`; Revoked is distinct from `rejected`. A notice for erroneous verification does not suggest fraud.
+
+#### D-243 — Resumption and disposition of a frozen competition
+
+- **Decision:**
+  1. A frozen competition resumes only after valid identity clearance and explicit authorized approval, before its original end time.
+  2. It is never resumed or extended automatically.
+  3. If the original end time has passed, the frozen competition is cancelled without selecting winners.
+  4. Results are not finalized using offers preserved at the freeze.
+  5. Offer prices, quantities and rankings are never changed at discretion.
+  6. Affected participants are not penalized.
+  7. Organizer consequences and quota restoration follow D-241.
+  8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
+- **Open:** which permission gives the explicit authorized approval to resume (no new permission or grant is approved); what happens to deadlines paused under D-242 when the competition is cancelled. No rule is to be assumed. Also open: whether item 4 concerns only the cancelled case, because after an approved resumption the offers made before the freeze would normally stay in the ranking (D-238 item 4).

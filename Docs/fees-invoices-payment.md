@@ -161,7 +161,7 @@ Later market movements do not change a fee calculated using the opportunity's fi
 
 ## 4. Invoice issuance and payment clocks
 
-Invoices are issued automatically upon successful allocation, as specified in `prd-mvp.md`.
+Invoices are issued automatically upon successful allocation, as specified in `prd-mvp.md`, **only while the independent invoice issuance control allows it (D-205, approved, not yet implemented)**.
 
 **Invoice issuance and the start of the payment clock are separate events.** Issuing an invoice does not, by itself, establish that the normal payment period has begun.
 
@@ -357,3 +357,20 @@ Before implementation is complete, the rule owners must resolve:
 - `Docs v2.0.zip/kyc-eligibility.md`, inspected through line 295: restrictions, financial access, and eligibility gates. The canonical checklist does not fully express the primary outstanding-fee-debt rule.
 - `Docs v2.0.zip/audit-log.md`, lines 23–52, and `notifications.md`, lines 54–59: financial auditing and confidentiality.
 - `Docs v2.0.zip/fx-rate-policy.md`: historical evidence citation; any truncated continuation of this list is remediated under Decision D-091 (excised; non-blocking; no reconstruction).
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical.
+
+
+#### D-205 — Independent invoice issuance control
+
+- **Decision:**
+  1. The Admin Panel financial settings have an Invoice Issuance control (enabled/disabled, effective status, Persian and English labels, confirmation, history, audit), changeable without redeployment, independent of Maintenance Mode and other financial switches.
+  2. Only the Super Admin changes it, enforced in the backend, not assignable; authentication, MFA and reauthentication stay.
+  3. It is enforced on every invoice-generation path, including closing, scheduled, event-driven, retry, recovery and administrative ones, without races or duplicates; if the state cannot be determined, no invoice is issued.
+  4. Disabling deletes or voids nothing and removes no debt, contract, payment obligation, payment, settled volume or audit record; obligations awaiting an invoice are preserved and reconciled.
+  5. Re-enabling respects every other financial gate; pending obligations are processed only when activation and reconciliation prerequisites are met, under their original terms, without duplicates.
+  6. Creating, merging or deploying the control authorizes no real invoice issuance. No new fee, penalty or deadline is introduced.
+- **Technical determination TD-015 (MasterAgent, as delegated):** `competition-service`, the only issuer today, owns the state and history. Invoices are created in the allocation transaction, which reads the state under a row lock; when disabled or absent it records instead one pending obligation per allocation and liable side (amount basis, rate, tariff version, parties, time) in the same transaction and issues no invoice or invoice event. Reconciliation is an explicit, audited, idempotent Super Admin action after prerequisites, unique per allocation and side. Default is disabled. Permission: `financial:invoice_issuance`, Super Admin only (D-189).
+
