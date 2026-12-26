@@ -3008,6 +3008,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** a published opportunity whose start time falls inside maintenance. Until decided, the feature is not activated with such an opportunity pending.
 - **Amendment (2026-12-26, owner approval of OD-034):** a start time that falls inside maintenance is decided by D-227; two cases it does not state are open there.
 - **Affected documents:** `admin-panel.md`; `state-machines.md` §4.5; `competition-rules.md`; `operations-runbooks.md`; API documentation; this Decision Log.
+- **Amendment (2026-12-26, OD-044):** planned Maintenance occurs outside the permitted competition operating hours (D-236).
 - **Effect:** Approves Maintenance Mode. Invoice issuance control (OD-015 part 2) stays open. Activates no trading or financial operation.
 
 ### D-205 — Independent invoice issuance control
@@ -3324,6 +3325,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-023 (MasterAgent):** maintenance has no scheduled end, so a record is cancelled when maintenance was recorded active at its scheduled start time, whenever the job runs. The recorded cause is its own value, `platform_maintenance` (beside those of TD-019). The preview lists every running competition with its end and every published one with its scheduled start; it is information, not the final set of cancellations. The unreadable-state case is decided by D-232.
 - **Open:** an automatic remainder that would be created, or would start, during maintenance (item 2 with D-009 and D-203): whether it is published, waits or is cancelled, and whether the extension is consumed. No rule is to be assumed. The unreadable state and the publication quota are decided by D-232.
 - **Affected documents:** `admin-panel.md`; `state-machines.md`; `competition-rules.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-044):** planned Maintenance is scheduled outside the permitted competition operating hours (D-236); the rules here are unchanged.
 - **Effect:** Approves policy. Implements and activates nothing.
 
 ### D-229 — Commercial activity during passport expiry or identity revocation
@@ -3419,3 +3421,16 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** whether the minimum total allocation and a participant's minimum acceptable quantity are subject to the same rule; a partial allocation that would fall below the minimum offer quantity where no minimum per winner applies; how an incompatible existing opportunity proceeds while it awaits resolution. No rule is to be assumed.
 - **Affected documents:** `competition-rules.md` §5.5A; `opportunity-publishing.md`; `glossary.md`; this Decision Log.
 - **Effect:** Reconciles D-008, D-012, D-013, D-203 and D-224. Because the minimum offer quantity is itself a multiple of the step, the D-012 grid yields only multiples of the step. Approves policy; implementation is tracked separately and current behaviour is unchanged until it is released.
+
+### D-236 — Competition operating hours: confirmed requirements
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed in part (OD-044); the remaining questions stay open
+- **Approver:** Product owner (explicit instruction "OD-044 — Competition Operating Hours and Maintenance")
+- **Decision:**
+  1. The permitted daily competition operating hours are configurable by the Super Admin through the Admin Panel, without code changes or redeployment.
+  2. All competition scheduling and operating-hour validations use the `Asia/Tehran` time zone. Timestamps remain stored in UTC.
+  3. Planned Maintenance occurs outside the permitted competition operating hours.
+- **Open:** whether the whole competition or only its start must fall inside the hours; the hours themselves (no value is approved and none is to be assumed); the automatic remainder; the effect of a change of hours on published opportunities; reservations and deadlines running outside the hours; whether a release counts as planned Maintenance; a separate emergency Maintenance policy. No cancellation rule is added.
+- **Affected documents:** `competition-rules.md` §4.5, §7; `opportunity-publishing.md`; `state-machines.md` §4.5, §4.11A; `admin-panel.md`; this Decision Log.
+- **Effect:** Approves requirements. Implements and activates nothing.
