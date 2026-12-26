@@ -472,7 +472,7 @@ Identity-disclosure prerequisites remain owned by `commitment-contract-tracking.
 
 **Event (Decision D-038):** The configured **response** deadline expires without confirmation, or the configured **signature-completion** deadline expires after confirmation without a valid required signature.
 
-**Result:** The reservation expires automatically, the affected quantity is released, and next-reserve invitation proceeds under Section 6.5 / Decision D-039 when guards are satisfied. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242).
+**Result:** The reservation expires automatically, the affected quantity is released, and next-reserve invitation proceeds under Section 6.5 / Decision D-039 when guards are satisfied. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249).
 
 **Documented defaults (Decision D-038):** response **24 hours** from selection notification; signature completion **24 hours** after acceptance/confirmation. Both are Admin-configurable globally or per category and must be disclosed as required by the business rules.
 
@@ -984,7 +984,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   3. The winner may request release from the commitment; upon authorized approval the winner is released without penalty.
   4. The request, decision, reason and outcome are recorded in the audit history.
   5. Existing valid signed contracts are preserved.
-- **Open:** which permission approves a release (no new permission or grant is approved); whether a reserve is invited after an approved release. No rule is to be assumed.
+- **Open:** which permission approves a release (no new permission or grant is approved); whether a reserve is invited after an approved release; what applies to the response (confirmation) deadline when the organizer becomes restricted after the competition closes and before the winner confirms; how a preserved allocation with no end date affects planned Maintenance (D-236 item 40). No rule is to be assumed.
 
 #### D-248 — Winner signature deadline during organizer identity review
 
@@ -1002,7 +1002,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   3. The countdown resumes only after valid identity clearance and authorized continuation.
   4. Affected winners are notified of pause and resumption, and every deadline transition is audited.
   5. Unrelated contracts and opportunities are unaffected.
-- **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a review continuing without a pause in force). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ.
+- **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a winner whose own passport has expired: its deadline is not paused under D-242, and D-248 then preserves the allocation as an exception to D-237 item 1). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ. A winner who confirms while the organizer is already restricted starts with a paused deadline of full duration. Pause and release notices name neither the organizer nor the identity problem before disclosure (D-017).
 
 #### D-250 — Organizer signature deadline
 

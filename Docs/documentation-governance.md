@@ -3679,7 +3679,7 @@ This section records explicit product-owner decisions that amend documentation a
   6. Winning participants are not penalized for the organizer's identity restriction.
   7. Existing valid contracts are preserved without automatic invalidation.
   8. Affected parties are notified and all actions are recorded in the Audit Log.
-- **Open:** what a review may decide about the unsigned contract; what applies when the restriction is lifted before the organizer deadline but too late to sign in time. The winner’s position and the organizer deadline are decided by D-247 to D-250.
+- **Open:** what a review may decide about the unsigned contract; what applies when the restriction is lifted before the organizer deadline but too late to sign in time; how a remainder waiting for this review relates to its approved schedule (D-236). The winner’s position and the organizer deadline are decided by D-247 to D-250.
 - **Affected documents:** `competition-rules.md` §14; `state-machines.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-047 Part 2):** quota and organizer consequences are decided by D-241.
 - **Amendment (2026-12-26, OD-049):** the organizer deadline it refers to is the one of D-250; the winner’s commitment, deadline and pause are decided by D-247 to D-249.
@@ -3807,7 +3807,7 @@ This section records explicit product-owner decisions that amend documentation a
   3. The winner may request release from the commitment; upon authorized approval the winner is released without penalty.
   4. The request, decision, reason and outcome are recorded in the audit history.
   5. Existing valid signed contracts are preserved.
-- **Open:** which permission approves a release (no new permission or grant is approved); whether a reserve is invited after an approved release. No rule is to be assumed.
+- **Open:** which permission approves a release (no new permission or grant is approved); whether a reserve is invited after an approved release; what applies to the response (confirmation) deadline when the organizer becomes restricted after the competition closes and before the winner confirms; how a preserved allocation with no end date affects planned Maintenance (D-236 item 40). No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
 
@@ -3835,7 +3835,7 @@ This section records explicit product-owner decisions that amend documentation a
   3. The countdown resumes only after valid identity clearance and authorized continuation.
   4. Affected winners are notified of pause and resumption, and every deadline transition is audited.
   5. Unrelated contracts and opportunities are unaffected.
-- **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a review continuing without a pause in force). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ.
+- **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a winner whose own passport has expired: its deadline is not paused under D-242, and D-248 then preserves the allocation as an exception to D-237 item 1). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ. A winner who confirms while the organizer is already restricted starts with a paused deadline of full duration. Pause and release notices name neither the organizer nor the identity problem before disclosure (D-017).
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
 
