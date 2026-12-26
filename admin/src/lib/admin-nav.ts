@@ -265,7 +265,7 @@ export function buildNavTree(context: AccessContext): NavTree {
 }
 
 export function accessContextFromSnapshot(snapshot: {
-  phase: "loading" | "ready" | "error";
+  phase: "loading" | "ready" | "error" | "leaving";
   permissions: readonly string[];
   isSingletonSuperAdmin: boolean;
 }): AccessContext {

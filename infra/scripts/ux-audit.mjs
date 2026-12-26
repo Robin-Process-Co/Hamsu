@@ -449,9 +449,16 @@ const switchedAccount = async (page) => {
   await notice("signed_out", 1);
   await page.evaluate(() => { window.firstOperatorPage = true; });
   server.username = "another.synthetic";
+  // The old page counts what it still shows at the moment it goes. A question from outside would wait for the new page.
+  await page.evaluate((records) => addEventListener("pagehide", () => {
+    const shown = [...document.querySelectorAll(`${records}, main textarea`)].filter((e) => e.checkVisibility());
+    sessionStorage.setItem("audit-shown", String(shown.length));
+  }), RECORDS);
   const left = page.waitForURL((url) => url.pathname === "/");
   await signInAgain(page, server);
   await left;
+  const shown = await page.evaluate(() => sessionStorage.getItem("audit-shown"));
+  check(shown === "0", `nothing of the first operator while the page is left, got ${shown}`);
   check(!(await page.evaluate(() => window.firstOperatorPage)), "a full load that drops the first operator's memory");
   const reason = await reopenForm(page, server);
   check((await page.evaluate(async () => (await (await fetch("/api/auth/me")).json()).username)) === server.username, "the other account to be signed in");
@@ -539,6 +546,26 @@ const blankRegistration = (lang, choices, first) => async (page) => {
   await page.waitForFunction((id) => document.activeElement?.id === id, first);
   const invalid = await page.locator('form [aria-invalid="true"]').count();
   check(invalid >= 3, `messages for the empty fields, got ${invalid}`);
+};
+
+/** What follows registration depends on the country of the company; without a country nothing is promised. */
+const companyNote = (lang) => async (page) => {
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  await page.locator('[role="group"][aria-labelledby="reg-question"]').getByRole("button").nth(1).click();
+  const [iran, abroad] = lang === "en"
+    ? [/company national identifier/, /registered outside Iran is not available yet/]
+    : [/شناسهٔ ملی شرکت/, /خارج از ایران هنوز در دسترس نیست/];
+  const country = page.locator("#reg-country");
+  const shown = async (expected) => {
+    for (const note of [iran, abroad]) {
+      await page.getByText(note).waitFor({ state: note === expected ? "visible" : "detached" });
+    }
+  };
+  await shown(null);
+  await country.selectOption("IR");
+  await shown(iran);
+  await country.selectOption("AF");
+  await shown(abroad);
 };
 
 // ---- Main forms after the session ended. Every answer is SIMULATED; no identity service runs. ----
@@ -892,6 +919,7 @@ const SURFACES = {
   "main-forms": () => [
     ...both("register-individual-blank", (lang) => blankRegistration(lang, [0, 0], "reg-first-name")),
     ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
+    ...both("register-company-abroad", companyNote),
     ...both("draft-held", draftHeld),
     ...both("offer-held", (lang) => offerHeld(lang, false)),
     ...[
