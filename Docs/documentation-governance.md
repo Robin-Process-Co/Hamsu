@@ -3497,6 +3497,7 @@ This section records explicit product-owner decisions that amend documentation a
   3. The daily publication quota is restored for opportunities cancelled due to maintenance or verified platform failures, once per opportunity, with no carryover to later days.
   4. Rules for organizer-caused cancellations are unchanged.
 - **Affected documents:** `state-machines.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-047 Part 2):** confirmed platform or administrative verification errors are added as a ground for restoring the publication quota; the once-only rule and no carryover stand (D-241).
 - **Effect:** Approves policy. Implements nothing.
 
 ### D-234 — Unique catalog products
@@ -3630,6 +3631,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open:** the publication quota and any organizer consequence of a cancellation under item 2; whether deadlines keep running while a competition is frozen (its end time, and the acceptance, reserve and signature deadlines of unrestricted participants); what an administrative review may decide, including any resumption after the original end has passed, given that D-025 allows no extension. No rule is to be assumed.
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `opportunity-publishing.md`; `notifications.md`; `audit-log.md`; `admin-panel.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-047 Part 1):** unsigned contracts of a restricted organizer are decided by D-240; the other open points here stay.
+- **Amendment (2026-12-26, OD-047 Part 2):** the publication quota and organizer consequences of a cancellation are decided by D-241.
 - **Effect:** Reconciles D-229. Approves policy. Nothing is implemented or activated.
 
 ### D-239 — Identity verification states: Verified, Expired, Revoked
@@ -3664,4 +3666,21 @@ This section records explicit product-owner decisions that amend documentation a
   8. Affected parties are notified and all actions are recorded in the Audit Log.
 - **Open:** what a review may decide about the unsigned contract, and the position of the winning participant's allocation and obligations while it is pending; whether the ordinary missed-deadline rule applies to a winner who also has not signed; what applies when the restriction is lifted too late to sign in time; how a remainder waiting for this review relates to its approved schedule (D-236). No rule is to be assumed.
 - **Affected documents:** `competition-rules.md` §14; `state-machines.md`; `notifications.md`; `audit-log.md`; this Decision Log.
+- **Amendment (2026-12-26, OD-047 Part 2):** quota and organizer consequences are decided by D-241.
 - **Effect:** Reconciles D-229, D-237 and D-238. Approves policy. Nothing is implemented or activated.
+
+### D-241 — Publication quota and organizer consequences
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-047, Part 2)
+- **Approver:** Product owner (explicit instruction "OD-047 — Part 2: Publication Quota and Organizer Consequences")
+- **Decision:**
+  1. The publication quota is restored for verified platform failures, Maintenance-related cancellations and confirmed platform or administrative verification errors.
+  2. It is not restored for ordinary passport expiry or for revocation caused by fraudulent or invalid identity evidence.
+  3. No automatic organizer penalty applies solely because of identity revocation or passport expiry. Revocation-related consequences are determined through authorized review and existing approved policies.
+  4. Affected participants are not penalized.
+  5. Quota restoration does not remove identity restrictions.
+  6. Cancellation causes, review outcomes, penalties and quota restoration are recorded in the Audit Log.
+  7. Quota is restored only once per eligible opportunity. The restoration rules of D-232 are preserved, including no carryover to later days.
+- **Affected documents:** `opportunity-publishing.md`; `audit-log.md`; this Decision Log.
+- **Effect:** Reconciles D-232, D-238 and D-240. Approves policy. Nothing is implemented or activated.
