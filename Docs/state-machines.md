@@ -196,7 +196,7 @@ Rejection is not cancellation or permanent deletion.
 
 ### 4.5 Published to Active
 
-Exceptions (approved, not yet implemented): the opportunity is cancelled instead of started when the start falls in Maintenance or its state cannot be determined (D-227 item 2, D-232), and suspended then cancelled under an organizer revocation (D-238).
+Exceptions (approved, not yet implemented): the opportunity is cancelled instead of started when the start falls in Maintenance or its state cannot be determined (D-227 item 2, D-232), and, under an organizer revocation, suspended, and cancelled only if the restriction remains at the start (D-238).
 
 **Transition:** `Published` → `Active`.
 
@@ -320,7 +320,7 @@ This event does not finalize or cancel selected parent allocations and does not 
 
 ### 4.12 Cancellation
 
-System cancellation (approved, not yet implemented): D-227, D-232, D-238 and D-243 add cancellation by the platform itself, without organizer penalty for the cancellation and without counting toward the self-cancel threshold.
+System cancellation (approved, not yet implemented): D-227, D-232, D-238 and D-243 add cancellation by the platform itself, without an automatic organizer penalty for the cancellation and without counting toward the self-cancel threshold.
 
 **Source-backed transitions (Decision D-024):**
 - `Draft` → `Cancelled` (organizer; zero penalty; does not count toward threshold `X`).
@@ -472,7 +472,7 @@ Identity-disclosure prerequisites remain owned by `commitment-contract-tracking.
 
 **Event (Decision D-038):** The configured **response** deadline expires without confirmation, or the configured **signature-completion** deadline expires after confirmation without a valid required signature.
 
-**Result:** The reservation expires automatically, the affected quantity is released, and next-reserve invitation proceeds under Section 6.5 / Decision D-039 when guards are satisfied. Exceptions (approved, not yet implemented): a selected participant under an identity restriction is held for legal review (D-237); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242).
+**Result:** The reservation expires automatically, the affected quantity is released, and next-reserve invitation proceeds under Section 6.5 / Decision D-039 when guards are satisfied. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242).
 
 **Documented defaults (Decision D-038):** response **24 hours** from selection notification; signature completion **24 hours** after acceptance/confirmation. Both are Admin-configurable globally or per category and must be disclosed as required by the business rules.
 

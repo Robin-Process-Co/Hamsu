@@ -88,12 +88,12 @@ Responsibilities:
 
 - Move `Published` opportunities to `Active` at the scheduled start time.
 - Apply end-time transitions.
-- Apply permitted extension transitions.
+- Apply permitted extension transitions. (No competition-time extensions: D-025.)
 - Perform allocation.
 
 ## 2. State transitions
 
-System cancellation (approved, not yet implemented): D-227, D-232, D-238 and D-243 add cancellation by the platform itself, without organizer penalty for the cancellation and without counting toward the self-cancel threshold.
+System cancellation (approved, not yet implemented): D-227, D-232, D-238 and D-243 add cancellation by the platform itself, without an automatic organizer penalty for the cancellation and without counting toward the self-cancel threshold.
 
 The complete list of states and paths is also documented in `state-machines.md`.
 
@@ -134,7 +134,7 @@ If this file and `state-machines.md` differ, verify the behavior against the sou
 
 ### `Published` to `Active`
 
-Exceptions (approved, not yet implemented): the opportunity is cancelled instead of started when the start falls in Maintenance or its state cannot be determined (D-227 item 2, D-232), and suspended then cancelled under an organizer revocation (D-238).
+Exceptions (approved, not yet implemented): the opportunity is cancelled instead of started when the start falls in Maintenance or its state cannot be determined (D-227 item 2, D-232), and, under an organizer revocation, suspended, and cancelled only if the restriction remains at the start (D-238).
 
 - **From:** `Published` (`منتشر`)
 - **To:** `Active` (`فعال`)
@@ -269,7 +269,7 @@ The admin panel stores and versions runtime parameter values. Do not invent defa
 
 ### Fee conditions bound at publication (Decision D-155)
 
-**Decision D-155:** the fee conditions announced with an opportunity — tariff model, Fixed percentage or Tiered window and schedule, allocation response deadline and signature deadline — are copied onto the opportunity, with their configuration version, when it enters `Published`. They never change afterwards. This is a second lock point next to D-069: fee conditions lock at `Published`; the other mutable published parameters and the rule version lock at `Active`. Exception (D-225, approved): an automatic remainder inherits the original fee conditions. A configuration version published later applies only to opportunities published after it. A remainder opportunity is a new publication and binds the conditions in force when it is created. The fee FX rate is not part of this binding; it is fixed at competition end under `fx-rate-policy.md`.
+**Decision D-155:** the fee conditions announced with an opportunity — tariff model, Fixed percentage or Tiered window and schedule, allocation response deadline and signature deadline — are copied onto the opportunity, with their configuration version, when it enters `Published`. They never change afterwards. This is a second lock point next to D-069: fee conditions lock at `Published`; the other mutable published parameters and the rule version lock at `Active`. Exception (D-225, approved): an automatic remainder inherits the original fee conditions. A configuration version published later applies only to opportunities published after it. An automatic remainder keeps the original fee conditions (D-225, approved); its other conditions follow the owning rules. The fee FX rate is not part of this binding; it is fixed at competition end under `fx-rate-policy.md`.
 
 **Record without bound fee conditions.** Publication is refused when the fee conditions cannot be read, so an opportunity published under D-155 always carries them. A record published before this binding existed could have none. No such record is expected to exist, and the release check refuses a release when one does. The service refuses it all the same: it is not moved to `Active` at its start (the refusal is recorded once in its state history as `activation_refused:fee_conditions_not_bound`), its competition accepts no offer and runs no automatic bid (`FEE_CONDITIONS_NOT_BOUND`), and it is not listed in the marketplace. A competition that holds no offer ends as any competition without offers does. One that already held offers is held at its end (hold reason `fee_conditions_not_bound`): no allocation and no invoice are created, and nothing retries, because the conditions cannot be bound later. No fee conditions are invented or applied afterwards, and no new state is introduced. A competition of such a record that received no offer would end without a winner while its opportunity is still Published; the opportunity service refuses that outcome, and the event ends in the dead-letter queue. How such a record would be resolved is not defined: it must not exist, and the release check (`infra/scripts/marketplace-flyway-dev.sh`, from V8 on) stops a release that finds one.
 

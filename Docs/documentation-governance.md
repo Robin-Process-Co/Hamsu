@@ -3531,7 +3531,7 @@ This section records explicit product-owner decisions that amend documentation a
   5. Validation is enforced in both frontend and backend, including automatic remainder publication.
   6. Existing contracts and historical allocations are preserved without retroactive modification.
   7. Incompatible existing opportunities are identified and reported for resolution; their quantities are not silently modified.
-- **Open:** whether the minimum total allocation and a participant's minimum acceptable quantity are subject to the same rule; a partial allocation that would fall below the minimum offer quantity where no minimum per winner applies; how an incompatible existing opportunity proceeds while it awaits resolution. No rule is to be assumed.
+- **Open:** a partial allocation that would fall below the minimum offer quantity where no minimum per winner applies; how an incompatible existing opportunity proceeds while it awaits resolution. No rule is to be assumed.
 - **Affected documents:** `competition-rules.md` §5.5A; `opportunity-publishing.md`; `glossary.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-048 Part 1):** the minimum total allocation and the participant minimum acceptable quantity are multiples of the step (D-244).
 - **Effect:** Reconciles D-008, D-012, D-013, D-203 and D-224. Because the minimum offer quantity is itself a multiple of the step, the D-012 grid yields only multiples of the step. Approves policy; implementation is tracked separately and current behaviour is unchanged until it is released.

@@ -1059,7 +1059,7 @@ The exact official reference for the selected outbound SMS operation is recorded
 - Hamsu owns challenge creation, purpose binding, code generation/validation (unless a later Decision explicitly adopts a provider-managed OTP lifecycle), throttling, and session outcomes.
 - An outbound SMS adapter, when selected, is responsible only for **accepted send** of an authorized message to an authorized destination under project credentials—not for KYC approval, ownership match, or inbound-webhook semantics.
 - Incoming SMS webhooks (including Finnotech receive-SMS) are **not** outbound OTP delivery.
-- Unsupported destinations must not activate SMS authentication; they must not by themselves reject authorized non-Iranian manual review paths (AC-39).
+- Unsupported destinations must not activate SMS authentication; they must not by themselves reject authorized non-Iranian manual review paths (AC-39). Replaced in part by D-210: an Iranian mobile number is mandatory in the MVP.
 - Do **not** invent provider-specific request/response fields, sender numbers, or Elements schemas in Hamsu product OpenAPI.
 
 Closing D-121’s OPEN mapping requires a later Decision naming the provider plus verified enablement evidence recorded in Docs.
@@ -1123,7 +1123,7 @@ The following shall not remain listed as undecided product questions:
 - Authorized support may deactivate an incomplete registration only when all stated identity-verification, obligation, contract, and financial-history conditions are satisfied.
 - Authorized support may replace the email on the same account after identity re-verification, security review, and verification of the replacement email, while preserving the account and its history.
 - A legal entity receives a limited dashboard after email verification and password creation; CEO KYC, company KYB, and authority checks must be completed before participation.
-- Authorized support reviews and approves non-Iranian identity and mobile information within an explicitly permitted scope.
+- Authorized support reviews and approves non-Iranian identity and mobile information within an explicitly permitted scope. Replaced by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP.
 - A recorded video, video call, or Iranian mobile number is not a generally approved requirement for non-Iranian individuals. Replaced by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP.
 - Passport duplicate detection uses issuing country plus passport number; renewal or replacement preserves the person's stable internal identifier and existing account after review.
 - Authentication/recovery email uses SMTP with secrets via the approved secret-delivery path; provider selection is not left OPEN as a Docs blocker (Decision D-122). Credentials themselves remain out of the repository.

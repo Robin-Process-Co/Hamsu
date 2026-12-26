@@ -78,7 +78,7 @@ The documented configurable channels are:
 
 Authorized administrators configure active channels by category or specific event. The sources do not require every channel to be active for every event and do not prescribe a universal channel order.
 
-**Decision D-095 — Critical-class default channels:**
+**Decision D-095 — Critical-class default channels:** Amended by D-206 item 3 and D-230 item 2 (approved, not yet implemented).
 
 - Critical transactional notification classes (Decision D-080) default to **in-app and email**.
 - **SMS** is Admin-configurable per template/class and is **off by default**, except where an administrator explicitly enables SMS (including for security/auth if desired).

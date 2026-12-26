@@ -771,7 +771,7 @@ If the provisionally selected participant does not provide the required confirma
 - The reserved quantity is released.
 - The next valid reserve, if available, is invited automatically under Decision D-039 / `commitment-contract-tracking.md` Section 7.1 and `state-machines.md` Section 6.5.
 
-Exceptions (approved, not yet implemented): a selected participant under an identity restriction is held for legal review (D-237); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242).
+Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242).
 
 Default deadlines are set by D-038.
 

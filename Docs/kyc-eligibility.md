@@ -177,7 +177,7 @@ A foreign user may submit an offer only after all of the following are complete:
 - Email registration with limited dashboard after email verification + password is allowed; identity/passport and mobile are reviewed by authorized support as **separate** decisions. Replaced by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP.
 - No general recorded-video or video-call requirement is approved for non-Iranian applicants. During the MVP they use an Iranian mobile number with mandatory SMS verification, and their identity is reviewed manually (D-209, D-210). The mobile step is not built yet.
 - Iranian national-ID/mobile matching is not a general requirement for non-Iranian applicants.
-- Manual mobile verification ≠ SMS delivery support ≠ usable recovery mobile; SMS authentication must not be activated for unsupported destinations.
+- Manual mobile verification ≠ SMS delivery support ≠ usable recovery mobile; SMS authentication must not be activated for unsupported destinations. Replaced by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP.
 - Passport uniqueness uses `country_of_issuance` (two-letter code) + `passport_number`; renewal preserves stable `user_account_id` and trading party after continuity review (D-172).
 - The admin panel manages the foreign-document workflow.
 - The workflow must identify the current review status and the next required action.
