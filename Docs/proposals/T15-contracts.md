@@ -36,6 +36,9 @@ Evidence: REAL for data rules; SIMULATED for identity, representation and screen
 
 | Method and path (after the prefix) | Key | Request → response | Errors | Idempotency and side effects |
 |---|---|---|---|---|
+| GET `sms-providers` | `communications:view` | → `{providers:[{key,enabled,isDefault,sender,version,available,credentialsDelivered,sendingSwitch}]}` | — | read; no credential value |
+| POST `sms-providers/:key` | `…channels_manage` | `{enabled,isDefault,sender,version}` | `PROVIDER_NOT_AVAILABLE`, `SENDER_REQUIRED`, `DEFAULT_REQUIRED`, `VERSION_CONFLICT` | operator token used once; audited |
+| GET `sms-providers/magfa/balance` | `…channels_manage` | → `{balance}` | `SMS_PROVIDER_NOT_CONFIGURED`, `MAGFA_*` | asks the provider, sends nothing; audited |
 | GET `incidents` | `communications:view` | `limit`≤100, `before`, `openOnly` → incidents with `restricted` true/false/null (unknown), `restrictedOperations`, `undelivered`, `pending` | — | read |
 | GET `deliveries` | `communications:delivery_view` | `status`, `incidentId`, paging → status, `failureCode`, attempts, template version, masked recipient | — | read |
 | POST `deliveries/:id/retry` | `communications:delivery_retry` | — | always `RETRY_POLICY_UNRESOLVED` | none |

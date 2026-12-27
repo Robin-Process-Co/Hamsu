@@ -6,7 +6,7 @@ import { publishDraft, saveDraft, listTemplates, type Channel } from "../admin/t
 import { createContact, createGroup, setGroupActive, listContacts, listGroups, listRoutes, setContactActive, setMembership, setRoute, updateContactAddress } from "../contacts/registry";
 import { confirmVerification, requestVerification } from "../contacts/verification";
 import { smtpEmail } from "../delivery/email";
-import { magfaSms } from "../delivery/magfa";
+import { listProviders, providerBalance, selectedSms, updateProvider } from "../delivery/sms-providers";
 import { conflict } from "../infra/errors";
 import { publishPolicy, readPolicy, savePolicyDraft } from "../support/policy";
 import * as support from "../support/tickets";
@@ -41,6 +41,24 @@ export class AdminController {
     throw conflict("RETRY_POLICY_UNRESOLVED", "Manual retry has no approved policy");
   }
 
+  @Get("sms-providers")
+  async smsProviders(@Req() req: Request) {
+    await operator(req, "communications:view");
+    return { providers: await listProviders() };
+  }
+
+  @Post("sms-providers/:key")
+  @ApiOperation({ summary: "Sender line, enable and default of an SMS provider; credentials are not set here" })
+  async smsProvider(@Req() req: Request, @Param("key") key: string, @Body() body: Fields) {
+    const id = await operator(req, "communications:channels_manage", { sensitive: true });
+    await updateProvider(id, key, { enabled: body?.enabled, isDefault: body?.isDefault, sender: body?.sender, version: body?.version });
+  }
+
+  @Get("sms-providers/:key/balance")
+  async smsBalance(@Req() req: Request, @Param("key") key: string) {
+    return providerBalance(await operator(req, "communications:channels_manage"), key);
+  }
+
   @Get("contacts")
   async contacts(@Req() req: Request) {
     await operator(req, "communications:view");
@@ -70,7 +88,7 @@ export class AdminController {
   @ApiOperation({ summary: "Send a one-time code (off until CONTACT_VERIFICATION_ENABLED)" })
   async verification(@Req() req: Request, @Param("id") contactId: string, @Body() body: Fields) {
     const id = await operator(req, "communications:recipients_manage", { sensitive: true });
-    return requestVerification(id, contactId, body?.channel, { sms: magfaSms, email: smtpEmail });
+    return requestVerification(id, contactId, body?.channel, { sms: await selectedSms(), email: smtpEmail });
   }
 
   @Post("contacts/:id/verification/:verificationId")

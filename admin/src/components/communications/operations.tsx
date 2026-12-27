@@ -9,7 +9,7 @@ import { DataTable, Gate, Tag, num, when, type Can, type Tone } from "./kit";
 import styles from "./comms.module.css";
 
 export type Incident = { incidentId: string; affectedService: string; startedAt: string; blockedAt: string | null; restricted: boolean | null; restrictedOperations: string[] | null; recoveredAt: string | null; reminderSentAt?: string | null; undelivered: number; pending: number };
-export type Delivery = { notificationId: string; eventType: string; channel: "in_app" | "sms" | "email"; status: string; failureCode: string | null; attemptCount: number; createdAt: string; recipientLabel: string | null; recipient: string | null; cancelledAt?: string | null };
+export type Delivery = { notificationId: string; eventType: string; channel: "in_app" | "sms" | "email"; status: string; failureCode: string | null; attemptCount: number; createdAt: string; recipientLabel: string | null; recipient: string | null; cancelledAt?: string | null ; deliveryState?: "submitted" | "delivered" | "failed" | "unreported" | null };
 
 const SERVICES: Record<string, string> = { "opportunity-service": "فرصت‌ها", "competition-service": "رقابت‌ها" };
 export const EVENTS: Record<string, string> = {
@@ -27,7 +27,12 @@ const STATUS: Record<string, [string, Tone]> = {
   pending: ["در صف", "plain"], sending: ["در حال ارسال", "plain"], accepted: ["پذیرفته‌شده توسط سرویس‌دهنده", "warn"],
   delivered: ["تحویل‌شده", "good"], failed: ["ناموفق", "bad"], expired: ["منقضی", "bad"],
   unknown: ["نتیجه نامشخص", "warn"], cancelled: ["لغوشده", "plain"],
+  submitted: ["در انتظار گزارش تحویل", "warn"], undelivered: ["تحویل نشد", "bad"], unreported: ["بدون گزارش تحویل", "warn"],
 };
+/** The state shown, filtered and counted: what the provider reported wins over its acceptance. */
+const REPORTED = { submitted: "submitted", delivered: "delivered", failed: "undelivered", unreported: "unreported" } as const;
+const shown = (d: Delivery): string => (d.status === "accepted" && d.deliveryState ? REPORTED[d.deliveryState] : d.status);
+
 const FAILURES: Record<string, string> = {
   NO_RECIPIENT: "گیرنده‌ای تعریف نشده", CONTACT_UNVERIFIED: "گیرنده تأیید نشده", SMS_PROVIDER_NOT_CONFIGURED: "سرویس پیامک پیکربندی نشده",
   SUPERSEDED_BY_RECOVERY: "پس از رفع مشکل لغو شد", TEMPLATE_NOT_APPROVED: "متن تأیید نشده است",
@@ -45,7 +50,7 @@ const state = (i: Incident) =>
 
 export function Overview({ can, incidents, deliveries }: { can: Can; incidents: Incident[]; deliveries: Delivery[] }) {
   const open = incidents.filter((i) => !i.recoveredAt);
-  const failed = deliveries.filter((d) => d.channel !== "in_app" && ["failed", "expired", "unknown"].includes(d.status));
+  const failed = deliveries.filter((d) => d.channel !== "in_app" && ["failed", "undelivered", "expired", "unknown"].includes(shown(d)));
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
       <div className={styles.stack}>
@@ -94,7 +99,7 @@ export function Incidents({ can, incidents }: { can: Can; incidents: Incident[] 
 
 export function DeliveryMonitor({ can, deliveries }: { can: Can; deliveries: Delivery[] }) {
   const [status, setStatus] = useState("");
-  const rows = deliveries.filter((d) => !status || d.status === status);
+  const rows = deliveries.filter((d) => !status || shown(d) === status);
   return (
     <Gate allowed={can("communications:delivery_view")} permission="communications:delivery_view">
       <Panel title="پایش تحویل">
@@ -112,7 +117,7 @@ export function DeliveryMonitor({ can, deliveries }: { can: Can; deliveries: Del
               { label: "رخداد", cell: (d) => EVENTS[d.eventType] ?? d.eventType },
               { label: "کانال", cell: (d) => CHANNELS[d.channel] },
               { label: "گیرنده", cell: (d) => d.recipientLabel ? <>{d.recipientLabel} <bdi dir="ltr">{d.recipient}</bdi></> : "—" },
-              { label: "وضعیت", cell: (d) => <><Tag tone={STATUS[d.status]?.[1]}>{STATUS[d.status]?.[0] ?? d.status}</Tag>{d.cancelledAt ? <> {when(d.cancelledAt)}</> : null}</> },
+              { label: "وضعیت", cell: (d) => <><Tag tone={STATUS[shown(d)]?.[1]}>{STATUS[shown(d)]?.[0] ?? d.status}</Tag>{d.cancelledAt ? <> {when(d.cancelledAt)}</> : null}</> },
               { label: "علت", cell: (d) => (d.failureCode ? FAILURES[d.failureCode] ?? <bdi dir="ltr">{d.failureCode}</bdi> : "—") },
               { label: "تلاش", cell: (d) => num(d.attemptCount) },
               { label: "زمان", cell: (d) => when(d.createdAt) },

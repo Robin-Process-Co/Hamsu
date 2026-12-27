@@ -9,7 +9,8 @@ import { createMagfaSms, magfaUid } from "../../src/delivery/magfa";
 
 const password = randomBytes(12).toString("hex");
 const file = join(mkdtempSync(join(tmpdir(), "magfa-")), "settings.json");
-writeFileSync(file, JSON.stringify({ domain: "fake-domain", username: "fake-user", password, sender: "3000000000" }));
+writeFileSync(file, JSON.stringify({ domain: "fake-domain", username: "fake-user", password }));
+const senderLine = async () => "3000000000";
 const message = { to: "+989000000000", subject: null, text: "sample", messageKey: "key-1" };
 
 type Call = { url: string; method: string; body: string };
@@ -28,7 +29,7 @@ async function withFake(
   process.env.MAGFA_SMS_ENABLED = "true";
   process.env.MAGFA_SETTINGS_FILE = file;
   try {
-    await fn(createMagfaSms(fake), calls);
+    await fn(createMagfaSms(fake, senderLine), calls);
   } finally {
     delete process.env.MAGFA_SMS_ENABLED;
     delete process.env.MAGFA_SETTINGS_FILE;
@@ -92,5 +93,26 @@ test("magfa: each delivery status maps to one state", async () => {
     await withFake(() => `{"status":0,"dlrs":[{"mid":7,"status":${status}}]}`, async (adapter) => {
       assert.deepEqual(await adapter.report!({ providerMessageId: "7", messageKey: "key-1" }), { state });
     });
+  }
+});
+
+test("magfa: balance reads only, and keeps every digit", () =>
+  withFake(() => '{"status":0,"balance":9007199254740993}', async (adapter, calls) => {
+    assert.deepEqual(await adapter.balance(), { ok: true, balance: "9007199254740993" });
+    assert.deepEqual(calls.map((c) => [c.method, c.url.split("/sms/v2/")[1]]), [["GET", "balance"]]);
+  }));
+
+test("magfa: without a sender line or with sending off, no request is made", async () => {
+  let calls = 0;
+  const fake = (async () => { calls++; return new Response("{}"); }) as unknown as typeof fetch;
+  process.env.MAGFA_SETTINGS_FILE = file;
+  try {
+    assert.equal((await createMagfaSms(fake, senderLine).send(message)).outcome, "unavailable");
+    process.env.MAGFA_SMS_ENABLED = "true";
+    assert.equal((await createMagfaSms(fake, async () => null).send(message)).outcome, "unavailable");
+    assert.equal(calls, 0);
+  } finally {
+    delete process.env.MAGFA_SMS_ENABLED;
+    delete process.env.MAGFA_SETTINGS_FILE;
   }
 });

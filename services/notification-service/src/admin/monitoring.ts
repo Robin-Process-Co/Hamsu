@@ -31,7 +31,7 @@ export async function listIncidents(page: Page & { openOnly?: boolean } = {}) {
             END AS "restricted",
             i.restricted_operations AS "restrictedOperations",
             i.reminder_sent_at AS "reminderSentAt",
-            COUNT(n.*) FILTER (WHERE n.channel <> 'in_app' AND n.status IN ('failed', 'expired', 'unknown'))::int AS "undelivered",
+            COUNT(n.*) FILTER (WHERE n.channel <> 'in_app' AND (n.status IN ('failed', 'expired', 'unknown') OR n.delivery_state = 'failed'))::int AS "undelivered",
             COUNT(n.*) FILTER (WHERE n.channel <> 'in_app' AND n.status IN ('pending', 'sending'))::int AS "pending"
        FROM incident i LEFT JOIN notification_record n ON n.incident_id = i.incident_id
       WHERE ($1::timestamptz IS NULL OR i.started_at < $1) AND (NOT $2::boolean OR i.recovered_at IS NULL)
@@ -48,7 +48,7 @@ export async function listDeliveries(page: Page & { status?: string; incidentId?
     `SELECT n.notification_id AS "notificationId", n.event_type AS "eventType", n.incident_id AS "incidentId",
             n.channel, n.status, n.failure_code AS "failureCode", n.attempt_count AS "attemptCount",
             n.template_version AS "templateVersion", n.created_at AS "createdAt", c.label AS "recipientLabel",
-            n.cancelled_at AS "cancelledAt",
+            n.cancelled_at AS "cancelledAt", n.delivery_state AS "deliveryState",
             CASE n.channel WHEN 'sms' THEN c.phone_masked WHEN 'email' THEN c.email_masked END AS "recipient"
        FROM notification_record n LEFT JOIN operational_contact c ON c.contact_id = n.contact_id
       WHERE ($1::timestamptz IS NULL OR n.created_at < $1)

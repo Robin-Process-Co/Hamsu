@@ -8,6 +8,7 @@ import { useRouter } from "next/router";
 import { useState } from "react";
 import { AdminShell } from "@/components/AdminShell";
 import { SECTIONS, SectionLinks, type SectionId } from "@/components/communications/kit";
+import { CommandRefused, SmsProviders, type SmsProvider } from "@/components/communications/sms-providers";
 import { DeliveryMonitor, Incidents, Overview, type Delivery, type Incident } from "@/components/communications/operations";
 import { ServiceLevels, type PolicyVersion, type SupportPolicy } from "@/components/communications/service-levels";
 import { Contacts, Groups, Routing, Templates, type Contact, type Group, type Route, type Template } from "@/components/communications/settings";
@@ -33,6 +34,8 @@ const DELIVERIES: Delivery[] = [
   delivery("d1", "in_app", "delivered", null, null, null),
   delivery("d2", "sms", "failed", "SMS_PROVIDER_NOT_CONFIGURED", "کشیک عملیات (نمونه)", "+98******0001"),
   delivery("d3", "email", "accepted", null, "کشیک عملیات (نمونه)", "o***@example.test"),
+  { ...delivery("d6", "sms", "accepted", null, "کشیک عملیات (نمونه)", "+98******0001"), deliveryState: "failed" },
+  { ...delivery("d7", "sms", "accepted", null, "سرپرست فنی (نمونه)", "+98******0002"), deliveryState: "delivered" },
   delivery("d4", "email", "pending", null, "سرپرست فنی (نمونه)", "t***@example.test"),
   { ...delivery("d5", "email", "cancelled", "SUPERSEDED_BY_RECOVERY", "کشیک عملیات (نمونه)", "o***@example.test"), cancelledAt: at(-0.5) },
 ];
@@ -93,6 +96,16 @@ const TICKETS: Ticket[] = [
   { id: "t2", reference: "T-1002", subject: "مشکل بارگذاری مدرک", status: "new", assigneeId: null, updatedAt: at(-1), messages: [{ seq: 1, from: "customer", internal: false, body: "فایل بارگذاری نمی‌شود.", createdAt: at(-1) }] },
 ];
 
+const PROVIDERS: SmsProvider[] = [
+  { key: "magfa", enabled: false, isDefault: true, sender: null, version: 1, available: true, credentialsDelivered: false, sendingSwitch: false },
+  { key: "finnotech", enabled: false, isDefault: false, sender: null, version: 1, available: false, credentialsDelivered: false, sendingSwitch: false },
+];
+/** Synthetic states of the provider page; the sender is not a real line. */
+const PROVIDER_STATES = [
+  ["not-configured", "تنظیم نشده"], ["configured-off", "تنظیم شده، ارسال خاموش"],
+  ["refused", "ثبت رد می‌شود"], ["unknown", "نتیجهٔ ثبت نامشخص"], ["switch-on", "کلید سرور روشن"],
+] as const;
+
 export default function CommunicationsReview() {
   const router = useRouter();
   const section = SECTIONS.find((s) => s.id === router.query.section)?.id as SectionId | undefined;
@@ -106,6 +119,8 @@ export default function CommunicationsReview() {
   const [draft, setDraft] = useState<PolicyVersion | null>({ version: 1, own: false, document: POLICY });
   const [tickets, setTickets] = useState(TICKETS);
   const [failing, setFailing] = useState(false);
+  const [providerState, setProviderState] = useState<(typeof PROVIDER_STATES)[number][0]>("not-configured");
+  const [providers, setProviders] = useState(PROVIDERS);
   if (!section) return null;
   const can = (key: string) => keys.includes(key);
   const patch = (id: string, change: (t: Ticket) => Partial<Ticket>) =>
@@ -119,6 +134,28 @@ export default function CommunicationsReview() {
         <SectionLinks current={section} />
         {section === "overview" ? <Overview can={can} incidents={INCIDENTS} deliveries={DELIVERIES} /> : null}
         {section === "incidents" ? <Incidents can={can} incidents={INCIDENTS} /> : null}
+        {section === "sms-providers" ? (
+          <SmsProviders can={can}
+            providers={providerState === "not-configured" ? providers : providers.map((p) => (p.key === "magfa" ? { ...p, sender: p.sender ?? "3000000000", credentialsDelivered: true, sendingSwitch: providerState === "switch-on" } : p))}
+            onSave={async (key, input) => {
+              if (providerState === "refused") throw new CommandRefused("VERSION_CONFLICT");
+              if (providerState === "unknown") throw new Error("synthetic lost answer");
+              setProviders((all) => all.map((p) => (p.key === key ? { ...p, enabled: input.enabled, sender: input.sender, version: p.version + 1 } : p)));
+            }}
+            onBalance={async () => ({ balance: "0" })}
+            onReload={async () => undefined} />
+        ) : null}
+        {section === "sms-providers" ? (
+          <fieldset className={styles.channel} data-review-states>
+            <legend>حالت ساختگی این بازبینی</legend>
+            {PROVIDER_STATES.map(([id, label]) => (
+              <label key={id} className={styles.check}>
+                <input type="radio" name="provider-state" checked={providerState === id} onChange={() => setProviderState(id)} />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
         {section === "delivery" ? <DeliveryMonitor can={can} deliveries={DELIVERIES} /> : null}
         {section === "contacts" ? (
           <Contacts can={can} contacts={contacts} groups={groups}
