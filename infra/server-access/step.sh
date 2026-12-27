@@ -1,4 +1,4 @@
-# Behind the CDN: which addresses it stores, and with what. A page with a counter on port 443 for about
+# Behind the CDN again (proxy back on): which addresses it stores, and with what. A page with a counter on port 443 for about
 # a minute, removed at the end or after five minutes. Prints verdicts only.
 set -euo pipefail
 export LC_ALL=C
