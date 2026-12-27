@@ -347,7 +347,7 @@ CREATE TABLE admin_operator_identity (
 | any except `rejected`, `offboarded` | SA offboards | `offboarded` (terminal). An account in `provisioning` that has no IdP user yet cannot be offboarded (§6.3); it ends as `rejected`. |
 
 **Consistency rule** (checked at every transition):
-- `setup_totp` requires `password_changed_at`
+- `setup_totp` requires `password_changed_at` and an empty `totp_verified_at`, so `active` always follows a newly verified code
 - `active` requires both `password_changed_at` and `totp_verified_at`
 
 ### 6.5 Provisioning sequence and subject mapping

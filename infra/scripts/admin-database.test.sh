@@ -105,6 +105,7 @@ allowed "the password is changed" "$(move "status = 'setup_totp', password_chang
 denied "not active without a verified code" "$(move "status = 'active'")" admin_operator_setup_ck
 allowed "active" "$(move "status = 'active', totp_verified_at = now()")"
 denied "no suspension without a reason" "$(move "status = 'suspended', status_before_suspension = 'active'")" admin_operator_reason_ck
+denied "a new second factor forgets the earlier verification" "$(move "status = 'setup_totp'")" admin_operator_setup_ck
 denied "a suspension records the state it left" "$(move "status = 'suspended', status_before_suspension = 'setup_totp', status_reason = 'x'")" "not allowed"
 allowed "suspension" "$(move "status = 'suspended', status_before_suspension = 'active', status_reason = 'x'")"
 allowed "a new second factor while suspended" "$(move "status_before_suspension = 'setup_totp', totp_verified_at = NULL")"

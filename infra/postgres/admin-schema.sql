@@ -80,7 +80,8 @@ CREATE TABLE IF NOT EXISTS admin_operator_account (
   -- The setup steps that are done, for a suspended account those it returns to.
   CONSTRAINT admin_operator_setup_ck CHECK (CASE COALESCE(status_before_suspension, status)
     WHEN 'setup_password' THEN password_changed_at IS NULL AND temp_credential_expires_at IS NOT NULL
-    WHEN 'setup_totp' THEN password_changed_at IS NOT NULL
+    -- An earlier verification does not count: active needs a code verified after this step began.
+    WHEN 'setup_totp' THEN password_changed_at IS NOT NULL AND totp_verified_at IS NULL
     WHEN 'active' THEN password_changed_at IS NOT NULL AND totp_verified_at IS NOT NULL
     ELSE TRUE END)
 );
