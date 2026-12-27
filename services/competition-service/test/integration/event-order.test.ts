@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import { confirmAllocation, END_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import { onCommitmentSigned, onOpportunityActivated, onOpportunityCancelled, onOpportunityPublished } from "../../src/competition/events";
 import { submitOffer } from "../../src/competition/offers";
-import { query } from "../../src/infra/db";
+import { getPool, query } from "../../src/infra/db";
 import type { Envelope } from "../../src/infra/outbox";
 import { test } from "../harness";
 import { actor, at, DEFAULT_CONFIG, END, events, lease, offerBody, publish, publishedEvent, resetDb, setConfig, START } from "./helpers";
@@ -129,6 +129,47 @@ test("event repeats without the marker (TD-004): a publication delivered again, 
   await deliverAgain(ended.opportunityId, ended.organizerPartyId, ended.first);
   assert.deepEqual(await endJobs(), endJobsBefore);
   assert.equal((await readModel(ended.opportunityId)).phase, "closed");
+});
+
+test("event cut before its commit (TD-004): a handler whose database session ends after its first write stores nothing, and the event delivered again is applied once", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const opportunityId = randomUUID();
+  const published = publishedEvent(opportunityId, randomUUID());
+  const rows = async () => [
+    (await query("SELECT 1 FROM competition_lock WHERE opportunity_id = $1", [opportunityId])).length,
+    (await query("SELECT 1 FROM competition_opportunity WHERE opportunity_id = $1", [opportunityId])).length,
+    (await query("SELECT 1 FROM scheduled_job WHERE aggregate_id = $1", [opportunityId])).length,
+  ];
+  // Another session holds the table, so the handler has written its lock row and waits before its second write.
+  const blocker = await getPool().connect();
+  let cut: Promise<string>;
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query("LOCK TABLE competition_opportunity IN ACCESS EXCLUSIVE MODE");
+    cut = onOpportunityPublished(published).then(() => "applied", (err: Error) => `failed: ${String(err.message).slice(0, 80)}`);
+    let pid: number | null = null;
+    for (let i = 0; i < 100 && pid === null; i++) {
+      const waiting = await blocker.query<{ pid: number }>(
+        "SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid() AND query ILIKE '%INSERT INTO competition_opportunity%'",
+      );
+      pid = waiting.rows[0]?.pid ?? null;
+      if (pid === null) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(pid !== null, "the handler waits inside its transaction");
+    // The session of the handler ends here, as when its process is killed: its transaction never commits.
+    await blocker.query("SELECT pg_terminate_backend($1)", [pid]);
+    assert.match(await cut, /^failed: /);
+  } finally {
+    await blocker.query("ROLLBACK").catch(() => undefined);
+    blocker.release();
+  }
+  assert.deepEqual(await rows(), [0, 0, 0]);
+  // The broker delivers the unacknowledged event again: it is applied as a first delivery, and once.
+  await onOpportunityPublished(published);
+  assert.deepEqual(await rows(), [1, 1, 1]);
+  await onOpportunityPublished(published);
+  assert.deepEqual(await rows(), [1, 1, 1]);
 });
 
 test("event order: an activation that arrives before its publication is refused for redelivery and applied afterwards", async () => {
