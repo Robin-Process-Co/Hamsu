@@ -60,7 +60,8 @@ vault_api "$P-vault-1" secret/contact-keys -X PUT -d '{"value":"synthetic-key"}'
 docker exec "$P-pg-main" psql -U hamsu -d postgres -q -c 'CREATE TABLE ledger (id bigserial)' -c "DO \$\$ BEGIN FOR i IN 1..150 LOOP EXECUTE 'CREATE TABLE many_' || i || ' (id int)'; END LOOP; END \$\$"
 docker run -d --name "$P-writer" -v "$WORK/pgpw:/pw:ro" -e DB="$(ip "$P-pg-main")" --entrypoint sh "$PG" \
   -c 'export PGPASSWORD="$(cat /pw)"; while :; do echo "INSERT INTO ledger DEFAULT VALUES;"; done | psql -q -h "$DB" -U hamsu -d postgres' >/dev/null
-docker run -d --name "$P-writer-2" --entrypoint sleep "$PG" 100000 >/dev/null
+docker run -d --name "$P-writer-2" --label "org.opencontainers.image.revision=$(printf 'a%.0s' $(seq 40))" --entrypoint sleep "$PG" 100000 >/dev/null
+docker run -d --name "$P-other" --label "org.opencontainers.image.revision=$(printf 'b%.0s' $(seq 40))" --entrypoint sleep "$PG" 100000 >/dev/null
 rows() { docker exec "$P-pg-main" psql -U hamsu -d postgres -At -c 'SELECT count(*) FROM ledger'; }
 until_ok bash -c '[ "$(docker exec "$1" psql -U hamsu -d postgres -At -c "SELECT count(*) FROM ledger")" -gt 0 ]' _ "$P-pg-main"
 
@@ -70,9 +71,26 @@ printf 'HAMSU_DEPLOYED_REVISION=%s\nMARKER=synthetic\n' "$(printf 'a%.0s' $(seq 
 echo synthetic-secret >"$HOST/infra/secrets/one"; mkdir "$HOST/var/vault/keys.old"; cp "$WORK/custody.json" "$HOST/var/vault/keys.old/"
 echo synthetic-role | tee "$HOST/var/vault/approle/role_id" >"$HOST/var/vault/approle-services/competition/role_id"; cp "$WORK/custody.json" "$HOST/var/vault/keys/init.json"
 
+echo stage >"$HOST/var/deploy-target"
+
 # ---- the recovery key: the private part is never on the host ----
 export GNUPGHOME="$WORK/owner"; mkdir -m 700 "$GNUPGHOME"
-gpg --batch --quiet --passphrase '' --quick-gen-key 'synthetic recovery' default default never 2>/dev/null
+# The owner's key has a passphrase, which GnuPG asks for in a window of its own. This one answers for the
+# owner and counts how often it was asked.
+echo synthetic-passphrase >"$WORK/passphrase"; : >"$WORK/asked"
+cat >"$WORK/pinentry" <<PIN
+#!/bin/sh
+echo "OK ready"
+while read -r word rest; do
+  case "\$word" in
+    GETPIN) echo x >>"$WORK/asked"; echo "D \$(cat "$WORK/passphrase")"; echo OK ;;
+    BYE) echo OK; exit 0 ;;
+    *) echo OK ;;
+  esac
+done
+PIN
+chmod +x "$WORK/pinentry"; echo "pinentry-program $WORK/pinentry" >"$GNUPGHOME/gpg-agent.conf"
+gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$WORK/passphrase" --quick-gen-key 'synthetic recovery' default default never 2>/dev/null
 FPR="$(gpg --batch --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
 gpg --batch --quiet --passphrase '' --quick-gen-key 'synthetic signing only' rsa3072 sign never 2>/dev/null
 gpg --batch --armor --export 'synthetic signing only' >"$WORK/signing.asc"
@@ -103,6 +121,7 @@ check "the writer writes again" [ "$(rows)" -gt "$before" ]
 check "nothing readable is left on the host" nothing_left
 check "Vault stayed unsealed" [ "$(vault_api "$P-vault-1" sys/seal-status | field sealed)" = False ]
 check "the set is not readable by others" [ "$(stat -c %a "$SET")" = 600 ]
+rm "$HOST/var/deploy-target" # a development host has none
 check "the host cannot open its own set" bash -c '! GNUPGHOME="$1/none" bash "$2" open "$3" "$4" "$1/x" >/dev/null 2>&1' _ "$(mktemp -d -p "$WORK")" "$SCRIPT" "$SET" "$SHA"
 
 mkdir -p "$HOST/var/backups"
@@ -116,9 +135,19 @@ refused "too little disk space" "not enough free disk space" HAMSU_DISK_RESERVE_
 mv "$HOST/var/nginx" "$HOST/var/nginx-away"
 refused "a missing host setting" "host setting is missing: var/nginx"
 mv "$HOST/var/nginx-away" "$HOST/var/nginx"
+touch "$HOST/var/release-unfinished"
+refused "a release that has not finished" "a release has not finished"
+rm "$HOST/var/release-unfinished"
+refused "a service of another revision" "runs another revision" HAMSU_WRITER_CONTAINERS="$P-writer $P-other"
+release_lock="$(sed -n '/# lock:begin/,/# lock:end/p' "$ROOT/.github/workflows/deploy-vps.yml" | sed "s|/opt/hamsu|$HOST|; s|flock -w 600|flock -w 1|")"
 exec 8>"$HOST/var/backups/.recovery-set.lock"; flock 8
 refused "a second run at the same time" "another recovery set"
+check "a release waits for a set and then stops" bash -c 'out="$(bash -c "$1; echo went on" 8>&-)"; [[ "$out" == "FAIL: a recovery set is being made; nothing was changed" ]]' _ "$release_lock"
 exec 8>&-
+bash -c "$release_lock"$'\n'"touch '$WORK/locked'; sleep 20" & releasing=$!
+until_ok test -e "$WORK/locked"
+refused "a set during a release" "a release is running"
+pkill -P "$releasing" || true; wait "$releasing" 2>/dev/null || true
 
 # Stops a run while both writers are paused; $1 is the signal, sent twice.
 interrupt() {
@@ -145,6 +174,12 @@ check "resume removes the readable files" nothing_left
 refused "a service continued during the copy" "during the copy"
 wait "$!" || true
 
+# A release begins in the middle of the copy, past the lock.
+( for _ in $(seq 600); do if [[ -n "$(docker ps -q --filter "name=$P-writer" --filter status=paused)" ]]; then touch "$HOST/var/release-unfinished"; break; fi; sleep 0.05; done ) &
+refused "a release that begins during the copy" "a release has not finished"
+wait "$!" || true
+rm -f "$HOST/var/release-unfinished"
+
 docker pause "$P-writer" >/dev/null
 if out="$(create 2>&1)"; then bad "a service somebody else paused: accepted"; else
   check "a service somebody else paused is left as it is" [ "$(docker inspect -f '{{.State.Status}}' "$P-writer")" = paused ]; fi
@@ -159,10 +194,14 @@ check "a damaged set is refused and leaves nothing" bash -c '! bash "$1" open "$
 
 # ---- everything is lost; the set and the custody remain ----
 cp "$SET" "$WORK/kept.gpg"
-docker rm -f -v "$P-pg-main" "$P-pg-admin" "$P-files-1" "$P-vault-1" "$P-writer" "$P-writer-2" >/dev/null
+docker rm -f -v "$P-pg-main" "$P-pg-admin" "$P-files-1" "$P-vault-1" "$P-writer" "$P-writer-2" "$P-other" >/dev/null
 docker volume rm "$P-files" "$P-vault" >/dev/null
 sudo rm -rf "$HOST"
+gpgconf --kill gpg-agent; echo wrong >"$WORK/passphrase"
+check "a wrong passphrase opens nothing" bash -c '! bash "$1" open "$2" "$3" "$4" >/dev/null 2>&1 && [ ! -e "$4" ]' _ "$SCRIPT" "$WORK/kept.gpg" "$SHA" "$WORK/opened"
+gpgconf --kill gpg-agent; echo synthetic-passphrase >"$WORK/passphrase"; : >"$WORK/asked"
 bash "$SCRIPT" open "$WORK/kept.gpg" "$SHA" "$WORK/opened"
+check "the passphrase of the key was asked for" test -s "$WORK/asked"
 O="$WORK/opened"
 check "the databases are restored" env HAMSU_RESTORE_CONFIRM=1 HAMSU_BACKUP_DIR="$O/postgres" HAMSU_BACKUP_PASSPHRASE_FILE="$O/postgres.passphrase" \
   bash "$ROOT/infra/scripts/network-hardening-restore-verify.sh"
@@ -179,6 +218,7 @@ unseal "$P-vault-2"
 check "the key in custody opens it and the secret is back" [ "$(vault_api "$P-vault-2" secret/contact-keys | field data.value)" = synthetic-key ]
 tar -tf "$O/settings.tar" >"$WORK/settings.txt"
 check "the settings are in the set" grep -qx 'infra/secrets/one' "$WORK/settings.txt"
+check "the kind of the host is in the set" [ "$(tar -xOf "$O/settings.tar" var/deploy-target)" = stage ]
 check "the access files of every service are in the set" grep -qx 'var/vault/approle-services/competition/role_id' "$WORK/settings.txt"
 check "the Vault keys are not in the set" bash -c '! grep -rqF -- "$1" "$2" && ! grep -q "vault/keys" "$3" && ! tar -xOf "$2/settings.tar" | grep -qF -- "$1"' _ "$UNSEAL" "$O" "$WORK/settings.txt"
 check "the set names the deployed commit" [ "$(field commit <"$O/set.json")" = "$(printf 'a%.0s' $(seq 40))" ]

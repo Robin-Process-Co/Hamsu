@@ -54,11 +54,13 @@ RESERVE_KIB="${HAMSU_DISK_RESERVE_KIB:-1048576}"
 # Host settings, relative to ROOT. Of var/vault only the access files: the unseal keys stay with the owner
 # alone, and the Vault agents write their own files again.
 SETTINGS=(.env infra/secrets infra/runtime var/nginx var/certbot/conf var/vault/approle)
-for p in "$ROOT"/var/vault/approle-*; do [[ ! -e "$p" ]] || SETTINGS+=("${p#"$ROOT"/}"); done
+# var/deploy-target exists on every host but a development one, and decides which environment it is.
+for p in "$ROOT"/var/deploy-target "$ROOT"/var/vault/approle-*; do [[ ! -e "$p" ]] || SETTINGS+=("${p#"$ROOT"/}"); done
 
 mkdir -p "$BASE"
 exec 9>"$BASE/.recovery-set.lock"
-flock -n 9 || fail "another recovery set is being made"
+# deploy-vps.yml takes the same lock before it records a new revision.
+flock -n 9 || fail "another recovery set is being made, or a release is running"
 
 # Names of paused containers, on disk: a killed run cannot continue them itself.
 STATE="$BASE/.recovery-set.paused"
@@ -97,6 +99,18 @@ for p in "${SETTINGS[@]}"; do [[ -e "$ROOT/$p" ]] || fail "a host setting is mis
 revision() { sed -n 's/^HAMSU_DEPLOYED_REVISION=\([0-9a-f]\{40\}\)$/\1/p' "$ROOT/.env" | tail -n1; }
 COMMIT="$(revision)"
 [[ -n "$COMMIT" ]] || fail "the deployed revision is not recorded"
+# A release records its revision before it replaces the services. One that ended early leaves settings of the
+# new revision beside services and data of the old one, and a second attempt does not change the record.
+one_state() {
+  local c rev
+  [[ ! -e "$ROOT/var/release-unfinished" ]] || fail "a release has not finished"
+  [[ "$(revision)" == "$COMMIT" ]] || fail "a release ran at the same time"
+  for c in ${WRITERS[@]+"${WRITERS[@]}"}; do
+    rev="$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$c" 2>/dev/null)" || fail "$c is not running"
+    # The identity servers are not built from this repository. Their images name another project or nothing.
+    [[ "$c" == *keycloak* || -z "$rev" || "$rev" == "$COMMIT" ]] || fail "$c runs another revision than the one recorded"
+  done
+}
 
 finish() {
   local code=$?
@@ -118,6 +132,7 @@ pause() {
 for c in "$MAIN" "$ADMIN" "$FILES" "$VAULT" ${WRITERS[@]+"${WRITERS[@]}"}; do
   [[ "$(docker inspect -f '{{.State.Status}}' "$c" 2>/dev/null)" == running ]] || fail "$c is not running"
 done
+one_state
 
 WORK="$(mktemp -d "$BASE/.recovery-set.XXXXXX")"
 RING="$WORK/ring"; SET="$WORK/set"; mkdir "$RING" "$SET"
@@ -176,7 +191,7 @@ continue_all || fail "Vault could not be continued"
 
 tar -C "$ROOT" -cf "$SET/settings.tar" "${SETTINGS[@]}"
 # A release in between would leave old databases beside new settings.
-[[ "$(revision)" == "$COMMIT" ]] || fail "a release ran at the same time"
+one_state
 
 # The copy is proven before it is encrypted: afterwards this host cannot read it.
 bash "$HERE/network-hardening-restore-verify.sh" >"$WORK/restore.log" 2>&1 9>&- || explain "$WORK/restore.log" "the dumps could not be restored in isolation"
