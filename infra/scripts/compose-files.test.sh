@@ -47,13 +47,26 @@ used=$({ grep -oE 'infra/scripts/[a-z-]+\.(sh|py)' .github/workflows/deploy-vps.
   echo infra/scripts/certbot-renewal.sh; } | grep -v '/postgres-upgrade-gate\.py$' | sort -u)
 is "no script names the files itself" "" "$(xargs grep -lE 'docker compose -f|-f "?[^ ]*docker-compose\.' <<<"$used" || true)"
 
-# deploy-vps knows development hosts only. Its check runs here as it stands in the workflow.
+# deploy-vps goes to a host of the chosen environment only. Its check runs here as it stands in the workflow.
 rmdir "$MARK"
 guard=$(sed -n '/# host:begin/,/# host:end/p' .github/workflows/deploy-vps.yml | sed "s|/opt/hamsu|$DIR|g")
-deploy() { bash -euo pipefail -c "$guard" >/dev/null 2>&1 && echo passes || echo refused; }
+deploy() { TARGET="${1-development}" FIRST_START="${2:-false}" bash -euo pipefail -c "$guard" >/dev/null 2>&1 && echo passes || echo refused; }
 is "the workflow has the check once" 1 "$(grep -c '# host:begin' .github/workflows/deploy-vps.yml)"
 is "a release to a host without the file" passes "$(deploy)"
 echo development >"$MARK"; is "a release to a development host" passes "$(deploy)"
 for word in stage production ""; do echo "$word" >"$MARK"; is "a release to a host named [$word]" refused "$(deploy)"; done
 rm "$MARK"; ln -s "$DIR/none" "$MARK"; is "a release to a host with a broken file" refused "$(deploy)"
+is "a stage release to it" refused "$(deploy stage true)"
+rm "$MARK"; is "a stage release to a host without the file" refused "$(deploy stage)"
+is "a first start on a host that has the application" refused "$(deploy stage true)"
+is "and it got no name" "" "$(ls "$DIR/var")"
+echo development >"$MARK"; is "a stage release to a development host" refused "$(deploy stage true)"
+echo stage >"$MARK"; is "a stage release to a stage host" "passes passes" "$(deploy stage) $(deploy stage true)"
+is "no chosen environment" refused "$(deploy "")"
+empty="$DIR/new"; guard=${guard//$DIR/$empty}
+is "an empty host without a first start" "refused none" "$(deploy stage) $([[ -e "$empty" ]] || echo none)"
+is "a first start for development gives no name" "passes none" "$(deploy development true) $([[ -e "$empty" ]] || echo none)"
+is "a first start names an empty host" "passes stage" "$(deploy stage true) $(cat "$empty/var/deploy-target")"
+# A missing setting of one host must stay empty: `a && secrets.X || secrets.Y` would take that of the other.
+is "no secret of the other host stands in for a missing one" "" "$(grep -nE 'secrets\.(IRAN_)?VPS_' .github/workflows/deploy-vps.yml || true)"
 exit "$FAIL"

@@ -65,4 +65,10 @@ echo "==> Identity servers"
 $COMPOSE up -d --no-deps keycloak keycloak-admin
 python3 infra/scripts/runtime-secrets.py --clients
 
+# In development the release creates it with the first password of D-130; for production no way is decided.
+if [[ "${target:-}" == stage ]]; then
+  echo "==> First Super Admin"
+  bash infra/scripts/admin-first-super-admin.sh </dev/null
+fi
+
 echo "bootstrap: PASS - the host is ready for its first release (operations-runbooks.md 1.1b)"

@@ -4,6 +4,8 @@ name: deploy-vps
 # Ordinary pushes to main/master do not deploy.
 # Authorized development dispatches and retries do not need a second human review.
 # Require main, the exact selected commit, CI, D-132 and a main-only environment.
+# One workflow for the development host and the stage host: each has its own environment and secrets, and
+# the host itself must carry the name of the chosen environment (runbook 1.1a).
 
 on:
   workflow_dispatch:
@@ -12,6 +14,17 @@ on:
         description: Exact 40-character commit SHA that already belongs to main
         required: true
         type: string
+      target:
+        description: Environment to deploy; the host must carry the same name
+        required: false
+        default: development
+        type: choice
+        options: [development, stage]
+      first_start:
+        description: Stage only, once - prepare a host without data before its first release (runbook 1.1b)
+        required: false
+        default: false
+        type: boolean
       postgres_upgrade_authorized:
         description: Owner authorized replacing the running Main/Admin PostgreSQL servers with the configured image
         required: false
@@ -42,8 +55,14 @@ jobs:
         id: check
         env:
           REQUESTED_SHA: ${{ inputs.commit_sha }}
+          TARGET: ${{ inputs.target }}
+          FIRST_START: ${{ inputs.first_start }}
         run: |
           set -euo pipefail
+          if [[ "$FIRST_START" == true && "$TARGET" != stage ]]; then
+            echo "FAIL: a first start is for the stage host only"
+            exit 1
+          fi
           if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
             echo "FAIL: dispatch from the main branch only"
             exit 1
@@ -85,7 +104,7 @@ jobs:
       - name: Require a protected deployment environment
         env:
           GH_TOKEN: ${{ github.token }}
-          ENV_NAME: vps-development
+          ENV_NAME: ${{ inputs.target == 'stage' && 'vps-stage' || 'vps-development' }}
         run: |
           set -euo pipefail
           api="https://api.github.com/repos/${GITHUB_REPOSITORY}/environments/${ENV_NAME}"
@@ -109,7 +128,7 @@ jobs:
           env = json.load(open("/tmp/hamsu-deploy-env.json"))
           policy = env.get("deployment_branch_policy") or {}
           if policy.get("custom_branch_policies") is not True:
-              raise SystemExit("FAIL: require a custom development branch policy")
+              raise SystemExit("FAIL: require a custom branch policy")
           data = json.load(open("/tmp/hamsu-deploy-branches.json"))
           rules = data.get("branch_policies") or []
           if data.get("total_count") != 1 or len(rules) != 1:
@@ -122,7 +141,7 @@ jobs:
   deploy:
     needs: [authorize, ci, security, approval-gate]
     runs-on: ubuntu-latest
-    environment: vps-development
+    environment: ${{ inputs.target == 'stage' && 'vps-stage' || 'vps-development' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -164,49 +183,98 @@ jobs:
           } > infra/release-sources.txt
           # sources:end
 
-      # Before anything is copied: this workflow deploys development hosts only (runbook 1.1a).
-      - name: Require a development host
+      # Chosen by name, so that a missing one stays empty and never becomes that of the other host.
+      - name: Require the connection settings of the chosen host
+        env:
+          SETTINGS: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] != '' && secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] != '' }}
+          PINNED: ${{ inputs.target != 'stage' || secrets['IRAN_VPS_FINGERPRINT'] != '' }}
+        run: |
+          [[ "$SETTINGS" == true && "$PINNED" == true ]] || { echo "FAIL: the connection settings of this environment are not complete"; exit 1; }
+
+      # Before anything is copied: the host must be the one of the chosen environment (runbook 1.1a).
+      - name: Require a host of the chosen environment
         uses: appleboy/ssh-action@v1.2.0
+        env:
+          TARGET: ${{ inputs.target }}
+          FIRST_START: ${{ inputs.first_start }}
         with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          password: ${{ secrets.VPS_SSH_PASSWORD }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          port: ${{ secrets.VPS_PORT || 22 }}
+          envs: TARGET,FIRST_START
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
           script: |
             set -euo pipefail
             # host:begin
             mark=/opt/hamsu/var/deploy-target
-            if [[ -e "$mark" || -L "$mark" ]] && [[ "$(cat "$mark" 2>/dev/null)" != development ]]; then
-              echo "FAIL: this host is not a development host; nothing was copied"; exit 1
+            # Only a host without the application gets a name, and only with a first start.
+            if [[ "$TARGET" == stage && "$FIRST_START" == true && ! -e /opt/hamsu && ! -L /opt/hamsu ]]; then
+              mkdir -p /opt/hamsu/var; echo stage >"$mark"
+            fi
+            found=development
+            if [[ -e "$mark" || -L "$mark" ]]; then found="$(cat "$mark" 2>/dev/null)" || found=""; fi
+            if [[ -z "$TARGET" || "$found" != "$TARGET" ]]; then
+              echo "FAIL: this is not a host of the chosen environment; nothing was copied"; exit 1
             fi
             # host:end
 
       - name: Sync checkout to VPS
         uses: appleboy/scp-action@v0.1.7
         with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          password: ${{ secrets.VPS_SSH_PASSWORD }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          port: ${{ secrets.VPS_PORT || 22 }}
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
           source: "docker-compose.dev.yml,docker-compose.vault.yml,docker-compose.stage.yml,docker-compose.prod.yml,frontend/*,admin/*,services/*,packages/*,infra/*,scripts/*,var/certbot/www/.gitkeep,var/certbot/conf/.gitkeep,.env.example,.github/*,package.json,package-lock.json,README.md,agent.md"
           target: /opt/hamsu
           overwrite: true
 
+      - name: Prepare a host without data
+        if: inputs.first_start
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+        with:
+          envs: GHCR_TOKEN,GHCR_USER
+          command_timeout: 20m
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
+          script: |
+            set -euo pipefail
+            cd /opt/hamsu
+            [[ "$(cat var/deploy-target)" == stage ]]
+            # Used for the pulls of this step only and never stored.
+            DOCKER_CONFIG="$(mktemp -d)"; export DOCKER_CONFIG
+            trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+            printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin >/dev/null 2>&1
+            # Refuses a host that has data of the project.
+            bash scripts/linux-bootstrap.sh </dev/null
+
       - name: Back up both databases and prove that the backup restores
         uses: appleboy/ssh-action@v1.2.0
         with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          password: ${{ secrets.VPS_SSH_PASSWORD }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          port: ${{ secrets.VPS_PORT || 22 }}
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
           command_timeout: 20m
           script: |
             set -euo pipefail
             cd /opt/hamsu
             echo "PREVIOUS_REVISION=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' hamsu-dev-identity-service-1 2>/dev/null || echo unknown)"
+            # The files of a stage host need a revision, and a prepared host has none yet.
+            grep -q '^HAMSU_DEPLOYED_REVISION=' .env || export HAMSU_DEPLOYED_REVISION="${{ needs.authorize.outputs.sha }}"
             # Every financial capability is off in what runs and in what this release would start; a
             # service with one on is stopped and the release refused. The file sync deletes nothing, so
             # for an older revision these scripts are the ones of the last release.
@@ -230,11 +298,12 @@ jobs:
         with:
           envs: GHCR_TOKEN,GHCR_USER
           command_timeout: 30m
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          password: ${{ secrets.VPS_SSH_PASSWORD }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          port: ${{ secrets.VPS_PORT || 22 }}
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
           script: |
             set -euo pipefail
             cd /opt/hamsu
@@ -248,7 +317,8 @@ jobs:
               sed -i "s|^HAMSU_DEPLOYED_REVISION=.*|HAMSU_DEPLOYED_REVISION=${HAMSU_DEPLOYED_REVISION}|" .env
             fi
             # Development Vault SMTP overlay (authorized). Credential gate stays closed until enable-ready.
-            COMPOSE="docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml"
+            # The files of the environment of this host (runbook 1.1a).
+            COMPOSE="$(bash infra/scripts/compose-files.sh)"
             # 0) Shared PostgreSQL never changes image implicitly. The gate records each server's image in
             #    .env from its container and data volume; only postgres_upgrade_authorized moves existing data
             #    to the configured target. Uncertain database state stops the deployment here.
