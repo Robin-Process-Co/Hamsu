@@ -219,7 +219,9 @@ CREATE OR REPLACE TRIGGER admin_append_only_trg
   FOR EACH STATEMENT EXECUTE FUNCTION admin_append_only();
 -- The lifecycle of an operator account, whoever writes. Every change counts the version up by one, so
 -- that a writer who read an older state is refused.
-CREATE OR REPLACE FUNCTION admin_operator_lifecycle() RETURNS trigger LANGUAGE plpgsql AS $f$
+-- The search path is fixed: a temporary table of the writer must not stand in for one of these.
+CREATE OR REPLACE FUNCTION admin_operator_lifecycle() RETURNS trigger LANGUAGE plpgsql
+  SET search_path = pg_catalog, public, pg_temp AS $f$
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NEW.status <> 'provisioning' OR NEW.version <> 0
@@ -239,14 +241,15 @@ BEGIN
     RAISE EXCEPTION 'operator account: its identity cannot be changed';
   END IF;
   IF NEW.keycloak_user_id IS DISTINCT FROM OLD.keycloak_user_id
-     AND EXISTS (SELECT 1 FROM admin_super_admin_singleton s WHERE s.keycloak_user_id = NEW.keycloak_user_id) THEN
+     AND EXISTS (SELECT 1 FROM public.admin_super_admin_singleton s WHERE s.keycloak_user_id = NEW.keycloak_user_id) THEN
     RAISE EXCEPTION 'operator account: this user is the Super Admin';
   END IF;
   -- In parentheses: PL/pgSQL ends the condition of IF at the first THEN outside them.
   IF NOT (CASE
-    -- While suspended, a recovery may only send the account back to a new password.
+    -- While suspended, a recovery may only send the account back to a new password or a new second factor.
     WHEN NEW.status = 'suspended' AND OLD.status = 'suspended' THEN
       NEW.status_before_suspension IN (OLD.status_before_suspension, 'setup_password')
+      OR (OLD.status_before_suspension = 'active' AND NEW.status_before_suspension = 'setup_totp')
     WHEN NEW.status = OLD.status THEN TRUE
     WHEN NEW.status = 'suspended' THEN
       OLD.status IN ('setup_password', 'setup_totp', 'active') AND NEW.status_before_suspension IS NOT DISTINCT FROM OLD.status
@@ -255,7 +258,7 @@ BEGIN
     WHEN OLD.status = 'provisioning' THEN NEW.status IN ('rejected', 'setup_password')
     WHEN OLD.status = 'setup_password' THEN NEW.status = 'setup_totp'
     WHEN OLD.status = 'setup_totp' THEN NEW.status IN ('active', 'setup_password')
-    WHEN OLD.status = 'active' THEN NEW.status = 'setup_password'
+    WHEN OLD.status = 'active' THEN NEW.status IN ('setup_password', 'setup_totp')
     ELSE FALSE END) THEN
     RAISE EXCEPTION 'operator account: % to % is not allowed', OLD.status, NEW.status;
   END IF;

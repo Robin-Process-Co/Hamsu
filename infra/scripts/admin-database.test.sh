@@ -94,6 +94,7 @@ denied "no change of a claim reference" "UPDATE admin_operator_identity SET hint
 denied "setup without a user of the identity provider" "$(move "$SETUP")" admin_operator_idp_user_ck
 root -c "INSERT INTO admin_super_admin_singleton (singleton_key, keycloak_user_id, username, created_at, updated_at) VALUES ('super_admin', 'kc-super', 'super', now(), now())"
 denied "the Super Admin is no operator" "$(move "keycloak_user_id = 'kc-super'")" "is the Super Admin"
+denied "nor behind a temporary table of the same name" "CREATE TEMP TABLE admin_super_admin_singleton (keycloak_user_id TEXT); $(move "keycloak_user_id = 'kc-super'")" "is the Super Admin"
 allowed "the user of the identity provider is recorded" "$(move "keycloak_user_id = 'kc-one'")"
 denied "that user is set once" "$(move "keycloak_user_id = 'kc-two'")" "identity cannot be changed"
 denied "no setup without an expiry of the first password" "$(move "$SETUP, temp_credential_expires_at = NULL" | sed "s/temp_credential_expires_at = now() + interval '1 day', //")" admin_operator_setup_ck
@@ -106,6 +107,8 @@ allowed "active" "$(move "status = 'active', totp_verified_at = now()")"
 denied "no suspension without a reason" "$(move "status = 'suspended', status_before_suspension = 'active'")" admin_operator_reason_ck
 denied "a suspension records the state it left" "$(move "status = 'suspended', status_before_suspension = 'setup_totp', status_reason = 'x'")" "not allowed"
 allowed "suspension" "$(move "status = 'suspended', status_before_suspension = 'active', status_reason = 'x'")"
+allowed "a new second factor while suspended" "$(move "status_before_suspension = 'setup_totp', totp_verified_at = NULL")"
+denied "not back to active while suspended" "$(move "status_before_suspension = 'active', totp_verified_at = now()")" "not allowed"
 allowed "recovery while suspended" "$(move "${SETUP/status = \'setup_password\', status_before_suspension = NULL/status_before_suspension = \'setup_password\'}")"
 denied "it does not return active after a recovery" "$(move "status = 'active', status_before_suspension = NULL, password_changed_at = now(), totp_verified_at = now()")" "not allowed"
 allowed "it returns to a new password" "$(move "$SETUP")"
@@ -143,6 +146,15 @@ widened "a changeable audit column" "GRANT UPDATE (status) ON admin_panel_audit 
 widened "a deletable session" "GRANT DELETE ON admin_auth_session TO $R" "REVOKE DELETE ON admin_auth_session FROM $R"
 widened "a changeable permission grant" "GRANT UPDATE ON admin_permission_grant TO $R" "REVOKE UPDATE ON admin_permission_grant FROM $R; GRANT UPDATE (revoked_at) ON admin_permission_grant TO $R"
 widened "a changeable operator name" "GRANT UPDATE ON admin_operator_account TO $R" "REVOKE UPDATE ON admin_operator_account FROM $R; GRANT UPDATE (keycloak_user_id, status, status_before_suspension, temp_credential_expires_at, password_changed_at, totp_verified_at, status_reason, updated_at, version) ON admin_operator_account TO $R"
+for column in username work_email; do
+  widened "a changeable $column of an operator" "GRANT UPDATE ($column) ON admin_operator_account TO $R" "REVOKE UPDATE ($column) ON admin_operator_account FROM $R"
+done
+widened "a changeable grantee" "GRANT UPDATE (grantee_keycloak_user_id) ON admin_permission_grant TO $R" "REVOKE UPDATE (grantee_keycloak_user_id) ON admin_permission_grant FROM $R"
+for trigger in admin_operator_lifecycle_trg admin_operator_kept_trg; do
+  widened "a disabled $trigger" "ALTER TABLE admin_operator_account DISABLE TRIGGER $trigger" "ALTER TABLE admin_operator_account ENABLE TRIGGER $trigger"
+done
+widened "a lifecycle that misses a column" "CREATE OR REPLACE TRIGGER admin_operator_lifecycle_trg BEFORE INSERT OR UPDATE OF status ON admin_operator_account FOR EACH ROW EXECUTE FUNCTION admin_operator_lifecycle()" \
+  "CREATE OR REPLACE TRIGGER admin_operator_lifecycle_trg BEFORE INSERT OR UPDATE ON admin_operator_account FOR EACH ROW EXECUTE FUNCTION admin_operator_lifecycle()"
 widened "a changeable claim reference" "GRANT UPDATE (hint) ON admin_operator_identity TO $R" "REVOKE UPDATE (hint) ON admin_operator_identity FROM $R"
 widened "a deletion right for everyone" "GRANT DELETE ON admin_panel_audit TO PUBLIC" "REVOKE DELETE ON admin_panel_audit FROM PUBLIC"
 widened "a superuser" "ALTER ROLE $R SUPERUSER" "ALTER ROLE $R NOSUPERUSER"

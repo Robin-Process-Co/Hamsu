@@ -29,7 +29,7 @@ DECLARE
     'provisioning>rejected', 'provisioning>setup_password', 'provisioning>offboarded',
     'setup_password>setup_totp', 'setup_password>suspended', 'setup_password>offboarded',
     'setup_totp>active', 'setup_totp>setup_password', 'setup_totp>suspended', 'setup_totp>offboarded',
-    'active>setup_password', 'active>suspended', 'active>offboarded',
+    'active>setup_password', 'active>setup_totp', 'active>suspended', 'active>offboarded',
     'suspended>active', 'suspended>offboarded',
     'provisioning>provisioning', 'setup_password>setup_password', 'setup_totp>setup_totp', 'active>active', 'suspended>suspended'];
   a TEXT; b TEXT; s TEXT; id UUID; said TEXT;

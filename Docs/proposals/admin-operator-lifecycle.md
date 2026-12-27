@@ -343,7 +343,8 @@ CREATE TABLE admin_operator_identity (
 | `setup_password`, `setup_totp`, `active` | SA suspends, or a re-check conflict | `suspended`, with `status_before_suspension` = the previous status |
 | `suspended` | SA reactivates | `status_before_suspension`. If that is `setup_password` and the temporary credential has expired, sign-in stays refused until SA reissues it. |
 | any except `rejected`, `offboarded` | SA recovers (password) | `setup_password` (new credential, TOTP cleared if requested). From `suspended`, only `status_before_suspension` changes. |
-| any except `rejected`, `offboarded` | SA offboards | `offboarded` (terminal) |
+| `active`, or `suspended` from `active` | SA clears only TOTP (§2 item 9) | `setup_totp`; from `suspended`, only `status_before_suspension` changes |
+| any except `rejected`, `offboarded` | SA offboards | `offboarded` (terminal). An account in `provisioning` that has no IdP user yet cannot be offboarded (§6.3); it ends as `rejected`. |
 
 **Consistency rule** (checked at every transition):
 - `setup_totp` requires `password_changed_at`
