@@ -1,12 +1,12 @@
-# Read-only: how far the running first release is. Names, states and times only.
+# Read-only: what the release left when its time ran out. Names, states and times only.
 set -euo pipefail
 export LC_ALL=C
 date -u '+now %T'
 docker ps -a --format '{{.Names}}|{{.Status}}' | sort
-echo "-- images"; docker images --format '{{.Repository}}:{{.Tag}} {{.CreatedSince}} {{.Size}}' | grep -E 'hamsu' | head -30
-echo "-- working"; ps -eo etime,comm,args --sort=-etimes | grep -E 'docker|buildx|npm|apk|curl|certbot|infra/scripts' | grep -vE 'dockerd|containerd|grep' | sed -E 's/(token|password|secret|key)[=: ][^ ]+/\1=<x>/Ig' | awk '{print substr($0,1,130)}' | head -20
-echo "-- log of the builds"; docker buildx history ls 2>/dev/null | awk '{print substr($0,1,120)}' | head -20 || true
-uptime; df -h / | tail -1
-i=$(ip route show default | awk '{print $5; exit}'); a=$(cat /sys/class/net/$i/statistics/rx_bytes); sleep 10; b=$(cat /sys/class/net/$i/statistics/rx_bytes); echo "received per second: $(( (b-a)/10240 )) KiB"
-echo "certificates: $(ls /opt/hamsu/var/certbot/conf/live 2>/dev/null | grep -v README | tr '\n' ' ')"
+echo "-- release scripts still running"; ps -eo etime,args --sort=-etimes | grep -E 'infra/scripts/|docker compose|docker-compose|flyway' | grep -v grep | cut -c1-110 | sed -E 's/(token|password|secret)[=: ][^ ]+/\1=<x>/Ig' || echo none
+echo "-- marks"; ls -l --time-style=+%T /opt/hamsu/var | awk '{print $1,$6,$7}' | head -30
+stat -c '%a %U %s %n' /opt/hamsu/var/admin-recovery /opt/hamsu/var/admin-recovery/* | sed 's#/opt/hamsu/##'
+grep -cE '^HAMSU_DEPLOYED_REVISION=3459e23f' /opt/hamsu/.env
+echo "restarts: $(docker ps -aq | xargs -r docker inspect -f '{{.Name}}={{.RestartCount}}' | grep -v '=0$' | tr '\n' ' ')"
+df -h / | tail -1
 echo "== end"
