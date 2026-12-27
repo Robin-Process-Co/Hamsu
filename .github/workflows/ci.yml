@@ -153,6 +153,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # A file that the source names but Git does not hold is missing on every newly built server.
+  public-files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - run: bash infra/scripts/public-files.test.sh
+
   compose-config:
     runs-on: ubuntu-latest
     steps:

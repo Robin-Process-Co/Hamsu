@@ -59,7 +59,7 @@ Owner-supplied positioning was previously shown in the public hero. **As of the 
 
 ## 5. Image sources and licenses
 
-Optimized JPEG derivatives committed under `frontend/public/marketing/`. Upstream masters may be kept locally under `frontend/public/marketing/sources/` (gitignored) for regeneration.
+The JPEG derivatives that the page uses (`hero-refinery-*`, `support-petrochemical-*`) are committed under `frontend/public/marketing/`; `infra/scripts/public-files.test.sh` checks in CI that every file address in the source is. `support-terminal-*` is not used by the page and not committed. Upstream masters may be kept locally under `frontend/public/marketing/sources/` (gitignored) for regeneration.
 
 | Asset prefix | Source file (Wikimedia Commons) | Author | License | Notes |
 |---|---|---|---|---|
