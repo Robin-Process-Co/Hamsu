@@ -2,7 +2,7 @@ import "reflect-metadata";
 import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
-import { originAllowed } from "./oidc/origins";
+import { corsOrigin } from "./oidc/origins";
 import { UnexpectedErrorFilter } from "./unexpected-error.filter";
 import { logInfo, setupOpenApi } from "@hamsu/shared";
 
@@ -21,22 +21,7 @@ async function bootstrap() {
     }),
   );
 
-  const adminOrigin = process.env.ADMIN_PANEL_ORIGIN || "http://localhost:3100";
-  app.enableCors({
-    origin: (
-      origin: string | undefined,
-      callback: (err: Error | null, allow?: boolean) => void,
-    ) => {
-      // Reject Admin Panel origin on main identity API (D-054/D-055 separation).
-      if (origin && origin === adminOrigin) {
-        callback(new Error("Admin Panel must not call main identity APIs"), false);
-        return;
-      }
-      // The configured Main origin only, in every environment. Another origin gets no CORS headers.
-      callback(null, Boolean(origin) && originAllowed(origin, undefined));
-    },
-    credentials: true,
-  });
+  app.enableCors({ origin: corsOrigin, credentials: true });
 
   setupOpenApi(app, {
     serviceName: "identity-service",

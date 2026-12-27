@@ -37,6 +37,7 @@ EOF
   # shellcheck disable=SC1091
   source "$ROOT_DIR/infra/scripts/main-public-tls-dev.sh"
   eval "$(declare -f certbot_renew | sed '1s/certbot_renew/certbot_renew_real/')"
+  eval "$(declare -f lookup_nameservers | sed '1s/lookup_nameservers/lookup_nameservers_real/')"
   public_ip() { printf '149.33.57.212\n'; }
   lookup_nameservers() { printf 'ns1.example\nns2.example\n'; }
   report_public_resolvers() { echo "main_tls_check: public_resolvers=fixture"; }
@@ -150,6 +151,31 @@ if [[ "$CHECK_RC" -eq 0 && "$CHECK_OUT" == *"caa_nonwildcard=absent"* && "$CHECK
 else
   fail "all authoritative servers correct"
 fi
+
+# Only an empty answer goes up to the zone that holds the name.
+nameservers_of() { # answer for the name itself: empty, SERVFAIL, NXDOMAIN or timeout
+  setup_tree all_ok
+  tls_init
+  MAIN_HOST=fr.app-hamsu.com
+  NS_CASE="$1"
+  ns_query() {
+    echo "$1" >> "$WORK/asked"
+    if [[ "$1" == app-hamsu.com ]]; then
+      printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\napp-hamsu.com. 300 IN NS ns2.example.\napp-hamsu.com. 300 IN NS ns1.example.\n'
+    elif [[ "$NS_CASE" == timeout ]]; then return 9
+    elif [[ "$NS_CASE" == empty ]]; then printf ';; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1\n'
+    else printf ';; ->>HEADER<<- opcode: QUERY, status: %s, id: 1\n' "$NS_CASE"; fi
+  }
+  NS_OUT="$(lookup_nameservers_real 2>/dev/null)" && NS_OUT="ok $(paste -sd, <<<"$NS_OUT")" || NS_OUT="stopped after $(paste -sd, "$WORK/asked")"
+}
+nameservers_of empty
+if [[ "$NS_OUT" == "ok ns1.example,ns2.example" ]]; then pass "a name inside a zone uses the nameservers of the zone"
+else fail "a name inside a zone uses the nameservers of the zone"; printf '%s\n' "$NS_OUT"; fi
+for ns_case in SERVFAIL NXDOMAIN timeout; do
+  nameservers_of "$ns_case"
+  if [[ "$NS_OUT" == "stopped after fr.app-hamsu.com" ]]; then pass "a nameserver lookup with $ns_case does not go up"
+  else fail "a nameserver lookup with $ns_case does not go up"; printf '%s\n' "$NS_OUT"; fi
+done
 
 assert_fail_check "one nameserver unavailable" ns2_down
 assert_fail_check "one nameserver returns an incorrect address" ns2_wrong
@@ -705,6 +731,48 @@ if [[ "$refresh_rc" -ne 0 && "$refresh_out" == *"BLOCKER"* && "$(cat "$WORK/var/
   pass "refresh without active HTTPS changes nothing"
 else
   fail "refresh without active HTTPS changes nothing"
+fi
+
+# A release after the public name changed: the earlier name is live, the approved one is not.
+moved_tree() {
+  refresh_tree
+  printf 'MAIN_PUBLIC_HOST=fr.app-hamsu.com\nMAIN_PUBLIC_IPV4=149.33.57.212\n' > "$WORK/infra/nginx/main-public.env"
+  printf 'server { server_name app-hamsu.com; }\n' > "$WORK/var/nginx/hamsu/main-http.conf"
+  printf 'KEEP=1\nPUBLIC_APP_URL=https://app-hamsu.com\n' > "$WORK/.env"
+  printf '17 3,15 * * * root /bin/bash certbot-renewal.sh renew app-hamsu.com \n' > "$WORK/cron"
+  certbot_issue() { ISSUES=$((ISSUES + 1)); mkdir -p "$CERT_LIVE"; printf 'c\n' > "$CERT_LIVE/fullchain.pem"; printf 'k\n' > "$CERT_LIVE/privkey.pem"; }
+}
+moved_tree
+ensure_https >/dev/null
+first="$ISSUES"
+ensure_https > "$WORK/ensure.out"
+if [[ "$first" -eq 1 && "$ISSUES" -eq 1 ]] && grep -q 'already active fr.app-hamsu.com' "$WORK/ensure.out" \
+  && grep -q 'server_name fr.app-hamsu.com;' "$WORK/var/nginx/hamsu/main-https.conf" \
+  && ! grep -qE 'server_name app-hamsu\.com;' "$WORK/var/nginx/hamsu/main-https.conf" "$WORK/var/nginx/hamsu/main-http.conf" \
+  && grep -qx 'PUBLIC_APP_URL=https://fr.app-hamsu.com' "$WORK/.env" && grep -qx 'KEEP=1' "$WORK/.env" \
+  && grep -qx 'OIDC_REDIRECT_URI=https://fr.app-hamsu.com/api/v1/auth/oidc/callback' "$WORK/.env" \
+  && grep -q 'renew fr.app-hamsu.com ' "$WORK/cron" && ! grep -q 'renew app-hamsu.com ' "$WORK/cron" \
+  && [[ -s "$WORK/var/certbot/conf/live/app-hamsu.com/fullchain.pem" ]]; then
+  pass "ensure moves to a changed name once, keeps the old certificate file and stops its renewal"
+else
+  fail "ensure moves to a changed name once, keeps the old certificate file and stops its renewal"
+fi
+moved_tree
+sed -i 's/^PUBLIC_APP_URL=.*/PUBLIC_APP_URL=https:\/\/fr.app-hamsu.com/' "$WORK/.env"
+DNS_MODE=ns2_wrong
+if (ensure_https) >/dev/null 2>&1; then rc=0; else rc=1; fi
+if [[ "$rc" -eq 1 ]] && grep -q 'OLD-RENDER' "$WORK/var/nginx/hamsu/main-https.conf"; then
+  pass "ensure changes nothing while the name does not point at this server"
+else
+  fail "ensure changes nothing while the name does not point at this server"
+fi
+# The workflow names must be ready before images are built (the frontend takes its origin at build time).
+workflow="$ROOT_DIR/.github/workflows/deploy-vps.yml"
+order="$(grep -nE '(main|admin)-public-tls-dev.sh (check|ensure)|COMPOSE build "\$service"|# hold:begin' "$workflow" | sed -E 's/^[0-9]+: *//; s/ <.*//' | paste -sd'|')"
+if [[ "$order" == 'bash infra/scripts/main-public-tls-dev.sh check|bash infra/scripts/admin-public-tls-dev.sh check|bash infra/scripts/main-public-tls-dev.sh ensure|bash infra/scripts/admin-public-tls-dev.sh ensure|$COMPOSE build "$service"|# hold:begin' ]]; then
+  pass "a release checks both names, then settles both, before it builds or changes a service"
+else
+  fail "a release checks both names, then settles both, before it builds or changes a service"; printf '%s\n' "$order"
 fi
 
 # D-156: only the document upload route is raised; nothing raises the limit globally.

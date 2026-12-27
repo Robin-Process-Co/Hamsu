@@ -1943,6 +1943,19 @@ This section records explicit product-owner decisions that amend documentation a
   - Owner approved a D-132 hardened certbot build: `infra/docker/certbot`, official v5.12.1 pinned by digest, zero fixable Trivy findings. It is used for this certificate only.
   - Owner approved recreating identity-service alone. That set the Keycloak main client redirect URI, web origin, root and base URL, and post-logout URI to the canonical origin, with no wildcard and PKCE S256. This resolves the "Keycloak redirect URIs" item above. The sslip development HTTPS server stays for transition but no longer completes sign-in.
   - Still open: automatic Admin certificate renewal (Admin certificate expires 2027-03-15), the Admin certbot pin, and the §1.8 port closure.
+- **Amendment (2026-12-26) — one public name per environment.** Approver: Product owner ("Updated DNS and Environment Routing": `app-hamsu.com` and `norvex407.site` lead to the Iranian server through the CDN proxy, `fr.app-hamsu.com` and `fr.norvex407.site` to the French server in DNS-only mode; "The Iranian environment remains Test/Stage. This DNS change does not authorize production activation."). The text above is kept as the record of the earlier decision. Where they differ, this amendment applies.
+
+  | Environment | Main | Admin | DNS |
+  |---|---|---|---|
+  | Development | `https://fr.app-hamsu.com/` | `https://fr.norvex407.site/` | direct to the server |
+  | Test/Stage | `https://app-hamsu.com/` | `https://norvex407.site/` | CDN proxy |
+  | Production | not decided | not decided | not decided |
+
+  1. Item 1 no longer forbids a development subdomain. There is still no `/dev` base path. Main stays at the root of its name.
+  2. Each environment serves its own two names and refuses all others, those of another environment included. Databases, credentials, identity providers and sessions are not shared between environments. Cookies stay host-only, so none of them reaches another name.
+  3. The public origin of an environment has one source: the public address files at the edge, from which the origin settings of the services, the Keycloak redirect and the renewal schedule follow. No name is written into application code or into the gateway file.
+  4. Certificates of names that left a server stay on its disk, are served to no one and are not renewed there. Deleting them needs separate owner approval.
+  5. The Test/Stage names are not active yet. They need the stage deployment path, an origin certificate behind the CDN and a CDN certificate for the Admin name.
 
 ### D-136 — Main ordinary sign-in implementation decisions (D-134 development milestone)
 
@@ -2113,6 +2126,7 @@ This section records explicit product-owner decisions that amend documentation a
   5. Every Admin response, sign-in included, carries `Content-Security-Policy` with `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'` and `object-src 'none'`, and `X-Frame-Options: DENY`.
   6. IP-based redirect URIs leave the Keycloak realm imports, and IP-based URL defaults leave Compose. An import does not change a realm that already exists, so the live realms need a separate, authorized check.
   7. This amendment authorizes the implementation. It does not authorize merge, deployment, certificate deletion or a change on the live server.
+- **Amendment (2026-12-26) — Admin name per environment.** Approver: Product owner (same directive as the D-135 amendment of this date, whose table and items 2 to 5 apply here). Development Admin is `https://fr.norvex407.site`; `https://norvex407.site` belongs to Test/Stage. In item 1 of the amendment above, "the only authorized public application domains" are the two names of the environment. In its item 4, the accepted origin is the Main origin of the environment. The edge enforces it and identity-service grants CORS to its configured origin only; the gateway file no longer names an origin. Everything else is unchanged: separate hosts, identity providers, sessions and server blocks, and Admin cookies without a `Domain` attribute.
 
 ### D-144 — Admin KYC/KYB queues and case workspace: three separate capabilities
 

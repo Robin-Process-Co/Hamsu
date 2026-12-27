@@ -18,7 +18,8 @@ echo "=== compose ps ==="
 docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml ps frontend admin-panel kong edge-proxy postgres-admin
 
 echo "=== local health ==="
-curl -fsS --resolve app-hamsu.com:443:127.0.0.1 https://app-hamsu.com/health || true
+host="$(sed -n 's/^MAIN_PUBLIC_HOST=//p' infra/nginx/main-public.env)"
+curl -fsS --resolve "$host:443:127.0.0.1" "https://$host/health" || true
 echo
 curl -fsS http://127.0.0.1:3100/health || true
 echo
