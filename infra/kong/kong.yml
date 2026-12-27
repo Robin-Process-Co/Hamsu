@@ -23,26 +23,8 @@ services:
           - /api/v1/auth
           - /api/v1/registration
         strip_path: false
-    plugins:
-      - name: cors
-        config:
-          # Credentialed calls: the Main origin only, never a wildcard (D-135).
-          origins:
-            - "https://app-hamsu.com"
-          methods:
-            - GET
-            - POST
-            - PUT
-            - PATCH
-            - DELETE
-            - OPTIONS
-          headers:
-            - Authorization
-            - Content-Type
-            - X-Request-Id
-            - X-Trace-Id
-          credentials: true
-          max_age: 3600
+    # No CORS rule here: the edge refuses a foreign origin, and identity-service names its own
+    # configured origin, which differs per environment (D-135).
 
   - name: opportunity-service
     url: http://opportunity-service:3002

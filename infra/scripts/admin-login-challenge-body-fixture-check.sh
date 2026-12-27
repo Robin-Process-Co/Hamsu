@@ -9,7 +9,7 @@ COMPOSE="docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml"
 ADMIN_ORIGIN="${ADMIN_PANEL_ORIGIN:-}"
 if [[ -z "$ADMIN_ORIGIN" ]]; then
   set -a; source "$ROOT/.env" 2>/dev/null || true; set +a
-  ADMIN_ORIGIN="${ADMIN_PANEL_ORIGIN:-https://norvex407.site}"
+  ADMIN_ORIGIN="${ADMIN_PANEL_ORIGIN:?is not set in .env}"
 fi
 
 META_OUT="$(mktemp)"

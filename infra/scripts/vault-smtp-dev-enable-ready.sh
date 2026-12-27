@@ -65,4 +65,4 @@ upsert SMTP_PASSWORD ""
 
 echo "enable_ready: PASS — non-secret gate env written for revision $DEPLOYED_REV"
 echo "enable_ready: recreate admin-panel + identity-service to pick up env"
-echo "COMPOSE_HINT=docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml up -d --force-recreate --no-deps admin-panel identity-service vault-agent-identity"
+echo "COMPOSE_HINT=$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh") up -d --force-recreate --no-deps admin-panel identity-service vault-agent-identity"

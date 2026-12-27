@@ -69,6 +69,12 @@ report: partial_terms rows=2
 report: PASS'
 if grep -qE 'secret-ci|77001|smtp:manage' <<<"$out"; then echo "FAIL the output holds a row"; FAIL=1; else echo "PASS no identifier, permission key or quantity in the output"; fi
 
+# As server-report.yml runs it: the text of the script, on a host that has none of the files.
+export REPORT_SCRIPT; REPORT_SCRIPT=$(base64 -w0 <"$ROOT/infra/scripts/server-report.sh")
+remote=$(sed -n '/^          script: |$/,$p' "$ROOT/.github/workflows/server-report.yml" | sed 1d)
+check "the workflow sends the script" "$(grep -c REPORT_SCRIPT <<<"$remote")" 1
+check "the same counts the way the workflow runs it" "$(cd / && HAMSU_ROOT=/nonexistent bash -c "$remote" 2>&1)" "$out"
+
 # 3. A report that would write is refused by the server, and a changed shape is not counted wrongly.
 sql() { base64 -w0 <<<"$1"; }
 refused "a report that writes" "quantity step report failed" env QUANTITY_STEP_REPORT="$(sql "INSERT INTO scheduled_job VALUES ('a','b','c')")" bash "$ROOT/infra/scripts/server-report.sh"

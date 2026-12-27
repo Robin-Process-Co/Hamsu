@@ -277,8 +277,8 @@ The admin panel stores and versions runtime parameter values. Do not invent defa
 
 - **Currency:** only `IRR` is enabled in this phase (D-158).
 - **Platform day:** the daily publication limit (D-020) counts the `Asia/Tehran` calendar day (D-158). Timestamps are stored in UTC.
-- **Duration:** the competition length (end − start) must be from 240 to 1,440 minutes, both included, as published (D-158). It is separate from the minimum lead time (D-022). Submission is refused when the range is not published. The daily operating window also limits the duration, unless an authorized exception is approved (D-236, approved, not yet implemented).
-- **Remainder:** a remainder opportunity starts 60 minutes after it is created, as published (D-158). When the configuration it needs is unavailable or stale, the request is kept and retried; one parent never gets two remainders. Amended by D-236 items 27 and 28 (approved): the approved projected schedule is kept.
+- **Duration:** the competition length (end − start) must be from 240 to 1,440 minutes, both included, as published (D-158). It is separate from the minimum lead time (D-022). Submission is refused when the range is not published. The daily operating window also limits the duration, unless an authorized exception is approved (D-236, approved, not yet implemented). The configured minimum is validated at once on the field, in frontend and backend, and binds authorized exceptions too (D-263).
+- **Remainder:** a remainder opportunity starts 60 minutes after it is created, as published (D-158). When the configuration it needs is unavailable or stale, the request is kept and retried; one parent never gets two remainders. Amended by D-236 items 27 and 28 (approved): the approved projected schedule is kept. Decision D-264 (approved, not yet implemented): a remainder whose approved schedule is no longer feasible is not published (TD-032).
 - **Outage:** after 900 seconds without a successful configuration synchronization, publication (a remainder included) and activation are refused until synchronization recovers (D-157). Active opportunities continue on their bound rules.
 - **Decision D-024:** Organizer **direct self-cancellation** remains available after publication (with or without valid offers); it is not blocked by an admin-only exception gate for organizer-initiated cancel. The reason must be recorded, participating actors notified immediately, and the organizer penalty / threshold rules applied.
 - Administrative cancellation (non-organizer) follows Decision D-075 / RBAC `opportunity:cancel` (day-one `super_admin` default; others need explicit grant) with exception/audit controls.
@@ -292,7 +292,7 @@ The admin panel stores and versions runtime parameter values. Do not invent defa
 - If remaining quantity is not taken by subsequent eligible participants or reserves and Automatic Extension is enabled, the system automatically publishes one new opportunity exclusively for that remaining quantity under Decisions D-008, D-009, and D-010 / `competition-rules.md` Section 13.5. The new opportunity inherits the same product terms, rules, and policies. This may occur at most once for that remainder chain.
 - Actor for that publication: System.
 - If Automatic Extension is not enabled, the remaining quantity closes under the standard remainder rules in that section.
-- A remainder opportunity inherits the parent's quantity rules, so it is published only when a valid offer on it is possible. When the remaining quantity is smaller than the inherited minimum offer quantity or minimum quantity for one allocation, or is not on the inherited quantity grid, no remainder opportunity is published: the remaining quantity closes as it does without Automatic Extension, and the reason is recorded in the parent's state history (`remainder_not_published:…`). As implemented; no inherited value is changed to make the remainder fit. Under Decision D-203 the remainder does not inherit the minimum total or full completion; until that is implemented the current code still withholds a remainder below the inherited minimum total. Decision D-235 (approved; implemented on main with PR #91, not deployed) requires all quantities and allocations to be exact multiples of the step; incompatible existing opportunities are reported for resolution.
+- A remainder opportunity inherits the parent's quantity rules, so it is published only when a valid offer on it is possible. When the remaining quantity is smaller than the inherited minimum offer quantity or minimum quantity for one allocation, or is not on the inherited quantity grid, no remainder opportunity is published: the remaining quantity closes as it does without Automatic Extension, and the reason is recorded in the parent's state history (`remainder_not_published:…`). As implemented; no inherited value is changed to make the remainder fit. Under Decision D-203 the remainder does not inherit the minimum total or full completion; until that is implemented the current code still withholds a remainder below the inherited minimum total. Decision D-235 (approved; implemented on main with PR #91, not deployed) requires all quantities and allocations to be exact multiples of the step; incompatible existing opportunities are reported for resolution. Decision D-264 (approved, not yet implemented): a remainder whose approved schedule is no longer feasible is not published (TD-032).
 - Publication of the remainder opportunity does not rewrite locked selected allocations on the parent opportunity.
 
 ### Automatic Extension remainder publication path (Decision D-010)
@@ -526,3 +526,50 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   3. Incompatible quantities are rejected by both the frontend and the backend.
   4. An invalid opportunity is neither registered nor submitted; the organizer corrects the values.
   5. Quantities are never rounded automatically.
+
+#### D-262 — Default competition operating hours
+
+- **Decision:**
+  1. Default operating schedule: Saturday through Thursday 08:00 to 20:00; Friday closed.
+  2. Time zone: Asia/Tehran.
+  3. The Super Admin can modify operating hours and open or closed weekdays through the Admin Panel, without code changes or deployment.
+  4. Previously approved holiday, date-specific schedule, authorized scheduling exception and automatic remainder competition rules are preserved (D-236).
+
+#### D-263 — Minimum competition duration and operating-window boundary
+
+- **Decision:**
+  1. A competition may end exactly at the configured closing time of the operating window.
+  2. A schedule shorter than the configured minimum competition duration is rejected.
+  3. The error is shown immediately on the field concerned and the organizer corrects it before submission.
+  4. The rule is enforced in both frontend and backend.
+  5. An authorized scheduling exception may override operating hours, never the minimum competition duration.
+  6. The configured minimum duration is used; the current default of 240 minutes (D-158) is not hardcoded.
+
+#### D-264 — Automatic remainder whose schedule is no longer feasible
+
+- **Decision:**
+  1. A remainder competition is not published automatically if its approved schedule is no longer feasible.
+  2. It is not rescheduled or shortened automatically, and delivery dates are not changed.
+  3. Existing valid contracts and allocations are preserved.
+  4. The automatic extension counts as consumed.
+  5. The organizer is not penalized solely for the non-publication.
+  6. The organizer is notified and the reason is audited.
+  7. An independent new opportunity for the remaining quantity is allowed.
+
+#### TD-032 (with D-262 to D-264)
+
+- **Technical determination TD-032 (MasterAgent):**
+  - The approved remainder schedule decides when the remainder starts. It is no longer feasible if its approved start has passed when the remainder would be published, or an enforceable constraint (D-236 item 29) forbids it (a later change of hours or calendar is not such a constraint); a request held back for missing configuration is checked again before each retry.
+  - Until approved operating hours are published, submission is refused, as for the duration (D-158); the release publishes the D-262 defaults.
+  - Publishing hours or a minimum duration is refused when no open weekday window can hold the minimum.
+  - A raised minimum changes no published competition and no approved remainder schedule.
+  - A draft may be saved with too short a duration; it is shown on the field and submission is refused (D-263 item 3).
+- **Open:** whether the 60 minutes of D-158 remain the least notice before an approved remainder start; how much signing and reserve time the projected remainder schedule assumes. No rule is to be assumed.
+
+#### D-274 — Scope of the operating hours
+
+- **Decision:**
+  1. Configured operating hours and calendar restrictions apply exclusively to competition execution.
+  2. Registration, sign-in, opportunity submission, allocation confirmation, contract signing and other permitted activities remain available 24 hours a day, 7 days a week.
+  3. Existing independent restrictions stay in force.
+- **Technical reading:** operating hours and the calendar pause, move or block no response, confirmation, signature or payment deadline and no reservation. Maintenance rules are unchanged.

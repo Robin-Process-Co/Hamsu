@@ -54,7 +54,9 @@ async function run() {
   assert.equal(api.includes("/api/v1/auth/session/me"), true);
 
   const mainTs = read("services/identity-service/src/main.ts");
-  assert.equal(mainTs.includes("Admin Panel must not call main identity APIs"), true);
+  assert.equal(mainTs.includes("enableCors({ origin: corsOrigin, credentials: true })"), true);
+  // What the rule answers, the Admin origin included, is tested in oidc/csrf.test.ts.
+  assert.equal(read("services/identity-service/src/oidc/origins.ts").includes("Admin Panel must not call main identity APIs"), true);
 
   const adminMiddleware = read("admin/src/middleware.ts");
   assert.equal(adminMiddleware.includes("hamsu_admin_session"), true);

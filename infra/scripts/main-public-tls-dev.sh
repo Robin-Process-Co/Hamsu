@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Development HTTPS for the canonical public hostnames.
-#   TLS_PROFILE=main  (default): https://app-hamsu.com/ (D-135)
-#   TLS_PROFILE=admin           : https://norvex407.site/ (Admin domain decision), via admin-public-tls-dev.sh
+# Development HTTPS for the public names of this environment.
+#   TLS_PROFILE=main  (default): the name in infra/nginx/main-public.env (D-135)
+#   TLS_PROFILE=admin           : the name in infra/nginx/admin-public.env (D-143), via admin-public-tls-dev.sh
 # check: DNS only. prepare: edge files, no certbot. issue: certificate after DNS matches.
+# ensure: nothing if the approved name has its certificate, server and settings; otherwise issue.
 # refresh: re-render the HTTP and HTTPS servers from the templates, for the canonical name only.
 # No other public name is ever rendered: retired and unknown names are refused by edge.conf.
 # A profile never touches the other plane's hostname, certificate, or containers.
@@ -50,7 +51,9 @@ tls_init() {
   # Shared by the main and Admin profiles and by scheduled renewal.
   CERTBOT_IMAGE="${CERTBOT_IMAGE:-hamsu/certbot:5.12.1}"
   CERTBOT_CONTEXT="$ROOT/infra/docker/certbot"
-  COMPOSE=(docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml)
+  local compose_files
+  compose_files="$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")" || return 2
+  read -ra COMPOSE <<<"$compose_files"
   CERT_LIVE="$ROOT/var/certbot/conf/live/${MAIN_HOST}"
   HTTPS_CONF="$ROOT/var/nginx/hamsu/${plane}-https.conf"
   HTTP_CONF="$ROOT/var/nginx/hamsu/${plane}-http.conf"
@@ -65,24 +68,35 @@ public_ip() {
   curl -fsS --max-time 5 https://api.ipify.org
 }
 
+ns_query() {
+  dig +time=3 +tries=1 +noall +comments +answer NS "$1" 2>&1
+}
+
+# The nameservers of the zone that holds the name. A name inside a zone has no NS records of its own, so
+# an empty answer goes one level up. A failed lookup or a name that does not exist stops.
 lookup_nameservers() {
-  local raw rc=0 status names
-  raw="$(dig +time=3 +tries=1 +noall +comments +answer NS "$MAIN_HOST" 2>&1)" || rc=$?
-  if [[ "$rc" -ne 0 ]]; then
-    echo "BLOCKER: NS lookup failed rc=${rc}" >&2
-    return 1
-  fi
-  status="$(printf '%s\n' "$raw" | sed -n 's/.*status: \([A-Z0-9]*\).*/\1/p' | head -n 1)"
-  if [[ "$status" != "NOERROR" ]]; then
-    echo "BLOCKER: NS lookup status=${status:-missing}" >&2
-    return 1
-  fi
-  names="$(printf '%s\n' "$raw" | awk 'NF && $1 !~ /^;/ && $4 == "NS" { print $5 }' | sed 's/\.$//' | awk 'NF' | sort -u)"
-  if [[ -z "$names" ]]; then
-    echo "BLOCKER: NS lookup returned no nameservers" >&2
-    return 1
-  fi
-  printf '%s\n' "$names"
+  local name="$MAIN_HOST" raw rc status names
+  while [[ "$name" == *.* ]]; do
+    rc=0
+    raw="$(ns_query "$name")" || rc=$?
+    if [[ "$rc" -ne 0 ]]; then
+      echo "BLOCKER: NS lookup of ${name} failed rc=${rc}" >&2
+      return 1
+    fi
+    status="$(printf '%s\n' "$raw" | sed -n 's/.*status: \([A-Z0-9]*\).*/\1/p' | head -n 1)"
+    if [[ "$status" != "NOERROR" ]]; then
+      echo "BLOCKER: NS lookup of ${name} status=${status:-missing}" >&2
+      return 1
+    fi
+    names="$(printf '%s\n' "$raw" | awk 'NF && $1 !~ /^;/ && $4 == "NS" { print $5 }' | sed 's/\.$//' | awk 'NF' | sort -u)"
+    if [[ -n "$names" ]]; then
+      printf '%s\n' "$names"
+      return 0
+    fi
+    name="${name#*.}"
+  done
+  echo "BLOCKER: NS lookup returned no nameservers" >&2
+  return 1
 }
 
 # stdout: status line, then zero or more answer lines.
@@ -181,7 +195,7 @@ lookup_failed() {
   esac
 }
 
-# Non-wildcard HTTP-01 decision for app-hamsu.com.
+# Non-wildcard HTTP-01 decision for the approved name.
 # issuewild does not authorize or restrict this name.
 # Results: absent, unrestricted, allow, deny, unresolved.
 # unresolved means authorization could not be confirmed.
@@ -779,6 +793,20 @@ issue_cert() {
   fi
 }
 
+# For a release, before it changes a service: a changed name gets its certificate, its servers and the
+# origin settings that the services and the frontend build take from .env. The files of the previous
+# name's certificate stay, but it is no longer served or renewed.
+ensure_https() {
+  tls_init
+  local key=PUBLIC_APP_URL
+  if [[ "$PLANE" == admin ]]; then key=ADMIN_PANEL_ORIGIN; fi
+  if https_is_live && grep -qxF "${key}=${ORIGIN}" "$ENV_FILE" 2>/dev/null; then
+    echo "${PLANE}_tls_ensure: already active ${MAIN_HOST}"
+    return 0
+  fi
+  issue_cert
+}
+
 # Re-renders both servers of the canonical name from the current templates. This is also the step
 # that drops a retired name from an earlier rendering. Backup, nginx -t and reload are verified;
 # any failure restores the previous files. No certificate, DNS or environment change.
@@ -808,9 +836,10 @@ main() {
     check) check_dns ;;
     prepare) prepare_edge ;;
     issue) issue_cert ;;
+    ensure) ensure_https ;;
     refresh) refresh_https ;;
     *)
-      echo "usage: $0 {check|prepare|issue|refresh}" >&2
+      echo "usage: $0 {check|prepare|issue|ensure|refresh}" >&2
       return 1
       ;;
   esac

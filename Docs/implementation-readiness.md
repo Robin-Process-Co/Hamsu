@@ -352,7 +352,7 @@ Recovery evidence must demonstrate the documented RPO/RTO scope and monthly rest
 | Independent backup server (D-187) | Owner provides it before production | Remote backup verification and production recovery acceptance | Backup and restore implementation and isolated tests |
 | Finnotech services for mobile ownership match, SMS and company signing authority | Not contracted | Those operations only | As above |
 | Finnotech capabilities pending written confirmation (D-140) | Unverified | Those operations only | Everything else |
-| Magfa live connectivity and delivery acceptance | Waits for the Iranian server | Live Magfa sending | Adapter, Admin configuration, simulated tests, deployment with sending off |
+| Magfa live connectivity and delivery acceptance | Waits for the Iranian server | Live Magfa sending | Adapter, Admin configuration, simulated tests, deployment with sending off Role of that server: D-271. |
 
 **Interface availability (owner instruction 2026-12-25).** Completed capabilities, including marketplace, contract, communication and support screens, are integrated and deployed wherever technically possible. Availability of a screen is not authorization to operate: identity eligibility and financial and trading activation gates are unchanged, unverified users cannot trade, and synthetic data is never shown as real.
 

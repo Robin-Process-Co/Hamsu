@@ -304,11 +304,11 @@ Decision D-236 items 22 to 30 (approved, not yet implemented): the parent approv
 
 **Initiator:** System.
 
-**Result (Decisions D-009 and D-010):** The system creates one new opportunity exclusively for that remaining quantity, inheriting the same product terms, rules, and policies. This may occur at most once for that remainder chain.
+**Result (Decisions D-009 and D-010):** The system creates one new opportunity exclusively for that remaining quantity, inheriting the same product terms, rules, and policies. This may occur at most once for that remainder chain. Decision D-264 (approved, not yet implemented): a remainder whose approved schedule is no longer feasible is not published (TD-032).
 
 **Initial state (Decision D-010):** The remainder opportunity is created directly in `Published`. Human publication approval (`Pending approval`) is skipped because the Automatic Extension option and parameters were already approved when the parent opportunity was published.
 
-**Activation:** The ordinary `Published` → `Active` transition applies when the configured competition start is reached. If the configured start is immediate or already reached, the system activates under that same rule. No separate `Scheduled` state identifier is introduced. For an automatic remainder, D-236 items 27 and 28 keep the approved schedule; what applies when that schedule has passed is open, and no activation may be assumed.
+**Activation:** The ordinary `Published` → `Active` transition applies when the configured competition start is reached. If the configured start is immediate or already reached, the system activates under that same rule. No separate `Scheduled` state identifier is introduced. A remainder whose approved schedule has passed is not published (D-264, TD-032).
 
 Thereafter the remainder opportunity is its own lifecycle record for later transitions (extension during competition, end, allocation, closure, cancellation), subject to Decision D-009’s prohibition on a further Automatic Extension publication from that remainder chain.
 
@@ -986,7 +986,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   3. The winner may request release from the commitment; upon authorized approval the winner is released without penalty.
   4. The request, decision, reason and outcome are recorded in the audit history.
   5. Existing valid signed contracts are preserved.
-- **Open:** whether a reserve is invited after an approved release; how an allocation preserved with no paused deadline (after an expired deadline, D-240, D-248, D-252, D-259) bears on planned Maintenance (an allocation whose deadline is paused does not block it, D-261). No rule is to be assumed.
+- **Open:** how an allocation preserved with no paused deadline (after an expired deadline, D-240, D-248, D-252, D-259) bears on planned Maintenance (an allocation whose deadline is paused does not block it, D-261). No rule is to be assumed.
 
 #### D-248 — Winner signature deadline during organizer identity review
 
@@ -1004,7 +1004,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   3. The countdown resumes only after valid identity clearance and authorized continuation.
   4. Affected winners are notified of pause and resumption, and every deadline transition is audited.
   5. Unrelated contracts and opportunities are unaffected.
-- **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a winner whose own passport has expired: its deadline is not paused under D-242, and D-248 then preserves the allocation as an exception to D-237 item 1). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ. A winner who confirms while the organizer is already restricted starts with a paused deadline of full duration. Pause and release notices name neither the organizer nor the identity problem before disclosure (D-017).
+- **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a winner whose own passport has expired: its deadline is not paused under D-242, and D-248 then preserves the allocation as an exception to D-237 item 1). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ. A winner who confirms while the organizer is already restricted starts with a paused deadline of full duration (confirming during the pause is allowed, D-270). Pause and release notices name neither the organizer nor the identity problem before disclosure (D-017).
 
 #### D-250 — Organizer signature deadline
 
@@ -1085,3 +1085,52 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   4. The countdown resumes only after valid identity clearance and authorized continuation.
   5. If the allocation process is permanently cancelled, affected deadlines are closed without penalty.
   6. Affected users are notified and all transitions are audited.
+
+#### D-264 — Automatic remainder whose schedule is no longer feasible
+
+- **Decision:**
+  1. A remainder competition is not published automatically if its approved schedule is no longer feasible.
+  2. It is not rescheduled or shortened automatically, and delivery dates are not changed.
+  3. Existing valid contracts and allocations are preserved.
+  4. The automatic extension counts as consumed.
+  5. The organizer is not penalized solely for the non-publication.
+  6. The organizer is notified and the reason is audited.
+  7. An independent new opportunity for the remaining quantity is allowed.
+
+Decisions D-262 and D-263 (approved, not yet implemented): default hours Saturday to Thursday 08:00 to 20:00, Friday closed (Asia/Tehran); a competition may end at the closing time and is never shorter than the configured minimum.
+
+#### TD-032 (with D-262 to D-264)
+
+- **Technical determination TD-032 (MasterAgent):**
+  - The approved remainder schedule decides when the remainder starts. It is no longer feasible if its approved start has passed when the remainder would be published, or an enforceable constraint (D-236 item 29) forbids it (a later change of hours or calendar is not such a constraint); a request held back for missing configuration is checked again before each retry.
+  - Until approved operating hours are published, submission is refused, as for the duration (D-158); the release publishes the D-262 defaults.
+  - Publishing hours or a minimum duration is refused when no open weekday window can hold the minimum.
+  - A raised minimum changes no published competition and no approved remainder schedule.
+  - A draft may be saved with too short a duration; it is shown on the field and submission is refused (D-263 item 3).
+- **Open:** whether the 60 minutes of D-158 remain the least notice before an approved remainder start; how much signing and reserve time the projected remainder schedule assumes. No rule is to be assumed.
+
+#### D-265 — Reserve after an approved winner release
+
+- **Decision:**
+  1. After a winner is released on an approved request, a reserve is invited under the previously approved reserve activation policy (D-039) and its existing limits (D-248, D-259, D-260).
+- **Technical reading:** where the organizer is still identity-restricted, reserve activation stays suspended until valid identity clearance and authorized continuation, as under D-260 item 2.
+
+#### D-269 — Both parties miss the signature deadline
+
+- **Decision:**
+  1. Organizer and winner responsibility is assessed independently.
+  2. Existing approved consequences apply to each party only for its own established fault.
+  3. Neither party is exempt solely because the other also failed to sign.
+  4. Both responsibilities are resolved in the same authorized administrative review.
+  5. No reserve is activated until the review is resolved.
+  6. Protections against penalties caused by identity restrictions or platform failures are preserved.
+  7. Affected parties are notified and the outcome is audited.
+
+#### D-270 — Response deadlines during an organizer identity restriction
+
+- **Decision:**
+  1. The response deadlines of affected winners and already-invited reserves are paused during an organizer identity restriction.
+  2. Winners and already-invited reserves may voluntarily confirm or decline their proposed allocations during the pause.
+  3. A confirmation bypasses no organizer identity restriction and restarts no paused commercial deadline.
+  4. No new reserve is invited while the organizer remains restricted.
+  5. Exact remaining deadline durations, existing participant protections and audit history are preserved.

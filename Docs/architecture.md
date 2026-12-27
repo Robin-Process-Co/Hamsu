@@ -420,6 +420,8 @@ Legacy token-exchange v1, direct naked impersonation, and the resource-owner pas
 
 **Unresolved with the gateway and SSE text (not decided here).** Section 6 and §8.1 say Kong validates JWTs. Section 13 and Decision D-074 say API calls and the ranking SSE stream present a main-application JWT. D-134 says the browser keeps only an opaque session cookie and that how other services receive a proven session is undecided. Those statements are not reconciled. D-135 does not choose a session-proof or SSE credential design.
 
+**Public names per environment (D-135 and D-143, amendments 2026-12-26).** Development is `https://fr.app-hamsu.com/` (Main) and `https://fr.norvex407.site/` (Admin), directly on its server. Test/Stage is `https://app-hamsu.com/` and `https://norvex407.site/`, behind a CDN proxy. Production names are not decided. Each environment refuses every other name and shares no database, credential, identity provider or session with another one. The two paragraphs below keep the rules for one environment; read their names as the names of that environment.
+
 **Decision D-135 — Main application domain.** The canonical public URL is **`https://app-hamsu.com/`**, at the root of that domain, including in development. There is no development subdomain and no `/dev` base path. The separate Admin domain, its certificates, authentication, database, and IdP stay as they are. `HAMSU_APP_ENV` stays `development`. Development responses on this host send `X-Robots-Tag: noindex, nofollow` and a disallow-all `robots.txt`. HTTP for this hostname redirects to HTTPS and keeps the path and query string. ACME HTTP-01 remains on port 80. Certificates use the existing certbot webroot flow, the same image pin as Admin, and a host renewal job for the `app-hamsu.com` certificate only. Kong remains the gateway for `/api/v1/` only; the edge does not forward other `/api/` paths to Kong. An HTTPS request whose SNI is not the Admin hostname and not `app-hamsu.com` with a certificate installed is rejected at the TLS handshake (`ssl_reject_handshake` on the default server). `app-hamsu.com` uses that rejection until its own certificate exists, so it cannot be served by the Admin certificate. `PUBLIC_APP_URL` and `PWA_ORIGIN` are this HTTPS origin; `CORS_ORIGINS` follows `PWA_ORIGIN`.
 
 Issuance is allowed only when every authoritative nameserver for `app-hamsu.com` answers with the development server. On 2026-12-17 `wpro1.parsdn.com` and `wpro2.parsdn.com` answered **185.55.224.120**. The development server is **149.33.57.212**. Its recursive resolver answered **149.33.57.212**, so a local lookup is not proof. The certificate was not requested. This decision does not authorize guessing DNS-provider credentials. It does not implement the D-134 BFF, the Keycloak authenticator SPI, token exchange, impersonation, or the password grant.
@@ -848,3 +850,13 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   8. The exact remaining time of paused deadlines is preserved, and no deadline resumes during disruptive Maintenance.
   9. After Maintenance, a deadline resumes only after valid identity clearance and authorized continuation.
   10. All relevant transitions are audited.
+
+#### D-271 — Role of the Iranian server
+
+- **Decision:**
+  1. The Iranian server is a Test/Stage environment.
+  2. The existing development server is preserved; the Iranian server is neither production nor its replacement.
+  3. It is used for identity verification acceptance and Iranian provider integration testing.
+  4. Environment configuration, credentials and data are kept isolated.
+  5. The approved integrated release may be deployed to it after readiness verification.
+- **Limit:** this release only; later deployments need their own authorization. The role alone authorizes no live provider call and no real identity data.
