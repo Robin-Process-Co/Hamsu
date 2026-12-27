@@ -120,7 +120,7 @@ export async function dispatchCommunicationsCommand(input: {
         ...(input.route.changes ? { "Content-Type": "application/json" } : {}),
       },
       body: input.route.changes ? JSON.stringify(input.body ?? {}) : undefined,
-      signal: // Longer than two provider calls of 20 s, so a slow provider answer is not reported as lost.
+      // Longer than two provider calls of 20 s, so a slow provider answer is not reported as lost.
       signal: AbortSignal.timeout(45_000),
     });
   } catch (err) {
