@@ -1,5 +1,6 @@
 export * from "./health";
 export * from "./logging";
+export * from "./unexpected-error.filter";
 export * from "./openapi";
 export * from "./security";
 export * from "./finnotech-config";
