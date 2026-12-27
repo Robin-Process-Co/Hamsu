@@ -36,7 +36,8 @@ export type AdminAccessRule =
         | "identity:organizations:view"
         | "kyc:queue:view"
         | "catalog:view"
-        | "config:view";
+        | "config:view"
+        | "communications:view";
     }
   | {
       type: "anyPermission";
@@ -54,7 +55,8 @@ export type AdminDestination = {
     | "permission-grants"
     | "finnotech"
     | "market-catalog"
-    | "config";
+    | "config"
+    | "sms-providers";
   href: string;
   label: string;
   description: string;
