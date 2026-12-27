@@ -13,7 +13,11 @@ import styles from "./comms.module.css";
 export type Contact = { contactId: string; label: string; phone: string | null; email: string | null; phoneVerified: boolean; emailVerified: boolean; active: boolean; version: number };
 export type Group = { groupId: string; name: string; members: string[]; active?: boolean };
 export type Route = { eventType: string; groupId: string; channel: "sms" | "email" };
-export type Template = { templateKey: string; channel: "in_app" | "sms" | "email"; version: number; status: "draft" | "active"; subject: string | null; body: string; ownDraft?: boolean };
+export type Template = { templateKey: string; channel: "in_app" | "sms" | "email"; locale: "fa-IR" | "en-US"; version: number; status: "draft" | "active"; subject: string | null; body: string; ownDraft?: boolean };
+
+const LOCALES = { "fa-IR": { label: "فارسی", lang: "fa", dir: "rtl" }, "en-US": { label: "انگلیسی", lang: "en", dir: "ltr" } } as const;
+// Each language has its own versions, so both are part of a text's identity.
+const textKey = (t: Template) => `${t.templateKey}-${t.locale}-${t.version}`;
 
 const reach = (value: string | null, verified: boolean) =>
   value ? <><bdi dir="ltr">{value}</bdi> <Tag tone={verified ? "good" : "warn"}>{verified ? "تأیید شده" : "تأیید نشده"}</Tag></> : "—";
@@ -124,7 +128,7 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
         {manage && pending ? (
           <Panel title="تأیید نشانی گیرنده">
             <form className={styles.stack} onSubmit={confirm} noValidate>
-              <p className={styles.muted}>کد شش‌رقمی ارسال‌شده به گیرنده را وارد کنید. کد ده دقیقه اعتبار دارد و پس از پنج ورود نادرست باطل می‌شود.</p>
+              <p className={styles.muted}>کد شش‌رقمی ارسال‌شده به گیرنده را وارد کنید. کد پنج دقیقه اعتبار دارد و پس از پنج ورود نادرست باطل می‌شود.</p>
               <div className={styles.row}>
                 <TextInput label="کد تأیید" ltr inputMode="numeric" autoComplete="off" value={pending.code} onChange={(e) => setPending({ ...pending, code: normalizeOtpInput(e.target.value), wrong: false })} />
                 <Button type="submit" disabled={pending.code.trim().length !== 6}>تأیید</Button>
@@ -165,7 +169,7 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
 
 export function Templates({ can, templates, publicationOpen, onSaveDraft, onPublish }: {
   can: Can; templates: Template[]; publicationOpen: boolean;
-  onSaveDraft: (templateKey: string, channel: Template["channel"], body: string) => Promise<unknown>;
+  onSaveDraft: (templateKey: string, channel: Template["channel"], locale: Template["locale"], body: string) => Promise<unknown>;
   onPublish: (template: Template) => Promise<unknown>;
 }) {
   const [channel, setChannel] = useState<Template["channel"]>("sms");
@@ -193,25 +197,25 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
         <TabPanel idBase="template" id={channel} active>
           <div className={styles.stack}>
             {templates.filter((t) => t.channel === channel).map((t) => (
-              <Panel key={`${t.templateKey}-${t.version}`} title={EVENTS[t.templateKey] ?? t.templateKey}>
+              <Panel key={textKey(t)} title={`${EVENTS[t.templateKey] ?? t.templateKey} (${LOCALES[t.locale].label})`}>
                 <div className={styles.stack}>
                   <p className={styles.muted}>
                     <Tag tone={t.status === "active" ? "good" : "warn"}>{t.status === "active" ? "فعال" : "پیش‌نویس"}</Tag> نسخه {num(t.version)}
                   </p>
-                  {t.subject ? <strong>{t.subject}</strong> : null}
-                  <p>{t.body}</p>
-                  {editing?.key === `${t.templateKey}-${t.version}` ? (
+                  {t.subject ? <strong lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.subject}</strong> : null}
+                  <p lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</p>
+                  {editing?.key === textKey(t) ? (
                     <>
-                      <TextArea label="متن پیش‌نویس تازه" rows={4} maxLength={channel === "sms" ? 500 : 4000} value={editing.body} readOnly={command.busy}
+                      <TextArea label="متن پیش‌نویس تازه" rows={4} maxLength={channel === "sms" ? 500 : 4000} value={editing.body} readOnly={command.busy} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}
                         onChange={(e) => setEditing({ ...editing, body: e.target.value })} />
                       <div className={styles.row}>
-                        <Button disabled={command.busy || !editing.body.trim()} onClick={() => void command.run(() => onSaveDraft(t.templateKey, channel, editing.body), () => setEditing(null))}>ذخیره پیش‌نویس</Button>
+                        <Button disabled={command.busy || !editing.body.trim()} onClick={() => void command.run(() => onSaveDraft(t.templateKey, channel, t.locale, editing.body), () => setEditing(null))}>ذخیره پیش‌نویس</Button>
                         <Button variant="ghost" onClick={() => leave(() => setEditing(null))}>انصراف</Button>
                       </div>
                     </>
                   ) : (
                     <div className={styles.row}>
-                      {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => leave(() => setEditing({ key: `${t.templateKey}-${t.version}`, body: t.body, saved: t.body }))}>ویرایش در پیش‌نویس</Button> : null}
+                      {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => leave(() => setEditing({ key: textKey(t), body: t.body, saved: t.body }))}>ویرایش در پیش‌نویس</Button> : null}
                       {t.status === "draft" && can("communications:templates_publish") ? (
                         <Button disabled={command.busy || !publicationOpen || t.ownDraft} onClick={() => void command.run(() => onPublish(t))}>انتشار</Button>
                       ) : null}

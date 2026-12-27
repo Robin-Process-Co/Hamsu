@@ -40,6 +40,9 @@ const ROUTES = [
   write("communications:channels_manage", "routes", true),
   read("communications:view", "templates"),
   write("communications:templates_manage", `templates/${KEY}/(?:sms|email|in_app)/draft`),
+  write("communications:templates_manage", `templates/${KEY}/(?:sms|email|in_app)/restore`),
+  write("communications:view", `templates/${KEY}/(?:sms|email|in_app)/preview`),
+  read("communications:view", `templates/${KEY}/(?:sms|email|in_app)/history`),
   write("communications:templates_publish", `templates/${KEY}/(?:sms|email|in_app)/publish`, true),
   read("support:view", "support/tickets"),
   read("support:assign", "support/unassigned"),
@@ -60,7 +63,7 @@ export function communicationsRoute(method: string | undefined, path: string): C
   return found ? { permission: found.permission, sensitive: found.sensitive, changes: found.method === "POST" } : null;
 }
 
-const QUERY = ["limit", "before", "openOnly", "status", "incidentId"];
+const QUERY = ["limit", "before", "openOnly", "status", "incidentId", "locale"];
 
 function required(name: string): string {
   const value = process.env[name]?.trim();

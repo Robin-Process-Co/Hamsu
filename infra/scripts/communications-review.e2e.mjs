@@ -217,6 +217,13 @@ for (const width of WIDTHS) {
         await page.getByLabel("وضعیت", { exact: true }).selectOption("");
       }
       if (section === "templates") {
+        // An English text opens alone, although a Persian one has the same key and version, and is written left to right.
+        const english = page.getByText("Hamsu: configuration synchronization", { exact: false }).first();
+        if ((await english.getAttribute("dir")) !== "ltr") throw new Error("English text not left to right");
+        await english.locator("..").getByRole("button", { name: "ویرایش در پیش‌نویس" }).click();
+        const field = page.getByLabel("متن پیش‌نویس تازه");
+        if ((await field.count()) !== 1 || (await field.getAttribute("dir")) !== "ltr") throw new Error("English draft field wrong");
+        await page.getByRole("button", { name: "انصراف" }).click();
         await page.getByRole("button", { name: "ویرایش در پیش‌نویس" }).first().click();
         await page.getByLabel("متن پیش‌نویس تازه").fill("متن ناتمام");
         await page.getByRole("tab", { name: "ایمیل" }).click();
