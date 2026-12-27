@@ -1218,7 +1218,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   46. Commercial deadlines are never shortened or extended automatically.
   47. All checks, conflicts and actions are recorded in the Audit Log.
   48. Emergency Maintenance remains subject to a separate owner-approved policy.
-- **Open:** how item 15 relates to the independent approval of the governed weekly default hours; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
+- **Open:** how item 15 relates to the independent approval of the governed weekly default hours; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window. No cancellation rule is added.
 - **Technical note (MasterAgent):** an approved remainder schedule has no record until the remainder is created, so the lists of items 34 and 39 and the Maintenance preview take it from the parent opportunity.
 
 #### D-244 — Quantity threshold alignment
@@ -1516,3 +1516,21 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   - The Super Admin saves calendar settings alone, with history and audit; no second approver.
   - A competition-specific exception uses the existing opportunity approval (D-236 items 19 to 24), may cover a closed date and stays within one Asia/Tehran day; a later calendar change does not cancel an approved schedule or remainder (D-266 item 4).
   - An organizer may submit a schedule outside the hours with the deviation shown; it is approved only with the explicit exception.
+
+#### D-273 — Organizer eligibility during a fee deadline pause
+
+- **Decision:**
+  1. D-268 extends to both eligibility restrictions of D-017. While a winner fee payment deadline is paused because of the organizer’s identity restriction, the debtor may take part in new opportunities.
+  2. The debtor may also create and publish opportunities as an organizer, subject to all other approved eligibility and approval requirements.
+  3. Only the restrictions arising from the affected unpaid fee are suspended.
+  4. The financial obligation and the exact remaining payment time are preserved.
+  5. Unrelated debts and restrictions are preserved.
+  6. The applicable eligibility rules are restored when the payment deadline resumes.
+
+#### D-274 — Scope of the operating hours
+
+- **Decision:**
+  1. Configured operating hours and calendar restrictions apply exclusively to competition execution.
+  2. Registration, sign-in, opportunity submission, allocation confirmation, contract signing and other permitted activities remain available 24 hours a day, 7 days a week.
+  3. Existing independent restrictions stay in force.
+- **Technical reading:** operating hours and the calendar pause, move or block no response, confirmation, signature or payment deadline and no reservation. Maintenance rules are unchanged.

@@ -565,3 +565,11 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   - A raised minimum changes no published competition and no approved remainder schedule.
   - A draft may be saved with too short a duration; it is shown on the field and submission is refused (D-263 item 3).
 - **Open:** whether the 60 minutes of D-158 remain the least notice before an approved remainder start; how much signing and reserve time the projected remainder schedule assumes. No rule is to be assumed.
+
+#### D-274 — Scope of the operating hours
+
+- **Decision:**
+  1. Configured operating hours and calendar restrictions apply exclusively to competition execution.
+  2. Registration, sign-in, opportunity submission, allocation confirmation, contract signing and other permitted activities remain available 24 hours a day, 7 days a week.
+  3. Existing independent restrictions stay in force.
+- **Technical reading:** operating hours and the calendar pause, move or block no response, confirmation, signature or payment deadline and no reservation. Maintenance rules are unchanged.
