@@ -229,9 +229,9 @@ export default function KycCasePage() {
                   </div>
                   <div>
                     <dt>آخرین تغییر</dt>
-                    <dd>{formatSince(detail.updatedAt)}، {formatAdminTs(detail.updatedAt)}</dd>
+                    <dd>{formatSince(detail.updatedAt)}<span className={styles.exact}>{formatAdminTs(detail.updatedAt)}</span></dd>
                   </div>
-                  <div>
+                  <div className={styles.long}>
                     <dt>شناسهٔ پرونده</dt>
                     <dd><bdi dir="ltr" className={styles.id}>{detail.verificationCaseId}</bdi></dd>
                   </div>
@@ -277,7 +277,7 @@ export default function KycCasePage() {
                   <>
                     <TextArea
                       label="دلیل"
-                      hint="متقاضی این متن را می‌بیند و در سابقهٔ پرونده می‌ماند."
+                      hint="متقاضی این متن را می‌بیند و در سابقهٔ پرونده می‌ماند. دکمه‌ها پس از نوشتن دلیل فعال می‌شوند."
                       value={reason}
                       maxLength={2000}
                       rows={5}

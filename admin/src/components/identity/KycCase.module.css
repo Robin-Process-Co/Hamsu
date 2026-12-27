@@ -42,8 +42,21 @@
   grid-column: 1 / -1;
 }
 
-.id {
+.id,
+.exact {
   font: var(--font-support);
+}
+
+.exact {
+  display: block;
+  color: var(--text-secondary);
+}
+
+/* A case number stays on one line where two columns are free. */
+@container (min-width: 30rem) {
+  .long {
+    grid-column: span 2;
+  }
 }
 
 .heading {

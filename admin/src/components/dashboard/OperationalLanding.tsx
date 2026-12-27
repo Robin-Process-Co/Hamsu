@@ -69,7 +69,7 @@ function Cases({ total, items, counts }: Queue) {
     <>
       <p className={styles.text}>
         {oldest
-          ? `${fa(total)} پرونده منتظر بررسی است. قدیمی‌ترین آن‌ها ${formatSince(oldest.updatedAt)} تغییر کرده است.`
+          ? `${fa(total)} پرونده منتظر بررسی است. آخرین تغییر قدیمی‌ترین آن‌ها ${formatSince(oldest.updatedAt)} بوده است.`
           : "پرونده‌ای منتظر بررسی نیست."}
         {returned > 0 ? ` ${fa(returned)} پروندهٔ دیگر منتظر اصلاح متقاضی است.` : ""}
       </p>

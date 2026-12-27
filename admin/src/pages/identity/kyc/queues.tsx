@@ -112,7 +112,7 @@ export default function KycQueuesPage() {
       <Head>
         <title>بررسی پرونده‌ها · همسو ادمین</title>
       </Head>
-      <AdminShell title="بررسی پرونده‌ها" support="پرونده‌ای که دیرتر از همه تغییر کرده، اول می‌آید.">
+      <AdminShell title="بررسی پرونده‌ها" support="پرونده‌ای که مدت بیشتری بدون تغییر مانده، اول می‌آید.">
         {denied ? <StatusBanner tone="error">مجوز دسترسی به صف‌های بررسی موجود نیست.</StatusBanner> : null}
         {!denied ? (
           <>

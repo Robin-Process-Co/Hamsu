@@ -30,6 +30,7 @@
 .brandLink {
   display: block;
   align-self: flex-start;
+  padding-block: var(--space-1);
   margin-inline: var(--space-3);
   border-radius: var(--radius-control);
 }
@@ -202,6 +203,7 @@
 }
 
 .pageHeadingCopy {
+  flex: 1 1 12rem;
   min-width: 0;
   max-width: 100%;
 }

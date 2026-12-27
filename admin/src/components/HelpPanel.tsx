@@ -18,14 +18,18 @@ export function HelpPanel(props: { help: PageHelp; open: boolean; onClose: () =>
     const dialog = box.current;
     if (!dialog || !open) return;
     const beside = window.matchMedia(BESIDE);
-    if (beside.matches) dialog.show();
-    else dialog.showModal();
-    beside.addEventListener("change", onClose);
+    const place = () => {
+      dialog.close();
+      if (beside.matches) dialog.show();
+      else dialog.showModal();
+    };
+    place();
+    // The help stays open when the window changes from one layout to the other.
+    beside.addEventListener("change", place);
     return () => {
-      beside.removeEventListener("change", onClose);
+      beside.removeEventListener("change", place);
       dialog.close();
     };
-    // `onClose` only sets state; opening again for a new function would steal the focus.
   }, [open]);
 
   return (
