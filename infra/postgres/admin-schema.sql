@@ -242,7 +242,8 @@ BEGIN
      AND EXISTS (SELECT 1 FROM admin_super_admin_singleton s WHERE s.keycloak_user_id = NEW.keycloak_user_id) THEN
     RAISE EXCEPTION 'operator account: this user is the Super Admin';
   END IF;
-  IF NOT CASE
+  -- In parentheses: PL/pgSQL ends the condition of IF at the first THEN outside them.
+  IF NOT (CASE
     -- While suspended, a recovery may only send the account back to a new password.
     WHEN NEW.status = 'suspended' AND OLD.status = 'suspended' THEN
       NEW.status_before_suspension IN (OLD.status_before_suspension, 'setup_password')
@@ -255,7 +256,7 @@ BEGIN
     WHEN OLD.status = 'setup_password' THEN NEW.status = 'setup_totp'
     WHEN OLD.status = 'setup_totp' THEN NEW.status IN ('active', 'setup_password')
     WHEN OLD.status = 'active' THEN NEW.status = 'setup_password'
-    ELSE FALSE END THEN
+    ELSE FALSE END) THEN
     RAISE EXCEPTION 'operator account: % to % is not allowed', OLD.status, NEW.status;
   END IF;
   RETURN NEW;
