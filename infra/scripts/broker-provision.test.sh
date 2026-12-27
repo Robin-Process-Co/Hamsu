@@ -6,6 +6,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DIR=$(mktemp -d); export HAMSU_ROOT="$DIR"
 export HAMSU_POSTGRES_MAIN_IMAGE=unused HAMSU_POSTGRES_ADMIN_IMAGE=unused
 export COMPOSE="docker compose -p hamsu-broker-$$ --env-file $DIR/.env -f $ROOT/docker-compose.dev.yml"
+export HAMSU_DEFINITIONS="$ROOT/infra/rabbitmq/definitions.json"
 trap '$COMPOSE down -v >/dev/null 2>&1 || true; rm -rf "$DIR"' EXIT
 FAIL=0
 is() { if [[ "$2" == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1: expected [$2], got [$3]"; FAIL=1; fi; }
@@ -54,7 +55,7 @@ is "so a service is refused" "refused 403" "$(login dev-rabbit-change-me)"
 
 out=$(run)
 [[ "$out" == pass* ]] || { echo "$out"; $COMPOSE logs --tail 40 rabbitmq; }
-is "the login is created" "pass broker: password=created broker: login=created broker: PASS" "$out"
+is "the login is created" "pass broker: PASS" "$out"
 first=$(password)
 is "a random password replaced the placeholder" yes "$([[ "$first" =~ ^[0-9a-f]{48}$ ]] && echo yes)"
 is "other settings and the file mode are kept" "FIRST=1 LAST=2 640" "$(grep -v RABBITMQ "$DIR/.env" | paste -sd' ') $(stat -c %a "$DIR/.env")"
@@ -63,6 +64,21 @@ is "the placeholder does not work" "refused 403" "$(login dev-rabbit-change-me)"
 is "the login is no administrator" "hamsu []" "$(ctl list_users --no-table-headers | tr '\t' ' ')"
 is "a second run changes nothing" "pass broker: PASS" "$(run)"
 is "the password stayed" "$first" "$(password)"
+
+# A release adds a kind of event while the broker runs: its binding is declared without a restart.
+bindings() { ctl list_bindings --no-table-headers source_name destination_name routing_key | tr '\t' ' ' | grep -c "$1" || true; }
+is "the broker has the bindings of the file it booted with" 1 "$(bindings '^hamsu.domain competition.events offer.#$')"
+python3 - "$HAMSU_DEFINITIONS" "$DIR/next.json" <<'P'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["bindings"].append({"source": "hamsu.domain", "vhost": "/", "destination": "competition.events", "destination_type": "queue", "routing_key": "added.#", "arguments": {}})
+json.dump(d, open(sys.argv[2], "w"))
+P
+is "before the run the new binding is not there" 0 "$(bindings 'added.#')"
+is "the run declares it on the running broker" "pass broker: PASS" "$(HAMSU_DEFINITIONS="$DIR/next.json" run)"
+is "the new binding is there" 1 "$(bindings '^hamsu.domain competition.events added.#$')"
+is "the login still works" ok "$(login "$first")"
+is "a file that cannot be read stops the run" "fail broker: FAIL - definitions.json cannot be read" "$(HAMSU_DEFINITIONS="$DIR/none.json" run)"
 
 # A new container keeps login, queues and messages.
 publish='rabbit_amqqueue:declare(rabbit_misc:r(<<"/">>, queue, <<"kept">>), true, false, [], none, <<"ci">>), X = rabbit_misc:r(<<"/">>, exchange, <<>>), M = rabbit_basic:message(X, <<"kept">>, [{delivery_mode, 2}], <<"content-ci">>), ok = rabbit_queue_type:publish_at_most_once(X, mc_amqpl:from_basic_message(M)), ok.'
@@ -76,7 +92,7 @@ is "a new container keeps the login" ok "$(login "$first")"
 
 # A password that was changed in .env is taken over.
 sed -i 's/^RABBITMQ_PASSWORD=.*/RABBITMQ_PASSWORD=changed-by-ci/' "$DIR/.env"
-is "a changed password is set" "pass broker: login=password_set broker: PASS" "$(run)"
+is "a changed password is set" "pass broker: PASS" "$(run)"
 is "and works" ok "$(login changed-by-ci)"
 is "a message is kept by all this" 1 "$(waiting)"
 
@@ -91,7 +107,7 @@ is "one with messages may not" "fail broker: FAIL - messages=1 are waiting on th
 is "nor without --check" fail "$(run | cut -d' ' -f1)"
 is "the message is still there" 1 "$(waiting)"
 ctl purge_queue kept >/dev/null
-is "after that the new node gets its login" "pass broker: login=created broker: PASS" "$(run)"
+is "after that the new node gets its login" "pass broker: PASS" "$(run)"
 $COMPOSE stop rabbitmq >/dev/null 2>&1
 is "a stopped broker is not taken for an empty one" "fail broker: FAIL - the broker exists and does not run, so nobody can tell whether messages wait on it" "$(run --check)"
 if grep -qE "$first|changed-by-ci|dev-rabbit" <<<"$out"; then echo "FAIL a password was printed"; FAIL=1; fi

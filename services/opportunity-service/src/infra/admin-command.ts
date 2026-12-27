@@ -19,7 +19,7 @@ export type CommandKind = "read" | "sensitive";
  */
 const APPROVED_KEYS: Record<string, string> = {
   "opportunity.cancel": "opportunity:cancel",
-  // Decision D-149: four independent keys, held by no role by default.
+  // Decision D-149: four independent keys.
   "catalog.read": "catalog:view",
   "catalog.manage": "catalog:manage",
   "catalog.publish_template": "catalog:publish",

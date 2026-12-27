@@ -8,13 +8,15 @@ import { configureAutoBid, stopAutoBid } from "../competition/autobid";
 import { confirmAllocation, declineAllocation } from "../competition/closure";
 import { submitOffer, withdrawOffer } from "../competition/offers";
 import {
-  getCompetitionState, getMyOffer, getRanking, listAllocations, listMyInvoices, listMyOffers,
+  getCompetitionState, getMyOffer, getRanking, listAllocations, listMyOffers,
 } from "../competition/queries";
+import { getMyInvoice, listMyInvoices } from "../competition/invoice-reads";
 import { rankingHub } from "../competition/ranking-hub";
 import { badRequest, requireUuid } from "../infra/errors";
+import { requireInvoiceDetailRead } from "../infra/financial-switches";
 import { fingerprint, idempotencyTtlSeconds, redisIdempotencyStore, runIdempotent } from "../infra/idempotency";
 import { requireLeaving, requireParticipant, requireViewer } from "../infra/identity";
-import { ConfigureAutoBidDto, ErrorDto, OpportunityRefDto, SubmitOfferDto } from "./dto";
+import { ConfigureAutoBidDto, ErrorDto, OpportunityRefDto, PayerInvoiceDetailDto, PayerInvoiceListDto, SubmitOfferDto } from "./dto";
 
 type HeaderBag = Record<string, string | string[] | undefined>;
 
@@ -225,9 +227,45 @@ export class CompetitionsController {
 @Controller("api/v1/invoices")
 export class InvoicesController {
   @Get()
-  @ApiOperation({ summary: "The caller's own platform-fee invoices" })
-  async mine(@Headers() headers: HeaderBag, @Query("limit") limit?: string, @Query("cursor") cursor?: string) {
+  @ApiOperation({
+    operationId: "listMyInvoices",
+    summary: "The caller's own platform-fee invoices (D-179)",
+    description: "Owned by the caller's trading party as identity states it; a party barred from new trading still reads its own invoices. "
+      + "Filters: status (issued, debt_posted, settled, voided), outstanding (true, false), invoiceNumber (exact). Keyset cursor, newest first. "
+      + "Audience: Main. Authentication: participant session cookie. Lifecycle: active as before for the list; the added fields are subject to contract validation (TASK 17). Amounts are decimal strings.",
+  })
+  @ApiResponse({ status: 200, type: PayerInvoiceListDto, description: "The payer's invoices and nextCursor" })
+  @ApiResponse({ status: 503, type: ErrorDto, description: "IDENTITY_UNAVAILABLE: the session could not be verified" })
+  @ApiResponse({ status: 400, type: ErrorDto, description: "VALIDATION_FAILED: limit, cursor, status, outstanding or invoiceNumber is not valid" })
+  @ApiResponse({ status: 401, type: ErrorDto, description: "No valid session" })
+  async mine(
+    @Headers() headers: HeaderBag,
+    @Query("limit") limit?: string,
+    @Query("cursor") cursor?: string,
+    @Query("status") status?: string,
+    @Query("outstanding") outstanding?: string,
+    @Query("invoiceNumber") invoiceNumber?: string,
+  ) {
+    // Any signed-in account may ask; without a trading party nothing is its own, so the list is empty (D-195).
     const { viewer } = await requireViewer(headers);
-    return listMyInvoices(viewer.partyId, { limit, cursor });
+    return listMyInvoices(viewer.partyId, { limit, cursor, status, outstanding, invoiceNumber });
+  }
+
+  @Get(":invoiceId")
+  @ApiOperation({
+    operationId: "getMyInvoice",
+    summary: "One of the caller's own invoices with its payment confirmations and status history (D-179)",
+    description: "An invoice of another party and an unknown invoice both answer 404. No confirmation identifier, operator, reason or evidence is returned. "
+      + "Audience: Main. Authentication: participant session cookie. Lifecycle: implemented but disabled (503 FINANCIAL_READ_DISABLED unless switched on at deployment). Amounts are decimal strings.",
+  })
+  @ApiResponse({ status: 200, type: PayerInvoiceDetailDto, description: "The payer's invoice with its confirmations and status history" })
+  @ApiResponse({ status: 400, type: ErrorDto, description: "VALIDATION_FAILED: invoiceId is not a UUID" })
+  @ApiResponse({ status: 401, type: ErrorDto, description: "No valid session" })
+  @ApiResponse({ status: 404, type: ErrorDto, description: "NOT_FOUND: no such invoice of the caller (the same answer for another party's invoice)" })
+  @ApiResponse({ status: 503, type: ErrorDto, description: "FINANCIAL_READ_DISABLED: the read is switched off (the default). IDENTITY_UNAVAILABLE: the session could not be verified" })
+  async one(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string) {
+    requireInvoiceDetailRead();
+    const { viewer } = await requireViewer(headers);
+    return getMyInvoice(viewer.partyId, requireUuid(invoiceId, "invoiceId"));
   }
 }

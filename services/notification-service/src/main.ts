@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
-import { HealthModule, setupOpenApi } from "@hamsu/shared";
+import { HealthModule, ServiceErrorFilter, setupOpenApi } from "@hamsu/shared";
 import { closePool, pingDb } from "./infra/db";
 import { startWorkers } from "./workers";
 import { setAdminAuthority } from "./admin/authority";
@@ -19,6 +19,7 @@ class AppModule {}
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { logger: ["error", "warn", "log"] });
+  app.useGlobalFilters(new ServiceErrorFilter("notification-service", app.getHttpAdapter()));
   setupOpenApi(app, {
     serviceName: "notification-service",
     description:

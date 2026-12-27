@@ -1,7 +1,8 @@
 // Synthetic sign-in flow through the public origin (synthetic-signin-e2e.sh). Prints check results only:
 // never passwords, OTP codes, cookies or tokens.
 import fs from "fs";
-const ORIGIN = process.env.ORIGIN || "https://app-hamsu.com";
+const ORIGIN = process.env.ORIGIN;
+if (!ORIGIN) throw new Error("ORIGIN is not set");
 const spec = JSON.parse(fs.readFileSync("/w/acct.json", "utf8"));
 const jar = new Map();
 const ck = () => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");

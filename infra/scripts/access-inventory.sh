@@ -11,7 +11,7 @@
 set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
-COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml}"
+COMPOSE="${COMPOSE:-$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")}"
 MAIN_PG="${MAIN_PG:-$COMPOSE exec -T postgres psql -U hamsu}"
 ADMIN_PG="${ADMIN_PG:-$COMPOSE exec -T postgres-admin psql -U hamsu_admin}"
 REPORT="${REPORT:-$ROOT/var/backups/access-inventory.txt}"

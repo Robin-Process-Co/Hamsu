@@ -18,6 +18,12 @@ export type AllocationConditions = {
   minTotalAllocation: Frac | null;
   maxWinnerCount: number | null;
   fullCompletionRequired: boolean;
+  /**
+   * Decision D-245: an offer is allocated its exact offered quantity or passed over; no part of an
+   * offer is ever allocated. Set from the competition's bound rule version. When it is not set, the
+   * earlier rules apply (partial allocation within the participant's own acceptance condition).
+   */
+  fullOfferOnly?: boolean;
 };
 
 export type Grant = { offerId: string; rank: number; quantity: Frac; price: Frac };
@@ -40,6 +46,8 @@ export function grantFor(
   conditions: AllocationConditions,
 ): Frac | null {
   if (!available.isPositive()) return null;
+  // D-245: what is left either covers the whole offer or the offer is passed over. Never rounded, never cut.
+  if (conditions.fullOfferOnly && available.lt(offer.quantity)) return null;
   const quantity = offer.quantity.min(available);
   if (!conditions.divisible && !quantity.eq(conditions.qcap)) return null;
   if (offer.allOrNothing && !quantity.eq(offer.quantity)) return null;

@@ -12,7 +12,7 @@ set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
-COMPOSE="docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml"
+COMPOSE="$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")"
 ADMIN_PG_EXEC="${ADMIN_PG_EXEC:-$COMPOSE exec -T postgres-admin}"
 ADMIN_PG_USER="${ADMIN_PG_USER:-hamsu_admin}"
 VAULT_EXEC="${VAULT_EXEC:-$COMPOSE exec -T -e VAULT_ADDR=http://127.0.0.1:8200 vault}"
@@ -46,7 +46,9 @@ stored=$(sed -nE "s|^postgres://$RUNTIME_ROLE:([0-9a-f]{64})@postgres-admin:5432
 # refuses, the login is unchanged; if the database refuses after that, the next run ends up here again.
 password=""
 state=unchanged
-if [[ "$ROTATE" == 1 ]] || ! signs_in "$stored"; then
+# A running panel keeps the password it read, so one refused connection is no reason to replace it.
+stored_works() { local i; for i in 1 2 3; do ! signs_in "$stored" || return 0; [[ -n "$stored" ]] || return 1; sleep 2; done; return 1; }
+if [[ "$ROTATE" == 1 ]] || ! stored_works; then
   password=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
   printf 'postgres://%s:%s@postgres-admin:5432/admin' "$RUNTIME_ROLE" "$password" | vault_cli kv put "$KV_PATH" url=- >/dev/null \
     || fail "Vault did not take the new password; the previous one is still in use"

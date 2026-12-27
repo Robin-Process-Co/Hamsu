@@ -4,7 +4,8 @@ set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
 cd "$ROOT"
-COMPOSE=(docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml)
+compose_files="$(HAMSU_ROOT="$ROOT" bash "$ROOT/infra/scripts/compose-files.sh")"
+read -ra COMPOSE <<<"$compose_files"
 ENV_FILE="$ROOT/.env"
 
 echo "rollback: disabling credential gate env (non-secret)"

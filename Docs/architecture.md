@@ -156,7 +156,7 @@ When one service needs another service's data:
 
 The baseline uses email lookup as an example: the notification service may query the identity API or maintain an event-derived local copy. It also mentions replication of infrequently changing role data, while reserving synchronous checks for real-time authorization needs.
 
-Permitted staleness, revocation propagation, and behavior during identity-service failure are not fully defined. A cached role does not independently establish permission to bypass a current authorization requirement.
+Permitted staleness, revocation propagation, and behavior during identity-service failure are not fully defined. A cached role does not independently establish permission to bypass a current authorization requirement. For Admin operators, Decision D-190 settles this: rights are resolved from the Admin database on every request, no session or token carries them, and a failed resolution refuses the request (`rbac.md` §12.1; roles are not implemented yet).
 
 ## 3. Communication and event contracts
 
@@ -420,6 +420,8 @@ Legacy token-exchange v1, direct naked impersonation, and the resource-owner pas
 
 **Unresolved with the gateway and SSE text (not decided here).** Section 6 and §8.1 say Kong validates JWTs. Section 13 and Decision D-074 say API calls and the ranking SSE stream present a main-application JWT. D-134 says the browser keeps only an opaque session cookie and that how other services receive a proven session is undecided. Those statements are not reconciled. D-135 does not choose a session-proof or SSE credential design.
 
+**Public names per environment (D-135 and D-143, amendments 2026-12-26).** Development is `https://fr.app-hamsu.com/` (Main) and `https://fr.norvex407.site/` (Admin), directly on its server. Test/Stage is `https://app-hamsu.com/` and `https://norvex407.site/`, behind a CDN proxy. Production names are not decided. Each environment refuses every other name and shares no database, credential, identity provider or session with another one. The two paragraphs below keep the rules for one environment; read their names as the names of that environment.
+
 **Decision D-135 — Main application domain.** The canonical public URL is **`https://app-hamsu.com/`**, at the root of that domain, including in development. There is no development subdomain and no `/dev` base path. The separate Admin domain, its certificates, authentication, database, and IdP stay as they are. `HAMSU_APP_ENV` stays `development`. Development responses on this host send `X-Robots-Tag: noindex, nofollow` and a disallow-all `robots.txt`. HTTP for this hostname redirects to HTTPS and keeps the path and query string. ACME HTTP-01 remains on port 80. Certificates use the existing certbot webroot flow, the same image pin as Admin, and a host renewal job for the `app-hamsu.com` certificate only. Kong remains the gateway for `/api/v1/` only; the edge does not forward other `/api/` paths to Kong. An HTTPS request whose SNI is not the Admin hostname and not `app-hamsu.com` with a certificate installed is rejected at the TLS handshake (`ssl_reject_handshake` on the default server). `app-hamsu.com` uses that rejection until its own certificate exists, so it cannot be served by the Admin certificate. `PUBLIC_APP_URL` and `PWA_ORIGIN` are this HTTPS origin; `CORS_ORIGINS` follows `PWA_ORIGIN`.
 
 Issuance is allowed only when every authoritative nameserver for `app-hamsu.com` answers with the development server. On 2026-12-17 `wpro1.parsdn.com` and `wpro2.parsdn.com` answered **185.55.224.120**. The development server is **149.33.57.212**. Its recursive resolver answered **149.33.57.212**, so a local lookup is not proof. The certificate was not requested. This decision does not authorize guessing DNS-provider credentials. It does not implement the D-134 BFF, the Keycloak authenticator SPI, token exchange, impersonation, or the password grant.
@@ -646,6 +648,8 @@ Use these environment stack files:
 - `docker-compose.stage.yml`
 - `docker-compose.prod.yml`
 
+The stage and production files are overlays on the development and Vault files; their order and the check before use are in [`operations-runbooks.md`](operations-runbooks.md) §1.1a.
+
 The baseline stack includes the main-plane application services (identity, opportunity, competition, contract, notification, audit, and **config** under Decision D-103), PostgreSQL per service boundary, shared Redis, RabbitMQ, **MinIO** (Decision D-086), Keycloak, and a Splunk Forwarder. Kong and the Next.js frontend are also part of the described deployment topology. The Admin Panel stack and Admin DB remain separate (D-054–D-060).
 
 ### 11.2 Networks
@@ -715,6 +719,8 @@ RabbitMQ queue definitions are kept in the repository and recreated at startup. 
 
 The source does not define equivalent backup and restore procedures for every Redis, RabbitMQ, object-storage, Keycloak, certificate, and secret dependency. Their inclusion in persistent volumes is not a recovery specification.
 
+**Decision D-187:** backups cover all databases, identity data, uploaded files, configuration, Vault data and audit records. They are managed in the Admin Panel and carried out by a scheduled job on the host; the Panel has no access to the host. Sets are encrypted to a recovery key whose private part is never on the primary server, and are copied over SFTP or FTPS to a server whose identity is verified. Design and state of implementation: `proposals/backup-restore-design.md`.
+
 The targets are not evidence that a four-hour recovery has been demonstrated. No fifteen-minute RPO, quarterly DR schedule, or numerical availability SLO is established by the corrected canonical baseline.
 
 ## 13. Frontend and real-time presentation
@@ -753,7 +759,7 @@ The source does not establish a unique-ID type or a PostgreSQL transaction-log o
 
 ### 14.2 FX boundary
 
-The architecture baseline requires at least two FX sources, storage of the rate and timestamp, and locking at the actual competition end after permitted extensions.
+The architecture baseline requires at least two FX sources, storage of the rate and timestamp, and locking at the actual competition end after permitted extensions. (No competition-time extensions: D-025, D-242, D-243.)
 
 Validity, aggregation, fallback, rounding, and correction rules remain owned by `fx-rate-policy.md`. An absent valid rate does not authorize silently substituting a later rate or bypassing the financial-finalization hold.
 
@@ -805,3 +811,52 @@ The baseline describes per-service rolling restarts through Docker Compose, at l
 - If a concrete executable architectural requirement later proves to have been part of the excised fragment, it must **not** be assumed; it must be escalated as a **new Decision Log** entry.
 
 Open architecture items that remain intentionally unresolved (non-invented) include operational details such as numeric lease/TTL defaults, full per-event payload schemas, and migration coordination windows—tracked in their owning sections rather than as reconstructed Section 16 bullets.
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-206 — System Monitoring and Alerts
+
+- **Decision:**
+  1. The Admin Panel has a monitoring section: overview with healthy, unhealthy, unavailable, unknown and stale kept apart; categories, severity, technical recipients (mobile and email), channels, history, occurrence, recovery and resolution, delivery status, configuration history and audit.
+  2. The Super Admin controls alert configuration and recipients, enforced in the backend; read access follows central RBAC.
+  3. Critical alerts go by SMS, email and the panel; ordinary alerts by email and the panel; with deduplication, recovery detection, rate limiting and delivery-failure tracking; an unresolved critical failure is never silently suppressed.
+  4. Infrastructure monitoring and critical delivery do not depend solely on the application, its database or `notification-service`; a monitor on the same server is not evidence of server-outage detection; limitations are reported.
+  5. No paid service, server or platform without approval. Real SMS waits for the approved SMS infrastructure; simulated is never reported as real.
+  6. Alerts, logs, repository and CI carry no recipient data, credentials or sensitive detail.
+- **Technical determination TD-016 (MasterAgent, as delegated; Agent1 confirms in design):** three parts without new paid resources: (a) a small watcher on the existing server, outside the application services, with its own last valid configuration and history, checking services, databases, broker and queues, synchronization, certificates, backups, disk and resources; (b) an external observer as a scheduled GitHub Actions workflow probing only public health addresses, printing only status, whose failure notifies by GitHub; (c) the panel as configuration and visibility. Permissions: `system_monitoring:view` (delegable), `system_monitoring:configure` (Super Admin only).
+
+#### D-208 — RabbitMQ queue lifecycle and resource governance
+
+- **Decision:**
+  1. Routine queue capacity, retention, resource and non-critical lifecycle settings are delegated to MasterAgent and Agent1 and are not reopened with the owner.
+  2. No queue or message is deleted, purged, expired, destructively migrated or replayed without investigation and separate authorization; zero consumers alone does not make a queue obsolete.
+  3. Financial, contractual and other critical messages do not expire or drop silently; outbox, idempotency, retry, dead-letter, reconciliation and ordering guarantees stay; a short deduplication TTL is not permanent financial idempotency.
+  4. Each queue has a classification and retention policy; a new queue documents purpose, producer, consumer, event contract, criticality, retention, retry, recovery and monitoring.
+  5. Queues are monitored under D-206 with abnormal-accumulation alerts; no paid platform. No financial or commercial processing is activated.
+- **Technical determination TD-017 (MasterAgent, as delegated):** see `operations-runbooks.md`, "Queue lifecycle policy".
+
+#### D-261 — Planned Maintenance outside competition operating windows
+
+- **Decision:**
+  1. Planned Maintenance takes place outside competition operating windows and overlaps no active or approved scheduled competition.
+  2. Conflict detection includes approved scheduling exceptions and automatic remainder competition schedules.
+  3. Planned Maintenance is not activated while a conflict exists.
+  4. No competition is rescheduled, shortened or extended to accommodate Maintenance.
+  5. Previously approved commercial deadline safeguards are preserved (D-236 items 40 and 46).
+  6. The function is developed for production operation and blocks no current development, integration or deployment.
+  7. A paused commercial deadline does not prevent planned Maintenance outside competition operating windows, provided no other scheduling conflict exists.
+  8. The exact remaining time of paused deadlines is preserved, and no deadline resumes during disruptive Maintenance.
+  9. After Maintenance, a deadline resumes only after valid identity clearance and authorized continuation.
+  10. All relevant transitions are audited.
+
+#### D-271 — Role of the Iranian server
+
+- **Decision:**
+  1. The Iranian server is a Test/Stage environment.
+  2. The existing development server is preserved; the Iranian server is neither production nor its replacement.
+  3. It is used for identity verification acceptance and Iranian provider integration testing.
+  4. Environment configuration, credentials and data are kept isolated.
+  5. The approved integrated release may be deployed to it after readiness verification.
+- **Limit:** this release only; later deployments need their own authorization. The role alone authorizes no live provider call and no real identity data.

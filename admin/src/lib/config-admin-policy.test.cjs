@@ -17,14 +17,14 @@ const i18n = require("./config-i18n.ts");
 const KEYS = ["config:view", "config:manage", "config:approve", "config:publish"];
 assert.deepStrictEqual([...policy.CONFIG_PERMISSION_KEYS], KEYS);
 
-// D-154: four approved, delegable, grantable keys. None is a default of any role, the Super Admin included.
+// D-154: four approved, delegable, grantable keys. D-189: the Super Admin holds them without a grant, nobody else does.
 for (const key of KEYS) {
   assert.strictEqual(rbac.classifyPermission(key), "delegable", key);
   assert.ok(rbac.hasGrantInterface(key), `${key} can be granted on the permissions page`);
   assert.ok(rbac.explicitGrantAllowed(key), key);
 }
 const superAdmin = rbac.effectivePermissions({ isSuperAdminSingleton: true, grants: [] });
-assert.ok(!superAdmin.permissions.some((k) => k.startsWith("config:")), "the Super Admin holds no config key by default");
+assert.deepStrictEqual(superAdmin.permissions.filter((k) => k.startsWith("config:")).sort(), [...KEYS].sort(), "the Super Admin holds all four");
 const titled = rbac.effectivePermissions({ isSuperAdminSingleton: false, grants: [] });
 assert.ok(!titled.permissions.some((k) => k.startsWith("config:")));
 // The keys are independent: holding one grants exactly that one.

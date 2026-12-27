@@ -12,7 +12,7 @@ import { Button } from "../../../../components/ui/Button";
 import { TextArea, TextInput } from "../../../../components/ui/Field";
 import { Panel } from "../../../../components/ui/Panel";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
-import { useKeepsTypedText } from "../../../../lib/admin-command";
+import { useCommandHold, useKeepsTypedText } from "../../../../lib/admin-command";
 import { TEMPLATE_STATUS_LABELS, labelOf, marketNumber, marketTs } from "../../../../lib/market-admin-labels";
 import type { Catalog, CatalogCategory, CatalogProduct, CategoryDetail } from "../../../../lib/market-catalog-types";
 import { marketFetch, useMarketCapabilities, useMarketLoad, type MarketCapabilities } from "../../../../lib/use-market-admin";
@@ -264,6 +264,8 @@ export default function MarketCatalogCategoryPage() {
   const router = useRouter();
   const id = typeof router.query.id === "string" ? router.query.id : null;
   const { capabilities, error } = useMarketCapabilities();
+  // Hidden, not removed, while there is no session: typed text comes back with the records.
+  const signedOut = useCommandHold().phase === "signed_out";
   return (
     <>
       <Head>
@@ -272,7 +274,7 @@ export default function MarketCatalogCategoryPage() {
       <AdminShell title="دسته‌ی محصول" support="مشخصات دسته، محصولات و نسخه‌های قالب مشخصات فنی.">
         <MarketSectionLinks current="catalog" />
         <MarketGate command="catalog.read" capabilities={capabilities} error={error}>
-          {id ? <CategoryView id={id} capabilities={capabilities} /> : null}
+          <div hidden={signedOut}>{id ? <CategoryView id={id} capabilities={capabilities} /> : null}</div>
         </MarketGate>
       </AdminShell>
     </>

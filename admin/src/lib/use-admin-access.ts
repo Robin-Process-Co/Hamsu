@@ -3,7 +3,8 @@ import type { NextRouter } from "next/router";
 import { useRouter } from "next/router";
 import { clearHold, currentHold, holdSignedOut, keepsPage, refreshHeldPage } from "./admin-command";
 
-export type AdminAccessPhase = "loading" | "ready" | "error";
+/** `leaving`: the operator changed or signed out. The page shows nothing more until the next one has loaded. */
+export type AdminAccessPhase = "loading" | "ready" | "error" | "leaving";
 
 export type AdminAccessSnapshot = {
   phase: AdminAccessPhase;
@@ -50,13 +51,13 @@ function getServerSnapshot(): AdminAccessSnapshot {
   return EMPTY;
 }
 
-/** Drops cached navigation context. Call on logout before leaving the shell. */
+/** Drops cached navigation context and hides the page. Call on logout before leaving the shell. */
 export function clearAdminAccess(): void {
   generation += 1;
   inflight = null;
   operator = null;
   clearHold();
-  publish(EMPTY);
+  publish({ ...EMPTY, phase: "leaving" });
 }
 
 let signOutChannel: BroadcastChannel | null = null;
@@ -87,6 +88,8 @@ function fetchAccess(
   mode: "initial" | "refresh" | "retry",
 ): Promise<void> {
   if (mode === "initial" && snapshot.phase === "ready") return Promise.resolve();
+  // A page that is being left must not show its records again, whoever is signed in now.
+  if (mode !== "initial" && snapshot.phase === "leaving") return Promise.resolve();
   if (inflight && mode !== "retry") return inflight;
   const token = ++generation;
   if (mode === "retry") {
@@ -113,7 +116,7 @@ function fetchAccess(
           return;
         }
         operator = null;
-        publish(EMPTY);
+        publish({ ...EMPTY, phase: "leaving" });
         void getRouter().replace("/login");
         return;
       }
@@ -129,7 +132,8 @@ function fetchAccess(
       }
       const me = body as Record<string, unknown>;
       if (me.state === "setup_password" || me.state === "setup_totp") {
-        publish(EMPTY);
+        // It may be another account than the one whose records this page shows.
+        clearAdminAccess();
         void getRouter().replace(
           me.state === "setup_password" ? "/setup/password" : "/setup/totp",
         );

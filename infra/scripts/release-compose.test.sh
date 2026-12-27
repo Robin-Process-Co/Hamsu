@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# The stage and production overlays: what they render, what they refuse, and both Keycloak servers and
+# Redis really started with them. CI or an isolated Linux host; the project and its volumes are disposable.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+P="hamsu-relcfg-$$"
+DIR=$(mktemp -d)
+trap 'compose stage down -v --remove-orphans >/dev/null 2>&1 || true; rm -rf "$DIR"' EXIT
+IMAGE=postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae
+FAIL=0
+random() { head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+{ echo "HAMSU_POSTGRES_MAIN_IMAGE=$IMAGE"; echo "HAMSU_POSTGRES_ADMIN_IMAGE=$IMAGE"
+  for name in $(sed -nE 's/^  - \$\{([A-Z_]+):\?\}$/\1/p' docker-compose.stage.yml); do
+    case "$name" in
+      PUBLIC_APP_URL|PWA_ORIGIN|KEYCLOAK_PUBLIC_BASE_URL) echo "$name=https://main.example.com" ;;
+      KEYCLOAK_ISSUER) echo "$name=https://main.example.com/realms/hamsu-main" ;;
+      OIDC_REDIRECT_URI) echo "$name=https://main.example.com/api/v1/auth/oidc/callback" ;;
+      ADMIN_PANEL_ORIGIN) echo "$name=https://admin.example.com" ;;
+      ADMIN_PUBLIC_HOST) echo "$name=admin.example.com" ;;
+      *) echo "$name=$(random)" ;;
+    esac
+  done; } >"$DIR/env"
+mkdir -p infra/secrets
+sed -n 's/^POSTGRES_PASSWORD=//p' "$DIR/env" | tr -d '\n' >infra/secrets/postgres_password
+sed -n 's/^POSTGRES_ADMIN_PASSWORD=//p' "$DIR/env" | tr -d '\n' >infra/secrets/postgres_admin_password
+chmod 644 infra/secrets/postgres_password infra/secrets/postgres_admin_password # read by the server as another user
+
+ENV_FILE="$DIR/env"
+compose() { # dev, stage, prod or only-prod, then a Compose command
+  local files=(-f docker-compose.dev.yml -f docker-compose.vault.yml)
+  case "$1" in stage) files+=(-f docker-compose.stage.yml) ;; prod) files+=(-f docker-compose.stage.yml -f docker-compose.prod.yml) ;; only-prod) files+=(-f docker-compose.prod.yml) ;; esac
+  docker compose -p "$P" --env-file "$ENV_FILE" "${files[@]}" "${@:2}"; }
+render() { compose "$1" --profile '*' config --format json; }
+pass() { if "${@:2}" >"$DIR/out" 2>&1; then echo "PASS $1"; else echo "FAIL $1"; cat "$DIR/out"; FAIL=1; fi; }
+refused() { if "${@:3}" >"$DIR/out" 2>&1; then echo "FAIL $1: accepted"; FAIL=1; elif grep -qF "$2" "$DIR/out"; then echo "PASS $1"; else echo "FAIL $1"; cat "$DIR/out"; FAIL=1; fi; }
+check() { render "$1" | python3 infra/security/check-release-compose.py "$2"; }
+
+for target in stage prod; do
+  pass "$target is fit" check "$target" "$target"
+  render "$target" >"$DIR/$target.json"
+  pass "$target publishes only the accepted ports" python3 infra/scripts/network-hardening-ports.py dev <"$DIR/$target.json"
+  pass "$target keeps every financial capability off" python3 infra/security/check-financial-switches.py --source . <"$DIR/$target.json"
+done
+refused "the development stack" "development sign-in is not switched off" check dev stage
+refused "production without the stage file" "not in production mode" check only-prod prod
+refused "the stage stack as production" "HAMSU_APP_ENV is not production" check stage prod
+
+changed() { sed "s|^$1=.*|$1=$2|" "$DIR/env" >"$DIR/changed"; ENV_FILE="$DIR/changed"; }
+while read -r name; do
+  changed "$name" ""
+  if render stage >"$DIR/out" 2>&1; then echo "FAIL $name may be empty"; FAIL=1; elif ! grep -q "$name" "$DIR/out"; then echo "FAIL $name: other reason"; FAIL=1; fi
+done < <(sed -nE 's/^  - \$\{([A-Z_]+):\?\}$/\1/p' docker-compose.stage.yml)
+echo "DONE every required name was tried empty"
+changed REDIS_PASSWORD dev-redis-change-me; refused "a published placeholder" "redis: command holds a published placeholder" check stage stage
+changed PUBLIC_APP_URL http://main.example.com; refused "a public address without HTTPS" "PUBLIC_APP_URL is not an HTTPS address" check stage stage
+{ cat "$DIR/env"; echo ADMIN_OIDC_ISSUER=https://admin.example.com/realms/hamsu-admin; } >"$DIR/changed"
+refused "a public address for the Admin identity server" "ADMIN_OIDC_ISSUER is not the internal address" check stage stage
+ENV_FILE="$DIR/env"
+
+# Both identity servers in production mode, with an empty database and the realm import.
+for service in keycloak keycloak-admin; do docker pull -q "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["services"][sys.argv[2]]["image"])' "$DIR/stage.json" "$service")" >/dev/null; done
+docker pull -q "$IMAGE" >/dev/null
+compose stage up -d postgres postgres-admin redis keycloak keycloak-admin >"$DIR/out" 2>&1 || { cat "$DIR/out"; exit 1; }
+# Arguments: database service that shares a network with the server, server, realm, options for wget.
+issuer() { compose stage exec -T "$1" wget -q -O - "${@:4}" "http://$2:8080/realms/$3/.well-known/openid-configuration" </dev/null 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["issuer"])' 2>/dev/null; }
+is() { if [[ "$2" == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1: expected $2, got ${3:-nothing}"; FAIL=1; fi; }
+for pair in "postgres keycloak hamsu-main" "postgres-admin keycloak-admin hamsu-admin"; do
+  read -r from server realm <<<"$pair"
+  for _ in $(seq 1 60); do [[ -n "$(issuer $pair)" ]] && break; sleep 3; done
+  is "$server serves $realm under the internal name" "http://$server:8080/realms/$realm" "$(issuer $pair)"
+  log=$(compose stage logs "$server" 2>&1)
+  if grep -q 'Profile prod activated' <<<"$log"; then echo "PASS $server runs in production mode"; else echo "FAIL $server: no production mode"; tail -20 <<<"$log"; FAIL=1; fi
+done
+# A refused row can hold personal data: the server log names the constraint, never the value.
+for pair in "postgres hamsu" "postgres-admin hamsu_admin"; do
+  read -r server role <<<"$pair"
+  compose stage exec -T "$server" psql -q -U "$role" -d postgres -c 'CREATE TEMP TABLE t (v text CONSTRAINT log_probe_uq UNIQUE)' \
+    -c "INSERT INTO t VALUES (concat('refused-', 'value')), (concat('refused-', 'value'))" </dev/null >/dev/null 2>&1 || true
+  log=$(compose stage logs "$server" 2>&1)
+  is "the log of $server names a refused row without its value" "named silent" \
+    "$(grep -q 'violates unique constraint "log_probe_uq"' <<<"$log" && echo named) $(grep -q 'refused-value' <<<"$log" || echo silent)"
+done
+is "keycloak follows the public name behind the edge" "https://main.example.com/realms/hamsu-main" \
+  "$(issuer postgres keycloak hamsu-main --header 'X-Forwarded-Proto: https' --header 'X-Forwarded-Host: main.example.com')"
+# A command client of the Admin realm gets its token where the panel asks for it, and the token names the
+# issuer that the services compare exactly.
+setting() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["services"][sys.argv[2]]["environment"][sys.argv[3]])' "$DIR/stage.json" "$1" "$2"; }
+secret=$(random)
+printf '%s\n' "$secret" | compose stage exec -T keycloak-admin sh -c 'read -r secret; k=/opt/keycloak/bin/kcadm.sh
+  KC_CLI_PASSWORD="$KEYCLOAK_ADMIN_PASSWORD" $k config credentials --config /tmp/t --server http://localhost:8080 --realm master --user admin </dev/null
+  $k create clients --config /tmp/t -r hamsu-admin -s clientId=test-command -s serviceAccountsEnabled=true -s publicClient=false -s "secret=$secret"' >"$DIR/out" 2>&1 || cat "$DIR/out"
+token_issuer=$(compose stage exec -T postgres-admin wget -q -O - --post-data "grant_type=client_credentials&client_id=test-command&client_secret=$secret" \
+  "$(setting admin-panel ADMIN_OIDC_ISSUER)/protocol/openid-connect/token" </dev/null 2>/dev/null | python3 -c '
+import base64, json, sys
+part = json.load(sys.stdin)["access_token"].split(".")[1]
+print(json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))["iss"])' 2>/dev/null || true)
+for service in identity-service opportunity-service competition-service config-service; do
+  is "$service accepts the issuer of an Admin command token" "$(setting "$service" ADMIN_OIDC_ISSUER)" "$token_issuer"
+done
+exit "$FAIL"

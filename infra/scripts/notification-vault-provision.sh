@@ -17,7 +17,7 @@
 set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
-COMPOSE="docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml"
+COMPOSE="$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")"
 APPROLE_DIR="$ROOT/var/vault/approle-notification"
 KEYS_PATH="secret/dev/main/notification-contact-keys"
 ROLE="auth/approle/role/notification-runtime"

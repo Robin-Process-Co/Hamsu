@@ -7,13 +7,13 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "lint": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test test/admin-command.test.cjs test/keep-consumer.test.cjs"
+    "test": "node --test test/admin-command.test.cjs test/keep-consumer.test.cjs test/event-sender.test.cjs test/event-bindings.test.cjs"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
     "@nestjs/platform-express": "12.6.3",
-    "@nestjs/swagger": "12.1.3",
+    "@nestjs/swagger": "12.2.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
   },
