@@ -91,7 +91,7 @@ test("event order: an activation that arrives before its publication is refused 
   assert.deepEqual([(await readModel(opportunityId)).phase, (await readModel(opportunityId)).rule_version], ["open", "competition-v2"]);
 });
 
-test("admission TD-014: inside its window a competition admits no offer and no automatic bid before opportunity.activated, and admits them after it", async () => {
+test("admission TD-014: inside its window a competition admits no offer before opportunity.activated, and admits it afterwards", async () => {
   await resetDb();
   await setConfig(DEFAULT_CONFIG);
   const { opportunityId } = await publish({}, false);
