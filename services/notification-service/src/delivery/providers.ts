@@ -1,5 +1,5 @@
 /**
- * Channel adapter boundary (proposals/external-verification-and-messaging.md §2.3). An
+ * Channel adapter boundary (proposals/T15-communications.md §3A.6). An
  * adapter translates and reports exactly one outcome; it holds no business rule.
  */
 export type SendResult =
