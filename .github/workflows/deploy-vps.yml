@@ -298,7 +298,8 @@ jobs:
           GHCR_USER: ${{ github.actor }}
         with:
           envs: GHCR_TOKEN,GHCR_USER
-          command_timeout: 30m
+          # A first release builds every image from nothing, which alone took 20 minutes.
+          command_timeout: 50m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
           username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
           password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
