@@ -71,6 +71,15 @@ for pair in "postgres keycloak hamsu-main" "postgres-admin keycloak-admin hamsu-
   log=$(compose stage logs "$server" 2>&1)
   if grep -q 'Profile prod activated' <<<"$log"; then echo "PASS $server runs in production mode"; else echo "FAIL $server: no production mode"; tail -20 <<<"$log"; FAIL=1; fi
 done
+# A refused row can hold personal data: the server log names the constraint, never the value.
+for pair in "postgres hamsu" "postgres-admin hamsu_admin"; do
+  read -r server role <<<"$pair"
+  compose stage exec -T "$server" psql -q -U "$role" -d postgres -c 'CREATE TEMP TABLE t (v text CONSTRAINT log_probe_uq UNIQUE)' \
+    -c "INSERT INTO t VALUES (concat('refused-', 'value')), (concat('refused-', 'value'))" </dev/null >/dev/null 2>&1 || true
+  log=$(compose stage logs "$server" 2>&1)
+  is "the log of $server names a refused row without its value" "named silent" \
+    "$(grep -q 'violates unique constraint "log_probe_uq"' <<<"$log" && echo named) $(grep -q 'refused-value' <<<"$log" || echo silent)"
+done
 is "keycloak follows the public name behind the edge" "https://main.example.com/realms/hamsu-main" \
   "$(issuer postgres keycloak hamsu-main --header 'X-Forwarded-Proto: https' --header 'X-Forwarded-Host: main.example.com')"
 # A command client of the Admin realm gets its token where the panel asks for it, and the token names the

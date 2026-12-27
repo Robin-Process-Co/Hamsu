@@ -3,10 +3,13 @@ import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
 import { originAllowed } from "./oidc/origins";
+import { UnexpectedErrorFilter } from "./unexpected-error.filter";
 import { logInfo, setupOpenApi } from "@hamsu/shared";
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { logger: ["error", "warn", "log"] });
+
+  app.useGlobalFilters(new UnexpectedErrorFilter(app.getHttpAdapter()));
 
   // Dual-layer validation: Nest DTO pipe is authoritative for HTTP bodies (agent.md).
   app.useGlobalPipes(

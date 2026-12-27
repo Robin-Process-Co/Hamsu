@@ -18,6 +18,8 @@ services:
   postgres:
     image: ${HAMSU_POSTGRES_MAIN_IMAGE:?run infra/scripts/postgres-upgrade-gate.py}
     pull_policy: never
+    # The server log names the refused rule, not the refused value: DETAIL would repeat it.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     <<: *service-common
     environment:
       POSTGRES_USER: hamsu
@@ -39,6 +41,8 @@ services:
   postgres-admin:
     image: ${HAMSU_POSTGRES_ADMIN_IMAGE:?run infra/scripts/postgres-upgrade-gate.py}
     pull_policy: never
+    # The server log names the refused rule, not the refused value: DETAIL would repeat it.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     <<: *service-common
     environment:
       POSTGRES_USER: hamsu_admin

@@ -192,6 +192,11 @@ change ADMIN_OIDC_CLIENT_SECRET "$(openssl rand -hex 24)"
 start_keycloak "$main" "$new"
 $COMPOSE up -d --no-deps identity-service >/dev/null 2>&1
 is "a client that is behind .env follows" "clients=PASS finish=PASS verify=PASS" "$(for s in clients finish verify; do run "--$s"; done | grep -o '[a-z]*=PASS' | paste -sd' ')"
+# A release can restart the databases right before this step: not up yet is no wrong password.
+kept=$(sum); $COMPOSE stop postgres postgres-admin >/dev/null 2>&1
+(sleep 8; $COMPOSE start postgres postgres-admin >/dev/null 2>&1) &
+is "databases that start late are waited for" "pass runtime_secrets: prepare=PASS same" "$(run --prepare) $([[ "$(sum)" == "$kept" ]] && echo same)"
+wait
 echo 'X-Hamsu-Edge-Auth' >"$DIR/var/nginx/hamsu/edge-auth-header.conf"
 change REDIS_PASSWORD short
 is "an unknown edge header stops the run before any change" "fail runtime_secrets: FAIL - see the report on the server|the edge header is not as expected short" "$(run --prepare)|$(reason) $(value REDIS_PASSWORD)"
