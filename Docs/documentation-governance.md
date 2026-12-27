@@ -774,6 +774,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:** Counterparty identity disclosure is permitted once both parties have valid commitment signatures and each party's platform fee obligation has been formally accepted and posted as outstanding platform-fee debt. Final fee collection is not a disclosure prerequisite. Until outstanding fee debt is fully settled, the actor is barred from participating in any new opportunity and from acting as an organizer.
 - **Affected documents:** `commitment-contract-tracking.md` Sections 5–6; `fees-invoices-payment.md` Sections 8 and 10; `kyc-eligibility.md` Sections 8–9; `state-machines.md` Section 10; `glossary.md` Identity Disclosure; `prd-mvp.md` Section 9.4; `architecture.md` Section 5.3; `rbac.md` Section 10.5; this Decision Log.
 - **Amendment (2026-12-26, OD-044 and OD-054):** a restriction arising solely from a winner fee whose deadline is paused is suspended during the pause (D-268).
+- **Amendment (2026-12-26, OD-057):** this covers both restrictions, participation and acting as organizer (D-273).
 - **Effect:** Establishes sign-then-disclose sequencing with debt-based eligibility enforcement. Does not invent debt-waiver authority or partial-settlement arithmetic.
 
 ### D-018 — Organizer may not self-approve publication
@@ -1942,6 +1943,19 @@ This section records explicit product-owner decisions that amend documentation a
   - Owner approved a D-132 hardened certbot build: `infra/docker/certbot`, official v5.12.1 pinned by digest, zero fixable Trivy findings. It is used for this certificate only.
   - Owner approved recreating identity-service alone. That set the Keycloak main client redirect URI, web origin, root and base URL, and post-logout URI to the canonical origin, with no wildcard and PKCE S256. This resolves the "Keycloak redirect URIs" item above. The sslip development HTTPS server stays for transition but no longer completes sign-in.
   - Still open: automatic Admin certificate renewal (Admin certificate expires 2027-03-15), the Admin certbot pin, and the §1.8 port closure.
+- **Amendment (2026-12-26) — one public name per environment.** Approver: Product owner ("Updated DNS and Environment Routing": `app-hamsu.com` and `norvex407.site` lead to the Iranian server through the CDN proxy, `fr.app-hamsu.com` and `fr.norvex407.site` to the French server in DNS-only mode; "The Iranian environment remains Test/Stage. This DNS change does not authorize production activation."). The text above is kept as the record of the earlier decision. Where they differ, this amendment applies.
+
+  | Environment | Main | Admin | DNS |
+  |---|---|---|---|
+  | Development | `https://fr.app-hamsu.com/` | `https://fr.norvex407.site/` | direct to the server |
+  | Test/Stage | `https://app-hamsu.com/` | `https://norvex407.site/` | CDN proxy |
+  | Production | not decided | not decided | not decided |
+
+  1. Item 1 no longer forbids a development subdomain. There is still no `/dev` base path. Main stays at the root of its name.
+  2. Each environment serves its own two names and refuses all others, those of another environment included. Databases, credentials, identity providers and sessions are not shared between environments. Cookies stay host-only, so none of them reaches another name.
+  3. The public origin of an environment has one source: the public address files at the edge, from which the origin settings of the services, the Keycloak redirect and the renewal schedule follow. No name is written into application code or into the gateway file.
+  4. Certificates of names that left a server stay on its disk, are served to no one and are not renewed there. Deleting them needs separate owner approval.
+  5. The Test/Stage names are not active yet. They need the stage deployment path, an origin certificate behind the CDN and a CDN certificate for the Admin name.
 
 ### D-136 — Main ordinary sign-in implementation decisions (D-134 development milestone)
 
@@ -2112,6 +2126,7 @@ This section records explicit product-owner decisions that amend documentation a
   5. Every Admin response, sign-in included, carries `Content-Security-Policy` with `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'` and `object-src 'none'`, and `X-Frame-Options: DENY`.
   6. IP-based redirect URIs leave the Keycloak realm imports, and IP-based URL defaults leave Compose. An import does not change a realm that already exists, so the live realms need a separate, authorized check.
   7. This amendment authorizes the implementation. It does not authorize merge, deployment, certificate deletion or a change on the live server.
+- **Amendment (2026-12-26) — Admin name per environment.** Approver: Product owner (same directive as the D-135 amendment of this date, whose table and items 2 to 5 apply here). Development Admin is `https://fr.norvex407.site`; `https://norvex407.site` belongs to Test/Stage. In item 1 of the amendment above, "the only authorized public application domains" are the two names of the environment. In its item 4, the accepted origin is the Main origin of the environment. The edge enforces it and identity-service grants CORS to its configured origin only; the gateway file no longer names an origin. Everything else is unchanged: separate hosts, identity providers, sessions and server blocks, and Admin cookies without a `Domain` attribute.
 
 ### D-144 — Admin KYC/KYB queues and case workspace: three separate capabilities
 
@@ -3617,13 +3632,14 @@ This section records explicit product-owner decisions that amend documentation a
   46. Commercial deadlines are never shortened or extended automatically.
   47. All checks, conflicts and actions are recorded in the Audit Log.
   48. Emergency Maintenance remains subject to a separate owner-approved policy.
-- **Open:** how item 15 relates to the independent approval of the governed weekly default hours; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window; whether the operating hours affect reservations and deadlines (item 10 restricts competition execution only and does not state it). No cancellation rule is added.
+- **Open:** how item 15 relates to the independent approval of the governed weekly default hours; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window. No cancellation rule is added.
 - **Technical note (MasterAgent):** an approved remainder schedule has no record until the remainder is created, so the lists of items 34 and 39 and the Maintenance preview take it from the parent opportunity.
 - **Affected documents:** `competition-rules.md` §4.5, §7; `opportunity-publishing.md`; `state-machines.md` §4.5, §4.11A; `admin-panel.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-052):** planned Maintenance takes place outside competition operating windows; in item 40 a paused deadline is not a conflict (D-261).
 - **Amendment (2026-12-26, OD-044):** default hours are D-262, the boundary and minimum duration D-263, an infeasible remainder schedule D-264.
 - **Amendment (2026-12-26, OD-044 Part 4):** items 31 to 38 also govern calendar changes (D-266).
 - **Amendment (2026-12-26, OD-044 and OD-054):** calendar management is simplified by D-267 with TD-033.
+- **Amendment (2026-12-26, OD-044):** the scope of operating hours and calendar restrictions is D-274.
 - **Effect:** Approves requirements. Implements and activates nothing.
 
 ### D-237 — Signature deadline under identity restrictions
@@ -4179,6 +4195,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. Unrelated debts, identity restrictions and eligibility requirements stay in force.
   5. This is an approved exception to D-017.
 - **Technical reading:** this also covers a countdown that has not started (D-251 item 2), since the cause is the same and no deadline runs.
+- **Amendment (2026-12-26, OD-057):** the suspension covers participation and organizer activity (D-273).
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `fees-invoices-payment.md`; `admin-panel.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
 
@@ -4226,3 +4243,48 @@ This section records explicit product-owner decisions that amend documentation a
 - **Limit:** this release only; later deployments need their own authorization. The role alone authorizes no live provider call and no real identity data.
 - **Affected documents:** `architecture.md`; `operations-runbooks.md`; this Decision Log.
 - **Effect:** Sets the role. No environment is built or deployed by this record; production rules are unchanged.
+
+### D-272 — Identity verification acceptance with real identities
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-056)
+- **Approver:** Product owner (explicit instruction "OD-056 — Authorized Identity Verification Testing")
+- **Decision:**
+  1. Real identity verification acceptance testing is authorized with the owner's own identity, consenting colleagues' identities, and the owner's company with its authorized representatives.
+  2. It takes place in the Iranian Test/Stage environment (D-271), in authorized acceptance sessions.
+  3. Each participant enters their own identity information, passwords and verification codes directly in the application.
+  4. Identity documents, national identifiers, biometric data and verification codes are not exposed in agent chats, GitHub, logs or acceptance reports.
+  5. Automated tests use synthetic data.
+  6. Provider readiness, implementation gaps and acceptance results are tracked separately.
+- **Open:** what happens to participants' real data after acceptance (D-197 item 3, D-207 item 3), and who decides the owner's own case.
+- **Reference:** item 3 applies the owner-data rule of `kyc-eligibility.md` 14.4 to every participant.
+- **Affected documents:** `kyc-eligibility.md`; this Decision Log.
+- **Effect:** Gives the live-test authorization of `kyc-eligibility.md` 14.4 for these participants on Test/Stage only. No check is bypassed and no result is recorded by this decision.
+
+### D-273 — Organizer eligibility during a fee deadline pause
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-057)
+- **Approver:** Product owner (explicit instruction "OD-057 — Organizer Eligibility During Fee Deadline Pause")
+- **Decision:**
+  1. D-268 extends to both eligibility restrictions of D-017. While a winner fee payment deadline is paused because of the organizer’s identity restriction, the debtor may take part in new opportunities.
+  2. The debtor may also create and publish opportunities as an organizer, subject to all other approved eligibility and approval requirements.
+  3. Only the restrictions arising from the affected unpaid fee are suspended.
+  4. The financial obligation and the exact remaining payment time are preserved.
+  5. Unrelated debts and restrictions are preserved.
+  6. The applicable eligibility rules are restored when the payment deadline resumes.
+- **Affected documents:** `competition-rules.md`; `fees-invoices-payment.md`; `kyc-eligibility.md`; `glossary.md`; `prd-mvp.md`; `rbac.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-274 — Scope of the operating hours
+
+- **Date:** 2026-12-26
+- **Status:** Confirmed (OD-044)
+- **Approver:** Product owner (explicit instructions "OD-044 — Operating Hours Scope" and "Owner Decision Register — Reconciliation and Execution Priority")
+- **Decision:**
+  1. Configured operating hours and calendar restrictions apply exclusively to competition execution.
+  2. Registration, sign-in, opportunity submission, allocation confirmation, contract signing and other permitted activities remain available 24 hours a day, 7 days a week.
+  3. Existing independent restrictions stay in force.
+- **Technical reading:** operating hours and the calendar pause, move or block no response, confirmation, signature or payment deadline and no reservation. Maintenance rules are unchanged.
+- **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `admin-panel.md`; `notifications.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves policy. Nothing is implemented or activated.

@@ -5,8 +5,11 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-MAIN=app-hamsu.com
-ADMIN=norvex407.site
+MAIN="$(sed -n 's/^MAIN_PUBLIC_HOST=//p' "$ROOT_DIR/infra/nginx/main-public.env")"
+ADMIN="$(sed -n 's/^ADMIN_PUBLIC_HOST=//p' "$ROOT_DIR/infra/nginx/admin-public.env")"
+# Names of another environment: this one refuses them like any unknown name.
+OTHER_MAIN=app-hamsu.com
+OTHER_ADMIN=norvex407.site
 RETIRED=admin.149-33-57-212.sslip.io
 TRANSITION=app.149-33-57-212.sslip.io
 P="hamsu-edge-$$"
@@ -115,7 +118,7 @@ for url in "https://$MAIN/seen-target" "https://$MAIN/realms/hamsu-main/seen-tar
 done
 
 echo "== every other name"
-for h in "$RETIRED" "$TRANSITION" unknown.example "www.$MAIN" "www.$ADMIN" 149.33.57.212; do
+for h in "$OTHER_MAIN" "$OTHER_ADMIN" "$RETIRED" "$TRANSITION" unknown.example "www.$MAIN" "www.$ADMIN" 149.33.57.212; do
   check "HTTP $h gets no answer" curl52 "$(code req "http://$h/")"
   check "HTTPS $h is refused at the handshake" curl35 "$(code reqs "https://$h/")"
 done
@@ -142,10 +145,9 @@ START="https://$MAIN/api/v1/auth/login/start"
 preflight=(-X OPTIONS -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type')
 check "a call without Origin passes" 200 "$(code reqs "$API")"
 check "a same-origin POST passes" 200 "$(code reqs -X POST -H "Origin: https://$MAIN" "$START")"
-check "Main origin is named exactly" "https://$MAIN" "$(header access-control-allow-origin reqs -H "Origin: https://$MAIN" "$API")"
-check "Main origin may send credentials" true "$(header access-control-allow-credentials reqs -H "Origin: https://$MAIN" "$API")"
-check "Main preflight passes" "https://$MAIN" "$(header access-control-allow-origin reqs "${preflight[@]}" -H "Origin: https://$MAIN" "$START")"
-for o in https://example.com "https://$ADMIN" "http://$MAIN" "https://$MAIN.example.com" "https://$RETIRED" null; do
+check "a same-origin preflight passes" 200 "$(code reqs "${preflight[@]}" -H "Origin: https://$MAIN" "$START")"
+check "the gateway itself grants no origin; identity-service does" "" "$(header access-control-allow-origin reqs -H "Origin: https://$MAIN" "$API")"
+for o in https://example.com "https://$OTHER_MAIN" "https://$ADMIN" "http://$MAIN" "https://$MAIN.example.com" "https://$RETIRED" null; do
   check "origin $o is refused" 403 "$(code reqs -H "Origin: $o" "$API")"
   check "preflight from $o is refused" 403 "$(code reqs "${preflight[@]}" -H "Origin: $o" "$START")"
   check "origin $o gets no CORS permission" "" "$(header access-control-allow-origin reqs -H "Origin: $o" "$API")"
