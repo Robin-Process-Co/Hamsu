@@ -58,6 +58,19 @@ logger() { :; }
 
 cleanup() { rm -rf "$WORK"; }
 
+# The names follow the environment of the host.
+setup
+printf 'MAIN_PUBLIC_HOST=stage-main.example\n' > "$WORK/infra/nginx/main-public.stage.env"
+printf 'ADMIN_PUBLIC_HOST=stage-admin.example\n' > "$WORK/infra/nginx/admin-public.stage.env"
+echo stage > "$WORK/var/deploy-target"
+renewal_init
+if [[ "$(configured_names | paste -sd' ')" == "stage-admin.example stage-main.example" ]]; then pass "a stage host renews its own names"
+else fail "a stage host renews its own names"; fi
+echo production > "$WORK/var/deploy-target"
+if renewal_init 2>/dev/null; then fail "an environment without approved names renews nothing"
+else pass "an environment without approved names renews nothing"; fi
+cleanup
+
 # 1. No change: no reload, no nginx -t.
 setup
 renew_one app-hamsu.com >/dev/null; rc=$?

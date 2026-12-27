@@ -9,6 +9,33 @@ import styles from "./HomePage.module.css";
 const FAQ_KEYS = ["1", "2", "3", "4", "5"] as const;
 const WHY_KEYS = ["1", "2", "3", "4", "5"] as const;
 
+// The licences require author, licence and source next to the use of the work (Docs/public-homepage.md section 5).
+const PHOTO_CREDITS = {
+  hero: {
+    author: "Larry D. Moore",
+    source: "https://commons.wikimedia.org/wiki/File:Valero_Three_Rivers_Refinery_Texas_2020.jpg",
+    license: "CC BY 4.0",
+    licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
+  },
+  about: {
+    author: "Makubex1985",
+    source: "https://commons.wikimedia.org/wiki/File:Petron_bataan_refinery_2.jpg",
+    license: "CC BY-SA 4.0",
+    licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/",
+  },
+} as const;
+
+function photoCredit(credit: (typeof PHOTO_CREDITS)[keyof typeof PHOTO_CREDITS]) {
+  return (
+    <>
+      <a href={credit.source}><bdi dir="ltr">{credit.author}</bdi></a>
+      {" ("}
+      <a href={credit.licenseUrl}><bdi dir="ltr">{credit.license}</bdi></a>
+      {")"}
+    </>
+  );
+}
+
 export function HomePage() {
   const { t } = useTranslation(["home", "common"]);
   const router = useRouter();
@@ -251,7 +278,11 @@ export function HomePage() {
             <a href="#about">{t("home:navAbout")}</a>
             <a href="#faq">{t("home:navFaq")}</a>
           </nav>
-          <p className={styles.footerMeta}>{t("home:footerAttribution")}</p>
+          <p className={styles.footerMeta}>
+            {t("home:footerPhotoHero")} {photoCredit(PHOTO_CREDITS.hero)}
+            {t("home:footerPhotoAbout")} {photoCredit(PHOTO_CREDITS.about)}
+            {t("home:footerPhotoSource")}
+          </p>
         </div>
       </footer>
     </div>

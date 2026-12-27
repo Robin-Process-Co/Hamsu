@@ -23,19 +23,15 @@ refusal() { start; tail -1 "$DIR/out"; }
 reason() { tail -1 "$DIR/var/backups/runtime-secrets.txt" | sed 's/^  //'; }
 
 if [[ "$TARGET" == stage ]]; then
-  is "without public addresses no server starts" "fail FAIL: no server was started; complete .env and run this again" "$(refusal | paste -sd' ')"
+  mv "$DIR/infra/nginx/admin-public.stage.env" "$DIR/name-kept"
+  is "without an approved name no server starts" "fail BLOCKER: approved public address file missing" "$(refusal | paste -sd' ')"
   is "and no container was made" "" "$(docker ps -aq --filter "label=com.docker.compose.project=$P")"
-  cat >>"$DIR/.env" <<'ADDRESSES'
-PUBLIC_APP_URL=https://app.example.com
-PWA_ORIGIN=https://app.example.com
-KEYCLOAK_PUBLIC_BASE_URL=https://app.example.com
-KEYCLOAK_ISSUER=https://app.example.com/realms/hamsu-main
-OIDC_REDIRECT_URI=https://app.example.com/api/v1/auth/oidc/callback
-ADMIN_PANEL_ORIGIN=https://admin.example.com
-ADMIN_PUBLIC_HOST=admin.example.com
-ADDRESSES
+  mv "$DIR/name-kept" "$DIR/infra/nginx/admin-public.stage.env"
 fi
 is "the first start" pass "$(start)"
+if [[ "$TARGET" == stage ]]; then
+  is "the settings name this environment" "https://app-hamsu.com norvex407.site" "$(value PUBLIC_APP_URL) $(value ADMIN_PUBLIC_HOST)"
+fi
 echo "HAMSU_DEPLOYED_REVISION=test" >>"$DIR/.env"  # The release writes it.
 [[ "$FAIL" == 0 ]] || { tail -40 "$DIR/out"; reason; $COMPOSE logs --tail 20; exit 1; }
 names="POSTGRES_PASSWORD POSTGRES_ADMIN_PASSWORD REDIS_PASSWORD RABBITMQ_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_ADMIN_ADMIN_PASSWORD KEYCLOAK_IDENTITY_CLIENT_SECRET LOGIN_TRANSACTION_SECRET EDGE_CHANNEL_SECRET AUTH_TOKEN_ENCRYPTION_KEY ADMIN_OIDC_CLIENT_SECRET ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET ADMIN_SESSION_SECRET"

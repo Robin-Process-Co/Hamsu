@@ -48,7 +48,7 @@ for h in "$MAIN" "$ADMIN" "$RETIRED" "$TRANSITION"; do
 done
 
 cat > "$WORK/apps.conf" <<'EOF'
-server { listen 3000; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location = /seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location / { return 200 "MAIN-APP"; } }
+server { listen 3000; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location = /seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location = /stored { add_header Cache-Control "public, max-age=60"; return 200 "stored"; } location = /prerendered { add_header Cache-Control "s-maxage=31536000"; return 200 "page"; } location ^~ /_next/static/ { add_header Cache-Control "public, max-age=31536000, immutable"; return 200 "file"; } location / { return 200 "MAIN-APP"; } }
 server { listen 3100; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location = /seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location / { return 200 "ADMIN-APP"; } }
 server { listen 3001; default_type text/plain; location = /api/v1/auth/seen-address { return 200 "$http_x_forwarded_for"; } location / { return 200 "IDENTITY"; } }
 server { listen 8080; default_type text/plain; add_header X-Frame-Options SAMEORIGIN; add_header Content-Security-Policy "frame-ancestors 'self'"; location = /realms/hamsu-main/seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location / { return 200 "IDP"; } }
@@ -176,6 +176,69 @@ check "a refused Main request is not framed either" DENY "$(header x-frame-optio
 for path in /realms/hamsu-main/x /resources/x; do
   check "identity provider $path keeps its own policy" "frame-ancestors 'self'" "$(header content-security-policy reqs "https://$MAIN$path")"
   check "identity provider $path keeps its own X-Frame-Options" SAMEORIGIN "$(header x-frame-options reqs "https://$MAIN$path")"
+done
+
+echo "== behind a CDN"
+# The same edge with the rules of a CDN. First the test client is one of its networks, then it is not.
+gateway="$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$P")"
+behind_cdn() { # networks of the CDN
+  mkdir -p "$WORK/var"; echo stage > "$WORK/var/deploy-target"
+  printf 'MAIN_PUBLIC_HOST=%s\nMAIN_PUBLIC_CDN=testcdn\n' "$MAIN" > "$WORK/infra/nginx/main-public.stage.env"
+  printf 'ADMIN_PUBLIC_HOST=%s\nADMIN_PUBLIC_CDN=testcdn\n' "$ADMIN" > "$WORK/infra/nginx/admin-public.stage.env"
+  printf '%s\n' "$@" > "$WORK/infra/nginx/cdn-testcdn.txt"
+  for plane in main admin; do
+    (
+      export HAMSU_ROOT="$WORK" HAMSU_TLS_UNDER_TEST=1 TLS_PROFILE="$plane"
+      # shellcheck disable=SC1091
+      source "$ROOT_DIR/infra/scripts/main-public-tls-dev.sh"
+      nginx_test() { docker exec "$P-edge" nginx -t; }
+      nginx_reload() { docker exec "$P-edge" nginx -s reload; }
+      # The names lead nowhere in this test; only the rendering and the reload are run.
+      refresh_https
+    )
+  done
+  sleep 2
+}
+behind_cdn "$gateway/32" 198.51.100.0/24
+for url in "https://$MAIN/seen-address" "https://$ADMIN/seen-address"; do
+  check "the address that the CDN states is used: $url" 203.0.113.7 "$(body reqs -H 'X-Real-IP: 203.0.113.7' -H 'X-Forwarded-For: 192.0.2.1' "$url")"
+done
+check "Main answers through the CDN" MAIN-APP "$(body reqs "https://$MAIN/")"
+check "HTTP-01 answers through the CDN" acme-ok "$(body req "http://$MAIN/.well-known/acme-challenge/probe")"
+for url in "https://$MAIN/" "https://$MAIN/api/v1/auth/session" "https://$ADMIN/login"; do
+  check "an answer without a storage rule is not stored: $url" "private, no-store" "$(header cache-control reqs "$url")"
+done
+check "a storage rule of the application stays alone" "public, max-age=60" "$(header cache-control reqs "https://$MAIN/stored")"
+check "a file of the build may be stored" "public, max-age=31536000, immutable" "$(header cache-control reqs "https://$MAIN/_next/static/a.js")"
+check "a prerendered page is not stored by the CDN" "private, no-store" "$(header cache-control reqs "https://$MAIN/prerendered")"
+for path in /api/v1/auth/session.js /api/v1/auth/session%2Ejs /api/v1/auth/session%0Ax.js "/api/v1/auth/session;a.PDF" /realms/hamsu-main/account.jar /dashboard/a.js; do
+  check "no personal answer under a path that the CDN stores: $path" 404 "$(code reqs "https://$MAIN$path")"
+done
+for path in /api/auth/me.js /identity/parties/users/a.js; do
+  check "the same for Admin: $path" 404 "$(code reqs "https://$ADMIN$path")"
+done
+# A public file that the rule does not know would be missing behind the CDN only.
+# Taken from the files in Git and from the addresses in the source: some files are not in Git.
+public_files() { # frontend | admin
+  (cd "$ROOT_DIR" && { git ls-files "$1/public" | sed "s|^$1/public||" | grep -v '/\.gitkeep$'
+    git grep -hoE "[\"'\` ]/[A-Za-z0-9_./-]+\.(jpe?g|png|webp|avif|svg|ico|gif|css|js|json|webmanifest|pdf|txt|xml|woff2?|mp4|webm)\b" -- "$1/src" ':!*.test.*' \
+      | sed 's/^.//' | grep -v '^/run/'; } | sort -u)
+}
+for app in frontend admin; do
+  case "$app" in frontend) h=$MAIN ;; *) h=$ADMIN ;; esac
+  files=$(public_files "$app"); missing=""
+  for file in $files; do [[ "$(code reqs "https://$h$file")" == 200 ]] || missing+="$file "; done
+  check "every public file of $app is served" "" "$missing"
+  [[ "$app" == admin ]] || check "the photographs of the home page are among them" 6 "$(grep -c '^/marketing/' <<<"$files")"
+done
+check "other paths of the API are not affected" IDENTITY "$(body reqs "https://$MAIN/api/v1/auth/session")"
+mv "$WORK/var/nginx/hamsu/cdn-only.conf" "$WORK/cdn-only.away"
+check "without the rules of the CDN the edge does not load" refused "$(docker exec "$P-edge" nginx -t >/dev/null 2>&1 || echo refused)"
+mv "$WORK/cdn-only.away" "$WORK/var/nginx/hamsu/cdn-only.conf"
+behind_cdn 198.51.100.0/24
+for h in "$MAIN" "$ADMIN"; do
+  check "HTTPS $h outside the CDN gets no answer" refused "$([[ "$(code reqs --http1.1 -H 'X-Real-IP: 198.51.100.5' "https://$h/")" == curl* ]] && echo refused)"
+  check "HTTP $h outside the CDN gets no answer" curl52 "$(code req -H 'X-Real-IP: 198.51.100.5' "http://$h/")"
 done
 
 echo "== published ports"
