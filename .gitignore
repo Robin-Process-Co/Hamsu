@@ -47,6 +47,7 @@ Docs/artifacts/
 # Development Vault host state (keys, AppRole) — never commit
 /var/vault/
 /var/smtp-readiness/
+/var/admin-recovery/
 
 
 .tmp-walk-tour*

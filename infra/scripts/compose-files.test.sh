@@ -71,4 +71,10 @@ is "a first start for development gives no name" "passes none" "$(deploy develop
 is "a first start names an empty host" "passes stage" "$(deploy stage true) $(cat "$empty/var/deploy-target")"
 # A missing setting of one host must stay empty: `a && secrets.X || secrets.Y` would take that of the other.
 is "no secret of the other host stands in for a missing one" "" "$(grep -nE 'secrets\.(IRAN_)?VPS_' .github/workflows/deploy-vps.yml || true)"
+# Before the first release a stage host has no revision, or an empty line; Compose needs one. The line runs
+# here as it stands in the workflow.
+line=$(grep -F '|| export HAMSU_DEPLOYED_REVISION=' .github/workflows/deploy-vps.yml | sed 's/\${{[^}]*}}/new/')
+is "the workflow has that line once" 1 "$(grep -c . <<<"$line")"
+revision() { (cd "$DIR"; printf '%s\n' "$1" >.env; unset HAMSU_DEPLOYED_REVISION; eval "$line"; echo "${HAMSU_DEPLOYED_REVISION:-from the file}"); }
+is "no revision, an empty one, a real one" "new new from the file" "$(revision A=b) $(revision HAMSU_DEPLOYED_REVISION=) $(revision HAMSU_DEPLOYED_REVISION=old)"
 exit "$FAIL"

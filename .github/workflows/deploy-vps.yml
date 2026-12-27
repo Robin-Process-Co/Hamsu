@@ -274,7 +274,7 @@ jobs:
             cd /opt/hamsu
             echo "PREVIOUS_REVISION=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' hamsu-dev-identity-service-1 2>/dev/null || echo unknown)"
             # The files of a stage host need a revision, and a prepared host has none yet.
-            grep -q '^HAMSU_DEPLOYED_REVISION=' .env || export HAMSU_DEPLOYED_REVISION="${{ needs.authorize.outputs.sha }}"
+            grep -q '^HAMSU_DEPLOYED_REVISION=.' .env || export HAMSU_DEPLOYED_REVISION="${{ needs.authorize.outputs.sha }}"
             # Every financial capability is off in what runs and in what this release would start; a
             # service with one on is stopped and the release refused. The file sync deletes nothing, so
             # for an older revision these scripts are the ones of the last release.

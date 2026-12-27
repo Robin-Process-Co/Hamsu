@@ -19,7 +19,8 @@ chmod 700 var/admin-recovery
 kept=1
 if [[ ! -s "$NEXT" ]]; then
   kept=0
-  printf 'user: hamsuadmin\npassword: %s\n' "$(openssl rand -hex 24)" >"$NEXT"
+  password=$(openssl rand -hex 24)
+  printf 'user: hamsuadmin\npassword: %s\n' "$password" >"$NEXT"
 fi
 out=$(sed -n 's/^password: //p' "$NEXT" | $COMPOSE --profile admin-bootstrap run --rm --no-deps -T \
   -e ADMIN_BOOTSTRAP_FIRST_PASSWORD_STDIN=true admin-idp-bootstrap 2>&1) || {
