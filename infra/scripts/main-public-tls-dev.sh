@@ -590,16 +590,18 @@ render_source() {
     echo '    "" "private, no-store";'
     echo '    "~*s-maxage" "private, no-store";'
     echo '}'
-    echo '# The CDN stores a path that ends like a file whatever the answer says (measured 2026-12-27), so an'
-    echo '# answer to one person must not have such a path.'
-    echo 'map $uri $personal_file_path {'
+    echo '# The CDN stores a path that ends like a file whatever the answer says (measured 2026-12-27). Only the'
+    echo '# public files of the applications have such a path; no page and no answer to one person does.'
+    echo 'map $uri $not_a_public_file {'
     echo '    default 0;'
-    echo '    "~*^/(api|realms)/.*\.(js|mjs|css|map|json|xml|txt|csv|pdf|docx?|xlsx?|pptx?|zip|gz|rar|7z|png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|woff2?|ttf|otf|eot|mp3|mp4|webm|mov|wav|ogg|swf|apk|exe|iso|bin)$" 1;'
+    echo '    "~^/(_next|brand|locales|resources)/" 0;'
+    echo '    "~^/(favicon[^/]*|robots\.txt)$" 0;'
+    echo '    "~\.[^/]*$" 1;'
     echo '}'
   } > "$dir/cdn-source.conf" || return 1
   {
     echo 'if ($outside_cdn) { return 444; }'
-    echo 'if ($personal_file_path) { return 404; }'
+    echo 'if ($not_a_public_file) { return 404; }'
     echo 'proxy_hide_header Cache-Control;'
     echo 'add_header Cache-Control $edge_cache_control always;'
   } > "$dir/cdn-only.conf"

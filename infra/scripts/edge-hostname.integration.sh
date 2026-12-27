@@ -211,10 +211,17 @@ done
 check "a storage rule of the application stays alone" "public, max-age=60" "$(header cache-control reqs "https://$MAIN/stored")"
 check "a file of the build may be stored" "public, max-age=31536000, immutable" "$(header cache-control reqs "https://$MAIN/_next/static/a.js")"
 check "a prerendered page is not stored by the CDN" "private, no-store" "$(header cache-control reqs "https://$MAIN/prerendered")"
-for path in /api/v1/auth/session.js /api/v1/auth/session%2Ejs /api/v1/auth/session.PDF /realms/hamsu-main/account.css; do
+for path in /api/v1/auth/session.js /api/v1/auth/session%2Ejs /api/v1/auth/session%0Ax.js "/api/v1/auth/session;a.PDF" /realms/hamsu-main/account.jar /dashboard/a.js; do
   check "no personal answer under a path that the CDN stores: $path" 404 "$(code reqs "https://$MAIN$path")"
 done
-check "the same for Admin" 404 "$(code reqs "https://$ADMIN/api/auth/me.js")"
+for path in /api/auth/me.js /identity/parties/users/a.js; do
+  check "the same for Admin: $path" 404 "$(code reqs "https://$ADMIN$path")"
+done
+# A public file that the rule does not know would be missing behind the CDN only.
+for file in $(cd "$ROOT_DIR" && git ls-files frontend/public admin/public | grep -v '/\.gitkeep$'); do
+  case "$file" in frontend/*) h=$MAIN ;; *) h=$ADMIN ;; esac
+  [[ "$(code reqs "https://$h/${file#*/public/}")" == 200 ]] || check "a public file is served: $file" served missing
+done
 check "other paths of the API are not affected" IDENTITY "$(body reqs "https://$MAIN/api/v1/auth/session")"
 mv "$WORK/var/nginx/hamsu/cdn-only.conf" "$WORK/cdn-only.away"
 check "without the rules of the CDN the edge does not load" refused "$(docker exec "$P-edge" nginx -t >/dev/null 2>&1 || echo refused)"
