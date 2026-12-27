@@ -28,7 +28,7 @@ SELECT count(*) = 1 AND bool_and(
          -- The lifecycle of operator accounts: for every row, before INSERT and UPDATE of any column.
          AND EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_proc f ON f.oid = t.tgfoid
                       WHERE t.tgrelid = to_regclass('public.admin_operator_account') AND t.tgname = 'admin_operator_lifecycle_trg'
-                        AND t.tgenabled IN ('O', 'A') AND t.tgtype = 1 + 2 + 4 + 16 AND t.tgqual IS NULL AND array_length(t.tgattr::int2[], 1) IS NULL
+                        AND t.tgenabled IN ('O', 'A') AND t.tgtype = 1 + 2 + 4 + 16 AND t.tgqual IS NULL AND t.tgattr::text = ''
                         AND f.oid = to_regprocedure('public.admin_operator_lifecycle()') AND f.prosrc ~ 'RAISE EXCEPTION ''operator account: % to % is not allowed''')
          AND EXISTS (SELECT 1 FROM pg_trigger t
                       WHERE t.tgrelid = to_regclass('public.admin_operator_account') AND t.tgname = 'admin_operator_kept_trg'
