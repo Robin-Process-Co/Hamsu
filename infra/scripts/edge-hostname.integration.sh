@@ -218,9 +218,18 @@ for path in /api/auth/me.js /identity/parties/users/a.js; do
   check "the same for Admin: $path" 404 "$(code reqs "https://$ADMIN$path")"
 done
 # A public file that the rule does not know would be missing behind the CDN only.
-for file in $(cd "$ROOT_DIR" && git ls-files frontend/public admin/public | grep -v '/\.gitkeep$'); do
-  case "$file" in frontend/*) h=$MAIN ;; *) h=$ADMIN ;; esac
-  [[ "$(code reqs "https://$h/${file#*/public/}")" == 200 ]] || check "a public file is served: $file" served missing
+# Taken from the files in Git and from the addresses in the source: some files are not in Git.
+public_files() { # frontend | admin
+  (cd "$ROOT_DIR" && { git ls-files "$1/public" | sed "s|^$1/public||" | grep -v '/\.gitkeep$'
+    git grep -hoE "[\"'\` ]/[A-Za-z0-9_./-]+\.(jpe?g|png|webp|avif|svg|ico|gif|css|js|json|webmanifest|pdf|txt|xml|woff2?|mp4|webm)\b" -- "$1/src" ':!*.test.*' \
+      | sed 's/^.//' | grep -v '^/run/'; } | sort -u)
+}
+for app in frontend admin; do
+  case "$app" in frontend) h=$MAIN ;; *) h=$ADMIN ;; esac
+  files=$(public_files "$app"); missing=""
+  for file in $files; do [[ "$(code reqs "https://$h$file")" == 200 ]] || missing+="$file "; done
+  check "every public file of $app is served" "" "$missing"
+  [[ "$app" == admin ]] || check "the photographs of the home page are among them" 6 "$(grep -c '^/marketing/' <<<"$files")"
 done
 check "other paths of the API are not affected" IDENTITY "$(body reqs "https://$MAIN/api/v1/auth/session")"
 mv "$WORK/var/nginx/hamsu/cdn-only.conf" "$WORK/cdn-only.away"

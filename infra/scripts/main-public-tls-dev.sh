@@ -594,7 +594,7 @@ render_source() {
     echo '# public files of the applications have such a path; no page and no answer to one person does.'
     echo 'map $uri $not_a_public_file {'
     echo '    default 0;'
-    echo '    "~^/(_next|brand|locales|resources)/" 0;'
+    echo '    "~^/(_next|brand|locales|marketing|resources)/" 0;'
     echo '    "~^/(favicon[^/]*|robots\.txt)$" 0;'
     echo '    "~\.[^/]*$" 1;'
     echo '}'
