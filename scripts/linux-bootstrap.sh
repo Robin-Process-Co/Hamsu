@@ -37,6 +37,9 @@ COMPOSE="$BASE" python3 infra/scripts/runtime-secrets.py --new-host
 
 if [[ "$COMPOSE" != "$BASE" ]]; then
   echo "==> Settings of a stage or production host"
+  # The approved names of this environment. No certificate yet: the release gets those.
+  bash infra/scripts/main-public-tls-dev.sh settings
+  bash infra/scripts/admin-public-tls-dev.sh settings
   target=stage
   [[ "$COMPOSE" != *docker-compose.prod.yml* ]] || target=prod
   # Held in a variable and never printed: it contains the secrets.
