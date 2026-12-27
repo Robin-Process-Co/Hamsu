@@ -2,6 +2,7 @@
 # Idempotent Admin IdP singleton Super Admin bootstrap (D-130).
 # POSIX sh — entrypoint is /bin/sh on curlimages/curl (no bash arrays).
 # Development-only initial credentials. Never enable defaults in production.
+# On stage admin-first-super-admin.sh gives a random first password on standard input, once.
 set -eu
 
 APP_ENV="${HAMSU_APP_ENV:-development}"
@@ -271,7 +272,13 @@ if [ "${APP_ENV}" = "production" ]; then
   exit 4
 fi
 
-if [ "${APP_ENV}" != "development" ] && [ "${ADMIN_BOOTSTRAP_DEV_CREDENTIALS:-}" != "true" ]; then
+if [ "${APP_ENV}" = "stage" ] && [ "${ADMIN_BOOTSTRAP_FIRST_PASSWORD_STDIN:-}" = "true" ]; then
+  IFS= read -r BOOTSTRAP_PASS || true
+  if [ "${#BOOTSTRAP_PASS}" -lt 32 ]; then
+    echo "admin-idp-bootstrap: the first password is missing or short" >&2
+    exit 3
+  fi
+elif [ "${APP_ENV}" != "development" ] && [ "${ADMIN_BOOTSTRAP_DEV_CREDENTIALS:-}" != "true" ]; then
   echo "admin-idp-bootstrap: no Super Admin and non-development env — not creating defaults" >&2
   exit 3
 fi
@@ -296,8 +303,8 @@ if [ -z "${USER_ID}" ]; then
   exit 6
 fi
 
-PASS_CODE=$(auth_put "${KC_URL}/admin/realms/${REALM}/users/${USER_ID}/reset-password" \
-  -d "{\"type\":\"password\",\"value\":\"${BOOTSTRAP_PASS}\",\"temporary\":false}")
+PASS_CODE=$(printf '%s' "{\"type\":\"password\",\"value\":\"${BOOTSTRAP_PASS}\",\"temporary\":false}" \
+  | auth_put "${KC_URL}/admin/realms/${REALM}/users/${USER_ID}/reset-password" -d @-)
 if [ "${PASS_CODE}" != "204" ] && [ "${PASS_CODE}" != "200" ]; then
   echo "admin-idp-bootstrap: password set HTTP ${PASS_CODE}" >&2
   cat /tmp/admin-idp-body.json >&2 || true
@@ -319,4 +326,4 @@ if [ "${MAP_CODE}" != "204" ] && [ "${MAP_CODE}" != "200" ] && [ "${MAP_CODE}" !
   exit 9
 fi
 
-echo "admin-idp-bootstrap: created development singleton ${BOOTSTRAP_USER} id=${USER_ID}"
+echo "admin-idp-bootstrap: created ${APP_ENV} singleton ${BOOTSTRAP_USER} id=${USER_ID}"

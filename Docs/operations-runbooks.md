@@ -37,26 +37,30 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
 - Before the edge opens, the steps of `runtime-secrets.py` have run with these files in `COMPOSE`, and `--verify` has passed (§1.2). The check above sees placeholders; `--verify` also sees short, revoked and shared values and asks the servers.
 - `docker-compose.vault.yml` is the development form of Vault: one server with file storage, without TLS, running as root. A form for production is not built.
 - Two environments never share a host: all files use the project name `hamsu-dev`, so the second one would take over the containers and volumes of the first.
-- `infra/scripts/compose-files.sh` prints the Compose command of the host, and every script of a release and of certificate renewal asks it. The environment stands in `var/deploy-target` on the host: one word, `stage` or `production`. Without the file the host is a development host; an empty or unknown word stops every script. The operator writes it once, before the first start, and it never changes: another environment needs another host. A set `COMPOSE` wins, for tests.
+- `infra/scripts/compose-files.sh` prints the Compose command of the host, and every script of a release and of certificate renewal asks it. The environment stands in `var/deploy-target` on the host: one word, `stage` or `production`. Without the file the host is a development host; an empty or unknown word stops every script. It is written once, before the first start (by `deploy-vps` with `first_start`, or by the operator), and it never changes: another environment needs another host. A set `COMPOSE` wins, for tests.
 - `scripts/admin-super-admin-recover.sh` still names the development files itself. Do not run it on a stage or production host.
-- `deploy-vps` deploys development hosts only: it stops before it copies anything if the host names another environment. No workflow deploys stage or production.
-- Not built: the availability and TLS targets of `architecture.md` §11.4 and §11.5, and the creation of the first Super Admin outside development (`admin-idp-bootstrap.sh` refuses it).
+- `deploy-vps` deploys the environment chosen as `target`: `development` (default) or `stage`. Each has its own GitHub environment (`vps-development`, `vps-stage`, both for `main` only) and its own connection secrets (`VPS_*`, `IRAN_VPS_*`). It stops before it copies anything if the host names another environment, or if a setting is missing. For stage it also checks the host key. No workflow deploys production.
+- Not built: the availability and TLS targets of `architecture.md` §11.4 and §11.5, and the creation of the first Super Admin in production (`admin-idp-bootstrap.sh` refuses it).
 
 ### 1.1b First start on a host without data
 
 `scripts/linux-bootstrap.sh` prepares an empty Linux host for its first release. It runs once, on the host, from the deployed files of the commit to be released, after `docker login ghcr.io` (the images of PostgreSQL and Keycloak are private).
 
+**Stage.** Dispatch `deploy-vps` from `main` with the commit, `target=stage` and, for the first release only, `first_start=true`. The workflow names a host that has no `/opt/hamsu`, copies the files, runs this script with a registry login that is not stored, and goes on with the release. If the release fails after this script has passed, dispatch again without `first_start`.
+
 1. `runtime-secrets.py --new-host` writes random values to `.env`, to the password files of the databases and to the edge header before any server starts, and prints none. PostgreSQL, Redis, the broker and the Keycloak administrators therefore never have a value of the repository. A host that has a container or a volume of the project is refused before anything is written.
 2. The script starts both PostgreSQL servers, Redis, RabbitMQ and both Keycloak servers, gives the broker its login, and runs `runtime-secrets.py --clients`.
-3. It starts no application service, no gateway and no edge. The release (§1.15) does that: its first steps check and back up the servers that now run.
+3. On stage it runs `infra/scripts/admin-first-super-admin.sh` (below).
+4. It starts no application service, no gateway and no edge. The release (§1.15) does that: its first steps check and back up the servers that now run.
 
 - **Do not open the edge before `runtime-secrets.py --verify` has passed.** Both Keycloak servers import realm files whose client secrets are published in this repository. `--clients` replaces that of identity-service and switches the unused bootstrap client off; `--finish`, in the release, replaces those of the Admin Panel. Until then the published ones are valid. If the script stops before `--clients`, they stay valid: keep the host closed.
 - Write `var/deploy-target` first on a stage or production host (§1.1a); leave `COMPOSE` unset. The script then starts the servers with the files of that environment.
 - On such a host the script makes the secrets, then applies `check-release-compose.py` before any server starts. It takes the public addresses from the address files of the environment (§1.7) and writes them to `.env`. If one is missing or is not HTTPS, it stops with nothing started; the secrets it made stay.
 - The release gets the certificates (§1.7). Mail settings are entered by the operator.
 - In development the release creates the first Super Admin with the initial password of D-130, which has to be changed at the first sign-in. In production `admin-idp-bootstrap.sh` refuses, and no other way is decided.
+- **First Super Admin of a stage host** (approved by the owner for this environment on 2026-12-27). `admin-first-super-admin.sh` works once and on a stage host only. It creates `hamsuadmin` with a random first password and leaves it in `var/admin-recovery/first-super-admin.txt`, readable by root only. Nothing prints it, and an existing Super Admin is never touched. The owner reads the file on the server, signs in, sets a new password and the second factor (D-130), and then removes the file. If the script was cut, run it again.
 - If the script stops after a server has started, it refuses to run again, because the host then has data. The reason stands in its output or in `var/backups/runtime-secrets.txt`. Volumes are removed only after a look inside and with the owner's authorization.
-- CI tests the script with development and with stage files. The secret steps of a release after it are tested to the end with development files only: on stage they need the first Super Admin. A complete first release on such a host has not been tried.
+- CI tests the script with development and with stage files. The secret steps of a release after it are tested with both. A complete first release on such a host has not been tried.
 
 ### 1.2 Secrets and TLS
 
