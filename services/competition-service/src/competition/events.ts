@@ -1,4 +1,6 @@
+import { knownRuleVersion } from "@hamsu/shared";
 import { parseDecimal } from "../domain/decimal";
+import { paymentEventsEnabled } from "../infra/financial-switches";
 import { query, withTransaction } from "../infra/db";
 import { cancelPendingJobs, scheduleJob } from "../infra/jobs";
 import type { EventHandler } from "../infra/amqp";
@@ -6,6 +8,7 @@ import type { Envelope } from "../infra/outbox";
 import { AUTOBID_JOB, stopInstructions } from "./offers";
 import { END_JOB, finalizeAllocation } from "./closure";
 import { bumpLock, lockCompetition } from "./store";
+import { onPaymentConfirmationWithdrawn, onPaymentConfirmed } from "./volume-ledger";
 
 function text(payload: Record<string, unknown>, key: string): string {
   const value = payload[key];
@@ -44,6 +47,8 @@ function boundFeeConditions(value: unknown): [string | null, string | null] {
 export const onOpportunityPublished: EventHandler = async (envelope: Envelope) => {
   const p = envelope.payload;
   const opportunityId = text(p, "opportunity_id");
+  // Rules this service does not know cannot be enforced by it: the event is refused and stays with the broker.
+  if (!knownRuleVersion(text(p, "rule_version"))) throw new Error("The competition rule version is not known to this service");
   await withTransaction(async (db) => {
     await query(
       `INSERT INTO competition_lock (opportunity_id, lock_version, updated_at)
@@ -111,6 +116,8 @@ export const onOpportunityPublished: EventHandler = async (envelope: Envelope) =
 export const onOpportunityActivated: EventHandler = async (envelope) => {
   const opportunityId = text(envelope.payload, "opportunity_id");
   const ruleVersion = text(envelope.payload, "rule_version");
+  // Rules this service does not know cannot be applied by it: the event is refused and stays with the broker.
+  if (!knownRuleVersion(ruleVersion)) throw new Error("The competition rule version is not known to this service");
   await withTransaction(async (db) => {
     if (!(await lockCompetition(db, opportunityId))) throw new Error("Competition is not known yet");
     await query(
@@ -126,7 +133,15 @@ export const onOpportunityActivated: EventHandler = async (envelope) => {
 export const onOpportunityCancelled: EventHandler = async (envelope) => {
   const opportunityId = text(envelope.payload, "opportunity_id");
   await withTransaction(async (db) => {
-    if (!(await lockCompetition(db, opportunityId))) return;
+    // opportunity-service cancels only what it has published, so an unknown competition means that the
+    // publication has not been applied yet. Acknowledging the cancellation here would lose it, and the
+    // publication would then open the competition. It is refused instead, like an early activation, and
+    // after the delivery limit it is dead-lettered, not dropped. Redelivery does not bring the publication.
+    // With one sender the outbox sends in order and the queue keeps order, so this happens when the
+    // publication was itself dead-lettered, was sent before this queue existed, or, with two senders at
+    // once, was overtaken. Limit: nothing stores the early cancellation, so a publication replayed
+    // alone from the dead-letter queue would open a cancelled competition (operations-runbooks.md section 3.4).
+    if (!(await lockCompetition(db, opportunityId))) throw new Error("Competition is not known yet");
     const changed = await query(
       `UPDATE competition_opportunity SET phase = 'cancelled', closed_at = clock_timestamp(), updated_at = clock_timestamp()
         WHERE opportunity_id = $1 AND phase = 'open' RETURNING opportunity_id`,
@@ -170,7 +185,7 @@ export const onParticipantComplianceChanged: EventHandler = async (envelope) => 
   );
 };
 
-export const EVENT_HANDLERS: Record<string, EventHandler> = {
+const MARKET_HANDLERS: Record<string, EventHandler> = {
   "opportunity.participant_compliance_changed": onParticipantComplianceChanged,
   "opportunity.published": onOpportunityPublished,
   "opportunity.activated": onOpportunityActivated,
@@ -178,4 +193,27 @@ export const EVENT_HANDLERS: Record<string, EventHandler> = {
   "commitment.signed": onCommitmentSigned,
 };
 
-export const EVENT_BINDINGS = Object.keys(EVENT_HANDLERS);
+/** Defence in depth: a payment handler taken while the switch was on does not apply an event after it went off. */
+const whenEnabled = (handler: EventHandler): EventHandler => async (envelope) => {
+  if (!paymentEventsEnabled()) throw new Error("Payment events are not enabled");
+  await handler(envelope);
+};
+const PAYMENT_HANDLERS: Record<string, EventHandler> = {
+  "payment.confirmed": whenEnabled(onPaymentConfirmed),
+  "payment.confirmation_withdrawn": whenEnabled(onPaymentConfirmationWithdrawn),
+};
+/** The two events that are held in the parking queue, never applied and never dropped, while their switch is off. */
+export const PAYMENT_EVENT_KEYS = Object.keys(PAYMENT_HANDLERS);
+
+/**
+ * The events this service applies now. The two payment events are in it only while their
+ * switch is on (`financial-switches.ts`); while it is off the consumer holds them (`amqp.ts`).
+ */
+export function eventHandlers(): Record<string, EventHandler> {
+  return paymentEventsEnabled() ? { ...MARKET_HANDLERS, ...PAYMENT_HANDLERS } : { ...MARKET_HANDLERS };
+}
+
+/** What the consumer is told about held events, read once per connection. */
+export function heldPaymentEvents(inbox: string): { keys: string[]; queue: string; apply: boolean } {
+  return { keys: PAYMENT_EVENT_KEYS, queue: `${inbox}.payment-held`, apply: paymentEventsEnabled() };
+}

@@ -1,23 +1,51 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
+import { tmpdir } from "os";
+import { join } from "path";
 import { DomainError } from "../../src/infra/errors";
 import { httpIdentityPort } from "../../src/infra/identity";
 import { test } from "../harness";
 
 const ACCOUNT = "6f1c0c6e-0000-4000-8000-000000000001";
 
-async function withIdentity(answer: { status: number; body: string } | null, fn: () => Promise<void>): Promise<void> {
+const IDENTITY_SETTINGS = ["CONFIG_READ_TOKEN_URL", "CONFIG_READ_CLIENT_ID", "CONFIG_READ_CLIENT_SECRET_FILE"];
+/** Authorization headers identity saw, and the scopes the issuer was asked for. */
+const seen: { authorization: string[]; scopes: string[] } = { authorization: [], scopes: [] };
+
+async function withIdentity(answer: { status: number; body: string } | null, fn: () => Promise<void>, identified = true): Promise<void> {
   let server: Server | null = null;
   const saved = process.env.IDENTITY_INTERNAL_URL;
+  const savedSettings = IDENTITY_SETTINGS.map((n) => process.env[n]);
+  const dir = mkdtempSync(join(tmpdir(), "identity-"));
+  for (const name of IDENTITY_SETTINGS) delete process.env[name];
   if (answer) {
-    server = createServer((_req, res) => {
+    server = createServer((req, res) => {
+      if (req.url === "/token") {
+        let form = "";
+        req.on("data", (chunk) => { form += chunk; });
+        req.on("end", () => {
+          seen.scopes.push(new URLSearchParams(form).get("scope") ?? "");
+          res.setHeader("content-type", "application/json");
+          res.end(JSON.stringify({ access_token: "unit-test-token", expires_in: 300 }));
+        });
+        return;
+      }
+      seen.authorization.push(req.headers.authorization ?? "");
       res.statusCode = answer.status;
       res.setHeader("content-type", "application/json");
       res.end(answer.body);
     });
     await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
-    process.env.IDENTITY_INTERNAL_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    process.env.IDENTITY_INTERNAL_URL = base;
+    if (identified) {
+      writeFileSync(join(dir, "secret"), "unit-test-value");
+      process.env.CONFIG_READ_TOKEN_URL = `${base}/token`;
+      process.env.CONFIG_READ_CLIENT_ID = "svc-unit-test";
+      process.env.CONFIG_READ_CLIENT_SECRET_FILE = join(dir, "secret");
+    }
   } else {
     delete process.env.IDENTITY_INTERNAL_URL;
   }
@@ -26,6 +54,11 @@ async function withIdentity(answer: { status: number; body: string } | null, fn:
   } finally {
     if (saved === undefined) delete process.env.IDENTITY_INTERNAL_URL;
     else process.env.IDENTITY_INTERNAL_URL = saved;
+    IDENTITY_SETTINGS.forEach((name, i) => {
+      if (savedSettings[i] === undefined) delete process.env[name];
+      else process.env[name] = savedSettings[i];
+    });
+    rmSync(dir, { recursive: true, force: true });
     if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
   }
 }
@@ -33,22 +66,31 @@ async function withIdentity(answer: { status: number; body: string } | null, fn:
 const unavailable = (e: DomainError) => e.code === "PARTICIPATION_CONTEXT_UNAVAILABLE" && e.getStatus() === 503;
 
 test("participation context: the real adapter refuses when identity gives no well-formed decision (TASK 14N)", async () => {
-  // Not configured at all: this is the state of every deployment until identity serves the contract.
+  // Not configured at all.
   await withIdentity(null, async () => {
     await assert.rejects(httpIdentityPort.participationContext(ACCOUNT), unavailable);
   });
-  const good = { partyId: ACCOUNT, partyType: "natural_person", organizer: { allowed: true, reasons: [] }, participant: { allowed: true, reasons: [] } };
+  const good = { contractVersion: 1, partyId: ACCOUNT, partyType: "natural_person", organizer: { allowed: true, reasons: [] }, participant: { allowed: true, reasons: [] } };
   const answers: Array<[number, unknown]> = [
-    [404, { message: "Not Found" }], // the route identity-service has today
+    [404, { message: "Not Found" }], // an account identity does not know, or an older identity-service
     [500, good],
     [403, good],
     [200, null],
     [200, {}],
+    [401, good],
+    [200, { ...good, contractVersion: 2 }],
     [200, { ...good, partyId: undefined }],
+    [200, { ...good, partyId: "" }],
+    [200, { ...good, partyId: null }], // allowed to act for nobody
     [200, { ...good, partyType: "organization" }],
     [200, { ...good, organizer: undefined }],
     [200, { ...good, participant: { allowed: "true", reasons: [] } }],
     [200, { ...good, organizer: { reasons: [] } }],
+    // Without its reasons nobody can tell a party's own restriction from a marketplace that is not open.
+    [200, { ...good, participant: { allowed: false } }],
+    [200, { ...good, participant: { allowed: false, reasons: [] } }],
+    [200, { ...good, participant: { allowed: false, reasons: "PARTICIPATION_NOT_ACTIVATED" } }],
+    [200, { ...good, participant: { allowed: false, reasons: [null] } }],
   ];
   for (const [status, body] of answers) {
     await withIdentity({ status, body: JSON.stringify(body) }, async () => {
@@ -63,4 +105,18 @@ test("participation context: the real adapter refuses when identity gives no wel
     const context = await httpIdentityPort.participationContext(ACCOUNT);
     assert.deepEqual([context.organizer.allowed, context.participant.allowed], [true, false]);
   });
+  // An account without an established party is an answer, not an outage: it may read and nothing else.
+  const refused = { allowed: false, reasons: ["IDENTITY_NOT_VERIFIED"] };
+  await withIdentity({ status: 200, body: JSON.stringify({ ...good, partyId: null, organizer: refused, participant: refused }) }, async () => {
+    const context = await httpIdentityPort.participationContext(ACCOUNT);
+    assert.deepEqual([context.partyId, context.organizer.allowed, context.participant.allowed], [null, false, false]);
+  });
+  // The service proves itself with its own token for this API, and without its identity it does not ask.
+  assert.deepEqual([...new Set(seen.scopes)], ["hamsu-participation-read"]);
+  assert.deepEqual([...new Set(seen.authorization)], ["Bearer unit-test-token"]);
+  const asked = seen.authorization.length;
+  await withIdentity({ status: 200, body: JSON.stringify(good) }, async () => {
+    await assert.rejects(httpIdentityPort.participationContext(ACCOUNT), unavailable);
+  }, false);
+  assert.equal(seen.authorization.length, asked);
 });

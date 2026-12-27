@@ -29,6 +29,7 @@ require("ts-node").register({
 });
 const idp = require("./admin-idp.ts");
 const { query, ensureAdminSchema } = require("./admin-db.ts");
+const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
 const auth = require("./admin-auth-service.ts");
 const { operatorToken } = require("./operator-token.ts");
 
@@ -209,11 +210,11 @@ check("recovery and setup: random temporary password, new password, TOTP, and th
   assert.equal(await auth.loadSession(waiting), null);
   process.env.ADMIN_IDP_URL = KC;
   assert.equal((await auth.loadSession(waiting)).keycloakUserId, operator);
-  await query("DELETE FROM admin_auth_session WHERE session_id = $1", [waiting]);
+  await ownerQuery("DELETE FROM admin_auth_session WHERE session_id = $1", [waiting]);
 
   await idp.deleteOtpCredentials(ROOT_ID);
-  await query("DELETE FROM admin_auth_session WHERE keycloak_user_id = $1", [ROOT_ID]);
-  await query("DELETE FROM admin_super_admin_singleton");
+  await ownerQuery("DELETE FROM admin_auth_session WHERE keycloak_user_id = $1", [ROOT_ID]);
+  await ownerQuery("DELETE FROM admin_super_admin_singleton");
 });
 check("setup: Keycloak refuses every other account, role mapping, creation, listing and realm change", async () => {
   const t = await as("setup");

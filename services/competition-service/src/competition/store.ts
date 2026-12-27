@@ -2,6 +2,7 @@ import { Frac, fromNumeric, mustNumeric } from "../domain/decimal";
 import { evaluate, type Evaluation, type ScoringOffer, type ScoringParams } from "../domain/scoring";
 import type { CompetitionParams } from "../domain/validation";
 import type { AllocationConditions, RankedOffer } from "../domain/allocation";
+import { fullOfferAllocation } from "@hamsu/shared";
 import { query, type Db } from "../infra/db";
 
 export type Competition = {
@@ -37,6 +38,9 @@ export type Competition = {
 export type FeeConditions = {
   tariffModel: "fixed" | "tiered";
   fixedPercent: string | null;
+  /** Bound Tiered window and schedule (D-155, D-166, D-170); null when the bound model is Fixed. */
+  tieredWindowDays: number | null;
+  tieredSchedule: Array<{ upTo: string | null; percent: string }> | null;
   responseDeadlineHours: string;
   signatureDeadlineHours: string;
   configVersionId: string;
@@ -50,6 +54,8 @@ function feeConditionsOf(value: unknown, versionId: unknown): FeeConditions | nu
   return {
     tariffModel: c.tariffModel,
     fixedPercent: typeof c.fixedPercent === "string" ? c.fixedPercent : null,
+    tieredWindowDays: typeof c.tieredWindowDays === "number" && Number.isInteger(c.tieredWindowDays) ? c.tieredWindowDays : null,
+    tieredSchedule: Array.isArray(c.tieredSchedule) ? c.tieredSchedule : null,
     responseDeadlineHours: c.responseDeadlineHours,
     signatureDeadlineHours: c.signatureDeadlineHours,
     configVersionId: versionId,
@@ -95,7 +101,7 @@ export async function lockCompetition(db: Db, opportunityId: string): Promise<bo
  * Whether the participant may offer as far as compliance goes. An opportunity that asks for
  * nothing always passes; otherwise only a recorded `complete` does (fail closed).
  */
-export async function complianceSatisfied(db: Db, competition: Competition, partyId: string): Promise<boolean> {
+export async function complianceSatisfied(db: Db, competition: Competition, partyId: string | null): Promise<boolean> {
   if (!competition.participantComplianceRequired) return true;
   const rows = await query<{ complete: boolean }>(
     "SELECT complete FROM participant_compliance WHERE opportunity_id = $1 AND party_id = $2",
@@ -149,6 +155,7 @@ export async function loadCompetition(db: Db, opportunityId: string): Promise<Co
       qcap,
       qmin: num("qmin"),
       quantityStep: num("quantity_step"),
+      fullOfferOnly: fullOfferAllocation(r.rule_version as string),
     },
     scoring: { mode, qcap, priceWeight: num("price_weight"), quantityWeight: num("quantity_weight") },
     conditions: {
@@ -158,6 +165,7 @@ export async function loadCompetition(db: Db, opportunityId: string): Promise<Co
       minTotalAllocation: optional("min_total_allocation"),
       maxWinnerCount: (r.max_winner_count as number | null) ?? null,
       fullCompletionRequired: r.full_completion_required as boolean,
+      fullOfferOnly: fullOfferAllocation(r.rule_version as string),
     },
     automaticExtensionEnabled: r.automatic_extension_enabled as boolean,
     isRemainder: r.is_remainder as boolean,

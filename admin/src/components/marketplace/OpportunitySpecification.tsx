@@ -5,6 +5,7 @@ import { StatusBanner } from "../ui/StatusBanner";
 import {
   REVIEW_STATUS_LABELS, SCAN_STATUS_LABELS, labelOf, marketBytes, marketNumber, marketTs,
 } from "../../lib/market-admin-labels";
+import { useCommandHold, useKeepsTypedText } from "../../lib/admin-command";
 import { marketFetch, useMarketLoad } from "../../lib/use-market-admin";
 import { StatusTag } from "./CatalogControls";
 import styles from "./marketplace.module.css";
@@ -171,6 +172,7 @@ type AdminDocument = {
 function DocumentCard(props: { item: AdminDocument; pending: boolean; onChanged: () => void }) {
   const { item } = props;
   const [reason, setReason] = useState("");
+  useKeepsTypedText(reason !== "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const clean = item.scanStatus === "clean";
@@ -252,6 +254,7 @@ function DocumentCard(props: { item: AdminDocument; pending: boolean; onChanged:
  */
 export function DocumentReview(props: { opportunityId: string; pending: boolean }) {
   const { data, loading, error, reload } = useMarketLoad<{ items: AdminDocument[] }>(`/documents?opportunityId=${props.opportunityId}`);
+  const signedOut = useCommandHold().phase === "signed_out";
   if (error) return <StatusBanner tone="error">{error}</StatusBanner>;
   if (loading && !data) return <p className={styles.muted} role="status">در حال بارگذاری…</p>;
   if (!data) return null;
@@ -259,6 +262,10 @@ export function DocumentReview(props: { opportunityId: string; pending: boolean 
   const participant = data.items.filter((d) => d.kind === "offer");
   const open = organizer.filter((d) => d.reviewStatus !== "approved").length;
   return (
+    <>
+    {signedOut ? <p className={styles.muted}>اسناد و دلیلی که نوشته‌اید پس از ورود دوباره نمایش داده می‌شوند.</p> : null}
+    {/* Hidden, not removed: an open card and the reason typed in it come back as they were. */}
+    <div hidden={signedOut}>
     <div className={styles.stack}>
       {organizer.length === 0 ? (
         <p className={styles.muted}>برگزارکننده سندی پیوست نکرده است.</p>
@@ -286,6 +293,8 @@ export function DocumentReview(props: { opportunityId: string; pending: boolean 
         </div>
       ) : null}
     </div>
+    </div>
+    </>
   );
 }
 

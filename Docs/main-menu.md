@@ -35,19 +35,19 @@ The ten destinations below are accepted navigation categories. Their IDs are doc
 
 ### Commercial activity
 
-#### M02 — Marketplace · Deferred
+#### M02 — Marketplace · Existing, read-only
 
 - **Purpose:** Discover opportunities the user may see. Candidate filters: all, buying and selling. Saved items require separate feature support.
 - **Access:** Registered users may view permitted opportunities independently of bidding eligibility. Do not hide an otherwise available market solely because participation is blocked. Do not show it before an approved listing integration exists.
 - **Actions:** Open an authorized detail view. Offer submission needs its own opportunity-specific decision. See [eligibility §4](kyc-eligibility.md) and [competition rules](competition-rules.md).
-- **Build status (TASK 14):** The M02–M04 pages exist and take their place in the navigation registry only in a build made with the marketplace preview flag, used for isolated acceptance. Every other build keeps M02–M04 without a route, so the disposition above is unchanged. Activating them in production is an owner decision and needs the identity participation contract.
+- **Read-only release (Decision D-195):** `/market`, `/opportunities` and `/offers` are live, read-only destinations for signed-in users: navigation, search and filters, permitted information, empty states and an eligibility notice. Creating an opportunity, the competition workspace and every other command are closed for every account; the services refuse them, direct requests included, and the pages neither show nor send them. The new-opportunity page and the competition workspace answer 404. They exist only in a build made with the marketplace preview flag, used for isolated acceptance. Visible pages grant no eligibility and do not mean that the marketplace is operational. These pages are released only together with the identity participation contract.
 
-#### M03 — My Opportunities · Deferred
+#### M03 — My Opportunities · Existing, read-only
 
 - **Purpose:** Manage the user's authorized organizer records. Candidate collection views: drafts, awaiting review, corrections, active, ended and cancelled. Render only owner-defined states.
 - **Actions:** Create an opportunity is a separate primary action, not a status filter. Reading an existing record does not authorize publishing, editing or cancelling it. See [RBAC §3.2](rbac.md) and [user journeys](user-journeys.md).
 
-#### M04 — My Offers · Deferred
+#### M04 — My Offers · Existing, read-only
 
 - **Purpose:** Follow the user's own participation. Candidate views include active offers, pending outcomes and results, including awarded or reserve outcomes where disclosed.
 - **Access:** Preserve permitted history independently of new participation rights. Never infer allocation from a timer, ranking or client calculation. See [RBAC §3.1](rbac.md) and [competition rules](competition-rules.md).

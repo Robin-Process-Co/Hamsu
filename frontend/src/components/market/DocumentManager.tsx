@@ -170,11 +170,13 @@ export function DocumentManager({ opportunityId, kind, requirements, documents, 
     <div className={styles.stack}>
       {error ? <Alert tone="error"><ErrorText error={error} /></Alert> : null}
       {notice ? <Alert tone="error">{notice}</Alert> : null}
-      <p className={styles.note}>
-        {limits?.maxFileBytes && limits.maxTotalBytes
-          ? t("market:documents.limitsPublished", { file: formatBytes(limits.maxFileBytes, locale), total: formatBytes(limits.maxTotalBytes, locale) })
-          : t("market:documents.types")}
-      </p>
+      {editable ? (
+        <p className={styles.note}>
+          {limits?.maxFileBytes && limits.maxTotalBytes
+            ? t("market:documents.limitsPublished", { file: formatBytes(limits.maxFileBytes, locale), total: formatBytes(limits.maxTotalBytes, locale) })
+            : t("market:documents.types")}
+        </p>
+      ) : null}
       {mine.some((d) => d.scanStatus === "pending" || d.scanStatus === "failed") ? (
         <Alert tone="info">
           {t("market:documents.scanning")}{" "}
@@ -216,7 +218,8 @@ export function DocumentManager({ opportunityId, kind, requirements, documents, 
           )}
         </section>
       ) : null}
-      {kind === "opportunity" ? <p className={styles.note}>{t("market:documents.anonymity")}</p> : <p className={styles.note}>{t("market:documents.private")}</p>}
+      {kind === "offer" ? <p className={styles.note}>{t("market:documents.private")}</p>
+        : editable ? <p className={styles.note}>{t("market:documents.anonymity")}</p> : null}
     </div>
   );
 }

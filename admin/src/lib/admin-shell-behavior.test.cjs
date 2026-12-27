@@ -185,5 +185,41 @@ assert.equal(shellCss.includes("min-width: min(12rem, calc(100vw - var(--space-8
 assert.equal(shellCss.includes("prefers-reduced-motion: reduce"), true);
 assert.equal(shellCss.includes("white-space: nowrap"), true);
 
+// Session loss and unknown outcomes (TASK 16): only a proven refusal may be called "not executed".
+const { commandOutcome, refusalMessage } = require("./command-outcome.ts");
+const OUTCOMES = [
+  [200, null, "ok"], [204, null, "ok"],
+  [401, "UNAUTHORIZED", "unauthenticated"], [401, "OPERATOR_TOKEN_INVALID", "unauthenticated"],
+  [400, "VALIDATION", "refused"], [403, "FORBIDDEN", "refused"], [409, "VERSION_CONFLICT", "refused"], [429, null, "refused"],
+  [503, "PERMISSION_LOOKUP_FAILED", "refused"], [503, "MARKET_COMMAND_UNCONFIGURED", "refused"], [503, "IDENTITY_UNAVAILABLE", "refused"],
+  // The panel sends both codes only when the command never left it (command-delivery.ts).
+  [503, "MARKET_COMMAND_UNAVAILABLE", "refused"], [503, "KYC_COMMAND_UNAVAILABLE", "refused"],
+  [409, "OPERATOR_TOKEN_REPLAYED", "unknown"], [401, "COMMAND_AUTH_REQUIRED", "unauthenticated"], [503, "SIGNING_KEYS_STALE", "refused"],
+  [504, "COMMAND_OUTCOME_UNKNOWN", "unknown"], [409, "COMMAND_OUTCOME_UNKNOWN", "unknown"], [200, "COMMAND_OUTCOME_UNKNOWN", "unknown"],
+  [0, null, "unknown"], [408, null, "unknown"], [500, null, "unknown"], [502, null, "unknown"], [504, null, "unknown"],
+];
+for (const [status, code, expected] of OUTCOMES) assert.equal(commandOutcome(status, code), expected, `${status} ${code}`);
+assert.equal(new Set([403, 409, 429].map(refusalMessage)).size, 3);
+assert.equal(refusalMessage(503), null);
+for (const name of ["admin-command.ts", "use-admin-access.ts", "use-market-admin.ts"]) {
+  const text = fs.readFileSync(path.join(__dirname, name), "utf8");
+  assert.equal(/localStorage|sessionStorage|document\.cookie|indexedDB|history\.(push|replace)State/.test(text), false, `${name} must keep typed text in memory only`);
+}
+// Only forms without a secret may keep typed text after the session ended.
+for (const page of ["login/index.tsx", "setup/password.tsx", "setup/totp.tsx", "system/external-services/finnotech.tsx", "communications/providers/smtp.tsx"]) {
+  const text = fs.readFileSync(path.join(__dirname, "../pages", page), "utf8");
+  assert.equal(text.includes("useKeepsTypedText"), false, `${page} holds secrets and must not keep typed text`);
+}
+// The low-emphasis button sits on light surfaces (UX-19: its text was white on white).
+const buttonCss = fs.readFileSync(path.join(__dirname, "../components/ui/Button.module.css"), "utf8");
+assert.match(buttonCss, /\.ghost \{[^}]*color: var\(--action-primary\)/);
+assert.ok(contrastRatio("#006b64", "#eef2f5") >= 4.5 && contrastRatio("#004d48", "#e8f5f2") >= 4.5);
+// Canonical invoice terms (Decision D-179).
+const { INVOICE_STATUS_LABELS, marketErrorLabel } = require("./market-admin-labels.ts");
+// The exact codes opportunity-service sends when it refuses an approval (review.ts).
+assert.match(marketErrorLabel("START_TIME_NO_LONGER_VALID", 409), /زمان شروع/);
+assert.match(marketErrorLabel("DAILY_PUBLICATION_LIMIT_REACHED", 409), /سقف انتشار روزانه/);
+assert.deepEqual(["issued", "debt_posted", "settled", "voided"].map((s) => INVOICE_STATUS_LABELS[s]), ["صادرشده", "بدهی ثبت‌شده", "تسویه‌شده", "ابطال‌شده"]);
+
 console.log("admin-shell-behavior.test.cjs: ok");
 console.log("integration not executed: unauthenticated browser, incomplete setup browser, direct unauthorized API, Main identity rejection");

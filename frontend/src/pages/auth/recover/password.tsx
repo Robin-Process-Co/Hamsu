@@ -6,6 +6,7 @@ import { serverSideTranslations } from "next-i18next/pages/serverSideTranslation
 import { AuthLayout } from "@/components/auth/AuthLayout";
 import { isAuthIntegrationError, requestPasswordReset } from "@/lib/auth/api";
 import { Alert } from "@/components/ui/Alert";
+import fieldStyles from "@/components/ui/Field.module.css";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 
@@ -57,7 +58,7 @@ export default function RecoverPasswordPage() {
         </Alert>
       ) : (
         <form onSubmit={onSubmit} noValidate>
-          <div style={{ display: "grid", gap: "1rem" }}>
+          <div className={fieldStyles.stack}>
             <TextField
               id="recover-password-email"
               label={t("auth:email")}

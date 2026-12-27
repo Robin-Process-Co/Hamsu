@@ -5,14 +5,16 @@
  * Admin DB singleton as pending setup (password + TOTP enrollment required).
  */
 import { randomBytes, randomUUID } from "crypto";
-import { writeFileSync, chmodSync, mkdirSync } from "fs";
+import { readFileSync, writeFileSync, chmodSync, mkdirSync } from "fs";
 import { join } from "path";
 
 const idp = (process.env.ADMIN_IDP_URL || "").replace(/\/$/, "");
 const realm = "hamsu-admin";
 const outDir = process.env.ADMIN_RECOVERY_OUT_DIR || "/tmp/admin-recovery";
 const operator = process.env.ADMIN_RECOVERY_OPERATOR || "operator";
-const dbUrl = process.env.ADMIN_DB_URL;
+// In the panel's container: its own login, which may do all of this (D-190).
+const dbUrl = process.env.ADMIN_DB_URL
+  || (process.env.ADMIN_DB_URL_FILE ? readFileSync(process.env.ADMIN_DB_URL_FILE, "utf8").trim() : "");
 const appEnv = (process.env.HAMSU_APP_ENV || "development").toLowerCase();
 
 function fail(code, message) {
@@ -141,7 +143,7 @@ async function openSetupClient(auth) {
 
 async function main() {
   if (!idp) fail("CONFIG", "ADMIN_IDP_URL required");
-  if (!dbUrl) fail("CONFIG", "ADMIN_DB_URL required");
+  if (!dbUrl) fail("CONFIG", "ADMIN_DB_URL or ADMIN_DB_URL_FILE required");
   if (appEnv === "production") {
     console.error(
       "admin-recover: production label set — proceeding only because operator confirmed RESET_EXISTING_SUPER_ADMIN on the host script.",

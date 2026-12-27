@@ -17,6 +17,19 @@ export function originAllowed(origin: string | undefined, referer: string | unde
   return allowed.some((item) => referer === item || referer.startsWith(`${item}/`));
 }
 
+/** CORS rule of the service: only the configured Main origin gets credentialed CORS headers. */
+export function corsOrigin(
+  origin: string | undefined,
+  callback: (err: Error | null, allow?: boolean) => void,
+): void {
+  // The Admin Panel has its own services (D-054/D-055), whatever the Main settings name.
+  if (origin && origin === (process.env.ADMIN_PANEL_ORIGIN || "http://localhost:3100")) {
+    callback(new Error("Admin Panel must not call main identity APIs"), false);
+    return;
+  }
+  callback(null, Boolean(origin) && originAllowed(origin, undefined));
+}
+
 export function publicAppUrl(): string {
   return (process.env.PUBLIC_APP_URL || process.env.PWA_ORIGIN || "").replace(/\/$/, "");
 }

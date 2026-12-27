@@ -8,6 +8,7 @@ import { MarketGate } from "../../../components/marketplace/MarketGate";
 import { MarketSectionLinks } from "../../../components/marketplace/MarketSectionLinks";
 import styles from "../../../components/marketplace/marketplace.module.css";
 import { Button } from "../../../components/ui/Button";
+import { SelectInput } from "../../../components/ui/Field";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { MODE_LABELS, OPPORTUNITY_STATES, OPPORTUNITY_STATE_LABELS, labelOf, marketTs, shortId } from "../../../lib/market-admin-labels";
 import { useMarketCapabilities, useMarketLoad } from "../../../lib/use-market-admin";
@@ -52,13 +53,12 @@ function OpportunityTable() {
     <>
       <div className={styles.toolbar}>
         <MarketFilterTabs label="نمای فهرست" options={VIEWS} value={view} onChange={choose} idPrefix="view" />
-        <label className={styles.select}>
-          <span>وضعیت فرصت</span>
-          <select value={state} onChange={(event) => choose(event.target.value)}>
+        <div className={styles.toolbarField}>
+          <SelectInput label="وضعیت فرصت" value={state} onChange={(event) => choose(event.target.value)}>
             <option value="">همه‌ی وضعیت‌ها</option>
             {OPPORTUNITY_STATES.map((s) => <option key={s} value={s}>{OPPORTUNITY_STATE_LABELS[s]}</option>)}
-          </select>
-        </label>
+          </SelectInput>
+        </div>
       </div>
       <div {...marketTabPanel("view", VIEWS, view)} className={styles.tabPanel}>
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}

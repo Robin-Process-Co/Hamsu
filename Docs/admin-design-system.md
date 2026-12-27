@@ -273,6 +273,7 @@ Each authorized page follows the same order: breadcrumbs, page title, one short 
 - Group related fields in `FieldGrid`: two columns on wide panels, one column below about 36rem.
 - Secrets are write-only. A stored secret is shown only as «ذخیره شده»; the field is empty and leaving it empty keeps the stored value.
 - Identifiers, hosts, codes and email addresses are LTR-isolated inside RTL text.
+- After the session ends, an eligible form keeps its typed text as Decision D-181 allows: page memory only, the same operator, a fresh state and an explicit confirmation. A form with a secret, identity data or a file never does.
 
 ### 2.5 Status presentation
 

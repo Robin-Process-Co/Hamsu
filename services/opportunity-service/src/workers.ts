@@ -1,9 +1,9 @@
 import { randomUUID } from "crypto";
-import { createPublisher, startConsumer } from "./infra/amqp";
+import { outboxSender, startConsumer } from "./infra/amqp";
 import { keepConsumer } from "@hamsu/shared";
 import { runDueJobs, type JobHandler } from "./infra/jobs";
 import { CONFIG_PUBLISHED, CONSUMER_SERVICE, evaluateStaleness, onConfigPublished, reconcileSeconds, SYNC_ALERT_SCHEMA_VERSION, syncAlertPayload, synchronizeConfig } from "./infra/config-sync";
-import { enqueueEvent, publishPending, type Publisher } from "./infra/outbox";
+import { enqueueEvent } from "./infra/outbox";
 
 /** Outbox rows need an aggregate; synchronization alerts belong to the service, not to a business record. */
 const SYNC_ALERT_AGGREGATE = "00000000-0000-4000-8000-000000000157";
@@ -48,8 +48,9 @@ const INBOX = "opportunity-service.inbox";
 
 /**
  * Background work of the service: leased jobs (D-082), the outbox publisher and the event
- * consumer (D-065). Several instances may run; leases and row locks keep each job and
- * each outbox row with one worker at a time.
+ * consumer (D-065). Leases and row locks keep each job and each outbox row with one worker
+ * at a time, and one sender at a time sends the outbox, so events leave in their order. The
+ * consumer keeps order only alone on its queue, so the service runs as one instance (runbook 3.4).
  */
 export async function startWorkers(): Promise<() => Promise<void>> {
   const workerId = `opportunity-${randomUUID()}`;
@@ -60,28 +61,17 @@ export async function startWorkers(): Promise<() => Promise<void>> {
 
   stops.push(loop("jobs", pollMs, () => runDueJobs(workerId, JOB_HANDLERS, leaseSeconds, retrySeconds)));
 
-  let publisher: { publish: Publisher; close: () => Promise<void> } | null = null;
-  stops.push(
-    loop("outbox", pollMs, async () => {
-      try {
-        publisher ??= await createPublisher();
-        await publishPending(publisher.publish);
-      } catch (err) {
-        // Drop the channel so the next tick reconnects; pending rows stay pending.
-        await publisher?.close().catch(() => undefined);
-        publisher = null;
-        throw err;
-      }
-    }),
-  );
-  stops.push(async () => {
-    await publisher?.close().catch(() => undefined);
-  });
+  // A pass that could not send an event closes its connection; a later pass opens a new one, after a
+  // wait that grows to 30 s while the failures last.
+  const sender = outboxSender(`${INBOX} sender`, { pollMs });
+  stops.push(loop("outbox", pollMs, sender.tick));
+  stops.push(sender.close);
 
   // One consumer connection, started again when it is gone; the stop waits for an attempt in progress.
   stops.push(keepConsumer(
-    (onClosed) => startConsumer({
+    (onClosed, signal) => startConsumer({
       queue: INBOX,
+      signal,
       connectionName: `${INBOX} consumer`,
       bindings: [...EVENT_BINDINGS, CONFIG_PUBLISHED],
       handlers: { ...EVENT_HANDLERS, [CONFIG_PUBLISHED]: onConfigPublished },
@@ -95,12 +85,15 @@ export async function startWorkers(): Promise<() => Promise<void>> {
   // Configuration (Decisions D-104, D-116, D-153): synchronize on start, then reconcile on the
   // interval (60 s, Decision D-157) so a missed `config.published` event is recovered.
   const everySeconds = reconcileSeconds();
-  let synchronized = false;
+  let synchronized: boolean | null = null;
   const syncTick = async () => {
     const outcome = await synchronizeConfig();
     if (outcome.ok) {
-      if (outcome.result === "applied" || !synchronized) log("config_synchronized", { versionNo: outcome.versionNo, result: outcome.result });
-      synchronized = true;
+      // Nothing published is not a synchronization (D-157): it is logged as what it is, once.
+      const done = outcome.result !== "nothing_published";
+      if (!done && synchronized !== false) log("config_nothing_published", { versionNo: outcome.versionNo });
+      if (done && (outcome.result === "applied" || !synchronized)) log("config_synchronized", { versionNo: outcome.versionNo, result: outcome.result });
+      synchronized = done ? true : false;
     } else {
       synchronized = false;
       log("config_sync_failed", { code: outcome.code });

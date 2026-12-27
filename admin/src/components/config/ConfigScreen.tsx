@@ -7,7 +7,7 @@ import {
 import type {
   ConfigAuditEntry, ConfigDraft, ConfigDraftStatus, ConfigEvidence, ConfigOverview, ConfigSetting, ConfigTier, ConfigVersionDetail, ConfigVersionHead,
 } from "../../lib/config-types";
-import { configFetch, useConfigLoad } from "../../lib/use-config-admin";
+import { configFetch, configOutcomeUnknown, useConfigLoad } from "../../lib/use-config-admin";
 import { usePageTab } from "../../lib/use-page-tab";
 import collection from "../marketplace/marketplace.module.css";
 import { Button } from "../ui/Button";
@@ -116,7 +116,7 @@ function TierEditor(props: { ctx: Ctx; text: string; error: string | null; onCha
   );
 }
 
-function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: string[]) => void; onCancel: () => void }) {
+function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: string[]) => void; onStale: () => void; onCancel: () => void }) {
   const { ctx, target } = props;
   const { setting, draft } = target;
   const start = draft ? draft.value : target.preset;
@@ -153,6 +153,8 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: stri
     setBusy(false);
     if (!result.ok) {
       setError(configErrorText(ctx.lang, result.code));
+      // The editor keeps the old revision, so it cannot overwrite the other operator's change.
+      if (result.code === "DRAFT_CHANGED") props.onStale();
       return;
     }
     props.onSaved([...new Set((result.data.missingDependencies ?? []).map((m) => m.requires))]);
@@ -808,7 +810,7 @@ export function ConfigScreen(props: { lang: ConfigLang }) {
     reload();
   };
   const failed = (code: string | null) => {
-    setNotice({ tone: "error", text: configErrorText(lang, code) });
+    setNotice({ tone: configOutcomeUnknown(code) ? "warning" : "error", text: configErrorText(lang, code) });
     if (code === "DRAFT_CHANGED" || code === "CONFIG_VERSION_CONFLICT") reload();
   };
 
@@ -857,6 +859,7 @@ export function ConfigScreen(props: { lang: ConfigLang }) {
             key={`${target.setting.key}-${target.draft?.draftId ?? "new"}`}
             ctx={ctx}
             target={target}
+            onStale={reload}
             onCancel={() => setTarget(null)}
             onSaved={(missing) => {
               setTarget(null);

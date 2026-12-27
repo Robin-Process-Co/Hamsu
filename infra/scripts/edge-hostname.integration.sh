@@ -5,8 +5,11 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-MAIN=app-hamsu.com
-ADMIN=norvex407.site
+MAIN="$(sed -n 's/^MAIN_PUBLIC_HOST=//p' "$ROOT_DIR/infra/nginx/main-public.env")"
+ADMIN="$(sed -n 's/^ADMIN_PUBLIC_HOST=//p' "$ROOT_DIR/infra/nginx/admin-public.env")"
+# Names of another environment: this one refuses them like any unknown name.
+OTHER_MAIN=app-hamsu.com
+OTHER_ADMIN=norvex407.site
 RETIRED=admin.149-33-57-212.sslip.io
 TRANSITION=app.149-33-57-212.sslip.io
 P="hamsu-edge-$$"
@@ -45,10 +48,10 @@ for h in "$MAIN" "$ADMIN" "$RETIRED" "$TRANSITION"; do
 done
 
 cat > "$WORK/apps.conf" <<'EOF'
-server { listen 3000; default_type text/plain; location / { return 200 "MAIN-APP"; } }
-server { listen 3100; default_type text/plain; location / { return 200 "ADMIN-APP"; } }
-server { listen 3001; default_type text/plain; location / { return 200 "IDENTITY"; } }
-server { listen 8080; default_type text/plain; location / { return 200 "IDP"; } }
+server { listen 3000; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location = /seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location / { return 200 "MAIN-APP"; } }
+server { listen 3100; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location = /seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location / { return 200 "ADMIN-APP"; } }
+server { listen 3001; default_type text/plain; location = /api/v1/auth/seen-address { return 200 "$http_x_forwarded_for"; } location / { return 200 "IDENTITY"; } }
+server { listen 8080; default_type text/plain; add_header X-Frame-Options SAMEORIGIN; add_header Content-Security-Policy "frame-ancestors 'self'"; location = /realms/hamsu-main/seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location / { return 200 "IDP"; } }
 EOF
 
 docker build -q -t "$P-image" "$ROOT_DIR/infra/docker/nginx-edge" >/dev/null
@@ -101,8 +104,21 @@ for path in /realms/master /realms/master/protocol/openid-connect/token /realms/
   check "no other realm is public: $path" 404 "$(code reqs --path-as-is "https://$MAIN$path")"
 done
 
+echo "== client address"
+for url in "https://$MAIN/seen-address" "https://$ADMIN/seen-address" "https://$MAIN/api/v1/auth/seen-address"; do
+  true_address="$(body reqs "$url")"
+  check "the application is told an address: $url" 1 "$(grep -cE '^[0-9.]+(, [0-9.]+)?$' <<<"$true_address")"
+  check "a value that the request brings changes nothing: $url" "$true_address" "$(body reqs -H 'X-Forwarded-For: 203.0.113.7' "$url")"
+done
+
+for url in "https://$MAIN/seen-target" "https://$MAIN/realms/hamsu-main/seen-target" "https://$ADMIN/seen-target"; do
+  name="${url#https://}"; name="${name%%/*}"
+  check "host, port and scheme are those of the edge: $url" "$name 443 https" \
+    "$(body reqs -H 'X-Forwarded-Host: probe.invalid' -H 'X-Forwarded-Port: 8443' -H 'X-Forwarded-Proto: http' "$url")"
+done
+
 echo "== every other name"
-for h in "$RETIRED" "$TRANSITION" unknown.example "www.$MAIN" "www.$ADMIN" 149.33.57.212; do
+for h in "$OTHER_MAIN" "$OTHER_ADMIN" "$RETIRED" "$TRANSITION" unknown.example "www.$MAIN" "www.$ADMIN" 149.33.57.212; do
   check "HTTP $h gets no answer" curl52 "$(code req "http://$h/")"
   check "HTTPS $h is refused at the handshake" curl35 "$(code reqs "https://$h/")"
 done
@@ -129,10 +145,9 @@ START="https://$MAIN/api/v1/auth/login/start"
 preflight=(-X OPTIONS -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type')
 check "a call without Origin passes" 200 "$(code reqs "$API")"
 check "a same-origin POST passes" 200 "$(code reqs -X POST -H "Origin: https://$MAIN" "$START")"
-check "Main origin is named exactly" "https://$MAIN" "$(header access-control-allow-origin reqs -H "Origin: https://$MAIN" "$API")"
-check "Main origin may send credentials" true "$(header access-control-allow-credentials reqs -H "Origin: https://$MAIN" "$API")"
-check "Main preflight passes" "https://$MAIN" "$(header access-control-allow-origin reqs "${preflight[@]}" -H "Origin: https://$MAIN" "$START")"
-for o in https://example.com "https://$ADMIN" "http://$MAIN" "https://$MAIN.example.com" "https://$RETIRED" null; do
+check "a same-origin preflight passes" 200 "$(code reqs "${preflight[@]}" -H "Origin: https://$MAIN" "$START")"
+check "the gateway itself grants no origin; identity-service does" "" "$(header access-control-allow-origin reqs -H "Origin: https://$MAIN" "$API")"
+for o in https://example.com "https://$OTHER_MAIN" "https://$ADMIN" "http://$MAIN" "https://$MAIN.example.com" "https://$RETIRED" null; do
   check "origin $o is refused" 403 "$(code reqs -H "Origin: $o" "$API")"
   check "preflight from $o is refused" 403 "$(code reqs "${preflight[@]}" -H "Origin: $o" "$START")"
   check "origin $o gets no CORS permission" "" "$(header access-control-allow-origin reqs -H "Origin: $o" "$API")"
@@ -151,6 +166,16 @@ echo "== framing"
 for path in /login / /health /robots.txt; do
   check "Admin $path: frame-ancestors none" 1 "$(header content-security-policy reqs "https://$ADMIN$path" | grep -c "frame-ancestors 'none'")"
   check "Admin $path: X-Frame-Options" DENY "$(header x-frame-options reqs "https://$ADMIN$path")"
+done
+for path in / /en /auth/register /dashboard /health /robots.txt /api/v1/auth/session /realms-other; do
+  check "Main $path: frame-ancestors none" "frame-ancestors 'none'" "$(header content-security-policy reqs "https://$MAIN$path")"
+  check "Main $path: X-Frame-Options" DENY "$(header x-frame-options reqs "https://$MAIN$path")"
+done
+check "a refused Main request is not framed either" DENY "$(header x-frame-options reqs -H 'Origin: https://example.com' "$API")"
+# One header each, from the identity provider: two different rules would let the stricter one win.
+for path in /realms/hamsu-main/x /resources/x; do
+  check "identity provider $path keeps its own policy" "frame-ancestors 'self'" "$(header content-security-policy reqs "https://$MAIN$path")"
+  check "identity provider $path keeps its own X-Frame-Options" SAMEORIGIN "$(header x-frame-options reqs "https://$MAIN$path")"
 done
 
 echo "== published ports"

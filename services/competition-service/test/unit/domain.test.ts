@@ -151,6 +151,18 @@ test("validation: participant acceptance conditions (§12.2)", () => {
   );
 });
 
+test("validation D-245: under full-offer rules every offer stands for its whole quantity", () => {
+  const full: CompetitionParams = { ...auction, fullOfferOnly: true };
+  assert.equal(code(full, null, terms("1050", "50", { allOrNothing: true })), "OK");
+  assert.equal(code(full, null, terms("1050", "50")), "PARTIAL_ACCEPTANCE_NOT_ALLOWED");
+  assert.equal(code(full, null, terms("1050", "50", { minAcceptableQuantity: d("20") })), "PARTIAL_ACCEPTANCE_NOT_ALLOWED");
+  assert.equal(code(full, null, terms("1050", "50", { allOrNothing: true, minAcceptableQuantity: d("20") })), "PARTIAL_ACCEPTANCE_NOT_ALLOWED");
+  // An indivisible opportunity under the same rules: the whole quantity, which is the whole offer.
+  assert.equal(code({ ...full, divisible: false }, null, terms("1050", "100", { allOrNothing: true })), "OK");
+  // The earlier rules are untouched.
+  assert.equal(code(auction, null, terms("1050", "50", { minAcceptableQuantity: d("20") })), "OK");
+});
+
 test("automatic bidding: smallest grid price that actually ranks first; ties are lost (§6.3–§6.5)", () => {
   const params = { ...auction, maxPriceStep: null };
   const s = scoring("auction");
@@ -240,6 +252,34 @@ test("allocation: acceptance conditions pass over an offer without reordering hi
     "r1:80,r3:20|rem=0",
   );
   assert.equal(grants(conditions({ minAllocationQuantity: d("25") }), [ranked(1, "80"), ranked(2, "50")]), "r1:80|rem=20");
+});
+
+test("allocation D-245: an offer gets its exact offered quantity or is passed over; the next rank is tried", () => {
+  const full = (extra: Partial<AllocationConditions> = {}) => conditions({ fullOfferOnly: true, ...extra });
+  const whole = (rank: number, quantity: string) => ranked(rank, quantity, { allOrNothing: true });
+  // 100 available: rank 2 does not fit in the 40 left after rank 1 and is passed over; rank 3 fits exactly.
+  assert.equal(grants(full(), [whole(1, "60"), whole(2, "50"), whole(3, "40")]), "r1:60,r3:40|rem=0");
+  // Nothing is cut to fit: the 10 left stays as remainder.
+  assert.equal(grants(full(), [whole(1, "60"), whole(2, "30"), whole(3, "40")]), "r1:60,r2:30|rem=10");
+  // A passed-over offer never reorders or reduces a higher rank.
+  assert.equal(grants(full(), [whole(1, "70"), whole(2, "70"), whole(3, "30")]), "r1:70,r3:30|rem=0");
+  // An offer row that still carries the earlier partial terms is not cut either.
+  assert.equal(grants(full(), [ranked(1, "60"), ranked(2, "50", { minAcceptableQuantity: d("20") })]), "r1:60|rem=40");
+  // Opportunity-level conditions keep their meaning (D-245 item 7).
+  assert.equal(grants(full({ maxWinnerCount: 1 }), [whole(1, "20"), whole(2, "20")]), "r1:20|rem=80");
+  assert.equal(grants(full({ minTotalAllocation: d("70") }), [whole(1, "60"), whole(2, "50")]), "minimum_total_not_met");
+  assert.equal(grants(full({ fullCompletionRequired: true }), [whole(1, "60"), whole(2, "50")]), "full_completion_not_met");
+  assert.equal(grants(full({ divisible: false }), [whole(1, "100"), whole(2, "100")]), "r1:100|rem=0");
+  // The earlier rules still fill the last winner in part.
+  assert.equal(grants(conditions(), [ranked(1, "60"), ranked(2, "50")]), "r1:60,r2:40|rem=0");
+});
+
+test("reserves D-245: a reserve takes the released quantity only when it covers its whole offer", () => {
+  const full = conditions({ fullOfferOnly: true });
+  const offers = [ranked(1, "60", { allOrNothing: true }), ranked(2, "50", { allOrNothing: true }), ranked(3, "40", { allOrNothing: true }), ranked(4, "10", { allOrNothing: true })];
+  const next = nextReserve(full, offers, new Set(["r1"]), d("45"));
+  assert.deepEqual([next?.offerId, next?.quantity.toDecimal()], ["r3", "40"]);
+  assert.equal(nextReserve(full, offers, new Set(["r1", "r3", "r4"]), d("45")), null);
 });
 
 test("allocation: winner cap, minimum total and full completion (§3.3, §13.4)", () => {

@@ -4,7 +4,8 @@ set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
 cd "$ROOT"
-COMPOSE=(docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml)
+compose_files="$(HAMSU_ROOT="$ROOT" bash "$ROOT/infra/scripts/compose-files.sh")"
+read -ra COMPOSE <<<"$compose_files"
 ENV_FILE="$ROOT/.env"
 
 echo "rollback: disabling credential gate env (non-secret)"
@@ -39,5 +40,5 @@ fi
 
 "${COMPOSE[@]}" stop vault-agent-identity vault || true
 echo "rollback: vault services stopped; volume vault-data retained (keys remain under var/vault/keys)"
-echo "rollback: recreate admin-panel + identity-service without vault overlay when ready"
-echo "COMPOSE_HINT=docker compose -f docker-compose.dev.yml up -d --force-recreate --no-deps admin-panel identity-service"
+echo "rollback: recreate identity-service without vault overlay when ready; leave admin-panel, it cannot work without its delivered files"
+echo "COMPOSE_HINT=docker compose -f docker-compose.dev.yml up -d --force-recreate --no-deps identity-service"

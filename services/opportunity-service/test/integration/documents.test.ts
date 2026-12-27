@@ -218,6 +218,13 @@ test("authorization: review before publication, party-bound five-minute links, e
   assert.equal(await code(reviewDocument("reviewer-1", second.documentId, "rejected", "")), "VALIDATION_FAILED");
   await reviewDocument("reviewer-1", doc.documentId, "approved", null);
   await reviewDocument("reviewer-1", second.documentId, "rejected", "The letterhead names the organizer");
+  // The same review sent again, as a repeat with a new operator token would be: it is accepted and the
+  // decision stays what it was. Nothing refuses it; a review can be given again while approval is pending.
+  const decisions = () => query("SELECT opportunity_document_id, review_status, review_reason, reviewed_by FROM opportunity_document ORDER BY opportunity_document_id");
+  const decided = await decisions();
+  await reviewDocument("reviewer-1", doc.documentId, "approved", null);
+  await reviewDocument("reviewer-1", second.documentId, "rejected", "The letterhead names the organizer");
+  assert.deepEqual(await decisions(), decided);
   assert.equal(await code(approveOpportunity(draft.opportunityId, "approver-1", null)), "DOCUMENTS_NOT_REVIEWED");
   // Pending approval is not public: a participant sees neither the opportunity nor its documents.
   assert.equal(await code(listDocuments(draft.opportunityId, buyer.partyId)), "NOT_FOUND");
@@ -309,7 +316,9 @@ test("participant evidence: only its uploader and Admin read it; compliance gate
   assert.equal(await code(readDownload(rival, evidence.documentId, own.expires, own.signature)), "DOWNLOAD_LINK_INVALID");
   assert.equal((await readDownload(buyer, evidence.documentId, own.expires, own.signature)).filename, "Buyer Co licence.pdf");
   assert.equal(await code(reviewDocument("reviewer-1", evidence.documentId, "approved", null)), "NOT_FOUND");
-  assert.ok((await adminListDocuments(draft.opportunityId)).items.some((d) => d.documentId === evidence.documentId && d.ownerPartyId === buyer.partyId));
+  // Participant evidence stays outside document review: not listed, not opened (D-191, D-192).
+  assert.ok(!(await adminListDocuments(draft.opportunityId)).items.some((d) => d.documentId === evidence.documentId));
+  assert.equal(await code(adminContent("reviewer-1", evidence.documentId, "corr-evidence")), "NOT_FOUND");
   assert.equal((await getCompliance(draft.opportunityId, rival.partyId)).complete, false);
 
   // Withdrawing a declaration or the document makes the participant incomplete again.

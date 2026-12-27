@@ -151,6 +151,37 @@ jobs:
           test -s infra/keycloak/providers/hamsu-login-otp-1.0.0.jar
           sha256sum infra/keycloak/providers/hamsu-login-otp-1.0.0.jar
 
+      # The sync deletes nothing. With this list the host takes out the source files that the revision
+      # does not have. Written here and not by a script of the revision, which may be an older one.
+      - name: List the source files of this revision
+        env:
+          AUTHORIZED_SHA: ${{ needs.authorize.outputs.sha }}
+        run: |
+          set -euo pipefail
+          # sources:begin
+          { echo "# ${AUTHORIZED_SHA}"
+            git ls-files -z -- 'services/*/src/*' 'packages/*/src/*' 'admin/src/*' 'frontend/src/*' | xargs -0 sha256sum
+          } > infra/release-sources.txt
+          # sources:end
+
+      # Before anything is copied: this workflow deploys development hosts only (runbook 1.1a).
+      - name: Require a development host
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_SSH_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            set -euo pipefail
+            # host:begin
+            mark=/opt/hamsu/var/deploy-target
+            if [[ -e "$mark" || -L "$mark" ]] && [[ "$(cat "$mark" 2>/dev/null)" != development ]]; then
+              echo "FAIL: this host is not a development host; nothing was copied"; exit 1
+            fi
+            # host:end
+
       - name: Sync checkout to VPS
         uses: appleboy/scp-action@v0.1.7
         with:
@@ -180,9 +211,12 @@ jobs:
             # service with one on is stopped and the release refused. The file sync deletes nothing, so
             # for an older revision these scripts are the ones of the last release.
             if [ -f infra/scripts/release-readiness.sh ]; then bash infra/scripts/release-readiness.sh </dev/null; else echo "readiness: script not in this revision"; fi
+            # Does nothing unless an ended release left a Keycloak server without its database.
+            if [ -f infra/scripts/runtime-secrets.py ]; then python3 infra/scripts/runtime-secrets.py --repair </dev/null; fi
             # Stop here, with nothing changed, if a database or the Admin realm cannot take this release.
             bash infra/scripts/marketplace-flyway-dev.sh --check </dev/null
             bash infra/scripts/admin-idp-clients-provision.sh --check </dev/null
+            bash infra/scripts/broker-provision.sh --check </dev/null
             bash infra/scripts/predeploy-backup.sh
             # Read-only. Details stay in a root-only file on the server; this public log gets counts.
             if [ -f infra/scripts/access-inventory.sh ]; then bash infra/scripts/access-inventory.sh </dev/null; fi
@@ -234,6 +268,21 @@ jobs:
             done
             rm -rf "${GHCR_CFG}"
             echo "keycloak_image=${KC_IMAGE} postgres_pulled=${PG_PULL:-none}"
+            # The src directories hold exactly the files of this revision before an image is built from them.
+            python3 infra/scripts/release-sources.py "${{ needs.authorize.outputs.sha }}" </dev/null
+            # The public names of this environment, before anything is built or changed: a changed name gets
+            # its certificate and origin settings here. Both are checked first, so that a name that does not
+            # point here stops the release before the other one has moved.
+            bash infra/scripts/main-public-tls-dev.sh check </dev/null
+            bash infra/scripts/admin-public-tls-dev.sh check </dev/null
+            bash infra/scripts/main-public-tls-dev.sh ensure </dev/null
+            bash infra/scripts/admin-public-tls-dev.sh ensure </dev/null
+            # Every image is built before the first change, one at a time: a build that fails stops here,
+            # and the services wait only seconds for each other afterwards. The builds below find the work done.
+            for service in identity-service opportunity-service notification-service audit-service config-service \
+              competition-service contract-service frontend admin-panel admin-signing-keys-publisher; do
+              $COMPOSE build "$service" </dev/null
+            done
             # hold:begin
             # From the first change until the last check no financial service runs an older revision, and
             # none runs at all after a run that ends early. Step 5 starts them again. The hold leaves a mark
@@ -245,18 +294,28 @@ jobs:
             bash infra/scripts/release-readiness.sh --hold </dev/null
             # hold:end
             $COMPOSE up -d postgres redis postgres-admin
+            # Before any service is recreated, because they take the broker password from .env.
+            # The databases, Redis, Keycloak and the edge follow .env as well; the broker comes second,
+            # because the first script may write its password. If the release ends from here on: runbook 1.2.
+            if [ -f infra/scripts/runtime-secrets.py ]; then python3 infra/scripts/runtime-secrets.py --prepare </dev/null; fi
+            bash infra/scripts/broker-provision.sh </dev/null
             $COMPOSE up -d keycloak keycloak-admin
             # Load the provider jar and theme shipped with this SHA before identity provisions the sign-in flow.
             $COMPOSE up -d --force-recreate --no-deps keycloak
             # Ensure Admin IdP DB exists on volumes created before init-admin-dbs.sql was added.
             $COMPOSE exec -T postgres-admin psql -U hamsu_admin -d admin -c "SELECT 1 FROM pg_database WHERE datname='keycloak_admin'" | grep -q 1 \
               || $COMPOSE exec -T postgres-admin psql -U hamsu_admin -d admin -c "CREATE DATABASE keycloak_admin"
-            $COMPOSE up -d keycloak-admin
+            # Recreated like the one above: `up -d postgres-admin` may have replaced its database, and a server
+            # that stays up answers with its old connections, which fail (HTTP 500).
+            $COMPOSE up -d --force-recreate --no-deps keycloak-admin
             # Idempotent development singleton Super Admin (D-130); no-op if already present.
             # The bootstrap container reaches keycloak-admin on admin-idp-net, so host port 8081 is not required.
             $COMPOSE --profile admin-bootstrap run --rm --no-deps admin-idp-bootstrap
+            if [ -f infra/scripts/runtime-secrets.py ]; then python3 infra/scripts/runtime-secrets.py --clients </dev/null; fi
             # 2) Identity after DB health; Nest may still need post-start time to bind.
-            $COMPOSE up -d --build identity-service
+            #    Its databases, Redis and Keycloak are up; without --no-deps Compose would restart Redis, which
+            #    still serves the older services with their password.
+            $COMPOSE up -d --build --no-deps identity-service
             # 3) Non-masked liveness then readiness (architecture.md §9.3). Fail job on failure.
             bash infra/scripts/wait-identity-probes.sh
             # 3a) Marketplace schemas (D-084): pinned Flyway, validate before and after, no clean or
@@ -270,11 +329,15 @@ jobs:
             $COMPOSE up -d --build --force-recreate --no-deps opportunity-service notification-service \
               audit-service config-service
             # 4) Edge / PWA / Admin after identity probes pass.
-            $COMPOSE up -d --build frontend admin-panel kong
+            $COMPOSE up -d --build frontend kong
+            # The running panel stays until its database login and secrets are delivered below: a release
+            # that ends early must not leave Admin closed. Only a new host has none, and the edge needs its name.
+            $COMPOSE build admin-panel
+            [[ -n "$($COMPOSE ps -q admin-panel </dev/null)" ]] || $COMPOSE up -d --no-deps admin-panel
             # Kong reads its declarative file only at start, and Compose does not see a changed file.
             $COMPOSE run --rm --no-deps -T kong kong config parse /kong/kong.yml </dev/null
             $COMPOSE up -d --force-recreate --no-deps kong
-            # Recreate edge after admin-panel so nginx re-resolves upstream IPs.
+            # Recreate edge so nginx re-resolves upstream IPs; again after admin-panel below.
             $COMPOSE up -d --force-recreate --no-deps edge-proxy
             # Vault SMTP bootstrap + host synthetic verify, then enable credential gate.
             mkdir -p /opt/hamsu/var/vault/approle /opt/hamsu/var/smtp-readiness /opt/hamsu/var/nginx/hamsu /opt/hamsu/var/certbot/www /opt/hamsu/var/certbot/conf
@@ -297,13 +360,12 @@ jobs:
             bash infra/scripts/notification-vault-provision.sh
             bash infra/scripts/vault-smtp-dev-verify.sh
             bash infra/scripts/vault-smtp-dev-enable-ready.sh
-            # Public Admin HTTPS (Let's Encrypt) — retained localhost:3100 tunnel path.
-            bash infra/scripts/admin-public-tls-dev.sh
             # Render both public hostnames from this SHA; a retired name disappears here (D-143).
             bash infra/scripts/main-public-tls-dev.sh refresh
             bash infra/scripts/admin-public-tls-dev.sh refresh
             # Ephemeral Mailpit synthetic delivery smoke (removes temporary overlay afterward).
             bash infra/scripts/vault-smtp-dev-mailpit-smoke.sh || echo "MAILPIT_SMOKE=SKIPPED_OR_FAILED"
+            if [ -f infra/scripts/runtime-secrets.py ]; then python3 infra/scripts/runtime-secrets.py --finish </dev/null; fi
             $COMPOSE up -d --force-recreate --no-deps admin-panel identity-service vault-agent-identity
             $COMPOSE up -d --force-recreate --no-deps edge-proxy
             $COMPOSE ps frontend admin-panel kong identity-service keycloak keycloak-admin vault vault-agent-identity edge-proxy

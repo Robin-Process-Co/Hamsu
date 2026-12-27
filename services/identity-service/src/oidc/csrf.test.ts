@@ -1,7 +1,7 @@
 import { strict as assert } from "assert";
 import { randomBytes } from "crypto";
 import { signSessionCsrf, verifySessionCsrf } from "./csrf";
-import { originAllowed } from "./origins";
+import { corsOrigin, originAllowed } from "./origins";
 import { loadTokenKeyRing } from "./token-cipher";
 
 process.env.AUTH_TOKEN_ENCRYPTION_KEY = randomBytes(32).toString("base64");
@@ -33,4 +33,17 @@ process.env.PUBLIC_APP_URL = process.env.PWA_ORIGIN = process.env.CORS_ORIGINS =
 assert.equal(originAllowed("https://app-hamsu.com", undefined), true);
 for (const origin of ["https://norvex407.site", "http://app-hamsu.com", "https://app-hamsu.com.example.com", "null", "*"]) {
   assert.equal(originAllowed(origin, undefined), false, origin);
+}
+
+// CORS: the gateway names no origin, so this answer is the only one a browser gets.
+process.env.ADMIN_PANEL_ORIGIN = "https://norvex407.site";
+const cors = (origin?: string) => {
+  let result: unknown;
+  corsOrigin(origin, (err, allow) => { result = err ? "error" : allow; });
+  return result;
+};
+assert.equal(cors("https://app-hamsu.com"), true);
+assert.equal(cors("https://norvex407.site"), "error");
+for (const origin of [undefined, "https://fr.app-hamsu.com", "https://example.com", "null"]) {
+  assert.equal(cors(origin), false, String(origin));
 }

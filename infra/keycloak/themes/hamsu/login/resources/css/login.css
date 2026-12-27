@@ -566,6 +566,11 @@ input:focus-visible {
     grid-template-columns: minmax(280px, 1fr) minmax(420px, 1fr);
   }
 
+  /* The brand panel shows the wordmark here, as in the Main auth layout. */
+  .logo-pad {
+    display: none;
+  }
+
   .brand {
     display: grid;
     padding-block-start: calc(var(--touch-min) + (2 * var(--space-6)));

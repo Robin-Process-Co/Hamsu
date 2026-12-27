@@ -19,6 +19,13 @@ body {
 
 html {
   color-scheme: light;
+  /* Both sticky headers are 68px high: a focused or linked element stops below them, not under them. */
+  scroll-padding-block-start: 84px;
+}
+
+/* A page with a bar fixed to the bottom keeps the focused element above it. */
+html:has([data-bottom-bar]) {
+  scroll-padding-block-end: 88px;
 }
 
 body {
@@ -46,6 +53,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
+summary:focus-visible,
 [tabindex]:focus-visible {
   outline: var(--focus-outline);
   outline-offset: var(--focus-offset);
@@ -56,6 +64,11 @@ input,
 select,
 textarea {
   font: inherit;
+}
+
+/* The browser default (5/6 of the parent) falls below 12px beside 14px text. */
+small {
+  font-size: max(0.75rem, 0.875em);
 }
 
 img {

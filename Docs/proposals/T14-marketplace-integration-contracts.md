@@ -12,13 +12,15 @@ Until an item is accepted, the marketplace side stays fail-closed as described p
 
 ### A.1 Participation context (consumed, synchronous)
 
+> **Superseded in part by D-172:** version 1 of the answer, its authentication and its reason codes are in `proposals/trading-party-identity.md` §4. `partyId` may be null there. The table and sample below are the original request.
+
 Both market services resolve the caller on every authenticated request. The first two calls already exist; the third is the gap.
 
 | Call | Used for | Status |
 |---|---|---|
 | `GET {IDENTITY_BASE_URL}/api/v1/auth/session/me` with the caller's cookie → `200 {"userAccountId": "<uuid>"}` | Authentication | Exists |
 | `GET {IDENTITY_BASE_URL}/api/v1/auth/session` with the caller's cookie → `200 {"csrfToken": "…"}`; compared with request header `X-Hamsu-CSRF` on every mutation | CSRF | Exists |
-| `GET {IDENTITY_INTERNAL_URL}/internal/identity/participation-context/{userAccountId}` | Party and eligibility | **Not implemented in identity-service** |
+| `GET {IDENTITY_INTERNAL_URL}/internal/identity/participation-context/{userAccountId}` | Party and eligibility | Exists, version 1 (D-172); no role is allowed yet |
 
 Requested response of the third call (`200`):
 
@@ -87,7 +89,7 @@ Admin marketplace commands go from the Admin backend to `/internal/marketplace/�
 
 Also for TASK 13 / the owner:
 
-1. The keys must be added to `rbac.md` §15, to `GRANTABLE_PERMISSION_KEYS` in `admin/src/lib/admin-rbac.ts` and, if intended, to the Super Admin day-one set. **Update 2026-12-23 (D-149):** the owner approved `catalog:view`, `catalog:manage`, `catalog:publish` and `opportunity_document:review`. TASK 14L added them to `rbac.md` §15 and, as four additive lines, to `GRANTABLE_PERMISSION_KEYS`; they are in no day-one set. No TASK 13 branch touched that file at the time. The six commands in the table above still have no key.
+1. The keys must be added to `rbac.md` §15, to `GRANTABLE_PERMISSION_KEYS` in `admin/src/lib/admin-rbac.ts` and, if intended, to the Super Admin day-one set. **Update 2026-12-23 (D-149):** the owner approved `catalog:view`, `catalog:manage`, `catalog:publish` and `opportunity_document:review`. TASK 14L added them to `rbac.md` §15 and, as four additive lines, to `GRANTABLE_PERMISSION_KEYS`; they are in no day-one set. **Update 2026-12-26 (D-189):** keys are registered in `admin/src/lib/permission-registry.ts`, and the Super Admin holds the active ones without a grant. No TASK 13 branch touched that file at the time. The six commands in the table above still have no key.
 5. **Automatic bidding (D-152)** asks `participation-context` (A.1) for the account that configured the instruction before every automatic submission, with no user session. A.1 must therefore be callable service-to-service by account id. Until it exists every automatic check is held as `eligibility_unverified` and submits nothing.
 2. D-018 (the submitter must not approve their own opportunity) compares the Admin operator id with the Main account that submitted. Admin and Main identities are separate providers, so the comparison can never match. A rule for linking, or an explicit statement that the separation itself satisfies D-018, is needed.
 3. Marketplace pages are not in the Admin navigation registry (TASK 13 owns the shell). The four pages exist under `/marketplace/…`; the menu entries and their visibility rule are TASK 13's to add.
@@ -139,7 +141,7 @@ Baseline identifiers are those listed in `architecture.md` §3.3. Identifiers ma
 | `allocation.released` **new** | `allocation_id`, `opportunity_id`, `offer_id`, `reason`, `released_at` |
 | `reserve.expired` | `allocation_id`, `opportunity_id`, `reason` |
 | `allocation.finalized` **new** | `allocation_id`, `opportunity_id`, `finalized_at`, `participant_party_id`, `organizer_party_id` (the two party ids added for D-151; `opportunity-service` consumes this event to disclose delivery details to that participant only) |
-| `fee.invoice_issued` | `invoice_id`, `allocation_id`, `opportunity_id`, `liable_party_id`, `liable_side` (`organizer`/`winning_participant`), `fee_amount_irr`, `fee_basis_amount`, `fee_rate_percent`, `tariff_model`, `tariff_config_version_id` |
+| `fee.invoice_issued` | `invoice_id`, `invoice_number` (D-180, added on PR #44), `allocation_id`, `opportunity_id`, `liable_party_id`, `liable_side` (`organizer`/`winning_participant`), `fee_amount_irr`, `fee_basis_amount`, `fee_rate_percent`, `tariff_model`, `tariff_config_version_id` |
 | `competition.closed_allocated` **new** | `opportunity_id`, `allocated_quantity`, `remaining_quantity`, `winner_count`, `decided_at` |
 | `competition.closed_no_winner` **new** | `opportunity_id`, `reason` (a closure code such as `no_valid_offer`, `minimum_total_not_met`, `full_completion_not_met`, `reserves_exhausted`), `decided_at` |
 | `competition.remainder_requested` **new** | `opportunity_id`, `remaining_quantity` — internal to the two market services; not a notification trigger |
@@ -177,7 +179,7 @@ This is the consolidated list for the identity owner. It restates approved rules
 | Service authentication | `architecture.md` internal-call rules; D-141 as precedent | KYC command routes verify an Admin IdP client token; nothing exists for Main-plane service callers | The callers are `opportunity-service` and `competition-service`. `x-hamsu-caller` is a label, not authentication. The mechanism (client-credentials token with a dedicated audience, or mutual TLS) is identity's to choose | **OPEN** |
 | Response shape | A.1 | — | `partyId`, `partyType`, `organizer.allowed`, `participant.allowed`, `reasons[]`. Anything else, or any non-200 answer, is treated as "cannot verify" and refused with 503 | Draft, not ratified |
 | Reason codes | `kyc-eligibility.md` §10 (user-facing status and privacy) | None | Stable machine codes, shown to the user and never branched on. Candidates that follow from §12 only: identity not approved, representative authority not approved, foreign path incomplete, active restriction, outstanding fee debt, organizer under review, account not active. The list, its wording and which codes may be shown to the user are not decided | **OPEN** |
-| Natural and legal persons | D-114, D-115 | `user_account`, `organization`, `organization_membership`, `representative_authority` tables exist | `partyId` is the account for a natural person and the organization for a legal entity acting through an approved representative; `partyType` says which | Tables exist; no resolver |
+| Natural and legal persons | D-114, D-115, D-172 | `user_account`, `organization`, `organization_membership`, `representative_authority` tables exist | `partyId` is the generated trading-party id of the person, or of the legal entity acting through an approved representative; `partyType` says which | Built in D-172; answers no caller yet |
 | Party selection | — | — | Whether one account may act for more than one party. If yes, the request needs a party selector and A.1 is insufficient as drafted | **OPEN** |
 | KYC and KYB decision | `kyc-eligibility.md` §2–§4, §12 gates 2–5 | `verification_case`, `verification_check`, decision audit exist | Included in `allowed`; not exposed separately to the market | Data exists; not connected |
 | Account lifecycle | `user-registration-authentication.md` | `registration_lifecycle` on `user_account`; `session/me` returns `participationBlocked: true` for every account | An account that is not active is `allowed: false` for both roles | Not connected |
@@ -260,7 +262,7 @@ TASK 13 being on `main` does not supply the contracts in Part A. What was checke
 
 | Contract | State on `main` | Effect on the marketplace |
 |---|---|---|
-| A.1 participation context (`GET /internal/identity/participation-context/{userAccountId}`) | Not implemented. The only internal identity routes are the KYC command routes and login transactions. `session/me` reports `participationBlocked: true` for every account. | Organizer and participant eligibility cannot be confirmed. Submitting an opportunity and submitting an offer are refused, and every automatic check is held as `eligibility_unverified` (D-152). Verified against a test double only. |
+| A.1 participation context (`GET /internal/identity/participation-context/{userAccountId}`) | Implemented as version 1 (D-172). It allows nobody: D-138 is not active and some eligibility sources are missing. | Accounts can read; organizer and participant commands stay refused. |
 | A.2 organizer self-cancellation counter | No message consumer exists in `identity-service`; the Admin keys `organizer:clear_under_review` and `organizer:reset_self_cancel_count` are catalogued, with no behaviour behind them. | `opportunity-service` emits the cancellation events through its outbox. Nothing counts them, so the Under Review threshold (D-050) is not enforced outside the test double. |
 | A.3 role mapping for the D-149 keys; the five OPEN opportunity and competition keys | Not decided. | The catalog is reachable by explicit grant. Review, approval, rejection, monitoring and invalidation stay refused. |
 

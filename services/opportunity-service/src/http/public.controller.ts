@@ -3,7 +3,7 @@ import { ApiBody, ApiCookieAuth, ApiHeader, ApiOperation, ApiResponse, ApiTags }
 import type { Response } from "express";
 import { badRequest, requireUuid } from "../infra/errors";
 import { fingerprint, idempotencyTtlSeconds, redisIdempotencyStore, runIdempotent } from "../infra/idempotency";
-import { requireOrganizer, requireParty } from "../infra/identity";
+import { requireOrganizer, requireLeaving, requireViewer } from "../infra/identity";
 import { createDraft, parseIfMatch, submitDraft, updateDraft } from "../opportunity/drafts";
 import { cancelByOrganizer } from "../opportunity/lifecycle";
 import { getOpportunity, listMarketplace, listMine } from "../opportunity/queries";
@@ -46,8 +46,8 @@ export class OpportunitiesController {
     @Query("currency") currency?: string,
     @Query("q") q?: string,
   ) {
-    const { actor } = await requireParty(headers);
-    return listMarketplace(actor.partyId, { limit, cursor, sort, state, mode, currency, q });
+    const { viewer } = await requireViewer(headers);
+    return listMarketplace(viewer.partyId, { limit, cursor, sort, state, mode, currency, q });
   }
 
   @Get("mine")
@@ -58,16 +58,16 @@ export class OpportunitiesController {
     @Query("cursor") cursor?: string,
     @Query("state") state?: string,
   ) {
-    const { actor } = await requireParty(headers);
-    return listMine(actor.partyId, { limit, cursor, state });
+    const { viewer } = await requireViewer(headers);
+    return listMine(viewer.partyId, { limit, cursor, state });
   }
 
   @Get(":id")
   @ApiOperation({ summary: "Opportunity detail; drafts are visible to their organizer only" })
   @ApiResponse({ status: 404, type: ErrorDto })
   async detail(@Headers() headers: HeaderBag, @Param("id") id: string) {
-    const { actor } = await requireParty(headers);
-    return getOpportunity(requireUuid(id, "id"), actor.partyId);
+    const { viewer } = await requireViewer(headers);
+    return getOpportunity(requireUuid(id, "id"), viewer.partyId);
   }
 
   @Post()
@@ -75,6 +75,11 @@ export class OpportunitiesController {
   @ApiHeader({ name: "Idempotency-Key", required: true })
   @ApiBody({ type: OpportunityDraftDto })
   @ApiResponse({ status: 403, type: ErrorDto, description: "Organizer role not allowed (eligibility, Under Review, debt)" })
+  @ApiResponse({
+    status: 422, type: ErrorDto,
+    description: "QUANTITY_NOT_ON_STEP: a quantity is not an exact multiple of the quantity step (Decision D-235); "
+      + "`details.problems` lists each field, nothing is stored and nothing is rounded. Also CURRENCY_NOT_ALLOWED and CONSTRAINT_VIOLATED.",
+  })
   async create(@Headers() headers: HeaderBag, @Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     const actor = await requireOrganizer(headers);
     const input = plainObject(body);
@@ -99,6 +104,11 @@ export class OpportunitiesController {
   @ApiHeader({ name: "If-Match", required: true, description: "The draft's rowVersion" })
   @ApiBody({ type: OpportunityDraftDto })
   @ApiResponse({ status: 409, type: ErrorDto, description: "VERSION_CONFLICT or NOT_EDITABLE" })
+  @ApiResponse({
+    status: 422, type: ErrorDto,
+    description: "QUANTITY_NOT_ON_STEP: a quantity is not an exact multiple of the quantity step (Decision D-235); "
+      + "`details.problems` lists each field, nothing is stored and nothing is rounded. Also CURRENCY_NOT_ALLOWED and CONSTRAINT_VIOLATED.",
+  })
   async update(@Headers() headers: HeaderBag, @Param("id") id: string, @Body() body: unknown) {
     const actor = await requireOrganizer(headers);
     return updateDraft(actor, requireUuid(id, "id"), parseIfMatch(headers["if-match"]), plainObject(body));
@@ -121,8 +131,8 @@ export class OpportunitiesController {
     description: "Draft: free. Published / Active: reason required, penalty recorded, participants notified.",
   })
   async cancel(@Headers() headers: HeaderBag, @Param("id") id: string, @Body() body: CancelDto) {
-    // Cancelling one's own opportunity stays possible when new organizing is blocked.
-    const { actor } = await requireParty(headers);
+    // Cancelling one's own opportunity stays possible when new organizing is blocked for this account.
+    const actor = await requireLeaving(headers);
     return cancelByOrganizer(actor, requireUuid(id, "id"), body?.reason);
   }
 }

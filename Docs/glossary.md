@@ -178,6 +178,8 @@ Related document: [competition-rules.md](competition-rules.md).
 
 ### Divisible Opportunity
 
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** Divisibility means multiple winners.
+
 An opportunity whose quantity may be distributed across multiple allocations, subject to the announced ranking, quantity, and winner-count constraints.
 
 Divisibility does not mean that every partial allocation is acceptable or that the entire quantity must always be allocated.
@@ -200,7 +202,7 @@ Related documents: [opportunity-publishing.md](opportunity-publishing.md) and [s
 
 ### Competition Deadline / Actual Competition End
 
-The time at which competition closes, taking account of any permitted extensions.
+The time at which competition closes, taking account of any permitted extensions. (No competition-time extensions: D-025, D-242, D-243.)
 
 The actual end may differ from the originally announced deadline. It is distinct from completion of allocation, commitments, invoicing, fee collection, or contract tracking.
 
@@ -366,9 +368,11 @@ Related document: [competition-rules.md](competition-rules.md) Section 5.5.
 
 ### Quantity Step
 
+Decision D-235 extends the step to the total quantity, the minimum offer quantity, the minimum allocation per winner and every final allocation.
+
 The increment used for the absolute quantity grid under the competition rules.
 
-Under Decision D-012, valid quantities satisfy `Q = Qmin + n × quantity_step` for integers `n ≥ 0`, with `0 < Q ≤ Qcap` and `Q ≥ Qmin`.
+Under Decision D-012, valid quantities satisfy `Q = Qmin + n × quantity_step` for integers `n ≥ 0`, with `0 < Q ≤ Qcap` and `Q ≥ Qmin`. D-235 (approved) adds that `Qmin`, the total and allocations are multiples of the step.
 
 Under Decision D-013, quantity and price both follow a uniform absolute step-grid adherence policy.
 
@@ -382,11 +386,13 @@ A lower quantity bound applied to an offer or an individual allocation, accordin
 
 Under Decision D-012, the configured minimum offer quantity `Qmin` is the anchor of the absolute quantity grid for offer validation.
 
-The source uses wording that may address an offer or allocation minimum. Where a separate minimum quantity per allocation differs from offer `Qmin`, the allocation constraint remains distinct and must be identified in the opportunity configuration. This minimum is also distinct from the minimum total allocation across the opportunity.
+The source uses wording that may address an offer or allocation minimum. Where a separate minimum quantity per allocation differs from offer `Qmin`, the allocation constraint remains distinct and must be identified in the opportunity configuration. This minimum is also distinct from the minimum total allocation across the opportunity. **Replaced by D-245 item 4:** the two are one value.
 
 Related document: [competition-rules.md](competition-rules.md) Section 5.5A.
 
 ### Participant's Minimum Acceptable Allocation
+
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** Every offer is all-or-nothing; a separate choice or minimum is obsolete.
 
 The smallest partial quantity a participant is willing to accept, where that acceptance condition is supported by the approved opportunity model.
 
@@ -395,6 +401,8 @@ This describes participant acceptance rather than an opportunity-wide success th
 The supported input, requiredness, and allocation effect must be established in [competition-rules.md](competition-rules.md).
 
 ### All-or-Nothing Acceptance
+
+**Amended by D-245 (approved; implemented on main as `competition-v2` with PR #91, switched off and not deployed; `competition-v1` stays in force): every winning offer is allocated its exact offered quantity or not at all.** Every offer is all-or-nothing; a separate choice or minimum is obsolete.
 
 An offer-level condition under which the participant accepts the full offered quantity rather than a smaller partial allocation.
 
@@ -430,7 +438,7 @@ Under Decision D-008, the system does not search alternative feasible combinatio
 
 An organizer-selected opportunity option, set when creating the opportunity.
 
-When enabled, and remaining quantity is not taken by subsequent eligible participants or reserves, the system automatically publishes one new opportunity exclusively for that remaining quantity. The new opportunity inherits the same product terms, rules, and policies. This may occur at most once for that remainder chain (Decision D-009). Under Decision D-010, the remainder opportunity is created directly in `Published` without human publication approval, then follows the ordinary start-time activation to `Active` when applicable.
+When enabled, and remaining quantity is not taken by subsequent eligible participants or reserves, the system automatically publishes one new opportunity exclusively for that remaining quantity. The new opportunity inherits the same product terms, rules, and policies. This may occur at most once for that remainder chain (Decision D-009). Under Decision D-010, the remainder opportunity is created directly in `Published` without human publication approval, then follows the ordinary start-time activation to `Active` when applicable. Decision D-264 (approved, not yet implemented): a remainder whose approved schedule is no longer feasible is not published (TD-032).
 
 If the option is not enabled, the remaining quantity closes under the standard remainder rules. Executable detail belongs in [competition-rules.md](competition-rules.md) Section 13.5 and [opportunity-publishing.md](opportunity-publishing.md).
 
@@ -756,7 +764,7 @@ Related documents: [kyc-eligibility.md](kyc-eligibility.md), [rbac.md](rbac.md),
 
 The authorized release of previously masked identity information.
 
-Under Decision D-017, disclosure requires both parties' valid commitment signatures and formal posting of each party's platform fee as outstanding debt. Final fee collection is not required for disclosure. Outstanding fee debt bars new participation and organizer activity until fully settled.
+Under Decision D-017, disclosure requires both parties' valid commitment signatures and formal posting of each party's platform fee as outstanding debt. Final fee collection is not required for disclosure. Outstanding fee debt bars new participation and organizer activity until fully settled. (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
 
 Ranking, provisional selection, and invoice issuance must not be used as synonyms for disclosure authorization.
 

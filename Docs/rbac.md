@@ -195,7 +195,7 @@ Access to the information necessary for an assigned review must remain distinct 
 
 The primary source permits publication workflows involving an automated approval mechanism. This does not authorize unrestricted automated publication; the approved workflow must define its conditions.
 
-No universal approver count is established here. The baseline's claimed default of one approver is not adopted.
+The default for opportunity publication is one independent approver (Decision D-218). No fixed count applies beyond that default: the count is Super Admin configuration (D-200).
 
 ### 3.4 `admin`
 
@@ -696,7 +696,7 @@ Representative authority must be effective before representative actions are acc
 
 ### 10.5 Identity Disclosure
 
-Under Decision D-017, identity disclosure requires both parties' valid commitment signatures and formal posting of each party's platform fee as outstanding debt. Final fee collection is not required for disclosure. Outstanding fee debt bars new participation and organizer activity until fully settled.
+Under Decision D-017, identity disclosure requires both parties' valid commitment signatures and formal posting of each party's platform fee as outstanding debt. Final fee collection is not required for disclosure. Outstanding fee debt bars new participation and organizer activity until fully settled. (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
 
 Publication approval, ranking, provisional selection, invoice issuance, competition closure, or receipt upload alone does not authorize disclosure.
 
@@ -765,6 +765,38 @@ A custom role cannot legitimize a permission that has no approved business autho
 The evidence does not establish an unrestricted self-assignment or privilege-escalation right. Role-management access must not be interpreted as permission to bypass the controls governing the action being assigned.
 
 Existing accounts using conflicting legacy identifiers require reviewed mappings before migration. Renaming a role must not silently expand access.
+
+### 12.1 Roles configured in the Panel (Decisions D-189, D-190; roles approved, not implemented)
+
+Implemented in code, in force with the release that contains it: the registry of keys and the inherent rights of the Super Admin. Roles are not built; until they are, permissions of other operators are granted one by one.
+
+**Super Admin.** Holds every permission that is approved and registered, without a grant or a role. This is computed from the catalog and is not a wildcard: an unknown, unregistered or proposed key is refused. The exclusion of `super_admin` in D-149 and D-154 is superseded by D-189; for everyone else those decisions stay. The authority cannot be given, limited or removed by role management. It opens no exception to MFA, D-056, D-165, D-018 or a switched-off function. Approving its own work is open to it in every approved administrative configuration and content module (D-199, §12.2) and nowhere else.
+
+**Roles.** A role is a name, a description and a set of approved permissions. Its identifier never changes. The code knows no role name. A role that was ever assigned is deactivated, never deleted.
+
+**Effective permissions** of an operator are the union of the active roles and the active direct grants. Each right shows every source it comes from. Ending one source leaves the others.
+
+**Before a change** the screen shows the present and the proposed roles and rights, what is gained and lost, for whom, and conflicts between duties. The server computes this and refuses to save if the state changed in between.
+
+**Effect.** Every request resolves the rights again from the database. No session, cache or token carries them. If they cannot be resolved, the request is refused.
+
+**Conflicts between duties** are shown as a warning. They do not replace the check at the operation, which always compares persons, not roles.
+
+**Audit.** Each change records actor, target, state before and after, time, effective change, outcome and the reason where one is required. The panel's database identity can add audit records and cannot change or delete them.
+
+**Order of work.** (1) Safe grant interface. (2) Audit that cannot be changed, with a separate database identity. (3) One registry for all keys. (4) Super Admin resolution of D-189 and approval workflow of §12.2; after this the first publication needs no second person. (5) Role tables and resolver. (6) Role API with preview. (7) Screens. (8) Operator accounts linked to a real person; only then do roles have users.
+
+### 12.2 Approval workflows (Decisions D-193, D-199, D-200; approved, not implemented)
+
+One shared component of the Admin backend carries the approvals of every module (TD-010). It extends the draft and approval mechanism of configuration (D-153). It covers platform configuration, catalog configuration and templates, message templates, support policies, SLA and undertaking definitions. The service that owns the content checks the stated author, approvals and workflow version again at publication. Until this is released, each module keeps its present rule.
+
+- **Super Admin:** writes, approves and publishes alone in all these modules, always. The audit and the version show "self-approved" and never "independently approved".
+- **Others:** the workflow in force says whether an independent approval is needed, which roles give it and who publishes. Until the Super Admin sets one, independent approval is needed (TD-007). Holding several roles does not avoid it.
+- **Workflow versions** are never changed or deleted. Only the Super Admin creates one; the audit records it.
+- **A pending draft** is judged by the workflow in force at the moment of publication. An approval that no longer satisfies it does not count. Finished publications stay as they are.
+- **Unchanged:** validation, preview of values and effect, a new sign-in confirmation for sensitive operations, versions, history and rollback by a new version.
+- **Publication of an opportunity** uses the same component with a workflow of its own (D-200, D-218). It is a commercial approval, not an administrative self-approval: the organizer never approves, one person counts once, and a material change voids the approvals given.
+- **Outside this rule:** payments and corrections, KYC and KYB, trading, D-056, D-165, D-018, confidential data, competitions, security-sensitive operations and every activation switch.
 
 ## 13. Enforcement and Audit
 
@@ -844,12 +876,12 @@ The mathematical objects in `Appex1 v4.9.docx` were not verified. No scoring for
 
 Each entry records: exact key, description/scope, day-one default and grantability, linked actions/prerequisites, and mandatory audit event types.
 
-**Effective-permission validation (2026-12-23, TASK 13F; owner-required security correction, no new decision).** The Admin plane authorizes only from a code allowlist that follows this catalog (`admin/src/lib/admin-rbac.ts`, `PERMISSION_CATALOG`). A document never authorizes anything at runtime, and neither does a key's presence in the database. This correction implements the existing decisions and amends none of them.
+**Effective-permission validation (2026-12-23, TASK 13F; owner-required security correction, no new decision).** The Admin plane authorizes only from a code allowlist that follows this catalog: the registry `admin/src/lib/permission-registry.ts`, one row per key, applied by `admin/src/lib/admin-rbac.ts`. A document never authorizes anything at runtime, and neither does a key's presence in the database. This correction implements the existing decisions and amends none of them.
 
 Five facts are kept apart for every key:
 
 1. **Approved permission:** the key is in this catalog.
-2. **Default role assignment:** the day-one defaults of the singleton `super_admin`.
+2. **Inherent rights:** the singleton `super_admin` holds every delegable and restricted key without a grant (D-189). Nobody else holds a key without a grant. "Day-one default" in the entries below says who held a key at first.
 3. **Eligibility for explicit delegation:** whether the key's decision allows an explicit, authorized and audited grant to other Admin roles.
 4. **Operational grant/revoke interface:** whether the Admin permissions page can grant the key today. A delegable key without an interface is not non-grantable; its grant workflow has simply not been built.
 5. **Effective active grant:** an unrevoked grant row for a delegable key.
@@ -858,11 +890,13 @@ Every identifier falls into exactly one category:
 
 | Category | Keys | Effective |
 |---|---|---|
-| Delegable | `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review` (grant interface available); `kyc:decide` (D-076), `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005) (no grant interface yet) | As a `super_admin` day-one default, or through an active explicit grant |
-| Restricted | `fx:resolve_hold`: the singleton `super_admin` only (D-078) | As the singleton's day-one default only; never through a grant |
+| Delegable | `catalog:view`, `catalog:manage`, `catalog:publish`, `opportunity_document:review` (D-149), `config:view`, `config:manage`, `config:approve`, `config:publish` (D-154), `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review` (grant interface available); `kyc:decide` (D-076), `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005) (no grant interface yet) | For `super_admin`, or through an active explicit grant |
+| Restricted | `fx:resolve_hold`: the singleton `super_admin` only (D-078) | For the singleton only; never through a grant |
+| Awaiting | Approved names whose function is not released: `opportunity:review`, `opportunity:approve`, `opportunity:reject` (D-191), `competition:monitor` (D-192), `system_monitoring:view` (D-206); for `super_admin` only, never delegable: `system_monitoring:configure` (D-206), `system:maintenance` (D-204), `financial:invoice_issuance` (D-205) | Never, until the function is released |
+| Disabled | `offer:invalidate` (D-192) | Never, `super_admin` included |
 | Proposed | None on this revision | Never |
 | Reserved | Role titles (`super_admin`, `admin`) and wildcard forms | Never |
-| Unresolved | Capability boundaries without an approved key, such as marketplace opportunity review, approval and rejection, competition monitoring and offer invalidation | Never |
+| Not registered | Names settled by a decision that the registry does not hold yet, such as `invoice:export` and `sms_provider:manage`. Each enters it with its function | Never |
 | Unknown | Anything else, including misspelled or malformed stored values | Never |
 
 - A permission check for a key that is not approved is refused before any lookup.
@@ -870,11 +904,12 @@ Every identifier falls into exactly one category:
 - The only authorized operational grant and revoke path is the audited Admin grant service. Writing grant rows directly into the database is not an authorized grant mechanism.
 - Stored rows that grant nothing are not deleted or rewritten. Each is recorded once per Admin process as `admin.permission.grant_ineffective` (status `denied`), with the grant id and category only; the stored text is not copied into the audit trail.
 - The permissions page marks such rows as not applied, and they can be revoked through the audited revoke path.
-- The singleton restriction, explicit audited grants, no self-grant, and Super-Admin-only grant administration are unchanged. No marketplace key becomes effective implicitly.
+- The grant service accepts a change only from the Admin Panel's own origin, and grants only to an account that the Admin identity provider confirms and reports as enabled. An account holds at most one active grant of a key; revoking it ends every active row of that key for the account. A refused change by an operator who has completed setup is recorded with status `denied` and its reason.
+- The singleton restriction, explicit audited grants, no self-grant, and Super-Admin-only grant administration are unchanged. For anyone but the Super Admin (D-189), no key becomes effective without a grant.
 - **Open grant workflows (owner input needed, not settled here):**
   - The grant and revoke interface for `kyc:decide`, `audit:view`, `audit:export`, `opportunity:cancel`, `organizer:clear_under_review`, `organizer:reset_self_cancel_count` and `payment:confirm`.
   - The `finance` day-one default of `payment:confirm`; the Admin plane has no `finance` role model and no payment surface yet.
-- A test checks that every approved code key is named in this section. This is supplementary consistency evidence, not the authorization source.
+- A test checks that every registered key is named in this section. This is supplementary consistency evidence, not the authorization source.
 
 ### `audit:view`
 
@@ -999,13 +1034,13 @@ Every identifier falls into exactly one category:
 - **Exact catalog key:** **`kyc:preliminary:review`**.
 - **Audit:** One identity `verification_decision_audit` row and one Admin audit row per action; denials audited.
 
-### Support scopes required by registration/authentication (exact keys OPEN — Decision D-124)
+### Support scopes required by registration/authentication (Decisions D-124, D-191)
 
 `user-registration-authentication.md` §12 requires **explicit** authorization boundaries distinct from mere queue access or a generic support role.
 
 **Decision D-124:** For **account email change** and **incomplete-registration deactivation**, retain **only** the capability boundaries already listed below. Exact Permission Catalog **keys** remain **OPEN** pending a separate Decision Log entry. Do **not** invent permission-key names and do **not** infer Phase 3 / implementation authorization from this subsection. Decisions D-118–D-123 are unchanged. This decision does not clear the documentation gate or authorize Phase 3 coding (D-092).
 
-Until exact keys are recorded, the following **capability boundaries** apply; draft technical names are **not** approved identifiers:
+**Decision D-191** settles the names, which are not registered yet: `kyc:decide` for non-Iranian identity, `kyc:foreign_mobile:decide`, `identity:account_email:replace` and `identity:registration:deactivate`. Their **capability boundaries**:
 
 - Review/approve **non-Iranian identity** (scoped; final decide remains compatible with `kyc:decide` unless a later decision splits scopes).
 - Review/approve **non-Iranian mobile** (independent of identity approval).
@@ -1062,23 +1097,163 @@ Possession of a general support role, ticket access, or document view does **not
 | `config:approve` | Approve or reject a configuration draft written by someone else |
 | `config:publish` | Publish approved drafts as a new configuration version |
 
-**Decision D-154:** the four keys are catalogued and independent; no key implies another. No role holds them by default, `super_admin` included; each operator needs an explicit, audited grant. **Decision D-153:** an operator who created or edited a draft cannot approve or reject it, whatever keys that operator holds, and an approval is void once the draft is edited.
+**Decision D-154:** the four keys are catalogued and independent; no key implies another. The Super Admin holds them without a grant (D-189); any other operator needs an explicit, audited grant (§12.1). **Decision D-153:** an operator who created or edited a draft cannot approve or reject it, whatever keys that operator holds, and an approval is void once the draft is edited. **Decision D-193** (approved, not implemented) lets the Super Admin write, approve and publish platform configuration alone and replaces the fixed rule for others by a workflow that only the Super Admin sets (§12.2).
 
-Because the singleton Super Admin cannot grant to itself, the first publication needs at least two other Admin operators: one holding `config:manage` and one holding `config:approve` (see `proposals/CFG-operational-configuration.md` §3).
+Until D-193 is released, nobody approves a draft that they wrote or edited, the Super Admin included. The first publication therefore still needs a second operator: the Super Admin and one other, who holds `config:manage` or `config:approve` (see `proposals/CFG-operational-configuration.md` §3).
 
-Still OPEN: the role mapping for these keys; whether the publisher must differ from the authors and approvers.
+Whether the publisher must differ from the authors and approvers is part of the workflow that the Super Admin sets (D-193).
 
 ### Marketplace catalog and document permissions (Decisions D-124, D-146, D-148, D-149, D-150)
 
-The capability boundaries below exist in `opportunity-service` as internal Admin commands. No Permission Catalog key is created for them here, no role holds them by default, and `super_admin` gains nothing implicitly. Each command is refused for every caller until the owner records its key in this section.
+The capability boundaries below exist in `opportunity-service` as internal Admin commands. Each command is refused for every caller who does not hold its key.
 
 | Internal command | Capability boundary | Permission Catalog key (D-149) |
 |---|---|---|
 | `catalog.read` | View the product catalog, templates, their versions and the catalog audit history | `catalog:view` |
 | `catalog.manage` | Create and edit categories, products, units, packaging types, delivery bases and draft templates | `catalog:manage` |
 | `catalog.publish_template` | Publish a draft specification template | `catalog:publish` |
-| `document.review` | List an opportunity's documents, open clean files, approve or reject organizer documents | `opportunity_document:review` |
+| `document.review` | List an opportunity's organizer documents, open the clean ones, approve or reject them; participant evidence is not found | `opportunity_document:review` |
 
-**Decision D-149:** the four keys above are catalogued and independent. No role holds them by default, `super_admin` included; each operator needs an explicit, audited grant, and the mapping to operational roles is not decided. **Decision D-150:** an operator who created or edited a draft template version cannot publish that version, even when holding both `catalog:manage` and `catalog:publish`.
+**Decision D-149:** the four keys above are catalogued and independent. The Super Admin holds them without a grant (D-189); any other operator needs an explicit, audited grant (§12.1). Roles are made in the Panel (D-190). **Decision D-150:** an operator who created or edited a draft template version cannot publish that version, even when holding both `catalog:manage` and `catalog:publish`. **Decision D-199** (approved, not implemented) lifts this for the Super Admin and makes it part of the workflow for others (§12.2).
 
-Still OPEN: the role mapping for these keys; whether Admin access to participant evidence is a capability separate from organizer-document review; the keys for opportunity review, approval and rejection, competition monitoring and offer invalidation, which stay refused for everyone. No configuration value can make them usable (TASK 14N removed the environment lookup that the isolated bench had used); they become usable only when their keys are recorded here.
+Settled by D-191 and D-192. The names are registered as awaiting or disabled and refused for everyone:
+
+- `opportunity:review`, `opportunity:approve` and `opportunity:reject`; approval and rejection also wait until an operator account is linked to a real person (D-018).
+- `competition:monitor`: read only, without participant identities or confidential data.
+- `offer:invalidate`: disabled for everyone, the Super Admin included, also after registration, until its rules are approved.
+- Participant evidence is separate from organizer-document review. No administrator has access; it would need a policy of its own.
+
+No configuration value can make them usable (TASK 14N removed the environment lookup that the isolated bench had used); they become usable only when the function is released.
+
+### Backup and recovery management (Decisions D-187, D-191; not registered)
+
+D-187 lets the Super Admin manage backup and recovery under safety controls. No key is registered yet, so the function is available to nobody. The names are `backup:view`, `backup:run`, `backup:plan_manage`, `backup:destination_manage` and `backup:restore`; the last two belong to the Super Admin only. `backup:view` shows state, history and sanitized failures and never a key, a password or an infrastructure setting (D-194). No permission lets anyone read a recovery key, change it from the Admin Panel or turn on an active restore there (`proposals/backup-restore-design.md` §6, §8).
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-185 — Centralized RBAC and dynamic Admin role management
+
+**Replaced in part:** D-189 and D-190 govern where item 3 differs.
+
+- **Decision:**
+  1. The Admin Panel uses centralized, dynamic role-based access control, built on the existing RBAC architecture, with one authoritative permission registry. Permissions correspond to supported operations and validated backend policies; no permission is invented for a prohibited operation.
+  2. Operators can create, edit and deactivate roles, assign and remove registered permissions, assign and revoke user roles, view effective permissions and view change history, without code change or redeployment.
+  3. Newly introduced permissions are never granted automatically. Super Admin exclusive authorities and restrictions, separation of duties, D-056 and D-165 stay. Nobody grants beyond their delegation scope or approves their own change. Authorization is enforced in frontend and backend and checked at sensitive execution boundaries; revoked permissions stay unusable through old sessions or tokens; authorization changes are audited tamper-resistantly. Dynamic roles weaken no fixed security or business constraint.
+  4. The approved definitions `invoice:view`, `payment_correction:view` and `competition_hold:view` are registered through the controlled implementation process, without grants. `invoice:export`, `payment_correction:export` and every other unapproved permission or role assignment go to the owner in one permission-to-role matrix covering the implemented and planned platform. This decision approves none of them.
+- **Amendment (2026-12-25, owner decisions "OD-010 Part 1" and "Part 2"):** completed by D-189 (inherent Super Admin authority) and D-190 (fully dynamic role management). Where they differ, D-189 and D-190 govern.
+
+#### D-186 — Super Admin authority and initial configuration publication
+
+**Replaced:** items 2 and 3 are no longer in force (D-193, D-199): the Super Admin needs no second person.
+
+- **Decision:**
+  1. The Super Admin has full administrative authority, and initial platform administration is possible through that account without creating further administrative users as a precondition. Super Admin exclusive authorities and the trading prohibition stay. For administrative permissions that are approved and registered, this supersedes "super_admin included" in D-149 item 3 and D-154 item 3 and the refusal of self-grant insofar as it keeps the Super Admin from using them. Unapproved permissions stay held by nobody, and nothing is granted automatically to other operators or roles (D-185).
+  2. Operational configuration is not published without independent approval. D-153 item 8 stays: an author or editor never approves their own change. No bypass, artificial account or second account of the same person is introduced.
+  3. Both directives cannot hold for a publication made by one person. Until the owner decides, publication needs the second real person, and configuration-dependent business operations stay disabled.
+  4. One inventory of the parameters needed for the first publication, with approved and proposed values kept apart, goes to the owner for review. No commercial, financial or operational default is invented. Approved values are not reopened.
+  5. A missing first publication does not block deployment of completed interfaces and services. Disabled functionality is not reported as operational.
+- **Amendment (2026-12-25, owner decision "OD-011: Super Admin Authority and Configurable Approval Workflows"):** the unconditional maker-checker requirement for platform configuration publication is replaced by D-193; the Super Admin needs no second person.
+
+#### D-197 — Administrative offboarding, record retention and Super Admin identity
+
+- **Decision:**
+  1. Offboarded administrative accounts are disabled, not deleted. Access, sessions and effective permissions are revoked at once, further administrative operations are refused, the approved cooling-off (configurable, 24 hours by default) and conflict-of-interest clearance apply, and offboarding is audited.
+  2. Account identifiers, role and permission assignments and revocations, administrative, financial, approval and publication actions, revocations, offboarding events and clearance decisions are preserved. Historical records grant nothing, keep their attribution when a role changes, and are readable only under role-based access and confidentiality rules.
+  3. No automatic deletion until a lawful retention and deletion policy is approved. Before official launch a retention proposal covers legal requirements, accountability, financial and audit obligations, disputes, personal data, deletion and anonymization and legal holds. No legal period is invented; this is not approval to keep records forever.
+  4. Before trading activation the Super Admin's natural-person identity is registered through a secure owner-assisted mechanism, so that D-056 and D-165 hold across all accounts and roles. No identity data appears in conversations, GitHub, CI artifacts or ordinary logs; only completion is reported. The restriction is not claimed verified before registration and independent acceptance.
+
+#### D-205 — Independent invoice issuance control
+
+- **Decision:**
+  1. The Admin Panel financial settings have an Invoice Issuance control (enabled/disabled, effective status, Persian and English labels, confirmation, history, audit), changeable without redeployment, independent of Maintenance Mode and other financial switches.
+  2. Only the Super Admin changes it, enforced in the backend, not assignable; authentication, MFA and reauthentication stay.
+  3. It is enforced on every invoice-generation path, including closing, scheduled, event-driven, retry, recovery and administrative ones, without races or duplicates; if the state cannot be determined, no invoice is issued.
+  4. Disabling deletes or voids nothing and removes no debt, contract, payment obligation, payment, settled volume or audit record; obligations awaiting an invoice are preserved and reconciled.
+  5. Re-enabling respects every other financial gate; pending obligations are processed only when activation and reconciliation prerequisites are met, under their original terms, without duplicates.
+  6. Creating, merging or deploying the control authorizes no real invoice issuance. No new fee, penalty or deadline is introduced.
+- **Technical determination TD-015 (MasterAgent, as delegated):** `competition-service`, the only issuer today, owns the state and history. Invoices are created in the allocation transaction, which reads the state under a row lock; when disabled or absent it records instead one pending obligation per allocation and liable side (amount basis, rate, tariff version, parties, time) in the same transaction and issues no invoice or invoice event. Reconciliation is an explicit, audited, idempotent Super Admin action after prerequisites, unique per allocation and side. Default is disabled. Permission: `financial:invoice_issuance`, Super Admin only (D-189).
+
+#### D-222 — Fraudulent or invalid identity evidence
+
+- **Decision:**
+  1. Authorized Admin Panel reviewers can revoke identity verification; reasons and supporting evidence are recorded.
+  2. New commercial activity is blocked immediately when invalid evidence is confirmed; affected users are told of the status change.
+  3. Accounts, identity records and history are preserved. Existing contracts, obligations and financial records are not automatically invalidated; affected cases go to legal review where necessary.
+  4. Replacement evidence and re-verification requests are allowed; eligibility returns only after authorized re-verification and clearance of applicable restrictions.
+  5. Reviewer decisions and status transitions are audited. Invalidated evidence is preserved confidentially under D-207 and the retention policies.
+- **Open:** the permission key for revocation (D-056 applies; a new authority is the owner's); what applies to activity already running, as under D-221.
+- **Clarification (not part of the owner's text; from the independent review):** the notice names the new status and the way to re-verify, not the evidence or internal reasons.
+- **Amendment (2026-12-26, OD-038):** effects on activity already running, the day boundary of expiry and foreign company representatives are decided by D-229; reminders by D-230.
+
+#### D-236 — Competition operating hours: confirmed requirements
+
+The full text is in `competition-rules.md` and the Decision Log; it applies to this document where it concerns it.
+
+#### D-238 — Organizer identity verification revocation
+
+- **Decision:**
+  1. Published opportunities are suspended immediately on revocation of the organizer's identity verification.
+  2. If the restriction remains at the scheduled start, the opportunity is cancelled without rescheduling. If authorized clearance occurs before the scheduled start, it proceeds under its original schedule.
+  3. Active competitions are frozen immediately: no new offers, amendments, automatic bidding, winner selection or allocation finalization.
+  4. Existing offers, rankings, quantities, prices and historical records are preserved.
+  5. Final disposition requires authorized administrative review. A frozen competition is never resumed automatically.
+  6. Offer prices, quantities, scores and rankings are not modified at discretion.
+  7. Existing valid contracts are preserved without automatic cancellation.
+  8. Participants are not penalized for disruption caused by the organizer's identity restriction.
+  9. Affected users are notified; all actions and reasons are recorded in the Audit Log.
+- **Scope:** identity verification revocation, not ordinary passport expiry.
+- **Open:** nothing further on review and resumption (decided by D-243). No rule is to be assumed.
+- **Amendment (2026-12-26, OD-047 Part 1):** unsigned contracts of a restricted organizer are decided by D-240; the other open points here stay.
+- **Amendment (2026-12-26, OD-047 Part 2):** the publication quota and organizer consequences of a cancellation are decided by D-241.
+- **Amendment (2026-12-26, OD-047 Part 3):** deadlines during the freeze are decided by D-242; the competition end is not extended.
+- **Amendment (2026-12-26, OD-047 Part 4):** resumption and final disposition of a frozen competition are decided by D-243.
+
+#### D-239 — Identity verification states: Verified, Expired, Revoked
+
+- **Decision:**
+  1. **Verified:** valid identity verification.
+  2. **Expired:** the verification becomes invalid automatically upon passport expiry. Validity is restored only after authorized verification of the renewed passport.
+  3. **Revoked:** the verification is invalidated by an authorized administrative decision based on documented invalid evidence, identity fraud or erroneous verification. Validity is restored only after authorized review and re-verification.
+  4. Expired and Revoked are both invalid verification, with distinct triggers, recovery procedures and commercial consequences.
+  5. The approved expiry and revocation rules of D-221, D-222, D-229, D-237 and D-238 are preserved. Ordinary passport expiry is not treated as fraud and does not apply revocation consequences.
+- **Open:** how a verification that is both revoked and past its passport expiry is restored and shown; no rule is to be assumed.
+- **Technical determination TD-026 (MasterAgent):** the state of the verification (Verified, Expired, Revoked) and its cause are kept apart from the state of a new evidence request (`submitted`, `under_review`) until a renewal or re-verification is approved, so that the cause and its consequences are not lost. Verified corresponds to `approved`; Revoked is distinct from `rejected`. A notice for erroneous verification does not suggest fraud.
+
+#### D-243 — Resumption and disposition of a frozen competition
+
+- **Decision:**
+  1. A frozen competition resumes only after valid identity clearance and explicit authorized approval, before its original end time.
+  2. It is never resumed or extended automatically.
+  3. If the original end time has passed, the frozen competition is cancelled without selecting winners.
+  4. Results are not finalized using offers preserved at the freeze.
+  5. Offer prices, quantities and rankings are never changed at discretion.
+  6. Affected participants are not penalized.
+  7. Organizer consequences and quota restoration follow D-241.
+  8. Existing valid contracts are preserved, affected users are notified and all actions are audited.
+- **Open:** none; the permission is decided by D-255, the deadlines by D-254 and item 4 by D-256.
+
+#### D-255 — Competition resumption permission
+
+- **Decision:**
+  1. The existing opportunity approval permission is reused for competition resumption; Super Admin authority is preserved.
+  2. Valid identity clearance is required, and resumption is permitted only before the original competition end time.
+  3. Existing approval-count and conflict-of-interest rules are enforced.
+  4. Approver, decision, reason and timestamp are audited.
+  5. Identity clearance never resumes a competition automatically.
+  6. Resumption approval changes no offer price, quantity, ranking or the original end time.
+- **Technical determination TD-030 (MasterAgent):** automatic approval does not apply to a resumption; where more than one approval is configured all are complete before the original end, otherwise D-243 item 3 applies.
+
+#### D-258 — Winner release approval permission
+
+- **Decision:**
+  1. The existing opportunity approval permission is reused to approve or reject release requests; Super Admin authority is preserved.
+  2. Every decision has a documented reason.
+  3. Existing conflict-of-interest and approval-count rules apply.
+  4. Upon approval the winner is released without penalty.
+  5. Winner and organizer are notified of the outcome.
+  6. This permission cancels no valid signed contract.
+  7. All administrative actions are audited.
+
+- **Technical determination TD-031 (MasterAgent):** approval uses the opportunity approval permission and refusal its rejection counterpart; never automatic; nobody decides a case in which their own organization is the organizer or the winner.

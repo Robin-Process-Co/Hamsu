@@ -28,6 +28,16 @@
     "personal": "Personal account",
     "organization": "Organization account"
   },
+  "sessionHold": {
+    "endedTitle": "Your session has ended",
+    "endedBody": "What you typed stays only while this page is open. Sign in with the same account in a new tab, then return here. Nothing is sent automatically.",
+    "signIn": "Sign in in a new tab",
+    "resume": "I have signed in, continue",
+    "notReady": "The sign-in or the current state is not confirmed yet. Try again after signing in.",
+    "reviewTitle": "You are signed in again",
+    "reviewBody": "This page now shows the current state. Check what you typed and, if you still want to, send the request yourself.",
+    "confirm": "I have checked it"
+  },
   "shell": {
     "navLabel": "Main menu",
     "openNav": "Open menu",

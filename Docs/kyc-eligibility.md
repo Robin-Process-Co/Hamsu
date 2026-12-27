@@ -1,5 +1,9 @@
 # KYC and Eligibility (MVP)
 
+Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
+
+Decision D-239 (approved, not yet implemented): identity verification is Verified, Expired (automatic at passport expiry) or Revoked (authorized decision for invalid evidence, fraud or erroneous verification); the two invalid states keep distinct recovery and consequences.
+
 ## Source and policy
 
 - **Source:** `Final v4.9.docx`
@@ -40,7 +44,9 @@ A legal entity has a company account and follows the company identity-verificati
 - The representative’s authority must be verified before the company can submit an offer.
 - A company account and its authorized representative are treated as one verified actor for the applicable transaction.
 
-**Decision D-114 / D-115 — Durable mapping:** `PG-identity` uses `user_account`, `organization`, `organization_membership`, and `representative_authority` (one active verified representative in v1). Natural-person opaque party id is **`user_account_id`**; legal-entity party id is **`organization_id`**. Authoritative schema: `data-models.md`.
+**Decision D-114 / D-115 — Durable mapping:** `PG-identity` uses `user_account`, `organization`, `organization_membership`, and `representative_authority` (one active verified representative in v1). The party id of a person or a legal entity is the generated `trading_party_id` (D-172). Authoritative schema: `data-models.md`.
+
+**Decision D-172 — Canonical trading party:** one verified person or legal entity of any nationality is one party. It exists only after the case that proves its official identifier is approved, and stays the same when accounts, documents, representatives or roles change. Holding an identifier grants no membership and no eligibility. Contract: `proposals/trading-party-identity.md`.
 
 ### Actor
 
@@ -59,7 +65,7 @@ Each account is one `actor` in a transaction.
 - Document access is restricted to users and administrative roles authorized by RBAC.
 - The admin panel manages verification status. **Final** approve/reject of submitted verification/eligibility cases requires Decision D-076 permission `kyc:decide` (day-one default: `super_admin`; others need explicit grant). Decision **D-141** places that permission check in the Admin backend. Identity applies the case decision after authenticating the Admin backend client `hamsu-admin-kyc-command`. Identity does not resolve Admin RBAC. Support review of non-Iranian identity/mobile requires **explicit** scoped permissions reconciled in `rbac.md`—queue access alone is insufficient.
 - Every approval, rejection, status change, and administrative decision is recorded in the Audit Log.
-- The platform must not activate offer-submission rights when a required verification check is incomplete, expired, rejected, or under review.
+- The platform must not activate offer-submission rights when a required verification check is incomplete, expired, revoked (D-239), rejected, or under review.
 - Granular checks (ownership match, SMS access, visual KYC, KYB, authority) must remain distinguishable in the data model (`data-models.md` `verification_check`).
 
 ## 3. Verification configuration
@@ -87,6 +93,8 @@ The following values are configured in the admin panel. They are not hard-coded 
 
 ### Verification statuses
 
+Decision D-239 (approved, not yet implemented): Verified corresponds to `approved`; Revoked is a new status distinct from `rejected` (a request that was never valid); the other statuses stay. TD-026: the state of the verification and the state of a new request are kept apart until a renewal is approved.
+
 The system must support, at minimum, the following operational states:
 
 - `not_started`
@@ -95,6 +103,7 @@ The system must support, at minimum, the following operational states:
 - `approved`
 - `rejected`
 - `expired`
+- `revoked` (D-239, approved, not yet implemented)
 
 The exact provider-specific statuses may be mapped to these platform statuses through configuration.
 
@@ -102,7 +111,7 @@ Rules:
 
 - `approved` is required for identity verification.
 - Legal entities also require approved authority verification for the authorized representative.
-- `rejected`, `expired`, or `under_review` status does not permit offer submission.
+- `rejected`, `expired`, `revoked` (D-239, not yet implemented), or `under_review` status does not permit offer submission.
 - Status changes must record the actor, timestamp, reason where applicable, and source of the decision.
 
 ### Verification SLA
@@ -165,11 +174,11 @@ A foreign user may submit an offer only after all of the following are complete:
 
 - Foreign users are not excluded from the MVP.
 - Foreign (non-Iranian) individuals follow the registration and support-review path in `user-registration-authentication.md` §§2.3 and 9 (journeys RA2 / RA11).
-- Email registration with limited dashboard after email verification + password is allowed; identity/passport and mobile are reviewed by authorized support as **separate** decisions.
-- No general recorded-video, video-call, or Iranian-mobile-number requirement is approved for all non-Iranian applicants.
+- Email registration with limited dashboard after email verification + password is allowed; identity/passport and mobile are reviewed by authorized support as **separate** decisions. Replaced by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP.
+- No general recorded-video or video-call requirement is approved for non-Iranian applicants. During the MVP they use an Iranian mobile number with mandatory SMS verification, and their identity is reviewed manually (D-209, D-210). The mobile step is not built yet.
 - Iranian national-ID/mobile matching is not a general requirement for non-Iranian applicants.
-- Manual mobile verification ≠ SMS delivery support ≠ usable recovery mobile; SMS authentication must not be activated for unsupported destinations.
-- Passport uniqueness uses `country_of_issuance` + `passport_number`; renewal preserves stable `user_account_id` after continuity review.
+- Manual mobile verification ≠ SMS delivery support ≠ usable recovery mobile; SMS authentication must not be activated for unsupported destinations. Replaced by D-210: an Iranian mobile number with SMS verification is mandatory in the MVP.
+- Passport uniqueness uses `country_of_issuance` (two-letter code) + `passport_number`; renewal preserves stable `user_account_id` and trading party after continuity review (D-172).
 - The admin panel manages the foreign-document workflow.
 - The workflow must identify the current review status and the next required action.
 - Foreign users remain view-only for trading until the full verification path is approved.
@@ -183,7 +192,7 @@ A foreign user may submit an offer only after all of the following are complete:
 - The request must include the documents configured for the company and the proposed representative.
 - The existing representative remains the active representative until the replacement is approved.
 - The proposed representative cannot submit offers on behalf of the company before authority verification is approved.
-- During a representative change, the admin panel may restrict offer submission when the existing representative no longer has valid authority or when required documents are missing.
+- During a representative change, the admin panel may restrict offer submission when the existing representative no longer has valid authority or when required documents are missing. Amended by D-201 item 5 and TD-012: on known loss of authority the representative is deactivated at once.
 - Approval or rejection of a representative change is performed by a holder of `kyc:decide` under Decision D-076 / RBAC.
 - The decision, reason, documents, previous representative, proposed representative, and effective time are recorded in the Audit Log.
 - The source does not define a separate automatic approval path for representative changes. No automatic approval is enabled by default.
@@ -194,7 +203,7 @@ A foreign user may submit an offer only after all of the following are complete:
 
 **In scope for MVP:**
 
-- **Unpaid-debt restriction (Decision D-017):** An account with unpaid / outstanding platform-fee debt is blocked from participating in opportunities (and from acting as an organizer) until the debt is fully settled.
+- **Unpaid-debt restriction (Decision D-017):** An account with unpaid / outstanding platform-fee debt is blocked from participating in opportunities (and from acting as an organizer) until the debt is fully settled. (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
 - **Organizer `Under Review` (Decisions D-024 / D-049 / D-079):** After **3** post-publication self-cancellations by default (`X`, Admin-overridable), the organizer’s account is automatically moved to `Under Review` until cleared via `organizer:clear_under_review`.
 - **Cancellation penalty record (Decision D-050):** Record a **−1** point penalty in the audit/event ledger for each post-publication organizer cancellation. This is a **record only**; it does **not** activate a behavioral score-based restriction engine. That point is not the unpublished Negative score column in [access-policy-management.md](access-policy-management.md). Proposed ceilings named Reputation Restricted and administrative restriction are in that file §10.4. They add no column, permission key, threshold, or default cell.
 - **Manual admin action:** Authorized admins may manually manage or restrict accounts when needed, subject to permissions and controls already defined in `rbac.md` / `admin-panel.md`.
@@ -214,7 +223,7 @@ An active MVP restriction (debt bar, `Under Review`, or manual admin restriction
 - A financial-strength-based capacity limit is not required in MVP.
 - No credit score, financial threshold, or capacity limit may be introduced unless it is added through an approved product decision and configuration.
 - Finance-related document or receipt review does not replace identity or authority verification.
-- **Outstanding platform-fee debt (Decisions D-006 / D-017 / `fees-invoices-payment.md` Section 10):** An actor with outstanding platform-fee debt is barred from participating in any new opportunity and from acting as an organizer until the debt is fully settled under the financial owner. Absence of outstanding debt is required for both participant and organizer eligibility. It is not a guard for whole-opportunity transition to `Closed, allocated` or for identity disclosure (disclosure uses signatures + debt posting, not final collection—Decision D-017).
+- **Outstanding platform-fee debt (Decisions D-006 / D-017 / `fees-invoices-payment.md` Section 10):** An actor with outstanding platform-fee debt is barred from participating in any new opportunity and from acting as an organizer until the debt is fully settled under the financial owner. Absence of outstanding debt is required for both participant and organizer eligibility. It is not a guard for whole-opportunity transition to `Closed, allocated` or for identity disclosure (disclosure uses signatures + debt posting, not final collection—Decision D-017). (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
 - **Organizer `Under Review` (Decisions D-024 / D-049 / D-079):** When an organizer’s cumulative direct post-publication self-cancellations reach threshold **`X`** (**documented default `X = 3`**, Admin-overridable), the organizer account automatically enters `Under Review`. While `Under Review`, the organizer is blocked from creating or publishing new opportunities until cleared by a holder of `organizer:clear_under_review` (day-one default: `super_admin`; grantable; mandatory justification + audit; counter not auto-reset). Draft cancellations do not count toward `X`.
 - **Organizer self-cancel penalty score (Decision D-050):** Each post-publication organizer self-cancel records a documented default of **−1 point** in the user’s penalty/audit ledger (Admin-overridable). Under Decision D-053 this is ledger/record-only in MVP and does not activate score-band restriction automation.
 
@@ -230,7 +239,7 @@ An active MVP restriction (debt bar, `Under Review`, or manual admin restriction
   - Completed authority verification where applicable
   - Completed foreign-user review where applicable
   - No active eligibility restriction
-  - No outstanding platform-fee debt under `fees-invoices-payment.md` Section 10 (Decision D-017)
+  - No outstanding platform-fee debt under `fees-invoices-payment.md` Section 10 (Decision D-017) (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
   - Acceptance of the opportunity rules
   - Compliance with the opportunity-specific conditions
 - Opportunity creation / organizer actions require no outstanding platform-fee debt under the same rule (Decision D-017).
@@ -316,3 +325,141 @@ The previous open items are handled as follows:
 - **Representative changes:** Implemented as an auditable review workflow. The new representative cannot act until authority verification is approved.
 
 These configuration points are implementation gates, not unresolved behavior. The values must be supplied through the admin panel before the related capability is activated.
+
+## 14. Provider operations, open points and acceptance
+
+State of 2026-12-25. It records facts and approves nothing.
+
+### 14.1 Four separate facts
+
+| Fact | Owner | Never implies |
+|---|---|---|
+| Provider result | identity-service, one `verification_check` per call | A decision |
+| Final decision | A human with `kyc:decide`, through the D-141 command | Marketplace participation |
+| Account access policy | D-138, not activated | — |
+| Marketplace participation eligibility | Its own approved rule | — |
+
+The code keeps these apart: a provider result moves a case to `under_review` or leaves it open, and never approves, rejects or activates anything. The verification status reports participation as blocked in every case, also after an approval (D-138).
+
+### 14.2 Operations
+
+"Built" means adapter, parser and tests with a simulated provider. **No live provider result is recorded for any operation.** Which operations the provider contract covers, and the open requests to the provider, are kept in the owner's records and not here.
+
+| Operation | Scope | Step | Built | Note |
+|---|---|---|---|---|
+| Mobile ownership (Shahkar) | `facility:shahkar:get` | Individual 1, required | Yes | Whether it can match numbers of foreign persons is to be verified (D-210) |
+| SMS code (Finnotext OTP) | `facility:finnotext-otp:post` | Individual 2, required | Yes | The default SMS provider is Magfa (D-139 amendment); the code still sends through Finnotext |
+| Live video against national card | `kyc:compare-live-video-with-national-card-image:post` | Individual 3, required | Yes | Reachable only after steps 1 and 2 |
+| Company information | `kyb:company-info:get` | Company, required | Yes | — |
+| Board members | `kyb:board-members:get` | Company, required | Yes | — |
+| Authorized signatories | `kyb:authorized-signatories:get` | Company, required | Yes | — |
+| Membership match | `kyb:match-legal-id-with-members:get` | None | Yes, locked | The meaning of `legalId` is unconfirmed |
+| Identification inquiry | `kyc:identification-inquiry:get` | None | Yes | No approved step uses it |
+| Death status | `kyc:death-status-inquiry:get` | None | Yes | No approved step uses it |
+| Foreign national inquiry | `kyc:foreigner-id-inquiry:get` | None | Yes | Optional, when the applicant gives the code (D-220); supporting evidence for the reviewer; not built into the journey yet |
+| Shahkar by SMS | `kyc:sms-shahkar-send:get` | None | Locked | No approved step uses it |
+| Chapar messaging | `messaging:chapar:post` | None | Locked | No approved step uses it |
+| National card OCR | `kyc:ocr-verification:post` | None | Yes | Optional candidate (D-139) |
+
+Foreign individuals and companies are part of the MVP (D-209, D-210). The passport and document path is always open to them; an inquiry neither approves nor rejects (D-220). Their manual review is approved and not built: until it is released, identity-service refuses reviewer actions on their cases (D-144). They use an Iranian mobile number with mandatory SMS verification.
+
+### 14.3 What both journeys still need
+
+1. A provider contract that covers every required operation of §14.2.
+2. A server from which the Iranian providers can be reached (`implementation-readiness.md` §6.5).
+3. Verified provider access and the acceptance of §14.4.
+
+A company submission requires all three company services at once. Splitting it, so that company information and board members run while signatories wait, would change D-140 and needs an owner decision.
+
+### 14.4 Acceptance
+
+Each line needs a real provider answer and explicit live-test authorization. A simulated answer never counts. Owner identity data is used only if the owner enters it.
+
+| # | Evidence |
+|---|---|
+| K1 | A token request succeeds for each required scope |
+| K2 | Individual: matched ownership, received code, stored video result, case `under_review` |
+| K3 | Individual: a mismatch and a provider outage are told apart; neither rejects the applicant |
+| K4 | Company: three checks stored on three cases, each reviewed on its own |
+| K5 | An operator with `kyc:decide` approves and rejects; one without it is refused |
+| K6 | After approval, marketplace participation is unchanged |
+| K7 | Logs and audit hold no identity number, code, video or credential |
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-201 — One representative with signing authority per company in the MVP
+
+- **Decision:**
+  1. For each company the MVP recognizes one verified representative with verified legal signing authority. Company, person, signing authority and their link to the canonical company identity are verified; association, membership or a CEO relationship alone establishes no signing authority. Without verified authority there is no binding acceptance and no applicable commercial activity.
+  2. That representative accepts undertakings for the company with a dedicated SMS code to their own verified mobile number. The acceptance is bound to company, representative, authority, undertaking version, activity, transaction, code verification and time, and is distinct from personal acceptance (D-198).
+  3. Deferred until after the MVP: organization charts, internal hierarchies, departments, several internal operator levels, employee role management, delegated signing authority, internal maker-checker or multi-level approval, internal permission matrices. No service or infrastructure is built for them.
+  4. Admin Panel governance (Super Admin, dynamic roles, permission registry, approval workflows, administrative RBAC and audit) is unaffected.
+  5. A representative whose authority expired or was revoked accepts nothing further; history and past evidence are preserved. This activates no trading.
+- **Technical determination TD-012 (MasterAgent, as delegated):** replacement follows `kyc-eligibility.md` §6: request with documents, decision by a `kyc:decide` holder, the current representative stays active until approval, then one atomic switch (previous superseded). A representative known to have lost authority is deactivated at once, and the company has no accepting person until the approval. Unfinished acceptance transactions of the previous representative are void. Accepted undertakings remain the company's; the legal review of final wording confirms this.
+
+#### D-207 — Document preservation and confidentiality for the MVP
+
+- **Decision:**
+  1. Winners' documents are preserved with the competition records; unsuccessful participants' documents are preserved confidentially.
+  2. Organizer access stays within approved disclosure; no access for other participants; administrative access only by approved permissions; winning or retention discloses nothing (D-148 unchanged).
+  3. No new automatic deletion; previously approved category periods are preserved; nothing is deleted under a dispute, preservation duty or legal hold; no production document or backup is deleted on this approval.
+  4. Private storage, backend authorization on every retrieval, and audit of confidential document operations.
+  5. Indefinite temporary preservation is not a final legal policy; a comprehensive policy is prepared before production activation; unrelated delivery is not blocked.
+
+#### D-221 — Passport expiration policy
+
+- **Decision:**
+  1. Passport expiry dates are recorded in foreign users' identity records.
+  2. Advance expiry notifications are sent through the existing notification system; schedules are configurable in the Admin Panel.
+  3. No new commercial activity after expiry. Existing contracts, obligations, account access and history are preserved.
+  4. A user submits renewed passport details and images; restrictions lift only after successful verification and authorized approval.
+  5. Previous and renewed passport records are kept; the canonical identity ID does not change.
+- **Open:** the notification schedule, channels and languages (no default is approved); the day boundary of expiry and whether it applies to the representative of a foreign company; what applies to activity already running (valid offers, automatic bidding, published opportunities, reserve places, allocations awaiting confirmation or signature), which must not be inferred (state-machines.md §12.3).
+- **Amendment (2026-12-26, OD-038):** effects on activity already running, the day boundary of expiry and foreign company representatives are decided by D-229; reminders by D-230.
+
+#### D-222 — Fraudulent or invalid identity evidence
+
+- **Decision:**
+  1. Authorized Admin Panel reviewers can revoke identity verification; reasons and supporting evidence are recorded.
+  2. New commercial activity is blocked immediately when invalid evidence is confirmed; affected users are told of the status change.
+  3. Accounts, identity records and history are preserved. Existing contracts, obligations and financial records are not automatically invalidated; affected cases go to legal review where necessary.
+  4. Replacement evidence and re-verification requests are allowed; eligibility returns only after authorized re-verification and clearance of applicable restrictions.
+  5. Reviewer decisions and status transitions are audited. Invalidated evidence is preserved confidentially under D-207 and the retention policies.
+- **Open:** the permission key for revocation (D-056 applies; a new authority is the owner's); what applies to activity already running, as under D-221.
+- **Clarification (not part of the owner's text; from the independent review):** the notice names the new status and the way to re-verify, not the evidence or internal reasons.
+- **Amendment (2026-12-26, OD-038):** effects on activity already running, the day boundary of expiry and foreign company representatives are decided by D-229; reminders by D-230.
+
+#### D-223 — Canonical identity and account reactivation
+
+- **Decision:**
+  1. One immutable canonical identity per natural or legal person; repeated registration creates no duplicate.
+  2. A change of mobile number or passport, or a document renewal, does not change the canonical identity ID.
+  3. An existing account is recovered through secure identity matching and re-verification, after review of why it was closed or deactivated.
+  4. Restrictions, debts, obligations and suspensions remain; registering again does not bypass them. Reactivation needs successful verification and clearance of applicable restrictions.
+  5. Commercial, financial, contractual and identity history is preserved; recovery and reactivation are audited.
+  6. Iranian and foreign users are treated alike through the shared identity architecture.
+- **Clarification (not part of the owner's text; existing account-existence rule, `design-system.md`):** a repeated registration does not reveal to the applicant that an account exists.
+
+#### D-272 — Identity verification acceptance with real identities
+
+- **Decision:**
+  1. Real identity verification acceptance testing is authorized with the owner's own identity, consenting colleagues' identities, and the owner's company with its authorized representatives.
+  2. It takes place in the Iranian Test/Stage environment (D-271), in authorized acceptance sessions.
+  3. Each participant enters their own identity information, passwords and verification codes directly in the application.
+  4. Identity documents, national identifiers, biometric data and verification codes are not exposed in agent chats, GitHub, logs or acceptance reports.
+  5. Automated tests use synthetic data.
+  6. Provider readiness, implementation gaps and acceptance results are tracked separately.
+- **Open:** what happens to participants' real data after acceptance (D-197 item 3, D-207 item 3), and who decides the owner's own case.
+- **Reference:** item 3 applies the owner-data rule of `kyc-eligibility.md` 14.4 to every participant.
+
+#### D-273 — Organizer eligibility during a fee deadline pause
+
+- **Decision:**
+  1. D-268 extends to both eligibility restrictions of D-017. While a winner fee payment deadline is paused because of the organizer’s identity restriction, the debtor may take part in new opportunities.
+  2. The debtor may also create and publish opportunities as an organizer, subject to all other approved eligibility and approval requirements.
+  3. Only the restrictions arising from the affected unpaid fee are suspended.
+  4. The financial obligation and the exact remaining payment time are preserved.
+  5. Unrelated debts and restrictions are preserved.
+  6. The applicable eligibility rules are restored when the payment deadline resumes.

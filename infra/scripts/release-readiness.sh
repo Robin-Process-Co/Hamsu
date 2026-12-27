@@ -35,7 +35,7 @@ set -euo pipefail
 shopt -s inherit_errexit # a failed read inside $(...) must not become an empty answer
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
-COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml}"
+COMPOSE="${COMPOSE:-$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")}"
 PROJECT="${PROJECT:-hamsu-dev}"
 DOCKER="${DOCKER:-docker}"
 MAIN_PG="${MAIN_PG:-$COMPOSE exec -T postgres psql -U hamsu}"
@@ -107,6 +107,31 @@ look() {
 }
 configuration_off() { $COMPOSE config --format json 2>/dev/null </dev/null | python3 "$(dirname "$0")/../security/check-financial-switches.py"; }
 
+# A call that hangs counts as a failed read.
+sql() { timeout 60 $MAIN_PG -d "$1" -v ON_ERROR_STOP=1 -qAt -c 'SET default_transaction_read_only = on' -c "$2" </dev/null 2>/dev/null || fail "database $1 cannot be read"; }
+# Arguments: database, table, condition. "no_table" is not zero rows.
+rows() {
+  local present; present=$(sql "$1" "SELECT to_regclass('public.$2') IS NOT NULL") || return 1
+  if [[ "$present" == t ]]; then sql "$1" "SELECT count(*) FROM $2 WHERE $3"; else echo no_table; fi
+}
+# Listing takes no message from a queue. "payment" counts bindings that would route a payment event.
+read_broker() {
+  queues=$(timeout 60 $RABBIT -q list_queues --no-table-headers name messages </dev/null 2>/dev/null) &&
+    bindings=$(timeout 60 $RABBIT -q list_bindings --no-table-headers source_name destination_name routing_key </dev/null 2>/dev/null)
+}
+payment_routes() { echo "payment_queues=$(grep -c 'payment' <<<"$queues" || true) payment_bindings=$(awk -F'\t' '$1 != "" && $3 ~ /^(payment\.|#|\*)/' <<<"$bindings" | wc -l)"; }
+# What the new release left. For the reader only: the release is complete whatever it says.
+after_counts() {
+  local waiting unsent invoices
+  if waiting=$(rows opportunity outbox_message "published_at IS NULL" 2>/dev/null) &&
+    unsent=$(rows competition outbox_message "published_at IS NULL" 2>/dev/null) &&
+    invoices=$(rows competition invoice true 2>/dev/null) && read_broker; then
+    echo "readiness: after_counts opportunity_unsent_events=$waiting competition_unsent_events=$unsent invoices=$invoices $(payment_routes)"
+  else
+    echo "readiness: after_counts=unreadable"
+  fi
+}
+
 case "${1:-}" in
   "") ;;
   --hold) hold release_in_progress; echo "readiness: hold=on"; exit 0 ;;
@@ -123,6 +148,7 @@ case "${1:-}" in
     if [[ "$ok" == 0 ]]; then hold release_not_verified "${!SWITCHED_ON[@]}"; fail "the release is not running as intended with every financial capability off"; fi
     if [[ "$1" == --after ]]; then rm -f "$MARK"; fi
     echo "readiness: ${1#--}=PASS services=${#SERVICES[@]} revision=$2"
+    if [[ "$1" == --after ]]; then after_counts; fi
     exit 0 ;;
   *) fail "unknown option $1" ;;
 esac
@@ -143,11 +169,16 @@ release_state=$state
 echo "readiness: release_state=$release_state"
 configuration_off || refused="${refused:+$refused; }the configuration does not keep every financial capability off"
 
-sql() { $MAIN_PG -d "$1" -v ON_ERROR_STOP=1 -qAt -c 'SET default_transaction_read_only = on' -c "$2" </dev/null 2>/dev/null || fail "database $1 cannot be read"; }
-# Arguments: database, table, condition. "no_table" is not zero rows.
-rows() {
-  local present; present=$(sql "$1" "SELECT to_regclass('public.$2') IS NOT NULL")
-  if [[ "$present" == t ]]; then sql "$1" "SELECT count(*) FROM $2 WHERE $3"; else echo no_table; fi
+# Which events wait in an outbox. "attempts" stays 0 while the broker refuses the login. No payload.
+# A synchronization alert may go out unheard. Any other event may not: while no consumer runs, the broker
+# confirms and drops what no queue receives. An unfinished release was checked when it began and may be completed.
+unsent_types() {
+  local type count attempts waiting
+  waiting=$(sql "$1" "SELECT concat_ws(' ', event_type, count(*), max(attempt_count)) FROM outbox_message WHERE published_at IS NULL GROUP BY event_type ORDER BY event_type")
+  while read -r type count attempts; do
+    if [[ -n "$type" ]]; then echo "readiness: unsent database=$1 event=$type count=$count attempts=$attempts"; fi
+    if [[ -n "$type" && "$type" != config.sync_* && "$release_state" == consistent ]]; then refused="${refused:+$refused; }$1 holds unsent events of type $type, and no consumer would receive them"; fi
+  done <<<"$waiting"
 }
 declare -A exists
 for database in opportunity competition config contract; do
@@ -166,9 +197,11 @@ for database in opportunity competition config contract; do
 done
 if [[ "${exists[opportunity]}" == 1 ]]; then
   published=$(rows opportunity opportunity "published_at IS NOT NULL")
+  opportunities=$(rows opportunity opportunity true)
   settings=$(rows opportunity config_local_read_model true)
   unsent=$(rows opportunity outbox_message "published_at IS NULL")
-  echo "readiness: rows published_opportunities=$published opportunity_settings=$settings opportunity_unsent_events=$unsent"
+  echo "readiness: rows opportunities=$opportunities published_opportunities=$published opportunity_settings=$settings opportunity_unsent_events=$unsent"
+  if [[ "$unsent" != no_table ]]; then unsent_types opportunity; fi
 fi
 if [[ "${exists[competition]}" == 1 ]]; then
   competitions=$(rows competition competition_opportunity true)
@@ -176,6 +209,7 @@ if [[ "${exists[competition]}" == 1 ]]; then
   settings=$(rows competition config_local_read_model true)
   unsent=$(rows competition outbox_message "published_at IS NULL")
   echo "readiness: rows competitions=$competitions invoices=$invoices competition_settings=$settings competition_unsent_events=$unsent"
+  if [[ "$unsent" != no_table ]]; then unsent_types competition; fi
   # A release stops competition-service, and no rule extends a deadline for that (D-025). A held service
   # is not running any competition, so an unfinished release may always be completed.
   open=$(rows competition competition_opportunity "phase = 'open'")
@@ -186,12 +220,12 @@ if [[ "${exists[competition]}" == 1 ]]; then
   fi
 fi
 
-# Listing takes no message from a queue. "payment" counts bindings that would route a payment event.
-queues=$($RABBIT -q list_queues --no-table-headers name messages </dev/null 2>/dev/null) || fail "the broker cannot be read"
-bindings=$($RABBIT -q list_bindings --no-table-headers source_name destination_name routing_key </dev/null 2>/dev/null) || fail "the broker cannot be read"
+read_broker || fail "the broker cannot be read"
 while read -r name messages; do
   if [[ -n "$name" ]]; then echo "readiness: queue=$name messages=$messages"; fi
 done <<<"$queues"
-echo "readiness: payment_queues=$(grep -c 'payment' <<<"$queues" || true) payment_bindings=$(awk -F'\t' '$1 != "" && $3 ~ /^(payment\.|#|\*)/' <<<"$bindings" | wc -l)"
+echo "readiness: $(payment_routes)"
+users=$($RABBIT -q list_users --no-table-headers </dev/null 2>/dev/null) || fail "the broker cannot be read"
+echo "readiness: broker_users=$(grep -c . <<<"$users" || true)"
 [[ -z "$refused" ]] || fail "$refused"
 echo "readiness: PASS"

@@ -19,7 +19,8 @@ function readReply(buffer: Buffer): { reply: Reply; rest: Buffer } | null {
   if (lineEnd < 0) return null;
   const line = buffer.subarray(1, lineEnd).toString("utf8");
   if (kind === "+" || kind === ":") return { reply: line, rest: buffer.subarray(lineEnd + 2) };
-  if (kind === "-") throw new Error("redis command rejected");
+  // A server that is starting or busy answers with an error too: that is an outage, not a refusal of the command.
+  if (kind === "-") throw new Error(/^(LOADING|BUSY|TRYAGAIN|CLUSTERDOWN|MASTERDOWN)\b/.test(line) ? "redis not ready" : "redis command rejected");
   if (kind === "$") {
     const length = Number(line);
     if (length < 0) return { reply: null, rest: buffer.subarray(lineEnd + 2) };

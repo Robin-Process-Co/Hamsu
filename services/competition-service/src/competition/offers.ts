@@ -250,6 +250,11 @@ export async function submitOffer(
     if (!(await lockCompetition(db, input.opportunityId))) throw notFound("Competition not found");
     const competition = await loadCompetition(db, input.opportunityId);
     if (!competition) throw notFound("Competition not found");
+    // Decision D-155: without bound fee conditions no allocation can ever be formed, so the
+    // competition takes no offers. Nothing is recorded against the participant.
+    if (!competition.feeConditions) {
+      throw conflict("FEE_CONDITIONS_NOT_BOUND", "This competition is restricted and does not accept offers");
+    }
 
     // competition-rules.md §2.5: an actor is never organizer and participant of one opportunity.
     if (actor.partyId === competition.organizerPartyId) {
@@ -285,7 +290,16 @@ export async function submitOffer(
     const previous = head?.current ?? null;
     let allOrNothing = previous?.allOrNothing ?? false;
     let minAcceptable = previous?.minAcceptableQuantity ?? null;
-    if (input.allOrNothing !== undefined || input.minAcceptableQuantity !== undefined) {
+    if (competition.params.fullOfferOnly) {
+      // D-245: the two participant controls are obsolete under this rule version. A request that still
+      // asks for a partial quantity is refused, not silently turned into a whole-quantity offer.
+      if (input.allOrNothing === false || (input.minAcceptableQuantity !== undefined && input.minAcceptableQuantity !== null)) {
+        return rejectWith("PARTIAL_ACCEPTANCE_NOT_ALLOWED");
+      }
+      if (input.allOrNothing !== undefined && typeof input.allOrNothing !== "boolean") return rejectWith("ACCEPTANCE_CONDITION_INVALID");
+      allOrNothing = true;
+      minAcceptable = null;
+    } else if (input.allOrNothing !== undefined || input.minAcceptableQuantity !== undefined) {
       if (input.allOrNothing !== undefined && typeof input.allOrNothing !== "boolean") {
         return rejectWith("ACCEPTANCE_CONDITION_INVALID");
       }

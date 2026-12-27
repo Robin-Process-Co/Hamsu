@@ -381,6 +381,16 @@
   overflow-wrap: break-word;
 }
 
+@media (pointer: coarse) {
+  .crumb a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--touch-min);
+    min-height: var(--touch-min);
+  }
+}
+
 .crumbSep {
   color: var(--text-secondary);
 }
@@ -616,4 +626,35 @@
     transition: none;
     animation: none;
   }
+}
+
+.main:focus {
+  outline: none;
+}
+
+.content[hidden] {
+  display: none;
+}
+
+.commandNotice {
+  display: grid;
+  gap: var(--space-3);
+  border-radius: var(--radius-control);
+}
+
+.commandNotice:focus {
+  outline: 2px solid var(--action-primary);
+  outline-offset: 4px;
+}
+
+.commandNoticeState {
+  margin: 0;
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.commandNoticeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
 }

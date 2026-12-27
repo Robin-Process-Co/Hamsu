@@ -350,6 +350,10 @@
   unicode-bidi: isolate;
 }
 
+.invoiceNumber {
+  white-space: nowrap;
+}
+
 @container mod (max-width: 760px) {
   .tableWrap {
     display: none;

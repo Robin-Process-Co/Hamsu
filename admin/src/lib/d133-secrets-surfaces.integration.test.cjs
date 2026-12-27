@@ -42,6 +42,7 @@ register({
 });
 
 const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
+const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
 const { sessionCookieName } = require("./admin-auth-service.ts");
 const reportHandler = require("../pages/api/communications/registration-email-delivery.ts").default;
 const { Pool } = require("pg");
@@ -67,10 +68,10 @@ function mockRes() {
 
 async function run() {
   await ensureAdminSchema();
-  await query(`DELETE FROM admin_panel_audit`);
-  await query(`DELETE FROM admin_permission_grant`);
-  await query(`DELETE FROM admin_auth_session`);
-  await query(`DELETE FROM admin_super_admin_singleton`);
+  await ownerQuery(`DELETE FROM admin_panel_audit`);
+  await ownerQuery(`DELETE FROM admin_permission_grant`);
+  await ownerQuery(`DELETE FROM admin_auth_session`);
+  await ownerQuery(`DELETE FROM admin_super_admin_singleton`);
 
   const saId = `sa-${randomUUID()}`;
   const saUser = `sa_${randomUUID().slice(0, 8)}`;

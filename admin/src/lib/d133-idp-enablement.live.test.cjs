@@ -61,6 +61,7 @@ async function masterToken() {
 
 async function run() {
   const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
+  const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
   const { loadSession, sessionCookieName } = require("./admin-auth-service.ts");
   const reportHandler = require("../pages/api/communications/registration-email-delivery.ts")
     .default;
@@ -173,7 +174,7 @@ async function run() {
     method: "DELETE",
     headers: { Authorization: `Bearer ${token}` },
   });
-  await query(`DELETE FROM admin_auth_session WHERE session_id=$1`, [sessionId]);
+  await ownerQuery(`DELETE FROM admin_auth_session WHERE session_id=$1`, [sessionId]);
   await getAdminPool().end();
   console.log("d133-idp-enablement.live.test.cjs: ok");
 }

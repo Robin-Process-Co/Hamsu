@@ -3,15 +3,17 @@ import {
   ALLOCATION_RESUME_JOB, confirmAllocation, declineAllocation, END_JOB, finalizeAllocation, RESERVATION_JOB,
   runAllocationResume, runCompetitionEnd, runReservationExpiry,
 } from "../../src/competition/closure";
+import { configureAutoBid, runAutoBidCheck } from "../../src/competition/autobid";
 import { onOpportunityCancelled } from "../../src/competition/events";
-import { submitOffer } from "../../src/competition/offers";
-import { listAllocations, listMyInvoices } from "../../src/competition/queries";
+import { AUTOBID_JOB, submitOffer } from "../../src/competition/offers";
+import { listMyInvoices } from "../../src/competition/invoice-reads";
+import { listAllocations } from "../../src/competition/queries";
 import { evaluateStaleness, stalenessOf, syncAgeSeconds, syncAlertPayload, type StalenessAlert } from "../../src/infra/config-sync";
-import { query } from "../../src/infra/db";
+import { query, withTransaction } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import type { Actor } from "../../src/infra/identity";
 import { test } from "../harness";
-import { actor, at, BOUND_VERSION_ID, count, DEFAULT_CONFIG, END, events, feeConditions, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
+import { actor, at, BOUND_VERSION_ID, count, DEFAULT_CONFIG, END, events, feeConditions, freshNumber, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
 const MID = START + 60_000;
 const HOUR = 3_600_000;
@@ -91,12 +93,14 @@ test("end of competition is applied once: a repeated end job changes nothing", a
   assert.equal(await count("invoice"), 2);
   assert.equal(await count("competition_closure_record"), 1);
   await assert.rejects(
-    query(
+    withTransaction(async (db) => db.query(
       `INSERT INTO invoice (invoice_id, allocation_id, liable_party_id, liable_side, opportunity_id, fee_basis_amount,
-                            fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at)
+                            fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at,
+                            number_year, number_seq)
        SELECT gen_random_uuid(), allocation_id, liable_party_id, liable_side, opportunity_id, 1, 1, 1, 'fixed',
-              gen_random_uuid(), 'issued', clock_timestamp(), clock_timestamp() FROM invoice LIMIT 1`,
-    ),
+              gen_random_uuid(), 'issued', issued_at, issued_at, $1, $2 FROM invoice LIMIT 1`,
+      await freshNumber(db),
+    )),
     /duplicate key/,
   );
 });
@@ -157,27 +161,86 @@ test("indivisible: the whole quantity goes to rank one; tender ranks the lowest 
   assert.deepEqual(rows.map((r) => [r.participant_party_id, r.accepted_quantity]), [[c.bidders[1].partyId, "100"]]);
 });
 
-test("bound Tiered tariff holds the allocation; Fixed is never substituted, even after configuration changes (D-155, D-159)", async () => {
+test("bound Tiered tariff without an approved ledger history holds the allocation; Fixed is never substituted (D-155, D-159, D-169)", async () => {
   const c = await competition({ fee_conditions: feeConditions({ tariffModel: "tiered", fixedPercent: null, tieredWindowDays: 30, tieredSchedule: [{ upTo: "1000", percent: "1.0" }, { upTo: null, percent: "0.5" }] }) }, [["1300", "60"]]);
   await end(c.opportunityId);
   assert.equal(await count("allocation"), 0);
   assert.equal(await count("invoice"), 0);
-  assert.deepEqual(await outcome(c.opportunityId).then((o) => [o.outcome, o.finalization_hold_reason]), ["allocating", "tiered_tariff_inputs_unavailable"]);
+  assert.deepEqual(await outcome(c.opportunityId).then((o) => [o.outcome, o.finalization_hold_reason]), ["allocating", "tiered_ledger_history_incomplete"]);
   assert.equal(await count("competition_closure_record"), 1); // results are preserved
 
   // A later Fixed configuration does not release an opportunity whose bound model is Tiered.
   await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "1.0" });
   await runAllocationResume(await lease(ALLOCATION_RESUME_JOB, c.opportunityId), "w1", at(END + 60_000));
   assert.equal(await count("allocation"), 0);
-  assert.equal((await outcome(c.opportunityId)).finalization_hold_reason, "tiered_tariff_inputs_unavailable");
+  assert.equal((await outcome(c.opportunityId)).finalization_hold_reason, "tiered_ledger_history_incomplete");
+});
+
+test("indivisible: automatic bidding changes the price only and a reserve is invited for the whole quantity (§2.3, §5.5A, D-039)", async () => {
+  const c = await competition({ divisible: false }, [["1100", "100"], ["1300", "100"], ["1200", "100"]]);
+  const partial = await submitOffer(actor(), offerBody(c.opportunityId, "1400", "50"), at(MID + 10));
+  assert.equal((partial.body as { reason?: string }).reason, "QUANTITY_MUST_COVER_WHOLE");
+  await configureAutoBid(c.bidders[0], { opportunityId: c.opportunityId, limitPrice: "2000" }, at(MID + 1000));
+  await runAutoBidCheck(await lease(AUTOBID_JOB, c.opportunityId), "w1", at(MID + 121_000));
+  const versions = await query<{ unit_price: string; quantity: string }>(
+    `SELECT v.unit_price::text, v.quantity::text FROM offer_version v JOIN offer o ON o.offer_id = v.offer_id
+      WHERE o.participant_party_id = $1 ORDER BY v.version_no`,
+    [c.bidders[0].partyId],
+  );
+  assert.deepEqual(versions.map((v) => [v.unit_price, v.quantity]), [["1100", "100"], ["1350", "100"]]);
+
+  await end(c.opportunityId);
+  let rows = await allocations(c.opportunityId);
+  assert.deepEqual(rows.map((r) => [r.participant_party_id, r.accepted_quantity]), [[c.bidders[0].partyId, "100"]]);
+  await declineAllocation(c.bidders[0], c.opportunityId, rows[0].allocation_id, at(END + HOUR));
+  rows = await allocations(c.opportunityId);
+  assert.deepEqual(
+    rows.map((r) => [r.participant_party_id, r.accepted_quantity, r.status, r.is_reserve_invitation]),
+    [[c.bidders[0].partyId, "100", "released", false], [c.bidders[1].partyId, "100", "provisional", true]],
+  );
 });
 
 test("unbound or incomplete fee conditions and a non-IRR fee basis hold instead of guessing", async () => {
-  const unbound = await competition({ fee_conditions: null }, [["1300", "60"]]);
+  // Published without bound fee conditions (before D-155): restricted. No offer is taken.
+  await resetDb();
+  const unbound = await publish({ fee_conditions: null });
+  const refused = (p: Promise<unknown>) => p.then(() => "ok", (e: DomainError) => e.code);
+  assert.equal(await refused(submitOffer(actor(), offerBody(unbound.opportunityId, "1300", "60"), at(MID))), "FEE_CONDITIONS_NOT_BOUND");
+  assert.equal(await refused(configureAutoBid(actor(), { opportunityId: unbound.opportunityId, limitPrice: "2000" }, at(MID))), "FEE_CONDITIONS_NOT_BOUND");
+  assert.equal(await count("offer_version"), 0);
   // Current configuration is never read in place of missing bound conditions.
   await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "1.0", "allocation.response_deadline_hours": "24" });
   await end(unbound.opportunityId);
-  assert.equal((await outcome(unbound.opportunityId)).finalization_hold_reason, "fee_conditions_not_bound");
+  // Without an offer nothing is calculated: the ordinary end without a winner.
+  const empty = await outcome(unbound.opportunityId);
+  assert.deepEqual([empty.outcome, empty.outcome_reason, empty.finalization_hold_reason], ["closed_no_winner", "no_valid_offer", null]);
+
+  // An unbound competition that already holds offers and an automatic-bidding instruction,
+  // from before this restriction. The guard allows no such change today.
+  const legacy = await competition({}, [["1100", "40"], ["1300", "40"]]);
+  await configureAutoBid(legacy.bidders[0], { opportunityId: legacy.opportunityId, limitPrice: "2000" }, at(MID + 1000));
+  await query("ALTER TABLE competition_opportunity DISABLE TRIGGER USER");
+  try {
+    await query("UPDATE competition_opportunity SET fee_conditions = NULL, fee_config_version_id = NULL WHERE opportunity_id = $1", [legacy.opportunityId]);
+  } finally {
+    await query("ALTER TABLE competition_opportunity ENABLE TRIGGER USER");
+  }
+  await runAutoBidCheck(await lease(AUTOBID_JOB, legacy.opportunityId), "w1", at(MID + 121_000));
+  assert.equal(await count("offer_version"), 2);
+  assert.equal(await count("automatic_bid_instruction WHERE status = 'stopped' AND stop_reason = 'fee_conditions_not_bound'"), 1);
+  // The hold needs no retry setting and schedules nothing: these conditions can never be bound.
+  const retry = process.env.ALLOCATION_HOLD_RETRY_SECONDS;
+  delete process.env.ALLOCATION_HOLD_RETRY_SECONDS;
+  try {
+    await end(legacy.opportunityId);
+  } finally {
+    process.env.ALLOCATION_HOLD_RETRY_SECONDS = retry;
+  }
+  const held = await outcome(legacy.opportunityId);
+  assert.deepEqual([held.phase, held.outcome, held.finalization_hold_reason], ["closed", "allocating", "fee_conditions_not_bound"]);
+  assert.equal(await count("scheduled_job WHERE job_type = $1", [ALLOCATION_RESUME_JOB]), 0);
+  assert.equal(await count("allocation"), 0);
+  assert.equal(await count("invoice"), 0);
   const noRate = await competition({ fee_conditions: feeConditions({ fixedPercent: null }) }, [["1300", "60"]]);
   await end(noRate.opportunityId);
   assert.equal((await outcome(noRate.opportunityId)).finalization_hold_reason, "tariff_configuration_unavailable");
@@ -377,12 +440,13 @@ test("outage D-157: a stale configuration copy stops nothing here; the competiti
   assert.deepEqual(seen.map((a) => (syncAlertPayload(a) as Record<string, unknown>).restriction_active), [false, false]);
 
   // A second invoice for the same allocation and side cannot be stored, and the end job cannot run twice.
-  await assert.rejects(query(
+  await assert.rejects(withTransaction(async (db) => db.query(
     `INSERT INTO invoice (invoice_id, allocation_id, opportunity_id, liable_party_id, liable_side, fee_basis_amount,
-                          fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at)
+                          fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at,
+                          number_year, number_seq)
      SELECT gen_random_uuid(), allocation_id, opportunity_id, liable_party_id, liable_side, fee_basis_amount,
-            fee_amount_irr, 9, tariff_model, tariff_config_version_id, 'issued', clock_timestamp(), clock_timestamp()
-       FROM invoice WHERE invoice_id = $1`, [issued[0].invoice_id]), /duplicate key/);
+            fee_amount_irr, 9, tariff_model, tariff_config_version_id, 'issued', issued_at, issued_at, $2, $3
+       FROM invoice WHERE invoice_id = $1`, [issued[0].invoice_id, ...(await freshNumber(db))])), /duplicate key/);
   await assert.rejects(lease(END_JOB, c.opportunityId), /no pending/);
 
   // Recovery brings a newer version with other fee conditions. Nothing issued is recalculated,
@@ -399,4 +463,33 @@ test("outage D-157: a stale configuration copy stops nothing here; the competiti
   const reserve = (await invoices()).filter((i) => i.allocation_id === rows[1].allocation_id);
   assert.deepEqual(reserve.map((i) => [i.fee_amount_irr, i.fee_rate_percent, i.tariff_config_version_id]), [["1300", "1", BOUND_VERSION_ID], ["1300", "1", BOUND_VERSION_ID]]);
   assert.equal((await outcome(c.opportunityId)).outcome, "allocating");
+});
+
+test("full-offer allocation D-245: under competition-v2 an offer is allocated whole or passed over, and partial terms are refused", async () => {
+  const v2 = { acceptedRuleVersion: "competition-v2" };
+  const c = await competition({ rule_version: "competition-v2" }, [["1300", "60", v2], ["1200", "50", v2], ["1100", "40", v2]]);
+  // The stored versions carry the whole-quantity term although the request did not state it.
+  assert.deepEqual(
+    (await query<{ all_or_nothing: boolean; min_acceptable_quantity: string | null }>(
+      "SELECT all_or_nothing, min_acceptable_quantity::text FROM offer_version ORDER BY registration_number")).map((v) => [v.all_or_nothing, v.min_acceptable_quantity]),
+    [[true, null], [true, null], [true, null]],
+  );
+  // A request that still asks for a partial quantity is refused, and nothing is recorded as an accepted version.
+  for (const extra of [{ allOrNothing: false }, { minAcceptableQuantity: "20" }]) {
+    const refused = await submitOffer(actor(), offerBody(c.opportunityId, "1250", "30", { ...v2, ...extra }), at(MID + 10));
+    assert.equal((refused.body as { reason?: string }).reason, "PARTIAL_ACCEPTANCE_NOT_ALLOWED", JSON.stringify(refused.body));
+  }
+  await end(c.opportunityId);
+  // Rank 2 (50) does not fit in the 40 left after rank 1 and is passed over; rank 3 (40) fits exactly.
+  assert.deepEqual(
+    (await allocations(c.opportunityId)).map((r) => [r.rank_at_selection, r.accepted_quantity, r.status]),
+    [[1, "60", "provisional"], [3, "40", "provisional"]],
+  );
+});
+
+test("rule version: an event carrying a version this service does not know is refused, and nothing is stored", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  await assert.rejects(publish({ rule_version: "competition-v9" }), /not known to this service/);
+  assert.equal(await count("competition_opportunity"), 0);
 });

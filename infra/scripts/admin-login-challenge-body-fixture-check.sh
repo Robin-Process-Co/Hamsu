@@ -9,7 +9,7 @@ COMPOSE="docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml"
 ADMIN_ORIGIN="${ADMIN_PANEL_ORIGIN:-}"
 if [[ -z "$ADMIN_ORIGIN" ]]; then
   set -a; source "$ROOT/.env" 2>/dev/null || true; set +a
-  ADMIN_ORIGIN="${ADMIN_PANEL_ORIGIN:-https://norvex407.site}"
+  ADMIN_ORIGIN="${ADMIN_PANEL_ORIGIN:?is not set in .env}"
 fi
 
 META_OUT="$(mktemp)"
@@ -37,7 +37,7 @@ function seal(plaintext) {
 (async () => {
   const challengeId = randomUUID();
   const expires = new Date(Date.now() + 5 * 60 * 1000).toISOString();
-  const client = new Client({ connectionString: process.env.ADMIN_DB_URL });
+  const client = new Client({ connectionString: require("fs").readFileSync(process.env.ADMIN_DB_URL_FILE, "utf8").trim() });
   await client.connect();
   await client.query(
     `INSERT INTO admin_login_challenge (

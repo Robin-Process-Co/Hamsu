@@ -1,43 +1,80 @@
-import type { Envelope, Publisher } from "./outbox";
+import { type BrokerAccess, closeBrokerConnection, type EventConsumerOptions, eventPublisher, keepSender, startEventConsumer } from "@hamsu/shared";
+import { publishPending, type Envelope, type Publisher } from "./outbox";
 import { redisCommand } from "./redis";
 
 const EXCHANGE = "hamsu.domain";
+const CONNECT_TIMEOUT_MS = 10_000;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Channel = any;
 
-async function openChannel(): Promise<{ channel: Channel; close: () => Promise<void> }> {
+async function openChannel(connectionName?: string): Promise<{ channel: Channel; close: () => Promise<void>; onGone: (fn: () => void) => void }> {
   const url = process.env.RABBITMQ_URL;
   if (!url) throw new Error("RABBITMQ_URL missing");
   // Loaded lazily so unit tests never need a broker.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const amqp = require("amqplib");
-  const connection = await amqp.connect(url);
-  const channel = await connection.createConfirmChannel();
-  await channel.assertExchange(EXCHANGE, "topic", { durable: true });
-  return {
-    channel,
-    close: async () => {
-      await channel.close().catch(() => undefined);
-      await connection.close().catch(() => undefined);
-    },
-  };
+  // A connect that never answers would otherwise hang its caller, and a shutdown waiting for it.
+  const connection = await amqp.connect(url, {
+    timeout: CONNECT_TIMEOUT_MS,
+    ...(connectionName ? { clientProperties: { connection_name: connectionName } } : {}),
+  });
+  // Without a listener an "error" event of the connection or the channel ends the process.
+  connection.on("error", () => undefined);
+  // A close the broker does not answer (a blocked connection) ends the socket after a few seconds.
+  // Closed once, however often it is asked: a channel that closes asks again while a close is in progress.
+  let closing: Promise<void> | null = null;
+  const close = (channel: Channel | null = null) => (closing ??= closeBrokerConnection(connection, channel));
+  try {
+    const channel = await connection.createConfirmChannel();
+    channel.on("error", () => undefined);
+    await channel.assertExchange(EXCHANGE, "topic", { durable: true });
+    return {
+      channel,
+      close: () => close(channel),
+      onGone: (fn) => {
+        channel.on("close", fn);
+        connection.on("close", fn);
+      },
+    };
+  } catch (err) {
+    await close();
+    throw err;
+  }
 }
 
-/** Publisher for the outbox poller: persistent messages, broker-confirmed. */
-export async function createPublisher(): Promise<{ publish: Publisher; close: () => Promise<void> }> {
-  const { channel, close } = await openChannel();
-  const publish: Publisher = (envelope) =>
-    new Promise<void>((resolve, reject) => {
-      channel.publish(
-        EXCHANGE,
-        envelope.event_type,
-        Buffer.from(JSON.stringify(envelope)),
-        { persistent: true, contentType: "application/json", messageId: envelope.event_id },
-        (err: Error | null) => (err ? reject(err) : resolve()),
-      );
-    });
-  return { publish, close };
+/**
+ * Publisher for the outbox poller: persistent messages, confirmed by the broker and kept in a queue.
+ * An event no queue is bound for, or one not confirmed in time, is a failure (`eventPublisher`).
+ */
+export async function createPublisher(connectionName?: string, confirmTimeoutMs?: number): Promise<{ publish: Publisher; close: () => Promise<void> }> {
+  const { channel, close } = await openChannel(connectionName);
+  return { publish: eventPublisher(channel, EXCHANGE, confirmTimeoutMs), close };
+}
+
+/**
+ * Sends the pending outbox rows over one kept connection. `publishPending` throws when an event could
+ * not be sent; the connection is then closed and a later pass opens a new one, after a wait that grows
+ * while the failures last (`keepSender`). Kept open after a failure, a connection the broker has
+ * closed would refuse every later event and nothing would be sent again until a restart.
+ */
+export function outboxSender(
+  connectionName?: string,
+  opts: { pollMs?: number; confirmTimeoutMs?: number } = {},
+): { tick: () => Promise<void>; close: () => Promise<void> } {
+  return keepSender(
+    () => createPublisher(connectionName, opts.confirmTimeoutMs),
+    (publisher) => publishPending(publisher.publish),
+    { pollMs: opts.pollMs ?? Number(process.env.WORKER_POLL_MS || 500) },
+  );
+}
+
+/** Broker access of the consumer. amqplib is loaded lazily so unit tests never need a broker. */
+function access(): BrokerAccess {
+  const url = process.env.RABBITMQ_URL;
+  if (!url) throw new Error("RABBITMQ_URL missing");
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  return { url, exchange: EXCHANGE, connect: (to, socketOptions) => require("amqplib").connect(to, socketOptions) };
 }
 
 export type EventHandler = (envelope: Envelope) => Promise<void>;
@@ -63,45 +100,26 @@ export async function handleOnce(consumer: string, envelope: Envelope, handler: 
 }
 
 /**
- * Durable consumer queue with a dead-letter queue (Decision D-065). A message that keeps
- * failing is dead-lettered after `maxDeliveries` attempts instead of looping forever.
+ * The service's event consumer: the shared implementation (`startEventConsumer`), with this
+ * service's broker access and its "apply once" marker.
  */
-export async function startConsumer(opts: {
-  queue: string;
-  bindings: string[];
-  handlers: Record<string, EventHandler>;
-  maxDeliveries: number;
-  /** Told about every failed delivery: event type and id and the error, never the payload. */
-  onFailure?: (failure: { eventType: string | null; eventId: string | null; error: string }) => void;
-}): Promise<() => Promise<void>> {
+export async function startConsumer(
+  opts: EventConsumerOptions<Envelope> & {
+    /**
+     * Event types whose handlers decide by their own PostgreSQL record whether an event was applied,
+     * and are therefore run without the Redis marker. A marker would be wrong for them in one case:
+     * a fact that this service lost while the marker survived could never be delivered again.
+     */
+    appliedByOwnRecord?: string[];
+  },
+): Promise<() => Promise<void>> {
   // Without its settings the consumer does not start, so events wait in the queue
   // instead of being dead-lettered for a reason that is not theirs.
   dedupTtlSeconds();
-  const { channel, close } = await openChannel();
-  const dlq = `${opts.queue}.dlq`;
-  await channel.assertQueue(dlq, { durable: true });
-  await channel.assertQueue(opts.queue, {
-    durable: true,
-    arguments: { "x-dead-letter-exchange": "", "x-dead-letter-routing-key": dlq, "x-queue-type": "quorum", "x-delivery-limit": opts.maxDeliveries },
-  });
-  for (const key of opts.bindings) await channel.bindQueue(opts.queue, EXCHANGE, key);
-  await channel.prefetch(1);
-  await channel.consume(opts.queue, async (message: { content: Buffer } | null) => {
-    if (!message) return;
-    let envelope: Envelope | null = null;
-    try {
-      envelope = JSON.parse(message.content.toString("utf8")) as Envelope;
-      const handler = opts.handlers[envelope.event_type];
-      if (handler) await handleOnce(opts.queue, envelope, handler);
-      channel.ack(message);
-    } catch (err) {
-      opts.onFailure?.({
-        eventType: envelope?.event_type ?? null,
-        eventId: envelope?.event_id ?? null,
-        error: String((err as Error)?.message ?? err).slice(0, 300),
-      });
-      channel.nack(message, false, true);
-    }
-  });
-  return close;
+  const own = new Set(opts.appliedByOwnRecord ?? []);
+  return startEventConsumer<Envelope>(
+    access(),
+    (consumer, envelope, handler) => (own.has(envelope.event_type) ? handler(envelope) : handleOnce(consumer, envelope, handler)),
+    opts,
+  );
 }

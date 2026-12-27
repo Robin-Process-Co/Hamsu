@@ -2,8 +2,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next/pages";
+import { signInPath } from "@/lib/auth/sessionHold";
 import { Button } from "@/components/ui/Button";
 import { isMarketApiError, marketApi } from "@/lib/market/api";
+import { MARKET_COMMANDS_ENABLED } from "@/lib/market/flag";
 import { needsAnswer, OFFER_GROUPS, offerGroup, type OfferGroup } from "@/lib/market/offers";
 import type { MyOfferRow, Opportunity, OpportunityState, Page } from "@/lib/market/types";
 import { Amount, EmptyBlock, ErrorBlock, Instant, LoadingBlock, ModeBadge, Term, TimeLeft } from "./MarketParts";
@@ -35,7 +37,7 @@ function usePaged<T>(fetchPage: (cursor: string | null) => Promise<Page<T>>, key
     } catch (err) {
       if (id !== run.current) return;
       if (isMarketApiError(err) && err.code === "UNAUTHORIZED") {
-        void router.replace("/auth/login?expired=1");
+        void router.replace(signInPath());
         return;
       }
       setError(err);
@@ -87,14 +89,14 @@ export function MyOpportunities() {
             {OPPORTUNITY_STATES.map((s) => <option key={s} value={s}>{t(`market:state.${s}`)}</option>)}
           </select>
         </label>
-        <Link className={styles.linkButton} href="/opportunities/new">{t("market:actions.newOpportunity")}</Link>
+        {MARKET_COMMANDS_ENABLED ? <Link className={styles.linkButton} href="/opportunities/new">{t("market:actions.newOpportunity")}</Link> : null}
       </div>
       {list.loading ? <LoadingBlock label={t("market:loading")} /> : null}
       {!list.loading && list.error ? <ErrorBlock error={list.error} onRetry={() => void list.load(null)} /> : null}
       {!list.loading && !list.error && list.items.length === 0 ? (
         <EmptyBlock
           title={t(state ? "market:myOpportunities.noMatchTitle" : "market:myOpportunities.emptyTitle")}
-          body={state ? undefined : t("market:myOpportunities.emptyBody")}
+          body={state ? undefined : t(MARKET_COMMANDS_ENABLED ? "market:myOpportunities.emptyBody" : "market:readOnly.opportunitiesEmpty")}
         />
       ) : null}
       {!list.loading && !list.error && list.items.length > 0 ? (
@@ -105,7 +107,7 @@ export function MyOpportunities() {
                 key={item.opportunityId}
                 item={item}
                 manage
-                href={item.state === "Draft" && !item.isRemainder ? `/opportunities/${item.opportunityId}?edit=1` : `/opportunities/${item.opportunityId}`}
+                href={MARKET_COMMANDS_ENABLED && item.state === "Draft" && !item.isRemainder ? `/opportunities/${item.opportunityId}?edit=1` : `/opportunities/${item.opportunityId}`}
               />
             ))}
           </div>
@@ -129,8 +131,11 @@ export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }
   const { t } = useTranslation("market");
   const answer = needsAnswer(row);
   const target = group === "active" ? "my-offer" : row.allocation ? "allocation" : "ranking";
+  // The competition workspace is closed while the marketplace is read-only; the terms stay readable.
+  const href = MARKET_COMMANDS_ENABLED ? `/market/${row.opportunityId}/compete#${target}` : `/market/${row.opportunityId}`;
   const action =
-    group === "active" ? "market:actions.reviseOrWithdraw"
+    !MARKET_COMMANDS_ENABLED ? "market:actions.viewTerms"
+    : group === "active" ? "market:actions.reviseOrWithdraw"
     : answer ? "market:actions.answerAllocation"
     : "market:actions.viewResult";
   return (
@@ -144,7 +149,7 @@ export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }
           ) : null}
         </div>
         <h3 className={styles.cardTitle}>
-          <Link href={`/market/${row.opportunityId}/compete#${target}`}><bdi>{row.title || t("market:untitled")}</bdi></Link>
+          <Link href={href}><bdi>{row.title || t("market:untitled")}</bdi></Link>
         </h3>
       </header>
       <dl className={styles.figures}>
@@ -171,15 +176,19 @@ export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }
       </dl>
       <div className={styles.schedule}>
         {group === "active" ? <TimeLeft targetIso={row.endTime} label={t("market:timeLeft.toEnd")} /> : null}
-        {row.allocation?.status === "provisional" ? (
+        {/* Answering is closed while the marketplace is read-only; the deadline itself stays listed above. */}
+        {MARKET_COMMANDS_ENABLED && row.allocation?.status === "provisional" ? (
           <TimeLeft
             targetIso={row.allocation.reservationExpiresAt}
             label={t(row.allocation.confirmedAt ? "market:timeLeft.toSign" : "market:timeLeft.toAnswer")}
           />
         ) : null}
-        <span>{t(answer ? "market:offerGroup.answerNote" : `market:offerGroup.${group}.note`)}</span>
+        {/* These two notes invite an action that is closed while the marketplace is read-only. */}
+        {MARKET_COMMANDS_ENABLED || !(answer || group === "active") ? (
+          <span>{t(answer ? "market:offerGroup.answerNote" : `market:offerGroup.${group}.note`)}</span>
+        ) : null}
       </div>
-      <Link className={styles.cardAction} href={`/market/${row.opportunityId}/compete#${target}`} aria-hidden="true" tabIndex={-1}>{t(action)}</Link>
+      <Link className={styles.cardAction} href={href} aria-hidden="true" tabIndex={-1}>{t(action)}</Link>
     </article>
   );
 }

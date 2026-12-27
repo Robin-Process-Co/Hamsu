@@ -4,7 +4,7 @@ import { query } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import { createDraft, submitDraft, updateDraft } from "../../src/opportunity/drafts";
 import {
-  cancelByAdmin, cancelByOrganizer, onAllocationStarted, onClosedAllocated, onClosedNoWinner, onRemainderRequested,
+  ACTIVATION_REFUSED_NO_FEE_CONDITIONS, cancelByAdmin, cancelByOrganizer, onAllocationStarted, onClosedAllocated, onClosedNoWinner, onRemainderRequested,
   REMAINDER_JOB, runActivation, runEnd, runRemainder,
 } from "../../src/opportunity/lifecycle";
 import { adminDetail, getOpportunity, listMarketplace, listMine } from "../../src/opportunity/queries";
@@ -91,7 +91,7 @@ test("approval: configured approver count, no self-approval (D-018), publication
   const [event] = await events("opportunity.published", id);
   assert.deepEqual(
     [event.organizer_party_id, event.base_price, event.price_weight, event.rule_version, event.is_remainder],
-    [organizer.partyId, "1000", "70", "rules-1", false],
+    [organizer.partyId, "1000", "70", "competition-v1", false],
   );
   assert.equal(await count("scheduled_job WHERE job_type = $1 AND aggregate_id = $2 AND status = 'pending'", [ACTIVATE_JOB, id]), 1);
   assert.equal(await code(approveOpportunity(id, "approver-3", null)), "NOT_PENDING_APPROVAL");
@@ -158,26 +158,65 @@ test("activation: parameters lock and the configuration version binds at Active 
   await assert.rejects(runActivation(early, "w1"), /before the scheduled start/);
   assert.equal(await state(id), "Published");
   await shiftSchedule(id, -1000, 3_600_000);
-  await setConfig({ "competition.rule_version": "rules-2" });
+  await setConfig({ "competition.rule_version": "competition-v2" });
   await runActivation(early, "w1");
   const row = (await query<{ state: string; rule_version: string; bound_config_version_id: string; published_parameters: Record<string, unknown>; parameters_locked_at: Date }>(
     "SELECT state, rule_version, bound_config_version_id, published_parameters, parameters_locked_at FROM opportunity WHERE opportunity_id = $1", [id],
   ))[0];
   const version = await query<{ config_version_id: string }>("SELECT config_version_id FROM config_local_read_model WHERE setting_key = 'competition.rule_version'");
-  assert.deepEqual([row.state, row.rule_version, row.bound_config_version_id], ["Active", "rules-2", version[0].config_version_id]);
+  assert.deepEqual([row.state, row.rule_version, row.bound_config_version_id], ["Active", "competition-v2", version[0].config_version_id]);
   assert.equal(row.published_parameters.base_price, "1000");
   assert.ok(row.parameters_locked_at);
-  assert.equal((await events("opportunity.activated", id))[0].rule_version, "rules-2");
+  assert.equal((await events("opportunity.activated", id))[0].rule_version, "competition-v2");
 
   // A later configuration version does not touch the Active opportunity.
-  await setConfig({ "competition.rule_version": "rules-3" });
-  for (const change of ["base_price = 2000", "end_time = end_time + interval '1 hour'", "price_weight = 60, quantity_weight = 40", "rule_version = 'rules-3'", "published_parameters = '{}'"]) {
+  await setConfig({ "competition.rule_version": "competition-v1" });
+  for (const change of ["base_price = 2000", "end_time = end_time + interval '1 hour'", "price_weight = 60, quantity_weight = 40", "rule_version = 'competition-v1'", "published_parameters = '{}'"]) {
     await assert.rejects(query(`UPDATE opportunity SET ${change} WHERE opportunity_id = $1`, [id]), /locked at Active/);
   }
   await assert.rejects(query("UPDATE opportunity SET transaction_currency = 'USD' WHERE opportunity_id = $1", [id]), /D-016/);
   await assert.rejects(query("DELETE FROM opportunity WHERE opportunity_id = $1", [id]), /never deleted/);
   await assert.rejects(query("UPDATE opportunity SET state = 'Draft' WHERE opportunity_id = $1", [id]), /not allowed/);
   await assert.rejects(query("UPDATE opportunity SET state = 'Closed, allocated' WHERE opportunity_id = $1", [id]), /not allowed/);
+});
+
+test("activation: an opportunity without bound fee conditions is not activated and stays Published (D-155)", async () => {
+  await fresh();
+  const id = await published();
+  await shiftSchedule(id, -1000, 3_600_000);
+  // A record published before the binding existed: the guard allows no such change today.
+  await query("ALTER TABLE opportunity DISABLE TRIGGER USER");
+  try {
+    await query("UPDATE opportunity SET fee_conditions = NULL, fee_config_version_id = NULL WHERE opportunity_id = $1", [id]);
+  } finally {
+    await query("ALTER TABLE opportunity ENABLE TRIGGER USER");
+  }
+  const job = await lease(ACTIVATE_JOB, id);
+  await runActivation(job, "w1");
+  assert.equal(await state(id), "Published");
+  assert.equal((await events("opportunity.activated", id)).length, 0);
+  assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1 AND reason = $2", [id, ACTIVATION_REFUSED_NO_FEE_CONDITIONS]), 1);
+  // The refusal is final for this job: nothing retries, and no fee conditions were invented.
+  assert.equal(await count("scheduled_job WHERE job_id = $1 AND status IN ('pending', 'leased')", [job.jobId]), 0);
+  assert.equal(await count("opportunity WHERE opportunity_id = $1 AND fee_conditions IS NULL AND bound_config_version_id IS NULL", [id]), 1);
+  // It is not offered in the marketplace, and it can still be cancelled.
+  assert.equal((await listMarketplace(randomUUID(), {})).items.length, 0);
+  await cancelByAdmin(id, "operator-1", "published without fee conditions", null);
+  assert.equal(await state(id), "Cancelled");
+});
+
+test("submit: an indivisible opportunity carries none of the divisible allocation conditions (§3.3)", async () => {
+  await fresh();
+  const organizer = actor();
+  const draft = await createDraft(organizer, draftInput({
+    divisible: false, minAllocationQuantity: "20", minTotalAllocation: "50", maxWinnerCount: 2, fullCompletionRequired: true,
+  }));
+  const failure = await submitDraft(organizer, draft.opportunityId, draft.rowVersion).catch((e: DomainError) => e) as DomainError;
+  assert.equal(failure.code, "DRAFT_INCOMPLETE");
+  const refused = (failure.details!.problems as Array<{ field: string; code: string }>).filter((p) => p.code === "DIVISIBLE_ONLY");
+  assert.deepEqual(refused.map((p) => p.field).sort(), ["fullCompletionRequired", "maxWinnerCount", "minAllocationQuantity", "minTotalAllocation"]);
+  const whole = await pendingOpportunity(organizer, { divisible: false });
+  assert.equal(await state(whole), "Pending approval");
 });
 
 test("lifecycle: Active → Ended → Allocating → Closed, allocated, driven by the end job and competition events", async () => {
@@ -206,6 +245,13 @@ test("lifecycle: no winner closes with a recorded reason; end job alone moves Ac
   await onClosedNoWinner(envelope("competition.closed_no_winner", { opportunity_id: id, reason: "minimum_total_not_met" }));
   const row = await query<{ state: string; closure_reason: string }>("SELECT state, closure_reason FROM opportunity WHERE opportunity_id = $1", [id]);
   assert.deepEqual([row[0].state, row[0].closure_reason], ["Closed, no winner", "minimum_total_not_met"]);
+  // Delivered again, as after the "apply once" marker has expired, and with another reason: nothing changes.
+  const before = await query("SELECT state, closure_reason, updated_at FROM opportunity WHERE opportunity_id = $1", [id]);
+  const transitions = await count("opportunity_state_history WHERE opportunity_id = $1", [id]);
+  await onClosedNoWinner(envelope("competition.closed_no_winner", { opportunity_id: id, reason: "minimum_total_not_met" }));
+  await onClosedNoWinner(envelope("competition.closed_no_winner", { opportunity_id: id, reason: "another_reason" }));
+  assert.deepEqual(await query("SELECT state, closure_reason, updated_at FROM opportunity WHERE opportunity_id = $1", [id]), before);
+  assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1", [id]), transitions);
 });
 
 test("cancellation D-024: draft is free; after publication reason, penalty and self-cancel count are recorded", async () => {
@@ -513,4 +559,79 @@ test("marketplace: only published and active opportunities; filters, sort and cu
   assert.equal(await code(getOpportunity(draftId, viewer)), "NOT_FOUND");
   assert.equal((await listMine(organizer.partyId, {})).items.length, 9);
   assert.equal((await listMine(viewer, {})).items.length, 0);
+});
+
+test("approval D-235, D-246: a pending opportunity whose quantities are off the step is refused, nothing is recorded and no quota is used", async () => {
+  await fresh({ "publishing.daily_limit": 3 });
+  const organizer = actor();
+  // A draft submitted before the step rules existed: its total quantity is not a multiple of the step (5).
+  const id = await pendingOpportunity(organizer);
+  await query("UPDATE opportunity SET qcap = 102 WHERE opportunity_id = $1", [id]);
+  const refusal = await approveOpportunity(id, "approver-1", null).catch((e: DomainError) => e);
+  assert.equal((refusal as DomainError).code, "QUANTITIES_NOT_MULTIPLES_OF_STEP");
+  assert.equal((refusal as DomainError).getStatus(), 409);
+  assert.deepEqual((refusal as DomainError).details!.problems, [{ field: "quantityCap", code: "NOT_A_MULTIPLE_OF_QUANTITY_STEP" }]);
+  assert.equal(await state(id), "Pending approval");
+  assert.equal(await count("opportunity_approval"), 0);
+  assert.equal((await events("opportunity.published")).length, 0);
+  assert.equal(await count("organizer_publication_day WHERE organizer_party_id = $1 AND published_count > 0", [organizer.partyId]), 0);
+  // The quantity is reported, never changed.
+  assert.equal((await query<{ qcap: string }>("SELECT qcap::text FROM opportunity WHERE opportunity_id = $1", [id]))[0].qcap, "102");
+  // Once the quantity is a multiple again the same approval goes through.
+  await query("UPDATE opportunity SET qcap = 100 WHERE opportunity_id = $1", [id]);
+  assert.equal(await code(approveOpportunity(id, "approver-1", null)), "ok");
+  assert.equal(await state(id), "Published");
+});
+
+test("remainder D-235: a quantity off the parent's grid is not published and never rounded; on the grid it is a multiple of the step", async () => {
+  await fresh({ "remainder.start_delay_minutes": 60 });
+  // Parent: minimum 10, step 5. 42 is off the grid; 40 is on it.
+  const off = await active(actor(), { automaticExtensionEnabled: true });
+  await onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: off, remaining_quantity: "42" }));
+  assert.equal(await count("opportunity WHERE is_remainder"), 0);
+  assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1 AND reason = 'remainder_not_published:remaining_quantity_off_grid'", [off]), 1);
+  const on = await active(actor(), { automaticExtensionEnabled: true });
+  await onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: on, remaining_quantity: "40" }));
+  const child = await query<{ qcap: string; qmin: string; quantity_step: string }>(
+    "SELECT qcap::text, qmin::text, quantity_step::text FROM opportunity WHERE parent_opportunity_id = $1", [on]);
+  assert.deepEqual(child.map((c) => [c.qcap, c.qmin, c.quantity_step]), [["40", "10", "5"]]);
+});
+
+test("quantity step D-235: an off-step quantity is refused when a draft is created, edited and submitted; nothing is rounded or saved", async () => {
+  await fresh();
+  const organizer = actor();
+  const refused = async (p: Promise<unknown>) => {
+    const e = (await p.catch((err: DomainError) => err)) as DomainError;
+    return [e.code, e.getStatus?.(), (e.details?.problems as Array<{ field: string; code: string }> | undefined)?.map((x) => x.field)];
+  };
+  // Create: every supplied quantity is checked against the supplied step.
+  assert.deepEqual(await refused(createDraft(organizer, draftInput({ quantityCap: "102" }))), ["QUANTITY_NOT_ON_STEP", 422, ["quantityCap"]]);
+  assert.deepEqual(
+    await refused(createDraft(organizer, draftInput({ minimumQuantity: "12", minAllocationQuantity: "12.5", minTotalAllocation: "52" }))),
+    ["QUANTITY_NOT_ON_STEP", 422, ["minimumQuantity", "minAllocationQuantity", "minTotalAllocation"]],
+  );
+  assert.equal(await count("opportunity"), 0);
+  // A partial draft without a step yet is saveable; the check starts when the step arrives.
+  const partial = await createDraft(organizer, { transactionCurrency: "IRR", quantityCap: "102" });
+  assert.deepEqual(await refused(updateDraft(organizer, partial.opportunityId, partial.rowVersion!, { quantityStep: "5" })), ["QUANTITY_NOT_ON_STEP", 422, ["quantityCap"]]);
+  const stepped = await updateDraft(organizer, partial.opportunityId, partial.rowVersion!, { quantityStep: "5", quantityCap: "100" });
+  assert.deepEqual([stepped.quantityCap, stepped.quantityStep], ["100", "5"]);
+  // Edit: an off-step value, or a step that leaves a stored value off it, is refused and the draft is unchanged.
+  const draft = await createDraft(organizer, draftInput());
+  assert.deepEqual(await refused(updateDraft(organizer, draft.opportunityId, draft.rowVersion!, { quantityCap: "103" })), ["QUANTITY_NOT_ON_STEP", 422, ["quantityCap"]]);
+  assert.deepEqual(await refused(updateDraft(organizer, draft.opportunityId, draft.rowVersion!, { quantityStep: "7" })), ["QUANTITY_NOT_ON_STEP", 422, ["quantityCap", "minimumQuantity"]]);
+  const unchanged = await getOpportunity(draft.opportunityId, organizer.partyId);
+  assert.deepEqual([unchanged.quantityCap, unchanged.quantityStep, unchanged.rowVersion], ["100", "5", draft.rowVersion]);
+  // A draft stored before the rule with an off-step value: other fields can still be edited, the value is
+  // never corrected for the organizer, a quantity edit must make it valid, and it cannot be submitted.
+  await query("UPDATE opportunity SET qcap = 102 WHERE opportunity_id = $1", [draft.opportunityId]);
+  const titled = await updateDraft(organizer, draft.opportunityId, draft.rowVersion!, { title: "SN-650" });
+  assert.deepEqual([titled.title, titled.quantityCap], ["SN-650", "102"]);
+  assert.deepEqual(await refused(updateDraft(organizer, draft.opportunityId, titled.rowVersion!, { minimumQuantity: "15" })), ["QUANTITY_NOT_ON_STEP", 422, ["quantityCap"]]);
+  const submission = (await submitDraft(organizer, draft.opportunityId, titled.rowVersion!).catch((e: DomainError) => e)) as DomainError;
+  assert.equal(submission.code, "DRAFT_INCOMPLETE");
+  assert.ok((submission.details!.problems as Array<{ field: string; code: string }>).some((x) => x.field === "quantityCap" && x.code === "NOT_A_MULTIPLE_OF_QUANTITY_STEP"));
+  assert.equal(await state(draft.opportunityId), "Draft");
+  const corrected = await updateDraft(organizer, draft.opportunityId, titled.rowVersion!, { quantityCap: "105" });
+  assert.equal(corrected.quantityCap, "105");
 });

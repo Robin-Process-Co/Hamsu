@@ -32,7 +32,10 @@ register({
   project: path.join(__dirname, "../../tsconfig.json"),
 });
 
+process.env.ADMIN_PANEL_ORIGIN = "https://admin.example.test";
+
 const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
+const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
 const { loadSession, sessionCookieName } = require("./admin-auth-service.ts");
 const { mintOperatorSessionForTests } = require("./test-fixtures/mint-operator-session.cjs");
 const {
@@ -42,6 +45,20 @@ const {
   SMTP_MANAGE,
 } = require("./admin-rbac.ts");
 const { listRegistrationEmailDeliveryAttempts } = require("./registration-email-delivery.ts");
+
+// The identity provider is outside this test: only the accounts named here exist.
+const idp = require("./admin-idp.ts");
+const idpAccounts = new Map();
+let idpSilent = false;
+idp.findUserById = async (id) => {
+  if (idpSilent) throw new Error("ADMIN_IDP_UNAVAILABLE");
+  return idpAccounts.get(id) ?? null;
+};
+idp.findUserByUsername = async (username) => {
+  if (idpSilent) throw new Error("ADMIN_IDP_UNAVAILABLE");
+  return [...idpAccounts.values()].find((u) => u.username === username) ?? null;
+};
+const account = (id, enabled = true) => idpAccounts.set(id, { id, username: `name-${id}`, enabled });
 
 const reportHandler = require("../pages/api/communications/registration-email-delivery.ts").default;
 const grantsHandler = require("../pages/api/rbac/grants.ts").default;
@@ -66,7 +83,7 @@ function mockRes() {
   };
 }
 
-function mockReq({ sessionId, method = "GET", query = {}, body = {} } = {}) {
+function mockReq({ sessionId, method = "GET", query = {}, body = {}, origin = process.env.ADMIN_PANEL_ORIGIN } = {}) {
   const cookie = sessionId
     ? `${sessionCookieName()}=${encodeURIComponent(sessionId)}`
     : "";
@@ -74,17 +91,17 @@ function mockReq({ sessionId, method = "GET", query = {}, body = {} } = {}) {
     method,
     query,
     body,
-    headers: cookie ? { cookie } : {},
+    headers: { ...(cookie ? { cookie } : {}), ...(origin && method !== "GET" ? { origin } : {}) },
     socket: { remoteAddress: "127.0.0.1" },
   };
 }
 
 async function resetAdminFixtures() {
   await ensureAdminSchema();
-  await query(`DELETE FROM admin_panel_audit`);
-  await query(`DELETE FROM admin_permission_grant`);
-  await query(`DELETE FROM admin_auth_session`);
-  await query(`DELETE FROM admin_super_admin_singleton`);
+  await ownerQuery(`DELETE FROM admin_panel_audit`);
+  await ownerQuery(`DELETE FROM admin_permission_grant`);
+  await ownerQuery(`DELETE FROM admin_auth_session`);
+  await ownerQuery(`DELETE FROM admin_super_admin_singleton`);
 }
 
 async function seedSuperAdmin() {
@@ -159,6 +176,7 @@ async function run() {
 
   // Operator without grants
   const opId = `op-${randomUUID()}`;
+  account(opId);
   const opSession = await mintOperatorSessionForTests(
     { query },
     { keycloakUserId: opId, username: `operator_${randomUUID().slice(0, 8)}` },
@@ -397,6 +415,95 @@ async function run() {
     const smtpStill = mockRes();
     await smtpHandler(mockReq({ sessionId: bothSession, method: "GET" }), smtpStill);
     assert.equal(smtpStill.statusCode, 200);
+  }
+
+  // --- The grant interface: who may be named, from where, and one active grant per key ---
+  {
+    const send = async (input) => {
+      const res = mockRes();
+      await grantsHandler(mockReq({ sessionId: sa.sessionId, method: "POST", ...input }), res);
+      return [res.statusCode, res.body.code ?? "OK"];
+    };
+    const active = async (grantee) =>
+      (await query(`SELECT grant_id FROM admin_permission_grant WHERE grantee_keycloak_user_id = $1 AND revoked_at IS NULL`, [grantee])).rows;
+    const target = `target-${randomUUID()}`;
+    const disabled = `disabled-${randomUUID()}`;
+    const missing = `missing-${randomUUID()}`;
+    account(target);
+    account(disabled, false);
+    account(sa.keycloakUserId);
+    const body = { permissionKey: SMTP_MANAGE, granteeKeycloakUserId: target };
+    await ownerQuery(`DELETE FROM admin_panel_audit`);
+
+    assert.deepEqual(await send({ body, origin: null }), [403, "ORIGIN_REJECTED"]);
+    assert.deepEqual(await send({ body, origin: "https://other.example.test" }), [403, "ORIGIN_REJECTED"]);
+    assert.deepEqual(await send({ body: { ...body, granteeKeycloakUserId: missing } }), [404, "USER_NOT_FOUND"]);
+    assert.deepEqual(await send({ body: { ...body, granteeKeycloakUserId: disabled } }), [400, "ACCOUNT_DISABLED"]);
+    assert.deepEqual(await send({ body: { ...body, granteeKeycloakUserId: sa.keycloakUserId } }), [400, "CANNOT_GRANT_SELF"]);
+    assert.deepEqual(await send({ body: { ...body, permissionKey: "free text of the caller" } }), [400, "PERMISSION_NOT_GRANTABLE"]);
+    idpSilent = true;
+    assert.deepEqual(await send({ body }), [503, "IDENTITY_UNAVAILABLE"]);
+    idpSilent = false;
+    for (const id of [target, disabled, missing, sa.keycloakUserId]) assert.equal((await active(id)).length, 0, "a refusal stores no grant");
+
+    const { rows: denied } = await query(
+      `SELECT admin_actor_id, action, status, detail FROM admin_panel_audit WHERE action LIKE 'admin.permission.%' ORDER BY timestamp`,
+    );
+    assert.deepEqual(denied.map((r) => r.detail.reason),
+      ["ORIGIN_REJECTED", "ORIGIN_REJECTED", "USER_NOT_FOUND", "ACCOUNT_DISABLED", "CANNOT_GRANT_SELF", "PERMISSION_NOT_GRANTABLE", "IDENTITY_UNAVAILABLE"]);
+    assert.ok(denied.every((r) => r.status === "denied" && r.action === "admin.permission.grant" && r.admin_actor_id === sa.keycloakUserId));
+    assert.ok(!JSON.stringify(denied).includes("free text"), "a key of unknown origin is not copied into the record");
+
+    // Sent at the same moment, one is stored and the others are told so.
+    const together = await Promise.all(Array.from({ length: 6 }, () => send({ body })));
+    assert.equal(together.filter(([status]) => status === 201).length, 1);
+    assert.equal(together.filter(([, code]) => code === "GRANT_ALREADY_ACTIVE").length, 5);
+    assert.equal((await active(target)).length, 1);
+
+    // A second row stored before this rule existed does not survive the revocation.
+    await query(
+      `INSERT INTO admin_permission_grant (grant_id, grantee_keycloak_user_id, permission_key, granted_by_keycloak_user_id, granted_at)
+       VALUES ($1,$2,$3,$4,NOW())`,
+      [randomUUID(), target, SMTP_MANAGE, sa.keycloakUserId],
+    );
+    const other = `other-${randomUUID()}`;
+    account(other);
+    assert.deepEqual(await send({ body: { permissionKey: SMTP_MANAGE, granteeUsername: `name-${other}` } }), [201, "OK"]);
+    const [{ grant_id: grantId }] = await active(target);
+    assert.deepEqual(await send({ method: "DELETE", body: { grantId }, origin: null }), [403, "ORIGIN_REJECTED"]);
+    assert.equal((await active(target)).length, 2);
+    assert.deepEqual(await send({ method: "DELETE", body: { grantId } }), [200, "OK"]);
+    assert.equal((await active(target)).length, 0);
+    assert.equal((await active(other)).length, 1, "the same permission of another account is untouched");
+    assert.deepEqual(await send({ method: "DELETE", body: { grantId } }), [404, "GRANT_NOT_FOUND"]);
+    assert.deepEqual(await send({ method: "DELETE", body: { grantId: "not-an-id" } }), [404, "GRANT_NOT_FOUND"]);
+
+    const last = async () =>
+      (await query(`SELECT action, status, detail FROM admin_panel_audit WHERE action LIKE 'admin.permission.%' ORDER BY timestamp DESC LIMIT 1`)).rows[0];
+    const gone = randomUUID();
+    assert.deepEqual(await send({ method: "DELETE", body: { grantId: gone } }), [404, "GRANT_NOT_FOUND"]);
+    assert.deepEqual(await last(), { action: "admin.permission.revoke", status: "denied", detail: { reason: "GRANT_NOT_FOUND", grantId: gone } });
+    const { rows: revoked } = await query(
+      `SELECT detail FROM admin_panel_audit WHERE action = 'admin.permission.revoke' AND status = 'success' ORDER BY timestamp DESC LIMIT 1`);
+    assert.equal(revoked[0].detail.revokedGrantIds.length, 2);
+    // An operator whom the identity provider does not confirm changes nothing, and the attempt is recorded.
+    const auth = require("./admin-auth-service.ts");
+    const standing = auth.operatorStanding;
+    auth.operatorStanding = async () => "unknown";
+    assert.deepEqual(await send({ body }), [503, "IDENTITY_UNAVAILABLE"]);
+    auth.operatorStanding = standing;
+    assert.equal((await last()).detail.reason, "operator_not_confirmed");
+    assert.equal((await active(target)).length, 0);
+
+    // The list hides nothing: a grant that is not shown cannot be revoked.
+    await query(
+      `INSERT INTO admin_permission_grant (grant_id, grantee_keycloak_user_id, permission_key, granted_by_keycloak_user_id, granted_at)
+       SELECT gen_random_uuid(), 'many-' || n, $1, $2, NOW() FROM generate_series(1, 250) n`,
+      [SMTP_MANAGE, sa.keycloakUserId],
+    );
+    const list = mockRes();
+    await grantsHandler(mockReq({ sessionId: sa.sessionId }), list);
+    assert.equal(list.body.grants.filter((g) => g.granteeKeycloakUserId.startsWith("many-")).length, 250);
   }
 
   // Only one super_admin row

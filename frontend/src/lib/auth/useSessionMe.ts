@@ -1,6 +1,6 @@
-import { useRouter } from "next/router";
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { fetchSessionMe, isAuthIntegrationError, type SessionMeResponse } from "./api";
+import { sessionEnded } from "./sessionHold";
 
 /** Minimum gap between focus-triggered refreshes, so tab switching does not flood identity. */
 const FOCUS_REFRESH_MS = 15_000;
@@ -27,10 +27,9 @@ export type SessionMeState = {
  * Refreshes on mount, after `reload()` (called after each successful verification action),
  * when the window regains focus or becomes visible, and when the browser comes back online.
  * Nothing is written to browser storage: progress lives on the server only. A 401 follows
- * the existing session-expiry redirect; a network failure is never treated as expiry.
+ * `sessionEnded`; a network failure is never treated as expiry.
  */
 export function useSessionMeState(enabled = true): SessionMeState {
-  const router = useRouter();
   const [me, setMe] = useState<SessionMeResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
@@ -61,7 +60,7 @@ export function useSessionMeState(enabled = true): SessionMeState {
         return next;
       } catch (err) {
         if (isAuthIntegrationError(err) && err.code === "UNAUTHORIZED") {
-          void router.replace("/auth/login?expired=1");
+          sessionEnded();
           return null;
         }
         if (hasData.current) setStale(true);
@@ -79,7 +78,7 @@ export function useSessionMeState(enabled = true): SessionMeState {
     });
     inFlight.current = run;
     return run;
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     if (enabled) void reload();

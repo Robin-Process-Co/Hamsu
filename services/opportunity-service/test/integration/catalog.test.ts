@@ -319,3 +319,40 @@ test("remainder opportunity inherits the parent's bound specification and terms 
   );
   assert.match(await code(query("UPDATE opportunity SET delivery_city = 'Qom' WHERE opportunity_id = $1", [childId])), /locked at publication/);
 });
+
+// A sensitive command takes each operator token once, so a repeat always comes with a new token and is
+// stopped, if at all, by the command itself. These call the command twice, as such a repeat would.
+test("command repeat with a new token: a category and a list entry are refused by their code; a product has no such guard and is created again", async () => {
+  await fresh();
+  const categoryInput = { code: `t_${randomUUID().slice(0, 8)}`, labelFa: "دسته", labelEn: "Category" };
+  const category = await createCategory(OPERATOR, categoryInput);
+  assert.equal(await code(createCategory(OPERATOR, categoryInput)), "ALREADY_EXISTS");
+  assert.equal(await count("catalog_category WHERE code = $1", [categoryInput.code]), 1);
+
+  const unitInput = { code: `u${randomUUID().slice(0, 6)}`, kind: "quantity", labelFa: "واحد", labelEn: "Unit" };
+  await createListEntry(OPERATOR, "units", unitInput);
+  assert.equal(await code(createListEntry(OPERATOR, "units", unitInput)), "ALREADY_EXISTS");
+
+  // The product's id is made by the service and nothing in the request identifies the command:
+  // the same request twice is two products. Recorded as it is; not a contract that this is wanted.
+  const productInput = { categoryId: category.categoryId, nameFa: "روغن پایه", nameEn: "Base oil", grade: "SN-150" };
+  const first = await createProduct(OPERATOR, productInput);
+  const second = await createProduct(OPERATOR, productInput);
+  assert.notEqual(first.productId, second.productId);
+  assert.equal(await count("catalog_product WHERE category_id = $1 AND name_en = 'Base oil'", [category.categoryId]), 2);
+
+  // An update names the version it was made against: the repeat is told to reload.
+  const renamed = await updateProduct(OPERATOR, first.productId, { rowVersion: first.rowVersion, nameEn: "Base oil A" });
+  assert.equal(renamed.nameEn, "Base oil A");
+  assert.equal(await code(updateProduct(OPERATOR, first.productId, { rowVersion: first.rowVersion, nameEn: "Base oil A" })), "VERSION_CONFLICT");
+});
+
+test("command repeat with a new token: a rejection is applied once", async () => {
+  await fresh();
+  const organizer = actor();
+  const draft = await createDraft(organizer, draftInput());
+  await submitDraft(organizer, draft.opportunityId, draft.rowVersion);
+  assert.equal((await rejectOpportunity(draft.opportunityId, "approver-1", "The base price is not on the product sheet", null)).state, "Draft");
+  assert.equal(await code(rejectOpportunity(draft.opportunityId, "approver-1", "The base price is not on the product sheet", null)), "NOT_PENDING_APPROVAL");
+  assert.equal(await count("opportunity_approval WHERE opportunity_id = $1 AND decision = 'rejected'", [draft.opportunityId]), 1);
+});

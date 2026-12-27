@@ -44,6 +44,7 @@
 .logoLink {
   display: inline-flex;
   align-items: center;
+  min-height: var(--touch-min);
   flex-shrink: 0;
   text-decoration: none;
   border-radius: var(--radius-control);
@@ -206,6 +207,13 @@
 
 .main {
   display: block;
+}
+
+/* The teal focus ring has too little contrast on the dark sections. */
+.hero,
+.finalCta,
+.footer {
+  --focus-outline: 2px solid var(--color-text-inverse);
 }
 
 .hero {
@@ -546,7 +554,7 @@
 
 .eyebrow {
   margin: 0 0 var(--space-2);
-  color: var(--color-brand-teal);
+  color: var(--color-action-primary);
   font-size: 0.875rem;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -958,6 +966,7 @@
 .footerNav a {
   color: color-mix(in srgb, white 88%, transparent);
   text-decoration: none;
+  min-width: var(--touch-min);
   min-height: var(--touch-min);
   display: inline-flex;
   align-items: center;

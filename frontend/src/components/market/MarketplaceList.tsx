@@ -2,8 +2,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next/pages";
+import { signInPath } from "@/lib/auth/sessionHold";
 import { Button } from "@/components/ui/Button";
 import { isMarketApiError, marketApi, type MarketplaceQuery } from "@/lib/market/api";
+import { MARKET_COMMANDS_ENABLED } from "@/lib/market/flag";
 import { labelOf, productName } from "@/lib/market/catalog";
 import { formatInteger } from "@/lib/market/decimal";
 import type { Opportunity } from "@/lib/market/types";
@@ -46,7 +48,8 @@ export function OpportunityCard({ item, href, manage = false }: CardProps) {
   const { t } = useTranslation("market");
   const { locale = "fa" } = useRouter();
   const title = item.title || t("market:untitled");
-  const action = manage
+  const action = !MARKET_COMMANDS_ENABLED ? "market:actions.viewTerms"
+    : manage
     ? item.state === "Draft" ? "market:actions.continueDraft" : "market:actions.manage"
     : item.viewerIsOrganizer ? "market:actions.viewTerms"
     : item.state === "Active" ? "market:actions.viewAndCompete" : "market:actions.viewTerms";
@@ -143,7 +146,7 @@ export function MarketplaceList() {
     } catch (err) {
       if (id !== run.current) return;
       if (isMarketApiError(err) && err.code === "UNAUTHORIZED") {
-        void routerRef.current.replace("/auth/login?expired=1");
+        void routerRef.current.replace(signInPath());
         return;
       }
       setError(err);

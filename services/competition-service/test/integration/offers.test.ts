@@ -316,7 +316,8 @@ test("outbox: events publish in order, a broker failure keeps the rest pending, 
     if ((envelope.payload.i as number) === failAt) throw new Error("broker down");
     sent.push(envelope.payload.i as number);
   };
-  assert.equal(await publishPending(publisher), 2);
+  // The two events before the failure are sent and stay sent; the failure itself is thrown.
+  await assert.rejects(publishPending(publisher), /broker down/);
   assert.deepEqual(sent, [1, 2]);
   assert.equal(await count("outbox_message WHERE status = 'pending'"), 2);
   failAt = -1;

@@ -1,6 +1,6 @@
 import { MarketPage } from "@/components/market/MarketPage";
 import { OpportunityForm } from "@/components/market/OpportunityForm";
-import { marketStaticProps } from "@/lib/market/pageProps";
+import { marketCommandStaticProps } from "@/lib/market/pageProps";
 
 export default function NewOpportunityPage() {
   return (
@@ -10,4 +10,4 @@ export default function NewOpportunityPage() {
   );
 }
 
-export const getStaticProps = marketStaticProps;
+export const getStaticProps = marketCommandStaticProps;

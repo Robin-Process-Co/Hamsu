@@ -127,6 +127,32 @@ test("http: an organizer under review cannot create or submit, and the reason is
   assert.equal(await count("opportunity"), 0);
 });
 
+test("http: an account that identity does not allow as organizer is refused on create, edit and submit, and nothing of its draft changes", async () => {
+  await fresh();
+  account("org");
+  const created = await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() });
+  assert.equal(created.status, 201);
+  const id = created.body.opportunityId;
+  const before = await state(id);
+  // Identity now answers that this account may not act as organizer: verification is not complete, for example.
+  accounts.get("org")!.context.organizer = { allowed: false, reasons: ["KYC_NOT_VERIFIED"] };
+  const refused = {
+    create: await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() }),
+    edit: await call(`/api/v1/opportunities/${id}`, { method: "PATCH", session: "org", key: randomUUID(), body: { title: "Changed" }, headers: { "if-match": "1" } }),
+    submit: await call(`/api/v1/opportunities/${id}/submit`, { method: "POST", session: "org", key: randomUUID(), headers: { "if-match": "1" } }),
+  };
+  for (const [command, res] of Object.entries(refused)) {
+    assert.deepEqual([res.status, res.body.code], [403, "ORGANIZER_NOT_ALLOWED"], command);
+    assert.equal(JSON.stringify(res.body).includes("KYC_NOT_VERIFIED"), false, `${command}: the reason is not leaked`);
+  }
+  assert.equal(await count("opportunity"), 1);
+  assert.equal(await state(id), before);
+  assert.equal(await count("opportunity WHERE title = 'Changed'"), 0);
+  // Reading its own draft is not a command and stays possible.
+  assert.equal((await call(`/api/v1/opportunities/${id}`, { session: "org" })).status, 200);
+  assert.equal((await call("/api/v1/opportunities/mine", { session: "org" })).status, 200);
+});
+
 test("http internal: no token, a forged token, a wrong audience or a wrong client are refused", async () => {
   await fresh();
   account("org");
@@ -307,6 +333,68 @@ test("http upload: D-156 file limit and 12 MiB transport ceiling; session, CSRF 
   setDocumentStorage(null);
   assert.deepEqual(await upload(sized(1_000)), { status: 503, code: "DOCUMENT_STORAGE_UNAVAILABLE" });
   assert.equal(storage.objects.size, 1);
+});
+
+test("http: an account without a trading party looks at the market and can do nothing else (D-172)", async () => {
+  await fresh();
+  account("org");
+  account("visitor", false);
+  Object.assign(accounts.get("visitor")!.context, { partyId: null, participant: { allowed: false, reasons: ["IDENTITY_NOT_VERIFIED"] } });
+  account("observer", false);
+  accounts.get("observer")!.context.participant = { allowed: false, reasons: ["PARTICIPATION_NOT_ACTIVATED"] };
+  const created = await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() });
+  const id = created.body.opportunityId;
+  for (const path of ["/api/v1/opportunities", "/api/v1/opportunities/mine"]) {
+    const list = await call(path, { session: "visitor" });
+    assert.deepEqual([list.status, list.body.items], [200, []], path);
+  }
+  assert.equal((await call("/api/v1/opportunities/catalog", { session: "visitor" })).status, 200);
+  // A draft of someone else does not exist for them.
+  for (const path of [`/api/v1/opportunities/${id}`, `/api/v1/opportunities/${id}/documents`, `/api/v1/opportunities/${id}/compliance`]) {
+    assert.equal((await call(path, { session: "visitor" })).status, 404, path);
+  }
+  const commands: Array<[string, string, unknown]> = [
+    ["POST", "/api/v1/opportunities", draftInput()], ["PATCH", `/api/v1/opportunities/${id}`, { title: "x" }],
+    ["POST", `/api/v1/opportunities/${id}/submit`, undefined], ["POST", `/api/v1/opportunities/${id}/cancel`, { reason: "x" }],
+    ["PUT", `/api/v1/opportunities/${id}/compliance`, { declared: {} }], ["POST", `/api/v1/opportunities/${id}/documents?kind=offer`, undefined],
+    ["POST", `/api/v1/opportunities/documents/${randomUUID()}/download`, undefined], ["DELETE", `/api/v1/opportunities/documents/${randomUUID()}`, undefined],
+  ];
+  const before = await count("opportunity");
+  for (const [method, path, body] of commands) {
+    const answer = await call(path, { method, session: "visitor", key: randomUUID(), body, headers: { "if-match": "1" } });
+    assert.deepEqual([answer.status, answer.body.code], [403, "TRADING_PARTY_NOT_ESTABLISHED"], `${method} ${path}`);
+  }
+  // A known party that may not take part now does not leave offer evidence either.
+  for (const [method, path, body] of commands.slice(4, 6)) {
+    const answer = await call(path, { method, session: "observer", body });
+    assert.deepEqual([answer.status, answer.body.code], [403, "PARTICIPATION_NOT_ALLOWED"], `${method} ${path}`);
+  }
+  assert.equal(await count("opportunity"), before);
+  assert.equal(await count("participant_compliance"), 0);
+});
+
+test("http: while participation is closed an organizer cannot cancel or delete; its own restriction does not stop it (D-195)", async () => {
+  await fresh();
+  account("org");
+  const id = (await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() })).body.opportunityId;
+  const cancel = () => call(`/api/v1/opportunities/${id}/cancel`, { method: "POST", session: "org", body: { reason: "x" } });
+  const remove = () => call(`/api/v1/opportunities/documents/${randomUUID()}`, { method: "DELETE", session: "org" });
+  const refuse = (reason: string) => {
+    const { context } = accounts.get("org")!;
+    context.organizer = { allowed: false, reasons: [reason] };
+    context.participant = { allowed: false, reasons: [reason] };
+  };
+  refuse("PARTICIPATION_NOT_ACTIVATED");
+  const create = await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() });
+  assert.deepEqual([create.status, create.body.code], [403, "ORGANIZER_NOT_ALLOWED"]);
+  for (const answer of [await cancel(), await remove()]) {
+    assert.deepEqual([answer.status, answer.body.code], [403, "PARTICIPATION_NOT_ALLOWED"]);
+  }
+  // Reading one's own documents stays open: past the gate, this one does not exist.
+  assert.equal((await call(`/api/v1/opportunities/documents/${randomUUID()}/download`, { method: "POST", session: "org" })).status, 404);
+  refuse("under_review");
+  assert.equal((await remove()).status, 404);
+  assert.equal((await cancel()).status, 200);
 });
 
 test("http: shutdown", async () => {

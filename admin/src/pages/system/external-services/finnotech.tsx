@@ -1193,7 +1193,7 @@ export default function FinnotechSettingsPage() {
             </div>
 
             {EDITABLE_TABS.includes(tab) ? (
-              <div className={styles.formFooter}>
+              <div className={styles.formFooter} data-bottom-bar>
                 <p className={styles.footerNote} role="status">
                   {dirty ? "تغییرات ذخیره‌نشده دارید." : ""}
                 </p>

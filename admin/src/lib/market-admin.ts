@@ -2,13 +2,13 @@ import { randomUUID } from "crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { writeAdminAudit } from "./admin-audit";
 import type { AdminSession } from "./admin-auth-service";
-import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "./command-delivery";
+import { OUTCOME_UNKNOWN_BODY } from "./command-delivery";
 import { requireExplicitPermission } from "./admin-permission-gate";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
 import { marketCommandService, marketPermissionKey, type MarketCommand } from "./market-admin-policy";
 import { MarketCommandUnavailable, dispatchMarketCommand, fetchMarketContent } from "./market-command-client";
 import { endRefusedOperatorSession, OPERATOR_REFUSED_BODY } from "./operator-refusal";
-import { OperatorTokenRefused } from "./operator-token";
+import { OperatorTokenRefused, OperatorTokenUnavailable } from "./operator-token";
 import { rejectMainTokenOnAdmin } from "./token-guard";
 
 function bearerClaims(req: NextApiRequest): { iss?: string; azp?: string } | null {
@@ -109,6 +109,9 @@ export async function requireMarketCommand(
 /**
  * Forwards an authorized command and relays the service's answer. Writes are audited with
  * their outcome; the Admin backend changes no marketplace data itself (Decision D-059).
+ *
+ * A write is answered as "not carried out" only for an error that is raised before it is sent. Any
+ * other error may have come after it, so its outcome is unknown.
  */
 export async function forwardMarketCommand(
   req: NextApiRequest,
@@ -125,8 +128,9 @@ export async function forwardMarketCommand(
 ): Promise<void> {
   const action = `admin.marketplace.${command}`;
   const requestId = randomUUID();
+  let result: Awaited<ReturnType<typeof dispatchMarketCommand>>;
   try {
-    const result = await dispatchMarketCommand({
+    result = await dispatchMarketCommand({
       service: marketCommandService(command),
       method: input.method,
       path: input.path,
@@ -136,17 +140,10 @@ export async function forwardMarketCommand(
       body: input.body,
       requestId,
     });
-    if (input.method !== "GET") {
-      await audit(access.session.keycloakUserId, action, result.status < 300 ? "success" : "failure", req, input.target, {
-        ...(input.auditDetail ?? {}),
-        serviceStatus: result.status,
-        requestId,
-      });
-    }
-    res.status(result.status).json(result.body);
   } catch (err) {
+    const notSent = err instanceof MarketCommandUnavailable || err instanceof OperatorTokenRefused || err instanceof OperatorTokenUnavailable;
+    const unknown = input.method !== "GET" && !notSent;
     if (input.method !== "GET") {
-      const unknown = err instanceof CommandOutcomeUnknown;
       await audit(access.session.keycloakUserId, action, unknown ? "incomplete" : "failure", req, input.target, {
         ...(input.auditDetail ?? {}),
         reason: unknown ? "outcome_unknown" : err instanceof OperatorTokenRefused ? "operator_token_refused" : "command_unavailable",
@@ -158,7 +155,7 @@ export async function forwardMarketCommand(
       res.status(401).json(OPERATOR_REFUSED_BODY);
       return;
     }
-    if (err instanceof CommandOutcomeUnknown) {
+    if (unknown) {
       res.status(504).json(OUTCOME_UNKNOWN_BODY);
       return;
     }
@@ -166,7 +163,17 @@ export async function forwardMarketCommand(
       code: err instanceof MarketCommandUnavailable ? err.code : "MARKET_COMMAND_UNAVAILABLE",
       message: "Marketplace commands are unavailable. Nothing was changed.",
     });
+    return;
   }
+  // The service has answered. Nothing below may turn that answer into another one.
+  if (input.method !== "GET") {
+    await audit(access.session.keycloakUserId, action, result.status < 300 ? "success" : "failure", req, input.target, {
+      ...(input.auditDetail ?? {}),
+      serviceStatus: result.status,
+      requestId,
+    });
+  }
+  res.status(result.status).json(result.body);
 }
 
 /**

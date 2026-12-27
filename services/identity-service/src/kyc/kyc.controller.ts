@@ -45,9 +45,9 @@ class CompleteMobilePossessionDto {
 }
 
 class PassportDto {
-  @ApiProperty({ description: "ISO 3166-1 alpha-2 or alpha-3", example: "DE" })
+  @ApiProperty({ description: "ISO 3166-1 alpha-2", example: "DE" })
   @IsString()
-  @MaxLength(3)
+  @MaxLength(2)
   countryOfIssuance!: string;
 
   @ApiProperty({ example: "C01X00T47" })

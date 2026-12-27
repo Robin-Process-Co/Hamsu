@@ -1,3 +1,4 @@
+import { knownRuleVersion } from "@hamsu/shared";
 import { inheritDocuments } from "../documents/documents";
 import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
@@ -122,18 +123,28 @@ export async function cancelByAdmin(id: string, operatorId: string, reason: stri
  * version then in force is bound to the opportunity (Decision D-069); later configuration
  * versions do not change it.
  */
+export const ACTIVATION_REFUSED_NO_FEE_CONDITIONS = "activation_refused:fee_conditions_not_bound";
+
 export async function runActivation(job: Job, workerId: string): Promise<void> {
   await withTransaction(async (db) => {
     const row = await loadOpportunity(db, job.aggregateId!, true);
     if (!row || row.state !== "Published") return finishJob(db, job, workerId);
     const now = await dbNow(db);
     if (now.getTime() < row.start_time!.getTime()) throw new Error("Activation job ran before the scheduled start");
+    // Decision D-155 binds the fee conditions at publication. A record published before that
+    // binding existed has none. It is not activated and no fee conditions are invented for it:
+    // it stays `Published`, the refusal is recorded once, and the job ends (nothing here can
+    // change on a retry). It stays restricted until an authorized resolution.
+    if (!row.fee_conditions) {
+      await recordHistory(db, row.opportunity_id, row.state, row.state, SYSTEM, ACTIVATION_REFUSED_NO_FEE_CONDITIONS);
+      return finishJob(db, job, workerId);
+    }
     // Decision D-157: no activation on configuration that was not confirmed recently. The job
     // stays pending and runs again after synchronization recovers.
     await requireSynchronizedConfig(db);
 
     const rules = await requireConfig<unknown>(CONFIG_KEYS.ruleVersion, db);
-    if (typeof rules.value !== "string" || !rules.value) throw new Error("competition.rule_version is not valid");
+    if (!knownRuleVersion(rules.value)) throw new Error("competition.rule_version is not valid");
     const locked = { ...row, rule_version: rules.value };
     const active = await transition(db, row, "Active", SYSTEM, null, {
       rule_version: rules.value,
@@ -251,6 +262,9 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
     const tooSmall = [parent.qmin, parent.min_allocation_quantity, parent.min_total_allocation]
       .some((value) => fromNumeric(value)?.gt(remaining));
     if (!parent.divisible || tooSmall) return skip("remainder_not_published:inherited_minimum_exceeds_remaining_quantity");
+    // D-235: a remainder off the parent's quantity grid is not published and never rounded onto it. For a
+    // parent whose quantities are multiples of the step this makes the remainder one too. The check is the
+    // one a parent was published under: an existing parent's rules do not change (D-246).
     if (!remaining.sub(fromNumeric(parent.qmin)!).div(fromNumeric(parent.quantity_step)!).isInteger()) {
       return skip("remainder_not_published:remaining_quantity_off_grid");
     }
@@ -266,7 +280,7 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
         throw unavailable("CONFIGURATION_UNAVAILABLE", "The remainder start delay is not published");
       }
       rules = await requireConfig<unknown>(CONFIG_KEYS.ruleVersion, db);
-      if (typeof rules.value !== "string" || !rules.value) throw unavailable("CONFIGURATION_INVALID", "The competition rule version is not valid");
+      if (!knownRuleVersion(rules.value)) throw unavailable("CONFIGURATION_INVALID", "The competition rule version is not valid");
       fees = await currentFeeConditions(db, now);
     } catch (err) {
       if (!(err instanceof DomainError) || err.getStatus() !== 503) throw err;

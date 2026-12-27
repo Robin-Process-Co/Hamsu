@@ -185,7 +185,7 @@ function obligations(lang: Lang, debt: boolean): PriorityItem[] {
     { id: "sign", kind: "deadline", title: t("امضای تعهدنامه TRX-SYN-21", "Sign commitment TRX-SYN-21"), detail: t("تعهدات و قراردادها", "Contracts and commitments"), tone: "warning", icon: "contracts", href: "#M06", deadlineIso: later(20) },
   ];
   if (debt) {
-    items.unshift({ id: "fee", kind: "deadline", title: t("پرداخت کارمزد پلتفرم", "Pay the platform fee"), detail: t("صورتحساب INV-SYN-07", "Invoice INV-SYN-07"), tone: "error", icon: "finance", href: "#M07", deadlineIso: later(44) });
+    items.unshift({ id: "fee", kind: "deadline", title: t("پرداخت کارمزد پلتفرم", "Pay the platform fee"), detail: t("صورتحساب INV-1405-000001", "Invoice INV-1405-000001"), tone: "error", icon: "finance", href: "#M07", deadlineIso: later(44) });
   }
   return items;
 }

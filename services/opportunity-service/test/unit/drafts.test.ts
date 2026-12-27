@@ -39,7 +39,9 @@ test("submission: weights must total exactly 100 (§10.1)", () => {
 });
 
 test("submission: grids, steps and limits must be consistent", () => {
-  assert.deepEqual(codes({ divisible: false, qcap: "100", qmin: "10", quantity_step: "7" }), ["quantityCap:CAP_OFF_QUANTITY_GRID"]);
+  assert.deepEqual(codes({ divisible: false, qcap: "100", qmin: "10", quantity_step: "7" }), [
+    "quantityCap:CAP_OFF_QUANTITY_GRID", "quantityCap:NOT_A_MULTIPLE_OF_QUANTITY_STEP", "minimumQuantity:NOT_A_MULTIPLE_OF_QUANTITY_STEP",
+  ]);
   assert.deepEqual(codes({ divisible: false, qcap: "100", qmin: "100" }), []);
   assert.deepEqual(codes({ max_price_step: "120" }), ["maxPriceStep:NOT_A_MULTIPLE_OF_PRICE_STEP"]);
   assert.deepEqual(codes({ competition_mode: "tender", max_price_step: "100" }), ["maxPriceStep:AUCTION_ONLY"]);
@@ -47,6 +49,32 @@ test("submission: grids, steps and limits must be consistent", () => {
   assert.deepEqual(codes({ min_allocation_quantity: "150" }), ["minAllocationQuantity:ABOVE_QUANTITY_CAP"]);
   assert.deepEqual(codes({ end_time: new Date("2027-01-01T10:00:00Z") }), ["endTime:END_NOT_AFTER_START"]);
   assert.deepEqual(codes({ withdrawal_deadline: new Date("2027-01-01T12:00:00Z") }), ["withdrawalDeadline:AFTER_END"]);
+});
+
+test("quantity step D-235, D-244: every organizer quantity is an exact multiple of the step, and nothing is rounded", () => {
+  assert.deepEqual(codes({ qcap: "100", qmin: "10", quantity_step: "5", min_allocation_quantity: "10", min_total_allocation: "50" }), []);
+  assert.deepEqual(codes({ qcap: "102" }), ["quantityCap:NOT_A_MULTIPLE_OF_QUANTITY_STEP"]);
+  assert.deepEqual(codes({ qmin: "12" }), ["minimumQuantity:NOT_A_MULTIPLE_OF_QUANTITY_STEP"]);
+  assert.deepEqual(codes({ min_allocation_quantity: "12.5" }), ["minAllocationQuantity:NOT_A_MULTIPLE_OF_QUANTITY_STEP"]);
+  assert.deepEqual(codes({ min_total_allocation: "52" }), ["minTotalAllocation:NOT_A_MULTIPLE_OF_QUANTITY_STEP"]);
+  // Decimal steps are exact: 0.3 is three steps of 0.1, 0.25 is not a multiple of 0.1.
+  assert.deepEqual(codes({ qcap: "10", qmin: "0.3", quantity_step: "0.1" }), []);
+  assert.deepEqual(codes({ qcap: "10", qmin: "0.25", quantity_step: "0.1" }), ["minimumQuantity:NOT_A_MULTIPLE_OF_QUANTITY_STEP"]);
+  // The row is reported, never changed.
+  const draft = row({ qcap: "102" });
+  submissionProblems(draft);
+  assert.equal(draft.qcap, "102");
+});
+
+test("full-offer allocation D-245: under a rule version that carries it, the minimum per winner is the minimum offer quantity", () => {
+  const under = (version: string | null, extra: Partial<OpportunityRow>) =>
+    submissionProblems(row(extra), version).map((p) => `${p.field}:${p.code}`);
+  assert.deepEqual(under("competition-v2", { min_allocation_quantity: null }), []);
+  assert.deepEqual(under("competition-v2", { min_allocation_quantity: "10" }), []);
+  assert.deepEqual(under("competition-v2", { min_allocation_quantity: "20" }), ["minAllocationQuantity:MUST_EQUAL_MINIMUM_QUANTITY"]);
+  // An earlier rule version keeps its own separate minimum per winner.
+  assert.deepEqual(under("competition-v1", { min_allocation_quantity: "20" }), []);
+  assert.deepEqual(under(null, { min_allocation_quantity: "20" }), []);
 });
 
 test("public view never carries the organizer's identity", () => {

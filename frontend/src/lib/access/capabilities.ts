@@ -1,4 +1,3 @@
-import { MARKET_PREVIEW_ENABLED } from "@/lib/market/flag";
 /**
  * Main PWA capability vocabulary and access-decision shape (Decision D-138, not activated).
  *
@@ -123,17 +122,18 @@ const VISIBLE_READ: CapabilityDecision = Object.freeze({
  * `session/me`, not from this snapshot. Every other capability stays denied until a server
  * contract supplies it.
  */
-export function existingPolicySnapshot(marketPreview: boolean = MARKET_PREVIEW_ENABLED): AccessSnapshot {
+export function existingPolicySnapshot(): AccessSnapshot {
   return {
     source: "existing_policy",
     decisions: {
       dashboard: VISIBLE_READ,
       account: VISIBLE_READ,
       identity_verification: VISIBLE_READ,
-      // Only a build made with the marketplace preview flag has these pages. Showing the
-      // destination grants nothing: the opportunity and competition services decide every read
-      // and every command.
-      ...(marketPreview ? { view_marketplace: VISIBLE_READ, my_opportunities: VISIBLE_READ, my_offers: VISIBLE_READ } : {}),
+      // Read-only (Decision D-195). Showing the destination grants nothing: the opportunity and
+      // competition services decide every read and every command.
+      view_marketplace: VISIBLE_READ,
+      my_opportunities: VISIBLE_READ,
+      my_offers: VISIBLE_READ,
     },
   };
 }

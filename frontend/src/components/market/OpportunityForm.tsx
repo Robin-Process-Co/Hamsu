@@ -4,6 +4,7 @@ import { useTranslation } from "next-i18next/pages";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { TextAreaField, TextField } from "@/components/ui/TextField";
+import { useKeepsTypedText } from "@/lib/auth/sessionHold";
 import { isMarketApiError, marketApi, newIdempotencyKey } from "@/lib/market/api";
 import {
   allowedPackaging, allowedUnits, attributeProblems, categoryTree, documentGaps, findCategory, formatDay, labelOf,
@@ -11,8 +12,7 @@ import {
 } from "@/lib/market/catalog";
 import {
   applies, canStore, draftProblems, initialValues, isRequired, resumeStep, stepOf, stepProblems, STEPS, toDraftInput,
-  type DecimalField, type FieldName, type FormValues, type TimeField,
-} from "@/lib/market/draft";
+  type DecimalField, type FieldName, type FormValues, type TimeField, blockingFields, IMMEDIATE_PROBLEMS } from "@/lib/market/draft";
 import { formatDecimal, parseDecimal } from "@/lib/market/decimal";
 import { formatInstant } from "@/lib/market/time";
 import type { DocumentLimits, Catalog, MarketDocument, Opportunity, OpportunityDocumentRequirement } from "@/lib/market/types";
@@ -66,6 +66,7 @@ export function OpportunityForm({ draft }: Props) {
   // Stages before the one a saved draft reopens at were already passed, so their gaps are shown.
   const [shown, setShown] = useState<Set<number>>(() => new Set(draft ? Array.from({ length: step }, (_, i) => i) : []));
   const [dirty, setDirty] = useState(false);
+  useKeepsTypedText(dirty);
   const [busy, setBusy] = useState<"save" | "next" | "submit" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [savedOnce, setSavedOnce] = useState(false);
@@ -161,6 +162,14 @@ export function OpportunityForm({ draft }: Props) {
   /** Stores the draft. Returns the stored draft, or null when it could not be stored. */
   async function persist(): Promise<{ id: string; version: string; created?: boolean } | null> {
     const { input, invalid } = toDraftInput(values, catalog);
+    // D-235: a quantity off the step is never stored; the organizer corrects it, nothing is rounded.
+    const blocking = blockingFields(problems);
+    if (blocking.length > 0) {
+      const target = stepOf(blocking[0]);
+      if (target !== step) go(target);
+      window.setTimeout(() => document.getElementById(`f-${blocking[0]}`)?.focus(), 0);
+      return null;
+    }
     if (invalid.length > 0) {
       const target = Math.min(...invalid.map(stepOf));
       setShown((prev) => new Set(prev).add(target));
@@ -186,11 +195,6 @@ export function OpportunityForm({ draft }: Props) {
       setSavedOnce(true);
       return { id: created.opportunityId, version: created.rowVersion ?? "", created: true };
     } catch (err) {
-      if (isMarketApiError(err) && err.code === "UNAUTHORIZED") {
-        leaving.current = true;
-        void router.replace("/auth/login?expired=1");
-        return null;
-      }
       const field = isMarketApiError(err) ? (err.details?.field as string | undefined) : undefined;
       if (field && stepOf(field) !== step) go(stepOf(field));
       setError(err);
@@ -243,7 +247,8 @@ export function OpportunityForm({ draft }: Props) {
   }
 
   const message = (field: FieldName) => {
-    const code = (shown.has(stepOf(field)) || step === LAST) && problems[field];
+    // A quantity off the step is said at once, on the field, also when it is the step that changed (D-235).
+    const code = (shown.has(stepOf(field)) || step === LAST || IMMEDIATE_PROBLEMS.includes(problems[field] ?? "")) && problems[field];
     if (!code) return undefined;
     return code === "INVALID" ? t("market:form.invalidValue") : t(`market:problems.${code}`, { defaultValue: t("market:form.invalidValue") });
   };
