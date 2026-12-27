@@ -89,7 +89,7 @@ In-process memory cache TTL default **60 seconds**, Admin-overridable (D-116).
 
 **Plane:** Administrative only (D-057). Main-app services never connect here.
 
-**Tables and login (D-190).** `infra/postgres/admin-schema.sql` holds the tables. The owner of the database applies it at every release; the panel creates and changes no table. The panel signs in as `hamsu_admin_runtime` (`infra/postgres/admin-runtime-role.sql`), which has no `DELETE` on any table. `admin_panel_audit`, `admin_config_approval` and `admin_config_draft_event` can only be added to and read. In `admin_permission_grant` only `revoked_at` can be changed. The panel refuses to work with a login that could change those three tables.
+**Tables and login (D-190).** `infra/postgres/admin-schema.sql` holds the tables. The owner of the database applies it at every release; the panel creates and changes no table. The panel signs in as `hamsu_admin_runtime` (`infra/postgres/admin-runtime-role.sql`), which has no `DELETE` on any table. `admin_panel_audit`, `admin_config_approval` and `admin_config_draft_event` can only be added to and read. In `admin_permission_grant` only `revoked_at` can be changed, in `admin_operator_account` only the columns of its lifecycle, in `admin_operator_identity` nothing. The panel refuses to work with a login that could change those three tables.
 
 ### 1.1 `admin_config_draft`
 
@@ -182,8 +182,34 @@ Tracks the single Super Admin linkage and setup completion flags. Passwords and 
 - `revoked_at` TIMESTAMPTZ NULL
 - `pending_totp_secret_ciphertext` TEXT NULL
 - `refresh_token_ciphertext` TEXT NULL
+- `principal_kind` TEXT NULL CHECK (`super_admin` | `operator`). Without a value the session belongs to nobody in particular; it never means the Super Admin.
 
 Indexes: `(keycloak_user_id, revoked_at)`; `(absolute_expires_at)`.
+
+### 1.7 `admin_operator_account` (D-164)
+
+The operators of the Admin Panel. Columns and states: `proposals/admin-operator-lifecycle.md` §6.3 and §6.4. The database itself enforces them, for every writer:
+
+- An account starts in `provisioning`. `rejected` and `offboarded` are final. Every other change of state follows §6.4.
+- Each change raises `version` by one; a writer with an older state is refused.
+- `registry_id`, `username`, `created_by` and `created_at` never change. `keycloak_user_id` is set once and is never the Super Admin's.
+- `setup_password` needs an expiry of the first password, `setup_totp` a changed password, `active` both a changed password and a verified code. A suspended account keeps what its previous state needs.
+- Suspension and offboarding need a reason.
+- No row is deleted (O-7).
+
+Passwords, TOTP secrets and person identifiers are not stored here. The panel does not use the table yet.
+
+### 1.8 `admin_operator_identity` (D-165)
+
+- `registry_id` UUID FK, `kind` (`national_id` | `passport`), PK (`registry_id`, `kind`)
+- `claim_id` UUID UNIQUE: the claim in `identity-service`
+- `hint` TEXT, at most the last three characters
+
+Only added to and read.
+
+### 1.9 `admin_login_throttle` (O-6)
+
+Failed sign-ins per name and source address: `username_sha256`, `source_ip` (PK together), `failures`, `last_failure_at`, `blocked_until`. The name is kept as a hash, because people type passwords into the wrong field. The panel does not use the table yet.
 
 ---
 

@@ -15,8 +15,9 @@ SELECT count(*) = 1 AND bool_and(
               AND (c.relowner = r.oid
                    OR has_table_privilege(r.oid, c.oid, 'DELETE, TRUNCATE, TRIGGER, REFERENCES')
                    OR has_any_column_privilege(r.oid, c.oid, 'REFERENCES')
+                   OR (c.relname = 'admin_operator_identity' AND has_any_column_privilege(r.oid, c.oid, 'UPDATE'))
                    OR (c.relname IN (SELECT name FROM append_only) AND has_any_column_privilege(r.oid, c.oid, 'UPDATE'))
-                   OR (c.relname = 'admin_permission_grant' AND has_table_privilege(r.oid, c.oid, 'UPDATE'))))
+                   OR (c.relname IN ('admin_permission_grant', 'admin_operator_account') AND has_table_privilege(r.oid, c.oid, 'UPDATE'))))
          AND 3 = (SELECT count(*) FROM append_only a
                     JOIN pg_trigger t ON t.tgrelid = to_regclass('public.' || a.name)
                      AND t.tgname = 'admin_append_only_trg' AND t.tgenabled IN ('O', 'A')
