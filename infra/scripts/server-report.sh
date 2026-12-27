@@ -38,6 +38,23 @@ grants=$(ask "$ADMIN_PG" admin <<<"SELECT count(*), count(DISTINCT grantee_keycl
 [[ "$grants" =~ ^[0-9]+\|[0-9]+$ ]] || fail "the grants of the Admin Panel cannot be read"
 echo "report: admin_grants active=${grants%|*} accounts=${grants#*|}"
 
+# Does the audit log hold the address of the person, or one of a network inside the host? Only the kind of
+# the newest recorded address, and whether that record is from the last day.
+address=$(ask "$ADMIN_PG" admin <<'SQL'
+SELECT coalesce((
+  SELECT CASE
+      WHEN NOT pg_input_is_valid(a.address, 'inet') THEN 'unreadable'
+      WHEN a.address::inet <<= ANY (ARRAY['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.0/8', '169.254.0.0/16',
+        '100.64.0.0/10', '::1/128', 'fc00::/7', 'fe80::/10']::inet[]) THEN 'internal'
+      ELSE 'public' END
+    || CASE WHEN a.at > now() - interval '1 day' THEN '|yes' ELSE '|no' END
+  FROM (SELECT regexp_replace(ip_address, '^::ffff:', '', 'i') AS address, "timestamp" AS at
+        FROM admin_panel_audit WHERE ip_address IS NOT NULL ORDER BY "timestamp" DESC LIMIT 1) a), 'none|no')
+SQL
+) || fail "the audit log of the Admin Panel cannot be read"
+[[ "$address" =~ ^(public|internal|unreadable|none)\|(yes|no)$ ]] || fail "the audit log of the Admin Panel cannot be read"
+echo "report: admin_audit_address newest=${address%|*} last_day=${address#*|}"
+
 rows=$(base64 -d <<<"$QUANTITY_STEP_REPORT" | ask "$MAIN_PG" opportunity) || fail "the quantity step report failed"
 printf '%s' "${rows:+$rows$'\n'}" | summary quantity_step 10 6 || fail "the quantity step report has an unknown shape"
 rows=$(base64 -d <<<"$PARTIAL_TERMS_REPORT" | ask "$MAIN_PG" competition) || fail "the partial terms report failed"

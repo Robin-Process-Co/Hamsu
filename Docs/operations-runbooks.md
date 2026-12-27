@@ -434,12 +434,12 @@ Before the first run on a server, take the encrypted backup and restore drill of
 
 ### 1.12b Read-only server report
 
-The workflow `server-report` answers three questions about the development server without a session on it: how many permission grants of the Admin Panel are active, and what the two reports of §1.12a find. It runs `infra/scripts/server-report.sh`.
+The workflow `server-report` answers four questions about the development server without a session on it: how many permission grants of the Admin Panel are active, whether the newest address in its audit log is `public` or `internal` (never the address itself), and what the two reports of §1.12a find. It runs `infra/scripts/server-report.sh`.
 
 - It is started by hand from `main`, needs the owner's authorization like every access to the server, and waits while a release runs.
 - Every query runs in a read-only session. Nothing is written on the server, no service is restarted.
 - The log is public. It holds counts per state and finding, never an identifier, an account, a permission key or a quantity. Who holds which permission is shown on the permissions page of the Admin Panel; the rows of the two reports are read by the operator with database access.
-- `report: PASS` means that all three were read, not that they are empty. A line with a count has to be looked at. `FAIL` means that the answer is unknown.
+- `report: PASS` means that all four were read, not that they are empty. A line with a count has to be looked at. `FAIL` means that the answer is unknown.
 - The result counts for the moment of the run (§1.12a: run it again immediately before a publication).
 
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)

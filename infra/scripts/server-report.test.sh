@@ -28,6 +28,7 @@ for d in opportunity competition; do
   while read -r file; do db -d "$d" -1 -f - <"$file"; done < <(find "$ROOT/services/$d-service/flyway/sql" -name 'V*.sql' | sort -V)
 done
 check "migrated schemas without rows" "$(report)" "report: admin_grants active=0 accounts=0
+report: admin_audit_address newest=none last_day=no
 report: quantity_step rows=0
 report: partial_terms rows=0
 report: PASS"
@@ -55,9 +56,17 @@ db -d competition -c "CREATE TABLE competition_opportunity (opportunity_id TEXT,
   INSERT INTO competition_opportunity VALUES ('id-secret-ci-1', 'open', NULL, 'competition-v1', true, NULL, true, false);
   INSERT INTO offer VALUES ('offer-secret-ci', 'id-secret-ci-1', 'active', 1);
   INSERT INTO offer_version VALUES (1, 1, 77001, false, NULL, 1)"
+audit() { db -d admin -c "INSERT INTO admin_panel_audit (panel_audit_id, timestamp, admin_actor_id, action, ip_address, status) VALUES (gen_random_uuid(), now() - interval '$1', 'person-secret-ci', 'x', $2, 'success')"; }
+kind() { report | sed -n 's/^report: admin_audit_address //p'; }
+audit '3 days' "'203.0.113.77'"; check "a public address of an earlier day" "$(kind)" "newest=public last_day=no"
+audit '5 hours' "'172.18.0.77'"; check "an address inside the host" "$(kind)" "newest=internal last_day=yes"
+audit '4 hours' "'::ffff:10.0.0.77'"; check "an address inside the host in the other notation" "$(kind)" "newest=internal last_day=yes"
+audit '3 hours' "'address-secret-ci'"; check "a text that is no address" "$(kind)" "newest=unreadable last_day=yes"
+audit '2 hours' "'2001:db8::77'"; audit '1 hour' NULL; check "a record without an address is passed over" "$(kind)" "newest=public last_day=yes"
 before=$(state)
 out=$(report)
 check "counts by state and finding" "$out" 'report: admin_grants active=2 accounts=1
+report: admin_audit_address newest=public last_day=yes
 report: quantity_step list=1 state="Draft" finding=quantity_cap_not_a_multiple,minimum_offer_quantity_not_a_multiple,minimum_per_winner_not_a_multiple count=2
 report: quantity_step list=1 state="Published" finding=quantity_cap_not_a_multiple count=1
 report: quantity_step list=2 state="Closed, allocated" finding=closed_without_a_recorded_remainder_outcome_check_the_competition_report count=1
@@ -67,7 +76,7 @@ report: partial_terms list=1 state="open" finding=active_offer_under_partial_ter
 report: partial_terms list=2 state="open" finding=can_still_request_a_remainder count=1
 report: partial_terms rows=2
 report: PASS'
-if grep -qE 'secret-ci|77001|smtp:manage' <<<"$out"; then echo "FAIL the output holds a row"; FAIL=1; else echo "PASS no identifier, permission key or quantity in the output"; fi
+if grep -qE 'secret-ci|77001|smtp:manage|203\.0\.113|2001:db8' <<<"$out"; then echo "FAIL the output holds a row"; FAIL=1; else echo "PASS no identifier, address, permission key or quantity in the output"; fi
 
 # As server-report.yml runs it: the text of the script, on a host that has none of the files.
 export REPORT_SCRIPT; REPORT_SCRIPT=$(base64 -w0 <"$ROOT/infra/scripts/server-report.sh")
