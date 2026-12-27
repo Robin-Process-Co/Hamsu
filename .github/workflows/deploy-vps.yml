@@ -195,10 +195,11 @@ jobs:
       - name: Require a host of the chosen environment
         uses: appleboy/ssh-action@v1.2.0
         env:
-          TARGET: ${{ inputs.target }}
+          # Not TARGET: the action has a variable of that name and overwrites it before it passes it on.
+          DEPLOY_TARGET: ${{ inputs.target }}
           FIRST_START: ${{ inputs.first_start }}
         with:
-          envs: TARGET,FIRST_START
+          envs: DEPLOY_TARGET,FIRST_START
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
           username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
           password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
@@ -210,12 +211,12 @@ jobs:
             # host:begin
             mark=/opt/hamsu/var/deploy-target
             # Only a host without the application gets a name, and only with a first start.
-            if [[ "$TARGET" == stage && "$FIRST_START" == true && ! -e /opt/hamsu && ! -L /opt/hamsu ]]; then
+            if [[ "$DEPLOY_TARGET" == stage && "$FIRST_START" == true && ! -e /opt/hamsu && ! -L /opt/hamsu ]]; then
               mkdir -p /opt/hamsu/var; echo stage >"$mark"
             fi
             found=development
             if [[ -e "$mark" || -L "$mark" ]]; then found="$(cat "$mark" 2>/dev/null)" || found=""; fi
-            if [[ -z "$TARGET" || "$found" != "$TARGET" ]]; then
+            if [[ -z "$DEPLOY_TARGET" || "$found" != "$DEPLOY_TARGET" ]]; then
               echo "FAIL: this is not a host of the chosen environment; nothing was copied"; exit 1
             fi
             # host:end
