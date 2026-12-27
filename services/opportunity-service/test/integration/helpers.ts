@@ -44,10 +44,21 @@ export async function setConfig(values: Record<string, unknown>): Promise<void> 
 }
 
 /** Documented defaults, supplied as published configuration. */
+/**
+ * A fixed-offset zone in which it is between 01:00 and 02:00 now. Test schedules are stated from the
+ * current time, so in this zone they stay inside one calendar day whenever the tests run; operating
+ * hours have their own tests with fixed dates.
+ */
+const offsetToOneOClock = (((1 - new Date().getUTCHours()) % 24) + 24 + 12) % 24 - 12;
+export const TEST_ZONE = offsetToOneOClock === 0 ? "Etc/GMT" : `Etc/GMT${offsetToOneOClock > 0 ? "-" : "+"}${Math.abs(offsetToOneOClock)}`;
+const allDay = { open: "00:00", close: "23:59" };
+export const ALL_WEEK = { saturday: allDay, sunday: allDay, monday: allDay, tuesday: allDay, wednesday: allDay, thursday: allDay, friday: allDay };
+
 export const DEFAULT_CONFIG = {
   "publishing.min_start_lead_hours": 4,
   "publishing.daily_limit": 5,
-  "publishing.platform_timezone": "Asia/Tehran",
+  "publishing.platform_timezone": TEST_ZONE,
+  "competition.operating_hours_weekly": ALL_WEEK,
   "publishing.required_approver_count": 1,
   "publishing.currency_allowlist": ["IRR", "USD"],
   "competition.rule_version": "competition-v1",

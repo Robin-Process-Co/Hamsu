@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { OUTSIDE_OPERATING_HOURS, operatingHoursProblem } from "./operating-hours";
 import type { PoolClient } from "pg";
 import { Frac, fromNumeric, parseDecimal } from "../domain/decimal";
 import { fullOfferAllocation } from "@hamsu/shared";
@@ -374,6 +375,13 @@ export async function submitDraft(actor: Actor, id: string, expectedVersion: str
         minMinutes: minDuration.value,
         maxMinutes: maxDuration.value,
       });
+    }
+    // D-236 items 4 to 7: the whole competition lies inside the operating hours of one platform day.
+    // Checked after the duration, which no exception will ever override (D-263 item 5).
+    const outside = await operatingHoursProblem(db, row.start_time!, row.end_time!);
+    if (outside) {
+      const { code: reason, ...details } = outside;
+      throw unprocessable(OUTSIDE_OPERATING_HOURS, "The schedule is outside the competition operating hours", { reason, ...details });
     }
     const next = await transition(
       db, row, "Pending approval",

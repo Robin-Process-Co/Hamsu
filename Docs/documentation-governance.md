@@ -3693,6 +3693,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-26, OD-044 Part 4):** items 31 to 38 also govern calendar changes (D-266).
 - **Amendment (2026-12-26, OD-044 and OD-054):** calendar management is simplified by D-267 with TD-033.
 - **Amendment (2026-12-26, OD-044):** the scope of operating hours and calendar restrictions is D-274.
+- **Build state (2026-12-27, REQ-238 first part):** weekly hours as a published setting and their check at submission and approval; the rest of this decision is not built. See `competition-rules.md` §7.1.
 - **Effect:** Approves requirements. Implements and activates nothing.
 
 ### D-237 — Signature deadline under identity restrictions

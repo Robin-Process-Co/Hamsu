@@ -451,6 +451,8 @@ No non-overtaking fallback is authorized. Section 6.7 does not reopen the approv
 
 Decision D-236 (approved, not yet implemented): the whole competition fits within the daily operating window of one `Asia/Tehran` calendar day by default; an authorized approver may approve an explicit exception; the window also limits the maximum duration and applies to auctions, tenders and automatic remainder competitions. Default hours and the minimum duration: D-262 and D-263.
 
+Build state (REQ-238, first part): the weekly hours are the published setting `competition.operating_hours_weekly` (one window per weekday of the platform time zone, or none; closing later than opening on the same day), documented default D-262. A submission outside them is refused with `OUTSIDE_OPERATING_HOURS` and the field and reason; an approval outside them is refused, because the explicit exception is not built. Without published hours both are refused (TD-032). A published opportunity is not checked again. Not built: settings for single dates, the approved exception and its display, the projection and check of the remainder schedule, revalidation and the list of affected opportunities on a change, the check in the organizer's form, and an Admin editor for the weekly hours (the panel shows them; it cannot edit them yet).
+
 The organizer selects the opportunity duration within the approved ranges managed through the administrative configuration.
 
 Publication and competition start are separate events.

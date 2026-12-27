@@ -9,6 +9,7 @@ import { conflict, forbidden, notFound, unavailable } from "../infra/errors";
 import { enqueueEvent } from "../infra/outbox";
 import { knownRuleVersion } from "@hamsu/shared";
 import { quantityStepProblems } from "./drafts";
+import { OUTSIDE_OPERATING_HOURS, operatingHoursProblem } from "./operating-hours";
 import type { OpportunityRow } from "./model";
 import { announcePublished, dbNow, loadOpportunity, transition, type TransitionActor } from "./store";
 
@@ -144,6 +145,14 @@ export async function approveOpportunity(id: string, operatorId: string, correla
         offStep ? "A quantity is not an exact multiple of the quantity step" : "The minimum per winner must equal the minimum offer quantity",
         { problems: quantityProblems },
       );
+    }
+    // D-236 item 31: the hours published now also apply to an opportunity that was submitted under
+    // earlier ones. An approval of a schedule outside them needs the explicit exception (items 19 to
+    // 21), which does not exist yet, so it is refused.
+    const outside = await operatingHoursProblem(db, row.start_time!, row.end_time!);
+    if (outside) {
+      const { code: reason, ...details } = outside;
+      throw conflict(OUTSIDE_OPERATING_HOURS, "The schedule is outside the competition operating hours", { reason, ...details });
     }
     const published = await transition(db, row, "Published", actor, null, {
       published_at: now.toISOString(),

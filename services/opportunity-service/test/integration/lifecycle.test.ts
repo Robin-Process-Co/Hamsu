@@ -464,7 +464,7 @@ test("tariff D-159: an incomplete Tiered model refuses publication, Fixed is nev
   assert.equal(await code(approveOpportunity(noRate, "approver-1", null)), "CONFIGURATION_UNAVAILABLE");
 });
 
-test("duration D-158: 240 and 1440 minutes are accepted at the exact boundaries, one minute outside is refused", async () => {
+test("duration D-158: 240 and 1440 minutes are inside the range, one minute outside is refused; a whole day never fits one day's hours (D-236 item 6)", async () => {
   await fresh({ "policy.min_duration_minutes": 240, "policy.max_duration_minutes": 1440 });
   const organizer = actor();
   const attempt = async (minutes: number) => {
@@ -473,7 +473,7 @@ test("duration D-158: 240 and 1440 minutes are accepted at the exact boundaries,
     return code(submitDraft(organizer, draft.opportunityId, draft.rowVersion));
   };
   assert.deepEqual([await attempt(239), await attempt(240), await attempt(1440), await attempt(1441)],
-    ["DURATION_OUT_OF_RANGE", "ok", "ok", "DURATION_OUT_OF_RANGE"]);
+    ["DURATION_OUT_OF_RANGE", "ok", "OUTSIDE_OPERATING_HOURS", "DURATION_OUT_OF_RANGE"]);
   // The range is duration, not lead time: a start five hours ahead with a four-hour window passes both.
   await query("DELETE FROM config_local_read_model WHERE setting_key = 'policy.max_duration_minutes'");
   assert.equal(await attempt(240), "CONFIGURATION_UNAVAILABLE");
@@ -509,10 +509,100 @@ test("outage D-157: at 900 s publication and activation stop, bound work continu
   assert.equal((await approveOpportunity(pending, "approver-1", null)).state, "Published");
 });
 
+/** The date of the first Tehran calendar day of that weekday that begins at least two days from now. */
+function tehranDate(weekday: "Fri" | "Sat"): string {
+  for (let ahead = 2; ahead < 10; ahead++) {
+    const at = new Date(Date.now() + ahead * 24 * 3_600_000);
+    if (new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tehran", weekday: "short" }).format(at) === weekday) {
+      return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran" }).format(at);
+    }
+  }
+  throw new Error("no such weekday");
+}
+const day = { open: "08:00", close: "20:00" };
+// The documented default (D-262): Saturday to Thursday 08:00 to 20:00, Friday closed.
+const D262_WEEK = { saturday: day, sunday: day, monday: day, tuesday: day, wednesday: day, thursday: day, friday: null };
+const TEHRAN_HOURS = { "publishing.platform_timezone": "Asia/Tehran", "competition.operating_hours_weekly": D262_WEEK };
+
+test("operating hours D-236: a submission lies inside the hours of one Tehran day; the end may be the closing time; each refusal names its field and reason", async () => {
+  await fresh(TEHRAN_HOURS);
+  const organizer = actor();
+  const saturday = tehranDate("Sat");
+  const sunday = new Date(Date.parse(`${saturday}T12:00:00+03:30`) + 24 * 3_600_000).toISOString().slice(0, 10);
+  const friday = tehranDate("Fri");
+  const attempt = async (startTime: string, endTime: string) => {
+    const draft = await createDraft(organizer, draftInput({ startTime, endTime }));
+    const result = await submitDraft(organizer, draft.opportunityId, draft.rowVersion).then(() => null, (e: DomainError) => e);
+    if (!result) return "ok";
+    // A refusal leaves the draft a draft.
+    assert.equal(await state(draft.opportunityId), "Draft");
+    return result.code === "OUTSIDE_OPERATING_HOURS" ? `${result.details!.reason}/${result.details!.field}` : result.code;
+  };
+  assert.deepEqual(
+    [
+      await attempt(`${saturday}T08:00:00+03:30`, `${saturday}T20:00:00+03:30`),
+      await attempt(`${saturday}T16:00:00+03:30`, `${saturday}T20:00:00.001+03:30`),
+      await attempt(`${saturday}T07:59:59.999+03:30`, `${saturday}T12:00:00+03:30`),
+      await attempt(`${friday}T10:00:00+03:30`, `${friday}T14:00:00+03:30`),
+      await attempt(`${saturday}T19:00:00+03:30`, `${sunday}T09:00:00+03:30`),
+    ],
+    ["ok", "ENDS_AFTER_CLOSING/endTime", "STARTS_BEFORE_OPENING/startTime", "DAY_CLOSED/startTime", "SCHEDULE_SPANS_DAYS/endTime"],
+  );
+  // The refusal carries what the form shows: the day, its hours and the zone they are stated in.
+  const late = await createDraft(organizer, draftInput({ startTime: `${saturday}T16:00:00+03:30`, endTime: `${saturday}T21:00:00+03:30` }));
+  const refusal = await submitDraft(organizer, late.opportunityId, late.rowVersion).catch((e: DomainError) => e) as DomainError;
+  assert.equal(refusal.getStatus(), 422);
+  assert.deepEqual(refusal.details, { reason: "ENDS_AFTER_CLOSING", field: "endTime", weekday: "saturday", open: "08:00", close: "20:00", timeZone: "Asia/Tehran" });
+  // The minimum duration is judged first and is not a matter of the hours (D-263 items 2 and 5).
+  await setConfig({ "policy.min_duration_minutes": 240 });
+  assert.equal(await attempt(`${saturday}T08:00:00+03:30`, `${saturday}T11:59:00+03:30`), "DURATION_OUT_OF_RANGE");
+});
+
+test("operating hours TD-032: without published hours a submission and an approval are refused, not waved through", async () => {
+  await fresh(TEHRAN_HOURS);
+  const organizer = actor();
+  const saturday = tehranDate("Sat");
+  const schedule = { startTime: `${saturday}T10:00:00+03:30`, endTime: `${saturday}T14:00:00+03:30` };
+  const pending = await pendingOpportunity(organizer, schedule);
+  const draft = await createDraft(organizer, draftInput(schedule));
+  await query("DELETE FROM config_local_read_model WHERE setting_key = 'competition.operating_hours_weekly'");
+  assert.equal(await code(submitDraft(organizer, draft.opportunityId, draft.rowVersion)), "CONFIGURATION_UNAVAILABLE");
+  assert.equal(await code(approveOpportunity(pending, "approver-1", null)), "CONFIGURATION_UNAVAILABLE");
+  // Hours that are not a schedule are not interpreted either.
+  await setConfig({ "competition.operating_hours_weekly": { ...D262_WEEK, saturday: { open: "20:00", close: "02:00" } } });
+  assert.equal(await code(approveOpportunity(pending, "approver-1", null)), "CONFIGURATION_INVALID");
+  assert.deepEqual([await state(draft.opportunityId), await state(pending)], ["Draft", "Pending approval"]);
+});
+
+test("operating hours D-236 items 31 and 33: new hours apply to a pending approval; a published opportunity keeps its schedule", async () => {
+  await fresh(TEHRAN_HOURS);
+  const organizer = actor();
+  const saturday = tehranDate("Sat");
+  const afternoon = { startTime: `${saturday}T14:00:00+03:30`, endTime: `${saturday}T19:00:00+03:30` };
+  const pending = await pendingOpportunity(organizer, afternoon);
+  const publishedBefore = await published(organizer, afternoon);
+  // The hours now close at 18:00 on every open day.
+  const shorter = Object.fromEntries(Object.entries(D262_WEEK).map(([k, v]) => [k, v && { open: "08:00", close: "18:00" }]));
+  await setConfig({ "competition.operating_hours_weekly": shorter });
+  const refusal = await approveOpportunity(pending, "approver-1", null).catch((e: DomainError) => e) as DomainError;
+  assert.deepEqual([refusal.code, refusal.getStatus(), refusal.details!.reason, refusal.details!.close], ["OUTSIDE_OPERATING_HOURS", 409, "ENDS_AFTER_CLOSING", "18:00"]);
+  assert.equal(await state(pending), "Pending approval");
+  // Nothing was published by the refused approval, and the opportunity published earlier is as it was.
+  const kept = await query<{ state: string; start_time: Date; end_time: Date }>("SELECT state, start_time, end_time FROM opportunity WHERE opportunity_id = $1", [publishedBefore]);
+  assert.deepEqual([kept[0].state, kept[0].start_time.toISOString(), kept[0].end_time.toISOString()],
+    ["Published", new Date(afternoon.startTime).toISOString(), new Date(afternoon.endTime).toISOString()]);
+  // With hours that hold the schedule again the same approval goes through.
+  await setConfig({ "competition.operating_hours_weekly": D262_WEEK });
+  await approveOpportunity(pending, "approver-1", null);
+  assert.equal(await state(pending), "Published");
+});
+
 test("daily limit D-158: the platform day is the Asia/Tehran calendar day, not the server's or UTC's", async () => {
   await fresh({ "publishing.platform_timezone": "Asia/Tehran" });
   const organizer = actor();
-  await published(organizer);
+  // Tomorrow 10:00 to 11:00 in Tehran: inside one Tehran day whenever the test runs.
+  const tomorrow = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran" }).format(new Date(Date.now() + 24 * 3_600_000));
+  await published(organizer, { startTime: `${tomorrow}T10:00:00+03:30`, endTime: `${tomorrow}T11:00:00+03:30` });
   const day = await query<{ platform_day: string; tehran: string }>(
     `SELECT platform_day::text, (clock_timestamp() AT TIME ZONE 'Asia/Tehran')::date::text AS tehran
        FROM organizer_publication_day WHERE organizer_party_id = $1`, [organizer.partyId]);

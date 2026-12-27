@@ -55,6 +55,8 @@ export const CONFIG_KEYS = {
   /** Decision D-158: allowed competition duration (end − start), in minutes. Both are required. */
   minDurationMinutes: "policy.min_duration_minutes",
   maxDurationMinutes: "policy.max_duration_minutes",
+  /** Decisions D-236, D-262: weekly competition operating hours in the platform time zone. Required. */
+  operatingHoursWeekly: "competition.operating_hours_weekly",
   /** Decision D-158: minutes between remainder creation and its scheduled start. */
   remainderStartDelayMinutes: "remainder.start_delay_minutes",
   /** Decision D-148: largest single attachment, in bytes (approved value 10 MB). */

@@ -151,6 +151,11 @@ const FA = {
   tierNo: "پلهٔ",
   tierUpToShort: "تا",
   tierAbove: "بالاتر",
+  weekday_saturday: "شنبه", weekday_sunday: "یکشنبه", weekday_monday: "دوشنبه", weekday_tuesday: "سه‌شنبه",
+  weekday_wednesday: "چهارشنبه", weekday_thursday: "پنجشنبه", weekday_friday: "جمعه",
+  hoursTo: "تا", dayClosed: "بدون رقابت",
+  err_WEEKLY_HOURS_INVALID: "برای هر روز هفته یا هیچ ساعتی تعیین نشود، یا ساعت شروع و ساعت پایانی دیرتر در همان روز.",
+  err_OPERATING_HOURS_SHORTER_THAN_MINIMUM_DURATION: "هیچ روزی به اندازهٔ حداقل مدت رقابت باز نیست.",
   rial: "ریال",
   err_SCHEDULE_REQUIRED: "دست‌کم دو پله لازم است.",
   err_TIER_RATE_INVALID: "نرخ هر پله باید عددی بین ۰ و ۱۰۰ باشد.",
@@ -366,6 +371,11 @@ const EN: Record<keyof typeof FA, string> = {
   tierNo: "Tier",
   tierUpToShort: "up to",
   tierAbove: "above",
+  weekday_saturday: "Saturday", weekday_sunday: "Sunday", weekday_monday: "Monday", weekday_tuesday: "Tuesday",
+  weekday_wednesday: "Wednesday", weekday_thursday: "Thursday", weekday_friday: "Friday",
+  hoursTo: "to", dayClosed: "no competition",
+  err_WEEKLY_HOURS_INVALID: "Each weekday needs either no hours, or an opening time and a later closing time on the same day.",
+  err_OPERATING_HOURS_SHORTER_THAN_MINIMUM_DURATION: "No day is open for as long as the minimum competition duration.",
   rial: "IRR",
   err_SCHEDULE_REQUIRED: "At least two tiers are required.",
   err_TIER_RATE_INVALID: "Every tier rate must be a number from 0 to 100.",
@@ -527,6 +537,8 @@ export function editorValue(setting: ConfigSetting, text: string): unknown | nul
 }
 
 /** A stored value as the operator reads it: localized digits, unit and option names. */
+const WEEKDAY_ORDER = ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday"] as const;
+
 export function displayValue(lang: ConfigLang, setting: ConfigSetting | undefined, value: unknown): string {
   const t = CONFIG_TEXT[lang] as Record<string, string>;
   if (value === null || value === undefined) return t.notSet;
@@ -538,6 +550,13 @@ export function displayValue(lang: ConfigLang, setting: ConfigSetting | undefine
       .join(lang === "fa" ? "؛ " : "; ");
   }
   if (Array.isArray(value)) return value.join(lang === "fa" ? "، " : ", ");
+  if (typeof value === "object") {
+    // Weekly operating hours: one clause per weekday, in the order of the week.
+    const hours = value as Record<string, { open: string; close: string } | null>;
+    return WEEKDAY_ORDER.filter((day) => day in hours)
+      .map((day) => `${t[`weekday_${day}`]}: ${hours[day] ? `${grouped(lang, hours[day]!.open)} ${t.hoursTo} ${grouped(lang, hours[day]!.close)}` : t.dayClosed}`)
+      .join(lang === "fa" ? "؛ " : "; ");
+  }
   if (!setting) return String(value);
   if (setting.type === "enum") return t[`enum_${String(value)}`] ?? String(value);
   if (setting.type === "string") return String(value);
