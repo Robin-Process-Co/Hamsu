@@ -26,8 +26,9 @@ test("sms test send: nothing while off, one masked record per send, delivery rea
   await query(`TRUNCATE sms_test_send;
     UPDATE sms_provider SET enabled = FALSE, is_default = (provider_key = 'magfa'), sender = NULL, row_version = 1`);
   const sent: OutboundMessage[] = [];
-  await assert.rejects(sendTestSms(operator, RECIPIENT, fake(true, sent)), code("SMS_SENDING_DISABLED"));
-  await updateProvider(operator, "magfa", { enabled: true, isDefault: true, sender: "3000000000", version: 1 });
+  await assert.rejects(sendTestSms(operator, RECIPIENT, fake(true, sent)), code("SMS_PROVIDER_NOT_CONFIGURED"));
+  // A sender line is enough: operational SMS stays disabled in the Panel.
+  await updateProvider(operator, "magfa", { enabled: false, isDefault: true, sender: "3000000000", version: 1 });
   await assert.rejects(sendTestSms(operator, RECIPIENT, fake(false, sent)), code("SMS_SENDING_DISABLED"));
   await assert.rejects(sendTestSms(operator, "12345", fake(true, sent)), code("VALIDATION_FAILED"));
   assert.equal(sent.length, 0);
@@ -36,7 +37,10 @@ test("sms test send: nothing while off, one masked record per send, delivery rea
   const first = await sendTestSms(operator, RECIPIENT, fake(true, sent));
   assert.deepEqual([first.outcome, first.recipient], ["accepted", "+98******0000"]);
   assert.deepEqual([sent[0].to, sent[0].text, sent[0].messageKey], ["+989120000000", TEST_TEXT, first.testId]);
-  assert.equal((await checkSmsTest(first.testId, fake(false, sent))).delivery, "delivered");
+  const checked = await checkSmsTest(first.testId, fake(false, sent));
+  assert.deepEqual([checked.delivery, checked.answered], ["delivered", true]);
+  const silent = { magfa: { ...fake(true, sent).magfa, report: async () => ({ state: "unknown" as const }) } };
+  assert.equal((await checkSmsTest(first.testId, silent)).answered, false);
 
   await sendTestSms(operator, RECIPIENT, fake(true, sent));
   await sendTestSms(operator, RECIPIENT, fake(true, sent));

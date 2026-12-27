@@ -19,6 +19,15 @@ export type SmsTest = {
 };
 type Outcome = { tone: "success" | "error"; text: string } | null;
 
+const SAVE_REFUSALS: Record<string, string> = {
+  VALIDATION_FAILED: "مقدارها نباید فاصله داشته باشند و حداکثر ۱۲۸ نویسه‌اند.",
+  UNAUTHORIZED: "نشست شما تمام شده است؛ دوباره وارد شوید.",
+  OPERATOR_TOKEN_INVALID: "نشست شما دیگر معتبر نیست؛ دوباره وارد شوید.",
+  FORBIDDEN: "این کار فقط برای مدیر ارشد مجاز است.",
+  SAVE_FAILED: "مخزن اعتبارنامه‌ها درخواست را نپذیرفت.",
+  IDENTITY_UNAVAILABLE: "سامانهٔ هویت پاسخ نداد.",
+};
+
 export function MagfaCredentials({ onSave }: { onSave: (input: MagfaCredentialsInput) => Promise<unknown> }) {
   const [domain, setDomain] = useState("");
   const [username, setUsername] = useState("");
@@ -43,7 +52,9 @@ export function MagfaCredentials({ onSave }: { onSave: (input: MagfaCredentialsI
     } catch (err) {
       setOutcome({
         tone: "error",
-        text: err instanceof CommandRefused ? "ثبت نشد و اعتبارنامهٔ قبلی تغییر نکرد." : "نتیجهٔ ثبت مشخص نیست. دوباره وارد و ثبت کنید.",
+        text: err instanceof CommandRefused
+          ? `ثبت نشد و اعتبارنامهٔ قبلی تغییر نکرد. ${SAVE_REFUSALS[err.code] ?? ""}`
+          : "نتیجهٔ ثبت مشخص نیست. دوباره وارد و ثبت کنید.",
       });
     } finally {
       setPassword("");
@@ -77,12 +88,13 @@ const REFUSALS: Record<string, string> = {
   SMS_SENDING_DISABLED: "ارسال خاموش است؛ چیزی فرستاده نشد.",
   TEST_LIMIT_REACHED: "سقف سه پیامک آزمایشی در ساعت پر شده است.",
   VALIDATION_FAILED: "شمارهٔ موبایل پذیرفته نشد.",
+  SMS_PROVIDER_NOT_CONFIGURED: "اعتبارنامه یا خط فرستنده ثبت نشده است؛ چیزی فرستاده نشد.",
 };
 
 export function SmsTestPanel({ ready, tests, onSend, onCheck }: {
   ready: boolean; tests: SmsTest[];
   onSend: (recipient: string) => Promise<unknown>;
-  onCheck: (testId: string) => Promise<unknown>;
+  onCheck: (testId: string) => Promise<{ answered: boolean }>;
 }) {
   const [recipient, setRecipient] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -99,14 +111,14 @@ export function SmsTestPanel({ ready, tests, onSend, onCheck }: {
     if (valid) setConfirming(number);
   }
 
-  async function run(command: () => Promise<unknown>, done: string, after?: () => void) {
+  async function run<T>(command: () => Promise<T>, done: (result: T) => string, after?: () => void) {
     if (busy) return;
     setBusy(true);
     setOutcome(null);
     try {
-      await command();
+      const result = await command();
       after?.();
-      setOutcome({ tone: "success", text: done });
+      setOutcome({ tone: "success", text: done(result) });
     } catch (err) {
       setOutcome({
         tone: "error",
@@ -124,17 +136,17 @@ export function SmsTestPanel({ ready, tests, onSend, onCheck }: {
     <Panel title="پیامک آزمایشی">
       <div className={styles.stack}>
         <p className={styles.muted}>
-          یک متن ثابت یک‌بار به شمارهٔ خودتان فرستاده می‌شود؛ هزینه دارد و تکرار خودکار ندارد. از شماره فقط چهار رقم آخر نگه داشته می‌شود.
+          یک متن ثابت یک‌بار به شمارهٔ خودتان فرستاده می‌شود؛ هزینه دارد و تکرار خودکار ندارد. فعال‌بودن در پنل لازم نیست و پیامک‌های در صف آزاد نمی‌شوند. از شماره فقط چهار رقم آخر نگه داشته می‌شود.
         </p>
-        {ready ? null : <StatusBanner tone="warning">تا وقتی ارسال خاموش است، پیامک آزمایشی هم فرستاده نمی‌شود.</StatusBanner>}
+        {ready ? null : <StatusBanner tone="warning">پیامک آزمایشی کلید سرور، اعتبارنامه و خط فرستنده می‌خواهد.</StatusBanner>}
         <form className={styles.stack} noValidate onSubmit={submit}>
           <div className={styles.narrow}>
             <TextInput label="شمارهٔ موبایل شما" ltr inputMode="tel" autoComplete="off" value={recipient} error={error}
               disabled={!ready} readOnly={busy || confirming !== null} onChange={(e) => setRecipient(e.target.value)} />
           </div>
           {confirming ? (
-            <Confirm text={`پیامک واقعی به ${confirming} فرستاده می‌شود.`} action="ارسال پیامک" keep="انصراف" busy={busy}
-              onConfirm={() => void run(() => onSend(confirming), "درخواست ثبت شد؛ نتیجه در فهرست زیر است.", () => setRecipient(""))}
+            <Confirm text={<>پیامک واقعی به <bdi dir="ltr">{confirming}</bdi> فرستاده می‌شود.</>} action="ارسال پیامک" keep="انصراف" busy={busy}
+              onConfirm={() => void run(() => onSend(confirming), () => "درخواست ثبت شد؛ نتیجه در فهرست زیر است.", () => setRecipient(""))}
               onCancel={() => setConfirming(null)} />
           ) : <div><Button type="submit" disabled={!ready || busy}>ارسال آزمایشی</Button></div>}
         </form>
@@ -152,7 +164,7 @@ export function SmsTestPanel({ ready, tests, onSend, onCheck }: {
                 </span>
                 {["accepted", "unknown", "sending"].includes(t.outcome) && t.delivery !== "delivered" && t.delivery !== "failed" ? (
                   <Button type="button" variant="secondary" disabled={busy}
-                    onClick={() => void run(() => onCheck(t.testId), "وضعیت از سرویس‌دهنده خوانده شد.")}>بررسی تحویل</Button>
+                    onClick={() => void run(() => onCheck(t.testId), (r) => (r.answered ? "وضعیت از سرویس‌دهنده خوانده شد." : "وضعیت تازه‌ای از سرویس‌دهنده دریافت نشد."))}>بررسی تحویل</Button>
                 ) : null}
               </li>
             ))}

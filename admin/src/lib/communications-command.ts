@@ -120,7 +120,8 @@ export async function dispatchCommunicationsCommand(input: {
         ...(input.route.changes ? { "Content-Type": "application/json" } : {}),
       },
       body: input.route.changes ? JSON.stringify(input.body ?? {}) : undefined,
-      signal: AbortSignal.timeout(15_000),
+      signal: // Longer than two provider calls of 20 s, so a slow provider answer is not reported as lost.
+      signal: AbortSignal.timeout(45_000),
     });
   } catch (err) {
     if (input.route.changes && !neverSent(err)) throw new CommandOutcomeUnknown("The service did not answer the command");

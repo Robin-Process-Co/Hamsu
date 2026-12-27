@@ -1,14 +1,14 @@
 /**
- * One controlled test send, so that provider acceptance can be done from the Admin Panel. It goes
- * through the same switch, provider settings and credentials as every operational SMS, is sent
- * once and never retried. The number is kept masked only.
+ * One controlled test send, so that provider acceptance can be done from the Admin Panel. It needs
+ * the deployment switch, the credentials and the sender line, but not the Panel enable of operational
+ * SMS, so it releases no queued message.
+ * It is sent once, never retried, and the number is kept masked only.
  */
 import { randomUUID } from "crypto";
 import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, notFound, unavailable } from "../infra/errors";
 import { audit } from "../admin/audit";
-import { magfaSms } from "./magfa";
-import { selectedSms } from "./sms-providers";
+import { magfaSms, storedSender, type MagfaAdapter } from "./magfa";
 import type { ChannelProvider } from "./providers";
 
 const MOBILE = /^(?:\+98|98|0)(9\d{9})$/;
@@ -32,9 +32,12 @@ export async function sendTestSms(
 ): Promise<SmsTest> {
   const match = typeof recipient === "string" ? MOBILE.exec(recipient) : null;
   if (!match) throw badRequest("VALIDATION_FAILED", "recipient must be a mobile number");
-  const provider = await selectedSms(adapters);
+  const provider = (adapters ?? { magfa: magfaSms }).magfa as ChannelProvider & Partial<MagfaAdapter>;
   // Nothing is recorded or counted while sending is off.
   if (provider.enabled?.() === false) throw conflict("SMS_SENDING_DISABLED", "SMS sending is off");
+  if (provider.hasCredentials?.() === false || !(await storedSender())) {
+    throw conflict("SMS_PROVIDER_NOT_CONFIGURED", "Credentials or sender line are missing");
+  }
   const to = `+98${match[1]}`;
   const id = randomUUID();
   await withTransaction(async (db) => {
@@ -59,7 +62,9 @@ export async function sendTestSms(
 }
 
 /** Asks the provider what became of a test message. It reads only and never sends. */
-export async function checkSmsTest(testId: string, adapters: Record<string, ChannelProvider> = { magfa: magfaSms }): Promise<SmsTest> {
+export async function checkSmsTest(
+  testId: string, adapters: Record<string, ChannelProvider> = { magfa: magfaSms },
+): Promise<SmsTest & { answered: boolean }> {
   const row = (await query<{ outcome: string; providerMessageId: string | null; provider: string }>(
     `SELECT outcome, provider_message_id AS "providerMessageId", provider_key AS provider
        FROM sms_test_send WHERE test_id = $1`,
@@ -69,14 +74,17 @@ export async function checkSmsTest(testId: string, adapters: Record<string, Chan
   // Status reads of messages already sent go on when sending is switched off.
   const adapter = adapters[row.provider];
   if (!adapter?.report) throw unavailable("REPORT_NOT_AVAILABLE", "No status query exists for this provider");
+  let answered = false;
   if (row.outcome === "accepted" || row.outcome === "unknown" || row.outcome === "sending") {
     const { state } = await adapter.report({ providerMessageId: row.providerMessageId, messageKey: testId });
-    if (state !== "unknown") {
+    answered = state !== "unknown";
+    if (answered) {
       await query(
         "UPDATE sms_test_send SET outcome = 'accepted', error_code = NULL, delivery_state = $2 WHERE test_id = $1",
         [testId, state],
       );
     }
   }
-  return (await query<SmsTest>(`SELECT ${COLUMNS} FROM sms_test_send WHERE test_id = $1`, [testId]))[0];
+  const current = (await query<SmsTest>(`SELECT ${COLUMNS} FROM sms_test_send WHERE test_id = $1`, [testId]))[0];
+  return { ...current, answered };
 }

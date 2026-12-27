@@ -176,7 +176,7 @@ function Provider({ provider, manage, onSave, onBalance, onReload }: {
               ) : null}
               {stale ? <div><Button type="button" variant="secondary" disabled={busy} onClick={() => void reload()}>خواندن وضعیت فعلی</Button></div> : null}
               {confirming !== undefined ? (
-                <Confirm text="با ثبت، پیامک اعلان‌ها واقعاً ارسال می‌شود." action="فعال‌سازی ارسال" keep="ارسال خاموش بماند" busy={busy}
+                <Confirm text="با ثبت، پیامک اعلان‌ها، از جمله پیامک‌های در صف، واقعاً ارسال می‌شود." action="فعال‌سازی ارسال" keep="ارسال خاموش بماند" busy={busy}
                   onConfirm={() => void save(confirming)} onCancel={() => setConfirming(undefined)} />
               ) : null}
               {manage ? (

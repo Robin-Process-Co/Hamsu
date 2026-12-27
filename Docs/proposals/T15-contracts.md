@@ -40,8 +40,10 @@ Evidence: REAL for data rules; SIMULATED for identity, representation and screen
 | POST `sms-providers/:key` | `…channels_manage` | `{enabled,isDefault,sender,version}` | `PROVIDER_NOT_AVAILABLE`, `SENDER_REQUIRED`, `DEFAULT_REQUIRED`, `VERSION_CONFLICT` | operator token used once; audited |
 | GET `sms-providers/magfa/balance` | `…channels_manage` | → `{balance}` | `SMS_PROVIDER_NOT_CONFIGURED`, `MAGFA_*` | asks the provider, sends nothing; audited |
 | GET `sms-tests` | `communications:view` | → `{tests:[{testId,recipient,outcome,errorCode,delivery,createdAt}]}` (last 10, number masked) | — | read |
-| POST `sms-tests` | `…channels_manage` | `{recipient}` (Iranian mobile) → one test; fixed text, sent once, 3 per hour | `VALIDATION_FAILED`, `SMS_SENDING_DISABLED`, `TEST_LIMIT_REACHED` | operator token used once; audited |
-| POST `sms-tests/:id/check` | `…channels_manage` | → the test with its delivery state | `REPORT_NOT_AVAILABLE` | reads the provider, sends nothing |
+| POST `sms-tests` | `…channels_manage` | `{recipient}` (Iranian mobile) → one test; fixed text, sent once, 3 per hour. Needs the deployment switch, credentials and sender line, not the provider enable; releases no queued record | `VALIDATION_FAILED`, `SMS_SENDING_DISABLED`, `SMS_PROVIDER_NOT_CONFIGURED`, `TEST_LIMIT_REACHED` | operator token used once; audited |
+| POST `sms-tests/:id/check` | `…channels_manage` | → the test with its delivery state and `answered` | `REPORT_NOT_AVAILABLE` | reads the provider, sends nothing |
+
+Magfa credentials are written only by the Super Admin, through the panel route `POST /api/communications/magfa-credentials`; no value is read back.
 | GET `incidents` | `communications:view` | `limit`≤100, `before`, `openOnly` → incidents with `restricted` true/false/null (unknown), `restrictedOperations`, `undelivered`, `pending` | — | read |
 | GET `deliveries` | `communications:delivery_view` | `status`, `incidentId`, paging → status, `failureCode`, attempts, template version, masked recipient | — | read |
 | POST `deliveries/:id/retry` | `communications:delivery_retry` | — | always `RETRY_POLICY_UNRESOLVED` | none |

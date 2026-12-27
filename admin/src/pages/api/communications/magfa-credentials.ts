@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { reportLostRecord, writeAdminAudit } from "../../../lib/admin-audit";
 import { requireExplicitPermission } from "../../../lib/admin-permission-gate";
+import { sessionIsSuperAdminSingleton } from "../../../lib/admin-rbac";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "../../../lib/http";
 import { refuseUnconfirmedOperator } from "../../../lib/operator-refusal";
 import { writeVaultSecret } from "../../../lib/vault-smtp";
@@ -16,6 +17,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!adminMutationOriginAllowed(req)) return res.status(403).json({ code: "FORBIDDEN", message: "Cross-origin request rejected" });
   const gate = await requireExplicitPermission(session, "communications:channels_manage");
   if (!gate.ok) return res.status(gate.status).json({ code: gate.code, message: gate.message });
+  // Replacing provider credentials is the Super Admin's alone; the channel key does not reach it.
+  if (!(await sessionIsSuperAdminSingleton(session).catch(() => false))) {
+    return res.status(403).json({ code: "FORBIDDEN", message: "Super Admin only" });
+  }
   if (await refuseUnconfirmedOperator(session, res)) return;
 
   const { domain, username, password } = (req.body || {}) as Record<string, unknown>;

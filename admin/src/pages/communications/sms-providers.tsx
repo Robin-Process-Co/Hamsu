@@ -28,6 +28,7 @@ export default function SmsProvidersPage() {
   const [permissions, setPermissions] = useState<string[] | null>(null);
   const [providers, setProviders] = useState<SmsProvider[]>([]);
   const [tests, setTests] = useState<SmsTest[]>([]);
+  const [isSuperAdmin, setSuperAdmin] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const can = (key: string) => !!permissions?.includes(key);
 
@@ -54,6 +55,7 @@ export default function SmsProvidersPage() {
         return void router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
       }
       const granted = Array.isArray(me.permissions) ? (me.permissions as string[]) : [];
+      setSuperAdmin(me.isSuperAdmin === true);
       setPermissions(granted);
       if (granted.includes("communications:view")) await refresh();
     })();
@@ -71,18 +73,21 @@ export default function SmsProvidersPage() {
           <SmsProviders can={can} providers={providers}
             onSave={async (key: string, input: ProviderInput) => {
               await service(`sms-providers/${key}`, input);
-              await load();
+              // The command succeeded: a failed re-read is reported apart from it.
+              await refresh();
             }}
             onBalance={(key) => service<{ balance: string }>(`sms-providers/${key}/balance`)}
             onReload={load} />
+          {manage && isSuperAdmin ? (
+            <MagfaCredentials onSave={async (input: MagfaCredentialsInput) => {
+              await call("/api/communications/magfa-credentials", input);
+              await refresh();
+            }} />
+          ) : null}
           {manage ? (
             <>
-              <MagfaCredentials onSave={async (input: MagfaCredentialsInput) => {
-                await call("/api/communications/magfa-credentials", input);
-                await refresh();
-              }} />
               <SmsTestPanel
-                ready={!!magfa && magfa.sendingSwitch && magfa.enabled && magfa.isDefault && magfa.credentialsDelivered && !!magfa.sender}
+                ready={!!magfa && magfa.sendingSwitch && magfa.credentialsDelivered && !!magfa.sender}
                 tests={tests}
                 onSend={async (recipient) => {
                   try {
@@ -92,8 +97,9 @@ export default function SmsProvidersPage() {
                   }
                 }}
                 onCheck={async (testId) => {
-                  await service(`sms-tests/${testId}/check`, {});
-                  await load();
+                  const result = await service<{ answered: boolean }>(`sms-tests/${testId}/check`, {});
+                  await refresh();
+                  return result;
                 }} />
             </>
           ) : null}
