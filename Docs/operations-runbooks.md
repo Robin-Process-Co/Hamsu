@@ -158,7 +158,7 @@ This delivers secrets only. It does not activate email delivery by `notification
 If a release ends early after `--prepare`, start it again: every step completes what the one before left. If that is not possible, use both Compose files (`HAMSU_DEPLOYED_REVISION` stays as it is in `.env`):
 
 1. `bash infra/scripts/predeploy-backup.sh`, because a replacement needs a backup of the last three hours; then `python3 infra/scripts/runtime-secrets.py --prepare`, then `bash infra/scripts/broker-provision.sh`
-2. `up -d --no-deps keycloak keycloak-admin`, then `runtime-secrets.py --clients`
+2. `up -d --force-recreate --no-deps keycloak keycloak-admin` (a server that stays up keeps its connections to a replaced database), then `runtime-secrets.py --clients`
 3. `up -d --no-deps` for identity, opportunity, notification, audit and config service, then `up -d --force-recreate --no-deps edge-proxy`
 4. `runtime-secrets.py --finish`, then `--verify`
 

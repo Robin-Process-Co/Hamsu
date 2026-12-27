@@ -15,9 +15,21 @@ export function adminDbUrl(): string {
   return url;
 }
 
+/**
+ * Without a listener the loss of a connection ends the process, so a database restart would end the
+ * panel. A client in use reports the loss on itself; its query is rejected on its own.
+ */
+export function surviveLostConnections(target: Pool, name: string): Pool {
+  target.on("connect", (client) => client.on("error", () => undefined));
+  target.on("error", (err) => {
+    console.error(JSON.stringify({ service: "admin-panel", event: "database_connection_lost", pool: name, code: (err as { code?: string }).code ?? null }));
+  });
+  return target;
+}
+
 export function getAdminPool(): Pool {
   if (!pool) {
-    pool = new Pool({ connectionString: adminDbUrl() });
+    pool = surviveLostConnections(new Pool({ connectionString: adminDbUrl() }), "admin");
   }
   return pool;
 }
