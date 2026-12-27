@@ -1,0 +1,70 @@
+import { strict as assert } from "assert";
+import { randomUUID } from "crypto";
+import { test } from "../harness";
+import { resetTemplates, syncEnvelope } from "../fixtures";
+import { query } from "../../src/infra/db";
+import { parseSyncAlert } from "../../src/alerts/contract";
+import { applySyncAlert } from "../../src/alerts/incidents";
+import { previewTemplate, publishDraft, restoreVersion, saveDraft, smsLength, templateHistory } from "../../src/admin/templates";
+import { listDeliveries, listIncidents } from "../../src/admin/monitoring";
+
+const author = randomUUID();
+const publisher = randomUUID();
+const ref = { templateKey: "config.sync_stale", channel: "sms" as const };
+
+async function reset(): Promise<void> {
+  await query(`TRUNCATE in_app_inbox_item, delivery_attempt, notification_record, incident, event_inbox, alert_route,
+    recipient_group_member, recipient_group, operational_contact, communication_audit CASCADE`);
+  await resetTemplates();
+}
+
+test("templates: unknown variables refused, the author cannot publish, records keep their version", async () => {
+  await reset();
+  await assert.rejects(saveDraft(author, { ...ref, body: "{{phone}}", expectedVersion: 0 }), /variable/);
+  await applySyncAlert(parseSyncAlert(syncEnvelope("config.sync_stale")));
+  const version = await saveDraft(author, { ...ref, body: "تازه {{version_no}}", expectedVersion: 0 });
+  await assert.rejects(publishDraft(author, ref, version), /writer/);
+  await publishDraft(publisher, ref, version);
+  await assert.rejects(publishDraft(publisher, ref, version), /no longer exists/);
+  await applySyncAlert(parseSyncAlert(syncEnvelope("config.sync_stale", {}, "2027-01-11T08:00:00.000Z")));
+  const sms = await listDeliveries({ status: "failed" }) as { channel: string; templateVersion: number }[];
+  assert.deepEqual(sms.filter((r) => r.channel === "sms").map((r) => r.templateVersion), [2, 1]);
+});
+
+test("incident list counts what did not reach anyone", async () => {
+  await reset();
+  await applySyncAlert(parseSyncAlert(syncEnvelope("config.sync_stale")));
+  const [incident] = await listIncidents({ openOnly: true }) as { undelivered: number; pending: number }[];
+  assert.equal(incident.undelivered, 2);
+  assert.equal(incident.pending, 0);
+  await assert.rejects(listIncidents({ limit: 1000 }), /limit/);
+});
+
+test("templates: English is kept apart, history is complete, a restore does not launder authorship", async () => {
+  await reset();
+  const en = { ...ref, locale: "en-US" as const };
+  const first = await saveDraft(author, { ...en, body: "first {{version_no}}", expectedVersion: 0 });
+  await saveDraft(author, { ...en, body: "second", expectedVersion: first });
+  // Another operator restores the author's unpublished text: the author still cannot publish it.
+  const restored = await restoreVersion(publisher, { ...en, version: first, expectedVersion: first + 1 });
+  await assert.rejects(publishDraft(author, en, restored), /writer/);
+  await assert.rejects(publishDraft(publisher, en, restored), /writer/);
+  await publishDraft(randomUUID(), en, restored);
+  const history = await templateHistory(en) as { version: number; status: string; body: string }[];
+  assert.deepEqual(history.map((h) => [h.version, h.status]), [[restored, "active"], [first + 1, "retired"], [first, "retired"]]);
+  assert.equal(history[0].body, "first {{version_no}}");
+  // The Persian text of the same key and channel is untouched.
+  assert.deepEqual((await templateHistory(ref) as { status: string }[]).map((h) => h.status), ["active"]);
+  await assert.rejects(restoreVersion(publisher, { ...en, version: 99, expectedVersion: 0 }), /Unknown version/);
+  await assert.rejects(saveDraft(author, { ...ref, locale: "de-DE" as "en-US", body: "x", expectedVersion: 0 }), /language/);
+});
+
+test("templates: a preview uses synthetic values and counts SMS parts as operators do", async () => {
+  assert.equal(previewTemplate("config.sync_stale", null, "v{{version_no}}", "en-US").body, "v7");
+  assert.throws(() => previewTemplate("config.sync_stale", null, "x", "de-DE" as "en-US"), /language/);
+  assert.deepEqual(smsLength("a".repeat(160)), { characters: 160, encoding: "GSM-7", segments: 1 });
+  assert.deepEqual(smsLength("a".repeat(161)), { characters: 161, encoding: "GSM-7", segments: 2 });
+  assert.deepEqual(smsLength("[€"), { characters: 4, encoding: "GSM-7", segments: 1 });
+  assert.deepEqual(smsLength("س".repeat(70)), { characters: 70, encoding: "UCS-2", segments: 1 });
+  assert.deepEqual(smsLength("س".repeat(135)), { characters: 135, encoding: "UCS-2", segments: 3 });
+});

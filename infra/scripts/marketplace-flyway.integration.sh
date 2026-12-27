@@ -32,8 +32,10 @@ versions() {
     else echo 0; fi
   done | xargs
 }
-# Puts the four databases back to the state of the release before.
-reset() { local d; for d in $DATABASES; do db hamsu -c "DROP DATABASE IF EXISTS $d" -c "CREATE DATABASE $d TEMPLATE before_$d"; done; }
+# notification had no migration run: it has no history before this release.
+notification() { db notification -c "SELECT CASE WHEN to_regclass('public.flyway_schema_history') IS NULL THEN 0 ELSE 1 END"; }
+# Puts the databases back to the state of the release before.
+reset() { local d; for d in $DATABASES notification; do db hamsu -c "DROP DATABASE IF EXISTS $d" -c "CREATE DATABASE $d TEMPLATE before_$d"; done; }
 
 # The script talks to Compose only for PostgreSQL; any other service answers "yes".
 printf '%s\n' '#!/usr/bin/env bash' 'shift 2; service="$1"; shift' \
@@ -57,6 +59,7 @@ done
 # Assumed start state, to be confirmed by the read-only check on the host: the contract database exists and is
 # empty, without Flyway history. Not covered here: a contract database already at V1, and a missing one.
 db hamsu -c "CREATE DATABASE before_contract"
+db hamsu -c "CREATE DATABASE before_notification"
 db hamsu -c "CREATE DATABASE identity"
 db identity -c "CREATE TABLE operator_token_use (jti TEXT)"
 
@@ -96,10 +99,13 @@ db config -c "CREATE TABLE unknown_origin (id INT)"
 check "objects without history stop the release" "stop yes" "$(migrate) $(says 'objects without Flyway history')"
 
 reset
-check "the check passes at the versions of the release before" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=4')"
-check "the check migrates nothing" "6 6 1 0" "$(versions)"
+check "the check passes at the versions of the release before" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=5')"
+check "the check migrates nothing" "6 6 1 0 0" "$(versions) $(notification)"
 latest=$(for d in $DATABASES; do ls "$ROOT/services/$d-service/flyway/sql" | sed -n 's/^V\([0-9]*\)__.*/\1/p' | sort -n | tail -1; done | xargs)
 check "the migration reaches the latest versions" "pass $latest" "$(migrate) $(versions)"
+check "notification is migrated from an empty database" \
+  "$(ls "$ROOT/services/notification-service/flyway/sql" | sed -n 's/^V\([0-9]*\)__.*/\1/p' | sort -n | tail -1)" \
+  "$(db notification -c "SELECT max(version::int) FROM flyway_schema_history WHERE success")"
 # Trading parties (D-172): a record from before them stops the release, a draft too; later ones do not.
 draft="${opportunity/\'Published\'/\'Draft\'}"
 db opportunity -c "${draft/, 1, now(),/, 1, NULL,}"
@@ -125,7 +131,7 @@ bound="${bound/\'rules-1\', \'open\',/\'rules-1\', \'{\}\'::jsonb, gen_random_uu
 db competition -c "$bound" -c "SET session_replication_role = replica; INSERT INTO allocation (allocation_id, opportunity_id, offer_id, participant_party_id, accepted_quantity, unit_price, status, created_at, updated_at)
   SELECT gen_random_uuid(), opportunity_id, gen_random_uuid(), gen_random_uuid(), 10, 1000, 'provisional', now(), now() FROM competition_opportunity"
 kept() { db competition -c "SELECT (SELECT count(*) FROM competition_opportunity) || ' ' || (SELECT count(*) FROM allocation) || ' ' || (SELECT count(*) FROM invoice)"; }
-check "from the deployed versions: the check passes" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=4')"
+check "from the deployed versions: the check passes" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=5')"
 check "from the deployed versions: the check migrates nothing" "8 8 3 0" "$(versions)"
 check "from the deployed versions: the migration reaches the latest versions" "pass $latest" "$(migrate) $(versions)"
 check "from the deployed versions: the competition and its allocation are kept, no invoice appears" "1 1 0" "$(kept)"
@@ -141,7 +147,7 @@ for entry in "opportunity|opportunity|$opportunity" "competition|competition_opp
   db "$d" -c "$sql"
   check "$d: a record without fee conditions stops the check" "stop yes" "$(migrate --check) $(says "$d: 1 records without bound fee conditions; nothing was changed")"
   db "$d" -c "SET session_replication_role = replica; DELETE FROM $table"
-  check "$d: without such a record the check passes" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=4')"
+  check "$d: without such a record the check passes" "pass yes" "$(migrate --check) $(says 'precheck=ok databases=5')"
 done
 
 # The final check of a deployment reads the synchronization state.

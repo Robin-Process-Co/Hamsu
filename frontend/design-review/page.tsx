@@ -22,4 +22,4 @@ export default function DesignReviewPage() {
  * routing; `build.sh` writes the `getStaticProps` that reads them, because Next.js only strips
  * data functions from the client bundle when the page file defines them itself.
  */
-export const REVIEW_NAMESPACES = ["common", "dashboard", "navigation", "verification"];
+export const REVIEW_NAMESPACES = ["common", "dashboard", "navigation", "verification", "communications"];

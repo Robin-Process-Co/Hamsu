@@ -1,9 +1,10 @@
 name: server-report
 
-# Read-only counts from the shared development server: active permission grants and the two reports on
-# opportunities and offers (operations-runbooks.md 1.12b). Started by hand only, from main only, with the
-# owner's authorization. It writes no file on the server, restarts nothing and deploys nothing. This log
-# is public: the script prints counts, never a row.
+# Read-only counts from the shared development server: active permission grants, the kind of the
+# newest address in the audit log, and the two reports on opportunities and offers (operations-runbooks.md
+# 1.12b). Started by hand only, from main only, with the owner's authorization. It writes no file on the
+# server, restarts nothing and deploys nothing. This log is public: the script prints counts and fixed
+# words, never a row.
 
 on:
   workflow_dispatch:

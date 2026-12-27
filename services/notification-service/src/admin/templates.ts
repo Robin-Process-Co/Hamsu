@@ -1,0 +1,196 @@
+/**
+ * Template versions. Writing a draft and activating it are separate operations, and the
+ * author of a draft cannot activate it. Published versions are kept, so a delivery record
+ * always names a text that still exists.
+ *
+ * `operatorId` must come from a verified operator token (D-161).
+ *
+ * Persian and English texts are managed; only Persian is delivered (D-097).
+ */
+import { query, withTransaction } from "../infra/db";
+import { badRequest, conflict, notFound } from "../infra/errors";
+import { DELIVERY_LOCALE, substitute } from "../delivery/templates";
+import { audit } from "./audit";
+
+export type Channel = "in_app" | "email" | "sms";
+export type TemplateLocale = "fa-IR" | "en-US";
+type TemplateRef = { templateKey: string; channel: Channel; locale?: TemplateLocale };
+
+/** The variables each template may use, with synthetic values for previews. */
+const BASE = { service_name: "رقابت‌ها", version_no: "۷" };
+const OUTAGE = { ...BASE, started_at: "۱۴۰۵/۱۰/۲۰، ۱۳:۳۰" };
+const SYNTHETIC: Record<string, Record<string, string>> = {
+  "config.sync_stale": OUTAGE,
+  "config.sync_blocked": OUTAGE,
+  "config.sync_reminder": OUTAGE,
+  "config.sync_blocked.unrestricted": BASE,
+  "config.sync_blocked.publication": BASE,
+  "config.sync_blocked.activation": BASE,
+  "config.sync_blocked.unknown": BASE,
+  "contact.verification": { code: "۰۰۰۰۰۰" },
+  "config.sync_recovered": { ...BASE, recovered_at: "۱۴۰۵/۱۰/۲۰، ۱۴:۰۵" },
+};
+
+function text(value: string, max: number, field: string): string {
+  const out = value.trim();
+  if (!out || out.length > max) throw badRequest("VALIDATION_FAILED", `${field} must be 1 to ${max} characters`);
+  return out;
+}
+
+/** The same variables with English values, for previews of an English text. */
+const ENGLISH: Record<string, string> = {
+  service_name: "competitions", version_no: "7", code: "000000",
+  started_at: "2027-01-10, 13:30", recovered_at: "2027-01-10, 14:05",
+};
+
+const CHANNELS = ["in_app", "email", "sms"];
+
+function localeOf(ref: TemplateRef): TemplateLocale {
+  if (!CHANNELS.includes(ref.channel)) throw badRequest("VALIDATION_FAILED", "Unknown channel");
+  const locale = ref.locale ?? DELIVERY_LOCALE;
+  if (locale !== "fa-IR" && locale !== "en-US") throw badRequest("VALIDATION_FAILED", "Unknown language");
+  return locale;
+}
+
+// GSM 03.38 basic alphabet; the extension characters take two places.
+const GSM = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";
+const GSM_EXTENDED = "^{}\\[~]|€";
+
+/**
+ * Length of an SMS as the operators count it. A text outside the GSM alphabet (every Persian
+ * one) is sent as UCS-2: 70 units in one part, 67 in each of several; GSM is 160 and 153.
+ */
+export function smsLength(text: string): { characters: number; encoding: "GSM-7" | "UCS-2"; segments: number } {
+  const chars = [...text];
+  const gsm = chars.every((c) => GSM.includes(c) || GSM_EXTENDED.includes(c));
+  const characters = gsm ? chars.reduce((n, c) => n + (GSM_EXTENDED.includes(c) ? 2 : 1), 0) : text.length;
+  const [single, part] = gsm ? [160, 153] : [70, 67];
+  return { characters, encoding: gsm ? "GSM-7" : "UCS-2", segments: characters <= single ? 1 : Math.ceil(characters / part) };
+}
+
+export function previewTemplate(templateKey: string, subject: string | null, body: string, locale: TemplateLocale = "fa-IR") {
+  const synthetic = SYNTHETIC[templateKey];
+  if (!synthetic) throw notFound("Unknown template");
+  if (locale !== "fa-IR" && locale !== "en-US") throw badRequest("VALIDATION_FAILED", "Unknown language");
+  const variables = locale === "fa-IR"
+    ? synthetic
+    : Object.fromEntries(Object.keys(synthetic).map((name) => [name, ENGLISH[name]]));
+  try {
+    return { subject: subject === null ? null : substitute(subject, variables), body: substitute(body, variables) };
+  } catch {
+    throw badRequest("TEMPLATE_VARIABLE_NOT_ALLOWED", "The text uses a variable this template does not have");
+  }
+}
+
+/**
+ * A save makes a new revision and keeps the earlier ones. `expectedVersion` is the draft the
+ * writer started from (0 when there is none), so two writers cannot overwrite each other.
+ */
+export async function saveDraft(
+  operatorId: string,
+  ref: TemplateRef & { subject?: string; body: string; expectedVersion: number },
+  /** Writers of the text the draft is made from; they stay its editors. */
+  earlierEditors: string[] = [],
+  action = "template.draft",
+): Promise<number> {
+  const locale = localeOf(ref);
+  const body = text(ref.body, ref.channel === "sms" ? 500 : 4000, "body");
+  const subject = ref.channel === "sms" ? null : text(ref.subject ?? "", 200, "subject");
+  previewTemplate(ref.templateKey, subject, body, locale);
+  if (ref.templateKey === "contact.verification" && !/\{\{\s*code\s*\}\}/.test(body)) {
+    throw badRequest("VALIDATION_FAILED", "The text must contain the code");
+  }
+  const actor = operatorId.toLowerCase();
+  return withTransaction(async (db) => {
+    // Serializes writers of one template.
+    await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`template:${ref.templateKey}:${ref.channel}`]);
+    const key = [ref.templateKey, ref.channel, locale];
+    const draft = (await query<{ version: number; editors: string[] }>(
+      `SELECT version, editors FROM notification_template
+        WHERE template_key = $1 AND channel = $2 AND locale = $3 AND status = 'draft'`, key, db,
+    ))[0];
+    if ((draft?.version ?? 0) !== ref.expectedVersion) throw conflict("VERSION_CONFLICT", "The draft changed");
+    await db.query(
+      `UPDATE notification_template SET status = 'retired'
+        WHERE template_key = $1 AND channel = $2 AND locale = $3 AND status = 'draft'`, key,
+    );
+    const version = (await query<{ next: number }>(
+      `SELECT COALESCE(MAX(version), 0) + 1 AS next FROM notification_template
+        WHERE template_key = $1 AND channel = $2 AND locale = $3`, key, db,
+    ))[0].next;
+    // Editors of the replaced draft stay editors: their text may still be in this one.
+    const editors = [...new Set([...(draft?.editors ?? []), ...earlierEditors, actor])];
+    await db.query(
+      `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, created_by, editors)
+       VALUES ($1, $2, $3, $4, 'draft', $5, $6, $7, $8::uuid[])`,
+      [...key, version, subject, body, actor, editors],
+    );
+    await audit(db, actor, action, "notification_template", `${ref.templateKey}/${ref.channel}`, { version, locale });
+    return version;
+  });
+}
+
+/** Publication is the approval: of exactly this revision, by someone who wrote none of it. */
+export async function publishDraft(operatorId: string, ref: TemplateRef, version: number): Promise<void> {
+  const actor = operatorId.toLowerCase();
+  const locale = localeOf(ref);
+  await withTransaction(async (db) => {
+    await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`template:${ref.templateKey}:${ref.channel}`]);
+    const key = [ref.templateKey, ref.channel, locale];
+    const draft = (await query<{ editors: string[] }>(
+      `SELECT editors::text[] AS editors FROM notification_template
+        WHERE template_key = $1 AND channel = $2 AND locale = $3 AND version = $4 AND status = 'draft'`,
+      [...key, version], db,
+    ))[0];
+    if (!draft) throw conflict("VERSION_CONFLICT", "This draft no longer exists");
+    if (draft.editors.includes(actor)) {
+      throw conflict("SELF_PUBLICATION", "A writer of a draft cannot publish it");
+    }
+    await db.query(
+      `UPDATE notification_template SET status = 'retired'
+        WHERE template_key = $1 AND channel = $2 AND locale = $3 AND status = 'active'`, key,
+    );
+    await db.query(
+      `UPDATE notification_template SET status = 'active', published_by = $5, published_at = clock_timestamp()
+        WHERE template_key = $1 AND channel = $2 AND locale = $3 AND version = $4`,
+      [...key, version, actor],
+    );
+    await audit(db, actor, "template.publish", "notification_template", `${ref.templateKey}/${ref.channel}`, { version, locale });
+  });
+}
+
+export async function listTemplates() {
+  return query(
+    `SELECT template_key AS "templateKey", channel, locale, version, status, subject, body
+       FROM notification_template WHERE status <> 'retired' ORDER BY template_key, channel, version`,
+  );
+}
+
+/** Every revision of one text, newest first. Operator identities are left to the audit log. */
+export async function templateHistory(ref: TemplateRef) {
+  return query(
+    `SELECT version, status, subject, body, created_at AS "createdAt", published_at AS "publishedAt"
+       FROM notification_template WHERE template_key = $1 AND channel = $2 AND locale = $3 ORDER BY version DESC`,
+    [ref.templateKey, ref.channel, localeOf(ref)],
+  );
+}
+
+/**
+ * Restoring makes a new draft from an earlier revision; publishing it is the usual separate
+ * step. The writers of the old text stay editors, so none of them can publish it through this.
+ */
+export async function restoreVersion(
+  operatorId: string,
+  ref: TemplateRef & { version: number; expectedVersion: number },
+): Promise<number> {
+  const source = (await query<{ subject: string | null; body: string; editors: string[] }>(
+    `SELECT subject, body, editors::text[] AS editors FROM notification_template
+      WHERE template_key = $1 AND channel = $2 AND locale = $3 AND version = $4`,
+    [ref.templateKey, ref.channel, localeOf(ref), ref.version],
+  ))[0];
+  if (!source) throw notFound("Unknown version");
+  return saveDraft(
+    operatorId, { ...ref, subject: source.subject ?? undefined, body: source.body },
+    source.editors, "template.restore",
+  );
+}

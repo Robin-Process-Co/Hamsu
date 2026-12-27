@@ -410,7 +410,7 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 
 ### 1.12 Marketplace database migrations — development (D-084, owner authorization 2026-12-23)
 
-`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity`, `competition`, `config` and `contract` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql`. `config` was added with the configuration platform and `contract` with the payment confirmation tables (D-176); whether those databases are empty or already have a Flyway history on the host has not been checked, and the rule below stops the deployment if it holds objects without a history.
+`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity`, `competition`, `config`, `contract` and `notification` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql` (`notification`: V1 to V16, D-173, D-178; forward-only). `config` was added with the configuration platform; whether that database is empty or already has a Flyway history on the host has not been checked, and the rule below stops the deployment if it holds objects without a history.
 
 - Each database must exist and be owned by `hamsu`.
 - A database without `flyway_schema_history` must hold no objects; anything else is drift and stops the deployment. A history with a failed row also stops it.
@@ -418,9 +418,32 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 - The password comes from the Compose secret file into the container environment only. Output is one status line per database with the version before and after.
 - `V4__catalog_initial_data.sql` seeds units, packaging, delivery bases, categories and template versions. It seeds no products.
 
-The same step applies the migrations of `config` and `contract` (`marketplace-flyway-dev.sh` names the four databases `opportunity`, `competition`, `config` and `contract`). The remaining application services (`notification`, `audit`) are rebuilt from the deployed SHA on every deployment; their placeholder `V1__bootstrap.sql` files are not applied by this step. Every host-built application image carries `org.opencontainers.image.revision`, and `deploy-vps` fails if a container runs an image of another revision.
+The same step applies the migrations of `config` and `contract` (`marketplace-flyway-dev.sh` names the five databases `opportunity`, `competition`, `config`, `contract` and `notification`). The remaining application service (`audit`) is rebuilt from the deployed SHA on every deployment; its placeholder `V1__bootstrap.sql` file is not applied by this step. Every host-built application image carries `org.opencontainers.image.revision`, and `deploy-vps` fails if a container runs an image of another revision.
 
 Before the first run on a server, take the encrypted backup and restore drill of §2.2a. Rollback is a restore of that backup; Flyway down-migrations are not used.
+
+Notification email is off unless `NOTIFICATION_EMAIL_ENABLED=true`, even with SMTP settings and the password present. Set it only after email acceptance. Records still within their 24-hour TTL are sent when it is turned on, after the checks of `notifications.md` §10a. Every notification, support and Magfa switch is the literal `"false"` in `docker-compose.dev.yml`; turning one on is a reviewed change. With all of them off the service still consumes the alerts and records incidents and notifications: it records, sends nothing. SMTP credentials are sent only over TLS (port 465, or STARTTLS required). The alert path monitor (`infra/scripts/notification-monitor.mjs`) is not scheduled.
+
+**After a restore of the notification database.** A record that was waiting when the backup was taken may already have been sent. With `notification-service` stopped:
+
+1. Keep every send switch off.
+2. Count, then apply, with the service image and its database settings: `node dist/ops/after-restore.js`, then `node dist/ops/after-restore.js --confirm`. Waiting records become `unknown` (`RESTORED`), open verification codes are void, and open incidents get no reminder.
+3. Named, confirmed step: purge or keep holding the queue `notification.config-sync`; a redelivered event can recreate an alert that already went out.
+4. Before switching sends on, re-check what returned to an older state: contacts, routes, group members, ticket access, the SMS provider's enabled flag, template and policy publications, retention holds. Run retention again.
+5. Wait out the longest operator token lifetime before Admin writes are reopened.
+
+**Magfa live acceptance checklist.** Not run; sending stays off until every line passes, on the Iranian server, with owner authorization. Simulated tests are not delivery.
+
+1. The server's address is allowed in the Magfa panel if the account restricts sources (else code 29).
+2. The sender line is registered and approved, and confirmed as a service line (codes 8, 27 and 33 do not stop operational messages).
+3. Credentials entered through the Admin Panel reach Vault; no value appears in a page, log, audit record or deployment output.
+4. The Panel shows the credentials as delivered; the balance inquiry answers and is audited.
+5. With the Panel enable on and `MAGFA_SMS_ENABLED` still `"false"`, a queued SMS is not claimed.
+6. After the switch change is reviewed and deployed: one message to one consented test number; the record is `accepted` with a provider id.
+7. Its delivery report arrives (`delivery_state` = `delivered`); the handset is checked by its owner.
+8. One forced timeout: the record is `unknown`, is not resent, and `mid` reconciliation either finds it or leaves it `unknown`.
+9. Numbers, texts and credentials are absent from service logs.
+10. The open provider questions of `proposals/T15-communications.md` §3A.5 are answered or accepted as risks.
 
 ### 1.12a Quantity step compatibility report (D-235, D-246)
 
@@ -434,12 +457,12 @@ Before the first run on a server, take the encrypted backup and restore drill of
 
 ### 1.12b Read-only server report
 
-The workflow `server-report` answers three questions about the development server without a session on it: how many permission grants of the Admin Panel are active, and what the two reports of §1.12a find. It runs `infra/scripts/server-report.sh`.
+The workflow `server-report` answers four questions about the development server without a session on it: how many permission grants of the Admin Panel are active, whether the newest address in its audit log is `public` or `internal` (never the address itself), and what the two reports of §1.12a find. It runs `infra/scripts/server-report.sh`.
 
 - It is started by hand from `main`, needs the owner's authorization like every access to the server, and waits while a release runs.
 - Every query runs in a read-only session. Nothing is written on the server, no service is restarted.
 - The log is public. It holds counts per state and finding, never an identifier, an account, a permission key or a quantity. Who holds which permission is shown on the permissions page of the Admin Panel; the rows of the two reports are read by the operator with database access.
-- `report: PASS` means that all three were read, not that they are empty. A line with a count has to be looked at. `FAIL` means that the answer is unknown.
+- `report: PASS` means that all four were read, not that they are empty. A line with a count has to be looked at. `FAIL` means that the answer is unknown.
 - The result counts for the moment of the run (§1.12a: run it again immediately before a publication).
 
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
@@ -725,6 +748,8 @@ Carried out by the owner in the owner's own session. What it covers and where th
 - **Logs hold no identity value.** identity-service logs an unexpected error as `request_failed` with its name, code, constraint, table and source positions; message and other fields are left out on purpose. The PostgreSQL servers run with `log_error_verbosity=terse`, so their log names the constraint of a refused row and not the value. The main message stays, and for a value of the wrong type it repeats that value: services check the form of an identity value before they send it to the database. To find the row, ask the database; do not raise the verbosity on a server with real data. `log-privacy.test.ts` and `release-compose.test.sh` check both.
 
 ### 3.3 Notification provider outage (Decisions D-077 / D-094 / D-095)
+
+**SMS providers** (`proposals/T15-communications.md` §3A): no operational SMS adapter is deployed or enabled. For Magfa, once enabled: codes 14, 16–20, 22, 29 and 34 are account or configuration faults (credit, account, password, sender, source address) and retrying does not help; an `unknown` send is looked up by `mid/{uid}` and is never sent again by hand without an approved procedure; delivery reports exist for 24 hours only.
 
 **Symptom:** Provider errors; deliveries marked failed after retries; DLQ growth; critical notices delayed.
 
