@@ -88,9 +88,9 @@ export async function startWorkers(): Promise<() => Promise<void>> {
           onClosed();
         },
         onFailure: (failure) => log("event_delivery_failed", failure),
-      // A stop waits for the event being applied, takes no further one, and leaves an unfinished one to be delivered again.
-      drainMs: CONSUMER_DRAIN_MS,
-      onDrainTimeout: (state) => log("event_drain_timeout", state),
+        // A stop waits for the event being applied, takes no further one, and leaves an unfinished one to be delivered again.
+        drainMs: CONSUMER_DRAIN_MS,
+        onDrainTimeout: (state) => log("event_drain_timeout", state),
         maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
       });
     },
