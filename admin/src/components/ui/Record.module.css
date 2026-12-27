@@ -1,0 +1,131 @@
+/* One record: pairs of label and value that flow into as many columns as fit. */
+.frame {
+  container-type: inline-size;
+}
+
+.record {
+  display: grid;
+  gap: var(--space-7);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-4) var(--space-6);
+  margin: 0;
+}
+
+.facts dt {
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.facts dd {
+  margin: 0;
+  font: var(--font-body);
+  overflow-wrap: anywhere;
+}
+
+.summary {
+  padding-block: var(--space-4);
+  border-block: var(--border-width) solid var(--border-subtle);
+}
+
+.code {
+  font: var(--font-support);
+}
+
+.section {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.heading {
+  margin: 0;
+  font: var(--font-section-title);
+  color: var(--brand-navy);
+}
+
+.note {
+  margin: 0;
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entries > li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  padding-block: var(--space-3);
+  border-block-start: var(--border-width) solid var(--border-subtle);
+  font: var(--font-body);
+}
+
+.entries > li > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A list with the form that adds to it: the form stays in sight while the list is read. */
+.split {
+  display: grid;
+  gap: var(--space-7) var(--space-8);
+  align-items: start;
+}
+
+.split > * {
+  min-width: 0;
+}
+
+.form {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-panel);
+}
+
+/* Fields of a settings page are as wide as what is typed in them, not as the page. */
+.narrow {
+  display: grid;
+  gap: var(--space-7);
+  max-width: 46rem;
+}
+
+@container (min-width: 56rem) {
+  .split {
+    grid-template-columns: minmax(0, 1fr) 23rem;
+  }
+
+  .form {
+    position: sticky;
+    inset-block-start: var(--space-5);
+  }
+}
+
+/* An identifier stays on one line where two columns are free. */
+@container (min-width: 30rem) {
+  .long {
+    grid-column: span 2;
+  }
+}
+
+@container (min-width: 60rem) {
+  .record {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-8);
+    align-items: start;
+  }
+
+  .summary {
+    grid-column: 1 / -1;
+  }
+}

@@ -54,6 +54,21 @@
   overflow-wrap: anywhere;
 }
 
+/* A record without a page of its own. */
+.title {
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .name:hover {
   text-decoration: underline;
 }
@@ -70,7 +85,16 @@
   color: var(--text-secondary);
 }
 
+/* Names a fact whose column title is hidden on a phone. */
+.phoneLabel {
+  display: none;
+}
+
 @media (max-width: 720px) {
+  .phoneLabel {
+    display: inline;
+  }
+
   .wrap {
     overflow-x: visible;
   }

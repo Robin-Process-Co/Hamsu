@@ -3,9 +3,10 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { AdminShell } from "../../components/AdminShell";
 import { Button } from "../../components/ui/Button";
-import { Panel, panelStyles } from "../../components/ui/Panel";
+import filters from "../../components/ui/FilterBar.module.css";
+import records from "../../components/ui/Records.module.css";
+import { Status, type StatusTone } from "../../components/ui/Status";
 import { StatusBanner } from "../../components/ui/StatusBanner";
-import styles from "../../components/ui/Collection.module.css";
 import { formatAdminDateTime } from "../../lib/admin-date";
 
 type Attempt = {
@@ -24,6 +25,7 @@ const STATUS_LABELS: Record<string, string> = {
   smtp_unconfigured: "تنظیمات ایمیل ثبت نشده",
   smtp_send_failed: "ارسال ناموفق",
 };
+const STATUS_TONES: Record<string, StatusTone> = { smtp_accepted: "good", smtp_unconfigured: "bad", smtp_send_failed: "bad" };
 
 /**
  * D-133 registration verification-email delivery report.
@@ -31,7 +33,6 @@ const STATUS_LABELS: Record<string, string> = {
  */
 export default function RegistrationEmailDeliveryPage() {
   const router = useRouter();
-  const [permissions, setPermissions] = useState<string[]>([]);
   const [items, setItems] = useState<Attempt[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -48,9 +49,7 @@ export default function RegistrationEmailDeliveryPage() {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(
-          typeof body.message === "string"
-            ? body.message
-            : `بارگذاری گزارش ممکن نشد (${res.status})`,
+          `خواندن گزارش ممکن نشد (${res.status}).`,
         );
         setItems([]);
         setTotal(0);
@@ -60,7 +59,7 @@ export default function RegistrationEmailDeliveryPage() {
       setTotal(Number(body.total) || 0);
       setOffset(nextOffset);
     } catch {
-      setError("رابط گزارش در دسترس نیست.");
+      setError("خواندن گزارش ممکن نشد. چند لحظه دیگر دوباره تلاش کنید.");
     } finally {
       setLoading(false);
     }
@@ -79,9 +78,8 @@ export default function RegistrationEmailDeliveryPage() {
         return;
       }
       const perms = Array.isArray(me.permissions) ? (me.permissions as string[]) : [];
-      setPermissions(perms);
       if (!perms.includes("registration_email_delivery:view")) {
-        setError("مجوز registration_email_delivery:view برای این حساب موجود نیست.");
+        setError("حساب شما مجوز «مشاهدهٔ گزارش ارسال ایمیل» را ندارد.");
         setLoading(false);
         return;
       }
@@ -96,79 +94,57 @@ export default function RegistrationEmailDeliveryPage() {
       </Head>
       <AdminShell
         title="گزارش ارسال ایمیل"
-        support="وضعیت ارسال ایمیل‌های تأیید ثبت‌نام."
+        support="ایمیل‌های تأیید ثبت‌نام. «ارسال‌شده» یعنی سرور ایمیل پیام را پذیرفته است، نه اینکه کاربر آن را دیده باشد."
       >
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
-        <Panel title="تلاش‌های ارسال">
-          <p className={panelStyles.muted}>
-            «ارسال‌شده» یعنی سرور ایمیل پیام را پذیرفته است؛ ایمیل کاربر فقط پس از واردکردن کد
-            تأیید در برنامهٔ همسو تأیید می‌شود.
-          </p>
-          {loading ? (
-            <p>در حال بارگذاری…</p>
-          ) : items.length === 0 ? (
-            <p className={panelStyles.body}>موردی برای نمایش نیست.</p>
-          ) : (
-            <div className={styles.tableWrap} role="region" aria-label="جدول تلاش‌های ارسال" tabIndex={0}>
-              <table className={styles.table}>
-                <caption className="visually-hidden">تلاش‌های ارسال ایمیل تأیید ثبت‌نام</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">زمان</th>
-                    <th scope="col">گیرنده</th>
-                    <th scope="col">وضعیت</th>
-                    <th scope="col">خطا</th>
+        {loading ? (
+          <p role="status">در حال بارگذاری…</p>
+        ) : error ? null : items.length === 0 ? (
+          <p>هنوز ایمیل تأییدی ارسال نشده است.</p>
+        ) : (
+          <div className={records.wrap} role="region" aria-label="جدول تلاش‌های ارسال" tabIndex={0}>
+            <table className={records.table} role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">گیرنده</th>
+                  <th role="columnheader" scope="col">نتیجه</th>
+                  <th role="columnheader" scope="col">زمان</th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                {items.map((row) => (
+                  <tr role="row" key={row.attemptId} className={records.row}>
+                    <td role="cell"><bdi className={records.title} dir="ltr">{row.recipientEmail}</bdi></td>
+                    <td role="cell">
+                      <Status tone={STATUS_TONES[row.status] ?? "unsure"}>{STATUS_LABELS[row.status] || "وضعیت دیگر"}</Status>
+                      {row.errorCode ? (
+                        <span className={records.sub}>
+                          خطای ثبت‌شده: <bdi dir="ltr">{`${row.errorCode}${row.errorDetail ? `: ${row.errorDetail}` : ""}`}</bdi>
+                        </span>
+                      ) : null}
+                    </td>
+                    <td role="cell">{formatAdminDateTime(row.attemptedAt, { seconds: true })}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {items.map((row) => (
-                    <tr key={row.attemptId}>
-                      <td>{formatAdminDateTime(row.attemptedAt, { seconds: true })}</td>
-                      <td>
-                        <bdi className="ltr-isolate" dir="ltr">
-                          {row.recipientEmail}
-                        </bdi>
-                      </td>
-                      <td>{STATUS_LABELS[row.status] || "وضعیت دیگر"}</td>
-                      <td>
-                        {row.errorCode ? (
-                          <bdi className="ltr-isolate" dir="ltr">
-                            {`${row.errorCode}${row.errorDetail ? `: ${row.errorDetail}` : ""}`}
-                          </bdi>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <div className={styles.pager}>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={loading || offset <= 0}
-              onClick={() => void load(Math.max(0, offset - PAGE_SIZE))}
-            >
-              قبلی
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={loading || offset + PAGE_SIZE >= total}
-              onClick={() => void load(offset + PAGE_SIZE)}
-            >
-              بعدی
-            </Button>
-            <span className={panelStyles.muted}>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {error ? null : (
+          <div className={filters.foot}>
+            <span>
               {total === 0
                 ? "۰ مورد"
-                : `${(offset + 1).toLocaleString("fa-IR")}–${Math.min(offset + PAGE_SIZE, total).toLocaleString("fa-IR")} از ${total.toLocaleString("fa-IR")}`}
+                : `${(offset + 1).toLocaleString("fa-IR")} تا ${Math.min(offset + PAGE_SIZE, total).toLocaleString("fa-IR")} از ${total.toLocaleString("fa-IR")}`}
             </span>
+            {total > PAGE_SIZE ? (
+              <div className={filters.pages}>
+                <Button variant="secondary" disabled={loading || offset <= 0} onClick={() => void load(Math.max(0, offset - PAGE_SIZE))}>قبلی</Button>
+                <Button variant="secondary" disabled={loading || offset + PAGE_SIZE >= total} onClick={() => void load(offset + PAGE_SIZE)}>بعدی</Button>
+              </div>
+            ) : null}
           </div>
-        </Panel>
+        )}
       </AdminShell>
     </>
   );

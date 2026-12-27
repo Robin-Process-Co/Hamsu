@@ -70,6 +70,47 @@
   min-width: 0;
 }
 
+/* The search is the first thing on the line when nothing stands before it. */
+.search[data-wide] {
+  flex-basis: auto;
+  max-width: 36rem;
+  margin-inline-start: 0;
+}
+
+.selects {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 13rem));
+  gap: var(--space-3);
+}
+
+/* On a phone the selects would push the list off the screen, so they open on request. */
+.toggle {
+  display: none;
+  justify-self: start;
+  min-height: var(--touch-min);
+  padding-inline: var(--space-4);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-default);
+  color: var(--text-primary);
+  font: var(--font-nav);
+}
+
+.toggle:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
+
+.empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+
+.empty p {
+  margin: 0;
+}
+
 .foot {
   display: flex;
   flex-wrap: wrap;
@@ -94,6 +135,19 @@
 }
 
 @media (max-width: 720px) {
+  .toggle {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .selects {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  }
+
+  .selects[data-open="false"] {
+    display: none;
+  }
+
   .search {
     flex-basis: 100%;
     margin-inline-start: 0;

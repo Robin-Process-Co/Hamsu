@@ -13,23 +13,8 @@
   align-items: start;
 }
 
-/* Pairs of label and value that flow into as many columns as fit. */
 .facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
-  gap: var(--space-4) var(--space-6);
-  margin: 0;
-}
-
-.facts dt {
-  font: var(--font-support);
-  color: var(--text-secondary);
-}
-
-.facts dd {
-  margin: 0;
-  font: var(--font-body);
-  overflow-wrap: anywhere;
+  composes: facts from "../ui/Record.module.css";
 }
 
 .case > .facts {

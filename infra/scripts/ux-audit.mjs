@@ -537,6 +537,30 @@ const pageHelp = (route) => async (page) => {
   await button.click();
   await help.waitFor();
 };
+/** The companies in the directory. On a phone the filters open on request. */
+const partyOrganizations = async (page) => {
+  await admin("/identity/parties")(page);
+  await page.getByRole("tab", { name: "شرکت‌ها" }).click();
+  await page.getByRole("region", { name: "جدول شرکت‌ها" }).waitFor();
+  const toggle = page.getByRole("button", { name: "فیلترها" });
+  if (await toggle.isVisible()) await toggle.click();
+  await page.getByLabel("محل ثبت").waitFor();
+};
+/** Revoking asks first: the focus goes to the question and comes back when it is dropped; nothing is sent. */
+const revokeQuestion = async (page) => {
+  const sent = [];
+  page.on("request", (r) => { if (r.method() === "DELETE") sent.push(r.url()); });
+  await admin("/security/permissions")(page);
+  const start = page.getByRole("button", { name: /^لغو مجوز/ }).first();
+  await start.click();
+  const question = page.getByRole("group", { name: /^لغو مجوز/ });
+  await question.getByRole("button", { name: "انصراف" }).press("Enter");
+  await question.waitFor({ state: "detached" });
+  check(await start.evaluate((el) => el === document.activeElement), "the focus back on the revoke button");
+  await start.click();
+  await question.waitFor();
+  check(sent.length === 0, "no revocation before it is confirmed");
+};
 /** The menu over the page on a narrow screen. */
 const menuOpen = async (page) => {
   await admin("/identity/kyc/queues")(page);
@@ -983,7 +1007,11 @@ const SURFACES = {
   ],
   "admin-review": () => [
     ["login", open("/login")],
-    ["dashboard", admin("/")], ["parties", admin("/identity/parties")], ["kyc-queues", admin("/identity/kyc/queues")],
+    ["dashboard", admin("/")], ["parties", admin("/identity/parties")],
+    ["parties-organizations", partyOrganizations],
+    ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],
+    ["organization-record", admin("/identity/parties/organizations/00000000-0000-4000-8000-000000000201")],
+    ["kyc-queues", admin("/identity/kyc/queues")],
     ["kyc-case", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
     ["kyc-case-company", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000302")],
     ["kyc-queues-filtered", queueFiltered], ["kyc-case-help", pageHelp("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
@@ -1007,7 +1035,7 @@ const SURFACES = {
     ["idle-lost-right", idleLostRight, DEEP_WIDTHS], ["idle-without-text", idleWithoutText, DEEP_WIDTHS],
     ["signed-out-elsewhere", signedOutElsewhere, DEEP_WIDTHS],
     ["command-switched-account", switchedAccount, DEEP_WIDTHS], ["command-signed-out", signedOut, DEEP_WIDTHS], ["sign-out-unconfirmed", signOutUnconfirmed, DEEP_WIDTHS],
-    ["permissions", admin("/security/permissions")], ["smtp", admin("/communications/providers/smtp")],
+    ["permissions", admin("/security/permissions")], ["permissions-revoke", revokeQuestion], ["smtp", admin("/communications/providers/smtp")],
     ["email-delivery", admin("/communications/registration-email-delivery")],
     ["finnotech", admin("/system/external-services/finnotech")], ["support-tickets", admin("/support/tickets")],
   ],

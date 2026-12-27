@@ -103,22 +103,6 @@ function paths(name: AdminIconId) {
   );
 }
 
-/** Points toward the forward reading direction in Persian RTL. */
-export function DirectionalChevron() {
-  return (
-    <svg viewBox="0 0 20 20" width={16} height={16} aria-hidden="true" focusable="false">
-      <path
-        d="M12 5 7 10l5 5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 /** Points back: to the right in Persian. */
 export function BackChevron() {
   return (

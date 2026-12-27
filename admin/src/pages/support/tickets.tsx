@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { AdminShell } from "../../components/AdminShell";
 import { Button } from "../../components/ui/Button";
-import { Panel, panelStyles } from "../../components/ui/Panel";
+import records from "../../components/ui/Records.module.css";
+import { Status, type StatusTone } from "../../components/ui/Status";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { SUPPORT_TICKET_STATUS_LABELS, SUPPORT_TICKET_TYPE_LABELS, adminLabel } from "../../lib/admin-labels";
 
@@ -14,6 +15,8 @@ type Ticket = {
   user_account_id: string | null;
   summary: string | null;
 };
+
+const STATUS_TONES: Record<string, StatusTone> = { open: "wait", under_review: "wait", resolved: "good", rejected: "bad" };
 
 type LoadState = "loading" | "ready" | "error" | "denied";
 
@@ -75,51 +78,46 @@ export default function SupportTicketsPage() {
         title="اختلافات هویت"
         support="تیکت‌های باز مربوط به تعارض شناسه‌ها. تیکت به‌تنهایی مجوز غیرفعال‌سازی یا جایگزینی ایمیل نمی‌دهد."
       >
-        <Panel title="تیکت‌های باز">
-          {state === "loading" ? (
-            <p className={panelStyles.muted} role="status">در حال بارگذاری تیکت‌ها…</p>
-          ) : null}
-          {state === "denied" ? (
-            <StatusBanner tone="error">دسترسی مشاهده این صف برای حساب شما فعال نیست.</StatusBanner>
-          ) : null}
-          {state === "error" ? (
-            <>
-              <StatusBanner tone="error">دریافت تیکت‌ها ممکن نشد. چند لحظه دیگر دوباره تلاش کنید.</StatusBanner>
-              <Button type="button" variant="secondary" onClick={() => void load()}>
-                تلاش دوباره
-              </Button>
-            </>
-          ) : null}
-          {state === "ready" && tickets.length === 0 ? (
-            <p className={panelStyles.muted}>موردی برای نمایش نیست.</p>
-          ) : null}
-          {state === "ready" && tickets.length > 0 ? (
-            <div className={panelStyles.tableScroll} role="region" aria-label="جدول تیکت‌ها" tabIndex={0}>
-              <table className={panelStyles.table}>
-                <thead>
-                  <tr>
-                    <th scope="col">نوع</th>
-                    <th scope="col">وضعیت</th>
-                    <th scope="col">شناسه</th>
-                    <th scope="col">خلاصه</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tickets.map((t) => (
-                    <tr key={t.support_ticket_id}>
-                      <td>{adminLabel(SUPPORT_TICKET_TYPE_LABELS, t.ticket_type)}</td>
-                      <td>{adminLabel(SUPPORT_TICKET_STATUS_LABELS, t.status)}</td>
-                      <td>
-                        <bdi dir="ltr">{t.support_ticket_id}</bdi>
-                      </td>
-                      <td>{t.summary ? <bdi>{t.summary}</bdi> : "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        {state === "loading" ? <p role="status">در حال بارگذاری…</p> : null}
+        {state === "denied" ? (
+          <StatusBanner tone="error">دسترسی مشاهده این صف برای حساب شما فعال نیست.</StatusBanner>
+        ) : null}
+        {state === "error" ? (
+          <>
+            <StatusBanner tone="error">دریافت تیکت‌ها ممکن نشد. چند لحظه دیگر دوباره تلاش کنید.</StatusBanner>
+            <div>
+              <Button variant="secondary" onClick={() => void load()}>تلاش دوباره</Button>
             </div>
-          ) : null}
-        </Panel>
+          </>
+        ) : null}
+        {state === "ready" && tickets.length === 0 ? <p>تیکت بازی وجود ندارد.</p> : null}
+        {state === "ready" && tickets.length > 0 ? (
+          <div className={records.wrap} role="region" aria-label="جدول تیکت‌ها" tabIndex={0}>
+            <table className={records.table} role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col">موضوع</th>
+                  <th role="columnheader" scope="col">وضعیت</th>
+                  <th role="columnheader" scope="col">شناسهٔ تیکت</th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                {tickets.map((t) => (
+                  <tr role="row" key={t.support_ticket_id} className={records.row}>
+                    <td role="cell">
+                      <span className={records.title}>{adminLabel(SUPPORT_TICKET_TYPE_LABELS, t.ticket_type)}</span>
+                      {t.summary ? <span className={records.sub}><bdi>{t.summary}</bdi></span> : null}
+                    </td>
+                    <td role="cell">
+                      <Status tone={STATUS_TONES[t.status] ?? "unsure"}>{adminLabel(SUPPORT_TICKET_STATUS_LABELS, t.status)}</Status>
+                    </td>
+                    <td role="cell"><bdi dir="ltr">{t.support_ticket_id}</bdi></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
       </AdminShell>
     </>
   );

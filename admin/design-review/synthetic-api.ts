@@ -217,7 +217,7 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       const o = ORGS.find((x) => x.organizationId === m[1]) ?? ORGS[0];
       return [200, {
         ...o,
-        registeringOperator: { userAccountId: USERS[2].userAccountId, emailMasked: "o***3@example.test", accountCategory: "legal_entity_operator" },
+        registeringOperator: { recorded: true, userAccountId: USERS[2].userAccountId, emailMasked: "o***3@example.test", accountCategory: "legal_entity_operator" },
         // Same shape as parties-directory.ts getOrganizationDetail.
         memberships: [{ membershipId: "00000000-0000-4000-8000-000000000501", userAccountId: USERS[2].userAccountId, status: "active" }],
         ceoRelationships: [{ organizationCeoLinkId: "00000000-0000-4000-8000-000000000601", ceoUserAccountId: null, relationshipStatus: "pending" }],
