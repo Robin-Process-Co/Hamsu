@@ -108,7 +108,7 @@ one_state() {
   for c in ${WRITERS[@]+"${WRITERS[@]}"}; do
     rev="$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$c" 2>/dev/null)" || fail "$c is not running"
     # The identity servers are not built from this repository. Their images name another project or nothing.
-    [[ "$c" == *keycloak* || -z "$rev" || "$rev" == "$COMMIT" ]] || fail "$c runs another revision than the one recorded"
+    [[ "$c" == *keycloak* || "$rev" == "$COMMIT" ]] || fail "$c runs another revision than the one recorded, or names none"
   done
 }
 

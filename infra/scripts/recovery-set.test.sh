@@ -58,9 +58,10 @@ vault_api "$P-vault-1" sys/mounts/secret -X POST -d '{"type":"kv"}' >/dev/null
 vault_api "$P-vault-1" secret/contact-keys -X PUT -d '{"value":"synthetic-key"}' >/dev/null
 # Writes all the time: a dump of a moving database would not match its own row counts.
 docker exec "$P-pg-main" psql -U hamsu -d postgres -q -c 'CREATE TABLE ledger (id bigserial)' -c "DO \$\$ BEGIN FOR i IN 1..150 LOOP EXECUTE 'CREATE TABLE many_' || i || ' (id int)'; END LOOP; END \$\$"
-docker run -d --name "$P-writer" -v "$WORK/pgpw:/pw:ro" -e DB="$(ip "$P-pg-main")" --entrypoint sh "$PG" \
+docker run -d --name "$P-writer" --label "org.opencontainers.image.revision=$(printf 'a%.0s' $(seq 40))" -v "$WORK/pgpw:/pw:ro" -e DB="$(ip "$P-pg-main")" --entrypoint sh "$PG" \
   -c 'export PGPASSWORD="$(cat /pw)"; while :; do echo "INSERT INTO ledger DEFAULT VALUES;"; done | psql -q -h "$DB" -U hamsu -d postgres' >/dev/null
 docker run -d --name "$P-writer-2" --label "org.opencontainers.image.revision=$(printf 'a%.0s' $(seq 40))" --entrypoint sleep "$PG" 100000 >/dev/null
+docker run -d --name "$P-unnamed" --entrypoint sleep "$PG" 100000 >/dev/null
 docker run -d --name "$P-other" --label "org.opencontainers.image.revision=$(printf 'b%.0s' $(seq 40))" --entrypoint sleep "$PG" 100000 >/dev/null
 rows() { docker exec "$P-pg-main" psql -U hamsu -d postgres -At -c 'SELECT count(*) FROM ledger'; }
 until_ok bash -c '[ "$(docker exec "$1" psql -U hamsu -d postgres -At -c "SELECT count(*) FROM ledger")" -gt 0 ]' _ "$P-pg-main"
@@ -139,6 +140,7 @@ touch "$HOST/var/release-unfinished"
 refused "a release that has not finished" "a release has not finished"
 rm "$HOST/var/release-unfinished"
 refused "a service of another revision" "runs another revision" HAMSU_WRITER_CONTAINERS="$P-writer $P-other"
+refused "a service that names no revision" "names none" HAMSU_WRITER_CONTAINERS="$P-writer $P-unnamed"
 release_lock="$(sed -n '/# lock:begin/,/# lock:end/p' "$ROOT/.github/workflows/deploy-vps.yml" | sed "s|/opt/hamsu|$HOST|; s|flock -w 600|flock -w 1|")"
 exec 8>"$HOST/var/backups/.recovery-set.lock"; flock 8
 refused "a second run at the same time" "another recovery set"
@@ -194,7 +196,7 @@ check "a damaged set is refused and leaves nothing" bash -c '! bash "$1" open "$
 
 # ---- everything is lost; the set and the custody remain ----
 cp "$SET" "$WORK/kept.gpg"
-docker rm -f -v "$P-pg-main" "$P-pg-admin" "$P-files-1" "$P-vault-1" "$P-writer" "$P-writer-2" "$P-other" >/dev/null
+docker rm -f -v "$P-pg-main" "$P-pg-admin" "$P-files-1" "$P-vault-1" "$P-writer" "$P-writer-2" "$P-other" "$P-unnamed" >/dev/null
 docker volume rm "$P-files" "$P-vault" >/dev/null
 sudo rm -rf "$HOST"
 gpgconf --kill gpg-agent; echo wrong >"$WORK/passphrase"
