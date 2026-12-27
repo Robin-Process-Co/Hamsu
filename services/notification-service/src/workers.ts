@@ -1,4 +1,4 @@
-import { keepConsumer, logInfo } from "@hamsu/shared";
+import { keepConsumer, logInfo, describeUnexpectedError } from "@hamsu/shared";
 import { ALERT_QUEUE, startAlertConsumer } from "./infra/amqp";
 import { parseSyncAlert } from "./alerts/contract";
 import { applySyncAlert, sendDueReminders } from "./alerts/incidents";
@@ -30,7 +30,7 @@ export function startWorkers(): () => Promise<void> {
       const result = await applySyncAlert(alert);
       logInfo("notification-service", "alert_applied", { eventType: alert.eventType, incidentId: alert.incidentId, result });
     }, { onClosed, connectionName: `${ALERT_QUEUE} consumer` }),
-    (err) => logInfo("notification-service", "alert_consumer_unavailable", { error: String(err.message).slice(0, 200) }),
+    (err) => logInfo("notification-service", "alert_consumer_unavailable", describeUnexpectedError(err)),
   );
 
   const providers = { sms: magfaSms, email: smtpEmail };
@@ -43,7 +43,7 @@ export function startWorkers(): () => Promise<void> {
     try {
       await run();
     } catch (err) {
-      logInfo("notification-service", "dispatch_error", { step: name, error: String((err as Error).message).slice(0, 200) });
+      logInfo("notification-service", "dispatch_error", { step: name, ...describeUnexpectedError(err) });
     }
   };
   const tick = async () => {

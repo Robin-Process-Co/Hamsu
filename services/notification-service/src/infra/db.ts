@@ -1,4 +1,5 @@
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
+import { describeUnexpectedError, logError } from "@hamsu/shared";
 
 let pool: Pool | null = null;
 
@@ -9,6 +10,9 @@ export function getPool(): Pool {
     const url = process.env.DATABASE_URL;
     if (!url) throw new Error("DATABASE_URL is required");
     pool = new Pool({ connectionString: url, max: Number(process.env.DB_POOL_MAX || 10) });
+    // Without a listener a database restart ends the process, and Node prints the whole error.
+    pool.on("connect", (client) => client.on("error", () => undefined));
+    pool.on("error", (err) => logError("notification-service", "database_connection_lost", describeUnexpectedError(err)));
   }
   return pool;
 }
