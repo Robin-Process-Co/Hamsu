@@ -54,7 +54,8 @@ export async function withAdminTransaction<T>(
     await client.query("COMMIT");
     return value;
   } catch (err) {
-    await client.query("ROLLBACK");
+    // On a lost connection the rollback fails as well; the first error is the one to report.
+    await client.query("ROLLBACK").catch(() => undefined);
     throw err;
   } finally {
     client.release();
