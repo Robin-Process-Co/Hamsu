@@ -271,7 +271,7 @@ for (const width of WIDTHS) {
   ]) {
     await step(`admin-sms-providers-${slug}`, width, async (page) => {
       await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
-      await page.goto(`${admin}/communications/sms-providers`, { waitUntil: "networkidle" });
+      await page.goto(`${admin}/communications/provider-states`, { waitUntil: "networkidle" });
       await must(page.getByText("ارسال پیامک اعلان‌ها خاموش است.", { exact: false }));
       // The review switches are at the foot, which the review badge may cover: used from script.
       if (slug === "no-permission") {
