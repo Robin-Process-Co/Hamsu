@@ -52,8 +52,8 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
 
 - **Do not open the edge before `runtime-secrets.py --verify` has passed.** Both Keycloak servers import realm files whose client secrets are published in this repository. `--clients` replaces that of identity-service and switches the unused bootstrap client off; `--finish`, in the release, replaces those of the Admin Panel. Until then the published ones are valid. If the script stops before `--clients`, they stay valid: keep the host closed.
 - Write `var/deploy-target` first on a stage or production host (§1.1a); leave `COMPOSE` unset. The script then starts the servers with the files of that environment.
-- On such a host the script makes the secrets, then applies `check-release-compose.py` before any server starts. If a public address is missing or is not HTTPS, it stops with nothing started: enter the addresses in `.env` and run it again. The secrets it made stay.
-- Certificates (§1.7) and mail settings are entered by the operator before the release.
+- On such a host the script makes the secrets, then applies `check-release-compose.py` before any server starts. It takes the public addresses from the address files of the environment (§1.7) and writes them to `.env`. If one is missing or is not HTTPS, it stops with nothing started; the secrets it made stay.
+- The release gets the certificates (§1.7). Mail settings are entered by the operator.
 - In development the release creates the first Super Admin with the initial password of D-130, which has to be changed at the first sign-in. In production `admin-idp-bootstrap.sh` refuses, and no other way is decided.
 - If the script stops after a server has started, it refuses to run again, because the host then has data. The reason stands in its output or in `var/backups/runtime-secrets.txt`. Volumes are removed only after a look inside and with the owner's authorization.
 - CI tests the script with development and with stage files. The secret steps of a release after it are tested to the end with development files only: on stage they need the first Super Admin. A complete first release on such a host has not been tried.
@@ -279,6 +279,16 @@ The live realms keep any redirect URI that an earlier import created. Compare th
 
 `check` is the default. Do not run `issue` while authoritative DNS is elsewhere.
 
+**Address files.** `infra/scripts/compose-files.sh main` and `admin` name the file of the host's environment (§1.1a): `main-public.env` and `admin-public.env` on a development host, `main-public.stage.env` and `admin-public.stage.env` on a stage host. Production has none, so every step stops there. A file gives the name and either the address of the server (`*_PUBLIC_IPV4`) or the CDN in front of it (`*_PUBLIC_CDN`), never both.
+
+**Behind a CDN (Test/Stage).** Tested with fixtures and with the edge image; not yet run on a server.
+
+- `check` requires that every authoritative address belongs to the CDN networks in `infra/nginx/cdn-<name>.txt`. That does not show that the CDN leads to this server; the certificate does, because it is issued only if the request for its test file arrives here through the CDN.
+- Every rendering also writes `cdn-source.conf` and `cdn-only.conf` to `var/nginx/hamsu`. With them the edge closes a connection from outside the CDN networks without an answer, takes the client address from `X-Real-IP`, and adds `Cache-Control: private, no-store` to an answer that has no storage rule of its own.
+- When the CDN announces a new network, add it to the file and release before the CDN uses it. Until then requests from it get no answer.
+
+**First certificate of a host.** The edge cannot start before the applications exist, so `issue` lets certbot answer on port 80 itself when the host has no edge container. It then writes the server files, the settings and the schedule. The edge tests the files when it starts; `refresh`, later in the release, tests and loads them again. Renewal uses the running edge and is first tried by the schedule. `settings` writes only the origin settings to `.env`; the first start (§1.1b) uses it.
+
 The nameservers are those of the zone that holds the name: an empty NS answer goes one level up, and a failed lookup or a name that does not exist stops the check.
 
 The CAA preflight queries the requested hostname on every authoritative nameserver. When that set is empty, it climbs to each parent zone through the host resolver (RFC 8659 §3) and uses the nearest ancestor that has a CAA set. A lookup error at any level fails closed. Records that are present are still checked for `issue`, `issuewild`, `validationmethods`, `accounturi`, and unknown critical properties.
@@ -299,7 +309,7 @@ The CAA preflight queries the requested hostname on every authoritative nameserv
 | 03:47, 15:47 | `infra/scripts/certbot-renewal.sh renew fr.norvex407.site` |
 | 06:07 | `infra/scripts/certbot-renewal.sh monitor` |
 
-- `renew <name>` accepts only names from `main-public.env` and `admin-public.env`. It takes the shared lock, waiting up to 15 minutes; if the lock is still busy it logs a skip and the next run retries. It runs certbot `renew --cert-name <name>` with normal eligibility and no forced renewal. certbot gets only the webroot and certificate store mounts, with no Docker socket.
+- `renew <name>` accepts only names from the two address files of the environment. It takes the shared lock, waiting up to 15 minutes; if the lock is still busy it logs a skip and the next run retries. It runs certbot `renew --cert-name <name>` with normal eligibility and no forced renewal. certbot gets only the webroot and certificate store mounts, with no Docker socket.
 - The edge is reloaded only when the certificate fingerprint on disk changed. A marker `var/certbot/<name>.reload-pending` is written first. The reload runs only after `nginx -t` passes. The marker is cleared only when the served certificate matches the disk. A failed `nginx -t`, reload or served check leaves the marker for the next run.
 - A failed renewal keeps the current certificate and writes `var/certbot/<name>.last-failure`.
 - `monitor` checks every approved name. It reports days left (bands `WARN_30D`, `WARN_14D`, `WARN_7D`, `CRITICAL_3D`, `EXPIRED`), served versus disk fingerprint, served chain validity, a pending reload, the last failure, and a missing schedule line. It only logs: syslog tag `hamsu-certbot` (`journalctl -t hamsu-certbot`). It sends no email or SMS.

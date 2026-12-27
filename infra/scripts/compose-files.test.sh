@@ -21,6 +21,17 @@ for word in "" "Stage" "stage production" "../stage"; do echo "$word" >"$MARK"; 
 rm "$MARK"; ln -s "$DIR/none" "$MARK"; is "refused: a link to nothing" refused "$(files)"
 rm "$MARK"; mkdir "$MARK"; is "refused: not a file" refused "$(files)"
 
+rmdir "$MARK"
+# The approved public names belong to the environment; production has none yet.
+names() { HAMSU_ROOT="$DIR" bash "$ROOT/infra/scripts/compose-files.sh" "$1" 2>/dev/null | sed "s|$DIR/infra/nginx/||" || echo refused; }
+is "development names" "main-public.env admin-public.env" "$(names main) $(names admin)"
+echo stage >"$MARK"; is "stage names" "main-public.stage.env admin-public.stage.env" "$(names main) $(names admin)"
+is "another question is refused" refused "$(names other)"
+echo production >"$MARK"; is "production has no names" "refused refused" "$(names main) $(names admin)"
+shared=$(cd "$ROOT/infra/nginx" && sed -n 's/^[A-Z]*_PUBLIC_HOST=//p' ./*-public*.env | sort | uniq -d)
+is "no name belongs to two environments or planes" "" "$shared"
+rm "$MARK"; mkdir "$MARK"
+
 # A caller stops too, shell and Python, before it does anything.
 stops() { if HAMSU_ROOT="$DIR" "$@" >/dev/null 2>"$DIR/err"; then echo ran; elif grep -q '^compose-files: FAIL' "$DIR/err"; then echo stopped; else echo "failed otherwise"; fi; }
 is "a shell script stops with it" stopped "$(stops env -u COMPOSE bash "$ROOT/infra/scripts/access-inventory.sh")"

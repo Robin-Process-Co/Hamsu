@@ -5,6 +5,9 @@ server {
     listen 80;
     server_name __MAIN_PUBLIC_HOST__;
 
+    # Behind a CDN: no answer to a request that did not come through it.
+    include /etc/nginx/hamsu/cdn-only*.conf;
+
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/certbot;
         default_type "text/plain";

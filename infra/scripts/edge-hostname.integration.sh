@@ -48,7 +48,7 @@ for h in "$MAIN" "$ADMIN" "$RETIRED" "$TRANSITION"; do
 done
 
 cat > "$WORK/apps.conf" <<'EOF'
-server { listen 3000; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location = /seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location / { return 200 "MAIN-APP"; } }
+server { listen 3000; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location = /seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location = /stored { add_header Cache-Control "public, max-age=60"; return 200 "stored"; } location / { return 200 "MAIN-APP"; } }
 server { listen 3100; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location = /seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location / { return 200 "ADMIN-APP"; } }
 server { listen 3001; default_type text/plain; location = /api/v1/auth/seen-address { return 200 "$http_x_forwarded_for"; } location / { return 200 "IDENTITY"; } }
 server { listen 8080; default_type text/plain; add_header X-Frame-Options SAMEORIGIN; add_header Content-Security-Policy "frame-ancestors 'self'"; location = /realms/hamsu-main/seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location / { return 200 "IDP"; } }
@@ -176,6 +176,43 @@ check "a refused Main request is not framed either" DENY "$(header x-frame-optio
 for path in /realms/hamsu-main/x /resources/x; do
   check "identity provider $path keeps its own policy" "frame-ancestors 'self'" "$(header content-security-policy reqs "https://$MAIN$path")"
   check "identity provider $path keeps its own X-Frame-Options" SAMEORIGIN "$(header x-frame-options reqs "https://$MAIN$path")"
+done
+
+echo "== behind a CDN"
+# The same edge with the rules of a CDN. First the test client is one of its networks, then it is not.
+gateway="$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$P")"
+behind_cdn() { # networks of the CDN
+  mkdir -p "$WORK/var"; echo stage > "$WORK/var/deploy-target"
+  printf 'MAIN_PUBLIC_HOST=%s\nMAIN_PUBLIC_CDN=testcdn\n' "$MAIN" > "$WORK/infra/nginx/main-public.stage.env"
+  printf 'ADMIN_PUBLIC_HOST=%s\nADMIN_PUBLIC_CDN=testcdn\n' "$ADMIN" > "$WORK/infra/nginx/admin-public.stage.env"
+  printf '%s\n' "$@" > "$WORK/infra/nginx/cdn-testcdn.txt"
+  for plane in main admin; do
+    (
+      export HAMSU_ROOT="$WORK" HAMSU_TLS_UNDER_TEST=1 TLS_PROFILE="$plane"
+      # shellcheck disable=SC1091
+      source "$ROOT_DIR/infra/scripts/main-public-tls-dev.sh"
+      nginx_test() { docker exec "$P-edge" nginx -t; }
+      nginx_reload() { docker exec "$P-edge" nginx -s reload; }
+      # The names lead nowhere in this test; only the rendering and the reload are run.
+      refresh_https
+    )
+  done
+  sleep 2
+}
+behind_cdn "$gateway/32" 198.51.100.0/24
+for url in "https://$MAIN/seen-address" "https://$ADMIN/seen-address"; do
+  check "the address that the CDN states is used: $url" 203.0.113.7 "$(body reqs -H 'X-Real-IP: 203.0.113.7' -H 'X-Forwarded-For: 192.0.2.1' "$url")"
+done
+check "Main answers through the CDN" MAIN-APP "$(body reqs "https://$MAIN/")"
+check "HTTP-01 answers through the CDN" acme-ok "$(body req "http://$MAIN/.well-known/acme-challenge/probe")"
+for url in "https://$MAIN/" "https://$MAIN/api/v1/auth/session" "https://$ADMIN/login"; do
+  check "an answer without a storage rule is not stored: $url" "private, no-store" "$(header cache-control reqs "$url")"
+done
+check "a storage rule of the application stays alone" "public, max-age=60" "$(header cache-control reqs "https://$MAIN/stored")"
+behind_cdn 198.51.100.0/24
+for h in "$MAIN" "$ADMIN"; do
+  check "HTTPS $h outside the CDN gets no answer" refused "$([[ "$(code reqs --http1.1 -H 'X-Real-IP: 198.51.100.5' "https://$h/")" == curl* ]] && echo refused)"
+  check "HTTP $h outside the CDN gets no answer" curl52 "$(code req -H 'X-Real-IP: 198.51.100.5' "http://$h/")"
 done
 
 echo "== published ports"
