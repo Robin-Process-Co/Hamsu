@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Development HTTPS for the public names of this environment.
-#   TLS_PROFILE=main  (default): the name in infra/nginx/main-public.env (D-135)
-#   TLS_PROFILE=admin           : the name in infra/nginx/admin-public.env (D-143), via admin-public-tls-dev.sh
+# HTTPS for the public names of this environment. compose-files.sh names the address file:
+#   TLS_PROFILE=main  (default): infra/nginx/main-public.env, on a stage host main-public.stage.env (D-135)
+#   TLS_PROFILE=admin           : the same for Admin (D-143), via admin-public-tls-dev.sh
+# The file has either the address of the server or the name of the CDN in front of it. Behind a CDN the
+# edge serves the networks of the CDN only and takes the client address from it.
 # check: DNS only. prepare: edge files, no certbot. issue: certificate after DNS matches.
 # ensure: nothing if the approved name has its certificate, server and settings; otherwise issue.
+# settings: write the origin settings of the approved name to .env, nothing else (first start).
 # refresh: re-render the HTTP and HTTPS servers from the templates, for the canonical name only.
 # No other public name is ever rendered: retired and unknown names are refused by edge.conf.
 # A profile never touches the other plane's hostname, certificate, or containers.
@@ -19,7 +22,9 @@ tls_init() {
     admin) prefix=ADMIN; plane=admin ;;
     *) echo "BLOCKER: unknown TLS profile"; return 2 ;;
   esac
-  CONFIG_FILE="${HAMSU_PUBLIC_CONFIG:-$ROOT/infra/nginx/${plane}-public.env}"
+  local here
+  here="$(dirname "${BASH_SOURCE[0]}")"
+  CONFIG_FILE="${HAMSU_PUBLIC_CONFIG:-$(HAMSU_ROOT="$ROOT" bash "$here/compose-files.sh" "$plane")}" || return 2
   if [[ ! -f "$CONFIG_FILE" ]]; then
     echo "BLOCKER: approved public address file missing"
     return 2
@@ -27,7 +32,8 @@ tls_init() {
   local cfg_host cfg_ip requested
   cfg_host="$(awk -F= -v k="${prefix}_PUBLIC_HOST" '$1==k {print $2}' "$CONFIG_FILE")"
   cfg_ip="$(awk -F= -v k="${prefix}_PUBLIC_IPV4" '$1==k {print $2}' "$CONFIG_FILE")"
-  if [[ -z "$cfg_host" || -z "$cfg_ip" ]]; then
+  CDN="$(awk -F= -v k="${prefix}_PUBLIC_CDN" '$1==k {print $2}' "$CONFIG_FILE")"
+  if [[ -z "$cfg_host" || ( -z "$cfg_ip" && -z "$CDN" ) || ( -n "$cfg_ip" && -n "$CDN" ) ]]; then
     echo "BLOCKER: approved public address file is incomplete"
     return 2
   fi
@@ -41,7 +47,13 @@ tls_init() {
   PLACEHOLDER="__${prefix}_PUBLIC_HOST__"
   MAIN_HOST="$cfg_host"
   APPROVED_IPV4="$cfg_ip"
-  if ! [[ "$APPROVED_IPV4" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+  CDN_NETWORKS="$ROOT/infra/nginx/cdn-${CDN}.txt"
+  if [[ -n "$CDN" ]]; then
+    if ! [[ "$CDN" =~ ^[a-z]+$ ]] || ! cdn_networks >/dev/null; then
+      echo "BLOCKER: the networks of the CDN are missing or not readable"
+      return 2
+    fi
+  elif ! [[ "$APPROVED_IPV4" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
     echo "BLOCKER: approved IPv4 is not a dotted address"
     return 2
   fi
@@ -52,7 +64,7 @@ tls_init() {
   CERTBOT_IMAGE="${CERTBOT_IMAGE:-hamsu/certbot:5.12.1}"
   CERTBOT_CONTEXT="$ROOT/infra/docker/certbot"
   local compose_files
-  compose_files="$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")" || return 2
+  compose_files="$(HAMSU_ROOT="$ROOT" bash "$here/compose-files.sh")" || return 2
   read -ra COMPOSE <<<"$compose_files"
   CERT_LIVE="$ROOT/var/certbot/conf/live/${MAIN_HOST}"
   HTTPS_CONF="$ROOT/var/nginx/hamsu/${plane}-https.conf"
@@ -62,6 +74,26 @@ tls_init() {
   LEGACY_CRON_FILE="${HAMSU_LEGACY_CRON_FILE:-/etc/cron.d/hamsu-main-certbot}"
   ENV_FILE="$ROOT/.env"
   mkdir -p "$ROOT/var/nginx/hamsu" "$ROOT/var/certbot/www" "$ROOT/var/certbot/conf"
+}
+
+# The networks of the CDN, one per line. Fails if a line is not a network or none is left.
+# With addresses as arguments: succeeds if each of them belongs to one of the networks.
+cdn_networks() {
+  python3 - "$CDN_NETWORKS" "$@" <<'PY'
+import ipaddress, sys
+try:
+    lines = [line.split("#", 1)[0].strip() for line in open(sys.argv[1], encoding="utf-8")]
+    networks = [ipaddress.IPv4Network(line) for line in lines if line]
+    # A shorter prefix would let in far more than one provider.
+    if not networks or any(n.prefixlen < 16 for n in networks):
+        sys.exit(1)
+    if not all(any(ipaddress.IPv4Address(a) in n for n in networks) for a in sys.argv[2:]):
+        sys.exit(1)
+except (OSError, ValueError):
+    sys.exit(1)
+if len(sys.argv) == 2:
+    print("\n".join(map(str, networks)))
+PY
 }
 
 public_ip() {
@@ -355,14 +387,20 @@ check_dns() {
   local failed=0 observed ns_list ns
   local a_set aaaa_set caa_set first_a="" first_caa="" caa_seen=0 decision caa_source
   tls_init
-  observed="$(public_ip 2>/dev/null || true)"
-  echo "main_tls_check: host=${MAIN_HOST} approved=${APPROVED_IPV4} server=${observed:-none}"
-  if [[ -z "$observed" ]]; then
-    echo "BLOCKER: could not read this server public IPv4"
-    failed=1
-  elif [[ "$observed" != "$APPROVED_IPV4" ]]; then
-    echo "BLOCKER: this server ${observed} is not the approved address ${APPROVED_IPV4}"
-    failed=1
+  if [[ -n "$CDN" ]]; then
+    # The addresses of a CDN say nothing about this server. The certificate does: it is issued only if the
+    # request for its test file reaches this server through the CDN.
+    echo "main_tls_check: host=${MAIN_HOST} cdn=${CDN}"
+  else
+    observed="$(public_ip 2>/dev/null || true)"
+    echo "main_tls_check: host=${MAIN_HOST} approved=${APPROVED_IPV4} server=${observed:-none}"
+    if [[ -z "$observed" ]]; then
+      echo "BLOCKER: could not read this server public IPv4"
+      failed=1
+    elif [[ "$observed" != "$APPROVED_IPV4" ]]; then
+      echo "BLOCKER: this server ${observed} is not the approved address ${APPROVED_IPV4}"
+      failed=1
+    fi
   fi
   if ! ns_list="$(lookup_nameservers)"; then
     return 2
@@ -382,7 +420,14 @@ check_dns() {
       continue
     fi
     a_set="$(printf '%s\n' "$DNS_BODY" | awk 'NF' | sort -u)"
-    if [[ "$a_set" != "$APPROVED_IPV4" ]]; then
+    if [[ -n "$CDN" ]]; then
+      # shellcheck disable=SC2086
+      if ! cdn_networks $a_set; then
+        echo "BLOCKER: authoritative A at ${ns} is not an address of ${CDN}"
+        printf '%s\n' "$a_set"
+        failed=1
+      fi
+    elif [[ "$a_set" != "$APPROVED_IPV4" ]]; then
       echo "BLOCKER: authoritative A at ${ns} is not exactly ${APPROVED_IPV4}"
       printf '%s\n' "$a_set"
       failed=1
@@ -514,7 +559,60 @@ backup_tree() {
 
 restore_nginx() {
   cp -a "$BACKUP_DIR/edge.conf" "$ROOT/infra/nginx/edge.conf"
+  # Never without the rules of the CDN: what this run rendered of them stays if the backup has none.
   cp -a "$BACKUP_DIR/hamsu/." "$ROOT/var/nginx/hamsu/"
+}
+
+# edge.conf and the server templates include these two files if they exist. Written with every rendering,
+# so that no public server of a host behind a CDN is ever rendered without them.
+render_source() {
+  local dir="$ROOT/var/nginx/hamsu" networks
+  if [[ -z "$CDN" ]]; then
+    rm -f "$dir/cdn-source.conf" "$dir/cdn-only.conf"
+    return 0
+  fi
+  networks="$(cdn_networks)" || return 1
+  {
+    echo "# Rendered from infra/nginx/cdn-${CDN}.txt by main-public-tls-dev.sh."
+    echo '# The CDN replaces X-Real-IP, also if the client sends one or several (measured 2026-12-27); it only'
+    echo '# adds to X-Forwarded-For, which the client can start.'
+    sed 's/.*/set_real_ip_from &;/' <<<"$networks"
+    echo 'real_ip_header X-Real-IP;'
+    echo '# The address of the connection, before X-Real-IP is applied.'
+    echo 'geo $realip_remote_addr $outside_cdn {'
+    echo '    default 1;'
+    sed 's/.*/    & 0;/' <<<"$networks"
+    echo '}'
+    echo '# Replaces the storage rule of the application. An answer without one is stored by nobody. s-maxage'
+    echo '# is for shared caches: a page kept there would outlive a release and name files that are gone.'
+    echo 'map $upstream_http_cache_control $edge_cache_control {'
+    echo '    default $upstream_http_cache_control;'
+    echo '    "" "private, no-store";'
+    echo '    "~*s-maxage" "private, no-store";'
+    echo '}'
+    echo '# The CDN stores a path that ends like a file whatever the answer says (measured 2026-12-27). Only the'
+    echo '# public files of the applications have such a path; no page and no answer to one person does.'
+    echo 'map $uri $not_a_public_file {'
+    echo '    default 0;'
+    echo '    "~^/(_next|brand|locales|marketing|resources)/" 0;'
+    echo '    "~^/(favicon[^/]*|robots\.txt)$" 0;'
+    echo '    "~\.[^/]*$" 1;'
+    echo '}'
+  } > "$dir/cdn-source.conf" || return 1
+  {
+    echo 'if ($outside_cdn) { return 444; }'
+    echo 'if ($not_a_public_file) { return 404; }'
+    echo 'proxy_hide_header Cache-Control;'
+    echo 'add_header Cache-Control $edge_cache_control always;'
+  } > "$dir/cdn-only.conf"
+}
+
+# The servers of one plane. Behind a CDN they name its rules without the star, so that nginx refuses to
+# start or reload if that file is missing, instead of serving everybody.
+render_servers() { # template
+  local include='cdn-only*.conf'
+  [[ -z "$CDN" ]] || include='cdn-only.conf'
+  sed -e "s/${PLACEHOLDER}/${MAIN_HOST}/g" -e "s/cdn-only\*\.conf/${include}/" "$1"
 }
 
 restore_env() {
@@ -538,11 +636,13 @@ restore_cron() {
 }
 
 render_http() {
-  sed "s/${PLACEHOLDER}/${MAIN_HOST}/g" "$ROOT/infra/nginx/${PLANE}-http.conf.template" > "$HTTP_CONF"
+  render_source || return 1
+  render_servers "$ROOT/infra/nginx/${PLANE}-http.conf.template" > "$HTTP_CONF"
 }
 
 render_https() {
-  sed "s/${PLACEHOLDER}/${MAIN_HOST}/g" "$ROOT/infra/nginx/${PLANE}-https.conf.template" > "$HTTPS_CONF"
+  render_source || return 1
+  render_servers "$ROOT/infra/nginx/${PLANE}-https.conf.template" > "$HTTPS_CONF"
 }
 
 install_https_stub() {
@@ -621,6 +721,26 @@ certbot_issue() {
     --keep-until-expiring
 }
 
+# The first certificate of a host: the edge cannot start before the applications behind it exist, so
+# certbot answers on port 80 itself. Renewal uses the running edge, because it names the webroot.
+certbot_issue_first() {
+  docker run --rm -p 80:80 \
+    -v "$ROOT/var/certbot/conf:/etc/letsencrypt" \
+    "$CERTBOT_IMAGE" \
+    certonly --standalone \
+    --cert-name "$MAIN_HOST" \
+    -d "$MAIN_HOST" \
+    --agree-tos --register-unsafely-without-email --non-interactive \
+    --keep-until-expiring
+}
+
+# 0: the host has an edge container, 1: it has none, 2: Docker did not say.
+edge_exists() {
+  local id
+  id="$("${COMPOSE[@]}" ps -aq edge-proxy)" || return 2
+  [[ -n "$id" ]]
+}
+
 certbot_renew() {
   docker run --rm \
     -v "$ROOT/var/certbot/www:/var/www/certbot" \
@@ -695,7 +815,7 @@ write_cron() {
     printf 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n'
     printf '# Hamsu certificate renewal and expiry monitoring. Times are UTC.\n'
     for plane in main admin; do
-      f="$ROOT/infra/nginx/${plane}-public.env"
+      f="$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh" "$plane")" || return 1
       [[ -f "$f" ]] || continue
       key="$(printf '%s' "$plane" | tr '[:lower:]' '[:upper:]')_PUBLIC_HOST"
       name="$(awk -F= -v k="$key" '$1==k {print $2}' "$f")"
@@ -747,7 +867,17 @@ issue_cert() {
     echo "FAIL: certificate image was not retrieved; edge left unchanged"
     return 1
   fi
+  local edge=0
+  edge_exists || edge=$?
+  if [[ "$edge" -gt 1 ]]; then
+    echo "FAIL: the state of the edge could not be read; nothing was changed"
+    return 1
+  fi
   backup_tree
+  if [[ "$edge" -eq 1 ]]; then
+    issue_first
+    return
+  fi
   if main_https_active; then
     render_http
     if ! nginx_test; then
@@ -791,6 +921,19 @@ issue_cert() {
   else
     echo "NEXT: recreate identity-service with both Compose files so the new public URLs load. Do not recreate Admin."
   fi
+}
+
+# No edge has run on this host. The files are tested when it starts, and `refresh` tests them again.
+issue_first() {
+  if ! certbot_issue_first; then
+    echo "FAIL: certificate issuance failed; no edge runs on this host"
+    return 1
+  fi
+  if ! render_http || ! render_https || ! write_env_values || ! write_cron; then
+    echo "FAIL: the certificate exists, its settings are incomplete; run this again"
+    return 1
+  fi
+  echo "${PLANE}_tls_issue: PASS ${ORIGIN} (first certificate; the renewal is not tried yet)"
 }
 
 # For a release, before it changes a service: a changed name gets its certificate, its servers and the
@@ -837,9 +980,10 @@ main() {
     prepare) prepare_edge ;;
     issue) issue_cert ;;
     ensure) ensure_https ;;
+    settings) tls_init && write_env_values && echo "${PLANE}_tls_settings: PASS ${ORIGIN}" ;;
     refresh) refresh_https ;;
     *)
-      echo "usage: $0 {check|prepare|issue|ensure|refresh}" >&2
+      echo "usage: $0 {check|prepare|issue|ensure|settings|refresh}" >&2
       return 1
       ;;
   esac
