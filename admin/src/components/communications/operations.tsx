@@ -20,6 +20,7 @@ export const EVENTS: Record<string, string> = {
   "config.sync_blocked.unrestricted": "اختلال پایدار بدون محدودیت (رقابت‌ها)",
   "config.sync_blocked.publication": "توقف انتشار فرصت",
   "config.sync_blocked.activation": "توقف فعال‌سازی رقابت",
+  "config.sync_blocked.unknown": "اختلال پایدار با وضعیت محدودیت نامشخص",
   "contact.verification": "کد تأیید تماس سازمانی",
 };
 export const CHANNELS = { in_app: "درون پنل", sms: "پیامک", email: "ایمیل" } as const;

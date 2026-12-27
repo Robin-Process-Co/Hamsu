@@ -54,23 +54,27 @@ const APPROVED: [string, string, string][] = [
 ];
 const TEMPLATES: Template[] = (["sms", "email", "in_app"] as const).flatMap((channel) =>
   [
-    ...APPROVED.map(([templateKey, subject, body]) => ({ templateKey, channel, version: 2, status: "draft" as const, subject: channel === "sms" ? null : subject, body })),
-    { templateKey: "config.sync_blocked.unrestricted", channel, version: 1, status: "draft" as const,
+    // English drafts (V18): same key and version as a Persian text, a different language.
+    { templateKey: "config.sync_stale", channel, locale: "en-US" as const, version: 2, status: "draft" as const,
+      subject: channel === "sms" ? null : "Warning: configuration synchronization is failing",
+      body: "Hamsu: configuration synchronization of competitions has been failing since 2027-01-10, 13:30. Last valid version: 7." },
+    ...APPROVED.map(([templateKey, subject, body]) => ({ templateKey, channel, locale: "fa-IR" as const, version: 2, status: "draft" as const, subject: channel === "sms" ? null : subject, body })),
+    { templateKey: "config.sync_blocked.unrestricted", channel, locale: "fa-IR" as const, version: 1, status: "draft" as const,
       subject: channel === "sms" ? null : "اختلال پایدار در همگام‌سازی تنظیمات سرویس رقابت‌ها",
       body: channel === "sms"
         ? "همسو: همگام‌سازی تنظیمات سرویس رقابت‌ها بیش از ۱۵ دقیقه با اختلال مواجه شده است. این اختلال به‌خودی‌خود موجب توقف رقابت‌های جاری نمی‌شود. بررسی فنی ضروری است."
         : "همگام‌سازی تنظیمات سرویس رقابت‌ها بیش از ۹۰۰ ثانیه با اختلال مواجه شده است. این رخداد به‌خودی‌خود موجب اعمال محدودیت عملیاتی در سرویس رقابت‌ها نمی‌شود. بررسی علت اختلال و بازیابی همگام‌سازی معتبر ضروری است." },
-    { templateKey: "config.sync_blocked.publication", channel, version: 1, status: "draft" as const,
+    { templateKey: "config.sync_blocked.publication", channel, locale: "fa-IR" as const, version: 1, status: "draft" as const,
       subject: channel === "sms" ? null : "توقف موقت انتشار فرصت‌های جدید",
       body: channel === "sms"
         ? "همسو: به‌دلیل اختلال پایدار در همگام‌سازی تنظیمات، انتشار فرصت‌های جدید موقتاً متوقف شده است."
         : "به‌دلیل اختلال بیش از ۹۰۰ ثانیه در همگام‌سازی تنظیمات معتبر، انتشار فرصت‌های جدید موقتاً متوقف شده است. بررسی فنی و بازیابی همگام‌سازی ضروری است." },
-    { templateKey: "config.sync_blocked.activation", channel, version: 1, status: "draft" as const,
+    { templateKey: "config.sync_blocked.activation", channel, locale: "fa-IR" as const, version: 1, status: "draft" as const,
       subject: channel === "sms" ? null : "توقف موقت فعال‌سازی رقابت‌های جدید",
       body: channel === "sms"
         ? "همسو: به‌دلیل اختلال پایدار در همگام‌سازی تنظیمات، فعال‌سازی رقابت‌های جدید موقتاً متوقف شده است."
         : "به‌دلیل اختلال بیش از ۹۰۰ ثانیه در همگام‌سازی تنظیمات معتبر، فعال‌سازی رقابت‌های جدید موقتاً متوقف شده است. بررسی فنی و بازیابی همگام‌سازی ضروری است." },
-    ...(channel === "in_app" ? [] : [{ templateKey: "contact.verification", channel, version: 1, status: "draft" as const, subject: null,
+    ...(channel === "in_app" ? [] : [{ templateKey: "contact.verification", channel, locale: "fa-IR" as const, version: 1, status: "draft" as const, subject: null,
       body: "همسو: کد تأیید اطلاعات تماس سازمانی شما: {{code}}. این کد را در اختیار دیگران قرار ندهید." }]),
   ]);
 const POLICY: SupportPolicy = {
@@ -183,8 +187,8 @@ export default function CommunicationsReview() {
         ) : null}
         {section === "templates" ? (
           <Templates can={can} templates={templates} publicationOpen={false}
-            onSaveDraft={async (templateKey, channel, body) => setTemplates([...templates.filter((t) => !(t.templateKey === templateKey && t.channel === channel && t.status === "draft")), { templateKey, channel, version: 3, status: "draft", subject: null, body, ownDraft: true }])}
-            onPublish={async (chosen) => setTemplates(templates.filter((t) => !(t.templateKey === chosen.templateKey && t.channel === chosen.channel && t !== chosen)).map((t) => (t === chosen ? { ...t, status: "active" } : t)))} />
+            onSaveDraft={async (templateKey, channel, locale, body) => setTemplates([...templates.filter((t) => !(t.templateKey === templateKey && t.channel === channel && t.locale === locale && t.status === "draft")), { templateKey, channel, locale, version: 3, status: "draft", subject: null, body, ownDraft: true }])}
+            onPublish={async (chosen) => setTemplates(templates.filter((t) => !(t.templateKey === chosen.templateKey && t.channel === chosen.channel && t.locale === chosen.locale && t !== chosen)).map((t) => (t === chosen ? { ...t, status: "active" } : t)))} />
         ) : null}
         {section === "routing" ? (
           <Routing can={can} groups={groups} routes={routes}
