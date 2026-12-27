@@ -9,7 +9,7 @@ import { HomePage } from "./HomePage";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const html = renderToStaticMarkup(createElement(HomePage));
-const footer = /<p class="footerMeta">(.*?)<\/p>/s.exec(html)?.[1] ?? "";
+const footer = /<p class="footerMeta">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? "";
 
 const SENTENCES = {
   en: "Photos: top of page by Larry D. Moore (CC BY 4.0); About section by Makubex1985 (CC BY-SA 4.0). Both via Wikimedia Commons, resized.",
