@@ -56,5 +56,12 @@ BEGIN
            + (SELECT count(*) FROM party_tier_determination) + (SELECT count(*) FROM volume_ledger_milestone)) <> 0 THEN
     RAISE EXCEPTION 'the upgrade must leave the settled-volume ledger empty and its history incomplete';
   END IF;
+  -- Decision D-205: the upgrade leaves invoice issuance disabled, with no obligation and no history.
+  IF (SELECT count(*) FROM invoice_issuance_control WHERE singleton AND NOT enabled) <> 1 THEN
+    RAISE EXCEPTION 'the upgrade must leave invoice issuance disabled';
+  END IF;
+  IF (SELECT (SELECT count(*) FROM invoice_obligation) + (SELECT count(*) FROM invoice_issuance_change)) <> 0 THEN
+    RAISE EXCEPTION 'the upgrade must record no invoice obligation and no change of issuance';
+  END IF;
 END $$;
 SELECT 'upgrade verified' AS result;

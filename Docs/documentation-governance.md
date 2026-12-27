@@ -3217,6 +3217,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-015 (MasterAgent, as delegated):** `competition-service`, the only issuer today, owns the state and history. Invoices are created in the allocation transaction, which reads the state under a row lock; when disabled or absent it records instead one pending obligation per allocation and liable side (amount basis, rate, tariff version, parties, time) in the same transaction and issues no invoice or invoice event. Reconciliation is an explicit, audited, idempotent Super Admin action after prerequisites, unique per allocation and side. Default is disabled. Permission: `financial:invoice_issuance`, Super Admin only (D-189).
 - **Affected documents:** `admin-panel.md`; `competition-rules.md`; `operations-runbooks.md`; configuration inventory; API documentation; this Decision Log.
 - **Effect:** Resolves OD-015 part 2. Implementation is separate.
+- **Build state (2026-12-27):** built in `competition-service`: the state and its history (`V13`), the reading under a row lock in the allocation transaction, and the pending obligations. Not built: the internal Super Admin command and its Admin Panel screen, so no one can enable issuance yet; the reconciliation; and what becomes of an obligation whose allocation is released, which the reconciliation has to settle.
 
 ### D-206 — System Monitoring and Alerts
 

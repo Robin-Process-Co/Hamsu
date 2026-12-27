@@ -1078,6 +1078,7 @@ Migration `V9` of `competition-service` (`V8` is reserved for the operator-token
 
 Added columns:
 
+- `invoice_issuance_control`, `invoice_issuance_change`, `invoice_obligation` (`V13`, D-205, TD-015) — one state row, created disabled; the append-only history of its changes; and one obligation per allocation and liable side recorded in place of an invoice while issuance is disabled, with basis, fee, rate, tariff model and version, tier determination and time. An obligation has no invoice number; its terms never change and it is never removed; `invoice_id` is set once by the reconciliation.
 - `competition_opportunity.activated_at` TIMESTAMPTZ NULL (`V12`, TD-014) — the time stated by `opportunity.activated`. NULL means not activated: no offer and no automatic bid is admitted, and the end job closes nothing. Rows that existed before `V12` keep NULL; no time is estimated.
 - `competition_opportunity.closed_allocated_at` TIMESTAMPTZ NULL — written once by the transaction that decides `Closed, allocated`. NULL for competitions closed before `V9`; never estimated.
 - `invoice.tier_determination_id` UUID NULL FK → `party_tier_determination`. CHECK: an invoice with `tariff_model = tiered` has one.

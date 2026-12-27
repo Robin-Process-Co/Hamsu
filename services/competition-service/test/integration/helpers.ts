@@ -45,13 +45,20 @@ export async function resetDb(): Promise<void> {
   await withTransaction(async (db) => {
     await db.query("SET LOCAL session_replication_role = replica");
     await db.query(
-    `TRUNCATE invoice, allocation, ranking_entry, automatic_bid_instruction, offer_submission_rejection,
+    `TRUNCATE invoice_obligation, invoice_issuance_change, invoice, allocation, ranking_entry, automatic_bid_instruction, offer_submission_rejection,
               offer_version, offer, opportunity_participant_alias, competition_closure_record,
               competition_opportunity, competition_lock, participant_compliance, outbox_message, scheduled_job, config_local_read_model,
               party_volume_entry, invoice_status_transition, volume_correction, invoice_settlement, party_tier_determination, volume_ledger_milestone
      RESTART IDENTITY CASCADE`,
     );
   });
+  // Decision D-205: the migration leaves issuance disabled. The tests of the issuing paths need it
+  // enabled; the control itself, and the disabled default, are tested in invoice-issuance.test.ts
+  // and in the upgrade verification.
+  await query(
+    `INSERT INTO invoice_issuance_control (singleton, enabled, changed_at, changed_by) VALUES (TRUE, TRUE, clock_timestamp(), 'test')
+     ON CONFLICT (singleton) DO UPDATE SET enabled = TRUE, changed_at = EXCLUDED.changed_at, changed_by = EXCLUDED.changed_by`,
+  );
   await query("ALTER SEQUENCE offer_registration_seq RESTART WITH 1000");
   await query("ALTER SEQUENCE autobid_queue_entry_seq RESTART WITH 1");
   await query("UPDATE config_sync_state SET last_synced_at = clock_timestamp(), last_error = NULL, stale_alerted_at = NULL, blocked_alerted_at = NULL");
