@@ -78,6 +78,14 @@ function paths(name: AdminIconId) {
       </>
     );
   }
+  if (name === "catalog") {
+    return (
+      <>
+        <path {...common} d="M3.5 5.2C5.8 4 8 4 10 5.4c2-1.4 4.2-1.4 6.5-.2v10.3c-2.3-1.2-4.5-1.2-6.5.2-2-1.4-4.2-1.4-6.5-.2V5.2Z" />
+        <path {...common} d="M10 5.4v10.3" />
+      </>
+    );
+  }
   if (name === "services") {
     return (
       <>
@@ -112,18 +120,12 @@ export function DirectionalChevron() {
   );
 }
 
-export function DisclosureChevron(props: { open: boolean }) {
+/** Points back: to the right in Persian. */
+export function BackChevron() {
   return (
-    <svg
-      viewBox="0 0 20 20"
-      width={16}
-      height={16}
-      aria-hidden="true"
-      focusable="false"
-      data-open={props.open ? "true" : "false"}
-    >
+    <svg viewBox="0 0 20 20" width={16} height={16} aria-hidden="true" focusable="false">
       <path
-        d="M5 7.5 10 12.5 15 7.5"
+        d="m8 5 5 5-5 5"
         fill="none"
         stroke="currentColor"
         strokeWidth="1.5"

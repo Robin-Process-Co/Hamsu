@@ -1,9 +1,11 @@
+/* The menu stands on a quiet tint and the work on white. There is no bar above the work on wide
+   screens: the menu holds the account, the page holds its own title and help. */
 .shell {
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 100vh;
   min-height: 100dvh;
-  background: var(--surface-page);
+  background: var(--surface-default);
   color: var(--text-primary);
   /* clip, not hidden: hidden makes .shell a scroll container and the sticky sidebar would scroll away with the page. */
   overflow-x: clip;
@@ -17,126 +19,71 @@
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--brand-navy);
-  color: var(--text-inverse);
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-3) var(--space-3);
+  background: var(--surface-page);
+  border-inline-end: var(--border-width) solid var(--border-subtle);
   z-index: 20;
   min-width: 0;
 }
 
 .brandLink {
   display: block;
+  align-self: flex-start;
+  margin-inline: var(--space-3);
   border-radius: var(--radius-control);
-  color: inherit;
-  text-decoration: none;
-}
-
-.brandLink:focus-visible {
-  outline: var(--focus-outline-width) solid var(--focus-inverse);
-  outline-offset: var(--focus-outline-offset);
-}
-
-.brandArea {
-  background: var(--surface-default);
-  border-radius: var(--radius-control);
-  padding: var(--space-3) var(--space-4);
-  display: grid;
-  place-items: center;
 }
 
 .brandLogo {
-  width: min(168px, 100%);
+  display: block;
+  width: 132px;
   height: auto;
-  object-fit: contain;
 }
 
 .brandMark {
   display: none;
-  width: 32px;
-  height: 32px;
 }
 
 .nav {
   display: grid;
   align-content: start;
-  gap: var(--space-2);
+  gap: var(--space-5);
   overflow-y: auto;
   min-height: 0;
   flex: 1 1 auto;
-  padding-block-end: var(--space-2);
+  /* Room for the focus ring, which the scroll area would otherwise cut. */
+  padding: var(--space-1);
 }
 
 .navGroup {
   display: grid;
-  gap: var(--space-1);
-}
-
-.groupToggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: var(--touch-min);
-  padding-inline: var(--space-3);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--text-inverse);
-  font: var(--font-nav);
-  text-align: start;
-  cursor: pointer;
-}
-
-.groupToggle:hover {
-  background: rgb(255 255 255 / 8%);
-}
-
-.groupToggle:focus-visible {
-  outline: var(--focus-outline-width) solid var(--focus-inverse);
-  outline-offset: var(--focus-outline-offset);
-}
-
-.groupLabel {
-  min-width: 0;
-  overflow-wrap: break-word;
+  gap: 2px;
 }
 
 .groupHeading {
   margin: 0;
-  padding-block: var(--space-2) var(--space-1);
+  padding-block: 0 var(--space-1);
   padding-inline: var(--space-3);
   font: var(--font-caption);
-  color: rgb(255 255 255 / 72%);
+  color: var(--text-secondary);
   overflow-wrap: anywhere;
-}
-
-.groupToggle svg,
-.collapseButton svg {
-  flex: none;
-}
-
-.groupToggle svg[data-open="false"] {
-  transform: rotate(90deg);
-}
-
-.groupPanel {
-  display: grid;
-  gap: var(--space-1);
 }
 
 .navLink {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: var(--touch-min);
+  min-height: 40px;
   padding-inline: var(--space-3);
   border-radius: var(--radius-control);
-  color: var(--text-inverse);
+  color: var(--text-primary);
   text-decoration: none;
   font: var(--font-nav);
-  position: relative;
+}
+
+.navLink svg {
+  flex: none;
+  color: var(--text-secondary);
 }
 
 .navText {
@@ -145,55 +92,72 @@
 }
 
 .navLink:hover {
-  background: rgb(255 255 255 / 8%);
+  background: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.navLinkActive,
+.navLinkActive:hover {
+  background: var(--brand-navy);
   color: var(--text-inverse);
 }
 
-.navLink:focus-visible {
-  outline: var(--focus-outline-width) solid var(--focus-inverse);
-  outline-offset: var(--focus-outline-offset);
+.navLinkActive svg {
+  color: inherit;
 }
 
-.navLinkActive {
-  background: var(--action-primary);
-  color: var(--text-inverse);
+.sidebarFoot {
+  display: grid;
+  gap: var(--space-2);
+  padding-block-start: var(--space-3);
+  border-block-start: var(--border-width) solid var(--border-subtle);
 }
 
-.navLinkActive::before {
-  content: "";
-  position: absolute;
-  inset-block: 8px;
-  inset-inline-start: 0;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--text-inverse);
+.account {
+  margin: 0;
+  padding-inline: var(--space-3);
+  font: var(--font-support);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
-.tooltip {
-  display: none;
+.accountName {
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
-.collapseButton {
+.footActions {
   display: flex;
+  gap: var(--space-1);
+}
+
+.footButton {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-height: var(--touch-min);
-  width: 100%;
-  border: var(--border-width) solid rgb(255 255 255 / 28%);
+  gap: var(--space-2);
+  min-height: 40px;
+  padding-inline: var(--space-3);
+  border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  color: var(--text-inverse);
-  font: var(--font-caption);
+  color: var(--text-primary);
+  font: var(--font-nav);
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.collapseButton:focus-visible {
-  outline: var(--focus-outline-width) solid var(--focus-inverse);
-  outline-offset: var(--focus-outline-offset);
+.footButton svg {
+  flex: none;
+  color: var(--text-secondary);
 }
 
-.collapseLabel {
-  overflow-wrap: break-word;
+.footButton:hover:not(:disabled) {
+  background: var(--border-subtle);
+}
+
+.footButton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .workspace {
@@ -204,201 +168,34 @@
   min-height: 100dvh;
 }
 
-.header {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 10;
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  box-sizing: border-box;
-  height: var(--header-height);
-  min-height: var(--header-height);
-  max-height: var(--header-height);
-  padding-inline: var(--workspace-pad);
-  background: var(--surface-default);
-  border-block-end: var(--border-width) solid var(--border-subtle);
-  min-width: 0;
-  overflow: visible;
+.topBar {
+  display: none;
 }
 
-.headerStart,
-.headerEnd {
+.body {
   display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.headerStart {
   flex: 1 1 auto;
-}
-
-.headerEnd {
-  flex: 0 0 auto;
-}
-
-.accountWrap {
-  position: relative;
-  display: flex;
-  align-items: center;
   min-width: 0;
-}
-
-.accountButton {
-  display: none;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: var(--touch-min);
-  height: var(--touch-min);
-  border: var(--border-width) solid var(--border-control);
-  border-radius: var(--radius-control);
-  background: var(--surface-default);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.accountButton:focus-visible {
-  outline: var(--focus-outline-width) solid var(--focus-ring);
-  outline-offset: var(--focus-outline-offset);
-}
-
-.accountPanel {
-  position: absolute;
-  inset-block-start: calc(100% + var(--space-2));
-  inset-inline-end: 0;
-  z-index: 20;
-  margin: 0;
-  min-width: min(12rem, calc(100vw - var(--space-8)));
-  max-width: min(16rem, calc(100vw - var(--space-8)));
-  padding: var(--space-2) var(--space-3);
-  border: var(--border-width) solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--surface-default);
-  box-shadow: var(--shadow-overlay);
-  font: var(--font-support);
-  color: var(--text-secondary);
-  overflow-wrap: break-word;
-  word-break: normal;
-}
-
-.accountPanel .accountName {
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: break-word;
-}
-
-.menuButton,
-.drawerClose {
-  align-items: center;
-  justify-content: center;
-  width: var(--touch-min);
-  height: var(--touch-min);
-  border-radius: var(--radius-control);
-  cursor: pointer;
-}
-
-.menuButton {
-  display: none;
-  flex: 0 0 auto;
-  border: var(--border-width) solid var(--border-control);
-  background: var(--surface-default);
-  color: var(--text-primary);
-}
-
-.menuButton:focus-visible,
-.drawerClose:focus-visible {
-  outline: var(--focus-outline-width) solid var(--focus-ring);
-  outline-offset: var(--focus-outline-offset);
-}
-
-.headerContext {
-  margin: 0;
-  min-width: 0;
-  font: var(--font-panel-title);
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.account {
-  margin: 0;
-  min-width: 0;
-  font: var(--font-support);
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 14rem;
-}
-
-.accountName {
-  color: var(--text-primary);
-  font-weight: 600;
-  display: inline-block;
-  max-width: 12rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: bottom;
 }
 
 .main {
   flex: 1 1 auto;
   min-width: 0;
-  padding: var(--workspace-pad);
+  max-width: 1440px;
+  padding: var(--space-7) var(--workspace-pad) var(--space-9);
   display: grid;
   align-content: start;
   gap: var(--section-gap);
 }
 
-.crumbs {
-  min-width: 0;
-}
-
-.crumbList {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font: var(--font-support);
-  color: var(--text-secondary);
-}
-
-.crumb {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: break-word;
-}
-
-@media (pointer: coarse) {
-  .crumb a {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: var(--touch-min);
-    min-height: var(--touch-min);
-  }
-}
-
-.crumbSep {
-  color: var(--text-secondary);
+.main:focus {
+  outline: none;
 }
 
 .pageHeading {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-4);
   min-width: 0;
@@ -409,22 +206,38 @@
   max-width: 100%;
 }
 
+.parentLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 32px;
+  font: var(--font-nav);
+  text-decoration: none;
+}
+
+.parentLink:hover {
+  text-decoration: underline;
+}
+
 .pageTitle {
   margin: 0;
   font: var(--font-page-title);
-  color: var(--text-primary);
+  color: var(--brand-navy);
   overflow-wrap: break-word;
 }
 
 .pageSupport {
-  margin: var(--space-2) 0 0;
-  max-width: 52rem;
+  margin: var(--space-1) 0 0;
+  max-width: 44rem;
   font: var(--font-support);
   color: var(--text-secondary);
 }
 
 .pageAction {
-  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
 }
 
 .content {
@@ -434,22 +247,32 @@
   max-width: 100%;
 }
 
+.content[hidden] {
+  display: none;
+}
+
 .accessError {
   display: grid;
   gap: var(--space-3);
   justify-items: start;
 }
 
-.backdrop {
+.backdrop,
+.drawerClose {
   display: none;
 }
 
+.menuButton,
 .drawerClose {
-  display: none;
-  align-self: flex-end;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
   border: 0;
+  border-radius: var(--radius-control);
   background: transparent;
-  color: var(--text-inverse);
+  color: var(--text-primary);
+  cursor: pointer;
 }
 
 @media (min-width: 1024px) and (max-width: 1279px) {
@@ -457,26 +280,28 @@
     grid-template-columns: var(--sidebar-width-md) minmax(0, 1fr);
   }
 
-  .header,
   .main {
     padding-inline: var(--workspace-pad-md);
-  }
-
-  .main {
-    padding-block: var(--workspace-pad-md);
   }
 }
 
 @media (min-width: 1024px) {
+  /* The compact menu keeps every name in sight, under its icon. */
   .shell[data-sidebar="collapsed"] {
     grid-template-columns: var(--sidebar-collapsed) minmax(0, 1fr);
   }
 
-  .shell[data-sidebar="collapsed"] .brandArea {
-    padding: var(--space-2);
+  .shell[data-sidebar="collapsed"] .sidebar {
+    padding-inline: var(--space-1);
   }
 
-  .shell[data-sidebar="collapsed"] .brandLogo {
+  .shell[data-sidebar="collapsed"] .brandLink {
+    align-self: center;
+  }
+
+  .shell[data-sidebar="collapsed"] .brandLogo,
+  .shell[data-sidebar="collapsed"] .groupHeading,
+  .shell[data-sidebar="collapsed"] .account {
     display: none;
   }
 
@@ -484,52 +309,23 @@
     display: block;
   }
 
-  .shell[data-sidebar="collapsed"] .navLink {
+  .shell[data-sidebar="collapsed"] .nav {
+    gap: var(--space-3);
+  }
+
+  .shell[data-sidebar="collapsed"] .navLink,
+  .shell[data-sidebar="collapsed"] .footButton {
+    flex-direction: column;
     justify-content: center;
-    padding-inline: var(--space-2);
-  }
-
-  .shell[data-sidebar="collapsed"] .navText,
-  .shell[data-sidebar="collapsed"] .collapseLabel {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-  }
-
-  .shell[data-sidebar="collapsed"] .collapseButton {
-    position: relative;
-  }
-
-  .shell[data-sidebar="collapsed"] .navLink:hover .tooltip,
-  .shell[data-sidebar="collapsed"] .navLink:focus-visible .tooltip,
-  .shell[data-sidebar="collapsed"] .collapseButton:hover .collapseLabel,
-  .shell[data-sidebar="collapsed"] .collapseButton:focus-visible .collapseLabel {
-    position: absolute;
-    inset-block-start: 50%;
-    inset-inline-start: calc(100% + var(--space-2));
-    transform: translateY(-50%);
-    display: block;
-    width: max-content;
-    max-width: 16rem;
-    padding: var(--space-2) var(--space-3);
-    border: var(--border-width) solid var(--border-subtle);
-    border-radius: var(--radius-control);
-    background: var(--surface-default);
-    color: var(--text-primary);
-    font: var(--font-support);
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-1);
+    font: var(--font-caption);
+    text-align: center;
     white-space: normal;
-    overflow-wrap: break-word;
-    clip: auto;
-    height: auto;
-    margin: 0;
-    z-index: 30;
-    box-shadow: var(--shadow-overlay);
+  }
+
+  .shell[data-sidebar="collapsed"] .footActions {
+    display: grid;
   }
 }
 
@@ -539,15 +335,37 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .menuButton {
+  .topBar {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: var(--header-height);
+    padding-inline: var(--space-2) var(--space-4);
+    background: var(--surface-page);
+    border-block-end: var(--border-width) solid var(--border-subtle);
+  }
+
+  .menuButton,
+  .drawerClose {
     display: inline-flex;
+  }
+
+  .topBarLogout {
+    min-height: var(--touch-min);
+    margin-inline-start: auto;
+    border-color: transparent;
+    background: transparent;
   }
 
   .sidebar {
     position: fixed;
     inset-block: 0;
     inset-inline-start: 0;
-    width: min(var(--sidebar-width), calc(100vw - var(--space-4)));
+    width: min(300px, calc(100vw - var(--space-9)));
+    gap: var(--space-3);
     transform: translateX(100%);
     box-shadow: var(--shadow-overlay);
     visibility: hidden;
@@ -556,6 +374,21 @@
   .shell[data-nav-open="true"] .sidebar {
     transform: translateX(0);
     visibility: visible;
+  }
+
+  .drawerClose {
+    position: absolute;
+    inset-block-start: var(--space-3);
+    inset-inline-end: var(--space-2);
+  }
+
+  .navLink {
+    min-height: var(--touch-min);
+  }
+
+  /* The bar at the top holds sign-out here, and the drawer has one width. */
+  .footActions {
+    display: none;
   }
 
   .backdrop {
@@ -568,72 +401,28 @@
     z-index: 15;
   }
 
-  .drawerClose {
-    display: inline-flex;
-  }
-
-  .drawerClose:focus-visible {
-    outline-color: var(--focus-inverse);
-  }
-
-  .collapseButton {
-    display: none;
-  }
-
-  .header,
   .main {
-    padding-inline: var(--workspace-pad-sm);
+    padding: var(--space-5) var(--workspace-pad-sm) var(--space-8);
   }
 
-  .main {
-    padding-block: var(--workspace-pad-sm);
-  }
-
-  .pageHeading {
-    flex-direction: column;
-  }
-
-  .header {
-    flex-wrap: nowrap;
-    padding-block: 0;
-  }
-
-  .account {
-    display: none;
-  }
-
-  .accountName {
-    max-width: min(12rem, calc(100vw - 8rem));
-  }
-
-  .accountButton {
-    display: inline-flex;
-  }
-
-  .logoutButton {
+  .parentLink {
     min-height: var(--touch-min);
-    min-width: var(--touch-min);
-    padding-inline: var(--space-3);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .navLink,
+  .footButton {
+    transition: background-color 120ms ease;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .sidebar,
-  .backdrop,
-  .navLink,
-  .groupToggle,
-  .collapseButton {
+  .backdrop {
     transition: none;
     animation: none;
   }
-}
-
-.main:focus {
-  outline: none;
-}
-
-.content[hidden] {
-  display: none;
 }
 
 .commandNotice {

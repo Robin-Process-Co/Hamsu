@@ -9,30 +9,27 @@ import {
 } from "react";
 import { isElementDrawerFocusable, onDrawerKeydown } from "../lib/admin-a11y";
 import {
-  activeGroupId,
   ADMIN_COPY,
   accessContextFromSnapshot,
-  buildBreadcrumbs,
   buildNavTree,
-  headerContextLabel,
   destinationMatches,
   isDestinationActive,
   normalizePath,
-  type AdminGroupId,
+  parentDestination,
   type AdminIconId,
 } from "../lib/admin-nav";
 import {
   readCollapsedPreference,
-  readOpenGroups,
   readSidebarScroll,
   writeCollapsedPreference,
-  writeOpenGroups,
   writeSidebarScroll,
 } from "../lib/admin-nav-prefs";
+import { helpFor } from "../lib/admin-help";
 import { hasTypedText, leaveHeldPage, useCommandHold } from "../lib/admin-command";
 import { announceSignOut, clearAdminAccess, useAdminAccess, type AdminAccessPhase } from "../lib/use-admin-access";
-import { AdminNavIcon, DisclosureChevron } from "./AdminNavIcon";
+import { AdminNavIcon, BackChevron } from "./AdminNavIcon";
 import { CommandNotice } from "./CommandNotice";
+import { HelpPanel } from "./HelpPanel";
 import { Button } from "./ui/Button";
 import { StatusBanner } from "./ui/StatusBanner";
 import styles from "./AdminShell.module.css";
@@ -58,17 +55,26 @@ function MenuIcon() {
   );
 }
 
-function AccountIcon() {
+function LogoutIcon() {
   return (
     <svg viewBox="0 0 20 20" width={20} height={20} aria-hidden="true" focusable="false">
-      <circle cx="10" cy="7" r="3" fill="none" stroke="currentColor" strokeWidth="1.5" />
       <path
-        d="M4.5 16c.8-2.4 2.8-3.6 5.5-3.6s4.7 1.2 5.5 3.6"
+        d="M11 4h4.5v12H11M12 10H4m0 0 3-3m-3 3 3 3"
         fill="none"
         stroke="currentColor"
         strokeWidth="1.5"
         strokeLinecap="round"
+        strokeLinejoin="round"
       />
+    </svg>
+  );
+}
+
+function RailIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width={20} height={20} aria-hidden="true" focusable="false">
+      <rect x="3" y="4" width="14" height="12" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M12.5 4v12" fill="none" stroke="currentColor" strokeWidth="1.5" />
     </svg>
   );
 }
@@ -121,19 +127,14 @@ export function AdminShellView(props: {
   const router = useRouter();
   const path = normalizePath(props.pathname);
   const tree = buildNavTree(accessContextFromSnapshot(access));
-  const crumbs = buildBreadcrumbs(path, tree, props.title);
+  const parent = parentDestination(path, tree);
+  const help = helpFor(path);
   useEffect(() => leaveHeldPage, []);
-  const headerLabel = headerContextLabel(path, tree);
-  const currentGroup = activeGroupId(path, tree);
-  const groupKey = tree.groups.map((group) => group.id).join("|");
   const [navOpen, setNavOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [openGroups, setOpenGroups] = useState<string[]>([]);
-  const [prefsReady, setPrefsReady] = useState(false);
   const [drawerLayout, setDrawerLayout] = useState(false);
-  const [accountOpen, setAccountOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [logoutState, setLogoutState] = useState<"idle" | "pending" | "failed">("idle");
-  const iconRail = collapsed && !drawerLayout;
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const returnFocusRef = useRef(false);
   const keyboardOpenRef = useRef(false);
@@ -146,26 +147,14 @@ export function AdminShellView(props: {
   const baseId = useId();
 
   useEffect(() => {
-    const allowed = groupKey ? groupKey.split("|") : [];
-    let stored: string[] = [];
-    let collapsedPref = false;
-    let scroll: number | null = null;
     try {
-      stored = readOpenGroups(window.localStorage, allowed);
-      collapsedPref = readCollapsedPreference(window.localStorage);
-      scroll = readSidebarScroll(window.sessionStorage);
+      setCollapsed(readCollapsedPreference(window.localStorage));
+      const scroll = readSidebarScroll(window.sessionStorage);
+      if (navRef.current && scroll != null) navRef.current.scrollTop = scroll;
     } catch {
-      stored = [];
-      collapsedPref = false;
-      scroll = null;
+      // Blocked storage keeps the default layout.
     }
-    const next = currentGroup && !stored.includes(currentGroup) ? [...stored, currentGroup] : stored;
-    setOpenGroups(next);
-    setCollapsed(collapsedPref);
-    const nav = navRef.current;
-    if (nav && scroll != null) nav.scrollTop = scroll;
-    setPrefsReady(true);
-  }, [path, groupKey, currentGroup]);
+  }, []);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 1023px)");
@@ -176,26 +165,8 @@ export function AdminShellView(props: {
   }, []);
 
   useEffect(() => {
-    if (!drawerLayout) {
-      setNavOpen(false);
-      setAccountOpen(false);
-    }
+    if (!drawerLayout) setNavOpen(false);
   }, [drawerLayout]);
-
-  useEffect(() => {
-    if (navOpen) setAccountOpen(false);
-  }, [navOpen]);
-
-  useEffect(() => {
-    if (!accountOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setAccountOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [accountOpen]);
 
   useEffect(() => {
     const sidebar = sidebarRef.current;
@@ -277,20 +248,6 @@ export function AdminShellView(props: {
     return () => router.events.off("routeChangeComplete", close);
   }, [router.events]);
 
-  function toggleGroup(id: AdminGroupId) {
-    setOpenGroups((current) => {
-      const next = current.includes(id)
-        ? current.filter((item) => item !== id)
-        : [...current, id];
-      try {
-        writeOpenGroups(window.localStorage, next);
-      } catch {
-        // Preference write is optional.
-      }
-      return next;
-    });
-  }
-
   function toggleCollapsed() {
     setCollapsed((current) => {
       const next = !current;
@@ -366,17 +323,9 @@ export function AdminShellView(props: {
           <CloseIcon />
         </button>
         <Link href="/" className={styles.brandLink} aria-label="داشبورد پنل مدیریت همسو">
-          <span className={styles.brandArea}>
-            <img
-              className={styles.brandLogo}
-              src="/brand/Hamsu-H-Logo-FA-480.png"
-              alt=""
-              width={168}
-              height={58}
-            />
-            {/* The compact rail shows the supplied H mark; the wordmark is unreadable at rail width. */}
-            <img className={styles.brandMark} src="/brand/Hamsu-H-Mark-48.png" alt="" width={32} height={32} />
-          </span>
+          <img className={styles.brandLogo} src="/brand/Hamsu-H-Logo-FA-480.png" alt="" width={132} height={46} />
+          {/* The compact rail shows the supplied H mark; the wordmark is unreadable at rail width. */}
+          <img className={styles.brandMark} src="/brand/Hamsu-H-Mark-48.png" alt="" width={32} height={32} />
         </Link>
         <nav ref={navRef} className={styles.nav} aria-label="بخش‌های پنل">
           <NavAnchor
@@ -386,179 +335,104 @@ export function AdminShellView(props: {
             active={isDestinationActive(path, tree.home.href)}
             itemId={`${baseId}-home`}
           />
-          {tree.groups.map((group) => {
-            const open = prefsReady
-              ? openGroups.includes(group.id)
-              : group.id === currentGroup;
-            const panelId = `${baseId}-${group.id}`;
-            if (iconRail) {
-              return (
-                <div key={group.id} className={styles.navGroup}>
-                  {group.items.map((item) => (
-                    <NavAnchor
-                      key={item.id}
-                      href={item.href}
-                      label={item.label}
-                      icon={item.icon}
-                      active={destinationMatches(path, item)}
-                      itemId={`${baseId}-${item.id}`}
-                    />
-                  ))}
-                </div>
-              );
-            }
-            // A one-destination group is a labelled section, not an accordion: a toggle that
-            // only hides a single link adds a click without adding structure.
-            if (group.items.length === 1) {
-              const [item] = group.items;
-              return (
-                <div key={group.id} className={styles.navGroup} role="group" aria-labelledby={`${panelId}-label`}>
-                  <p id={`${panelId}-label`} className={styles.groupHeading}>
-                    {group.label}
-                  </p>
-                  <NavAnchor
-                    href={item.href}
-                    label={item.label}
-                    icon={item.icon}
-                    active={destinationMatches(path, item)}
-                    itemId={`${baseId}-${item.id}`}
-                  />
-                </div>
-              );
-            }
-            return (
-              <div key={group.id} className={styles.navGroup}>
-                <button
-                  type="button"
-                  className={styles.groupToggle}
-                  aria-expanded={open}
-                  aria-controls={panelId}
-                  onClick={() => toggleGroup(group.id)}
-                >
-                  <span className={styles.groupLabel}>{group.label}</span>
-                  <span className={styles.tooltip} role="tooltip">
-                    {group.label}
-                  </span>
-                  <DisclosureChevron open={open} />
-                </button>
-                <div id={panelId} className={styles.groupPanel} hidden={!open}>
-                  {group.items.map((item) => (
-                    <NavAnchor
-                      key={item.id}
-                      href={item.href}
-                      label={item.label}
-                      icon={item.icon}
-                      active={destinationMatches(path, item)}
-                      itemId={`${baseId}-${item.id}`}
-                    />
-                  ))}
-                </div>
-              </div>
-            );
-          })}
+          {tree.groups.map((group) => (
+            <div key={group.id} className={styles.navGroup} role="group" aria-labelledby={`${baseId}-${group.id}`}>
+              <p id={`${baseId}-${group.id}`} className={styles.groupHeading}>
+                {group.label}
+              </p>
+              {group.items.map((item) => (
+                <NavAnchor
+                  key={item.id}
+                  href={item.href}
+                  label={item.label}
+                  icon={item.icon}
+                  active={destinationMatches(path, item)}
+                  itemId={`${baseId}-${item.id}`}
+                />
+              ))}
+            </div>
+          ))}
         </nav>
-        <button
-          type="button"
-          className={styles.collapseButton}
-          aria-pressed={collapsed}
-          onClick={toggleCollapsed}
-        >
-          <DisclosureChevron open={!collapsed} />
-          <span className={styles.collapseLabel}>
-            {collapsed ? "باز کردن ناوبری" : "جمع کردن ناوبری"}
-          </span>
-        </button>
-      </aside>
-
-      <div className={styles.workspace} ref={workspaceRef}>
-        <header className={styles.header}>
-          <div className={styles.headerStart}>
+        <div className={styles.sidebarFoot}>
+          {access.username ? (
+            <p className={styles.account}>
+              <span className={styles.accountLabel}>حساب </span>
+              <bdi className={styles.accountName} dir="ltr">{access.username}</bdi>
+            </p>
+          ) : null}
+          <div className={styles.footActions}>
             <button
               type="button"
-              ref={menuButtonRef}
-              className={styles.menuButton}
-              aria-expanded={navOpen}
-              aria-controls="admin-navigation"
-              onKeyDown={openFromKeyboard}
-              onClick={() => setNavOpen((open) => !open)}
-            >
-              <span className="visually-hidden">{navOpen ? "بستن منو" : "باز کردن منو"}</span>
-              <MenuIcon />
-            </button>
-            <p className={styles.headerContext}>{headerLabel}</p>
-          </div>
-          <div className={styles.headerEnd}>
-            {access.username ? (
-              <div className={styles.accountWrap}>
-                <p className={styles.account}>
-                  حساب:{" "}
-                  <span className={[styles.accountName, "ltr-isolate"].join(" ")} dir="ltr">
-                    {access.username}
-                  </span>
-                </p>
-                <button
-                  type="button"
-                  className={styles.accountButton}
-                  aria-expanded={accountOpen}
-                  aria-controls="admin-account-identity"
-                  aria-label={`حساب: ${access.username}`}
-                  onClick={() => setAccountOpen((open) => !open)}
-                >
-                  <AccountIcon />
-                </button>
-                {accountOpen ? (
-                  <p id="admin-account-identity" className={styles.accountPanel} role="status">
-                    حساب:{" "}
-                    <span className={[styles.accountName, "ltr-isolate"].join(" ")} dir="ltr">
-                      {access.username}
-                    </span>
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-            <Button
-              type="button"
-              variant="secondary"
-              className={styles.logoutButton}
+              className={styles.footButton}
               onClick={() => void onLogout()}
               disabled={logoutState === "pending"}
             >
-              خروج
-            </Button>
+              <LogoutIcon />
+              <span>خروج</span>
+            </button>
+            <button type="button" className={styles.footButton} aria-pressed={collapsed} onClick={toggleCollapsed}>
+              <RailIcon />
+              <span>منوی فشرده</span>
+            </button>
           </div>
+        </div>
+      </aside>
+
+      <div className={styles.workspace} ref={workspaceRef}>
+        <header className={styles.topBar}>
+          <button
+            type="button"
+            ref={menuButtonRef}
+            className={styles.menuButton}
+            aria-expanded={navOpen}
+            aria-controls="admin-navigation"
+            onKeyDown={openFromKeyboard}
+            onClick={() => setNavOpen((open) => !open)}
+          >
+            <span className="visually-hidden">{navOpen ? "بستن منو" : "باز کردن منو"}</span>
+            <MenuIcon />
+          </button>
+          <img src="/brand/Hamsu-H-Logo-FA-480.png" alt="همسو" width={104} height={36} />
+          <Button
+            type="button"
+            variant="secondary"
+            className={styles.topBarLogout}
+            onClick={() => void onLogout()}
+            disabled={logoutState === "pending"}
+          >
+            خروج
+          </Button>
         </header>
+        <div className={styles.body}>
         <main className={styles.main} aria-labelledby={pageTitleId} tabIndex={-1}>
           {logoutState === "failed" ? (
             <StatusBanner tone="error">خروج تأیید نشد و ممکن است نشست شما هنوز باز باشد. اتصال را بررسی کنید و دوباره تلاش کنید.</StatusBanner>
           ) : null}
-          {crumbs ? (
-            <nav className={styles.crumbs} aria-label="مسیر صفحه">
-              <ol className={styles.crumbList}>
-                {crumbs.map((crumb, index) => (
-                  <li key={`${crumb.label}-${index}`} className={styles.crumb}>
-                    {index > 0 ? (
-                      <span className={styles.crumbSep} aria-hidden="true">
-                        ‹
-                      </span>
-                    ) : null}
-                    {crumb.href && !crumb.current ? (
-                      <Link href={crumb.href}>{crumb.label}</Link>
-                    ) : (
-                      <span aria-current={crumb.current ? "page" : undefined}>{crumb.label}</span>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            </nav>
-          ) : null}
           <div className={styles.pageHeading}>
             <div className={styles.pageHeadingCopy}>
+              {parent ? (
+                <nav aria-label="مسیر صفحه">
+                  <Link href={parent.href} className={styles.parentLink}>
+                    <BackChevron />
+                    {parent.label}
+                  </Link>
+                </nav>
+              ) : null}
               <h1 id={pageTitleId} className={styles.pageTitle}>
                 {props.title}
               </h1>
               {props.support ? <p className={styles.pageSupport}>{props.support}</p> : null}
             </div>
-            {props.pageAction ? <div className={styles.pageAction}>{props.pageAction}</div> : null}
+            {props.pageAction || help ? (
+              <div className={styles.pageAction}>
+                {props.pageAction}
+                {help ? (
+                  <Button variant="secondary" aria-expanded={helpOpen} onClick={() => setHelpOpen((open) => !open)}>
+                    راهنمای این صفحه
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
           <CommandNotice hold={hold} onRecheck={access.recheck} />
           {access.phase === "error" && !props.landing ? (
@@ -581,6 +455,8 @@ export function AdminShellView(props: {
             {access.phase === "error" && !props.landing && !wasReady.current ? null : props.children}
           </div>
         </main>
+        {help ? <HelpPanel help={help} open={helpOpen} onClose={() => setHelpOpen(false)} /> : null}
+        </div>
       </div>
     </div>
   );
@@ -645,13 +521,9 @@ function NavAnchor(props: {
       href={props.href}
       className={[styles.navLink, props.active ? styles.navLinkActive : ""].filter(Boolean).join(" ")}
       aria-current={props.active ? "page" : undefined}
-      aria-label={props.label}
     >
       <AdminNavIcon name={props.icon} />
       <span className={styles.navText}>{props.label}</span>
-      <span className={styles.tooltip} role="tooltip">
-        {props.label}
-      </span>
     </Link>
   );
 }

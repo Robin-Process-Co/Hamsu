@@ -1,0 +1,108 @@
+/* One line of filters above a list. A choice applies at once; only typed text needs its button. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3) var(--space-6);
+}
+
+.choices {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.choice {
+  position: relative;
+  display: inline-flex;
+}
+
+.choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.choice span {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding-inline: var(--space-4);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  font: var(--font-nav);
+}
+
+.choice input:hover + span {
+  background: var(--surface-subtle);
+}
+
+.choice input:checked + span {
+  border-color: var(--brand-navy);
+  background: var(--brand-navy);
+  color: var(--text-inverse);
+}
+
+.choice input:focus-visible + span {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
+
+.search {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  flex: 0 1 26rem;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+.search > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font: var(--font-support);
+}
+
+.foot select {
+  min-height: var(--control-height);
+  padding-inline: var(--space-2);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-default);
+  color: var(--text-primary);
+}
+
+.pages {
+  display: flex;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+@media (max-width: 720px) {
+  .search {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .choice span,
+  .foot select {
+    min-height: var(--touch-min);
+  }
+}

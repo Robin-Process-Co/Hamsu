@@ -1,0 +1,158 @@
+/* The layout follows the room the page has, which also depends on the menu and the help beside it. */
+.frame {
+  container-type: inline-size;
+}
+
+/* One case: who and what on top, the evidence beside the decision it supports. */
+.case {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 23rem;
+  grid-template-areas: "facts facts" "evidence decision" "history decision";
+  grid-template-rows: auto auto 1fr;
+  gap: var(--space-7) var(--space-8);
+  align-items: start;
+}
+
+/* Pairs of label and value that flow into as many columns as fit. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-4) var(--space-6);
+  margin: 0;
+}
+
+.facts dt {
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.facts dd {
+  margin: 0;
+  font: var(--font-body);
+  overflow-wrap: anywhere;
+}
+
+.case > .facts {
+  grid-area: facts;
+  padding-block: var(--space-4);
+  border-block: var(--border-width) solid var(--border-subtle);
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.id {
+  font: var(--font-support);
+}
+
+.heading {
+  margin: 0;
+  font: var(--font-section-title);
+  color: var(--brand-navy);
+}
+
+.text {
+  margin: 0;
+  font: var(--font-body);
+}
+
+.when {
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+p.when {
+  margin: 0;
+}
+
+.evidence,
+.history {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.evidence {
+  grid-area: evidence;
+}
+
+.history {
+  grid-area: history;
+}
+
+.checks,
+.decisions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-4);
+  padding-block: var(--space-4);
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+.checkName {
+  margin: 0;
+  font: var(--font-panel-title);
+}
+
+.check > .when {
+  grid-column: 1 / -1;
+}
+
+.answer {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--surface-page);
+}
+
+.decisions > li {
+  display: grid;
+  gap: var(--space-1);
+  padding-block: var(--space-4);
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+/* Stays in sight while the evidence is read. */
+.decision {
+  grid-area: decision;
+  position: sticky;
+  inset-block-start: var(--space-5);
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-panel);
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+/* Sending a case back is the wider, reversible step; the two final ones stand side by side. */
+.actions > :first-child:nth-last-child(odd) {
+  grid-column: 1 / -1;
+}
+
+@container (max-width: 52rem) {
+  .case {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "facts" "evidence" "decision" "history";
+    grid-template-rows: none;
+  }
+
+  .decision {
+    position: static;
+  }
+}

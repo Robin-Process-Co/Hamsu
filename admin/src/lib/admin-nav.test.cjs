@@ -19,11 +19,10 @@ const {
   ADMIN_DESTINATIONS,
   ADMIN_GROUPS,
   buildNavTree,
-  buildBreadcrumbs,
   destinationVisible,
-  headerContextLabel,
   isDestinationActive,
   normalizePath,
+  parentDestination,
 } = require("./admin-nav.ts");
 
 const ready = (permissions, isSingletonSuperAdmin) => ({
@@ -111,7 +110,12 @@ assert.equal(
   queueTree.groups.some((group) => group.items.some((item) => item.href.startsWith("/identity/kyc/cases"))),
   false,
 );
-assert.equal(headerContextLabel("/identity/kyc/cases/00000000-0000-4000-8000-000000000001", queueTree), "کاربران و احراز هویت");
+// A child page leads back to the destination it was opened from, and only when that one may be opened.
+const CASE = "/identity/kyc/cases/00000000-0000-4000-8000-000000000001";
+assert.equal(parentDestination(CASE, queueTree).href, "/identity/kyc/queues");
+assert.equal(parentDestination("/identity/kyc/queues", queueTree), null);
+assert.equal(parentDestination("/", queueTree), null);
+assert.equal(parentDestination(CASE, buildNavTree(ready(["kyc:decide"], false))), null);
 
 const both = hrefs(
   ready(["smtp:manage", "registration_email_delivery:view"], false),
@@ -203,46 +207,10 @@ assert.equal(
 );
 assert.equal(normalizePath("/communications/providers/smtp/?q=1"), "/communications/providers/smtp");
 
-const smtpCrumbs = buildBreadcrumbs("/communications/providers/smtp", tree, "تنظیمات ایمیل");
-assert.equal(smtpCrumbs[0].href, "/");
-assert.equal(smtpCrumbs[1].label, "ارتباطات");
-assert.equal(smtpCrumbs[1].href, undefined);
-assert.equal(smtpCrumbs[2].current, true);
-assert.equal(smtpCrumbs[2].label, "تنظیمات ایمیل");
-assert.equal(buildBreadcrumbs("/", tree, "داشبورد"), null);
-
-const finnotechCrumbs = buildBreadcrumbs(
-  "/system/external-services/finnotech",
-  treeWithFinnotech,
-  "تنظیمات فین‌تک",
-);
-assert.equal(finnotechCrumbs[0].href, "/");
-assert.equal(finnotechCrumbs[1].label, "تنظیمات سامانه");
-assert.equal(finnotechCrumbs[2].label, "تنظیمات فین‌تک");
-assert.equal(finnotechCrumbs[2].current, true);
-assert.equal(finnotechCrumbs.length, 3);
-assert.equal(
-  headerContextLabel("/system/external-services/finnotech", treeWithFinnotech),
-  "تنظیمات سامانه",
-);
 assert.equal(
   isDestinationActive("/system/external-services/finnotech", "/system/external-services/finnotech"),
   true,
 );
-
-const deniedTree = buildNavTree(ready([], false));
-const deniedCrumbs = buildBreadcrumbs(
-  "/communications/providers/smtp",
-  deniedTree,
-  "تنظیمات ایمیل",
-);
-assert.equal(deniedCrumbs.some((crumb) => crumb.label === "ارتباطات"), false);
-assert.equal(headerContextLabel("/", tree), ADMIN_COPY.headerHome);
-assert.equal(
-  headerContextLabel("/security/permissions", tree),
-  "امنیت و دسترسی",
-);
-assert.notEqual(headerContextLabel("/", tree), "داشبورد");
 
 const permissionItem = ADMIN_DESTINATIONS.find((item) => item.href === "/security/permissions");
 assert.equal(permissionItem.access.type, "singletonSuperAdmin");
@@ -287,3 +255,14 @@ for (const destination of ADMIN_DESTINATIONS) {
 for (const id of ["identity", "communications", "security", "system"]) {
   assert.equal(/[A-Za-z]/.test(groupLabels[id]), false, groupLabels[id]);
 }
+
+// Contextual help: plain words for people, no permission keys, decision numbers or codes.
+const { ADMIN_HELP, helpFor } = require("./admin-help.ts");
+for (const page of ADMIN_HELP) {
+  const text = JSON.stringify([page.purpose, page.topics]);
+  assert.equal(/[a-z]+:[a-z]|D-\d|[A-Z_]{6,}/.test(text), false, page.path);
+}
+assert.equal(helpFor("/").path, "/");
+assert.equal(helpFor(CASE).path, "/identity/kyc/cases");
+assert.equal(helpFor("/identity/kyc/queues/").path, "/identity/kyc/queues");
+assert.equal(helpFor("/no-such-page"), null);

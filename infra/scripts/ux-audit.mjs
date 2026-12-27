@@ -523,6 +523,46 @@ const cancelButton = async (page) => {
   await cancel.waitFor();
 };
 
+/** Help beside the page or over it: it takes the focus, Escape closes it and the focus returns. */
+const pageHelp = (route) => async (page) => {
+  await admin(route)(page);
+  const button = page.getByRole("button", { name: "راهنمای این صفحه" });
+  const help = page.getByRole("dialog", { name: "راهنما" });
+  await button.click();
+  await help.waitFor();
+  await page.waitForFunction(() => document.activeElement?.closest("dialog"));
+  await page.keyboard.press("Escape");
+  await help.waitFor({ state: "hidden" });
+  check(await button.evaluate((el) => el === document.activeElement), "the focus back on the help button");
+  await button.click();
+  await help.waitFor();
+};
+/** The menu over the page on a narrow screen. */
+const menuOpen = async (page) => {
+  await admin("/identity/kyc/queues")(page);
+  await page.getByRole("button", { name: "باز کردن منو" }).click();
+  await page.getByRole("link", { name: "مدیریت مجوزها" }).waitFor();
+};
+/** The compact menu keeps every name readable and stays compact on the next page. */
+const menuCompact = async (page) => {
+  await admin("/")(page);
+  await page.getByRole("button", { name: "منوی فشرده" }).click();
+  await page.getByRole("navigation", { name: "بخش‌های پنل" }).getByRole("link", { name: "بررسی پرونده‌ها" }).click();
+  await page.waitForURL(/\/identity\/kyc\/queues$/);
+  await page.locator('[data-sidebar="collapsed"]').waitFor();
+  await page.getByRole("link", { name: "کاربر نمونه دو" }).waitFor();
+};
+/** A choice filters at once; a wrong case number is refused in words before anything is asked. */
+const queueFiltered = async (page) => {
+  await admin("/identity/kyc/queues")(page);
+  await page.getByRole("radio", { name: "نیاز به اصلاح" }).check();
+  await page.getByRole("link", { name: "کاربر نمونه دو" }).waitFor({ state: "detached" });
+  await page.getByRole("link", { name: "مدیرعامل نمونه" }).waitFor();
+  await page.getByLabel("شناسهٔ پرونده").fill("0301");
+  await page.getByRole("button", { name: "پیدا کردن" }).click();
+  await page.getByText("شناسهٔ کامل پرونده را وارد کنید").waitFor();
+};
+
 const COMPETITION = "/marketplace/competitions/00000000-0000-4000-8000-000000000504";
 const competitionTab = (name) => async (page) => {
   await admin(COMPETITION)(page);
@@ -945,6 +985,9 @@ const SURFACES = {
     ["login", open("/login")],
     ["dashboard", admin("/")], ["parties", admin("/identity/parties")], ["kyc-queues", admin("/identity/kyc/queues")],
     ["kyc-case", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
+    ["kyc-case-company", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000302")],
+    ["kyc-queues-filtered", queueFiltered], ["kyc-case-help", pageHelp("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
+    ["menu-open", menuOpen, new Set([320, 390, 768])], ["menu-compact", menuCompact, new Set([1024, 1440])],
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
     ["market-opportunities-filtered", filteredOpportunities],

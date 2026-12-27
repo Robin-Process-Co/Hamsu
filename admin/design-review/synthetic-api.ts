@@ -236,9 +236,11 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     /^identity\/kyc\/queues$/,
     (_m, req) => {
       const kind = typeof req.query.kind === "string" ? req.query.kind : "";
-      const items = kind ? QUEUE.filter((q) => q.caseKind === kind) : QUEUE;
+      const status = typeof req.query.status === "string" ? req.query.status : "";
+      // The real list starts with the case that was changed longest ago.
+      const items = QUEUE.filter((q) => (!kind || q.caseKind === kind) && (!status || q.status === status)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
       const counts = Object.fromEntries(["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"].map((k) => [k, QUEUE.filter((q) => q.caseKind === k).length]));
-      return [200, { items, total: items.length, counts: { ...counts, all: QUEUE.length } }];
+      return [200, { items, total: items.length, counts }];
     },
   ],
   ["GET", /^identity\/kyc\/cases\/([^/]+)$/, (m) => [200, caseDetail(m[1])]],

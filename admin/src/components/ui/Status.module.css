@@ -1,0 +1,26 @@
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 500;
+}
+
+.status svg {
+  flex: none;
+}
+
+.status[data-tone="good"] {
+  color: var(--status-success-text);
+}
+
+.status[data-tone="bad"] {
+  color: var(--status-error-text);
+}
+
+.status[data-tone="wait"] {
+  color: var(--text-primary);
+}
+
+.status[data-tone="unsure"] {
+  color: var(--status-warning-text);
+}
