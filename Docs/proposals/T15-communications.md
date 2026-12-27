@@ -272,7 +272,7 @@ With credentials delivered, the balance inquiry and delivery-report reads reach 
 
 | Topic | Rule |
 |---|---|
-| configuration | credentials (`domain`, `username`, service `password`) in the file `MAGFA_SETTINGS_FILE`, delivered from Vault (not provisioned yet); sender line, enable and default held by the Admin Panel (`sms_provider`); `MAGFA_SMS_ENABLED=true` is the deployment switch, which the Panel cannot override. Anything missing → `unavailable` |
+| configuration | credentials (`domain`, `username`, service `password`) in the file `MAGFA_SETTINGS_FILE`, written by the Admin Panel (write only) to Vault `secret/dev/main/magfa` and rendered for this service; an empty entry is "not configured"; sender line, enable and default held by the Admin Panel (`sms_provider`); `MAGFA_SMS_ENABLED=true` is the deployment switch, which the Panel cannot override. Anything missing → `unavailable` |
 | caller id | numeric `uid` derived from the message key (first 52 bits of SHA-256): the same after a restart, nothing to store |
 | accepted | request and message `status` 0 with an `id`; keep the id. Acceptance is not delivery |
 | refused | a well-formed non-zero `status`, or no connection made (name not resolved, refused). Like every refusal, retried within the 5 attempts of D-077 |

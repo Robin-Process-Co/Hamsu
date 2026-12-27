@@ -84,6 +84,13 @@ print(json.dumps({"active": "v1", "keys": {"v1": key()}, "index": key()}))' \
 fi
 vault_cli kv metadata put -cas-required=true "$KEYS_PATH" </dev/null >/dev/null
 
+# Magfa credentials: an empty entry, so the Agent renders "not configured". Admin writes the
+# values; this script never changes an existing entry.
+if ! vault_cli kv metadata get secret/dev/main/magfa </dev/null >/dev/null 2>&1; then
+  vault_cli kv put -cas=0 secret/dev/main/magfa domain= username= password= </dev/null >/dev/null \
+    || fail "empty Magfa entry not created"
+fi
+
 if [[ "$ROTATE_KEY" == 1 ]]; then
   version=$(vault_cli kv get -format=json "$KEYS_PATH" </dev/null \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["metadata"]["version"])')

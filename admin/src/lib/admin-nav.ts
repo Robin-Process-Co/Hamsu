@@ -160,6 +160,15 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     access: { type: "permission", key: "smtp:manage" },
   },
   {
+    id: "sms-providers",
+    href: "/communications/sms-providers",
+    label: "سرویس‌دهندهٔ پیامک",
+    description: "خط فرستنده، اعتبارنامه و پیامک آزمایشی.",
+    icon: "mail",
+    groupId: "communications",
+    access: { type: "permission", key: "communications:view" },
+  },
+  {
     id: "permission-grants",
     href: "/security/permissions",
     label: "مدیریت مجوزها",

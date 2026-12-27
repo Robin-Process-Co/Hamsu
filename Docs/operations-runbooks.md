@@ -445,6 +445,8 @@ Notification email is off unless `NOTIFICATION_EMAIL_ENABLED=true`, even with SM
 4. Before switching sends on, re-check what returned to an older state: contacts, routes, group members, ticket access, the SMS provider's enabled flag, template and policy publications, retention holds. Run retention again.
 5. Wait out the longest operator token lifetime before Admin writes are reopened.
 
+**Magfa setup, in order.** (1) Deploy: the Vault, Keycloak and operator-contract provisioning creates the Magfa entry and the `hamsu-admin-notification-command` client. (2) In Admin, `سرویس‌دهندهٔ پیامک`: enter domain, user name and service password; set the sender line; check the balance (sends nothing). (3) In a reviewed change, set `MAGFA_SMS_ENABLED` to `"true"` and deploy; it also lets queued, unexpired SMS records go out. (4) Enable the provider and send the test message to your own number. (5) `بررسی تحویل`.
+
 **Magfa live acceptance checklist.** Not run; sending stays off until every line passes, on the Iranian server, with owner authorization. Simulated tests are not delivery.
 
 1. The server's address is allowed in the Magfa panel if the account restricts sources (else code 29).
