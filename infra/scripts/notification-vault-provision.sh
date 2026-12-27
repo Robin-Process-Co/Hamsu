@@ -128,24 +128,36 @@ done
 
 # Files of an earlier run survive in the volume, so the rendered values are compared with Vault.
 rendered() { $COMPOSE exec -T vault-agent-notification cat "/run/secrets/$1" </dev/null 2>/dev/null || true; }
+# Prints the names of the files that differ, never a value.
 matches_vault() {
   python3 -c '
 import json, sys
-smtp, ring, stored_smtp, stored_ring = sys.stdin.read().split("\0")
-ok = bool(smtp.strip()) and smtp.strip("\r\n") == stored_smtp.strip("\r\n")
-ok = ok and bool(ring.strip()) and json.loads(ring) == json.loads(stored_ring)["data"]["data"]
-raise SystemExit(0 if ok else 1)' < <(
+smtp, ring, magfa, stored_smtp, stored_ring, stored_magfa = sys.stdin.read().split("\0")
+def same(text, stored):
+    try:
+        return json.loads(text) == json.loads(stored)["data"]["data"]
+    except (ValueError, KeyError):
+        return False
+wrong = []
+if not smtp.strip() or smtp.strip("\r\n") != stored_smtp.strip("\r\n"): wrong.append("smtp_password")
+if not same(ring, stored_ring): wrong.append("contact_keys.json")
+if not same(magfa, stored_magfa): wrong.append("magfa.json")
+print(" ".join(wrong))
+raise SystemExit(1 if wrong else 0)' < <(
     rendered smtp_password; printf '\0'
     rendered contact_keys.json; printf '\0'
+    rendered magfa.json; printf '\0'
     vault_cli kv get -field=password secret/dev/main/smtp </dev/null; printf '\0'
-    vault_cli kv get -format=json "$KEYS_PATH" </dev/null
+    vault_cli kv get -format=json "$KEYS_PATH" </dev/null; printf '\0'
+    vault_cli kv get -format=json secret/dev/main/magfa </dev/null
   ) 2>/dev/null
 }
+differing=""
 for _ in $(seq 1 30); do
-  if matches_vault; then
+  if differing=$(matches_vault); then
     log "PASS (rendered files match Vault; the service reads them on use)"
     exit 0
   fi
   sleep 1
 done
-fail "rendered files do not match Vault after 30 attempts (is secret/dev/main/smtp present?)"
+fail "rendered files do not match Vault after 30 attempts: ${differing:-unknown} (is secret/dev/main/smtp present?)"

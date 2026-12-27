@@ -1,4 +1,4 @@
-# Admin AppRole: create/update SMTP secret; no read of secret data after write.
+# Admin write-only AppRole: replaces provider secrets (SMTP password, Magfa credentials); no read of secret data.
 path "secret/data/dev/main/smtp" {
   capabilities = ["create", "update"]
 }
