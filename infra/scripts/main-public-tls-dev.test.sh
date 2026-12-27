@@ -777,7 +777,7 @@ cdn_tree() {
   nginx_dir="$WORK/var/nginx/hamsu"
   printf 'KEEP=1\n' > "$WORK/.env"
   CDN_ANSWER="${1:-185.143.233.235}"
-  dns_exchange() { if [[ "$2" == A ]]; then printf 'OK\n%s\n' $CDN_ANSWER; else printf 'NODATA\n'; fi; }
+  dns_exchange() { if [[ "$2" == A ]]; then printf 'OK\n'; printf '%s\n' $CDN_ANSWER; else printf 'NODATA\n'; fi; }
   public_ip() { echo "asked" >> "$WORK/asked-ip"; printf '203.0.113.9\n'; }
 }
 cdn_tree "185.143.233.235 185.143.234.235"
