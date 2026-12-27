@@ -266,7 +266,8 @@ export async function runAutoBidCheck(
     }
 
     // §4.5: outside the window a check submits nothing. Closing does not withdraw the offer.
-    if (competition.phase !== "open" || !isWithinWindow(clock.ms, competition.startMs, competition.endMs)) {
+    // TD-014: before `opportunity.activated` has arrived a check submits nothing either, and comes back later.
+    if (competition.phase !== "open" || !competition.activatedAt || !isWithinWindow(clock.ms, competition.startMs, competition.endMs)) {
       if (competition.phase !== "open" || clock.ms >= competition.endMs) {
         await stop("stopped", "window_closed", false);
       } else {

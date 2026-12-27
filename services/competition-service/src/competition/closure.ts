@@ -311,6 +311,13 @@ export async function runCompetitionEnd(job: Job, workerId: string, clockFn: Clo
     if (competition.phase !== "open") return finishJob(db, job, workerId);
     const clock = await clockFn(db);
     if (clock.ms < competition.endMs) throw new Error("Competition end job ran before the scheduled end");
+    // TD-014: a competition that was never activated admitted nothing, and this service decides no
+    // outcome for it. It stays open and unactivated until `opportunity.cancelled` arrives, or until a
+    // late `opportunity.activated` dated before the end schedules this job again.
+    if (!competition.activatedAt) {
+      console.log(JSON.stringify({ service: "competition-service", event: "competition_unactivated_past_end", opportunityId, endTime: competition.endTime.toISOString(), observedAt: clock.iso }));
+      return finishJob(db, job, workerId);
+    }
 
     await stopInstructions(db, opportunityId, null, "stopped", "window_closed");
     const { evaluation, offers } = await recomputeRanking(db, competition);

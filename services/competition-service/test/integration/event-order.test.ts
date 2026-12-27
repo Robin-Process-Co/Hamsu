@@ -6,7 +6,7 @@ import { submitOffer } from "../../src/competition/offers";
 import { query } from "../../src/infra/db";
 import type { Envelope } from "../../src/infra/outbox";
 import { test } from "../harness";
-import { actor, at, DEFAULT_CONFIG, END, events, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
+import { activate, actor, at, DEFAULT_CONFIG, END, events, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
 const MID = START + 60_000;
 const HOUR = 3_600_000;
@@ -32,8 +32,8 @@ test("event repeats without the marker: an activation, a cancellation and a sign
   await setConfig(DEFAULT_CONFIG);
 
   // opportunity.activated
-  const activatedOpportunity = await publish();
-  const activation = event("opportunity.activated", activatedOpportunity.opportunityId, { rule_version: "competition-v2" });
+  const activatedOpportunity = await publish({}, false);
+  const activation = event("opportunity.activated", activatedOpportunity.opportunityId, { rule_version: "competition-v2", activated_at: new Date(START).toISOString() });
   await onOpportunityActivated(activation);
   const afterActivation = await readModel(activatedOpportunity.opportunityId);
   assert.deepEqual([afterActivation.phase, afterActivation.rule_version], ["open", "competition-v2"]);
@@ -54,7 +54,7 @@ test("event repeats without the marker: an activation, a cancellation and a sign
   assert.deepEqual(await readModel(cancelledOpportunity.opportunityId), afterCancellation);
   assert.deepEqual(await query("SELECT closed_at, updated_at FROM competition_opportunity WHERE opportunity_id = $1", [cancelledOpportunity.opportunityId]), closedAt);
   // A late activation does not reopen a cancelled competition.
-  await onOpportunityActivated(event("opportunity.activated", cancelledOpportunity.opportunityId, { rule_version: "competition-v2" }));
+  await onOpportunityActivated(event("opportunity.activated", cancelledOpportunity.opportunityId, { rule_version: "competition-v2", activated_at: new Date(START).toISOString() }));
   assert.deepEqual(await readModel(cancelledOpportunity.opportunityId), afterCancellation);
 
   // commitment.signed
@@ -84,11 +84,85 @@ test("event order: an activation that arrives before its publication is refused 
   await resetDb();
   await setConfig(DEFAULT_CONFIG);
   const opportunityId = randomUUID();
-  const activation = event("opportunity.activated", opportunityId, { rule_version: "competition-v2" });
+  const activation = event("opportunity.activated", opportunityId, { rule_version: "competition-v2", activated_at: new Date(START).toISOString() });
   await assert.rejects(onOpportunityActivated(activation), /not known yet/);
-  await publish({ opportunity_id: opportunityId });
+  await publish({ opportunity_id: opportunityId }, false);
   await onOpportunityActivated(activation);
   assert.deepEqual([(await readModel(opportunityId)).phase, (await readModel(opportunityId)).rule_version], ["open", "competition-v2"]);
+});
+
+test("admission TD-014: inside its window a competition admits no offer and no automatic bid before opportunity.activated, and admits them after it", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const { opportunityId } = await publish({}, false);
+  const bidder = actor();
+  const submit = async () => ((await submitOffer(bidder, offerBody(opportunityId, "1300", "60"), at(MID))).body as { status?: string; code?: string; reason?: string });
+  const activatedAt = async () => (await query<{ activated_at: Date | null }>("SELECT activated_at FROM competition_opportunity WHERE opportunity_id = $1", [opportunityId]))[0].activated_at;
+
+  // Published, the clock inside the window, no activation: refused as not begun. Nothing is ranked.
+  assert.equal(await activatedAt(), null);
+  const refused = await submit();
+  assert.deepEqual([refused.code, refused.reason], ["OFFER_REJECTED", "WINDOW_NOT_OPEN"]);
+  assert.equal((await query("SELECT 1 FROM offer WHERE opportunity_id = $1 AND status = 'active'", [opportunityId])).length, 0);
+
+  // Activated: the stated time is kept and the same offer is accepted.
+  await activate(opportunityId, START);
+  assert.equal((await activatedAt())?.getTime(), START);
+  assert.equal((await submit()).status, "accepted");
+  // A repeated activation, also with another time or rule version, changes nothing.
+  const before = await readModel(opportunityId);
+  await activate(opportunityId, START + 5000, "competition-v2");
+  assert.deepEqual([await readModel(opportunityId), (await activatedAt())?.getTime()], [before, START]);
+});
+
+test("admission TD-014: a competition never activated is not closed by its end job; a late activation dated before the end is applied and the end runs; one dated at or after the end changes nothing", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const endJobs = (opportunityId: string) =>
+    query<{ status: string }>("SELECT status FROM scheduled_job WHERE aggregate_id = $1 AND job_type = $2 ORDER BY created_at", [opportunityId, END_JOB]);
+  const state = async (opportunityId: string) => {
+    const row = (await query<{ phase: string; outcome: string | null; activated_at: Date | null }>("SELECT phase, outcome, activated_at FROM competition_opportunity WHERE opportunity_id = $1", [opportunityId]))[0];
+    return { phase: row.phase, outcome: row.outcome, activated_at: row.activated_at };
+  };
+
+  // 1. Never activated: the end job finishes without an outcome, a closure record or an allocation.
+  const waiting = await publish({}, false);
+  await runCompetitionEnd(await lease(END_JOB, waiting.opportunityId), "w1", at(END));
+  assert.deepEqual(await state(waiting.opportunityId), { phase: "open", outcome: null, activated_at: null });
+  assert.deepEqual((await endJobs(waiting.opportunityId)).map((j) => j.status), ["succeeded"]);
+  assert.equal((await query("SELECT 1 FROM competition_closure_record WHERE opportunity_id = $1", [waiting.opportunityId])).length, 0);
+  assert.equal((await query("SELECT 1 FROM allocation WHERE opportunity_id = $1", [waiting.opportunityId])).length, 0);
+  // Its cancellation still ends it.
+  await onOpportunityCancelled(event("opportunity.cancelled", waiting.opportunityId));
+  assert.equal((await state(waiting.opportunityId)).phase, "cancelled");
+
+  // 2. The activation is dated before the end but arrives after the end job has passed: it is applied,
+  //    one end job is scheduled again, and that job closes the competition in the ordinary way.
+  const late = await publish({}, false);
+  await runCompetitionEnd(await lease(END_JOB, late.opportunityId), "w1", at(END));
+  await activate(late.opportunityId, START);
+  await activate(late.opportunityId, START); // delivered again: no second job
+  assert.equal((await state(late.opportunityId)).activated_at?.getTime(), START);
+  assert.deepEqual((await endJobs(late.opportunityId)).map((j) => j.status), ["succeeded", "pending"]);
+  // No offer was admitted meanwhile, also not after the end.
+  assert.equal(((await submitOffer(actor(), offerBody(late.opportunityId, "1300", "60"), at(END + 1000))).body as { reason?: string }).reason, "WINDOW_CLOSED");
+  await runCompetitionEnd(await lease(END_JOB, late.opportunityId), "w1", at(END + HOUR));
+  const closed = await state(late.opportunityId);
+  assert.deepEqual([closed.phase, closed.outcome], ["closed", "closed_no_winner"]);
+
+  // 3. The activation is dated at the end, or after it: not applied, before or after the end job.
+  const tooLate = await publish({}, false);
+  await activate(tooLate.opportunityId, END);
+  await activate(tooLate.opportunityId, END + 1);
+  assert.equal((await state(tooLate.opportunityId)).activated_at, null);
+  assert.equal(((await submitOffer(actor(), offerBody(tooLate.opportunityId, "1300", "60"), at(MID))).body as { reason?: string }).reason, "WINDOW_NOT_OPEN");
+  await runCompetitionEnd(await lease(END_JOB, tooLate.opportunityId), "w1", at(END));
+  await activate(tooLate.opportunityId, END);
+  assert.deepEqual(await state(tooLate.opportunityId), { phase: "open", outcome: null, activated_at: null });
+  assert.deepEqual((await endJobs(tooLate.opportunityId)).map((j) => j.status), ["succeeded"]);
+  // One millisecond before the end is before the end.
+  await activate(tooLate.opportunityId, END - 1);
+  assert.equal((await state(tooLate.opportunityId)).activated_at?.getTime(), END - 1);
 });
 
 test("event order: opportunity.cancelled before opportunity.published", async () => {

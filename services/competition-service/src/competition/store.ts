@@ -26,6 +26,8 @@ export type Competition = {
   endTime: Date;
   withdrawalDeadlineMs: bigint | null;
   ruleVersion: string;
+  /** TD-014: the time stated by `opportunity.activated`; null until it arrives. Nothing is admitted before. */
+  activatedAt: Date | null;
   phase: "open" | "closed" | "cancelled";
   outcome: "allocating" | "closed_allocated" | "closed_no_winner" | null;
   outcomeReason: string | null;
@@ -176,6 +178,7 @@ export async function loadCompetition(db: Db, opportunityId: string): Promise<Co
     endTime: r.end_time as Date,
     withdrawalDeadlineMs: r.withdrawal_ms ? BigInt(r.withdrawal_ms as string) : null,
     ruleVersion: r.rule_version as string,
+    activatedAt: (r.activated_at as Date | null) ?? null,
     phase: r.phase as Competition["phase"],
     outcome: (r.outcome as Competition["outcome"]) ?? null,
     outcomeReason: (r.outcome_reason as string | null) ?? null,
