@@ -11,6 +11,7 @@ import type { SessionMeResponse } from "@/lib/auth/api";
 import { IconLock } from "@/components/icons/MaterialIcon";
 import type { DataState, Lang } from "../scenarios";
 import { AccountDetailsPage, OrganizationPage, RepresentativesPage, SecurityPage, VerificationPage } from "./AccountPages";
+import { NotificationsReview, SupportReview } from "./CommunicationPages";
 import { COLLECTIONS } from "./content";
 import { CollectionPage } from "./kit";
 
@@ -54,6 +55,10 @@ export function ModuleView({ target, lang, data, access, me, onRetry }: Props): 
   // Each page keeps its own state; the key resets it when the language or data state changes.
   const key = `${target}-${lang}-${data}`;
   switch (target) {
+    case "#M08":
+      return <NotificationsReview key={key} {...common} />;
+    case "#M10":
+      return <SupportReview key={key} {...common} />;
     case "/verification":
       return <VerificationPage key={key} {...common} />;
     case "#M09.details":

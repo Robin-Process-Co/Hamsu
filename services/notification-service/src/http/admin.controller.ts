@@ -1,0 +1,211 @@
+import { Body, Controller, Get, Param, Post, Query, Req } from "@nestjs/common";
+import { ApiOperation, ApiTags } from "@nestjs/swagger";
+import { adminAuthority, type Permission } from "../admin/authority";
+import { listDeliveries, listIncidents } from "../admin/monitoring";
+import { publishDraft, saveDraft, listTemplates, type Channel } from "../admin/templates";
+import { createContact, createGroup, setGroupActive, listContacts, listGroups, listRoutes, setContactActive, setMembership, setRoute, updateContactAddress } from "../contacts/registry";
+import { confirmVerification, requestVerification } from "../contacts/verification";
+import { smtpEmail } from "../delivery/email";
+import { magfaSms } from "../delivery/magfa";
+import { conflict } from "../infra/errors";
+import { publishPolicy, readPolicy, savePolicyDraft } from "../support/policy";
+import * as support from "../support/tickets";
+import type { Request } from "./session";
+
+const operator = async (req: Request, permission: Permission, options?: { sensitive?: boolean }) =>
+  (await adminAuthority().authorize(req, permission, options)).operatorId;
+
+type Fields = Record<string, any>;
+const paging = (q: Fields) => ({ limit: q.limit === undefined ? undefined : Number(q.limit), before: q.before });
+
+/** Internal Admin surface. No gateway route exists, and the authority port refuses by default. */
+@ApiTags("admin")
+@Controller("internal/v1/admin")
+export class AdminController {
+  @Get("incidents")
+  async incidents(@Req() req: Request, @Query() q: Fields) {
+    await operator(req, "communications:view");
+    return listIncidents({ ...paging(q), openOnly: q.openOnly === "true" });
+  }
+
+  @Get("deliveries")
+  async deliveries(@Req() req: Request, @Query() q: Fields) {
+    await operator(req, "communications:delivery_view");
+    return listDeliveries({ ...paging(q), status: q.status, incidentId: q.incidentId });
+  }
+
+  @Post("deliveries/:id/retry")
+  @ApiOperation({ summary: "Unavailable until a retry policy is approved" })
+  async retry(@Req() req: Request) {
+    await operator(req, "communications:delivery_retry");
+    throw conflict("RETRY_POLICY_UNRESOLVED", "Manual retry has no approved policy");
+  }
+
+  @Get("contacts")
+  async contacts(@Req() req: Request) {
+    await operator(req, "communications:view");
+    return { contacts: await listContacts(), groups: await listGroups() };
+  }
+
+  @Post("contacts")
+  async addContact(@Req() req: Request, @Body() body: Fields) {
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
+    return { id: await createContact(id, { label: body?.label, phone: body?.phone, email: body?.email }) };
+  }
+
+  @Post("contacts/:id/active")
+  async activate(@Req() req: Request, @Param("id") contactId: string, @Body() body: Fields) {
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
+    await setContactActive(id, contactId, body?.active === true, Number(body?.version));
+  }
+
+  @Post("contacts/:id/address")
+  @ApiOperation({ summary: "Change a phone or email; the verification of the changed channel is lost" })
+  async address(@Req() req: Request, @Param("id") contactId: string, @Body() body: Fields) {
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
+    await updateContactAddress(id, contactId, { phone: body?.phone, email: body?.email }, Number(body?.version));
+  }
+
+  @Post("contacts/:id/verification")
+  @ApiOperation({ summary: "Send a one-time code (off until CONTACT_VERIFICATION_ENABLED)" })
+  async verification(@Req() req: Request, @Param("id") contactId: string, @Body() body: Fields) {
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
+    return requestVerification(id, contactId, body?.channel, { sms: magfaSms, email: smtpEmail });
+  }
+
+  @Post("contacts/:id/verification/:verificationId")
+  async confirm(
+    @Req() req: Request, @Param("id") contactId: string, @Param("verificationId") verificationId: string, @Body() body: Fields,
+  ) {
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
+    await confirmVerification(id, contactId, verificationId, String(body?.code ?? ""));
+  }
+
+  @Post("groups")
+  async addGroup(@Req() req: Request, @Body() body: Fields) {
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
+    return { id: await createGroup(id, body?.name) };
+  }
+
+  @Post("groups/:id/members")
+  async member(@Req() req: Request, @Param("id") groupId: string, @Body() body: Fields) {
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
+    await setMembership(id, groupId, body?.contactId, body?.member === true);
+  }
+
+  @Post("groups/:id/active")
+  async groupActive(@Req() req: Request, @Param("id") groupId: string, @Body() body: Fields) {
+    const id = await operator(req, "communications:recipients_manage", { sensitive: true });
+    await setGroupActive(id, groupId, body?.active === true);
+  }
+
+  @Get("routes")
+  async routes(@Req() req: Request) {
+    await operator(req, "communications:view");
+    return listRoutes();
+  }
+
+  @Post("routes")
+  async route(@Req() req: Request, @Body() body: Fields) {
+    const id = await operator(req, "communications:channels_manage", { sensitive: true });
+    await setRoute(id, { eventType: body?.eventType, groupId: body?.groupId, channel: body?.channel === "sms" ? "sms" : "email", enabled: body?.enabled === true });
+  }
+
+  @Get("templates")
+  async templates(@Req() req: Request) {
+    await operator(req, "communications:view");
+    return listTemplates();
+  }
+
+  @Post("templates/:key/:channel/draft")
+  async draft(@Req() req: Request, @Param("key") templateKey: string, @Param("channel") channel: Channel, @Body() body: Fields) {
+    const id = await operator(req, "communications:templates_manage");
+    return {
+      version: await saveDraft(id, {
+        templateKey, channel, subject: body?.subject, body: String(body?.body ?? ""), expectedVersion: Number(body?.expectedVersion),
+      }),
+    };
+  }
+
+  @Post("templates/:key/:channel/publish")
+  async publish(@Req() req: Request, @Param("key") templateKey: string, @Param("channel") channel: Channel, @Body() body: Fields) {
+    const id = await operator(req, "communications:templates_publish", { sensitive: true });
+    // A second switch, so a synthetic or test draft cannot reach recipients by a grant alone.
+    if (process.env.TEMPLATE_PUBLICATION_ENABLED !== "true") {
+      throw conflict("PUBLICATION_DISABLED", "Template publication is not activated");
+    }
+    await publishDraft(id, { templateKey, channel }, Number(body?.version));
+  }
+
+  @Get("support/tickets")
+  async tickets(@Req() req: Request) {
+    return support.listAssignedTickets(await operator(req, "support:view"));
+  }
+
+  @Get("support/unassigned")
+  async unassigned(@Req() req: Request) {
+    await operator(req, "support:assign");
+    return support.listUnassignedTickets();
+  }
+
+  @Get("support/tickets/:id")
+  async ticket(@Req() req: Request, @Param("id") ticketId: string) {
+    return support.operatorConversation(await operator(req, "support:view"), ticketId);
+  }
+
+  @Post("support/tickets/:id/messages")
+  async message(@Req() req: Request, @Param("id") ticketId: string, @Body() body: Fields) {
+    const id = await operator(req, "support:handle");
+    return { id: await support.operatorMessage(id, ticketId, { body: body?.body, clientKey: body?.clientKey, internal: body?.internal === true }) };
+  }
+
+  @Post("support/tickets/:id/read")
+  async seen(@Req() req: Request, @Param("id") ticketId: string, @Body() body: Fields) {
+    await support.operatorMarkRead(await operator(req, "support:view"), ticketId, body?.seq);
+  }
+
+  @Post("support/tickets/:id/status")
+  async status(@Req() req: Request, @Param("id") ticketId: string, @Body() body: Fields) {
+    const id = await operator(req, "support:handle");
+    await support.setTicketStatus(id, ticketId, body?.status, Number(body?.version));
+  }
+
+  @Post("support/tickets/:id/assignee")
+  async assign(@Req() req: Request, @Param("id") ticketId: string, @Body() body: Fields) {
+    const id = await operator(req, "support:assign");
+    await support.assignTicket(id, ticketId, body?.assigneeId, Number(body?.version));
+  }
+
+  @Post("support/tickets/:id/classification")
+  @ApiOperation({ summary: "Set priority and category; targets are recounted under the ticket's policy version" })
+  async classify(@Req() req: Request, @Param("id") ticketId: string, @Body() body: Fields) {
+    const id = await operator(req, "support:manage");
+    await support.classifyTicket(id, ticketId, { priority: body?.priority, category: body?.category }, Number(body?.version));
+  }
+
+  @Get("support/policy")
+  @ApiOperation({ summary: "Working calendar and response targets: active version and draft" })
+  async policy(@Req() req: Request) {
+    await operator(req, "support:manage");
+    return readPolicy();
+  }
+
+  @Post("support/policy/draft")
+  async policyDraft(@Req() req: Request, @Body() body: Fields) {
+    const id = await operator(req, "support:manage");
+    return { version: await savePolicyDraft(id, body?.document, Number(body?.expectedVersion)) };
+  }
+
+  @Post("support/policy/publish")
+  @ApiOperation({ summary: "Activate the draft; its author cannot publish it" })
+  async policyPublish(@Req() req: Request, @Body() body: Fields) {
+    const id = await operator(req, "support:manage", { sensitive: true });
+    await publishPolicy(id, Number(body?.version));
+  }
+
+  @Get("support/reports")
+  async reports(@Req() req: Request) {
+    await operator(req, "support:reports_view");
+    return support.ticketCounts();
+  }
+}

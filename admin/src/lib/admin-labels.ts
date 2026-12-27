@@ -146,6 +146,18 @@ export const PERMISSION_LABELS: LabelMap = {
   "config:manage": "تهیهٔ پیش‌نویس پیکربندی",
   "config:approve": "تأیید پیش‌نویس پیکربندی",
   "config:publish": "انتشار پیکربندی",
+  "communications:view": "دیدن ارتباطات",
+  "communications:recipients_manage": "مدیریت گیرندگان",
+  "communications:templates_manage": "نگارش قالب‌ها",
+  "communications:templates_publish": "انتشار قالب‌ها",
+  "communications:channels_manage": "مدیریت مسیر کانال‌ها",
+  "communications:delivery_view": "دیدن پایش تحویل",
+  "communications:delivery_retry": "ارسال دوباره",
+  "support:view": "دیدن تیکت‌ها",
+  "support:handle": "رسیدگی به تیکت‌ها",
+  "support:assign": "ارجاع تیکت‌ها",
+  "support:manage": "مدیریت پشتیبانی",
+  "support:reports_view": "دیدن گزارش پشتیبانی",
 };
 
 /**

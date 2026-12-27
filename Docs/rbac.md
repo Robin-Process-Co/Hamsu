@@ -890,9 +890,9 @@ Every identifier falls into exactly one category:
 
 | Category | Keys | Effective |
 |---|---|---|
-| Delegable | `catalog:view`, `catalog:manage`, `catalog:publish`, `opportunity_document:review` (D-149), `config:view`, `config:manage`, `config:approve`, `config:publish` (D-154), `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review` (grant interface available); `kyc:decide` (D-076), `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005) (no grant interface yet) | For `super_admin`, or through an active explicit grant |
+| Delegable | `catalog:view`, `catalog:manage`, `catalog:publish`, `opportunity_document:review` (D-149), `config:view`, `config:manage`, `config:approve`, `config:publish` (D-154), `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review` (grant interface available); `kyc:decide` (D-076), `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005) (no grant interface yet); 11 of the 12 `communications:*` and `support:*` keys (D-173; `communications:delivery_retry` is awaiting; grant interface only where `COMMUNICATION_GRANTS_ENABLED=true`) | For `super_admin`, or through an active explicit grant |
 | Restricted | `fx:resolve_hold`: the singleton `super_admin` only (D-078) | For the singleton only; never through a grant |
-| Awaiting | Approved names whose function is not released: `opportunity:review`, `opportunity:approve`, `opportunity:reject` (D-191), `competition:monitor` (D-192), `system_monitoring:view` (D-206); for `super_admin` only, never delegable: `system_monitoring:configure` (D-206), `system:maintenance` (D-204), `financial:invoice_issuance` (D-205) | Never, until the function is released |
+| Awaiting | Approved names whose function is not released: `communications:delivery_retry` (D-173, no approved retry policy), `opportunity:review`, `opportunity:approve`, `opportunity:reject` (D-191), `competition:monitor` (D-192), `system_monitoring:view` (D-206); for `super_admin` only, never delegable: `system_monitoring:configure` (D-206), `system:maintenance` (D-204), `financial:invoice_issuance` (D-205) | Never, until the function is released |
 | Disabled | `offer:invalidate` (D-192) | Never, `super_admin` included |
 | Proposed | None on this revision | Never |
 | Reserved | Role titles (`super_admin`, `admin`) and wildcard forms | Never |
@@ -910,6 +910,27 @@ Every identifier falls into exactly one category:
   - The grant and revoke interface for `kyc:decide`, `audit:view`, `audit:export`, `opportunity:cancel`, `organizer:clear_under_review`, `organizer:reset_self_cancel_count` and `payment:confirm`.
   - The `finance` day-one default of `payment:confirm`; the Admin plane has no `finance` role model and no payment surface yet.
 - A test checks that every registered key is named in this section. This is supplementary consistency evidence, not the authorization source.
+
+### Communications and support keys (Decision D-173)
+
+Approved by the owner on 2026-12-24, all delegable. **No role holds any of them by default.** For `super_admin` this is superseded by D-189: it holds them through the central registry (`permission-registry.ts`); no other role gets them automatically. The permissions page lists them only where `COMMUNICATION_GRANTS_ENABLED=true`, which stays unset until acceptance (D-178 amendment, 2026-12-25). Because a self-grant is refused and only the Super Admin grants, they can be held only by separate operator accounts once operator management exists. Approval grants nothing and activates nothing. The service checks the key of each operation through the D-161 operator token; until that verifier is bound, every operation is refused.
+
+| Key | Allows | Does not allow |
+|---|---|---|
+| `communications:view` | Read incidents, the Admin alert feed, templates, channel routes; masked contacts | Any change |
+| `communications:recipients_manage` | Contacts, groups, membership, contact activation | Routes, templates, reading full contact values |
+| `communications:templates_manage` | Create and edit draft templates | Activation |
+| `communications:templates_publish` | Activate a draft written by another operator | Editing it |
+| `communications:channels_manage` | Event-to-group-and-channel routes | Provider credentials |
+| `communications:delivery_view` | Delivery records and attempts | Retry |
+| `communications:delivery_retry` | Audited manual retry under an approved retry policy (none yet) | Retry of an `unknown` outcome without authoritative reconciliation |
+| `support:view` | Read tickets assigned to the operator or in a queue the operator serves | All tickets, identity documents, marketplace attachments |
+| `support:handle` | Reply, internal notes, status of those tickets | Assigning others, any business decision |
+| `support:assign` | Assign and reassign tickets (number and status only for unassigned ones) | Reading or replying |
+| `support:manage` | Categories, priorities, queues, working calendar and response targets | Ticket content outside `support:view` |
+| `support:reports_view` | Aggregate reports without message content | Ticket content |
+
+Ticket and organization access is checked on every request, independently of the key. A shared trading party (D-172) gives no access to another representative's tickets, messages or notifications.
 
 ### `audit:view`
 

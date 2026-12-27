@@ -112,11 +112,15 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     }
     // Written out on purpose: releasing a key must change this list too.
     assert.deepStrictEqual([...r.permissions].sort(), [
-      "audit:export", "audit:view", "catalog:manage", "catalog:publish", "catalog:view", "config:approve", "config:manage",
+      "audit:export", "audit:view", "catalog:manage", "catalog:publish", "catalog:view", "communications:channels_manage",
+      "communications:delivery_view", "communications:recipients_manage",
+      "communications:templates_manage", "communications:templates_publish", "communications:view",
+      "config:approve", "config:manage",
       "config:publish", "config:view", "finnotech:manage", "fx:resolve_hold", "identity:organizations:view",
       "identity:users:view", "kyc:decide", "kyc:preliminary:review", "kyc:queue:view", "opportunity:cancel",
       "opportunity_document:review", "organizer:clear_under_review", "organizer:reset_self_cancel_count", "payment:confirm",
-      "registration_email_delivery:view", "smtp:manage",
+      "registration_email_delivery:view", "smtp:manage", "support:assign", "support:handle", "support:manage",
+      "support:reports_view", "support:view",
     ], "exactly the active registered keys");
     // Everybody else starts with nothing, whatever the registry holds.
     assert.deepStrictEqual(rbac.effectivePermissions({ isSuperAdminSingleton: false, grants: [] }).permissions, []);
@@ -183,6 +187,33 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
       "the singleton keeps fx:resolve_hold");
     // Grant-interface keys are a subset of the delegable keys.
     for (const k of rbac.GRANTABLE_PERMISSION_KEYS) assert.ok(rbac.hasGrantInterface(k) && C(k) === "delegable", `${k} has a grant interface`);
+    // D-173: held by the Super Admin without a grant (D-189); others get them from the grant page only
+    // where the deployment switch says exactly "true".
+    assert.equal(rbac.COMMUNICATION_PERMISSIONS.length, 12);
+    const inherent = rbac.effectivePermissions({ isSuperAdminSingleton: true, grants: [] }).permissions;
+    // Retry is held by nobody until a retry policy is approved.
+    const RETRY = "communications:delivery_retry";
+    assert.equal(C(RETRY), "awaiting");
+    assert.ok(!inherent.includes(RETRY) && !rbac.explicitGrantAllowed(RETRY));
+    const released = rbac.COMMUNICATION_PERMISSIONS.filter((k) => k !== RETRY);
+    for (const k of released) {
+      assert.equal(C(k), "delegable", k);
+      assert.equal(rbac.hasGrantInterface(k), false, k);
+      assert.ok(inherent.includes(k), k);
+    }
+    assert.deepStrictEqual(rbac.effectivePermissions({ isSuperAdminSingleton: false, grants: [] }).permissions, []);
+    const files = ["./permission-registry.ts", "./admin-rbac.ts"].map((name) => require.resolve(name));
+    const closed = files.map((file) => require.cache[file]);
+    files.forEach((file) => delete require.cache[file]);
+    process.env.COMMUNICATION_GRANTS_ENABLED = "true";
+    try {
+      const open = require("./admin-rbac.ts");
+      for (const k of released) assert.ok(open.hasGrantInterface(k), k);
+      assert.ok(!open.hasGrantInterface(RETRY));
+    } finally {
+      delete process.env.COMMUNICATION_GRANTS_ENABLED;
+      files.forEach((file, i) => { require.cache[file] = closed[i]; });
+    }
     // Everyone but the Super Admin needs a grant per key, and one key brings no other.
     assert.deepStrictEqual(rbac.effectivePermissions({ isSuperAdminSingleton: false, grants: [{ grantId: "k1", permissionKey: "catalog:view" }] }).permissions, ["catalog:view"]);
     // D-024: organizer self-cancellation is not an Admin permission; no Admin key covers it, and the counter

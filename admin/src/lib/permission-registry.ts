@@ -51,6 +51,25 @@ export const CONFIG_APPROVE = "config:approve";
 /** Publish approved configuration drafts as a new version. */
 export const CONFIG_PUBLISH = "config:publish";
 
+/**
+ * TASK 15 communications and support keys (D-173). The permissions page grants them only where
+ * `COMMUNICATION_GRANTS_ENABLED=true`, which stays unset until acceptance (owner decision of 2026-12-25).
+ */
+export const COMMUNICATION_PERMISSIONS: readonly string[] = [
+  "communications:view",
+  "communications:recipients_manage",
+  "communications:templates_manage",
+  "communications:templates_publish",
+  "communications:channels_manage",
+  "communications:delivery_view",
+  "communications:delivery_retry",
+  "support:view",
+  "support:handle",
+  "support:assign",
+  "support:manage",
+  "support:reports_view",
+];
+
 const granted = (key: string, decision: string): PermissionDefinition =>
   ({ key, decision, holder: "delegable", state: "active", grantPage: true });
 const withoutPage = (key: string, decision: string): PermissionDefinition =>
@@ -82,6 +101,11 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
   withoutPage("organizer:clear_under_review", "D-079"),
   withoutPage("organizer:reset_self_cancel_count", "D-081"),
   withoutPage("payment:confirm", "D-005"),
+
+  // Manual retry waits for an approved retry policy (`rbac.md` §15); there is none yet.
+  ...COMMUNICATION_PERMISSIONS.map((key) => key === "communications:delivery_retry"
+    ? awaiting(key, "delegable", "D-173")
+    : (process.env.COMMUNICATION_GRANTS_ENABLED === "true" ? granted : withoutPage)(key, "D-173")),
 
   { key: "fx:resolve_hold", decision: "D-078", holder: "super_admin", state: "active", grantPage: false },
 

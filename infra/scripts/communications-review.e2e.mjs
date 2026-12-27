@@ -1,0 +1,266 @@
+// Browser acceptance of the TASK 15 previews (synthetic data only, loopback only).
+// Run with the Main design-review export on MAIN_URL and the Admin design review on ADMIN_URL.
+import { createRequire } from "node:module";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+const require = createRequire(path.resolve("frontend/package.json"));
+const { chromium } = require("playwright");
+
+const main = process.env.MAIN_URL;
+const admin = process.env.ADMIN_URL;
+const out = process.env.OUT_DIR || "review-evidence";
+mkdirSync(out, { recursive: true });
+const WIDTHS = [320, 390, 768, 1024, 1280, 1440, 1920];
+const results = [];
+const browser = await chromium.launch();
+
+// D-212: screenshots are published as a CI artifact, so each one passes a check first.
+// Only loopback pages are loaded, and a page showing a value that is not visibly synthetic
+// is not captured. A failed check fails the run.
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const PRIVATE = [
+  ["e-mail address", /[a-z0-9._%+-]+@(?!(?:[a-z0-9-]+\.)*(?:example\.(?:test|com|org)|[a-z0-9-]+\.test)\b)[a-z0-9-]+(?:\.[a-z0-9-]+)+/i],
+  // Sample numbers carry 000 after the operator code, for example 09120000001.
+  ["mobile number", /(?<![0-9a-f-])(?:\+98|0098|0)9\d{2}(?!000)\d{7}(?!\d)/i],
+  ["token", /eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]+|-----BEGIN [A-Z ]*PRIVATE KEY|\bhvs\.[\w-]{16,}/],
+];
+const latin = (text) => text.replace(/[۰-۹٠-٩]/g, (d) => String((d.charCodeAt(0) - (d >= "۰" ? 0x06f0 : 0x0660))));
+async function confidential(page) {
+  const text = await page.evaluate(() => [document.body.innerText,
+    ...[...document.querySelectorAll("input:not([type=password]), textarea")].map((e) => e.value)].join("\n"));
+  return PRIVATE.find(([, pattern]) => pattern.test(latin(text)))?.[0] ?? null;
+}
+
+async function step(name, width, run) {
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  const outside = [];
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.protocol === "data:" || url.protocol === "blob:" || LOOPBACK.has(url.hostname)) return route.continue();
+    outside.push(url.hostname);
+    return route.abort();
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on("pageerror", (e) => errors.push(e.message));
+  let failure = null;
+  try {
+    await run(page);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    // A scroll region that hides part of a card passes the page check, so look inside tables too.
+    const clipped = await page.locator("table").evaluateAll((tables) => tables.filter((t) => t.parentElement.scrollWidth > t.parentElement.clientWidth + 1).length);
+    if (clipped) failure = `${clipped} table(s) wider than their region`;
+    else if (overflow > 0) failure = `page overflows by ${overflow}px`;
+    else if (errors.length) failure = `console: ${errors[0]}`;
+  } catch (error) {
+    failure = String(error.message || error).split("\n")[0];
+  }
+  await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
+  // The value found is never printed: only its kind.
+  const found = await confidential(page).catch(() => "unreadable page");
+  if (outside.length) failure = "confidentiality: a request left the loopback preview";
+  else if (found) failure = `confidentiality: ${found}; no screenshot`;
+  if (!outside.length && !found) {
+    await page.screenshot({ path: `${out}/${name}-${width}.png`, fullPage: true }).catch(() => {});
+  }
+  results.push({ name, width, ok: !failure, failure });
+  await context.close();
+}
+
+const must = async (locator) => locator.first().waitFor({ state: "visible", timeout: 10000 });
+
+async function openMain(page, fragment, lang) {
+  await page.goto(main, { waitUntil: "networkidle" });
+  if (lang === "en") await page.getByRole("button", { name: "English" }).click();
+  await page.locator(`a[href$="${fragment}"]`).first().evaluate((a) => a.click());
+}
+
+for (const width of WIDTHS) {
+  for (const lang of ["fa", "en"]) {
+    const t = lang === "fa"
+      ? { inbox: "اعلان‌ها", unread: "خوانده‌نشده", readAll: "خواندن همه", none: "اعلان خوانده‌نشده‌ای ندارید.", newAction: "درخواست تازه", send: "ارسال", required: "موضوع را بنویسید.", subject: "موضوع", message: "شرح درخواست" }
+      : { inbox: "Notifications", unread: "Unread", readAll: "Mark all as read", none: "You have no unread notifications.", newAction: "New request", send: "Send", required: "Enter a subject.", subject: "Subject", message: "Describe your request" };
+
+    await step(`main-notifications-${lang}`, width, async (page) => {
+      await openMain(page, "#M08", lang);
+      await must(page.getByRole("heading", { level: 2, name: t.inbox }));
+      if ((await page.getByRole("heading", { level: 1 }).count()) !== 1) throw new Error("expected exactly one level-one heading");
+      await page.locator('button[data-unread="true"]').first().click();
+      await page.getByRole("button", { name: t.readAll }).click();
+      await page.getByRole("tab", { name: new RegExp(t.unread) }).click();
+    });
+
+    await step(`main-support-${lang}`, width, async (page) => {
+      await openMain(page, "#M10", lang);
+      await page.getByRole("button", { name: t.newAction }).click();
+      await page.getByRole("button", { name: t.send, exact: true }).click();
+      await must(page.getByRole("alert").filter({ hasText: t.required }));
+      // Focus goes to the first invalid field.
+      if (!(await page.getByLabel(t.subject).evaluate((e) => e === document.activeElement))) throw new Error("invalid field not focused");
+      await page.getByLabel(t.subject).fill("sample subject");
+      await page.getByLabel(t.message).fill("sample body");
+      await page.getByRole("button", { name: t.send, exact: true }).click();
+      await page.getByRole("button", { name: /sample subject/ }).click();
+      await must(page.getByText("sample body"));
+    });
+
+    await step(`main-support-unsent-text-${lang}`, width, async (page) => {
+      const words = lang === "fa"
+        ? { back: "بازگشت به درخواست‌ها", keep: "ادامهٔ نوشتن", title: "متن ارسال‌نشده" }
+        : { back: "Back to requests", keep: "Keep writing", title: "Unsent text" };
+      await openMain(page, "#M10", lang);
+      await page.getByRole("button", { name: t.newAction }).click();
+      const focused = (locator) => locator.evaluate((e) => e === document.activeElement);
+      if ((await page.evaluate(() => document.activeElement?.tagName)) !== "H2") throw new Error("heading not focused");
+      const noSecrets = lang === "fa" ? "رمز و کد تأیید ننویسید." : "Do not write passwords or verification codes.";
+      await must(page.getByText(noSecrets));
+      if ((await page.locator("textarea").getAttribute("aria-describedby")) !== "support-new-secrets") throw new Error("warning not tied to the field");
+      await page.getByLabel(t.subject).fill("sample subject");
+      await page.getByRole("button", { name: words.back }).click();
+      await must(page.getByText(words.title));
+      if (!(await focused(page.getByRole("button", { name: words.keep })))) throw new Error("warning not focused");
+      await page.getByRole("button", { name: words.keep }).click();
+      if (!(await focused(page.getByRole("button", { name: words.back })))) throw new Error("focus not returned");
+    });
+
+    await step(`main-support-reopen-and-files-${lang}`, width, async (page) => {
+      const labels = lang === "fa"
+        ? { old: "درخواست قدیمی", recent: "تغییر زبان حساب", open: "پرسش درباره مدارک", back: "بازگشت به درخواست‌ها", reason: "دلیل بازگشایی", reopen: "بازگشایی درخواست", reply: "پاسخ شما", add: "افزودن پرونده", type: "فقط PDF، JPG و PNG پذیرفته می‌شود.", size: "حجم پرونده بیش از ۵ مگابایت است.", scanning: "در انتظار بررسی امنیتی", expired: "مهلت بازگشایی" }
+        : { old: "Old request", recent: "Changing the account language", open: "Question about company documents", back: "Back to requests", reason: "Why you are reopening", reopen: "Reopen request", reply: "Your reply", add: "Add a file", type: "Only PDF, JPG and PNG are accepted.", size: "The file is larger than 5 MiB.", scanning: "Waiting for security scan", expired: "The reopening time has passed" };
+      await openMain(page, "#M10", lang);
+      await page.getByRole("button", { name: new RegExp(labels.old) }).click();
+      await must(page.getByText(labels.expired));
+      await page.getByRole("button", { name: labels.back }).click();
+      await page.getByRole("button", { name: new RegExp(labels.recent) }).click();
+      await page.getByLabel(labels.reason).fill("sample reason");
+      await page.getByRole("button", { name: labels.reopen }).click();
+      await must(page.getByLabel(labels.reply));
+      await must(page.getByText(lang === "fa" ? "رمز و کد تأیید ننویسید." : "Do not write passwords or verification codes."));
+      const pick = (name, size) => page.getByLabel(labels.add).setInputFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.alloc(size, 1) });
+      await pick("sample.exe", 10);
+      await must(page.getByRole("alert").filter({ hasText: labels.type }));
+      await pick("large.pdf", 5_242_881);
+      await must(page.getByRole("alert").filter({ hasText: labels.size }));
+      await pick("ok.pdf", 10);
+      await must(page.getByText(labels.scanning));
+    });
+  }
+
+  for (const section of ["overview", "incidents", "contacts", "templates", "routing", "delivery", "support", "service-levels", "reports"]) {
+    await step(`admin-${section}`, width, async (page) => {
+      await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+      await page.goto(`${admin}/communications/${section}`, { waitUntil: "networkidle" });
+      await must(page.locator('nav[aria-label="بخش‌های ارتباطات"] a[aria-current="page"]'));
+      if (section === "support") {
+        await page.getByRole("tab", { name: /بدون مسئول/ }).click();
+        const unassigned = page.locator('[aria-label="تیکت‌های بدون مسئول"]');
+        await unassigned.getByRole("combobox").first().selectOption("o2");
+        await must(unassigned.getByText("T-1002"));
+        await unassigned.getByRole("button", { name: "ارجاع T-1002" }).click();
+        await unassigned.waitFor({ state: "detached" });
+        await page.getByRole("tab", { name: /ارجاع‌شده به من/ }).click();
+        await page.locator('[aria-label="تیکت‌های من"]').getByRole("button", { name: /^باز کردن/ }).first().click();
+        // The review badge covers the page foot on a narrow screen, so the switch is used from script.
+        const failSwitch = page.locator("[data-review-fail]");
+        await failSwitch.evaluate((input) => input.click());
+        await page.getByLabel("پاسخ به مشتری").fill("پاسخ نمونه");
+        await page.getByRole("button", { name: "ارسال پاسخ" }).click();
+        await must(page.getByRole("alert").filter({ hasText: "مشخص نیست" }));
+        if ((await page.getByLabel("پاسخ به مشتری").inputValue()) !== "پاسخ نمونه") throw new Error("text lost on failure");
+        if (await page.getByRole("button", { name: "ارسال پاسخ" }).isDisabled()) throw new Error("button stays disabled");
+        await failSwitch.evaluate((input) => input.click());
+        await page.getByRole("button", { name: "ارسال پاسخ" }).click();
+        await must(page.getByText("پاسخ نمونه", { exact: true }));
+        if (!(await page.getByRole("region", { name: "گفتگوی T-1001" }).count())) throw new Error("conversation region missing");
+        await must(page.getByRole("list", { name: "تشدیدهای ثبت‌شده" }).getByText("پیامی ارسال نمی‌شود"));
+        await page.getByLabel("پاسخ به مشتری").fill("متن ناتمام");
+        const openButton = page.getByRole("button", { name: "باز کردن T-1001" });
+        await openButton.click();
+        await must(page.getByRole("alertdialog", { name: "حذف پاسخ" }));
+        await page.getByRole("button", { name: "ادامهٔ نوشتن پاسخ", exact: true }).click();
+        if (!(await openButton.evaluate((e) => e === document.activeElement))) throw new Error("focus not returned");
+        if ((await page.getByLabel("پاسخ به مشتری").inputValue()) !== "متن ناتمام") throw new Error("reply lost");
+        await page.getByLabel("پاسخ به مشتری").fill("");
+        await page.getByRole("button", { name: "تغییر به «حل‌شده»" }).click();
+        await page.getByRole("button", { name: "تغییر به «بسته»" }).click();
+        await must(page.getByRole("alertdialog", { name: "بستن تیکت" }));
+        await page.getByRole("button", { name: "تیکت باز بماند", exact: true }).click();
+      }
+      if (section === "service-levels") {
+        await must(page.getByText("هنوز نسخه‌ای منتشر نشده"));
+        await page.getByRole("button", { name: /^انتشار نسخهٔ/ }).click();
+        await must(page.getByText("فعال است"));
+        const critical = page.getByRole("group", { name: "بحرانی" });
+        // An unreadable value is an error on its field, never a silent "no target".
+        await critical.getByLabel("رفع").fill("abc");
+        await page.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
+        await must(page.getByText("ذخیره نشد"));
+        // The page moves focus after it has drawn the errors, so wait for it.
+        await page.waitForFunction((e) => e === document.activeElement, await critical.getByLabel("رفع").elementHandle(), { timeout: 5000 })
+          .catch(() => { throw new Error("invalid field not focused"); });
+        await critical.getByLabel("رفع").fill("");
+        await critical.getByLabel("اولین پاسخ").fill("۲۰");
+        await page.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
+        await must(page.getByText("کاربر دیگری باید منتشر کند"));
+        if (!(await page.getByRole("button", { name: /^انتشار نسخهٔ/ }).isDisabled())) throw new Error("own draft publishable");
+      }
+      if (section === "templates") {
+        await page.getByRole("button", { name: "ویرایش در پیش‌نویس" }).first().click();
+        await page.getByLabel("متن پیش‌نویس تازه").fill("متن ناتمام");
+        await page.getByRole("tab", { name: "ایمیل" }).click();
+        await must(page.getByRole("alertdialog", { name: "حذف متن" }));
+        await page.getByRole("button", { name: "ادامهٔ ویرایش", exact: true }).click();
+        if ((await page.getByLabel("متن پیش‌نویس تازه").inputValue()) !== "متن ناتمام") throw new Error("draft lost");
+      }
+      if (section === "incidents" || section === "overview") {
+        // One open incident of each service: only the one that refuses operations says so.
+        // By text: the narrow layout adds each column's label to the cell's name.
+        const count = async (text) => page.getByText(text, { exact: true }).count();
+        if ((await count("عملیات متوقف")) !== 1) throw new Error("restriction label wrong");
+        if ((await count("اختلال پایدار، بدون محدودیت")) !== 1) throw new Error("unrestricted outage label missing");
+      }
+      if (section === "contacts") {
+        const deactivate = page.getByRole("button", { name: "غیرفعال‌سازی", exact: true }).first();
+        await deactivate.click();
+        await must(page.getByRole("alertdialog", { name: "غیرفعال‌سازی گیرنده" }));
+        await page.keyboard.press("Escape");
+        if (await page.getByRole("alertdialog").count()) throw new Error("Escape did not close the confirmation");
+        if (!(await deactivate.evaluate((e) => e === document.activeElement))) throw new Error("focus not returned");
+        await page.getByRole("button", { name: "ثبت گیرنده" }).click();
+        await must(page.getByRole("alert").filter({ hasText: "دست‌کم" }));
+        await page.getByRole("button", { name: "ارسال کد به ایمیل" }).first().click();
+        await page.getByLabel("کد تأیید").fill("000000");
+        await page.getByRole("button", { name: "تأیید", exact: true }).click();
+        await must(page.getByRole("alert").filter({ hasText: "کد پذیرفته نشد" }));
+        await page.getByLabel("کد تأیید").fill("123456");
+        await page.getByRole("button", { name: "تأیید", exact: true }).click();
+        await page.getByLabel("کد تأیید").waitFor({ state: "detached" });
+        await page.getByLabel("نام گروه تازه").fill("گروه نمونه");
+        await page.getByRole("button", { name: "ساخت گروه" }).click();
+        await page.getByRole("button", { name: "غیرفعال‌سازی «گروه نمونه»" }).click();
+        await must(page.getByRole("alertdialog", { name: "غیرفعال‌سازی گروه" }));
+        await page.getByRole("button", { name: "غیرفعال‌سازی گروه", exact: true }).click();
+        await must(page.getByRole("button", { name: "فعال‌سازی «گروه نمونه»" }));
+      }
+    });
+  }
+}
+
+// Default deny: without the key the section shows only the missing permission.
+await step("admin-denied", 1440, async (page) => {
+  await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+  await page.goto(`${admin}/communications/delivery`, { waitUntil: "networkidle" });
+  await page.locator("[data-review-keys] summary").click();
+  await page.locator("[data-review-keys] label").filter({ hasText: "communications:delivery_view" }).locator("input").uncheck();
+  await must(page.getByText("مجوز صریح"));
+  if (await page.locator("table").count()) throw new Error("data shown without the key");
+});
+
+await browser.close();
+writeFileSync(`${out}/results.json`, JSON.stringify({ classification: "SIMULATED (synthetic data, preview build)", commit: process.env.GITHUB_SHA_TESTED || null, results }, null, 2));
+const failed = results.filter((r) => !r.ok);
+for (const f of failed) console.log(`FAIL ${f.name} @${f.width}: ${f.failure}`);
+console.log(`${results.length - failed.length}/${results.length} passed`);
+process.exit(failed.length ? 1 : 0);

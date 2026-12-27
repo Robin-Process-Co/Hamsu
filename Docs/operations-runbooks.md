@@ -410,7 +410,7 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 
 ### 1.12 Marketplace database migrations — development (D-084, owner authorization 2026-12-23)
 
-`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity`, `competition`, `config` and `contract` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql`. `config` was added with the configuration platform and `contract` with the payment confirmation tables (D-176); whether those databases are empty or already have a Flyway history on the host has not been checked, and the rule below stops the deployment if it holds objects without a history.
+`deploy-vps` runs `infra/scripts/marketplace-flyway-dev.sh` after the identity probes and before it rebuilds the application services. It migrates the `opportunity`, `competition`, `config`, `contract` and `notification` databases on the shared Main server with the hardened Flyway image (`infra/docker/flyway`, `IMAGE_PINS.md`), one run per database, from each service's `flyway/sql` (`notification`: V1 to V16, D-173, D-178; forward-only). `config` was added with the configuration platform; whether that database is empty or already has a Flyway history on the host has not been checked, and the rule below stops the deployment if it holds objects without a history.
 
 - Each database must exist and be owned by `hamsu`.
 - A database without `flyway_schema_history` must hold no objects; anything else is drift and stops the deployment. A history with a failed row also stops it.
@@ -418,9 +418,11 @@ One-time environment step; the `deploy-vps` workflow runs it on every deployment
 - The password comes from the Compose secret file into the container environment only. Output is one status line per database with the version before and after.
 - `V4__catalog_initial_data.sql` seeds units, packaging, delivery bases, categories and template versions. It seeds no products.
 
-The same step applies the migrations of `config` and `contract` (`marketplace-flyway-dev.sh` names the four databases `opportunity`, `competition`, `config` and `contract`). The remaining application services (`notification`, `audit`) are rebuilt from the deployed SHA on every deployment; their placeholder `V1__bootstrap.sql` files are not applied by this step. Every host-built application image carries `org.opencontainers.image.revision`, and `deploy-vps` fails if a container runs an image of another revision.
+The same step applies the migrations of `config` and `contract` (`marketplace-flyway-dev.sh` names the five databases `opportunity`, `competition`, `config`, `contract` and `notification`). The remaining application service (`audit`) is rebuilt from the deployed SHA on every deployment; its placeholder `V1__bootstrap.sql` file is not applied by this step. Every host-built application image carries `org.opencontainers.image.revision`, and `deploy-vps` fails if a container runs an image of another revision.
 
 Before the first run on a server, take the encrypted backup and restore drill of §2.2a. Rollback is a restore of that backup; Flyway down-migrations are not used.
+
+Notification email is off unless `NOTIFICATION_EMAIL_ENABLED=true`, even with SMTP settings and the password present. Set it only after email acceptance. Records still within their 24-hour TTL are sent when it is turned on, after the checks of `notifications.md` §10a. Every notification, support and Magfa switch is the literal `"false"` in `docker-compose.dev.yml`; turning one on is a reviewed change. With all of them off the service still consumes the alerts and records incidents and notifications: it records, sends nothing. SMTP credentials are sent only over TLS (port 465, or STARTTLS required). The alert path monitor (`infra/scripts/notification-monitor.mjs`) is not scheduled.
 
 ### 1.12a Quantity step compatibility report (D-235, D-246)
 
@@ -725,6 +727,8 @@ Carried out by the owner in the owner's own session. What it covers and where th
 - **Logs hold no identity value.** identity-service logs an unexpected error as `request_failed` with its name, code, constraint, table and source positions; message and other fields are left out on purpose. The PostgreSQL servers run with `log_error_verbosity=terse`, so their log names the constraint of a refused row and not the value. The main message stays, and for a value of the wrong type it repeats that value: services check the form of an identity value before they send it to the database. To find the row, ask the database; do not raise the verbosity on a server with real data. `log-privacy.test.ts` and `release-compose.test.sh` check both.
 
 ### 3.3 Notification provider outage (Decisions D-077 / D-094 / D-095)
+
+**SMS providers** (`proposals/T15-communications.md` §3A): no operational SMS adapter is deployed or enabled. For Magfa, once enabled: codes 14, 16–20, 22, 29 and 34 are account or configuration faults (credit, account, password, sender, source address) and retrying does not help; an `unknown` send is looked up by `mid/{uid}` and is never sent again by hand without an approved procedure; delivery reports exist for 24 hours only.
 
 **Symptom:** Provider errors; deliveries marked failed after retries; DLQ growth; critical notices delayed.
 

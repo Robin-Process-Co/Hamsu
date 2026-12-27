@@ -1,0 +1,72 @@
+{
+  "loading": "Loading…",
+  "errorTitle": "Could not load",
+  "errorBody": "The service could not be reached.",
+  "retry": "Try again",
+  "notifications": {
+    "title": "Notifications",
+    "filter": "Show notifications",
+    "all": "All",
+    "unread": "Unread",
+    "new": "New",
+    "readAll": "Mark all as read",
+    "empty": "You have no notifications yet.",
+    "noUnread": "You have no unread notifications."
+  },
+  "support": {
+    "title": "Support",
+    "newAction": "New request",
+    "newTitle": "New support request",
+    "back": "Back to requests",
+    "subject": "Subject",
+    "message": "Describe your request",
+    "reply": "Your reply",
+    "send": "Send",
+    "async": "Support replies appear on this page.",
+    "empty": "You have not sent a request yet.",
+    "conversation": "Conversation",
+    "you": "You",
+    "team": "Hamsu support",
+    "closedNote": "The reopening time has passed. Open a new request to follow up.",
+    "status": {
+      "new": "Received",
+      "in_progress": "In progress",
+      "waiting_for_customer": "Waiting for you",
+      "resolved": "Resolved",
+      "closed": "Closed"
+    },
+    "unread": "{{count}} new",
+    "reopen": "Reopen request",
+    "reopenReason": "Why you are reopening",
+    "reopenHint": "A request can be reopened within seven days after it is resolved.",
+    "files": {
+      "title": "Attachments",
+      "add": "Add a file",
+      "limits": "PDF, JPG or PNG; up to 5 MiB each and 5 files per request.",
+      "uploading": "Uploading…",
+      "disabled": "Attachments are not available yet.",
+      "state": {
+        "clean": "Checked",
+        "scanning": "Waiting for security scan",
+        "rescan": "Waiting for a new scan",
+        "rejected": "Rejected"
+      },
+      "error": {
+        "type": "Only PDF, JPG and PNG are accepted.",
+        "size": "The file is larger than 5 MiB.",
+        "count": "This request already has five files.",
+        "busy": "Two other uploads are running.",
+        "failed": "The upload did not finish."
+      }
+    },
+    "sendFailed": "We cannot tell whether it was sent. Check the request before sending again. Your text is kept.",
+    "sending": "Sending…",
+    "subjectRequired": "Enter a subject.",
+    "messageRequired": "Enter a description.",
+    "discardTitle": "Unsent text",
+    "discardBody": "Leaving removes what you wrote.",
+    "keep": "Keep writing",
+    "discard": "Discard and leave",
+    "noSecrets": "Do not write passwords or verification codes."
+  }
+}
