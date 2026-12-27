@@ -988,6 +988,7 @@
 .footerMeta a {
   color: color-mix(in srgb, white 88%, transparent);
   text-decoration: underline;
+  white-space: nowrap;
 }
 
 .footerMeta a:hover {
