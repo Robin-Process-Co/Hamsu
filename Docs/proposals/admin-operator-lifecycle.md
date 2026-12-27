@@ -343,10 +343,11 @@ CREATE TABLE admin_operator_identity (
 | `setup_password`, `setup_totp`, `active` | SA suspends, or a re-check conflict | `suspended`, with `status_before_suspension` = the previous status |
 | `suspended` | SA reactivates | `status_before_suspension`. If that is `setup_password` and the temporary credential has expired, sign-in stays refused until SA reissues it. |
 | any except `rejected`, `offboarded` | SA recovers (password) | `setup_password` (new credential, TOTP cleared if requested). From `suspended`, only `status_before_suspension` changes. |
-| any except `rejected`, `offboarded` | SA offboards | `offboarded` (terminal) |
+| `active`, or `suspended` from `active` | SA clears only TOTP (§2 item 9) | `setup_totp`; from `suspended`, only `status_before_suspension` changes |
+| any except `rejected`, `offboarded` | SA offboards | `offboarded` (terminal). An account in `provisioning` that has no IdP user yet cannot be offboarded (§6.3); it ends as `rejected`. |
 
 **Consistency rule** (checked at every transition):
-- `setup_totp` requires `password_changed_at`
+- `setup_totp` requires `password_changed_at` and an empty `totp_verified_at`, so `active` always follows a newly verified code
 - `active` requires both `password_changed_at` and `totp_verified_at`
 
 ### 6.5 Provisioning sequence and subject mapping
@@ -1042,7 +1043,7 @@ Agent3's areas (support and notification) were not reachable from this session f
 | P1 Admin IdP hardening | Implemented, except the provisioner | `admin-panel` holds no realm administrator. The reader and the singleton-setup client replace it, with secrets from Vault. Lockout, single-use TOTP and password policy are set by provisioning. Real Keycloak 26.8.4 and Vault 2.2.2: 12 of 12 isolation checks passed (CI run 51565917894). The provisioner is created with P6, so that no unused credential with write rights exists. |
 | P2 Key delivery | Implemented; `hamsu-services` realm implemented, not deployed | Publisher, Vault, Agent and shared key reader. The realm and the first two clients (`svc-opportunity-service`, `svc-competition-service`, scope `hamsu-config-read`) come from `infra/scripts/service-identity-provision.sh`, tested against real Keycloak and Vault. |
 | P3 D-161 cutover | Implemented | Identity, opportunity and competition accept only the new contract. The configuration service follows with PR #40. Support routes require the Super Admin role until permission keys are approved. |
-| P4 Registry, sign-in, setup | Not started | No open decision blocks it. |
+| P4 Registry, sign-in, setup | Tables implemented; sign-in not started | `infra/postgres/admin-schema.sql`, `data-models.md` §1.7 to §1.9; the states are tested against real PostgreSQL. Nothing in the panel creates or reads an account yet. |
 | P5 D-056 claims | Not started | Claim mechanism approved (D-165). The trading side is blocked until the owner approves its check point (§15.6). |
 | P6 Operator management | Not started | Needs P4 and P5. Creation follows the `D056_UNDETERMINED` rule. |
 | P7 Reconciliation | Not started | The reader client of P1 is its data source. |

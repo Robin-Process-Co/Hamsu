@@ -30,11 +30,16 @@ BEGIN
 
   -- Working state: rows are ended or replaced, never deleted.
   EXECUTE format('GRANT SELECT, INSERT, UPDATE ON admin_super_admin_singleton, admin_auth_session,
-    admin_login_challenge, admin_smtp_settings, admin_finnotech_service_check, admin_config_draft TO %I', r);
+    admin_login_challenge, admin_smtp_settings, admin_finnotech_service_check, admin_config_draft, admin_login_throttle TO %I', r);
+  -- An operator account moves through its lifecycle. Whose account it is stays as it was written.
+  EXECUTE format('GRANT SELECT, INSERT, UPDATE (keycloak_user_id, status, status_before_suspension,
+    temp_credential_expires_at, password_changed_at, totp_verified_at, status_reason, updated_at, version)
+    ON admin_operator_account TO %I', r);
   -- A permission grant can be ended. Who got what from whom, and when, stays as it was written.
   EXECUTE format('GRANT SELECT, INSERT, UPDATE (revoked_at) ON admin_permission_grant TO %I', r);
   -- What administrators did: added and read.
-  EXECUTE format('GRANT SELECT, INSERT ON admin_panel_audit, admin_config_approval, admin_config_draft_event TO %I', r);
+  EXECUTE format('GRANT SELECT, INSERT ON admin_panel_audit, admin_config_approval, admin_config_draft_event,
+    admin_operator_identity TO %I', r);
 
   -- The identity provider of the administrators keeps its accounts on the same server.
   IF EXISTS (SELECT 1 FROM pg_database WHERE datname = 'keycloak_admin') THEN
