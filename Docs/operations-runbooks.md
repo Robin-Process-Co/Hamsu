@@ -155,10 +155,10 @@ This delivers secrets only. It does not activate email delivery by `notification
 
 **Shared runtime secrets.** `infra/scripts/runtime-secrets.py` runs in every release, in the steps `--repair`, `--prepare`, `--clients`, `--finish` and `--verify`. It replaces a secret of its list in `.env` that is short, published with this repository, revoked or used twice, and makes PostgreSQL, Redis, the broker, the edge, both Keycloak administrators and the Keycloak clients follow `.env`. Before a change it needs the backup of the same release and keeps an encrypted copy of the settings. `--verify` changes nothing. What was done, why a step failed and every result of `--verify` stand in `var/backups/runtime-secrets.txt`, which only root can read; the public log has PASS or FAIL. The last lines of that file need a person to judge them: a client counts as known if its name stands in the repository, and only managers who hold a role themselves are counted, not those with rights through a group or another role. After a replacement everybody may have to sign in again, and a release that replaces a database or broker password interrupts the services for the minutes until each is started again.
 
-If a release ends early after `--prepare`, start it again: every step completes what the one before left. If that is not possible, use both Compose files (`HAMSU_DEPLOYED_REVISION` stays as it is in `.env`):
+If a release ends early after `--prepare`, start it again: every step completes what the one before left. This also holds for `an identity provider did not accept its administrator`, which can follow a replaced database: the server drops its old connections within minutes, and the prepared password is kept. If that is not possible, use both Compose files (`HAMSU_DEPLOYED_REVISION` stays as it is in `.env`):
 
 1. `bash infra/scripts/predeploy-backup.sh`, because a replacement needs a backup of the last three hours; then `python3 infra/scripts/runtime-secrets.py --prepare`, then `bash infra/scripts/broker-provision.sh`
-2. `up -d --no-deps keycloak keycloak-admin`, then `runtime-secrets.py --clients`
+2. `up -d --force-recreate --no-deps keycloak keycloak-admin` (a server that stays up keeps its connections to a replaced database), then `runtime-secrets.py --clients`
 3. `up -d --no-deps` for identity, opportunity, notification, audit and config service, then `up -d --force-recreate --no-deps edge-proxy`
 4. `runtime-secrets.py --finish`, then `--verify`
 
@@ -449,12 +449,12 @@ Notification email is off unless `NOTIFICATION_EMAIL_ENABLED=true`, even with SM
 
 ### 1.12b Read-only server report
 
-The workflow `server-report` answers three questions about the development server without a session on it: how many permission grants of the Admin Panel are active, and what the two reports of §1.12a find. It runs `infra/scripts/server-report.sh`.
+The workflow `server-report` answers four questions about the development server without a session on it: how many permission grants of the Admin Panel are active, whether the newest address in its audit log is `public` or `internal` (never the address itself), and what the two reports of §1.12a find. It runs `infra/scripts/server-report.sh`.
 
 - It is started by hand from `main`, needs the owner's authorization like every access to the server, and waits while a release runs.
 - Every query runs in a read-only session. Nothing is written on the server, no service is restarted.
 - The log is public. It holds counts per state and finding, never an identifier, an account, a permission key or a quantity. Who holds which permission is shown on the permissions page of the Admin Panel; the rows of the two reports are read by the operator with database access.
-- `report: PASS` means that all three were read, not that they are empty. A line with a count has to be looked at. `FAIL` means that the answer is unknown.
+- `report: PASS` means that all four were read, not that they are empty. A line with a count has to be looked at. `FAIL` means that the answer is unknown.
 - The result counts for the moment of the run (§1.12a: run it again immediately before a publication).
 
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)

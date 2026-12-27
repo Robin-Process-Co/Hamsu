@@ -39,7 +39,8 @@ gate() { python3 "$GATE" --env-file "$W/.env" --authorized "$1" -- $C > "$W/out"
 var() { sed -n "s/^$1=//p" "$W/.env"; }
 cid() { docker ps -a -q --filter "label=com.docker.compose.project=$P" --filter "label=com.docker.compose.service=$1"; }
 img() { docker inspect -f '{{.Config.Image}}' "$(cid "$1")"; }
-ready() { for _ in $(seq 1 60); do $C exec -T "$1" pg_isready -q -U postgres 2>/dev/null && return 0; sleep 1; done; return 1; }
+# Over TCP: the server that the image runs while it creates the data listens on the socket only.
+ready() { for _ in $(seq 1 60); do $C exec -T "$1" pg_isready -q -h 127.0.0.1 -U postgres 2>/dev/null && return 0; sleep 1; done; return 1; }
 setvars() { printf 'UNRELATED=keep\nHAMSU_POSTGRES_MAIN_IMAGE=%s\nHAMSU_POSTGRES_ADMIN_IMAGE=%s\n' "$1" "$2" > "$W/.env"; }
 
 # 1. Genuine fresh installation: no containers, no volumes.
