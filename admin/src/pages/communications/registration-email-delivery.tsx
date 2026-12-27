@@ -114,7 +114,7 @@ export default function RegistrationEmailDeliveryPage() {
               <tbody role="rowgroup">
                 {items.map((row) => (
                   <tr role="row" key={row.attemptId} className={records.row}>
-                    <td role="cell"><bdi className={records.title} dir="ltr">{row.recipientEmail}</bdi></td>
+                    <td role="cell"><span className={records.title}><bdi dir="ltr">{row.recipientEmail}</bdi></span></td>
                     <td role="cell">
                       <Status tone={STATUS_TONES[row.status] ?? "unsure"}>{STATUS_LABELS[row.status] || "وضعیت دیگر"}</Status>
                       {row.errorCode ? (

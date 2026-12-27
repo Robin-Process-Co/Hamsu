@@ -129,7 +129,8 @@
     grid-column: 1 / -1;
   }
 
-  .table td:last-child {
+  .table td:last-child,
+  .table td:has(> .phoneLabel) {
     grid-column: 1 / -1;
   }
 

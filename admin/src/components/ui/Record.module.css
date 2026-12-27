@@ -10,8 +10,8 @@
 
 .facts {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
-  gap: var(--space-4) var(--space-6);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+  gap: var(--space-4);
   margin: 0;
 }
 
@@ -111,8 +111,17 @@
   }
 }
 
-/* An identifier stays on one line where two columns are free. */
+/* An identifier has a line of its own on a phone, and two columns where they are free. */
+.long {
+  grid-column: 1 / -1;
+}
+
 @container (min-width: 30rem) {
+  .facts {
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    column-gap: var(--space-6);
+  }
+
   .long {
     grid-column: span 2;
   }
