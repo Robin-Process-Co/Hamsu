@@ -818,7 +818,7 @@ ensure_https > "$WORK/first.out" 2>&1 || true
 ensure_https >> "$WORK/first.out" 2>&1 || true
 if [[ "$ISSUES" -eq 1 && "$RELOADS" -eq 0 && ! -e "$WORK/webroot-used" && ! -e "$WORK/edge-used" ]] \
   && grep -q 'already active app-hamsu.com' "$WORK/first.out" \
-  && grep -q 'server_name app-hamsu.com;' "$nginx_dir/main-https.conf" && grep -q 'cdn-only' "$nginx_dir/main-http.conf" \
+  && grep -q 'server_name app-hamsu.com;' "$nginx_dir/main-https.conf" && [[ "$(grep -hc 'include /etc/nginx/hamsu/cdn-only.conf;' "$nginx_dir/main-http.conf" "$nginx_dir/main-https.conf" | paste -sd' ')" == "1 1" ]] \
   && grep -qx 'set_real_ip_from 185.143.232.0/22;' "$nginx_dir/cdn-source.conf" && grep -q 'return 444' "$nginx_dir/cdn-only.conf" \
   && grep -qx 'PUBLIC_APP_URL=https://app-hamsu.com' "$WORK/.env" && grep -qx 'KEEP=1' "$WORK/.env" \
   && grep -q 'renew app-hamsu.com ' "$WORK/cron" && ! grep -q 'fr\.' "$WORK/cron"; then

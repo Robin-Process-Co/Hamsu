@@ -574,7 +574,8 @@ render_source() {
   networks="$(cdn_networks)" || return 1
   {
     echo "# Rendered from infra/nginx/cdn-${CDN}.txt by main-public-tls-dev.sh."
-    echo '# The CDN replaces X-Real-IP; it only adds to X-Forwarded-For, which the client can start.'
+    echo '# The CDN replaces X-Real-IP, also if the client sends one or several (measured 2026-12-27); it only'
+    echo '# adds to X-Forwarded-For, which the client can start.'
     sed 's/.*/set_real_ip_from &;/' <<<"$networks"
     echo 'real_ip_header X-Real-IP;'
     echo '# The address of the connection, before X-Real-IP is applied.'
@@ -582,16 +583,34 @@ render_source() {
     echo '    default 1;'
     sed 's/.*/    & 0;/' <<<"$networks"
     echo '}'
-    echo '# An answer that says nothing about storing it is stored by neither the CDN nor the browser.'
+    echo '# Replaces the storage rule of the application. An answer without one is stored by nobody. s-maxage'
+    echo '# is for shared caches: a page kept there would outlive a release and name files that are gone.'
     echo 'map $upstream_http_cache_control $edge_cache_control {'
+    echo '    default $upstream_http_cache_control;'
     echo '    "" "private, no-store";'
-    echo '    default "";'
+    echo '    "~*s-maxage" "private, no-store";'
+    echo '}'
+    echo '# The CDN stores a path that ends like a file whatever the answer says (measured 2026-12-27), so an'
+    echo '# answer to one person must not have such a path.'
+    echo 'map $uri $personal_file_path {'
+    echo '    default 0;'
+    echo '    "~*^/(api|realms)/.*\.(js|mjs|css|map|json|xml|txt|csv|pdf|docx?|xlsx?|pptx?|zip|gz|rar|7z|png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|woff2?|ttf|otf|eot|mp3|mp4|webm|mov|wav|ogg|swf|apk|exe|iso|bin)$" 1;'
     echo '}'
   } > "$dir/cdn-source.conf" || return 1
   {
     echo 'if ($outside_cdn) { return 444; }'
+    echo 'if ($personal_file_path) { return 404; }'
+    echo 'proxy_hide_header Cache-Control;'
     echo 'add_header Cache-Control $edge_cache_control always;'
   } > "$dir/cdn-only.conf"
+}
+
+# The servers of one plane. Behind a CDN they name its rules without the star, so that nginx refuses to
+# start or reload if that file is missing, instead of serving everybody.
+render_servers() { # template
+  local include='cdn-only*.conf'
+  [[ -z "$CDN" ]] || include='cdn-only.conf'
+  sed -e "s/${PLACEHOLDER}/${MAIN_HOST}/g" -e "s/cdn-only\*\.conf/${include}/" "$1"
 }
 
 restore_env() {
@@ -616,12 +635,12 @@ restore_cron() {
 
 render_http() {
   render_source || return 1
-  sed "s/${PLACEHOLDER}/${MAIN_HOST}/g" "$ROOT/infra/nginx/${PLANE}-http.conf.template" > "$HTTP_CONF"
+  render_servers "$ROOT/infra/nginx/${PLANE}-http.conf.template" > "$HTTP_CONF"
 }
 
 render_https() {
   render_source || return 1
-  sed "s/${PLACEHOLDER}/${MAIN_HOST}/g" "$ROOT/infra/nginx/${PLANE}-https.conf.template" > "$HTTPS_CONF"
+  render_servers "$ROOT/infra/nginx/${PLANE}-https.conf.template" > "$HTTPS_CONF"
 }
 
 install_https_stub() {

@@ -48,7 +48,7 @@ for h in "$MAIN" "$ADMIN" "$RETIRED" "$TRANSITION"; do
 done
 
 cat > "$WORK/apps.conf" <<'EOF'
-server { listen 3000; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location = /seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location = /stored { add_header Cache-Control "public, max-age=60"; return 200 "stored"; } location / { return 200 "MAIN-APP"; } }
+server { listen 3000; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location = /seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location = /stored { add_header Cache-Control "public, max-age=60"; return 200 "stored"; } location = /prerendered { add_header Cache-Control "s-maxage=31536000"; return 200 "page"; } location ^~ /_next/static/ { add_header Cache-Control "public, max-age=31536000, immutable"; return 200 "file"; } location / { return 200 "MAIN-APP"; } }
 server { listen 3100; default_type text/plain; location = /seen-address { return 200 "$http_x_forwarded_for"; } location = /seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location / { return 200 "ADMIN-APP"; } }
 server { listen 3001; default_type text/plain; location = /api/v1/auth/seen-address { return 200 "$http_x_forwarded_for"; } location / { return 200 "IDENTITY"; } }
 server { listen 8080; default_type text/plain; add_header X-Frame-Options SAMEORIGIN; add_header Content-Security-Policy "frame-ancestors 'self'"; location = /realms/hamsu-main/seen-target { return 200 "$http_x_forwarded_host $http_x_forwarded_port $http_x_forwarded_proto"; } location / { return 200 "IDP"; } }
@@ -209,6 +209,16 @@ for url in "https://$MAIN/" "https://$MAIN/api/v1/auth/session" "https://$ADMIN/
   check "an answer without a storage rule is not stored: $url" "private, no-store" "$(header cache-control reqs "$url")"
 done
 check "a storage rule of the application stays alone" "public, max-age=60" "$(header cache-control reqs "https://$MAIN/stored")"
+check "a file of the build may be stored" "public, max-age=31536000, immutable" "$(header cache-control reqs "https://$MAIN/_next/static/a.js")"
+check "a prerendered page is not stored by the CDN" "private, no-store" "$(header cache-control reqs "https://$MAIN/prerendered")"
+for path in /api/v1/auth/session.js /api/v1/auth/session%2Ejs /api/v1/auth/session.PDF /realms/hamsu-main/account.css; do
+  check "no personal answer under a path that the CDN stores: $path" 404 "$(code reqs "https://$MAIN$path")"
+done
+check "the same for Admin" 404 "$(code reqs "https://$ADMIN/api/auth/me.js")"
+check "other paths of the API are not affected" IDENTITY "$(body reqs "https://$MAIN/api/v1/auth/session")"
+mv "$WORK/var/nginx/hamsu/cdn-only.conf" "$WORK/cdn-only.away"
+check "without the rules of the CDN the edge does not load" refused "$(docker exec "$P-edge" nginx -t >/dev/null 2>&1 || echo refused)"
+mv "$WORK/cdn-only.away" "$WORK/var/nginx/hamsu/cdn-only.conf"
 behind_cdn 198.51.100.0/24
 for h in "$MAIN" "$ADMIN"; do
   check "HTTPS $h outside the CDN gets no answer" refused "$([[ "$(code reqs --http1.1 -H 'X-Real-IP: 198.51.100.5' "https://$h/")" == curl* ]] && echo refused)"
