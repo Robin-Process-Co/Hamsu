@@ -37,15 +37,17 @@ stops() { if HAMSU_ROOT="$DIR" "$@" >/dev/null 2>"$DIR/err"; then echo ran; elif
 is "a shell script stops with it" stopped "$(stops env -u COMPOSE bash "$ROOT/infra/scripts/access-inventory.sh")"
 is "runtime-secrets.py stops with it" stopped "$(stops env -u COMPOSE python3 "$ROOT/infra/scripts/runtime-secrets.py" --verify)"
 
-# The scripts of the release, those they call, and the renewal job of cron. Left out: the rollback of the
+# The release workflow, its scripts, those they call, and the renewal job of cron. Left out: compose-files.sh,
+# which is the one place that names the files; the rollback of the
 # development mail setup, which names the base file alone on purpose; server-report.sh, which is sent to the
 # host as text, has no file beside it and starts nothing; postgres-upgrade-gate.py, which gets the command as
 # its arguments and names files only in its usage text.
 cd "$ROOT"
 used=$({ grep -oE 'infra/scripts/[a-z-]+\.(sh|py)' .github/workflows/deploy-vps.yml
   ls infra/scripts/*-provision.sh infra/scripts/vault-smtp-dev-*.sh | grep -vE '\.test\.sh|-rollback\.sh'
-  echo infra/scripts/certbot-renewal.sh; } | grep -v '/postgres-upgrade-gate\.py$' | sort -u)
-is "no script names the files itself" "" "$(xargs grep -lE 'docker compose -f|-f "?[^ ]*docker-compose\.' <<<"$used" || true)"
+  echo infra/scripts/certbot-renewal.sh; echo .github/workflows/deploy-vps.yml; } |
+  grep -vE '/(postgres-upgrade-gate\.py|compose-files\.sh)$' | sort -u)
+is "neither the workflow nor a script names the files itself" "" "$(xargs grep -lE 'docker compose -f|-f "?[^ ]*docker-compose\.' <<<"$used" || true)"
 
 # deploy-vps goes to a host of the chosen environment only. Its check runs here as it stands in the workflow.
 rmdir "$MARK"
