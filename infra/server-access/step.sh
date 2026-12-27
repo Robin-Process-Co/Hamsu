@@ -1,46 +1,16 @@
-# Behind the CDN: which addresses it stores, and with what. A page with a counter on port 443 for about
-# a minute, removed at the end or after five minutes. Prints verdicts only.
+# Read-only: whether this host has what a first release needs. Changes nothing.
 set -euo pipefail
 export LC_ALL=C
-D=$(mktemp -d /run/hamsu-probe.XXXXXX); W=$(openssl rand -hex 8)
-finish() { systemctl stop hamsu-probe 2>/dev/null || true; rm -rf -- "${D:?}"; }
-trap finish EXIT
-[ -z "$(ss -Hltn 'sport = :80 or sport = :443')" ] || { echo "a port is in use"; exit 1; }
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=probe -keyout "$D/k" -out "$D/c" 2>/dev/null
-cat >"$D/p.py" <<'P'
-import http.server,ssl,sys,threading,itertools
-d=sys.argv[1]; n=itertools.count(1)
-class H(http.server.BaseHTTPRequestHandler):
-    protocol_version="HTTP/1.1"
-    def do_GET(s):
-        b=("n%d"%next(n)).encode(); p=s.path
-        s.send_response(404 if "/r404" in p else 302 if "/r302" in p else 200)
-        if "/r302" in p: s.send_header("location","/elsewhere")
-        s.send_header("content-type","application/json"); s.send_header("content-length",str(len(b)))
-        s.send_header("cache-control","private, no-store")
-        if "/cookie" in p: s.send_header("set-cookie","probe="+b.decode()+"; Path=/; Secure; HttpOnly")
-        s.end_headers(); s.wfile.write(b)
-    def log_message(s,*a): pass
-t=http.server.ThreadingHTTPServer(("0.0.0.0",443),H)
-c=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(d+"/c",d+"/k"); t.socket=c.wrap_socket(t.socket,server_side=True)
-t.serve_forever()
-P
-systemd-run --quiet --unit=hamsu-probe -p RuntimeMaxSec=300 python3 -I "$D/p.py" "$D"; sleep 2
-one() { # file number, host, path, further curl arguments
-  local f="$D/r$1" i; shift; local h="$1" p="$2"; shift 2
-  for i in 1 2 3 4 5; do curl -sS -m 12 -D "$f.h$i" -o "$f.b$i" "$@" "https://$h/$W$p" 2>/dev/null || echo failed >"$f.b$i"; done
-  printf '%s %s %s: answers=%s/5 failed=%s hits=%s repeated-cookies=%s status=%s\n' "${h%%.*}" "$p" "$*" \
-    "$(for i in 1 2 3 4 5; do cat "$f.b$i"; echo; done | sed '/^$/d' | sort -u | wc -l)" "$(grep -lx failed "$f".b* 2>/dev/null | wc -l)" \
-    "$(cat "$f".h* 2>/dev/null | grep -ciE '^x-cache: *hit' || true)" \
-    "$(cat "$f".h* 2>/dev/null | grep -iE '^set-cookie: probe=' | tr -d '\r' | sort | uniq -d | wc -l)" "$(head -1 "$f.h5" 2>/dev/null | tr -d '\r' | cut -d' ' -f2)"
-}
-paths=(/page /cookie /page.js /cookie.js /r404.js /r302.js "/page?x=.js" "/page?x=/a.js" "/cookie?x=.js" "/cookie?x=/a.js" "/page.js?x=1" "/page%2Ejs" "/page.js/" "/page;a.js" "/page%0Ax.js"
-  /page.html /page.json /page.css /page.pdf /page.png /page.xml /page.txt /page.jar /page.webmanifest /page.JS /page.zzz /a.js/page)
-k=0
-for p in "${paths[@]}"; do k=$((k+1)); one $k app-hamsu.com "$p" >"$D/o$k" & [ $((k%9)) -ne 0 ] || wait; done
-k=$((k+1)); one $k app-hamsu.com /cookie-sent.js -H 'Cookie: session=abc' >"$D/o$k" &
-k=$((k+1)); one $k app-hamsu.com /bearer.js -H 'Authorization: Bearer abc' >"$D/o$k" &
-for p in /page.js "/cookie?x=.js" /r404.js; do k=$((k+1)); one $k norvex407.site "$p" >"$D/o$k" & done
-wait
-for i in $(seq 1 $k); do cat "$D/o$i"; done
+echo "user=$(id -un) uid=$(id -u) arch=$(uname -m) os=$(. /etc/os-release; echo "$PRETTY_NAME")"
+for c in docker python3 openssl curl dig jq git tar flock crontab sha256sum bc node unzip; do printf '%s=%s ' "$c" "$(command -v $c >/dev/null && echo yes || echo NO)"; done; echo
+python3 --version; docker version -f 'docker={{.Server.Version}}'; docker compose version
+E=$(mktemp -d); echo "compose with an own DOCKER_CONFIG: $(DOCKER_CONFIG=$E docker compose version >/dev/null 2>&1 && echo yes || echo NO)"; echo "buildx: $(DOCKER_CONFIG=$E docker buildx version 2>/dev/null | head -1 || true)"; rmdir "$E" 2>/dev/null || true
+echo "/opt/hamsu: $([ -e /opt/hamsu ] && ls -A /opt/hamsu | head -20 | tr '\n' ' ' || echo absent)"
+echo "containers=$(docker ps -aq | wc -l) volumes=$(docker volume ls -q | wc -l) images=$(docker images -q | wc -l)"
+df -h / | tail -1; free -g | sed -n 2p; nproc; timedatectl show -p Timezone -p NTPSynchronized | tr '\n' ' '; echo
+echo "cron: $(systemctl is-active cron)"; echo "listening: $(ss -Hltn | awk '{print $4}' | sed 's/.*://' | sort -un | tr '\n' ' ')"
+ufw status | sed -n '1,30p'
+for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f" | awk '{print $NF, $2}'; done
+for u in https://ghcr.io/v2/ https://registry-1.docker.io/v2/ https://registry.npmjs.org/ https://acme-v02.api.letsencrypt.org/directory https://dl-cdn.alpinelinux.org/alpine/; do printf '%s %s\n' "$u" "$(curl -s -o /dev/null -m 10 -w '%{http_code} %{time_total}s' $u || true)" & done; wait
+for z in app-hamsu.com norvex407.site; do echo "$z NS: $(dig +short +time=3 NS $z | wc -l) A: $(dig +short +time=3 A $z | wc -l)"; done
 echo "== end"
