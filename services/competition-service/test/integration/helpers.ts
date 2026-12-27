@@ -92,10 +92,9 @@ export const feeConditions = (extra: Record<string, unknown> = {}) => ({
 
 export type Published = { opportunityId: string; organizerPartyId: string };
 
-export async function publish(overrides: Record<string, unknown> = {}): Promise<Published> {
-  const opportunityId = randomUUID();
-  const organizerPartyId = randomUUID();
-  await onOpportunityPublished({
+/** One `opportunity.published` event, so that a test can deliver the very same event again. */
+export function publishedEvent(opportunityId: string, organizerPartyId: string, overrides: Record<string, unknown> = {}) {
+  return {
     event_id: randomUUID(),
     event_type: "opportunity.published",
     timestamp: new Date().toISOString(),
@@ -113,7 +112,13 @@ export async function publish(overrides: Record<string, unknown> = {}): Promise<
       start_time: new Date(START).toISOString(), end_time: new Date(END).toISOString(),
       withdrawal_deadline: null, rule_version: "competition-v1", fee_conditions: feeConditions(), ...overrides,
     },
-  });
+  };
+}
+
+export async function publish(overrides: Record<string, unknown> = {}): Promise<Published> {
+  const opportunityId = randomUUID();
+  const organizerPartyId = randomUUID();
+  await onOpportunityPublished(publishedEvent(opportunityId, organizerPartyId, overrides));
   return { opportunityId, organizerPartyId };
 }
 

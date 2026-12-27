@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { outboxSender, startConsumer } from "./infra/amqp";
-import { keepConsumer } from "@hamsu/shared";
+import { CONSUMER_DRAIN_MS, keepConsumer } from "@hamsu/shared";
 import { runDueJobs, type JobHandler } from "./infra/jobs";
 import { CONFIG_PUBLISHED, CONSUMER_SERVICE, evaluateStaleness, onConfigPublished, reconcileSeconds, SYNC_ALERT_SCHEMA_VERSION, syncAlertPayload, synchronizeConfig } from "./infra/config-sync";
 import { enqueueEvent } from "./infra/outbox";
@@ -77,6 +77,9 @@ export async function startWorkers(): Promise<() => Promise<void>> {
       handlers: { ...EVENT_HANDLERS, [CONFIG_PUBLISHED]: onConfigPublished },
       onClosed,
       onFailure: (failure) => log("event_delivery_failed", failure),
+      // A stop waits for the event being applied, takes no further one, and leaves an unfinished one to be delivered again.
+      drainMs: CONSUMER_DRAIN_MS,
+      onDrainTimeout: (state) => log("event_drain_timeout", state),
       maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
     }),
     (err) => log("worker_error", { worker: "consumer", error: String(err.message).slice(0, 300) }),
