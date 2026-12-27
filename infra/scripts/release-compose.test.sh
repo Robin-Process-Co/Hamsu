@@ -97,4 +97,16 @@ print(json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))["iss"]
 for service in identity-service opportunity-service competition-service config-service; do
   is "$service accepts the issuer of an Admin command token" "$(setting "$service" ADMIN_OIDC_ISSUER)" "$token_issuer"
 done
+# A release may replace the database under the Admin identity server. The step of the release that follows
+# is run as it is written; then the first token request has to succeed, because the bootstrap asks once.
+token() { compose stage exec -T postgres-admin wget -q -O /dev/null --post-data "grant_type=client_credentials&client_id=test-command&client_secret=$secret" \
+  "http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/token" </dev/null 2>&1 && echo token; }
+is "a token before the database is replaced" token "$(token)"
+compose stage up -d --force-recreate --no-deps --wait --wait-timeout 120 postgres-admin >"$DIR/out" 2>&1 || cat "$DIR/out"
+echo "NOTE a server that stays up answers: $(token | tail -1)"
+step=$(sed -nE 's/^ +\$COMPOSE (up -d .*keycloak-admin)$/\1/p' .github/workflows/deploy-vps.yml | tail -1)
+is "the release starts the Admin identity server anew after its database" "up -d --force-recreate --no-deps keycloak-admin" "$step"
+compose stage $step >"$DIR/out" 2>&1 || cat "$DIR/out"
+for _ in $(seq 1 60); do [[ -n "$(issuer postgres-admin keycloak-admin hamsu-admin)" ]] && break; sleep 3; done
+is "the first token request after the release step" token "$(token)"
 exit "$FAIL"
