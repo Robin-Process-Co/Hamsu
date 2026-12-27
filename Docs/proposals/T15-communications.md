@@ -295,7 +295,7 @@ Tests with a local fake of the documented answers: accepted with id; each error 
 
 ### 3A.6 Carried from PR #43 (PROPOSED, not approved)
 
-From `proposals/external-verification-and-messaging.md` on branch `docs/external-verification-and-messaging`; only what §3A does not already say.
+Taken over from an earlier requirements note; only what §3A does not already say.
 
 | Topic | Proposal |
 |---|---|
@@ -303,7 +303,7 @@ From `proposals/external-verification-and-messaging.md` on branch `docs/external
 | primary provider | **Magfa is the default** (owner decision 2026-12-25; D-171 amendment). Enable and default are set in the Admin Panel. No automatic failover |
 | credentials | one Vault path per provider, check-and-set writes, write-only Admin fields, version history without values, separate managing and reading roles, audit of every change. Managing them needs permission keys that do not exist |
 | adapter duties | per-provider rate limits; health from real outcomes, not from a stored credential; delivery as `delivered`, `undelivered` or `not_reported`, only from what the provider documents |
-| alerts | two services report on their own, so one cause can raise two incidents. If the reporting service, broker or notification service is down, no alert leaves: that needs a monitor outside this path (§3) |
+| alerts | two services report on their own, so one cause can raise two incidents. If the reporting service, broker or notification service is down, no alert leaves: that needs a monitor outside this path |
 
 ## 3B. Keys of TASK 15 (90-day baseline approved; nothing is rotated)
 
