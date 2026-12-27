@@ -70,6 +70,13 @@ export async function publishPending(publish: Publisher, batchSize = 50): Promis
   let failure: { error: unknown } | null = null;
   try {
     await client.query("BEGIN");
+    // One sender at a time for this database. A second one (another instance, or an overlapping pass)
+    // would skip the rows this one holds and could send a newer event before an older one.
+    const lock = await query<{ locked: boolean }>("SELECT pg_try_advisory_xact_lock(hashtext('outbox_message.sender')) AS locked", [], client);
+    if (!lock[0].locked) {
+      await client.query("COMMIT");
+      return 0;
+    }
     const rows = await query<{
       outbox_id: string;
       event_id: string;

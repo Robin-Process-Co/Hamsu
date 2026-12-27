@@ -15,4 +15,4 @@ Expected filenames (create locally / on the Linux host):
 | `smtp_password` | identity-service SMTP password via `SMTP_PASSWORD_FILE` (D-122). Admin Panel `smtp:manage` replaces this file write-only (D-128 / D-129). Never commit real values; never expose via API/UI/logs/audit. |
 | `kong_db_password` | Optional Kong DB if used |
 
-Dev helper: `../scripts/seed-dev-secrets.sh` writes **local-only** placeholders (not for production).
+`../scripts/seed-dev-secrets.sh` writes placeholders for missing files. On a new host `scripts/linux-bootstrap.sh` replaces those of the databases with random values before any server starts.

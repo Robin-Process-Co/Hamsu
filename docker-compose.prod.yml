@@ -1,39 +1,24 @@
-# Production target topology notes (architecture §11.4). Bring up on standalone Linux.
-# Prefer pinned image digests from stage promotion (two-approver GitHub Actions).
+# Production: added after docker-compose.stage.yml, never without it (see there for the command).
+# Two copies of the main-plane services and of the gateway (architecture.md 11.4). The other targets of
+# 11.4 and 11.5 (standby databases, three brokers, internal TLS) are not built.
 
-include:
-  - path: docker-compose.dev.yml
+x-two-copies: &two-copies
+  deploy:
+    replicas: 2
 
 services:
-  identity-service:
-    deploy:
-      replicas: 2
-    restart: unless-stopped
-  opportunity-service:
-    deploy:
-      replicas: 2
-    restart: unless-stopped
-  competition-service:
-    deploy:
-      replicas: 2
-    restart: unless-stopped
-  contract-service:
-    deploy:
-      replicas: 2
-    restart: unless-stopped
-  notification-service:
-    deploy:
-      replicas: 2
-    restart: unless-stopped
-  audit-service:
-    deploy:
-      replicas: 2
-    restart: unless-stopped
-  config-service:
-    deploy:
-      replicas: 2
-    restart: unless-stopped
-  kong:
-    deploy:
-      replicas: 2
-    restart: unless-stopped
+  identity-service: *two-copies
+  opportunity-service: *two-copies
+  competition-service: *two-copies
+  contract-service: *two-copies
+  notification-service: *two-copies
+  audit-service: *two-copies
+  config-service: *two-copies
+  kong: *two-copies
+
+  admin-panel:
+    environment:
+      HAMSU_APP_ENV: production
+  admin-idp-bootstrap:
+    environment:
+      HAMSU_APP_ENV: production

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Development Flyway migrations for opportunity-, competition-, config- and notification-service (D-084).
+# Development Flyway migrations for opportunity-, competition-, config-, contract- and notification-service (D-084).
 # Authorized Linux host only; deploy-vps runs it after identity is ready and before the two
 # services are recreated. Idempotent: a database already at the latest version is validated only.
 #
@@ -15,18 +15,19 @@
 # The server password comes from the Compose secret file into the container environment only;
 # it is never printed or put on a command line. Outputs are status lines only.
 # Option --check: the first phase only; nothing is migrated.
-# COMPOSE, PG_EXEC, HAMSU_BACKEND_NETWORK and PASSWORD_FILE are overridable for isolated tests.
+# COMPOSE, PG_EXEC, HAMSU_BACKEND_NETWORK, PASSWORD_FILE and ENV_FILE are overridable for isolated tests.
 set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
 FLYWAY_IMAGE="${FLYWAY_IMAGE:-hamsu/flyway:13.15.0}"
 FLYWAY_CONTEXT="${FLYWAY_CONTEXT:-$ROOT/infra/docker/flyway}"
 FLYWAY_BASE="flyway/flyway:13.15.0@sha256:9066bae496d1a249a5e70d181e6cf9e0cf3541f7aa9c910c9be28c80cae2e824"
-COMPOSE="${COMPOSE:-docker compose -f $ROOT/docker-compose.dev.yml -f $ROOT/docker-compose.vault.yml}"
+COMPOSE="${COMPOSE:-$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")}"
 NETWORK="${HAMSU_BACKEND_NETWORK:-hamsu-dev_backend-net}"
 PASSWORD_FILE="${PASSWORD_FILE:-$ROOT/infra/secrets/postgres_password}"
+ENV_FILE="${ENV_FILE:-$ROOT/.env}"
 PG_USER="hamsu"
-SERVICES=(opportunity competition config notification)
+SERVICES=(opportunity competition config contract notification)
 
 log() { echo "marketplace_flyway: $*"; }
 fail() { echo "marketplace_flyway: FAIL — $*" >&2; exit 1; }
@@ -41,7 +42,16 @@ docker build -q -t "$FLYWAY_IMAGE" "$FLYWAY_CONTEXT" >/dev/null || fail "cannot 
 PG_EXEC="${PG_EXEC:-$COMPOSE exec -T postgres}"
 psql_main() { $PG_EXEC psql -U "$PG_USER" -v ON_ERROR_STOP=1 -At "$@"; }
 
+# Over the network address, because the server trusts its own loopback without a password.
+signs_in() {
+  printf '%s\n' "$1" | $PG_EXEC sh -c 'read -r PGPASSWORD; export PGPASSWORD; psql -h "$(hostname -i | cut -d" " -f1)" -U "$1" -d postgres -c "SELECT 1"' sh "$PG_USER" >/dev/null 2>&1
+}
 FLYWAY_PASSWORD="$(cat "$PASSWORD_FILE")"
+# A release that was cut while the password changed (runtime-secrets.py) can leave the file behind .env.
+if ! signs_in "$FLYWAY_PASSWORD"; then
+  newer="$(sed -n 's/^POSTGRES_PASSWORD=//p' "$ENV_FILE" 2>/dev/null | tail -1)" || true
+  if [[ -n "$newer" ]] && signs_in "$newer"; then FLYWAY_PASSWORD="$newer"; fi
+fi
 export FLYWAY_PASSWORD
 fly() {
   local service="$1"; shift
@@ -84,6 +94,7 @@ for service in "${SERVICES[@]}"; do
   fi
   # V8 binds fee conditions at publication and never afterwards, and the first synchronization
   # replaces hand-placed settings. Existing rows need a decision of the owner first.
+  # Only the two consumers have these tables; the others do not.
   if [[ ( "$service" == opportunity || "$service" == competition ) && "$before" -ge 2 && "$before" -lt 8 ]]; then
     case "$service" in
       opportunity) published="SELECT count(*) FROM opportunity WHERE published_at IS NOT NULL" ;;
@@ -94,8 +105,18 @@ for service in "${SERVICES[@]}"; do
     log "service=${service} settings_rows=${settings} published_rows=${published}"
     [[ "$settings" == 0 && "$published" == 0 ]] || fail "${service}: rows from before V8 need an owner decision; nothing was changed"
   fi
+  # competition V10 numbers no existing invoice and stops on one (D-180). Checked here, so that it
+  # stops before any database is migrated, not after the others were.
+  if [[ "$service" == "competition" && "$before" -lt 10 && -f "$ROOT/services/competition-service/flyway/sql/V10__invoice_number.sql" ]]; then
+    if [[ "$(psql_main -d competition -c "SELECT to_regclass('public.invoice') IS NOT NULL")" == "t" ]]; then
+      invoices="$(psql_main -d competition -c "SELECT count(*) FROM invoice")"
+      [[ "$invoices" == "0" ]] || fail "competition: ${invoices} invoice(s) exist; V10 numbers no existing invoice. Nothing was migrated; a historical-numbering assessment and owner approval are needed"
+      log "service=competition invoices=0 v10_gate=ok"
+    fi
+  fi
   # From V8 on, a published record always carries its fee conditions (D-155). One without them
   # can never be activated, offered on or allocated, so it stops the release for a decision.
+  # Only the two consumers have such records; the others do not.
   if [[ ( "$service" == opportunity || "$service" == competition ) && "$before" -ge 8 ]]; then
     case "$service" in
       opportunity) unbound="SELECT count(*) FROM opportunity WHERE state IN ('Published', 'Active') AND fee_conditions IS NULL" ;;

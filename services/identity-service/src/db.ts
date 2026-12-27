@@ -1,4 +1,6 @@
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
+import { logError } from "@hamsu/shared";
+import { describeUnexpectedError } from "./unexpected-error.filter";
 
 let pool: Pool | null = null;
 
@@ -9,6 +11,10 @@ export function getPool(): Pool {
       throw new Error("DATABASE_URL is required");
     }
     pool = new Pool({ connectionString: url, max: 10 });
+    // Without a listener a database restart ends the process, and Node prints the whole error. A client in
+    // use reports the loss on itself; its query is rejected on its own, so nothing is left to do there.
+    pool.on("connect", (client) => client.on("error", () => undefined));
+    pool.on("error", (err) => logError("identity-service", "database_connection_lost", describeUnexpectedError(err)));
   }
   return pool;
 }

@@ -4,7 +4,7 @@ import { runAutoBidCheck } from "./competition/autobid";
 import {
   ALLOCATION_RESUME_JOB, END_JOB, RESERVATION_JOB, runAllocationResume, runCompetitionEnd, runReservationExpiry,
 } from "./competition/closure";
-import { EVENT_BINDINGS, EVENT_HANDLERS } from "./competition/events";
+import { eventHandlers, heldPaymentEvents, PAYMENT_EVENT_KEYS } from "./competition/events";
 import { AUTOBID_JOB } from "./competition/offers";
 import { outboxSender, startConsumer } from "./infra/amqp";
 import { runDueJobs, type JobHandler } from "./infra/jobs";
@@ -50,8 +50,8 @@ function loop(name: string, pauseMs: number, tick: () => Promise<unknown>): () =
 /**
  * Background work of the service: leased jobs (D-082), the outbox publisher and the event
  * consumer (D-065). Leases and row locks keep each job and each outbox row with one worker
- * at a time, but the order of events is kept for one sender only: two instances can send a
- * newer event before an older one, so the service runs as one instance (runbook 3.4).
+ * at a time, and one sender at a time sends the outbox, so events leave in their order. The
+ * consumer keeps order only alone on its queue, so the service runs as one instance (runbook 3.4).
  */
 export async function startWorkers(): Promise<() => Promise<void>> {
   const workerId = `competition-${randomUUID()}`;
@@ -62,37 +62,50 @@ export async function startWorkers(): Promise<() => Promise<void>> {
 
   stops.push(loop("jobs", pollMs, () => runDueJobs(workerId, JOB_HANDLERS, leaseSeconds, retrySeconds)));
 
-  // A pass that could not send an event closes its connection; the next pass opens a new one.
-  const sender = outboxSender(`${INBOX} sender`);
+  // A pass that could not send an event closes its connection; a later pass opens a new one, after a
+  // wait that grows to 30 s while the failures last.
+  const sender = outboxSender(`${INBOX} sender`, { pollMs });
   stops.push(loop("outbox", pollMs, sender.tick));
   stops.push(sender.close);
 
   // One consumer connection, started again when it is gone; the stop waits for an attempt in progress.
   stops.push(keepConsumer(
-    (onClosed) => startConsumer({
-      queue: INBOX,
-      connectionName: `${INBOX} consumer`,
-      bindings: [...EVENT_BINDINGS, CONFIG_PUBLISHED],
-      handlers: { ...EVENT_HANDLERS, [CONFIG_PUBLISHED]: onConfigPublished },
-      onClosed: () => {
-        log("event_consumer_closed");
-        onClosed();
-      },
-      onFailure: (failure) => log("event_delivery_failed", failure),
-      maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
-    }),
+    (onClosed, signal) => {
+      // Read once per connection: the payment events are applied only while their switch is on, and held otherwise.
+      const handlers = eventHandlers();
+      return startConsumer({
+        queue: INBOX,
+        signal,
+        connectionName: `${INBOX} consumer`,
+        bindings: [...Object.keys(handlers), CONFIG_PUBLISHED],
+        handlers: { ...handlers, [CONFIG_PUBLISHED]: onConfigPublished },
+        held: heldPaymentEvents(INBOX),
+        // Idempotent by payment_confirmation_id and withdrawal_id in PostgreSQL (volume-ledger.ts).
+        appliedByOwnRecord: PAYMENT_EVENT_KEYS,
+        onUnhandled: (message) => log("event_without_handler", message),
+        onClosed: () => {
+          log("event_consumer_closed");
+          onClosed();
+        },
+        onFailure: (failure) => log("event_delivery_failed", failure),
+        maxDeliveries: Number(process.env.EVENT_MAX_DELIVERIES || 10),
+      });
+    },
     (err) => log("worker_error", { worker: "consumer", error: String(err.message).slice(0, 300) }),
   ));
 
   // Configuration (Decisions D-104, D-116, D-153): synchronize on start, then reconcile on the
   // interval (60 s, Decision D-157) so a missed `config.published` event is recovered.
   const everySeconds = reconcileSeconds();
-  let synchronized = false;
+  let synchronized: boolean | null = null;
   const syncTick = async () => {
     const outcome = await synchronizeConfig();
     if (outcome.ok) {
-      if (outcome.result === "applied" || !synchronized) log("config_synchronized", { versionNo: outcome.versionNo, result: outcome.result });
-      synchronized = true;
+      // Nothing published is not a synchronization (D-157): it is logged as what it is, once.
+      const done = outcome.result !== "nothing_published";
+      if (!done && synchronized !== false) log("config_nothing_published", { versionNo: outcome.versionNo });
+      if (done && (outcome.result === "applied" || !synchronized)) log("config_synchronized", { versionNo: outcome.versionNo, result: outcome.result });
+      synchronized = done ? true : false;
     } else {
       synchronized = false;
       log("config_sync_failed", { code: outcome.code });

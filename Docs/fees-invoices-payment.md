@@ -77,7 +77,7 @@ Under Decision D-016:
 
 **Decision D-159 — Tiered configuration:** the window `X` (`fees.tiered_window_days`) and the tier schedule (`fees.tiered_schedule`: ordered upper volume bounds in whole IRR with one percentage each, last tier unbounded) are configurable through the Admin Panel with the same draft, approval and publication workflow as every setting. No Tiered value is seeded or active. `Tiered` cannot be published without both, publication of an opportunity is refused while the selected model is incomplete, and `Fixed` is never substituted. Until a settled-volume source exists (D-028, D-029), an allocation whose bound model is `Tiered` is held.
 
-**Decisions D-166 to D-170 — Tiered settled volume (rules approved 2026-12-24; not built):** the window is `X` complete `Asia/Tehran` calendar days before the allocation's day, start inclusive, end exclusive, current day excluded; default 30. Volume qualifies at the later of `Closed, allocated` and full settlement of the party's own invoice (D-028 unchanged) and is totalled per stable, verified trading-party identity across its organizer and participant roles. The volume of a day is fixed at Tehran midnight: a fact recorded during a day counts from the next day. The rate of the tier holding the party's volume applies to the whole fee basis; brackets are not marginal. Default schedule in IRR: up to 100,000,000,000 — 1.0%; up to 500,000,000,000 — 0.8%; up to 1,000,000,000,000 — 0.6%; above — 0.4%. These defaults are draft values published only through maker-checker; the documented model stays Fixed. Only the singleton Super Admin may withdraw or correct an erroneous payment confirmation, by an append-only, prospective correction. Historical volume is imported only after reconciliation, a dry run and explicit approval; a missing ledger is not zero volume. Non-IRR volume stays disabled until the FX infrastructure is operational (tracked dependency). Specification: `proposals/FEE-tiered-settled-volume.md`.
+**Decisions D-166 to D-170 — Tiered settled volume (rules approved 2026-12-24; implemented on `feature/tiered-settled-volume-ledger`, not merged, not active):** the window is `X` complete `Asia/Tehran` calendar days before the allocation's day, start inclusive, end exclusive, current day excluded; default 30. Volume qualifies at the later of `Closed, allocated` and full settlement of the party's own invoice (D-028 unchanged) and is totalled per stable, verified trading-party identity across its organizer and participant roles. The volume of a day is fixed at Tehran midnight: a fact recorded during a day counts from the next day. The rate of the tier holding the party's volume applies to the whole fee basis; brackets are not marginal. Default schedule in IRR: up to 100,000,000,000 — 1.0%; up to 500,000,000,000 — 0.8%; up to 1,000,000,000,000 — 0.6%; above — 0.4%. These defaults are draft values published only through maker-checker; the documented model stays Fixed. Only the singleton Super Admin may withdraw or correct an erroneous payment confirmation, by an append-only, prospective correction. Historical volume is imported only after reconciliation, a dry run and explicit approval; a missing ledger is not zero volume. Non-IRR volume stays disabled until the FX infrastructure is operational (tracked dependency). Specification: `proposals/FEE-tiered-settled-volume.md`.
 
 **Admin-configurable parameters (Decision D-027):**
 
@@ -161,7 +161,7 @@ Later market movements do not change a fee calculated using the opportunity's fi
 
 ## 4. Invoice issuance and payment clocks
 
-Invoices are issued automatically upon successful allocation, as specified in `prd-mvp.md`.
+Invoices are issued automatically upon successful allocation, as specified in `prd-mvp.md`, **only while the independent invoice issuance control allows it (D-205, approved, not yet implemented)**.
 
 **Invoice issuance and the start of the payment clock are separate events.** Issuing an invoice does not, by itself, establish that the normal payment period has begun.
 
@@ -169,15 +169,15 @@ Invoices are issued automatically upon successful allocation, as specified in `p
 
 **Decision D-033 — Post-signature fee payment deadline:**
 
-- The payment-deadline clock for a party starts upon that party’s **valid commitment signing**.
+- The payment-deadline clock for a party starts upon that party’s **valid commitment signing**. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 - When parties sign at different times, **each party’s clock starts independently** at their own valid signature event.
-- **Documented default:** **3 calendar days (72 hours)** after that signing event.
+- **Documented default:** **3 calendar days (72 hours)** after that signing event. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 - The duration is **fully configurable** in the Admin Panel **globally or per category** by authorized administrators. The configured value (or confirmation of the documented default) must be set **before go-live**.
-- The deadline drives **reminders**, **overdue status display**, and **operational follow-ups**. It does **not** by itself clear debt, waive obligations (Decision D-032), or restore eligibility; Decision D-017 bars remain until full settlement.
+- The deadline drives **reminders**, **overdue status display**, and **operational follow-ups**. It does **not** by itself clear debt, waive obligations (Decision D-032), or restore eligibility; Decision D-017 bars remain until full settlement. (Exception: D-268 and D-273, a fee whose deadline is paused.)
 - The applicable deadline must be **announced** before the competition / visible to liable parties with the opportunity fee terms.
 - Prepayment deadlines remain out of MVP under Decision D-026.
 
-Deadline revisions after an allocation already has a running clock are not authorized by this decision unless a later rule defines them; do not invent mid-flight resets.
+Deadline revisions after an allocation already has a running clock are not authorized by this decision unless a later rule defines them; do not invent mid-flight resets. D-251 is such a later rule.
 
 ## 5. Prepayment path (out of MVP — Decision D-026)
 
@@ -186,7 +186,7 @@ Deadline revisions after an allocation already has a running clock are not autho
 MVP supports only the standard **post-signature** fee path:
 
 1. Fee invoice issuance under the owning calculation rules.
-2. Formal acceptance / posting of platform-fee **debt** where required (Decision D-017).
+2. Formal acceptance / posting of platform-fee **debt** where required (Decision D-017). (Exception: D-268 and D-273, a fee whose deadline is paused.)
 3. Collection via the documented receipt → reconciliation → authorized confirmation workflow (Decision D-005).
 
 Historical source mentions of a separate prepayment path must not be implemented, configured as a live product feature, or completed by silently reusing the post-signature payment clock. Participation must not be conditioned on an invented deposit or advance prepayment in MVP.
@@ -224,6 +224,12 @@ Confirmed rule:
 - Under Decision D-063, the authoritative payment-confirmation record is persisted by `contract-service` / `PG-contract`; invoice/billing status in competition/billing storage is updated eventually from `payment.confirmed` and must not invent a second confirmation authority.
 - Under Decision D-110, confirmation rows and `payment.confirmed` identify the settled fee invoice by opaque **`invoice_id`** (one successful confirmation per invoice; per-side independence preserved).
 - Organizers and participants cannot confirm their own payments.
+- **Decision D-176:** `payment.confirmed` originates only from a committed confirmation in `contract-service`, through its outbox, and carries the confirmation, invoice and allocation identifiers, the canonical trading-party identifier, amount, currency, payment time and confirmation time. Delivery of the event alone is not proof of payment.
+- **Decision D-174:** a completed payment whose actual time is later than trusted server time is rejected at the backend, with no override and no tolerance. A scheduled payment or an unfulfilled commitment is not a completed payment and never enters settled volume.
+- **Decision D-175:** a confirmation is corrected only by an append-only, audited withdrawal by the Super Admin, with a required reason. The original confirmation and its evidence are never changed. A withdrawal is not a bank refund and cancels no contract, allocation or commitment. The command is closed.
+- **Decision D-177:** after a withdrawal the invoice settlement status is recomputed from the confirmations that still stand: settled while one stands, otherwise unpaid again (`debt_posted` or `issued`) with `settled_at` cleared, and the fee is outstanding debt under D-017 and D-032 until a valid new confirmation. Partial payments stay disabled (D-030 stays a label only). An actual bank refund is a separate, inactive operation and is never a withdrawal (D-031). No contract, allocation or commitment is cancelled; no invoice amount or historical fee changes. Matrix: `proposals/FEE-settlement-integration.md` §C.2.
+- **Decision D-179:** the payer sees the invoice status, the original amount, the outstanding debt, the payment, confirmation and withdrawal dates and the confirmation history, including that a confirmation was withdrawn; the withdrawal reason, the operator, internal notes, correction evidence and audit records are never sent to the payer, by the API itself. Approved labels: صادرشده / Issued, بدهی ثبت‌شده / Debt recorded, تسویه‌شده / Settled, ابطال‌شده / Voided, تأیید پرداخت لغوشده / Payment confirmation withdrawn. Proposed read contract: `proposals/FEE-settlement-integration.md` part E.
+- **Decision D-180:** every invoice has a unique, immutable internal number `INV-<Solar Hijri issuance year>-<annual number>` (for example `INV-1405-000001`), one platform-wide sequence per year in `Asia/Tehran`, owned by `competition-service`. It is an internal reference, not a tax invoice number, and grants no access. Design and acceptance cases: `proposals/FEE-settlement-integration.md` part H. Implemented on PR #44 with a fail-closed migration (`V10`); not merged, not deployed. Invoices issued before it are a separate, undecided question; none is numbered. The number is carried by `fee.invoice_issued` and by the payer's invoice reads (`GET /api/v1/invoices`, and `GET /api/v1/invoices/{invoiceId}`, which is switched off by default; D-179), built on PR #44 and not deployed.
 - Upload of a receipt, a transaction ID, or a reconciliation finding is not itself final confirmation.
 
 Earlier Markdown passages that assigned exclusive confirmation to only `admin`, only `finance`, or an unresolved conflict are superseded by this decision for executable authority. Historical provenance notes that cited binary sources for competing exclusive roles are not Phase 2 authority under Decision D-001.
@@ -351,3 +357,52 @@ Before implementation is complete, the rule owners must resolve:
 - `Docs v2.0.zip/kyc-eligibility.md`, inspected through line 295: restrictions, financial access, and eligibility gates. The canonical checklist does not fully express the primary outstanding-fee-debt rule.
 - `Docs v2.0.zip/audit-log.md`, lines 23–52, and `notifications.md`, lines 54–59: financial auditing and confidentiality.
 - `Docs v2.0.zip/fx-rate-policy.md`: historical evidence citation; any truncated continuation of this list is remediated under Decision D-091 (excised; non-blocking; no reconstruction).
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical.
+
+
+#### D-205 — Independent invoice issuance control
+
+- **Decision:**
+  1. The Admin Panel financial settings have an Invoice Issuance control (enabled/disabled, effective status, Persian and English labels, confirmation, history, audit), changeable without redeployment, independent of Maintenance Mode and other financial switches.
+  2. Only the Super Admin changes it, enforced in the backend, not assignable; authentication, MFA and reauthentication stay.
+  3. It is enforced on every invoice-generation path, including closing, scheduled, event-driven, retry, recovery and administrative ones, without races or duplicates; if the state cannot be determined, no invoice is issued.
+  4. Disabling deletes or voids nothing and removes no debt, contract, payment obligation, payment, settled volume or audit record; obligations awaiting an invoice are preserved and reconciled.
+  5. Re-enabling respects every other financial gate; pending obligations are processed only when activation and reconciliation prerequisites are met, under their original terms, without duplicates.
+  6. Creating, merging or deploying the control authorizes no real invoice issuance. No new fee, penalty or deadline is introduced.
+- **Technical determination TD-015 (MasterAgent, as delegated):** `competition-service`, the only issuer today, owns the state and history. Invoices are created in the allocation transaction, which reads the state under a row lock; when disabled or absent it records instead one pending obligation per allocation and liable side (amount basis, rate, tariff version, parties, time) in the same transaction and issues no invoice or invoice event. Reconciliation is an explicit, audited, idempotent Super Admin action after prerequisites, unique per allocation and side. Default is disabled. Permission: `financial:invoice_issuance`, Super Admin only (D-189).
+
+#### D-251 — Winner fee payment deadline
+
+- **Decision:**
+  1. The affected winner’s fee payment deadline is paused during the organizer’s identity restriction.
+  2. If the countdown has not started, it does not start until valid identity clearance and authorized continuation.
+  3. The exact remaining time is preserved and resumed without reset.
+  4. The winner is not penalized for delays caused by the organizer’s restriction.
+  5. Existing payments and valid financial records are preserved.
+  6. Unrelated debts and financial obligations are unaffected.
+  7. The winner is notified and every deadline transition is audited.
+- **Technical reading:** the pause applies whenever the organizer is restricted, also after both parties have signed.
+- **Open:** none; the debt bar during a paused fee deadline is decided by D-268.
+
+#### D-268 — Participation eligibility during a fee deadline pause
+
+- **Decision:**
+  1. A participation restriction arising solely from an unpaid winner fee whose payment deadline is paused because of the organizer’s identity restriction is temporarily suspended.
+  2. The financial obligation and its remaining payment time are preserved.
+  3. The applicable eligibility rules are reinstated when the payment deadline resumes.
+  4. Unrelated debts, identity restrictions and eligibility requirements stay in force.
+  5. This is an approved exception to D-017.
+- **Technical reading:** this also covers a countdown that has not started (D-251 item 2), since the cause is the same and no deadline runs.
+
+#### D-273 — Organizer eligibility during a fee deadline pause
+
+- **Decision:**
+  1. D-268 extends to both eligibility restrictions of D-017. While a winner fee payment deadline is paused because of the organizer’s identity restriction, the debtor may take part in new opportunities.
+  2. The debtor may also create and publish opportunities as an organizer, subject to all other approved eligibility and approval requirements.
+  3. Only the restrictions arising from the affected unpaid fee are suspended.
+  4. The financial obligation and the exact remaining payment time are preserved.
+  5. Unrelated debts and restrictions are preserved.
+  6. The applicable eligibility rules are restored when the payment deadline resumes.

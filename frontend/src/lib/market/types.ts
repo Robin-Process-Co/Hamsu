@@ -254,6 +254,8 @@ export type CompetitionState = {
   endTime: string;
   withdrawalDeadline: string | null;
   ruleVersion: string;
+  /** Decision D-245: every offer is allocated whole or not at all; no partial terms are asked. */
+  fullOfferOnly?: boolean;
   status: CompetitionStatus;
   outcomeReason: string | null;
   activeOfferCount: number;

@@ -12,8 +12,7 @@ import {
 } from "@/lib/market/catalog";
 import {
   applies, canStore, draftProblems, initialValues, isRequired, resumeStep, stepOf, stepProblems, STEPS, toDraftInput,
-  type DecimalField, type FieldName, type FormValues, type TimeField,
-} from "@/lib/market/draft";
+  type DecimalField, type FieldName, type FormValues, type TimeField, blockingFields, IMMEDIATE_PROBLEMS } from "@/lib/market/draft";
 import { formatDecimal, parseDecimal } from "@/lib/market/decimal";
 import { formatInstant } from "@/lib/market/time";
 import type { DocumentLimits, Catalog, MarketDocument, Opportunity, OpportunityDocumentRequirement } from "@/lib/market/types";
@@ -163,6 +162,14 @@ export function OpportunityForm({ draft }: Props) {
   /** Stores the draft. Returns the stored draft, or null when it could not be stored. */
   async function persist(): Promise<{ id: string; version: string; created?: boolean } | null> {
     const { input, invalid } = toDraftInput(values, catalog);
+    // D-235: a quantity off the step is never stored; the organizer corrects it, nothing is rounded.
+    const blocking = blockingFields(problems);
+    if (blocking.length > 0) {
+      const target = stepOf(blocking[0]);
+      if (target !== step) go(target);
+      window.setTimeout(() => document.getElementById(`f-${blocking[0]}`)?.focus(), 0);
+      return null;
+    }
     if (invalid.length > 0) {
       const target = Math.min(...invalid.map(stepOf));
       setShown((prev) => new Set(prev).add(target));
@@ -240,7 +247,8 @@ export function OpportunityForm({ draft }: Props) {
   }
 
   const message = (field: FieldName) => {
-    const code = (shown.has(stepOf(field)) || step === LAST) && problems[field];
+    // A quantity off the step is said at once, on the field, also when it is the step that changed (D-235).
+    const code = (shown.has(stepOf(field)) || step === LAST || IMMEDIATE_PROBLEMS.includes(problems[field] ?? "")) && problems[field];
     if (!code) return undefined;
     return code === "INVALID" ? t("market:form.invalidValue") : t(`market:problems.${code}`, { defaultValue: t("market:form.invalidValue") });
   };

@@ -797,3 +797,14 @@ Changes to shared tokens and component behavior must document their impact on bo
 Business-rule changes belong in their governing specifications before the interface represents them as established behavior.
 
 Acceptance of this design baseline remains separate from documentation-gate completion, implementation authorization, and production release approval.
+
+## Approved requirements pending implementation (reconciled 2026-12-26)
+
+Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
+
+#### D-211 — MVP browser compatibility and accessibility testing scope
+
+- **Decision:**
+  1. MVP testing covers Chrome, Edge, Firefox and Safari; mobile, tablet and desktop; Persian (RTL) and English (LTR); readability, contrast and keyboard navigation.
+  2. Defects affecting user functionality are resolved. Specialized and costly accessibility testing is deferred until after the MVP.
+  3. The work is Agent4's under TASK 16, without a separate project or cost. Actual coverage is reported with unavailable and untested environments named; full accessibility compliance is not claimed without evidence.

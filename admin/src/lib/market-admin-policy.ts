@@ -5,11 +5,11 @@
  * writes marketplace tables. A command is dispatched only when rbac.md §15 defines its
  * permission key and the operator holds that key right now.
  *
- * Approved keys: `opportunity:cancel` (Decision D-075) and the four catalog and document keys
- * of Decision D-149. No role holds the D-149 keys by default, the Super Admin included: each
- * operator needs an explicit grant. The remaining commands have no approved key and stay
- * refused for everyone. A key becomes usable only through a recorded owner decision and a
- * change to `APPROVED_KEYS`; no configuration value can add one.
+ * Open commands: `opportunity:cancel` (Decision D-075) and the four catalog and document keys
+ * of Decision D-149. The Super Admin holds them without a grant (D-189); any other operator
+ * needs an explicit grant per key. The remaining commands are not released and stay refused
+ * for everyone. A key becomes usable only through a recorded owner decision and a change to
+ * `APPROVED_KEYS`; no configuration value can add one.
  */
 
 export type MarketCommand =

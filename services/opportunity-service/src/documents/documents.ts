@@ -433,9 +433,10 @@ export async function inheritDocuments(db: PoolClient, parentId: string, childId
 
 // ----------------------------------------------------------------------------- Admin
 
+/** The organizer's documents only. Participant evidence is never part of document review (Decisions D-191, D-192). */
 export async function adminListDocuments(opportunityId: string) {
   const rows = await query<DocumentRow>(
-    `SELECT ${DOCUMENT_COLUMNS} FROM ${FROM} WHERE od.opportunity_id = $1 AND od.removed_at IS NULL ORDER BY od.kind DESC, od.created_at`,
+    `SELECT ${DOCUMENT_COLUMNS} FROM ${FROM} WHERE od.opportunity_id = $1 AND od.kind = 'opportunity' AND od.removed_at IS NULL ORDER BY od.created_at`,
     [opportunityId],
   );
   return { items: rows.map((r) => ({ ...documentView(r, true), ownerPartyId: r.owner_party_id })) };
@@ -467,11 +468,11 @@ export async function reviewDocument(operatorId: string, opportunityDocumentId: 
   });
 }
 
-/** Content for an Admin reviewer. Logged like every other access; quarantined files are not served. */
+/** Content of an organizer document for an Admin reviewer; anything else is not found. Logged like every other access; quarantined files are not served. */
 export async function adminContent(operatorId: string, opportunityDocumentId: string, correlationId: string | null): Promise<Content> {
   const db = getPool();
   const document = await loadDocument(db, opportunityDocumentId);
-  if (!document || document.removed_at) throw notFound("Document not found");
+  if (!document || document.removed_at || document.kind !== "opportunity") throw notFound("Document not found");
   if (document.scan_status !== "clean") throw conflict("DOCUMENT_QUARANTINED", "This file has not passed the security scan");
   await logAccess(db, opportunityDocumentId, "admin", operatorId, correlationId, null);
   return content(document, true);

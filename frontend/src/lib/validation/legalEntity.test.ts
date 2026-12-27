@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { COMPANY_TYPES, COUNTRY_CODES, countryOptions } from "../countries.ts";
-import { isPastIsoDate, legalEntityFieldErrors, toLatinDigits } from "./legalEntity.ts";
+import { companyVerificationNoteKey, isPastIsoDate, legalEntityFieldErrors, toLatinDigits } from "./legalEntity.ts";
 
 const valid = {
   legalName: "Synthetic Trading Co",
@@ -45,6 +45,19 @@ test("digits and dates normalize the same way as the server", () => {
   assert.equal(toLatinDigits("۱۲۳٤٥"), "12345");
   assert.equal(isPastIsoDate("2024-02-29"), true);
   assert.equal(isPastIsoDate("2023-02-29"), false);
+});
+
+test("the note on company verification follows the country, in both languages", () => {
+  assert.equal(companyVerificationNoteKey(""), null);
+  assert.equal(companyVerificationNoteKey("IR"), "auth:legalEntityLaterNote");
+  for (const code of COUNTRY_CODES.filter((c) => c !== "IR")) {
+    assert.equal(companyVerificationNoteKey(code), "auth:foreignCompanyLaterNote", code);
+  }
+  for (const language of ["fa", "en"]) {
+    const words = JSON.parse(readFileSync(join(process.cwd(), "public", "locales", language, "auth.json"), "utf8"));
+    assert.ok(words.legalEntityLaterNote && words.foreignCompanyLaterNote, language);
+    assert.notEqual(words.legalEntityLaterNote, words.foreignCompanyLaterNote);
+  }
 });
 
 test("country and company-type lists are identical to the identity-service lists", () => {

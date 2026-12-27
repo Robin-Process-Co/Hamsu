@@ -1,4 +1,4 @@
-import { logInfo } from "@hamsu/shared";
+import { logInfo, describeUnexpectedError } from "@hamsu/shared";
 import { ContractViolation, SYNC_EVENTS } from "../alerts/contract";
 import { setConsumerConnected } from "../ops/status";
 
@@ -90,7 +90,8 @@ export async function startAlertConsumer(
       } catch (err) {
         const permanent = err instanceof ContractViolation;
         logInfo("notification-service", permanent ? "alert_dead_lettered" : "alert_retry", {
-          error: String((err as Error).message).slice(0, 200),
+          // A contract violation is our own text; any other message can carry a value.
+          ...(permanent ? { error: (err as Error).message.slice(0, 200) } : describeUnexpectedError(err)),
         });
         if (!permanent) await new Promise((resolve) => setTimeout(resolve, pause));
         settle(() => channel.nack(message, false, !permanent));

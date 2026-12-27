@@ -40,11 +40,15 @@ function fakeSource(initial: ConfigSnapshot | null) {
 const model = async () =>
   Object.fromEntries((await query<{ setting_key: string; value: unknown; config_version_id: string }>("SELECT setting_key, value, config_version_id FROM config_local_read_model ORDER BY setting_key")).map((r) => [r.setting_key, [r.value, r.config_version_id]]));
 
-test("config sync: nothing published leaves the model empty and required settings unavailable", async () => {
+test("config sync: nothing published leaves the model empty and required settings unavailable, and the service stays blocked (D-157)", async () => {
   await resetConfigSync();
   fakeSource(null);
-  assert.deepEqual(await synchronizeConfig(), { ok: true, result: "unchanged", versionNo: 0 });
-  assert.equal((await syncState()).appliedVersionNo, 0);
+  assert.deepEqual(await synchronizeConfig(), { ok: true, result: "nothing_published", versionNo: 0 });
+  assert.deepEqual(await synchronizeConfig(), { ok: true, result: "nothing_published", versionNo: 0 });
+  // Reaching a source with no version is not a synchronization: no time of success, so the gate stays closed.
+  const state = await syncState();
+  assert.deepEqual([state.appliedVersionNo, state.lastSyncedAt, state.lastError, state.lastAttemptAt !== null], [0, null, "nothing_published", true]);
+  assert.equal(stalenessOf(await syncAgeSeconds()), "blocked");
   assert.equal(await readConfig(A), null);
   await assert.rejects(requireConfig(A), (e: { code?: string; getStatus?: () => number }) => e.code === "CONFIGURATION_UNAVAILABLE" && e.getStatus?.() === 503);
 });
@@ -226,7 +230,7 @@ test("config sync: an opportunity that is already Active keeps the version and v
   await h.resetDb();
   await resetConfigSync();
   // The whole configuration arrives through synchronization, as one published version.
-  const v1 = snapshot(1, { ...h.DEFAULT_CONFIG, "competition.rule_version": "rules-1" });
+  const v1 = snapshot(1, { ...h.DEFAULT_CONFIG, "competition.rule_version": "competition-v1" });
   const source = fakeSource(v1);
   await synchronizeConfig();
   const id = await h.pendingOpportunity(h.actor());
@@ -239,11 +243,11 @@ test("config sync: an opportunity that is already Active keeps the version and v
     ))[0];
   const before = await bound();
   assert.equal(before.bound_config_version_id, v1.configVersionId);
-  assert.equal(before.rule_version, "rules-1");
+  assert.equal(before.rule_version, "competition-v1");
 
-  source.current = snapshot(2, { ...h.DEFAULT_CONFIG, "competition.rule_version": "rules-2", "publishing.min_start_lead_hours": 9 });
+  source.current = snapshot(2, { ...h.DEFAULT_CONFIG, "competition.rule_version": "competition-v2", "publishing.min_start_lead_hours": 9 });
   assert.deepEqual(await synchronizeConfig(), { ok: true, result: "applied", versionNo: 2 });
-  assert.equal((await requireConfig<string>("competition.rule_version")).value, "rules-2");
+  assert.equal((await requireConfig<string>("competition.rule_version")).value, "competition-v2");
   assert.deepEqual(await bound(), before);
 });
 

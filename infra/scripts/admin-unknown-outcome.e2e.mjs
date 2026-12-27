@@ -207,6 +207,59 @@ const endedSession = (answers) => () => {
     expect((await t.page.getByLabel("دلیل ابطال").inputValue()) === "synthetic reason", "the text is kept");
   });
 }
+const signInAgain = async (t, answers) => {
+  delete answers["GET /api/auth/me"];
+  await t.page.getByRole("button", { name: "وارد شدم، ادامه" }).click();
+  await t.page.locator('[data-command-hold="review"]').waitFor();
+};
+{
+  const DOCS = "/api/marketplace/documents";
+  const answers = market([opportunity]);
+  answers["GET /api/marketplace/capabilities"][0][1].commands["document.review"] = allowed;
+  answers[`GET ${DOCS}`] = [[200, { items: [{
+    documentId: ID, kind: "opportunity", requirementKey: null, title: "Synthetic certificate", contentType: "application/pdf", sizeBytes: 1000, filename: "synthetic.pdf",
+    scanStatus: "clean", reviewStatus: "pending", reviewReason: null, inherited: false, uploadedAt: "2026-12-01T08:00:00Z", ownerPartyId: ID,
+  }] }]];
+  answers[`POST ${DOCS}/${ID}/decision`] = [endedSession(answers)];
+  await scenario("documents: hidden without a session; the open card and its reason come back after sign-in", `/marketplace/opportunities/${ID}`, answers, async (t) => {
+    await t.page.getByText("Synthetic certificate").click();
+    const reason = t.page.locator(`#doc-reason-${ID}`);
+    await reason.fill("synthetic reason");
+    await t.page.getByRole("button", { name: "رد سند" }).click();
+    await t.page.locator('[data-command-hold="signed_out"]').waitFor();
+    await reason.waitFor({ state: "hidden" });
+    expect(!(await t.text()).includes("Synthetic"), "no document and no opportunity");
+    await signInAgain(t, answers);
+    await reason.waitFor({ state: "visible" });
+    expect((await reason.inputValue()) === "synthetic reason", "the reason is kept");
+    expect(t.count(`POST ${DOCS}/${ID}/decision`) === 1, "sent once");
+  });
+}
+{
+  const answers = {
+    "GET /api/marketplace/capabilities": [[200, { commands: { "catalog.read": allowed, "catalog.manage": allowed } }]],
+    "GET /api/marketplace/catalog": [[200, {
+      categories: [{ categoryId: ID, code: "synthetic", labelFa: "Synthetic category", labelEn: "Synthetic", descriptionFa: null, descriptionEn: null, parentCategoryId: null, displayOrder: 0, active: true, rowVersion: 1, publishedTemplateVersion: null, draftTemplateVersion: null }],
+      products: [], units: [], packaging: [], deliveryBases: [],
+    }]],
+  };
+  answers["POST /api/marketplace/catalog/categories"] = [endedSession(answers)];
+  await scenario("catalog: hidden without a session; typed text comes back after sign-in", "/marketplace/catalog", answers, async (t) => {
+    await t.sees("Synthetic category");
+    await t.page.getByText("افزودن دسته").click();
+    const name = t.page.getByLabel("نام فارسی");
+    await name.fill("typed name");
+    await t.page.getByLabel("نام انگلیسی").fill("typed");
+    await t.page.getByLabel("کد", { exact: true }).fill("typed");
+    await t.page.getByRole("button", { name: "ایجاد دسته" }).click();
+    await t.page.locator('[data-command-hold="signed_out"]').waitFor();
+    await name.waitFor({ state: "hidden" });
+    expect(!(await t.text()).includes("Synthetic category"), "no record");
+    await signInAgain(t, answers);
+    await name.waitFor({ state: "visible" });
+    expect((await name.inputValue()) === "typed name", "the text is kept");
+  });
+}
 {
   const answers = market([opportunity]);
   answers[`POST ${OPP}/approve`] = [endedSession(answers)];
