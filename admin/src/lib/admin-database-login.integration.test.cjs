@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { Client } = require("pg");
 require("ts-node").register({
   transpileOnly: true,
   compilerOptions: { module: "commonjs", moduleResolution: "node", esModuleInterop: true, skipLibCheck: true },
@@ -41,6 +42,19 @@ async function panel(env, fn) {
     await panel({ ADMIN_DB_URL: OWNER }, async (db) => {
       await assert.rejects(read(db), /ADMIN_DATABASE_LOGIN_CAN_CHANGE_AUDIT/);
       await assert.rejects(db.withAdminTransaction(async () => assert.fail("nothing may run")), /ADMIN_DATABASE_LOGIN_CAN_CHANGE_AUDIT/);
+    });
+    // A database restart ends every connection: idle ones and one in use. The panel goes on without a restart.
+    await panel({ ADMIN_DB_URL: PANEL }, async (db) => {
+      await read(db);
+      const other = new Client({ connectionString: PANEL });
+      await other.connect();
+      const ended = await other.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = current_user AND pid <> pg_backend_pid()");
+      await other.end();
+      assert.ok(ended.rowCount > 0, "the panel held an idle connection");
+      await new Promise((done) => setTimeout(done, 500));
+      assert.equal(typeof (await read(db)).rows[0].n, "number", "an idle connection may go");
+      await assert.rejects(db.withAdminTransaction((client) => client.query("SELECT pg_terminate_backend(pg_backend_pid())")));
+      assert.equal(typeof (await read(db)).rows[0].n, "number", "a connection in use may go");
     });
     const role = new URL(PANEL).username;
     await ownerQuery(`GRANT UPDATE (status) ON admin_panel_audit TO ${role}`);
