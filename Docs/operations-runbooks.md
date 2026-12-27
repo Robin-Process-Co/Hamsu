@@ -434,7 +434,7 @@ Before the first run on a server, take the encrypted backup and restore drill of
 
 ### 1.12b Read-only server report
 
-The workflow `server-report` answers three questions about the development server without a session on it: how many permission grants of the Admin Panel are active, and what the two reports of §1.12a find. It runs `infra/scripts/server-report.sh`.
+The workflow `server-report` answers four questions about the development server without a session on it: how many permission grants of the Admin Panel are active, whether the newest address in its audit log is `public` or `internal` (never the address itself), and what the two reports of §1.12a find. It runs `infra/scripts/server-report.sh`.
 
 - It is started by hand from `main`, needs the owner's authorization like every access to the server, and waits while a release runs.
 - Every query runs in a read-only session. Nothing is written on the server, no service is restarted.
