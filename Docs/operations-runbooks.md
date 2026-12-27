@@ -439,7 +439,7 @@ The workflow `server-report` answers four questions about the development server
 - It is started by hand from `main`, needs the owner's authorization like every access to the server, and waits while a release runs.
 - Every query runs in a read-only session. Nothing is written on the server, no service is restarted.
 - The log is public. It holds counts per state and finding, never an identifier, an account, a permission key or a quantity. Who holds which permission is shown on the permissions page of the Admin Panel; the rows of the two reports are read by the operator with database access.
-- `report: PASS` means that all three were read, not that they are empty. A line with a count has to be looked at. `FAIL` means that the answer is unknown.
+- `report: PASS` means that all four were read, not that they are empty. A line with a count has to be looked at. `FAIL` means that the answer is unknown.
 - The result counts for the moment of the run (§1.12a: run it again immediately before a publication).
 
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
