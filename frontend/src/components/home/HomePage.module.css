@@ -981,7 +981,17 @@
   padding-block-start: var(--space-4);
   border-block-start: 1px solid color-mix(in srgb, white 14%, transparent);
   font-size: 0.8125rem;
+  line-height: 2;
   color: color-mix(in srgb, white 62%, transparent);
+}
+
+.footerMeta a {
+  color: color-mix(in srgb, white 88%, transparent);
+  text-decoration: underline;
+}
+
+.footerMeta a:hover {
+  color: #fff;
 }
 
 @media (min-width: 768px) {

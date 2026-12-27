@@ -133,6 +133,8 @@
   "footerLogin": "Sign in",
   "footerRegister": "Register",
   "footerHome": "Home",
-  "footerAttribution": "Industrial photography under open licenses; details in project documentation.",
+  "footerPhotoHero": "Photos: top of page by",
+  "footerPhotoAbout": "; About section by",
+  "footerPhotoSource": ". Both via Wikimedia Commons, resized.",
   "sectionImageAltTerminal": "Oil storage tanks and terminal facilities in a port setting"
 }
