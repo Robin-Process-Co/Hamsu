@@ -305,7 +305,9 @@ jobs:
             # Ensure Admin IdP DB exists on volumes created before init-admin-dbs.sql was added.
             $COMPOSE exec -T postgres-admin psql -U hamsu_admin -d admin -c "SELECT 1 FROM pg_database WHERE datname='keycloak_admin'" | grep -q 1 \
               || $COMPOSE exec -T postgres-admin psql -U hamsu_admin -d admin -c "CREATE DATABASE keycloak_admin"
-            $COMPOSE up -d keycloak-admin
+            # Recreated like the one above: `up -d postgres-admin` may have replaced its database, and a server
+            # that stays up answers with its old connections, which fail (HTTP 500).
+            $COMPOSE up -d --force-recreate --no-deps keycloak-admin
             # Idempotent development singleton Super Admin (D-130); no-op if already present.
             # The bootstrap container reaches keycloak-admin on admin-idp-net, so host port 8081 is not required.
             $COMPOSE --profile admin-bootstrap run --rm --no-deps admin-idp-bootstrap

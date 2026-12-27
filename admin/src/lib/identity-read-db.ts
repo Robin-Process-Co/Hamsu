@@ -1,5 +1,6 @@
 import { readFileSync } from "fs";
 import { Pool, type QueryResultRow } from "pg";
+import { surviveLostConnections } from "./admin-db";
 
 let identityReadPool: Pool | null = null;
 let readOnlyProof: Promise<void> | null = null;
@@ -32,7 +33,7 @@ export function getIdentityReadPool(): Pool {
     if (!url) {
       throw new Error("IDENTITY_DATABASE_READ_URL_UNCONFIGURED");
     }
-    identityReadPool = new Pool({ connectionString: url });
+    identityReadPool = surviveLostConnections(new Pool({ connectionString: url }), "identity-read");
   }
   return identityReadPool;
 }
