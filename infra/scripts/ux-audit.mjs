@@ -1084,7 +1084,9 @@ const SURFACES = {
     ["command-switched-account", switchedAccount, DEEP_WIDTHS], ["command-signed-out", signedOut, DEEP_WIDTHS], ["sign-out-unconfirmed", signOutUnconfirmed, DEEP_WIDTHS],
     ["permissions", admin("/security/permissions")], ["permissions-revoke", revokeQuestion], ["smtp", admin("/communications/providers/smtp")],
     ["email-delivery", admin("/communications/registration-email-delivery")],
-    ["finnotech", admin("/system/external-services/finnotech")], ["support-tickets", admin("/support/tickets")],
+    ["finnotech", admin("/system/external-services/finnotech")],
+    ...["tokens", "services", "sms", "history"].map((tab) => [`finnotech-${tab}`, admin(`/system/external-services/finnotech?tab=${tab}`)]),
+    ["support-tickets", admin("/support/tickets")],
   ],
 };
 if (!SURFACES[SURFACE]) throw new Error(`unknown SURFACE ${SURFACE}`);

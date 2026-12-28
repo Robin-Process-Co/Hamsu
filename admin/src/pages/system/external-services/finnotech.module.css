@@ -1,5 +1,6 @@
 .stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--section-gap);
   min-width: 0;
 }
@@ -7,12 +8,14 @@
 /* Tabs and their panels read as one surface: the tab row sits directly above the panels. */
 .tabbed {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   min-width: 0;
 }
 
 .panelStack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--section-gap);
   min-width: 0;
 }
@@ -27,47 +30,22 @@
   font: var(--font-support);
 }
 
-.statusGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
-  gap: var(--space-2);
-  margin: 0;
-}
-
-.statusGrid div {
-  min-width: 0;
-}
-
-.statusGrid dt {
-  margin: 0;
-  font: var(--font-caption);
-  color: var(--text-secondary);
-}
-
-.statusGrid dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-  font: var(--font-support);
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
 }
 
-.identifier {
-  overflow-wrap: anywhere;
-}
-
 .panelBody {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   min-width: 0;
 }
 
 .fieldGroup {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   min-width: 0;
 }
@@ -76,14 +54,14 @@
   display: grid;
   gap: var(--space-2);
   margin: 0;
-  padding: var(--space-4);
-  border: var(--border-width) solid var(--border-subtle);
-  border-radius: var(--radius-control);
+  padding: 0;
+  border: 0;
   min-width: 0;
 }
 
 .legend {
-  padding-inline: var(--space-2);
+  padding: 0;
+  margin-block-end: var(--space-2);
   font: var(--font-support);
   color: var(--text-primary);
 }
@@ -127,66 +105,6 @@
   color: var(--status-error-text);
 }
 
-.summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  gap: var(--space-3);
-  margin: 0;
-  padding: var(--space-4);
-  background: var(--surface-default);
-  border: var(--border-width) solid var(--border-subtle);
-  border-radius: var(--radius-panel);
-}
-
-.summary div {
-  min-width: 0;
-}
-
-.summary dt {
-  margin: 0;
-  font: var(--font-caption);
-  color: var(--text-secondary);
-}
-
-.summary dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-  font: var(--font-support);
-  color: var(--text-primary);
-}
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  padding-block: var(--space-1);
-  padding-inline: var(--space-3);
-  border-radius: var(--radius-control);
-  border: var(--border-width) solid var(--border-subtle);
-  font: var(--font-caption);
-  background: var(--surface-subtle);
-  color: var(--text-secondary);
-}
-
-.badge[data-tone="success"] {
-  background: var(--status-success-surface);
-  color: var(--status-success-text);
-}
-
-.badge[data-tone="warning"] {
-  background: var(--status-warning-surface);
-  color: var(--status-warning-text);
-}
-
-.badge[data-tone="error"] {
-  background: var(--status-error-surface);
-  color: var(--status-error-text);
-}
-
-.badge[data-tone="info"] {
-  background: var(--status-info-surface);
-  color: var(--status-info-text);
-}
-
 .scope {
   display: block;
   margin: 0;
@@ -194,44 +112,6 @@
   color: var(--text-secondary);
   overflow-wrap: anywhere;
   text-align: start;
-}
-
-.subTitle {
-  margin: 0;
-  font: var(--font-support);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.tableWrap {
-  position: relative;
-  overflow-x: auto;
-  min-width: 0;
-}
-
-.table {
-  inline-size: 100%;
-  border-collapse: collapse;
-  font: var(--font-table);
-}
-
-.table th,
-.table td {
-  padding-block: var(--space-2);
-  padding-inline: var(--space-3);
-  border-block-end: var(--border-width) solid var(--border-subtle);
-  text-align: start;
-  vertical-align: top;
-}
-
-.table th {
-  color: var(--text-secondary);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.numeric {
-  font-variant-numeric: tabular-nums;
 }
 
 /* design-system.md: primary touch targets are 44 × 44 CSS px. Shared controls default to
@@ -270,46 +150,10 @@
   min-width: 0;
 }
 
-.serviceTable {
-  min-inline-size: 56rem;
-}
-
-/* The service column is capped so its notes wrap and the status, toggle and action columns stay in view. */
-.serviceHeader {
-  inline-size: 19rem;
-  min-inline-size: 15rem;
-  max-inline-size: 19rem;
-  white-space: normal;
-}
-
-.serviceCell {
-  display: grid;
-  gap: var(--space-1);
-  font-weight: 400;
-  color: var(--text-primary);
-  white-space: normal;
-}
-
-.contractCell {
-  min-inline-size: 7rem;
-}
-
-.serviceTable .badge {
-  white-space: nowrap;
-}
-
-.serviceName {
-  font-weight: 600;
-}
-
 .rowNote {
-  white-space: normal;
+  display: block;
   font: var(--font-caption);
   color: var(--status-warning-text);
-}
-
-.table td {
-  vertical-align: middle;
 }
 
 .toggle {
@@ -327,15 +171,6 @@
 }
 
 .toggle input:focus-visible {
-  outline: var(--focus-outline-width) solid var(--focus-ring);
-  outline-offset: var(--focus-outline-offset);
-}
-
-.nowrap {
-  white-space: nowrap;
-}
-
-.tableWrap:focus-visible {
   outline: var(--focus-outline-width) solid var(--focus-ring);
   outline-offset: var(--focus-outline-offset);
 }
@@ -361,4 +196,10 @@
   margin: 0;
   font: var(--font-support);
   color: var(--status-warning-text);
+}
+
+.muted {
+  margin: 0;
+  font: var(--font-support);
+  color: var(--text-secondary);
 }

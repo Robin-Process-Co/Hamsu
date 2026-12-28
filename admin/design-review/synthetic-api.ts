@@ -395,6 +395,21 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
   ["GET", /^identity\/kyc\/cases\/([^/]+)$/, (m) => [200, caseDetail(m[1])]],
   ["POST", /^identity\/kyc\/cases\/([^/]+)\/[a-z-]+$/, (m) => [200, caseDetail(m[1])]],
   ["GET", /^system\/finnotech$/, () => [200, finnotech()]],
+  [
+    "GET",
+    /^system\/finnotech\/history$/,
+    () => [200, {
+      versions: [2, 1].map((version) => ({
+        version, createdAt: at(-60 * (3 - version)), operation: version === 1 ? "create" : "update", actorId: "00000000-0000-4000-8000-0000000abc12", restoredFrom: null,
+        authMode: "client_credentials", environment: "sandbox", changedFields: version === 1 ? ["environment", "clientId", "clientSecret"] : ["services"], servicesEnabled: 2, available: true, current: version === 2,
+      })),
+      audit: [
+        { at: at(-60), actorId: "00000000-0000-4000-8000-0000000abc12", action: "admin.finnotech.update", status: "success", reason: null },
+        { at: at(-61), actorId: "00000000-0000-4000-8000-0000000abc12", action: "admin.finnotech.credential", status: "failure", reason: "FINNOTECH_TOKEN_REJECTED" },
+      ],
+      auditMessage: null,
+    }],
+  ],
   ["PUT", /^system\/finnotech$/, () => [200, finnotech()]],
   ["POST", /^system\/finnotech\/check$/, () => [200, { credentialCheck: "succeeded", scopeEntitled: true, proves: "credentials", message: "اعتبارنامه نمونه پذیرفته شد (مصنوعی)." }]],
   ["POST", /^system\/finnotech\/token$/, () => [200, { present: true, source: "rotated", expiresAt: at(20), expired: false, scopes: ["facility:shahkar:get"], message: "توکن نمونه معتبر است (مصنوعی)." }]],
