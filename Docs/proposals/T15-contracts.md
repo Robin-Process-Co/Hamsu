@@ -60,6 +60,7 @@ Magfa credentials are written only by the Super Admin, through the panel route `
 | POST `templates/:key/:channel/preview` | `…view` | `{locale?,subject?,body}` → `{subject,body,sms}`; `sms` = `{characters,encoding,segments}` | `TEMPLATE_VARIABLE_NOT_ALLOWED` | synthetic values; nothing stored or sent |
 | POST `templates/:key/:channel/restore` | `…templates_manage` | `{locale?,version,expectedVersion}` → `{version}` | `NOT_FOUND`, `VERSION_CONFLICT` | new draft; writers of the old text stay editors; publication is separate |
 | POST `templates/:key/:channel/publish` | `…templates_publish` | `{version}` | `SELF_PUBLICATION`, `PUBLICATION_DISABLED`, `VERSION_CONFLICT` | operator token used once; disabled `TEMPLATE_PUBLICATION_ENABLED` |
+| GET `templates/publication` | `…view` | — | — | whether publication is switched on |
 | GET `support/tickets`, `/:id` | `support:view` | assigned tickets only; conversation with notes, history, targets, `escalations` | `NOT_FOUND` | read |
 | GET `support/unassigned` | `support:assign` | reference, status, targets; no subject or text | — | read |
 | POST `support/tickets/:id/messages`, `/status` | `support:handle` | `{body,clientKey,internal?}` / `{status,version}` | `TICKET_NOT_OPEN`, `INVALID_TRANSITION`, `REOPEN_WINDOW_EXPIRED` | assignee only; first visible reply sets the first response |
@@ -74,6 +75,8 @@ Magfa credentials are written only by the Super Admin, through the panel route `
 Evidence: REAL for service rules and refusal without tokens; NOT TESTED with a real operator, identity provider or delivered keys.
 
 `document` (support policy): `{timezone, week:{"0".."6":[["HH:MM","HH:MM"]]}, holidays:["YYYY-MM-DD"], targets:{critical|high|normal|low:{firstResponseMinutes, resolutionMinutes|null, clock:"business"|"elapsed"}}, categories:[{key,nameFa,nameEn,active}], escalation:{atPercent, groupId|null}}`.
+
+Template `registration.access_code` (D-287, SMS, fa-IR): the text of the mobile access code. A draft takes `{{code}}` exactly once, no link and at most 134 characters after the code; the send uses the published version.
 
 ## 4. Internal operations
 

@@ -297,17 +297,29 @@ const unknownOutcome = (form, answer) => async (page) => {
   await review.waitFor({ state: "detached" });
   check(server.sent === 1 && (await reason.inputValue()) === TYPED, "nothing sent by the confirmation itself");
 };
-/** The drafts as cards on a phone: every part of a value stands beside its label, not under it. */
+/** The drafts: on a phone every fact names itself, because the column titles are hidden there. */
 const configurationDrafts = async (page) => {
   await admin("/system/configuration?tab=drafts")(page);
   await page.getByRole("button", { name: "انتشار موارد انتخاب‌شده" }).waitFor();
-  const wrong = await page.locator("td[data-label]").evaluateAll((cells) => cells
-    .filter((td) => getComputedStyle(td).display === "grid")
-    .flatMap((td) => [...td.children].filter((el) => {
-      const box = el.getBoundingClientRect();
-      return box.width > 2 && box.right > td.getBoundingClientRect().right - 100;
-    }).map((el) => `${td.dataset.label}: ${el.textContent.slice(0, 30)}`)));
-  check(!wrong.length, `values in the label column: ${wrong.join(" | ")}`);
+  if (page.viewportSize().width > 720) return;
+  const row = page.locator("main tbody tr").first();
+  for (const label of ["تغییر", "نویسنده"]) check(await row.getByText(`${label}:`).isVisible(), `the fact names itself: ${label}`);
+};
+const configurationTab = (tab, ready) => async (page) => {
+  await admin(`/system/configuration?tab=${tab}`)(page);
+  await page.getByText(ready).first().waitFor();
+};
+/** A version opens in its line and shows who wrote and approved the change. */
+const configurationVersion = async (page) => {
+  await configurationTab("versions", "نسخهٔ ۲")(page);
+  await page.locator("main summary").first().click();
+  await page.locator("main").getByText("تأییدکنندهٔ نمونه").first().waitFor();
+};
+/** One setting opened for a change: the editor takes the focus and shows both values. */
+const configurationEditor = async (page) => {
+  await admin("/system/configuration")(page);
+  await page.getByRole("button", { name: /^پیشنهاد/ }).first().click();
+  await page.waitForFunction(() => document.activeElement?.matches("main form"));
 };
 /** The weekly operating hours (D-262): every day has to be decided, and what is sent is what was typed. Answers are SIMULATED. */
 const weeklyHours = (stop) => async (page) => {
@@ -554,10 +566,102 @@ const cancelButton = async (page) => {
   await cancel.waitFor();
 };
 
+/** Help beside the page or over it: it takes the focus, Escape closes it and the focus returns. */
+const pageHelp = (route) => async (page) => {
+  await admin(route)(page);
+  const button = page.getByRole("button", { name: "راهنمای این صفحه" });
+  const help = page.getByRole("dialog", { name: "راهنما" });
+  await button.click();
+  await help.waitFor();
+  await page.waitForFunction(() => document.activeElement?.closest("dialog"));
+  await page.keyboard.press("Escape");
+  await help.waitFor({ state: "hidden" });
+  check(await button.evaluate((el) => el === document.activeElement), "the focus back on the help button");
+  await button.click();
+  await help.waitFor();
+};
+/** The companies in the directory. On a phone the filters open on request. */
+const partyOrganizations = async (page) => {
+  await admin("/identity/parties")(page);
+  await page.getByRole("tab", { name: "شرکت‌ها" }).click();
+  await page.getByRole("region", { name: "جدول شرکت‌ها" }).waitFor();
+  const toggle = page.getByRole("button", { name: "فیلترها" });
+  if (await toggle.isVisible()) await toggle.click();
+  await page.getByLabel("محل ثبت").waitFor();
+};
+/** Revoking asks first: the focus goes to the question and comes back when it is dropped; nothing is sent. */
+const revokeQuestion = async (page) => {
+  const sent = [];
+  page.on("request", (r) => { if (r.method() === "DELETE") sent.push(r.url()); });
+  await admin("/security/permissions")(page);
+  const start = page.getByRole("button", { name: /^لغو مجوز/ }).first();
+  await start.click();
+  const question = page.getByRole("group", { name: /^لغو مجوز/ });
+  await question.getByRole("button", { name: "انصراف" }).press("Enter");
+  await question.waitFor({ state: "detached" });
+  check(await start.evaluate((el) => el === document.activeElement), "the focus back on the revoke button");
+  await start.click();
+  await question.waitFor();
+  check(sent.length === 0, "no revocation before it is confirmed");
+};
+/** The menu over the page on a narrow screen. */
+const menuOpen = async (page) => {
+  await admin("/identity/kyc/queues")(page);
+  await page.getByRole("button", { name: "باز کردن منو" }).click();
+  await page.getByRole("link", { name: "مدیریت مجوزها" }).waitFor();
+};
+/** The compact menu keeps every name readable and stays compact on the next page. */
+const menuCompact = async (page) => {
+  await admin("/")(page);
+  await page.getByRole("button", { name: "منوی فشرده" }).click();
+  await page.getByRole("navigation", { name: "بخش‌های پنل" }).getByRole("link", { name: "بررسی پرونده‌ها" }).click();
+  await page.waitForURL(/\/identity\/kyc\/queues$/);
+  await page.locator('[data-sidebar="collapsed"]').waitFor();
+  await page.getByRole("link", { name: "کاربر نمونه دو" }).waitFor();
+};
+/** A choice filters at once; a wrong case number is refused in words before anything is asked. */
+const queueFiltered = async (page) => {
+  await admin("/identity/kyc/queues")(page);
+  await page.getByRole("radio", { name: "نیاز به اصلاح" }).check();
+  await page.getByRole("link", { name: "کاربر نمونه دو" }).waitFor({ state: "detached" });
+  await page.getByRole("link", { name: "مدیرعامل نمونه" }).waitFor();
+  await page.getByLabel("شناسهٔ پرونده").fill("0301");
+  await page.getByRole("button", { name: "پیدا کردن" }).click();
+  await page.getByText("شناسهٔ کامل پرونده را وارد کنید").waitFor();
+};
+
 const COMPETITION = "/marketplace/competitions/00000000-0000-4000-8000-000000000504";
 const competitionTab = (name) => async (page) => {
   await admin(COMPETITION)(page);
   await page.getByRole("tab", { name }).click();
+};
+const invalidationForm = async (page) => {
+  await competitionTab(/^رتبه‌بندی/)(page);
+  await page.getByRole("button", { name: "ابطال", exact: true }).last().click();
+  await page.waitForFunction(() => document.activeElement?.id === "invalidate-title");
+};
+const openDocument = async (page) => {
+  await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")(page);
+  await page.locator("main summary").first().click();
+  await page.getByRole("button", { name: "رد سند" }).waitFor();
+};
+/** A new attribute opens by itself and takes the typed name into its line. */
+const templateEditor = async (page) => {
+  await admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")(page);
+  await page.getByRole("button", { name: "افزودن ویژگی" }).click();
+  const added = page.locator("details[open]").last();
+  await added.getByLabel("نام فارسی").fill("ویژگی تازهٔ نمونه");
+  check((await added.locator("summary").innerText()).includes("ویژگی تازهٔ نمونه"), "the line names the new attribute");
+  await added.scrollIntoViewIfNeeded();
+};
+const catalogTab = (name) => async (page) => {
+  await admin("/marketplace/catalog")(page);
+  await page.getByRole("tab", { name }).click();
+};
+const catalogEntry = async (page) => {
+  await catalogTab("واحدها")(page);
+  await page.locator("main summary").first().click();
+  await page.getByRole("button", { name: "ذخیرهٔ نام‌ها" }).waitFor();
 };
 const invoices = async (page) => {
   await competitionTab(/^صورت‌حساب‌ها/)(page);
@@ -647,6 +751,7 @@ async function mainForm(page, lang, route, reads = () => null) {
     if (server.failReads) return json(503, { code: "UNAVAILABLE" });
     if (server.denied) return json(403, { code: "FORBIDDEN" });
     const read = reads(pathname);
+    if (read === 404) return json(404, { code: "NOT_FOUND" });
     if (read) return json(200, read);
     if (pathname === "/api/v1/opportunities/catalog") return json(200, { categories: [], products: [], units: [], packaging: [], deliveryBases: [] });
     if (pathname.endsWith("/ranking")) return json(200, { opportunityId: OPPORTUNITY, version: "1", serverTime: new Date().toISOString(), entries: [] });
@@ -856,6 +961,13 @@ const identityNotKept = async (page) => {
   await page.waitForURL(/\/auth\/login\?expired=1/);
 };
 
+/** The two required setup steps, with a made-up key that belongs to no account. */
+const setupStep = (step) => async (page) => {
+  await page.context().addCookies([{ name: "hamsu_admin_session", value: `synthetic-setup_${step}`, url: BASE }]);
+  await page.goto(`${BASE}/setup/${step}`, { waitUntil: "networkidle" });
+  await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
+  await page.getByRole("button", { name: step === "totp" ? "کپی کلید متنی" : "ادامه", exact: true }).waitFor();
+};
 /** Someone who is not signed in opens a protected page: asked to sign in, never told that a session ended. */
 const signedOutVisit = (lang, route) => async (page) => {
   await page.route("**/api/v1/**", (r) => r.fulfill({ status: 401, json: { code: "UNAUTHORIZED" } }));
@@ -930,6 +1042,64 @@ const readOnlyMarket = (lang, route, empty = false, failed = "") => async (page)
   check(server.commands.length === 0, "no command");
 };
 
+/** M08 (SIMULATED answers). The unread number is the service's, not the count of the rows. */
+const inboxItem = (n, readAt) => ({ id: `00000000-0000-4000-8000-0000000009a${n}`, subject: `Synthetic notice ${n}`, body: "Synthetic body.", eventType: "synthetic", createdAt: at(-n), readAt });
+const inbox = (lang, state) => async (page) => {
+  const { server } = await mainForm(page, lang, "/account/notifications", (pathname) => {
+    if (!pathname.startsWith("/api/v1/notifications")) return null;
+    if (state === "off") return 404;
+    if (pathname.endsWith("/unread-count")) return { unread: state === "empty" ? 0 : 7 };
+    return { items: state === "empty" ? [] : [inboxItem(1, null), inboxItem(2, at(-1))], nextCursor: state === "empty" ? null : "synthetic" };
+  });
+  const shown = { list: "Synthetic notice 1", empty: lang === "fa" ? "هنوز اعلانی ندارید." : "You have no notifications yet.", off: lang === "fa" ? "اعلان‌ها هنوز در دسترس نیستند." : "Notifications are not available yet." }[state];
+  await page.getByText(shown).waitFor();
+  if (state === "list") check((await page.getByRole("tab").nth(1).innerText()).includes(lang === "fa" ? "۷" : "7"), "the unread number of the service");
+  if (state === "off") check((await page.locator("main").getByRole("button").count()) === 0 && (await page.getByRole("tab").count()) === 0, "no retry and no list while switched off");
+  check(server.commands.length === 0, "no command");
+};
+
+/** Answers that are late or fail, after the first page is shown (M08). */
+const inboxFaults = (fault) => async (page) => {
+  await inbox("fa", "list")(page);
+  const seen = { pages: 0 };
+  await page.route("**/api/v1/notifications**", async (r) => {
+    const url = new URL(r.request().url());
+    const json = (status, body) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (r.request().method() === "POST") return r.fulfill({ status: 204 });
+    if (url.pathname.endsWith("/unread-count")) return fault === "count" ? json(503, { code: "UNAVAILABLE" }) : json(200, { unread: 7 });
+    if (url.searchParams.get("cursor")) {
+      seen.pages += 1;
+      await new Promise((done) => setTimeout(done, 800));
+      return fault === "more" ? json(503, { code: "UNAVAILABLE" }) : json(200, { items: [inboxItem(3, at(-2))], nextCursor: null });
+    }
+    return json(200, { items: [inboxItem(1, null)], nextCursor: null });
+  });
+  const more = page.getByRole("button", { name: "اعلان‌های بیشتر" });
+  const third = page.getByText("Synthetic notice 3");
+  const settled = () => page.waitForTimeout(1600);
+  if (fault === "tab") {
+    await more.click();
+    await page.getByRole("tab").nth(1).click();
+    await settled();
+    check((await third.count()) === 0, "no page of the other filter");
+  }
+  if (fault === "twice") {
+    await more.dblclick();
+    await settled();
+    check(seen.pages === 1 && (await third.count()) === 1, `one read and one row, got ${seen.pages}`);
+  }
+  if (fault === "more") {
+    await more.click();
+    await page.getByText("اعلان‌های بیشتر دریافت نشد").waitFor();
+    check((await page.getByText("Synthetic notice 1").count()) === 1 && (await more.count()) === 1, "the list and the offer to stay");
+  }
+  if (fault === "count") {
+    await page.getByRole("button", { name: /Synthetic notice 1/ }).click();
+    await page.waitForFunction(() => !/۷/.test(document.querySelector('main [role="tablist"]')?.textContent ?? "۷"));
+    check((await page.getByText("تأیید نشد").count()) === 0, "a confirmed marking is not reported as unconfirmed");
+  }
+};
+
 const both = (name, make) => ["fa", "en"].map((lang) => [`${name}-${lang}`, make(lang)]);
 const SURFACES = {
   "main-public": () => [
@@ -946,6 +1116,9 @@ const SURFACES = {
       ["market-draft-edit", readOnlyMarket("fa", `/opportunities/${MINE[0].opportunityId}?edit=1`), DEEP_WIDTHS],
     ],
     [["signed-out-visit-security", signedOutVisit("fa", "/account/security"), DEEP_WIDTHS]],
+    both("notifications", (lang) => inbox(lang, "list")),
+    [["notifications-empty", inbox("fa", "empty"), DEEP_WIDTHS], ["notifications-off-fa", inbox("fa", "off"), DEEP_WIDTHS], ["notifications-off-en", inbox("en", "off"), DEEP_WIDTHS]],
+    ["tab", "twice", "more", "count"].map((fault) => [`notifications-fault-${fault}-fa`, inboxFaults(fault), DEEP_WIDTHS]),
   ),
   "main-forms": () => [
     ...both("register-individual-blank", (lang) => blankRegistration(lang, [0, 0], "reg-first-name")),
@@ -974,12 +1147,25 @@ const SURFACES = {
   ],
   "admin-review": () => [
     ["login", open("/login")],
-    ["dashboard", admin("/")], ["parties", admin("/identity/parties")], ["kyc-queues", admin("/identity/kyc/queues")],
+    ["dashboard", admin("/")], ["parties", admin("/identity/parties")],
+    ["parties-organizations", partyOrganizations],
+    ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],
+    ["organization-record", admin("/identity/parties/organizations/00000000-0000-4000-8000-000000000201")],
+    ["kyc-queues", admin("/identity/kyc/queues")],
     ["kyc-case", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
+    ["kyc-case-company", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000302")],
+    ["kyc-queues-filtered", queueFiltered], ["kyc-case-help", pageHelp("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
+    ["menu-open", menuOpen, new Set([320, 390, 768])], ["menu-compact", menuCompact, new Set([1024, 1440])],
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
     ["market-opportunities-filtered", filteredOpportunities],
     ["competition-ranking", competitionTab(/^رتبه‌بندی/)], ["competition-invoices", invoices],
+    ["competition-allocations", competitionTab(/^تخصیص‌ها/)], ["competition-invalidate", invalidationForm],
+    ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
+    ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
+    ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")],
+    ["catalog-category", admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")],
+    ["support-deactivate", admin("/support/deactivate-incomplete")],
     ["kyc-cancel-button", cancelButton],
     ["command-refused-market", refused(MARKET_FORM)], ["command-refused-kyc", refused(KYC_FORM)],
     ["command-review-market", resumed(MARKET_FORM, false), DEEP_WIDTHS], ["command-review-kyc", resumed(KYC_FORM, false), DEEP_WIDTHS],
@@ -987,7 +1173,8 @@ const SURFACES = {
     ["command-unknown-market", unknownOutcome(MARKET_FORM, (_s, _json, r) => r.abort()), DEEP_WIDTHS],
     ["command-unknown-kyc", unknownOutcome(KYC_FORM, (_s, json) => json(504, { code: "COMMAND_OUTCOME_UNKNOWN" })), DEEP_WIDTHS],
     ["command-unknown-elsewhere", unknownElsewhere, DEEP_WIDTHS], ["command-operator-refused", operatorRefused, DEEP_WIDTHS], ["command-not-sent", notSent, DEEP_WIDTHS],
-    ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts],
+    ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts], ["configuration-editor", configurationEditor],
+    ["configuration-versions", configurationVersion], ["configuration-audit", configurationTab("audit", "انتشار نسخه")], ["configuration-sync", configurationTab("sync", "همگام‌سازی")],
     ["configuration-publication-unknown", publicationUnknown, DEEP_WIDTHS],
     ["configuration-hours-refused", weeklyHours("refused")], ["configuration-hours-filled", weeklyHours("filled")],
     ["configuration-hours-sent", weeklyHours("sent"), DEEP_WIDTHS],
@@ -997,9 +1184,12 @@ const SURFACES = {
     ["idle-lost-right", idleLostRight, DEEP_WIDTHS], ["idle-without-text", idleWithoutText, DEEP_WIDTHS],
     ["signed-out-elsewhere", signedOutElsewhere, DEEP_WIDTHS],
     ["command-switched-account", switchedAccount, DEEP_WIDTHS], ["command-signed-out", signedOut, DEEP_WIDTHS], ["sign-out-unconfirmed", signOutUnconfirmed, DEEP_WIDTHS],
-    ["permissions", admin("/security/permissions")], ["smtp", admin("/communications/providers/smtp")],
+    ["permissions", admin("/security/permissions")], ["permissions-revoke", revokeQuestion], ["smtp", admin("/communications/providers/smtp")],
     ["email-delivery", admin("/communications/registration-email-delivery")],
-    ["finnotech", admin("/system/external-services/finnotech")], ["support-tickets", admin("/support/tickets")],
+    ["setup-password", setupStep("password")], ["setup-totp", setupStep("totp")],
+    ["finnotech", admin("/system/external-services/finnotech")],
+    ...["tokens", "services", "sms", "history"].map((tab) => [`finnotech-${tab}`, admin(`/system/external-services/finnotech?tab=${tab}`)]),
+    ["support-tickets", admin("/support/tickets")],
   ],
 };
 if (!SURFACES[SURFACE]) throw new Error(`unknown SURFACE ${SURFACE}`);
@@ -1061,13 +1251,26 @@ function measure() {
     const ratio = window.textContrast(el);
     if (ratio !== null && ratio < 4.5) lowContrast.push({ name: name(el), ratio: Number(ratio.toFixed(2)) });
   }
+  // A frame that clips hides the sideways scrolling, not the cut text: measure what leaves the window
+  // itself, except inside a part that scrolls or clips on its own.
+  let cut = 0;
+  for (const main of document.querySelectorAll("main")) {
+    for (const el of main.querySelectorAll("*")) {
+      if (!visible(el)) continue;
+      let inner = el.parentElement;
+      while (inner && inner !== main && getComputedStyle(inner).overflowX === "visible") inner = inner.parentElement;
+      if (inner !== main) continue;
+      const box = el.getBoundingClientRect();
+      cut = Math.max(cut, Math.round(-box.left), Math.round(box.right - root.clientWidth));
+    }
+  }
   const tiny = new Set();
   for (const el of document.querySelectorAll("body *")) {
     const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
     if (own && visible(el) && parseFloat(getComputedStyle(el).fontSize) < 12) tiny.add(`${getComputedStyle(el).fontSize} ${name(el)}`);
   }
   return {
-    overflow: Math.max(0, root.scrollWidth - root.clientWidth),
+    overflow: Math.max(cut, root.scrollWidth - root.clientWidth),
     smallTargets: small,
     lowContrast,
     textBelow12px: [...tiny],
@@ -1136,8 +1339,9 @@ function focusState() {
 /** Tabs through the page and back: the order, stops without a clear indicator (WCAG 2.4.7, 1.4.11) and covered stops (2.4.11). */
 async function focusStops(page) {
   const focusOrder = [];
-  const focusWithoutIndicator = [];
-  const focusContrastUnsure = [];
+  const focusBack = [];
+  const unclear = new Set();
+  const unsure = new Set();
   const focusCovered = [];
   for (const key of ["Tab", "Shift+Tab"]) {
     for (let i = 0; i < 40; i += 1) {
@@ -1145,15 +1349,15 @@ async function focusStops(page) {
       await painted(page);
       const stop = await page.evaluate(focusState);
       if (!stop) break;
-      if (key === "Tab") {
-        focusOrder.push(stop.name);
-        if (stop.shown && stop.contrast === null) focusContrastUnsure.push(stop.name);
-        if (!stop.shown || (stop.contrast !== null && stop.contrast < 3)) focusWithoutIndicator.push(stop.contrast === null ? stop.name : `${stop.name} (${stop.contrast})`);
-      }
+      if (key === "Tab") focusOrder.push(stop.name);
+      // Both ways: a dialog that opens with the focus on its last control has stops only on the way back.
+      if (stop.shown && stop.contrast === null) unsure.add(stop.name);
+      if (!stop.shown || (stop.contrast !== null && stop.contrast < 3)) unclear.add(stop.contrast === null ? stop.name : `${stop.name} (${stop.contrast})`);
+      if (key === "Shift+Tab") focusBack.push(stop.name);
       if (stop.seen === "none" || stop.seen === "part") focusCovered.push({ name: stop.name, key, seen: stop.seen, by: stop.by });
     }
   }
-  return { focusOrder, focusWithoutIndicator, focusContrastUnsure, focusCovered };
+  return { focusOrder, focusBack, focusWithoutIndicator: [...unclear], focusContrastUnsure: [...unsure], focusCovered };
 }
 
 /**

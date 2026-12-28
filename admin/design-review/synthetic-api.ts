@@ -140,6 +140,66 @@ const OPPORTUNITIES = MARKET_STATES.map((state, i) => ({
   isRemainder: i === 3,
 }));
 
+/** One opportunity as the reviewer reads it: the first waits for a decision, the last was cancelled by the platform. */
+const CANCELLED_ID = "00000000-0000-4000-8000-000000000509";
+function opportunityDetail(id: string) {
+  const cancelled = id === CANCELLED_ID;
+  const item = cancelled ? { ...OPPORTUNITIES[2], opportunityId: id, title: "فرصت لغوشدهٔ نمونه", state: "Cancelled" } : OPPORTUNITIES.find((o) => o.opportunityId === id);
+  if (!item) return null;
+  const pending = item.state === "Pending approval";
+  const attribute = (key: string, labelFa: string, value: unknown, rest: object = {}) => ({
+    key, labelFa, labelEn: key, dataType: "decimal", unitLabel: null, required: true, options: null, visibility: "public", value, ...rest,
+  });
+  const step = (from: string | null, to: string, hours: number, reason: string | null = null) => ({ from, to, actorType: "operator", at: at(hours), reason });
+  return {
+    ...item,
+    divisible: true, priceUnit: "ریال بر کیلوگرم", quantityUnit: "تن", quantityCap: "500", minimumQuantity: "50", quantityStep: "10",
+    basePrice: "185000000", priceStep: "500000", maxPriceStep: null, priceWeight: "0.8", quantityWeight: "0.2", minAllocationQuantity: "50", minTotalAllocation: "100",
+    maxWinnerCount: 3, fullCompletionRequired: false, withdrawalDeadline: at(12), ruleVersion: "synthetic-rules-1", parametersLockedAt: pending ? null : at(-24),
+    publishedAt: pending ? null : at(-24), parentOpportunityId: null, boundConfigVersionId: "00000000-0000-4000-8000-000000000701",
+    specification: {
+      templateVersionNo: 1,
+      category: { labelFa: "روغن پایهٔ نمونه", labelEn: "Sample base oil", path: [] },
+      product: { nameFa: "روغن پایهٔ سبک", nameEn: "Light base oil", grade: "SYN-150", standardReference: "SYN-STD 100" },
+      packaging: { labelFa: "بشکه", labelEn: "Drum" },
+      deliveryBasis: { labelFa: "تحویل در محل فروشنده", labelEn: "Ex works", scope: "domestic" },
+      attributes: [
+        attribute("viscosity", "گرانروی", { min: "28", max: "32" }, { unitLabel: "cSt", dataType: "numeric_range" }),
+        attribute("sulphur", "گوگرد", "0.03", { unitLabel: "% wt" }),
+        attribute("producer_note", "یادداشت تولیدکننده", "نمونهٔ ساختگی", { dataType: "short_text", visibility: "organizer_and_admin" }),
+      ],
+      participantRequirements: [attribute("storage", "داشتن مخزن نگهداری", undefined, { dataType: "boolean" })],
+      documentRequirements: [],
+    },
+    standardReference: "SYN-STD 100", producer: "تولیدکنندهٔ ساختگی", deliveryScope: "domestic", deliveryCountry: "ایران", deliveryProvince: "استان نمونه", deliveryCity: "شهر نمونه",
+    deliveryLocation: "نشانی ساختگی، انبار شمارهٔ ۲", deliveryStart: "2027-01-20", deliveryEnd: "2027-02-10", partialDeliveryAllowed: true,
+    inspectionRequirements: "بازرسی در مبدأ", qualityCertificates: null, goodsPaymentTerms: "نقدی، پس از بازرسی",
+    history: [
+      step(null, "Draft", -72), step("Draft", "Pending approval", -48),
+      ...(pending ? [] : [step("Pending approval", "Published", -24)]),
+      ...(cancelled ? [step("Published", "Published", -2, "activation_refused:end_time_passed"), step("Published", "Cancelled", -1)] : []),
+    ],
+    approvals: pending ? [] : [{ approver: "approver.synthetic", decision: "approved", reason: null, decidedAt: at(-24) }],
+    cancellation: cancelled
+      ? { by: "reviewer.synthetic", reason: "رقابت در زمان خود آغاز نشد.", at: at(-1), cause: "platform_failure", quotaRestoration: "restored", platformFailureRecorded: true }
+      : null,
+  };
+}
+
+function opportunityDocuments(opportunityId: string) {
+  if (opportunityId !== OPPORTUNITIES[0].opportunityId) return [];
+  const file = (n: number, title: string | null, scanStatus: string, reviewStatus: string, rest: object = {}) => ({
+    documentId: `00000000-0000-4000-8000-00000000065${n}`, kind: "opportunity", requirementKey: null, title, contentType: "application/pdf", sizeBytes: 240_000 * n,
+    filename: `synthetic-${n}.pdf`, scanStatus, reviewStatus, reviewReason: null, inherited: false, uploadedAt: at(-50), ownerPartyId: "00000000-0000-4000-8000-000000000601", ...rest,
+  });
+  return [
+    file(1, "برگهٔ آنالیز نمونه", "clean", "pending", { requirementKey: "analysis" }),
+    file(2, "تصویر بسته‌بندی", "clean", "approved"),
+    file(3, null, "pending", "pending"),
+    file(4, "مدرک شرکت‌کنندهٔ نمونه", "clean", "pending", { kind: "offer" }),
+  ];
+}
+
 /** One open competition with every stored invoice status, including the historical partial one. */
 function competitionDetail(item: (typeof OPPORTUNITIES)[number]) {
   const id = (group: number, i: number) => `00000000-0000-4000-8000-00000000${group}${i + 1}`;
@@ -153,7 +213,10 @@ function competitionDetail(item: (typeof OPPORTUNITIES)[number]) {
       rank: i + 1, alias: `P-${i + 1}`, participantPartyId: id(7001, i), offerId: id(7002, i), score: String(0.98 - i / 10),
       unitPrice: String(190_000_000 - i * 1_000_000), quantity: "100", submissionTime: at(-i - 1), registrationNumber: `SYN-${i + 1}`, automatic: i === 2,
     })),
-    allocations: [],
+    allocations: ["provisional", "finalized", "released"].map((status, i) => ({
+      allocationId: id(7004, i), alias: `P-${i + 1}`, participantPartyId: id(7001, i), quantity: "100", unitPrice: String(190_000_000 - i * 1_000_000), rank: i + 1, status,
+      reserveInvitation: i === 1, reservationExpiresAt: i === 0 ? at(24) : null, releaseReason: i === 2 ? "signature_deadline_expired" : null,
+    })),
     invoices: ["issued", "debt_posted", "partially_paid", "settled", "voided"].map((status, i) => ({
       invoiceId: id(7003, i), allocationId: id(7004, i), liableSide: i % 2 ? "winning_participant" : "organizer", feeAmount: String(12_500_000 * (i + 1)), status, issuedAt: at(-i * 24),
     })),
@@ -174,19 +237,116 @@ function configuration() {
   });
   return {
     settings: [setting("publishing.daily_limit", "publishing", "سقف انتشار روزانه برای هر برگزارکننده", "count", 5), setting("policy.min_duration_minutes", "publishing", "حداقل مدت رقابت", "minutes", 240),
-      { ...setting("competition.operating_hours_weekly", "publishing", "ساعات کاری هفتگی رقابت", null, week), type: "weekly_hours", requires: ["policy.min_duration_minutes"] }],
-    current: { configVersionId: "00000000-0000-4000-8000-000000000911", versionNo: 1, publishedAt: at(-200), publishedBy: "reviewer.synthetic", entries: [{ settingKey: "publishing.daily_limit", value: 5 }, { settingKey: "publishing.platform_timezone", value: "Asia/Tehran" }] },
-    consumers: [{ consumer: "opportunity-service", appliedVersionNo: 1, reportedAt: at(-1) }],
+      setting("competition.synthetic_window", "competition", "بازهٔ نمونهٔ رقابت", "seconds", 60),
+      { ...setting("competition.operating_hours_weekly", "competition", "ساعات کاری هفتگی رقابت", null, week), type: "weekly_hours", requires: ["policy.min_duration_minutes"] },
+      { ...setting("fees.synthetic_rate", "fees", "نرخ نمونه که هنوز تصمیمی ندارد", "percent", 1), type: "decimal", status: "open", decisions: [], documented: undefined },
+    ],
+    current: { configVersionId: "00000000-0000-4000-8000-000000000912", versionNo: 2, publishedAt: at(-200), publishedBy: "reviewer.synthetic", entries: [{ settingKey: "publishing.daily_limit", value: 5 }, { settingKey: "publishing.platform_timezone", value: "Asia/Tehran" }] },
+    consumers: [{ consumer: "opportunity-service", appliedVersionNo: 2, reportedAt: at(-1) }],
     drafts: [draft(1, "publishing.daily_limit", 7, true), draft(2, "policy.min_duration_minutes", 240, false)],
     actors: { "author.synthetic": "نویسندهٔ نمونه", "approver.synthetic": "تأییدکنندهٔ نمونه", "reviewer.synthetic": "بازبین نمونه" },
     me: { id: "reviewer.synthetic", permissions: ["config:view", "config:manage", "config:approve", "config:publish"] },
   };
 }
 
+const CATEGORY = "00000000-0000-4000-8000-000000000601";
+
+/** An invented catalog: two categories, their products, and one published and one draft template. */
+function catalog() {
+  const category = (n: number, labelFa: string, labelEn: string, code: string, rest: object) => ({
+    categoryId: `00000000-0000-4000-8000-00000000060${n}`, parentCategoryId: null, code, labelFa, labelEn, descriptionFa: null, descriptionEn: null, displayOrder: n * 10,
+    active: true, rowVersion: "1", publishedTemplateVersion: null, draftTemplateVersion: null, ...rest,
+  });
+  const product = (n: number, nameFa: string, nameEn: string, grade: string | null, active: boolean) => ({
+    productId: `00000000-0000-4000-8000-00000000061${n}`, categoryId: CATEGORY, nameFa, nameEn, grade, descriptionFa: null, descriptionEn: null,
+    standardReference: grade ? "SYN-STD 100" : null, active, rowVersion: "1",
+  });
+  const entry = (code: string, labelFa: string, labelEn: string, extra: object, active = true) => ({ code, labelFa, labelEn, active, rowVersion: "1", ...extra });
+  return {
+    categories: [
+      category(1, "روغن پایهٔ نمونه", "Sample base oil", "sample_base_oil", { publishedTemplateVersion: 1, draftTemplateVersion: 2 }),
+      category(2, "قیر نمونه با نامی بلند که باید در عرض موبایل درست شکسته شود", "Sample bitumen", "sample_bitumen", { parentCategoryId: CATEGORY, active: false }),
+    ],
+    products: [product(1, "روغن پایهٔ سبک", "Light base oil", "SYN-150", true), product(2, "روغن پایهٔ سنگین", "Heavy base oil", "SYN-500", true), product(3, "روغن پایهٔ متفرقه", "Other base oil", null, false)],
+    units: [entry("tonne", "تن", "Tonne", { kind: "quantity" }), entry("litre", "لیتر", "Litre", { kind: "quantity" }, false), entry("irr_kg", "ریال بر کیلوگرم", "IRR per kg", { kind: "price" })],
+    packaging: [entry("drum", "بشکه", "Drum", {}), entry("bulk", "فله", "Bulk", {})],
+    deliveryBases: [entry("exw", "تحویل در محل فروشنده", "Ex works", { scope: "domestic" }), entry("fob", "تحویل روی عرشه", "Free on board", { scope: "international" })],
+  };
+}
+
+function categoryDetail(categoryId: string) {
+  const all = catalog();
+  const found = all.categories.find((c) => c.categoryId === categoryId);
+  if (!found) return null;
+  const attribute = (key: string, labelFa: string, labelEn: string, dataType: string, rest: object) => ({
+    key, dataType, labelFa, labelEn, helpFa: null, helpEn: null, unitLabel: null, required: true, minValue: null, maxValue: null, maxLength: null, options: null, displayOrder: 0,
+    applicability: "organizer_specification", visibility: "public", ...rest,
+  });
+  const template = (versionNo: number, status: string) => ({
+    templateVersionId: `00000000-0000-4000-8000-00000000062${versionNo}`, categoryId, versionNo, status, quantityUnits: ["tonne"], priceUnits: ["irr_kg"], packagingCodes: [], rowVersion: "1",
+    createdBy: "author.synthetic", createdAt: at(-90), publishedBy: status === "draft" ? null : "approver.synthetic", publishedAt: status === "draft" ? null : at(-72),
+    attributes: [
+      attribute("viscosity", "گرانروی", "Viscosity", "decimal", { unitLabel: "cSt", minValue: "28", maxValue: "32" }),
+      attribute("producer_note", "یادداشت تولیدکننده", "Producer note", "short_text", { required: false, visibility: "organizer_and_admin" }),
+    ],
+    documentRequirements: [{ key: "analysis", labelFa: "برگهٔ آنالیز", labelEn: "Analysis sheet", helpFa: null, helpEn: null, party: "organizer", required: true, displayOrder: 0 }],
+  });
+  const owns = categoryId === CATEGORY;
+  return { category: found, products: all.products.filter((p) => p.categoryId === categoryId), templates: owns ? [template(2, "draft"), template(1, "published")] : [] };
+}
+
+/** Two published versions, the second with the evidence behind its one change, and the audit entries around it. */
+const CONFIG_ACTORS = { "author.synthetic": "نویسندهٔ نمونه", "approver.synthetic": "تأییدکنندهٔ نمونه", "reviewer.synthetic": "بازبین نمونه" };
+const configVersion = (versionNo: number, value: number, previous: number | null) => ({
+  configVersionId: `00000000-0000-4000-8000-00000000091${versionNo}`, versionNo, publishedAt: at(-400 + versionNo * 100), publishedBy: "reviewer.synthetic", isCurrent: versionNo === 2,
+  changedKeys: [{ settingKey: "publishing.daily_limit", previous, value }],
+});
+const CONFIG_VERSIONS = [configVersion(2, 5, 3), configVersion(1, 3, null)];
+const configVersionDetail = (head: (typeof CONFIG_VERSIONS)[number]) => {
+  const event = (action: string, actorId: string, hours: number, rest: object = {}) => ({ action, actorId, at: at(hours), revision: 1, ...rest });
+  return {
+    ...head,
+    entries: head.changedKeys.map(({ settingKey, value }) => ({ settingKey, value })),
+    approvalEvidence: [{
+      settingKey: "publishing.daily_limit", draftId: "00000000-0000-4000-8000-000000000909", authorId: "author.synthetic", approverId: "approver.synthetic",
+      contributorIds: ["author.synthetic"], draftRevision: 1, approvedAt: at(-202), publisherId: "reviewer.synthetic",
+      history: [
+        event("create", "author.synthetic", -210, { previous: head.changedKeys[0].previous, value: head.changedKeys[0].value }),
+        event("submit", "author.synthetic", -209), event("approve", "approver.synthetic", -202), event("publish", "reviewer.synthetic", -200),
+      ],
+    }],
+  };
+};
+const CONFIG_AUDIT = [
+  { at: at(-200), actorId: "reviewer.synthetic", action: "publish", status: "success", target: null, detail: { versionNo: 2, changes: [{ settingKey: "publishing.daily_limit", value: 5 }] } },
+  { at: at(-201), actorId: "author.synthetic", action: "publish.denied", status: "denied", target: null, detail: { reason: "PERMISSION_DENIED" } },
+];
+
 const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) => [number, unknown]]> = [
   ["GET", /^health$/, () => [200, { ok: true }]],
   ["GET", /^config\/overview$/, () => [200, configuration()]],
-  ["GET", /^auth\/me$/, () => [200, { username: "reviewer.synthetic", state: "active", setupComplete: true, permissions: PERMISSIONS, isSuperAdmin: true }]],
+  ["GET", /^config\/versions$/, () => [200, { items: CONFIG_VERSIONS, actors: CONFIG_ACTORS }]],
+  [
+    "GET",
+    /^config\/versions\/(\d+)$/,
+    (m) => {
+      const head = CONFIG_VERSIONS.find((v) => String(v.versionNo) === m[1]);
+      return head ? [200, { version: configVersionDetail(head), actors: CONFIG_ACTORS }] : [404, { code: "NOT_FOUND" }];
+    },
+  ],
+  ["GET", /^config\/audit$/, () => [200, { entries: CONFIG_AUDIT, actors: CONFIG_ACTORS }]],
+  [
+    "GET",
+    /^auth\/me$/,
+    (_m, req) => {
+      // The two setup pages open only for an account that still has that step to do.
+      const step = /^synthetic-(setup_password|setup_totp)$/.exec(req.cookies.hamsu_admin_session ?? "")?.[1];
+      return step
+        ? [200, { username: "reviewer.synthetic", state: step, setupComplete: false, permissions: [] }]
+        : [200, { username: "reviewer.synthetic", state: "active", setupComplete: true, permissions: PERMISSIONS, isSuperAdmin: true }];
+    },
+  ],
+  ["POST", /^auth\/setup\/totp\/start$/, () => [200, { secret: "SAMPLE KEY FOR REVIEW ONLY", otpauthUrl: "otpauth://totp/Sample:review?secret=SAMPLEONLY&issuer=Sample" }]],
   ["POST", /^auth\/logout$/, () => [200, { ok: true }]],
   ["GET", /^identity\/parties\/users$/, () => [200, { items: USERS, total: USERS.length }]],
   ["GET", /^identity\/parties\/organizations$/, () => [200, { items: ORGS, total: ORGS.length }]],
@@ -220,7 +380,7 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       const o = ORGS.find((x) => x.organizationId === m[1]) ?? ORGS[0];
       return [200, {
         ...o,
-        registeringOperator: { userAccountId: USERS[2].userAccountId, emailMasked: "o***3@example.test", accountCategory: "legal_entity_operator" },
+        registeringOperator: { recorded: true, userAccountId: USERS[2].userAccountId, emailMasked: "o***3@example.test", accountCategory: "legal_entity_operator" },
         // Same shape as parties-directory.ts getOrganizationDetail.
         memberships: [{ membershipId: "00000000-0000-4000-8000-000000000501", userAccountId: USERS[2].userAccountId, status: "active" }],
         ceoRelationships: [{ organizationCeoLinkId: "00000000-0000-4000-8000-000000000601", ceoUserAccountId: null, relationshipStatus: "pending" }],
@@ -239,14 +399,31 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     /^identity\/kyc\/queues$/,
     (_m, req) => {
       const kind = typeof req.query.kind === "string" ? req.query.kind : "";
-      const items = kind ? QUEUE.filter((q) => q.caseKind === kind) : QUEUE;
+      const status = typeof req.query.status === "string" ? req.query.status : "";
+      // The real list starts with the case that was changed longest ago.
+      const items = QUEUE.filter((q) => (!kind || q.caseKind === kind) && (!status || q.status === status)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
       const counts = Object.fromEntries(["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"].map((k) => [k, QUEUE.filter((q) => q.caseKind === k).length]));
-      return [200, { items, total: items.length, counts: { ...counts, all: QUEUE.length } }];
+      return [200, { items, total: items.length, counts }];
     },
   ],
   ["GET", /^identity\/kyc\/cases\/([^/]+)$/, (m) => [200, caseDetail(m[1])]],
   ["POST", /^identity\/kyc\/cases\/([^/]+)\/[a-z-]+$/, (m) => [200, caseDetail(m[1])]],
   ["GET", /^system\/finnotech$/, () => [200, finnotech()]],
+  [
+    "GET",
+    /^system\/finnotech\/history$/,
+    () => [200, {
+      versions: [2, 1].map((version) => ({
+        version, createdAt: at(-60 * (3 - version)), operation: version === 1 ? "create" : "update", actorId: "00000000-0000-4000-8000-0000000abc12", restoredFrom: null,
+        authMode: "client_credentials", environment: "sandbox", changedFields: version === 1 ? ["environment", "clientId", "clientSecret"] : ["services"], servicesEnabled: 2, available: true, current: version === 2,
+      })),
+      audit: [
+        { at: at(-60), actorId: "00000000-0000-4000-8000-0000000abc12", action: "admin.finnotech.update", status: "success", reason: null },
+        { at: at(-61), actorId: "00000000-0000-4000-8000-0000000abc12", action: "admin.finnotech.credential", status: "failure", reason: "FINNOTECH_TOKEN_REJECTED" },
+      ],
+      auditMessage: null,
+    }],
+  ],
   ["PUT", /^system\/finnotech$/, () => [200, finnotech()]],
   ["POST", /^system\/finnotech\/check$/, () => [200, { credentialCheck: "succeeded", scopeEntitled: true, proves: "credentials", message: "اعتبارنامه نمونه پذیرفته شد (مصنوعی)." }]],
   ["POST", /^system\/finnotech\/token$/, () => [200, { present: true, source: "rotated", expiresAt: at(20), expired: false, scopes: ["facility:shahkar:get"], message: "توکن نمونه معتبر است (مصنوعی)." }]],
@@ -297,7 +474,22 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     }],
   ],
   // Marketplace pages: this reviewer may look, and may open the cancel and invalidation forms.
-  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true }, "competition.view": { keyApproved: true, granted: true }, "offer.invalidate": { keyApproved: true, granted: true } } }]],
+  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true }, "opportunity.approve": { keyApproved: true, granted: true }, "opportunity.reject": { keyApproved: true, granted: true }, "document.review": { keyApproved: true, granted: true }, "competition.view": { keyApproved: true, granted: true }, "offer.invalidate": { keyApproved: true, granted: true }, "catalog.read": { keyApproved: true, granted: true }, "catalog.manage": { keyApproved: true, granted: true } } }]],
+  ["GET", /^marketplace\/documents$/, (_m, req) => [200, { items: opportunityDocuments(String(req.query.opportunityId ?? "")) }]],
+  ["GET", /^marketplace\/catalog$/, () => [200, catalog()]],
+  [
+    "GET",
+    /^marketplace\/catalog\/audit$/,
+    () => [200, { items: [{ auditId: "00000000-0000-4000-8000-000000000631", entityType: "category", entityId: CATEGORY, action: "created", operatorId: "author.synthetic", before: null, after: { code: "sample_base_oil" }, at: at(-96) }] }],
+  ],
+  [
+    "GET",
+    /^marketplace\/catalog\/categories\/([0-9a-f-]+)$/,
+    (m) => {
+      const found = categoryDetail(m[1]);
+      return found ? [200, found] : [404, { code: "NOT_FOUND" }];
+    },
+  ],
   [
     "GET",
     /^marketplace\/opportunities$/,
@@ -307,8 +499,8 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     "GET",
     /^marketplace\/opportunities\/([0-9a-f-]+)$/,
     (m) => {
-      const item = OPPORTUNITIES.find((o) => o.opportunityId === m[1]);
-      return item ? [200, { ...item, specification: null, partialDeliveryAllowed: null, history: [], approvals: [], cancellation: null }] : [404, { code: "NOT_FOUND" }];
+      const found = opportunityDetail(m[1]);
+      return found ? [200, found] : [404, { code: "NOT_FOUND" }];
     },
   ],
   [

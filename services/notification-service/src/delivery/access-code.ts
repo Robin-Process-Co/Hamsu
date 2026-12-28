@@ -1,19 +1,21 @@
 /**
  * Sends the mobile access code that identity-service generated and will check itself. The text is
- * fixed here; the code is passed to the provider and is never stored, logged or published.
+ * the published template `registration.access_code` (D-287); the code is passed to the provider and is
+ * never stored, logged or published.
  * It needs its own switch, the Magfa switch, the credentials and the sender line, but not the Panel
  * enable of operational SMS, so it releases no queued message. One message key sends once.
  */
-import { query } from "../infra/db";
+import { getPool, query } from "../infra/db";
 import { badRequest, conflict } from "../infra/errors";
 import { magfaSms, storedSender, type MagfaAdapter } from "./magfa";
 import type { ChannelProvider } from "./providers";
+import { renderTemplate } from "./templates";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MOBILE = /^09\d{9}$/;
 const CODE = /^\d{4,8}$/;
 
-/** Persian text awaiting the owner's approval; the switch stays off until then. */
+/** The approved text (D-287), used if no published version can be found. */
 export const accessCodeText = (code: string) => `همسو\nکد تأیید شماره موبایل: ${code}\nاین کد را به کسی ندهید.`;
 
 export type AccessCodeAnswer = {
@@ -71,13 +73,16 @@ export async function sendAccessCode(
   if (provider.hasCredentials?.() === false || !(await storedSender())) {
     return { outcome: "unavailable", errorCode: "SMS_PROVIDER_NOT_CONFIGURED" };
   }
+  // Read before the key is claimed: a failing read records nothing, and the key can be used again.
+  const template = await renderTemplate(getPool(), "registration.access_code", "sms", { code });
+  const text = template?.body ?? accessCodeText(code);
   const claimed = await query(
     "INSERT INTO sms_access_code_send (message_key, recipient_masked) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING message_key",
     [key, masked],
   );
   if (claimed.length === 0) return repeat(await stored());
 
-  const result = await provider.send({ to: `+98${recipient.slice(1)}`, subject: null, text: accessCodeText(code), messageKey: key });
+  const result = await provider.send({ to: `+98${recipient.slice(1)}`, subject: null, text, messageKey: key });
   const row = {
     outcome: result.outcome,
     errorCode: "errorCode" in result ? result.errorCode : null,

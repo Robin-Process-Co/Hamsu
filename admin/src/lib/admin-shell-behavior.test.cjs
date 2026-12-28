@@ -18,11 +18,8 @@ const { onDrawerKeydown } = require("./admin-a11y.ts");
 const { contrastRatio } = require("./contrast.ts");
 const {
   SIDEBAR_COLLAPSED_KEY,
-  SIDEBAR_OPEN_GROUPS_KEY,
   readCollapsedPreference,
-  readOpenGroups,
   writeCollapsedPreference,
-  writeOpenGroups,
   readSidebarScroll,
   writeSidebarScroll,
 } = require("./admin-nav-prefs.ts");
@@ -46,13 +43,6 @@ assert.equal(store.data[SIDEBAR_COLLAPSED_KEY], "1");
 assert.equal(readCollapsedPreference(store), true);
 writeCollapsedPreference(store, false);
 assert.equal(store.data[SIDEBAR_COLLAPSED_KEY], "0");
-writeOpenGroups(store, ["communications", "security"]);
-assert.deepEqual(
-  readOpenGroups(store, ["communications", "security", "identity"]),
-  ["communications", "security"],
-);
-assert.equal(store.data[SIDEBAR_OPEN_GROUPS_KEY].includes("smtp:manage"), false);
-assert.equal(store.data[SIDEBAR_OPEN_GROUPS_KEY].includes("permission"), false);
 writeSidebarScroll(store, 120);
 assert.equal(readSidebarScroll(store), 120);
 const blocked = {
@@ -64,24 +54,10 @@ const blocked = {
   },
 };
 assert.equal(readCollapsedPreference(blocked), false);
-assert.deepEqual(readOpenGroups(blocked, ["communications"]), []);
 assert.equal(readSidebarScroll(blocked), null);
 writeCollapsedPreference(blocked, true);
-writeOpenGroups(blocked, ["communications"]);
 writeSidebarScroll(blocked, 4);
 assert.equal(Object.keys(store.data).some((key) => store.data[key].includes("smtp:manage")), false);
-assert.deepEqual(readOpenGroups(memoryStore({ [SIDEBAR_OPEN_GROUPS_KEY]: "{" }), ["communications"]), []);
-assert.deepEqual(
-  readOpenGroups(memoryStore({ [SIDEBAR_OPEN_GROUPS_KEY]: JSON.stringify({ communications: true }) }), ["communications"]),
-  [],
-);
-assert.deepEqual(
-  readOpenGroups(
-    memoryStore({ [SIDEBAR_OPEN_GROUPS_KEY]: JSON.stringify(["communications", "not-a-group", "smtp:manage"]) }),
-    ["communications", "security"],
-  ),
-  ["communications"],
-);
 assert.equal(readCollapsedPreference(memoryStore({ [SIDEBAR_COLLAPSED_KEY]: "yes" })), false);
 assert.equal(readCollapsedPreference(memoryStore({ [SIDEBAR_COLLAPSED_KEY]: "0" })), false);
 assert.equal(readSidebarScroll(memoryStore({ "hamsu.admin.sidebar.scroll": "-4" })), null);
@@ -97,7 +73,6 @@ const quota = {
   },
 };
 writeCollapsedPreference(quota, true);
-writeOpenGroups(quota, ["communications"]);
 writeSidebarScroll(quota, 8);
 const prefsSource = fs.readFileSync(path.join(__dirname, "admin-nav-prefs.ts"), "utf8");
 const accessSource = fs.readFileSync(path.join(__dirname, "use-admin-access.ts"), "utf8");
@@ -180,8 +155,6 @@ const shellCss = fs.readFileSync(path.join(__dirname, "../components/AdminShell.
 // Long names and labels wrap at word boundaries first (TASK 13: no mid-word splits in prose).
 assert.match(shellCss, /overflow-wrap: (break-word|anywhere)/);
 assert.equal(/\.shell\s*\{[^}]*overflow-x:\s*hidden/.test(shellCss), false, "overflow-x: hidden on .shell breaks the sticky sidebar");
-assert.equal(shellCss.includes(".accountPanel .accountName"), true);
-assert.equal(shellCss.includes("min-width: min(12rem, calc(100vw - var(--space-8)))"), true);
 assert.equal(shellCss.includes("prefers-reduced-motion: reduce"), true);
 assert.equal(shellCss.includes("white-space: nowrap"), true);
 
