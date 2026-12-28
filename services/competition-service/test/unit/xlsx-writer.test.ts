@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { inflateRawSync } from "zlib";
-import { safeCellText, writeXlsx, XLSX_MAX_ROWS, type XlsxSheet } from "../../src/infra/xlsx-writer";
+import { safeCellText, writeXlsx, XLSX_MAX_CELL_CHARS, XLSX_MAX_ROWS, type XlsxSheet } from "../../src/infra/xlsx-writer";
 import { test } from "../harness";
 
 /** An independent reader of the zip container: central directory, then each entry inflated and its CRC checked. */
@@ -67,6 +67,9 @@ test("xlsx writer: a text that could be read as a formula is stored as neutraliz
   for (const value of ["=1+1", "+cmd|' /C calc'!A0", "-2+3", "@SUM(A1)", "\t=1", "\r=1", "=HYPERLINK(\"http://x\",\"y\")"]) {
     assert.equal(safeCellText(value), `'${value}`, JSON.stringify(value));
   }
+  // A forbidden character in front cannot hide the start: it is dropped first, then the text is checked.
+  assert.deepEqual([safeCellText("\u0000=1+1"), safeCellText("\u0008\u0001@SUM(A1)"), safeCellText("\uD800-2+3")], ["'=1+1", "'@SUM(A1)", "'-2+3"]);
+  assert.deepEqual(cells(unzip(writeXlsx(sheet([["\u0000=A1", "\u0000=2*3", null]]))).get("xl/worksheets/sheet1.xml")!).slice(3), [["A2", "s", "'=A1"], ["B2", "s", "'=2*3"]]);
   // What is not a formula stays as typed, a negative decimal included.
   for (const value of ["-5.00", "-12", "plain", " =not at the start", "a=b"]) assert.equal(safeCellText(value), value, value);
 
@@ -102,6 +105,19 @@ test("xlsx writer: characters XML forbids are dropped, sheet names are made acce
   const name = /<sheet name="([^"]*)"/.exec(parts.get("xl/workbook.xml")!)![1];
   assert.deepEqual([name.length <= 31, /[[\]:*?/\\]/.test(name)], [true, false]);
   assert.match(unzip(writeXlsx({ name: " ", columns: [{ header: "h", type: "text" }], rows: [] })).get("xl/workbook.xml")!, /<sheet name="Sheet1"/);
+
+  // A name may not begin or end with an apostrophe, also when the cut to 31 characters would leave one at the end.
+  for (const raw of ["'quoted'", "  'x", `${"a".repeat(30)}'tail`, "'''"]) {
+    const made = /<sheet name="([^"]*)"/.exec(unzip(writeXlsx({ name: raw, columns: [{ header: "h", type: "text" }], rows: [] })).get("xl/workbook.xml")!)![1];
+    assert.deepEqual([made.length > 0 && made.length <= 31, made.startsWith("'"), made.endsWith("'")], [true, false, false], raw);
+  }
+  // A literal _x0041_ would be read back as "A": its underscore is escaped, other underscores are not.
+  const literal = unzip(writeXlsx(sheet([["_x0041_ and a_b and _x00zz_", "1", null]]))).get("xl/worksheets/sheet1.xml")!;
+  assert.match(literal, /<t xml:space="preserve">_x005F_x0041_ and a_b and _x00zz_<\/t>/);
+  // A cell longer than a spreadsheet program keeps is refused; the longest allowed one is written.
+  assert.throws(() => writeXlsx(sheet([["x".repeat(XLSX_MAX_CELL_CHARS + 1), "1", null]])), /Cell A2 holds more than 32767 characters/);
+  assert.throws(() => writeXlsx(sheet([["a", "1", `=${"x".repeat(XLSX_MAX_CELL_CHARS)}`]])), /Cell C2 holds more than/);
+  assert.equal(cells(unzip(writeXlsx(sheet([["x".repeat(XLSX_MAX_CELL_CHARS), "1", null]]))).get("xl/worksheets/sheet1.xml")!)[3][2].length, XLSX_MAX_CELL_CHARS);
 
   assert.throws(() => writeXlsx({ name: "s", columns: [], rows: [] }), /between 1 and 200 columns/);
   assert.throws(() => writeXlsx(sheet([["only one cell"]])), /Row 1 has 1 cells/);

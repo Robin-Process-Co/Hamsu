@@ -34,13 +34,25 @@ const FORMULA_START = /^[=+\-@\t\r]/;
 // Characters XML 1.0 does not allow, lone surrogates included; they are dropped, never escaped.
 const XML_ILLEGAL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
-const xml = (text: string) =>
-  text.replace(XML_ILLEGAL, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** The most characters a spreadsheet program keeps in one cell; a longer text makes it offer a repair. */
+export const XLSX_MAX_CELL_CHARS = 32_767;
 
-/** The text as it is stored in a text cell: neutralized when a spreadsheet program could read it as a formula. */
+const clean = (text: string) => text.replace(XML_ILLEGAL, "");
+const xml = (text: string) =>
+  clean(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * The text as it is stored in a text cell: neutralized when a spreadsheet program could read it
+ * as a formula. Forbidden characters are dropped first, so one of them in front of `=` cannot
+ * hide the start of the text from this check.
+ */
 export function safeCellText(value: string): string {
-  return FORMULA_START.test(value) && !PLAIN_DECIMAL.test(value) ? `'${value}` : value;
+  const text = clean(value);
+  return FORMULA_START.test(text) && !PLAIN_DECIMAL.test(text) ? `'${text}` : text;
 }
+
+// A literal `_x0041_` is read back as "A" by a spreadsheet program; escaping its underscore keeps it as typed.
+const keepEscapes = (text: string) => text.replace(/_(?=x[0-9A-Fa-f]{4}_)/g, "_x005F_");
 
 const exactNumber = (value: string) => PLAIN_DECIMAL.test(value) && value.replace(/^-|\.|^-?0+(?=\d)/g, "").replace(/^0+/, "").length <= 15;
 
@@ -53,12 +65,15 @@ function columnName(index: number): string {
 function cell(ref: string, value: string | null, type: XlsxColumn["type"]): string {
   if (value === null || value === "") return "";
   if (type === "number" && exactNumber(value)) return `<c r="${ref}"><v>${value}</v></c>`;
-  return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xml(safeCellText(value))}</t></is></c>`;
+  const text = safeCellText(value);
+  if (text.length > XLSX_MAX_CELL_CHARS) throw new Error(`Cell ${ref} holds more than ${XLSX_MAX_CELL_CHARS} characters`);
+  return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xml(keepEscapes(text))}</t></is></c>`;
 }
 
 /** A sheet name a spreadsheet program accepts: at most 31 characters, none of `[]:*?/\`, not blank. */
 function sheetName(name: string): string {
-  const cleaned = name.replace(XML_ILLEGAL, "").replace(/[[\]:*?/\\]/g, " ").replace(/^'+|'+$/g, "").trim().slice(0, 31);
+  // An apostrophe may not open or close the name, also after the cut to 31 characters.
+  const cleaned = name.replace(XML_ILLEGAL, "").replace(/[[\]:*?/\\]/g, " ").trim().slice(0, 31).replace(/^['\s]+|['\s]+$/g, "");
   return cleaned === "" ? "Sheet1" : cleaned;
 }
 
@@ -143,7 +158,8 @@ function zip(entries: { name: string; data: Buffer }[]): Buffer {
 
 /**
  * Builds the file. Throws when the sheet has no column, more rows than `XLSX_MAX_ROWS`, or a
- * row whose length differs from the columns: a partial or misaligned file is never produced.
+ * row whose length differs from the columns, or a cell longer than `XLSX_MAX_CELL_CHARS`: a
+ * partial, misaligned or repair-prone file is never produced.
  */
 export function writeXlsx(sheet: XlsxSheet): Buffer {
   if (sheet.columns.length === 0 || sheet.columns.length > 200) throw new Error("A sheet needs between 1 and 200 columns");
