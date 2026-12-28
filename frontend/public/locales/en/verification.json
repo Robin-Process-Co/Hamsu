@@ -75,8 +75,8 @@
     "serial": "National card serial number",
     "serialHelp": "Printed on the back of your smart national card.",
     "video": "Selfie video",
-    "videoHelp": "Record with the front camera. Maximum size 5 MB.",
-    "videoTooLarge": "The video is larger than 5 MB. Record a shorter video.",
+    "videoHelp": "Record a video of a few seconds with the front camera. Maximum size 5 MB.",
+    "videoTooLarge": "The video is larger than 5 MB. Record a shorter video or lower the recording quality of your phone camera (for example 720p).",
     "submit": "Submit for review",
     "temporarilyUnavailable": "Visual verification is temporarily unavailable. This is not a rejection. Try again later.",
     "privacy": "The video is sent to the verification provider and is not stored by Hamsu."
@@ -107,6 +107,8 @@
   "providerNotReady": "The service for this step is not active yet. There is nothing for you to do now. Nothing was rejected, and your completed steps are kept.",
   "error": {
     "title": "Step not completed",
+    "unknownTitle": "The result of this step is not known",
+    "OUTCOME_UNKNOWN": "No answer was received and the result is not known; the request may have been recorded. Wait about two minutes and refresh the page. If this step is still open, try again.",
     "UNAUTHORIZED": "Your session has ended. Sign in again.",
     "PROVIDER_NOT_ENABLED": "This verification service is not available yet. Nothing was changed.",
     "SMS_NOT_SENT": "The SMS could not be sent. Try again later.",
@@ -248,7 +250,7 @@
         "prep1": "Have your smart national card ready: you need its serial number from the back.",
         "prep2": "Have your birth date ready, as printed on your national card.",
         "prep3": "Find a well-lit place and record a short video with the front camera; keep your face visible.",
-        "prep4": "The video must be 5 MB or smaller.",
+        "prep4": "The video must be 5 MB or smaller. If your phone makes large videos, lower the recording quality of the camera first (for example 720p).",
         "done": "Your identity details were submitted.",
         "locked": "Complete mobile ownership and mobile access first.",
         "retry": "The visual identity service had a technical problem with your last attempt. This is not a rejection. Submit again."
