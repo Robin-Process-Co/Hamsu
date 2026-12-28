@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "crypto";
 
 function keyBytes(): Buffer {
   const secret = process.env.ADMIN_SESSION_SECRET || "dev-admin-session-secret-change-me";
@@ -22,6 +22,11 @@ export function openSealed(payload: string): string {
   const decipher = createDecipheriv("aes-256-gcm", keyBytes(), iv);
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
+}
+
+/** Recognises a value again without storing it; useless without the panel's key. */
+export function keyedHash(purpose: string, value: string): string {
+  return createHmac("sha256", keyBytes()).update(`${purpose}\0${value}`).digest("hex");
 }
 
 export function randomPassword(bytes = 24): string {

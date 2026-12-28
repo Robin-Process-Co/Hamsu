@@ -39,3 +39,11 @@ Related non-document records keep their own approved rules: registration e-mail 
 2. No usable legal-hold function; required before any deletion is switched on.
 3. Access, audit and backup controls of several categories need verification by their owners.
 4. Deletion and anonymization method, including backups.
+
+## Approved 2026-12-28, pending implementation
+
+The Decision Log is canonical.
+
+- **D-278, first part (built, not deployed):** a retention period in months per document category in the operational configuration, through the same draft, approval and publication as every other setting. No service reads a period, so publishing one deletes nothing. The cleanup of support tickets is closed in code (`DOCUMENT_DELETION_APPROVED`), whatever `RETENTION_CLEANUP_ENABLED` says. Only the support period has an approved value (24 months, D-178); the others wait for the legal review.
+- **D-278, still missing:** a central legal hold with its routes, permission and page.
+- **D-278 (requirement):** configurable retention policy per category (identity, corporate, commercial, contractual, financial and the other categories above), with legal holds. No automatic deletion, and no deletion at all, until the policy and the execution procedure are approved.

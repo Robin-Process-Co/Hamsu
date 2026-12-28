@@ -7,10 +7,10 @@ Coordination record under Decision D-182. Only MasterAgent writes it. It is a da
 | Agent | Area | Working location | Current assignment |
 |---|---|---|---|
 | MasterAgent | Coordination and delegated technical decisions | main checkout (no branch switching) | Coordination |
-| Agent1 | Architecture, infrastructure, security, identity, database, CI/CD, controlled deployment | main checkout, commits through a private index | Releases; D-189 to D-193; PR #71, #72, #77; branch cleanup |
-| Agent2 | Marketplace, competitions, contracts, finance | `-market` worktree | PR #44, #78 |
-| Agent3 | Communications, notifications, SMS, support, SLA | `-communications` worktree | PR #46, #68, #69; close-out of #43 |
-| Agent4 | Frontend, design system, UX, accessibility, independent QA and acceptance | main checkout | PR #74, #76; documentation reviews; acceptance of releases |
+| Agent1 | Architecture, infrastructure, security, identity, database, CI/CD, controlled deployment | main checkout, commits through a private index | Party recipients, operator accounts, then 5.2; releases |
+| Agent2 | Marketplace, competitions, contracts, finance | `-market` worktree | Receipts, finance export, then 5.2 |
+| Agent3 | Communications, notifications, SMS, support, SLA | `-communications` worktree | Notification centre, communication pages, then 5.2 |
+| Agent4 | Frontend, design system, UX, accessibility, independent QA and acceptance | main checkout | Admin redesign, delta reviews, acceptance |
 
 ## 2. Protocol
 
@@ -27,49 +27,63 @@ Coordination record under Decision D-182. Only MasterAgent writes it. It is a da
 
 Progress is measured by what is integrated, tested, deployed and usable, not by commits or pull requests. MasterAgent keeps one branch register, one merge queue and one release queue, checked in every coordination cycle; nothing is monitored while no session runs. Every branch has a responsible agent, a purpose and a next action. Before a new branch, check whether an existing one covers the task. Finished work is integrated before new work starts. Merge gates and deletion rules are those of `agent.md` §11; unmerged work is never deleted to lower the count. Merging is not deployment; deployment needs its own authorization and independent acceptance, and activates no business function.
 
-## 4. Branches (snapshot 2026-12-25 after release C)
+## 4. Branches
 
-18 branches on GitHub with `main`, 40 local. Merged task branches are removed under `agent.md` §11.8; anything unmerged is kept until the owner authorizes its removal (Agent1: state for each branch without an open pull request whether its content is on `main`).
+Snapshot 2026-12-28: 30 branches on GitHub with `main`, 38 local. Merged task branches are removed under `agent.md` §11.8; anything unmerged is kept until the owner authorizes its removal.
 
-## 5. Open pull requests
+## 5. Completion plan (2026-12-28)
 
-| PR | Owner | Next action |
+Built from four read-only gap audits (Agent1 to Agent4) of `main` `d91d302`: source reading, nothing executed. No finishing date is given: the items below have not been estimated beyond S, M and L by their owners. Every item still needs its own tests, review and, where an owner rule applies, the owner's approval.
+
+### 5.1 Order
+
+| Stage | Content | Done when |
 |---|---|---|
-| #71 | Agent1 | bring up to date, review, merge (documentation) |
-| #60 | MasterAgent | independent review, merge (documentation) |
-| #59 | Agent1 | merge |
-| #74, #76 | Agent4 | reviewed (#74), green (#76); owner word in the executing session |
-| #77 (Agent1), #78 (Agent2) | Agent1, Agent2 | checks and independent review |
-| #72 | Agent1 | review, owner word; recovery drill |
-| #44 | Agent2 | bring up to date; approved by D-213, financial switches off |
-| #46, then #68, then #69 | Agent3 | review; sending stays off |
-| #43 | Agent3 | move unique content, then close |
+| 1 | Integrate the reviewed pull requests, one at a time | each on `main` with green CI |
+| 2 | Signed-in acceptance on Test/Stage with invented data (5.3) | steps 1 to 7 passed by Agent4 |
+| 3 | Build what is missing (5.2) | each item on `main`, switched off where an activation rule applies |
+| 4 | The twelve demonstrations of `prd-mvp.md` §13 on Test/Stage | evidence for each |
+| 5 | Commercial readiness: legal reviews, providers, restore drill, production environment | separate owner approval |
 
-## 6. Releases
+### 5.2 Missing work by owner
 
-| Release | Content | State |
-|---|---|---|
-| A | #58, #64, #49, #70 | DEPLOYED (`6252e51`); signed-out part accepted |
-| B | #66, #67, #63, #73, #62 | DEPLOYED (`c35c5b2`); signed-out part accepted |
-| C | #45, #75 | DEPLOYED (`020158d`, deploy run 51831650793); signed-out part accepted |
-| next | #74, #76, #72; then #44; then #46 stack | not started |
+| Owner | In the order to be built |
+|---|---|
+| Agent1 | party recipients for notices (TD-034); operator accounts and approval (D-185, D-190, D-191, D-193, D-199); maintenance (D-204, D-280); retention and legal holds (D-278); identity status changes (D-221, D-222, D-239); audit store, search and export; identity side of undertakings (D-277); Super Admin identity (D-276); foreign parties (D-279); SMS access code; monitoring (D-206); scheduled backup and recovery set |
+| Agent2 | bank-transfer receipt submission and review; finance export; recipients on marketplace events (TD-036); missing competition tests; commitment, signature, disclosure and contract tracking (waits for owner decisions and a signature provider); restriction pauses (D-247 to D-270); operating hours and calendar (D-236, D-262 to D-267); Maintenance on schedules |
+| Agent3 | notification centre page; live Admin communication pages; support queue and service levels; marketplace and identity notices |
+| Agent4 | Admin redesign; signed-in acceptance; screens for invoices, receipts, foreign review, weekly hours, released allocations (D-281), duplicate products, undertakings (D-277), audit and reports; texts for operating hours and delivery start; Main support page after the gateway route; independent reviews |
 
-Documentation: #65 is merged.
+Not yet defined in the documents, so not buildable: the figures of the management and operational reports; among others the artifact structure, deadline triggers, sequencing, company signing, signature validity and correction or cancellation in `commitment-contract-tracking.md` §12.
 
-Signed-in behaviour is NOT TESTED in every release. No transaction, payment, sending or other restricted capability is switched on.
+### 5.3 Signed-in acceptance order on Test/Stage
 
-## 7. Capability readiness
+Invented data only; the owner types every password and code.
 
-| Capability | Status | Next step |
-|---|---|---|
-| Registration and sign-in | DEPLOYED, signed-in NOT TESTED | owner-assisted acceptance (D-188) |
-| Identity verification | DEPLOYED BUT DISABLED | Iranian infrastructure; foreign parties (D-209, D-210) not built |
-| Admin permissions and roles | grants DEPLOYED; roles IN DEVELOPMENT | D-189 to D-193 |
-| Marketplace pages (read-only) | DEPLOYED | signed-in acceptance |
-| Opportunities, competitions, offers, allocation | DEPLOYED BUT DISABLED | configuration publication, approval rights |
-| Contracts, invoices, finance | NOT IMPLEMENTED for users | ledger in #44 |
-| Communications, support | not merged | #46 stack; sending off |
-| Backup and restore | UNDER REVIEW (#72) | design in #71 |
+1. Admin sign-in with second factor, repeated once.
+2. Mail settings and one test message.
+3. One synthetic individual registration: code, password, dashboard. Needs the owner's agreement, because the account stays.
+4. Sign-out, code sign-in, wrong code, resend, password recovery, sessions.
+5. Read-only Main pages in both languages, phone and desktop.
+6. The account in the Admin directory and e-mail report; self-grant refusal.
+7. Synthetic company and foreign person up to the limited dashboard.
+8. Operator sign-in and permission enforcement, after the operator work.
+9. Configuration publication, then opportunity to allocation, if the owner opens market commands there.
+10. Real identity sessions, only under their own authorization.
+
+## 6. Delegated technical decisions
+
+| Id | Decision |
+|---|---|
+| TD-034 | identity-service resolves a trading party to the accounts that may receive its notices: `GET /internal/identity/party-recipients/{partyId}`, audience `hamsu-party-recipients-read`, only client `svc-notification-service`; an unknown party gives an empty list |
+| TD-035 | the object storage and antivirus clients move to `packages/shared`; receipt review routes use `payment:confirm` and stay closed, and a review finding under it is not a payment confirmation; receipts follow the image limits until the owner rules otherwise |
+| TD-036 | marketplace events name their recipients, additively; `competition.cancellation_recipients` names the holders of an effective offer of a cancelled opportunity, in pages of 500 |
+| TD-037 | legal hold keys are `legal_hold:view` and `legal_hold:manage`, registered without grants; granting them needs the owner |
+| TD-038 | the finance export writes its own `.xlsx`, without a new dependency; a manual opening in a spreadsheet program is part of acceptance |
+
+## 7. Switches
+
+No transaction, payment, sending or other restricted capability is switched on. Signed-in behaviour is NOT TESTED in every release. Implemented, merged, deployed and operational are different states.
 
 ## 8. Requests, decisions and evidence
 
@@ -100,3 +114,9 @@ Decisions stay in the Decision Log. This table tracks work only; "not verified" 
 | D-204 to D-208 (Maintenance Mode, invoice control, monitoring, preservation, queues) | REQ-20261225-244 (Agent1) | Each item of the decision has evidence from CI or the server; nothing activated | REQ-20261225-245 (Agent4, Admin screens) | not implemented or not verified |
 | D-189 to D-193, D-197 to D-202 (administration, approvals, undertakings) | Agent1 and Agent2; status to be confirmed against releases | Grants only as approved; signed-in acceptance | Agent4 | partly released, to be confirmed |
 | D-209, D-210 (foreign users) | Agent1 | Manual verification of the foreign party; SMS OTP not bypassed | Agent4 | not implemented or not verified |
+| D-276 (Super Admin identity) | REQ-20261228-01 (Agent1) | A secure procedure with no identity data in chat, GitHub or logs; only completion reported; D-056 and D-165 hold | Agent4 | not implemented |
+| D-277 (undertakings) | REQ-20261228-02 (Agent2: texts and acceptance; Agent1: identity-service side; Agent4: screens) | fa and en drafts; immutable versions; approval, publication, acceptance history; dedicated code; texts marked as awaiting legal review | Agent4 (independent of its own screens: Agent1) | not implemented or not verified |
+| D-278 (retention) | REQ-20261228-03 (Agent1) | Policy per category and legal holds; no deletion path can run; audit | Agent4 | not implemented |
+| D-279 (foreign parties) | REQ-20261228-04 (Agent1; Agent4: screens) | Foreign individual and company registration and manual verification; screening recorded; commercial participation refused on the server | Agent4 | not implemented or not verified |
+| D-280 (maintenance) | REQ-20261228-05 (Agent1; Agent2: schedules; Agent3: notices) | Overrun revision, emergency activation, conflict refusal at approval and publication; no unnecessary restriction on development deploys | Agent4 | not implemented |
+| D-281 (released allocation fee) | REQ-20261228-06 (Agent2) | Cause recorded before any invoice; platform, organizer and other verified outside causes charge the participant nothing; uncertain cases reviewed; no duplicate or retroactive change; issuance stays off | Agent4 | not implemented |

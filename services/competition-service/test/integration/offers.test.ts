@@ -8,7 +8,7 @@ import { DomainError } from "../../src/infra/errors";
 import { claimDueJob, completeJob } from "../../src/infra/jobs";
 import { enqueueEvent, publishPending, type Envelope } from "../../src/infra/outbox";
 import { test } from "../harness";
-import { actor, at, count, END, events, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
+import { activate, actor, at, count, END, events, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
 const MID = START + 60_000;
 const body = (r: { body: unknown }) => r.body as Record<string, unknown>;
@@ -274,6 +274,31 @@ test("automatic bidding: a worker that lost its lease cannot apply the check twi
   assert.equal(await count("offer_version"), 3);
 });
 
+test("automatic bidding TD-014: a check on a competition that is not activated submits nothing and comes back; after the activation the next check bids", async () => {
+  await resetDb();
+  await setConfig({ "autobid.default_interval_seconds": 30 });
+  const { opportunityId } = await publish();
+  const me = actor();
+  await submitOffer(me, offerBody(opportunityId, "1100", "40"), at(MID));
+  await submitOffer(actor(), offerBody(opportunityId, "1300", "40"), at(MID + 1));
+  await configureAutoBid(me, { opportunityId, limitPrice: "2000" }, at(MID + 1000));
+  // No offer can exist before the activation, so the state is set directly: an instruction and offers
+  // in a competition whose activation is missing. Only the guard of the check is under test here.
+  await query("UPDATE competition_opportunity SET activated_at = NULL WHERE opportunity_id = $1", [opportunityId]);
+
+  await runAutoBidCheck(await lease(AUTOBID_JOB, opportunityId), "w1", at(MID + 31_000));
+  assert.equal(await count("offer_version"), 2);
+  const waiting = (await getMyOffer(me.partyId, opportunityId)).automaticBidding!;
+  assert.deepEqual([waiting.status, waiting.nextCheckAt], ["active", new Date(MID + 61_000).toISOString()]);
+  assert.equal(await count("scheduled_job WHERE job_type = $1 AND status = 'pending'", [AUTOBID_JOB]), 1);
+
+  // Activated: the check that was scheduled meanwhile bids as usual.
+  await activate(opportunityId, START);
+  await runAutoBidCheck(await lease(AUTOBID_JOB, opportunityId), "w1", at(MID + 61_000));
+  const mine = await getMyOffer(me.partyId, opportunityId);
+  assert.deepEqual([mine.versions[0].unitPrice, mine.versions[0].automatic, mine.offer!.rank], ["1350", true, 1]);
+});
+
 test("automatic bidding: checks submit nothing outside the window", async () => {
   await resetDb();
   const { opportunityId } = await publish();
@@ -337,6 +362,10 @@ test("automatic bidding D-158: default 120 s, minimum 60 s at the exact boundary
   assert.equal(await code(59), "INTERVAL_BELOW_MINIMUM");
   assert.equal(await code(60), "ok");
   assert.equal(await code(86_401), "ok"); // the undocumented 86,400 s cap is gone
+  // The storage range is the only upper bound: its last value is taken and gives a valid next check, the next one is refused cleanly.
+  assert.equal(await code(2_147_483_647), "ok");
+  assert.equal(await count("automatic_bid_instruction WHERE opportunity_id = $1 AND interval_seconds = 2147483647 AND next_check_at > updated_at + interval '60 years'", [opportunityId]), 1);
+  assert.equal(await code(2_147_483_648), "VALIDATION_FAILED");
   assert.equal(await code(0), "VALIDATION_FAILED");
   assert.equal(await code(60.5), "VALIDATION_FAILED");
   assert.equal(await code(undefined), "ok");

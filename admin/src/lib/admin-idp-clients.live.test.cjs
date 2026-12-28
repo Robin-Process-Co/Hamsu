@@ -204,8 +204,9 @@ check("recovery and setup: random temporary password, new password, TOTP, and th
 
   // An outage refuses an operator's request without ending the operator's session.
   const waiting = randomUUID();
-  await query(`INSERT INTO admin_auth_session (session_id, keycloak_user_id, state, created_at, last_activity_at, absolute_expires_at, username)
-    VALUES ($1, $2, 'active', NOW(), NOW(), NOW() + INTERVAL '1 hour', 'op-isolation')`, [waiting, operator]);
+  await require("./test-fixtures/mint-operator-session.cjs").registerOperatorForTests({ query }, { keycloakUserId: operator, username: "op-isolation" });
+  await query(`INSERT INTO admin_auth_session (session_id, keycloak_user_id, state, created_at, last_activity_at, absolute_expires_at, username, principal_kind)
+    VALUES ($1, $2, 'active', NOW(), NOW(), NOW() + INTERVAL '1 hour', 'op-isolation', 'operator')`, [waiting, operator]);
   process.env.ADMIN_IDP_URL = "http://127.0.0.1:9";
   assert.equal(await auth.loadSession(waiting), null);
   process.env.ADMIN_IDP_URL = KC;

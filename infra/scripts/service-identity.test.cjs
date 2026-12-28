@@ -97,6 +97,42 @@ test("the token carries one audience and lives at most 300 s", async () => {
   assert.equal(claims.resource_access, undefined);
 });
 
+test("identity-service: its access-code client presents a token for that API only", async () => {
+  let seen;
+  const server = http.createServer((req, res) => {
+    seen = { url: req.url, claims: JSON.parse(Buffer.from(req.headers.authorization.split(" ")[1].split(".")[1], "base64url")), token: req.headers.authorization.slice(7) };
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ outcome: "accepted" }));
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  try {
+    Object.assign(process.env, {
+      ACCESS_CODE_SMS_ENABLED: "true", NOTIFICATION_INTERNAL_URL: `http://127.0.0.1:${server.address().port}`,
+      SERVICE_TOKEN_URL: `${realm}/protocol/openid-connect/token`, SERVICE_CLIENT_ID: "svc-identity-service", SERVICE_CLIENT_SECRET_FILE: secretFile("identity"),
+    });
+    const { sendAccessCode } = require(path.join(root, "services/identity-service/dist/sms/access-code-sms.js"));
+    assert.equal(await sendAccessCode({ messageKey: "6f1c0c6e-0000-4000-8000-000000000002", mobileE164: "+989120000000", code: "000000" }), "accepted");
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+  assert.equal(seen.url, "/internal/v1/sms/access-code");
+  assert.deepEqual([seen.claims.aud].flat(), ["hamsu-notification-sms"]);
+  assert.equal(seen.claims.azp, "svc-identity-service");
+  assert.equal(await refusal(seen.token), "AUDIENCE_REJECTED");
+  await assert.rejects(requireParticipationCaller(`Bearer ${seen.token}`), (err) => err.getStatus() === 401);
+});
+
+test("no service gets the scope of an API that it does not call", async () => {
+  for (const [service, scope] of [
+    ["opportunity", "hamsu-notification-sms"], ["competition", "hamsu-notification-sms"],
+    ["identity", "hamsu-config-read"], ["identity", "hamsu-participation-read"],
+  ]) {
+    const answer = await own(service, { scope });
+    assert.deepEqual([answer.status, answer.token], [400, undefined], `${service} asked for ${scope}`);
+  }
+});
+
 test("without the scope there is no access", async () => {
   assert.equal(await refusal((await own("opportunity")).token), "AUDIENCE_REJECTED");
 });

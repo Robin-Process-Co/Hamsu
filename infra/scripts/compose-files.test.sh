@@ -37,23 +37,50 @@ stops() { if HAMSU_ROOT="$DIR" "$@" >/dev/null 2>"$DIR/err"; then echo ran; elif
 is "a shell script stops with it" stopped "$(stops env -u COMPOSE bash "$ROOT/infra/scripts/access-inventory.sh")"
 is "runtime-secrets.py stops with it" stopped "$(stops env -u COMPOSE python3 "$ROOT/infra/scripts/runtime-secrets.py" --verify)"
 
-# The scripts of the release, those they call, and the renewal job of cron. Left out: the rollback of the
+# The release workflow, its scripts, those they call, and the renewal job of cron. Left out: compose-files.sh,
+# which is the one place that names the files; the rollback of the
 # development mail setup, which names the base file alone on purpose; server-report.sh, which is sent to the
 # host as text, has no file beside it and starts nothing; postgres-upgrade-gate.py, which gets the command as
 # its arguments and names files only in its usage text.
 cd "$ROOT"
 used=$({ grep -oE 'infra/scripts/[a-z-]+\.(sh|py)' .github/workflows/deploy-vps.yml
   ls infra/scripts/*-provision.sh infra/scripts/vault-smtp-dev-*.sh | grep -vE '\.test\.sh|-rollback\.sh'
-  echo infra/scripts/certbot-renewal.sh; } | grep -v '/postgres-upgrade-gate\.py$' | sort -u)
-is "no script names the files itself" "" "$(xargs grep -lE 'docker compose -f|-f "?[^ ]*docker-compose\.' <<<"$used" || true)"
+  echo infra/scripts/certbot-renewal.sh; echo .github/workflows/deploy-vps.yml; } |
+  grep -vE '/(postgres-upgrade-gate\.py|compose-files\.sh)$' | sort -u)
+is "neither the workflow nor a script names the files itself" "" "$(xargs grep -lE 'docker compose -f|-f "?[^ ]*docker-compose\.' <<<"$used" || true)"
 
-# deploy-vps knows development hosts only. Its check runs here as it stands in the workflow.
+# deploy-vps goes to a host of the chosen environment only. Its check runs here as it stands in the workflow.
 rmdir "$MARK"
 guard=$(sed -n '/# host:begin/,/# host:end/p' .github/workflows/deploy-vps.yml | sed "s|/opt/hamsu|$DIR|g")
-deploy() { bash -euo pipefail -c "$guard" >/dev/null 2>&1 && echo passes || echo refused; }
+deploy() { DEPLOY_TARGET="${1-development}" FIRST_START="${2:-false}" bash -euo pipefail -c "$guard" >/dev/null 2>&1 && echo passes || echo refused; }
 is "the workflow has the check once" 1 "$(grep -c '# host:begin' .github/workflows/deploy-vps.yml)"
 is "a release to a host without the file" passes "$(deploy)"
 echo development >"$MARK"; is "a release to a development host" passes "$(deploy)"
 for word in stage production ""; do echo "$word" >"$MARK"; is "a release to a host named [$word]" refused "$(deploy)"; done
 rm "$MARK"; ln -s "$DIR/none" "$MARK"; is "a release to a host with a broken file" refused "$(deploy)"
+is "a stage release to it" refused "$(deploy stage true)"
+rm "$MARK"; is "a stage release to a host without the file" refused "$(deploy stage)"
+is "a first start on a host that has the application" refused "$(deploy stage true)"
+is "and it got no name" "" "$(ls "$DIR/var")"
+echo development >"$MARK"; is "a stage release to a development host" refused "$(deploy stage true)"
+echo stage >"$MARK"; is "a stage release to a stage host" "passes passes" "$(deploy stage) $(deploy stage true)"
+is "no chosen environment" refused "$(deploy "")"
+empty="$DIR/new"; guard=${guard//$DIR/$empty}
+is "an empty host without a first start" "refused none" "$(deploy stage) $([[ -e "$empty" ]] || echo none)"
+is "a first start for development gives no name" "passes none" "$(deploy development true) $([[ -e "$empty" ]] || echo none)"
+is "a first start names an empty host" "passes stage" "$(deploy stage true) $(cat "$empty/var/deploy-target")"
+# A missing setting of one host must stay empty: `a && secrets.X || secrets.Y` would take that of the other.
+is "no secret of the other host stands in for a missing one" "" "$(grep -nE 'secrets\.(IRAN_)?VPS_' .github/workflows/deploy-vps.yml || true)"
+# The variables that entrypoint.sh of appleboy/ssh-action v1.2.0 sets itself. A value sent under one of these
+# names reaches the host as something else.
+sent=$(sed -n 's/^ *envs: //p' .github/workflows/deploy-vps.yml | tr ',' '\n' | sort -u)
+is "the values sent to the host" "DEPLOY_TARGET FIRST_START GHCR_TOKEN GHCR_USER" "$(paste -sd' ' <<<"$sent")"
+is "no value is sent under a name of the action" "" "$(grep -xE 'TARGET|GITHUB.*|DRONE_.*|CLIENT_.*|DOWNLOAD_.*|INPUT_.*' <<<"$sent" || true)"
+is "every value sent is set in the workflow" "" "$(for name in $sent; do grep -q "^          $name: " .github/workflows/deploy-vps.yml || echo "$name"; done)"
+# Before the first release a stage host has no revision, or an empty line; Compose needs one. The line runs
+# here as it stands in the workflow.
+line=$(grep -F '|| export HAMSU_DEPLOYED_REVISION=' .github/workflows/deploy-vps.yml | sed 's/\${{[^}]*}}/new/')
+is "the workflow has that line once" 1 "$(grep -c . <<<"$line")"
+revision() { (cd "$DIR"; printf '%s\n' "$1" >.env; unset HAMSU_DEPLOYED_REVISION; eval "$line"; echo "${HAMSU_DEPLOYED_REVISION:-from the file}"); }
+is "no revision, an empty one, a real one" "new new from the file" "$(revision A=b) $(revision HAMSU_DEPLOYED_REVISION=) $(revision HAMSU_DEPLOYED_REVISION=old)"
 exit "$FAIL"

@@ -11,13 +11,18 @@ import { badRequest, conflict, DomainError, notFound, unavailable } from "../inf
 import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
-import { currentFeeConditions, feeConditionColumns } from "./fee-conditions";
 import { ownerView, parameterPayload, SELECT_COLUMNS, type OpportunityRow } from "./model";
+import { decideQuotaRestoration, recordQuotaRestoration, type CancellationCause, type QuotaRestoration } from "./publication-quota";
 import {
   ACTIVATE_JOB, announcePublished, dbNow, END_JOB, loadOpportunity, recordHistory, transition, type TransitionActor,
 } from "./store";
 
 const SYSTEM: TransitionActor = { type: "system", id: null };
+
+/** History reason of a start the platform refused because no fee conditions were bound at publication (D-175). */
+export const ACTIVATION_REFUSED_NO_FEE_CONDITIONS = "activation_refused:fee_conditions_not_bound";
+/** TD-014: a record whose end time has passed is never activated. */
+export const ACTIVATION_REFUSED_END_PASSED = "activation_refused:end_time_passed";
 
 async function writeCancellation(
   db: PoolClient,
@@ -25,20 +30,51 @@ async function writeCancellation(
   by: { partyId: string | null; actorId: string },
   reason: string | null,
   penalty: { points: number; configVersionId: string } | null,
-): Promise<void> {
+  cause: CancellationCause,
+  platformFailureRecorded: boolean,
+): Promise<QuotaRestoration> {
+  // D-241 item 3 and TD-019: a penalty belongs to the organizer's own cancellation only.
+  if (penalty !== null && cause !== "organizer") throw new Error("a penalty is recorded only for an organizer's cancellation");
+  const quota = await decideQuotaRestoration(db, row.opportunity_id, cause);
+  const cancellationId = randomUUID();
   await query(
     `INSERT INTO opportunity_cancellation
        (cancellation_id, opportunity_id, cancelled_by_party_id, cancelled_by_actor_id, reason, cancelled_at,
-        counts_toward_self_cancel, penalty_points, config_version_id)
-     VALUES ($1, $2, $3, $4, $5, clock_timestamp(), $6, $7, $8)`,
+        counts_toward_self_cancel, penalty_points, config_version_id, cause, quota_restoration, platform_failure_recorded)
+     VALUES ($1, $2, $3, $4, $5, clock_timestamp(), $6, $7, $8, $9, $10, $11)`,
     [
-      randomUUID(), row.opportunity_id, by.partyId, by.actorId, reason,
-      penalty !== null, penalty?.points ?? null, penalty?.configVersionId ?? null,
+      cancellationId, row.opportunity_id, by.partyId, by.actorId, reason,
+      penalty !== null, penalty?.points ?? null, penalty?.configVersionId ?? null, cause, quota, platformFailureRecorded,
     ],
     db,
   );
+  if (quota === "restored") await recordQuotaRestoration(db, row.opportunity_id, cancellationId, cause);
   await cancelPendingJobs(db, ACTIVATE_JOB, row.opportunity_id);
   await cancelPendingJobs(db, END_JOB, row.opportunity_id);
+  return quota;
+}
+
+/**
+ * The cause of an administrator's cancellation (TD-019). The operator states none: it is
+ * `platform_failure` only when the platform itself recorded on this opportunity that it could
+ * not start it for a reason of its own, and `other` in every other case. Whether an operator
+ * may state a quota-restoring cause is an open owner question, so the command takes no such input.
+ */
+const administrativeCause = (platformFailureRecorded: boolean): CancellationCause => (platformFailureRecorded ? "platform_failure" : "other");
+
+/**
+ * Whether the platform itself recorded on this opportunity that it could not start it for a
+ * reason of its own. Stored with every cancellation, also the organizer's own, which stays an
+ * organizer's cancellation with its penalty (D-024): what such a record changes for the
+ * organizer is an open owner question (OD-075), and the stored fact lets the answer be applied
+ * later without guessing.
+ */
+async function platformFailureRecorded(db: PoolClient, opportunityId: string): Promise<boolean> {
+  const evidence = await query(
+    "SELECT 1 FROM opportunity_state_history WHERE opportunity_id = $1 AND actor_type = 'system' AND reason = $2 LIMIT 1",
+    [opportunityId, ACTIVATION_REFUSED_NO_FEE_CONDITIONS], db,
+  );
+  return evidence.length > 0;
 }
 
 /**
@@ -59,7 +95,7 @@ export async function cancelByOrganizer(actor: Actor, id: string, reasonInput: u
 
     if (row.state === "Draft") {
       const next = await transition(db, row, "Cancelled", by, reason || null, { closure_reason: "draft_discarded" });
-      await writeCancellation(db, row, { partyId: actor.partyId, actorId: actor.accountId }, reason || null, null);
+      await writeCancellation(db, row, { partyId: actor.partyId, actorId: actor.accountId }, reason || null, null, "organizer", false);
       return ownerView(next);
     }
     if (row.state !== "Published" && row.state !== "Active") {
@@ -71,10 +107,11 @@ export async function cancelByOrganizer(actor: Actor, id: string, reasonInput: u
     const points = Number(penalty.value);
     if (!Number.isFinite(points)) throw unavailable("CONFIGURATION_INVALID", "The self-cancel penalty is not valid");
 
+    const recorded = await platformFailureRecorded(db, id);
     const next = await transition(db, row, "Cancelled", by, reason, { closure_reason: "cancelled_by_organizer" });
     await writeCancellation(
       db, row, { partyId: actor.partyId, actorId: actor.accountId }, reason,
-      { points, configVersionId: penalty.configVersionId },
+      { points, configVersionId: penalty.configVersionId }, "organizer", recorded,
     );
     await enqueueEvent(db, {
       eventType: "opportunity.cancelled",
@@ -84,14 +121,19 @@ export async function cancelByOrganizer(actor: Actor, id: string, reasonInput: u
       payload: {
         opportunity_id: id, organizer_party_id: row.organizer_party_id, cancelled_by: "organizer",
         previous_state: row.state, reason, counts_toward_self_cancel: true, penalty_points: points,
-        penalty_config_version_id: penalty.configVersionId,
+        penalty_config_version_id: penalty.configVersionId, cause: "organizer", quota_restoration: "not_eligible", platform_failure_recorded: recorded,
       },
     });
     return ownerView(next);
   });
 }
 
-/** Administrative cancellation (Decision D-075). It never counts toward the organizer's self-cancel total. */
+/**
+ * Administrative cancellation (Decision D-075). It never counts toward the organizer's self-cancel
+ * total and carries no penalty. When the platform's own record shows a platform failure, the
+ * organizer's publication quota of that day is given back, once, if that day has not ended
+ * (D-241, D-253).
+ */
 export async function cancelByAdmin(id: string, operatorId: string, reason: string, correlationId: string | null) {
   return withTransaction(async (db) => {
     const row = await loadOpportunity(db, id, true);
@@ -103,7 +145,9 @@ export async function cancelByAdmin(id: string, operatorId: string, reason: stri
       db, row, "Cancelled", { type: "admin", id: operatorId, correlationId }, reason,
       { closure_reason: "cancelled_by_admin" },
     );
-    await writeCancellation(db, row, { partyId: null, actorId: `admin:${operatorId}` }, reason, null);
+    const recorded = await platformFailureRecorded(db, id);
+    const cause = administrativeCause(recorded);
+    const quota = await writeCancellation(db, row, { partyId: null, actorId: `admin:${operatorId}` }, reason, null, cause, recorded);
     await enqueueEvent(db, {
       eventType: "opportunity.cancelled",
       aggregateId: id,
@@ -112,9 +156,10 @@ export async function cancelByAdmin(id: string, operatorId: string, reason: stri
       payload: {
         opportunity_id: id, organizer_party_id: row.organizer_party_id, cancelled_by: "admin",
         previous_state: row.state, reason, counts_toward_self_cancel: false, penalty_points: null,
+        cause, quota_restoration: quota, platform_failure_recorded: recorded,
       },
     });
-    return { opportunityId: id, state: next.state };
+    return { opportunityId: id, state: next.state, cause, quotaRestoration: quota };
   });
 }
 
@@ -123,7 +168,6 @@ export async function cancelByAdmin(id: string, operatorId: string, reason: stri
  * version then in force is bound to the opportunity (Decision D-069); later configuration
  * versions do not change it.
  */
-export const ACTIVATION_REFUSED_NO_FEE_CONDITIONS = "activation_refused:fee_conditions_not_bound";
 
 export async function runActivation(job: Job, workerId: string): Promise<void> {
   await withTransaction(async (db) => {
@@ -131,6 +175,14 @@ export async function runActivation(job: Job, workerId: string): Promise<void> {
     if (!row || row.state !== "Published") return finishJob(db, job, workerId);
     const now = await dbNow(db);
     if (now.getTime() < row.start_time!.getTime()) throw new Error("Activation job ran before the scheduled start");
+    // TD-014: the activation may come late, for example while the configuration was not synchronized.
+    // At or after the end it does not happen at all: competition-service would not apply it, and an
+    // opportunity made `Active` then could be neither closed nor cancelled. It stays `Published`,
+    // the refusal is recorded once, and the job ends. It can still be cancelled.
+    if (now.getTime() >= row.end_time!.getTime()) {
+      await recordHistory(db, row.opportunity_id, row.state, row.state, SYSTEM, ACTIVATION_REFUSED_END_PASSED);
+      return finishJob(db, job, workerId);
+    }
     // Decision D-155 binds the fee conditions at publication. A record published before that
     // binding existed has none. It is not activated and no fee conditions are invented for it:
     // it stays `Published`, the refusal is recorded once, and the job ends (nothing here can
@@ -229,6 +281,13 @@ export const onClosedAllocated: EventHandler = async (envelope) => {
 
 export const REMAINDER_JOB = "opportunity_remainder";
 
+/** Why an automatic remainder was not published; the reason code of `opportunity.remainder_not_published`. */
+export type RemainderNotPublished =
+  | "inherited_minimum_exceeds_remaining_quantity" // D-224
+  | "remaining_quantity_off_grid" // D-235
+  | "parent_conditions_not_bound" // D-225: nothing to inherit, and today's conditions are never substituted
+  | "would_end_after_delivery_start"; // D-226
+
 /**
  * Automatic Extension remainder (Decisions D-008–D-010): one new opportunity for the
  * remaining quantity, created directly in `Published`, never from a remainder itself and
@@ -236,9 +295,16 @@ export const REMAINDER_JOB = "opportunity_remainder";
  * new opportunity, not an extension of the parent's competition (Decision D-025).
  *
  * It starts the published delay after creation (Decision D-158) and runs for the parent's
- * duration. As a new publication it binds the fee conditions in force when it is created
- * (Decision D-155). A remainder whose inherited minimums cannot hold for the remaining
- * quantity is not published; that is recorded on the parent's history.
+ * duration. It keeps the parent's fee conditions and competition rule version: a later tariff
+ * or rule change does not reach an existing chain (Decision D-225, TD-021). It does not
+ * inherit the minimum total allocation or the full-completion requirement (Decision D-203
+ * item 3); every other condition is kept.
+ *
+ * It is not published when no valid offer could fit the remaining quantity (D-224), when the
+ * quantity is off the parent's grid (D-235), or when its offer window would end after the
+ * delivery start (D-226). The first such finding is final for the chain: the extension counts
+ * as consumed, the reason is recorded on the parent's history and announced once with
+ * `opportunity.remainder_not_published`. Nothing is shortened, moved or rounded to avoid it.
  *
  * When the configuration it needs is missing or stale the request is not dropped:
  * `config_unavailable` is returned and the caller keeps a pending job that tries again.
@@ -250,28 +316,53 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
     const existing = await query("SELECT 1 FROM opportunity WHERE parent_opportunity_id = $1", [parentId], db);
     if (existing.length > 0) return "done";
 
-    const skip = async (reason: string) => {
+    // A remainder that was once found unpublishable stays so: the one extension of the chain is consumed.
+    const consumed = await query(
+      "SELECT 1 FROM opportunity_state_history WHERE opportunity_id = $1 AND reason LIKE 'remainder_not_published:%' LIMIT 1",
+      [parentId], db,
+    );
+    if (consumed.length > 0) return "done";
+
+    const note = async (reason: string) => {
       const noted = await query(
         "SELECT 1 FROM opportunity_state_history WHERE opportunity_id = $1 AND reason = $2",
         [parentId, reason],
         db,
       );
       if (noted.length === 0) await recordHistory(db, parentId, parent.state, parent.state, SYSTEM, reason);
+    };
+    const skip = async (code: RemainderNotPublished) => {
+      await note(`remainder_not_published:${code}`);
+      await enqueueEvent(db, {
+        eventType: "opportunity.remainder_not_published",
+        aggregateId: parentId,
+        actorId: null,
+        correlationId: null,
+        payload: {
+          opportunity_id: parentId, organizer_party_id: parent.organizer_party_id,
+          // The account that created the parent, for a notice in the application. Whether another
+          // authorized account of the party should also receive it is not decided here.
+          created_by_account_id: parent.created_by_account_id, reason: code,
+          remaining_quantity: remaining.toDecimal(), extension_consumed: true,
+        },
+      });
       return "done" as const;
     };
-    const tooSmall = [parent.qmin, parent.min_allocation_quantity, parent.min_total_allocation]
-      .some((value) => fromNumeric(value)?.gt(remaining));
-    if (!parent.divisible || tooSmall) return skip("remainder_not_published:inherited_minimum_exceeds_remaining_quantity");
+    // D-203 item 3: the minimum total allocation is not inherited, so it never decides this.
+    const tooSmall = [parent.qmin, parent.min_allocation_quantity].some((value) => fromNumeric(value)?.gt(remaining));
+    if (!parent.divisible || tooSmall) return skip("inherited_minimum_exceeds_remaining_quantity");
     // D-235: a remainder off the parent's quantity grid is not published and never rounded onto it. For a
     // parent whose quantities are multiples of the step this makes the remainder one too. The check is the
     // one a parent was published under: an existing parent's rules do not change (D-246).
     if (!remaining.sub(fromNumeric(parent.qmin)!).div(fromNumeric(parent.quantity_step)!).isInteger()) {
-      return skip("remainder_not_published:remaining_quantity_off_grid");
+      return skip("remaining_quantity_off_grid");
+    }
+    // D-225, TD-021: the chain keeps what the parent was bound to. A parent without them is never given today's.
+    if (parent.fee_conditions === null || parent.fee_config_version_id === null || !knownRuleVersion(parent.rule_version)) {
+      return skip("parent_conditions_not_bound");
     }
     const now = await dbNow(db);
     let delayMinutes: number;
-    let rules: { value: unknown };
-    let fees: Awaited<ReturnType<typeof currentFeeConditions>>;
     try {
       await requireSynchronizedConfig(db);
       const delay = await readConfig<unknown>(CONFIG_KEYS.remainderStartDelayMinutes, db);
@@ -279,12 +370,9 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
       if (!delay || !Number.isFinite(delayMinutes) || delayMinutes < 0) {
         throw unavailable("CONFIGURATION_UNAVAILABLE", "The remainder start delay is not published");
       }
-      rules = await requireConfig<unknown>(CONFIG_KEYS.ruleVersion, db);
-      if (!knownRuleVersion(rules.value)) throw unavailable("CONFIGURATION_INVALID", "The competition rule version is not valid");
-      fees = await currentFeeConditions(db, now);
     } catch (err) {
       if (!(err instanceof DomainError) || err.getStatus() !== 503) throw err;
-      await skip("remainder_pending:configuration_unavailable");
+      await note("remainder_pending:configuration_unavailable");
       return "config_unavailable";
     }
 
@@ -294,6 +382,13 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
     const withdrawal = parent.withdrawal_deadline
       ? new Date(start.getTime() + (parent.withdrawal_deadline.getTime() - parent.start_time!.getTime()))
       : null;
+    // D-226, D-231, TD-022: with a delivery start date, the offer window ends at or before 00:00 Asia/Tehran
+    // of that date. Response, signature and reserve deadlines are not counted. Without a date nothing is compared.
+    if (parent.delivery_start !== null) {
+      const late = await query<{ late: boolean }>(
+        "SELECT $1::timestamptz > ($2::date::timestamp AT TIME ZONE 'Asia/Tehran') AS late", [end.toISOString(), parent.delivery_start], db);
+      if (late[0].late) return skip("would_end_after_delivery_start");
+    }
     const id = randomUUID();
     const rows = await query<OpportunityRow>(
       `INSERT INTO opportunity
@@ -309,19 +404,21 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
           partial_delivery_allowed, inspection_requirements, quality_certificates, goods_payment_terms)
        SELECT $1, organizer_party_id, created_by_account_id, 'Published', title, competition_mode, divisible,
               transaction_currency, price_unit, quantity_unit, $2, qmin, quantity_step, base_price, price_step,
-              max_price_step, price_weight, quantity_weight, min_allocation_quantity, min_total_allocation,
-              max_winner_count, full_completion_required, FALSE, $3, $4, $5, $6, $7, opportunity_id, TRUE,
-              clock_timestamp(), clock_timestamp(), $9::jsonb, $10::uuid,
+              -- D-203 item 3: no minimum total allocation and no full-completion requirement on a remainder.
+              max_price_step, price_weight, quantity_weight, min_allocation_quantity, NULL,
+              max_winner_count, FALSE, FALSE, $3, $4, $5, rule_version, $6, opportunity_id, TRUE,
+              -- D-225: the parent's fee conditions and their configuration version, unchanged.
+              clock_timestamp(), clock_timestamp(), fee_conditions, fee_config_version_id,
               -- The remainder keeps the parent's bound specification and terms unchanged (D-010, D-146).
               category_id, product_id, template_version_id, specification_values, specification_snapshot,
               document_requirements, packaging_code, standard_reference, producer, delivery_scope, delivery_basis_code,
               delivery_country, delivery_province, delivery_city, delivery_location, delivery_start, delivery_end,
               partial_delivery_allowed, inspection_requirements, quality_certificates, goods_payment_terms
-         FROM opportunity WHERE opportunity_id = $8
+         FROM opportunity WHERE opportunity_id = $7
        ON CONFLICT (parent_opportunity_id) DO NOTHING
        RETURNING ${SELECT_COLUMNS}`,
       [id, remaining.toDecimal(), start.toISOString(), end.toISOString(), withdrawal?.toISOString() ?? null,
-        String(rules.value), now.toISOString(), parentId, ...Object.values(feeConditionColumns(fees))],
+        now.toISOString(), parentId],
       db,
     );
     if (!rows[0]) return "done";
@@ -329,7 +426,10 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
     // D-010 audit: parent reference, trigger and the reason human approval was skipped.
     await recordHistory(
       db, id, null, "Published", SYSTEM,
-      `automatic_extension_remainder; parent=${parentId}; human approval skipped under D-010 (option approved with the parent)`,
+      `automatic_extension_remainder; parent=${parentId}; remaining=${remaining.toDecimal()}; `
+        + `minimum_total_allocation and full_completion_required not inherited (D-203); `
+        + `fee conditions ${parent.fee_config_version_id} and rule version ${parent.rule_version} inherited (D-225); `
+        + "human approval skipped under D-010 (option approved with the parent)",
     );
     await announcePublished(db, rows[0], SYSTEM);
     return "done";
