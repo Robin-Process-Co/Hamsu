@@ -266,3 +266,7 @@ assert.equal(helpFor("/").path, "/");
 assert.equal(helpFor(CASE).path, "/identity/kyc/cases");
 assert.equal(helpFor("/identity/kyc/queues/").path, "/identity/kyc/queues");
 assert.equal(helpFor("/no-such-page"), null);
+for (const id of ["sms-providers", "message-templates"]) {
+  const { href } = ADMIN_DESTINATIONS.find((item) => item.id === id);
+  assert.equal(helpFor(href).path, href);
+}
