@@ -1,6 +1,6 @@
 import Head from "next/head";
 import type { GetStaticProps } from "next";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "next-i18next/pages";
 import { serverSideTranslations } from "next-i18next/pages/serverSideTranslations";
 import { AuthenticatedAppShell } from "@/components/shell/AuthenticatedAppShell";
@@ -26,9 +26,19 @@ export default function NotificationsPage() {
   const [state, setState] = useState<"loading" | "ready" | "error" | "off">("loading");
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [run] = useState(latestRead);
+  const [busy, setBusy] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  // A further page belongs to the load it was asked under, and only one is read at a time.
+  const generation = useRef(0);
+  const readingMore = useRef(false);
 
   const load = useCallback(
     () => run(async (isLatest) => {
+      generation.current += 1;
+      readingMore.current = false;
+      setCursor(null);
+      setMoreFailed(false);
+      setBusy(true);
       // A filter change keeps the tabs, and their focus, on screen.
       setState((shown) => (shown === "ready" ? shown : "loading"));
       try {
@@ -38,10 +48,12 @@ export default function NotificationsPage() {
         setCursor(page.nextCursor);
         setUnread(count);
         setState("ready");
+        setBusy(false);
         return true;
       } catch (err) {
         if (!isLatest()) return false;
         setState(err instanceof InboxError && err.failure === "off" ? "off" : "error");
+        setBusy(false);
         return false;
       }
     }),
@@ -54,13 +66,20 @@ export default function NotificationsPage() {
   }, [load]);
 
   async function more() {
-    if (!cursor) return;
+    if (!cursor || readingMore.current) return;
+    readingMore.current = true;
+    const asked = generation.current;
+    setMoreFailed(false);
     try {
       const page = await fetchInbox(filter === "unread", cursor);
+      if (asked !== generation.current) return;
       setItems((held) => [...held, ...page.items]);
       setCursor(page.nextCursor);
     } catch {
-      setState("error");
+      // The items already shown are still right: they stay, and the page can be asked again.
+      if (asked === generation.current) setMoreFailed(true);
+    } finally {
+      if (asked === generation.current) readingMore.current = false;
     }
   }
 
@@ -68,11 +87,13 @@ export default function NotificationsPage() {
     setUnconfirmed(false);
     try {
       await markRead(id);
-      setItems((held) => held.map((i) => (i.id === id ? { ...i, readAt: i.readAt ?? new Date().toISOString() } : i)));
-      setUnread(await fetchUnreadCount());
     } catch {
       setUnconfirmed(true);
+      return;
     }
+    setItems((held) => held.map((i) => (i.id === id ? { ...i, readAt: i.readAt ?? new Date().toISOString() } : i)));
+    // Marking is confirmed; a number that cannot be read is unknown, not a failed marking.
+    setUnread(await fetchUnreadCount().catch(() => null));
   }
 
   async function onReadAll() {
@@ -94,16 +115,21 @@ export default function NotificationsPage() {
         <main>
           {state === "off" ? (
             <div className={styles.page}>
+              <header className={styles.header}>
+                <h2>{t("communications:notifications.title")}</h2>
+              </header>
               <p className={`${styles.card} ${styles.muted}`}>{t("communications:notifications.off")}</p>
             </div>
           ) : (
             <>
               {unconfirmed ? <Alert tone="error">{t("communications:notifications.unconfirmed")}</Alert> : null}
+              {moreFailed ? <Alert tone="error">{t("communications:notifications.moreFailed")}</Alert> : null}
               <NotificationCenter
                 items={items.map((i) => ({
                   id: i.id, title: i.subject ?? t("communications:notifications.title"), body: i.body,
                   createdAt: i.createdAt, read: i.readAt !== null,
                 }))}
+                busy={busy}
                 state={state} unreadCount={unread} filter={filter} onFilter={setFilter}
                 onMore={cursor ? () => void more() : undefined}
                 onRead={(id) => void onRead(id)} onReadAll={() => void onReadAll()} onRetry={() => void load()}

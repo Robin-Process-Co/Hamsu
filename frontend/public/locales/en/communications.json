@@ -14,6 +14,7 @@
     "noUnread": "You have no unread notifications.",
     "more": "More notifications",
     "off": "Notifications are not available yet.",
+    "moreFailed": "More notifications could not be loaded. Try again.",
     "unconfirmed": "Marking as read was not confirmed. Check the list again."
   },
   "support": {

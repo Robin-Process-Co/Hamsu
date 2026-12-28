@@ -16,7 +16,7 @@ export type NotificationItem = {
   action?: { label: string; open: () => void };
 };
 
-export function NotificationCenter({ items, state, onRead, onReadAll, onRetry, unreadCount, filter: held, onFilter, onMore }: {
+export function NotificationCenter({ items, state, onRead, onReadAll, onRetry, unreadCount, filter: held, onFilter, onMore, busy }: {
   items: NotificationItem[]; state: ViewState;
   onRead: (id: string) => void; onReadAll: () => void; onRetry: () => void;
   /** The service's number; without it the given items are counted. */
@@ -25,6 +25,8 @@ export function NotificationCenter({ items, state, onRead, onReadAll, onRetry, u
   filter?: "all" | "unread"; onFilter?: (next: "all" | "unread") => void;
   /** Present while the service has further pages. */
   onMore?: () => void;
+  /** The items of the chosen filter are still being read. */
+  busy?: boolean;
 }) {
   const { t, i18n } = useTranslation("communications");
   const [own, setOwn] = useState<"all" | "unread">("all");
@@ -39,7 +41,7 @@ export function NotificationCenter({ items, state, onRead, onReadAll, onRetry, u
     <div className={styles.page}>
       <header className={styles.header}>
         <h2>{t("notifications.title")}</h2>
-        {unread ? <Button variant="tertiary" onClick={onReadAll}>{t("notifications.readAll")}</Button> : null}
+        {(unread ?? items.filter((i) => !i.read).length) ? <Button variant="tertiary" onClick={onReadAll}>{t("notifications.readAll")}</Button> : null}
       </header>
       {state === "loading" ? <p className={styles.muted} role="status">{t("loading")}</p> : null}
       {state === "error" ? (
@@ -53,7 +55,7 @@ export function NotificationCenter({ items, state, onRead, onReadAll, onRetry, u
               { id: "unread", label: t("notifications.unread"), count: unread === null ? undefined : count(unread) },
             ]} />
           <TabPanel idBase="notifications" id={filter} active>
-            {shown.length ? (
+            {busy ? <p className={styles.muted} role="status">{t("loading")}</p> : shown.length ? (
               <ul className={styles.list}>
                 {shown.map((item) => {
                   const expanded = openId === item.id;
@@ -80,7 +82,7 @@ export function NotificationCenter({ items, state, onRead, onReadAll, onRetry, u
             ) : (
               <p className={`${styles.card} ${styles.muted}`}>{t(filter === "unread" ? "notifications.noUnread" : "notifications.empty")}</p>
             )}
-            {onMore ? <Button variant="tertiary" onClick={onMore}>{t("notifications.more")}</Button> : null}
+            {onMore && !busy ? <Button variant="tertiary" onClick={onMore}>{t("notifications.more")}</Button> : null}
           </TabPanel>
         </>
       ) : null}

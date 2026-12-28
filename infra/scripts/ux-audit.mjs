@@ -916,6 +916,48 @@ const inbox = (lang, state) => async (page) => {
   check(server.commands.length === 0, "no command");
 };
 
+/** Answers that are late or fail, after the first page is shown (M08). */
+const inboxFaults = (fault) => async (page) => {
+  await inbox("fa", "list")(page);
+  const seen = { pages: 0 };
+  await page.route("**/api/v1/notifications**", async (r) => {
+    const url = new URL(r.request().url());
+    const json = (status, body) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (r.request().method() === "POST") return r.fulfill({ status: 204 });
+    if (url.pathname.endsWith("/unread-count")) return fault === "count" ? json(503, { code: "UNAVAILABLE" }) : json(200, { unread: 7 });
+    if (url.searchParams.get("cursor")) {
+      seen.pages += 1;
+      await new Promise((done) => setTimeout(done, 800));
+      return fault === "more" ? json(503, { code: "UNAVAILABLE" }) : json(200, { items: [inboxItem(3, at(-2))], nextCursor: null });
+    }
+    return json(200, { items: [inboxItem(1, null)], nextCursor: null });
+  });
+  const more = page.getByRole("button", { name: "اعلان‌های بیشتر" });
+  const third = page.getByText("Synthetic notice 3");
+  const settled = () => page.waitForTimeout(1600);
+  if (fault === "tab") {
+    await more.click();
+    await page.getByRole("tab").nth(1).click();
+    await settled();
+    check((await third.count()) === 0, "no page of the other filter");
+  }
+  if (fault === "twice") {
+    await more.dblclick();
+    await settled();
+    check(seen.pages === 1 && (await third.count()) === 1, `one read and one row, got ${seen.pages}`);
+  }
+  if (fault === "more") {
+    await more.click();
+    await page.getByText("اعلان‌های بیشتر دریافت نشد").waitFor();
+    check((await page.getByText("Synthetic notice 1").count()) === 1 && (await more.count()) === 1, "the list and the offer to stay");
+  }
+  if (fault === "count") {
+    await page.getByRole("button", { name: /Synthetic notice 1/ }).click();
+    await page.waitForFunction(() => !/۷/.test(document.querySelector('main [role="tablist"]')?.textContent ?? "۷"));
+    check((await page.getByText("تأیید نشد").count()) === 0, "a confirmed marking is not reported as unconfirmed");
+  }
+};
+
 const both = (name, make) => ["fa", "en"].map((lang) => [`${name}-${lang}`, make(lang)]);
 const SURFACES = {
   "main-public": () => [
@@ -934,6 +976,7 @@ const SURFACES = {
     [["signed-out-visit-security", signedOutVisit("fa", "/account/security"), DEEP_WIDTHS]],
     both("notifications", (lang) => inbox(lang, "list")),
     [["notifications-empty", inbox("fa", "empty"), DEEP_WIDTHS], ["notifications-off-fa", inbox("fa", "off"), DEEP_WIDTHS], ["notifications-off-en", inbox("en", "off"), DEEP_WIDTHS]],
+    ["tab", "twice", "more", "count"].map((fault) => [`notifications-fault-${fault}-fa`, inboxFaults(fault), DEEP_WIDTHS]),
   ),
   "main-forms": () => [
     ...both("register-individual-blank", (lang) => blankRegistration(lang, [0, 0], "reg-first-name")),
