@@ -3,6 +3,9 @@
  * Drafts and approvals live in the Admin database; published values live only in
  * config-service.
  */
+import { isDeepStrictEqual } from "node:util";
+import { WEEKDAYS } from "./config-types";
+
 export const CONFIG_VIEW = "config:view";
 export const CONFIG_MANAGE = "config:manage";
 export const CONFIG_APPROVE = "config:approve";
@@ -88,18 +91,28 @@ function tierShape(value: unknown): boolean {
   return Object.keys(tier).every((k) => k === "upTo" || k === "percent") && (tier.upTo === null || part(tier.upTo)) && (tier.percent === undefined || part(tier.percent));
 }
 
+/** Weekly hours (Decision D-262): weekdays only, each null or an opening and a closing time as short texts. */
+function weekShape(value: object): boolean {
+  const days = Object.entries(value);
+  const time = (v: unknown) => typeof v === "string" && v.length <= 5;
+  return days.length > 0 && days.every(([day, hours]) => (WEEKDAYS as readonly string[]).includes(day)
+    && (hours === null || (typeof hours === "object" && Object.keys(hours).length === 2 && time(hours.open) && time(hours.close))));
+}
+
 /**
- * A proposed value: a number, text, a list of texts or a list of tariff tiers, small enough to
- * store. Typed checks are config-service's.
+ * A proposed value: a number, text, a list of texts, a list of tariff tiers or weekly hours, small
+ * enough to store. Typed checks are config-service's.
  */
 export function configValueShape(value: unknown): boolean {
   if (typeof value === "number") return Number.isFinite(value);
   if (typeof value === "string") return value.length <= 200;
+  if (value && typeof value === "object" && !Array.isArray(value)) return weekShape(value);
   if (!Array.isArray(value) || value.length > 50) return false;
   return value.every((v) => typeof v === "string" && v.length <= 20) || value.every(tierShape);
 }
 
-export const sameConfigValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** The database returns the keys of an object in its own order, so the order means nothing. */
+export const sameConfigValue = (a: unknown, b: unknown): boolean => isDeepStrictEqual(a, b);
 
 /** The draft set of a publication: 1 to 50 distinct ids. */
 export function publicationDraftIds(value: unknown): string[] | null {

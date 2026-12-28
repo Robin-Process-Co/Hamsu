@@ -1,4 +1,4 @@
-import { fullOfferAllocation, KNOWN_RULE_VERSIONS } from "@hamsu/shared";
+import { fullOfferAllocation, KNOWN_RULE_VERSIONS, longestWindowMinutes, parseWeeklyHours } from "@hamsu/shared";
 /**
  * Typed registry of runtime settings (Decision D-153).
  *
@@ -12,7 +12,7 @@ import { fullOfferAllocation, KNOWN_RULE_VERSIONS } from "@hamsu/shared";
  * `documented` repeats a value that an owning document already states, with its source,
  * so the first publication can be drafted from documented values. It is never applied by code.
  */
-export type SettingType = "integer" | "decimal" | "enum" | "string" | "string_list" | "tariff_schedule";
+export type SettingType = "integer" | "decimal" | "enum" | "string" | "string_list" | "tariff_schedule" | "weekly_hours";
 export type ConsumerService = "opportunity-service" | "competition-service";
 
 export type Setting = {
@@ -120,6 +120,22 @@ export const SETTINGS: readonly Setting[] = [
     requires: ["policy.min_duration_minutes"],
     consumers: ["opportunity-service"], decisions: ["D-158"], status: "approved",
     documented: { value: 1440, source: "D-158" },
+  },
+  {
+    // Decisions D-236, D-262: one window per weekday of the platform time zone, or none. Date
+    // settings (holidays, closures, exceptional hours) are a separate, later path (TD-033).
+    key: "competition.operating_hours_weekly", category: "publishing", type: "weekly_hours", unit: null,
+    labelEn: "Weekly competition operating hours", labelFa: "ساعات کاری هفتگی رقابت",
+    requires: ["publishing.platform_timezone", "policy.min_duration_minutes"],
+    consumers: ["opportunity-service"], decisions: ["D-236", "D-262", "D-263"], status: "approved",
+    documented: {
+      value: {
+        saturday: { open: "08:00", close: "20:00" }, sunday: { open: "08:00", close: "20:00" }, monday: { open: "08:00", close: "20:00" },
+        tuesday: { open: "08:00", close: "20:00" }, wednesday: { open: "08:00", close: "20:00" }, thursday: { open: "08:00", close: "20:00" },
+        friday: null,
+      },
+      source: "D-262",
+    },
   },
   {
     key: "remainder.start_delay_minutes", category: "publishing", type: "integer", unit: "minutes", min: 0,
@@ -320,6 +336,11 @@ export function checkValue(setting: Setting, value: unknown): { ok: true; value:
       }
       return { ok: true, value: tiers };
     }
+    case "weekly_hours": {
+      const weekly = parseWeeklyHours(value);
+      if (!weekly) return bad("WEEKLY_HOURS_INVALID", "Every weekday needs either no hours or an opening time and a later closing time on the same day");
+      return { ok: true, value: weekly };
+    }
   }
 }
 
@@ -352,6 +373,11 @@ export function snapshotProblems(snapshot: ReadonlyMap<string, unknown>): Array<
   const min = num("policy.min_duration_minutes");
   const max = num("policy.max_duration_minutes");
   if (min !== null && max !== null && min > max) out.push({ code: "DURATION_RANGE_INVALID", keys: ["policy.min_duration_minutes", "policy.max_duration_minutes"] });
+  // TD-032: hours in which no competition of the minimum duration fits are refused, also when every day is closed.
+  const weekly = snapshot.has("competition.operating_hours_weekly") ? parseWeeklyHours(snapshot.get("competition.operating_hours_weekly")) : null;
+  if (weekly && min !== null && longestWindowMinutes(weekly) < min) {
+    out.push({ code: "OPERATING_HOURS_SHORTER_THAN_MINIMUM_DURATION", keys: ["competition.operating_hours_weekly", "policy.min_duration_minutes"] });
+  }
   const autoDefault = num("autobid.default_interval_seconds");
   const autoMin = num("autobid.min_interval_seconds");
   if (autoDefault !== null && autoMin !== null && autoDefault < autoMin) {

@@ -78,6 +78,27 @@ test("publish: repeating a publication id returns the same version; reusing it f
   assert.equal(await code(publish({ publicationId: id, expectedVersionNo: 1, changes: [change("publishing.min_start_lead_hours", "6")] }, "p")), "409 PUBLICATION_ID_REUSED");
 });
 
+test("publish: weekly hours keep their meaning in the database, so a repeated publication is recognised and an unchanged week is refused", async () => {
+  await reset();
+  const id = randomUUID();
+  const day = { open: "08:00", close: "20:00" };
+  const week = { saturday: day, sunday: day, monday: day, tuesday: day, wednesday: day, thursday: day, friday: null };
+  const hours = change("competition.operating_hours_weekly", week);
+  const body = {
+    publicationId: id, expectedVersionNo: 0,
+    changes: [change("publishing.platform_timezone", "Asia/Tehran"), change("policy.min_duration_minutes", 240), change("policy.max_duration_minutes", 1440), hours],
+  };
+  await publish(body, "p");
+  const stored = (await currentSnapshot()).entries.find((e) => e.settingKey === hours.settingKey)!.value as object;
+  assert.deepEqual(stored, week);
+  assert.notDeepEqual(Object.keys(stored), Object.keys(week), "the database returns the days in another order");
+  assert.equal((await publish(body, "p")).replayed, true);
+  assert.equal(await code(publish({ publicationId: randomUUID(), expectedVersionNo: 1, changes: [hours] }, "p")), "422 NO_CHANGE");
+  const friday = change(hours.settingKey, { ...week, friday: day });
+  assert.equal(await code(publish({ publicationId: id, expectedVersionNo: 1, changes: [...body.changes.slice(0, 3), friday] }, "p")), "409 PUBLICATION_ID_REUSED");
+  assert.equal((await publish({ publicationId: randomUUID(), expectedVersionNo: 1, changes: [friday] }, "p")).versionNo, 2);
+});
+
 test("publication outcome: an id that published answers with its version; a refused or unused id answers that nothing carries it", async () => {
   await reset();
   const id = randomUUID();

@@ -84,6 +84,17 @@ for (const bad of [null, undefined, {}, [1], NaN, Infinity, true, "x".repeat(201
 assert.ok(policy.configValueShape([{ upTo: "1000", percent: "1.5" }, { upTo: null, percent: "1" }]), "tariff tiers are a storable shape");
 assert.ok(policy.configValueShape([{ upTo: "1000" }, { upTo: null, percent: "1" }]), "an incomplete tier reaches the typed check, which names the problem");
 for (const bad of [[{ upTo: "1", percent: "1", extra: 1 }], [{ upTo: {}, percent: "1" }], [{ upTo: null, percent: "x".repeat(41) }], [["IRR"]], ["IRR", { upTo: null, percent: "1" }]]) assert.ok(!policy.configValueShape(bad), JSON.stringify(bad));
+// Weekly hours (D-262) reach the typed check; anything that is not a week of short times does not.
+const day = { open: "08:00", close: "20:00" };
+const week = { saturday: day, sunday: day, monday: day, tuesday: day, wednesday: day, thursday: day, friday: null };
+assert.ok(policy.configValueShape(week) && policy.configValueShape({ friday: null }), "an incomplete week is named by the typed check");
+for (const bad of [{ holiday: null }, { friday: "08:00" }, { friday: { open: "08:00" } }, { friday: { ...day, note: "x" } }, { friday: { open: "08:00:00", close: "20:00" } }, { friday: [] }, { friday: { open: 8, close: 20 } }]) {
+  assert.ok(!policy.configValueShape(bad), JSON.stringify(bad));
+}
+// The database returns the keys in its own order: the same week is still no change.
+const reordered = Object.fromEntries(Object.entries(week).reverse());
+assert.ok(policy.sameConfigValue(week, reordered) && !policy.sameConfigValue(week, { ...reordered, friday: day }));
+assert.ok(policy.sameConfigValue(["a", "b"], ["a", "b"]) && !policy.sameConfigValue(["a", "b"], ["b", "a"]) && !policy.sameConfigValue("4", 4));
 assert.strictEqual(policy.configRevision(1), 1);
 for (const bad of [0, 1.5, "1", null]) assert.strictEqual(policy.configRevision(bad), null);
 assert.strictEqual(policy.configText("  a \n b  "), "a b");
@@ -158,6 +169,21 @@ assert.strictEqual(i18n.editorValue(TIERS, JSON.stringify([{ upTo: "", percent: 
 assert.strictEqual(i18n.editorValue(TIERS, i18n.editorText(TIERS, null)), null, "an empty schedule is never a value: nothing is pre-filled");
 assert.strictEqual(i18n.displayValue("fa", TIERS, [{ upTo: "1000", percent: "2" }, { upTo: null, percent: "1" }]), "تا ۱٬۰۰۰ ریال: ۲٪؛ بالاتر: ۱٪");
 assert.strictEqual(i18n.displayValue("fa", S("integer", "days"), 30), "۳۰ روز");
+
+// D-262: the week editor pre-fills nothing, never closes a day by omission and stores what was typed as HH:MM.
+const HOURS = S("weekly_hours", null);
+const hoursText = (patch) => JSON.stringify({ ...JSON.parse(i18n.editorText(HOURS, week)), ...patch });
+assert.strictEqual(i18n.editorValue(HOURS, i18n.editorText(HOURS, null)), null, "nothing is pre-filled");
+assert.strictEqual(i18n.dayProblem(i18n.editorWeek(i18n.editorText(HOURS, null)).friday), "dayUnset");
+assert.deepStrictEqual(i18n.editorValue(HOURS, i18n.editorText(HOURS, reordered)), week, "a stored week opens and saves unchanged");
+assert.deepStrictEqual(i18n.editorValue(HOURS, hoursText({ saturday: { state: "open", open: "۷:۳۰", close: " ٢٠:١٥ " } })).saturday, { open: "07:30", close: "20:15" });
+assert.strictEqual(i18n.editorValue(HOURS, hoursText({ saturday: { state: "closed", open: "x", close: "" } })).saturday, null, "the times of a closed day do not matter");
+assert.strictEqual(i18n.editorValue(HOURS, hoursText({ monday: { state: "", open: "", close: "" } })), null, "one undecided day holds the whole week");
+for (const [open, close] of [["1 2:00", "20:00"], ["08:00", "2 0:00"], ["20:00", "08:00"], ["08:00", "08:00"], ["", "20:00"], ["08:00", "24:00"], ["8", "20:00"], ["08:60", "20:00"]]) {
+  assert.strictEqual(i18n.dayProblem({ state: "open", open, close }), "dayTimes", `${open}-${close}`);
+  assert.strictEqual(i18n.editorValue(HOURS, hoursText({ monday: { state: "open", open, close } })), null);
+}
+assert.ok(i18n.displayValue("fa", HOURS, reordered).startsWith("شنبه: ۰۸:۰۰ تا ۲۰:۰۰؛ یکشنبه:") && i18n.displayValue("fa", HOURS, week).endsWith("جمعه: بدون رقابت"));
 
 // Decision D-160: the Admin Panel is Persian only. The configuration page offers no language
 // choice and always renders Persian; the English texts stay as a resource.
