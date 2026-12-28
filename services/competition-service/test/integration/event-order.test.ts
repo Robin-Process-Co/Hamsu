@@ -4,6 +4,7 @@ import { confirmAllocation, END_JOB, runCompetitionEnd } from "../../src/competi
 import { onCommitmentSigned, onOpportunityActivated, onOpportunityCancelled } from "../../src/competition/events";
 import { submitOffer } from "../../src/competition/offers";
 import { query } from "../../src/infra/db";
+import { getCompetitionState } from "../../src/competition/queries";
 import type { Envelope } from "../../src/infra/outbox";
 import { test } from "../harness";
 import { activate, actor, at, DEFAULT_CONFIG, END, events, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
@@ -113,6 +114,21 @@ test("admission TD-014: inside its window a competition admits no offer before o
   const before = await readModel(opportunityId);
   await activate(opportunityId, START + 5000, "competition-v2");
   assert.deepEqual([await readModel(opportunityId), (await activatedAt())?.getTime()], [before, START]);
+});
+
+test("admission TD-014: the state shown to a viewer is scheduled inside the window until the activation, then open", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  // This reading uses the service clock, so the window is laid around the real time.
+  const now = Date.now();
+  const { opportunityId } = await publish({ start_time: new Date(now - 60_000).toISOString(), end_time: new Date(now + HOUR).toISOString() }, false);
+  const viewer = actor();
+  assert.equal((await getCompetitionState(opportunityId, viewer.partyId, true)).status, "scheduled");
+  await activate(opportunityId, now - 60_000);
+  assert.equal((await getCompetitionState(opportunityId, viewer.partyId, true)).status, "open");
+  // Not activated and past its end: shown as ended, never as open.
+  const past = await publish({ start_time: new Date(now - 2 * HOUR).toISOString(), end_time: new Date(now - HOUR).toISOString() }, false);
+  assert.equal((await getCompetitionState(past.opportunityId, viewer.partyId, true)).status, "ended");
 });
 
 test("admission TD-014: a competition never activated is not closed by its end job; a late activation dated before the end is applied and the end runs; one dated at or after the end changes nothing", async () => {

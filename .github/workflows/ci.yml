@@ -514,6 +514,8 @@ jobs:
         run: bash infra/scripts/server-report.test.sh
       - name: Storage credentials with the pinned object storage
         run: bash infra/scripts/storage-access.test.sh
+      - name: Mail password check of a release, on a host without Node.js packages
+        run: bash infra/scripts/vault-smtp-dev-verify.test.sh
 
   # D-161/D-163 against the pinned Keycloak and Vault images: the real provisioning script,
   # publisher, Vault Agent configuration, Admin exchange client and service validator. Synthetic
