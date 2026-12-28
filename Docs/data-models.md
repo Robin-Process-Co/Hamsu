@@ -1233,6 +1233,8 @@ On insert, emit `payment.confirmation_withdrawn` with the identifiers, amount an
 
 Indexes: `(invoice_id, uploaded_at)`.
 
+**As built (`V5__payment_receipt.sql`, not applied on any host):** `uploader_party_id` is NOT NULL; further columns `request_id` UUID UNIQUE (idempotency of the submission), `reviewed_by_actor_id`, `reviewed_at`, `review_note` (the last review step; internal; a rejection requires the note) and `created_at`. Every review step is also one append-only row of `payment_receipt_review` (`review_id`, `receipt_id` FK, `from_status`, `to_status`, `actor_id`, `note`, `reviewed_at`; one row per receipt and status reached), so the reviewer who took a receipt into review stays known after its outcome. The evidence columns never change; `review_status` moves forward only (`uploaded` → `under_review` → `accepted_for_confirmation` | `rejected`, or from `uploaded` straight to an outcome) and an outcome is final; rows are never deleted or truncated. Several receipts per invoice and a repeated `transaction_reference` are stored and reported to the reviewer, neither refused nor accepted automatically, because `fees-invoices-payment.md` §6 defines no rule for them. A receipt and its review write no event and change no invoice or confirmation. No route, file upload or permission uses the table yet.
+
 ### 5.6 `reserve_progression`
 
 - `reserve_progression_id` UUID PK
