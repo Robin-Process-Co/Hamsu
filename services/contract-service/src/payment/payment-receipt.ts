@@ -132,7 +132,9 @@ export async function reviewReceipt(
     const row = (await query<ReceiptRow>(`SELECT ${COLUMNS} FROM payment_receipt WHERE receipt_id = $1 FOR UPDATE`, [receiptId], db))[0];
     if (!row) throw notFound("Receipt not found");
     if (row.review_status !== input.expectedStatus) throw conflict("RECEIPT_REVIEW_CHANGED", "The receipt's review has changed", { reviewStatus: row.review_status });
-    if (!NEXT[row.review_status].includes(input.to)) throw conflict("RECEIPT_REVIEW_FINAL", "This review step is not possible", { reviewStatus: row.review_status });
+    // An outcome is final. A step that is merely not the next one (under review again) is a different answer.
+    if (NEXT[row.review_status].length === 0) throw conflict("RECEIPT_REVIEW_FINAL", "The review of this receipt is already decided", { reviewStatus: row.review_status });
+    if (!NEXT[row.review_status].includes(input.to)) throw conflict("RECEIPT_REVIEW_STEP_NOT_ALLOWED", "This review step is not possible from the current status", { reviewStatus: row.review_status });
     const at = now();
     await query(
       "UPDATE payment_receipt SET review_status = $2, reviewed_by_actor_id = $3, reviewed_at = $4, review_note = $5 WHERE receipt_id = $1",

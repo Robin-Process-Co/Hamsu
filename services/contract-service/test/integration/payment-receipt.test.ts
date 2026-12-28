@@ -77,6 +77,8 @@ test("payment receipt: the review moves forward only, names its reviewer, and an
   assert.equal(await code(step(a.receiptId, "rejected", "uploaded", "unreadable")), "RECEIPT_REVIEW_CHANGED");
   // A rejection states its reason.
   assert.equal(await code(step(a.receiptId, "rejected", "under_review")), "VALIDATION_FAILED");
+  // Taking it into review a second time is not "already decided".
+  assert.equal(await code(step(a.receiptId, "under_review", "under_review")), "RECEIPT_REVIEW_STEP_NOT_ALLOWED");
   assert.equal(await step(a.receiptId, "accepted_for_confirmation", "under_review"), "accepted_for_confirmation");
   assert.equal(await code(step(a.receiptId, "rejected", "accepted_for_confirmation", "changed my mind")), "RECEIPT_REVIEW_FINAL");
 
