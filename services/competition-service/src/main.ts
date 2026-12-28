@@ -24,14 +24,8 @@ async function bootstrap() {
   // No `enableShutdownHooks()`: the stop below is the only one, so nothing ends the process before
   // the workers have stopped and an event being applied is finished (see `stopOnSignals`).
 
-  await rankingHub.start();
-  // Schema changes are applied by Flyway (Decision D-084), never by this process.
-  const stopWorkers = process.env.RUN_WORKERS === "false" ? null : await startWorkers();
-
-  const port = Number(process.env.PORT || 3003);
-  await app.listen(port, "0.0.0.0");
-  console.log(JSON.stringify({ service: "competition-service", port, event: "listening" }));
-
+  // Registered before anything starts, so a signal during the start stops what has started so far.
+  let stopWorkers: (() => Promise<void>) | null = null;
   stopOnSignals(
     async () => {
       await stopWorkers?.();
@@ -41,5 +35,13 @@ async function bootstrap() {
     },
     (err) => console.log(JSON.stringify({ service: "competition-service", event: "stop_failed", error: String(err.message).slice(0, 300) })),
   );
+
+  await rankingHub.start();
+  // Schema changes are applied by Flyway (Decision D-084), never by this process.
+  stopWorkers = process.env.RUN_WORKERS === "false" ? null : await startWorkers();
+
+  const port = Number(process.env.PORT || 3003);
+  await app.listen(port, "0.0.0.0");
+  console.log(JSON.stringify({ service: "competition-service", port, event: "listening" }));
 }
 bootstrap();
