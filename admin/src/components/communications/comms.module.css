@@ -1,6 +1,6 @@
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
 /* Sections are kept apart by space, and fields are no wider than what is typed in them. */
-.stack > section + section, .stack > nav + *, form.stack > section { margin-block-start: var(--space-4); }
+.stack > * + section, .stack > nav + * { margin-block-start: var(--space-4); }
 form.stack { max-width: 46rem; }
 .links { display: flex; flex-wrap: wrap; gap: 0 var(--space-5); }
 .links a { display: inline-flex; align-items: center; min-height: var(--touch-min); }
@@ -18,7 +18,7 @@ form.stack { max-width: 46rem; }
 .table tbody tr:hover { background: var(--surface-page); }
 .tag { color: var(--text-secondary); }
 .row { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
-.row > div { flex: 1 1 200px; min-width: 0; }
+.row > div { flex: 1 1 200px; min-width: 0; max-width: 22rem; }
 .thread { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
 .message { max-width: 70ch; padding: var(--space-3) var(--space-4); border: var(--border-width) solid var(--border-subtle); border-radius: var(--radius-panel); font: var(--font-body); }
 .message[data-from="operator"] { margin-inline-start: auto; background: var(--surface-selected); }
@@ -26,9 +26,11 @@ form.stack { max-width: 46rem; }
 .message p { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
 .message header { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font: var(--font-support); color: var(--text-secondary); }
 .check { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--touch-min); margin-inline-end: var(--space-4); }
+.check input { flex: none; inline-size: 1.25rem; block-size: 1.25rem; margin: 0; accent-color: var(--action-primary); }
+.check input:focus-visible { outline: var(--focus-outline-width) solid var(--focus-ring); outline-offset: var(--focus-outline-offset); }
 .channel { margin: 0; padding: 0; border: 0; }
 .channel legend { padding: 0; font: var(--font-body); font-weight: 600; }
-.channel + .channel { padding-block-start: var(--space-3); border-block-start: var(--border-width) solid var(--border-subtle); }
+.channel + .channel { margin-block-start: var(--space-3); }
 /* By the table's own room, not the screen: the sidebar takes part of a mid-size screen. */
 @container (max-width: 719px) {
   .table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
