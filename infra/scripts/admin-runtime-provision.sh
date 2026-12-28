@@ -18,8 +18,11 @@
 #      opportunity-service and competition-service only; nothing is shared with the KYC client.
 #   2c. The same for config-service: client hamsu-admin-config-command, audience hamsu-config-command,
 #      secret/dev/admin/config-command (D-153).
+#   2d. The same for notification-service: client hamsu-admin-notification-command, audience
+#      hamsu-notification-command, secret/dev/admin/notification-command (D-161, D-173).
 #
-# Options: --rotate-kyc-secret / --rotate-market-secret / --rotate-config-secret (regenerate in Keycloak, then Vault),
+# Options: --rotate-kyc-secret / --rotate-market-secret / --rotate-config-secret /
+#          --rotate-notification-secret (regenerate in Keycloak, then Vault),
 #          --rotate-read-password, --rotate-admin-db-password (recreate admin-panel after either).
 # Every container entry point is overridable for isolated verification:
 #   KC_EXEC, VAULT_EXEC, PG_EXEC, AGENT_START, APPROLE_DIR, READ_DB_HOST.
@@ -48,6 +51,7 @@ ROTATE_KYC=0
 ROTATE_READ=0
 ROTATE_MARKET=0
 ROTATE_CONFIG=0
+ROTATE_NOTIFICATION=0
 ROTATE_ADMIN_DB=0
 for arg in "$@"; do
   case "$arg" in
@@ -55,6 +59,7 @@ for arg in "$@"; do
     --rotate-read-password) ROTATE_READ=1 ;;
     --rotate-market-secret) ROTATE_MARKET=1 ;;
     --rotate-config-secret) ROTATE_CONFIG=1 ;;
+    --rotate-notification-secret) ROTATE_NOTIFICATION=1 ;;
     --rotate-admin-db-password) ROTATE_ADMIN_DB=1 ;;
     *) echo "admin_runtime_provision: unknown option $arg" >&2; exit 2 ;;
   esac
@@ -122,6 +127,8 @@ provision_command_client "$MARKET_CLIENT_ID" "$MARKET_AUDIENCE" market-command-a
   "$ROTATE_MARKET" market_command
 provision_command_client hamsu-admin-config-command hamsu-config-command config-command-audience secret/dev/admin/config-command \
   "$ROTATE_CONFIG" config_command
+provision_command_client hamsu-admin-notification-command hamsu-notification-command notification-command-audience \
+  secret/dev/admin/notification-command "$ROTATE_NOTIFICATION" notification_command
 
 # ---- 3. Identity read role ------------------------------------------------------------------
 has_read=0
