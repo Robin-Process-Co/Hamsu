@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
 import { confirmAllocation, END_JOB, runCompetitionEnd } from "../../src/competition/closure";
-import { onCommitmentSigned, onOpportunityActivated, onOpportunityCancelled } from "../../src/competition/events";
+import { onCommitmentSigned, onOpportunityActivated, onOpportunityCancelled, onOpportunityPublished } from "../../src/competition/events";
 import { submitOffer } from "../../src/competition/offers";
-import { query } from "../../src/infra/db";
+import { getPool, query } from "../../src/infra/db";
 import { getCompetitionState } from "../../src/competition/queries";
 import type { Envelope } from "../../src/infra/outbox";
 import { test } from "../harness";
-import { activate, actor, at, DEFAULT_CONFIG, END, events, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
+import { activate, actor, at, DEFAULT_CONFIG, END, events, lease, offerBody, publish, publishedEvent, resetDb, setConfig, START } from "./helpers";
 
 const MID = START + 60_000;
 const HOUR = 3_600_000;
@@ -79,6 +79,99 @@ test("event repeats without the marker: an activation, a cancellation and a sign
   assert.deepEqual(await allocationState(), finalized);
   assert.deepEqual(await readModel(signedOpportunity.opportunityId), afterSigning);
   assert.equal((await events("allocation.finalized", signedOpportunity.opportunityId)).length, 1);
+});
+
+test("event repeats without the marker (TD-004): a publication delivered again, also with other content, changes no competition that has offers, was cancelled or has ended", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const snapshot = async (opportunityId: string) => ({
+    model: await query(
+      `SELECT phase, rule_version, base_price::text, qcap::text, end_time, source_event_id, outcome, closed_at, updated_at
+         FROM competition_opportunity WHERE opportunity_id = $1`, [opportunityId]),
+    lock: await query("SELECT lock_version::text FROM competition_lock WHERE opportunity_id = $1", [opportunityId]),
+    offers: await query("SELECT offer_id, status, current_offer_version_id FROM offer WHERE opportunity_id = $1 ORDER BY offer_id", [opportunityId]),
+    jobs: await query("SELECT job_type, status, run_at FROM scheduled_job WHERE aggregate_id = $1 ORDER BY job_type, run_at", [opportunityId]),
+    allocations: await query("SELECT allocation_id, status FROM allocation WHERE opportunity_id = $1 ORDER BY allocation_id", [opportunityId]),
+    invoices: await query("SELECT invoice_id, status FROM invoice WHERE opportunity_id = $1 ORDER BY invoice_id", [opportunityId]),
+  });
+  /** Delivers the same event again, then an event for the same opportunity with other terms and a later end. */
+  const deliverAgain = async (opportunityId: string, organizerPartyId: string, first: ReturnType<typeof publishedEvent>) => {
+    const before = await snapshot(opportunityId);
+    await onOpportunityPublished(first);
+    await onOpportunityPublished(publishedEvent(opportunityId, organizerPartyId, { base_price: "2000", qcap: "500", end_time: new Date(END + 24 * HOUR).toISOString() }));
+    assert.deepEqual(await snapshot(opportunityId), before);
+  };
+  const open = async () => {
+    const opportunityId = randomUUID();
+    const organizerPartyId = randomUUID();
+    const first = publishedEvent(opportunityId, organizerPartyId);
+    await onOpportunityPublished(first);
+    await activate(opportunityId); // TD-014: offers are admitted only after activation
+    assert.equal(((await submitOffer(actor(), offerBody(opportunityId, "1300", "60"), at(MID))).body as { status?: string }).status, "accepted");
+    return { opportunityId, organizerPartyId, first };
+  };
+
+  // With an offer in place: the offer, the lock version and the one end job stay as they are.
+  const running = await open();
+  assert.equal(await pendingJobs(running.opportunityId), 1);
+  await deliverAgain(running.opportunityId, running.organizerPartyId, running.first);
+  assert.equal(await pendingJobs(running.opportunityId), 1);
+
+  // After a cancellation: the competition is not reopened and no end job is scheduled again.
+  const cancelled = await open();
+  await onOpportunityCancelled(event("opportunity.cancelled", cancelled.opportunityId));
+  await deliverAgain(cancelled.opportunityId, cancelled.organizerPartyId, cancelled.first);
+  assert.deepEqual([(await readModel(cancelled.opportunityId)).phase, await pendingJobs(cancelled.opportunityId)], ["cancelled", 0]);
+
+  // After the end: the allocation and its invoices stay, and the end does not run a second time.
+  const ended = await open();
+  await runCompetitionEnd(await lease(END_JOB, ended.opportunityId), "w1", at(END));
+  const endJobs = () => query("SELECT status FROM scheduled_job WHERE aggregate_id = $1 AND job_type = $2", [ended.opportunityId, END_JOB]);
+  const endJobsBefore = await endJobs();
+  await deliverAgain(ended.opportunityId, ended.organizerPartyId, ended.first);
+  assert.deepEqual(await endJobs(), endJobsBefore);
+  assert.equal((await readModel(ended.opportunityId)).phase, "closed");
+});
+
+test("event cut before its commit (TD-004): a handler whose database session ends after its first write stores nothing, and the event delivered again is applied once", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const opportunityId = randomUUID();
+  const published = publishedEvent(opportunityId, randomUUID());
+  const rows = async () => [
+    (await query("SELECT 1 FROM competition_lock WHERE opportunity_id = $1", [opportunityId])).length,
+    (await query("SELECT 1 FROM competition_opportunity WHERE opportunity_id = $1", [opportunityId])).length,
+    (await query("SELECT 1 FROM scheduled_job WHERE aggregate_id = $1", [opportunityId])).length,
+  ];
+  // Another session holds the table, so the handler has written its lock row and waits before its second write.
+  const blocker = await getPool().connect();
+  let cut: Promise<string>;
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query("LOCK TABLE competition_opportunity IN ACCESS EXCLUSIVE MODE");
+    cut = onOpportunityPublished(published).then(() => "applied", (err: Error) => `failed: ${String(err.message).slice(0, 80)}`);
+    let pid: number | null = null;
+    for (let i = 0; i < 100 && pid === null; i++) {
+      const waiting = await blocker.query<{ pid: number }>(
+        "SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid() AND query ILIKE '%INSERT INTO competition_opportunity%'",
+      );
+      pid = waiting.rows[0]?.pid ?? null;
+      if (pid === null) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(pid !== null, "the handler waits inside its transaction");
+    // The session of the handler ends here, as when its process is killed: its transaction never commits.
+    await blocker.query("SELECT pg_terminate_backend($1)", [pid]);
+    assert.match(await cut, /^failed: /);
+  } finally {
+    await blocker.query("ROLLBACK").catch(() => undefined);
+    blocker.release();
+  }
+  assert.deepEqual(await rows(), [0, 0, 0]);
+  // The broker delivers the unacknowledged event again: it is applied as a first delivery, and once.
+  await onOpportunityPublished(published);
+  assert.deepEqual(await rows(), [1, 1, 1]);
+  await onOpportunityPublished(published);
+  assert.deepEqual(await rows(), [1, 1, 1]);
 });
 
 test("event order: an activation that arrives before its publication is refused for redelivery and applied afterwards", async () => {

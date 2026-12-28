@@ -360,7 +360,30 @@ test("http: viewerCanParticipate follows the identity decision, and offer comman
   assert.equal(accepted.body.status, "accepted");
 });
 
-test("http: shutdown", async () => {
+test("http stop: an open ranking stream ends with the stop, a later one ends at once, and the server closes", async () => {
+  await start();
+  const id = await openCompetition();
+  account("alice");
+  const url = `${base}/api/v1/competitions/${id}/ranking/stream`;
+  const open = await fetch(url, { headers: { cookie: "s=alice" } });
+  assert.equal(open.status, 200);
+  const reader = open.body!.getReader();
+  assert.equal((await reader.read()).done, false);
+  const drained = (async () => {
+    for (;;) if ((await reader.read()).done) return "ended";
+  })();
+  const within = <T>(work: Promise<T>, what: string) =>
+    Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${what} did not finish in 5 s`)), 5000).unref())]);
+
+  const before = rankingHub.listenerCount("changed");
+  assert.ok(before >= 1);
   await rankingHub.stop();
-  await app?.close();
+  assert.equal(await within(drained, "the open stream"), "ended");
+  // Opened after the stop began: it ends at once and leaves no listener behind.
+  const late = await fetch(url, { headers: { cookie: "s=alice" } });
+  assert.equal(/event:/.test(await within(late.text(), "the late stream")), false);
+  assert.deepEqual([rankingHub.listenerCount("changed"), rankingHub.listenerCount("resync"), rankingHub.listenerCount("stopping")], [0, 0, 0]);
+  // The HTTP server closes although streams and keep-alive connections were open.
+  await within(app!.close(), "app.close()");
+  app = null;
 });

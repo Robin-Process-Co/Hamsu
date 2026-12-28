@@ -101,11 +101,9 @@ export async function activate(opportunityId: string, activatedMs: number = STAR
   });
 }
 
-/** A published competition, activated at its start unless `activated` is false. */
-export async function publish(overrides: Record<string, unknown> = {}, activated = true): Promise<Published> {
-  const opportunityId = randomUUID();
-  const organizerPartyId = randomUUID();
-  await onOpportunityPublished({
+/** One `opportunity.published` event, so that a test can deliver the very same event again. */
+export function publishedEvent(opportunityId: string, organizerPartyId: string, overrides: Record<string, unknown> = {}) {
+  return {
     event_id: randomUUID(),
     event_type: "opportunity.published",
     timestamp: new Date().toISOString(),
@@ -123,7 +121,14 @@ export async function publish(overrides: Record<string, unknown> = {}, activated
       start_time: new Date(START).toISOString(), end_time: new Date(END).toISOString(),
       withdrawal_deadline: null, rule_version: "competition-v1", fee_conditions: feeConditions(), ...overrides,
     },
-  });
+  };
+}
+
+/** A published competition, activated at its start unless `activated` is false. */
+export async function publish(overrides: Record<string, unknown> = {}, activated = true): Promise<Published> {
+  const opportunityId = randomUUID();
+  const organizerPartyId = randomUUID();
+  await onOpportunityPublished(publishedEvent(opportunityId, organizerPartyId, overrides));
   if (activated) {
     const start = typeof overrides.start_time === "string" ? Date.parse(overrides.start_time) : START;
     await activate(typeof overrides.opportunity_id === "string" ? overrides.opportunity_id : opportunityId, start, typeof overrides.rule_version === "string" ? overrides.rule_version : "competition-v1");
