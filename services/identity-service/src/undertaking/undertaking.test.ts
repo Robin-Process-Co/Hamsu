@@ -8,11 +8,11 @@ import { createHash } from "crypto";
 import { HttpException } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import { query, withTransaction } from "../db";
-import { OtpChallengeService, UNDERTAKING_PURPOSE } from "../otp/otp-challenge.service";
+import { OtpChallengeService, UNDERTAKING_PURPOSE, type OtpSendOutcome } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { ParticipationContextService } from "../participation/participation-context.service";
 import { createParty } from "../participation/trading-party";
-import { setUndertakingCodeSender, UndertakingService } from "./undertaking.service";
+import { setUndertakingCodeSender, UndertakingService, type UndertakingCodeSender } from "./undertaking.service";
 
 const otp = new OtpChallengeService();
 const service = new UndertakingService(otp, new ParticipationContextService());
@@ -89,12 +89,13 @@ const passCooldown = () => query(`UPDATE auth_challenge SET created_at = created
 async function run() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for undertaking.test.ts");
   await resetIdentitySchemaForTests();
-  const sent: Array<{ mobileE164: string; code: string }> = [];
-  const deliver = async (m: { mobileE164: string; code: string }) => { sent.push(m); return { delivered: true }; };
+  const sent: Array<Parameters<UndertakingCodeSender>[0]> = [];
+  const answering = (outcome: OtpSendOutcome): UndertakingCodeSender => async (m) => { sent.push(m); return outcome; };
   const begin = async (user: string, versionId: string, language: "fa" | "en" = "fa") => {
     await passCooldown();
     const started = await service.start(user, { versionId, language });
     assert.ok(!started.alreadyAccepted);
+    assert.equal(started.sendOutcome, "accepted");
     return { requestId: started.requestId, code: sent[sent.length - 1].code };
   };
 
@@ -115,10 +116,15 @@ async function run() {
   // Without an approved sender no code is made, and an undelivered one accepts nothing.
   assert.equal(await code(() => service.start(user, { versionId: first, language: "fa" })), "SMS_NOT_AVAILABLE");
   assert.equal(await count("auth_challenge"), 0);
-  setUndertakingCodeSender(async () => ({ delivered: false }));
-  assert.equal(await code(() => service.start(user, { versionId: first, language: "fa" })), "SMS_NOT_SENT");
+  for (const outcome of ["refused", "unavailable"] as const) {
+    await passCooldown();
+    setUndertakingCodeSender(answering(outcome));
+    assert.equal(await code(() => service.start(user, { versionId: first, language: "fa" })), "SMS_NOT_SENT", outcome);
+  }
   assert.equal(await count("undertaking_acceptance_request"), 0);
-  setUndertakingCodeSender(deliver);
+  assert.equal(Number((await query<{ n: string }>(`SELECT count(*) AS n FROM auth_challenge WHERE status = 'open'`)).rows[0].n), 0, "a code that was not sent is closed");
+  sent.length = 0;
+  setUndertakingCodeSender(answering("accepted"));
 
   // Only a verified party with a verified number may accept.
   const unverified = await account("iranian_individual");
@@ -180,6 +186,25 @@ async function run() {
   const third = await account("legal_entity_operator");
   await authorize(third, org);
   assert.ok((await service.current(third)).acceptedAt);
+
+  // An unknown outcome is no failure: the message may have arrived, and its code is then good.
+  const { user: unsure } = await person("0011223344");
+  let arrived = { requestId: "", code: "" };
+  for (const sender of [answering("unknown"), async (m) => { sent.push(m); throw new Error("no answer"); }] as UndertakingCodeSender[]) {
+    await passCooldown();
+    setUndertakingCodeSender(sender);
+    const started = await service.start(unsure, { versionId: first, language: "fa" });
+    assert.ok(!started.alreadyAccepted);
+    assert.equal(started.sendOutcome, "unknown");
+    const message = sent[sent.length - 1];
+    const { rows } = await query<{ challenge: string }>(
+      `SELECT challenge_id AS challenge FROM undertaking_acceptance_request WHERE undertaking_acceptance_request_id = $1`, [started.requestId]);
+    assert.equal(message.messageKey, rows[0].challenge, "the challenge is the message key");
+    arrived = { requestId: started.requestId, code: message.code };
+  }
+  assert.equal(new Set(sent.map((m) => m.messageKey)).size, sent.length, "a new key for every code");
+  assert.ok((await service.complete(unsure, arrived)).acceptedAt);
+  setUndertakingCodeSender(answering("accepted"));
 
   // A newer version in force: the old acceptance stays, an unfinished one is refused, the new text is asked for.
   const { user: late } = await person("0087654321");

@@ -4,13 +4,16 @@ import {
 import type { PoolClient } from "pg";
 import { logInfo } from "@hamsu/shared";
 import { query, queryOn } from "../db";
-import { OtpChallengeService, UNDERTAKING_PURPOSE } from "../otp/otp-challenge.service";
+import { OtpChallengeService, UNDERTAKING_PURPOSE, type OtpSendOutcome } from "../otp/otp-challenge.service";
 import { ParticipationContextService } from "../participation/participation-context.service";
 
 export type UndertakingLanguage = "fa" | "en";
 
-/** Sends one code to a verified mobile number. Must not log the number or the code. */
-export type UndertakingCodeSender = (input: { mobileE164: string; code: string }) => Promise<{ delivered: boolean }>;
+/**
+ * Sends one code to a verified mobile number. `messageKey` is new for every code. Must not log the
+ * number or the code.
+ */
+export type UndertakingCodeSender = (input: { messageKey: string; mobileE164: string; code: string }) => Promise<OtpSendOutcome>;
 
 /**
  * No message type for this code is approved in notification-service yet, so nothing can be sent and
@@ -75,12 +78,11 @@ export class UndertakingService {
     if (!send) {
       throw new ServiceUnavailableException({ code: "SMS_NOT_AVAILABLE", message: "The confirmation code cannot be sent at the moment." });
     }
-    const issued = await this.otp.issueNewChallenge(
+    const issued = await this.otp.issueThroughSender(
       { purpose: UNDERTAKING_PURPOSE, userAccountId, deliveryAddress: "" },
-      UNDERTAKING_PURPOSE,
-      (code) => send({ mobileE164: signer.mobileE164, code }),
+      (code, messageKey) => send({ messageKey, mobileE164: signer.mobileE164, code }),
     );
-    if (!issued.delivered) {
+    if (issued.outcome === "refused" || issued.outcome === "unavailable") {
       throw new ServiceUnavailableException({ code: "SMS_NOT_SENT", message: "The confirmation code could not be sent. Try again later." });
     }
     const { rows } = await query<{ id: string }>(
@@ -94,6 +96,8 @@ export class UndertakingService {
     );
     return {
       alreadyAccepted: false as const,
+      /** `unknown`: the message may or may not have been sent; the code is valid if it arrived. */
+      sendOutcome: issued.outcome,
       requestId: rows[0].id,
       expiresAt: issued.expiresAt,
       resendAvailableAt: issued.resendAvailableAt,
