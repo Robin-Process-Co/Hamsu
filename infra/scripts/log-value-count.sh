@@ -14,7 +14,9 @@
 # the kinds below; a file that only root can read. Overridable for tests: MAIN_PG, LOG_DIRS, CONTAINERS.
 #
 # A code or a link token is stored as a hash. So the six-digit numbers and the 43-character words of the
-# logs are hashed and compared; no stored code is worked out.
+# logs are hashed and compared; no stored code is worked out, and nothing of a log goes to the database.
+# A line is read as it stands, with its escapes (\n, \u0020, %3D) resolved, with Persian digits as Latin
+# ones, and with the spaces and hyphens between digits left out. Counts are lines, not values.
 set -euo pipefail
 export LC_ALL=C
 umask 077
@@ -36,7 +38,7 @@ trap 'rm -rf -- "${tmp:?}"' EXIT
 
 ask() { $MAIN_PG -d identity -X -q -v ON_ERROR_STOP=1 -At -F '|' -c 'SET default_transaction_read_only = on' -f - 2>/dev/null; }
 
-# A mobile number is compared by its last ten digits, so every way of writing it is found.
+# A mobile number is compared by its last ten digits: with or without the country code or the zero.
 ask >"$tmp/stored" <<'SQL' || fail "the stored values cannot be read"
 SELECT DISTINCT kind || '|' || value FROM (
   SELECT 'national' AS kind, national_id_number AS value FROM iranian_national_identity
@@ -48,66 +50,103 @@ SELECT DISTINCT kind || '|' || value FROM (
   UNION ALL SELECT 'email', lower(email) FROM user_account
   UNION ALL SELECT 'email', lower(email) FROM registration_request
   UNION ALL SELECT 'session', session_id::text FROM auth_session
+  -- An unfinished registration has its values only here.
+  UNION ALL SELECT 'national', payload->>'nationalId' FROM registration_request
+  UNION ALL SELECT 'mobile', right(regexp_replace(payload->>'mobile', '\D', '', 'g'), 10) FROM registration_request
+  UNION ALL SELECT 'hash', code_hash FROM auth_challenge
+  UNION ALL SELECT 'hash', token_hash FROM registration_password_continuation
 ) s WHERE value IS NOT NULL AND value !~ '[|\n]'
 SQL
 if [[ -n "${EXTRA_VALUES_FILE:-}" ]]; then
   [[ "$(stat -c %a "$EXTRA_VALUES_FILE")" =~ ^[46]00$ ]] || fail "the file of refused values can be read by others"
-  grep -qvE '^(national|mobile|email|session)\|[^|]+$' "$EXTRA_VALUES_FILE" && fail "the file of refused values has an unknown line"
+  ! grep -qvE '^(national|mobile|email|session)\|[^|]+$' "$EXTRA_VALUES_FILE" || fail "the file of refused values has an unknown line"
   cat "$EXTRA_VALUES_FILE" >>"$tmp/stored"
 fi
-# A value under six characters would be found in anything.
-KINDS=(national mobile email session)
-used=""
-for kind in "${KINDS[@]}"; do
-  sed -n "s/^$kind|//p" "$tmp/stored" | awk 'length >= 6' | sort -u >"$tmp/$kind"
-  [[ "$kind" != email ]] || { sed 's/@/%40/' "$tmp/email" >"$tmp/encoded" && cat "$tmp/encoded" >>"$tmp/email"; }
-  used+=" $kind=$(sed -n "s/^$kind|//p" "$tmp/stored" | awk 'length >= 6' | sort -u | grep -c . || true)"
-done
-hashes=$(ask <<<"SELECT (SELECT count(*) FROM auth_challenge), (SELECT count(*) FROM registration_password_continuation)") || fail "the stored hashes cannot be counted"
-[[ "$hashes" =~ ^[0-9]+\|[0-9]+$ ]] || fail "the stored hashes cannot be counted"
-echo "values compared:$used code_hashes=${hashes%|*} link_hashes=${hashes#*|}"
+# Reads a log from standard input and prints the counts of the lines that hold a value, or fails.
+cat >"$tmp/search.py" <<'PY'
+import hashlib, re, sys
 
-lines_with() { [[ -s "$2" ]] || { echo 0; return; }; grep -aicF -f "$2" "$1" || true; }
-# Arguments: log, pattern of a candidate, table and column of its SHA-256.
-hashed() {
-  { echo 'CREATE TEMP TABLE c (w text); COPY c FROM stdin;'
-    grep -aoP "$2" "$1" | sort -u || true
-    printf '%s\n' '\.' "SELECT count(DISTINCT w) FROM c JOIN $3 s ON s.$4 = encode(sha256(convert_to(w, 'UTF8')), 'hex');"
-  } | ask
-}
+KINDS = ("national", "mobile", "email", "session")
+stored = {kind: set() for kind in KINDS + ("hash",)}
+with open(sys.argv[1], encoding="utf-8") as rows:
+    for row in rows:
+        kind, value = row.rstrip("\n").split("|", 1)
+        if len(value) >= 6:  # a shorter one would be found in anything
+            stored[kind].add(value.lower())
+if len(sys.argv) == 2:
+    print(*(f"{kind}={len(stored[kind])}" for kind in stored))
+    sys.exit()
+
+marker = sys.argv[2]
+values = {k: re.compile("|".join(map(re.escape, sorted(stored[k])))) if stored[k] else None for k in KINDS}
+code = re.compile(r"(?<![0-9A-Za-z.])[0-9]{6}(?![0-9A-Za-z])")
+link = re.compile(r"(?<![0-9A-Za-z_-])[0-9A-Za-z_-]{43}(?![0-9A-Za-z_-])")
+token = re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}|hv[sb]\.[A-Za-z0-9_-]{20,}")
+escape = re.compile(r"%([0-9A-Fa-f]{2})|\\+(?:u([0-9A-Fa-f]{4})|([nrt]))")
+digits = {ord(c): str(i % 10) for i, c in enumerate("\u06f0\u06f1\u06f2\u06f3\u06f4\u06f5\u06f6\u06f7\u06f8\u06f9\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669")}
+between = re.compile(r"(?<=[0-9])[ \u00a0-]+(?=[0-9])")
+
+def resolve(text):
+    text = escape.sub(lambda m: " " if m[3] else chr(int(m[1] or m[2], 16)), text)
+    try:  # %DB%B1 is one Persian digit in two bytes
+        return text.encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        return text
+
+def forms(line):
+    seen = [line]
+    for _ in range(2):  # a value that was escaped twice
+        seen.append(resolve(seen[-1]))
+    latin = [text.translate(digits) for text in seen]
+    return set(seen + latin + [between.sub("", text) for text in latin])
+
+count = dict.fromkeys(KINDS + ("code", "link", "token", "marker", "lines"), 0)
+hashed = lambda pattern, texts: any(hashlib.sha256(w.encode()).hexdigest() in stored["hash"] for t in texts for w in pattern.findall(t))
+for raw in sys.stdin.buffer:
+    line = raw.decode("utf-8", "replace")
+    texts = forms(line)
+    lower = [t.lower() for t in texts]
+    for kind in KINDS:
+        count[kind] += bool(values[kind] and any(values[kind].search(t) for t in lower))
+    count["code"] += hashed(code, texts)
+    count["link"] += hashed(link, texts)
+    count["token"] += any(token.search(t) for t in texts)
+    count["marker"] += marker in line
+    count["lines"] += 1
+print(*(f"{name}={n}" for name, n in count.items()))
+PY
+used=$(python3 -I "$tmp/search.py" "$tmp/stored") || fail "the stored values cannot be read"
+echo "values compared: $used"
 
 found=0 marked=0 searched=0 late=0 empty=0
-# Arguments: name, file with its log.
+# Arguments: name, command that writes the log. The log is read as a stream and kept nowhere.
 search() {
-  local line="$1:" n kind
-  for kind in "${KINDS[@]}"; do n=$(lines_with "$2" "$tmp/$kind"); line+=" $kind=$n"; found=$((found + n)); done
-  n=$(hashed "$2" '(?<![0-9A-Za-z.])[0-9]{6}(?![0-9A-Za-z])' auth_challenge code_hash) || fail "the codes cannot be compared"
-  [[ "$n" =~ ^[0-9]+$ ]] || fail "the codes cannot be compared"; line+=" code=$n"; found=$((found + n))
-  n=$(hashed "$2" '(?<![0-9A-Za-z_-])[0-9A-Za-z_-]{43}(?![0-9A-Za-z_-])' registration_password_continuation token_hash) || fail "the link tokens cannot be compared"
-  [[ "$n" =~ ^[0-9]+$ ]] || fail "the link tokens cannot be compared"; line+=" link=$n"; found=$((found + n))
-  n=$(grep -acE 'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}|hv[sb]\.[A-Za-z0-9_-]{20,}' "$2" || true); line+=" token=$n"; found=$((found + n))
-  n=$(grep -acF -- "$marker" "$2" || true); marked=$((marked + n))
+  local name="$1" out n
+  shift
+  out=$("$@" 2>&1 | python3 -I "$tmp/search.py" "$tmp/stored" "$marker" 2>/dev/null) || fail "$name cannot be searched"
+  [[ "$out" =~ ^national=[0-9]+\ mobile=[0-9]+\ email=[0-9]+\ session=[0-9]+\ code=[0-9]+\ link=[0-9]+\ token=[0-9]+\ marker=([0-9]+)\ lines=([0-9]+)$ ]] || fail "$name cannot be searched"
+  marked=$((marked + BASH_REMATCH[1]))
+  [[ "${BASH_REMATCH[2]}" -gt 0 ]] || empty=$((empty + 1))
+  for n in $(grep -oE '(national|mobile|email|session|code|link|token)=[0-9]+' <<<"$out" | cut -d= -f2); do found=$((found + n)); done
   searched=$((searched + 1))
-  [[ -s "$2" ]] || empty=$((empty + 1))
-  echo "$line lines=$(wc -l <"$2")"
+  echo "$name: $out"
 }
 
 ids=${CONTAINERS:-$(docker ps -aq --no-trunc)}
 [[ -n "$ids" ]] || fail "no container was found"
 for id in $ids; do
   IFS='|' read -r name created driver size < <(docker inspect -f '{{.Name}}|{{.Created}}|{{.HostConfig.LogConfig.Type}}|{{index .HostConfig.LogConfig.Config "max-size"}}' "$id")
-  docker logs "$id" >"$tmp/log" 2>&1 || fail "the log of ${name#/} cannot be read"
   note=""
   [[ "${created:0:19}Z" < "$since" ]] || { late=$((late + 1)); note+=" (created after the start of the traffic)"; }
   [[ -z "$size" ]] || note+=" (its log is cut at $size)"
-  search "${name#/}$note [$driver]" "$tmp/log"
+  search "${name#/}$note [$driver]" docker logs "$id"
 done
 files=0
 for dir in $LOG_DIRS; do
   [[ -d "$dir" ]] || continue
   while IFS= read -r -d '' file; do
-    case "$file" in *.gz) gzip -cd -- "$file" >"$tmp/log" ;; *) cat -- "$file" >"$tmp/log" ;; esac
-    search "file ${file##*/}" "$tmp/log"; files=$((files + 1))
+    case "$file" in *.gz) search "file ${file##*/}" gzip -cd -- "$file" ;; *) search "file ${file##*/}" cat -- "$file" ;; esac
+    files=$((files + 1))
   done < <(find "$dir" -type f \( -name '*.log' -o -name '*.log.*' \) -print0)
 done
 
@@ -115,6 +154,5 @@ echo "searched=$searched files=$files empty=$empty created_late=$late marker_lin
 [[ "$found" -eq 0 ]] || fail "a value is in a log; stop and contain, and report the place, not the value"
 [[ "$marked" -gt 0 ]] || fail "the marker was not found, so a count of zero proves nothing"
 [[ "$late" -eq 0 ]] || fail "a container is younger than the traffic; its earlier log is gone"
-for kind in national mobile email; do [[ -s "$tmp/$kind" ]] || fail "no stored value of the kind $kind; zero proves nothing"; done
-[[ "${hashes%|*}" -gt 0 ]] || fail "no stored code; zero proves nothing"
+for kind in national mobile email hash; do [[ " $used " != *" $kind=0 "* ]] || fail "no stored value of the kind $kind; zero proves nothing"; done
 echo "log-value-count: PASS"
