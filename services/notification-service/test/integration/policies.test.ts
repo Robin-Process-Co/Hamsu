@@ -22,7 +22,7 @@ import {
 } from "../../src/attachments/support-attachments";
 import { MAX_FILE_BYTES } from "../../src/attachments/file-policy";
 import { holdRestoredSends } from "../../src/ops/after-restore";
-import { cleanClosedTickets, cleanDeliveryRecords, placeHold, releaseHold } from "../../src/retention/retention";
+import { cleanClosedTickets, cleanDeliveryRecords, DOCUMENT_DELETION_APPROVED, permittedCleanups, placeHold, releaseHold } from "../../src/retention/retention";
 
 const operator = randomUUID();
 const second = randomUUID();
@@ -504,6 +504,22 @@ test("attachments: quarantine, rescan and downloads fail closed", async () => {
   state.scan = { verdict: "infected", signatureVersion: "2" };
   assert.equal(await rescanDue("2"), 1);
   await assert.rejects(issueDownload(viewer, waiting.id), /Not found/);
+});
+
+test("cleanup D-278: the switch alone never deletes a ticket or its files", () => {
+  const before = process.env.RETENTION_CLEANUP_ENABLED;
+  const names = (value: string | undefined) => {
+    if (value === undefined) delete process.env.RETENTION_CLEANUP_ENABLED;
+    else process.env.RETENTION_CLEANUP_ENABLED = value;
+    return permittedCleanups().map(([name]) => name);
+  };
+  try {
+    assert.equal(DOCUMENT_DELETION_APPROVED, false);
+    assert.deepEqual([undefined, "false", "1", "true"].map(names), [[], [], [], ["delivery_retention"]]);
+  } finally {
+    if (before === undefined) delete process.env.RETENTION_CLEANUP_ENABLED;
+    else process.env.RETENTION_CLEANUP_ENABLED = before;
+  }
 });
 
 test("support retention: two years after closure; reopened and held tickets stay; storage failure loses nothing", async () => {

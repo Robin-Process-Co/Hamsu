@@ -1309,7 +1309,7 @@ What each consumer last reported as applied. Operational status for the Admin Pa
 
 ### 6.5 Setting registry (D-153)
 
-The typed registry of settings (type, unit, structural limits, dependencies, consumers, decision references, approved or open) is code in `config-service` (`src/config/registry.ts`), served to the Admin Panel through the internal API. It holds no live value. Since D-158 and D-159 no setting is open. Values the owner approved are repeated in the registry as documented values with their decision; the Tiered settings (D-159) carry none. The registry also holds rules between settings that a publication must satisfy: minimum ≤ maximum duration, automatic-bid default ≥ minimum, and a complete tariff model. Document sizes are byte counts with 1 MB = 1,048,576 bytes (D-156).
+The typed registry of settings (type, unit, structural limits, dependencies, consumers, decision references, approved or open) is code in `config-service` (`src/config/registry.ts`), served to the Admin Panel through the internal API. It holds no live value. Since D-158 and D-159 no setting is open. The retention periods (D-278, `retention.<category>_months`) have no consumer: they record a policy and nothing acts on them. Values the owner approved are repeated in the registry as documented values with their decision; the Tiered settings (D-159) carry none. The registry also holds rules between settings that a publication must satisfy: minimum ≤ maximum duration, automatic-bid default ≥ minimum, and a complete tariff model. Document sizes are byte counts with 1 MB = 1,048,576 bytes (D-156).
 
 ---
 
