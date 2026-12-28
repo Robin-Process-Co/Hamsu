@@ -2,7 +2,7 @@
 export type ConfigSetting = {
   key: string;
   category: "publishing" | "competition" | "allocation" | "fees" | "documents";
-  type: "integer" | "decimal" | "enum" | "string" | "string_list" | "tariff_schedule";
+  type: "integer" | "decimal" | "enum" | "string" | "string_list" | "tariff_schedule" | "weekly_hours";
   unit: "hours" | "minutes" | "seconds" | "bytes" | "percent" | "points" | "count" | "days" | null;
   labelEn: string;
   labelFa: string;
