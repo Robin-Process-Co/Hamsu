@@ -135,10 +135,10 @@ export class KycController {
   @HttpCode(200)
   @apply(...MUTATION_HEADERS)
   @ApiOperation({
-    summary: "Iranian KYC step 2: send an SMS code to the matched mobile (Finnotext)",
-    description: "Hamsu generates, hashes and verifies the code. Delivery acceptance is not possession.",
+    summary: "Iranian KYC step 2: send an SMS code to the matched mobile",
+    description: "Hamsu generates, hashes and verifies the code. Delivery acceptance is not possession. notification-service sends it. SMS_NOT_SENT: nothing was sent.",
   })
-  @ApiOkResponse({ description: "{ challengeId, expiresAt, resendAvailableAt } or { alreadyVerified: true }" })
+  @ApiOkResponse({ description: "{ sendOutcome: accepted | unknown, challengeId, expiresAt, resendAvailableAt } or { alreadyVerified: true }" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
   @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto })
   async startPossession(

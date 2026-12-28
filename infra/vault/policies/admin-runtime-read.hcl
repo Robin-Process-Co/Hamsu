@@ -23,3 +23,6 @@ path "secret/data/dev/admin/idp-singleton-setup" {
 path "secret/data/dev/admin/config-command" {
   capabilities = ["read"]
 }
+path "secret/data/dev/admin/notification-command" {
+  capabilities = ["read"]
+}

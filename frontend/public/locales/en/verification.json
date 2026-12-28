@@ -61,6 +61,7 @@
     "codeHelp": "Enter the 6-digit code from the SMS. The code expires in 5 minutes.",
     "verify": "Verify code",
     "sent": "A code was sent to the matched mobile.",
+    "sentUnknown": "We could not confirm that the SMS was sent. If you receive a code, enter it here. Otherwise, request a new one when the button becomes available.",
     "verified": "Mobile access is verified.",
     "needsOwnership": "Complete the ownership match first."
   },

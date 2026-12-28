@@ -73,31 +73,39 @@ async function approleLogin(): Promise<string> {
 
 /** Write SMTP password to KV v2. Does not read back the secret. */
 export async function writeSmtpPasswordToVault(password: string): Promise<VaultWriteResult> {
+  return writeVaultSecret(smtpSecretPath(), { password }, "smtp");
+}
+
+/** Replaces one KV v2 secret with the Admin write-only AppRole (policy admin-smtp-write). */
+export async function writeVaultSecret(
+  secretPath: string, data: Record<string, unknown>, label: "smtp" | "magfa",
+): Promise<VaultWriteResult> {
   const addr = vaultAddr();
   if (!addr) return { ok: false, reason: "VAULT_ADDR_UNCONFIGURED" };
+  const name = label.toUpperCase();
   let sent = false;
   try {
     const token = await approleLogin();
     sent = true;
-    const path = smtpSecretPath().replace(/^\/+/, "");
+    const path = secretPath.replace(/^\/+/, "");
     const res = await fetch(`${addr.replace(/\/$/, "")}/v1/${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "X-Vault-Token": token,
       },
-      body: JSON.stringify({ data: { password } }),
+      body: JSON.stringify({ data }),
     });
     if (!res.ok) {
-      logVaultEvent("vault_smtp_write_failed", { status: res.status });
-      // Only a refusal proves that the stored password is unchanged.
-      return { ok: false, reason: res.status >= 500 ? "SMTP_SAVE_UNCONFIRMED" : "VAULT_SMTP_WRITE_FAILED" };
+      logVaultEvent(`vault_${label}_write_failed`, { status: res.status });
+      // Only a refusal proves that the stored secret is unchanged.
+      return { ok: false, reason: res.status >= 500 ? `${name}_SAVE_UNCONFIRMED` : `VAULT_${name}_WRITE_FAILED` };
     }
     return { ok: true };
   } catch (err) {
-    const reason = err instanceof Error ? err.message : "VAULT_SMTP_WRITE_FAILED";
-    logVaultEvent("vault_smtp_write_error", { reason });
-    return { ok: false, reason: sent ? "SMTP_SAVE_UNCONFIRMED" : reason };
+    const reason = err instanceof Error ? err.message : `VAULT_${name}_WRITE_FAILED`;
+    logVaultEvent(`vault_${label}_write_error`, { reason });
+    return { ok: false, reason: sent ? `${name}_SAVE_UNCONFIRMED` : reason };
   }
 }
 

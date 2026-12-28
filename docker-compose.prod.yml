@@ -11,7 +11,10 @@ services:
   opportunity-service: *two-copies
   competition-service: *two-copies
   contract-service: *two-copies
-  notification-service: *two-copies
+  notification-service:
+    <<: *two-copies
+    environment:
+      MAGFA_SMS_ENABLED: "false" # the stage file switches it on
   audit-service: *two-copies
   config-service: *two-copies
   kong: *two-copies
