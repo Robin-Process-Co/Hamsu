@@ -191,7 +191,7 @@ Exception (approved, not yet implemented): a competition frozen for identity rea
 - **Actor:** System
 - **Decision:** D-006
 - **Conditions:**
-  - Every selected allocation for the opportunity has been finalized under the owning allocation, commitment, and signature rules.
+  - Every selected allocation for the opportunity has been finalized by the selected party's confirmation (working reading under Decision D-288; whether that confirmation finalizes is pending owner decision, OD-090); no commitment or signature is part of it since D-288.
   - Fee collection and main-contract completion are not required for this transition.
   - Outstanding platform-fee debt is a participation eligibility condition under `fees-invoices-payment.md` and `kyc-eligibility.md`; it is not a guard for this transition.
 - **Lifecycle separation:** Opportunity closure, allocation finalization, fee settlement, and main-contract completion remain separate concerns. Authoritative transition detail is in `state-machines.md` Section 4.13.

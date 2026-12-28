@@ -954,7 +954,7 @@ Indexes: `(opportunity_id, status)`; `(participant_party_id)`.
 
 ### 4.7 `invoice`
 
-**Cardinality (D-109):** Each liable party on an allocation has its own platform-fee invoice (organizer and winning participant separately). This is **not** one invoice total per allocation. Uniqueness **`(allocation_id, liable_party_id)`** prevents duplicate invoices for the same allocation and liable party. Created in the **same** `PG-competition` transaction as the `allocation` row. Fee FX stamps on the row (D-116).
+**Cardinality (D-109):** Each liable party on an allocation has its own platform-fee invoice (organizer and winning participant separately). This is **not** one invoice total per allocation. Uniqueness **`(allocation_id, liable_party_id)`** prevents duplicate invoices for the same allocation and liable party. Before D-282: created in the **same** `PG-competition` transaction as the `allocation` row. Since D-282 and D-288 (TD-040): a waiting obligation is written in that transaction and the invoice is created, with its debt, when the transaction is established. Fee FX stamps on the row (D-116).
 
 - `invoice_id` UUID PK
 - `allocation_id` UUID NOT NULL FK → `allocation.allocation_id`
@@ -1142,6 +1142,8 @@ Partial UNIQUE (`payment_confirmation_id`) for rows that are not reversals: one 
 ## 5. `PG-contract` (`contract-service`)
 
 ### 5.1 `commitment`
+
+> **Superseded by Decision D-288 (2026-12-28).** No transaction-specific signature, certificate, signature provider or commitment signing exists, and no other acceptance step replaces it. A transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation. Text here about commitment signing, signature deadlines and signature providers is kept as history and is not an active rule. Sections 5.1 and 5.2 describe the signed commitment and its signatures and are not to be built. The record of the disclosure event that establishes a transaction (allocation, the two parties, time, idempotency key, audit reference) is to be specified before implementation (D-288).
 
 - `commitment_id` UUID PK
 - `allocation_id` UUID NOT NULL UNIQUE (opaque; D-111)
