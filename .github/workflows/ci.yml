@@ -512,6 +512,8 @@ jobs:
         run: bash infra/scripts/compose-files.test.sh
       - name: Read-only server report with real PostgreSQL
         run: bash infra/scripts/server-report.test.sh
+      - name: Search of the logs for stored values, with real PostgreSQL and container logs
+        run: bash infra/scripts/log-value-count.test.sh
       - name: Storage credentials with the pinned object storage
         run: bash infra/scripts/storage-access.test.sh
       - name: Mail password check of a release, on a host without Node.js packages
