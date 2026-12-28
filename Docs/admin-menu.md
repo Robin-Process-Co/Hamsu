@@ -675,7 +675,7 @@ Convention for each row:
 |---|---|
 | **Title** | «مهلت پرداخت کارمزد» / Platform-fee payment deadline |
 | **Route** | `/finance/config/fee-payment-deadline` |
-| **Description** | Configure the platform-fee payment deadline duration globally or per category (the clock start is pending owner decision after D-282, OD-083). |
+| **Description** | Configure the platform-fee payment deadline duration globally or per category (the period starts when the transaction is established, D-283). |
 | **Roles / permissions** | Config admin (**OPEN key**). |
 | **Key rules** | Default **3 calendar days (72 hours)** from valid commitment signing (**D-033**). Drives reminders/overdue; does not waive debt. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it. |
 | **Status** | **Proposed** (config draft/publish) |

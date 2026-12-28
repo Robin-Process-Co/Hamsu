@@ -307,7 +307,7 @@ The module remains incomplete until the owners resolve:
 - ~~Delivery outcomes, retries, expiry, failover, and deduplication behavior.~~ **Settled by Decisions D-077 / D-094** (bounded retries + fail; defaults max **5** attempts / **24h** TTL; no auto failover; dedupe by notification/event id); full schema and backoff schedule details remain open.
 - Notification handling after KYC eligibility changes.
 - Audience-specific redaction (publication rejection-reason visibility to the Organizer is settled by Decision D-019).
-- Remaining fee-notice timing details for the standard fee path, including the clock start that is pending owner decision after D-282 (OD-083) (prepayment/deposits out of MVP under Decision D-026).
+- Remaining fee-notice timing details for the standard fee path, which starts when the transaction is established (D-283) (prepayment/deposits out of MVP under Decision D-026).
 - Complete reserve notice recipient and template mapping under Decision D-039 automatic successive invitation.
 - ~~Preferences, opt-out…~~ **Critical opt-out settled by Decision D-096**; **notification language settled by Decision D-097** (Persian-only MVP). Accessibility details remain open. Amended by D-206 item 3 (critical technical alerts include SMS) and D-230 items 2 and 3; those govern.
 - Notification-record schemas and delivery-data retention.

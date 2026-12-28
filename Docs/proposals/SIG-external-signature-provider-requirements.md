@@ -17,6 +17,7 @@ Owners: transaction commitment and the provider boundary — `contract-service` 
 |---|---|---|---|
 | 1 | Certificates for persons | Each natural person signs with a certificate-based digital signature issued to that person | Which certificates are accepted, who issues them, how a signer obtains one, how long it takes, what it costs the signer |
 | 2 | Certificates for companies | A legal entity is bound through its authorized representative | Whether the signature is the representative's personal certificate, an organizational certificate, or both; how the link between representative and company is evidenced |
+| 2a | Foreign signers | Foreign persons and companies may be parties (D-279) | Whether a foreign natural person or a foreign company's representative can obtain a certificate the provider accepts, and how |
 | 3 | Representatives | The platform names the one verified signing representative of a company (D-201) | Whether the provider can restrict a signing request to a named person by national identifier; what happens when the representative changes while a request is open |
 | 4 | Two signers | Two independent signers on one document, in any order, each with a separate status and evidence | Whether order can be free; whether each signature is independently verifiable |
 | 5 | Version binding | Both sign exactly the same document version; the platform can prove which bytes were signed | Hash algorithm, where the hash appears in the evidence, whether a changed document invalidates open requests |
@@ -29,7 +30,8 @@ Owners: transaction commitment and the provider boundary — `contract-service` 
 | 12 | Security | Transport security, access keys per environment, least-privilege keys, audit of the provider's own access | Certifications, penetration testing, incident notification, sub-processors |
 | 13 | Data location and privacy | Which personal data the provider stores and where | Data location, deletion on request, access by provider staff |
 | 14 | Retention | Signed documents and evidence remain available for the retention the platform's policy sets (D-278) | Maximum retention, cost of retention, behaviour at contract end |
-| 15 | Availability | Signature deadlines depend on the provider being reachable | Availability commitment, maintenance windows, status page, outage notification |
+| 15 | Availability | A confirmed provider outage pauses the signing deadline (D-284), so an outage must be provable | Availability commitment, maintenance windows, status page, outage notification with start and end times |
+| 15a | Hidden identities | Only aliases are visible to the other party until both signatures are verified (D-285) | Whether the signing screens, the document, the certificate details and notices can hide one signer from the other throughout signing; if not, what is shown |
 | 16 | Legal suitability | The signature must have the legal effect the legal adviser requires | Legal basis claimed by the provider, accreditation, references; to be assessed by the legal adviser |
 | 17 | Languages and devices | Signers use Persian and English interfaces on mobile and desktop | Supported languages, right-to-left display, devices and tokens needed by the signer |
 | 18 | Pricing | To be asked, not assumed | Price per signature, per document, per verification, setup and monthly fees, sandbox cost |
@@ -53,6 +55,8 @@ Owners: transaction commitment and the provider boundary — `contract-service` 
 6. Creation is idempotent under the platform's own reference; completed, refused, expired and cancelled are terminal states; the platform can cancel an open request.
 7. Test and live environments and credentials are separate, rights are limited per credential, and rotation allows an overlap.
 8. Retention of documents and evidence, data location, deletion after the agreement and incident notice are stated.
+9. It can sign without showing one party's name, certificate or contact details to the other before both signatures are verified (D-285): not on the signing page, in the document, in its messages, in file properties or in the certificate panel of a downloaded file. This is assessed in writing and by a trial in its test environment before any activation. If it cannot, the platform gives no party access to the signed file and the provider sends nothing to the other party until the disclosure gate opens; if that is not possible either, the provider does not qualify.
+10. It confirms outages in writing or on a status page, with start and end times (D-284).
 
 **On the platform side (`contract-service`), as requirements for the later build:**
 
@@ -66,14 +70,16 @@ Owners: transaction commitment and the provider boundary — `contract-service` 
 8. Signed documents are kept in private storage of their own, written once, with the hash in the database, short-lived access after a rights check, and every access recorded. Neither party may open a file that shows the other party's identity or certificate before the disclosure gate (D-017).
 9. Logs carry request identifier, event identifier, state and result; never the body, a certificate, a national identifier, a signing link or a token.
 10. Open requests are read periodically and before a deadline expires, so a lost callback does not release a signed allocation. An unknown outcome stays unknown and is never sent again blindly.
+11. The signing deadline pauses only on an outage confirmed by evidence: the platform's own failed status reads, or the provider's confirmation. Start, end, source and confirmer are kept. During the pause nothing is released; when it ends the status is read first, then the remaining time resumes (D-284).
+12. The deadline is for signing: a signature whose verified signing time is inside it counts even when verification arrives later. A completed status that arrives during "wait" wins. A completion that arrives after another outcome was chosen is recorded, changes nothing and is shown to staff.
+13. `contract-service` sends the identifier from the certificate to `identity-service` and receives match or no match; no national identifier leaves `identity-service`.
 
-**Open point from item 8.** D-282 requires both parties to sign the same document version, while identities stay hidden until disclosure. How one document can carry two signatures without showing one party's identity or certificate to the other before establishment is not decided (OD-085, and `commitment-contract-tracking.md` Section 2). No commitment code is written before it is.
+**Question from item 8 (Decision D-285).** Both parties sign the same authoritative document version, and only aliases are shown until both signatures are verified. Each candidate must say whether it can keep one party's identity and certificate hidden from the other throughout signing, and how. A technical or legal conflict is reported to the owner before activation. The platform model keeps the document version and its hash on the commitment and the signed file or files on each party's signing record, so that either one shared file or one file per party fits.
 
-## 5. Pending owner decisions that touch this boundary
+## 5. Owner decisions that touch this boundary
 
-- The start of the fee payment clock (OD-083).
-- The outcomes of a missed signature deadline and whether a provider outage pauses it (OD-084).
-- Which identity the commitment document shows before establishment, given that identities are disclosed only after it (OD-085).
+- Decided: payment period from establishment (D-283); signing-deadline pause and outcomes (D-284); aliases until both signatures are verified (D-285).
+- Pending: what a new version of the standing undertaking, a replaced representative or a renewed verification does to a standing acceptance (OD-082); offers and the automatic remainder under a debt (OD-087).
 
 ## 6. Not authorized by this document
 

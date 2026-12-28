@@ -546,9 +546,9 @@ A repeated signature callback must not complete another party's record or create
 
 Completion requires the approvals and valid signatures specified by the commitment owner.
 
-Before D-282 the normal fee-payment deadline started at that party’s valid commitment signature (Decision D-033). Decision D-282 no longer treats that signing as an acceptance of the fee; the event that starts the fee payment deadline is pending owner decision (OD-083). It has a documented default of **3 calendar days (72 hours)**, configurable globally or per category in the Admin Panel. The response and signature deadlines remain separate configurable parameters. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
+Before D-282 the normal fee-payment deadline started at that party’s valid commitment signature (Decision D-033). Decision D-282 no longer treats that signing as an acceptance of the fee; under Decision D-283 each party's payment period starts when that transaction is established. It has a documented default of **3 calendar days (72 hours)**, configurable globally or per category in the Admin Panel. The response and signature deadlines remain separate configurable parameters. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
-The start of each party's fee clock belongs to `fees-invoices-payment.md` and is pending owner decision (OD-083); it must not be guessed here. After D-282 the signatures of the transaction commitment establish the transaction and are not an acceptance of the fee.
+The start of each party's fee clock belongs to `fees-invoices-payment.md` and is the establishment of the transaction (Decision D-283). After D-282 the signatures of the transaction commitment establish the transaction and are not an acceptance of the fee.
 
 ### 7.4 Failure to Complete
 
@@ -588,7 +588,7 @@ A provisional selection must not be treated as authority to issue a charge merel
 
 ### 8.3 Due Date Versus Creation Time
 
-The primary source places the normal fee due date and payment period after commitment signature. Under Decision D-282 the fee is posted automatically when the transaction is established, that is, when both the organizer's and the winner's digital signatures of the transaction commitment are verified; the clock start is pending owner decision (OD-083).
+The primary source places the normal fee due date and payment period after commitment signature. Under Decision D-282 the fee is posted automatically when the transaction is established, that is, when both the organizer's and the winner's digital signatures of the transaction commitment are verified; each party's payment period starts at that moment (D-283).
 
 This does not establish that the invoice record must be created at that same moment.
 
@@ -868,7 +868,7 @@ This review does not certify the embedded equations or numerical examples in `Ap
 The following source limitations remain attached to their relevant transitions rather than being resolved through implementation assumptions:
 
 - The precise meaning of confirmations required before identity disclosure and their relationship to the baseline fee-payment prerequisite.
-- Invoice creation relative to commitment signatures, distinct from the payment deadline, whose start is pending owner decision after D-282 (OD-083).
+- Invoice creation relative to commitment signatures, distinct from the payment deadline, which starts when the transaction is established (D-283).
 - Unspecified allocation, commitment, invoice, and external-contract status identifiers and transition details.
 - Refund authorization, partial-payment completion rules, and the operational process for confirming debt clearance and releasing restrictions.
 - The treatment of a minimum-total failure arising after allocations have already been finalized.
