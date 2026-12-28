@@ -457,12 +457,12 @@ services:
       TEMPLATE_PUBLICATION_ENABLED: "false"
       CUSTOMER_SUPPORT_ENABLED: "false"
       MAGFA_SMS_ENABLED: "false"
-      # Access-code send for identity-service only: off, and every caller refused until its client exists.
+      # Access-code send for identity-service only: off, and every caller refused until its client is listed.
       NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "false"
       NOTIFICATION_ACCESS_CODE_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
       NOTIFICATION_ACCESS_CODE_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
-      NOTIFICATION_ACCESS_CODE_AUDIENCE: hamsu-notification-access-code-command
-      NOTIFICATION_ACCESS_CODE_CLIENTS: hamsu-identity-access-code-command
+      NOTIFICATION_ACCESS_CODE_AUDIENCE: hamsu-notification-sms
+      NOTIFICATION_ACCESS_CODE_CLIENTS: "" # the identity-service client, once it is provisioned
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}

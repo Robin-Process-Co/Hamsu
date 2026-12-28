@@ -5,7 +5,7 @@ import { requireAccessCodeCaller } from "../../src/http/service-caller";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const CLIENT = "hamsu-identity-access-code-command";
-const AUDIENCE = "hamsu-notification-access-code-command";
+const AUDIENCE = "hamsu-notification-sms";
 const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 function token(claims: object = {}): string {
@@ -31,7 +31,9 @@ test("access code caller: the one listed service client of this audience, closed
     await assert.rejects(requireAccessCodeCaller(token({ aud: "another" })), status(401));
     await assert.rejects(requireAccessCodeCaller(token({ iss: "https://other.test" })), status(401));
     await assert.rejects(requireAccessCodeCaller(token({ exp: 1 })), status(401));
-    await assert.rejects(requireAccessCodeCaller(token({ azp: "svc-opportunity-service" })), status(403));
+    for (const azp of ["svc-opportunity-service", "svc-competition-service"]) {
+      await assert.rejects(requireAccessCodeCaller(token({ azp, preferred_username: `service-account-${azp}` })), status(403));
+    }
     await assert.rejects(requireAccessCodeCaller(token({ preferred_username: "someone" })), status(403));
   } finally {
     global.fetch = realFetch;
