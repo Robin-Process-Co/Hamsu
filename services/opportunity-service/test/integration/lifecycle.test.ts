@@ -602,6 +602,15 @@ test("delivery start D-231: optional; when given, the competition ends before 00
     ["COMPETITION_ENDS_AFTER_DELIVERY_START", 422, "endTime", today]);
   assert.equal(await state(early.id), "Draft");
 
+  // The boundary itself: an end exactly at 00:00 Asia/Tehran of the delivery start is accepted, one millisecond later is refused.
+  const edge = (await query<{ day: string; midnight: Date }>(
+    `SELECT d.day::text AS day, (d.day::timestamp AT TIME ZONE 'Asia/Tehran') AS midnight
+       FROM (SELECT ((clock_timestamp() AT TIME ZONE 'Asia/Tehran')::date + 3) AS day) d`))[0];
+  const window = (endMs: number) => ({ deliveryStart: edge.day, startTime: new Date(endMs - 3_600_000).toISOString(), endTime: new Date(endMs).toISOString() });
+  assert.equal((await submit(window(edge.midnight.getTime()))).result, "ok");
+  const justAfter = (await submit(window(edge.midnight.getTime() + 1))).result as DomainError;
+  assert.deepEqual([justAfter.code, (justAfter.details as { latestEnd: string }).latestEnd], ["COMPETITION_ENDS_AFTER_DELIVERY_START", edge.midnight.toISOString()]);
+
   // Publication checks again: a record that reached approval with a conflicting date is not published.
   await query("UPDATE opportunity SET delivery_start = $2::date WHERE opportunity_id = $1", [ahead.id, today]);
   const refused = await approveOpportunity(ahead.id, "approver-1", null).then(() => null, (e: DomainError) => e);
