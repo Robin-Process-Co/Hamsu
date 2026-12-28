@@ -113,9 +113,10 @@ async function signIn(user) {
   });
   assert.equal(res.status, 200, "operator sign-in");
   const session = { sessionId: randomUUID(), keycloakUserId: user.id, username: user.username, state: "active", accessToken: res.body.access_token };
+  await require("./test-fixtures/mint-operator-session.cjs").registerOperatorForTests({ query }, { keycloakUserId: user.id, username: user.username });
   await query(
     `INSERT INTO admin_auth_session (session_id, keycloak_user_id, state, created_at, last_activity_at, absolute_expires_at, username,
-       access_token_ciphertext, refresh_token_ciphertext) VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '1 hour',$3,$4,$5)`,
+       access_token_ciphertext, refresh_token_ciphertext, principal_kind) VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '1 hour',$3,$4,$5,'operator')`,
     [session.sessionId, user.id, user.username, seal(res.body.access_token), seal(res.body.refresh_token)],
   );
   return session;

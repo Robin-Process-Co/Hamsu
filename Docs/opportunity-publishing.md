@@ -2,9 +2,15 @@
 
 Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
 
+Automatic remainder as built (D-203 item 3, D-224, D-225 with TD-021, D-226 with TD-022, D-235): the remainder does not inherit the minimum total allocation or the full-completion requirement; it keeps the parent's fee conditions, their configuration version and the parent's competition rule version; it is not published when no valid offer fits the remaining quantity, when the quantity is off the parent's grid, or when its offer window would end after 00:00 Asia/Tehran of the delivery start date. The first such finding is final for the chain, is recorded on the parent's history and announced once with `opportunity.remainder_not_published`. Not built: the organizer's notification (no consumer or template yet), the Audit Log record with the field list of D-203 item 7 beyond the history lines, and the operating-window and Maintenance rules for remainders.
+
+Decision D-231 as built (with TD-022): the delivery start date stays optional. When given, the offer window must end at or before 00:00 Asia/Tehran of that date; a conflicting schedule is refused at submission (422 `COMPETITION_ENDS_AFTER_DELIVERY_START`, field `endTime`, with `deliveryStart` and `latestEnd`) and again at publication (409, same code). Response, signature and reserve deadlines are not counted. Already published opportunities are not altered. The form in Main does not check it yet.
+
+Decision D-234 as built (with TD-024): a catalog product is refused at creation and at a change of its name, grade or standard reference when its category already holds the same product (409 `PRODUCT_ALREADY_EXISTS`, naming the existing product and whether it is active). The same product means the same grade and standard reference and the same name in Persian or in English, after normalizing Unicode form, Arabic and Persian letter variants, digits and case and removing all white space and zero-width joiners (so a name written with a space, with a half-space or joined is one name); the stored text stays as typed; inactive products count. The check runs under the category's row lock, so repeated or concurrent requests create one product. Records that already exist more than once are listed by `GET /internal/marketplace/catalog/products/duplicates` and are not changed or removed. A database unique index is not added yet: it follows once the hosts are verified free of duplicates.
+
 Decision D-236 items 22 to 30 (approved, not yet implemented): the parent approval also covers the projected remainder schedule and its operating-hour exceptions.
 
-Decision D-241 (approved, not yet implemented): publication quota is restored once per eligible opportunity for platform failures, Maintenance cancellations and confirmed verification errors by the platform or administration; not for passport expiry or fraudulent or invalid evidence. Restoration is limited to the original publication day, Asia/Tehran (D-253).
+Decision D-241 (built in part, `V9`: the cancellation cause and the restoration for a platform failure the platform recorded itself; Maintenance and verification-error causes have no source yet, and an operator states no cause, OD-074. **No real case restores quota today:** the only recorded platform failure is a start refused for missing fee conditions, and an opportunity that took quota under this version always has fee conditions, so the restoration first acts when another source exists): publication quota is restored once per eligible opportunity for platform failures, Maintenance cancellations and confirmed verification errors by the platform or administration; not for passport expiry or fraudulent or invalid evidence. Restoration is limited to the original publication day, Asia/Tehran (D-253).
 
 ## Source and scope
 
@@ -185,7 +191,7 @@ Exception (approved, not yet implemented): a competition frozen for identity rea
 - **Actor:** System
 - **Decision:** D-006
 - **Conditions:**
-  - Every selected allocation for the opportunity has been finalized under the owning allocation, commitment, and signature rules.
+  - Every selected allocation for the opportunity has been finalized by the selected party's confirmation (working reading under Decision D-288; whether that confirmation finalizes is pending owner decision, OD-090); no commitment or signature is part of it since D-288.
   - Fee collection and main-contract completion are not required for this transition.
   - Outstanding platform-fee debt is a participation eligibility condition under `fees-invoices-payment.md` and `kyc-eligibility.md`; it is not a guard for this transition.
 - **Lifecycle separation:** Opportunity closure, allocation finalization, fee settlement, and main-contract completion remain separate concerns. Authoritative transition detail is in `state-machines.md` Section 4.13.

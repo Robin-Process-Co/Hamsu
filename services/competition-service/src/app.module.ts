@@ -7,10 +7,12 @@ import { InternalCompetitionsController } from "./http/internal.controller";
 import { CompetitionsController, InvoicesController, OffersController } from "./http/public.controller";
 import { ConfigSyncController } from "./http/config-sync.controller";
 import { InternalFeesController } from "./http/fees-internal.controller";
+import { InternalInvoiceIssuanceController } from "./http/invoice-issuance-internal.controller";
+import { InternalReleaseCauseController } from "./http/release-cause-internal.controller";
 
 @Module({
   imports: [HealthModule.forRoot("competition-service", [pingDb])],
-  controllers: [ConfigSyncController, OffersController, CompetitionsController, InvoicesController, InternalCompetitionsController, InternalFeesController],
+  controllers: [ConfigSyncController, OffersController, CompetitionsController, InvoicesController, InternalCompetitionsController, InternalFeesController, InternalInvoiceIssuanceController, InternalReleaseCauseController],
   providers: [{ provide: APP_GUARD, useClass: CsrfGuard }],
 })
 export class AppModule {}

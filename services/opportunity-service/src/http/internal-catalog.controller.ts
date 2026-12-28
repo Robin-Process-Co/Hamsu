@@ -2,7 +2,7 @@ import { Body, Controller, Get, Headers, HttpCode, Param, Patch, Post, Put, Quer
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 import {
-  adminCatalog, adminCategory, auditTrail, createCategory, createListEntry, createProduct, isListName, publishTemplate,
+  adminCatalog, adminCategory, auditTrail, createCategory, createListEntry, createProduct, duplicateProducts, isListName, publishTemplate,
   saveTemplateDraft, updateCategory, updateListEntry, updateProduct, type Operator,
 } from "../catalog/catalog";
 import { adminContent, adminListDocuments, reviewDocument } from "../documents/documents";
@@ -45,6 +45,13 @@ export class InternalCatalogController {
   async catalog(@Headers() headers: HeaderBag) {
     await authorize(headers, "catalog.read", "read");
     return adminCatalog();
+  }
+
+  @Get("products/duplicates")
+  @ApiOperation({ summary: "Products that exist more than once under D-234, for investigation; nothing is changed (same read permission as the catalog)" })
+  async duplicates(@Headers() headers: HeaderBag) {
+    await authorize(headers, "catalog.read", "read");
+    return { groups: await duplicateProducts() };
   }
 
   @Get("audit")
@@ -95,7 +102,7 @@ export class InternalCatalogController {
   }
 
   @Post("products")
-  @ApiOperation({ summary: "Create a product or commercial grade" })
+  @ApiOperation({ summary: "Create a product or commercial grade", description: "409 PRODUCT_ALREADY_EXISTS when the category already holds a product with the same grade, standard reference and name in either language (D-234); details name the existing productId and whether it is active." })
   async createProduct(@Headers() headers: HeaderBag, @Body() body: unknown) {
     return createProduct(await authorize(headers, "catalog.manage", "sensitive"), object(body));
   }

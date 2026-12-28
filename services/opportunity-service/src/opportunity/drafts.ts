@@ -335,6 +335,23 @@ export function submissionProblems(row: OpportunityRow, ruleVersion: string | nu
 }
 
 /**
+ * D-231 with TD-022: when a delivery start date is given, the offer window must end at or before
+ * 00:00 Asia/Tehran of that date. Response, signature and reserve deadlines are not counted.
+ * Returns the boundary when the schedule conflicts, `null` when it does not or no date is given.
+ */
+export async function deliveryStartConflict(
+  db: PoolClient, row: Pick<OpportunityRow, "end_time" | "delivery_start">,
+): Promise<{ deliveryStart: string; latestEnd: string } | null> {
+  if (row.delivery_start === null || row.end_time === null) return null;
+  const found = await query<{ late: boolean; boundary: Date }>(
+    `SELECT $1::timestamptz > b.boundary AS late, b.boundary
+       FROM (SELECT $2::date::timestamp AT TIME ZONE 'Asia/Tehran' AS boundary) b`,
+    [row.end_time.toISOString(), row.delivery_start], db,
+  );
+  return found[0].late ? { deliveryStart: row.delivery_start, latestEnd: found[0].boundary.toISOString() } : null;
+}
+
+/**
  * `Draft` → `Pending approval`. The scheduled start must be at least the configured lead
  * time after this submission moment (Decisions D-022 / D-052).
  */
@@ -373,6 +390,13 @@ export async function submitDraft(actor: Actor, id: string, expectedVersion: str
         field: "endTime",
         minMinutes: minDuration.value,
         maxMinutes: maxDuration.value,
+      });
+    }
+    // D-231: the delivery start date is optional; when given, the competition finishes before delivery starts.
+    const delivery = await deliveryStartConflict(db, row);
+    if (delivery) {
+      throw unprocessable("COMPETITION_ENDS_AFTER_DELIVERY_START", "The competition must end before the delivery start date", {
+        field: "endTime", ...delivery,
       });
     }
     const next = await transition(
