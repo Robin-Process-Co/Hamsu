@@ -182,14 +182,15 @@ const FIELD_LABELS: Record<string, string> = {
   services: "سرویس‌ها",
 };
 
-const STATE_LABELS: Record<ServiceState, { label: string; tone: StatusTone }> = {
+/** A state without a tone is a plain fact: nothing failed and nothing is waited for. */
+const STATE_LABELS: Record<ServiceState, { label: string; tone: StatusTone | null }> = {
   operational: { label: "عملیاتی", tone: "good" },
   authenticated: { label: "احراز شده", tone: "wait" },
   enabled: { label: "فعال، بدون تأیید", tone: "wait" },
-  disabled: { label: "غیرفعال", tone: "unsure" },
-  not_configured: { label: "پیکربندی نشده", tone: "unsure" },
+  disabled: { label: "غیرفعال", tone: null },
+  not_configured: { label: "پیکربندی نشده", tone: null },
   unavailable: { label: "در دسترس نیست", tone: "bad" },
-  not_contracted: { label: "خارج از قرارداد", tone: "bad" },
+  not_contracted: { label: "خارج از قرارداد", tone: null },
   contract_clarification: { label: "نیازمند توضیح قرارداد", tone: "unsure" },
 };
 
@@ -945,8 +946,8 @@ export default function FinnotechSettingsPage() {
                                   {message ? <span className={styles.rowNote}>{message}</span> : null}
                                 </td>
                                 <td role="cell">
-                                  <Status tone={state.tone}>{state.label}</Status>
-                                  <span className={records.sub}>قرارداد: {contractLabel(status)}</span>
+                                  {state.tone ? <Status tone={state.tone}>{state.label}</Status> : state.label}
+                                  {contractLabel(status) === state.label ? null : <span className={records.sub}>قرارداد: {contractLabel(status)}</span>}
                                   <span className={records.sub}>پیکربندی: {flagLabel(status.configured)}</span>
                                 </td>
                                 <td role="cell"><span className={records.phoneLabel}>آخرین بررسی: </span>{formatAdminDateTime(view.readiness?.[key]?.lastCheckedAt)}</td>

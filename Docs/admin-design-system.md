@@ -8,28 +8,26 @@ Use Docs/design-system.md for shared brand foundations. Use this document for Ad
 
 This specification does not grant permissions, define business workflows, or change authentication requirements. Those remain owned by the relevant domain documents and approved decisions.
 
-The current implementation scope includes the approved Super Admin authentication journey and authenticated landing shell. Component specifications do not authorize additional product screens.
+Component specifications do not authorize additional product screens.
+
+Revised 2026-12-28 with the redesign of the whole panel that the owner directed on 2026-12-27. The revision changes navigation, layout, presentation and in-place help. It changes no page address, API route, permission, workflow or security rule, and it takes effect when the owner accepts the screenshot package of the redesign.
 
 ### 1.2 Visual direction
 
-Build a restrained, desktop-first operational workspace.
+A quiet work surface. The page shows the task, its facts and its next step, and nothing else.
 
-Required characteristics:
-- Light content surfaces with a dark navy navigation sidebar.
-- Clear page hierarchy and consistent spacing.
-- Compact, readable forms and data presentation.
-- Teal reserved primarily for actionable and selected states.
-- Flat surfaces, subtle borders, and limited elevation.
+- A white workspace beside a light navigation column. Navy marks headings and the current destination. Teal marks what can be pressed or is selected.
+- Space and hairlines separate things. A box with a border is kept for a form that stands beside a list, an open editor and an overlay.
+- The name of a record leads; its facts follow in smaller, quieter type.
+- The same thing looks the same everywhere: one list, one record, one state mark, one form.
 - Persian-first RTL presentation.
 
 Do not introduce:
-- Gradient backgrounds or gradient buttons.
-- Glassmorphism, decorative blobs, or oversized illustrations.
-- Oversized dashboard cards with little useful content.
-- Emoji icons or mixed icon families.
-- Pill-shaped styling on every control.
-- Decorative charts or invented metrics.
-- A separate visual theme for every screen.
+- Gradients, glass effects, glow, decorative blobs or illustrations.
+- Rows of cards, large numerals without a task behind them, decorative charts or invented metrics.
+- Coloured pills for states, labels above every heading, or numbered section titles.
+- Emoji, mixed icon families or more than one icon colour in one mark.
+- A separate visual theme for one screen.
 
 ### 1.3 Color tokens
 
@@ -37,13 +35,13 @@ Define these values centrally as semantic tokens. Components must consume tokens
 
 | Token | Value | Usage |
 |---|---|---|
-| brand.navy | #0D3547 | Navigation background and brand emphasis |
+| brand.navy | #0D3547 | Headings and the current navigation row |
 | brand.teal | #00857D | Restrained brand accents |
 | action.primary | #006B64 | Primary actions |
 | action.primaryHover | #005B55 | Primary action hover |
 | action.primaryPressed | #004D48 | Primary action pressed |
-| surface.page | #F5F7F9 | Workspace background |
-| surface.default | #FFFFFF | Forms, tables, dialogs, header |
+| surface.page | #F5F7F9 | Navigation column, phone top bar, row hover |
+| surface.default | #FFFFFF | Workspace, forms, dialogs |
 | surface.subtle | #EEF2F5 | Secondary sections and neutral hover |
 | surface.selected | #E8F5F2 | Selection on light surfaces |
 | text.primary | #172B36 | Main content |
@@ -52,7 +50,7 @@ Define these values centrally as semantic tokens. Components must consume tokens
 | border.subtle | #DCE5E9 | Surface separation |
 | border.control | #7A8D97 | Input boundaries |
 | focus.ring | #006B64 | Focus on light surfaces |
-| focus.inverse | #FFFFFF | Focus on dark navigation |
+| focus.inverse | #FFFFFF | Focus on dark surfaces |
 | status.success.text | #166534 | Success labels |
 | status.success.surface | #F0FDF4 | Success backgrounds |
 | status.warning.text | #92400E | Warning labels |
@@ -76,8 +74,8 @@ Use self-hosted Vazirmatn with appropriate system fallbacks. Preserve its licens
 
 | Role | Size | Weight | Line height |
 |---|---|---|---|
-| Page title | 28px | 700 | 1.5 |
-| Section title | 20px | 600 | 1.6 |
+| Page title | 26px | 700 | 1.5 |
+| Section title | 18px | 600 | 1.6 |
 | Panel title | 16px | 600 | 1.7 |
 | Body | 16px | 400 | 1.8 |
 | Navigation and controls | 14px | 500 | 1.7 |
@@ -98,7 +96,7 @@ Use this spacing scale in pixels:
 
 Default geometry:
 - Input and button corner radius: 8px.
-- Panel and table-container radius: 12px.
+- Radius of a bordered form or editor: 12px.
 - Dialog radius: 16px.
 - Standard border: 1px.
 - Desktop control height: 40px.
@@ -114,52 +112,30 @@ Use borders to separate ordinary content surfaces. Reserve noticeable shadows fo
 ### 1.6 Desktop shell
 
 At viewport widths of 1280px and above:
-- Place the 264px navigation sidebar on the right in Persian.
-- Place a 64px header above the workspace, excluding the sidebar width.
-- Use 32px workspace padding.
-- Use 24px between major content sections.
-- Keep content in normal document flow; do not absolutely position the application layout.
-- Allow the sidebar to scroll independently when navigation exceeds the available height.
-- Prevent the entire page from scrolling horizontally.
+- The navigation column is 248px wide, on the right in Persian, and stays in view while the page scrolls. There is no header bar.
+- The workspace has 40px padding, and content is at most 1440px wide.
+- Keep content in normal document flow, and never let the whole page scroll horizontally.
 
-Sidebar:
-- Use brand.navy as the background.
-- Place the supplied Persian wordmark inside a white brand area so its original dark artwork remains readable.
-- Preserve logo aspect ratio and clear space. Never invert, mirror, stretch, or recreate the wordmark as text.
-- Use 44px navigation rows with an 8px radius.
-- Use white navigation labels on the dark background.
-- Use action.primary for the selected item's background, plus a visible selection marker and aria-current.
-- Keep icons and labels consistently aligned.
-- Render only navigation destinations supported by implemented, approved workflows and actual authorization.
-- Do not display speculative menu items as disabled placeholders.
-
-Header:
-- Use surface.default with a subtle bottom border.
-- Include the current page context, the authenticated account identity, and logout where appropriate.
-- Do not add global search, notification counters, environment switchers, or account-switching controls without an approved functional requirement.
+Navigation column:
+- surface.page as background, with a hairline towards the workspace. The supplied Persian wordmark is at the top. Keep its proportions and clear space; never invert, mirror, stretch or retype it.
+- Destinations are grouped under short headings. A row has an icon and a label. The current row is brand.navy with white text and `aria-current`.
+- The group list scrolls on its own when it is taller than the window.
+- The account name, sign-out and the compact switch are at the foot. The compact column is 96px wide and keeps every label readable; the choice is remembered on the device.
+- Show only destinations of implemented, approved workflows that the account may open. Do not show others as disabled placeholders. Hiding a destination is never the authorization.
+- Do not add global search, notification counters, environment switches or account switching without an approved requirement.
 
 Page heading:
-- Place the title at inline-start.
-- Add one concise supporting sentence only when it helps explain the page.
-- Place the page-level primary action at inline-end, when an approved action exists.
-- Do not fabricate an action merely to fill the layout.
+- The title is the first thing on the page. One supporting sentence follows only when it helps.
+- A record page links back to its list above the title.
+- The page-level action, if there is one, is at inline-end. Do not make one up to fill the space.
+- The same row opens the help of the page (§2.9) where help exists.
 
 ### 1.7 Responsive behavior
 
-At widths from 1024px to 1279px:
-- Use a 232px sidebar.
-- Reduce workspace padding to 24px.
-
-Below 1024px:
-- Replace the persistent sidebar with a dismissible navigation drawer.
-- Keep the header at 64px.
-- Use 16px workspace padding.
-- Stack heading actions below the title when needed.
-- Trap keyboard focus inside an open modal drawer, support Escape, and return focus to its trigger after closing.
-
-At 320px viewport width:
-- Authentication pages and ordinary form content must remain usable without page-level horizontal scrolling.
-- Keep genuinely two-dimensional data tables in their own labeled horizontal scroll region.
+- 1024px to 1279px: a 216px navigation column and 24px workspace padding.
+- Below 1024px: a 56px bar with the menu button, the wordmark and sign-out; navigation is a drawer up to 300px wide. The drawer traps focus, closes with Escape and returns focus to its button. Workspace padding is 16px.
+- Below 720px: a list becomes one block per record (§2.6), and a form beside a list moves under it.
+- At 320px every page works without horizontal page scrolling, and no content is cut off at the edge. A page that merely hides its overflow fails this rule; the audit measures elements that leave the window.
 - Do not shrink all text or controls to fit a desktop composition.
 
 ### 1.8 RTL and mixed-direction content
@@ -183,7 +159,7 @@ Isolate usernames, email addresses, URLs, technical identifiers, and authenticat
   - Stored values are labelled through the shared maps in `admin/src/lib/admin-labels.ts` and `admin/src/lib/kyc-labels.ts`, whose value sets follow `Docs/data-models.md` and the identity-service constraints (2026-12-23, TASK 13F; no new decision). A value outside the documented set is shown as «مقدار ناشناخته (value)»: it is never translated into a known or successful state, and the machine value stays visible for investigation. Stored identifiers and free text are shown as stored.
   - Provider evidence is shown as returned and is not translated into a verdict (D-119): visual-KYC scores (`face_verification`, `liveness`, `speech_similarity`) as numbers; `print_liveness` and `replay_liveness`, whose provider value set is not documented, as «مقدار گزارش‌شدهٔ ارائه‌دهنده: …».
   - Reasons and backend messages from the BFF are not shown raw. The audit-history panel maps the fixed `audit:view required` denial to a Persian notice and replaces any other reason with a neutral one. When access is granted, the party detail responses carry only the audit source, so the panel says that the events are not listed on the page instead of implying that there is no history.
-- Keep the Admin header unchanged. Test sidebar transitions at 1023/1024 px and 1279/1280 px.
+- Test the navigation column at 1023/1024 px and 1279/1280 px.
 - Acceptance checks for every new or changed Admin form:
   - computed `direction: ltr` and left alignment on value controls;
   - an RTL label and container;
@@ -206,14 +182,10 @@ Sign-in, mandatory password change, TOTP enrollment, and TOTP verification use a
 Do not render the operational sidebar or administrative content before server-side setup requirements are satisfied.
 
 Authentication layout:
-- Use surface.page as the page background.
-- Use a white form panel with a subtle border and a 12px radius.
-- Standard form panel maximum width: 440px.
-- TOTP enrollment panel maximum width: 560px.
-- Use 32px panel padding on desktop and 20px on narrow screens.
-- Keep the original Persian logo above the form content.
+- One column on a white page, without a box around it: the Persian logo, the setup progress when it applies, the title, one supporting sentence and the fields.
+- The column is at most 25rem wide, and 44rem for TOTP enrollment, where the code to scan stands beside the text key.
 - Allow natural vertical scrolling on short screens and while a mobile keyboard is open.
-- Use a text-based setup progress indicator only during the mandatory setup journey.
+- Show the text-based setup progress only during the mandatory setup journey. A finished step has a mark and says so.
 
 The progress sequence must reflect the approved order:
 password change, authenticator enrollment and verification, then access to the Admin Panel.
@@ -228,7 +200,7 @@ Before declaring this foundation implemented, provide:
 - Keyboard verification of navigation, focus visibility, and responsive drawer behavior.
 - Mixed Persian/Latin content checks, including the §1.8 field-direction acceptance checks for every new or changed form (2026-12-22, TASK 13E).
 - Confirmation that the shell contains no invented metrics, permissions, or workflows.
-- The interaction and visual quality standard in `Docs/design-system.md` §19.1 (2026-12-23, TASK 13E). Admin specifics: operator pages open on the work queue or record being handled; filters, bulk actions and their results stay together; destructive or security-relevant actions name their exact effect before confirmation; wide registers use labelled horizontal scrolling; the Admin header stays unchanged and the sidebar is checked at 1023/1024 px and 1279/1280 px.
+- The interaction and visual quality standard in `Docs/design-system.md` §19.1 (2026-12-23, TASK 13E). Admin specifics: operator pages open on the work queue or record being handled; filters, bulk actions and their results stay together; destructive or security-relevant actions name their exact effect before confirmation; wide registers use labelled horizontal scrolling; the navigation column is checked at 1023/1024 px and 1279/1280 px.
 
 Screenshots and component previews must not expose passwords, real TOTP secrets, recovery credentials, or production personal data.
 
@@ -238,7 +210,7 @@ A future Main-user policy matrix (Decision D-138) is not part of the current she
 
 ## 2. Page and Component Patterns
 
-Added 2026-12-21 (TASK 12B). These patterns apply the tokens and shell rules in section 1. They add no product behavior, route or permission. The components live in `admin/src/components/ui/`.
+Added 2026-12-21 (TASK 12B), revised 2026-12-28 (§1.1). These patterns apply the tokens and shell rules in section 1. They add no product behavior, route or permission. The components live in `admin/src/components/ui/`.
 
 ### 2.1 Tabs
 
@@ -256,11 +228,22 @@ Use tabs only to switch between peer views of one page or one collection: for ex
 
 ### 2.2 Page composition
 
-Each authorized page follows the same order: breadcrumbs, page title, one short supporting sentence, page-level status banners, a status summary when the page manages a configuration, then the content panels. The supporting sentence says what the page is for in plain Persian. Decision IDs, permission keys, protocol names and implementation notes do not belong in it.
+A page has the order: way back (record pages), title, one supporting sentence, page-level banners, summary, content.
+
+| Page | Composition | Components |
+|---|---|---|
+| Work list | Filter bar, then the list; the row opens the record | `FilterBar.module.css`, `Records.module.css` |
+| Record | Summary of the facts that identify it, then sections of label and value; the decision stands beside them | `Record`, `Facts`, `Fact`, `RecordSection`, `Split` |
+| Settings | Summary, tabs, then sections whose fields are no wider than what is typed in them | `Facts`, `Tabs`, `Settings` |
+| Things that open in place | One line per item with its state; the content opens under it | `Openable` |
+
+- A summary is one row of facts between two hairlines, never a row of cards.
+- On a wide screen the form that adds to a list, or decides on a record, stays in sight beside it.
+- The supporting sentence says what the page is for in plain Persian. Decision IDs, permission keys, protocol names and implementation notes do not belong in it.
 
 ### 2.3 Buttons and actions
 
-- One primary button per task area. Other actions are secondary; low-emphasis row actions are ghost buttons.
+- One primary button per task area. Other actions are secondary; the least important one is a ghost button.
 - A page with several tabs that share one form has one save action, placed in a footer that stays visible while scrolling and shown only on tabs that hold editable fields. It is disabled until there is something to save.
 - Every button that starts a request is disabled while the request runs and exposes `aria-busy`. This also prevents duplicate submission.
 - Use an overflow menu only when a row has two or more secondary actions. A single row action is a visible button whose accessible name includes the row subject.
@@ -270,18 +253,21 @@ Each authorized page follows the same order: breadcrumbs, page title, one short 
 
 - Use `TextInput`, `SecretInput`, `SelectInput` and `TextArea`. Each label states whether the field is required («الزامی»), optional («اختیاری») or conditional («در صورت نیاز»).
 - Hints and errors are tied to the control with `aria-describedby`; a failing control sets `aria-invalid`.
-- Group related fields in `FieldGrid`: two columns on wide panels, one column below about 36rem.
+- Group related fields in `FieldGrid`: two columns where there is room, one column below about 36rem. A field is about as wide as its value.
 - Secrets are write-only. A stored secret is shown only as «ذخیره شده»; the field is empty and leaving it empty keeps the stored value.
 - Identifiers, hosts, codes and email addresses are LTR-isolated inside RTL text.
 - After the session ends, an eligible form keeps its typed text as Decision D-181 allows: page memory only, the same operator, a fresh state and an explicit confirmation. A form with a secret, identity data or a file never does.
 
 ### 2.5 Status presentation
 
-Status uses text, and color only as reinforcement. Keep distinct states distinct. For external connections, these are separate facts and never collapse into one «connected» label: configuration recorded, credentials accepted, service operational, environment, last successful check and last change. A filled form never implies a verified connection.
+`Status` writes the state in words, with a mark whose shape differs per meaning, so a state never depends on colour: done or good, stopped or refused, waiting for a next step, and not known. An unknown result is never shown with the mark of a failure or of a success. A fact without a state, such as a count, has no mark. Keep distinct states distinct. For external connections, these are separate facts and never collapse into one «connected» label: configuration recorded, credentials accepted, service operational, environment, last successful check and last change. A filled form never implies a verified connection.
 
 ### 2.6 Tables and collections
 
-- Tables use `Collection.module.css`: `font.table`, 1px row dividers, secondary-color headers, a caption (visually hidden when the title is visible), and a labelled, keyboard-focusable horizontal scroll region on narrow widths. The region is positioned, so visually hidden labels inside scrolled-off cells cannot widen the page. LTR identifiers stay on one line and scroll with the table instead of breaking per character.
+- A list uses `Records.module.css`: the name of the record leads in 16px semibold, secondary facts sit under the fact they belong to, and five columns are normally enough. Headers are quiet, rows are divided by hairlines and there is no outer box.
+- Where a record has a page, its whole row opens it through the one link on its name.
+- Below 720px each record is a block of its own. Facts whose column title is hidden carry their label. The table roles are written in the markup, because a changed `display` drops them.
+- A table that is still wider than its place scrolls in a labelled, keyboard-focusable region. The region is positioned, so visually hidden labels cannot widen the page.
 - Offer only the sorting, filtering and pagination that the API supports. Counts and totals come from the API; never compute or invent them.
 - Pagination shows the visible range and total in Persian digits, with «قبلی» and «بعدی».
 - Codes from a backend (event, action, reason) are shown through a Persian label map. An unknown code shows a generic label («رخداد دیگر», «علت دیگر»), not the raw code.
@@ -297,3 +283,7 @@ Loading uses a status region. An empty collection says so in one sentence («م�
 - Use the Persian «ی» and «ک», Persian digits in running text, and Jalali dates.
 - Keep Latin terms only where the user must match them elsewhere (a host name, a service scope, an email address), and isolate them as LTR.
 - Exception: the release-gate text "Secure SMTP storage is not ready." stays in English while [admin-panel.md](admin-panel.md) names it verbatim as the acceptance gate.
+
+### 2.9 Help in place
+
+A page may offer help beside the work: what the page is for, what its states mean and what to do next. It opens at the side on a wide screen and over the page on a narrow one, closes with Escape and returns focus. Help explains approved behavior only. It never replaces a label, a warning or a confirmation, and it holds no record data.

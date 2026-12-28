@@ -34,11 +34,11 @@ Apply **one** status to every menu item. These statuses govern **proposal review
 
 | Rule | Source |
 |---|---|
-| Desktop-first shell; Persian RTL; sidebar on the **right** at ≥1280px (264px; brand.navy) | §1.2, §1.6, §1.8 |
+| Desktop-first shell; Persian RTL; navigation column on the **right** at ≥1280px (248px; light, current row brand.navy) | §1.2, §1.6, §1.8 |
 | Brand colors: navy `#0D3547`, teal `#00857D`, action primary `#006B64`; light surfaces | §1.3 |
 | Geometry: 8px control radius, 12px panel radius, 40px desktop control height | §1.5 |
 | Live nav: only approved + authorized destinations; no speculative disabled placeholders | §1.6 |
-| Header: page context, account identity, logout — no global search / notification counters / env switchers without approved requirement | §1.6 |
+| Account identity and logout in the navigation column (in the top bar below 1024px) — no global search / notification counters / env switchers without approved requirement | §1.6 |
 | Sign-in, mandatory password change, TOTP enroll/verify: **separate AuthLayout**, no operational sidebar | §1.9; **D-130** |
 
 ### 1.4 Plane and configuration boundaries
