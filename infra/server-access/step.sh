@@ -48,8 +48,6 @@ s.on("timeout",()=>{console.log("timeout");s.destroy()});s.on("error",x=>console
 timeout 40 docker exec "$(id identity-service)" node -e "$JS" </dev/null 2>&1 | cut -c1-160
 echo "-- Vault and agent"
 timeout 20 $C exec -T vault sh -c 'VAULT_ADDR=http://127.0.0.1:8200 vault status' </dev/null 2>&1 | grep -E '^(Initialized|Sealed)'
-docker logs --since 72h "$(id vault-agent-identity)" 2>&1 | grep -oE 'rendered .* =>|permission denied|connection refused|Vault is sealed|waiting for AppRole|invalid (role or )?secret|error authenticating' | sed 's/rendered .*/rendered/' | sort | uniq -c
-for f in role_id secret_id admin_role_id admin_secret_id identity_role_id identity_secret_id; do [ -s "var/vault/approle/$f" ] && echo "approle file $f: yes" || echo "approle file $f: no"; done
 echo "-- Admin panel"
 JA='const fs=require("fs"),e=Object.fromEntries(fs.readFileSync("/proc/1/environ","utf8").split("\0").filter(Boolean).map(l=>[l.slice(0,l.indexOf("=")),l.slice(l.indexOf("=")+1)])),y=b=>b?"yes":"no",t=k=>(e[k]||"").trim();
 console.log("gate flag is 1: "+y(t("SMTP_SECURE_STORAGE_READY")==="1"));
@@ -66,4 +64,28 @@ adm() { timeout 30 $C exec -T postgres-admin sh -c 'psql -U "$POSTGRES_USER" -d 
 adm "SELECT 'mail settings saved: ' || count(*) FROM admin_smtp_settings WHERE host <> ''"
 adm "SELECT 'super admin recorded: ' || count(*) FROM admin_super_admin_singleton"
 adm "SELECT 'panel actions: ' || action || ' ' || status || ' ' || count(*) || ' last ' || to_char(max(timestamp) AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') FROM admin_panel_audit WHERE action ~ '^[a-z0-9_.]+$' GROUP BY action, status ORDER BY 1"
+echo "-- address in the audit against the edge log"
+adm "SELECT to_char(timestamp AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS'), coalesce(host(ip_address::inet),'none') FROM admin_panel_audit WHERE action IN ('admin.smtp.update','admin.smtp.test') ORDER BY timestamp DESC LIMIT 5" >/run/hamsu-look.$$ 2>&1
+edge="$($C ps -q | xargs -r docker inspect -f '{{.Name}} {{.Config.Image}}' | grep -iE 'edge' | head -1 | cut -d' ' -f1 | tr -d /)"
+docker logs -t --since 24h "$edge" 2>/dev/null | python3 -c '
+import sys,datetime as D
+rows=[l.strip().split(" | ") for l in open(sys.argv[1])]
+rows=[r for r in rows if len(r)==2 and r[0][:2]=="20"]
+print("audit rows compared:",len(rows))
+seen=[]
+for l in sys.stdin:
+    t,_,m=l.partition(" ")
+    if "\"POST " in m or "\"PUT " in m:
+        try: seen.append((D.datetime.fromisoformat(t[:19]),m.split(" ",1)[0]))
+        except ValueError: pass
+for t,a in rows:
+    x=D.datetime.fromisoformat(t); near={b for u,b in seen if abs((u-x).total_seconds())<=20}
+    print("row:", "no address" if a=="none" else "no edge line near" if not near else "equal" if near=={a} else "among several" if a in near else "not equal")' /run/hamsu-look.$$
+rm -f -- "/run/hamsu-look.$$"
+echo "-- before a test registration"
+nt() { timeout 30 $C exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d notification -qAt -F " "' <<<"SET default_transaction_read_only = on; $1" 2>&1 | cut -c1-160; }
+nt "SELECT 'sms provider', provider_key, 'enabled', enabled FROM sms_provider ORDER BY 2"
+nt "SELECT 'sms waiting', count(*) FROM notification_record WHERE channel = 'sms' AND status IN ('pending','sending')"
+for f in role_id secret_id; do n="$(find var/vault -path '*finnotech*' -name "$f" -size +0 2>/dev/null | wc -l)"; echo "identity provider access file $f: $n"; done
+docker logs "$(id identity-service)" 2>&1 | grep -oE '"event":"[a-z0-9_.]*(finnotech|provider)[a-z0-9_.]*"' | sort | uniq -c | head -5
 echo "== end"
