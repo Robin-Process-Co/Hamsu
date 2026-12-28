@@ -286,7 +286,10 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
         actorId: null,
         correlationId: null,
         payload: {
-          opportunity_id: parentId, organizer_party_id: parent.organizer_party_id, reason: code,
+          opportunity_id: parentId, organizer_party_id: parent.organizer_party_id,
+          // The account that created the parent, for a notice in the application. Whether another
+          // authorized account of the party should also receive it is not decided here.
+          created_by_account_id: parent.created_by_account_id, reason: code,
           remaining_quantity: remaining.toDecimal(), extension_consumed: true,
         },
       });

@@ -632,6 +632,7 @@ test("remainder D-203, D-225, D-226: without the two completion conditions, with
   assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1 AND reason = 'remainder_not_published:would_end_after_delivery_start'", [tight]), 1);
   const [notice, ...more] = await notices(tight);
   assert.deepEqual([notice.reason, notice.remaining_quantity, notice.extension_consumed, more.length], ["would_end_after_delivery_start", "40", true, 0]);
+  assert.equal(await count("opportunity WHERE opportunity_id = $1 AND created_by_account_id::text = $2 AND organizer_party_id::text = $3", [tight, String(notice.created_by_account_id), String(notice.organizer_party_id)]), 1);
   // The finding is final: moving the delivery date afterwards does not publish it, and the parent's dates were not changed by the service.
   await setDelivery(tight, "2099-01-01");
   await request(tight);
