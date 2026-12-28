@@ -27,7 +27,7 @@ async function allocation(decline: boolean): Promise<{ opportunityId: string; al
 }
 const code = (work: Promise<unknown>) => work.then(() => "accepted", (e: DomainError) => e.code);
 const dispositions = async (allocationId: string) =>
-  Object.fromEntries((await listReleasedObligations()).filter((o) => o.allocationId === allocationId).map((o) => [o.liableSide, [o.cause, o.disposition]]));
+  Object.fromEntries((await listReleasedObligations({ includeSettled: true })).items.filter((o) => o.allocationId === allocationId).map((o) => [o.liableSide, [o.cause, o.disposition]]));
 const attachInvoice = (allocationId: string, side: string) => query(
   "UPDATE invoice_obligation SET invoice_id = gen_random_uuid(), reconciled_at = clock_timestamp() WHERE allocation_id = $1 AND liable_side = $2",
   [allocationId, side],
@@ -77,6 +77,14 @@ test("release cause D-281: a released allocation starts undetermined; the cause 
   await assert.rejects(attachInvoice(a.allocationId, "winning_participant"), /closed obligation takes no invoice/);
   await assert.rejects(attachInvoice(a.allocationId, "organizer"), /organizer's obligation of a released allocation takes no invoice/);
 
+  // The default list holds only what still waits: the closed obligation is gone from it, the organizer's stays.
+  // Pages follow each other without a gap or a repeat.
+  assert.deepEqual((await listReleasedObligations()).items.map((o) => [o.liableSide, o.disposition]), [["organizer", "held_organizer_rule_open"]]);
+  const all = (await listReleasedObligations({ includeSettled: true })).items.map((o) => o.obligationId);
+  const first = await listReleasedObligations({ includeSettled: true, limit: 1 });
+  const second = await listReleasedObligations({ includeSettled: true, limit: 1, after: first.nextAfter });
+  assert.deepEqual([all.length, [...first.items, ...second.items].map((o) => o.obligationId), second.nextAfter], [2, all, null]);
+
   // The history is whole, in order, with who recorded it; no invoice and no amount changed.
   const history = await query<{ cause: string; source: string; actor_id: string; session_id: string; client_id: string; token_id: string; evidence_reference: string | null; recorded_at: Date }>(
     "SELECT cause, source, actor_id, session_id, client_id, token_id, evidence_reference, recorded_at FROM allocation_release_cause ORDER BY cause_seq",
@@ -109,6 +117,15 @@ test("release cause D-281: the database refuses what the code would not do", asy
   await assert.rejects(insertCause(live.allocationId, "platform"), /released allocation only/);
   await assert.rejects(insertCause(a.allocationId, "platform", "system"), /check constraint/);
   await assert.rejects(insertCause(a.allocationId, "guilty"), /check constraint/);
+  // A decided cause without evidence is refused by the table itself.
+  await assert.rejects(
+    query(
+      `INSERT INTO allocation_release_cause (cause_id, allocation_id, cause, source, reason, actor_id, recorded_at)
+       VALUES (gen_random_uuid(), $1, 'platform', 'administrator', 'direct insert', 'someone', clock_timestamp())`,
+      [a.allocationId],
+    ),
+    /check constraint/,
+  );
 
   // A closure needs the cause in force, outside the participant, and the participant's obligation.
   const own = (await insertCause(a.allocationId, "participant"))[0].cause_id;
@@ -137,5 +154,5 @@ test("release cause D-281: an allocation invoiced when it was created is outside
   assert.equal(before.length, 2);
   assert.equal(await code(recordReleaseCause(ADMIN, a.allocationId, { cause: "platform", reason: "confirmation page was unavailable", evidenceReference: "INC-78" })), "RELEASE_CAUSE_NOT_APPLICABLE");
   assert.deepEqual(await invoices(), before);
-  assert.deepEqual([await count("allocation_release_cause"), await count("invoice_obligation"), (await listReleasedObligations()).length], [0, 0, 0]);
+  assert.deepEqual([await count("allocation_release_cause"), await count("invoice_obligation"), (await listReleasedObligations({ includeSettled: true })).items.length], [0, 0, 0]);
 });

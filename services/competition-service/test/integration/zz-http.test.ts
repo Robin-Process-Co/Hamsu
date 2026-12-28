@@ -473,7 +473,9 @@ test("http release cause D-281: Super Admin only through the finance command cli
     assert.equal((await call(`${BASE}/obligations`, { headers: realm.headers("super_admin") })).status, 403);
     assert.equal((await post(unknown, realm.headers("super_admin"))).body.code, "SUPER_ADMIN_ONLY");
     const list = await call(`${BASE}/obligations`, { headers: realm.headers(undefined, SUPER) });
-    assert.deepEqual([list.status, list.body.items], [200, []]);
+    assert.deepEqual([list.status, list.body.items, list.body.nextAfter], [200, [], null]);
+    assert.equal((await call(`${BASE}/obligations?after=not-a-uuid`, { headers: realm.headers(undefined, SUPER) })).status, 400);
+    assert.equal((await call(`${BASE}/obligations?includeSettled=true&after=6f1c0c6e-0000-4000-8000-0000000000aa`, { headers: realm.headers(undefined, SUPER) })).status, 200);
 
     for (const sent of [{}, { ...body, cause: "fault" }, { ...body, reason: "x" }, { ...body, actorId: "someone-else" }]) {
       assert.equal((await post(unknown, realm.headers(undefined, SUPER), sent)).status, 400, JSON.stringify(sent));

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post } from "@nestjs/common";
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from "@nestjs/swagger";
 import { IsIn, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
 import { listReleasedObligations, recordReleaseCause, RELEASE_CAUSES } from "../competition/release-cause";
@@ -37,10 +37,12 @@ export class RecordReleaseCauseDto {
 @Controller("internal/finance/released-allocations")
 export class InternalReleaseCauseController {
   @Get("obligations")
-  @ApiOperation({ operationId: "listReleasedObligations", summary: "Invoice obligations of released allocations with their cause (Super Admin only)", description: "Audience: internal (hamsu-competition-finance-command). 503 FINANCIAL_COMMAND_DISABLED while the command client is not configured." })
-  async list(@Headers() headers: HeaderBag) {
+  @ApiOperation({ operationId: "listReleasedObligations", summary: "Invoice obligations of released allocations with their cause (Super Admin only)", description: "Oldest release first, in pages (`after` = the last `obligationId`, answer `nextAfter`). Only those still waiting unless `includeSettled=true`. Audience: internal (hamsu-competition-finance-command). 503 FINANCIAL_COMMAND_DISABLED while the command client is not configured." })
+  async list(@Headers() headers: HeaderBag, @Query("includeSettled") includeSettled?: string, @Query("after") after?: string) {
+    const from = after === undefined || after === "" ? null : requireUuid(after, "after");
     await authorizeFinanceSuperAdmin(headers, "release_cause.list", "read");
-    return { items: await listReleasedObligations() };
+    // Waiting ones only unless asked: a settled obligation must never push an undecided one off the page.
+    return listReleasedObligations({ includeSettled: includeSettled === "true", after: from });
   }
 
   @Post(":allocationId/cause")

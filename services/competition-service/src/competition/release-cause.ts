@@ -101,8 +101,21 @@ export type ReleasedObligation = {
   disposition: "invoiced" | "closed_without_invoice" | "payable_pending_invoice" | "held_undetermined" | "held_organizer_rule_open";
 };
 
-/** The obligations of released allocations with the cause in force, oldest release first. For the Super Admin. */
-export async function listReleasedObligations(limit = 200): Promise<ReleasedObligation[]> {
+export type ReleasedObligationQuery = {
+  /** Also the invoiced and the closed ones. Without it only those still waiting are listed. */
+  includeSettled?: boolean;
+  /** The `obligationId` of the last item of the page before. */
+  after?: string | null;
+  limit?: number;
+};
+
+/**
+ * The obligations of released allocations with the cause in force, oldest release first, in pages.
+ * By default only those still waiting for a cause, a rule or an invoice, so that settled ones never
+ * push an undecided one out of sight. For the Super Admin.
+ */
+export async function listReleasedObligations(opts: ReleasedObligationQuery = {}): Promise<{ items: ReleasedObligation[]; nextAfter: string | null }> {
+  const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 100), 1), 500);
   const rows = await query<{
     obligation_id: string; allocation_id: string; opportunity_id: string; liable_side: "organizer" | "winning_participant"; liable_party_id: string;
     fee: string; recorded_at: Date; released_at: Date | null; release_reason: string | null; invoice_id: string | null; closed: boolean;
@@ -117,11 +130,16 @@ export async function listReleasedObligations(limit = 200): Promise<ReleasedObli
        LEFT JOIN LATERAL (
          SELECT cause, recorded_at, actor_id FROM allocation_release_cause r
           WHERE r.allocation_id = o.allocation_id ORDER BY r.cause_seq DESC LIMIT 1) k ON TRUE
-      ORDER BY a.released_at, o.allocation_id, o.liable_side
+      WHERE ($2::boolean OR (o.invoice_id IS NULL AND NOT EXISTS (SELECT 1 FROM invoice_obligation_closure c WHERE c.obligation_id = o.obligation_id)))
+        AND ($3::uuid IS NULL OR (a.released_at, o.obligation_id) > (
+              SELECT pa.released_at, po.obligation_id FROM invoice_obligation po JOIN allocation pa ON pa.allocation_id = po.allocation_id
+               WHERE po.obligation_id = $3::uuid))
+      ORDER BY a.released_at, o.obligation_id
       LIMIT $1`,
-    [Math.min(Math.max(Math.trunc(limit), 1), 500)],
+    [limit + 1, opts.includeSettled === true, opts.after ?? null],
   );
-  return rows.map((r) => {
+  const page = rows.slice(0, limit);
+  const items = page.map((r) => {
     const cause: ReleaseCause = r.cause ?? "undetermined";
     const disposition: ReleasedObligation["disposition"] = r.invoice_id !== null ? "invoiced"
       : r.closed ? "closed_without_invoice"
@@ -133,4 +151,5 @@ export async function listReleasedObligations(limit = 200): Promise<ReleasedObli
       cause, causeRecordedAt: r.cause_at ? r.cause_at.toISOString() : null, causeRecordedBy: r.cause_by, disposition,
     };
   });
+  return { items, nextAfter: rows.length > limit ? page[page.length - 1].obligation_id : null };
 }

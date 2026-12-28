@@ -17,7 +17,9 @@ CREATE TABLE allocation_release_cause (
   session_id         TEXT NULL CHECK (length(session_id) BETWEEN 1 AND 200),
   client_id          TEXT NULL CHECK (length(client_id) BETWEEN 1 AND 200),
   token_id           TEXT NULL CHECK (length(token_id) BETWEEN 1 AND 200),
-  recorded_at        TIMESTAMPTZ NOT NULL
+  recorded_at        TIMESTAMPTZ NOT NULL,
+  -- A decided cause names the evidence it rests on (D-281 item 4).
+  CHECK (cause = 'undetermined' OR evidence_reference IS NOT NULL)
 );
 CREATE INDEX allocation_release_cause_allocation_idx ON allocation_release_cause (allocation_id, cause_seq DESC);
 
@@ -69,7 +71,12 @@ BEGIN
   IF TG_OP <> 'INSERT' THEN
     RAISE EXCEPTION 'the closure of an invoice obligation cannot be changed or removed' USING ERRCODE = 'P0001';
   END IF;
-  -- The obligation row is locked, so a closure and the setting of its invoice do not overlap.
+  -- The allocation row first, as the recording of a cause does: a closure and a new cause then
+  -- wait for each other, so a closure never rests on a cause that is being replaced. Then the
+  -- obligation row, so a closure and the setting of its invoice do not overlap.
+  PERFORM 1 FROM allocation
+    WHERE allocation_id = (SELECT allocation_id FROM invoice_obligation WHERE obligation_id = NEW.obligation_id)
+    FOR UPDATE;
   SELECT * INTO obligation FROM invoice_obligation WHERE obligation_id = NEW.obligation_id FOR UPDATE;
   IF obligation.liable_side IS DISTINCT FROM 'winning_participant' THEN
     RAISE EXCEPTION 'only the participant''s obligation is closed by a release cause (%)', NEW.obligation_id USING ERRCODE = 'P0001';
