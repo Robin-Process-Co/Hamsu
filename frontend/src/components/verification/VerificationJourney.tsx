@@ -32,7 +32,7 @@ import { toAsciiDigits } from "@/lib/auth/otpInput";
 /** D-118 maximum. The server enforces it; this only avoids a doomed upload. */
 const VIDEO_MAX_BYTES = 5 * 1024 * 1024;
 /** Provider-side unavailability is a warning, never a rejection (D-120). */
-const UNAVAILABLE_CODES = new Set(["VISUAL_KYC_TEMPORARILY_UNAVAILABLE", "KYB_TEMPORARILY_UNAVAILABLE", "PROVIDER_NOT_ENABLED"]);
+const UNAVAILABLE_CODES = new Set(["VISUAL_KYC_TEMPORARILY_UNAVAILABLE", "KYB_TEMPORARILY_UNAVAILABLE", "PROVIDER_NOT_ENABLED", "OUTCOME_UNKNOWN"]);
 
 type Message = { tone: "error" | "warning" | "success"; text: string; title?: string };
 /** `uncertain`: an answer that stays on the step without a success; shown neither as success nor under the error title. */
@@ -294,7 +294,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
     } catch (err) {
       const code = err instanceof VerificationRequestError ? err.code : "";
       if (err instanceof VerificationRequestError && err.field) setFieldError({ field: err.field, text: errorText(err) });
-      setMessage({ tone: UNAVAILABLE_CODES.has(code) ? "warning" : "error", text: errorText(err), title: t("verification:error.title") });
+      setMessage({ tone: UNAVAILABLE_CODES.has(code) ? "warning" : "error", text: errorText(err), title: t(code === "OUTCOME_UNKNOWN" ? "verification:error.unknownTitle" : "verification:error.title") });
     } finally {
       const next = await reload();
       setBusy(null);
