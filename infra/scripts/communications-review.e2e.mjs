@@ -83,7 +83,7 @@ async function openMain(page, fragment, lang) {
 for (const width of WIDTHS) {
   for (const lang of ["fa", "en"]) {
     const t = lang === "fa"
-      ? { inbox: "اعلان‌ها", unread: "خوانده‌نشده", readAll: "خواندن همه", none: "اعلان خوانده‌نشده‌ای ندارید.", newAction: "درخواست تازه", send: "ارسال", required: "موضوع را بنویسید.", subject: "موضوع", message: "شرح درخواست" }
+      ? { inbox: "اعلان‌ها", unread: "خوانده‌نشده", readAll: "علامت‌گذاری همه به‌عنوان خوانده‌شده", none: "اعلان خوانده‌نشده‌ای ندارید.", newAction: "درخواست تازه", send: "ارسال", required: "موضوع را بنویسید.", subject: "موضوع", message: "شرح درخواست" }
       : { inbox: "Notifications", unread: "Unread", readAll: "Mark all as read", none: "You have no unread notifications.", newAction: "New request", send: "Send", required: "Enter a subject.", subject: "Subject", message: "Describe your request" };
 
     await step(`main-notifications-${lang}`, width, async (page) => {
