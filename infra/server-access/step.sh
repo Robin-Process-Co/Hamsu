@@ -22,6 +22,7 @@ nt "SELECT provider_key, 'enabled', enabled, 'default', is_default, 'sender set'
 nt "SELECT 'would be sent', count(*) FILTER (WHERE status = 'pending' AND expires_at > now()), 'in progress', count(*) FILTER (WHERE status = 'sending') FROM notification_record WHERE channel = 'sms'"
 nt "SELECT 'active text', template_key, channel, locale, version FROM notification_template WHERE status = 'active'"
 nt "SELECT 'test messages', count(*) FROM sms_test_send"
+nt "SELECT 'test', to_char(created_at AT TIME ZONE 'UTC', 'MM-DD HH24:MI'), provider_key, outcome, coalesce(error_code, '-'), coalesce(delivery_state, '-') FROM sms_test_send ORDER BY created_at DESC LIMIT 4"
 JM='const fs=require("fs"),tls=require("tls");let s={};try{s=JSON.parse(fs.readFileSync("/run/vault-secrets/magfa.json","utf8"));console.log("provider file: readable")}catch(x){console.log("provider file: "+(x.code||"not JSON"))}
 console.log("credentials complete: "+(["domain","username","password"].every(k=>typeof s[k]==="string"&&s[k])?"yes":"no"));
 const c=tls.connect({host:"sms.magfa.com",port:443,servername:"sms.magfa.com"},()=>{console.log("provider reachable over TLS: yes");c.destroy()});c.setTimeout(10000,()=>{console.log("provider reachable: timeout");c.destroy()});c.on("error",x=>console.log("provider reachable: "+(x.code||"error")))'
@@ -48,8 +49,8 @@ df -Pk /opt/hamsu /var/lib/docker 2>/dev/null | awk 'NR>1{print "disk "$6": used
 echo "application images by revision:"
 docker image ls -q --no-trunc | sort -u | xargs -r docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' 2>/dev/null | grep -E '^[0-9a-f]{40}$' | cut -c1-7 | sort | uniq -c
 echo "migrations applied:"
-for d in identity opportunity competition contract notification config; do echo "$d $(timeout 20 $C exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d $d -qAt -c \"SELECT max(version::int), count(*) FILTER (WHERE NOT success) FROM flyway_schema_history WHERE version IS NOT NULL\"" </dev/null 2>&1 | head -1 | cut -c1-80)"; done
+for d in opportunity competition contract notification config; do echo "$d $(timeout 20 $C exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d $d -qAt -c \"SELECT max(version::int), count(*) FILTER (WHERE NOT success) FROM flyway_schema_history WHERE version IS NOT NULL\"" </dev/null 2>&1 | head -1 | cut -c1-80)"; done
 db() { timeout 20 $C exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$0" -qAt -F " "' "$1" <<<"SET default_transaction_read_only = on; $2" 2>&1 | head -5 | cut -c1-160; }
-echo "identity history tables: $(db identity "SELECT schemaname, tablename FROM pg_tables WHERE tablename LIKE '%flyway%' OR tablename LIKE '%migration%'" | xargs)"
+echo "identity migrations: $(db identity "SELECT count(*) FROM schema_bootstrap") rows in schema_bootstrap"
 echo "invoice issuance on: $(db competition "SELECT enabled FROM invoice_issuance_control"), invoices: $(db competition "SELECT count(*) FROM invoice"), obligations: $(db competition "SELECT count(*) FROM invoice_obligation")"
 echo "== end"
