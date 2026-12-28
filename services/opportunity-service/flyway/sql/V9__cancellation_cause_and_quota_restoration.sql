@@ -11,7 +11,12 @@ ALTER TABLE opportunity_cancellation
     CHECK (cause IN ('unrecorded', 'organizer', 'platform_failure', 'platform_maintenance', 'verification_error',
                      'identity_revocation', 'passport_expiry', 'other')),
   ADD COLUMN quota_restoration TEXT NOT NULL DEFAULT 'unrecorded'
-    CHECK (quota_restoration IN ('unrecorded', 'restored', 'not_eligible', 'day_ended', 'not_consumed'));
+    CHECK (quota_restoration IN ('unrecorded', 'restored', 'not_eligible', 'day_ended', 'not_consumed')),
+  -- Whether the platform had recorded, on this opportunity, a start it refused for a reason of its
+  -- own. Kept apart from the cause: an organizer's own cancellation of such an opportunity is still
+  -- the organizer's (D-024), and what follows from the record is an open owner question (OD-075).
+  -- NULL only for rows from before this migration.
+  ADD COLUMN platform_failure_recorded BOOLEAN NULL;
 -- The defaults served the existing rows only: from here on a cancellation names both itself.
 ALTER TABLE opportunity_cancellation ALTER COLUMN cause DROP DEFAULT;
 ALTER TABLE opportunity_cancellation ALTER COLUMN quota_restoration DROP DEFAULT;
@@ -27,8 +32,8 @@ ALTER TABLE opportunity_cancellation
 
 CREATE FUNCTION opportunity_cancellation_cause_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF NEW.cause = 'unrecorded' OR NEW.quota_restoration = 'unrecorded' THEN
-    RAISE EXCEPTION 'a cancellation states its cause and its quota outcome' USING ERRCODE = 'P0001';
+  IF NEW.cause = 'unrecorded' OR NEW.quota_restoration = 'unrecorded' OR NEW.platform_failure_recorded IS NULL THEN
+    RAISE EXCEPTION 'a cancellation states its cause, its quota outcome and whether a platform failure was recorded' USING ERRCODE = 'P0001';
   END IF;
   RETURN NEW;
 END;

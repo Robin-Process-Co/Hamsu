@@ -30,6 +30,7 @@ async function writeCancellation(
   reason: string | null,
   penalty: { points: number; configVersionId: string } | null,
   cause: CancellationCause,
+  platformFailureRecorded: boolean,
 ): Promise<QuotaRestoration> {
   // D-241 item 3 and TD-019: a penalty belongs to the organizer's own cancellation only.
   if (penalty !== null && cause !== "organizer") throw new Error("a penalty is recorded only for an organizer's cancellation");
@@ -38,11 +39,11 @@ async function writeCancellation(
   await query(
     `INSERT INTO opportunity_cancellation
        (cancellation_id, opportunity_id, cancelled_by_party_id, cancelled_by_actor_id, reason, cancelled_at,
-        counts_toward_self_cancel, penalty_points, config_version_id, cause, quota_restoration)
-     VALUES ($1, $2, $3, $4, $5, clock_timestamp(), $6, $7, $8, $9, $10)`,
+        counts_toward_self_cancel, penalty_points, config_version_id, cause, quota_restoration, platform_failure_recorded)
+     VALUES ($1, $2, $3, $4, $5, clock_timestamp(), $6, $7, $8, $9, $10, $11)`,
     [
       cancellationId, row.opportunity_id, by.partyId, by.actorId, reason,
-      penalty !== null, penalty?.points ?? null, penalty?.configVersionId ?? null, cause, quota,
+      penalty !== null, penalty?.points ?? null, penalty?.configVersionId ?? null, cause, quota, platformFailureRecorded,
     ],
     db,
   );
@@ -58,12 +59,21 @@ async function writeCancellation(
  * not start it for a reason of its own, and `other` in every other case. Whether an operator
  * may state a quota-restoring cause is an open owner question, so the command takes no such input.
  */
-async function administrativeCause(db: PoolClient, opportunityId: string): Promise<CancellationCause> {
+const administrativeCause = (platformFailureRecorded: boolean): CancellationCause => (platformFailureRecorded ? "platform_failure" : "other");
+
+/**
+ * Whether the platform itself recorded on this opportunity that it could not start it for a
+ * reason of its own. Stored with every cancellation, also the organizer's own, which stays an
+ * organizer's cancellation with its penalty (D-024): what such a record changes for the
+ * organizer is an open owner question (OD-075), and the stored fact lets the answer be applied
+ * later without guessing.
+ */
+async function platformFailureRecorded(db: PoolClient, opportunityId: string): Promise<boolean> {
   const evidence = await query(
     "SELECT 1 FROM opportunity_state_history WHERE opportunity_id = $1 AND actor_type = 'system' AND reason = $2 LIMIT 1",
     [opportunityId, ACTIVATION_REFUSED_NO_FEE_CONDITIONS], db,
   );
-  return evidence.length > 0 ? "platform_failure" : "other";
+  return evidence.length > 0;
 }
 
 /**
@@ -84,7 +94,7 @@ export async function cancelByOrganizer(actor: Actor, id: string, reasonInput: u
 
     if (row.state === "Draft") {
       const next = await transition(db, row, "Cancelled", by, reason || null, { closure_reason: "draft_discarded" });
-      await writeCancellation(db, row, { partyId: actor.partyId, actorId: actor.accountId }, reason || null, null, "organizer");
+      await writeCancellation(db, row, { partyId: actor.partyId, actorId: actor.accountId }, reason || null, null, "organizer", false);
       return ownerView(next);
     }
     if (row.state !== "Published" && row.state !== "Active") {
@@ -96,10 +106,11 @@ export async function cancelByOrganizer(actor: Actor, id: string, reasonInput: u
     const points = Number(penalty.value);
     if (!Number.isFinite(points)) throw unavailable("CONFIGURATION_INVALID", "The self-cancel penalty is not valid");
 
+    const recorded = await platformFailureRecorded(db, id);
     const next = await transition(db, row, "Cancelled", by, reason, { closure_reason: "cancelled_by_organizer" });
     await writeCancellation(
       db, row, { partyId: actor.partyId, actorId: actor.accountId }, reason,
-      { points, configVersionId: penalty.configVersionId }, "organizer",
+      { points, configVersionId: penalty.configVersionId }, "organizer", recorded,
     );
     await enqueueEvent(db, {
       eventType: "opportunity.cancelled",
@@ -109,7 +120,7 @@ export async function cancelByOrganizer(actor: Actor, id: string, reasonInput: u
       payload: {
         opportunity_id: id, organizer_party_id: row.organizer_party_id, cancelled_by: "organizer",
         previous_state: row.state, reason, counts_toward_self_cancel: true, penalty_points: points,
-        penalty_config_version_id: penalty.configVersionId, cause: "organizer", quota_restoration: "not_eligible",
+        penalty_config_version_id: penalty.configVersionId, cause: "organizer", quota_restoration: "not_eligible", platform_failure_recorded: recorded,
       },
     });
     return ownerView(next);
@@ -133,8 +144,9 @@ export async function cancelByAdmin(id: string, operatorId: string, reason: stri
       db, row, "Cancelled", { type: "admin", id: operatorId, correlationId }, reason,
       { closure_reason: "cancelled_by_admin" },
     );
-    const cause = await administrativeCause(db, id);
-    const quota = await writeCancellation(db, row, { partyId: null, actorId: `admin:${operatorId}` }, reason, null, cause);
+    const recorded = await platformFailureRecorded(db, id);
+    const cause = administrativeCause(recorded);
+    const quota = await writeCancellation(db, row, { partyId: null, actorId: `admin:${operatorId}` }, reason, null, cause, recorded);
     await enqueueEvent(db, {
       eventType: "opportunity.cancelled",
       aggregateId: id,
@@ -143,7 +155,7 @@ export async function cancelByAdmin(id: string, operatorId: string, reason: stri
       payload: {
         opportunity_id: id, organizer_party_id: row.organizer_party_id, cancelled_by: "admin",
         previous_state: row.state, reason, counts_toward_self_cancel: false, penalty_points: null,
-        cause, quota_restoration: quota,
+        cause, quota_restoration: quota, platform_failure_recorded: recorded,
       },
     });
     return { opportunityId: id, state: next.state, cause, quotaRestoration: quota };

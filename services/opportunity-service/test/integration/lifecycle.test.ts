@@ -211,6 +211,7 @@ test("cancellation cause and publication quota TD-019, D-241, D-253: given back 
   const counter = async () => (await query<{ n: number }>("SELECT COALESCE(SUM(published_count), 0)::int AS n FROM organizer_publication_day WHERE organizer_party_id = $1", [organizer.partyId]))[0].n;
   const record = async (id: string) => (await query<{ cause: string; quota_restoration: string; counts_toward_self_cancel: boolean; penalty_points: string | null }>(
     "SELECT cause, quota_restoration, counts_toward_self_cancel, penalty_points::text FROM opportunity_cancellation WHERE opportunity_id = $1", [id]))[0];
+  const recorded = async (id: string) => (await query<{ r: boolean }>("SELECT platform_failure_recorded AS r FROM opportunity_cancellation WHERE opportunity_id = $1", [id]))[0].r;
   /** The platform records that it could not start the opportunity for a reason of its own. */
   const platformFailure = async (id: string) => {
     await shiftSchedule(id, -1000, 3_600_000);
@@ -245,6 +246,16 @@ test("cancellation cause and publication quota TD-019, D-241, D-253: given back 
   assert.deepEqual([(await record(own)).cause, (await record(own)).quota_restoration, (await record(own)).counts_toward_self_cancel], ["organizer", "not_eligible", true]);
   assert.equal(await counter(), 3);
 
+  assert.deepEqual([await recorded(failed), await recorded(ordinary), await recorded(own)], [true, false, false]);
+
+  // The organizer's own cancellation of an opportunity the platform could not start stays the organizer's (D-024):
+  // cause, penalty and count as before, nothing given back. Only the fact is stored, for the owner's answer (OD-075).
+  const ownAfterFailure = await published(organizer);
+  await platformFailure(ownAfterFailure);
+  await cancelByOrganizer(organizer, ownAfterFailure, "it never started");
+  assert.deepEqual(await record(ownAfterFailure), { cause: "organizer", quota_restoration: "not_eligible", counts_toward_self_cancel: true, penalty_points: "-1" });
+  assert.deepEqual([await recorded(ownAfterFailure), (await events("opportunity.cancelled", ownAfterFailure))[0].platform_failure_recorded, await counter()], [true, true, 4]);
+
   // D-253: once the platform day of the publication has ended, nothing is given back and nothing is carried forward.
   await platformFailure(late);
   await query("ALTER TABLE publication_quota_use DISABLE TRIGGER USER");
@@ -255,13 +266,13 @@ test("cancellation cause and publication quota TD-019, D-241, D-253: given back 
   } finally {
     await query("ALTER TABLE publication_quota_use ENABLE TRIGGER USER");
   }
-  assert.deepEqual([(await cancelByAdmin(late, "operator-1", "published without fee conditions", null)).quotaRestoration, await counter()], ["day_ended", 3]);
+  assert.deepEqual([(await cancelByAdmin(late, "operator-1", "published without fee conditions", null)).quotaRestoration, await counter()], ["day_ended", 4]);
   assert.deepEqual([(await record(late)).cause, await count("publication_quota_restoration")], ["platform_failure", 1]);
 
   // The database keeps the rules by itself.
   const direct = (cause: string, outcome: string, opportunityId: string) => query(
-    `INSERT INTO opportunity_cancellation (cancellation_id, opportunity_id, reason, cancelled_at, cause, quota_restoration)
-     VALUES (gen_random_uuid(), $3, 'direct', clock_timestamp(), $1, $2)`, [cause, outcome, opportunityId]);
+    `INSERT INTO opportunity_cancellation (cancellation_id, opportunity_id, reason, cancelled_at, cause, quota_restoration, platform_failure_recorded)
+     VALUES (gen_random_uuid(), $3, 'direct', clock_timestamp(), $1, $2, FALSE)`, [cause, outcome, opportunityId]);
   const spare = await published(organizer);
   await assert.rejects(direct("organizer", "restored", spare), /restoration_cause_chk/);
   await assert.rejects(direct("unrecorded", "not_eligible", spare), /states its cause/);
@@ -269,8 +280,8 @@ test("cancellation cause and publication quota TD-019, D-241, D-253: given back 
   for (const penalty of ["counts_toward_self_cancel = TRUE", "penalty_points = -1"]) {
     const [column, value] = penalty.split(" = ");
     await assert.rejects(query(
-      `INSERT INTO opportunity_cancellation (cancellation_id, opportunity_id, reason, cancelled_at, cause, quota_restoration, ${column})
-       VALUES (gen_random_uuid(), $1, 'direct', clock_timestamp(), 'platform_failure', 'not_consumed', ${value})`, [spare]), /penalty_cause_chk/);
+      `INSERT INTO opportunity_cancellation (cancellation_id, opportunity_id, reason, cancelled_at, cause, quota_restoration, platform_failure_recorded, ${column})
+       VALUES (gen_random_uuid(), $1, 'direct', clock_timestamp(), 'platform_failure', 'not_consumed', TRUE, ${value})`, [spare]), /penalty_cause_chk/);
   }
   // A second restoration for one opportunity, or one that its cancellation does not say, is refused.
   const cancellationOf = async (id: string) => (await query<{ cancellation_id: string }>("SELECT cancellation_id FROM opportunity_cancellation WHERE opportunity_id = $1", [id]))[0].cancellation_id;
@@ -283,7 +294,7 @@ test("cancellation cause and publication quota TD-019, D-241, D-253: given back 
   await assert.rejects(query("UPDATE publication_quota_restoration SET cause = 'verification_error'"), /append-only/);
   await assert.rejects(query("DELETE FROM publication_quota_use"), /append-only/);
   // Only the approval of the spare opportunity moved the counter since; no refused write did.
-  assert.equal(await counter(), 4);
+  assert.equal(await counter(), 5);
 });
 
 test("submit: an indivisible opportunity carries none of the divisible allocation conditions (§3.3)", async () => {
