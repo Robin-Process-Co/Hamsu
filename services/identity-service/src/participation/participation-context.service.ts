@@ -38,8 +38,9 @@ const SUPERSEDED = (owner: "u" | "o") =>
 
 @Injectable()
 export class ParticipationContextService {
-  async forAccount(userAccountId: string): Promise<ParticipationContext> {
-    const { rows } = await query<{ account_category: string; status: string; registration_lifecycle: string }>(
+  /** `on` lets a caller read inside its own transaction. */
+  async forAccount(userAccountId: string, on: typeof query = query): Promise<ParticipationContext> {
+    const { rows } = await on<{ account_category: string; status: string; registration_lifecycle: string }>(
       `SELECT account_category, status, registration_lifecycle FROM user_account WHERE user_account_id = $1`,
       [userAccountId],
     );
@@ -51,8 +52,8 @@ export class ParticipationContextService {
     const resolved = !accountActive
       ? nothing("ACCOUNT_NOT_ACTIVE")
       : legal
-        ? await this.company(userAccountId)
-        : await this.person(userAccountId);
+        ? await this.company(userAccountId, on)
+        : await this.person(userAccountId, on);
     const reasons = [...resolved.reasons, ...CLOSED_FOR_EVERYONE];
     const decision = (): RoleDecision => ({ allowed: reasons.length === 0, reasons: [...reasons] });
     return {
@@ -70,8 +71,8 @@ export class ParticipationContextService {
   }
 
   /** The same rule for every nationality; only the case that proves the identity differs. */
-  private async person(userAccountId: string): Promise<Resolved> {
-    const { rows } = await query<{ trading_party_id: string | null; superseded: boolean; case_status: string | null }>(
+  private async person(userAccountId: string, on: typeof query): Promise<Resolved> {
+    const { rows } = await on<{ trading_party_id: string | null; superseded: boolean; case_status: string | null }>(
       `SELECT u.trading_party_id, ${SUPERSEDED("u")},
               (SELECT c.status FROM verification_case c
                WHERE c.user_account_id = $1 AND c.case_kind = CASE u.account_category
@@ -88,8 +89,8 @@ export class ParticipationContextService {
    * Registering a company, or knowing its national ID, gives neither; without them the answer
    * names no organization and no trading party.
    */
-  private async company(userAccountId: string): Promise<Resolved> {
-    const { rows } = await query<{
+  private async company(userAccountId: string, on: typeof query): Promise<Resolved> {
+    const { rows } = await on<{
       organization_id: string; trading_party_id: string | null; superseded: boolean; company_status: string | null; ceo_status: string | null;
     }>(
       `SELECT o.organization_id, o.trading_party_id, ${SUPERSEDED("o")},
