@@ -20,7 +20,8 @@ export const SUPPORT_RETENTION_YEARS = 2;
 /**
  * D-278: no document is deleted until the retention policy and the execution procedure are approved.
  * A constant and not a setting: no environment value can open it, only a reviewed change that names
- * the approval.
+ * the approval. That change must also make the cleanup read the published retention.support_months:
+ * SUPPORT_RETENTION_YEARS would delete after 24 months although a longer period is in force.
  */
 export const DOCUMENT_DELETION_APPROVED: boolean = false;
 
