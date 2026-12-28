@@ -439,6 +439,48 @@ test("http invoice issuance D-205: Super Admin only, own client and audience, op
   }
 });
 
+test("http release cause D-281: Super Admin only through the finance command client; inputs are checked before anything is recorded", async () => {
+  await start();
+  await openCompetition();
+  const BASE = "/internal/finance/released-allocations";
+  const { adminRealm } = require("../../../../packages/shared/test/admin-tokens.cjs");
+  const realm = adminRealm({ audience: "hamsu-competition-finance-command", clientId: "hamsu-admin-competition-finance-command" });
+  const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "COMPETITION_FINANCE_COMMAND_AUDIENCE", "COMPETITION_FINANCE_COMMAND_CLIENT_ID"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const SUPER = { realm_access: { roles: ["super_admin"] } };
+  const unknown = `${BASE}/6f1c0c6e-0000-4000-8000-0000000000aa/cause`;
+  const body = { cause: "platform", reason: "confirmation page was unavailable", evidenceReference: "INC-1" };
+  const post = (path: string, headers: Record<string, string>, sent: unknown = body) => call(path, { method: "POST", headers, body: sent, key: null });
+  try {
+    for (const name of NAMES.slice(3)) delete process.env[name];
+    Object.assign(process.env, realm.environment);
+    assert.equal((await call(`${BASE}/obligations`, { headers: realm.headers(undefined, SUPER) })).status, 503);
+    assert.equal((await post(unknown, realm.headers(undefined, SUPER))).status, 503);
+    process.env.COMPETITION_FINANCE_COMMAND_AUDIENCE = "hamsu-competition-finance-command";
+    process.env.COMPETITION_FINANCE_COMMAND_CLIENT_ID = "hamsu-admin-competition-finance-command";
+
+    assert.equal((await call(`${BASE}/obligations`)).status, 401);
+    assert.equal((await call(`${BASE}/obligations`, { headers: realm.headers("super_admin") })).status, 403);
+    assert.equal((await post(unknown, realm.headers("super_admin"))).body.code, "SUPER_ADMIN_ONLY");
+    const list = await call(`${BASE}/obligations`, { headers: realm.headers(undefined, SUPER) });
+    assert.deepEqual([list.status, list.body.items], [200, []]);
+
+    for (const sent of [{}, { ...body, cause: "fault" }, { ...body, reason: "x" }, { ...body, actorId: "someone-else" }]) {
+      assert.equal((await post(unknown, realm.headers(undefined, SUPER), sent)).status, 400, JSON.stringify(sent));
+    }
+    assert.equal((await post(`${BASE}/not-a-uuid/cause`, realm.headers(undefined, SUPER))).status, 400);
+    assert.equal((await post(unknown, realm.headers(undefined, SUPER))).status, 404);
+    const once = realm.headers(undefined, SUPER);
+    await post(unknown, once);
+    assert.equal((await post(unknown, once)).body.code, "OPERATOR_TOKEN_REPLAYED");
+    assert.equal(await count("allocation_release_cause"), 0);
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
 test("http: shutdown", async () => {
   await rankingHub.stop();
   await app?.close();
