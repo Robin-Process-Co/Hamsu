@@ -9,7 +9,7 @@
 CREATE TABLE payment_receipt (
   receipt_id            UUID PRIMARY KEY,
   invoice_id            UUID NOT NULL,
-  uploader_party_id     UUID NULL,
+  uploader_party_id     UUID NOT NULL,
   -- The key of the stored file; the file itself never enters this database (D-086).
   object_key            TEXT NOT NULL CHECK (btrim(object_key) <> ''),
   transaction_reference TEXT NULL CHECK (transaction_reference IS NULL OR btrim(transaction_reference) <> ''),
@@ -19,12 +19,13 @@ CREATE TABLE payment_receipt (
   -- Idempotency of the submitting command.
   request_id            UUID NOT NULL UNIQUE,
   -- Who moved the review last, when, and why. Internal: never shown to the payer.
+  -- Every step, the earlier ones included, is kept in payment_receipt_review.
   reviewed_by_actor_id  TEXT NULL,
   reviewed_at           TIMESTAMPTZ NULL,
   review_note           TEXT NULL,
   created_at            TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT payment_receipt_review_actor_chk CHECK (
-    (review_status = 'uploaded' AND reviewed_by_actor_id IS NULL AND reviewed_at IS NULL)
+    (review_status = 'uploaded' AND reviewed_by_actor_id IS NULL AND reviewed_at IS NULL AND review_note IS NULL)
     OR (review_status <> 'uploaded' AND reviewed_by_actor_id IS NOT NULL AND btrim(reviewed_by_actor_id) <> '' AND reviewed_at IS NOT NULL)
   ),
   -- A rejection states its reason.
@@ -65,4 +66,33 @@ $$;
 CREATE TRIGGER payment_receipt_guard BEFORE INSERT OR UPDATE OR DELETE ON payment_receipt
   FOR EACH ROW EXECUTE FUNCTION payment_receipt_guard();
 CREATE TRIGGER payment_receipt_no_truncate BEFORE TRUNCATE ON payment_receipt
+  FOR EACH STATEMENT EXECUTE FUNCTION payment_record_no_truncate();
+
+-- The history of the review. The receipt row shows only the last step; who took a receipt into
+-- review would be lost when its outcome is written. One append-only row per step, written in the
+-- transaction of the step.
+CREATE TABLE payment_receipt_review (
+  review_id    UUID PRIMARY KEY,
+  receipt_id   UUID NOT NULL REFERENCES payment_receipt (receipt_id),
+  from_status  TEXT NOT NULL CHECK (from_status IN ('uploaded', 'under_review')),
+  to_status    TEXT NOT NULL CHECK (to_status IN ('under_review', 'accepted_for_confirmation', 'rejected')),
+  actor_id     TEXT NOT NULL CHECK (btrim(actor_id) <> ''),
+  note         TEXT NULL,
+  reviewed_at  TIMESTAMPTZ NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT payment_receipt_review_step_chk CHECK (from_status <> to_status),
+  CONSTRAINT payment_receipt_review_rejection_note_chk CHECK (to_status <> 'rejected' OR (note IS NOT NULL AND btrim(note) <> '')),
+  -- A receipt reaches each status once, so each step exists once.
+  CONSTRAINT payment_receipt_review_once_uq UNIQUE (receipt_id, to_status)
+);
+CREATE INDEX payment_receipt_review_receipt_idx ON payment_receipt_review (receipt_id, reviewed_at);
+
+CREATE FUNCTION payment_receipt_review_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'payment_receipt_review is append-only' USING ERRCODE = 'restrict_violation';
+END;
+$$;
+CREATE TRIGGER payment_receipt_review_no_change BEFORE UPDATE OR DELETE ON payment_receipt_review
+  FOR EACH ROW EXECUTE FUNCTION payment_receipt_review_append_only();
+CREATE TRIGGER payment_receipt_review_no_truncate BEFORE TRUNCATE ON payment_receipt_review
   FOR EACH STATEMENT EXECUTE FUNCTION payment_record_no_truncate();

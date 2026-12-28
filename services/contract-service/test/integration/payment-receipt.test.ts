@@ -17,7 +17,7 @@ async function fresh(): Promise<void> {
   // The payment tables refuse TRUNCATE. Only the test database is emptied, by its superuser.
   await withTransaction(async (db) => {
     await db.query("SET LOCAL session_replication_role = replica");
-    await db.query("TRUNCATE payment_receipt, payment_confirmation_withdrawal, payment_confirmation, outbox_message");
+    await db.query("TRUNCATE payment_receipt_review, payment_receipt, payment_confirmation_withdrawal, payment_confirmation, outbox_message");
   });
 }
 const receipt = (extra: Partial<SubmitReceiptInput> = {}): SubmitReceiptInput => ({
@@ -71,7 +71,8 @@ test("payment receipt: the review moves forward only, names its reviewer, and an
   const step = (receiptId: string, to: "under_review" | "accepted_for_confirmation" | "rejected", expectedStatus: "uploaded" | "under_review" | "accepted_for_confirmation" | "rejected", note?: string) =>
     reviewReceipt({ receiptId, to, expectedStatus, actorId: "operator-3", note }, at(NOW + 60_000));
 
-  assert.equal(await step(a.receiptId, "under_review", "uploaded"), "under_review");
+  // Another reviewer takes the receipt into review; the outcome is written by operator-3 later.
+  assert.equal(await reviewReceipt({ receiptId: a.receiptId, to: "under_review", expectedStatus: "uploaded", actorId: "operator-2", note: "checking the statement" }, at(NOW + 30_000)), "under_review");
   // The reviewer acted on what they saw: a receipt that moved meanwhile is refused.
   assert.equal(await code(step(a.receiptId, "rejected", "uploaded", "unreadable")), "RECEIPT_REVIEW_CHANGED");
   // A rejection states its reason.
@@ -81,6 +82,13 @@ test("payment receipt: the review moves forward only, names its reviewer, and an
 
   const seen = (await reviewerReceipts(a.invoiceId))[0];
   assert.deepEqual([seen.reviewStatus, seen.reviewedByActorId, seen.reviewedAt, seen.reviewNote], ["accepted_for_confirmation", "operator-3", new Date(NOW + 60_000).toISOString(), null]);
+  // Both steps stay readable after the outcome overwrote the last-step columns.
+  assert.deepEqual(seen.reviews, [
+    { from: "uploaded", to: "under_review", actorId: "operator-2", note: "checking the statement", reviewedAt: new Date(NOW + 30_000).toISOString() },
+    { from: "under_review", to: "accepted_for_confirmation", actorId: "operator-3", note: null, reviewedAt: new Date(NOW + 60_000).toISOString() },
+  ]);
+  // A refused step leaves no history row.
+  assert.equal(await count("payment_receipt_review"), 2);
   // A review finding is not a confirmation.
   assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [0, 0]);
 
@@ -112,11 +120,31 @@ test("payment receipt: the database itself refuses a changed evidence, a backwar
     /cannot move from rejected to uploaded/,
   );
   await assert.rejects(
-    query(`INSERT INTO payment_receipt (receipt_id, invoice_id, object_key, review_status, uploaded_at, request_id, reviewed_by_actor_id, reviewed_at)
-           VALUES (gen_random_uuid(), gen_random_uuid(), 'k', 'accepted_for_confirmation', clock_timestamp(), gen_random_uuid(), 'x', clock_timestamp())`),
+    query(`INSERT INTO payment_receipt (receipt_id, invoice_id, uploader_party_id, object_key, review_status, uploaded_at, request_id, reviewed_by_actor_id, reviewed_at)
+           VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'k', 'accepted_for_confirmation', clock_timestamp(), gen_random_uuid(), 'x', clock_timestamp())`),
     /submitted as uploaded/,
   );
-  await assert.rejects(query("DELETE FROM payment_receipt"), /never deleted/);
+  // A note on a receipt nobody reviewed, a receipt without its payer, and a changed or removed history row.
+  await assert.rejects(
+    query(`INSERT INTO payment_receipt (receipt_id, invoice_id, uploader_party_id, object_key, uploaded_at, request_id, review_note)
+           VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'k', clock_timestamp(), gen_random_uuid(), 'n')`),
+    /payment_receipt_review_actor_chk/,
+  );
+  await assert.rejects(
+    query(`INSERT INTO payment_receipt (receipt_id, invoice_id, object_key, uploaded_at, request_id) VALUES (gen_random_uuid(), gen_random_uuid(), 'k', clock_timestamp(), gen_random_uuid())`),
+    /uploader_party_id/,
+  );
+  await query(`INSERT INTO payment_receipt_review (review_id, receipt_id, from_status, to_status, actor_id, note, reviewed_at)
+               VALUES (gen_random_uuid(), $1, 'uploaded', 'rejected', 'x', 'n', clock_timestamp())`, id);
+  await assert.rejects(query("UPDATE payment_receipt_review SET note = 'other'"), /append-only/);
+  await assert.rejects(query("DELETE FROM payment_receipt_review"), /append-only/);
+  await assert.rejects(query("TRUNCATE payment_receipt_review"), /cannot be truncated/);
+  await assert.rejects(
+    query(`INSERT INTO payment_receipt_review (review_id, receipt_id, from_status, to_status, actor_id, note, reviewed_at)
+           VALUES (gen_random_uuid(), $1, 'under_review', 'rejected', 'x', 'n', clock_timestamp())`, id),
+    /payment_receipt_review_once_uq/,
+  );
+  await assert.rejects(query("DELETE FROM payment_receipt"), /never deleted|violates foreign key/);
   await assert.rejects(query("TRUNCATE payment_receipt"), /cannot be truncated/);
   assert.equal(await count("payment_receipt"), 1);
 });

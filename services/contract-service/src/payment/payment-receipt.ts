@@ -20,7 +20,7 @@ const NOTE_MAX = 1000;
 const OBJECT_KEY_MAX = 500;
 
 type ReceiptRow = {
-  receipt_id: string; invoice_id: string; uploader_party_id: string | null; object_key: string; transaction_reference: string | null;
+  receipt_id: string; invoice_id: string; uploader_party_id: string; object_key: string; transaction_reference: string | null;
   review_status: ReceiptReviewStatus; uploaded_at: Date; request_id: string; reviewed_by_actor_id: string | null; reviewed_at: Date | null; review_note: string | null;
 };
 const COLUMNS = `receipt_id, invoice_id, uploader_party_id, object_key, transaction_reference, review_status, uploaded_at, request_id,
@@ -30,7 +30,9 @@ const COLUMNS = `receipt_id, invoice_id, uploader_party_id, object_key, transact
 export type PayerReceipt = { receiptId: string; invoiceId: string; transactionReference: string | null; reviewStatus: ReceiptReviewStatus; uploadedAt: string };
 /** What a reviewer sees. The file is reached through the storage owner with `objectKey`, never through this record. */
 export type ReviewerReceipt = PayerReceipt & {
-  uploaderPartyId: string | null; objectKey: string; reviewedByActorId: string | null; reviewedAt: string | null; reviewNote: string | null;
+  uploaderPartyId: string; objectKey: string; reviewedByActorId: string | null; reviewedAt: string | null; reviewNote: string | null;
+  /** Every review step in order, so the reviewer who took the receipt into review stays known after the outcome. */
+  reviews: { from: ReceiptReviewStatus; to: ReceiptReviewStatus; actorId: string; note: string | null; reviewedAt: string }[];
   /** Other receipts, of any invoice, that state the same transaction reference. Reported, never refused: no rule is documented. */
   sameReferenceCount: number;
 };
@@ -92,7 +94,14 @@ export async function reviewerReceipts(invoiceId: string): Promise<ReviewerRecei
        FROM payment_receipt r WHERE r.invoice_id = $1 ORDER BY r.uploaded_at, r.receipt_id`,
     [requireUuid(invoiceId, "invoiceId")],
   );
+  const steps = await query<{ receipt_id: string; from_status: ReceiptReviewStatus; to_status: ReceiptReviewStatus; actor_id: string; note: string | null; reviewed_at: Date }>(
+    `SELECT receipt_id, from_status, to_status, actor_id, note, reviewed_at FROM payment_receipt_review
+      WHERE receipt_id = ANY($1::uuid[]) ORDER BY reviewed_at, created_at, review_id`,
+    [rows.map((r) => r.receipt_id)],
+  );
   return rows.map((r) => ({
+    reviews: steps.filter((s) => s.receipt_id === r.receipt_id)
+      .map((s) => ({ from: s.from_status, to: s.to_status, actorId: s.actor_id, note: s.note, reviewedAt: s.reviewed_at.toISOString() })),
     ...payerView(r), uploaderPartyId: r.uploader_party_id, objectKey: r.object_key, reviewedByActorId: r.reviewed_by_actor_id,
     reviewedAt: r.reviewed_at ? r.reviewed_at.toISOString() : null, reviewNote: r.review_note, sameReferenceCount: Number(r.same_reference),
   }));
@@ -124,9 +133,15 @@ export async function reviewReceipt(
     if (!row) throw notFound("Receipt not found");
     if (row.review_status !== input.expectedStatus) throw conflict("RECEIPT_REVIEW_CHANGED", "The receipt's review has changed", { reviewStatus: row.review_status });
     if (!NEXT[row.review_status].includes(input.to)) throw conflict("RECEIPT_REVIEW_FINAL", "This review step is not possible", { reviewStatus: row.review_status });
+    const at = now();
     await query(
       "UPDATE payment_receipt SET review_status = $2, reviewed_by_actor_id = $3, reviewed_at = $4, review_note = $5 WHERE receipt_id = $1",
-      [receiptId, input.to, actor, now(), note], db,
+      [receiptId, input.to, actor, at, note], db,
+    );
+    // The row above keeps only the last step; the history keeps every one.
+    await query(
+      "INSERT INTO payment_receipt_review (review_id, receipt_id, from_status, to_status, actor_id, note, reviewed_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+      [randomUUID(), receiptId, row.review_status, input.to, actor, note, at], db,
     );
     return input.to;
   });
