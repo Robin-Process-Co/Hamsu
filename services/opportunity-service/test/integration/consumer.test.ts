@@ -391,6 +391,87 @@ test("event consumer, real broker: a refused event is handed back after a pause,
   }
 });
 
+test("event consumer stop (TD-004), real broker: a stop waits for the event being applied and acknowledges it, takes no further event, and after its time limit leaves an unfinished event to be delivered again", async () => {
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  const savedTtl = process.env.EVENT_DEDUP_TTL_SECONDS;
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+  const admin = await connection.createChannel();
+  admin.on("error", () => undefined);
+  connection.on("error", () => undefined);
+  const publisher = await createPublisher();
+  const queues: string[] = [];
+  const stops: Array<() => Promise<void>> = [];
+  const until = async (what: string, check: () => Promise<boolean> | boolean, tries = 200) => {
+    for (let i = 0; i < tries; i++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail(`timed out waiting for: ${what}`);
+  };
+  /** One consumer whose handler takes `workMs`, with two events published: the second waits behind the first. */
+  const scenario = async (workMs: number, drainMs: number) => {
+    const run = randomUUID();
+    const inbox = `opportunity-service.inbox.test-${run}`;
+    const eventType = `test.drain.${run}`;
+    queues.push(inbox, `${inbox}.dlq`);
+    const state = { started: 0, finished: 0, timeouts: [] as Array<{ inProgress: number }> };
+    const handlers = {
+      [eventType]: async () => {
+        state.started++;
+        await new Promise((resolve) => setTimeout(resolve, workMs));
+        state.finished++;
+      },
+    };
+    const start = () => startConsumer({
+      queue: inbox, bindings: [eventType], maxDeliveries: 5, handlers, drainMs,
+      onDrainTimeout: (timeout) => state.timeouts.push(timeout),
+    });
+    const stop = await start();
+    stops.push(stop);
+    for (let i = 0; i < 2; i++) {
+      await publisher.publish({
+        event_id: randomUUID(), event_type: eventType, timestamp: new Date().toISOString(), aggregate_id: randomUUID(),
+        actor_id: "system", anonymous_alias: null, correlation_id: null, schema_version: 1, payload: {},
+      } as Envelope);
+    }
+    await until("the first event is being applied", () => state.started === 1);
+    const waiting = async () => (await admin.checkQueue(inbox)).messageCount as number;
+    return { state, stop, start, waiting };
+  };
+  try {
+    // 1. The handler needs 1.5 s and the stop allows 10 s: the stop returns when the handler has finished.
+    //    Its event is acknowledged; the event behind it was not begun and waits in the queue.
+    const drained = await scenario(1500, 10_000);
+    let before = Date.now();
+    await drained.stop();
+    assert.ok(Date.now() - before < 8000, `the stop took ${Date.now() - before} ms`);
+    assert.deepEqual([drained.state.started, drained.state.finished, drained.state.timeouts], [1, 1, []]);
+    await until("only the event behind is in the queue", async () => (await drained.waiting()) === 1);
+    // A consumer started afterwards applies the waiting event, and the first one is not applied again.
+    stops.push(await drained.start());
+    await until("the second event is applied", () => drained.state.finished === 2);
+    await until("the queue is empty", async () => (await drained.waiting()) === 0);
+    assert.equal(drained.state.started, 2);
+
+    // 2. The handler needs 6 s and the stop allows 500 ms: the stop does not wait longer and reports it.
+    //    Nothing was acknowledged: both events are in the queue again.
+    const cut = await scenario(6000, 500);
+    before = Date.now();
+    await cut.stop();
+    assert.ok(Date.now() - before < 4500, `the stop took ${Date.now() - before} ms`);
+    assert.deepEqual([cut.state.started, cut.state.finished, cut.state.timeouts], [1, 0, [{ inProgress: 1 }]]);
+    await until("both events are back in the queue", async () => (await cut.waiting()) === 2);
+  } finally {
+    for (const stop of stops) await stop().catch(() => undefined);
+    await publisher.close();
+    for (const queue of queues) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
+  }
+});
+
 test("event consumer, real broker: a refused event is handed back to the head of its queue, so an event behind it is not delivered before the first is dead-lettered", async () => {
   assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
   const savedTtl = process.env.EVENT_DEDUP_TTL_SECONDS;

@@ -44,4 +44,6 @@ Related non-document records keep their own approved rules: registration e-mail 
 
 The Decision Log is canonical.
 
-- **D-278:** configurable retention policy per category (identity, corporate, commercial, contractual, financial and the other categories above), with legal holds. No automatic deletion, and no deletion at all, until the policy and the execution procedure are approved.
+- **D-278, first part (built, not deployed):** a retention period in months per document category in the operational configuration, through the same draft, approval and publication as every other setting. No service reads a period, so publishing one deletes nothing. The cleanup of support tickets is closed in code (`DOCUMENT_DELETION_APPROVED`), whatever `RETENTION_CLEANUP_ENABLED` says. Only the support period has an approved value (24 months, D-178); the others wait for the legal review.
+- **D-278, still missing:** a central legal hold with its routes, permission and page.
+- **D-278 (requirement):** configurable retention policy per category (identity, corporate, commercial, contractual, financial and the other categories above), with legal holds. No automatic deletion, and no deletion at all, until the policy and the execution procedure are approved.

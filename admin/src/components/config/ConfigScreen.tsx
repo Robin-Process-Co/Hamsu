@@ -21,7 +21,7 @@ import styles from "./config.module.css";
 const TAB_IDS = ["settings", "drafts", "versions", "audit", "sync"] as const;
 type TabId = (typeof TAB_IDS)[number];
 const TAB_BASE = "config";
-const CATEGORIES = ["publishing", "competition", "allocation", "fees", "documents"] as const;
+const CATEGORIES = ["publishing", "competition", "allocation", "fees", "documents", "retention"] as const;
 
 type Ctx = {
   lang: ConfigLang;
@@ -293,6 +293,7 @@ function SettingsTab(props: { ctx: Ctx; onEdit: (target: EditorTarget) => void; 
         const title = ctx.t(`category_${category}` as ConfigTextKey);
         return (
           <Panel key={category} title={title}>
+            {category === "retention" ? <p className={styles.note}>{ctx.t("retentionNotice")}</p> : null}
             <div className={collection.tableWrap} role="region" aria-label={title} tabIndex={0}>
               <table className={`${collection.table} ${styles.compact} ${collection.cards}`} role="table">
                 <thead role="rowgroup">
@@ -327,7 +328,7 @@ function SettingsTab(props: { ctx: Ctx; onEdit: (target: EditorTarget) => void; 
                           )}
                         </td>
                         <td role="cell" data-label={ctx.t("usedBy")}>
-                          {setting.consumers.map((c) => ctx.label(`service_${c}`, c)).join(ctx.lang === "fa" ? "، " : ", ")}
+                          {setting.consumers.length ? setting.consumers.map((c) => ctx.label(`service_${c}`, c)).join(ctx.lang === "fa" ? "، " : ", ") : ctx.t("usedByNone")}
                         </td>
                         <td role="cell" data-label={ctx.t("decision")}>
                           {setting.decisions.length ? <bdi dir="ltr">{setting.decisions.join(", ")}</bdi> : <span className={styles.unset}>{ctx.t("noDecision")}</span>}

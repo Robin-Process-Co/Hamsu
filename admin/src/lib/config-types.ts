@@ -1,9 +1,9 @@
 /** Shapes the configuration screens read from the Admin API (Decision D-153). */
 export type ConfigSetting = {
   key: string;
-  category: "publishing" | "competition" | "allocation" | "fees" | "documents";
+  category: "publishing" | "competition" | "allocation" | "fees" | "documents" | "retention";
   type: "integer" | "decimal" | "enum" | "string" | "string_list" | "tariff_schedule" | "weekly_hours";
-  unit: "hours" | "minutes" | "seconds" | "bytes" | "percent" | "points" | "count" | "days" | null;
+  unit: "hours" | "minutes" | "seconds" | "bytes" | "percent" | "points" | "count" | "days" | "months" | null;
   labelEn: string;
   labelFa: string;
   min?: number;

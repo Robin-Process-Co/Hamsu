@@ -29,9 +29,10 @@ export class InternalOpportunitiesController {
     @Query("limit") limit?: string,
     @Query("cursor") cursor?: string,
     @Query("state") state?: string,
+    @Query("attention") attention?: string,
   ) {
     await authorizeCommand(headers, "opportunity.review", "read");
-    return adminList({ limit, cursor, state });
+    return adminList({ limit, cursor, state, attention });
   }
 
   @Get(":id")

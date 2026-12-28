@@ -26,6 +26,17 @@ services:
     # No CORS rule here: the edge refuses a foreign origin, and identity-service names its own
     # configured origin, which differs per environment (D-135).
 
+  # The provider may take 60 s to compare a video, after 15 s for a token (finnotech-kyc.client.ts). With
+  # the default of 60 s the applicant would see a failure although the result is stored.
+  - name: identity-visual-kyc
+    url: http://identity-service:3001
+    read_timeout: 85000
+    routes:
+      - name: identity-visual-kyc
+        paths:
+          - /api/v1/auth/verification/iranian/visual-kyc
+        strip_path: false
+
   - name: opportunity-service
     url: http://opportunity-service:3002
     routes:

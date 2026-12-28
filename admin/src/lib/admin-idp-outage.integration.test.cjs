@@ -65,8 +65,8 @@ async function run() {
   /** An active session whose provider token is due for renewal. */
   const session = async () => {
     const id = randomUUID();
-    await query(`INSERT INTO admin_auth_session (session_id, keycloak_user_id, state, created_at, last_activity_at, absolute_expires_at, username, access_token_ciphertext, refresh_token_ciphertext)
-      VALUES ($1, $2, 'active', NOW(), NOW(), NOW() + INTERVAL '12 hours', 'hamsuadmin', $3, $4)`, [id, rootId, seal(jwt(now() - 900, now() - 60)), seal(`first-${id}`)]);
+    await query(`INSERT INTO admin_auth_session (session_id, keycloak_user_id, state, created_at, last_activity_at, absolute_expires_at, username, access_token_ciphertext, refresh_token_ciphertext, principal_kind)
+      VALUES ($1, $2, 'active', NOW(), NOW(), NOW() + INTERVAL '12 hours', 'hamsuadmin', $3, $4, 'super_admin')`, [id, rootId, seal(jwt(now() - 900, now() - 60)), seal(`first-${id}`)]);
     return id;
   };
   const row = async (id) => (await query("SELECT revoked_at, access_token_ciphertext AS access FROM admin_auth_session WHERE session_id = $1", [id])).rows[0];

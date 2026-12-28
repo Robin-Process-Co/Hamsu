@@ -21,6 +21,8 @@ Both commands are internal, are not routed by Kong and need two tokens of the Ad
 | Recorded operator | The token's subject, never a stated id | The same |
 | Pattern to copy | `services/opportunity-service/src/infra/admin-command.ts` | `authorizeSuperAdminCommand` in `services/identity-service/src/admin-command.ts` |
 
+**Invoice issuance control (D-205).** A third command, in `competition-service`: `GET` and `PUT /internal/finance/invoice-issuance`. Super Admin only, checked as in the right-hand column; no permission key. It has its own pair, named by MasterAgent on 2026-12-28: client `hamsu-admin-competition-finance-command`, audience `hamsu-competition-finance-command`. The service refuses every request (`503 FINANCIAL_COMMAND_DISABLED`) while either setting is unset or repeats the marketplace command client or audience. The change is sensitive (new operator token, used once); the read may reuse its token. Built and tested in CI with local keys; the client exists on no host.
+
 **Current authority.** The Admin backend exchanges the operator's session for a new token immediately before each sensitive command. A disabled account or an ended session gets no token. The service accepts a token for its remaining life, at most 60 seconds plus 30 seconds of clock tolerance, and only once.
 
 **Fail closed.** A missing setting, missing or stale signing keys, an unreachable identity provider or a failed permission check refuses the command. There is no fallback to a stated operator or an older session.
@@ -49,5 +51,7 @@ A payment that is said to have happened later than the trusted server time is re
 2. `contract-service` gets the signing-key file, its command client and audience `hamsu-contract-command` (proposed name), and an exchange scope on the Admin Panel client.
 3. The `hamsu-services` realm, its three clients and the audiences of §3; secrets in Vault.
 4. Grant interface for `payment:confirm`, the finance role model and the payment screen in the Admin Panel. None exists; today only the Super Admin could hold the key.
+
+5. `competition-service` gets the client and audience of the invoice issuance control, and the Admin Panel a screen for it. Neither exists. Needs the owner's release word.
 
 Steps 1 to 3 need SSH and the owner's authorization.

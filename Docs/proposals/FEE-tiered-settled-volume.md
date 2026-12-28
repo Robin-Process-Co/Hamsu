@@ -212,7 +212,7 @@ A credit needs all of the following in the payload. Anything else is ignored.
 
 A repeated event writes nothing. A second confirmation of an invoice that already has one is refused and reported as `fee.settlement_conflict`. An event for an invoice that is not known yet is retried.
 
-The optional fields `allocation_id`, `trading_party_id`, `amount`, `currency` and `paid_at` are checked against the invoice when present and refuse the event when they disagree. The full proposed contract, with the owner of every field, is `FEE-settlement-integration.md` §B. A confirmation or payment dated after the service clock is refused as `fee.settlement_rejected` (proposed rule, §D of that document). No producer of this event exists; the consumer has run only against events built by tests.
+The optional fields `allocation_id`, `trading_party_id`, `amount`, `currency` and `paid_at` are checked against the invoice when present and refuse the event when they disagree. The full proposed contract, with the owner of every field, is `FEE-settlement-integration.md` §B. A confirmation dated after the service clock is handed back and evaluated again, reported once as `fee.settlement_deferred` (D-174, TD-025; §D of that document). No producer of this event exists; the consumer has run only against events built by tests.
 
 ### 10.3 Consistency
 
@@ -222,7 +222,7 @@ The optional fields `allocation_id`, `trading_party_id`, `amount`, `currency` an
 
 ### 10.4 Events emitted
 
-`fee.volume_credited`, `fee.payment_confirmation_withdrawn`, `fee.settlement_conflict`, `fee.settlement_rejected`. `fee.invoice_issued` of a Tiered invoice also carries `tier_determination_id`, `tier_index` and `settled_volume_irr`.
+`fee.volume_credited`, `fee.payment_confirmation_withdrawn`, `fee.settlement_conflict`, `fee.settlement_rejected`, `fee.settlement_deferred`. `fee.invoice_issued` of a Tiered invoice also carries `tier_determination_id`, `tier_index` and `settled_volume_irr`.
 
 ### 10.5 Activation
 

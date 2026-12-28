@@ -75,9 +75,11 @@ export async function getCompetitionState(opportunityId: string, viewerPartyId: 
   const status =
     competition.phase === "cancelled" ? "cancelled"
     : competition.phase === "closed" ? (competition.outcome ?? "allocating")
-    : clock.ms < competition.startMs ? "scheduled"
-    : clock.ms < competition.endMs ? "open"
-    : "ended";
+    : clock.ms >= competition.endMs ? "ended"
+    // TD-014: inside the window by the clock but not activated, no offer is admitted yet. The viewer
+    // is shown what the refusal of an offer says: the competition has not begun.
+    : clock.ms < competition.startMs || !competition.activatedAt ? "scheduled"
+    : "open";
   return {
     ...publicParameters(competition),
     status,

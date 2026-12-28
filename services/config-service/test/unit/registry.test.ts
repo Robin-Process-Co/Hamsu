@@ -6,10 +6,11 @@ import { FULL_OFFER_RULES_PREREQUISITES_MET, snapshotProblems, checkValue, findS
 
 const S = (key: string) => findSetting(key)!;
 
-test("registry: every setting has a type, labels in both languages and at least one consumer", () => {
+test("registry: every setting has a type, labels in both languages and, except retention, at least one consumer", () => {
   assert.equal(new Set(SETTINGS.map((s) => s.key)).size, SETTINGS.length);
   for (const s of SETTINGS) {
-    assert.ok(s.labelEn && s.labelFa && s.consumers.length > 0, s.key);
+    assert.ok(s.labelEn && s.labelFa, s.key);
+    assert.equal(s.consumers.length > 0, s.category !== "retention", s.key);
     for (const dep of s.requires || []) assert.ok(findSetting(dep), `${s.key} requires a known setting`);
   }
 });
@@ -37,6 +38,20 @@ test("registry D-158: no setting is open; every value the owner approved is docu
     [["IRR"], "Asia/Tehran", "competition-v1", 120, 60, 240, 1440, 60],
   );
   for (const s of SETTINGS) if (s.documented) assert.ok(s.documented.source, s.key);
+});
+
+test("registry D-278: every document category has its own period, which no service reads and code never assumes", () => {
+  const periods = SETTINGS.filter((s) => s.category === "retention");
+  const names = periods.map((s) => s.key.replace(/^retention\.(.+)_months$/, "$1"));
+  for (const required of ["identity", "corporate", "commercial_records", "contracts", "financial"]) assert.ok(names.includes(required), required);
+  for (const s of periods) {
+    assert.deepEqual([s.consumers.length, s.unit, s.status], [0, "months", "approved"], s.key);
+    const code = (v: unknown) => { const r = checkValue(s, v); return r.ok ? "ok" : r.problem.code; };
+    assert.deepEqual([1, 120, 1200, 0, -1, 1201, "1.5", ""].map(code),
+      ["ok", "ok", "ok", "BELOW_MINIMUM", "BELOW_MINIMUM", "ABOVE_MAXIMUM", "NOT_AN_INTEGER", "NOT_A_NUMBER"], s.key);
+  }
+  // Only the support period is approved (D-178). The others wait for the legal review and suggest no value.
+  assert.deepEqual(periods.filter((s) => s.documented).map((s) => [s.key, s.documented!.value, s.documented!.source]), [["retention.support_months", 24, "D-178"]]);
 });
 
 test("registry D-156: document limits are 1024-based byte counts", () => {

@@ -97,7 +97,7 @@ CREATE TABLE IF NOT EXISTS admin_operator_identity (
 );
 
 -- Failed sign-ins per name and source address (O-6), besides the lockout of the identity provider.
--- The name is kept as a SHA-256: people type passwords into the wrong field.
+-- The name is kept as a keyed hash (HMAC-SHA-256): people type passwords into the wrong field.
 CREATE TABLE IF NOT EXISTS admin_login_throttle (
   username_sha256 TEXT NOT NULL CHECK (username_sha256 ~ '^[0-9a-f]{64}$'),
   source_ip TEXT NOT NULL,
