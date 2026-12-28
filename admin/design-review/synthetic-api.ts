@@ -332,7 +332,18 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     },
   ],
   ["GET", /^config\/audit$/, () => [200, { entries: CONFIG_AUDIT, actors: CONFIG_ACTORS }]],
-  ["GET", /^auth\/me$/, () => [200, { username: "reviewer.synthetic", state: "active", setupComplete: true, permissions: PERMISSIONS, isSuperAdmin: true }]],
+  [
+    "GET",
+    /^auth\/me$/,
+    (_m, req) => {
+      // The two setup pages open only for an account that still has that step to do.
+      const step = /^synthetic-(setup_password|setup_totp)$/.exec(req.cookies.hamsu_admin_session ?? "")?.[1];
+      return step
+        ? [200, { username: "reviewer.synthetic", state: step, setupComplete: false, permissions: [] }]
+        : [200, { username: "reviewer.synthetic", state: "active", setupComplete: true, permissions: PERMISSIONS, isSuperAdmin: true }];
+    },
+  ],
+  ["POST", /^auth\/setup\/totp\/start$/, () => [200, { secret: "SAMPLE KEY FOR REVIEW ONLY", otpauthUrl: "otpauth://totp/Sample:review?secret=SAMPLEONLY&issuer=Sample" }]],
   ["POST", /^auth\/logout$/, () => [200, { ok: true }]],
   ["GET", /^identity\/parties\/users$/, () => [200, { items: USERS, total: USERS.length }]],
   ["GET", /^identity\/parties\/organizations$/, () => [200, { items: ORGS, total: ORGS.length }]],

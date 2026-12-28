@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import styles from "./Status.module.css";
 
 export type StatusTone = "good" | "bad" | "wait" | "unsure";
@@ -10,7 +11,7 @@ const MARKS: Record<StatusTone, string> = {
 };
 
 /** A state in words with a mark of its own shape, so it never depends on colour alone. */
-export function Status(props: { tone: StatusTone; children: string }) {
+export function Status(props: { tone: StatusTone; children: ReactNode }) {
   return (
     <span className={styles.status} data-tone={props.tone}>
       <svg viewBox="0 0 20 20" width={18} height={18} aria-hidden="true" focusable="false">

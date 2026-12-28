@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "../ui/Button";
 import { SelectInput } from "../ui/Field";
 import { Panel } from "../ui/Panel";
+import { Fact, Facts } from "../ui/Record";
 import { StatusBanner } from "../ui/StatusBanner";
 import { DataTable, Gate, Tag, num, when, type Can, type Tone } from "./kit";
 import styles from "./comms.module.css";
@@ -27,8 +28,8 @@ export const CHANNELS = { in_app: "درون پنل", sms: "پیامک", email: "
 const STATUS: Record<string, [string, Tone]> = {
   pending: ["در صف", "plain"], sending: ["در حال ارسال", "plain"], accepted: ["پذیرفته‌شده توسط سرویس‌دهنده", "warn"],
   delivered: ["تحویل‌شده", "good"], failed: ["ناموفق", "bad"], expired: ["منقضی", "bad"],
-  unknown: ["نتیجه نامشخص", "warn"], cancelled: ["لغوشده", "plain"],
-  submitted: ["در انتظار گزارش تحویل", "warn"], undelivered: ["تحویل نشد", "bad"], unreported: ["بدون گزارش تحویل", "warn"],
+  unknown: ["نتیجه نامشخص", "unsure"], cancelled: ["لغوشده", "plain"],
+  submitted: ["در انتظار گزارش تحویل", "warn"], undelivered: ["تحویل نشد", "bad"], unreported: ["بدون گزارش تحویل", "unsure"],
 };
 /** The state shown, filtered and counted: what the provider reported wins over its acceptance. */
 const REPORTED = { submitted: "submitted", delivered: "delivered", failed: "undelivered", unreported: "unreported" } as const;
@@ -48,7 +49,7 @@ const stopped = (i: Incident) =>
   i.restricted === null ? UNKNOWN_RESTRICTION : !i.restricted ? "هیچ" : (i.restrictedOperations ?? []).map((o) => OPERATIONS[o] ?? o).join("، ");
 
 const state = (i: Incident) =>
-  i.recoveredAt ? <Tag tone="good">رفع شده</Tag> : i.restricted === null ? <Tag tone="bad">{UNKNOWN_RESTRICTION}</Tag> : i.restricted ? <Tag tone="bad">عملیات متوقف</Tag> : i.blockedAt ? <Tag tone="bad">اختلال پایدار، بدون محدودیت</Tag> : <Tag tone="warn">باز</Tag>;
+  i.recoveredAt ? <Tag tone="good">رفع شده</Tag> : i.restricted === null ? <Tag tone="unsure">{UNKNOWN_RESTRICTION}</Tag> : i.restricted ? <Tag tone="bad">عملیات متوقف</Tag> : i.blockedAt ? <Tag tone="bad">اختلال پایدار، بدون محدودیت</Tag> : <Tag tone="warn">باز</Tag>;
 
 export function Overview({ can, incidents, deliveries }: { can: Can; incidents: Incident[]; deliveries: Delivery[] }) {
   const open = incidents.filter((i) => !i.recoveredAt);
@@ -56,11 +57,11 @@ export function Overview({ can, incidents, deliveries }: { can: Can; incidents: 
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
       <div className={styles.stack}>
-        <dl className={styles.stats}>
-          <div className={styles.stat}><dt>رخداد باز</dt><dd>{num(open.length)}</dd></div>
-          <div className={styles.stat}><dt>ارسال ناموفق یا نامشخص</dt><dd>{num(failed.length)}</dd></div>
-          <div className={styles.stat}><dt>در صف ارسال</dt><dd>{num(deliveries.filter((d) => d.status === "pending").length)}</dd></div>
-        </dl>
+        <Facts summary>
+          <Fact label="رخداد باز">{num(open.length)}</Fact>
+          <Fact label="ارسال ناموفق یا نامشخص">{num(failed.length)}</Fact>
+          <Fact label="در صف ارسال">{num(deliveries.filter((d) => d.status === "pending").length)}</Fact>
+        </Facts>
         {failed.length ? (
           <StatusBanner tone="error">بعضی هشدارهای الزامی ارسال نشده‌اند. <Link href="/communications/delivery">مشاهده در پایش تحویل</Link></StatusBanner>
         ) : null}
@@ -79,11 +80,9 @@ function IncidentTable({ rows }: { rows: Incident[] }) {
       columns={[
         { label: "سرویس", cell: (i) => SERVICES[i.affectedService] ?? i.affectedService },
         { label: "وضعیت", cell: state },
-        { label: "شروع", cell: (i) => when(i.startedAt) },
-        { label: "آستانهٔ بحرانی", cell: (i) => when(i.blockedAt) },
         { label: "عملیات متوقف‌شده", cell: stopped },
-        { label: "رفع", cell: (i) => when(i.recoveredAt) },
-        { label: "یادآوری", cell: (i) => when(i.reminderSentAt ?? null) },
+        { label: "شروع", cell: (i) => <>{when(i.startedAt)}<span className={styles.sub}>رفع: {when(i.recoveredAt)}</span></> },
+        { label: "آستانهٔ بحرانی", cell: (i) => <>{when(i.blockedAt)}<span className={styles.sub}>یادآوری: {when(i.reminderSentAt ?? null)}</span></> },
         { label: "ارسال‌نشده", cell: (i) => (i.undelivered ? <Tag tone="bad">{num(i.undelivered)}</Tag> : num(0)) },
         { label: "در صف", cell: (i) => num(i.pending) },
       ]}

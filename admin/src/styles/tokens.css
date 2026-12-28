@@ -66,10 +66,6 @@
   --workspace-pad-sm: 16px;
   --section-gap: 24px;
 
-  --auth-panel-max: 440px;
-  --auth-totp-panel-max: 560px;
-  --auth-panel-pad: 32px;
-  --auth-panel-pad-sm: 20px;
 
   --font-family: "Vazirmatn", "Segoe UI", Tahoma, Arial, sans-serif;
   --font-page-title: 700 26px/1.5 var(--font-family);
