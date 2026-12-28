@@ -106,7 +106,7 @@ Still requiring operational/technical detail (not invented beyond D-045 / D-073)
 
 Applicable timeframes must be announced before the competition. Mid-flight changes to an already-running participant deadline are not authorized by this decision unless a later rule defines them.
 
-Before D-282 the ordinary fee payment clock began after commitment signing (Decision D-033). Decision D-282 no longer treats that signing as an acceptance of the fee; under Decision D-283 each party's payment period starts when that transaction is established (`fees-invoices-payment.md`). Invoice issuance, commitment completion, and the start of the payment period remain distinct events. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
+Before D-282 the ordinary fee payment clock began after commitment signing (Decision D-033). Decision D-282 no longer treats commitment signing as an acceptance of the fee; under Decision D-283 each party's payment period starts when that transaction is established (`fees-invoices-payment.md`). Invoice issuance, commitment completion, and the start of the payment period remain distinct events. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
 ## 5. Identity-disclosure gate
 
