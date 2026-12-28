@@ -361,7 +361,7 @@ The available sources do not establish cancellation from every lifecycle state. 
 - The opportunity records the successful terminal status `Closed, allocated`.
 - Platform fees remain on their independent financial lifecycle under `fees-invoices-payment.md`.
 - Any unpaid platform fee is recorded as debt of the responsible actor under that financial owner.
-- Outstanding debt affects participation eligibility through `kyc-eligibility.md`; it is not an additional guard for this opportunity transition.
+- Overdue debt (D-289), not debt inside its payment period, affects participation eligibility through `kyc-eligibility.md`; it is not an additional guard for this opportunity transition.
 - Main-contract tracking remains on its independent lifecycle under `commitment-contract-tracking.md`.
 
 This transition does not:

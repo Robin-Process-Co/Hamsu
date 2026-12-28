@@ -191,7 +191,7 @@ MVP supports only the standard fee path (called the post-signature path before D
 2. Automatic recording of platform-fee **debt** when the transaction is established, that is, when the platform discloses the counterparties of that allocation to each other after confirmed results and final allocation (Decision D-288). The party gives no acceptance, signature, one-time code or click for it: the fee was accepted once, in the standing platform undertaking of Section 10. (Exception: D-268 and D-273, a fee whose deadline is paused.)
 3. Collection via the documented receipt → reconciliation → authorized confirmation workflow (Decision D-005).
 
-Historical source mentions of a separate prepayment path must not be implemented, configured as a live product feature, or completed by silently reusing the post-signature payment clock. Participation must not be conditioned on an invented deposit or advance prepayment in MVP.
+Historical source mentions of a separate prepayment path must not be implemented, configured as a live product feature, or completed by silently reusing the fee payment period that starts at establishment (D-283). Participation must not be conditioned on an invented deposit or advance prepayment in MVP.
 
 Post-MVP introduction of prepayment would require a new explicit product decision and complete financial rules; it is not authorized by this section.
 

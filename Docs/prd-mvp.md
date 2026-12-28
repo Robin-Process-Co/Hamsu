@@ -355,10 +355,10 @@ The original PRD sequence combines `Allocated`, `Contract Pending`, and `Complet
 In particular:
 
 - Publication may precede scheduled activation.
-- Under Decision D-006, successful whole-opportunity closure uses `Closed, allocated` when every selected allocation is finalized under allocation, commitment, and signature rules; fee collection and main-contract completion are not required for that transition.
+- Under Decision D-006, successful whole-opportunity closure uses `Closed, allocated` when every selected allocation is finalized by the selected party's confirmation (working reading under Decision D-288; whether that confirmation finalizes is pending owner decision, OD-090); no commitment or signature is part of it since D-288; fee collection and main-contract completion are not required for that transition.
 - No-winner closure (`Closed, no winner`) and authorized cancellation retain distinct reasons from `Closed, allocated`.
 - Disclosure does not prove completion of the external goods trade.
-- Fee confirmation is not a primary opportunity status. Outstanding fee debt is a participation eligibility condition, not an opportunity-closure guard.
+- Fee confirmation is not a primary opportunity status. Overdue fee debt (D-289; a debt inside its payment period does not count) is a participation eligibility condition, not an opportunity-closure guard.
 - Opportunities are preserved on cancellation or closure rather than physically deleted.
 
 A historical reference to `03-state-machines-scoring.md` is not an authoritative Markdown member under Decisions D-001 and D-002. No missing state names or transitions are reconstructed from that reference.
