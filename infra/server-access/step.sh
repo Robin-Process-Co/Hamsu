@@ -14,12 +14,13 @@ echo "containers not running or unhealthy: $($C ps -a --format '{{.Service}} {{.
 echo "-- switches, as each process sees them"
 JS='const fs=require("fs"),e=Object.fromEntries(fs.readFileSync("/proc/1/environ","utf8").split("\0").filter(Boolean).map(l=>[l.slice(0,l.indexOf("=")),l.slice(l.indexOf("=")+1)]));
 for(const k of process.argv.slice(1))console.log(k+": "+(e[k]===undefined?"absent":e[k]==="true"?"on":e[k]==="false"?"off":"other"));'
-timeout 30 docker exec "$(id notification-service)" node -e "$JS" MAGFA_SMS_ENABLED NOTIFICATION_ACCESS_CODE_SMS_ENABLED NOTIFICATION_EMAIL_ENABLED CONTACT_VERIFICATION_ENABLED CUSTOMER_SUPPORT_ENABLED </dev/null 2>&1 | cut -c1-120
+timeout 30 docker exec "$(id notification-service)" node -e "$JS" MAGFA_SMS_ENABLED NOTIFICATION_ACCESS_CODE_SMS_ENABLED NOTIFICATION_EMAIL_ENABLED CONTACT_VERIFICATION_ENABLED CUSTOMER_SUPPORT_ENABLED TEMPLATE_PUBLICATION_ENABLED </dev/null 2>&1 | cut -c1-120
 timeout 30 docker exec "$(id identity-service)" node -e "$JS" ACCESS_CODE_SMS_ENABLED </dev/null 2>&1 | cut -c1-120
 echo "-- SMS provider"
 nt() { timeout 30 $C exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d notification -qAt -F " "' <<<"SET default_transaction_read_only = on; $1" 2>&1 | cut -c1-160; }
 nt "SELECT provider_key, 'enabled', enabled, 'default', is_default, 'sender set', coalesce(sender, '') <> '' FROM sms_provider ORDER BY 1"
 nt "SELECT 'would be sent', count(*) FILTER (WHERE status = 'pending' AND expires_at > now()), 'in progress', count(*) FILTER (WHERE status = 'sending') FROM notification_record WHERE channel = 'sms'"
+nt "SELECT 'active text', template_key, channel, locale, version FROM notification_template WHERE status = 'active'"
 nt "SELECT 'test messages', count(*) FROM sms_test_send"
 JM='const fs=require("fs"),tls=require("tls");let s={};try{s=JSON.parse(fs.readFileSync("/run/vault-secrets/magfa.json","utf8"));console.log("provider file: readable")}catch(x){console.log("provider file: "+(x.code||"not JSON"))}
 console.log("credentials complete: "+(["domain","username","password"].every(k=>typeof s[k]==="string"&&s[k])?"yes":"no"));
@@ -48,4 +49,7 @@ echo "application images by revision:"
 docker image ls -q --no-trunc | sort -u | xargs -r docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' 2>/dev/null | grep -E '^[0-9a-f]{40}$' | cut -c1-7 | sort | uniq -c
 echo "migrations applied:"
 for d in identity opportunity competition contract notification config; do echo "$d $(timeout 20 $C exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d $d -qAt -c \"SELECT max(version::int), count(*) FILTER (WHERE NOT success) FROM flyway_schema_history WHERE version IS NOT NULL\"" </dev/null 2>&1 | head -1 | cut -c1-80)"; done
+db() { timeout 20 $C exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$0" -qAt -F " "' "$1" <<<"SET default_transaction_read_only = on; $2" 2>&1 | head -5 | cut -c1-160; }
+echo "identity history tables: $(db identity "SELECT schemaname, tablename FROM pg_tables WHERE tablename LIKE '%flyway%' OR tablename LIKE '%migration%'" | xargs)"
+echo "invoice issuance on: $(db competition "SELECT enabled FROM invoice_issuance_control"), invoices: $(db competition "SELECT count(*) FROM invoice"), obligations: $(db competition "SELECT count(*) FROM invoice_obligation")"
 echo "== end"
