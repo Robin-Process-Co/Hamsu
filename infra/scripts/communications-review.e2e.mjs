@@ -319,6 +319,8 @@ for (const width of WIDTHS) {
       // The refused and the lost answer are meant to fail; the browser logs that by itself.
       if (state === "refused" || state === "unknown") errorsExpected.add(page);
       let tests = [];
+      // Entering opens the dashboard, which reads its own data: the page's answers start after it.
+      await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
       await page.route("**/api/communications/**", (route) => {
         const path = new URL(route.request().url()).pathname;
         const post = route.request().method() === "POST";
@@ -332,7 +334,6 @@ for (const width of WIDTHS) {
         tests = [{ ...TEST, outcome: state === "unknown" ? "unknown" : "accepted" }];
         return state === "unknown" ? route.abort() : json(200, tests[0]);
       });
-      await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
       await page.route("**/api/auth/me", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({
         username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
         permissions: ["communications:view", "communications:channels_manage"] }) }));
@@ -365,6 +366,7 @@ const DRAFT_TEXT = "همسو\nکد تأیید: {{code}}\nاین کد را به �
 for (const width of WIDTHS) {
   for (const state of ["publish", "history"]) {
     await step(`admin-message-texts-${state}`, width, async (page) => {
+      await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
       await page.route("**/api/communications/**", (route) => {
         const path = new URL(route.request().url()).pathname;
         const json = (body) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
@@ -379,7 +381,6 @@ for (const width of WIDTHS) {
         ]);
         return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ code: "NOT_FOUND" }) });
       });
-      await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
       await page.route("**/api/auth/me", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({
         username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
         permissions: ["communications:view", "communications:templates_manage", "communications:templates_publish"] }) }));

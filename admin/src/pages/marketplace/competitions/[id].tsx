@@ -1,15 +1,17 @@
 import Head from "next/head";
 import { useRouter } from "next/router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
 import { MarketFilterTabs, marketTabPanel } from "../../../components/marketplace/MarketFilterTabs";
 import { MarketGate, canRun } from "../../../components/marketplace/MarketGate";
 import { MarketSectionLinks } from "../../../components/marketplace/MarketSectionLinks";
-import { Pager, RowToggleCell, usePaged, useRowDetails } from "../../../components/marketplace/RowDetails";
+import { Pager, usePaged } from "../../../components/marketplace/RowDetails";
 import styles from "../../../components/marketplace/marketplace.module.css";
 import { Button } from "../../../components/ui/Button";
 import { TextArea } from "../../../components/ui/Field";
-import { Panel } from "../../../components/ui/Panel";
+import { Fact, Facts, Settings } from "../../../components/ui/Record";
+import records from "../../../components/ui/Records.module.css";
+import { Status, type StatusTone } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import {
   ALLOCATION_STATUS_LABELS,
@@ -73,7 +75,19 @@ type Detail = {
   invoices: InvoiceRow[];
 };
 
-function Invalidate(props: { opportunityId: string; row: RankingRow; onDone: () => void }) {
+const ALLOCATION_TONES: Record<string, StatusTone> = { provisional: "wait", finalized: "good", released: "bad", superseded: "bad" };
+const INVOICE_TONES: Record<string, StatusTone> = { issued: "wait", debt_posted: "wait", partially_paid: "wait", settled: "good", voided: "bad" };
+
+function phaseTone(data: Detail): StatusTone {
+  if (data.holdReason) return "unsure";
+  if (data.phase === "cancelled" || data.outcome === "closed_no_winner") return "bad";
+  return data.phase === "open" || data.outcome === "closed_allocated" ? "good" : "wait";
+}
+
+function Invalidate(props: { opportunityId: string; row: RankingRow; onCancel: () => void; onDone: () => void }) {
+  // The form opens below the table: the focus goes to it, or a long list would hide that it opened.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), [props.row.offerId]);
   const signedOut = useCommandHold().phase === "signed_out";
   const [reason, setReason] = useState("");
   const [impact, setImpact] = useState("");
@@ -101,7 +115,11 @@ function Invalidate(props: { opportunityId: string; row: RankingRow; onDone: () 
   }
 
   return (
-    <Panel title={signedOut ? "ابطال استثنایی پیشنهاد" : `ابطال استثنایی پیشنهاد ${props.row.alias}`}>
+    <Settings>
+      <section className={styles.stack} aria-labelledby="invalidate-title">
+      <h2 id="invalidate-title" ref={heading} tabIndex={-1} className={styles.formTitle}>
+        ابطال استثنایی پیشنهاد{signedOut ? null : <> <bdi dir="ltr">{props.row.alias}</bdi></>}
+      </h2>
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       <TextArea label="دلیل ابطال" value={reason} rows={2} maxLength={2000} onChange={(e) => setReason(e.target.value)} />
       <TextArea
@@ -116,12 +134,16 @@ function Invalidate(props: { opportunityId: string; row: RankingRow; onDone: () 
         <Button variant="danger" disabled={busy} onClick={() => void submit()}>
           ثبت ابطال
         </Button>
+        <Button variant="secondary" disabled={busy} onClick={props.onCancel}>
+          انصراف
+        </Button>
       </div>
-    </Panel>
+      </section>
+    </Settings>
   );
 }
 
-function DetailView(props: { id: string; capabilities: MarketCapabilities | null }) {
+function DetailView(props: { id: string; capabilities: MarketCapabilities | null; onTitle: (title: string | null) => void }) {
   const { data, loading, error, reload } = useMarketLoad<Detail>(`/competitions/${props.id}`);
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -129,17 +151,21 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
   // Records are not shown without a session; the typed reason stays.
   const signedOut = useCommandHold().phase === "signed_out";
   const [section, setSection] = useState("ranking");
-  const rows = useRowDetails();
   const ranking = usePaged(data?.ranking ?? [], 8);
   const allocations = usePaged(data?.allocations ?? [], 8);
   const invoices = usePaged(data?.invoices ?? [], 8);
+  // The page is named after its record, and by no record without a session.
+  const { onTitle } = props;
+  const title = signedOut || !data ? null : data.title || "فرصت بدون عنوان";
+  useEffect(() => onTitle(title), [onTitle, title]);
   if (error) return <StatusBanner tone="error">{error}</StatusBanner>;
   if (loading && !data) return <p className={styles.muted} role="status">در حال بارگذاری…</p>;
   if (!data) return null;
   const mayInvalidate = data.phase === "open" && canRun(props.capabilities, "offer.invalidate");
   const target = data.ranking.find((r) => r.offerId === selected) ?? null;
   const priceUnit = data.priceUnit ?? data.transactionCurrency;
-  const quantityUnit = data.quantityUnit ?? "";
+  const priceLabel = `قیمت واحد (${priceUnit})`;
+  const quantityLabel = data.quantityUnit ? `مقدار (${data.quantityUnit})` : "مقدار";
   const sections = [
     { value: "ranking", label: `رتبه‌بندی (${marketNumber(data.ranking.length)})` },
     { value: "allocations", label: `تخصیص‌ها (${marketNumber(data.allocations.length)})` },
@@ -149,42 +175,31 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
     <div className={styles.stack}>
       {signedOut ? null : (
       <>
-      <Panel title="وضعیت رقابت">
-        <h2 className={styles.subject}><bdi>{data.title || "فرصت بدون عنوان"}</bdi></h2>
-        <dl className={styles.summaryGrid}>
-          <div><dt>مرحله</dt><dd>{data.outcome ? labelOf(COMPETITION_OUTCOME_LABELS, data.outcome) : labelOf(COMPETITION_PHASE_LABELS, data.phase)}</dd></div>
-          <div><dt>پیشنهاد معتبر</dt><dd>{marketNumber(data.ranking.length)}</dd></div>
-          <div><dt>مقدار کل</dt><dd>{marketNumber(data.quantityCap)}{data.quantityUnit ? ` ${data.quantityUnit}` : ""}</dd></div>
-          <div><dt>پایان</dt><dd>{marketTs(data.endTime)}</dd></div>
-        </dl>
-        <details className={styles.disclosure} style={{ marginBlockStart: "var(--space-3)" }}>
-          <summary>پارامترها و زمان‌ها</summary>
-          <div className={styles.disclosureBody}>
-            <dl className={styles.terms}>
-              <div><dt>قیمت پایه</dt><dd className={styles.num}>{marketNumber(data.basePrice)} {priceUnit}</dd></div>
-              <div><dt>نوع</dt><dd>{labelOf(MODE_LABELS, data.mode)}</dd></div>
-              <div><dt>ارز معامله</dt><dd>{data.transactionCurrency}</dd></div>
-              <div><dt>شروع</dt><dd>{marketTs(data.startTime)}</dd></div>
-              <div><dt>زمان سرور</dt><dd>{marketTs(data.serverTime)}</dd></div>
-              {data.outcomeReason ? <div><dt>دلیل نتیجه</dt><dd>{labelOf(MARKET_REASON_LABELS, data.outcomeReason)}</dd></div> : null}
-              {data.remainderRequestedQuantity ? (
-                <div><dt>مقدار باقی‌مانده‌ی درخواست‌شده</dt><dd className={styles.num}>{marketNumber(data.remainderRequestedQuantity)}</dd></div>
-              ) : null}
-            </dl>
-          </div>
-        </details>
-        {data.holdReason ? (
-          <StatusBanner tone="warning">
-            نهایی‌سازی متوقف است: {labelOf(MARKET_REASON_LABELS, data.holdReason)}.{" "}
-            {/* These conditions cannot be bound later (opportunity-publishing.md), so nothing resumes by itself. */}
-            {data.holdReason === "fee_conditions_not_bound"
-              ? "تخصیص یا صورت‌حسابی ساخته نمی‌شود و این توقف خودکار برطرف نمی‌شود."
-              : "تا رفع علت، تخصیص یا صورت‌حسابی ساخته نمی‌شود."}
-          </StatusBanner>
-        ) : null}
-      </Panel>
+      {data.holdReason ? (
+        <StatusBanner tone="warning">
+          نهایی‌سازی متوقف است: {labelOf(MARKET_REASON_LABELS, data.holdReason)}.{" "}
+          {/* These conditions cannot be bound later (opportunity-publishing.md), so nothing resumes by itself. */}
+          {data.holdReason === "fee_conditions_not_bound"
+            ? "تخصیص یا صورت‌حسابی ساخته نمی‌شود و این توقف خودکار برطرف نمی‌شود."
+            : "تا رفع علت، تخصیص یا صورت‌حسابی ساخته نمی‌شود."}
+        </StatusBanner>
+      ) : null}
+      <Facts summary>
+        <Fact label="مرحله">
+          <Status tone={phaseTone(data)}>{data.outcome ? labelOf(COMPETITION_OUTCOME_LABELS, data.outcome) : labelOf(COMPETITION_PHASE_LABELS, data.phase)}</Status>
+        </Fact>
+        {data.outcomeReason ? <Fact label="دلیل نتیجه">{labelOf(MARKET_REASON_LABELS, data.outcomeReason)}</Fact> : null}
+        <Fact label="نوع">{labelOf(MODE_LABELS, data.mode)}</Fact>
+        <Fact label="مقدار کل">{marketNumber(data.quantityCap)}{data.quantityUnit ? ` ${data.quantityUnit}` : ""}</Fact>
+        {data.remainderRequestedQuantity ? <Fact label="مقدار باقی‌ماندهٔ درخواست‌شده">{marketNumber(data.remainderRequestedQuantity)}</Fact> : null}
+        <Fact label="قیمت پایه">{marketNumber(data.basePrice)} <bdi>{priceUnit}</bdi></Fact>
+        <Fact label="ارز معامله" code="short">{data.transactionCurrency}</Fact>
+        <Fact label="شروع">{marketTs(data.startTime)}</Fact>
+        <Fact label="پایان">{marketTs(data.endTime)}</Fact>
+        <Fact label="ساعت سرور هنگام خواندن">{marketTs(data.serverTime)}</Fact>
+      </Facts>
 
-      <Panel>
+      <div>
         <MarketFilterTabs label="بخش‌های رقابت" options={sections} value={section} onChange={setSection} idPrefix="section" />
         <div {...marketTabPanel("section", sections, section)} className={styles.tabPanel}>
       {section === "ranking" ? (
@@ -192,43 +207,36 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
         {data.ranking.length === 0 ? (
           <p className={styles.muted}>پیشنهاد معتبری ثبت نشده است.</p>
         ) : (
-          <div className={styles.tableWrap} role="region" aria-label="رتبه‌بندی پیشنهادها" tabIndex={0}>
-            <table className={`${styles.table} ${styles.cards}`} role="table">
+          <div className={records.wrap} role="region" aria-label="رتبه‌بندی پیشنهادها" tabIndex={0}>
+            <table className={records.table} role="table">
               <thead role="rowgroup">
                 <tr role="row">
-                  <th role="columnheader" scope="col">رتبه</th>
-                  <th role="columnheader" scope="col">نام مستعار</th>
-                  <th role="columnheader" scope="col">قیمت واحد</th>
-                  <th role="columnheader" scope="col">مقدار</th>
+                  <th role="columnheader" scope="col">پیشنهاد</th>
+                  <th role="columnheader" scope="col">{priceLabel}</th>
+                  <th role="columnheader" scope="col">{quantityLabel}</th>
                   <th role="columnheader" scope="col">امتیاز</th>
                   <th role="columnheader" scope="col">زمان ثبت</th>
-                  <th role="columnheader" scope="col">شماره‌ی ثبت</th>
-                  <th role="columnheader" scope="col">خودکار</th>
-                  <th role="columnheader" scope="col">شناسه‌ی شرکت‌کننده</th>
                   {mayInvalidate ? <th role="columnheader" scope="col">عملیات</th> : null}
-                  <th role="columnheader" scope="col" className={styles.toggleCell}>جزئیات</th>
                 </tr>
               </thead>
               <tbody role="rowgroup">
                 {ranking.page.map((r) => (
-                  <tr role="row" key={r.offerId} data-open={rows.isOpen(r.offerId)}>
-                    <td role="cell" data-label="رتبه" className={styles.num}>{marketNumber(r.rank)}</td>
-                    <td role="cell" data-label="نام مستعار" className={styles.mono}>{r.alias}</td>
-                    <td role="cell" data-label="قیمت واحد" className={styles.num}>{marketNumber(r.unitPrice)}</td>
-                    <td role="cell" data-label="مقدار" className={styles.num}>{marketNumber(r.quantity)}</td>
-                    <td role="cell" data-label="امتیاز" className={styles.num} title={marketNumber(r.score)}>{exact ? marketNumber(r.score) : marketScore(r.score)}</td>
-                    <td role="cell" data-label="زمان ثبت" className={styles.extra}>{marketTs(r.submissionTime)}</td>
-                    <td role="cell" data-label="شماره‌ی ثبت" className={`${styles.mono} ${styles.extra}`}>{r.registrationNumber}</td>
-                    <td role="cell" data-label="خودکار" className={styles.extra}>{r.automatic ? "بله" : "خیر"}</td>
-                    <td role="cell" data-label="شناسه‌ی شرکت‌کننده" className={`${styles.mono} ${styles.extra}`} title={r.participantPartyId}>{shortId(r.participantPartyId)}</td>
+                  <tr role="row" key={r.offerId} className={records.row}>
+                    <td role="cell">
+                      <span className={records.title}>رتبهٔ {marketNumber(r.rank)}، <bdi dir="ltr">{r.alias}</bdi></span>
+                      <span className={records.sub}>
+                        شمارهٔ ثبت <bdi dir="ltr">{r.registrationNumber}</bdi>، شرکت‌کننده <bdi dir="ltr" title={r.participantPartyId}>{shortId(r.participantPartyId)}</bdi>{r.automatic ? "، پیشنهاد خودکار" : ""}
+                      </span>
+                    </td>
+                    <td role="cell" className={styles.num}><span className={records.phoneLabel}>{priceLabel}: </span>{marketNumber(r.unitPrice)}</td>
+                    <td role="cell" className={styles.num}><span className={records.phoneLabel}>{quantityLabel}: </span>{marketNumber(r.quantity)}</td>
+                    <td role="cell" className={styles.num} title={marketNumber(r.score)}><span className={records.phoneLabel}>امتیاز: </span>{exact ? marketNumber(r.score) : marketScore(r.score)}</td>
+                    <td role="cell"><span className={records.phoneLabel}>زمان ثبت: </span>{marketTs(r.submissionTime)}</td>
                     {mayInvalidate ? (
-                      <td role="cell" data-label="عملیات" className={styles.extra}>
-                        <Button variant="ghost" onClick={() => setSelected(r.offerId)}>
-                          ابطال
-                        </Button>
+                      <td role="cell">
+                        <Button variant="secondary" onClick={() => setSelected(r.offerId)}>ابطال</Button>
                       </td>
                     ) : null}
-                    <RowToggleCell open={rows.isOpen(r.offerId)} onToggle={() => rows.toggle(r.offerId)} subject={r.alias} />
                   </tr>
                 ))}
               </tbody>
@@ -242,7 +250,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
               نمایش امتیاز دقیق
             </button>
             <span className={styles.muted}>
-              قیمت‌ها به {priceUnit}{quantityUnit ? ` و مقدارها به ${data.quantityUnit}` : ""}. امتیاز تا دو رقم اعشار نمایش داده می‌شود؛ رتبه‌بندی با امتیاز دقیق است.
+              امتیاز تا دو رقم اعشار نمایش داده می‌شود؛ رتبه‌بندی با امتیاز دقیق است.
             </span>
           </div>
         ) : null}
@@ -254,33 +262,31 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
         {data.allocations.length === 0 ? (
           <p className={styles.muted}>تخصیصی ثبت نشده است.</p>
         ) : (
-          <div className={styles.tableWrap} role="region" aria-label="تخصیص‌ها" tabIndex={0}>
-            <table className={`${styles.table} ${styles.cards}`} role="table">
+          <div className={records.wrap} role="region" aria-label="تخصیص‌ها" tabIndex={0}>
+            <table className={records.table} role="table">
               <thead role="rowgroup">
                 <tr role="row">
-                  <th role="columnheader" scope="col">رتبه</th>
-                  <th role="columnheader" scope="col">نام مستعار</th>
-                  <th role="columnheader" scope="col">مقدار</th>
-                  <th role="columnheader" scope="col">قیمت واحد</th>
+                  <th role="columnheader" scope="col">تخصیص</th>
                   <th role="columnheader" scope="col">وضعیت</th>
-                  <th role="columnheader" scope="col">دعوت ذخیره</th>
+                  <th role="columnheader" scope="col">{quantityLabel}</th>
+                  <th role="columnheader" scope="col">{priceLabel}</th>
                   <th role="columnheader" scope="col">مهلت رزرو</th>
-                  <th role="columnheader" scope="col">دلیل آزادسازی</th>
-                  <th role="columnheader" scope="col" className={styles.toggleCell}>جزئیات</th>
                 </tr>
               </thead>
               <tbody role="rowgroup">
                 {allocations.page.map((a) => (
-                  <tr role="row" key={a.allocationId} data-open={rows.isOpen(a.allocationId)}>
-                    <td role="cell" data-label="رتبه" className={styles.num}>{marketNumber(a.rank)}</td>
-                    <td role="cell" data-label="نام مستعار" className={styles.mono}>{a.alias}</td>
-                    <td role="cell" data-label="مقدار" className={styles.num}>{marketNumber(a.quantity)}</td>
-                    <td role="cell" data-label="قیمت واحد" className={`${styles.num} ${styles.extra}`}>{marketNumber(a.unitPrice)}</td>
-                    <td role="cell" data-label="وضعیت">{labelOf(ALLOCATION_STATUS_LABELS, a.status)}</td>
-                    <td role="cell" data-label="دعوت ذخیره" className={styles.extra}>{a.reserveInvitation ? "بله" : "خیر"}</td>
-                    <td role="cell" data-label="مهلت رزرو" className={styles.extra}>{marketTs(a.reservationExpiresAt)}</td>
-                    <td role="cell" data-label="دلیل آزادسازی" className={a.releaseReason ? undefined : styles.extra}>{labelOf(MARKET_REASON_LABELS, a.releaseReason)}</td>
-                    <RowToggleCell open={rows.isOpen(a.allocationId)} onToggle={() => rows.toggle(a.allocationId)} subject={a.alias} />
+                  <tr role="row" key={a.allocationId} className={records.row}>
+                    <td role="cell">
+                      <span className={records.title}>رتبهٔ {marketNumber(a.rank)}، <bdi dir="ltr">{a.alias}</bdi></span>
+                      {a.reserveInvitation ? <span className={records.sub}>با دعوت از فهرست ذخیره</span> : null}
+                    </td>
+                    <td role="cell">
+                      <Status tone={ALLOCATION_TONES[a.status] ?? "unsure"}>{labelOf(ALLOCATION_STATUS_LABELS, a.status)}</Status>
+                      {a.releaseReason ? <span className={records.sub}>دلیل آزادسازی: {labelOf(MARKET_REASON_LABELS, a.releaseReason)}</span> : null}
+                    </td>
+                    <td role="cell" className={styles.num}><span className={records.phoneLabel}>{quantityLabel}: </span>{marketNumber(a.quantity)}</td>
+                    <td role="cell" className={styles.num}><span className={records.phoneLabel}>{priceLabel}: </span>{marketNumber(a.unitPrice)}</td>
+                    <td role="cell"><span className={records.phoneLabel}>مهلت رزرو: </span>{marketTs(a.reservationExpiresAt)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -297,25 +303,26 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
         {data.invoices.length === 0 ? (
           <p className={styles.muted}>صورت‌حسابی صادر نشده است.</p>
         ) : (
-          <div className={styles.tableWrap} role="region" aria-label="صورت‌حساب‌های کارمزد" tabIndex={0}>
-            <table className={`${styles.table} ${styles.cards}`} role="table">
+          <div className={records.wrap} role="region" aria-label="صورت‌حساب‌های کارمزد" tabIndex={0}>
+            <table className={records.table} role="table">
               <thead role="rowgroup">
                 <tr role="row">
-                  <th role="columnheader" scope="col">زمان صدور</th>
                   <th role="columnheader" scope="col">طرف بدهکار</th>
-                  <th role="columnheader" scope="col">مبلغ کارمزد (ریال)</th>
                   <th role="columnheader" scope="col">وضعیت</th>
-                  <th role="columnheader" scope="col">شناسه‌ی تخصیص</th>
+                  <th role="columnheader" scope="col">مبلغ کارمزد (ریال)</th>
+                  <th role="columnheader" scope="col">زمان صدور</th>
                 </tr>
               </thead>
               <tbody role="rowgroup">
                 {invoices.page.map((i) => (
-                  <tr role="row" key={i.invoiceId}>
-                    <td role="cell" data-label="زمان صدور">{marketTs(i.issuedAt)}</td>
-                    <td role="cell" data-label="طرف بدهکار">{labelOf(LIABLE_SIDE_LABELS, i.liableSide)}</td>
-                    <td role="cell" data-label="مبلغ کارمزد (ریال)" className={styles.num}>{marketNumber(i.feeAmount)}</td>
-                    <td role="cell" data-label="وضعیت">{labelOf(INVOICE_STATUS_LABELS, i.status)}</td>
-                    <td role="cell" data-label="شناسه‌ی تخصیص" className={styles.mono} title={i.allocationId}>{shortId(i.allocationId)}</td>
+                  <tr role="row" key={i.invoiceId} className={records.row}>
+                    <td role="cell">
+                      <span className={records.title}>{labelOf(LIABLE_SIDE_LABELS, i.liableSide)}</span>
+                      <span className={records.sub}>تخصیص <bdi dir="ltr" title={i.allocationId}>{shortId(i.allocationId)}</bdi></span>
+                    </td>
+                    <td role="cell"><Status tone={INVOICE_TONES[i.status] ?? "unsure"}>{labelOf(INVOICE_STATUS_LABELS, i.status)}</Status></td>
+                    <td role="cell" className={styles.num}><span className={records.phoneLabel}>مبلغ کارمزد (ریال): </span>{marketNumber(i.feeAmount)}</td>
+                    <td role="cell"><span className={records.phoneLabel}>زمان صدور: </span>{marketTs(i.issuedAt)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -326,7 +333,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
         </>
       ) : null}
         </div>
-      </Panel>
+      </div>
       </>
       )}
 
@@ -335,6 +342,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
         <Invalidate
           opportunityId={data.opportunityId}
           row={target}
+          onCancel={() => setSelected(null)}
           onDone={() => {
             setNotice(`پیشنهاد ${target.alias} باطل و رتبه‌بندی دوباره محاسبه شد.`);
             setSelected(null);
@@ -350,15 +358,16 @@ export default function MarketCompetitionDetailPage() {
   const router = useRouter();
   const id = typeof router.query.id === "string" ? router.query.id : null;
   const { capabilities, error } = useMarketCapabilities();
+  const [title, setTitle] = useState<string | null>(null);
   return (
     <>
       <Head>
         <title>جزئیات رقابت · همسو ادمین</title>
       </Head>
-      <AdminShell title="جزئیات رقابت" support="رتبه‌بندی، تخصیص‌ها و صورت‌حساب‌های یک رقابت.">
+      <AdminShell title={title ?? "جزئیات رقابت"}>
         <MarketSectionLinks current="competitions" />
         <MarketGate command="competition.view" capabilities={capabilities} error={error}>
-          {id ? <DetailView id={id} capabilities={capabilities} /> : null}
+          {id ? <DetailView id={id} capabilities={capabilities} onTitle={setTitle} /> : null}
         </MarketGate>
       </AdminShell>
     </>

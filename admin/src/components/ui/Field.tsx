@@ -19,6 +19,8 @@ const REQUIREMENT_TEXT: Record<Requirement, string> = {
 
 type CommonProps = {
   label: string;
+  /** The label is only read out: for a field whose button or place already names it. */
+  hideLabel?: boolean;
   hint?: string;
   error?: string | null;
   requirement?: Requirement;
@@ -33,7 +35,7 @@ function describedBy(id: string, hint?: string, error?: string | null): string |
 export function Field(props: CommonProps & { htmlFor?: string }) {
   return (
     <div className={styles.field}>
-      <label className={styles.label} htmlFor={props.htmlFor}>
+      <label className={props.hideLabel ? "visually-hidden" : styles.label} htmlFor={props.htmlFor}>
         {props.label}
         {props.requirement ? (
           <span className={styles.requirement} data-requirement={props.requirement}>
@@ -73,12 +75,13 @@ export function TextInput(
     error?: string | null;
     ltr?: boolean;
     requirement?: Requirement;
+    hideLabel?: boolean;
   },
 ) {
-  const { label, hint, error, ltr, id, className, requirement, ...rest } = props;
+  const { label, hint, error, ltr, id, className, requirement, hideLabel, ...rest } = props;
   const inputId = useFieldId(id);
   return (
-    <Field label={label} htmlFor={inputId} hint={hint} error={error} requirement={requirement}>
+    <Field label={label} hideLabel={hideLabel} htmlFor={inputId} hint={hint} error={error} requirement={requirement}>
       <input
         id={inputId}
         aria-invalid={error ? true : undefined}

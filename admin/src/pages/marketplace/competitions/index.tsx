@@ -6,9 +6,10 @@ import { AdminShell } from "../../../components/AdminShell";
 import { MarketFilterTabs, marketTabPanel } from "../../../components/marketplace/MarketFilterTabs";
 import { MarketGate } from "../../../components/marketplace/MarketGate";
 import { MarketSectionLinks } from "../../../components/marketplace/MarketSectionLinks";
-import { RowToggleCell, useRowDetails } from "../../../components/marketplace/RowDetails";
 import styles from "../../../components/marketplace/marketplace.module.css";
 import { Button } from "../../../components/ui/Button";
+import records from "../../../components/ui/Records.module.css";
+import { Status, type StatusTone } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { COMPETITION_OUTCOME_LABELS, COMPETITION_PHASES, COMPETITION_PHASE_LABELS, MARKET_REASON_LABELS, MODE_LABELS, labelOf, marketNumber, marketTs, shortId } from "../../../lib/market-admin-labels";
 import { useMarketCapabilities, useMarketLoad } from "../../../lib/use-market-admin";
@@ -33,6 +34,12 @@ type Page = { items: Item[]; nextCursor: string | null };
 
 const VIEWS = [{ value: "", label: "همه" }, ...COMPETITION_PHASES.map((p) => ({ value: p as string, label: COMPETITION_PHASE_LABELS[p] }))];
 
+function toneOf(item: Item): StatusTone {
+  if (item.holdReason) return "unsure";
+  if (item.phase === "cancelled" || item.outcome === "closed_no_winner") return "bad";
+  return item.phase === "open" || item.outcome === "closed_allocated" ? "good" : "wait";
+}
+
 function CompetitionTable() {
   const router = useRouter();
   // The chosen view lives in the address, so a reload or the back button keeps it.
@@ -40,7 +47,6 @@ function CompetitionTable() {
   const phase = typeof raw === "string" && (COMPETITION_PHASES as readonly string[]).includes(raw) ? raw : "";
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors[cursors.length - 1];
-  const rows = useRowDetails();
   // Eight per page keeps the phone view to a few screens; the pager below loads the next eight.
   const params = new URLSearchParams({ limit: "8" });
   if (phase) params.set("phase", phase);
@@ -56,58 +62,47 @@ function CompetitionTable() {
   return (
     <>
       <div className={styles.toolbar}>
-        <MarketFilterTabs label="مرحله‌ی رقابت" options={VIEWS} value={phase} onChange={choose} idPrefix="phase" />
+        <MarketFilterTabs label="مرحلهٔ رقابت" options={VIEWS} value={phase} onChange={choose} idPrefix="phase" />
       </div>
       <div {...marketTabPanel("phase", VIEWS, phase)} className={styles.tabPanel}>
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       {loading ? <p className={styles.muted} role="status">در حال بارگذاری…</p> : null}
       {!loading && !error && data && data.items.length === 0 ? <p className={styles.muted}>رقابتی در این مرحله وجود ندارد.</p> : null}
       {data && data.items.length > 0 ? (
-        <div className={styles.tableWrap} role="region" aria-label="فهرست رقابت‌ها" tabIndex={0}>
-          <table className={`${styles.table} ${styles.cards}`} role="table">
+        <div className={records.wrap} role="region" aria-label="فهرست رقابت‌ها" tabIndex={0}>
+          <table className={records.table} role="table">
             <thead role="rowgroup">
               <tr role="row">
-                <th role="columnheader" scope="col">فرصت</th>
+                <th role="columnheader" scope="col">رقابت</th>
                 <th role="columnheader" scope="col">مرحله</th>
-                <th role="columnheader" scope="col">نوع</th>
-                <th role="columnheader" scope="col">مقدار کل</th>
-                <th role="columnheader" scope="col">ارز</th>
-                <th role="columnheader" scope="col">شروع</th>
-                <th role="columnheader" scope="col">پایان</th>
                 <th role="columnheader" scope="col">پیشنهاد فعال</th>
                 <th role="columnheader" scope="col">تخصیص جاری</th>
-                <th role="columnheader" scope="col">توقف نهایی‌سازی</th>
-                <th role="columnheader" scope="col" className={styles.toggleCell}>جزئیات</th>
+                <th role="columnheader" scope="col">زمان</th>
               </tr>
             </thead>
             <tbody role="rowgroup">
               {data.items.map((item) => (
-                <tr role="row" key={item.opportunityId} data-open={rows.isOpen(item.opportunityId)}>
-                  <td role="cell" className={`${styles.wrap} ${styles.cardTitle}`}>
-                    <Link href={`/marketplace/competitions/${item.opportunityId}`} title={item.opportunityId}>
+                <tr role="row" key={item.opportunityId} className={records.row}>
+                  <td role="cell">
+                    <Link className={records.name} href={`/marketplace/competitions/${item.opportunityId}`} title={item.opportunityId}>
                       <bdi>{item.title || `بدون عنوان (${shortId(item.opportunityId)})`}</bdi>
                     </Link>
+                    <span className={records.sub}>
+                      {labelOf(MODE_LABELS, item.mode)}، {marketNumber(item.quantityCap)}{item.quantityUnit ? ` ${item.quantityUnit}` : ""}، ارز <bdi dir="ltr">{item.transactionCurrency}</bdi>
+                    </span>
                   </td>
-                  <td role="cell" data-label="مرحله">
-                    {item.phase === "closed" && item.outcome ? labelOf(COMPETITION_OUTCOME_LABELS, item.outcome) : labelOf(COMPETITION_PHASE_LABELS, item.phase)}
+                  <td role="cell">
+                    <Status tone={toneOf(item)}>
+                      {item.phase === "closed" && item.outcome ? labelOf(COMPETITION_OUTCOME_LABELS, item.outcome) : labelOf(COMPETITION_PHASE_LABELS, item.phase)}
+                    </Status>
+                    {item.holdReason ? <span className={records.sub}>نهایی‌سازی متوقف است: {labelOf(MARKET_REASON_LABELS, item.holdReason)}</span> : null}
                   </td>
-                  <td role="cell" data-label="نوع" className={styles.extra}>{labelOf(MODE_LABELS, item.mode)}</td>
-                  <td role="cell" data-label="مقدار کل" className={styles.num}>
-                    {marketNumber(item.quantityCap)}{item.quantityUnit ? ` ${item.quantityUnit}` : ""}
+                  <td role="cell"><span className={records.phoneLabel}>پیشنهاد فعال: </span>{marketNumber(item.activeOfferCount)}</td>
+                  <td role="cell"><span className={records.phoneLabel}>تخصیص جاری: </span>{marketNumber(item.liveAllocationCount)}</td>
+                  <td role="cell">
+                    پایان: {marketTs(item.endTime)}
+                    <span className={records.sub}>شروع: {marketTs(item.startTime)}</span>
                   </td>
-                  <td role="cell" data-label="ارز" className={styles.extra}>{item.transactionCurrency}</td>
-                  <td role="cell" data-label="شروع" className={styles.extra}>{marketTs(item.startTime)}</td>
-                  <td role="cell" data-label="پایان">{marketTs(item.endTime)}</td>
-                  <td role="cell" data-label="پیشنهاد فعال" className={styles.num}>{marketNumber(item.activeOfferCount)}</td>
-                  <td role="cell" data-label="تخصیص جاری" className={`${styles.num} ${styles.extra}`}>{marketNumber(item.liveAllocationCount)}</td>
-                  <td role="cell" data-label="توقف نهایی‌سازی" className={item.holdReason ? undefined : styles.extra}>
-                    {labelOf(MARKET_REASON_LABELS, item.holdReason)}
-                  </td>
-                  <RowToggleCell
-                    open={rows.isOpen(item.opportunityId)}
-                    onToggle={() => rows.toggle(item.opportunityId)}
-                    subject={item.title || shortId(item.opportunityId)}
-                  />
                 </tr>
               ))}
             </tbody>
@@ -118,14 +113,14 @@ function CompetitionTable() {
       {cursors.length > 0 || data?.nextCursor ? (
       <div className={styles.actions}>
         <Button variant="secondary" disabled={cursors.length === 0 || loading} onClick={() => setCursors((c) => c.slice(0, -1))}>
-          صفحه‌ی قبل
+          قبلی
         </Button>
         <Button
           variant="secondary"
           disabled={!data?.nextCursor || loading}
           onClick={() => data?.nextCursor && setCursors((c) => [...c, data.nextCursor as string])}
         >
-          صفحه‌ی بعد
+          بعدی
         </Button>
       </div>
       ) : null}
@@ -140,7 +135,7 @@ export default function MarketCompetitionsPage() {
       <Head>
         <title>رقابت‌ها · همسو ادمین</title>
       </Head>
-      <AdminShell title="رقابت‌ها و تخصیص" support="پایش رقابت‌ها، رتبه‌بندی، تخصیص‌ها و صورت‌حساب‌های کارمزد.">
+      <AdminShell title="رقابت‌ها و تخصیص" support="رتبه‌بندی، تخصیص و صورت‌حساب کارمزد هر رقابت را از صفحهٔ خودش ببینید.">
         <MarketSectionLinks current="competitions" />
         <MarketGate command="competition.view" capabilities={capabilities} error={error}>
           <CompetitionTable />
