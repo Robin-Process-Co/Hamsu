@@ -22,7 +22,7 @@ db() { docker exec -i "$P" psql -U root_ci -v ON_ERROR_STOP=1 -qAt "$@"; }
 db -d postgres -c "CREATE ROLE limited_ci LOGIN"
 for d in opportunity competition contract; do db -d postgres -c "CREATE DATABASE $d"; done
 HISTORY="CREATE TABLE flyway_schema_history (version TEXT, success BOOLEAN); INSERT INTO flyway_schema_history VALUES ('1', true), ('8', true)"
-db -d opportunity -c "$HISTORY; CREATE TABLE opportunity (published_at TIMESTAMPTZ); INSERT INTO opportunity VALUES (now()), (NULL); CREATE TABLE config_local_read_model (id INT)"
+db -d opportunity -c "$HISTORY; CREATE TABLE opportunity (published_at TIMESTAMPTZ, state TEXT, end_time TIMESTAMPTZ); INSERT INTO opportunity VALUES (now(), 'Published', now() - interval '1 hour'), (now(), 'Ended', now() - interval '1 hour'), (NULL, 'Draft', NULL); CREATE TABLE config_local_read_model (id INT)"
 db -d competition -c "$HISTORY; CREATE TABLE competition_opportunity (id INT, phase TEXT); INSERT INTO competition_opportunity VALUES (1, 'closed'), (2, 'cancelled'); CREATE TABLE allocation (id INT, status TEXT); INSERT INTO allocation VALUES (1, 'finalized'); CREATE TABLE invoice (id INT); INSERT INTO invoice VALUES (1); CREATE TABLE outbox_message (published_at TIMESTAMPTZ, body TEXT, event_type TEXT, attempt_count INT); INSERT INTO outbox_message VALUES (NULL, 'row-content-ci', 'config.sync_test', 2)"
 mq() { docker exec "$Q" rabbitmqadmin -q "$@" >/dev/null; }
 mq declare exchange name=hamsu.domain type=topic durable=true
@@ -69,7 +69,9 @@ has "release_state=consistent"
 has "database=opportunity state=migrated version=8 tables=3"
 has "database=config state=missing"
 has "database=contract state=empty version=none tables=0"
-has "rows opportunities=2 published_opportunities=1 opportunity_settings=0 opportunity_unsent_events=no_table"
+has "rows opportunities=3 published_opportunities=2 opportunity_settings=0 opportunity_unsent_events=no_table"
+has "rows never_activated_past_end=1"
+has "WARNING - 1 published opportunities were never activated and their end has passed; nothing was changed"
 has "rows competitions=2 invoices=1 competition_settings=no_table competition_unsent_events=1"
 has "rows open_competitions=0 open_reservations=0"
 has "unsent database=competition event=config.sync_test count=1 attempts=2"
@@ -97,6 +99,11 @@ stopped() { is "$1: the financial services are stopped" "0 0" "$(running competi
 passes() { # name, expected line, arguments
   local out; if out=$(bash "$SCRIPT" "${@:3}" 2>&1) && grep -qF "$2" <<<"$out"; then echo "PASS $1"; else echo "FAIL $1: $out"; FAIL=1; fi; }
 good
+# Every row is moved and moved back, so the dump compared below keeps its order.
+db -d opportunity -c "UPDATE opportunity SET end_time = end_time + interval '2 hours'"
+passes "a published opportunity before its end is not counted" "rows never_activated_past_end=0"
+is "and gives no warning" 0 "$(bash "$SCRIPT" 2>&1 | grep -c WARNING || true)"
+db -d opportunity -c "UPDATE opportunity SET end_time = end_time - interval '2 hours'"
 # An old container keeps a switch although the configuration of the new release is off.
 define contract-service "$A" true; up contract-service; old=$(real ps -q contract-service)
 refused "an old container with a switch on" "contained service=contract-service reason=switched_on"
