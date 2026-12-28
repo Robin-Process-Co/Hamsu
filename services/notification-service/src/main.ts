@@ -10,10 +10,11 @@ import { NotificationsController } from "./http/notifications.controller";
 import { SupportController } from "./http/support.controller";
 import { AdminController } from "./http/admin.controller";
 import { OpsController } from "./http/ops.controller";
+import { AccessCodeController } from "./http/access-code.controller";
 
 @Module({
   imports: [HealthModule.forRoot("notification-service", [pingDb])],
-  controllers: [NotificationsController, SupportController, AdminController, OpsController],
+  controllers: [NotificationsController, SupportController, AdminController, OpsController, AccessCodeController],
 })
 class AppModule {}
 

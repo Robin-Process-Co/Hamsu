@@ -81,6 +81,9 @@ Evidence: REAL for service rules and refusal without tokens; NOT TESTED with a r
 |---|---|---|---|
 | GET `/health`, `/ready` | internal | liveness; database readiness | active |
 | GET `/internal/v1/ops/status` | internal, no gateway route, no credential yet | consumer and worker state, backlog counts | active |
+| POST `/internal/v1/sms/access-code` | internal, no gateway route; identity-service client only (below) | `{outcome, errorCode?, providerMessageId?}` | switch off |
+
+**Access-code send.** For identity-service, which generates and checks the code itself. Service token of the `hamsu-services` realm (the service identity pattern of D-163): client `hamsu-identity-access-code-command`, audience `hamsu-notification-access-code-command`, service account only, no other caller; with any `NOTIFICATION_ACCESS_CODE_*` setting missing every call is refused (`503`). Body: `message_key` (UUID, one per generated code), `recipient` (`09` and nine digits), `code` (4 to 8 digits). The message text is fixed in the service and its Persian wording needs the owner's approval before any send. Answer `200`: `accepted` (the provider took it, not delivered), `refused`, `unavailable` (nothing sent; the same key may be used later while nothing was recorded) or `unknown` (never send that code again). A repeated key returns the stored outcome and sends nothing; another recipient for it is `409 MESSAGE_KEY_REUSED`. The provider call may take 20 s: the caller waits 45 s and treats a lost answer as `unknown`. Kept: key, masked number, outcome, error code, provider id; never the code or the text. Gates: `NOTIFICATION_ACCESS_CODE_SMS_ENABLED`, `MAGFA_SMS_ENABLED`, credentials and sender line; the Panel enable is not needed, so no queued message is released. Request limits per person stay with identity-service.
 
 ## 5. Attachments (no endpoint)
 
