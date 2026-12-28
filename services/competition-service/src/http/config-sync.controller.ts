@@ -3,15 +3,14 @@ import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 import { query } from "../infra/db";
 import { syncState } from "../infra/config-sync";
+import { REQUIRED_SETTINGS } from "../infra/required-settings";
 
 /**
  * Settings some command of this service cannot run without. A setting that depends on
  * another value (for example the fee percentage of the selected tariff model) is checked
  * by its command, not listed here.
  */
-export const REQUIRED_SETTINGS = [
-  "autobid.default_interval_seconds", "autobid.min_interval_seconds",
-] as const;
+export { REQUIRED_SETTINGS };
 
 /**
  * Synchronization readiness (Decision D-153). Three things are kept apart:
