@@ -347,12 +347,23 @@ test("http: viewerCanParticipate follows the identity decision, and offer comman
   assert.equal(accepted.body.status, "accepted");
 });
 
+/**
+ * One realm for every finance command test of this file. The service keeps the signing keys it
+ * loaded and replaces them only by a set with a higher serial, so a second realm with new keys
+ * and the same serial would not be accepted in the same process.
+ */
+let financeRealmOnce: any = null;
+function financeRealm() {
+  const { adminRealm } = require("../../../../packages/shared/test/admin-tokens.cjs");
+  financeRealmOnce ??= adminRealm({ audience: "hamsu-competition-finance-command", clientId: "hamsu-admin-competition-finance-command" });
+  return financeRealmOnce;
+}
+
 test("http invoice issuance D-205: Super Admin only, own client and audience, operator token used once; unset or shared settings refuse", async () => {
   await start();
   await openCompetition();
   const PATH = "/internal/finance/invoice-issuance";
-  const { adminRealm } = require("../../../../packages/shared/test/admin-tokens.cjs");
-  const realm = adminRealm({ audience: "hamsu-competition-finance-command", clientId: "hamsu-admin-competition-finance-command" });
+  const realm = financeRealm();
   const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "MARKET_COMMAND_AUDIENCE", "MARKET_COMMAND_CLIENT_ID",
     "COMPETITION_FINANCE_COMMAND_AUDIENCE", "COMPETITION_FINANCE_COMMAND_CLIENT_ID"];
   const saved = NAMES.map((name) => [name, process.env[name]] as const);
@@ -443,8 +454,7 @@ test("http release cause D-281: Super Admin only through the finance command cli
   await start();
   await openCompetition();
   const BASE = "/internal/finance/released-allocations";
-  const { adminRealm } = require("../../../../packages/shared/test/admin-tokens.cjs");
-  const realm = adminRealm({ audience: "hamsu-competition-finance-command", clientId: "hamsu-admin-competition-finance-command" });
+  const realm = financeRealm();
   const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "COMPETITION_FINANCE_COMMAND_AUDIENCE", "COMPETITION_FINANCE_COMMAND_CLIENT_ID"];
   const saved = NAMES.map((name) => [name, process.env[name]] as const);
   const SUPER = { realm_access: { roles: ["super_admin"] } };
