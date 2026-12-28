@@ -406,3 +406,11 @@ Copied from the Decision Log, which stays canonical.
   4. The financial obligation and the exact remaining payment time are preserved.
   5. Unrelated debts and restrictions are preserved.
   6. The applicable eligibility rules are restored when the payment deadline resumes.
+
+## Approved 2026-12-28, pending implementation
+
+The Decision Log is canonical.
+
+- **D-281, released allocation before invoicing:** participant-caused release keeps the participant's fee payable; a release caused by the platform, the organizer or another verified outside circumstance carries no participant fee; an uncertain case goes to an authorized administrator and is neither invoiced nor voided. Nothing is activated.
+- **Technical reading (MasterAgent), not an owner statement:** a decline or an expiry alone does not establish fault.
+- **Open:** the organizer's own fee for a released allocation (until decided: kept, not invoiced, not voided); and invoice timing, see D-281.
