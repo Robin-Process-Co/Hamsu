@@ -36,6 +36,7 @@
     "loadFailed": "The undertaking could not be read.",
     "accept": "I accept the undertaking, send me a code",
     "codeSent": "A code was sent to your verified mobile number. The undertaking is not accepted until you confirm the code.",
+    "codeSentUnknown": "We could not confirm that the SMS was sent. If you receive a code, enter it here. Otherwise, request a new one when the button becomes available. The undertaking is not accepted until you confirm the code.",
     "codeLabel": "Undertaking acceptance code",
     "codeHelp": "Enter the 6-digit code from this SMS. Other Hamsu codes are not accepted here.",
     "confirm": "Confirm the code and accept",

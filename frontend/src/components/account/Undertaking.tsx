@@ -158,7 +158,12 @@ export function Undertaking({ locale }: { locale: "fa" | "en" }) {
       setNow(Date.now());
       setCode("");
       setRequest({ id: result.requestId, resendAt: Date.parse(result.resendAvailableAt) });
-      setMessage({ tone: "success", text: t("account:undertaking.codeSent") });
+      // The message may still arrive, and its code is valid: the code step opens either way.
+      setMessage(
+        result.sendOutcome === "unknown"
+          ? { tone: "warning", text: t("account:undertaking.codeSentUnknown") }
+          : { tone: "success", text: t("account:undertaking.codeSent") },
+      );
     });
   const complete = (event: FormEvent) => {
     event.preventDefault();

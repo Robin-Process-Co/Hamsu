@@ -628,7 +628,7 @@ export function fetchUndertaking(): Promise<UndertakingStatus> {
 /** `versionId` and `language` name the text the person read. The server refuses any other version. */
 export function startUndertakingAcceptance(input: { versionId: string; language: "fa" | "en" }): Promise<
   | { alreadyAccepted: true; acceptedAt: string }
-  | { alreadyAccepted: false; requestId: string; expiresAt: string; resendAvailableAt: string }
+  | { alreadyAccepted: false; sendOutcome: "accepted" | "unknown"; requestId: string; expiresAt: string; resendAvailableAt: string }
 > {
   return verificationPost(`${U}/acceptance/start`, JSON.stringify({ ...input, decision: "accept" }), true);
 }
