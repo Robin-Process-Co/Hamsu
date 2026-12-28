@@ -316,7 +316,7 @@ Purpose-bound OTP/link challenges (registration email, sign-in, SMS access, reco
 - `challenge_id` UUID PK
 - `user_account_id` UUID NULL FK (null for pre-account registration request)
 - `registration_request_id` UUID NULL
-- `purpose` TEXT NOT NULL (e.g. `registration_email_otp` | `sign_in` | `sms_access` | `password_reset` | `method_reset_email_link` | `method_reset_sms` | `username_recovery_sms` | `replacement_email_verify`)
+- `purpose` TEXT NOT NULL (e.g. `registration_email_otp` | `sign_in` | `sms_access` | `password_reset` | `method_reset_email_link` | `method_reset_sms` | `username_recovery_sms` | `replacement_email_verify` | `undertaking_acceptance`)
 - `destination_hint` TEXT NULL (masked; never store raw OTP)
 - `status` TEXT NOT NULL CHECK (`open` | `consumed` | `expired` | `closed_max_attempts` | `superseded`)
 - `attempt_count` INT NOT NULL DEFAULT 0
@@ -430,6 +430,16 @@ Identity migration V13; append-only; no route writes it.
 - `identity_resolution_proposal`: PK; case FK; `outcome` (`party_join` | `separate`); `recorded_id`, `canonical_party_id` (NULL for `separate`); `evidence_case_id` FK → `verification_case`; reason; proposer and time.
 - `identity_resolution_decision`: proposal id PK and FK; `approved`; reason; `decided_by` ≠ `proposed_by`; time.
 - `trading_party_mapping`: `recorded_id` PK; `kind`; `canonical_party_id`; `mapping_id` UNIQUE (the approved proposal); `effective_at`. The target is canonical when the row is written; no cycle can form.
+
+### 2.2I Standing platform-fee undertaking (D-198, D-282)
+
+Identity migration V14; append-only: no row is changed or removed. The migration creates no version, `terms_acceptance` (§2.1D) is not converted, and no acceptance opens participation.
+
+- `undertaking_version`: PK; `kind` (`platform_fee`); `version_number`, UNIQUE per kind; `text_fa`, `text_en` and the SHA-256 of each, computed by the database; `effective_at`; `published_by`, `approval_reference`, `published_at`. In force is the highest number whose `effective_at` has come. No route publishes a version yet.
+- `undertaking_acceptance_request`: PK; version FK; `trading_party_id` FK, the bound party (for a company the company itself); `user_account_id` FK; `representative_authority_id` FK, NULL for a person; `language`; `text_sha256`; `mobile_e164`, the number the code went to; `challenge_id` UNIQUE FK → `auth_challenge`; `requested_at`.
+- `undertaking_acceptance`: request PK and FK; version and party as in the request; `accepted_at`. UNIQUE (party, version). Written in the transaction that uses up the code.
+
+The evidence names the challenge and never repeats its code or the hash of it. `mobile_e164` is personal data and is shown in no public answer. Whether an acceptance of an earlier version still counts is open (OD-082); until it is decided only the version in force counts.
 
 ### 2.2A `organization_ceo_link`
 
