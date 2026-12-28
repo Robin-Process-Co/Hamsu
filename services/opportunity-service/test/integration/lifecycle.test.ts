@@ -644,6 +644,17 @@ test("remainder D-203, D-225, D-226: without the two completion conditions, with
   await request(ahead);
   assert.equal((await childOf(ahead)).delivery_start, "2099-01-01");
 
+  // D-225: a parent that was never bound to fee conditions gets no remainder; today's conditions are not put in their place.
+  const unbound = await active(actor(), { automaticExtensionEnabled: true });
+  await query("ALTER TABLE opportunity DISABLE TRIGGER USER");
+  try {
+    await query("UPDATE opportunity SET fee_conditions = NULL, fee_config_version_id = NULL WHERE opportunity_id = $1", [unbound]);
+  } finally {
+    await query("ALTER TABLE opportunity ENABLE TRIGGER USER");
+  }
+  await request(unbound);
+  assert.deepEqual([await count("opportunity WHERE parent_opportunity_id = $1", [unbound]), (await notices(unbound)).map((n) => n.reason)], [0, ["parent_conditions_not_bound"]]);
+
   // D-224: a remainder no valid offer fits is announced once with its reason.
   const small = await active(actor(), { automaticExtensionEnabled: true, minimumQuantity: "50" });
   await request(small);
