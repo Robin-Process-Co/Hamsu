@@ -322,7 +322,7 @@ test("remainder opportunity inherits the parent's bound specification and terms 
 
 // A sensitive command takes each operator token once, so a repeat always comes with a new token and is
 // stopped, if at all, by the command itself. These call the command twice, as such a repeat would.
-test("command repeat with a new token: a category and a list entry are refused by their code; a product has no such guard and is created again", async () => {
+test("command repeat with a new token: a category and a list entry are refused by their code, a product by what identifies it (D-234)", async () => {
   await fresh();
   const categoryInput = { code: `t_${randomUUID().slice(0, 8)}`, labelFa: "دسته", labelEn: "Category" };
   const category = await createCategory(OPERATOR, categoryInput);
@@ -333,13 +333,13 @@ test("command repeat with a new token: a category and a list entry are refused b
   await createListEntry(OPERATOR, "units", unitInput);
   assert.equal(await code(createListEntry(OPERATOR, "units", unitInput)), "ALREADY_EXISTS");
 
-  // The product's id is made by the service and nothing in the request identifies the command:
-  // the same request twice is two products. Recorded as it is; not a contract that this is wanted.
+  // Nothing in the request identifies the command, so the repeat is stopped by the product's identity:
+  // the same category, grade, standard reference and name is the product that already exists (D-234).
   const productInput = { categoryId: category.categoryId, nameFa: "روغن پایه", nameEn: "Base oil", grade: "SN-150" };
   const first = await createProduct(OPERATOR, productInput);
-  const second = await createProduct(OPERATOR, productInput);
-  assert.notEqual(first.productId, second.productId);
-  assert.equal(await count("catalog_product WHERE category_id = $1 AND name_en = 'Base oil'", [category.categoryId]), 2);
+  const repeat = await createProduct(OPERATOR, productInput).then(() => null, (e: DomainError) => e);
+  assert.deepEqual([repeat?.code, repeat?.details], ["PRODUCT_ALREADY_EXISTS", { productId: first.productId, active: true }]);
+  assert.equal(await count("catalog_product WHERE category_id = $1 AND name_en = 'Base oil'", [category.categoryId]), 1);
 
   // An update names the version it was made against: the repeat is told to reload.
   const renamed = await updateProduct(OPERATOR, first.productId, { rowVersion: first.rowVersion, nameEn: "Base oil A" });
@@ -405,4 +405,18 @@ test("catalog D-234: one product per category, grade, standard reference and nam
   const twinRow = (await adminCategory(category.categoryId)).products.find((p) => p.productId === twin)!;
   assert.equal((await updateProduct(OPERATOR, twin, { rowVersion: twinRow.rowVersion, active: false })).active, false);
   assert.equal(await count("catalog_product WHERE category_id = $1", [category.categoryId]), 5);
+
+  // "The same Persian or the same English name" links products in a chain: A and B share nothing,
+  // C shares its Persian name with A and its English name with B. All three are one group.
+  const chain = await createCategory(OPERATOR, { code: `t_${randomUUID().slice(0, 8)}`, labelFa: "زنجیره", labelEn: "Chain" });
+  const raw = async (nameFa: string, nameEn: string) => (await query<{ product_id: string }>(
+    `INSERT INTO catalog_product (product_id, category_id, name_fa, name_en, grade) VALUES (gen_random_uuid(), $1, $2, $3, 'G') RETURNING product_id`,
+    [chain.categoryId, nameFa, nameEn]))[0].product_id;
+  const a = await raw("الف", "one");
+  const b = await raw("ب", "two");
+  const single = await raw("ج", "three");
+  const c = await raw("الف", "two");
+  const chained = (await duplicateProducts()).filter((g) => g.categoryId === chain.categoryId);
+  assert.deepEqual(chained.map((g) => g.products.map((p) => p.productId).sort()), [[a, b, c].sort()]);
+  assert.equal(chained.flatMap((g) => g.products).some((p) => p.productId === single), false);
 });

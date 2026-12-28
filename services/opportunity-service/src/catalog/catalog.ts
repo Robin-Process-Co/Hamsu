@@ -312,14 +312,17 @@ export async function updateProduct(operator: Operator, id: string, input: Input
 /**
  * Products that are the same product under D-234 and exist more than once: records from before
  * the rule. They are listed for investigation and never changed or removed here (D-234 item 4).
+ * A group holds every product linked to another of the group, directly or through a third.
  */
 export async function duplicateProducts() {
   const rows = await query<ProductRow>(`SELECT ${PRODUCT_COLUMNS} FROM catalog_product ORDER BY category_id, created_at, product_id`);
-  const groups: ProductRow[][] = [];
+  // "The same name in either language" is not transitive, so one product can connect groups that
+  // had nothing in common: every group it matches is joined into one.
+  let groups: ProductRow[][] = [];
   for (const row of rows) {
-    const group = groups.find((g) => g[0].category_id === row.category_id && g.some((other) => sameProduct(identityOf(other), identityOf(row))));
-    if (group) group.push(row);
-    else groups.push([row]);
+    const matches = (g: ProductRow[]) => g[0].category_id === row.category_id && g.some((other) => sameProduct(identityOf(other), identityOf(row)));
+    const joined = groups.filter(matches).flat();
+    groups = [...groups.filter((g) => !matches(g)), [...joined, row]];
   }
   return groups.filter((g) => g.length > 1).map((g) => ({ categoryId: g[0].category_id, products: g.map(productView) }));
 }
