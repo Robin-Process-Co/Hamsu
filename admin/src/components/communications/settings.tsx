@@ -239,7 +239,7 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
       <div className={styles.stack}>
-        <p className={styles.muted}>هیچ‌یک از نویسندگان یک پیش‌نویس نمی‌توانند آن را منتشر کنند. متن منتشرنشده ارسال نمی‌شود و انتشار تا فعال‌سازی صریح بسته است.</p>
+        <p className={styles.muted}>هیچ‌یک از نویسندگان یک پیش‌نویس نمی‌توانند آن را منتشر کنند. متن منتشرنشده ارسال نمی‌شود{publicationOpen ? "" : " و انتشار تا فعال‌سازی صریح بسته است"}.</p>
         <Tabs label="کانال قالب" idBase="template" value={channel} onChange={(id) => leave(() => { setChannel(id); setEditing(null); })}
           items={(["sms", "email", "in_app"] as const).map((id) => ({ id, label: CHANNELS[id] }))} />
         {discard ? (
@@ -257,7 +257,7 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
                     <Tag tone={t.status === "active" ? "good" : "warn"}>{t.status === "active" ? "فعال" : "پیش‌نویس"}</Tag> نسخه {num(t.version)}
                   </p>
                   {t.subject ? <strong lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.subject}</strong> : null}
-                  <p lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</p>
+                  <p className={styles.sent} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</p>
                   {editorHost === t && editing ? (
                     <>
                       {t.templateKey === "registration.access_code" ? <p className={styles.muted}>{"{{code}}"} دقیقاً یک بار، بدون پیوند، حداکثر دو بخش پیامک.</p> : null}
@@ -280,7 +280,7 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
                   )}
                   {publishing === textKey(t) ? (
                     <Confirm action="انتشار" keep="انصراف" busy={command.busy}
-                      text={<>از این پس نسخهٔ {num(t.version)} فرستاده می‌شود:<br /><span lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</span></>}
+                      text={<>از این پس نسخهٔ {num(t.version)} فرستاده می‌شود:<br /><span className={styles.sent} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</span></>}
                       onConfirm={() => { setPublishing(null); void attempt(() => onPublish(t)); }} onCancel={() => setPublishing(null)} />
                   ) : null}
                   {history?.key === textKey(t) && editing?.text !== textOf(t) ? (
@@ -289,7 +289,7 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
                         {history.versions.map((v) => (
                           <li key={v.version}>
                             <span className={styles.muted}>نسخه {num(v.version)} · {VERSION_STATES[v.status]}</span>
-                            <p lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{v.body}</p>
+                            <p className={styles.sent} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{v.body}</p>
                             {onRestore && v.status === "retired" && can("communications:templates_manage") ? (
                               <Button variant="ghost" disabled={command.busy} onClick={() => void attempt(() => onRestore(t, v.version), () => setHistory(null))}>بازگرداندن به پیش‌نویس</Button>
                             ) : null}

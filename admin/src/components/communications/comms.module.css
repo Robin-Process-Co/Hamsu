@@ -5,7 +5,10 @@ form.stack { max-width: 46rem; }
 .links { display: flex; flex-wrap: wrap; gap: 0 var(--space-5); }
 .links a { display: inline-flex; align-items: center; min-height: var(--touch-min); }
 .links a[aria-current="page"] { font-weight: 700; text-decoration: none; }
-.narrow { max-width: 360px; }
+.narrow { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); max-width: 360px; }
+ul.stack { margin: 0; padding: 0; list-style: none; }
+/* A message as it is sent: its line breaks are part of the text. */
+.sent { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .muted { margin: 0; max-width: 75ch; font: var(--font-support); color: var(--text-secondary); }
 .sub { display: block; font: var(--font-support); font-weight: 400; color: var(--text-secondary); }
 .wrapTable { overflow-x: auto; min-width: 0; container-type: inline-size; }
