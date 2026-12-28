@@ -132,19 +132,21 @@ These are **authoritative documentation defaults**. Authorized Admin Panel roles
 | --- | --- |
 | Fixed model percentage (D-042 / D-040) | **1.0%** of allocation fee basis (IRR-converted when applicable), same for organizer and winning participant |
 | Tiered rolling window `X` | **30 calendar days** (1 month) |
-| Tier 1 (base) | Volume in **`[0, 5,000,000,000]` IRR** (per D-043 base-tier form; upper bound 5 billion IRR inclusive) |
-| Tier 2 | Volume in **`(5,000,000,000, 15,000,000,000]` IRR** |
-| Tier 3 | Volume in **`(15,000,000,000, 50,000,000,000]` IRR** |
-| Tier 4 (final uncapped) | Volume in **`(50,000,000,000, ∞)` IRR** |
+| Tier 1 (base) | Volume in **`[0, 100,000,000,000]` IRR** (per D-043 base-tier form; upper bound 100 billion IRR inclusive) |
+| Tier 2 | Volume in **`(100,000,000,000, 500,000,000,000]` IRR** |
+| Tier 3 | Volume in **`(500,000,000,000, 1,000,000,000,000]` IRR** |
+| Tier 4 (final uncapped) | Volume in **`(1,000,000,000,000, ∞)` IRR** |
 
-**Decision D-047 — Documented default Tiered fee percentages (Admin-overridable):**
+The tier limits are those of **Decision D-170** (2026-12-24). D-046 first gave 5, 15 and 50 billion IRR; D-170 gives 100, 500 and 1,000 billion IRR, and the configuration registry follows it. The rates did not change. The limits are documented values that fill a draft; they are neither seeded nor active by themselves (D-170 item 4), and the documented model stays Fixed.
+
+**Decision D-047 — Documented default Tiered fee percentages (Admin-overridable), with the limits of D-170:**
 
 | Tier | Volume band (IRR) | Default fee % of allocation basis |
 | --- | --- | --- |
-| 1 (base) | `[0, 5,000,000,000]` | **1.0%** |
-| 2 | `(5,000,000,000, 15,000,000,000]` | **0.8%** |
-| 3 | `(15,000,000,000, 50,000,000,000]` | **0.6%** |
-| 4 (uncapped) | `(50,000,000,000, ∞)` | **0.4%** |
+| 1 (base) | `[0, 100,000,000,000]` | **1.0%** |
+| 2 | `(100,000,000,000, 500,000,000,000]` | **0.8%** |
+| 3 | `(500,000,000,000, 1,000,000,000,000]` | **0.6%** |
+| 4 (uncapped) | `(1,000,000,000,000, ∞)` | **0.4%** |
 
 These percentages are applied to the allocation fee basis (IRR-converted when required) like Decision D-042’s percentage-of-basis rule, then rounded under Decision D-035. “Multiplier” in earlier Tiered wording means this percentage rate for MVP. Authorized Admin roles may override these defaults at runtime.
 
