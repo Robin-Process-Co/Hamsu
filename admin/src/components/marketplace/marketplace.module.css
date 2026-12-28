@@ -116,6 +116,13 @@
   overflow-wrap: anywhere;
 }
 
+/* The parts of a long record page. */
+.sections {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
 .stack {
   display: grid;
   gap: var(--space-4);
@@ -160,6 +167,16 @@
   font-size: 1.25rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+.formTitle {
+  margin: 0;
+  font: var(--font-section-title);
+  color: var(--brand-navy);
+}
+
+.formTitle:focus {
+  outline: none;
 }
 
 .textButton {

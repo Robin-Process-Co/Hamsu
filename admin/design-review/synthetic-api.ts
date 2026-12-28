@@ -153,7 +153,10 @@ function competitionDetail(item: (typeof OPPORTUNITIES)[number]) {
       rank: i + 1, alias: `P-${i + 1}`, participantPartyId: id(7001, i), offerId: id(7002, i), score: String(0.98 - i / 10),
       unitPrice: String(190_000_000 - i * 1_000_000), quantity: "100", submissionTime: at(-i - 1), registrationNumber: `SYN-${i + 1}`, automatic: i === 2,
     })),
-    allocations: [],
+    allocations: ["provisional", "finalized", "released"].map((status, i) => ({
+      allocationId: id(7004, i), alias: `P-${i + 1}`, participantPartyId: id(7001, i), quantity: "100", unitPrice: String(190_000_000 - i * 1_000_000), rank: i + 1, status,
+      reserveInvitation: i === 1, reservationExpiresAt: i === 0 ? at(24) : null, releaseReason: i === 2 ? "signature_deadline_expired" : null,
+    })),
     invoices: ["issued", "debt_posted", "partially_paid", "settled", "voided"].map((status, i) => ({
       invoiceId: id(7003, i), allocationId: id(7004, i), liableSide: i % 2 ? "winning_participant" : "organizer", feeAmount: String(12_500_000 * (i + 1)), status, issuedAt: at(-i * 24),
     })),
@@ -178,6 +181,52 @@ function configuration() {
     actors: { "author.synthetic": "نویسندهٔ نمونه", "approver.synthetic": "تأییدکنندهٔ نمونه", "reviewer.synthetic": "بازبین نمونه" },
     me: { id: "reviewer.synthetic", permissions: ["config:view", "config:manage", "config:approve", "config:publish"] },
   };
+}
+
+const CATEGORY = "00000000-0000-4000-8000-000000000601";
+
+/** An invented catalog: two categories, their products, and one published and one draft template. */
+function catalog() {
+  const category = (n: number, labelFa: string, labelEn: string, code: string, rest: object) => ({
+    categoryId: `00000000-0000-4000-8000-00000000060${n}`, parentCategoryId: null, code, labelFa, labelEn, descriptionFa: null, descriptionEn: null, displayOrder: n * 10,
+    active: true, rowVersion: "1", publishedTemplateVersion: null, draftTemplateVersion: null, ...rest,
+  });
+  const product = (n: number, nameFa: string, nameEn: string, grade: string | null, active: boolean) => ({
+    productId: `00000000-0000-4000-8000-00000000061${n}`, categoryId: CATEGORY, nameFa, nameEn, grade, descriptionFa: null, descriptionEn: null,
+    standardReference: grade ? "SYN-STD 100" : null, active, rowVersion: "1",
+  });
+  const entry = (code: string, labelFa: string, labelEn: string, extra: object, active = true) => ({ code, labelFa, labelEn, active, rowVersion: "1", ...extra });
+  return {
+    categories: [
+      category(1, "روغن پایهٔ نمونه", "Sample base oil", "sample_base_oil", { publishedTemplateVersion: 1, draftTemplateVersion: 2 }),
+      category(2, "قیر نمونه با نامی بلند که باید در عرض موبایل درست شکسته شود", "Sample bitumen", "sample_bitumen", { parentCategoryId: CATEGORY, active: false }),
+    ],
+    products: [product(1, "روغن پایهٔ سبک", "Light base oil", "SYN-150", true), product(2, "روغن پایهٔ سنگین", "Heavy base oil", "SYN-500", true), product(3, "روغن پایهٔ متفرقه", "Other base oil", null, false)],
+    units: [entry("tonne", "تن", "Tonne", { kind: "quantity" }), entry("litre", "لیتر", "Litre", { kind: "quantity" }, false), entry("irr_kg", "ریال بر کیلوگرم", "IRR per kg", { kind: "price" })],
+    packaging: [entry("drum", "بشکه", "Drum", {}), entry("bulk", "فله", "Bulk", {})],
+    deliveryBases: [entry("exw", "تحویل در محل فروشنده", "Ex works", { scope: "domestic" }), entry("fob", "تحویل روی عرشه", "Free on board", { scope: "international" })],
+  };
+}
+
+function categoryDetail(categoryId: string) {
+  const all = catalog();
+  const found = all.categories.find((c) => c.categoryId === categoryId);
+  if (!found) return null;
+  const attribute = (key: string, labelFa: string, labelEn: string, dataType: string, rest: object) => ({
+    key, dataType, labelFa, labelEn, helpFa: null, helpEn: null, unitLabel: null, required: true, minValue: null, maxValue: null, maxLength: null, options: null, displayOrder: 0,
+    applicability: "organizer_specification", visibility: "public", ...rest,
+  });
+  const template = (versionNo: number, status: string) => ({
+    templateVersionId: `00000000-0000-4000-8000-00000000062${versionNo}`, categoryId, versionNo, status, quantityUnits: ["tonne"], priceUnits: ["irr_kg"], packagingCodes: [], rowVersion: "1",
+    createdBy: "author.synthetic", createdAt: at(-90), publishedBy: status === "draft" ? null : "approver.synthetic", publishedAt: status === "draft" ? null : at(-72),
+    attributes: [
+      attribute("viscosity", "گرانروی", "Viscosity", "decimal", { unitLabel: "cSt", minValue: "28", maxValue: "32" }),
+      attribute("producer_note", "یادداشت تولیدکننده", "Producer note", "short_text", { required: false, visibility: "organizer_and_admin" }),
+    ],
+    documentRequirements: [{ key: "analysis", labelFa: "برگهٔ آنالیز", labelEn: "Analysis sheet", helpFa: null, helpEn: null, party: "organizer", required: true, displayOrder: 0 }],
+  });
+  const owns = categoryId === CATEGORY;
+  return { category: found, products: all.products.filter((p) => p.categoryId === categoryId), templates: owns ? [template(2, "draft"), template(1, "published")] : [] };
 }
 
 const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) => [number, unknown]]> = [
@@ -296,7 +345,21 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     }],
   ],
   // Marketplace pages: this reviewer may look, and may open the cancel and invalidation forms.
-  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true }, "competition.view": { keyApproved: true, granted: true }, "offer.invalidate": { keyApproved: true, granted: true } } }]],
+  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true }, "competition.view": { keyApproved: true, granted: true }, "offer.invalidate": { keyApproved: true, granted: true }, "catalog.read": { keyApproved: true, granted: true }, "catalog.manage": { keyApproved: true, granted: true } } }]],
+  ["GET", /^marketplace\/catalog$/, () => [200, catalog()]],
+  [
+    "GET",
+    /^marketplace\/catalog\/audit$/,
+    () => [200, { items: [{ auditId: "00000000-0000-4000-8000-000000000631", entityType: "category", entityId: CATEGORY, action: "created", operatorId: "author.synthetic", before: null, after: { code: "sample_base_oil" }, at: at(-96) }] }],
+  ],
+  [
+    "GET",
+    /^marketplace\/catalog\/categories\/([0-9a-f-]+)$/,
+    (m) => {
+      const found = categoryDetail(m[1]);
+      return found ? [200, found] : [404, { code: "NOT_FOUND" }];
+    },
+  ],
   [
     "GET",
     /^marketplace\/opportunities$/,

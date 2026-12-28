@@ -592,6 +592,20 @@ const competitionTab = (name) => async (page) => {
   await admin(COMPETITION)(page);
   await page.getByRole("tab", { name }).click();
 };
+const invalidationForm = async (page) => {
+  await competitionTab(/^رتبه‌بندی/)(page);
+  await page.getByRole("button", { name: "ابطال", exact: true }).last().click();
+  await page.waitForFunction(() => document.activeElement?.id === "invalidate-title");
+};
+const catalogTab = (name) => async (page) => {
+  await admin("/marketplace/catalog")(page);
+  await page.getByRole("tab", { name }).click();
+};
+const catalogEntry = async (page) => {
+  await catalogTab("واحدها")(page);
+  await page.locator("main summary").first().click();
+  await page.getByRole("button", { name: "ذخیرهٔ نام‌ها" }).waitFor();
+};
 const invoices = async (page) => {
   await competitionTab(/^صورت‌حساب‌ها/)(page);
   const shown = await page.getByRole("table").innerText();
@@ -1020,6 +1034,10 @@ const SURFACES = {
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
     ["market-opportunities-filtered", filteredOpportunities],
     ["competition-ranking", competitionTab(/^رتبه‌بندی/)], ["competition-invoices", invoices],
+    ["competition-allocations", competitionTab(/^تخصیص‌ها/)], ["competition-invalidate", invalidationForm],
+    ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")],
+    ["catalog-category", admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")],
+    ["support-deactivate", admin("/support/deactivate-incomplete")],
     ["kyc-cancel-button", cancelButton],
     ["command-refused-market", refused(MARKET_FORM)], ["command-refused-kyc", refused(KYC_FORM)],
     ["command-review-market", resumed(MARKET_FORM, false), DEEP_WIDTHS], ["command-review-kyc", resumed(KYC_FORM, false), DEEP_WIDTHS],

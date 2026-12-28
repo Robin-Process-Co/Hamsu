@@ -71,3 +71,19 @@ export function Entries(props: { empty: string; items: Array<{ key: string; name
     </ul>
   );
 }
+
+/** A record that opens in place: its name and state are always in sight, the rest follows on request. */
+export function Openable(props: { name: ReactNode; sub?: ReactNode; state?: ReactNode; children: ReactNode }) {
+  return (
+    <details className={styles.openable}>
+      <summary>
+        <span className={styles.openName}>
+          {props.name}
+          {props.sub ? <span className={styles.openSub}>{props.sub}</span> : null}
+        </span>
+        {props.state}
+      </summary>
+      <div className={styles.openBody}>{props.children}</div>
+    </details>
+  );
+}

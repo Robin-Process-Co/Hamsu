@@ -138,3 +138,69 @@
     grid-column: 1 / -1;
   }
 }
+
+/* One record a line. The mark in front turns when the record is open. */
+.openable {
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+.openable:last-child {
+  border-block-end: var(--border-width) solid var(--border-subtle);
+}
+
+.openable > summary {
+  display: grid;
+  grid-template-columns: 0.75rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch-min);
+  padding-block: var(--space-3);
+  list-style: none;
+  cursor: pointer;
+}
+
+.openable > summary::-webkit-details-marker {
+  display: none;
+}
+
+.openable > summary::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-inline-end: 2px solid var(--action-primary);
+  border-block-end: 2px solid var(--action-primary);
+  transform: rotate(45deg);
+}
+
+.openable[open] > summary::before {
+  transform: rotate(-45deg);
+}
+
+.openable > summary:hover {
+  background: var(--surface-page);
+}
+
+.openable > summary:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
+
+.openName {
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.openSub {
+  display: block;
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.openBody {
+  display: grid;
+  gap: var(--space-4);
+  padding-block-end: var(--space-5);
+  padding-inline-start: calc(0.75rem + var(--space-3));
+}
