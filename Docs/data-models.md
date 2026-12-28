@@ -720,7 +720,9 @@ Indexes: `(opportunity_id, decided_at)`.
 
 ### 3.3 `opportunity_cancellation`
 
-Approved (TD-019, TD-023, D-238, D-241; not yet implemented): the cancellation cause is recorded, including platform causes.
+TD-019, TD-023, D-241 (`V9`): every cancellation records its `cause` (`organizer`, `platform_failure`, `platform_maintenance`, `verification_error`, `identity_revocation`, `passport_expiry`, `other`; `unrecorded` only for rows from before `V9`) and its `quota_restoration` (`restored`, `not_eligible`, `day_ended`, `not_consumed`; `unrecorded` as before). Built sources today: `organizer` for the organizer's own cancellation; for an administrator's cancellation `platform_failure` when the platform itself recorded `activation_refused:fee_conditions_not_bound` on the opportunity, else `other`. The operator states no cause (OD-074 is open). `platform_maintenance` waits for the Maintenance state (D-227, D-232); `verification_error`, `identity_revocation` and `passport_expiry` (D-238) have no source yet.
+
+`publication_quota_use` (`opportunity_id` PK, `organizer_party_id`, `platform_day`, `used_at`; append-only) records the platform day an approval counted on. `publication_quota_restoration` (`opportunity_id` PK, `cancellation_id` UNIQUE, `cause`, `platform_day`, `restored_at`; append-only) gives the unit back at most once per opportunity: only for `platform_failure`, `platform_maintenance` or `verification_error`, only by the cancellation that says `restored`, and only while the platform day of the publication has not ended (D-253). Its insert lowers `organizer_publication_day.published_count` of that day by one. An opportunity approved before `V9` has no use row and nothing to give back; no backfill.
 
 - `cancellation_id` UUID PK
 - `opportunity_id` UUID NOT NULL FK → `opportunity.opportunity_id`

@@ -60,6 +60,8 @@ Open for TASK 13: (1) accept or replace the route and shape; (2) the reason-code
     "previous_state": "Published",
     "reason": "free text, 3–2000 characters",
     "counts_toward_self_cancel": true,
+    "cause": "organizer",
+    "quota_restoration": "not_eligible",
     "penalty_points": -1,
     "penalty_config_version_id": "uuid"
   }
@@ -69,6 +71,7 @@ Open for TASK 13: (1) accept or replace the route and shape; (2) the reason-code
 - `cancelled_by`: `organizer` or `admin`. Administrative cancellation carries `counts_toward_self_cancel: false`, `penalty_points: null`.
 - `counts_toward_self_cancel` is `true` only for an organizer cancelling a `Published` opportunity before start (D-024). Deleting a draft emits nothing.
 - `penalty_points` is the configured value at the time (`cancellation.self_cancel_penalty_points`, default −1) with its configuration version.
+- `cause` (TD-019, TD-023) and `quota_restoration` (D-241, D-253) are added fields; a consumer that does not know them ignores them. `cause` is `organizer` for the organizer's own cancellation; for an administrative one `platform_failure` when the platform's own record shows it, else `other`. `quota_restoration` is `restored`, `not_eligible`, `day_ended` or `not_consumed`. A cause other than `organizer` never carries a penalty or a self-cancel count.
 
 Expected of the identity consumer (TASK 13): increment the counter once per `event_id` (delivery is at-least-once), apply the configured threshold (default 3) and set Under Review; the next participation-context answer then returns `organizer.allowed: false`. The threshold is not evaluated on the marketplace side.
 

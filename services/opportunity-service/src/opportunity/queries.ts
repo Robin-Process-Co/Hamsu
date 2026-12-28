@@ -176,9 +176,9 @@ export async function adminDetail(id: string) {
   );
   const cancellation = await query<{
     cancelled_by_actor_id: string | null; reason: string | null; cancelled_at: Date;
-    counts_toward_self_cancel: boolean; penalty_points: string | null;
+    counts_toward_self_cancel: boolean; penalty_points: string | null; cause: string; quota_restoration: string;
   }>(
-    `SELECT cancelled_by_actor_id, reason, cancelled_at, counts_toward_self_cancel, penalty_points::text
+    `SELECT cancelled_by_actor_id, reason, cancelled_at, counts_toward_self_cancel, penalty_points::text, cause, quota_restoration
        FROM opportunity_cancellation WHERE opportunity_id = $1`,
     [id],
   );
@@ -198,6 +198,8 @@ export async function adminDetail(id: string) {
           at: cancellation[0].cancelled_at.toISOString(),
           countsTowardSelfCancel: cancellation[0].counts_toward_self_cancel,
           penaltyPoints: cancellation[0].penalty_points,
+          // `unrecorded` for a cancellation from before causes were recorded (TD-019).
+          cause: cancellation[0].cause, quotaRestoration: cancellation[0].quota_restoration,
         }
       : null,
   };
