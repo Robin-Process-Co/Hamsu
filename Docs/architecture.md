@@ -83,7 +83,7 @@ The baseline keeps competition and billing in one transactional core and does **
 
 Responsibilities:
 
-- Platform commitment signing (including e-sign provider webhook handling under Decisions D-045 / D-073).
+- Disclosure of the counterparties of an allocation, which establishes the transaction (Decision D-288; D-064 ownership). Before D-288: platform commitment signing, including e-sign provider webhook handling under Decisions D-045 / D-073; that is withdrawn.
 - Identity-disclosure coordination.
 - External-contract tracking.
 - Payment-receipt upload and financial confirmation interfaces.
@@ -198,7 +198,9 @@ The baseline lists these event identifiers:
 - `allocation.created`
 - `reserve.invited`
 - `reserve.expired`
-- `commitment.signed`
+- `commitment.signed` (withdrawn by D-288; never produced)
+- the disclosure event published by `contract-service` when it grants disclosure for an allocation (D-064, D-288): it establishes the transaction and `competition-service` records the fee debt from it, idempotently by allocation; its name and payload are agreed before implementation
+- `fee.debt_posted`, `fee.debt_settled` (TD-039, TD-048; carry the due time)
 - `fee.invoice_issued`
 - `payment.confirmed`
 - `identity.revealed`

@@ -73,7 +73,7 @@ The primary source explicitly requires this separation in `Final v4.9.docx`, pag
 - Receipt upload does not prove actual collection.
 - Payment confirmation does not prove goods-contract performance.
 - External-contract failure does not automatically invalidate independent allocations.
-- Fee non-payment after signature does not automatically cancel the goods contract or select a reserve.
+- Fee non-payment after establishment does not automatically cancel the goods contract or select a reserve.
 
 A combined dashboard may summarize these records, but its summary must not replace their separate states.
 
@@ -348,12 +348,12 @@ The available sources do not establish cancellation from every lifecycle state. 
 
 **Decision D-006 (2026-12-03):**
 
-**Guard:** Every selected allocation for the opportunity has been finalized according to the owning allocation, commitment, and signature rules in `competition-rules.md`, `commitment-contract-tracking.md`, and this document's allocation lifecycle.
+**Guard:** Every selected allocation for the opportunity has been finalized by the selected party's confirmation (working reading under Decision D-288; whether that confirmation finalizes is pending owner decision, OD-090); no commitment or signature is part of it since D-288, under the owning rules in `competition-rules.md`, `commitment-contract-tracking.md`, and this document's allocation lifecycle.
 
 **Not required for this transition:**
 
 - Platform fee collection or payment confirmation.
-- Absence of outstanding platform-fee debt.
+- Absence of outstanding or overdue platform-fee debt.
 - Completion or performance of the external main contract.
 
 **Effects:**
@@ -468,7 +468,7 @@ Each required party's confirmation and signature are recorded independently.
 
 Completion of the required process allows the allocation to advance under `commitment-contract-tracking.md` and `competition-rules.md`.
 
-Under Decision D-006, allocation finalization for the opportunity transition to `Closed, allocated` depends on the owning allocation, commitment, and signature rules. Platform fee collection and payment confirmation are not prerequisites for that allocation finalization or for the whole-opportunity `Closed, allocated` transition.
+Under Decision D-006, allocation finalization for the opportunity transition to `Closed, allocated` depends on the owning allocation rules: an allocation is final by the selected party's confirmation (working reading under Decision D-288; whether that confirmation finalizes is pending owner decision, OD-090); no commitment or signature is part of it since D-288. Platform fee collection and payment confirmation are not prerequisites for that allocation finalization or for the whole-opportunity `Closed, allocated` transition.
 
 Identity-disclosure prerequisites remain owned by `commitment-contract-tracking.md` and `fees-invoices-payment.md` and must not be collapsed into the opportunity-closure guard.
 
@@ -552,7 +552,7 @@ A repeated signature callback must not complete another party's record or create
 
 Completion requires the approvals and valid signatures specified by the commitment owner.
 
-Each debt's payment period starts when that transaction is established (Decisions D-283, D-288, D-289; before D-288, at that party’s valid commitment signature under D-033), with a documented default of **3 calendar days (72 hours)**, configurable globally or per category in the Admin Panel. The response and signature deadlines remain separate configurable parameters. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
+Each debt's payment period starts when that transaction is established (Decisions D-283, D-288, D-289; before D-288, at that party’s valid commitment signature under D-033), with a documented default of **3 calendar days (72 hours)**, configurable globally or per category in the Admin Panel. The response deadline remains a separate configurable parameter; the signature deadline no longer exists (D-288). **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
 The start of each party's fee clock is the establishment of the transaction (D-283, D-288); `fees-invoices-payment.md` owns it.
 
@@ -731,7 +731,7 @@ An external-contract update must not automatically:
 - Release debt.
 - Select a reserve.
 
-Conversely, fee non-payment after signature does not automatically cancel the goods contract.
+Conversely, fee non-payment after establishment does not automatically cancel the goods contract.
 
 **Evidence:** `Docs v2.0.zip/commitment-contract-tracking.md`, lines 48–59; `Final v4.9.docx`, page 12.
 

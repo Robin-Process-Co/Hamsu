@@ -220,7 +220,7 @@ Related document: [state-machines.md](state-machines.md).
 
 The successful whole-opportunity terminal status approved in Decision D-006.
 
-An opportunity may move from `Allocating` to `Closed, allocated` when every selected allocation has been finalized under the owning allocation, commitment, and signature rules. Fee collection and main-contract completion are not required for that transition. Outstanding platform-fee debt is a participation eligibility condition, not an opportunity-closure guard.
+An opportunity may move from `Allocating` to `Closed, allocated` when every selected allocation has been finalized by the selected party's confirmation (working reading under Decision D-288; whether that confirmation finalizes is pending owner decision, OD-090); no commitment or signature is part of it since D-288. Fee collection and main-contract completion are not required for that transition. Overdue platform-fee debt (D-289; a debt inside its payment period does not count) is a participation eligibility condition, not an opportunity-closure guard.
 
 Related documents: [state-machines.md](state-machines.md), [opportunity-publishing.md](opportunity-publishing.md), [fees-invoices-payment.md](fees-invoices-payment.md), and [kyc-eligibility.md](kyc-eligibility.md).
 

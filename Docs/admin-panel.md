@@ -179,7 +179,7 @@ SLA monitoring is a required capability; a numeric SLA, clock-start event, pause
 
 The panel must not treat KYC as an unrestricted enable/disable switch. No general authority to waive mandatory verification requirements is established by the verified baseline.
 
-**Decision D-053:** Do not activate an automated score-band restriction-tier engine, comprehensive scoring system, or customer club/loyalty program in MVP. MVP account controls are unpaid-debt bars (D-017), organizer `Under Review` (D-049), −1 cancel ledger records (D-050), and manual admin account management/restriction under existing permissions. Do not expose live MVP configuration that turns on deferred score-band tiers.
+**Decision D-053:** Do not activate an automated score-band restriction-tier engine, comprehensive scoring system, or customer club/loyalty program in MVP. MVP account controls are overdue-debt bars (D-289, replacing the any-debt bar of D-017), organizer `Under Review` (D-049), −1 cancel ledger records (D-050), and manual admin account management/restriction under existing permissions. Do not expose live MVP configuration that turns on deferred score-band tiers.
 
 ## 4. Product catalog, opportunity forms, and publication
 
@@ -311,15 +311,17 @@ Partial-payment recording follows Decision D-030. **Decision D-032:** No debt-wa
 
 ## 7. Signatures, contracts, and exception handling
 
-Provide authorized administration of electronic-signature providers, commitment templates, applicable wording, provider parameters, and commitment deadlines under the commitment owner.
+**Withdrawn by Decision D-288 (2026-12-28):** the Panel administers no electronic-signature provider, no commitment template for a transaction and no signature deadline. The provider and signature-deadline text below is history and is not built. The response deadline setting stays.
 
-**Decision D-045:** Configure the live MVP signature-provider integration (API/webhook endpoints, credentials, and parameters). Provider brand is configuration, not a hard-coded product constant. Valid signature completion requires provider completed/signed success plus stored evidence id per `commitment-contract-tracking.md`. Do not expose an MVP path that marks commitments signed without that provider evidence.
+Before D-288: provide authorized administration of electronic-signature providers, commitment templates, applicable wording, provider parameters, and commitment deadlines under the commitment owner.
+
+**Decision D-045 (superseded by D-288, history):** Configure the live MVP signature-provider integration (API/webhook endpoints, credentials, and parameters). Provider brand is configuration, not a hard-coded product constant. Valid signature completion requires provider completed/signed success plus stored evidence id per `commitment-contract-tracking.md`. Do not expose an MVP path that marks commitments signed without that provider evidence.
 
 **Decision D-038:** Expose separately: **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 - **Initial selected-party response deadline** — documented default **24 hours** from selection notification; configurable globally or per category.
-- **Signature completion deadline** — documented default **24 hours** after the selected party’s acceptance/confirmation; configurable globally or per category.
+- **Signature completion deadline** — withdrawn by D-288; not exposed. (Before: default **24 hours** after the selected party’s acceptance/confirmation.)
 
-On expiry of either applicable window, reservation release and next-reserve invitation follow `commitment-contract-tracking.md` and Decision D-039.
+On expiry of the response deadline, reservation release and next-reserve invitation follow `commitment-contract-tracking.md` and Decision D-039.
 
 The primary source mentions fixed or rotational provider arrangements. Provider-selection mechanics, outage handling, callbacks, retry rules, and a complete integration contract remain unspecified.
 
@@ -440,7 +442,7 @@ The following remain open or require reconciliation:
 - Detailed KYC SLA and foreign-document **operational** review instructions (path exists in `user-registration-authentication.md` §9; procedure depth still OPEN).
 - Exact RBAC technical keys for email-replace and incomplete-registration deactivation (capability boundaries recorded in `rbac.md` §15 pending Decision Log keys). Until those keys and eligibility integrations exist, incomplete-registration deactivation must stay unavailable (not an interim `super_admin`-only execute path).
 - Numeric tariff values (model shape settled by Decision D-027; volume rules by D-028/D-029; partial payment = record only under D-030; platform refunds out of MVP under D-031; no debt waiver in MVP under D-032; prepayment/deposits out of MVP under Decision D-026).
-- Signature-provider integration contracts and rotational selection behavior.
+- (Withdrawn by D-288: signature-provider integration contracts and rotational selection behavior.)
 - Dispute-handling authority and procedures.
 - ~~Audit viewing and export permissions.~~ **Settled by Decision D-071**.
 - Complete BI metrics and report access boundaries.

@@ -302,14 +302,14 @@ Offer durability: `offer` head + `offer_version` rows (D-105).
 
 ---
 
-## J4 — Signatures and disclosure
+## J4 — Disclosure and establishment (before D-288: Signatures and disclosure)
 
-**Actors:** Organizer; Participant; signature provider; System.
+**Actors:** Organizer; Participant; System. (No signature provider since D-288.)
 
 **Happy path:**
 
-1. Parties receive commitment / signature invitations (deadlines default 24h / 24h, Admin-configurable—D-038).
-2. Signature provider callbacks authenticated with shared webhook secret; Redis idempotency (D-073). Evidence id stored (D-045).
+1. The selected participant confirms the allocation inside the response deadline (default 24h, Admin-configurable—D-038). The organizer takes no step. No commitment or signature invitation is sent (D-288).
+2. The allocation is final (working reading; OD-090). While a party is identity-restricted or revoked the next step is held (TD-049; OD-091).
 3. Disclosure predicate (D-288, replacing D-017's): confirmed results and final allocation; no signature, fee posting or collection. The disclosure establishes the transaction and the fee debt is recorded after it, automatically.
 4. `contract-service` evaluates predicate (read checks to dependencies as needed), persists immutable `disclosure_grant` (`disclosure_grant_id` + unique `allocation_id`, D-112) in `PG-contract`, emits disclosure event (D-064).
 5. Only after grant may identity disclosure proceed to authorized consumers; notifications must respect masking rules.
@@ -317,7 +317,7 @@ Offer durability: `offer` head + `offer_version` rows (D-105).
 **Edge cases:**
 
 - Deadline expiry releases reservation (D-038); reserve progression → J6. Exceptions (approved, not yet implemented): under revocation the reservation is held for legal review, under passport expiry it is released without penalty (D-237); D-240 and D-242 also apply.
-- Provider outage: provider retry and/or admin replay—**no** alternate mark-signed path (D-073).
+- Lost or repeated disclosure event: the fee debt is recorded once per allocation and liable party, and a reconciliation read recovers a lost event (D-288, TD-049).
 - Temporary dependency staleness: re-check/retry before grant (D-064).
 
 ---

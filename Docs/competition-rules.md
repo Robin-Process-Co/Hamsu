@@ -763,6 +763,8 @@ FX conversion and platform fee calculation remain owned by their respective docu
 
 ## 14. Provisional Selection, Reservations, and Reserves
 
+**Decision D-288 (2026-12-28):** no commitment is signed and no signature deadline exists. After the selected participant's confirmation the allocation is final (working reading; OD-090), the platform discloses the counterparties of that allocation to each other, and that establishes the transaction. Where this section speaks of a signature, a signing deadline or an unsigned contract, that text is history. Concluded contracts and obligations of D-198 item 6 and D-203 item 1 are read as established transactions.
+
 Signing under identity restrictions: D-237 and D-240 (approved, not yet implemented).
 
 ### 14.1 Conditional Selection
@@ -783,7 +785,7 @@ If the provisionally selected participant does not provide the required confirma
 - The reserved quantity is released.
 - The next valid reserve, if available, is invited automatically under Decision D-039 / `commitment-contract-tracking.md` Section 7.1 and `state-machines.md` Section 6.5.
 
-Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249).
+Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). The signing parts of these exceptions have no object since D-288; what applies to disclosure while a party is identity-restricted or revoked is held and pending owner decision (OD-091). Before D-288: while the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249).
 
 Default deadlines are set by D-038.
 
@@ -815,7 +817,7 @@ This does not authorize cancellation of unrelated eligible allocations without e
 
 ### 14.5 Separate Financial and Contractual Outcomes
 
-Non-collection of a fee after signature does not, by itself:
+Non-collection of a fee after establishment (D-288; before it, after signature) does not, by itself:
 
 - Cancel the main goods contract.
 - Select a reserve automatically.
@@ -893,7 +895,7 @@ The following remain separate lifecycles:
 - Fee collection.
 - Main contract.
 
-Under Decision D-006, whole-opportunity success uses `Closed, allocated` when every selected allocation is finalized under allocation, commitment, and signature rules. Fee collection and main-contract completion are not required for that opportunity transition. Outstanding fee debt is a participation eligibility condition owned with `fees-invoices-payment.md` and `kyc-eligibility.md`, not an opportunity-closure guard.
+Under Decision D-006, whole-opportunity success uses `Closed, allocated` when every selected allocation is finalized by the selected party's confirmation (working reading under Decision D-288; whether that confirmation finalizes is pending owner decision, OD-090); no commitment or signature is part of it since D-288. Fee collection and main-contract completion are not required for that opportunity transition. Overdue platform-fee debt (D-289; a debt inside its payment period does not count) is a participation eligibility condition owned with `fees-invoices-payment.md` and `kyc-eligibility.md`, not an opportunity-closure guard.
 
 A screen or event that combines their presentation must not merge their states or invent cross-lifecycle cancellation behavior.
 

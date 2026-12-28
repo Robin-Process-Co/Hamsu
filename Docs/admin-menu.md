@@ -677,7 +677,7 @@ Convention for each row:
 | **Route** | `/finance/config/fee-payment-deadline` |
 | **Description** | Configure the platform-fee payment deadline duration globally or per category; the period starts when the transaction is established (D-283, D-288) and a debt restricts only after it (D-289). |
 | **Roles / permissions** | Config admin (**OPEN key**). |
-| **Key rules** | Default **3 calendar days (72 hours)** from valid commitment signing (**D-033**). Drives reminders/overdue; does not waive debt. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it. |
+| **Key rules** | Default **3 calendar days (72 hours)** from the establishment of the transaction (**D-283**, **D-288**; before them, from valid commitment signing under D-033). Drives reminders/overdue; a debt restricts only when overdue (**D-289**); does not waive debt. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it. |
 | **Status** | **Proposed** (config draft/publish) |
 
 #### 3.4.7 FX sources & aggregation
@@ -766,11 +766,11 @@ Convention for each row:
 
 | Field | Content |
 |---|---|
-| **Title** | «مهلت‌های پاسخ و امضا» / Response & signature deadlines |
+| **Title** | «مهلت پاسخ» / Response deadline (before D-288: «مهلت‌های پاسخ و امضا» / Response & signature deadlines) |
 | **Route** | `/commitments/config/deadlines` |
-| **Description** | Configure initial selected-party response deadline and signature completion deadline (global or per category). |
+| **Description** | Configure the initial selected-party response deadline (global or per category). The signature completion deadline is withdrawn by **D-288** and is not offered. |
 | **Roles / permissions** | Config admin (**OPEN key**). |
-| **Key rules** | Defaults **24h** each (**D-038**). Expiry of the response deadline follows reserve release / next invitation under **D-039**. The signature deadline no longer exists (**D-288**). |
+| **Key rules** | Default **24h** (**D-038**). Expiry of the response deadline follows reserve release / next invitation under **D-039**. The signature deadline no longer exists (**D-288**). |
 | **Status** | **Proposed** (config draft/publish) |
 
 #### 3.5.3 Commitment templates & wording
@@ -779,7 +779,7 @@ Convention for each row:
 |---|---|
 | **Title** | «قالب‌های تعهد» / Commitment templates |
 | **Route** | `/commitments/templates` |
-| **Description** | Centrally manage commitment templates, wording, and provider parameters. |
+| **Description** | Centrally manage commitment templates, wording, and provider parameters. Since **D-288** no transaction commitment is signed; whether this entry keeps any use (for example the text of the standing platform undertaking) is not decided, and it is not built for transaction commitments. |
 | **Roles / permissions** | Finance/admin integration affinity (**OPEN keys**). |
 | **Key rules** | Template admin ≠ gateway credential access (`rbac.md` §4.4). |
 | **Status** | **Proposed** (config + panel) |
@@ -793,7 +793,7 @@ Convention for each row:
 | **Description** | Configure live MVP signature-provider integration (API/webhooks, credentials, brand parameters). |
 | **Roles / permissions** | Finance capability description includes integration admin (`admin-panel.md` §2); secrets under architecture store. Exact keys OPEN. |
 | **Key rules** | **D-045:** valid completion requires provider completed/signed success + stored evidence id. **No** MVP path to mark signed without provider evidence. Provider brand is configuration, not hard-coded. Outage/rotation contracts OPEN. |
-| **Status** | **Proposed** (integration contract OPEN) |
+| **Status** | **Withdrawn by D-288 (2026-12-28)** — not to be built; no signature provider is used for a transaction. Kept as history (was: Proposed, integration contract OPEN). |
 
 #### 3.5.5 External main-contract tracking
 

@@ -285,9 +285,9 @@ If no valid rate or authorized fallback is available, preserve the competition r
 
 The platform commitment and the primary buyer-seller goods contract are separate records and lifecycles.
 
-The required parties sign the platform commitment through the configured electronic-signature integration. Templates, provider parameters, and deadlines are centrally configurable under `commitment-contract-tracking.md`.
+Since Decision D-288 no party signs a platform commitment for a transaction and no electronic-signature integration is used; the standing platform undertaking (D-282) is the only fee undertaking. Before D-288 the required parties signed the platform commitment through a configured electronic-signature integration.
 
-The baseline's sign-and-upload wording does not define a complete manual-upload validity process. Provider evidence and valid-signature conditions require the governing integration specification.
+The baseline's sign-and-upload wording and its provider evidence are history under D-288 and are not built.
 
 The primary commercial contract is established outside the platform. Tracking or synchronizing its status does not make the platform a contracting party or guarantor.
 
@@ -398,8 +398,8 @@ These are required demonstrations, not statements that tests have already passed
 5. **Scoring:** Exact-decimal evaluation demonstrates the auction/tender formulas, equal-price handling, quantity-score capping, exact-score ranking, and tie-break stages owned by `competition-rules.md`.
 6. **Allocation:** Evidence covers lump-sum and divisible conditions, minimum failure, applicable quorum, conditional selection, and reserve processing without altering locked conditions.
 7. **Financial separation:** Uploaded receipts do not confirm payment; authorized reconciliation is required; each party's obligation and independent state are retained.
-8. **Commitments and disclosure:** Required confirmations and valid signatures are checked before disclosure. Public rankings and notifications do not leak identity before authorization.
-9. **Failure paths:** FX outage preserves results while holding financial finalization; response/signature expiry is distinguished from post-signing debt; external contracts are not automatically cancelled by a fee failure.
+8. **Confirmation and disclosure:** The required confirmation and a final allocation are checked before disclosure, and no signature is asked (D-288); the disclosure establishes the transaction and records each party's fee debt once. Public rankings and notifications do not leak identity before authorization.
+9. **Failure paths:** FX outage preserves results while holding financial finalization; response-deadline expiry is distinguished from debt recorded after establishment, and outstanding debt from overdue debt (D-289); external contracts are not automatically cancelled by a fee failure.
 10. **Configuration and time:** Disclosed parameters, lock boundaries, localization, UTC storage, and Tehran presentation behave according to their owners.
 11. **Audit:** Event, read/write coverage, access restrictions, integrity, required retention, and authorized exports are demonstrated against a defined coverage map.
 12. **State independence:** Tests show that opportunity, allocation, commitment, invoice/payment, and external-contract states do not undergo unsupported coupled transitions, including `Closed, allocated` without requiring fee settlement or main-contract completion (Decision D-006).
