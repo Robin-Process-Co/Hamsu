@@ -55,23 +55,21 @@
   --focus-outline-width: 2px;
   --focus-outline-offset: 2px;
 
-  --sidebar-width: 264px;
-  --sidebar-width-md: 232px;
-  --sidebar-collapsed: 72px;
-  --header-height: 64px;
-  --workspace-pad: 32px;
+  --sidebar-width: 248px;
+  --sidebar-width-md: 216px;
+  --sidebar-collapsed: 96px;
+  --help-width: 320px;
+  /* Only narrow screens have a bar at the top (below). */
+  --header-height: 0px;
+  --workspace-pad: 40px;
   --workspace-pad-md: 24px;
   --workspace-pad-sm: 16px;
   --section-gap: 24px;
 
-  --auth-panel-max: 440px;
-  --auth-totp-panel-max: 560px;
-  --auth-panel-pad: 32px;
-  --auth-panel-pad-sm: 20px;
 
   --font-family: "Vazirmatn", "Segoe UI", Tahoma, Arial, sans-serif;
-  --font-page-title: 700 28px/1.5 var(--font-family);
-  --font-section-title: 600 20px/1.6 var(--font-family);
+  --font-page-title: 700 26px/1.5 var(--font-family);
+  --font-section-title: 600 18px/1.6 var(--font-family);
   --font-panel-title: 600 16px/1.7 var(--font-family);
   --font-body: 400 16px/1.8 var(--font-family);
   --font-nav: 500 14px/1.7 var(--font-family);
@@ -80,4 +78,10 @@
   --font-caption: 400 12px/1.6 var(--font-family);
 
   --shadow-overlay: 0 8px 28px rgb(13 53 71 / 16%);
+}
+
+@media (max-width: 1023px) {
+  :root {
+    --header-height: 56px;
+  }
 }

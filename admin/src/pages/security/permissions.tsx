@@ -1,10 +1,11 @@
 import Head from "next/head";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { AdminShell } from "../../components/AdminShell";
 import { Button } from "../../components/ui/Button";
-import { FieldGrid, SelectInput, TextInput } from "../../components/ui/Field";
-import { Panel, panelStyles } from "../../components/ui/Panel";
+import { SelectInput, TextInput } from "../../components/ui/Field";
+import { RecordSection, Split } from "../../components/ui/Record";
+import records from "../../components/ui/Records.module.css";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import collection from "../../components/ui/Collection.module.css";
 import { formatAdminDateTime } from "../../lib/admin-date";
@@ -25,6 +26,31 @@ function permissionLabel(key: string): string {
   return PERMISSION_LABELS[key] ?? key;
 }
 
+/** Revoking asks once more in its own row: the button stands in a list where the next row is close. */
+function Revoke(props: { name: string; busy: boolean; onRevoke: () => void }) {
+  const [asked, setAsked] = useState(false);
+  const wasAsked = useRef(false);
+  const ask = useRef<HTMLDivElement>(null);
+  const start = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The focus goes to the question, and back to the button when the question is dropped.
+    if (asked) ask.current?.querySelector("button")?.focus();
+    else if (wasAsked.current) start.current?.querySelector("button")?.focus();
+    wasAsked.current = asked;
+  }, [asked]);
+  const name = <span className="visually-hidden"> {props.name}</span>;
+  return asked ? (
+    <div ref={ask} className={records.confirm} role="group" aria-label={`لغو مجوز ${props.name}`}>
+      <Button variant="ghost" onClick={() => setAsked(false)}>انصراف</Button>
+      <Button variant="danger" disabled={props.busy} onClick={() => { setAsked(false); props.onRevoke(); }}>لغو شود{name}</Button>
+    </div>
+  ) : (
+    <div ref={start}>
+      <Button variant="ghost" disabled={props.busy} onClick={() => setAsked(true)}>لغو مجوز{name}</Button>
+    </div>
+  );
+}
+
 /**
  * Permission-management page (D-129 / D-133 grant path).
  * Singleton super_admin only. Viewing a report does not authorize this page.
@@ -36,7 +62,7 @@ export default function PermissionsPage() {
   const [grantableKeys, setGrantableKeys] = useState<string[]>([]);
   const [grants, setGrants] = useState<Grant[]>([]);
   const [granteeUsername, setGranteeUsername] = useState("");
-  const [permissionKey, setPermissionKey] = useState("registration_email_delivery:view");
+  const [permissionKey, setPermissionKey] = useState("");
   /** About a command. A list that could not be read has its own message and never replaces this one. */
   const [error, setError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -95,8 +121,9 @@ export default function PermissionsPage() {
         await refresh();
         return;
       }
-      setSuccess("مجوز اعطا شد. اثر آن در نشست بعدی / تازه‌سازی مجوز گیرنده اعمال می‌شود.");
+      setSuccess("مجوز اعطا شد. گیرنده پس از ورود بعدی یا تازه‌شدن مجوزهایش آن را خواهد داشت.");
       setGranteeUsername("");
+      setPermissionKey("");
       await refresh();
     } catch {
       setError(PANEL_OUTCOME_UNKNOWN);
@@ -141,7 +168,7 @@ export default function PermissionsPage() {
         support="اعطا و لغو مجوزهای حساب‌های ادمین."
       >
         {loading ? (
-          <p>در حال بارگذاری…</p>
+          <p role="status">در حال بارگذاری…</p>
         ) : null}
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {success ? <StatusBanner tone="success">{success}</StatusBanner> : null}
@@ -154,91 +181,70 @@ export default function PermissionsPage() {
           </>
         ) : null}
         {!listed ? null : (
-          <>
-            <Panel title="اعطای مجوز">
+          <Split
+            formTitle="اعطای مجوز"
+            form={
               <form className={collection.toolbar} onSubmit={(e) => void onGrant(e)}>
-                <FieldGrid>
-                  <TextInput
-                    id="grant-username"
-                    label="نام کاربری ادمین"
-                    requirement="required"
-                    value={granteeUsername}
-                    onChange={(e) => setGranteeUsername(e.target.value)}
-                    required
-                    ltr
-                    autoComplete="off"
-                  />
-                  <SelectInput
-                    id="perm-key"
-                    label="مجوز"
-                    requirement="required"
-                    value={permissionKey}
-                    onChange={(e) => setPermissionKey(e.target.value)}
-                    hint={permissionKey}
-                  >
-                    {grantableKeys.map((key) => (
-                      <option key={key} value={key}>
-                        {permissionLabel(key)}
-                      </option>
-                    ))}
-                  </SelectInput>
-                </FieldGrid>
+                <TextInput
+                  id="grant-username"
+                  label="نام کاربری ادمین"
+                  requirement="required"
+                  value={granteeUsername}
+                  onChange={(e) => setGranteeUsername(e.target.value)}
+                  required
+                  ltr
+                  autoComplete="off"
+                />
+                <SelectInput
+                  id="perm-key"
+                  label="مجوز"
+                  requirement="required"
+                  value={permissionKey}
+                  onChange={(e) => setPermissionKey(e.target.value)}
+                  required
+                >
+                  <option value="">انتخاب کنید</option>
+                  {grantableKeys.map((key) => (
+                    <option key={key} value={key}>
+                      {permissionLabel(key)}
+                    </option>
+                  ))}
+                </SelectInput>
                 <Button type="submit" variant="primary" disabled={busy} aria-busy={busy}>
                   اعطای مجوز
                 </Button>
               </form>
-            </Panel>
-            <Panel title="مجوزهای فعال">
+            }
+          >
+            <RecordSection title="مجوزهای فعال">
               {grants.length === 0 ? (
-                <p className={panelStyles.body}>مجوز اعطاشده‌ای ثبت نشده است.</p>
+                <p>مجوز اعطاشده‌ای ثبت نشده است.</p>
               ) : (
-                <div className={collection.tableWrap} role="region" aria-label="جدول مجوزهای فعال" tabIndex={0}>
-                  <table className={collection.table}>
-                    <caption className="visually-hidden">مجوزهای اعطاشده</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">مجوز</th>
-                        <th scope="col">دریافت‌کننده</th>
-                        <th scope="col">تاریخ اعطا</th>
-                        <th scope="col">
+                <div className={records.wrap} role="region" aria-label="جدول مجوزهای فعال" tabIndex={0}>
+                  <table className={records.table} role="table">
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th role="columnheader" scope="col">مجوز</th>
+                        <th role="columnheader" scope="col">دریافت‌کننده</th>
+                        <th role="columnheader" scope="col">زمان اعطا</th>
+                        <th role="columnheader" scope="col">
                           <span className="visually-hidden">اقدام</span>
                         </th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                       {grants.map((g) => (
-                        <tr key={g.grantId}>
-                          <td>
-                            {permissionLabel(g.permissionKey)}
-                            <br />
-                            <bdi className={`ltr-isolate ${panelStyles.muted}`} dir="ltr">
-                              {g.permissionKey}
-                            </bdi>
+                        <tr role="row" key={g.grantId} className={records.row}>
+                          <td role="cell">
+                            <span className={records.title}>{permissionLabel(g.permissionKey)}</span>
                             {g.effective === false ? (
-                              <>
-                                <br />
-                                <span className={panelStyles.muted}>
-                                  این مجوز در فهرست مجوزهای تأییدشده نیست و اعمال نمی‌شود. می‌توانید آن را لغو کنید.
-                                </span>
-                              </>
+                              <span className={records.sub}>این مجوز در فهرست مجوزهای تأییدشده نیست و اعمال نمی‌شود. می‌توانید آن را لغو کنید.</span>
                             ) : null}
                           </td>
-                          <td>
-                            <bdi className="ltr-isolate" dir="ltr">
-                              {g.granteeKeycloakUserId}
-                            </bdi>
-                          </td>
-                          <td>{formatAdminDateTime(g.grantedAt)}</td>
-                          <td>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              disabled={busy}
-                              onClick={() => void onRevoke(g.grantId)}
-                            >
-                              لغو مجوز
-                              <span className="visually-hidden"> {permissionLabel(g.permissionKey)}</span>
-                            </Button>
+                          <td role="cell"><bdi dir="ltr">{g.granteeKeycloakUserId}</bdi></td>
+                          <td role="cell">{formatAdminDateTime(g.grantedAt)}</td>
+                          <td role="cell">
+                            <Revoke name={permissionLabel(g.permissionKey)} busy={busy} onRevoke={() => void onRevoke(g.grantId)} />
                           </td>
                         </tr>
                       ))}
@@ -246,8 +252,8 @@ export default function PermissionsPage() {
                   </table>
                 </div>
               )}
-            </Panel>
-          </>
+            </RecordSection>
+          </Split>
         )}
       </AdminShell>
     </>

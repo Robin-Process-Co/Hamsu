@@ -9,8 +9,10 @@ import { MarketSectionLinks } from "../../../components/marketplace/MarketSectio
 import styles from "../../../components/marketplace/marketplace.module.css";
 import { Button } from "../../../components/ui/Button";
 import { SelectInput } from "../../../components/ui/Field";
+import records from "../../../components/ui/Records.module.css";
+import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
-import { MODE_LABELS, OPPORTUNITY_STATES, OPPORTUNITY_STATE_LABELS, labelOf, marketTs, shortId } from "../../../lib/market-admin-labels";
+import { MODE_LABELS, OPPORTUNITY_STATES, OPPORTUNITY_STATE_LABELS, OPPORTUNITY_STATE_TONES, labelOf, marketTs, shortId } from "../../../lib/market-admin-labels";
 import { useMarketCapabilities, useMarketLoad } from "../../../lib/use-market-admin";
 
 type Item = {
@@ -28,7 +30,7 @@ type Item = {
 type Page = { items: Item[]; nextCursor: string | null };
 
 const QUEUE = "Pending approval";
-const VIEWS = [{ value: QUEUE, label: "صف تأیید" }, { value: "", label: "همه‌ی فرصت‌ها" }];
+const VIEWS = [{ value: QUEUE, label: "صف تأیید" }, { value: "", label: "همهٔ فرصت‌ها" }];
 
 function OpportunityTable() {
   const router = useRouter();
@@ -55,7 +57,7 @@ function OpportunityTable() {
         <MarketFilterTabs label="نمای فهرست" options={VIEWS} value={view} onChange={choose} idPrefix="view" />
         <div className={styles.toolbarField}>
           <SelectInput label="وضعیت فرصت" value={state} onChange={(event) => choose(event.target.value)}>
-            <option value="">همه‌ی وضعیت‌ها</option>
+            <option value="">همهٔ وضعیت‌ها</option>
             {OPPORTUNITY_STATES.map((s) => <option key={s} value={s}>{OPPORTUNITY_STATE_LABELS[s]}</option>)}
           </SelectInput>
         </div>
@@ -67,32 +69,32 @@ function OpportunityTable() {
         <p className={styles.muted}>{state === QUEUE ? "فرصتی در انتظار تأیید نیست." : "موردی با این وضعیت وجود ندارد."}</p>
       ) : null}
       {data && data.items.length > 0 ? (
-        <div className={styles.tableWrap} role="region" aria-label="فهرست فرصت‌ها" tabIndex={0}>
-          <table className={`${styles.table} ${styles.cards}`} role="table">
+        <div className={records.wrap} role="region" aria-label="فهرست فرصت‌ها" tabIndex={0}>
+          <table className={records.table} role="table">
             <thead role="rowgroup">
               <tr role="row">
-                <th role="columnheader" scope="col">عنوان</th>
+                <th role="columnheader" scope="col">فرصت</th>
                 <th role="columnheader" scope="col">وضعیت</th>
-                <th role="columnheader" scope="col">نوع</th>
-                <th role="columnheader" scope="col">ارز</th>
                 <th role="columnheader" scope="col">شروع</th>
                 <th role="columnheader" scope="col">پایان</th>
-                <th role="columnheader" scope="col">شناسه‌ی برگزارکننده</th>
+                <th role="columnheader" scope="col">برگزارکننده</th>
               </tr>
             </thead>
             <tbody role="rowgroup">
               {data.items.map((item) => (
-                <tr role="row" key={item.opportunityId}>
-                  <td role="cell" className={`${styles.wrap} ${styles.cardTitle}`}>
-                    <Link href={`/marketplace/opportunities/${item.opportunityId}`}><bdi>{item.title || "بدون عنوان"}</bdi></Link>
-                    {item.isRemainder ? <span className={styles.muted}> (باقی‌مانده)</span> : null}
+                <tr role="row" key={item.opportunityId} className={records.row}>
+                  <td role="cell">
+                    <Link className={records.name} href={`/marketplace/opportunities/${item.opportunityId}`}><bdi>{item.title || "بدون عنوان"}</bdi></Link>
+                    <span className={records.sub}>
+                      {labelOf(MODE_LABELS, item.mode)}
+                      {item.transactionCurrency ? <>، ارز <bdi dir="ltr">{item.transactionCurrency}</bdi></> : null}
+                      {item.isRemainder ? "، باقی‌ماندهٔ یک فرصت دیگر" : null}
+                    </span>
                   </td>
-                  <td role="cell" data-label="وضعیت">{labelOf(OPPORTUNITY_STATE_LABELS, item.state)}</td>
-                  <td role="cell" data-label="نوع">{labelOf(MODE_LABELS, item.mode)}</td>
-                  <td role="cell" data-label="ارز">{item.transactionCurrency ?? "—"}</td>
-                  <td role="cell" data-label="شروع">{marketTs(item.startTime)}</td>
-                  <td role="cell" data-label="پایان">{marketTs(item.endTime)}</td>
-                  <td role="cell" data-label="شناسه‌ی برگزارکننده" className={styles.mono} title={item.organizerPartyId}>{shortId(item.organizerPartyId)}</td>
+                  <td role="cell"><Status tone={OPPORTUNITY_STATE_TONES[item.state] ?? "wait"}>{labelOf(OPPORTUNITY_STATE_LABELS, item.state)}</Status></td>
+                  <td role="cell"><span className={records.phoneLabel}>شروع: </span>{marketTs(item.startTime)}</td>
+                  <td role="cell"><span className={records.phoneLabel}>پایان: </span>{marketTs(item.endTime)}</td>
+                  <td role="cell"><span className={records.phoneLabel}>برگزارکننده: </span><bdi dir="ltr" title={item.organizerPartyId}>{shortId(item.organizerPartyId)}</bdi></td>
                 </tr>
               ))}
             </tbody>
@@ -103,14 +105,14 @@ function OpportunityTable() {
       {cursors.length > 0 || data?.nextCursor ? (
       <div className={styles.actions}>
         <Button variant="secondary" disabled={cursors.length === 0 || loading} onClick={() => setCursors((c) => c.slice(0, -1))}>
-          صفحه‌ی قبل
+          قبلی
         </Button>
         <Button
           variant="secondary"
           disabled={!data?.nextCursor || loading}
           onClick={() => data?.nextCursor && setCursors((c) => [...c, data.nextCursor as string])}
         >
-          صفحه‌ی بعد
+          بعدی
         </Button>
       </div>
       ) : null}
@@ -127,7 +129,7 @@ export default function MarketOpportunitiesPage() {
       </Head>
       <AdminShell
         title="فرصت‌های بازار"
-        support="نظارت بر فرصت‌ها و صف تأیید انتشار. هر تغییر از طریق سرویس بازار و با ثبت در گزارش ممیزی انجام می‌شود."
+        support="فرصت‌هایی که منتظر تأیید انتشارند، و همهٔ فرصت‌های دیگر."
       >
         <MarketSectionLinks current="opportunities" />
         <MarketGate command="opportunity.review" capabilities={capabilities} error={error}>

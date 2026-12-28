@@ -7,7 +7,8 @@ import {
 } from "../../lib/market-admin-labels";
 import { useCommandHold, useKeepsTypedText } from "../../lib/admin-command";
 import { marketFetch, useMarketLoad } from "../../lib/use-market-admin";
-import { StatusTag } from "./CatalogControls";
+import { Fact, Facts, Openable } from "../ui/Record";
+import { Status, type StatusTone } from "../ui/Status";
 import styles from "./marketplace.module.css";
 
 type Label = { labelFa: string; labelEn: string };
@@ -70,15 +71,7 @@ export function specificationValue(attribute: SnapshotAttribute): string {
 
 function Row(props: { label: string; value: string | null | undefined; confidential?: boolean }) {
   if (!props.value) return null;
-  return (
-    <div>
-      <dt>
-        {props.label}
-        {props.confidential ? <> <StatusTag tone="warn">محرمانه</StatusTag></> : null}
-      </dt>
-      <dd>{props.value}</dd>
-    </div>
-  );
+  return <Fact label={props.confidential ? `${props.label} (محرمانه)` : props.label}>{props.value}</Fact>;
 }
 
 /** The specification bound at submission and the delivery terms, as the reviewer must check them. */
@@ -89,66 +82,52 @@ export function SpecificationReview(props: { specification: Specification | null
   return (
     <div className={styles.stack}>
       {spec ? (
-        <dl className={styles.terms}>
-          <Row label="دسته" value={[...spec.category.path.map((p) => p.labelFa), spec.category.labelFa].join(" › ")} />
-          <Row label="محصول" value={spec.product ? `${spec.product.nameFa}${spec.product.grade ? ` · ${spec.product.grade}` : ""}` : null} />
-          <Row label="نسخه‌ی قالب مشخصات" value={marketNumber(spec.templateVersionNo)} />
+        <Facts>
+          <Row label="دسته" value={[...spec.category.path.map((p) => p.labelFa), spec.category.labelFa].join("، ")} />
+          <Row label="محصول" value={spec.product ? `${spec.product.nameFa}${spec.product.grade ? `، گرید ${spec.product.grade}` : ""}` : null} />
           <Row label="بسته‌بندی" value={spec.packaging?.labelFa} />
           <Row label="مرجع استاندارد" value={terms.standardReference} />
           <Row label="تولیدکننده" value={terms.producer} confidential />
-        </dl>
+          <Row label="نسخهٔ قالب مشخصات" value={marketNumber(spec.templateVersionNo)} />
+        </Facts>
       ) : (
-        <StatusBanner tone="info">این فرصت هنوز برای تأیید ثبت نشده و نسخه‌ی قالب به آن متصل نیست.</StatusBanner>
+        <StatusBanner tone="info">این فرصت هنوز برای تأیید ثبت نشده و نسخهٔ قالب به آن متصل نیست.</StatusBanner>
       )}
       {spec && spec.attributes.length > 0 ? (
-        <div className={styles.tableWrap} role="region" aria-label="مشخصات فنی" tabIndex={0}>
-          <table className={`${styles.table} ${styles.cards} ${styles.factRows}`} role="table">
-            <caption>مشخصات فنی کالا</caption>
-            <thead role="rowgroup">
-              <tr role="row">
-                <th role="columnheader" scope="col">ویژگی</th>
-                <th role="columnheader" scope="col">مقدار</th>
-                <th role="columnheader" scope="col">واحد</th>
-                <th role="columnheader" scope="col">نمایش</th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              {spec.attributes.map((a) => (
-                <tr role="row" key={a.key}>
-                  <td role="cell" className={styles.cardTitle}>{a.labelFa}</td>
-                  <td role="cell" data-label="مقدار" className={styles.wrap}>{specificationValue(a)}</td>
-                  <td role="cell" data-label="واحد" className={a.unitLabel ? undefined : styles.factEmpty}>{a.unitLabel ? <span dir="ltr">{a.unitLabel}</span> : "—"}</td>
-                  <td role="cell" data-label="نمایش" className={a.visibility === "public" ? styles.factEmpty : undefined}>{a.visibility === "public" ? "عمومی" : <StatusTag tone="warn">محرمانه</StatusTag>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <h3 className={styles.sectionTitle}>مشخصات فنی</h3>
+          <Facts>
+            {spec.attributes.map((a) => (
+              <Fact key={a.key} label={a.visibility === "public" ? a.labelFa : `${a.labelFa} (محرمانه)`}>
+                {specificationValue(a)}{a.unitLabel ? <> <bdi dir="ltr">{a.unitLabel}</bdi></> : null}
+              </Fact>
+            ))}
+          </Facts>
+        </>
       ) : null}
       {spec && spec.participantRequirements.length > 0 ? (
-        <div>
+        <>
           <h3 className={styles.sectionTitle}>الزامات شرکت‌کننده</h3>
-          <ul>
-            {spec.participantRequirements.map((r) => (
-              <li key={r.key}>{r.labelFa}{r.required ? " (اجباری)" : " (اختیاری)"}</li>
+          <Facts>
+            {spec.participantRequirements.map((q) => (
+              <Fact key={q.key} label={q.labelFa}>{q.required ? "اجباری" : "اختیاری"}</Fact>
             ))}
-          </ul>
-        </div>
+          </Facts>
+        </>
       ) : null}
-      <div>
-        <h3 className={styles.sectionTitle}>شرایط تحویل و تجاری (اطلاعی)</h3>
-        <dl className={styles.terms}>
-          <Row label="نوع تحویل" value={terms.deliveryScope === "domestic" ? "داخلی" : terms.deliveryScope === "international" ? "بین‌المللی" : null} />
-          <Row label="مبنای تحویل" value={spec?.deliveryBasis?.labelFa} />
-          <Row label="محل تحویل" value={place || null} />
-          <Row label="نشانی دقیق تحویل" value={terms.deliveryLocation} confidential />
-          <Row label="بازه‌ی تحویل" value={window} />
-          <Row label="تحویل بخشی" value={terms.partialDeliveryAllowed === null ? null : terms.partialDeliveryAllowed ? "مجاز" : "غیرمجاز"} />
-          <Row label="الزامات بازرسی" value={terms.inspectionRequirements} />
-          <Row label="گواهی‌های کیفیت" value={terms.qualityCertificates} />
-          <Row label="شرایط پرداخت بهای کالا" value={terms.goodsPaymentTerms} />
-        </dl>
-      </div>
+      <h3 className={styles.sectionTitle}>شرایط تحویل و تجاری</h3>
+      <Facts>
+        <Row label="نوع تحویل" value={terms.deliveryScope === "domestic" ? "داخلی" : terms.deliveryScope === "international" ? "بین‌المللی" : null} />
+        <Row label="مبنای تحویل" value={spec?.deliveryBasis?.labelFa} />
+        <Row label="محل تحویل" value={place || null} />
+        <Row label="نشانی دقیق تحویل" value={terms.deliveryLocation} confidential />
+        <Row label="بازهٔ تحویل" value={window} />
+        <Row label="تحویل بخشی" value={terms.partialDeliveryAllowed === null ? null : terms.partialDeliveryAllowed ? "مجاز" : "غیرمجاز"} />
+        <Row label="الزامات بازرسی" value={terms.inspectionRequirements} />
+        <Row label="گواهی‌های کیفیت" value={terms.qualityCertificates} />
+        <Row label="شرایط پرداخت بهای کالا" value={terms.goodsPaymentTerms} />
+      </Facts>
+      <p className={styles.muted}>شرایط تحویل و تجاری جنبهٔ اطلاع‌رسانی دارد.</p>
     </div>
   );
 }
@@ -195,31 +174,27 @@ function DocumentCard(props: { item: AdminDocument; pending: boolean; onChanged:
     else props.onChanged();
   }
 
+  const scan = `پویش ضدویروس: ${labelOf(SCAN_STATUS_LABELS, item.scanStatus)}`;
+  // An organizer document shows its review; evidence of a participant is not reviewed here, so it shows its scan.
+  const tone: StatusTone = item.scanStatus === "infected" ? "bad" : item.kind === "offer" ? (clean ? "good" : "wait")
+    : item.reviewStatus === "approved" ? "good" : item.reviewStatus === "rejected" ? "bad" : "wait";
+  const state = <Status tone={tone}>{item.kind === "offer" || item.scanStatus === "infected" ? labelOf(SCAN_STATUS_LABELS, item.scanStatus) : labelOf(REVIEW_STATUS_LABELS, item.reviewStatus)}</Status>;
   return (
-    <details className={styles.disclosure}>
-      <summary>
-        <span>{item.title || item.filename}</span>
-        <StatusTag tone={clean ? "ok" : item.scanStatus === "infected" ? "bad" : "warn"}>{labelOf(SCAN_STATUS_LABELS, item.scanStatus)}</StatusTag>
-        {item.kind === "opportunity" ? (
-          <StatusTag tone={item.reviewStatus === "approved" ? "ok" : item.reviewStatus === "rejected" ? "bad" : "warn"}>
-            {labelOf(REVIEW_STATUS_LABELS, item.reviewStatus)}
-          </StatusTag>
-        ) : null}
-      </summary>
-      <div className={styles.disclosureBody}>
+    <Openable name={item.title || item.filename} sub={scan} state={state}>
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
-        <dl className={styles.terms}>
-          <div><dt>نام فایل</dt><dd dir="ltr" className={styles.mono}>{item.filename}</dd></div>
-          <div><dt>نوع و حجم</dt><dd><span dir="ltr">{item.contentType}</span> · {marketBytes(item.sizeBytes)}</dd></div>
-          <div><dt>بارگذاری</dt><dd>{marketTs(item.uploadedAt)}</dd></div>
-          {item.requirementKey ? <div><dt>سند درخواستی</dt><dd className={styles.mono}>{item.requirementKey}</dd></div> : null}
-          {item.kind === "offer" ? <div><dt>شناسه‌ی شرکت‌کننده</dt><dd className={styles.mono}>{item.ownerPartyId}</dd></div> : null}
-          {item.inherited ? <div><dt>منشأ</dt><dd>به‌ارث‌رسیده از فرصت مادر</dd></div> : null}
-          {item.reviewReason ? <div><dt>دلیل رد</dt><dd>{item.reviewReason}</dd></div> : null}
-        </dl>
+        <Facts>
+          <Fact label="نام فایل" code="long">{item.filename}</Fact>
+          <Fact label="نوع" code="short">{item.contentType}</Fact>
+          <Fact label="حجم">{marketBytes(item.sizeBytes)}</Fact>
+          <Fact label="بارگذاری">{marketTs(item.uploadedAt)}</Fact>
+          {item.requirementKey ? <Fact label="سند درخواستی" code="short">{item.requirementKey}</Fact> : null}
+          {item.kind === "offer" ? <Fact label="شناسهٔ شرکت‌کننده" code="long">{item.ownerPartyId}</Fact> : null}
+          {item.inherited ? <Fact label="منشأ">به‌ارث‌رسیده از فرصت مادر</Fact> : null}
+          {item.reviewReason ? <Fact label="دلیل رد">{item.reviewReason}</Fact> : null}
+        </Facts>
         <div className={styles.actions}>
           {clean ? (
-            <a className={styles.textButton} style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href={`/api/marketplace/documents/${item.documentId}/content`}>
+            <a className={styles.download} href={`/api/marketplace/documents/${item.documentId}/content`}>
               دریافت فایل
             </a>
           ) : (
@@ -243,8 +218,7 @@ function DocumentCard(props: { item: AdminDocument; pending: boolean; onChanged:
             </div>
           </>
         ) : null}
-      </div>
-    </details>
+    </Openable>
   );
 }
 
@@ -273,7 +247,7 @@ export function DocumentReview(props: { opportunityId: string; pending: boolean 
         <>
           {props.pending && open > 0 ? (
             <StatusBanner tone="warning">
-              {marketNumber(open)} سند هنوز تأیید نشده است. تا تأیید همه‌ی اسناد، انتشار فرصت قابل تأیید نیست.
+              {marketNumber(open)} سند هنوز تأیید نشده است. تا تأیید همهٔ اسناد، انتشار فرصت قابل تأیید نیست.
             </StatusBanner>
           ) : null}
           <div>
@@ -297,5 +271,3 @@ export function DocumentReview(props: { opportunityId: string; pending: boolean 
     </>
   );
 }
-
-

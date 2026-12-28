@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { tabIds } from "../../lib/admin-tabs";
 import {
   CONFIG_TEXT, configDate, configErrorText, configNumber, displayValue, editorText, editorTiers, editorValue, unitLabel,
@@ -12,7 +12,9 @@ import { usePageTab } from "../../lib/use-page-tab";
 import collection from "../marketplace/marketplace.module.css";
 import { Button } from "../ui/Button";
 import { SelectInput, TextArea, TextInput } from "../ui/Field";
-import { Panel } from "../ui/Panel";
+import { Fact, Facts, Openable, RecordSection } from "../ui/Record";
+import records from "../ui/Records.module.css";
+import { Status, type StatusTone } from "../ui/Status";
 import { StatusBanner } from "../ui/StatusBanner";
 import { Tabs } from "../ui/Tabs";
 import styles from "./config.module.css";
@@ -40,14 +42,11 @@ const STATUS_TEXT: Record<ConfigDraftStatus, ConfigTextKey> = {
   draft: "statusDraft", pending_approval: "statusPending", approved: "statusApproved", rejected: "statusRejected",
   published: "statusPublished", superseded: "statusSuperseded", withdrawn: "statusWithdrawn",
 };
-const STATUS_TONE: Record<ConfigDraftStatus, string> = {
-  draft: "", pending_approval: collection.tagWarn, approved: collection.tagOk, rejected: collection.tagBad,
-  published: collection.tagOk, superseded: "", withdrawn: "",
+const STATUS_TONE: Record<ConfigDraftStatus, StatusTone> = {
+  draft: "wait", pending_approval: "wait", approved: "good", rejected: "bad",
+  published: "good", superseded: "unsure", withdrawn: "unsure",
 };
-
-function Tag(props: { tone?: string; children: ReactNode }) {
-  return <span className={`${collection.tag} ${props.tone ?? ""}`}>{props.children}</span>;
-}
+const separator = (lang: ConfigLang) => (lang === "fa" ? "، " : ", ");
 
 function Diff(props: { ctx: Ctx; settingKey: string; previous: unknown; value: unknown }) {
   const { ctx } = props;
@@ -62,18 +61,23 @@ function Diff(props: { ctx: Ctx; settingKey: string; previous: unknown; value: u
   );
 }
 
+/** The name of a setting leads its row; its key is the identifier the services use. */
 function SettingCell(props: { ctx: Ctx; settingKey: string }) {
   return (
     <>
-      {props.ctx.settingName(props.settingKey)}
+      <span className={records.title}>{props.ctx.settingName(props.settingKey)}</span>
       <span className={styles.key}>{props.settingKey}</span>
     </>
   );
 }
 
+/** Names a fact whose column title is hidden on a phone. */
+function PhoneLabel(props: { children: string }) {
+  return <span className={records.phoneLabel}>{props.children}: </span>;
+}
+
 type EditorTarget = { setting: ConfigSetting; draft?: ConfigDraft; preset?: unknown };
 
-/** Creates or edits one draft: typed input, unit, documented value and the change it would make. */
 /**
  * Tiers of the Tiered tariff (Decisions D-027, D-041, D-159): an upper volume bound in IRR
  * and a rate per tier; the last tier has no bound. Nothing is pre-filled: rates and bounds
@@ -116,6 +120,7 @@ function TierEditor(props: { ctx: Ctx; text: string; error: string | null; onCha
   );
 }
 
+/** Creates or edits one draft: typed input, unit, documented value and the change it would make. */
 function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: string[]) => void; onStale: () => void; onCancel: () => void }) {
   const { ctx, target } = props;
   const { setting, draft } = target;
@@ -172,10 +177,10 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: stri
         void save();
       }}
     >
-      <h3>
-        {draft ? ctx.t("editorEdit") : ctx.t("editorNew")} · {ctx.settingName(setting.key)}
+      <h2>
+        {draft ? ctx.t("editorEdit") : ctx.t("editorNew")}: {ctx.settingName(setting.key)}
         <span className={styles.key}>{setting.key}</span>
-      </h3>
+      </h2>
       {draft?.status === "approved" ? <StatusBanner tone="warning">{ctx.t("editVoids")}</StatusBanner> : null}
       <div className={setting.type === "tariff_schedule" ? `${styles.editorGrid} ${styles.editorWide}` : styles.editorGrid}>
         <div className={collection.stack}>
@@ -222,7 +227,7 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: stri
             {setting.requires?.length ? (
               <>
                 <dt>{ctx.t("requires")}</dt>
-                <dd>{setting.requires.map((key) => ctx.settingName(key)).join(ctx.lang === "fa" ? "، " : ", ")}</dd>
+                <dd>{setting.requires.map((key) => ctx.settingName(key)).join(separator(ctx.lang))}</dd>
               </>
             ) : null}
           </dl>
@@ -240,23 +245,21 @@ function SettingsTab(props: { ctx: Ctx; onEdit: (target: EditorTarget) => void; 
   const { ctx } = props;
   const openDrafts = new Map(ctx.overview.drafts.map((d) => [d.settingKey, d]));
   return (
-    <div className={collection.stack}>
+    <div className={collection.sections}>
       {CATEGORIES.map((category) => {
         const rows = ctx.overview.settings.filter((s) => s.category === category);
         if (!rows.length) return null;
         const title = ctx.t(`category_${category}` as ConfigTextKey);
         return (
-          <Panel key={category} title={title}>
+          <RecordSection key={category} title={title}>
             {category === "retention" ? <p className={styles.note}>{ctx.t("retentionNotice")}</p> : null}
-            <div className={collection.tableWrap} role="region" aria-label={title} tabIndex={0}>
-              <table className={`${collection.table} ${styles.compact} ${collection.cards}`} role="table">
+            <div className={records.wrap} role="region" aria-label={title} tabIndex={0}>
+              <table className={`${records.table} ${styles.settings}`} role="table">
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">{ctx.t("setting")}</th>
                     <th role="columnheader" scope="col">{ctx.t("publishedValue")}</th>
-                    <th role="columnheader" scope="col">{ctx.t("state")}</th>
                     <th role="columnheader" scope="col">{ctx.t("usedBy")}</th>
-                    <th role="columnheader" scope="col">{ctx.t("decision")}</th>
                     <th role="columnheader" scope="col">{ctx.t("action")}</th>
                   </tr>
                 </thead>
@@ -265,34 +268,30 @@ function SettingsTab(props: { ctx: Ctx; onEdit: (target: EditorTarget) => void; 
                     const has = ctx.published.has(setting.key);
                     const draft = openDrafts.get(setting.key);
                     return (
-                      <tr role="row" key={setting.key}>
-                        <td role="cell" className={`${collection.cardTitle} ${collection.wrap}`}>
-                          <SettingCell ctx={ctx} settingKey={setting.key} />
-                        </td>
-                        <td role="cell" data-label={ctx.t("publishedValue")}>
-                          {has ? <span className={styles.value}>{ctx.show(setting.key, ctx.published.get(setting.key))}</span> : <span className={styles.unset}>{ctx.t("notSet")}</span>}
-                        </td>
-                        <td role="cell" data-label={ctx.t("state")}>
+                      <tr role="row" className={records.row} key={setting.key}>
+                        <td role="cell"><SettingCell ctx={ctx} settingKey={setting.key} /></td>
+                        <td role="cell">
+                          <PhoneLabel>{ctx.t("publishedValue")}</PhoneLabel>
+                          {has ? <span className={styles.value}>{ctx.show(setting.key, ctx.published.get(setting.key))}</span> : null}
                           {setting.status === "open" ? (
-                            <Tag tone={collection.tagWarn}>{ctx.t("stateOpen")}</Tag>
-                          ) : has ? (
-                            <Tag tone={collection.tagOk}>{ctx.t("statePublished")}</Tag>
-                          ) : (
-                            <Tag tone={collection.tagBad}>{ctx.t("stateNotPublished")}</Tag>
+                            <Status tone="unsure">{ctx.t("stateOpen")}</Status>
+                          ) : has ? null : (
+                            <Status tone="bad">{ctx.t("stateNotPublished")}</Status>
                           )}
                         </td>
-                        <td role="cell" data-label={ctx.t("usedBy")}>
-                          {setting.consumers.length ? setting.consumers.map((c) => ctx.label(`service_${c}`, c)).join(ctx.lang === "fa" ? "، " : ", ") : ctx.t("usedByNone")}
+                        <td role="cell">
+                          <PhoneLabel>{ctx.t("usedBy")}</PhoneLabel>
+                          {setting.consumers.map((c) => ctx.label(`service_${c}`, c)).join(separator(ctx.lang)) || ctx.t("usedByNone")}
+                          <span className={records.sub}>
+                            {setting.decisions.length ? <>{ctx.t("decision")} <bdi dir="ltr">{setting.decisions.join(", ")}</bdi></> : ctx.t("noDecision")}
+                          </span>
                         </td>
-                        <td role="cell" data-label={ctx.t("decision")}>
-                          {setting.decisions.length ? <bdi dir="ltr">{setting.decisions.join(", ")}</bdi> : <span className={styles.unset}>{ctx.t("noDecision")}</span>}
-                        </td>
-                        <td role="cell" data-label={ctx.t("action")} className={collection.wrap}>
+                        <td role="cell">
                           {setting.status === "open" ? (
                             <span className={styles.note}>{ctx.t("stateOpenHint")}</span>
                           ) : draft ? (
                             <button type="button" className={styles.linkButton} onClick={props.onOpenDrafts}>
-                              {ctx.t("hasDraft")} · {ctx.t(STATUS_TEXT[draft.status])}
+                              {ctx.t("hasDraft")} ({ctx.t(STATUS_TEXT[draft.status])})
                             </button>
                           ) : ctx.can("config:manage") ? (
                             <Button variant="secondary" onClick={() => props.onEdit({ setting })}>
@@ -308,7 +307,7 @@ function SettingsTab(props: { ctx: Ctx; onEdit: (target: EditorTarget) => void; 
                 </tbody>
               </table>
             </div>
-          </Panel>
+          </RecordSection>
         );
       })}
     </div>
@@ -351,142 +350,132 @@ function DraftsTab(props: { ctx: Ctx; onEdit: (target: EditorTarget) => void; on
     }
   }
 
-  if (!drafts.length) return <Panel><p className={collection.muted}>{ctx.t("draftsEmpty")}</p></Panel>;
+  if (!drafts.length) return <p className={collection.muted}>{ctx.t("draftsEmpty")}</p>;
 
   return (
     <div className={collection.stack}>
       {confirming ? (
-        <Panel title={ctx.t("publishTitle")}>
-          <div className={collection.stack}>
-            <p>{ctx.t("publishExplain")}</p>
-            <p>
-              {ctx.t("publishOn")} <strong>{configNumber(ctx.lang, ctx.overview.current.versionNo)}</strong>
-            </p>
-            <ul className={styles.changeList}>
-              {chosen.map((d) => (
-                <li key={d.draftId}>
-                  <SettingCell ctx={ctx} settingKey={d.settingKey} />
-                  <Diff ctx={ctx} settingKey={d.settingKey} previous={ctx.published.get(d.settingKey)} value={d.value} />
-                </li>
-              ))}
-            </ul>
-            <div className={collection.actions}>
-              <Button disabled={busy} onClick={() => void publish()}>{ctx.t("publishConfirm")}</Button>
-              <Button variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>{ctx.t("cancel")}</Button>
-            </div>
+        <section className={styles.editor} aria-labelledby="publish-title">
+          <h2 id="publish-title">{ctx.t("publishTitle")}</h2>
+          <p>{ctx.t("publishExplain")}</p>
+          <p>
+            {ctx.t("publishOn")} <strong>{configNumber(ctx.lang, ctx.overview.current.versionNo)}</strong>
+          </p>
+          <ul className={styles.changeList}>
+            {chosen.map((d) => (
+              <li key={d.draftId}>
+                <SettingCell ctx={ctx} settingKey={d.settingKey} />
+                <Diff ctx={ctx} settingKey={d.settingKey} previous={ctx.published.get(d.settingKey)} value={d.value} />
+              </li>
+            ))}
+          </ul>
+          <div className={collection.actions}>
+            <Button disabled={busy} onClick={() => void publish()}>{ctx.t("publishConfirm")}</Button>
+            <Button variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>{ctx.t("cancel")}</Button>
           </div>
-        </Panel>
+        </section>
       ) : null}
-      <Panel>
-        {ctx.can("config:publish") && publishable.length ? (
-          <div className={styles.publishBar}>
-            <span className={collection.muted}>{ctx.t("select")}: {configNumber(ctx.lang, chosen.length)} / {configNumber(ctx.lang, publishable.length)}</span>
-            <Button disabled={busy || !chosen.length || confirming} onClick={() => setConfirming(true)}>{ctx.t("publishSelected")}</Button>
-          </div>
-        ) : null}
-        <div className={collection.tableWrap} role="region" aria-label={ctx.t("tabDrafts")} tabIndex={0}>
-          <table className={`${collection.table} ${styles.compact} ${collection.cards}`} role="table">
-            <thead role="rowgroup">
-              <tr role="row">
-                <th role="columnheader" scope="col">{ctx.t("setting")}</th>
-                <th role="columnheader" scope="col">{ctx.t("change")}</th>
-                <th role="columnheader" scope="col">{ctx.t("state")}</th>
-                <th role="columnheader" scope="col">{ctx.t("author")}</th>
-                <th role="columnheader" scope="col">{ctx.t("reviewer")}</th>
-                <th role="columnheader" scope="col">{ctx.t("action")}</th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              {drafts.map((draft) => {
-                const setting = ctx.settings.get(draft.settingKey);
-                const mine = draft.authorIds.includes(ctx.overview.me.id);
-                const stale = draft.decision !== null && draft.decision.draftRevision !== draft.revision;
-                return (
-                  <tr role="row" key={draft.draftId}>
-                    <td role="cell" className={`${collection.cardTitle} ${collection.wrap}`}>
-                      <SettingCell ctx={ctx} settingKey={draft.settingKey} />
-                    </td>
-                    <td role="cell" data-label={ctx.t("change")} className={collection.wrap}>
-                      <Diff ctx={ctx} settingKey={draft.settingKey} previous={ctx.published.get(draft.settingKey)} value={draft.value} />
-                      {draft.note ? <p className={styles.note}>{draft.note}</p> : null}
-                    </td>
-                    <td role="cell" data-label={ctx.t("state")}>
-                      <Tag tone={STATUS_TONE[draft.status]}>{ctx.t(STATUS_TEXT[draft.status])}</Tag>
-                    </td>
-                    <td role="cell" data-label={ctx.t("author")}>
-                      {draft.authorIds.map((id) => ctx.name(id)).join(ctx.lang === "fa" ? "، " : ", ")}
-                      <br />
-                      <small className={collection.muted}>{configDate(ctx.lang, draft.updatedAt)}</small>
-                    </td>
-                    <td role="cell" data-label={ctx.t("reviewer")} className={collection.wrap}>
-                      {draft.decision && !stale ? (
-                        <>
-                          {ctx.name(draft.decision.approverId)}
-                          <br />
-                          <small className={collection.muted}>{configDate(ctx.lang, draft.decision.decidedAt)}</small>
-                          {draft.decision.justification ? <p className={styles.note}>{draft.decision.justification}</p> : null}
-                        </>
-                      ) : stale ? (
-                        <span className={styles.note}>{ctx.t("approvalStale")}</span>
-                      ) : (
-                        <span className={styles.unset}>{ctx.t("none")}</span>
-                      )}
-                    </td>
-                    <td role="cell" data-label={ctx.t("action")} className={collection.wrap}>
-                      <div className={styles.rowActions}>
-                        {ctx.can("config:publish") && draft.approvalValid ? (
-                          <label className={collection.check}>
-                            <input
-                              type="checkbox"
-                              checked={selected.includes(draft.draftId)}
-                              disabled={busy || confirming}
-                              onChange={(event) => setSelected((list) => (event.target.checked ? [...list, draft.draftId] : list.filter((id) => id !== draft.draftId)))}
-                            />
-                            <span>{ctx.t("select")}</span>
-                          </label>
-                        ) : null}
-                        {ctx.can("config:approve") && draft.status === "pending_approval" ? (
-                          mine ? (
-                            <span className={styles.note}>{ctx.t("selfApproval")}</span>
-                          ) : (
-                            <>
-                              <Button disabled={busy} onClick={() => void act(draft, "approve")}>{ctx.t("approve")}</Button>
-                              <Button variant="danger" disabled={busy} onClick={() => { setRejecting(draft.draftId); setReason(""); setReasonError(null); }}>{ctx.t("reject")}</Button>
-                            </>
-                          )
-                        ) : null}
-                        {ctx.can("config:manage") ? (
-                          <>
-                            {draft.status === "draft" ? <Button disabled={busy} onClick={() => void act(draft, "submit")}>{ctx.t("submit")}</Button> : null}
-                            {setting ? <Button variant="secondary" disabled={busy} onClick={() => props.onEdit({ setting, draft })}>{ctx.t("edit")}</Button> : null}
-                            <Button variant="ghost" disabled={busy} onClick={() => void act(draft, "withdraw")}>{ctx.t("withdraw")}</Button>
-                          </>
-                        ) : null}
-                      </div>
-                      {rejecting === draft.draftId ? (
-                        <form
-                          className={collection.stack}
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            if (!reason.trim()) setReasonError(configErrorText(ctx.lang, "JUSTIFICATION_REQUIRED"));
-                            else void act(draft, "reject", reason);
-                          }}
-                        >
-                          <TextArea label={ctx.t("rejectReason")} requirement="required" rows={2} maxLength={500} value={reason} error={reasonError} autoFocus onChange={(event) => setReason(event.target.value)} />
-                          <div className={styles.rowActions}>
-                            <Button type="submit" variant="danger" disabled={busy}>{ctx.t("rejectConfirm")}</Button>
-                            <Button variant="secondary" disabled={busy} onClick={() => setRejecting(null)}>{ctx.t("cancel")}</Button>
-                          </div>
-                        </form>
-                      ) : null}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      {ctx.can("config:publish") && publishable.length ? (
+        <div className={styles.publishBar}>
+          <span className={collection.muted}>{ctx.t("select")}: {configNumber(ctx.lang, chosen.length)} / {configNumber(ctx.lang, publishable.length)}</span>
+          <Button disabled={busy || !chosen.length || confirming} onClick={() => setConfirming(true)}>{ctx.t("publishSelected")}</Button>
         </div>
-      </Panel>
+      ) : null}
+      <div className={records.wrap} role="region" aria-label={ctx.t("tabDrafts")} tabIndex={0}>
+        <table className={records.table} role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col">{ctx.t("setting")}</th>
+              <th role="columnheader" scope="col">{ctx.t("change")}</th>
+              <th role="columnheader" scope="col">{ctx.t("state")}</th>
+              <th role="columnheader" scope="col">{ctx.t("author")}</th>
+              <th role="columnheader" scope="col">{ctx.t("action")}</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            {drafts.map((draft) => {
+              const setting = ctx.settings.get(draft.settingKey);
+              const mine = draft.authorIds.includes(ctx.overview.me.id);
+              const stale = draft.decision !== null && draft.decision.draftRevision !== draft.revision;
+              return (
+                <tr role="row" className={records.row} key={draft.draftId}>
+                  <td role="cell">
+                    <SettingCell ctx={ctx} settingKey={draft.settingKey} />
+                  </td>
+                  <td role="cell"><PhoneLabel>{ctx.t("change")}</PhoneLabel>
+                    <Diff ctx={ctx} settingKey={draft.settingKey} previous={ctx.published.get(draft.settingKey)} value={draft.value} />
+                    {draft.note ? <p className={styles.note}>{draft.note}</p> : null}
+                  </td>
+                  <td role="cell">
+                    <Status tone={STATUS_TONE[draft.status]}>{ctx.t(STATUS_TEXT[draft.status])}</Status>
+                    {draft.decision && !stale ? (
+                      <>
+                        <span className={records.sub}>{ctx.t("reviewer")}: {ctx.name(draft.decision.approverId)}</span>
+                        <span className={records.sub}>{configDate(ctx.lang, draft.decision.decidedAt)}</span>
+                        {draft.decision.justification ? <p className={styles.note}>{draft.decision.justification}</p> : null}
+                      </>
+                    ) : stale ? (
+                      <span className={styles.note}>{ctx.t("approvalStale")}</span>
+                    ) : null}
+                  </td>
+                  <td role="cell"><PhoneLabel>{ctx.t("author")}</PhoneLabel>
+                    {draft.authorIds.map((id) => ctx.name(id)).join(separator(ctx.lang))}
+                    <span className={records.sub}>{configDate(ctx.lang, draft.updatedAt)}</span>
+                  </td>
+                  <td role="cell">
+                    <div className={styles.rowActions}>
+                      {ctx.can("config:publish") && draft.approvalValid ? (
+                        <label className={collection.check}>
+                          <input
+                            type="checkbox"
+                            checked={selected.includes(draft.draftId)}
+                            disabled={busy || confirming}
+                            onChange={(event) => setSelected((list) => (event.target.checked ? [...list, draft.draftId] : list.filter((id) => id !== draft.draftId)))}
+                          />
+                          <span>{ctx.t("select")}</span>
+                        </label>
+                      ) : null}
+                      {ctx.can("config:approve") && draft.status === "pending_approval" ? (
+                        mine ? (
+                          <span className={styles.note}>{ctx.t("selfApproval")}</span>
+                        ) : (
+                          <>
+                            <Button disabled={busy} onClick={() => void act(draft, "approve")}>{ctx.t("approve")}</Button>
+                            <Button variant="danger" disabled={busy} onClick={() => { setRejecting(draft.draftId); setReason(""); setReasonError(null); }}>{ctx.t("reject")}</Button>
+                          </>
+                        )
+                      ) : null}
+                      {ctx.can("config:manage") ? (
+                        <>
+                          {draft.status === "draft" ? <Button disabled={busy} onClick={() => void act(draft, "submit")}>{ctx.t("submit")}</Button> : null}
+                          {setting ? <Button variant="secondary" disabled={busy} onClick={() => props.onEdit({ setting, draft })}>{ctx.t("edit")}</Button> : null}
+                          <Button variant="ghost" disabled={busy} onClick={() => void act(draft, "withdraw")}>{ctx.t("withdraw")}</Button>
+                        </>
+                      ) : null}
+                    </div>
+                    {rejecting === draft.draftId ? (
+                      <form
+                        className={collection.stack}
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          if (!reason.trim()) setReasonError(configErrorText(ctx.lang, "JUSTIFICATION_REQUIRED"));
+                          else void act(draft, "reject", reason);
+                        }}
+                      >
+                        <TextArea label={ctx.t("rejectReason")} requirement="required" rows={2} maxLength={500} value={reason} error={reasonError} autoFocus onChange={(event) => setReason(event.target.value)} />
+                        <div className={styles.rowActions}>
+                          <Button type="submit" variant="danger" disabled={busy}>{ctx.t("rejectConfirm")}</Button>
+                          <Button variant="secondary" disabled={busy} onClick={() => setRejecting(null)}>{ctx.t("cancel")}</Button>
+                        </div>
+                      </form>
+                    ) : null}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -500,9 +489,9 @@ function Contributors(props: { ctx: Ctx; evidence: ConfigEvidence | undefined; a
     <>
       {ctx.name(evidence.authorId, props.actors)}
       {editors.length ? (
-        <small className={collection.muted}>
-          <br />{ctx.t("editors")}: {editors.map((id) => ctx.name(id, props.actors)).join("، ")}
-        </small>
+        <span className={records.sub}>
+          {ctx.t("editors")}: {editors.map((id) => ctx.name(id, props.actors)).join(separator(ctx.lang))}
+        </span>
       ) : null}
     </>
   );
@@ -514,8 +503,8 @@ function EvidenceHistory(props: { ctx: Ctx; evidence: ConfigEvidence[]; actors: 
   const rows = props.evidence.flatMap((e) => (e.history ?? []).map((h) => ({ ...h, settingKey: e.settingKey })));
   if (!rows.length) return <p className={collection.muted}>{ctx.t("historyNone")}</p>;
   return (
-    <div className={collection.tableWrap} role="region" aria-label={ctx.t("history")} tabIndex={0}>
-      <table className={`${collection.table} ${styles.compact} ${collection.cards}`} role="table">
+    <div className={records.wrap} role="region" aria-label={ctx.t("history")} tabIndex={0}>
+      <table className={records.table} role="table">
         <thead role="rowgroup">
           <tr role="row">
             <th role="columnheader" scope="col">{ctx.t("time")}</th>
@@ -528,13 +517,13 @@ function EvidenceHistory(props: { ctx: Ctx; evidence: ConfigEvidence[]; actors: 
         </thead>
         <tbody role="rowgroup">
           {rows.map((row, index) => (
-            <tr role="row" key={`${row.settingKey}-${index}`}>
-              <td role="cell" className={collection.cardTitle}>{configDate(ctx.lang, row.at, true)}</td>
-              <td role="cell" data-label={ctx.t("setting")} className={collection.wrap}>{ctx.settingName(row.settingKey)}</td>
-              <td role="cell" data-label={ctx.t("action")}>{ctx.label(`event_${row.action}`, row.action)}</td>
-              <td role="cell" data-label={ctx.t("operator")}>{ctx.name(row.actorId, props.actors)}</td>
-              <td role="cell" data-label={ctx.t("revision")}>{configNumber(ctx.lang, row.revision)}</td>
-              <td role="cell" data-label={ctx.t("change")} className={collection.wrap}>
+            <tr role="row" className={records.row} key={`${row.settingKey}-${index}`}>
+              <td role="cell"><span className={records.title}>{configDate(ctx.lang, row.at, true)}</span></td>
+              <td role="cell"><PhoneLabel>{ctx.t("setting")}</PhoneLabel>{ctx.settingName(row.settingKey)}</td>
+              <td role="cell"><PhoneLabel>{ctx.t("action")}</PhoneLabel>{ctx.label(`event_${row.action}`, row.action)}</td>
+              <td role="cell"><PhoneLabel>{ctx.t("operator")}</PhoneLabel>{ctx.name(row.actorId, props.actors)}</td>
+              <td role="cell"><PhoneLabel>{ctx.t("revision")}</PhoneLabel>{configNumber(ctx.lang, row.revision)}</td>
+              <td role="cell"><PhoneLabel>{ctx.t("change")}</PhoneLabel>
                 {row.action === "create" || row.action === "edit"
                   ? <Diff ctx={ctx} settingKey={row.settingKey} previous={row.previous ?? null} value={row.value} />
                   : row.value !== undefined ? ctx.show(row.settingKey, row.value) : <span className={styles.unset}>{ctx.t("none")}</span>}
@@ -556,8 +545,8 @@ function VersionDetail(props: { ctx: Ctx; head: ConfigVersionHead; onRestore: (t
   const openKeys = new Set(ctx.overview.drafts.map((d) => d.settingKey));
   return (
     <div className={collection.stack}>
-      <div className={collection.tableWrap} role="region" aria-label={`${ctx.t("changes")} ${configNumber(ctx.lang, head.versionNo)}`} tabIndex={0}>
-        <table className={`${collection.table} ${styles.compact} ${collection.cards}`} role="table">
+      <div className={records.wrap} role="region" aria-label={`${ctx.t("changes")} ${configNumber(ctx.lang, head.versionNo)}`} tabIndex={0}>
+        <table className={records.table} role="table">
           <thead role="rowgroup">
             <tr role="row">
               <th role="columnheader" scope="col">{ctx.t("setting")}</th>
@@ -572,22 +561,22 @@ function VersionDetail(props: { ctx: Ctx; head: ConfigVersionHead; onRestore: (t
               const setting = ctx.settings.get(change.settingKey);
               const differs = JSON.stringify(ctx.published.get(change.settingKey)) !== JSON.stringify(change.value);
               return (
-                <tr role="row" key={change.settingKey}>
-                  <td role="cell" className={`${collection.cardTitle} ${collection.wrap}`}><SettingCell ctx={ctx} settingKey={change.settingKey} /></td>
-                  <td role="cell" data-label={ctx.t("change")} className={collection.wrap}>
+                <tr role="row" className={records.row} key={change.settingKey}>
+                  <td role="cell"><SettingCell ctx={ctx} settingKey={change.settingKey} /></td>
+                  <td role="cell"><PhoneLabel>{ctx.t("change")}</PhoneLabel>
                     <Diff ctx={ctx} settingKey={change.settingKey} previous={change.previous} value={change.value} />
                   </td>
-                  <td role="cell" data-label={ctx.t("author")} className={collection.wrap}><Contributors ctx={ctx} evidence={evidence.get(change.settingKey)} actors={data.actors} /></td>
-                  <td role="cell" data-label={ctx.t("approver")} className={collection.wrap}>
+                  <td role="cell"><PhoneLabel>{ctx.t("author")}</PhoneLabel><Contributors ctx={ctx} evidence={evidence.get(change.settingKey)} actors={data.actors} /></td>
+                  <td role="cell"><PhoneLabel>{ctx.t("approver")}</PhoneLabel>
                     {ctx.name(evidence.get(change.settingKey)?.approverId, data.actors)}
                     {evidence.get(change.settingKey)?.draftRevision ? (
-                      <small className={collection.muted}>
-                        <br />{ctx.t("approvedRevision")}: {configNumber(ctx.lang, evidence.get(change.settingKey)!.draftRevision!)}
-                        {evidence.get(change.settingKey)?.approvedAt ? <> · {configDate(ctx.lang, evidence.get(change.settingKey)!.approvedAt)}</> : null}
-                      </small>
+                      <span className={records.sub}>
+                        {ctx.t("approvedRevision")}: {configNumber(ctx.lang, evidence.get(change.settingKey)!.draftRevision!)}
+                        {evidence.get(change.settingKey)?.approvedAt ? <>{separator(ctx.lang)}{configDate(ctx.lang, evidence.get(change.settingKey)!.approvedAt)}</> : null}
+                      </span>
                     ) : null}
                   </td>
-                  <td role="cell" data-label={ctx.t("action")} className={collection.wrap}>
+                  <td role="cell">
                     {setting && setting.status === "approved" && differs && !openKeys.has(change.settingKey) && ctx.can("config:manage") ? (
                       <Button variant="secondary" onClick={() => props.onRestore({ setting, preset: change.value })}>{ctx.t("restore")}</Button>
                     ) : (
@@ -600,23 +589,18 @@ function VersionDetail(props: { ctx: Ctx; head: ConfigVersionHead; onRestore: (t
           </tbody>
         </table>
       </div>
-      <details className={collection.disclosure}>
-        <summary>{ctx.t("history")}</summary>
-        <EvidenceHistory ctx={ctx} evidence={data.version.approvalEvidence} actors={data.actors} />
-      </details>
-      <details className={collection.disclosure}>
-        <summary>{ctx.t("allValues")} <small>{configNumber(ctx.lang, data.version.entries.length)}</small></summary>
-        <div className={collection.disclosureBody}>
-          <dl className={collection.terms}>
+      <div>
+        <Openable name={ctx.t("history")}>
+          <EvidenceHistory ctx={ctx} evidence={data.version.approvalEvidence} actors={data.actors} />
+        </Openable>
+        <Openable name={ctx.t("allValues")} state={<span className={collection.muted}>{configNumber(ctx.lang, data.version.entries.length)}</span>}>
+          <Facts>
             {data.version.entries.map((entry) => (
-              <div key={entry.settingKey}>
-                <dt>{ctx.settingName(entry.settingKey)}</dt>
-                <dd>{ctx.show(entry.settingKey, entry.value)}</dd>
-              </div>
+              <Fact key={entry.settingKey} label={ctx.settingName(entry.settingKey)}>{ctx.show(entry.settingKey, entry.value)}</Fact>
             ))}
-          </dl>
-        </div>
-      </details>
+          </Facts>
+        </Openable>
+      </div>
     </div>
   );
 }
@@ -625,43 +609,41 @@ function VersionsTab(props: { ctx: Ctx; onRestore: (target: EditorTarget) => voi
   const { ctx } = props;
   const { data, loading, error, reload } = useConfigLoad<{ items: ConfigVersionHead[]; actors: Record<string, string> }>("/versions");
   const [open, setOpen] = useState<number | null>(null);
-  if (loading) return <Panel><p className={collection.muted}>{ctx.t("loading")}</p></Panel>;
+  if (loading) return <p className={collection.muted}>{ctx.t("loading")}</p>;
   if (error || !data) return <LoadError ctx={ctx} code={error?.code ?? null} onRetry={reload} />;
-  if (!data.items.length) return <Panel><p className={collection.muted}>{ctx.t("versionsEmpty")}</p></Panel>;
+  if (!data.items.length) return <p className={collection.muted}>{ctx.t("versionsEmpty")}</p>;
   return (
-    <Panel>
+    <div className={collection.stack}>
       <p className={collection.muted}>{ctx.t("immutable")} {ctx.t("restoreHint")}</p>
-      {data.items.map((head) => (
-        <details key={head.versionNo} className={collection.disclosure} open={open === head.versionNo} onToggle={(event) => {
-          const isOpen = (event.currentTarget as HTMLDetailsElement).open;
-          setOpen((now) => (isOpen ? head.versionNo : now === head.versionNo ? null : now));
-        }}>
-          <summary>
-            <span>{ctx.t("version")} {configNumber(ctx.lang, head.versionNo)}</span>
-            {head.isCurrent ? <Tag tone={collection.tagOk}>{ctx.t("current")}</Tag> : null}
-            <small>{configDate(ctx.lang, head.publishedAt)} · {ctx.name(head.publishedBy, data.actors)} · {ctx.t("changes")}: {configNumber(ctx.lang, head.changedKeys.length)}</small>
-          </summary>
-          <div className={collection.disclosureBody}>
+      <div>
+        {data.items.map((head) => (
+          <Openable
+            key={head.versionNo}
+            open={open === head.versionNo}
+            onToggle={(isOpen) => setOpen((now) => (isOpen ? head.versionNo : now === head.versionNo ? null : now))}
+            name={`${ctx.t("version")} ${configNumber(ctx.lang, head.versionNo)}`}
+            sub={[configDate(ctx.lang, head.publishedAt), ctx.name(head.publishedBy, data.actors), `${ctx.t("changes")}: ${configNumber(ctx.lang, head.changedKeys.length)}`].join(separator(ctx.lang))}
+            state={head.isCurrent ? <Status tone="good">{ctx.t("current")}</Status> : null}
+          >
             {open === head.versionNo ? <VersionDetail ctx={ctx} head={head} onRestore={props.onRestore} /> : null}
-          </div>
-        </details>
-      ))}
-    </Panel>
+          </Openable>
+        ))}
+      </div>
+    </div>
   );
 }
 
 function AuditTab(props: { ctx: Ctx }) {
   const { ctx } = props;
   const { data, loading, error, reload } = useConfigLoad<{ entries: ConfigAuditEntry[]; actors: Record<string, string> }>("/audit");
-  if (loading) return <Panel><p className={collection.muted}>{ctx.t("loading")}</p></Panel>;
+  if (loading) return <p className={collection.muted}>{ctx.t("loading")}</p>;
   if (error || !data) return <LoadError ctx={ctx} code={error?.code ?? null} onRetry={reload} />;
-  if (!data.entries.length) return <Panel><p className={collection.muted}>{ctx.t("auditEmpty")}</p></Panel>;
+  if (!data.entries.length) return <p className={collection.muted}>{ctx.t("auditEmpty")}</p>;
   const resultText = (status: string) => (status === "success" ? ctx.t("resultSuccess") : status === "denied" ? ctx.t("resultDenied") : ctx.t("resultFailure"));
-  const tone = (status: string) => (status === "success" ? collection.tagOk : status === "denied" ? collection.tagBad : collection.tagWarn);
+  const tone = (status: string): StatusTone => (status === "success" ? "good" : status === "denied" ? "bad" : "unsure");
   return (
-    <Panel>
-      <div className={collection.tableWrap} role="region" aria-label={ctx.t("tabAudit")} tabIndex={0}>
-        <table className={`${collection.table} ${styles.compact} ${collection.cards}`} role="table">
+      <div className={records.wrap} role="region" aria-label={ctx.t("tabAudit")} tabIndex={0}>
+        <table className={records.table} role="table">
           <thead role="rowgroup">
             <tr role="row">
               <th role="columnheader" scope="col">{ctx.t("time")}</th>
@@ -678,15 +660,15 @@ function AuditTab(props: { ctx: Ctx }) {
               const settingKey = typeof detail.settingKey === "string" ? detail.settingKey : null;
               const changes = Array.isArray(detail.changes) ? (detail.changes as Array<{ settingKey: string; value: unknown }>) : [];
               return (
-                <tr role="row" key={`${entry.at}-${index}`}>
-                  <td role="cell" className={collection.cardTitle}>{configDate(ctx.lang, entry.at, true)}</td>
-                  <td role="cell" data-label={ctx.t("operator")}>{ctx.name(entry.actorId, data.actors)}</td>
-                  <td role="cell" data-label={ctx.t("action")}>
+                <tr role="row" className={records.row} key={`${entry.at}-${index}`}>
+                  <td role="cell"><span className={records.title}>{configDate(ctx.lang, entry.at, true)}</span></td>
+                  <td role="cell"><PhoneLabel>{ctx.t("operator")}</PhoneLabel>{ctx.name(entry.actorId, data.actors)}</td>
+                  <td role="cell">
                     {ctx.label(`act_${base}`, base)}
-                    {entry.action.endsWith(".denied") ? ` · ${ctx.t("denied")}` : ""}
+                    {entry.action.endsWith(".denied") ? ` (${ctx.t("denied")})` : ""}
                   </td>
-                  <td role="cell" data-label={ctx.t("result")}><Tag tone={tone(entry.status)}>{resultText(entry.status)}</Tag></td>
-                  <td role="cell" data-label={ctx.t("detail")} className={collection.wrap}>
+                  <td role="cell"><PhoneLabel>{ctx.t("result")}</PhoneLabel><Status tone={tone(entry.status)}>{resultText(entry.status)}</Status></td>
+                  <td role="cell"><PhoneLabel>{ctx.t("detail")}</PhoneLabel>
                     {settingKey ? (
                       <>
                         {ctx.settingName(settingKey)}
@@ -706,7 +688,6 @@ function AuditTab(props: { ctx: Ctx }) {
           </tbody>
         </table>
       </div>
-    </Panel>
   );
 }
 
@@ -714,10 +695,10 @@ function SyncTab(props: { ctx: Ctx }) {
   const { ctx } = props;
   const currentNo = ctx.overview.current.versionNo;
   return (
-    <Panel>
+    <div className={collection.stack}>
       <p className={collection.muted}>{ctx.t("syncExplain")}</p>
-      <div className={collection.tableWrap} role="region" aria-label={ctx.t("tabSync")} tabIndex={0}>
-        <table className={`${collection.table} ${styles.compact} ${collection.cards}`} role="table">
+      <div className={records.wrap} role="region" aria-label={ctx.t("tabSync")} tabIndex={0}>
+        <table className={records.table} role="table">
           <thead role="rowgroup">
             <tr role="row">
               <th role="columnheader" scope="col">{ctx.t("service")}</th>
@@ -729,23 +710,23 @@ function SyncTab(props: { ctx: Ctx }) {
           </thead>
           <tbody role="rowgroup">
             {ctx.overview.consumers.map((consumer) => (
-              <tr role="row" key={consumer.consumer}>
-                <td role="cell" className={collection.cardTitle}>
-                  {ctx.label(`service_${consumer.consumer}`, consumer.consumer)}
+              <tr role="row" className={records.row} key={consumer.consumer}>
+                <td role="cell">
+                  <span className={records.title}>{ctx.label(`service_${consumer.consumer}`, consumer.consumer)}</span>
                   <span className={styles.key}>{consumer.consumer}</span>
                 </td>
-                <td role="cell" data-label={ctx.t("appliedVersion")}>{consumer.appliedVersionNo === null ? ctx.t("none") : configNumber(ctx.lang, consumer.appliedVersionNo)}</td>
-                <td role="cell" data-label={ctx.t("currentVersion")}>{currentNo ? configNumber(ctx.lang, currentNo) : ctx.t("none")}</td>
-                <td role="cell" data-label={ctx.t("reportedAt")}>{configDate(ctx.lang, consumer.reportedAt, true)}</td>
-                <td role="cell" data-label={ctx.t("state")}>
+                <td role="cell"><PhoneLabel>{ctx.t("appliedVersion")}</PhoneLabel>{consumer.appliedVersionNo === null ? ctx.t("none") : configNumber(ctx.lang, consumer.appliedVersionNo)}</td>
+                <td role="cell"><PhoneLabel>{ctx.t("currentVersion")}</PhoneLabel>{currentNo ? configNumber(ctx.lang, currentNo) : ctx.t("none")}</td>
+                <td role="cell"><PhoneLabel>{ctx.t("reportedAt")}</PhoneLabel>{configDate(ctx.lang, consumer.reportedAt, true)}</td>
+                <td role="cell"><PhoneLabel>{ctx.t("state")}</PhoneLabel>
                   {currentNo === 0 ? (
-                    <Tag>{ctx.t("syncNothing")}</Tag>
+                    <Status tone="unsure">{ctx.t("syncNothing")}</Status>
                   ) : consumer.appliedVersionNo === null ? (
-                    <Tag tone={collection.tagBad}>{ctx.t("syncNever")}</Tag>
+                    <Status tone="bad">{ctx.t("syncNever")}</Status>
                   ) : consumer.appliedVersionNo >= currentNo ? (
-                    <Tag tone={collection.tagOk}>{ctx.t("syncOk")}</Tag>
+                    <Status tone="good">{ctx.t("syncOk")}</Status>
                   ) : (
-                    <Tag tone={collection.tagWarn}>{ctx.t("syncBehind")}</Tag>
+                    <Status tone="wait">{ctx.t("syncBehind")}</Status>
                   )}
                 </td>
               </tr>
@@ -753,18 +734,18 @@ function SyncTab(props: { ctx: Ctx }) {
           </tbody>
         </table>
       </div>
-    </Panel>
+    </div>
   );
 }
 
 function LoadError(props: { ctx: { lang: ConfigLang; t: (key: ConfigTextKey) => string }; code: string | null; onRetry: () => void }) {
   return (
-    <Panel>
+    <div>
       <StatusBanner tone="error">{configErrorText(props.ctx.lang, props.code)}</StatusBanner>
       <div className={collection.actions}>
         <Button variant="secondary" onClick={props.onRetry}>{props.ctx.t("retry")}</Button>
       </div>
-    </Panel>
+    </div>
   );
 }
 
@@ -798,7 +779,7 @@ export function ConfigScreen(props: { lang: ConfigLang }) {
     };
   }, [data, lang]);
 
-  if (loading && !data) return <Panel><p className={collection.muted}>{t("loading")}</p></Panel>;
+  if (loading && !data) return <p className={collection.muted}>{t("loading")}</p>;
   if (!ctx || !data) return <LoadError ctx={{ lang, t }} code={error?.code ?? null} onRetry={reload} />;
 
   const panel = tabIds(TAB_BASE, tab);
@@ -817,24 +798,11 @@ export function ConfigScreen(props: { lang: ConfigLang }) {
 
   return (
     <div className={styles.page} lang={lang} dir={lang === "fa" ? "rtl" : "ltr"}>
-      <dl className={styles.summary}>
-        <div>
-          <dt>{t("currentVersion")}</dt>
-          <dd className={styles.versionNo}>{data.current.versionNo ? configNumber(lang, data.current.versionNo) : t("none")}</dd>
-        </div>
-        {data.current.versionNo ? (
-          <>
-            <div>
-              <dt>{t("publishedAt")}</dt>
-              <dd>{configDate(lang, data.current.publishedAt)}</dd>
-            </div>
-            <div>
-              <dt>{t("publishedBy")}</dt>
-              <dd>{ctx.name(data.current.publishedBy)}</dd>
-            </div>
-          </>
-        ) : null}
-      </dl>
+      <Facts summary>
+        <Fact label={t("currentVersion")}>{data.current.versionNo ? configNumber(lang, data.current.versionNo) : t("none")}</Fact>
+        {data.current.versionNo ? <Fact label={t("publishedAt")}>{configDate(lang, data.current.publishedAt)}</Fact> : null}
+        {data.current.versionNo ? <Fact label={t("publishedBy")}>{ctx.name(data.current.publishedBy)}</Fact> : null}
+      </Facts>
       {data.current.versionNo === 0 ? <StatusBanner tone="warning">{t("nothingPublished")}</StatusBanner> : null}
       {notice ? <StatusBanner tone={notice.tone}>{notice.text}</StatusBanner> : null}
       <Tabs

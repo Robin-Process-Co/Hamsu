@@ -1,5 +1,6 @@
 import Head from "next/head";
 import type { ReactNode } from "react";
+import { Status } from "./ui/Status";
 import styles from "./AuthLayout.module.css";
 
 export type AuthSetupStep = "password" | "totp" | null;
@@ -34,15 +35,13 @@ export function AuthLayout(props: {
         <div
           className={[styles.panel, props.wide ? styles.panelWide : ""].filter(Boolean).join(" ")}
         >
-          <div className={styles.logoWrap}>
-            <img
-              className={styles.logo}
-              src="/brand/Hamsu-H-Logo-FA-480.png"
-              alt="همسو"
-              width={220}
-              height={76}
-            />
-          </div>
+          <img
+            className={styles.logo}
+            src="/brand/Hamsu-H-Logo-FA-480.png"
+            alt="همسو"
+            width={220}
+            height={76}
+          />
 
           {setupStep ? (
             <ol className={styles.progress} aria-label="مراحل راه‌اندازی الزامی">
@@ -54,17 +53,16 @@ export function AuthLayout(props: {
                     key={step.id}
                     className={styles.progressItem}
                     aria-current={current ? "step" : undefined}
-                    data-done={done ? "true" : undefined}
                   >
-                    <span className={styles.progressMark} aria-hidden="true" />
-                    <span>{step.label}</span>
+                    {done ? <Status tone="good">{step.label}</Status> : step.label}
+                    {done ? <span className="visually-hidden">، انجام شد</span> : null}
                   </li>
                 );
               })}
             </ol>
           ) : null}
 
-          <div>
+          <div className={styles.heading}>
             <h1 className={styles.title}>{props.title}</h1>
             {props.support ? <p className={styles.support}>{props.support}</p> : null}
           </div>

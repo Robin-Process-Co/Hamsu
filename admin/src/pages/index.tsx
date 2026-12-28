@@ -5,7 +5,7 @@ import { OperationalLanding } from "../components/dashboard/OperationalLanding";
 /**
  * Authenticated Admin landing (catalog 3.1.1).
  * Middleware withholds this document until the Admin session is active.
- * KPI and BI widgets are not part of this page.
+ * It shows waiting work the account may already read elsewhere. KPI and BI widgets are not part of it.
  */
 export default function AdminHome() {
   return (

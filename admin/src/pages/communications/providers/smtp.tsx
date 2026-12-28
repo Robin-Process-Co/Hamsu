@@ -4,13 +4,14 @@ import { useRouter } from "next/router";
 import { AdminShell } from "../../../components/AdminShell";
 import { Button } from "../../../components/ui/Button";
 import { FieldGrid, SecretInput, TextInput } from "../../../components/ui/Field";
-import { Panel, panelStyles } from "../../../components/ui/Panel";
+import { RecordSection, Settings } from "../../../components/ui/Record";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { PANEL_OUTCOME_UNKNOWN, panelWriteError } from "../../../lib/panel-write";
 import styles from "./smtp.module.css";
 
 const TEST_OUTCOME_UNKNOWN = "پاسخ قطعی نرسید و ممکن است پیام آزمایشی ارسال شده باشد. پیش از تکرار، صندوق گیرنده را بررسی کنید.";
 const SMTP_TEST_TIMEOUT_MS = 45_000;
+const STORAGE_NOT_READY = "محل امن نگهداری گذرواژه آماده نیست. تا آماده‌شدن آن، گذرواژهٔ تازه ذخیره نمی‌شود و ایمیل آزمایشی فرستاده نمی‌شود.";
 
 type SmtpSettings = {
   host: string;
@@ -19,7 +20,6 @@ type SmtpSettings = {
   from: string;
   passwordConfigured: boolean;
   secureStorageReady?: boolean;
-  secureStorageMessage?: string;
 };
 
 /**
@@ -36,9 +36,6 @@ export default function SmtpSettingsPage() {
   const [password, setPassword] = useState("");
   const [passwordConfigured, setPasswordConfigured] = useState(false);
   const [secureStorageReady, setSecureStorageReady] = useState(false);
-  const [secureStorageMessage, setSecureStorageMessage] = useState<string | null>(
-    null,
-  );
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -67,13 +64,13 @@ export default function SmtpSettingsPage() {
       const perms = Array.isArray(me.permissions) ? (me.permissions as string[]) : [];
       setPermissions(perms);
       if (!perms.includes("smtp:manage")) {
-        setError("مجوز smtp:manage برای این حساب موجود نیست.");
+        setError("حساب شما مجوز «مدیریت تنظیمات ایمیل» را ندارد.");
         setLoading(false);
         return;
       }
       const smtpRes = await fetch("/api/communications/smtp");
       if (!smtpRes.ok) {
-        setError("بارگذاری تنظیمات SMTP ممکن نشد.");
+        setError("خواندن تنظیمات ایمیل ممکن نشد.");
         setLoading(false);
         return;
       }
@@ -84,11 +81,6 @@ export default function SmtpSettingsPage() {
       setFrom(smtp.from || "");
       setPasswordConfigured(Boolean(smtp.passwordConfigured));
       setSecureStorageReady(Boolean(smtp.secureStorageReady));
-      setSecureStorageMessage(
-        typeof smtp.secureStorageMessage === "string"
-          ? smtp.secureStorageMessage
-          : null,
-      );
       setLoading(false);
     })();
   }, [router]);
@@ -98,7 +90,7 @@ export default function SmtpSettingsPage() {
     setError(null);
     setSuccess(null);
     if (password.trim() && !secureStorageReady) {
-      setError(secureStorageMessage || "Secure SMTP storage is not ready.");
+      setError(STORAGE_NOT_READY);
       return;
     }
     setSaving(true);
@@ -128,13 +120,8 @@ export default function SmtpSettingsPage() {
       setFrom(smtp.from || "");
       setPasswordConfigured(Boolean(smtp.passwordConfigured));
       setSecureStorageReady(Boolean(smtp.secureStorageReady));
-      setSecureStorageMessage(
-        typeof smtp.secureStorageMessage === "string"
-          ? smtp.secureStorageMessage
-          : null,
-      );
       setPassword("");
-      setSuccess("تنظیمات SMTP ذخیره شد. رمز عبور هرگز نمایش داده نمی‌شود.");
+      setSuccess("تنظیمات ایمیل ذخیره شد.");
     } catch {
       setError(PANEL_OUTCOME_UNKNOWN);
     } finally {
@@ -149,23 +136,18 @@ export default function SmtpSettingsPage() {
       </Head>
       <AdminShell
         title="تنظیمات ایمیل"
-        support="اتصال سرویس ارسال ایمیل. گذرواژه پس از ذخیره نمایش داده نمی‌شود."
+        support="سروری که ایمیل‌های همسو از آن فرستاده می‌شود."
       >
         {loading ? (
-          <p>در حال بارگذاری…</p>
+          <p role="status">در حال بارگذاری…</p>
         ) : (
-          <Panel title="اتصال سرور ایمیل">
+          <Settings>
+          <RecordSection title="اتصال سرور ایمیل">
             {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
             {success ? <StatusBanner tone="success">{success}</StatusBanner> : null}
             {!secureStorageReady ? (
-              <StatusBanner tone="error">
-                {secureStorageMessage || "Secure SMTP storage is not ready."}
-              </StatusBanner>
+              <StatusBanner tone="error">{STORAGE_NOT_READY}</StatusBanner>
             ) : null}
-            <p className={panelStyles.muted}>
-              گذرواژه:{" "}
-              {passwordConfigured ? "ذخیره شده" : "ذخیره نشده"}
-            </p>
             <form className={styles.form} onSubmit={(e) => void onSubmit(e)}>
               <FieldGrid>
                 <TextInput
@@ -214,9 +196,9 @@ export default function SmtpSettingsPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   hint={
-                    secureStorageReady
-                      ? "برای حفظ گذرواژهٔ فعلی خالی بگذارید. مقدار ذخیره‌شده نمایش داده نمی‌شود."
-                      : "Secure SMTP storage is not ready. Credential submission is disabled."
+                    passwordConfigured
+                      ? "گذرواژه ذخیره شده است. برای حفظ آن خالی بگذارید."
+                      : "هنوز گذرواژه‌ای ذخیره نشده است."
                   }
                   autoComplete="new-password"
                   disabled={!secureStorageReady}
@@ -233,13 +215,9 @@ export default function SmtpSettingsPage() {
                 </Button>
               </div>
             </form>
-          </Panel>
-        )}
-        {!loading && permissions.includes("smtp:manage") ? (
-          <Panel title="ارسال ایمیل آزمایشی">
-            <p className={panelStyles.muted}>
-              پذیرفته شدن پیام توسط سرور ایمیل به‌معنای رسیدن آن به صندوق ورودی نیست.
-            </p>
+          </RecordSection>
+        {permissions.includes("smtp:manage") ? (
+          <RecordSection title="ارسال ایمیل آزمایشی" note="پذیرفته شدن پیام توسط سرور ایمیل به‌معنای رسیدن آن به صندوق ورودی نیست.">
             {testFeedback ? (
               <StatusBanner tone={testFeedbackTone}>
                 {testFeedback}
@@ -340,8 +318,10 @@ export default function SmtpSettingsPage() {
                 {testing ? "در حال ارسال…" : "ارسال ایمیل آزمایشی"}
               </Button>
             </form>
-          </Panel>
+          </RecordSection>
         ) : null}
+          </Settings>
+        )}
       </AdminShell>
     </>
   );

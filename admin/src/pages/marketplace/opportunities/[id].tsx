@@ -10,9 +10,13 @@ import {
 import styles from "../../../components/marketplace/marketplace.module.css";
 import { Button } from "../../../components/ui/Button";
 import { TextArea } from "../../../components/ui/Field";
-import { Panel } from "../../../components/ui/Panel";
+import { Fact, Facts, RecordSection, Split } from "../../../components/ui/Record";
+import records from "../../../components/ui/Records.module.css";
+import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
-import { MARKET_REASON_LABELS, MODE_LABELS, OPPORTUNITY_STATE_LABELS, labelOf, marketTs, marketNumber } from "../../../lib/market-admin-labels";
+import {
+  CANCELLATION_CAUSE_LABELS, MARKET_REASON_LABELS, MODE_LABELS, OPPORTUNITY_STATE_LABELS, OPPORTUNITY_STATE_TONES, QUOTA_RESTORATION_LABELS, labelOf, marketNumber, marketTs,
+} from "../../../lib/market-admin-labels";
 import { useCommandHold, useKeepsTypedText } from "../../../lib/admin-command";
 import { marketFetch, useMarketCapabilities, useMarketLoad, type MarketCapabilities } from "../../../lib/use-market-admin";
 
@@ -50,19 +54,24 @@ type Detail = DeliveryTerms & {
   boundConfigVersionId: string | null;
   history: { from: string | null; to: string; actorType: string; at: string; reason: string | null }[];
   approvals: { approver: string; decision: string; reason: string | null; decidedAt: string }[];
-  cancellation: { by: string | null; reason: string | null; at: string } | null;
+  cancellation: {
+    by: string | null;
+    reason: string | null;
+    at: string;
+    // Absent until the service records them; `platformFailureRecorded` is null for older records.
+    cause?: string;
+    quotaRestoration?: string;
+    platformFailureRecorded?: boolean | null;
+  } | null;
+  needsAction?: string | null;
 };
 
 const CANCELLABLE = ["Pending approval", "Published", "Active"];
 
-function Term(props: { label: string; value: string | number | null | undefined; ltr?: boolean }) {
+/** A fact that is left out when the record has no value for it. */
+function Term(props: { label: string; value: string | number | null | undefined; code?: "short" | "long" }) {
   if (props.value === null || props.value === undefined || props.value === "") return null;
-  return (
-    <div>
-      <dt>{props.label}</dt>
-      <dd className={props.ltr ? styles.mono : undefined}>{props.value}</dd>
-    </div>
-  );
+  return <Fact label={props.label} code={props.code}>{props.value}</Fact>;
 }
 
 function Actions(props: { item: Detail; capabilities: MarketCapabilities | null; onDone: () => void }) {
@@ -86,7 +95,7 @@ function Actions(props: { item: Detail; capabilities: MarketCapabilities | null;
       <>
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {done ? <StatusBanner tone="success">{done}</StatusBanner> : null}
-        <p className={styles.muted}>در وضعیت فعلی و با مجوزهای شما، عملیاتی روی این فرصت در دسترس نیست.</p>
+        <p className={styles.muted}>در این وضعیت و با مجوزهای شما، اقدامی در دسترس نیست.</p>
       </>
     );
   }
@@ -149,121 +158,154 @@ function Actions(props: { item: Detail; capabilities: MarketCapabilities | null;
   );
 }
 
-function DetailView(props: { id: string; capabilities: MarketCapabilities | null }) {
+function DetailView(props: { id: string; capabilities: MarketCapabilities | null; onTitle: (title: string | null) => void }) {
   const { data, loading, error, reload } = useMarketLoad<Detail>(`/opportunities/${props.id}`);
   // Records are not shown without a session; typed reasons stay.
   const signedOut = useCommandHold().phase === "signed_out";
+  // The page is named after its record, and by no record without a session.
+  const { onTitle } = props;
+  const title = signedOut || !data ? null : data.title || "فرصت بدون عنوان";
+  useEffect(() => onTitle(title), [onTitle, title]);
   if (error) return <StatusBanner tone="error">{error}</StatusBanner>;
   if (loading && !data) return <p className={styles.muted} role="status">در حال بارگذاری…</p>;
   if (!data) return null;
   const unit = data.quantityUnit ? ` ${data.quantityUnit}` : "";
+  const number = (value: string | number | null, suffix = "") => (value ? `${marketNumber(value)}${suffix}` : null);
+  const price = data.priceUnit ? ` ${data.priceUnit}` : "";
+  const { cancellation } = data;
   return (
-    <div className={styles.stack}>
+    <div className={styles.sections}>
       {signedOut ? null : (
-      <>
-      <Panel title={data.title || "بدون عنوان"}>
-        <dl className={styles.terms}>
-          <Term label="وضعیت" value={labelOf(OPPORTUNITY_STATE_LABELS, data.state)} />
-          <Term label="نوع رقابت" value={labelOf(MODE_LABELS, data.mode)} />
-          <Term label="تقسیم‌پذیری" value={data.divisible ? "تقسیم‌پذیر" : "تقسیم‌ناپذیر"} />
-          <Term label="ارز معامله" value={data.transactionCurrency} />
-          <Term label="قیمت پایه" value={data.basePrice ? marketNumber(data.basePrice) : null} />
-          <Term label="گام قیمت" value={data.priceStep ? marketNumber(data.priceStep) : null} />
-          <Term label="حداکثر گام قیمت" value={data.maxPriceStep ? marketNumber(data.maxPriceStep) : null} />
-          <Term label="سقف مقدار" value={data.quantityCap ? `${marketNumber(data.quantityCap)}${unit}` : null} />
-          <Term label="حداقل مقدار" value={data.minimumQuantity ? `${marketNumber(data.minimumQuantity)}${unit}` : null} />
-          <Term label="گام مقدار" value={data.quantityStep ? marketNumber(data.quantityStep) : null} />
-          <Term label="وزن قیمت" value={data.priceWeight ? marketNumber(data.priceWeight) : null} />
-          <Term label="وزن مقدار" value={data.quantityWeight ? marketNumber(data.quantityWeight) : null} />
-          <Term label="حداقل تخصیص هر برنده" value={data.minAllocationQuantity ? marketNumber(data.minAllocationQuantity) : null} />
-          <Term label="حداقل مجموع تخصیص" value={data.minTotalAllocation ? marketNumber(data.minTotalAllocation) : null} />
-          <Term label="حداکثر تعداد برنده" value={data.maxWinnerCount ? marketNumber(data.maxWinnerCount) : null} />
-          <Term label="تکمیل کامل الزامی" value={data.fullCompletionRequired ? "بله" : null} />
-          <Term label="شروع" value={marketTs(data.startTime)} />
-          <Term label="پایان" value={marketTs(data.endTime)} />
-          <Term label="مهلت انصراف" value={data.withdrawalDeadline ? marketTs(data.withdrawalDeadline) : null} />
-          <Term label="انتشار" value={data.publishedAt ? marketTs(data.publishedAt) : null} />
-          <Term label="قفل پارامترها" value={data.parametersLockedAt ? marketTs(data.parametersLockedAt) : null} />
-          <Term label="نسخه‌ی قواعد" value={data.ruleVersion} ltr />
-          <Term label="نسخه‌ی پیکربندی" value={data.boundConfigVersionId} ltr />
-          <Term label="شناسه‌ی برگزارکننده" value={data.organizerPartyId} ltr />
-          <Term label="فرصت مادر (باقی‌مانده)" value={data.parentOpportunityId} ltr />
-        </dl>
-      </Panel>
-      <Panel title="محصول، مشخصات و شرایط تحویل">
-        <SpecificationReview specification={data.specification} terms={data} />
-      </Panel>
-      </>
+        <>
+          {data.needsAction === "unactivated_past_end" ? (
+            <StatusBanner tone="warning">زمان پایان این فرصت گذشته و رقابت آن هیچ‌گاه آغاز نشده است. تنها اقدام ممکن، لغو مدیریتی است.</StatusBanner>
+          ) : null}
+          <Facts summary>
+            <Fact label="وضعیت"><Status tone={OPPORTUNITY_STATE_TONES[data.state] ?? "wait"}>{labelOf(OPPORTUNITY_STATE_LABELS, data.state)}</Status></Fact>
+            <Term label="نوع رقابت" value={labelOf(MODE_LABELS, data.mode)} />
+            <Term label="قیمت پایه" value={number(data.basePrice, price)} />
+            <Term label="سقف مقدار" value={number(data.quantityCap, unit)} />
+            <Term label="شروع" value={marketTs(data.startTime)} />
+            <Term label="پایان" value={marketTs(data.endTime)} />
+          </Facts>
+          {cancellation ? (
+            <RecordSection title="لغو این فرصت">
+              <Facts>
+                <Term label="زمان" value={marketTs(cancellation.at)} />
+                <Term label="علت" value={cancellation.cause ? labelOf(CANCELLATION_CAUSE_LABELS, cancellation.cause) : null} />
+                <Term label="سهمیهٔ برگزارکننده" value={cancellation.quotaRestoration ? labelOf(QUOTA_RESTORATION_LABELS, cancellation.quotaRestoration) : null} />
+                <Term
+                  label="ناتوانی سامانه در آغاز رقابت"
+                  value={cancellation.platformFailureRecorded === undefined ? null : cancellation.platformFailureRecorded === null ? "ثبت نشده" : cancellation.platformFailureRecorded ? "ثبت شده است" : "نبوده است"}
+                />
+                <Term label="دلیل" value={cancellation.reason} />
+                <Term label="ثبت‌کننده" value={cancellation.by} code="long" />
+              </Facts>
+            </RecordSection>
+          ) : null}
+        </>
       )}
-      <Panel title="اسناد پیوست">
-        <MarketGate command="document.review" capabilities={props.capabilities} error={null}>
-          <DocumentReview opportunityId={data.opportunityId} pending={data.state === "Pending approval"} />
-        </MarketGate>
-      </Panel>
-      <Panel title="عملیات">
-        <Actions item={data} capabilities={props.capabilities} onDone={reload} />
-      </Panel>
-      {data.cancellation && !signedOut ? (
-        <Panel title="لغو">
-          <dl className={styles.terms}>
-            <Term label="زمان" value={marketTs(data.cancellation.at)} />
-            <Term label="دلیل" value={data.cancellation.reason} />
-            <Term label="ثبت‌کننده" value={data.cancellation.by} ltr />
-          </dl>
-        </Panel>
-      ) : null}
+      <Split formTitle="تصمیم دربارهٔ این فرصت" form={<Actions item={data} capabilities={props.capabilities} onDone={reload} />}>
+        <div className={styles.sections}>
+          {signedOut ? null : (
+            <>
+              <RecordSection title="کالا و تحویل">
+                <SpecificationReview specification={data.specification} terms={data} />
+              </RecordSection>
+              <RecordSection title="شرایط رقابت">
+                <Facts>
+                  <Term label="تقسیم‌پذیری" value={data.divisible ? "تقسیم‌پذیر" : "تقسیم‌ناپذیر"} />
+                  <Term label="ارز معامله" value={data.transactionCurrency} code="short" />
+                  <Term label="گام قیمت" value={number(data.priceStep)} />
+                  <Term label="حداکثر گام قیمت" value={number(data.maxPriceStep)} />
+                  <Term label="حداقل مقدار" value={number(data.minimumQuantity, unit)} />
+                  <Term label="گام مقدار" value={number(data.quantityStep, unit)} />
+                  <Term label="وزن قیمت" value={number(data.priceWeight)} />
+                  <Term label="وزن مقدار" value={number(data.quantityWeight)} />
+                  <Term label="حداقل تخصیص هر برنده" value={number(data.minAllocationQuantity, unit)} />
+                  <Term label="حداقل مجموع تخصیص" value={number(data.minTotalAllocation, unit)} />
+                  <Term label="حداکثر تعداد برنده" value={number(data.maxWinnerCount)} />
+                  <Term label="تکمیل کامل الزامی" value={data.fullCompletionRequired ? "بله" : null} />
+                  <Term label="مهلت انصراف" value={data.withdrawalDeadline ? marketTs(data.withdrawalDeadline) : null} />
+                </Facts>
+              </RecordSection>
+            </>
+          )}
+          <RecordSection title="اسناد پیوست">
+            <MarketGate command="document.review" capabilities={props.capabilities} error={null}>
+              <DocumentReview opportunityId={data.opportunityId} pending={data.state === "Pending approval"} />
+            </MarketGate>
+          </RecordSection>
+        </div>
+      </Split>
       {data.approvals.length > 0 && !signedOut ? (
-        <Panel title="تصمیم‌های بررسی">
-          <div className={styles.tableWrap} role="region" aria-label="سوابق تأیید" tabIndex={0}>
-            <table className={`${styles.table} ${styles.cards}`} role="table">
+        <RecordSection title="تصمیم‌های ثبت‌شده">
+          <div className={records.wrap} role="region" aria-label="تصمیم‌های ثبت‌شده" tabIndex={0}>
+            <table className={records.table} role="table">
               <thead role="rowgroup">
                 <tr role="row">
-                  <th role="columnheader" scope="col">زمان</th>
                   <th role="columnheader" scope="col">تصمیم</th>
+                  <th role="columnheader" scope="col">زمان</th>
                   <th role="columnheader" scope="col">دلیل</th>
-                  <th role="columnheader" scope="col">بررسی‌کننده</th>
                 </tr>
               </thead>
               <tbody role="rowgroup">
                 {data.approvals.map((a, index) => (
-                  <tr role="row" key={`${a.decidedAt}-${index}`}>
-                    <td role="cell" data-label="زمان">{marketTs(a.decidedAt)}</td>
-                    <td role="cell" data-label="تصمیم">{a.decision === "approved" ? "تأیید" : a.decision === "rejected" ? "رد" : a.decision}</td>
-                    <td role="cell" data-label="دلیل" className={styles.wrap}>{a.reason ?? "—"}</td>
-                    <td role="cell" data-label="بررسی‌کننده" className={styles.mono}>{a.approver}</td>
+                  <tr role="row" className={records.row} key={`${a.decidedAt}-${index}`}>
+                    <td role="cell">
+                      {a.decision === "approved" || a.decision === "rejected" ? (
+                        <Status tone={a.decision === "approved" ? "good" : "bad"}>{a.decision === "approved" ? "تأیید" : "رد"}</Status>
+                      ) : a.decision}
+                      <span className={records.sub}>بررسی‌کننده <bdi dir="ltr">{a.approver}</bdi></span>
+                    </td>
+                    <td role="cell"><span className={records.phoneLabel}>زمان: </span>{marketTs(a.decidedAt)}</td>
+                    <td role="cell"><span className={records.phoneLabel}>دلیل: </span>{a.reason ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </Panel>
+        </RecordSection>
       ) : null}
       {data.history.length > 0 && !signedOut ? (
-        <Panel title="تاریخچه‌ی وضعیت">
-          <div className={styles.tableWrap} role="region" aria-label="تاریخچه‌ی وضعیت" tabIndex={0}>
-            <table className={`${styles.table} ${styles.cards}`} role="table">
+        <RecordSection title="تاریخچهٔ وضعیت">
+          <div className={records.wrap} role="region" aria-label="تاریخچهٔ وضعیت" tabIndex={0}>
+            <table className={records.table} role="table">
               <thead role="rowgroup">
                 <tr role="row">
+                  <th role="columnheader" scope="col">وضعیت</th>
                   <th role="columnheader" scope="col">زمان</th>
-                  <th role="columnheader" scope="col">از</th>
-                  <th role="columnheader" scope="col">به</th>
                   <th role="columnheader" scope="col">دلیل</th>
                 </tr>
               </thead>
               <tbody role="rowgroup">
                 {data.history.map((h, index) => (
-                  <tr role="row" key={`${h.at}-${index}`}>
-                    <td role="cell" data-label="زمان">{marketTs(h.at)}</td>
-                    <td role="cell" data-label="از">{labelOf(OPPORTUNITY_STATE_LABELS, h.from)}</td>
-                    <td role="cell" data-label="به">{labelOf(OPPORTUNITY_STATE_LABELS, h.to)}</td>
-                    <td role="cell" data-label="دلیل" className={styles.wrap}>{labelOf(MARKET_REASON_LABELS, h.reason)}</td>
+                  <tr role="row" className={records.row} key={`${h.at}-${index}`}>
+                    <td role="cell">
+                      <span className={records.title}>{labelOf(OPPORTUNITY_STATE_LABELS, h.to)}</span>
+                      {h.from && h.from !== h.to ? <span className={records.sub}>پیش از آن: {labelOf(OPPORTUNITY_STATE_LABELS, h.from)}</span> : null}
+                    </td>
+                    <td role="cell"><span className={records.phoneLabel}>زمان: </span>{marketTs(h.at)}</td>
+                    <td role="cell"><span className={records.phoneLabel}>دلیل: </span>{labelOf(MARKET_REASON_LABELS, h.reason)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </Panel>
+        </RecordSection>
       ) : null}
+      {signedOut ? null : (
+        <RecordSection title="شناسه‌ها و نسخه‌ها">
+          <Facts>
+            <Term label="انتشار" value={data.publishedAt ? marketTs(data.publishedAt) : null} />
+            <Term label="قفل پارامترها" value={data.parametersLockedAt ? marketTs(data.parametersLockedAt) : null} />
+            <Term label="نسخهٔ قواعد" value={data.ruleVersion} code="long" />
+            <Term label="نسخهٔ پیکربندی" value={data.boundConfigVersionId} code="long" />
+            <Term label="شناسهٔ برگزارکننده" value={data.organizerPartyId} code="long" />
+            <Term label="فرصت مادر (این فرصت باقی‌ماندهٔ آن است)" value={data.parentOpportunityId} code="long" />
+          </Facts>
+        </RecordSection>
+      )}
     </div>
   );
 }
@@ -272,15 +314,16 @@ export default function MarketOpportunityDetailPage() {
   const router = useRouter();
   const id = typeof router.query.id === "string" ? router.query.id : null;
   const { capabilities, error } = useMarketCapabilities();
+  const [title, setTitle] = useState<string | null>(null);
   return (
     <>
       <Head>
         <title>جزئیات فرصت · همسو ادمین</title>
       </Head>
-      <AdminShell title="جزئیات فرصت" support="پارامترها، سوابق بررسی و تاریخچه‌ی وضعیت.">
+      <AdminShell title={title ?? "جزئیات فرصت"}>
         <MarketSectionLinks current="opportunities" />
         <MarketGate command="opportunity.review" capabilities={capabilities} error={error}>
-          {id ? <DetailView id={id} capabilities={capabilities} /> : null}
+          {id ? <DetailView id={id} capabilities={capabilities} onTitle={setTitle} /> : null}
         </MarketGate>
       </AdminShell>
     </>

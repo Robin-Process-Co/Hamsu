@@ -85,6 +85,7 @@ const ERROR_LABELS: Record<string, string> = {
   VERSION_CONFLICT: "این مورد هم‌زمان توسط کاربر دیگری تغییر کرده است. صفحه را دوباره بارگذاری کنید.",
   ROW_VERSION_REQUIRED: "نسخه‌ی رکورد ارسال نشده است. صفحه را دوباره بارگذاری کنید.",
   ALREADY_EXISTS: "موردی با همین کد از قبل وجود دارد.",
+  PRODUCT_ALREADY_EXISTS: "محصولی با همین نام (فارسی یا انگلیسی)، گرید و مرجع استاندارد در این دسته ثبت شده است. محصول غیرفعال هم به حساب می‌آید؛ آن را در فهرست همین دسته پیدا کنید.",
   NO_DRAFT_TEMPLATE: "پیش‌نویسی برای انتشار وجود ندارد.",
   DOCUMENTS_NOT_REVIEWED: "تا وقتی همه‌ی اسناد پیوست بازبینی و تأیید نشده‌اند، انتشار قابل تأیید نیست.",
   DOCUMENT_QUARANTINED: "این فایل هنوز از پویش ضدویروس عبور نکرده و در قرنطینه است.",
@@ -125,6 +126,9 @@ export function marketTs(iso: string | null | undefined): string {
 }
 
 /** Reason codes the competition service records for releases, holds and no-winner outcomes. */
+export const OPPORTUNITY_STATE_TONES: Record<string, "good" | "bad" | "wait" | "unsure"> = {
+  Published: "good", Active: "good", "Closed, allocated": "good", "Closed, no winner": "bad", Cancelled: "bad",
+};
 export const MARKET_REASON_LABELS: Record<string, string> = {
   declined_by_participant: "انصراف شرکت‌کننده",
   response_deadline_expired: "پایان مهلت پاسخ",
@@ -144,6 +148,30 @@ export const MARKET_REASON_LABELS: Record<string, string> = {
   deadline_configuration_unavailable: "پیکربندی مهلت‌ها در دسترس نیست",
   fee_conditions_not_bound: "شرایط کارمزد هنگام انتشار ثبت نشده است",
   "activation_refused:fee_conditions_not_bound": "رقابت آغاز نشد، چون شرایط کارمزد هنگام انتشار ثبت نشده است",
+  "activation_refused:end_time_passed": "رقابت آغاز نشد، چون زمان پایان آن گذشته بود",
+  "remainder_not_published:inherited_minimum_exceeds_remaining_quantity": "باقی‌مانده منتشر نشد، چون از حداقل مقدار فرصت کمتر است",
+  "remainder_not_published:remaining_quantity_off_grid": "باقی‌مانده منتشر نشد، چون با گام مقدار هم‌خوان نیست",
+  "remainder_not_published:parent_conditions_not_bound": "باقی‌مانده منتشر نشد، چون شرایط فرصت مادر هنگام انتشار ثبت نشده است",
+  "remainder_not_published:would_end_after_delivery_start": "باقی‌مانده منتشر نشد، چون پایان رقابت آن پس از آغاز تحویل می‌شد",
+  "remainder_pending:configuration_unavailable": "انتشار باقی‌مانده منتظر پیکربندی است",
+};
+/** Decisions D-224 to D-227: who or what a cancellation is due to, as the service recorded it. */
+export const CANCELLATION_CAUSE_LABELS: Record<string, string> = {
+  organizer: "برگزارکننده",
+  platform_failure: "اختلال سامانه",
+  platform_maintenance: "نگهداری سامانه",
+  verification_error: "خطای احراز هویت",
+  identity_revocation: "لغو تأیید هویت",
+  passport_expiry: "پایان اعتبار گذرنامه",
+  other: "دلیل دیگر",
+  unrecorded: "ثبت نشده",
+};
+export const QUOTA_RESTORATION_LABELS: Record<string, string> = {
+  restored: "برگردانده شد",
+  not_eligible: "مشمول بازگشت نیست",
+  day_ended: "برگردانده نشد، چون روز سهمیه پایان یافته بود",
+  not_consumed: "سهمیه‌ای مصرف نشده بود",
+  unrecorded: "ثبت نشده",
 };
 
 const FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";

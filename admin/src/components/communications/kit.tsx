@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Button } from "../ui/Button";
+import { Status } from "../ui/Status";
 import { StatusBanner } from "../ui/StatusBanner";
 import { formatAdminDateTime } from "../../lib/admin-date";
 import styles from "./comms.module.css";
@@ -96,14 +97,14 @@ export function Gate({ allowed, permission, children }: { allowed: boolean; perm
   );
 }
 
-export type Tone = "good" | "warn" | "bad" | "plain";
-export const Tag = ({ tone = "plain", children }: { tone?: Tone; children: ReactNode }) => (
-  <span className={styles.tag} data-tone={tone}>{children}</span>
-);
+/** "warn" waits for a next step; "unsure" is a result nobody knows yet. */
+export type Tone = "good" | "warn" | "bad" | "unsure" | "plain";
+export const Tag = ({ tone = "plain", children }: { tone?: Tone; children: ReactNode }) =>
+  tone === "plain" ? <span className={styles.tag}>{children}</span> : <Status tone={tone === "warn" ? "wait" : tone}>{children}</Status>;
 
 export type Column<T> = { label: string; cell: (row: T) => ReactNode };
 
-/** A table that becomes labelled cards on a narrow screen. */
+/** A table whose rows become labelled blocks on a narrow screen. */
 export function DataTable<T>({ label, rows, columns, rowKey, empty }: {
   label: string; rows: T[]; columns: Column<T>[]; rowKey: (row: T) => string; empty: string;
 }) {

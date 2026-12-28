@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { SelectInput } from "../ui/Field";
 import styles from "./marketplace.module.css";
 
@@ -63,9 +62,4 @@ export function CodeChecks(props: {
       {props.hint ? <p className={`${styles.muted} ${styles.wide}`} style={{ flexBasis: "100%", margin: 0 }}>{props.hint}</p> : null}
     </fieldset>
   );
-}
-
-export function StatusTag(props: { tone?: "ok" | "warn" | "bad"; children: ReactNode }) {
-  const tone = props.tone === "ok" ? styles.tagOk : props.tone === "warn" ? styles.tagWarn : props.tone === "bad" ? styles.tagBad : "";
-  return <span className={`${styles.tag} ${tone}`}>{props.children}</span>;
 }
