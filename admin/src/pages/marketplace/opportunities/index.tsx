@@ -10,9 +10,9 @@ import styles from "../../../components/marketplace/marketplace.module.css";
 import { Button } from "../../../components/ui/Button";
 import { SelectInput } from "../../../components/ui/Field";
 import records from "../../../components/ui/Records.module.css";
-import { Status, type StatusTone } from "../../../components/ui/Status";
+import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
-import { MODE_LABELS, OPPORTUNITY_STATES, OPPORTUNITY_STATE_LABELS, labelOf, marketTs, shortId } from "../../../lib/market-admin-labels";
+import { MODE_LABELS, OPPORTUNITY_STATES, OPPORTUNITY_STATE_LABELS, OPPORTUNITY_STATE_TONES, labelOf, marketTs, shortId } from "../../../lib/market-admin-labels";
 import { useMarketCapabilities, useMarketLoad } from "../../../lib/use-market-admin";
 
 type Item = {
@@ -25,10 +25,6 @@ type Item = {
   endTime: string | null;
   organizerPartyId: string;
   isRemainder: boolean;
-};
-
-const STATE_TONES: Record<string, StatusTone> = {
-  Published: "good", Active: "good", "Closed, allocated": "good", "Closed, no winner": "bad", Cancelled: "bad",
 };
 
 type Page = { items: Item[]; nextCursor: string | null };
@@ -95,7 +91,7 @@ function OpportunityTable() {
                       {item.isRemainder ? "، باقی‌ماندهٔ یک فرصت دیگر" : null}
                     </span>
                   </td>
-                  <td role="cell"><Status tone={STATE_TONES[item.state] ?? "wait"}>{labelOf(OPPORTUNITY_STATE_LABELS, item.state)}</Status></td>
+                  <td role="cell"><Status tone={OPPORTUNITY_STATE_TONES[item.state] ?? "wait"}>{labelOf(OPPORTUNITY_STATE_LABELS, item.state)}</Status></td>
                   <td role="cell"><span className={records.phoneLabel}>شروع: </span>{marketTs(item.startTime)}</td>
                   <td role="cell"><span className={records.phoneLabel}>پایان: </span>{marketTs(item.endTime)}</td>
                   <td role="cell"><span className={records.phoneLabel}>برگزارکننده: </span><bdi dir="ltr" title={item.organizerPartyId}>{shortId(item.organizerPartyId)}</bdi></td>

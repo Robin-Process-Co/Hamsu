@@ -140,6 +140,66 @@ const OPPORTUNITIES = MARKET_STATES.map((state, i) => ({
   isRemainder: i === 3,
 }));
 
+/** One opportunity as the reviewer reads it: the first waits for a decision, the last was cancelled by the platform. */
+const CANCELLED_ID = "00000000-0000-4000-8000-000000000509";
+function opportunityDetail(id: string) {
+  const cancelled = id === CANCELLED_ID;
+  const item = cancelled ? { ...OPPORTUNITIES[2], opportunityId: id, title: "فرصت لغوشدهٔ نمونه", state: "Cancelled" } : OPPORTUNITIES.find((o) => o.opportunityId === id);
+  if (!item) return null;
+  const pending = item.state === "Pending approval";
+  const attribute = (key: string, labelFa: string, value: unknown, rest: object = {}) => ({
+    key, labelFa, labelEn: key, dataType: "decimal", unitLabel: null, required: true, options: null, visibility: "public", value, ...rest,
+  });
+  const step = (from: string | null, to: string, hours: number, reason: string | null = null) => ({ from, to, actorType: "operator", at: at(hours), reason });
+  return {
+    ...item,
+    divisible: true, priceUnit: "ریال بر کیلوگرم", quantityUnit: "تن", quantityCap: "500", minimumQuantity: "50", quantityStep: "10",
+    basePrice: "185000000", priceStep: "500000", maxPriceStep: null, priceWeight: "0.8", quantityWeight: "0.2", minAllocationQuantity: "50", minTotalAllocation: "100",
+    maxWinnerCount: 3, fullCompletionRequired: false, withdrawalDeadline: at(12), ruleVersion: "synthetic-rules-1", parametersLockedAt: pending ? null : at(-24),
+    publishedAt: pending ? null : at(-24), parentOpportunityId: null, boundConfigVersionId: "00000000-0000-4000-8000-000000000701",
+    specification: {
+      templateVersionNo: 1,
+      category: { labelFa: "روغن پایهٔ نمونه", labelEn: "Sample base oil", path: [] },
+      product: { nameFa: "روغن پایهٔ سبک", nameEn: "Light base oil", grade: "SYN-150", standardReference: "SYN-STD 100" },
+      packaging: { labelFa: "بشکه", labelEn: "Drum" },
+      deliveryBasis: { labelFa: "تحویل در محل فروشنده", labelEn: "Ex works", scope: "domestic" },
+      attributes: [
+        attribute("viscosity", "گرانروی", { min: "28", max: "32" }, { unitLabel: "cSt", dataType: "numeric_range" }),
+        attribute("sulphur", "گوگرد", "0.03", { unitLabel: "% wt" }),
+        attribute("producer_note", "یادداشت تولیدکننده", "نمونهٔ ساختگی", { dataType: "short_text", visibility: "organizer_and_admin" }),
+      ],
+      participantRequirements: [attribute("storage", "داشتن مخزن نگهداری", undefined, { dataType: "boolean" })],
+      documentRequirements: [],
+    },
+    standardReference: "SYN-STD 100", producer: "تولیدکنندهٔ ساختگی", deliveryScope: "domestic", deliveryCountry: "ایران", deliveryProvince: "استان نمونه", deliveryCity: "شهر نمونه",
+    deliveryLocation: "نشانی ساختگی، انبار شمارهٔ ۲", deliveryStart: "2027-01-20", deliveryEnd: "2027-02-10", partialDeliveryAllowed: true,
+    inspectionRequirements: "بازرسی در مبدأ", qualityCertificates: null, goodsPaymentTerms: "نقدی، پس از بازرسی",
+    history: [
+      step(null, "Draft", -72), step("Draft", "Pending approval", -48),
+      ...(pending ? [] : [step("Pending approval", "Published", -24)]),
+      ...(cancelled ? [step("Published", "Published", -2, "activation_refused:end_time_passed"), step("Published", "Cancelled", -1)] : []),
+    ],
+    approvals: pending ? [] : [{ approver: "approver.synthetic", decision: "approved", reason: null, decidedAt: at(-24) }],
+    cancellation: cancelled
+      ? { by: "reviewer.synthetic", reason: "رقابت در زمان خود آغاز نشد.", at: at(-1), cause: "platform_failure", quotaRestoration: "restored", platformFailureRecorded: true }
+      : null,
+  };
+}
+
+function opportunityDocuments(opportunityId: string) {
+  if (opportunityId !== OPPORTUNITIES[0].opportunityId) return [];
+  const file = (n: number, title: string | null, scanStatus: string, reviewStatus: string, rest: object = {}) => ({
+    documentId: `00000000-0000-4000-8000-00000000065${n}`, kind: "opportunity", requirementKey: null, title, contentType: "application/pdf", sizeBytes: 240_000 * n,
+    filename: `synthetic-${n}.pdf`, scanStatus, reviewStatus, reviewReason: null, inherited: false, uploadedAt: at(-50), ownerPartyId: "00000000-0000-4000-8000-000000000601", ...rest,
+  });
+  return [
+    file(1, "برگهٔ آنالیز نمونه", "clean", "pending", { requirementKey: "analysis" }),
+    file(2, "تصویر بسته‌بندی", "clean", "approved"),
+    file(3, null, "pending", "pending"),
+    file(4, "مدرک شرکت‌کنندهٔ نمونه", "clean", "pending", { kind: "offer" }),
+  ];
+}
+
 /** One open competition with every stored invoice status, including the historical partial one. */
 function competitionDetail(item: (typeof OPPORTUNITIES)[number]) {
   const id = (group: number, i: number) => `00000000-0000-4000-8000-00000000${group}${i + 1}`;
@@ -345,7 +405,8 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     }],
   ],
   // Marketplace pages: this reviewer may look, and may open the cancel and invalidation forms.
-  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true }, "competition.view": { keyApproved: true, granted: true }, "offer.invalidate": { keyApproved: true, granted: true }, "catalog.read": { keyApproved: true, granted: true }, "catalog.manage": { keyApproved: true, granted: true } } }]],
+  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true }, "opportunity.approve": { keyApproved: true, granted: true }, "opportunity.reject": { keyApproved: true, granted: true }, "document.review": { keyApproved: true, granted: true }, "competition.view": { keyApproved: true, granted: true }, "offer.invalidate": { keyApproved: true, granted: true }, "catalog.read": { keyApproved: true, granted: true }, "catalog.manage": { keyApproved: true, granted: true } } }]],
+  ["GET", /^marketplace\/documents$/, (_m, req) => [200, { items: opportunityDocuments(String(req.query.opportunityId ?? "")) }]],
   ["GET", /^marketplace\/catalog$/, () => [200, catalog()]],
   [
     "GET",
@@ -369,8 +430,8 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     "GET",
     /^marketplace\/opportunities\/([0-9a-f-]+)$/,
     (m) => {
-      const item = OPPORTUNITIES.find((o) => o.opportunityId === m[1]);
-      return item ? [200, { ...item, specification: null, partialDeliveryAllowed: null, history: [], approvals: [], cancellation: null }] : [404, { code: "NOT_FOUND" }];
+      const found = opportunityDetail(m[1]);
+      return found ? [200, found] : [404, { code: "NOT_FOUND" }];
     },
   ],
   [

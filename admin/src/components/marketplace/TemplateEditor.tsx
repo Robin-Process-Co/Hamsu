@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "../ui/Button";
 import { TextArea, TextInput } from "../ui/Field";
+import { Entries, Fact, Facts, Openable } from "../ui/Record";
+import records from "../ui/Records.module.css";
 import { StatusBanner } from "../ui/StatusBanner";
 import {
   APPLICABILITY_LABELS, DATA_TYPE_LABELS, PARTY_LABELS, VISIBILITY_LABELS, labelOf, marketNumber,
@@ -8,8 +10,7 @@ import {
 import type { Catalog, CatalogAttribute, CatalogRequirement, CatalogTemplate } from "../../lib/market-catalog-types";
 import { useKeepsTypedText } from "../../lib/admin-command";
 import { marketFetch } from "../../lib/use-market-admin";
-import { CheckField, CodeChecks, SelectField, StatusTag } from "./CatalogControls";
-import { RowToggleCell, useRowDetails } from "./RowDetails";
+import { CheckField, CodeChecks, SelectField } from "./CatalogControls";
 import styles from "./marketplace.module.css";
 
 const NUMERIC = ["integer", "decimal", "numeric_range"];
@@ -58,94 +59,63 @@ function move<T>(list: T[], index: number, delta: number): T[] {
 /** Read-only view of one template version: units, packaging, attributes and document requirements. */
 export function TemplateSummary(props: { template: CatalogTemplate; catalog: Catalog }) {
   const { template, catalog } = props;
-  const rows = useRowDetails();
-  // The attribute list starts folded on a phone, where each row is a card, and open on wider screens.
-  const [listOpen, setListOpen] = useState(false);
-  useEffect(() => setListOpen(window.matchMedia("(min-width: 721px)").matches), []);
   const names = (codes: string[], entries: { code: string; labelFa: string }[]) =>
-    codes.length === 0 ? "همه‌ی موارد فعال" : codes.map((code) => entries.find((e) => e.code === code)?.labelFa ?? code).join("، ");
+    codes.length === 0 ? "همهٔ موارد فعال" : codes.map((code) => entries.find((e) => e.code === code)?.labelFa ?? code).join("، ");
   return (
     <div className={styles.stack}>
-      <dl className={styles.terms}>
-        <div><dt>واحدهای مقدار</dt><dd>{names(template.quantityUnits, catalog.units)}</dd></div>
-        <div><dt>واحدهای قیمت</dt><dd>{names(template.priceUnits, catalog.units)}</dd></div>
-        <div><dt>بسته‌بندی‌ها</dt><dd>{names(template.packagingCodes, catalog.packaging)}</dd></div>
-      </dl>
+      <Facts>
+        <Fact label="واحدهای مقدار">{names(template.quantityUnits, catalog.units)}</Fact>
+        <Fact label="واحدهای قیمت">{names(template.priceUnits, catalog.units)}</Fact>
+        <Fact label="بسته‌بندی‌ها">{names(template.packagingCodes, catalog.packaging)}</Fact>
+      </Facts>
+      <h3 className={styles.sectionTitle}>ویژگی‌های فنی</h3>
       {template.attributes.length === 0 ? (
         <p className={styles.muted}>این نسخه ویژگی فنی ندارد.</p>
       ) : (
-        <details className={styles.disclosure} open={listOpen} onToggle={(event) => setListOpen(event.currentTarget.open)}>
-          <summary>
-            <span>ویژگی‌های فنی</span>
-            <small>{marketNumber(template.attributes.length)} ویژگی</small>
-          </summary>
-        <div className={styles.tableWrap} role="region" aria-label="ویژگی‌های فنی" tabIndex={0}>
-          <table className={`${styles.table} ${styles.cards}`} role="table">
+        <div className={records.wrap} role="region" aria-label="ویژگی‌های فنی" tabIndex={0}>
+          <table className={records.table} role="table">
             <thead role="rowgroup">
               <tr role="row">
                 <th role="columnheader" scope="col">ویژگی</th>
                 <th role="columnheader" scope="col">نوع</th>
-                <th role="columnheader" scope="col">واحد</th>
                 <th role="columnheader" scope="col">محدوده</th>
                 <th role="columnheader" scope="col">کاربرد</th>
                 <th role="columnheader" scope="col">الزام</th>
-                <th role="columnheader" scope="col" className={styles.toggleCell}>جزئیات</th>
               </tr>
             </thead>
             <tbody role="rowgroup">
               {template.attributes.map((a) => (
-                <tr role="row" key={a.key} data-open={rows.isOpen(a.key)}>
-                  <td role="cell" className={styles.cardTitle}>
-                    {a.labelFa}
-                    <br />
-                    <small className={styles.muted} dir="ltr">{a.labelEn}</small>
+                <tr role="row" key={a.key} className={records.row}>
+                  <td role="cell">
+                    <span className={records.title}>{a.labelFa}</span>
+                    <span className={records.sub}><bdi dir="ltr">{a.labelEn}</bdi></span>
                   </td>
-                  <td role="cell" data-label="نوع">{labelOf(DATA_TYPE_LABELS, a.dataType)}</td>
-                  <td role="cell" data-label="واحد" className={styles.extra}>{a.unitLabel ? <span dir="ltr">{a.unitLabel}</span> : "—"}</td>
-                  <td role="cell" data-label="محدوده" className={styles.extra}>
+                  <td role="cell"><span className={records.phoneLabel}>نوع: </span>{labelOf(DATA_TYPE_LABELS, a.dataType)}</td>
+                  <td role="cell">
+                    <span className={records.phoneLabel}>محدوده: </span>
                     {a.minValue !== null || a.maxValue !== null
                       ? `${a.minValue !== null ? marketNumber(a.minValue) : "…"} تا ${a.maxValue !== null ? marketNumber(a.maxValue) : "…"}`
                       : a.options
                         ? `${marketNumber(a.options.length)} گزینه`
                         : "—"}
+                    {a.unitLabel ? <> <bdi dir="ltr">{a.unitLabel}</bdi></> : null}
                   </td>
-                  <td role="cell" data-label="کاربرد" className={a.visibility !== "public" ? undefined : styles.extra}>
-                    {labelOf(APPLICABILITY_LABELS, a.applicability)}
-                    {a.visibility !== "public" ? <> <StatusTag tone="warn">محرمانه</StatusTag></> : null}
+                  <td role="cell">
+                    <span className={records.phoneLabel}>کاربرد: </span>{labelOf(APPLICABILITY_LABELS, a.applicability)}
+                    {a.visibility !== "public" ? <span className={records.sub}>{labelOf(VISIBILITY_LABELS, a.visibility)}</span> : null}
                   </td>
-                  <td role="cell" data-label="الزام" className={a.required ? undefined : styles.extra}>{a.required ? "اجباری" : "اختیاری"}</td>
-                  <RowToggleCell open={rows.isOpen(a.key)} onToggle={() => rows.toggle(a.key)} subject={a.labelFa} />
+                  <td role="cell"><span className={records.phoneLabel}>الزام: </span>{a.required ? "اجباری" : "اختیاری"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        </details>
       )}
-      {template.documentRequirements.length > 0 ? (
-        <div className={styles.tableWrap} role="region" aria-label="اسناد مورد نیاز" tabIndex={0}>
-          <table className={`${styles.table} ${styles.cards}`} role="table">
-            <thead role="rowgroup">
-              <tr role="row">
-                <th role="columnheader" scope="col">سند</th>
-                <th role="columnheader" scope="col">ارائه‌دهنده</th>
-                <th role="columnheader" scope="col">الزام</th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              {template.documentRequirements.map((d) => (
-                <tr role="row" key={d.key}>
-                  <td role="cell" className={styles.cardTitle}>{d.labelFa}</td>
-                  <td role="cell" data-label="ارائه‌دهنده">{labelOf(PARTY_LABELS, d.party)}</td>
-                  <td role="cell" data-label="الزام">{d.required ? "اجباری" : "اختیاری"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className={styles.muted}>این نسخه سند الزامی یا درخواستی ندارد.</p>
-      )}
+      <h3 className={styles.sectionTitle}>اسناد مورد نیاز</h3>
+      <Entries
+        empty="این نسخه سند الزامی یا درخواستی ندارد."
+        items={template.documentRequirements.map((d) => ({ key: d.key, name: d.labelFa, state: `${labelOf(PARTY_LABELS, d.party)}، ${d.required ? "اجباری" : "اختیاری"}` }))}
+      />
     </div>
   );
 }
@@ -207,10 +177,6 @@ function AttributeForm(props: { value: AttributeDraft; index: number; onChange: 
 }
 
 /**
- * Editor of a category's draft template. Saving never touches the published version; the
- * draft takes effect only when it is published, and only for opportunities submitted later.
- */
-/**
  * Publication by the second operator (Decision D-150): the draft is shown read-only and can be
  * published by an operator who did not write it. The service decides; a refusal is shown here.
  */
@@ -240,6 +206,10 @@ export function TemplatePublisher(props: { categoryId: string; draft: CatalogTem
   );
 }
 
+/**
+ * Editor of a category's draft template. Saving never touches the published version; the
+ * draft takes effect only when it is published, and only for opportunities submitted later.
+ */
 export function TemplateEditor(props: {
   categoryId: string;
   catalog: Catalog;
@@ -302,7 +272,7 @@ export function TemplateEditor(props: {
       return;
     }
     setDirty(false);
-    setDone("پیش‌نویس ذخیره شد. تا زمان انتشار، نسخه‌ی منتشرشده بدون تغییر می‌ماند.");
+    setDone("پیش‌نویس ذخیره شد. تا زمان انتشار، نسخهٔ منتشرشده بدون تغییر می‌ماند.");
     props.onChanged();
   }
 
@@ -324,7 +294,7 @@ export function TemplateEditor(props: {
     <div className={styles.stack}>
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       {done ? <StatusBanner tone="success">{done}</StatusBanner> : null}
-      <CodeChecks legend="واحدهای مقدار مجاز" entries={units("quantity")} value={quantityUnits} onChange={(v) => { setQuantityUnits(v); touch(); }} hint="اگر هیچ موردی انتخاب نشود، همه‌ی واحدهای فعال مجازند." />
+      <CodeChecks legend="واحدهای مقدار مجاز" entries={units("quantity")} value={quantityUnits} onChange={(v) => { setQuantityUnits(v); touch(); }} hint="اگر هیچ موردی انتخاب نشود، همهٔ واحدهای فعال مجازند." />
       <CodeChecks legend="واحدهای قیمت مجاز" entries={units("price")} value={priceUnits} onChange={(v) => { setPriceUnits(v); touch(); }} />
       <CodeChecks legend="بسته‌بندی‌های مجاز" entries={props.catalog.packaging} value={packagingCodes} onChange={(v) => { setPackagingCodes(v); touch(); }} />
 
@@ -332,20 +302,20 @@ export function TemplateEditor(props: {
         <h3 className={styles.sectionTitle}>ویژگی‌های فنی</h3>
         {attributes.length === 0 ? <p className={styles.muted}>ویژگی‌ای تعریف نشده است.</p> : null}
         {attributes.map((a, index) => (
-          <details className={styles.disclosure} key={a.uid} open={a.added === true}>
-            <summary>
-              <span>{a.labelFa || "ویژگی جدید"}</span>
-              <small>{labelOf(DATA_TYPE_LABELS, a.dataType)} · {labelOf(APPLICABILITY_LABELS, a.applicability)}{a.required ? " · اجباری" : ""}</small>
-            </summary>
-            <div className={styles.disclosureBody}>
+          <Openable
+            key={a.uid}
+            open={a.added === true}
+            name={a.labelFa || "ویژگی جدید"}
+            sub={`${labelOf(DATA_TYPE_LABELS, a.dataType)}، ${labelOf(APPLICABILITY_LABELS, a.applicability)}`}
+            state={<span className={styles.muted}>{a.required ? "اجباری" : "اختیاری"}</span>}
+          >
               <AttributeForm value={a} index={index} onChange={(value) => setAttribute(index, value)} />
               <div className={styles.actions}>
                 <Button variant="secondary" disabled={index === 0} onClick={() => { setAttributes(move(attributes, index, -1)); touch(); }}>انتقال به بالا</Button>
                 <Button variant="secondary" disabled={index === attributes.length - 1} onClick={() => { setAttributes(move(attributes, index, 1)); touch(); }}>انتقال به پایین</Button>
                 <Button variant="danger" onClick={() => { setAttributes(attributes.filter((_, i) => i !== index)); touch(); }}>حذف از پیش‌نویس</Button>
               </div>
-            </div>
-          </details>
+          </Openable>
         ))}
         <div className={styles.actions}>
           <Button variant="secondary" onClick={() => { setAttributes([...attributes, blankAttribute()]); touch(); }}>افزودن ویژگی</Button>
@@ -356,24 +326,24 @@ export function TemplateEditor(props: {
         <h3 className={styles.sectionTitle}>اسناد مورد نیاز</h3>
         {requirements.length === 0 ? <p className={styles.muted}>سندی تعریف نشده است.</p> : null}
         {requirements.map((d, index) => (
-          <details className={styles.disclosure} key={d.uid} open={d.added === true}>
-            <summary>
-              <span>{d.labelFa || "سند جدید"}</span>
-              <small>{labelOf(PARTY_LABELS, d.party)}{d.required ? " · اجباری" : " · اختیاری"}</small>
-            </summary>
-            <div className={styles.disclosureBody}>
+          <Openable
+            key={d.uid}
+            open={d.added === true}
+            name={d.labelFa || "سند جدید"}
+            sub={labelOf(PARTY_LABELS, d.party)}
+            state={<span className={styles.muted}>{d.required ? "اجباری" : "اختیاری"}</span>}
+          >
               <div className={styles.formGrid}>
                 <TextInput id={`req-${d.uid}-fa`} label="نام فارسی" value={d.labelFa} maxLength={150} onChange={(e) => setRequirement(index, { labelFa: e.target.value })} />
                 <TextInput id={`req-${d.uid}-en`} label="نام انگلیسی" ltr value={d.labelEn} maxLength={150} onChange={(e) => setRequirement(index, { labelEn: e.target.value })} />
                 <TextInput id={`req-${d.uid}-key`} label="کلید" ltr value={d.key} maxLength={60} onChange={(e) => setRequirement(index, { key: e.target.value })} />
                 <SelectField id={`req-${d.uid}-party`} label="ارائه‌دهنده" value={d.party} onChange={(party) => setRequirement(index, { party })} options={choices(PARTY_LABELS)} />
-                <CheckField label="ارائه‌ی این سند اجباری است" checked={d.required} onChange={(required) => setRequirement(index, { required })} />
+                <CheckField label="ارائهٔ این سند اجباری است" checked={d.required} onChange={(required) => setRequirement(index, { required })} />
               </div>
               <div className={styles.actions}>
                 <Button variant="danger" onClick={() => { setRequirements(requirements.filter((_, i) => i !== index)); touch(); }}>حذف از پیش‌نویس</Button>
               </div>
-            </div>
-          </details>
+          </Openable>
         ))}
         <div className={styles.actions}>
           <Button variant="secondary" onClick={() => { setRequirements([...requirements, blankRequirement()]); touch(); }}>افزودن سند</Button>
@@ -381,7 +351,7 @@ export function TemplateEditor(props: {
       </div>
 
       <div className={styles.actions}>
-        <Button disabled={busy || (!dirty && props.hasDraft)} onClick={() => void save()}>ذخیره‌ی پیش‌نویس</Button>
+        <Button disabled={busy || (!dirty && props.hasDraft)} onClick={() => void save()}>ذخیرهٔ پیش‌نویس</Button>
         {props.mayPublish ? (
           <Button variant="secondary" disabled={busy || dirty || !props.hasDraft} onClick={() => void publish()}>
             انتشار این نسخه

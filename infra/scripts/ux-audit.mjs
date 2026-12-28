@@ -597,6 +597,20 @@ const invalidationForm = async (page) => {
   await page.getByRole("button", { name: "ابطال", exact: true }).last().click();
   await page.waitForFunction(() => document.activeElement?.id === "invalidate-title");
 };
+const openDocument = async (page) => {
+  await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")(page);
+  await page.locator("main summary").first().click();
+  await page.getByRole("button", { name: "رد سند" }).waitFor();
+};
+/** A new attribute opens by itself and takes the typed name into its line. */
+const templateEditor = async (page) => {
+  await admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")(page);
+  await page.getByRole("button", { name: "افزودن ویژگی" }).click();
+  const added = page.locator("details[open]").last();
+  await added.getByLabel("نام فارسی").fill("ویژگی تازهٔ نمونه");
+  check((await added.locator("summary").innerText()).includes("ویژگی تازهٔ نمونه"), "the line names the new attribute");
+  await added.scrollIntoViewIfNeeded();
+};
 const catalogTab = (name) => async (page) => {
   await admin("/marketplace/catalog")(page);
   await page.getByRole("tab", { name }).click();
@@ -1035,6 +1049,8 @@ const SURFACES = {
     ["market-opportunities-filtered", filteredOpportunities],
     ["competition-ranking", competitionTab(/^رتبه‌بندی/)], ["competition-invoices", invoices],
     ["competition-allocations", competitionTab(/^تخصیص‌ها/)], ["competition-invalidate", invalidationForm],
+    ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
+    ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
     ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")],
     ["catalog-category", admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")],
     ["support-deactivate", admin("/support/deactivate-incomplete")],
