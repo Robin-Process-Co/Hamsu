@@ -15,6 +15,7 @@ services:
     <<: *two-copies
     environment:
       MAGFA_SMS_ENABLED: "false" # the stage file switches it on
+      TEMPLATE_PUBLICATION_ENABLED: "false" # the stage file opens it
   audit-service: *two-copies
   config-service: *two-copies
   kong: *two-copies
