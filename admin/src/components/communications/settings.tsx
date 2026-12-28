@@ -177,20 +177,27 @@ const REFUSALS: Record<string, string> = {
   TEMPLATE_LINK_NOT_ALLOWED: "در این متن پیوند مجاز نیست.",
   TEMPLATE_TOO_LONG: "متن از دو بخش پیامک بلندتر است.",
   TEMPLATE_VARIABLE_NOT_ALLOWED: "متن متغیری دارد که این قالب ندارد.",
-  VERSION_CONFLICT: "پیش‌نویس در این فاصله تغییر کرده است. صفحه را دوباره بخوانید.",
+  VERSION_CONFLICT: "پیش‌نویس در این فاصله تغییر کرده است. فهرست دوباره خوانده شد؛ متن شما مانده است.",
   SELF_PUBLICATION: "نویسندهٔ پیش‌نویس نمی‌تواند آن را منتشر کند.",
   PUBLICATION_DISABLED: "انتشار هنوز فعال نشده است.",
 };
 
-export function Templates({ can, templates, publicationOpen, onSaveDraft, onPublish, onHistory, onRestore }: {
+export function Templates({ can, templates, publicationOpen, onSaveDraft, onPublish, onHistory, onRestore, onReload }: {
   can: Can; templates: Template[]; publicationOpen: boolean;
   onSaveDraft: (templateKey: string, channel: Template["channel"], locale: Template["locale"], body: string) => Promise<unknown>;
   onPublish: (template: Template) => Promise<unknown>;
   onHistory?: (template: Template) => Promise<TemplateVersion[]>;
   onRestore?: (template: Template, version: number) => Promise<unknown>;
+  /** Reads the list again; the typed text stays. */
+  onReload?: () => Promise<unknown>;
 }) {
   const [channel, setChannel] = useState<Template["channel"]>("sms");
-  const [editing, setEditing] = useState<{ key: string; body: string; saved: string } | null>(null);
+  const [editing, setEditing] = useState<{ text: string; status: Template["status"]; body: string; saved: string } | null>(null);
+  const [publishing, setPublishing] = useState<string | null>(null);
+  // The editor belongs to a text, not to a version: a re-read never drops what was typed.
+  const textOf = (t: Template) => `${t.templateKey}-${t.channel}-${t.locale}`;
+  const sameText = templates.filter((t) => editing && textOf(t) === editing.text);
+  const editorHost = sameText.find((t) => t.status === editing?.status) ?? sameText[0];
   const command = useCommand();
   const [refusal, setRefusal] = useState<string | null>(null);
   const [history, setHistory] = useState<{ key: string; versions: TemplateVersion[] | null } | null>(null);
@@ -203,6 +210,7 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
       } catch (err) {
         if (!(err instanceof CommandRefused)) throw err;
         setRefusal(REFUSALS[err.code] ?? "درخواست پذیرفته نشد. چیزی تغییر نکرد.");
+        if (err.code === "VERSION_CONFLICT") await onReload?.();
         return;
       }
       done?.();
@@ -250,7 +258,7 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
                   </p>
                   {t.subject ? <strong lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.subject}</strong> : null}
                   <p lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</p>
-                  {editing?.key === textKey(t) ? (
+                  {editorHost === t && editing ? (
                     <>
                       {t.templateKey === "registration.access_code" ? <p className={styles.muted}>{"{{code}}"} دقیقاً یک بار، بدون پیوند، حداکثر دو بخش پیامک.</p> : null}
                       <TextArea label="متن پیش‌نویس تازه" rows={4} maxLength={channel === "sms" ? 500 : 4000} value={editing.body} readOnly={command.busy} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}
@@ -262,15 +270,20 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
                     </>
                   ) : (
                     <div className={styles.row}>
-                      {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => leave(() => setEditing({ key: textKey(t), body: t.body, saved: t.body }))}>ویرایش در پیش‌نویس</Button> : null}
+                      {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => leave(() => { setHistory(null); setEditing({ text: textOf(t), status: t.status, body: t.body, saved: t.body }); })}>ویرایش در پیش‌نویس</Button> : null}
                       {t.status === "draft" && can("communications:templates_publish") ? (
-                        <Button disabled={command.busy || !publicationOpen || t.ownDraft} onClick={() => void attempt(() => onPublish(t))}>انتشار</Button>
+                        <Button disabled={command.busy || !publicationOpen || t.ownDraft} onClick={() => setPublishing(textKey(t))}>انتشار</Button>
                       ) : null}
                       {t.status === "draft" && can("communications:templates_publish") && (t.ownDraft || !publicationOpen) ? <p className={styles.muted}>{t.ownDraft ? "این پیش‌نویس را خودتان نوشته‌اید." : "انتشار هنوز فعال نشده است."}</p> : null}
-                      {onHistory ? <Button variant="ghost" onClick={() => void openHistory(t)}>تاریخچه</Button> : null}
+                      {onHistory && editing?.text !== textOf(t) ? <Button variant="ghost" onClick={() => void openHistory(t)}>تاریخچه</Button> : null}
                     </div>
                   )}
-                  {history?.key === textKey(t) ? (
+                  {publishing === textKey(t) ? (
+                    <Confirm action="انتشار" keep="انصراف" busy={command.busy}
+                      text={<>از این پس نسخهٔ {num(t.version)} فرستاده می‌شود:<br /><span lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</span></>}
+                      onConfirm={() => { setPublishing(null); void attempt(() => onPublish(t)); }} onCancel={() => setPublishing(null)} />
+                  ) : null}
+                  {history?.key === textKey(t) && editing?.text !== textOf(t) ? (
                     history.versions === null ? <p className={styles.muted} role="status">در حال خواندن…</p> : (
                       <ul className={styles.stack} aria-label="تاریخچهٔ متن">
                         {history.versions.map((v) => (

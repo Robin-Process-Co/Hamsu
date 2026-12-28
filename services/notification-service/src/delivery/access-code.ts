@@ -73,14 +73,15 @@ export async function sendAccessCode(
   if (provider.hasCredentials?.() === false || !(await storedSender())) {
     return { outcome: "unavailable", errorCode: "SMS_PROVIDER_NOT_CONFIGURED" };
   }
+  // Read before the key is claimed: a failing read records nothing, and the key can be used again.
+  const template = await renderTemplate(getPool(), "registration.access_code", "sms", { code });
+  const text = template?.body ?? accessCodeText(code);
   const claimed = await query(
     "INSERT INTO sms_access_code_send (message_key, recipient_masked) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING message_key",
     [key, masked],
   );
   if (claimed.length === 0) return repeat(await stored());
 
-  const template = await renderTemplate(getPool(), "registration.access_code", "sms", { code });
-  const text = template?.body ?? accessCodeText(code);
   const result = await provider.send({ to: `+98${recipient.slice(1)}`, subject: null, text, messageKey: key });
   const row = {
     outcome: result.outcome,

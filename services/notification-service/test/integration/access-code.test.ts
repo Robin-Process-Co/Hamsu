@@ -32,6 +32,16 @@ test("access code: off by default, sent once per key, code and number never stor
     }
     assert.equal(sent.length, 0);
 
+    // A text that cannot be read leaves no record and calls no provider.
+    await query("ALTER TABLE notification_template RENAME TO notification_template_away");
+    try {
+      await assert.rejects(sendAccessCode(input, fake));
+    } finally {
+      await query("ALTER TABLE notification_template_away RENAME TO notification_template");
+    }
+    assert.equal(sent.length, 0);
+    assert.equal((await query("SELECT 1 FROM sms_access_code_send")).length, 0);
+
     const expected = { outcome: "accepted", providerMessageId: "7" };
     assert.deepEqual(await sendAccessCode(input, fake), expected);
     assert.deepEqual(await sendAccessCode(input, fake), expected);

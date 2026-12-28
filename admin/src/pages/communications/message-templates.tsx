@@ -65,7 +65,7 @@ export default function MessageTemplatesPage() {
           {failed ? <StatusBanner tone="error">سرویس ارتباطات پاسخ نداد. متن‌ها خوانده نشد.</StatusBanner> : null}
           {/* A failed read is never shown as an empty list. */}
           {can("communications:view") && templates === null ? (failed ? null : <p role="status">در حال بارگذاری…</p>) : (
-            <Templates can={can} templates={templates ?? []} publicationOpen={publicationOpen}
+            <Templates can={can} templates={templates ?? []} publicationOpen={publicationOpen} onReload={refresh}
               onSaveDraft={async (templateKey, channel, locale, body) => {
                 await service(`${textPath({ templateKey, channel })}/draft`, {
                   locale, body, expectedVersion: draftVersion(templateKey, channel, locale),
