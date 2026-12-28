@@ -20,7 +20,7 @@ require("ts-node").register({
 
 const PASSWORD = "synthetic-password";
 const CODE = "123456";
-const users = new Map(); // username -> { id, enabled }
+const users = new Map(); // username -> { id, enabled, needs }; needs: what the provider answers until the setup client changed the account
 let supers = [];
 let asked = 0;
 const setupCalls = [];
@@ -34,6 +34,8 @@ async function run() {
   };
   idp.passwordGrant = async ({ username, password, totp }) => {
     if (!users.has(username) || password !== PASSWORD || (totp && totp !== CODE)) return { ok: false, code: "INVALID_CREDENTIALS", message: "" };
+    const { needs } = users.get(username);
+    if (needs === "SETUP_REQUIRED" || (needs === "TOTP_REQUIRED" && !totp)) return { ok: false, code: needs, message: "" };
     return { ok: true, tokens: { access_token: jwt({ sub: users.get(username).id, preferred_username: username }) } };
   };
   idp.findUserByUsername = async (username) => (users.has(username) ? { id: users.get(username).id, username } : null);
@@ -43,7 +45,10 @@ async function run() {
   };
   idp.listSuperAdminUsers = async () => supers;
   for (const name of ["clearIdpRequiredActions", "deleteOtpCredentials", "resetUserPassword", "putOtpCredential"]) {
-    idp[name] = async () => { setupCalls.push(name); };
+    idp[name] = async (id) => {
+      setupCalls.push(name);
+      for (const u of users.values()) if (u.id === id) u.needs = null;
+    };
   }
   const { ensureAdminSchema, getAdminPool, query } = require("./admin-db.ts");
   const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
@@ -82,12 +87,32 @@ async function run() {
   await registerOperatorForTests({ query }, { keycloakUserId: opId, username: op });
   const stranger = `st-${randomUUID().slice(0, 8)}`;
   person(stranger);
-  assert.equal((await post({ username: stranger, password: PASSWORD })).code, 403);
+  const answers = ["SETUP_REQUIRED", "TOTP_REQUIRED"];
+  const enter = async (username, needs) => { users.get(username).needs = needs; return post({ username, password: PASSWORD }); };
+  for (const needs of [null, ...answers]) assert.equal((await enter(stranger, needs)).code, 403, `stranger ${needs}`);
   assert.equal((await signIn(op)).code, 200);
+  for (const needs of answers) {
+    const step = await enter(op, needs);
+    assert.equal(step.body.require_totp, true);
+    if (needs === "SETUP_REQUIRED") {
+      assert.equal((await post({ totp: CODE, challengeId: step.body.challenge_id })).code, 401);
+      assert.equal((await post({ username: op, password: PASSWORD, totp: CODE })).code, 401);
+    }
+  }
+  users.get(op).needs = null;
+  assert.deepEqual(setupCalls, [], "nobody else's account is changed at the provider");
   assert.deepEqual(await singletons(), []);
   const rootId = person("sign-in-root");
   supers = [{ id: rootId, username: "sign-in-root" }];
-  assert.equal((await post({ username: "sign-in-root", password: PASSWORD })).body.state, "setup_password");
+  // Another person stays out while the holder of the role has not signed in yet.
+  assert.equal((await enter(stranger, "TOTP_REQUIRED")).code, 403);
+  assert.deepEqual(setupCalls, []);
+  users.get(stranger).needs = null;
+  for (const [needs, call] of [["SETUP_REQUIRED", "clearIdpRequiredActions"], ["TOTP_REQUIRED", "deleteOtpCredentials"]]) {
+    await ownerQuery("DELETE FROM admin_super_admin_singleton");
+    assert.equal((await enter("sign-in-root", needs)).body.state, "setup_password", needs);
+    assert.deepEqual(setupCalls.splice(0), [call], "the first Super Admin's own setup still works");
+  }
   assert.deepEqual(await singletons(), [rootId]);
   await query("UPDATE admin_super_admin_singleton SET password_changed_at = NOW(), totp_verified_at = NOW()");
 
@@ -124,6 +149,11 @@ async function run() {
   await move("status = 'setup_password', password_changed_at = NULL, totp_verified_at = NULL, temp_credential_expires_at = NOW() + INTERVAL '1 day'");
   await refused(op, "OPERATOR_NOT_ACTIVE");
   assert.deepEqual(setupCalls, []);
+
+  // A refused person's correct password is counted too, so the wait does not tell that it was correct.
+  await ownerQuery("DELETE FROM admin_login_throttle");
+  for (let i = 0; i < 5; i += 1) assert.equal((await post({ username: stranger, password: PASSWORD })).code, 401);
+  assert.equal((await post({ username: stranger, password: PASSWORD })).code, 429);
 
   // Failed sign-ins: five, then no question to the provider; another address and another name are not affected.
   await ownerQuery("DELETE FROM admin_login_throttle");

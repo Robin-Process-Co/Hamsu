@@ -46,13 +46,8 @@ export function loginChallengeCookieName(): string {
   return LOGIN_CHALLENGE_COOKIE;
 }
 
-export async function ensureSingletonRow(input: {
-  keycloakUserId: string;
-  username: string;
-}): Promise<{
-  passwordChangedAt: Date | null;
-  totpVerifiedAt: Date | null;
-}> {
+/** The one account that holds the Super Admin role at the identity provider, if any holds it. */
+async function superAdminRoleHolder(): Promise<string | null> {
   let supers: Array<{ id: string; username: string }>;
   try {
     supers = await listSuperAdminUsers();
@@ -70,7 +65,18 @@ export async function ensureSingletonRow(input: {
       code: "SINGLETON_VIOLATED",
     });
   }
-  if (supers.length === 1 && supers[0].id !== input.keycloakUserId) {
+  return supers[0]?.id ?? null;
+}
+
+export async function ensureSingletonRow(input: {
+  keycloakUserId: string;
+  username: string;
+}): Promise<{
+  passwordChangedAt: Date | null;
+  totpVerifiedAt: Date | null;
+}> {
+  const holder = await superAdminRoleHolder();
+  if (holder && holder !== input.keycloakUserId) {
     throw Object.assign(new Error("Another Super Admin already exists"), {
       code: "SINGLETON_VIOLATED",
     });
@@ -91,7 +97,7 @@ export async function ensureSingletonRow(input: {
     }
     if (!row) {
       // Only the holder of the role becomes the Super Admin of this panel, never whoever comes first.
-      if (supers[0]?.id !== input.keycloakUserId) {
+      if (holder !== input.keycloakUserId) {
         throw Object.assign(new Error("This account does not hold the Super Admin role"), { code: "SINGLETON_VIOLATED" });
       }
       await client.query(
@@ -134,9 +140,13 @@ async function establishPrincipal(input: {
 }
 
 /** The reason is audited. The person learns no more than after a wrong password. */
-async function refuseSignIn(code: string, actor: string, ipAddress?: string): Promise<LoginAdminResult> {
+async function refuseSignIn(code: string, actor: string, username: string, ipAddress?: string): Promise<LoginAdminResult> {
   await writeAdminAudit({ adminActorId: actor, action: "admin.login", status: "denied", ipAddress, detail: { code } });
-  if (code === "OPERATOR_NOT_ACTIVE" || code === "UNKNOWN_ADMIN_PRINCIPAL") return WRONG_CREDENTIALS;
+  if (code === "OPERATOR_NOT_ACTIVE" || code === "UNKNOWN_ADMIN_PRINCIPAL") {
+    // Counted like a wrong password: otherwise the missing wait would tell that it was the right one.
+    await countFailedSignIn(username, ipAddress);
+    return WRONG_CREDENTIALS;
+  }
   return { ok: false, code, message: "بررسی حساب مدیر ارشد ناموفق بود." };
 }
 
@@ -379,7 +389,7 @@ async function finalizeLoginAfterGrant(input: {
   try {
     established = await establishPrincipal({ keycloakUserId, username });
   } catch (err) {
-    return refuseSignIn((err as { code?: string }).code || "SINGLETON_VIOLATED", keycloakUserId, input.ipAddress);
+    return refuseSignIn((err as { code?: string }).code || "SINGLETON_VIOLATED", keycloakUserId, input.fallbackUsername, input.ipAddress);
   }
   const { kind, state } = established;
 
@@ -563,7 +573,16 @@ export async function loginAdmin(input: {
   const idpUser = await findUserByUsername(username);
   const principal = idpUser?.id ? await findPrincipal(idpUser.id) : null;
   const refusal = await signInRefusal(principal);
-  if (refusal) return refuseSignIn(refusal, idpUser?.id || username, input.ipAddress);
+  if (refusal) return refuseSignIn(refusal, idpUser?.id || username, username, input.ipAddress);
+  if (!principal) {
+    // Nobody is registered yet. The steps below may change the account at the identity provider, so
+    // whoever does not hold the role is refused before them.
+    try {
+      if (!idpUser?.id || (await superAdminRoleHolder()) !== idpUser.id) return refuseSignIn("SINGLETON_VIOLATED", idpUser?.id || username, username, input.ipAddress);
+    } catch (err) {
+      return refuseSignIn((err as { code?: string }).code || "SINGLETON_VIOLATED", idpUser?.id || username, username, input.ipAddress);
+    }
+  }
   const isOperator = principal?.kind === "operator";
   const pendingSetup =
     !principal ||
@@ -637,7 +656,7 @@ export async function loginAdmin(input: {
   try {
     established = await establishPrincipal({ keycloakUserId, username: String(payload.preferred_username || username) });
   } catch (err) {
-    return refuseSignIn((err as { code?: string }).code || "SINGLETON_VIOLATED", keycloakUserId || username, input.ipAddress);
+    return refuseSignIn((err as { code?: string }).code || "SINGLETON_VIOLATED", keycloakUserId || username, username, input.ipAddress);
   }
 
   // Defense in depth: active + password verified + no totp must never create a session here.
