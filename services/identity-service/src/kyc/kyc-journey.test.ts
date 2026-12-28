@@ -5,6 +5,11 @@
  * duplicates, concurrency, outages, audit rows, and secret / OTP redaction.
  */
 import { strict as assert } from "assert";
+import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { createServer } from "http";
+import type { AddressInfo } from "net";
+import { tmpdir } from "os";
+import { join } from "path";
 import { HttpException } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import { query } from "../db";
@@ -18,6 +23,7 @@ import { setFinnotechKycFetch } from "./finnotech-kyc.client";
 import { KycService } from "./kyc.service";
 
 const SECRET = "synth-journey-secret-4410";
+const SMS_CLIENT_SECRET = "synth-journey-sms-client-5521";
 const NATIONAL_ID = "0012345678";
 /** Permission Catalog key for preliminary review (D-144 amendment). */
 const BASIS = "kyc:preliminary:review";
@@ -43,14 +49,48 @@ function json(body: unknown, status = 200): Response {
 
 let providerMode: "ok" | "down" = "ok";
 let shahkarValid: boolean | "throw" = true;
-let lastSms = "";
+/** What the stand-in of notification-service answers to the next access code, and what it was sent. */
+let smsOutcome = "accepted";
+const smsSent: Array<{ message_key: string; recipient: string; code: string }> = [];
+/** Runs while a send is under way. */
+let duringSms: () => Promise<void> = async () => undefined;
+
+/** Keycloak and notification-service, as identity-service sees them. */
+async function startFakeSms(): Promise<{ close: () => void }> {
+  const dir = mkdtempSync(join(tmpdir(), "journey-sms-"));
+  writeFileSync(join(dir, "client_secret"), SMS_CLIENT_SECRET);
+  const server = createServer(async (req, res) => {
+    let text = "";
+    for await (const chunk of req) text += String(chunk);
+    let body: unknown = { access_token: "synthetic-service-token", expires_in: 300 };
+    if (req.url !== "/token") {
+      smsSent.push(JSON.parse(text));
+      await duringSms();
+      body = { outcome: smsOutcome };
+    }
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  Object.assign(process.env, {
+    NOTIFICATION_INTERNAL_URL: base, SERVICE_TOKEN_URL: `${base}/token`, SERVICE_CLIENT_ID: "svc-identity-service",
+    SERVICE_CLIENT_SECRET_FILE: join(dir, "client_secret"),
+  });
+  return {
+    close: () => {
+      server.close();
+      server.closeAllConnections();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
 let providerCalls = 0;
 /** KYB operation names (path tail) that fail with a transport error. */
 const kybDown = new Set<string>();
 const kybCalls: string[] = [];
 
 function installFakeProvider() {
-  setFinnotechKycFetch(async (url, init) => {
+  setFinnotechKycFetch(async (url) => {
     providerCalls += 1;
     const path = new URL(url).pathname;
     if (path.endsWith("/oauth2/token")) {
@@ -60,10 +100,6 @@ function installFakeProvider() {
     if (path.endsWith("/shahkar/verify")) {
       if (shahkarValid === "throw") throw new Error("ETIMEDOUT");
       return json({ status: "DONE", result: { isValid: shahkarValid } });
-    }
-    if (path.endsWith("/finnotextOtp")) {
-      lastSms = String(JSON.parse(String(init?.body)).message);
-      return json({ status: "DONE", result: { numberOfRecords: 1 } });
     }
     if (path.endsWith("/compareLiveVideoWithNationalCard")) {
       return json({ status: "DONE", result: { faceVerification: 0.93, liveness: 0.9, trackingCode: "TRK" } });
@@ -140,6 +176,7 @@ async function run() {
   vault = await startFakeVault();
   writeSettings(dir, {}, 1);
   installFakeProvider();
+  const sms = await startFakeSms();
 
   // Capture service output to prove no secret, OTP, or national ID is logged.
   const logged: string[] = [];
@@ -186,10 +223,51 @@ async function run() {
   assert.equal(cases[0].status, "in_progress");
 
   // SMS possession: email resend is refused; a wrong code fails; the right code verifies.
+  const smsRows = async () =>
+    (await query<{ challenge_id: string; status: string }>(
+      `SELECT challenge_id, status FROM auth_challenge WHERE purpose = 'sms_access' AND user_account_id = $1 ORDER BY created_at DESC`, [ir],
+    )).rows;
+  /** Past the wait between two codes, still inside the hourly count. */
+  const waitForNextCode = () =>
+    query(`UPDATE auth_challenge SET created_at = created_at - INTERVAL '3 minutes' WHERE purpose = 'sms_access' AND user_account_id = $1`, [ir]);
+  // Switched off, whatever Finnotech allows: nothing is stored and nothing is sent.
+  delete process.env.ACCESS_CODE_SMS_ENABLED;
+  assert.equal((await status.forUser(ir))?.providers.smsOtp, false);
+  await rejectsCode(() => kyc.startMobilePossession(ir), "PROVIDER_NOT_ENABLED");
+  assert.deepEqual([(await smsRows()).length, smsSent.length], [0, 0]);
+  process.env.ACCESS_CODE_SMS_ENABLED = "true";
+  assert.equal((await status.forUser(ir))?.providers.smsOtp, true);
+
+  // Not sent: said so, the code is closed, and the attempt counts towards the limits.
+  smsOutcome = "refused";
+  await rejectsCode(() => kyc.startMobilePossession(ir), "SMS_NOT_SENT");
+  assert.equal((await smsRows())[0].status, "expired");
+  await rejectsCode(() => kyc.startMobilePossession(ir), "RATE_LIMITED");
+  assert.equal(smsSent.length, 1, "a limit refuses before anything is sent");
+  await waitForNextCode();
+
+  // Unknown: not reported as a failure, and the code stays valid. The challenge is committed before the
+  // send, so another connection sees it while the send is under way, and no transaction waits for it.
+  smsOutcome = "unknown";
+  let seenDuringSend = "";
+  duringSms = async () => {
+    seenDuringSend = (await smsRows())[0].status;
+  };
+  const uncertain = await kyc.startMobilePossession(ir);
+  assert.equal(uncertain.alreadyVerified === false && uncertain.sendOutcome, "unknown");
+  assert.equal(seenDuringSend, "open");
+  assert.equal((await smsRows())[0].status, "open");
+  await waitForNextCode();
+
+  smsOutcome = "accepted";
   const sent = await kyc.startMobilePossession(ir);
   assert.equal(sent.alreadyVerified, false);
   if (sent.alreadyVerified) throw new Error("unreachable");
-  const smsCode = /(\d{6})/.exec(lastSms)?.[1] ?? "";
+  assert.equal(sent.sendOutcome, "accepted");
+  const last = smsSent[smsSent.length - 1];
+  assert.deepEqual([last.message_key, last.recipient], [sent.challengeId, "09121234567"]);
+  assert.equal(new Set(smsSent.map((s) => s.message_key)).size, smsSent.length, "every code has its own key");
+  const smsCode = last.code;
   assert.equal(smsCode.length, 6);
   await rejectsCode(() => otp.resend(sent.challengeId), "VALIDATION");
   const wrong = smsCode === "000000" ? "111111" : "000000";
@@ -414,13 +492,14 @@ async function run() {
   const stored = dump.rows[0]?.t ?? "";
   const challenges = await query<{ t: string }>(`SELECT string_agg(row_to_json(a)::text, ' ') AS t FROM auth_challenge a`);
   const all = `${stored} ${challenges.rows[0]?.t ?? ""}`;
-  for (const needle of [SECRET, smsCode, NATIONAL_ID, CEO_CODE, "synthetic-token", "synthetic-video-bytes"]) {
+  for (const needle of [SECRET, SMS_CLIENT_SECRET, "synthetic-service-token", smsCode, NATIONAL_ID, CEO_CODE, "synthetic-token", "synthetic-video-bytes"]) {
     assert.equal(all.includes(needle), false, `stored data must not contain ${needle === SECRET ? "the secret" : "a sensitive value"}`);
     assert.equal(logged.join("").includes(needle), false, "logs must not contain sensitive values");
   }
 
   setFinnotechKycFetch(null);
   await vault.close();
+  sms.close();
   await closePool();
   console.log("kyc-journey.test.ts: ok");
 }
