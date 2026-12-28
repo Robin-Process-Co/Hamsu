@@ -583,6 +583,36 @@ test("approval D-235, D-246: a pending opportunity whose quantities are off the 
   assert.equal(await state(id), "Published");
 });
 
+test("delivery start D-231: optional; when given, the competition ends before 00:00 Asia/Tehran of that date, at submission and at publication", async () => {
+  await fresh();
+  const organizer = actor();
+  const today = (await query<{ d: string }>("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Tehran')::date::text AS d"))[0].d;
+  const submit = async (extra: Record<string, unknown>) => {
+    const draft = await createDraft(organizer, draftInput(extra));
+    return { id: draft.opportunityId, result: await submitDraft(organizer, draft.opportunityId, draft.rowVersion).then(() => "ok", (e: DomainError) => e) };
+  };
+  // No date: nothing to compare. A date far ahead: accepted.
+  assert.equal((await submit({})).result, "ok");
+  const ahead = await submit({ deliveryStart: "2099-01-01" });
+  assert.equal(ahead.result, "ok");
+  // The competition ends hours from now; a delivery that starts today began at 00:00 already.
+  const early = await submit({ deliveryStart: today });
+  const refusal = early.result as DomainError;
+  assert.deepEqual([refusal.code, refusal.getStatus(), (refusal.details as { field: string; deliveryStart: string }).field, (refusal.details as { deliveryStart: string }).deliveryStart],
+    ["COMPETITION_ENDS_AFTER_DELIVERY_START", 422, "endTime", today]);
+  assert.equal(await state(early.id), "Draft");
+
+  // Publication checks again: a record that reached approval with a conflicting date is not published.
+  await query("UPDATE opportunity SET delivery_start = $2::date WHERE opportunity_id = $1", [ahead.id, today]);
+  const refused = await approveOpportunity(ahead.id, "approver-1", null).then(() => null, (e: DomainError) => e);
+  assert.deepEqual([refused?.code, refused?.getStatus(), await state(ahead.id)], ["COMPETITION_ENDS_AFTER_DELIVERY_START", 409, "Pending approval"]);
+  // Nothing of the refused approval stays: no approval row, no quota, no fee conditions.
+  assert.deepEqual([await count("opportunity_approval WHERE opportunity_id = $1", [ahead.id]), await count("organizer_publication_day WHERE published_count > 0")], [0, 0]);
+  await query("UPDATE opportunity SET delivery_start = '2099-01-01' WHERE opportunity_id = $1", [ahead.id]);
+  await approveOpportunity(ahead.id, "approver-1", null);
+  assert.equal(await state(ahead.id), "Published");
+});
+
 test("remainder D-235: a quantity off the parent's grid is not published and never rounded; on the grid it is a multiple of the step", async () => {
   await fresh({ "remainder.start_delay_minutes": 60 });
   // Parent: minimum 10, step 5. 42 is off the grid; 40 is on it.

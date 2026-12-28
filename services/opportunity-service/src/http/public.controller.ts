@@ -118,7 +118,7 @@ export class OpportunitiesController {
   @HttpCode(200)
   @ApiOperation({ summary: "Submit a draft for approval (lead time D-022 / D-052)" })
   @ApiHeader({ name: "If-Match", required: true })
-  @ApiResponse({ status: 422, type: ErrorDto, description: "DRAFT_INCOMPLETE, START_TOO_SOON, DURATION_OUT_OF_RANGE" })
+  @ApiResponse({ status: 422, type: ErrorDto, description: "DRAFT_INCOMPLETE, START_TOO_SOON, DURATION_OUT_OF_RANGE, COMPETITION_ENDS_AFTER_DELIVERY_START" })
   async submit(@Headers() headers: HeaderBag, @Param("id") id: string) {
     const actor = await requireOrganizer(headers);
     return submitDraft(actor, requireUuid(id, "id"), parseIfMatch(headers["if-match"]));

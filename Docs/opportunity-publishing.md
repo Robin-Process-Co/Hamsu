@@ -2,6 +2,8 @@
 
 Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
 
+Decision D-231 as built (with TD-022): the delivery start date stays optional. When given, the offer window must end at or before 00:00 Asia/Tehran of that date; a conflicting schedule is refused at submission (422 `COMPETITION_ENDS_AFTER_DELIVERY_START`, field `endTime`, with `deliveryStart` and `latestEnd`) and again at publication (409, same code). Response, signature and reserve deadlines are not counted. Already published opportunities are not altered. The form in Main does not check it yet.
+
 Decision D-236 items 22 to 30 (approved, not yet implemented): the parent approval also covers the projected remainder schedule and its operating-hour exceptions.
 
 Decision D-241 (approved, not yet implemented): publication quota is restored once per eligible opportunity for platform failures, Maintenance cancellations and confirmed verification errors by the platform or administration; not for passport expiry or fraudulent or invalid evidence. Restoration is limited to the original publication day, Asia/Tehran (D-253).
