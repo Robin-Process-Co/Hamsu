@@ -371,6 +371,9 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
     return (
       <div className={styles.panelBody}>
         {stateNote}
+        {step.state === "approved" && step.id === "review" ? (
+          <Link href="/account/undertaking" className={styles.backLink}>{t("verification:case.undertakingLink")}</Link>
+        ) : null}
         {correction}
         {correctionTarget ? (
           <div>

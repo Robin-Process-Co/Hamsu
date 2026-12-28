@@ -38,6 +38,7 @@
     "correctionReason": "Reviewer note",
     "rejectedTitle": "Verification rejected",
     "rejectedBody": "This verification was rejected. Contact support if you think this is a mistake.",
+    "undertakingLink": "View the Hamsu platform fee undertaking",
     "approvedTitle": "Verification approved",
     "approvedBody": "This verification is approved. Participation still depends on separate eligibility rules."
   },

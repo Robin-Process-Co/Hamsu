@@ -825,6 +825,46 @@ const identityNotKept = async (page) => {
   await page.waitForURL(/\/auth\/login\?expired=1/);
 };
 
+/** The standing undertaking (D-282): its text, the code step, a refused code and the acceptance. Every answer is SIMULATED. */
+const undertaking = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { accept: "تعهدنامه را می‌پذیرم و کد می‌خواهم", confirm: "تأیید کد و پذیرش", refused: "کد درست نیست یا مهلت آن تمام شده است.", done: "تعهدنامه پذیرفته شده است", none: "هنوز تعهدنامه‌ای منتشر نشده است" }
+    : { accept: "I accept the undertaking, send me a code", confirm: "Confirm the code and accept", refused: "The code is wrong or has expired.", done: "The undertaking is accepted", none: "No undertaking is published yet" };
+  const text = { fa: "متن ساختگی برای آزمون نمایش.\n\n۱. بند نخست ساختگی.\n۲. بند دوم ساختگی.", en: "Synthetic text for a display test.\n\n1. First synthetic clause.\n2. Second synthetic clause." };
+  const version = { versionId: "00000000-0000-4000-8000-0000000009a1", versionNumber: 1, effectiveAt: at(-48), text };
+  await mainForm(page, lang, "/account/undertaking", (pathname) =>
+    pathname === "/api/v1/auth/undertakings/platform-fee" ? { undertaking: stop === "none" ? null : version, acceptedAt: null } : null);
+  if (stop === "none") return page.getByText(words.none).waitFor();
+  const sent = [];
+  await page.route("**/undertakings/platform-fee/acceptance/*", (r) => {
+    const body = r.request().postDataJSON();
+    sent.push(body);
+    if (r.request().url().endsWith("/start")) {
+      return r.fulfill({ status: 200, json: { alreadyAccepted: false, requestId: "00000000-0000-4000-8000-0000000009a2", expiresAt: at(0.1), resendAvailableAt: at(0.02) } });
+    }
+    return body.code === "111111"
+      ? r.fulfill({ status: 200, json: { acceptedAt: at(0) } })
+      : r.fulfill({ status: 400, json: { code: "VALIDATION", message: "synthetic" } });
+  });
+  const accept = page.getByRole("button", { name: words.accept });
+  await accept.waitFor();
+  if (stop === "text") return;
+  await accept.dblclick();
+  const code = page.locator("#undertaking-code");
+  await code.waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === "undertaking-code");
+  check(sent.length === 1 && sent[0].decision === "accept" && sent[0].language === lang && sent[0].versionId === version.versionId, "one request for the version and language that were read");
+  await code.fill("222222");
+  await page.getByRole("button", { name: words.confirm }).click();
+  await page.getByText(words.refused).waitFor();
+  check((await page.getByText(words.done).count()) === 0, "a refused code to accept nothing");
+  if (stop === "refused") return;
+  await code.fill("111111");
+  await page.getByRole("button", { name: words.confirm }).dblclick();
+  await page.getByRole("heading", { name: words.done }).waitFor();
+  check(sent.length === 3 && (await code.count()) === 0 && (await accept.count()) === 0, "one confirmation, and nothing left to accept");
+};
+
 /** Someone who is not signed in opens a protected page: asked to sign in, never told that a session ended. */
 const signedOutVisit = (lang, route) => async (page) => {
   await page.route("**/api/v1/**", (r) => r.fulfill({ status: 401, json: { code: "UNAUTHORIZED" } }));
@@ -921,6 +961,8 @@ const SURFACES = {
     ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
     ...both("register-company-abroad", companyNote),
     ...both("draft-held", draftHeld),
+    ...["text", "refused", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
+    ["undertaking-none-fa", undertaking("fa", "none"), DEEP_WIDTHS],
     ...both("offer-held", (lang) => offerHeld(lang, false)),
     ...[
       ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],

@@ -613,6 +613,30 @@ export function submitCompanyVerification(input: { companyNationalId: string; ce
   return verificationPost(`${V}/company/submit`, JSON.stringify(input), true);
 }
 
+/** The standing platform-fee undertaking in force, if any, and when this account's party accepted it. */
+export type UndertakingStatus = {
+  undertaking: { versionId: string; versionNumber: number; effectiveAt: string; text: { fa: string; en: string } } | null;
+  acceptedAt: string | null;
+};
+
+const U = "/api/v1/auth/undertakings/platform-fee";
+
+export function fetchUndertaking(): Promise<UndertakingStatus> {
+  return getJson(U);
+}
+
+/** `versionId` and `language` name the text the person read. The server refuses any other version. */
+export function startUndertakingAcceptance(input: { versionId: string; language: "fa" | "en" }): Promise<
+  | { alreadyAccepted: true; acceptedAt: string }
+  | { alreadyAccepted: false; requestId: string; expiresAt: string; resendAvailableAt: string }
+> {
+  return verificationPost(`${U}/acceptance/start`, JSON.stringify({ ...input, decision: "accept" }), true);
+}
+
+export function completeUndertakingAcceptance(requestId: string, code: string): Promise<{ acceptedAt: string }> {
+  return verificationPost(`${U}/acceptance/complete`, JSON.stringify({ requestId, code }), true);
+}
+
 export function isAuthIntegrationError(
   error: unknown,
 ): error is AuthIntegrationError {
