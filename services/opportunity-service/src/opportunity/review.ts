@@ -8,7 +8,7 @@ import { query, withTransaction } from "../infra/db";
 import { conflict, forbidden, notFound, unavailable } from "../infra/errors";
 import { enqueueEvent } from "../infra/outbox";
 import { knownRuleVersion } from "@hamsu/shared";
-import { quantityStepProblems } from "./drafts";
+import { deliveryStartConflict, quantityStepProblems } from "./drafts";
 import type { OpportunityRow } from "./model";
 import { consumeDailyQuota } from "./publication-quota";
 import { announcePublished, dbNow, loadOpportunity, transition, type TransitionActor } from "./store";
@@ -101,6 +101,11 @@ export async function approveOpportunity(id: string, operatorId: string, correla
         offStep ? "A quantity is not an exact multiple of the quantity step" : "The minimum per winner must equal the minimum offer quantity",
         { problems: quantityProblems },
       );
+    }
+    // D-231: checked again at publication; a draft submitted before this rule is not published against it.
+    const delivery = await deliveryStartConflict(db, row);
+    if (delivery) {
+      throw conflict("COMPETITION_ENDS_AFTER_DELIVERY_START", "The competition must end before the delivery start date", delivery);
     }
     const published = await transition(db, row, "Published", actor, null, {
       published_at: now.toISOString(),
