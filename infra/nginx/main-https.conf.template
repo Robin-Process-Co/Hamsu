@@ -35,6 +35,9 @@ server {
     http2 on;
     server_name __MAIN_PUBLIC_HOST__;
 
+    # Behind a CDN: no answer to a request that did not come through it.
+    include /etc/nginx/hamsu/cdn-only*.conf;
+
     ssl_certificate     /etc/letsencrypt/live/__MAIN_PUBLIC_HOST__/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/__MAIN_PUBLIC_HOST__/privkey.pem;
     ssl_protocols       TLSv1.2 TLSv1.3;
@@ -91,6 +94,8 @@ server {
     location = /api/v1/auth/verification/iranian/visual-kyc {
         if ($main_foreign_origin) { return 403; }
         client_max_body_size 6m;
+        # Longer than the gateway waits on this route (kong.yml, identity-visual-kyc).
+        proxy_read_timeout 90s;
         proxy_pass http://kong_api;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Host $host;

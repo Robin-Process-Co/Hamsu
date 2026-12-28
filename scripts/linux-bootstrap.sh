@@ -37,6 +37,9 @@ COMPOSE="$BASE" python3 infra/scripts/runtime-secrets.py --new-host
 
 if [[ "$COMPOSE" != "$BASE" ]]; then
   echo "==> Settings of a stage or production host"
+  # The approved names of this environment. No certificate yet: the release gets those.
+  bash infra/scripts/main-public-tls-dev.sh settings
+  bash infra/scripts/admin-public-tls-dev.sh settings
   target=stage
   [[ "$COMPOSE" != *docker-compose.prod.yml* ]] || target=prod
   # Held in a variable and never printed: it contains the secrets.
@@ -61,5 +64,11 @@ bash infra/scripts/broker-provision.sh </dev/null
 echo "==> Identity servers"
 $COMPOSE up -d --no-deps keycloak keycloak-admin
 python3 infra/scripts/runtime-secrets.py --clients
+
+# In development the release creates it with the first password of D-130; for production no way is decided.
+if [[ "${target:-}" == stage ]]; then
+  echo "==> First Super Admin"
+  bash infra/scripts/admin-first-super-admin.sh </dev/null
+fi
 
 echo "bootstrap: PASS - the host is ready for its first release (operations-runbooks.md 1.1b)"

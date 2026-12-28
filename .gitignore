@@ -47,11 +47,15 @@ Docs/artifacts/
 # Development Vault host state (keys, AppRole) — never commit
 /var/vault/
 /var/smtp-readiness/
+/var/admin-recovery/
 
 
 .tmp-walk-tour*
 Docs v5.*.zip
-frontend/public/marketing/
+# Only the photographs that the home page uses; sources and spare files stay out.
+frontend/public/marketing/*
+!frontend/public/marketing/hero-refinery-*.jpg
+!frontend/public/marketing/support-petrochemical-*.jpg
 
 
 # Owner-supplied provider files and temporary identity material: never commit (public repository)

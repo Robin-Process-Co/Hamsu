@@ -70,7 +70,7 @@ export function CommandState({ busy, unknown, hasText = false }: { busy: boolean
 }
 
 /** Says what an action does before it is done. */
-export function Confirm({ text, action, keep, busy, onConfirm, onCancel }: { text: string; action: string; keep: string; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
+export function Confirm({ text, action, keep, busy, onConfirm, onCancel }: { text: ReactNode; action: string; keep: string; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
   // Read while rendering: the cancel button takes focus before any effect runs.
   const [opener] = useState(() => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
   useEffect(() => () => { if (opener?.isConnected) opener.focus(); }, [opener]);

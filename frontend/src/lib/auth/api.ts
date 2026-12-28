@@ -550,14 +550,16 @@ async function verificationPost<T>(path: string, body: BodyInit | null, json: bo
       body,
     });
   } catch {
-    throw new VerificationRequestError(0, "SERVICE_UNAVAILABLE", "Service unavailable");
+    // The request may have arrived: a lost answer says nothing about what the server did.
+    throw new VerificationRequestError(0, "OUTCOME_UNKNOWN", "No answer received");
   }
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
     const err = unwrapErrorBody(payload);
     throw new VerificationRequestError(
       response.status,
-      err.code || (response.status === 413 ? "VIDEO_TOO_LARGE" : "REQUEST_FAILED"),
+      // A server error without a code comes from the gateway or the CDN; the service may still finish.
+      err.code || (response.status === 413 ? "VIDEO_TOO_LARGE" : response.status >= 500 ? "OUTCOME_UNKNOWN" : "REQUEST_FAILED"),
       err.message || "Request failed",
       err.field,
     );
@@ -573,7 +575,7 @@ export function startMobileOwnershipMatch(): Promise<{ ownershipMatchStatus: str
 
 export function startMobilePossession(): Promise<
   | { alreadyVerified: true }
-  | { alreadyVerified: false; challengeId: string; expiresAt: string; resendAvailableAt: string }
+  | { alreadyVerified: false; sendOutcome: "accepted" | "unknown"; challengeId: string; expiresAt: string; resendAvailableAt: string }
 > {
   return verificationPost(`${V}/mobile-possession/start`, "{}", true);
 }

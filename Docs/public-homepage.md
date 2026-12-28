@@ -59,7 +59,7 @@ Owner-supplied positioning was previously shown in the public hero. **As of the 
 
 ## 5. Image sources and licenses
 
-Optimized JPEG derivatives committed under `frontend/public/marketing/`. Upstream masters may be kept locally under `frontend/public/marketing/sources/` (gitignored) for regeneration.
+The JPEG derivatives that the page uses (`hero-refinery-*`, `support-petrochemical-*`) are committed under `frontend/public/marketing/`; `infra/scripts/public-files.test.sh` checks in CI that every file address in the source is. `support-terminal-*` is not used by the page and not committed. Upstream masters may be kept locally under `frontend/public/marketing/sources/` (gitignored) for regeneration.
 
 | Asset prefix | Source file (Wikimedia Commons) | Author | License | Notes |
 |---|---|---|---|---|
@@ -67,7 +67,7 @@ Optimized JPEG derivatives committed under `frontend/public/marketing/`. Upstrea
 | `support-petrochemical-*` | [Petron bataan refinery 2.jpg](https://commons.wikimedia.org/wiki/File:Petron_bataan_refinery_2.jpg) | Makubex1985 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Supporting image. ShareAlike applies to adaptations. |
 | `support-terminal-*` | [Buckeye Global Marine Terminal St. Lucia.jpg](https://commons.wikimedia.org/wiki/File:Buckeye_Global_Marine_Terminal_St._Lucia.jpg) | Paul Harrison | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Supporting image. ShareAlike applies to adaptations. |
 
-Attribution summary for operators: Larry D. Moore (CC BY 4.0); Makubex1985 (CC BY-SA 4.0); Paul Harrison (CC BY-SA 4.0); via Wikimedia Commons. Derivatives were resized/recompressed for web delivery; CC BY-SA works remain under compatible ShareAlike terms.
+The footer of the page credits the photographs in use: Larry D. Moore (CC BY 4.0) and Makubex1985 (CC BY-SA 4.0), each linked to its Commons page and licence, with the note that they were resized. Another photograph needs its credit there before it is used; Paul Harrison (CC BY-SA 4.0) would be the credit of `support-terminal-*`. Derivatives were resized/recompressed for web delivery; CC BY-SA works remain under compatible ShareAlike terms.
 
 ## 6. Asset delivery observations
 

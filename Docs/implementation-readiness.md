@@ -185,7 +185,7 @@ Lump-sum and divisible allocation, configured minimums, winner caps, conditional
 
 The normal bank-transfer and reconciliation path is documented. Prepayment and deposits are **out of MVP** under Decision D-026. Tariff **model shape** is settled by Decision D-027 (global Fixed vs Tiered; tier from rolling volume window `X`). Volume inclusion is settled by Decision D-028 (dual condition: `Closed, allocated` + own fee fully settled; per-party; `IRR`). Tier snapshot for new invoices uses prior settled volume only under Decision D-029, with dashboard visibility of the current fee tier. Decisions D-046 / D-047 / D-048 supply documented tariff defaults (go-live model **Fixed** at **1.0%**; Tiered package configured and switchable). Tier boundary inclusivity is settled by Decision D-043; fee add-ons are out of MVP under Decision D-044. Decision D-049 sets organizer self-cancel threshold default **`X = 3`**. Decision D-050 sets per self-cancel penalty default **−1 point** (ledger record only). Decision D-053 places comprehensive scoring, automated score-band tiers, and loyalty/club programs **out of MVP**; MVP restrictions are debt bars, `Under Review`, −1 records, and manual admin actions. Post-signature fee payment deadline default is **3 calendar days (72 hours)**, Admin-configurable, under Decision D-033. Partial payment is record-only under Decision D-030. Platform-executed refunds are out of MVP under Decision D-031. Debt waiver is out of MVP under Decision D-032 (full settlement only; limited pre-confirmation calculation-error correction).
 
-**Required resolution:** Supply approved numeric tariff values and remaining calculation inputs, applicable post-signature deadlines, and complete rules for every financial path included in the MVP. Do not implement prepayment or deposit/guarantee paths in MVP.
+**Required resolution:** Supply approved numeric tariff values and remaining calculation inputs, the applicable fee payment period after establishment (D-283), and complete rules for every financial path included in the MVP. Do not implement prepayment or deposit/guarantee paths in MVP.
 
 **Affected work:** Fee amounts, invoice due dates, payment handling, refunds, debt restrictions, and restoration of eligibility.
 
@@ -217,7 +217,7 @@ The policy defines actual-end fixation, persistence for reserves, configured sou
 
 **Relevant owner:** `commitment-contract-tracking.md`, with financial, identity, and architecture references.
 
-Disclosure follows Decision D-017 (both valid signatures + fee debt posted; collection not required). Response and signature deadline defaults are settled by Decision D-038 (24h / 24h, Admin-configurable; expiry releases reservation). Reserve progression is global automatic successive invitation under Decision D-039. MVP uses an Admin-configured real signature provider under Decision D-045 (completed/signed + stored evidence id). Callback auth uses a shared webhook secret and Redis idempotency under Decision D-073; outages use provider retry and/or admin replay (no alternate mark-signed path). Disclosure decision ownership is settled by Decision D-064.
+Disclosure follows Decision D-288 (confirmed results and final allocation; no signature; it establishes the transaction and the fee debt is recorded after it). The signature items in the rest of this paragraph (signature deadline of D-038, provider of D-045, callbacks of D-073) are superseded by D-288 and kept as history. Response and signature deadline defaults are settled by Decision D-038 (24h / 24h, Admin-configurable; expiry releases reservation). Reserve progression is global automatic successive invitation under Decision D-039. MVP uses an Admin-configured real signature provider under Decision D-045 (completed/signed + stored evidence id). Callback auth uses a shared webhook secret and Redis idempotency under Decision D-073; outages use provider retry and/or admin replay (no alternate mark-signed path). Disclosure decision ownership is settled by Decision D-064.
 
 Architecture describes a synchronous read-only identity call in this area; D-064 owns disclosure-granted persistence in `contract-service`.
 
@@ -330,7 +330,7 @@ Include applicable negative and recovery cases:
 - Minimum/quorum failure and allocation/reserve boundaries.
 - Missing FX and recovery from financial hold.
 - Receipt upload without confirmed payment.
-- Signature timeout versus post-signing debt.
+- Response-deadline expiry versus debt recorded after establishment (no signature timeout since D-288).
 - Unauthorized identity access or notification disclosure.
 - Audit coverage, export access, and historical reconstruction.
 

@@ -50,6 +50,63 @@ CREATE INDEX IF NOT EXISTS admin_auth_session_user_idx
 -- Additive for existing Admin DBs created before operator-session username support (D-129/D-133).
 ALTER TABLE admin_auth_session ADD COLUMN IF NOT EXISTS username TEXT;
 
+-- Whose session it is (admin-operator-lifecycle.md section 6.3). No default: a row that does not say so
+-- must not count as the Super Admin.
+ALTER TABLE admin_auth_session ADD COLUMN IF NOT EXISTS principal_kind TEXT NULL
+  CHECK (principal_kind IN ('super_admin', 'operator'));
+
+-- Operator accounts (D-164; admin-operator-lifecycle.md sections 6.3 and 6.4). No password, TOTP secret
+-- or person identifier is stored here.
+CREATE TABLE IF NOT EXISTS admin_operator_account (
+  registry_id UUID PRIMARY KEY,
+  keycloak_user_id TEXT NULL UNIQUE,
+  username TEXT NOT NULL UNIQUE CHECK (username ~ '^[a-z0-9._-]{3,64}$'),
+  display_name TEXT NOT NULL CHECK (btrim(display_name) <> ''),
+  work_email TEXT NOT NULL CHECK (btrim(work_email) <> ''),
+  status TEXT NOT NULL CHECK (status IN
+    ('provisioning', 'rejected', 'setup_password', 'setup_totp', 'active', 'suspended', 'offboarded')),
+  status_before_suspension TEXT NULL CHECK (status_before_suspension IN ('setup_password', 'setup_totp', 'active')),
+  temp_credential_expires_at TIMESTAMPTZ NULL,
+  password_changed_at TIMESTAMPTZ NULL,
+  totp_verified_at TIMESTAMPTZ NULL,
+  status_reason TEXT NULL,
+  created_by TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL,
+  version INTEGER NOT NULL DEFAULT 0,
+  CONSTRAINT admin_operator_suspension_ck CHECK ((status = 'suspended') = (status_before_suspension IS NOT NULL)),
+  CONSTRAINT admin_operator_idp_user_ck CHECK (status IN ('provisioning', 'rejected') OR keycloak_user_id IS NOT NULL),
+  CONSTRAINT admin_operator_reason_ck CHECK (status NOT IN ('suspended', 'offboarded') OR btrim(COALESCE(status_reason, '')) <> ''),
+  -- The setup steps that are done, for a suspended account those it returns to.
+  CONSTRAINT admin_operator_setup_ck CHECK (CASE COALESCE(status_before_suspension, status)
+    WHEN 'setup_password' THEN password_changed_at IS NULL AND temp_credential_expires_at IS NOT NULL
+    -- An earlier verification does not count: active needs a code verified after this step began.
+    WHEN 'setup_totp' THEN password_changed_at IS NOT NULL AND totp_verified_at IS NULL
+    WHEN 'active' THEN password_changed_at IS NOT NULL AND totp_verified_at IS NOT NULL
+    ELSE TRUE END)
+);
+CREATE INDEX IF NOT EXISTS admin_operator_account_status_idx ON admin_operator_account (status, created_at DESC);
+
+-- identity-service holds the claim of a person (D-165); this row refers to it. hint: last characters only.
+CREATE TABLE IF NOT EXISTS admin_operator_identity (
+  registry_id UUID NOT NULL REFERENCES admin_operator_account (registry_id),
+  kind TEXT NOT NULL CHECK (kind IN ('national_id', 'passport')),
+  claim_id UUID NOT NULL UNIQUE,
+  hint TEXT NOT NULL CHECK (length(hint) BETWEEN 1 AND 3),
+  PRIMARY KEY (registry_id, kind)
+);
+
+-- Failed sign-ins per name and source address (O-6), besides the lockout of the identity provider.
+-- The name is kept as a keyed hash (HMAC-SHA-256): people type passwords into the wrong field.
+CREATE TABLE IF NOT EXISTS admin_login_throttle (
+  username_sha256 TEXT NOT NULL CHECK (username_sha256 ~ '^[0-9a-f]{64}$'),
+  source_ip TEXT NOT NULL,
+  failures INTEGER NOT NULL CHECK (failures >= 0),
+  last_failure_at TIMESTAMPTZ NOT NULL,
+  blocked_until TIMESTAMPTZ NULL,
+  PRIMARY KEY (username_sha256, source_ip)
+);
+
 CREATE TABLE IF NOT EXISTS admin_login_challenge (
   challenge_id UUID PRIMARY KEY,
   username TEXT NOT NULL,
@@ -161,7 +218,65 @@ CREATE OR REPLACE TRIGGER admin_append_only_trg
 CREATE OR REPLACE TRIGGER admin_append_only_trg
   BEFORE UPDATE OR DELETE OR TRUNCATE ON admin_config_draft_event
   FOR EACH STATEMENT EXECUTE FUNCTION admin_append_only();
--- Replaced by the trigger above, which also covers TRUNCATE.
+-- The lifecycle of an operator account, whoever writes. Every change counts the version up by one, so
+-- that a writer who read an older state is refused.
+-- The search path is fixed: a temporary table of the writer must not stand in for one of these.
+CREATE OR REPLACE FUNCTION admin_operator_lifecycle() RETURNS trigger LANGUAGE plpgsql
+  SET search_path = pg_catalog, public, pg_temp AS $f$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'provisioning' OR NEW.version <> 0
+       OR num_nonnulls(NEW.keycloak_user_id, NEW.password_changed_at, NEW.totp_verified_at, NEW.temp_credential_expires_at) > 0 THEN
+      RAISE EXCEPTION 'operator account: a new account starts in provisioning';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF OLD.status IN ('rejected', 'offboarded') THEN
+    RAISE EXCEPTION 'operator account: % is final', OLD.status;
+  END IF;
+  IF NEW.version <> OLD.version + 1 THEN
+    RAISE EXCEPTION 'operator account: the version must increase by one';
+  END IF;
+  IF (NEW.registry_id, NEW.username, NEW.created_by, NEW.created_at) IS DISTINCT FROM (OLD.registry_id, OLD.username, OLD.created_by, OLD.created_at)
+     OR (OLD.keycloak_user_id IS NOT NULL AND NEW.keycloak_user_id IS DISTINCT FROM OLD.keycloak_user_id) THEN
+    RAISE EXCEPTION 'operator account: its identity cannot be changed';
+  END IF;
+  IF NEW.keycloak_user_id IS DISTINCT FROM OLD.keycloak_user_id
+     AND EXISTS (SELECT 1 FROM public.admin_super_admin_singleton s WHERE s.keycloak_user_id = NEW.keycloak_user_id) THEN
+    RAISE EXCEPTION 'operator account: this user is the Super Admin';
+  END IF;
+  -- In parentheses: PL/pgSQL ends the condition of IF at the first THEN outside them.
+  IF NOT (CASE
+    -- While suspended, a recovery may only send the account back to a new password or a new second factor.
+    WHEN NEW.status = 'suspended' AND OLD.status = 'suspended' THEN
+      NEW.status_before_suspension IN (OLD.status_before_suspension, 'setup_password')
+      OR (OLD.status_before_suspension = 'active' AND NEW.status_before_suspension = 'setup_totp')
+    WHEN NEW.status = OLD.status THEN TRUE
+    WHEN NEW.status = 'suspended' THEN
+      OLD.status IN ('setup_password', 'setup_totp', 'active') AND NEW.status_before_suspension IS NOT DISTINCT FROM OLD.status
+    WHEN OLD.status = 'suspended' THEN NEW.status IN (OLD.status_before_suspension, 'offboarded')
+    WHEN NEW.status = 'offboarded' THEN TRUE
+    WHEN OLD.status = 'provisioning' THEN NEW.status IN ('rejected', 'setup_password')
+    WHEN OLD.status = 'setup_password' THEN NEW.status = 'setup_totp'
+    WHEN OLD.status = 'setup_totp' THEN NEW.status IN ('active', 'setup_password')
+    WHEN OLD.status = 'active' THEN NEW.status IN ('setup_password', 'setup_totp')
+    ELSE FALSE END) THEN
+    RAISE EXCEPTION 'operator account: % to % is not allowed', OLD.status, NEW.status;
+  END IF;
+  RETURN NEW;
+END $f$;
+CREATE OR REPLACE TRIGGER admin_operator_lifecycle_trg
+  BEFORE INSERT OR UPDATE ON admin_operator_account
+  FOR EACH ROW EXECUTE FUNCTION admin_operator_lifecycle();
+-- Accounts and their references to a claim are kept (O-7).
+CREATE OR REPLACE TRIGGER admin_operator_kept_trg
+  BEFORE DELETE OR TRUNCATE ON admin_operator_account
+  FOR EACH STATEMENT EXECUTE FUNCTION admin_append_only();
+CREATE OR REPLACE TRIGGER admin_append_only_trg
+  BEFORE UPDATE OR DELETE OR TRUNCATE ON admin_operator_identity
+  FOR EACH STATEMENT EXECUTE FUNCTION admin_append_only();
+
+-- Replaced by the append-only trigger, which also covers TRUNCATE.
 DROP TRIGGER IF EXISTS admin_config_draft_event_append_only_trg ON admin_config_draft_event;
 DROP FUNCTION IF EXISTS admin_config_draft_event_append_only();
 

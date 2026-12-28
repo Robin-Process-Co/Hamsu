@@ -126,6 +126,7 @@ EOF
   nginx_test() { return 0; }
   nginx_reload() { RELOADS=$((RELOADS + 1)); }
   image_pull() { PULLS=$((PULLS + 1)); return 0; }
+  edge_exists() { return 0; }
   certbot_issue() { ISSUES=$((ISSUES + 1)); return 0; }
   certbot_renew() { return 0; }
 }
@@ -766,6 +767,88 @@ if [[ "$rc" -eq 1 ]] && grep -q 'OLD-RENDER' "$WORK/var/nginx/hamsu/main-https.c
 else
   fail "ensure changes nothing while the name does not point at this server"
 fi
+# ---- A host behind a CDN (stage) ----
+cdn_tree() {
+  refresh_tree
+  mkdir -p "$WORK/var"
+  echo stage > "$WORK/var/deploy-target"
+  cp "$ROOT_DIR"/infra/nginx/*-public.stage.env "$ROOT_DIR"/infra/nginx/cdn-*.txt "$WORK/infra/nginx/"
+  rm -rf "$WORK/var/certbot/conf/live/app-hamsu.com" "$WORK/var/nginx/hamsu/"*
+  nginx_dir="$WORK/var/nginx/hamsu"
+  printf 'KEEP=1\n' > "$WORK/.env"
+  CDN_ANSWER="${1:-185.143.233.235}"
+  dns_exchange() { if [[ "$2" == A ]]; then printf 'OK\n'; printf '%s\n' $CDN_ANSWER; else printf 'NODATA\n'; fi; }
+  public_ip() { echo "asked" >> "$WORK/asked-ip"; printf '203.0.113.9\n'; }
+}
+cdn_tree "185.143.233.235 185.143.234.235"
+check_out
+if [[ "$CHECK_RC" -eq 0 && "$CHECK_OUT" == *"host=app-hamsu.com cdn=arvancloud"* && ! -e "$WORK/asked-ip" ]]; then
+  pass "behind a CDN every authoritative address may be one of the CDN"
+else
+  fail "behind a CDN every authoritative address may be one of the CDN"; printf '%s\n' "$CHECK_OUT"
+fi
+cdn_tree "185.143.233.235 203.0.113.9"
+check_out
+if [[ "$CHECK_RC" -ne 0 && "$CHECK_OUT" == *"is not an address of arvancloud"* ]]; then
+  pass "an address outside the CDN stops the check"
+else
+  fail "an address outside the CDN stops the check"; printf '%s\n' "$CHECK_OUT"
+fi
+for broken in "" "0.0.0.0/0" "not-a-network" "185.143.232.1/22"; do
+  cdn_tree
+  printf '# none\n%s\n' "$broken" > "$WORK/infra/nginx/cdn-arvancloud.txt"
+  check_out
+  if [[ "$CHECK_RC" -ne 0 && "$CHECK_OUT" == *"networks of the CDN"* ]]; then pass "refused as networks of the CDN: [$broken]"
+  else fail "refused as networks of the CDN: [$broken]"; fi
+done
+cdn_tree
+printf 'MAIN_PUBLIC_IPV4=149.33.57.212\n' >> "$WORK/infra/nginx/main-public.stage.env"
+check_out
+if [[ "$CHECK_RC" -ne 0 && "$CHECK_OUT" == *"address file is incomplete"* ]]; then pass "an address file names a server or a CDN, not both"
+else fail "an address file names a server or a CDN, not both"; fi
+
+# The first certificate of a host: no edge runs, so nothing is tested or reloaded, and nothing is served
+# without the rules of the CDN once it starts.
+cdn_tree
+edge_exists() { return 1; }
+certbot_issue_first() { ISSUES=$((ISSUES + 1)); mkdir -p "$CERT_LIVE"; printf 'c\n' > "$CERT_LIVE/fullchain.pem"; printf 'k\n' > "$CERT_LIVE/privkey.pem"; }
+certbot_issue() { echo webroot >> "$WORK/webroot-used"; return 1; }
+nginx_test() { echo test >> "$WORK/edge-used"; return 1; }
+ensure_https > "$WORK/first.out" 2>&1 || true
+ensure_https >> "$WORK/first.out" 2>&1 || true
+if [[ "$ISSUES" -eq 1 && "$RELOADS" -eq 0 && ! -e "$WORK/webroot-used" && ! -e "$WORK/edge-used" ]] \
+  && grep -q 'already active app-hamsu.com' "$WORK/first.out" \
+  && grep -q 'server_name app-hamsu.com;' "$nginx_dir/main-https.conf" && [[ "$(grep -hc 'include /etc/nginx/hamsu/cdn-only.conf;' "$nginx_dir/main-http.conf" "$nginx_dir/main-https.conf" | paste -sd' ')" == "1 1" ]] \
+  && grep -qx 'set_real_ip_from 185.143.232.0/22;' "$nginx_dir/cdn-source.conf" && grep -q 'return 444' "$nginx_dir/cdn-only.conf" \
+  && grep -qx 'PUBLIC_APP_URL=https://app-hamsu.com' "$WORK/.env" && grep -qx 'KEEP=1' "$WORK/.env" \
+  && grep -q 'renew app-hamsu.com ' "$WORK/cron" && ! grep -q 'fr\.' "$WORK/cron"; then
+  pass "a host without an edge gets its first certificate and files once"
+else
+  fail "a host without an edge gets its first certificate and files once"; cat "$WORK/first.out"
+fi
+cdn_tree
+edge_exists() { return 2; }
+certbot_issue_first() { ISSUES=$((ISSUES + 1)); }
+if (issue_cert) >/dev/null 2>&1; then rc=0; else rc=1; fi
+if [[ "$rc" -eq 1 && ! -e "$nginx_dir/main-http.conf" && "$(cat "$WORK/.env")" == "KEEP=1" ]]; then
+  pass "an unknown state of the edge changes nothing"
+else
+  fail "an unknown state of the edge changes nothing"
+fi
+cdn_tree
+main settings >/dev/null
+if grep -qx 'KEYCLOAK_ISSUER=https://app-hamsu.com/realms/hamsu-main' "$WORK/.env" && [[ -z "$(ls "$nginx_dir")" && "$ISSUES" -eq 0 ]]; then
+  pass "settings writes the origin settings and nothing else"
+else
+  fail "settings writes the origin settings and nothing else"
+fi
+# A development host never keeps rules of a CDN.
+refresh_tree
+printf 'x\n' > "$WORK/var/nginx/hamsu/cdn-source.conf"; printf 'x\n' > "$WORK/var/nginx/hamsu/cdn-only.conf"
+refresh_https >/dev/null
+if ! ls "$WORK"/var/nginx/hamsu/cdn-* >/dev/null 2>&1; then pass "a host without a CDN has no rules of one"
+else fail "a host without a CDN has no rules of one"; fi
+
 # The workflow names must be ready before images are built (the frontend takes its origin at build time).
 workflow="$ROOT_DIR/.github/workflows/deploy-vps.yml"
 order="$(grep -nE '(main|admin)-public-tls-dev.sh (check|ensure)|COMPOSE build "\$service"|# hold:begin' "$workflow" | sed -E 's/^[0-9]+: *//; s/ <.*//' | paste -sd'|')"
@@ -773,6 +856,17 @@ if [[ "$order" == 'bash infra/scripts/main-public-tls-dev.sh check|bash infra/sc
   pass "a release checks both names, then settles both, before it builds or changes a service"
 else
   fail "a release checks both names, then settles both, before it builds or changes a service"; printf '%s\n' "$order"
+fi
+
+# The video check: the provider's own limits, then the gateway, then the edge, each longer than the last.
+client="$ROOT_DIR/services/identity-service/src/kyc/finnotech-kyc.client.ts"
+provider_ms=$(sed -nE 's/^const (JSON|UPLOAD)_TIMEOUT_MS = ([0-9_]+);$/\2/p' "$client" | tr -d _ | awk '{n++; s+=$1} END{print (n==2 ? s : 0)}')
+gateway_ms=$(awk '/^  - name: /{f=($3=="identity-visual-kyc")} f&&/^    read_timeout: /{print $2}' "$ROOT_DIR/infra/kong/kong.yml")
+edge_s=$(awk '/location = \/api\/v1\/auth\/verification\/iranian\/visual-kyc \{/{f=1} f&&/proxy_read_timeout/{gsub(/[s;]/,"",$2); print $2} f&&/^    }/{f=0}' "$ROOT_DIR/infra/nginx/main-https.conf.template")
+if (( ${provider_ms:-0} > 0 && ${gateway_ms:-0} > ${provider_ms:-0} && ${edge_s:-0} * 1000 > ${gateway_ms:-0} )); then
+  pass "the edge and the gateway outwait the provider on the video route"
+else
+  fail "video route limits: provider ${provider_ms:-none} ms, gateway ${gateway_ms:-none} ms, edge ${edge_s:-none} s"
 fi
 
 # D-156: only the document upload route is raised; nothing raises the limit globally.

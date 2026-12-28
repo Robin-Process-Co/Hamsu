@@ -133,6 +133,8 @@
   "footerLogin": "ورود",
   "footerRegister": "ثبت‌نام",
   "footerHome": "صفحه اصلی",
-  "footerAttribution": "تصاویر صنعتی تحت مجوزهای باز؛ جزئیات در مستندات پروژه.",
+  "footerPhotoHero": "عکس‌ها: بالای صفحه از",
+  "footerPhotoAbout": "؛ بخش «درباره همسو» از",
+  "footerPhotoSource": ". هر دو از Wikimedia Commons، با تغییر اندازه.",
   "sectionImageAltTerminal": "مخازن ذخیره و ترمینال نفتی در محیط بندری"
 }

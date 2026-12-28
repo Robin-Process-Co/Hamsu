@@ -2,7 +2,8 @@
 # Identities of the main-plane services (D-163). Authorized Linux host only. Idempotent; no secret is printed.
 #
 #   1. Realm hamsu-services on the main Keycloak: no people, tokens of 300 s; the edge does not publish it.
-#   2. One optional client scope per API, "hamsu-<api>-read", which adds only that API's audience.
+#   2. One optional client scope per API, which adds only that API's audience. Each client gets only the
+#      scopes of the APIs it calls (scopes_of).
 #   3. One confidential client per service, "svc-<service>-service": client credentials only.
 #   4. Its secret goes from Keycloak straight into Vault, secret/services/<service>/client.
 #   5. One AppRole per service that reads only that path, and its Agent.
@@ -16,9 +17,9 @@ KC_EXEC="${KC_EXEC:-$COMPOSE exec -T keycloak}"
 VAULT_EXEC="${VAULT_EXEC:-$COMPOSE exec -T -e VAULT_ADDR=http://127.0.0.1:8200 vault}"
 # Not below var/vault/approle: other containers mount that directory whole.
 APPROLE_DIR="${APPROLE_DIR:-$ROOT/var/vault/approle-services}"
-START="${START:-$COMPOSE up -d --force-recreate --no-deps vault-agent-opportunity vault-agent-competition}"
+START="${START:-$COMPOSE up -d --force-recreate --no-deps vault-agent-opportunity vault-agent-competition vault-agent-identity-client}"
 REALM="hamsu-services"
-SERVICES=(opportunity competition)
+SERVICES=(opportunity competition identity)
 ROTATE=0
 case "${1:-}" in
   "") ;;
@@ -76,6 +77,14 @@ ensure_scope() {
 }
 config_read=$(ensure_scope hamsu-config-read hamsu-config-read) || fail "scope hamsu-config-read is not complete"
 participation_read=$(ensure_scope hamsu-participation-read hamsu-participation-read) || fail "scope hamsu-participation-read is not complete"
+access_code_sms=$(ensure_scope hamsu-notification-sms hamsu-notification-sms) || fail "scope hamsu-notification-sms is not complete"
+scopes_of() {
+  case "$1" in
+    opportunity | competition) echo "$config_read $participation_read" ;;
+    identity) echo "$access_code_sms" ;;
+    *) return 1 ;;
+  esac
+}
 
 # ---- 3 to 5. Clients, secrets, AppRoles --------------------------------------------------------
 vault_cli secrets enable -path=secret kv-v2 >/dev/null 2>&1 </dev/null || true
@@ -95,7 +104,8 @@ for service in "${SERVICES[@]}"; do
   fi
   [[ -n "$id" ]] || fail "client $client not found after create"
   kcadm update "clients/$id" -r "$REALM" "${shape[@]}" >/dev/null
-  for scope in "$config_read" "$participation_read"; do
+  scopes=$(scopes_of "$service") || fail "no scopes are defined for $service"
+  for scope in $scopes; do
     kcadm update "clients/$id/optional-client-scopes/$scope" -r "$REALM" -n -b '{}' >/dev/null
   done
 

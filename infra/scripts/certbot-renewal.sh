@@ -23,6 +23,12 @@ renewal_init() {
   local compose_files
   compose_files="$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh")" || return 2
   read -ra COMPOSE <<<"$compose_files"
+  local plane file
+  NAME_FILES=()
+  for plane in main admin; do
+    file="$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/compose-files.sh" "$plane")" || return 2
+    NAME_FILES+=("$file")
+  done
 }
 
 log() {
@@ -33,7 +39,7 @@ log() {
 # Certificate names come from the approved public address files. Nothing else is renewed.
 configured_names() {
   local f key
-  for f in "$ROOT/infra/nginx/main-public.env" "$ROOT/infra/nginx/admin-public.env"; do
+  for f in "${NAME_FILES[@]}"; do
     [[ -f "$f" ]] || continue
     for key in MAIN_PUBLIC_HOST ADMIN_PUBLIC_HOST; do
       awk -F= -v k="$key" '$1==k {print $2}' "$f"

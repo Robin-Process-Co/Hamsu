@@ -23,19 +23,15 @@ refusal() { start; tail -1 "$DIR/out"; }
 reason() { tail -1 "$DIR/var/backups/runtime-secrets.txt" | sed 's/^  //'; }
 
 if [[ "$TARGET" == stage ]]; then
-  is "without public addresses no server starts" "fail FAIL: no server was started; complete .env and run this again" "$(refusal | paste -sd' ')"
+  mv "$DIR/infra/nginx/admin-public.stage.env" "$DIR/name-kept"
+  is "without an approved name no server starts" "fail BLOCKER: approved public address file missing" "$(refusal | paste -sd' ')"
   is "and no container was made" "" "$(docker ps -aq --filter "label=com.docker.compose.project=$P")"
-  cat >>"$DIR/.env" <<'ADDRESSES'
-PUBLIC_APP_URL=https://app.example.com
-PWA_ORIGIN=https://app.example.com
-KEYCLOAK_PUBLIC_BASE_URL=https://app.example.com
-KEYCLOAK_ISSUER=https://app.example.com/realms/hamsu-main
-OIDC_REDIRECT_URI=https://app.example.com/api/v1/auth/oidc/callback
-ADMIN_PANEL_ORIGIN=https://admin.example.com
-ADMIN_PUBLIC_HOST=admin.example.com
-ADDRESSES
+  mv "$DIR/name-kept" "$DIR/infra/nginx/admin-public.stage.env"
 fi
 is "the first start" pass "$(start)"
+if [[ "$TARGET" == stage ]]; then
+  is "the settings name this environment" "https://app-hamsu.com norvex407.site" "$(value PUBLIC_APP_URL) $(value ADMIN_PUBLIC_HOST)"
+fi
 echo "HAMSU_DEPLOYED_REVISION=test" >>"$DIR/.env"  # The release writes it.
 [[ "$FAIL" == 0 ]] || { tail -40 "$DIR/out"; reason; $COMPOSE logs --tail 20; exit 1; }
 names="POSTGRES_PASSWORD POSTGRES_ADMIN_PASSWORD REDIS_PASSWORD RABBITMQ_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_ADMIN_ADMIN_PASSWORD KEYCLOAK_IDENTITY_CLIENT_SECRET LOGIN_TRANSACTION_SECRET EDGE_CHANNEL_SECRET AUTH_TOKEN_ENCRYPTION_KEY ADMIN_OIDC_CLIENT_SECRET ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET ADMIN_SESSION_SECRET"
@@ -55,13 +51,26 @@ is "the databases do not take the published password" "1 no 1 no" "$(database po
 # The release continues from here: its own steps replace nothing, and every secret then works.
 step() { HAMSU_ROOT="$DIR" python3 "$DIR/infra/scripts/runtime-secrets.py" "$1" 2>&1 | tail -1; }
 before=$(sha256sum "$DIR/.env")
+setup() { $COMPOSE --profile admin-bootstrap run --rm --no-deps -T admin-idp-bootstrap; }
+first() { HAMSU_ROOT="$DIR" bash "$DIR/infra/scripts/admin-first-super-admin.sh" 2>&1 | tail -1; }
+file="$DIR/var/admin-recovery/first-super-admin.txt"
+# Signs in as the panel does. The password and the answer stay in the pipes.
+opens() { printf 'grant_type=password&client_id=hamsu-admin-password-check&client_secret=%s&username=hamsuadmin&password=%s' "$(value ADMIN_OIDC_PASSWORD_CHECK_CLIENT_SECRET)" "$1" |
+  $COMPOSE --profile admin-bootstrap run --rm --no-deps -T --entrypoint curl admin-idp-bootstrap -sS --max-time 30 --data-binary @- \
+    http://keycloak-admin:8080/realms/hamsu-admin/protocol/openid-connect/token 2>/dev/null | grep -q '"access_token"' && echo opens || echo refused; }
 if [[ "$TARGET" == stage ]]; then
-  # The first Super Admin outside development is not decided, so the later steps cannot run here yet.
-  is "the development set-up of the Admin identity provider is refused" refused "$($COMPOSE --profile admin-bootstrap run --rm --no-deps -T admin-idp-bootstrap </dev/null >/dev/null 2>&1 && echo ran || echo refused)"
-  is "the secret steps up to there" "prepare=PASS clients=PASS" "$(for s in prepare clients; do step "--$s"; done | grep -o '[a-z]*=[A-Z]*' | paste -sd' ')"
+  password=$(sed -n 's/^password: //p' "$file")
+  is "the first Super Admin has a random password in a file for root" "48 600 700" "${#password} $(stat -c %a "$file" "$(dirname "$file")" | paste -sd' ')"
+  is "it was not printed" 0 "$(grep -cF -- "$password" "$DIR/out" || true)"
+  kept=$(sha256sum "$file")
+  is "a second run touches nothing" "first_super_admin: PASS - a Super Admin exists and was not touched $kept" "$(first) $(sha256sum "$file")"
 else
-  is "the Admin identity provider is set up" ok "$($COMPOSE --profile admin-bootstrap run --rm --no-deps -T admin-idp-bootstrap </dev/null >/dev/null 2>&1 && echo ok)"
-  is "the secret steps of a release" "prepare=PASS clients=PASS finish=PASS verify=PASS" "$(for s in prepare clients finish verify; do step "--$s"; done | grep -o '[a-z]*=[A-Z]*' | paste -sd' ')"
+  is "the first Super Admin script is refused" "first_super_admin: FAIL - for a stage host only" "$(first)"
+fi
+is "the Admin identity provider is set up" ok "$(setup </dev/null >/dev/null 2>&1 && echo ok)"
+is "the secret steps of a release" "prepare=PASS clients=PASS finish=PASS verify=PASS" "$(for s in prepare clients finish verify; do step "--$s"; done | grep -o '[a-z]*=[A-Z]*' | paste -sd' ')"
+if [[ "$TARGET" == stage ]]; then
+  is "only the random password opens the account" "opens refused" "$(opens "$password") $(opens hamsuadmin)"
 fi
 [[ "$FAIL" == 0 ]] || grep -E '=NO$|FAIL' -A1 "$DIR/var/backups/runtime-secrets.txt" || true
 is "they changed no setting" "$before" "$(sha256sum "$DIR/.env")"
