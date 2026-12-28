@@ -4,7 +4,7 @@ import { query } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import { createDraft, submitDraft, updateDraft } from "../../src/opportunity/drafts";
 import {
-  ACTIVATION_REFUSED_NO_FEE_CONDITIONS, cancelByAdmin, cancelByOrganizer, onAllocationStarted, onClosedAllocated, onClosedNoWinner, onRemainderRequested,
+  ACTIVATION_REFUSED_END_PASSED, ACTIVATION_REFUSED_NO_FEE_CONDITIONS, cancelByAdmin, cancelByOrganizer, onAllocationStarted, onClosedAllocated, onClosedNoWinner, onRemainderRequested,
   REMAINDER_JOB, runActivation, runEnd, runRemainder,
 } from "../../src/opportunity/lifecycle";
 import { adminDetail, getOpportunity, listMarketplace, listMine } from "../../src/opportunity/queries";
@@ -178,6 +178,22 @@ test("activation: parameters lock and the configuration version binds at Active 
   await assert.rejects(query("DELETE FROM opportunity WHERE opportunity_id = $1", [id]), /never deleted/);
   await assert.rejects(query("UPDATE opportunity SET state = 'Draft' WHERE opportunity_id = $1", [id]), /not allowed/);
   await assert.rejects(query("UPDATE opportunity SET state = 'Closed, allocated' WHERE opportunity_id = $1", [id]), /not allowed/);
+});
+
+test("activation TD-014: an activation that runs at or after the end time does not happen; the opportunity stays Published and can be cancelled", async () => {
+  await fresh();
+  const id = await published();
+  // The job comes late: start and end have both passed.
+  await shiftSchedule(id, -3_600_000, -1000);
+  const job = await lease(ACTIVATE_JOB, id);
+  await runActivation(job, "w1");
+  assert.equal(await state(id), "Published");
+  assert.equal((await events("opportunity.activated", id)).length, 0);
+  assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1 AND reason = $2", [id, ACTIVATION_REFUSED_END_PASSED]), 1);
+  assert.equal(await count("scheduled_job WHERE job_id = $1 AND status IN ('pending', 'leased')", [job.jobId]), 0);
+  assert.equal(await count("opportunity WHERE opportunity_id = $1 AND parameters_locked_at IS NULL", [id]), 1);
+  await cancelByAdmin(id, "operator-1", "not activated before its end", null);
+  assert.equal(await state(id), "Cancelled");
 });
 
 test("activation: an opportunity without bound fee conditions is not activated and stays Published (D-155)", async () => {

@@ -124,6 +124,8 @@ export async function cancelByAdmin(id: string, operatorId: string, reason: stri
  * versions do not change it.
  */
 export const ACTIVATION_REFUSED_NO_FEE_CONDITIONS = "activation_refused:fee_conditions_not_bound";
+/** TD-014: a record whose end time has passed is never activated. */
+export const ACTIVATION_REFUSED_END_PASSED = "activation_refused:end_time_passed";
 
 export async function runActivation(job: Job, workerId: string): Promise<void> {
   await withTransaction(async (db) => {
@@ -131,6 +133,14 @@ export async function runActivation(job: Job, workerId: string): Promise<void> {
     if (!row || row.state !== "Published") return finishJob(db, job, workerId);
     const now = await dbNow(db);
     if (now.getTime() < row.start_time!.getTime()) throw new Error("Activation job ran before the scheduled start");
+    // TD-014: the activation may come late, for example while the configuration was not synchronized.
+    // At or after the end it does not happen at all: competition-service would not apply it, and an
+    // opportunity made `Active` then could be neither closed nor cancelled. It stays `Published`,
+    // the refusal is recorded once, and the job ends. It can still be cancelled.
+    if (now.getTime() >= row.end_time!.getTime()) {
+      await recordHistory(db, row.opportunity_id, row.state, row.state, SYSTEM, ACTIVATION_REFUSED_END_PASSED);
+      return finishJob(db, job, workerId);
+    }
     // Decision D-155 binds the fee conditions at publication. A record published before that
     // binding existed has none. It is not activated and no fee conditions are invented for it:
     // it stays `Published`, the refusal is recorded once, and the job ends (nothing here can

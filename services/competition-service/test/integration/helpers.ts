@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { onOpportunityPublished } from "../../src/competition/events";
+import { onOpportunityActivated, onOpportunityPublished } from "../../src/competition/events";
 import type { Clock, ClockFn } from "../../src/competition/store";
 import { query, withTransaction, type Db } from "../../src/infra/db";
 import { setIdentityPort, type Actor, type IdentityPort } from "../../src/infra/identity";
@@ -92,7 +92,17 @@ export const feeConditions = (extra: Record<string, unknown> = {}) => ({
 
 export type Published = { opportunityId: string; organizerPartyId: string };
 
-export async function publish(overrides: Record<string, unknown> = {}): Promise<Published> {
+/** `opportunity.activated` as opportunity-service states it (TD-014): admission begins only once it is applied. */
+export async function activate(opportunityId: string, activatedMs: number = START, ruleVersion = "competition-v1"): Promise<void> {
+  await onOpportunityActivated({
+    event_id: randomUUID(), event_type: "opportunity.activated", timestamp: new Date().toISOString(), aggregate_id: opportunityId,
+    actor_id: "system", anonymous_alias: null, correlation_id: null, schema_version: 1,
+    payload: { opportunity_id: opportunityId, rule_version: ruleVersion, activated_at: new Date(activatedMs).toISOString() },
+  });
+}
+
+/** A published competition, activated at its start unless `activated` is false. */
+export async function publish(overrides: Record<string, unknown> = {}, activated = true): Promise<Published> {
   const opportunityId = randomUUID();
   const organizerPartyId = randomUUID();
   await onOpportunityPublished({
@@ -114,6 +124,10 @@ export async function publish(overrides: Record<string, unknown> = {}): Promise<
       withdrawal_deadline: null, rule_version: "competition-v1", fee_conditions: feeConditions(), ...overrides,
     },
   });
+  if (activated) {
+    const start = typeof overrides.start_time === "string" ? Date.parse(overrides.start_time) : START;
+    await activate(typeof overrides.opportunity_id === "string" ? overrides.opportunity_id : opportunityId, start, typeof overrides.rule_version === "string" ? overrides.rule_version : "competition-v1");
+  }
   return { opportunityId, organizerPartyId };
 }
 

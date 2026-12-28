@@ -1078,6 +1078,7 @@ Migration `V9` of `competition-service` (`V8` is reserved for the operator-token
 
 Added columns:
 
+- `competition_opportunity.activated_at` TIMESTAMPTZ NULL (`V12`, TD-014) — the time stated by `opportunity.activated`. NULL means not activated: no offer and no automatic bid is admitted, and the end job closes nothing. Rows that existed before `V12` keep NULL; no time is estimated.
 - `competition_opportunity.closed_allocated_at` TIMESTAMPTZ NULL — written once by the transaction that decides `Closed, allocated`. NULL for competitions closed before `V9`; never estimated.
 - `invoice.tier_determination_id` UUID NULL FK → `party_tier_determination`. CHECK: an invoice with `tariff_model = tiered` has one.
 - `invoice.number_year` INT NOT NULL, `invoice.number_seq` BIGINT NOT NULL, `invoice.invoice_number` TEXT generated from the two (`INV-<year>-<number, six digits minimum>`); UNIQUE (`number_year`, `number_seq`), UNIQUE (`invoice_number`); immutable after insert (Decision D-180, `V10`). The UUID `invoice_id` stays the technical identifier.

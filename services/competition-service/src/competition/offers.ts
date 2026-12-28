@@ -278,6 +278,9 @@ export async function submitOffer(
     if (competition.phase !== "open" || !isWithinWindow(clock.ms, competition.startMs, competition.endMs)) {
       return rejectWith(clock.ms < competition.startMs ? "WINDOW_NOT_OPEN" : "WINDOW_CLOSED");
     }
+    // TD-014: the scheduled activation in opportunity-service is the only commencement. Inside the
+    // window by this service's clock, but not activated, the competition has not begun.
+    if (!competition.activatedAt) return rejectWith("WINDOW_NOT_OPEN");
     if (head && head.status !== "active") return rejectWith("OFFER_NOT_ACTIVE");
     // Decision D-148: required participant declarations and clean documents come first.
     if (!(await complianceSatisfied(db, competition, actor.partyId))) return rejectWith("COMPLIANCE_INCOMPLETE");
