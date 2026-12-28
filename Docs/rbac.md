@@ -696,7 +696,7 @@ Representative authority must be effective before representative actions are acc
 
 ### 10.5 Identity Disclosure
 
-Under Decision D-017, identity disclosure requires both parties' valid commitment signatures and formal posting of each party's platform fee as outstanding debt. Final fee collection is not required for disclosure. Outstanding fee debt bars new participation and organizer activity until fully settled. (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
+Under Decision D-288 (replacing the conditions of D-017), identity disclosure follows confirmed results and final allocation, is made by the platform to that allocation's parties only, and establishes the transaction; no signature, fee posting or fee collection is required. A debt inside its 72-hour payment period is outstanding but not overdue and bars nothing; a debt unpaid after that period is overdue and bars new activity as organizer and as participant until every overdue debt of that actor is settled, even if debts not yet due remain (Decision D-289). (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
 
 Publication approval, ranking, provisional selection, invoice issuance, competition closure, or receipt upload alone does not authorize disclosure.
 

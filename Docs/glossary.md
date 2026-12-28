@@ -220,7 +220,7 @@ Related document: [state-machines.md](state-machines.md).
 
 The successful whole-opportunity terminal status approved in Decision D-006.
 
-An opportunity may move from `Allocating` to `Closed, allocated` when every selected allocation has been finalized under the owning allocation, commitment, and signature rules. Fee collection and main-contract completion are not required for that transition. Outstanding platform-fee debt is a participation eligibility condition, not an opportunity-closure guard.
+An opportunity may move from `Allocating` to `Closed, allocated` when every selected allocation has been finalized by the selected party's confirmation (working reading under Decision D-288; whether that confirmation finalizes is pending owner decision, OD-090); no commitment or signature is part of it since D-288. Fee collection and main-contract completion are not required for that transition. Overdue platform-fee debt (D-289; a debt inside its payment period does not count) is a participation eligibility condition, not an opportunity-closure guard.
 
 Related documents: [state-machines.md](state-machines.md), [opportunity-publishing.md](opportunity-publishing.md), [fees-invoices-payment.md](fees-invoices-payment.md), and [kyc-eligibility.md](kyc-eligibility.md).
 
@@ -726,7 +726,13 @@ A refund must not be treated as equivalent to invoice cancellation, debt clearan
 
 ### Platform Commitment / Commitment Letter
 
-The platform-related undertaking executed by a selected party as part of the approved post-selection process.
+The platform-related undertaking executed by a selected party as part of the approved post-selection process. Since Decision D-288 no transaction-specific commitment is signed; this entry is history.
+
+**Standing platform undertaking (D-282):** the one undertaking, including the payment of platform fees, that an organizer or participant accepts once with a one-time code after identity verification. It is not repeated per opportunity, allocation or transaction.
+
+**Established transaction (D-288):** an allocation whose counterparties the platform has disclosed to each other after confirmed results and final allocation. Establishment records each party's fee as debt and starts its payment period (D-283). A provisional or conditional selection is not an established transaction.
+
+**Outstanding debt / overdue debt (D-289):** a recorded fee debt is outstanding until verified full settlement. It is overdue once its 72-hour payment period has passed unpaid. Only an overdue debt bars new activity.
 
 It is distinct from the main sale or purchase contract.
 
@@ -764,7 +770,7 @@ Related documents: [kyc-eligibility.md](kyc-eligibility.md), [rbac.md](rbac.md),
 
 The authorized release of previously masked identity information.
 
-Under Decision D-017, disclosure requires both parties' valid commitment signatures and formal posting of each party's platform fee as outstanding debt. Final fee collection is not required for disclosure. Outstanding fee debt bars new participation and organizer activity until fully settled. (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
+Under Decision D-288 (replacing the conditions of D-017), disclosure follows confirmed results and final allocation and itself establishes the transaction; no signature, fee posting or fee collection is required for it. A debt inside its 72-hour payment period is outstanding but not overdue and bars nothing; a debt unpaid after that period is overdue and bars new activity as organizer and as participant until every overdue debt of that actor is settled, even if debts not yet due remain (Decision D-289). (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
 
 Ranking, provisional selection, and invoice issuance must not be used as synonyms for disclosure authorization.
 

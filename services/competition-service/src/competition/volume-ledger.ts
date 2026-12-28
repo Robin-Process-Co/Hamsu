@@ -231,11 +231,23 @@ export type PaymentOutcome =
   /** A confirmation of an invoice that already has one in force: kept and reported, counted only once the other is withdrawn. */
   | "kept_second_confirmation"
   /** The confirmation was withdrawn before it arrived here. It is kept as evidence and never counts (D-177, I8). */
-  | "withdrawn_before_arrival"
-  /** Decision D-174: a confirmation or payment dated after this service's clock is refused. No tolerance, no override. */
-  | "rejected_future_dated";
+  | "withdrawn_before_arrival";
 
-/** A refused event leaves evidence and nothing else: no settlement, no status change, no volume. */
+/**
+ * Determination TD-025 under D-174: a confirmation whose time is later than this service's clock is
+ * neither stored nor dropped. The handler fails with this error, so the event is handed back and
+ * evaluated again under the consumer's delivery limit, and is dead-lettered if it is still ahead.
+ * No tolerance is applied: one millisecond ahead is ahead.
+ */
+export class ConfirmationAheadOfClockError extends Error {
+  readonly confirmationAheadOfClock = true;
+  constructor(readonly paymentConfirmationId: string, readonly confirmedAt: string, readonly observedAt: string) {
+    super(`Payment confirmation time ${confirmedAt} is ahead of the ledger clock ${observedAt}`);
+    this.name = "ConfirmationAheadOfClockError";
+  }
+}
+
+/** A refused or deferred event leaves evidence and nothing else: no settlement, no status change, no volume. */
 async function refuse<O extends string>(
   db: PoolClient, input: { invoiceId: string; paymentConfirmationId: string; eventId: string | null }, eventType: string, reason: string, outcome: O,
   detail: Record<string, unknown> = {},
@@ -276,7 +288,7 @@ export async function recordPaymentConfirmation(input: PaymentConfirmationInput,
   if (!input.paymentConfirmationId || input.paymentConfirmationId.length > 200) throw new Error("Event payload field payment_confirmation_id is missing");
   const statedAmount = input.amountIrr === null || input.amountIrr === undefined ? null : parseDecimal(input.amountIrr);
   if (input.amountIrr !== null && input.amountIrr !== undefined && !statedAmount) throw new Error("Event payload field amount is not a decimal string");
-  return withTransaction(async (db): Promise<{ outcome: PaymentOutcome }> => {
+  const result = await withTransaction(async (db): Promise<{ outcome: PaymentOutcome } | { ahead: ConfirmationAheadOfClockError }> => {
     // An unknown invoice is retried: the confirmation may have overtaken the allocation.
     const known = (await query<{ opportunity_id: string }>("SELECT opportunity_id FROM invoice WHERE invoice_id = $1", [input.invoiceId], db))[0];
     if (!known) throw new Error("Invoice is not known yet");
@@ -300,14 +312,19 @@ export async function recordPaymentConfirmation(input: PaymentConfirmationInput,
       return { outcome: late.length ? "credited" : "duplicate" };
     }
 
-    // Times first: a record dated after now is never stored, so it cannot count today or later by accident.
-    const nowMs = Number(clock.ms);
-    if (confirmedMs > nowMs || (paidMs !== null && paidMs > nowMs)) {
-      return refuse(db, input, "fee.settlement_rejected", confirmedMs > nowMs ? "confirmation_time_in_future" : "payment_time_in_future", "rejected_future_dated", {
-        confirmed_at: new Date(confirmedMs).toISOString(), paid_at: paidMs === null ? null : new Date(paidMs).toISOString(), observed_at: clock.iso,
-      });
-    }
+    // Times first. A payment later than its own confirmation contradicts itself whatever the clock says:
+    // it is refused for good (TD-025), before the clock is consulted.
     if (paidMs !== null && paidMs > confirmedMs) return refuse(db, input, "fee.settlement_conflict", "payment_after_confirmation", "conflict");
+    // A record dated after now is never stored, so it cannot count today or later by accident. It is not
+    // dropped either: the wait is reported once, in this transaction, which writes nothing else, and the
+    // event is handed back after the commit. With `paid_at <= confirmed_at` one comparison covers both times.
+    if (confirmedMs > Number(clock.ms)) {
+      const confirmedAt = new Date(confirmedMs).toISOString();
+      await refuse(db, input, "fee.settlement_deferred", "confirmation_time_ahead_of_clock", "deferred", {
+        confirmed_at: confirmedAt, paid_at: paidMs === null ? null : new Date(paidMs).toISOString(), observed_at: clock.iso,
+      });
+      return { ahead: new ConfirmationAheadOfClockError(input.paymentConfirmationId, confirmedAt, clock.iso) };
+    }
     // The event may not disagree with the invoice it names.
     if (input.allocationId && input.allocationId !== invoice.allocation_id) return refuse(db, input, "fee.settlement_conflict", "allocation_mismatch", "conflict");
     if (input.tradingPartyId && input.tradingPartyId !== invoice.liable_party_id) return refuse(db, input, "fee.settlement_conflict", "trading_party_mismatch", "conflict");
@@ -351,6 +368,8 @@ export async function recordPaymentConfirmation(input: PaymentConfirmationInput,
     const credited = await creditQualifying(db, "i.invoice_id = $1", [input.invoiceId], clock);
     return { outcome: credited.length ? "credited" : "recorded" };
   });
+  if ("ahead" in result) throw result.ahead;
+  return result;
 }
 
 export const onPaymentConfirmed: EventHandler = async (envelope) => {
