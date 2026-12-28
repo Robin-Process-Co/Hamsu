@@ -5,11 +5,14 @@ import type { AddressInfo } from "net";
 import { ValidationPipe, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "../../src/app.module";
+import { declineAllocation, END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { setInvoiceIssuance } from "../../src/competition/invoice-issuance";
+import { submitOffer } from "../../src/competition/offers";
 import { rankingHub } from "../../src/competition/ranking-hub";
 import { query } from "../../src/infra/db";
 import { setIdentityPort, type IdentityPort, type ParticipationContext } from "../../src/infra/identity";
 import { test } from "../harness";
-import { count, DEFAULT_CONFIG, publish, resetDb, setConfig } from "./helpers";
+import { actor, at, count, DEFAULT_CONFIG, END, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
 /** Identity test double: cookie `s=<name>` is a session; contexts are set per test. */
 const accounts = new Map<string, { accountId: string; context: ParticipationContext }>();
@@ -360,12 +363,23 @@ test("http: viewerCanParticipate follows the identity decision, and offer comman
   assert.equal(accepted.body.status, "accepted");
 });
 
+/**
+ * One realm for every finance command test of this file. The service keeps the signing keys it
+ * loaded and replaces them only by a set with a higher serial, so a second realm with new keys
+ * and the same serial would not be accepted in the same process.
+ */
+let financeRealmOnce: any = null;
+function financeRealm() {
+  const { adminRealm } = require("../../../../packages/shared/test/admin-tokens.cjs");
+  financeRealmOnce ??= adminRealm({ audience: "hamsu-competition-finance-command", clientId: "hamsu-admin-competition-finance-command" });
+  return financeRealmOnce;
+}
+
 test("http invoice issuance D-205: Super Admin only, own client and audience, operator token used once; unset or shared settings refuse", async () => {
   await start();
   await openCompetition();
   const PATH = "/internal/finance/invoice-issuance";
-  const { adminRealm } = require("../../../../packages/shared/test/admin-tokens.cjs");
-  const realm = adminRealm({ audience: "hamsu-competition-finance-command", clientId: "hamsu-admin-competition-finance-command" });
+  const realm = financeRealm();
   const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "MARKET_COMMAND_AUDIENCE", "MARKET_COMMAND_CLIENT_ID",
     "COMPETITION_FINANCE_COMMAND_AUDIENCE", "COMPETITION_FINANCE_COMMAND_CLIENT_ID"];
   const saved = NAMES.map((name) => [name, process.env[name]] as const);
@@ -445,6 +459,83 @@ test("http invoice issuance D-205: Super Admin only, own client and audience, op
     const source = require("fs").readFileSync(require("path").join(__dirname, "../../src/competition/invoice-issuance.ts"), "utf8");
     assert.match(source, /export const INVOICE_ISSUANCE_ENABLE_PREREQUISITES_MET: boolean = false;/);
     assert.equal(/process\.env/.test(source), false);
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
+test("http release cause D-281: Super Admin only through the finance command client; inputs are checked before anything is recorded", async () => {
+  await start();
+  await openCompetition();
+  const BASE = "/internal/finance/released-allocations";
+  const realm = financeRealm();
+  const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "COMPETITION_FINANCE_COMMAND_AUDIENCE", "COMPETITION_FINANCE_COMMAND_CLIENT_ID"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const SUPER = { realm_access: { roles: ["super_admin"] } };
+  const unknown = `${BASE}/6f1c0c6e-0000-4000-8000-0000000000aa/cause`;
+  const body = { cause: "platform", reason: "confirmation page was unavailable", evidenceReference: "INC-1", expectedCauseId: null as string | null };
+  const post = (path: string, headers: Record<string, string>, sent: unknown = body) => call(path, { method: "POST", headers, body: sent, key: null });
+  try {
+    for (const name of NAMES.slice(3)) delete process.env[name];
+    Object.assign(process.env, realm.environment);
+    assert.equal((await call(BASE, { headers: realm.headers(undefined, SUPER) })).status, 503);
+    assert.equal((await post(unknown, realm.headers(undefined, SUPER))).status, 503);
+    process.env.COMPETITION_FINANCE_COMMAND_AUDIENCE = "hamsu-competition-finance-command";
+    process.env.COMPETITION_FINANCE_COMMAND_CLIENT_ID = "hamsu-admin-competition-finance-command";
+
+    assert.equal((await call(BASE)).status, 401);
+    assert.equal((await call(BASE, { headers: realm.headers("super_admin") })).status, 403);
+    assert.equal((await post(unknown, realm.headers("super_admin"))).body.code, "SUPER_ADMIN_ONLY");
+    const list = await call(BASE, { headers: realm.headers(undefined, SUPER) });
+    assert.deepEqual([list.status, list.body.items, list.body.nextAfter], [200, [], null]);
+    assert.equal((await call(`${BASE}?after=not-a-uuid`, { headers: realm.headers(undefined, SUPER) })).status, 400);
+    assert.equal((await call(`${BASE}?includeSettled=true&after=6f1c0c6e-0000-4000-8000-0000000000aa`, { headers: realm.headers(undefined, SUPER) })).status, 200);
+
+    // An unknown field is refused by the pipe; every other fault is answered by the service with its own code.
+    assert.equal((await post(unknown, realm.headers(undefined, SUPER), { ...body, actorId: "someone-else" })).status, 400);
+    assert.equal((await post(`${BASE}/not-a-uuid/cause`, realm.headers(undefined, SUPER))).status, 400);
+    assert.equal((await post(unknown, realm.headers(undefined, SUPER))).status, 404);
+    const once = realm.headers(undefined, SUPER);
+    await post(unknown, once);
+    assert.equal((await post(unknown, once)).body.code, "OPERATOR_TOKEN_REPLAYED");
+    assert.equal(await count("allocation_release_cause"), 0);
+
+    // A released allocation with pending obligations, made with the direct helpers; the HTTP identity comes back with the next test's reset.
+    await resetDb();
+    await setConfig(DEFAULT_CONFIG);
+    await setInvoiceIssuance("super-admin-1", false);
+    const competition = await publish();
+    const bidder = actor();
+    await submitOffer(bidder, offerBody(competition.opportunityId, "1300", "100"), at(START + 60_000));
+    await runCompetitionEnd(await lease(END_JOB, competition.opportunityId), "w1", at(END));
+    const allocationId = (await query<{ allocation_id: string }>("SELECT allocation_id FROM allocation WHERE opportunity_id = $1", [competition.opportunityId]))[0].allocation_id;
+    await declineAllocation(bidder, competition.opportunityId, allocationId, at(END + 3_600_000));
+    const cause = `${BASE}/${allocationId}/cause`;
+    const faults: Array<[Record<string, unknown>, string]> = [
+      [{}, "EXPECTED_CAUSE_REQUIRED"], [{ ...body, cause: "fault" }, "RELEASE_CAUSE_INVALID"], [{ ...body, reason: "x" }, "REASON_REQUIRED"],
+      [{ ...body, evidenceReference: "e".repeat(501) }, "EVIDENCE_REFERENCE_INVALID"], [{ ...body, evidenceReference: undefined }, "EVIDENCE_REFERENCE_REQUIRED"],
+      [{ ...body, expectedCauseId: "6f1c0c6e-0000-4000-8000-0000000000aa" }, "RELEASE_CAUSE_CHANGED"],
+    ];
+    for (const [sent, expected] of faults) {
+      assert.equal((await post(cause, realm.headers(undefined, SUPER), sent)).body.code, expected, expected);
+    }
+    assert.equal(await count("allocation_release_cause"), 0);
+
+    // Recorded through the route: the operator, session and client are those of the tokens, whatever the request states.
+    const recorded = await post(cause, { ...realm.headers(undefined, SUPER), "x-admin-operator-id": "operator-7" }, body);
+    assert.deepEqual([recorded.status, recorded.body.cause, recorded.body.actorId, recorded.body.participantObligation], [200, "platform", "operator-7", "closed_without_invoice"]);
+    assert.deepEqual(
+      await query("SELECT actor_id, session_id, client_id, source FROM allocation_release_cause"),
+      [{ actor_id: "operator-7", session_id: "session-7", client_id: "hamsu-admin-competition-finance-command", source: "administrator" }],
+    );
+    const shown = await call(`${BASE}?includeSettled=true`, { headers: realm.headers(undefined, SUPER) });
+    assert.deepEqual(
+      [shown.body.items.length, shown.body.items[0].causeInForce.causeId, shown.body.items[0].history.length, shown.body.items[0].obligations.length, shown.body.nextAfter],
+      [1, recorded.body.causeId, 1, 2, null],
+    );
+    assert.equal((await post(cause, realm.headers(undefined, SUPER), { ...body, expectedCauseId: recorded.body.causeId })).body.code, "RELEASE_CAUSE_FINAL");
   } finally {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;

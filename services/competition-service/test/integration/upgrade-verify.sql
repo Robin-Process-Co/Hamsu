@@ -63,5 +63,9 @@ BEGIN
   IF (SELECT (SELECT count(*) FROM invoice_obligation) + (SELECT count(*) FROM invoice_issuance_change)) <> 0 THEN
     RAISE EXCEPTION 'the upgrade must record no invoice obligation and no change of issuance';
   END IF;
+  -- Decision D-281: the upgrade records no release cause and closes nothing.
+  IF (SELECT (SELECT count(*) FROM allocation_release_cause) + (SELECT count(*) FROM invoice_obligation_closure)) <> 0 THEN
+    RAISE EXCEPTION 'the upgrade must record no release cause and close no obligation';
+  END IF;
 END $$;
 SELECT 'upgrade verified' AS result;
