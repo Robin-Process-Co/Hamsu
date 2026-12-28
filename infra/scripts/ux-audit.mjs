@@ -309,6 +309,32 @@ const configurationDrafts = async (page) => {
     }).map((el) => `${td.dataset.label}: ${el.textContent.slice(0, 30)}`)));
   check(!wrong.length, `values in the label column: ${wrong.join(" | ")}`);
 };
+/** The weekly operating hours (D-262): every day has to be decided, and what is sent is what was typed. Answers are SIMULATED. */
+const weeklyHours = (stop) => async (page) => {
+  const sent = [];
+  await admin("/system/configuration")(page);
+  await page.route("**/api/config/drafts", (r) => { if (r.request().method() !== "POST") return r.fallback(); sent.push(r.request().postDataJSON()); return r.fulfill({ status: 201, json: { draftId: "00000000-0000-4000-8000-000000000999", revision: 1, missingDependencies: [] } }); });
+  await page.getByRole("row", { name: /ساعات کاری هفتگی رقابت/ }).getByRole("button", { name: "پیشنهاد مقدار" }).click();
+  const day = (name) => page.getByRole("group", { name, exact: true });
+  const save = page.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" });
+  await page.getByText("Asia/Tehran").waitFor();
+  check((await day("جمعه").getByLabel("وضعیت روز").inputValue()) === "" && (await day("جمعه").getByLabel("ساعت شروع").isDisabled()), "a day that nobody has decided");
+  await day("شنبه").getByLabel("وضعیت روز").selectOption("open");
+  await day("شنبه").getByLabel("ساعت شروع").fill("۲۰:۰۰");
+  await day("شنبه").getByLabel("ساعت پایان").fill("۰۸:۰۰");
+  await save.click();
+  await day("شنبه").getByText("ساعت پایان باید دیرتر از ساعت شروع باشد", { exact: false }).waitFor();
+  await day("جمعه").getByText("وضعیت این روز را انتخاب کنید.").waitFor();
+  check(sent.length === 0, "an incomplete week not to be sent");
+  if (stop === "refused") return;
+  await page.getByRole("button", { name: "استفاده از مقدار مستند" }).click();
+  await day("شنبه").getByLabel("ساعت شروع").fill("۷:۳۰");
+  if (stop === "filled") return;
+  await save.click();
+  await page.waitForFunction(() => !document.querySelector("form fieldset"));
+  const { settingKey, value } = sent[0] ?? {};
+  check(sent.length === 1 && settingKey === "competition.operating_hours_weekly" && value.saturday.open === "07:30" && value.thursday.close === "20:00" && value.friday === null, `one draft with the typed hours, got ${JSON.stringify(sent)}`);
+};
 /** A publication that was not confirmed: its own text, the hold of the panel, and nothing sent twice. */
 const publicationUnknown = async (page) => {
   let posts = 0;
@@ -958,6 +984,8 @@ const SURFACES = {
     ["command-unknown-elsewhere", unknownElsewhere, DEEP_WIDTHS], ["command-operator-refused", operatorRefused, DEEP_WIDTHS], ["command-not-sent", notSent, DEEP_WIDTHS],
     ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts],
     ["configuration-publication-unknown", publicationUnknown, DEEP_WIDTHS],
+    ["configuration-hours-refused", weeklyHours("refused")], ["configuration-hours-filled", weeklyHours("filled")],
+    ["configuration-hours-sent", weeklyHours("sent"), DEEP_WIDTHS],
     ["command-denied", denied, DEEP_WIDTHS], ["command-service-refusal", serviceRefusal, DEEP_WIDTHS],
     ["idle-held-market", idleHeld(MARKET_FORM)], ["idle-held-kyc", idleHeld(KYC_FORM), DEEP_WIDTHS],
     ["idle-resumed-market", idleResumed(MARKET_FORM), DEEP_WIDTHS], ["idle-resumed-kyc", idleResumed(KYC_FORM), DEEP_WIDTHS],

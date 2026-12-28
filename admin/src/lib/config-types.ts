@@ -47,6 +47,13 @@ export type ConfigOverview = {
   me: { id: string; permissions: string[] };
 };
 
+/** The days of the week in the order they are shown; also the keys of a `weekly_hours` value (Decision D-262). */
+export const WEEKDAYS = ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday"] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+/** One day in the editor: undecided, closed, or a window as it was typed. */
+export type ConfigEditorDay = { state: "" | "open" | "closed"; open: string; close: string };
+export type ConfigEditorWeek = Record<Weekday, ConfigEditorDay>;
+
 export type ConfigTier = { upTo: string | null; percent: string };
 export type ConfigDraftEvent = { action: string; actorId: string; at: string; revision: number; value?: unknown; previous?: unknown; note?: string };
 /** Who took part in one published change (Decision D-160). Versions published before it carry only the first four fields. */

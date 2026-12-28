@@ -292,3 +292,39 @@
     min-height: var(--touch-min);
   }
 }
+
+/* One weekday of the operating hours. On wide screens the labels of the first row head the columns. */
+.dayRow {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 14rem) minmax(0, 8rem) minmax(0, 8rem);
+  gap: var(--space-2) var(--space-3);
+  align-items: end;
+}
+
+.dayError {
+  grid-column: 2 / -1;
+}
+
+@media (min-width: 768px) {
+  .dayRow + .dayRow label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 767px) {
+  .dayRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding-block-end: var(--space-3);
+    border-block-end: var(--border-width) solid var(--border-subtle);
+  }
+
+  .dayRow > :nth-child(-n + 2),
+  .dayError {
+    grid-column: 1 / -1;
+  }
+}
