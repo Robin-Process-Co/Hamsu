@@ -11,7 +11,10 @@
     "new": "New",
     "readAll": "Mark all as read",
     "empty": "You have no notifications yet.",
-    "noUnread": "You have no unread notifications."
+    "noUnread": "You have no unread notifications.",
+    "more": "More notifications",
+    "off": "Notifications are not available yet.",
+    "unconfirmed": "Marking as read was not confirmed. Check the list again."
   },
   "support": {
     "title": "Support",
