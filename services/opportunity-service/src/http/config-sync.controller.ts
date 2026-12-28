@@ -3,21 +3,14 @@ import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 import { query } from "../infra/db";
 import { syncState } from "../infra/config-sync";
+import { REQUIRED_SETTINGS } from "../infra/required-settings";
 
 /**
  * Settings some command of this service cannot run without. A setting that depends on
  * another value (for example the fee percentage of the selected tariff model) is checked
  * by its command, not listed here.
  */
-export const REQUIRED_SETTINGS = [
-  "publishing.min_start_lead_hours", "publishing.daily_limit", "publishing.platform_timezone",
-  "publishing.required_approver_count", "publishing.currency_allowlist", "competition.rule_version",
-  "cancellation.self_cancel_penalty_points", "documents.max_file_bytes", "documents.max_total_bytes",
-  "documents.max_participant_total_bytes", "documents.download_url_ttl_seconds",
-  "policy.min_duration_minutes", "policy.max_duration_minutes", "remainder.start_delay_minutes",
-  "competition.operating_hours_weekly",
-  "fees.tariff_model", "allocation.response_deadline_hours", "allocation.signature_deadline_hours",
-] as const;
+export { REQUIRED_SETTINGS };
 
 /**
  * Synchronization readiness (Decision D-153). Three things are kept apart:
