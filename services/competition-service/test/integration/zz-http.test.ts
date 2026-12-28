@@ -423,8 +423,15 @@ test("http invoice issuance D-205: Super Admin only, own client and audience, op
     const after = await call(PATH, { headers: realm.headers(undefined, SUPER) });
     assert.deepEqual([after.body.state.enabled, after.body.state.changedBy, after.body.history.length], [false, "operator-7", before + 1]);
     assert.deepEqual([after.body.history[0].enabled, after.body.history[0].previousEnabled, after.body.history[0].actorId], [false, true, "operator-7"]);
+    // Enabling is refused for the Super Admin too while its prerequisites are open; nothing is recorded.
+    assert.equal(after.body.enableAvailable, false);
     const on = await put(realm.headers(undefined, SUPER), { enabled: true });
-    assert.deepEqual([on.status, on.body.changed, on.body.state.enabled], [200, true, true]);
+    assert.deepEqual([on.status, on.body.code], [409, "INVOICE_ISSUANCE_PREREQUISITES_OPEN"]);
+    assert.equal(await changes(), before + 1);
+    assert.equal((await call(PATH, { headers: realm.headers(undefined, SUPER) })).body.state.enabled, false);
+    const source = require("fs").readFileSync(require("path").join(__dirname, "../../src/competition/invoice-issuance.ts"), "utf8");
+    assert.match(source, /export const INVOICE_ISSUANCE_ENABLE_PREREQUISITES_MET: boolean = false;/);
+    assert.equal(/process\.env/.test(source), false);
   } finally {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;

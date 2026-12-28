@@ -17,6 +17,18 @@ export async function invoiceIssuanceEnabled(db: PoolClient): Promise<boolean> {
   return rows[0]?.enabled === true;
 }
 
+/**
+ * Whether the command may enable issuance. Closed.
+ *
+ * Decision D-205 item 5 wants the other financial gates respected before issuance is enabled, and
+ * D-213 keeps real issuance for a separate owner approval. One rule is also missing: with issuance
+ * enabled an invoice is issued at provisional selection, before the participant answers, and
+ * nothing is decided for such an invoice when the allocation is then released (D-281, OD-069).
+ * Until those are settled the command reads and disables, and refuses to enable. It opens by a
+ * reviewed change of this constant that names the recorded decision, never by a setting.
+ */
+export const INVOICE_ISSUANCE_ENABLE_PREREQUISITES_MET: boolean = false;
+
 export type InvoiceIssuanceState = { enabled: boolean; changedAt: string | null; changedBy: string | null };
 
 /** The state as stored, without a lock: for display. A missing row reads as disabled. */
