@@ -38,19 +38,13 @@ async function run() {
   const { loadSession } = require("./admin-auth-service.ts");
   const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
   const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
+  const { mintOperatorSessionForTests } = require("./test-fixtures/mint-operator-session.cjs");
 
   await ensureAdminSchema();
   await ownerQuery(`DELETE FROM admin_auth_session`);
   // Keep real singleton untouched if present — use a non-SA principal only.
   const opId = `op-lookup-${randomUUID()}`;
-  const sessionId = randomUUID();
-  await query(
-    `INSERT INTO admin_auth_session (
-       session_id, keycloak_user_id, state, created_at, last_activity_at,
-       absolute_expires_at, revoked_at, username
-     ) VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,$3)`,
-    [sessionId, opId, `op_${randomUUID().slice(0, 8)}`],
-  );
+  const sessionId = await mintOperatorSessionForTests({ query }, { keycloakUserId: opId, username: `op_${randomUUID().slice(0, 8)}` });
 
   // Absence
   idp.findUserById = async () => null;
@@ -64,14 +58,7 @@ async function run() {
   }
 
   // An outage refuses the request and keeps the session.
-  const sessionId2 = randomUUID();
-  await query(
-    `INSERT INTO admin_auth_session (
-       session_id, keycloak_user_id, state, created_at, last_activity_at,
-       absolute_expires_at, revoked_at, username
-     ) VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,$3)`,
-    [sessionId2, `op-lookup2-${randomUUID()}`, `op2_${randomUUID().slice(0, 8)}`],
-  );
+  const sessionId2 = await mintOperatorSessionForTests({ query }, { keycloakUserId: `op-lookup2-${randomUUID()}`, username: `op2_${randomUUID().slice(0, 8)}` });
   idp.findUserById = async () => {
     throw new Error("CANARY_IDP_TIMEOUT_should_not_leak");
   };
@@ -104,15 +91,8 @@ async function run() {
   assert.deepEqual(await answer(async () => ({ id: "op", username: "op", enabled: true })), [false, undefined, undefined]);
 
   // Enabled success path under fixture OFF (synthetic IdP stub)
-  const sessionId3 = randomUUID();
   const enabledId = `op-ok-${randomUUID()}`;
-  await query(
-    `INSERT INTO admin_auth_session (
-       session_id, keycloak_user_id, state, created_at, last_activity_at,
-       absolute_expires_at, revoked_at, username
-     ) VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,$3)`,
-    [sessionId3, enabledId, "stub_user"],
-  );
+  const sessionId3 = await mintOperatorSessionForTests({ query }, { keycloakUserId: enabledId, username: "stub_user" });
   idp.findUserById = async (id) =>
     id === enabledId
       ? { id: enabledId, username: "stub_user_idp", enabled: true }
@@ -120,7 +100,7 @@ async function run() {
   const ok = await loadSession(sessionId3);
   assert.ok(ok);
   assert.equal(ok.keycloakUserId, enabledId);
-  assert.equal(ok.username, "stub_user_idp");
+  assert.equal(ok.username, "stub_user", "the registry names the operator");
 
   // Disable → deny + revoke
   idp.findUserById = async () => ({

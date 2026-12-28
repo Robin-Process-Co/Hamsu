@@ -220,7 +220,7 @@ async function run() {
     ipAddress: "127.0.0.1",
   });
   assert.equal(loginB.ok, false);
-  assert.equal(loginB.code, "IDP_SUPER_ADMIN_LIST_FAILED");
+  assert.equal(loginB.code, "INVALID_CREDENTIALS", "somebody else is refused before the role is even asked for");
   const afterB = await countSingleton();
   assert.equal(Number(afterB.c), 1);
   assert.equal(afterB.kid, saId);

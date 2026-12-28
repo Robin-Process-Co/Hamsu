@@ -858,6 +858,17 @@ else
   fail "a release checks both names, then settles both, before it builds or changes a service"; printf '%s\n' "$order"
 fi
 
+# The video check: the provider's own limits, then the gateway, then the edge, each longer than the last.
+client="$ROOT_DIR/services/identity-service/src/kyc/finnotech-kyc.client.ts"
+provider_ms=$(sed -nE 's/^const (JSON|UPLOAD)_TIMEOUT_MS = ([0-9_]+);$/\2/p' "$client" | tr -d _ | awk '{n++; s+=$1} END{print (n==2 ? s : 0)}')
+gateway_ms=$(awk '/^  - name: /{f=($3=="identity-visual-kyc")} f&&/^    read_timeout: /{print $2}' "$ROOT_DIR/infra/kong/kong.yml")
+edge_s=$(awk '/location = \/api\/v1\/auth\/verification\/iranian\/visual-kyc \{/{f=1} f&&/proxy_read_timeout/{gsub(/[s;]/,"",$2); print $2} f&&/^    }/{f=0}' "$ROOT_DIR/infra/nginx/main-https.conf.template")
+if (( ${provider_ms:-0} > 0 && ${gateway_ms:-0} > ${provider_ms:-0} && ${edge_s:-0} * 1000 > ${gateway_ms:-0} )); then
+  pass "the edge and the gateway outwait the provider on the video route"
+else
+  fail "video route limits: provider ${provider_ms:-none} ms, gateway ${gateway_ms:-none} ms, edge ${edge_s:-none} s"
+fi
+
 # D-156: only the document upload route is raised; nothing raises the limit globally.
 tmpl="$ROOT_DIR/infra/nginx/main-https.conf.template"
 if [[ "$(grep -c 'client_max_body_size' "$tmpl")" -eq 2 ]] \
