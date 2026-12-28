@@ -213,6 +213,16 @@ services:
       - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
       - hamsu-competition-identity:/run/service-identity:ro
 
+  vault-agent-identity-client:
+    <<: *service-identity-agent
+    environment:
+      VAULT_ADDR: http://vault:8200
+      SERVICE_IDENTITY: identity
+    volumes:
+      - ./infra/vault/agent:/vault/agent:ro
+      - ./var/vault/approle-services/identity:/vault/approle:ro
+      - hamsu-identity-client:/run/secrets
+
   config-service:
     volumes:
       - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
@@ -225,6 +235,7 @@ services:
       SMTP_PASSWORD_FILE: /run/vault-secrets/smtp_password
       # Explicit empty default discourages env fallback when backend=vault.
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SERVICE_CLIENT_SECRET_FILE: /run/service-identity/client_secret
       # Finnotech bundle (TASK 11B): AppRole finnotech-identity, read + token rotation only.
       FINNOTECH_VAULT_ROLE_ID_FILE: /vault/approle-finnotech/role_id
       FINNOTECH_VAULT_SECRET_ID_FILE: /vault/approle-finnotech/secret_id
@@ -232,6 +243,7 @@ services:
     volumes:
       - hamsu-smtp-secret:/run/vault-secrets:ro
       - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
+      - hamsu-identity-client:/run/service-identity:ro
       - ./var/vault/approle/finnotech-identity:/vault/approle-finnotech:ro
 
   admin-panel:
@@ -275,3 +287,4 @@ volumes:
   hamsu-admin-signing-keys:
   hamsu-opportunity-identity:
   hamsu-competition-identity:
+  hamsu-identity-client:

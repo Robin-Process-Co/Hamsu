@@ -45,6 +45,19 @@ refused "the development stack" "development sign-in is not switched off" check 
 refused "production without the stage file" "not in production mode" check only-prod prod
 refused "the stage stack as production" "HAMSU_APP_ENV is not production" check stage prod
 
+# Real SMS sending is switched on for stage only, and the access code by SMS nowhere.
+for pair in "dev false" "stage true" "prod false"; do
+  read -r target expected <<<"$pair"
+  pass "Magfa sending on $target is $expected, the access code stays off" python3 -c '
+import json, sys
+services = json.load(open(sys.argv[1]))["services"]
+notification = services["notification-service"]["environment"]
+assert notification["MAGFA_SMS_ENABLED"] == sys.argv[2], "MAGFA_SMS_ENABLED"
+assert notification.get("NOTIFICATION_ACCESS_CODE_SMS_ENABLED", "false") == "false", "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"
+assert services["identity-service"]["environment"].get("ACCESS_CODE_SMS_ENABLED", "false") == "false", "ACCESS_CODE_SMS_ENABLED"
+' <(render "$target") "$expected"
+done
+
 changed() { sed "s|^$1=.*|$1=$2|" "$DIR/env" >"$DIR/changed"; ENV_FILE="$DIR/changed"; }
 while read -r name; do
   changed "$name" ""

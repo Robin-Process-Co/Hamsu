@@ -305,6 +305,12 @@ services:
       PARTICIPATION_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
       PARTICIPATION_AUDIENCE: hamsu-participation-read
       PARTICIPATION_CLIENTS: svc-opportunity-service,svc-competition-service
+      # Mobile access code (D-139 amendment): sent by notification-service, over this service's own
+      # identity (D-163). A literal: turning it on is a reviewed change and the owner's decision.
+      ACCESS_CODE_SMS_ENABLED: "false"
+      NOTIFICATION_INTERNAL_URL: http://notification-service:3005
+      SERVICE_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
+      SERVICE_CLIENT_ID: svc-identity-service
       CORS_ORIGINS: ${PWA_ORIGIN:-http://localhost:3000}
     # No host publish. Kong reaches identity-service:3001 on backend-net.
     # architecture.md §9.3: Compose healthchecks gate the service.
