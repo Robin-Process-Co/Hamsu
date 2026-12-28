@@ -34,7 +34,7 @@ const VIDEO_MAX_BYTES = 5 * 1024 * 1024;
 /** Provider-side unavailability is a warning, never a rejection (D-120). */
 const UNAVAILABLE_CODES = new Set(["VISUAL_KYC_TEMPORARILY_UNAVAILABLE", "KYB_TEMPORARILY_UNAVAILABLE", "PROVIDER_NOT_ENABLED", "OUTCOME_UNKNOWN"]);
 
-type Message = { tone: "error" | "warning" | "success"; text: string };
+type Message = { tone: "error" | "warning" | "success"; text: string; unknown?: boolean };
 
 /**
  * Step-by-step verification for the signed-in applicant (RA1–RA3, RA9, §11).
@@ -292,7 +292,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
     } catch (err) {
       const code = err instanceof VerificationRequestError ? err.code : "";
       if (err instanceof VerificationRequestError && err.field) setFieldError({ field: err.field, text: errorText(err) });
-      setMessage({ tone: UNAVAILABLE_CODES.has(code) ? "warning" : "error", text: errorText(err) });
+      setMessage({ tone: UNAVAILABLE_CODES.has(code) ? "warning" : "error", text: errorText(err), unknown: code === "OUTCOME_UNKNOWN" });
     } finally {
       const next = await reload();
       setBusy(null);
@@ -305,7 +305,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
 
   const feedback = message ? (
     <div aria-live="polite">
-      <Alert tone={message.tone} title={message.tone === "success" ? undefined : t("verification:error.title")}>
+      <Alert tone={message.tone} title={message.tone === "success" ? undefined : t(message.unknown ? "verification:error.unknownTitle" : "verification:error.title")}>
         {message.text}
       </Alert>
     </div>
