@@ -60,6 +60,9 @@ Open for TASK 13: (1) accept or replace the route and shape; (2) the reason-code
     "previous_state": "Published",
     "reason": "free text, 3–2000 characters",
     "counts_toward_self_cancel": true,
+    "cause": "organizer",
+    "quota_restoration": "not_eligible",
+    "platform_failure_recorded": false,
     "penalty_points": -1,
     "penalty_config_version_id": "uuid"
   }
@@ -69,6 +72,7 @@ Open for TASK 13: (1) accept or replace the route and shape; (2) the reason-code
 - `cancelled_by`: `organizer` or `admin`. Administrative cancellation carries `counts_toward_self_cancel: false`, `penalty_points: null`.
 - `counts_toward_self_cancel` is `true` only for an organizer cancelling a `Published` opportunity before start (D-024). Deleting a draft emits nothing.
 - `penalty_points` is the configured value at the time (`cancellation.self_cancel_penalty_points`, default −1) with its configuration version.
+- `cause` (TD-019, TD-023) and `quota_restoration` (D-241, D-253) are added fields; a consumer that does not know them ignores them. `cause` is `organizer` for the organizer's own cancellation; for an administrative one `platform_failure` when the platform's own record shows it, else `other`. `quota_restoration` is `restored`, `not_eligible`, `day_ended` or `not_consumed`. A cause other than `organizer` never carries a penalty or a self-cancel count. `platform_failure_recorded` says whether the platform had recorded its own refused start on the opportunity; with cause `organizer` it changes nothing today (OD-075 is open).
 
 Expected of the identity consumer (TASK 13): increment the counter once per `event_id` (delivery is at-least-once), apply the configured threshold (default 3) and set Under Review; the next participation-context answer then returns `organizer.allowed: false`. The threshold is not evaluated on the marketplace side.
 
@@ -125,6 +129,7 @@ Baseline identifiers are those listed in `architecture.md` §3.3. Identifiers ma
 | `opportunity.published` | `opportunity_id`, `organizer_party_id`, `title`, `competition_mode` (`auction`/`tender`), `divisible`, `transaction_currency`, `price_unit`, `quantity_unit`, `qcap`, `qmin`, `quantity_step`, `base_price`, `price_step`, `max_price_step`, `price_weight`, `quantity_weight`, `min_allocation_quantity`, `min_total_allocation`, `max_winner_count`, `full_completion_required`, `automatic_extension_enabled`, `start_time`, `end_time`, `withdrawal_deadline`, `rule_version`, `is_remainder`, `parent_opportunity_id` — the authoritative field list is `parameterPayload` in `services/opportunity-service/src/opportunity/model.ts` |
 | `opportunity.activated` **new** | `opportunity_id`, `rule_version`, `bound_config_version_id`, `activated_at` |
 | `opportunity.cancelled` **new** | see A.2 |
+| `opportunity.remainder_not_published` **new** (name by MasterAgent, D-224 / D-226) | `opportunity_id` (the parent), `organizer_party_id`, `created_by_account_id` (the account that created the parent), `reason` (`inherited_minimum_exceeds_remaining_quantity`, `remaining_quantity_off_grid`, `parent_conditions_not_bound`, `would_end_after_delivery_start`), `remaining_quantity`, `extension_consumed: true`. Emitted once per chain. No consumer and no notification template exist yet. |
 
 **From `competition-service`** (`aggregate_id` = `opportunity_id`, except `fee.invoice_issued` = `invoice_id`)
 
@@ -136,12 +141,13 @@ Baseline identifiers are those listed in `architecture.md` §3.3. Identifiers ma
 | `offer.autobid_stopped` **new** | `opportunity_id`, `participant_party_id`, `reason` |
 | `offer.autobid_suspended` **new (D-152)**, `offer.autobid_resumed` **new (D-152)** | `opportunity_id`, `participant_party_id`, `reason` (`compliance_incomplete`, `participation_not_allowed`, `eligibility_unverified`). Emitted once per change of the hold reason. Recipient: that participant only |
 | `competition.allocation_started` **new** | `opportunity_id`, `closed_at` |
-| `allocation.created`, `reserve.invited` | `allocation_id`, `opportunity_id`, `offer_id`, `participant_party_id`, `organizer_party_id`, `accepted_quantity`, `unit_price`, `transaction_currency`, `rank`, `status` (`provisional`), `is_reserve_invitation`, `reservation_expires_at`, `invoice_ids` (two); envelope `anonymous_alias` set |
+| `allocation.created`, `reserve.invited` | `allocation_id`, `opportunity_id`, `offer_id`, `participant_party_id`, `organizer_party_id`, `accepted_quantity`, `unit_price`, `transaction_currency`, `rank`, `status` (`provisional`), `is_reserve_invitation`, `reservation_expires_at`, `invoice_ids` (two, or empty while invoice issuance is disabled, D-205: the terms are then kept as obligations and no `fee.invoice_issued` follows); envelope `anonymous_alias` set |
 | `allocation.confirmed` **new** | `allocation_id`, `opportunity_id`, `offer_id`, `participant_party_id`, `organizer_party_id`, `confirmed_at`, `signature_deadline` |
 | `allocation.released` **new** | `allocation_id`, `opportunity_id`, `offer_id`, `reason`, `released_at` |
 | `reserve.expired` | `allocation_id`, `opportunity_id`, `reason` |
 | `allocation.finalized` **new** | `allocation_id`, `opportunity_id`, `finalized_at`, `participant_party_id`, `organizer_party_id` (the two party ids added for D-151; `opportunity-service` consumes this event to disclose delivery details to that participant only) |
 | `fee.invoice_issued` | `invoice_id`, `invoice_number` (D-180, added on PR #44), `allocation_id`, `opportunity_id`, `liable_party_id`, `liable_side` (`organizer`/`winning_participant`), `fee_amount_irr`, `fee_basis_amount`, `fee_rate_percent`, `tariff_model`, `tariff_config_version_id` |
+| `fee.invoice_issuance_changed` **new** (D-205) | `change_id`, `enabled`, `previous_enabled`, `changed_at`; envelope `actor_id` is the operator. One per recorded change of the invoice issuance state; nothing consumes it yet |
 | `competition.closed_allocated` **new** | `opportunity_id`, `allocated_quantity`, `remaining_quantity`, `winner_count`, `decided_at` |
 | `competition.closed_no_winner` **new** | `opportunity_id`, `reason` (a closure code such as `no_valid_offer`, `minimum_total_not_met`, `full_completion_not_met`, `reserves_exhausted`), `decided_at` |
 | `competition.remainder_requested` **new** | `opportunity_id`, `remaining_quantity` — internal to the two market services; not a notification trigger |
@@ -184,7 +190,7 @@ This is the consolidated list for the identity owner. It restates approved rules
 | KYC and KYB decision | `kyc-eligibility.md` §2–§4, §12 gates 2–5 | `verification_case`, `verification_check`, decision audit exist | Included in `allowed`; not exposed separately to the market | Data exists; not connected |
 | Account lifecycle | `user-registration-authentication.md` | `registration_lifecycle` on `user_account`; `session/me` returns `participationBlocked: true` for every account | An account that is not active is `allowed: false` for both roles | Not connected |
 | Restrictions | D-053; `data-models.md` §2.9 `participation_restriction` | Table not created | Active manual restriction → `allowed: false` with its code | Missing |
-| Fee debt | D-017; `fees-invoices-payment.md` §10; gate 8 | No source of debt state | Outstanding platform-fee debt bars both roles. Identity needs a debt signal from the financial owner; the market emits invoices but does not decide debt | Missing; signal source **OPEN** |
+| Fee debt | D-017; `fees-invoices-payment.md` §10; gate 8 | No source of debt state | Overdue platform-fee debt bars both roles (D-289; a debt inside its payment period does not). Identity needs a debt signal from the financial owner; the market emits invoices but does not decide debt | Missing; signal source **OPEN** |
 | Organizer Under Review | D-024, D-049, D-079; `data-models.md` §2.10 | Table and consumer not created | `organizer.allowed: false` while under review; cleared by `organizer:clear_under_review` | Missing |
 | Cancellation events | A.2; D-065 | No message consumer of any kind | Consume `opportunity.cancelled` at-least-once; count once per `event_id`; ignore `counts_toward_self_cancel: false`; a replayed or reordered event must not change the count twice. Whether the count is per organization or per acting account is not decided | Missing; scope **OPEN** |
 | Rules acceptance | §12 gate 9 | — | Owned by the market (`opportunity-service` compliance record). Not part of this answer | Implemented in the market |

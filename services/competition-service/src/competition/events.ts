@@ -110,22 +110,46 @@ export const onOpportunityPublished: EventHandler = async (envelope: Envelope) =
 };
 
 /**
- * Activation binds the rule version in force at the start (Decision D-069). The parameters
+ * Activation binds the rule version in force at the start (Decision D-069) and opens admission
+ * (TD-014): offers and automatic bids are taken only once this event has been applied. The parameters
  * themselves were fixed at publication and are not rewritten here.
+ *
+ * An activation dated at or after the end changes nothing. One dated before the end that arrives
+ * after the end job has passed is applied and the end job is scheduled again, so the competition
+ * closes in the ordinary way instead of staying open while opportunity-service holds it Active.
+ * Repeated delivery changes nothing.
  */
 export const onOpportunityActivated: EventHandler = async (envelope) => {
   const opportunityId = text(envelope.payload, "opportunity_id");
   const ruleVersion = text(envelope.payload, "rule_version");
   // Rules this service does not know cannot be applied by it: the event is refused and stays with the broker.
   if (!knownRuleVersion(ruleVersion)) throw new Error("The competition rule version is not known to this service");
+  const activatedMs = Date.parse(text(envelope.payload, "activated_at"));
+  if (!Number.isFinite(activatedMs)) throw new Error("Event payload field activated_at is not a time");
   await withTransaction(async (db) => {
     if (!(await lockCompetition(db, opportunityId))) throw new Error("Competition is not known yet");
-    await query(
-      `UPDATE competition_opportunity SET rule_version = $2, updated_at = clock_timestamp()
-        WHERE opportunity_id = $1 AND phase = 'open' AND rule_version <> $2`,
-      [opportunityId, ruleVersion],
+    const activated = await query<{ end_time: Date }>(
+      `UPDATE competition_opportunity SET rule_version = $2, activated_at = $3, updated_at = clock_timestamp()
+        WHERE opportunity_id = $1 AND phase = 'open' AND activated_at IS NULL AND $3::timestamptz < end_time
+        RETURNING end_time`,
+      [opportunityId, ruleVersion, new Date(activatedMs).toISOString()],
       db,
     );
+    if (activated.length === 0) {
+      const state = (await query<{ phase: string; activated_at: Date | null }>(
+        "SELECT phase, activated_at FROM competition_opportunity WHERE opportunity_id = $1", [opportunityId], db,
+      ))[0];
+      // Open and still unactivated here means the activation is dated at or after the end: it is not applied.
+      if (state?.phase === "open" && !state.activated_at) {
+        console.log(JSON.stringify({ service: "competition-service", event: "activation_not_before_end_ignored", opportunityId, activatedAt: new Date(activatedMs).toISOString() }));
+      }
+      return;
+    }
+    // The end job may have passed already without closing anything. One pending end job is enough.
+    const pending = await query(
+      "SELECT 1 FROM scheduled_job WHERE job_type = $1 AND aggregate_id = $2 AND status IN ('pending', 'leased') LIMIT 1", [END_JOB, opportunityId], db,
+    );
+    if (pending.length === 0) await scheduleJob(db, { jobType: END_JOB, aggregateId: opportunityId, runAt: activated[0].end_time });
   });
 };
 

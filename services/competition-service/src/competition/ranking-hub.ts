@@ -8,6 +8,11 @@ import { Client } from "pg";
  * notification only after the writing transaction commits, so a stream never shows a
  * ranking that was rolled back. After a reconnect every stream is told to resync, because
  * notifications sent while the listener was away are lost.
+ *
+ * A stream never ends by itself, and an open stream keeps the HTTP server from closing. So
+ * `stop` tells every stream to end ("stopping"), and a stream opened afterwards ends at once
+ * (`isStopped`): otherwise a viewer would keep receiving pings with a ranking that no longer
+ * follows the changes, and the service stop would never finish.
  */
 class RankingHub extends EventEmitter {
   private client: Client | null = null;
@@ -43,8 +48,14 @@ class RankingHub extends EventEmitter {
     }
   }
 
+  /** True from `stop` until the next `start`: no stream may stay open. */
+  get isStopped(): boolean {
+    return this.stopped;
+  }
+
   async stop(): Promise<void> {
     this.stopped = true;
+    this.emit("stopping");
     if (this.timer) clearTimeout(this.timer);
     const client = this.client;
     this.client = null;
