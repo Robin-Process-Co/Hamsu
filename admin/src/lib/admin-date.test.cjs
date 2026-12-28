@@ -8,7 +8,7 @@ register({
   project: path.join(__dirname, "../../tsconfig.json"),
 });
 
-const { formatAdminDate, formatAdminDateTime } = require("./admin-date.ts");
+const { formatAdminDate, formatAdminDateTime, formatSince } = require("./admin-date.ts");
 
 // 2026-12-23T08:30:15Z is 2 Dey 1405, 12:00:15 in Tehran (UTC+03:30).
 const text = formatAdminDateTime("2026-12-23T08:30:15Z");
@@ -38,5 +38,13 @@ assert.doesNotMatch(regDate, /:/, regDate);
 assert.match(formatAdminDate("2025-03-21"), /فروردین/);
 assert.match(formatAdminDate("2025-03-21"), /^۱ /);
 for (const bad of [null, "", "2023-02-29", "20/05/2024"]) assert.equal(formatAdminDate(bad), "—");
+
+// Whole units, never rounded up, and never in the future.
+const T = Date.parse("2026-12-27T12:00:00Z");
+assert.match(formatSince("2026-12-27T11:01:00Z", T), /۵۹ دقیقه/);
+assert.match(formatSince("2026-12-25T12:30:00Z", T), /۴۷ ساعت/);
+assert.match(formatSince("2026-12-22T12:30:00Z", T), /۴ روز/);
+assert.match(formatSince("2026-12-27T12:05:00Z", T), /۰ دقیقه/);
+assert.equal(formatSince("not-a-date", T), "—");
 
 console.log("admin-date tests passed");

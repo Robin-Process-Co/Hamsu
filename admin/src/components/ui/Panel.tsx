@@ -13,5 +13,3 @@ export function Panel(props: {
     </section>
   );
 }
-
-export const panelStyles = styles;
