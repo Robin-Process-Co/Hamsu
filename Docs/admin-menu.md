@@ -770,7 +770,7 @@ Convention for each row:
 | **Route** | `/commitments/config/deadlines` |
 | **Description** | Configure initial selected-party response deadline and signature completion deadline (global or per category). |
 | **Roles / permissions** | Config admin (**OPEN key**). |
-| **Key rules** | Defaults **24h** each (**D-038**). Expiry follows reserve release / next invitation under **D-039**. |
+| **Key rules** | Defaults **24h** each (**D-038**). Response-deadline expiry follows reserve release / next invitation under **D-039**; signing-deadline expiry follows the administrator's outcome under **D-284**. |
 | **Status** | **Proposed** (config draft/publish) |
 
 #### 3.5.3 Commitment templates & wording

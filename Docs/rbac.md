@@ -722,7 +722,7 @@ No operational role receives an unrestricted “replace winner” permission.
 
 **Decision D-039:**
 
-- After provisional reservation release or Decision D-038 deadline expiry, the system automatically invites the next eligible highest-ranked backup/reserve without human approval and without a blocked-until-configured wait.
+- After provisional reservation release or Decision D-038 response-deadline expiry, the system automatically invites the next eligible highest-ranked backup/reserve without human approval and without a blocked-until-configured wait. A missed signing deadline is different: an administrator chooses a recorded outcome under Decision D-284, through a command whose permission key is registered without any grant; the winner-only case is pending owner decision (OD-088).
 - Reserve invitation is a platform-wide operational policy, not a per-opportunity creation setting.
 - This does not authorize hand-picking winners, reordering reserves outside the competition rules, or bypassing allocation feasibility.
 

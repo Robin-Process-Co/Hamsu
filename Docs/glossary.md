@@ -726,7 +726,11 @@ A refund must not be treated as equivalent to invoice cancellation, debt clearan
 
 ### Platform Commitment / Commitment Letter
 
-The platform-related undertaking executed by a selected party as part of the approved post-selection process.
+The platform-related undertaking executed as part of the approved post-selection process. Since Decision D-282 it is the **transaction commitment**: one per allocation, signed by the organizer and that winner with certificate-based digital signatures on the same document version.
+
+**Standing platform undertaking (D-282):** the one undertaking, including the payment of platform fees, that an organizer or participant accepts once with a one-time code after identity verification. It is not repeated per opportunity, allocation or transaction.
+
+**Established transaction (D-282):** an allocation whose transaction commitment carries the verified signatures of both parties. Establishment posts each party's fee as debt and starts the payment period (D-283). A provisional or conditional selection is not an established transaction.
 
 It is distinct from the main sale or purchase contract.
 

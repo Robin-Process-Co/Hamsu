@@ -1630,6 +1630,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Decision 109 Option 1)
 - **Decision:** MVP platform-fee invoices in `PG-competition` are **strictly 1:1 per liable party on an allocation**—uniqueness **`(allocation_id, liable_party_id)`** (exactly one invoice row per pair). This applies Option 1’s “no open-ended 1:N invoices” together with the already ratified rule that organizer and winning participant each have a **separate** invoice for an allocation (`fees-invoices-payment.md` §2). Each such invoice is created in the **same** PostgreSQL transaction as its `allocation` row. Payment-confirmation SoR remains in `PG-contract` (D-063); invoice paid/confirmed status updates eventually from `payment.confirmed` (and related) events. Extra invoices for the same `(allocation_id, liable_party_id)` (penalties/adjustments/etc.) are **not** MVP without a new Decision Log amendment—do not silently widen to 1:N.
+- **Amendment (2026-12-28, D-282, TD-040):** the cardinality stands. The timing changes: a waiting obligation is written in the allocation transaction, and the invoice is created in the transaction that establishes the transaction.
 - **Affected documents:** `data-models.md` Section 4.5; `fees-invoices-payment.md` Section 2; `user-journeys.md` J3/J5; this Decision Log.
 - **Effect:** Closes invoice multiplicity for MVP without contradicting per-side fee liability. Does not invent full invoice status enum, line-item schema, or FX stamp column layout beyond existing FX decisions. Payment-confirmation linkage settled by Decision D-110.
 
@@ -3229,6 +3230,7 @@ This section records explicit product-owner decisions that amend documentation a
   6. Creating, merging or deploying the control authorizes no real invoice issuance. No new fee, penalty or deadline is introduced.
 - **Technical determination TD-015 (MasterAgent, as delegated):** `competition-service`, the only issuer today, owns the state and history. Invoices are created in the allocation transaction, which reads the state under a row lock; when disabled or absent it records instead one pending obligation per allocation and liable side (amount basis, rate, tariff version, parties, time) in the same transaction and issues no invoice or invoice event. Reconciliation is an explicit, audited, idempotent Super Admin action after prerequisites, unique per allocation and side. Default is disabled. Permission: `financial:invoice_issuance`, Super Admin only (D-189).
 - **Amendment (2026-12-28):** the participant's fee for an allocation released before invoicing is decided by cause in D-281.
+- **Amendment (2026-12-28, D-282, TD-040 and TD-043):** an invoice is issued at establishment, not in the allocation transaction; the waiting obligation is written with the allocation whether or not issuance is enabled. While issuance is off the debt still posts at establishment from the obligation.
 - **Affected documents:** `admin-panel.md`; `competition-rules.md`; `operations-runbooks.md`; configuration inventory; API documentation; this Decision Log.
 - **Effect:** Resolves OD-015 part 2. Implementation is separate.
 
@@ -3723,6 +3725,7 @@ This section records explicit product-owner decisions that amend documentation a
   3. Existing contracts are preserved without automatic invalidation. Affected parties are notified and all actions are recorded in the Audit Log.
 - **Amendment (2026-12-26):** OD-045 Part 2 is decided by D-238.
 - **Amendment (2026-12-26, OD-047 Part 1):** the missed deadline of a restricted organizer is decided by D-240.
+- **Amendment (2026-12-28, D-284):** item 1 releases at the expiry of a signing deadline missed by the winner alone. Whether a clear miss by the winner alone, with no outage and a known signature state, including the expired-passport case of D-237 item 1, also goes to the administrator is pending owner decision (OD-088); item 1 is neither confirmed nor replaced until then.
 - **Affected documents:** `competition-rules.md` §14; `state-machines.md`; `kyc-eligibility.md`; `notifications.md`; `audit-log.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-047 Part 3):** the deadlines of the restricted signer are unchanged; D-242 pauses only those of unrestricted participants.
 - **Amendment (2026-12-26, OD-049):** where the organizer is under identity review, D-248 is an exception to item 1: the allocation is preserved although the winner’s deadline has expired.
@@ -4456,6 +4459,7 @@ This section records explicit product-owner decisions that amend documentation a
   6. The functionality is implemented now. Financial activation stays subject to the existing approved activation conditions.
 - **Technical reading (MasterAgent):** a decline or an expiry alone does not establish fault. No invoice is issued for a released allocation until its cause is recorded, either by a verified system fact or by an authorized administrator.
 - **Open:** the organizer's own fee for a released allocation is not stated. Until decided it is kept, not invoiced and not voided. Invoices are created at allocation (TD-015), so with issuance on an allocation is already invoiced when it is declined or expires: invoice timing or a rule for an issued invoice must be decided before issuance is switched on. The fee where a participant's own verification lapses without fault (D-237) is not stated and goes to administrator review.
+- **Amendment (2026-12-28, D-282):** invoices are now created at establishment, so "released before its invoice is issued" covers every release of an allocation whose transaction was not established.
 - **Affected documents:** `fees-invoices-payment.md`; `admin-panel.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Decides the participant's fee. Issues no invoice and activates no financial operation.
 
@@ -4474,12 +4478,12 @@ This section records explicit product-owner decisions that amend documentation a
   7. **Independence.** Each allocation is independent: one allocation's establishment does not wait for another, and debt from one allocation does not stop the completion of existing commitments of the others.
   8. **Outside the fee.** The external goods contract, payment of the price and delivery are not prerequisites; no second fee arises later; no reversal is invented.
   9. **Unsigned.** Without both verified signatures no ordinary fee arises. Fault liability under D-281 stands. A provider failure is not a refusal by a party.
-  10. **Boundaries.** D-032, D-109, D-177 and settled records stand. Nothing here authorizes production use, activation, real invoices or payments, the purchase or selection of a provider, sending real documents to a provider, or a destructive change. Wording stays under legal review (D-277), which is not bypassed.
+  10. **Boundaries.** D-032, the cardinality of D-109, D-177 and settled records stand. Nothing here authorizes production use, activation, real invoices or payments, the purchase or selection of a provider, sending real documents to a provider, or a destructive change. Wording stays under legal review (D-277), which is not bypassed.
 - **Technical determinations (MasterAgent):** TD-039: the invoice owner publishes `fee.debt_posted` and `fee.debt_settled`, each with invoice, liable party, side and time, idempotent; a withdrawn confirmation republishes the debt as posted. TD-040: a provisional or unsigned allocation shows nothing as owed; a waiting obligation is kept at allocation and the invoice and the debt are created together at establishment, with the cardinality of D-109 and the fee basis and rate fixed at the end of the competition; while invoice issuance is off (D-205) the debt still posts at establishment from the waiting obligation, bars new activity and allows disclosure, and the invoice reference is added later (TD-043); confirming or signing an allocation from an offer made before the debt completes an existing obligation and stays allowed, while a new offer elsewhere is refused; the standing undertaking is its own kind, outside the per-opportunity binding of D-202.
 - **Decided the same day:** payment period (D-283), signing deadline (D-284), identities on the commitment (D-285), the activity undertaking of D-198 (D-286).
 - **Open (pending owner decision):** revising an existing offer, approval of an earlier submission and the automatic remainder under a debt (OD-087); what a new version of the standing undertaking, a replaced representative or a renewed verification does to a standing acceptance (OD-082).
-- **Amends:** D-006, D-017, D-033, D-038, D-039, D-045, D-073, D-111, D-198, D-250, D-259 (each carries an amendment note).
-- **Affected documents:** `fees-invoices-payment.md`; `commitment-contract-tracking.md`; `state-machines.md`; `prd-mvp.md`; `glossary.md`; `kyc-eligibility.md`; `rbac.md`; `architecture.md`; `user-journeys.md`; `notifications.md`; `admin-panel.md`; `admin-menu.md`; `access-policy-management.md`; `implementation-readiness.md`; `proposals/SIG-external-signature-provider-requirements.md`; `agent-coordination.md`; this Decision Log.
+- **Amends:** D-006, D-017, D-033, D-038, D-039, D-109 (timing), D-205 (timing), D-281 (reading), D-045, D-073, D-111, D-198, D-250, D-259 (each carries an amendment note).
+- **Affected documents:** `fees-invoices-payment.md`; `commitment-contract-tracking.md`; `state-machines.md`; `prd-mvp.md`; `glossary.md`; `kyc-eligibility.md`; `rbac.md`; `architecture.md`; `user-journeys.md`; `notifications.md`; `admin-panel.md`; `admin-menu.md`; `access-policy-management.md`; `implementation-readiness.md`; `data-models.md`; `competition-rules.md`; `proposals/SIG-external-signature-provider-requirements.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Replaces the fee acceptance at signing with one standing undertaking and automatic debt at establishment. Nothing changes in the software until implemented and released; no financial operation is activated.
 
 ### D-283 — Fee payment period starts at establishment
@@ -4487,7 +4491,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Date:** 2026-12-28
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit decision of 2026-12-28 following D-282)
-- **Decision:** Each party's 72-hour payment period starts when that transaction is established. The restriction for fee debt applies from the moment the debt arises, not after the deadline. This replaces the signing clock of D-033; the duration and its configuration are unchanged.
+- **Decision:** Each party's 72-hour payment period starts when that transaction is established, as recorded by Hamsu. The restriction for fee debt applies from the moment the debt arises, not after the deadline. This replaces the signing clock of D-033; the duration and its configuration are unchanged.
 - **Affected documents:** `fees-invoices-payment.md`; `state-machines.md`; `commitment-contract-tracking.md`; `prd-mvp.md`; `admin-panel.md`; `admin-menu.md`; `notifications.md`; this Decision Log.
 - **Effect:** Fixes the clock start. Activates nothing.
 
@@ -4499,10 +4503,15 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:**
   1. The signing deadline pauses during a confirmed outage of Hamsu or of the signature provider.
   2. After expiry an authorized administrator chooses one of: release without penalty; release with the fault-based fee, only where responsibility is established under D-281; one new standard deadline; or wait, which must carry a defined review deadline (a required field with no default).
+  4. A new standard deadline is possible only after expiry, never for a paused deadline (D-242 item 8), and a valid signature already given stays. No outcome may be chosen while the signature state is unknown, and no outcome marks a party as signed.
+  5. The pause counts from the verified start of the outage, also when the outage is confirmed after the expiry; an expiry inside it is void.
+  6. The fault-based fee never applies where the winner is not penalized (D-237 item 1, D-240 item 6, D-247, D-248, D-259 item 3).
   3. Every choice carries a recorded reason.
 - **Technical determination (MasterAgent, TD-042):** the provider's status read decides, not the callback; one read is made before every expiry; an unknown outcome goes to reconciliation and releases nothing automatically. TD-043: a signature whose verified signing time is inside the deadline counts even when verification arrives later; a result that arrives for a released allocation is recorded, changes nothing and raises an alert. An outage is confirmed by evidence (failed status reads, or the provider's written or status-page confirmation), with start, end, source and confirmer recorded; a party's statement alone is not enough.
+- **Open (pending owner decision):** whether a clear miss by the winner alone, with no outage and a known signature state, including the expired-passport case of D-237 item 1, also goes to the administrator is pending owner decision (OD-088). All other missed signing deadlines follow this decision.
+- **Technical determination (MasterAgent, TD-045):** the outcome command's permission key is registered without any grant; granting is the owner's.
 - **Amends:** D-038 and D-039, for the signing deadline only. The expiry of the response deadline still releases the allocation and invites the next reserve.
-- **Affected documents:** `commitment-contract-tracking.md`; `proposals/SIG-external-signature-provider-requirements.md`; this Decision Log.
+- **Affected documents:** `commitment-contract-tracking.md`; `state-machines.md`; `competition-rules.md`; `rbac.md`; `user-journeys.md`; `notifications.md`; `admin-menu.md`; `implementation-readiness.md`; `data-models.md`; `proposals/SIG-external-signature-provider-requirements.md`; this Decision Log.
 - **Effect:** Replaces the automatic release at signing-deadline expiry with an administrator's recorded choice. Creates no override that marks a party as signed.
 
 ### D-285 — Aliases until both signatures are verified (conditional)

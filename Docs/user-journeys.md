@@ -290,7 +290,7 @@ Offer durability: `offer` head + `offer_version` rows (D-105).
 1. Competition-end job: `Active` → `Ended` (`state-machines.md` §4.7). Exception (approved, not yet implemented): a competition frozen for identity reasons whose end has passed is cancelled without winners (D-243 item 3).
 2. Fee FX fixation at competition-end per `fx-rate-policy.md` (age ≤15m default, discrepancy ≤1.0% via (max−min)/mid among age-valid sources—D-093 / D-099). If invalid and no fallback: **hold** path → see J8.
 3. Enter allocation per state machine; multi-winner/remainder per D-006 / D-008 / D-009 as applicable. Exception (approved, not yet implemented): a competition frozen for identity reasons whose end has passed is cancelled without winners (D-243 item 3).
-4. In one `PG-competition` transaction: persist `allocation` rows (D-108) and create **separate invoices per liable party** on that allocation—uniqueness `(allocation_id, liable_party_id)` (D-109; **not** one invoice total per allocation; organizer + winner separately per fees §2). Exception (D-205, approved): while issuance control disables invoices, a pending obligation is recorded instead of an invoice.
+4. In one `PG-competition` transaction: persist `allocation` rows (D-108) and create **separate invoices per liable party** on that allocation—uniqueness `(allocation_id, liable_party_id)` (D-109; **not** one invoice total per allocation; organizer + winner separately per fees §2). Exception (D-205, approved): while issuance control disables invoices, a pending obligation is recorded instead of an invoice. Under Decision D-282 (TD-040) a provisional or unsigned allocation shows nothing as owed: a waiting obligation is written in the allocation transaction, and the invoice and the debt are created together when the transaction is established. The cardinality of D-109 and the fee basis and rate fixed at the end of the competition are unchanged.
 5. Opportunity progresses to `Closed, allocated` or `Closed, no winner` per guards—do not mislabel remainder handling (D-006 notes).
 6. `contract-service` creates **one** platform `commitment` per opaque `allocation_id` (D-111) with per-party signature tracks; emits/consumes events as defined—**no** cross-DB write transaction spanning competition and contract.
 7. Volume ledger effects wait for closed-allocated **and** full fee settlement (D-028)—not at invoice creation alone.
@@ -316,7 +316,7 @@ Offer durability: `offer` head + `offer_version` rows (D-105).
 
 **Edge cases:**
 
-- Deadline expiry releases reservation (D-038); reserve progression → J6. Exceptions (approved, not yet implemented): under revocation the reservation is held for legal review, under passport expiry it is released without penalty (D-237); D-240 and D-242 also apply.
+- Response-deadline expiry releases reservation (D-038); reserve progression → J6. A missed signing deadline goes to an administrator's recorded outcome and is not released automatically (D-284); the winner-only case is pending owner decision (OD-088). Exceptions (approved, not yet implemented): under revocation the reservation is held for legal review, under passport expiry it is released without penalty (D-237); D-240 and D-242 also apply.
 - Provider outage: provider retry and/or admin replay—**no** alternate mark-signed path (D-073).
 - Temporary dependency staleness: re-check/retry before grant (D-064).
 

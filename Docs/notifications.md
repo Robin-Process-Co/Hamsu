@@ -140,7 +140,7 @@ Notification rules do not authorize exposing another participant's confidential 
 
 Notify a conditionally selected winner upon the applicable successful allocation event. Preserve anonymity until the disclosure prerequisites are satisfied.
 
-**Decision D-038:** Selection/invitation notification **starts** the initial response clock (default **24 hours**, Admin-configurable). After acceptance/confirmation, the signature-completion clock applies (default **24 hours**, Admin-configurable). Notify the selected party of these deadlines. On automatic reservation expiry for non-response or non-signature, notify affected actors as required by the commitment/reserve owners. **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
+**Decision D-038:** Selection/invitation notification **starts** the initial response clock (default **24 hours**, Admin-configurable). After acceptance/confirmation, the signature-completion clock applies (default **24 hours**, Admin-configurable). Notify the selected party of these deadlines. On automatic reservation expiry for non-response, and on an administrator's outcome after a missed signing deadline (D-284; no automatic release there), notify affected actors as required by the commitment/reserve owners. **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 
 Architecture defines reserve invitation and expiry events; a complete recipient-and-template mapping may still be refined operationally.
 
@@ -148,7 +148,7 @@ A reserve notification must follow Decision D-039: after provisional reservation
 
 ### Financial obligations
 
-Automated fee-payment reminders are supported. Under Decision D-033, the due date defaults to **3 calendar days (72 hours)** after that party’s valid commitment signing, configurable globally or per category in the Admin Panel. Reminders and overdue notices use that configured deadline. The financial rule owner determines the liable actor, relevant invoice, and payment-confirmation requirements. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
+Automated fee-payment reminders are supported. Under Decision D-033, the due date defaults to **3 calendar days (72 hours)** after the transaction is established (Decision D-283; before it, after that party’s valid commitment signing), configurable globally or per category in the Admin Panel. Reminders and overdue notices use that configured deadline. The financial rule owner determines the liable actor, relevant invoice, and payment-confirmation requirements. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
 An issued invoice, uploaded receipt, completed reconciliation, and confirmed payment are distinct events. Notification wording must not equate them.
 

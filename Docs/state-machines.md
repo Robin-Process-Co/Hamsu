@@ -470,7 +470,7 @@ Identity-disclosure prerequisites remain owned by `commitment-contract-tracking.
 
 ### 6.4 Reservation Expiry and Quantity Release
 
-**Event (Decision D-038):** The configured **response** deadline expires without confirmation, or the configured **signature-completion** deadline expires after confirmation without a valid required signature.
+**Event (Decision D-038):** The configured **response** deadline expires without confirmation. A missed **signing** deadline does not release automatically (Decision D-284): after the provider's status is read an administrator chooses a recorded outcome, and nothing is released or invited while the signature state is unknown, where the organizer missed it, where both missed it or during a confirmed outage. Whether a clear miss by the winner alone, with no outage and a known signature state, including the expired-passport case of D-237 item 1, also goes to the administrator is pending owner decision (OD-088). Before D-284 the result below also applied to a signature-completion deadline that expired without a valid required signature.
 
 **Result:** The reservation expires automatically, the affected quantity is released, and next-reserve invitation proceeds under Section 6.5 / Decision D-039 when guards are satisfied. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249). **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 
@@ -550,6 +550,13 @@ Before D-282 the normal fee-payment deadline started at that party’s valid com
 
 The start of each party's fee clock belongs to `fees-invoices-payment.md` and is the establishment of the transaction (Decision D-283). After D-282 the signatures of the transaction commitment establish the transaction and are not an acceptance of the fee.
 
+### 7.3a Establishment of the transaction (Decision D-282)
+
+- **Guard:** both parties' digital signatures of the transaction commitment are verified against the provider's status read, each for the expected signatory, on the same document version, with a verified signing time inside the signing deadline. A redirect, an unverified callback or an administrator's action never satisfies it.
+- **Transition:** the commitment becomes complete and the allocation is finalized, once, in one database transaction.
+- **Effects:** each liable party's invoice and fee debt are created from the waiting obligation and posted (D-109 cardinality; while invoice issuance is off under D-205 the debt posts from the obligation and the invoice reference is added later); each party's 72-hour payment period starts (D-283); the bar on new activity applies at once; the disclosure condition of D-017 is met.
+- **Recovery:** every effect is idempotent. A failure after establishment is retried without asking either party to sign again, and new activity by a liable party is refused while a posting is unresolved.
+
 ### 7.4 Failure to Complete
 
 Failure to confirm or sign within the applicable provisional-selection period is handled through the reservation lifecycle.
@@ -572,12 +579,12 @@ The sources do not provide a complete invoice-state enum. The collection statuse
 
 No finalized allocation or fee is created for an allocation outcome that fails the minimum-total requirement.
 
-The baseline PRD associates invoice issuance with successful allocation. The baseline architecture requires strong consistency for allocation and fee-invoice creation in the same database transaction.
+The baseline PRD associates invoice issuance with successful allocation. The baseline architecture requires strong consistency for allocation and fee-invoice creation in the same database transaction. Under Decision D-282 (TD-040) a provisional or unsigned allocation shows nothing as owed: a waiting obligation is written in the allocation transaction, and the invoice and the debt are created together when the transaction is established. The cardinality of D-109 and the fee basis and rate fixed at the end of the competition are unchanged.
 
 However, the available sources do not fully resolve:
 
 - Whether every reference to allocation creation means provisional selection or finalized allocation.
-- The exact invoice-creation event relative to the two parties' signatures.
+- (Settled by D-282, TD-040: the invoice is created when both signatures are verified.)
 - The complete prerequisite set for the invoice record itself.
 
 The architecture's transaction requirement does not decide these business meanings.

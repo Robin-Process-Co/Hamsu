@@ -952,7 +952,7 @@ Indexes: `(opportunity_id, status)`; `(participant_party_id)`.
 
 ### 4.7 `invoice`
 
-**Cardinality (D-109):** Each liable party on an allocation has its own platform-fee invoice (organizer and winning participant separately). This is **not** one invoice total per allocation. Uniqueness **`(allocation_id, liable_party_id)`** prevents duplicate invoices for the same allocation and liable party. Created in the **same** `PG-competition` transaction as the `allocation` row. Fee FX stamps on the row (D-116).
+**Cardinality (D-109):** Each liable party on an allocation has its own platform-fee invoice (organizer and winning participant separately). This is **not** one invoice total per allocation. Uniqueness **`(allocation_id, liable_party_id)`** prevents duplicate invoices for the same allocation and liable party. Before D-282: created in the **same** `PG-competition` transaction as the `allocation` row. Since D-282 (TD-040): a waiting obligation is written in that transaction and the invoice is created, with its debt, in the transaction that establishes the transaction. Fee FX stamps on the row (D-116).
 
 - `invoice_id` UUID PK
 - `allocation_id` UUID NOT NULL FK → `allocation.allocation_id`
@@ -1137,6 +1137,8 @@ Partial UNIQUE (`payment_confirmation_id`) for rows that are not reversals: one 
 ## 5. `PG-contract` (`contract-service`)
 
 ### 5.1 `commitment`
+
+**To be amended before implementation (D-282, D-284, D-285).** Sections 5.1 and 5.2 cannot yet hold the approved rules. Missing: the document version and its hash on the commitment; the version each signature belongs to; the provider request reference; the verified signing time, separate from the time of verification and of processing; the verification result; a pause with its remaining time and outage evidence; the administrator's outcome with reason and review deadline; states for refused, invalid, technical failure and unknown; and the signed file or files on each party's signing record, so that one shared file or one file per party fits.
 
 - `commitment_id` UUID PK
 - `allocation_id` UUID NOT NULL UNIQUE (opaque; D-111)

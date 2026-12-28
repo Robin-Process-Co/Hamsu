@@ -163,7 +163,7 @@ Later market movements do not change a fee calculated using the opportunity's fi
 
 ## 4. Invoice issuance and payment clocks
 
-Invoices are issued automatically upon successful allocation, as specified in `prd-mvp.md`, **only while the independent invoice issuance control allows it (D-205, approved, not yet implemented)**.
+Invoices are issued automatically upon successful allocation, as specified in `prd-mvp.md`, **only while the independent invoice issuance control allows it (D-205, approved, not yet implemented)**. Under Decision D-282 (TD-040) a provisional or unsigned allocation shows nothing as owed: a waiting obligation is written in the allocation transaction, and the invoice and the debt are created together when the transaction is established. The cardinality of D-109 and the fee basis and rate fixed at the end of the competition are unchanged. A release "before its invoice is issued" under D-281 therefore means every release of an allocation whose transaction was not established.
 
 **Invoice issuance and the start of the payment clock are separate events.** Issuing an invoice does not, by itself, establish that the normal payment period has begun.
 

@@ -265,7 +265,7 @@ A missed pre-finalization response/signature deadline and debt arising after sig
 
 `fees-invoices-payment.md` owns fee calculation, invoices, reconciliation, and payment states.
 
-The product provides independent obligations and invoices for winner and organizer. Successful allocation can trigger invoice creation, while invoice issue, fee due date, payment confirmation, and commitment signature remain distinct events.
+The product provides independent obligations and invoices for winner and organizer. Successful allocation can trigger invoice creation. Under Decision D-282 (TD-040) a provisional or unsigned allocation shows nothing as owed: a waiting obligation is written in the allocation transaction, and the invoice and the debt are created together when the transaction is established. The cardinality of D-109 and the fee basis and rate fixed at the end of the competition are unchanged. Invoice issue, fee due date, payment confirmation, and commitment signature remain distinct events.
 
 Under Decision D-282 each party accepts the platform fee once, in the standing platform undertaking confirmed with a one-time code after identity verification; no separate fee acceptance exists per opportunity, allocation or transaction. Each allocation has one transaction commitment, signed by the organizer and that winner with certificate-based digital signatures through an external signature platform; the transaction is established when both signatures are verified, and each party's fee is then posted as debt automatically. Each party's payment period starts at that moment (Decision D-283); before D-282 it started after commitment signature. Its numeric duration remains configurable and must not be inferred from appendix examples.
 

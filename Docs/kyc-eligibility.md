@@ -240,9 +240,11 @@ An active MVP restriction (debt bar, `Under Review`, or manual admin restriction
   - Completed foreign-user review where applicable
   - No active eligibility restriction
   - No outstanding platform-fee debt under `fees-invoices-payment.md` Section 10 (Decision D-017) (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
+  - An accepted standing platform undertaking (Decision D-282), given once after identity verification
+  - The activity risk undertaking of D-198 where it applies (Decision D-286)
   - Acceptance of the opportunity rules
   - Compliance with the opportunity-specific conditions
-- Opportunity creation / organizer actions require no outstanding platform-fee debt under the same rule (Decision D-017).
+- Opportunity creation / organizer actions require no outstanding platform-fee debt under the same rule (Decision D-017), an accepted standing platform undertaking (D-282) and the activity risk undertaking of D-198 where it applies (D-286).
 
 ## 10. User-facing status and privacy
 
@@ -309,7 +311,7 @@ The following gates apply before offer submission is enabled:
 6. Required compliance checks are complete.
 7. No active eligibility restriction blocks participation.
 8. No outstanding platform-fee debt blocks participation under `fees-invoices-payment.md` Section 10.
-9. The user has accepted the opportunity rules.
+9. The user has accepted the opportunity rules, holds an accepted standing platform undertaking (D-282) and has given the activity risk undertaking of D-198 where it applies (D-286).
 10. The opportunity-specific eligibility conditions are satisfied.
 11. The gate decision is recorded with the applicable verification and configuration versions.
 

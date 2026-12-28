@@ -777,7 +777,9 @@ Provisional selection must not be presented as unconditional contract completion
 
 **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 
-If the provisionally selected participant does not provide the required confirmation or signature within the applicable period:
+A missed **signing** deadline does not release automatically (Decision D-284): after the provider's status is read an administrator chooses a recorded outcome, and nothing is released or invited while the signature state is unknown, where the organizer missed it, where both missed it or during a confirmed outage. Whether a clear miss by the winner alone, with no outage and a known signature state, including the expired-passport case of D-237 item 1, also goes to the administrator is pending owner decision (OD-088).
+
+If the provisionally selected participant does not provide the required confirmation within the response period:
 
 - Its reservation expires under the applicable workflow.
 - The reserved quantity is released.
