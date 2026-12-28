@@ -125,6 +125,7 @@ Baseline identifiers are those listed in `architecture.md` §3.3. Identifiers ma
 | `opportunity.published` | `opportunity_id`, `organizer_party_id`, `title`, `competition_mode` (`auction`/`tender`), `divisible`, `transaction_currency`, `price_unit`, `quantity_unit`, `qcap`, `qmin`, `quantity_step`, `base_price`, `price_step`, `max_price_step`, `price_weight`, `quantity_weight`, `min_allocation_quantity`, `min_total_allocation`, `max_winner_count`, `full_completion_required`, `automatic_extension_enabled`, `start_time`, `end_time`, `withdrawal_deadline`, `rule_version`, `is_remainder`, `parent_opportunity_id` — the authoritative field list is `parameterPayload` in `services/opportunity-service/src/opportunity/model.ts` |
 | `opportunity.activated` **new** | `opportunity_id`, `rule_version`, `bound_config_version_id`, `activated_at` |
 | `opportunity.cancelled` **new** | see A.2 |
+| `opportunity.remainder_not_published` **new** (name by MasterAgent, D-224 / D-226) | `opportunity_id` (the parent), `organizer_party_id`, `reason` (`inherited_minimum_exceeds_remaining_quantity`, `remaining_quantity_off_grid`, `parent_conditions_not_bound`, `would_end_after_delivery_start`), `remaining_quantity`, `extension_consumed: true`. Emitted once per chain. No consumer and no notification template exist yet. |
 
 **From `competition-service`** (`aggregate_id` = `opportunity_id`, except `fee.invoice_issued` = `invoice_id`)
 

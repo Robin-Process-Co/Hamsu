@@ -435,10 +435,10 @@ test("fee conditions D-155: bound at publication, announced in the event, unchan
   const later = await published(actor());
   assert.equal((await feeOf(later)).fee_conditions!.fixedPercent, "4");
 
-  // A remainder is a new publication: it binds the conditions in force when it is created, not the parent's.
+  // D-225: an automatic remainder keeps its parent's conditions and their version; the later tariff does not reach the chain.
   await onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: id, remaining_quantity: "40" }));
   const child = (await query<{ opportunity_id: string }>("SELECT opportunity_id FROM opportunity WHERE parent_opportunity_id = $1", [id]))[0];
-  assert.equal((await feeOf(child.opportunity_id)).fee_conditions!.fixedPercent, "4");
+  assert.deepEqual(await feeOf(child.opportunity_id), bound);
   assert.deepEqual(await feeOf(id), bound);
 });
 
@@ -581,6 +581,73 @@ test("approval D-235, D-246: a pending opportunity whose quantities are off the 
   await query("UPDATE opportunity SET qcap = 100 WHERE opportunity_id = $1", [id]);
   assert.equal(await code(approveOpportunity(id, "approver-1", null)), "ok");
   assert.equal(await state(id), "Published");
+});
+
+test("remainder D-203, D-225, D-226: without the two completion conditions, with the parent's fee conditions and rule version, never past the delivery start", async () => {
+  await fresh({ "remainder.start_delay_minutes": 60, "competition.rule_version": "competition-v2", "fees.fixed_percent": "1.5" });
+  const notices = (id: string) => events("opportunity.remainder_not_published", id);
+  const request = (id: string, remaining = "40") => onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: id, remaining_quantity: remaining }));
+  const childOf = async (id: string) => (await query<{
+    opportunity_id: string; min_total_allocation: string | null; full_completion_required: boolean; rule_version: string;
+    min_allocation_quantity: string | null; max_winner_count: number | null; delivery_start: string | null;
+  }>(
+    `SELECT opportunity_id, min_total_allocation::text, full_completion_required, rule_version, min_allocation_quantity::text,
+            max_winner_count, delivery_start::text FROM opportunity WHERE parent_opportunity_id = $1`, [id]))[0];
+
+  // The parent asks for a minimum total of 60 and full completion. 40 remain: before D-203 that stopped the remainder.
+  const parent = await active(actor(), { automaticExtensionEnabled: true, minTotalAllocation: "60", fullCompletionRequired: true, minAllocationQuantity: "10", maxWinnerCount: 3 });
+  const parentBound = await feeOf(parent);
+  // Tariff and rule version change after the parent was bound.
+  await setConfig({ "fees.fixed_percent": "4", "competition.rule_version": "competition-v1" });
+  await request(parent);
+  const child = await childOf(parent);
+  assert.deepEqual(
+    [child.min_total_allocation, child.full_completion_required, child.min_allocation_quantity, child.max_winner_count, child.rule_version],
+    [null, false, "10", 3, "competition-v2"],
+  );
+  assert.deepEqual(await feeOf(child.opportunity_id), parentBound);
+  assert.equal(parentBound.fee_conditions!.fixedPercent, "1.5");
+  const published = (await events("opportunity.published", child.opportunity_id))[0];
+  assert.deepEqual([published.rule_version, published.is_remainder], ["competition-v2", true]);
+  assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1 AND reason LIKE '%not inherited (D-203)%' AND reason LIKE '%inherited (D-225)%'", [child.opportunity_id]), 1);
+  assert.equal((await notices(parent)).length, 0);
+  // The parent itself is untouched.
+  assert.equal(await count("opportunity WHERE opportunity_id = $1 AND min_total_allocation = 60 AND full_completion_required", [parent]), 1);
+
+  // D-226: the remainder would run from +60 to +120 minutes. Delivery starting today (00:00 Asia/Tehran has passed) is too early.
+  const today = (await query<{ d: string }>("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Tehran')::date::text AS d"))[0].d;
+  const tight = await active(actor(), { automaticExtensionEnabled: true });
+  const setDelivery = async (id: string, date: string) => {
+    await query("ALTER TABLE opportunity DISABLE TRIGGER USER");
+    try {
+      await query("UPDATE opportunity SET delivery_start = $2::date WHERE opportunity_id = $1", [id, date]);
+    } finally {
+      await query("ALTER TABLE opportunity ENABLE TRIGGER USER");
+    }
+  };
+  await setDelivery(tight, today);
+  await request(tight);
+  await request(tight); // redelivery
+  assert.equal(await count("opportunity WHERE parent_opportunity_id = $1", [tight]), 0);
+  assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1 AND reason = 'remainder_not_published:would_end_after_delivery_start'", [tight]), 1);
+  const [notice, ...more] = await notices(tight);
+  assert.deepEqual([notice.reason, notice.remaining_quantity, notice.extension_consumed, more.length], ["would_end_after_delivery_start", "40", true, 0]);
+  // The finding is final: moving the delivery date afterwards does not publish it, and the parent's dates were not changed by the service.
+  await setDelivery(tight, "2099-01-01");
+  await request(tight);
+  assert.deepEqual([await count("opportunity WHERE parent_opportunity_id = $1", [tight]), (await notices(tight)).length], [0, 1]);
+
+  // A delivery start far enough ahead, or none at all, does not stop the remainder; the date is inherited as it is.
+  const ahead = await active(actor(), { automaticExtensionEnabled: true });
+  await setDelivery(ahead, "2099-01-01");
+  await request(ahead);
+  assert.equal((await childOf(ahead)).delivery_start, "2099-01-01");
+
+  // D-224: a remainder no valid offer fits is announced once with its reason.
+  const small = await active(actor(), { automaticExtensionEnabled: true, minimumQuantity: "50" });
+  await request(small);
+  await request(small);
+  assert.deepEqual((await notices(small)).map((n) => n.reason), ["inherited_minimum_exceeds_remaining_quantity"]);
 });
 
 test("remainder D-235: a quantity off the parent's grid is not published and never rounded; on the grid it is a multiple of the step", async () => {

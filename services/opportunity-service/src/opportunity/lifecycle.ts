@@ -11,7 +11,6 @@ import { badRequest, conflict, DomainError, notFound, unavailable } from "../inf
 import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
-import { currentFeeConditions, feeConditionColumns } from "./fee-conditions";
 import { ownerView, parameterPayload, SELECT_COLUMNS, type OpportunityRow } from "./model";
 import {
   ACTIVATE_JOB, announcePublished, dbNow, END_JOB, loadOpportunity, recordHistory, transition, type TransitionActor,
@@ -229,6 +228,13 @@ export const onClosedAllocated: EventHandler = async (envelope) => {
 
 export const REMAINDER_JOB = "opportunity_remainder";
 
+/** Why an automatic remainder was not published; the reason code of `opportunity.remainder_not_published`. */
+export type RemainderNotPublished =
+  | "inherited_minimum_exceeds_remaining_quantity" // D-224
+  | "remaining_quantity_off_grid" // D-235
+  | "parent_conditions_not_bound" // D-225: nothing to inherit, and today's conditions are never substituted
+  | "would_end_after_delivery_start"; // D-226
+
 /**
  * Automatic Extension remainder (Decisions D-008–D-010): one new opportunity for the
  * remaining quantity, created directly in `Published`, never from a remainder itself and
@@ -236,9 +242,16 @@ export const REMAINDER_JOB = "opportunity_remainder";
  * new opportunity, not an extension of the parent's competition (Decision D-025).
  *
  * It starts the published delay after creation (Decision D-158) and runs for the parent's
- * duration. As a new publication it binds the fee conditions in force when it is created
- * (Decision D-155). A remainder whose inherited minimums cannot hold for the remaining
- * quantity is not published; that is recorded on the parent's history.
+ * duration. It keeps the parent's fee conditions and competition rule version: a later tariff
+ * or rule change does not reach an existing chain (Decision D-225, TD-021). It does not
+ * inherit the minimum total allocation or the full-completion requirement (Decision D-203
+ * item 3); every other condition is kept.
+ *
+ * It is not published when no valid offer could fit the remaining quantity (D-224), when the
+ * quantity is off the parent's grid (D-235), or when its offer window would end after the
+ * delivery start (D-226). The first such finding is final for the chain: the extension counts
+ * as consumed, the reason is recorded on the parent's history and announced once with
+ * `opportunity.remainder_not_published`. Nothing is shortened, moved or rounded to avoid it.
  *
  * When the configuration it needs is missing or stale the request is not dropped:
  * `config_unavailable` is returned and the caller keeps a pending job that tries again.
@@ -250,28 +263,50 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
     const existing = await query("SELECT 1 FROM opportunity WHERE parent_opportunity_id = $1", [parentId], db);
     if (existing.length > 0) return "done";
 
-    const skip = async (reason: string) => {
+    // A remainder that was once found unpublishable stays so: the one extension of the chain is consumed.
+    const consumed = await query(
+      "SELECT 1 FROM opportunity_state_history WHERE opportunity_id = $1 AND reason LIKE 'remainder_not_published:%' LIMIT 1",
+      [parentId], db,
+    );
+    if (consumed.length > 0) return "done";
+
+    const note = async (reason: string) => {
       const noted = await query(
         "SELECT 1 FROM opportunity_state_history WHERE opportunity_id = $1 AND reason = $2",
         [parentId, reason],
         db,
       );
       if (noted.length === 0) await recordHistory(db, parentId, parent.state, parent.state, SYSTEM, reason);
+    };
+    const skip = async (code: RemainderNotPublished) => {
+      await note(`remainder_not_published:${code}`);
+      await enqueueEvent(db, {
+        eventType: "opportunity.remainder_not_published",
+        aggregateId: parentId,
+        actorId: null,
+        correlationId: null,
+        payload: {
+          opportunity_id: parentId, organizer_party_id: parent.organizer_party_id, reason: code,
+          remaining_quantity: remaining.toDecimal(), extension_consumed: true,
+        },
+      });
       return "done" as const;
     };
-    const tooSmall = [parent.qmin, parent.min_allocation_quantity, parent.min_total_allocation]
-      .some((value) => fromNumeric(value)?.gt(remaining));
-    if (!parent.divisible || tooSmall) return skip("remainder_not_published:inherited_minimum_exceeds_remaining_quantity");
+    // D-203 item 3: the minimum total allocation is not inherited, so it never decides this.
+    const tooSmall = [parent.qmin, parent.min_allocation_quantity].some((value) => fromNumeric(value)?.gt(remaining));
+    if (!parent.divisible || tooSmall) return skip("inherited_minimum_exceeds_remaining_quantity");
     // D-235: a remainder off the parent's quantity grid is not published and never rounded onto it. For a
     // parent whose quantities are multiples of the step this makes the remainder one too. The check is the
     // one a parent was published under: an existing parent's rules do not change (D-246).
     if (!remaining.sub(fromNumeric(parent.qmin)!).div(fromNumeric(parent.quantity_step)!).isInteger()) {
-      return skip("remainder_not_published:remaining_quantity_off_grid");
+      return skip("remaining_quantity_off_grid");
+    }
+    // D-225, TD-021: the chain keeps what the parent was bound to. A parent without them is never given today's.
+    if (parent.fee_conditions === null || parent.fee_config_version_id === null || !knownRuleVersion(parent.rule_version)) {
+      return skip("parent_conditions_not_bound");
     }
     const now = await dbNow(db);
     let delayMinutes: number;
-    let rules: { value: unknown };
-    let fees: Awaited<ReturnType<typeof currentFeeConditions>>;
     try {
       await requireSynchronizedConfig(db);
       const delay = await readConfig<unknown>(CONFIG_KEYS.remainderStartDelayMinutes, db);
@@ -279,12 +314,9 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
       if (!delay || !Number.isFinite(delayMinutes) || delayMinutes < 0) {
         throw unavailable("CONFIGURATION_UNAVAILABLE", "The remainder start delay is not published");
       }
-      rules = await requireConfig<unknown>(CONFIG_KEYS.ruleVersion, db);
-      if (!knownRuleVersion(rules.value)) throw unavailable("CONFIGURATION_INVALID", "The competition rule version is not valid");
-      fees = await currentFeeConditions(db, now);
     } catch (err) {
       if (!(err instanceof DomainError) || err.getStatus() !== 503) throw err;
-      await skip("remainder_pending:configuration_unavailable");
+      await note("remainder_pending:configuration_unavailable");
       return "config_unavailable";
     }
 
@@ -294,6 +326,13 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
     const withdrawal = parent.withdrawal_deadline
       ? new Date(start.getTime() + (parent.withdrawal_deadline.getTime() - parent.start_time!.getTime()))
       : null;
+    // D-226, D-231, TD-022: with a delivery start date, the offer window ends at or before 00:00 Asia/Tehran
+    // of that date. Response, signature and reserve deadlines are not counted. Without a date nothing is compared.
+    if (parent.delivery_start !== null) {
+      const late = await query<{ late: boolean }>(
+        "SELECT $1::timestamptz > ($2::date::timestamp AT TIME ZONE 'Asia/Tehran') AS late", [end.toISOString(), parent.delivery_start], db);
+      if (late[0].late) return skip("would_end_after_delivery_start");
+    }
     const id = randomUUID();
     const rows = await query<OpportunityRow>(
       `INSERT INTO opportunity
@@ -309,19 +348,21 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
           partial_delivery_allowed, inspection_requirements, quality_certificates, goods_payment_terms)
        SELECT $1, organizer_party_id, created_by_account_id, 'Published', title, competition_mode, divisible,
               transaction_currency, price_unit, quantity_unit, $2, qmin, quantity_step, base_price, price_step,
-              max_price_step, price_weight, quantity_weight, min_allocation_quantity, min_total_allocation,
-              max_winner_count, full_completion_required, FALSE, $3, $4, $5, $6, $7, opportunity_id, TRUE,
-              clock_timestamp(), clock_timestamp(), $9::jsonb, $10::uuid,
+              -- D-203 item 3: no minimum total allocation and no full-completion requirement on a remainder.
+              max_price_step, price_weight, quantity_weight, min_allocation_quantity, NULL,
+              max_winner_count, FALSE, FALSE, $3, $4, $5, rule_version, $6, opportunity_id, TRUE,
+              -- D-225: the parent's fee conditions and their configuration version, unchanged.
+              clock_timestamp(), clock_timestamp(), fee_conditions, fee_config_version_id,
               -- The remainder keeps the parent's bound specification and terms unchanged (D-010, D-146).
               category_id, product_id, template_version_id, specification_values, specification_snapshot,
               document_requirements, packaging_code, standard_reference, producer, delivery_scope, delivery_basis_code,
               delivery_country, delivery_province, delivery_city, delivery_location, delivery_start, delivery_end,
               partial_delivery_allowed, inspection_requirements, quality_certificates, goods_payment_terms
-         FROM opportunity WHERE opportunity_id = $8
+         FROM opportunity WHERE opportunity_id = $7
        ON CONFLICT (parent_opportunity_id) DO NOTHING
        RETURNING ${SELECT_COLUMNS}`,
       [id, remaining.toDecimal(), start.toISOString(), end.toISOString(), withdrawal?.toISOString() ?? null,
-        String(rules.value), now.toISOString(), parentId, ...Object.values(feeConditionColumns(fees))],
+        now.toISOString(), parentId],
       db,
     );
     if (!rows[0]) return "done";
@@ -329,7 +370,10 @@ async function createRemainder(db: PoolClient, parentId: string, remaining: NonN
     // D-010 audit: parent reference, trigger and the reason human approval was skipped.
     await recordHistory(
       db, id, null, "Published", SYSTEM,
-      `automatic_extension_remainder; parent=${parentId}; human approval skipped under D-010 (option approved with the parent)`,
+      `automatic_extension_remainder; parent=${parentId}; remaining=${remaining.toDecimal()}; `
+        + `minimum_total_allocation and full_completion_required not inherited (D-203); `
+        + `fee conditions ${parent.fee_config_version_id} and rule version ${parent.rule_version} inherited (D-225); `
+        + "human approval skipped under D-010 (option approved with the parent)",
     );
     await announcePublished(db, rows[0], SYSTEM);
     return "done";
