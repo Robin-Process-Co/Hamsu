@@ -1025,3 +1025,9 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   4. Environment configuration, credentials and data are kept isolated.
   5. The approved integrated release may be deployed to it after readiness verification.
 - **Limit:** this release only; later deployments need their own authorization. The role alone authorizes no live provider call and no real identity data.
+
+## Approved 2026-12-28, pending implementation
+
+The Decision Log is canonical.
+
+- **D-280:** a deployment that interrupts or materially affects users or time-sensitive commercial operations is disruptive maintenance; non-disruptive deployments are not unnecessarily restricted. Maintenance Mode ends only after service health and operational readiness are verified. This puts no unnecessary restriction on current development, testing or deployment.

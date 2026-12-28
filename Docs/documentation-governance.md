@@ -3073,6 +3073,7 @@ This section records explicit product-owner decisions that amend documentation a
   2. Account identifiers, role and permission assignments and revocations, administrative, financial, approval and publication actions, revocations, offboarding events and clearance decisions are preserved. Historical records grant nothing, keep their attribution when a role changes, and are readable only under role-based access and confidentiality rules.
   3. No automatic deletion until a lawful retention and deletion policy is approved. Before official launch a retention proposal covers legal requirements, accountability, financial and audit obligations, disputes, personal data, deletion and anonymization and legal holds. No legal period is invented; this is not approval to keep records forever.
   4. Before trading activation the Super Admin's natural-person identity is registered through a secure owner-assisted mechanism, so that D-056 and D-165 hold across all accounts and roles. No identity data appears in conversations, GitHub, CI artifacts or ordinary logs; only completion is reported. The restriction is not claimed verified before registration and independent acceptance.
+- **Amendment (2026-12-28):** the timing of the identity verification and of the retention periods is confirmed by D-276.
 - **Affected documents:** `proposals/admin-operator-lifecycle.md`; `rbac.md`; identity, audit and trading documentation; this Decision Log.
 - **Effect:** Approves policy. Blocks no unrelated delivery; activates no trading.
 
@@ -3094,6 +3095,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-009 (MasterAgent, as delegated):** `identity-service` owns published immutable undertaking versions, acceptance transactions and evidence, because it holds person, party, representation, verified mobile and one-time codes, and answers the participation check market services already ask on every decision. Drafting, approval and publication use the Admin Panel workflow and an internal publish route; SMS goes through the communications service; market services enforce the answer in the backend and store the acceptance reference. Permission names under D-191: `undertaking:view`, `undertaking:manage`, `undertaking:publish`, `undertaking_acceptance:view`.
 - **Open:** transition policy for running opportunities when a version changes; who may accept for an organization; final wording.
 - **Amendment (2026-12-25, owner final approval of OD-019):** see D-210: foreign parties are in the MVP with Iranian mobile numbers and mandatory SMS verification; international numbers and SMS are deferred.
+- **Amendment (2026-12-28):** texts and central management are detailed by D-277.
 - **Affected documents:** `competition-rules.md` (§13.4, §14.4); `state-machines.md` (§6.6); Admin Panel, identity, marketplace, SMS one-time code, configuration governance and API documentation; this Decision Log.
 - **Effect:** Approves policy; resolves the gap of `state-machines.md` §6.6. Nothing changes until implemented and released.
 
@@ -3197,6 +3199,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **TD-014 refinement (2026-12-25):** `competition-service` currently opens admission by its own clock from `opportunity.published`. It shall admit offers and run automatic bidding only after receiving `opportunity.activated` (the admission effect of `state-machines.md` §4.5), making scheduled activation the single commencement path; no maintenance state is copied there. A record whose end time has passed is never activated.
 - **Open:** a published opportunity whose start time falls inside maintenance. Until decided, the feature is not activated with such an opportunity pending.
 - **Amendment (2026-12-26, owner approval of OD-034):** a start time that falls inside maintenance is decided by D-227; two cases it does not state are open there.
+- **Amendment (2026-12-28):** D-280 lets announcements carry an expected completion time and revise it (item 3), tells affected users, and adds emergency activation; the open choice about approvals inside planned maintenance is decided there.
 - **Affected documents:** `admin-panel.md`; `state-machines.md` §4.5; `competition-rules.md`; `operations-runbooks.md`; API documentation; this Decision Log.
 - **Amendment (2026-12-26, OD-044):** planned Maintenance occurs outside the permitted competition operating hours (D-236). Under D-236 item 39 it is planned around all previously approved competition schedules, including exceptions and approved remainders.
 - **Amendment (2026-12-26, OD-044 Part 5):** planned disruptive Maintenance has an expected start and end set by the Super Admin and is blocked while it conflicts with competitions, reservations or commercial deadlines (D-236 items 40 to 48). This replaces the earlier open choice of window in item 6 for such Maintenance.
@@ -3215,6 +3218,7 @@ This section records explicit product-owner decisions that amend documentation a
   5. Re-enabling respects every other financial gate; pending obligations are processed only when activation and reconciliation prerequisites are met, under their original terms, without duplicates.
   6. Creating, merging or deploying the control authorizes no real invoice issuance. No new fee, penalty or deadline is introduced.
 - **Technical determination TD-015 (MasterAgent, as delegated):** `competition-service`, the only issuer today, owns the state and history. Invoices are created in the allocation transaction, which reads the state under a row lock; when disabled or absent it records instead one pending obligation per allocation and liable side (amount basis, rate, tariff version, parties, time) in the same transaction and issues no invoice or invoice event. Reconciliation is an explicit, audited, idempotent Super Admin action after prerequisites, unique per allocation and side. Default is disabled. Permission: `financial:invoice_issuance`, Super Admin only (D-189).
+- **Amendment (2026-12-28):** the participant's fee for an allocation released before invoicing is decided by cause in D-281.
 - **Affected documents:** `admin-panel.md`; `competition-rules.md`; `operations-runbooks.md`; configuration inventory; API documentation; this Decision Log.
 - **Effect:** Resolves OD-015 part 2. Implementation is separate.
 
@@ -3246,6 +3250,7 @@ This section records explicit product-owner decisions that amend documentation a
   3. No new automatic deletion; previously approved category periods are preserved; nothing is deleted under a dispute, preservation duty or legal hold; no production document or backup is deleted on this approval.
   4. Private storage, backend authorization on every retrieval, and audit of confidential document operations.
   5. Indefinite temporary preservation is not a final legal policy; a comprehensive policy is prepared before production activation; unrelated delivery is not blocked.
+- **Amendment (2026-12-28):** configurable retention policies, with deletion disabled, are added by D-278.
 - **Affected documents:** `proposals/document-lifecycle.md`; `competition-rules.md`; `kyc-eligibility.md`; `audit-log.md`; API documentation; this Decision Log.
 - **Effect:** Resolves the preservation and disclosure questions left open by D-148, except final periods and deletion rules.
 
@@ -3300,6 +3305,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open (not decided by this approval):** sanctions and country eligibility screening and its legal basis; effect of passport expiry after approval; whether a mobile-ownership match is available for foreigners' numbers (to be verified).
 - **Amendment (2026-12-26, owner partial approval of OD-019):** a foreign-national identification code is an optional field with an automatic Finnotech inquiry; see D-220.
 - **Amendment (2026-12-26):** expiry, revocation and reactivation of verification are decided by D-221 to D-223.
+- **Amendment (2026-12-28):** screening and foreign commercial participation are decided by D-279.
 - **Affected documents:** `prd-mvp.md`; `user-registration-authentication.md`; `kyc-eligibility.md`; `proposals/international-identity.md` and `proposals/trading-party-identity.md` (PR #45); API documentation; this Decision Log.
 - **Effect:** Closes the foreign mobile and international SMS question of D-209. Implementation and deployment are separate.
 
@@ -3687,6 +3693,7 @@ This section records explicit product-owner decisions that amend documentation a
   48. Emergency Maintenance remains subject to a separate owner-approved policy.
 - **Open:** how item 15 relates to the independent approval of the governed weekly default hours; what counts as disruptive Maintenance, including a release; what happens when planned Maintenance overruns its expected end, or when no conflict-free window exists; a separate emergency Maintenance policy; what follows when an unpublished, draft or pending opportunity fails revalidation (items 31, 32); whether a new approval, reservation or deadline may fall inside an already planned Maintenance window. No cancellation rule is added.
 - **Technical note (MasterAgent):** an approved remainder schedule has no record until the remainder is created, so the lists of items 34 and 39 and the Maintenance preview take it from the parent opportunity.
+- **Amendment (2026-12-28):** item 48 and the other open maintenance points (overrun, disruptive scope, approvals inside planned maintenance) are decided by D-280; a new reservation or deadline inside an already planned window stays open.
 - **Affected documents:** `competition-rules.md` §4.5, §7; `opportunity-publishing.md`; `state-machines.md` §4.5, §4.11A; `admin-panel.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-052):** planned Maintenance takes place outside competition operating windows; in item 40 a paused deadline is not a conflict (D-261).
 - **Amendment (2026-12-26, OD-044):** default hours are D-262, the boundary and minimum duration D-263, an infeasible remainder schedule D-264.
@@ -4341,3 +4348,101 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical reading:** operating hours and the calendar pause, move or block no response, confirmation, signature or payment deadline and no reservation. Maintenance rules are unchanged.
 - **Affected documents:** `competition-rules.md`; `opportunity-publishing.md`; `admin-panel.md`; `notifications.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
+
+### D-275 — First Super Admin and release environment of the Test/Stage server
+
+- **Date:** 2026-12-27
+- **Status:** Confirmed
+- **Approver:** Product owner (instruction typed in the infrastructure agent's session)
+- **Decision:**
+  1. A one-time script that creates the first Super Admin on the Iranian (Test/Stage) server is approved, including reading the related code.
+  2. A GitHub release environment `vps-stage`, limited to the `main` branch, is approved.
+- **Affected documents:** this Decision Log.
+- **Effect:** Both were used for the installation of revision `f481e91`. The first sign-in and second factor are not yet proven. No production activation.
+
+### D-276 — Super Admin identity verification and timing of retention periods
+
+- **Date:** 2026-12-28
+- **Status:** Confirmed (OD-007)
+- **Approver:** Product owner (explicit instruction "Owner Decision — Production Readiness, Legal Requirements, Maintenance and Financial Rules")
+- **Decision:**
+  1. Secure identity verification of the Super Admin is completed before commercial activation.
+  2. The identity verification capabilities it needs are implemented now.
+  3. Final data retention periods are determined after legal review, before official launch.
+  4. Awaiting legal review delays neither development nor deployment.
+- **Affected documents:** `admin-panel.md`; `kyc-eligibility.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Confirms D-197 items 3 and 4. The owner's own verification and the legal review stay open. Activates nothing.
+
+### D-277 — Undertaking texts and their central management
+
+- **Date:** 2026-12-28
+- **Status:** Confirmed (OD-014); final wording remains
+- **Approver:** Product owner (explicit instruction "Owner Decision — Production Readiness, Legal Requirements, Maintenance and Financial Rules")
+- **Decision:**
+  1. Complete Persian and English undertaking texts are prepared for organizers and participants.
+  2. Undertakings are managed centrally in the Admin Panel, with editing, versioning, approval, publication and acceptance history.
+  3. The approved acceptance and version-binding rules (D-198, D-202) are preserved.
+  4. The final texts are submitted for legal review and owner approval before commercial activation.
+  5. The software is completed now without waiting for the final wording.
+- **Affected documents:** `admin-panel.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Approves the work. Legal review and owner approval of the wording stay prerequisites of commercial activation.
+
+### D-278 — Configurable document retention, deletion disabled
+
+- **Date:** 2026-12-28
+- **Status:** Confirmed (OD-017); periods remain
+- **Approver:** Product owner (explicit instruction "Owner Decision — Production Readiness, Legal Requirements, Maintenance and Financial Rules")
+- **Decision:**
+  1. Retention policies are configurable by document category, including identity, corporate, commercial, contractual and financial documents.
+  2. Final periods are determined after legal review. Until those policies are approved, no document is deleted automatically.
+  3. Confidentiality, access controls, audit history, legal holds and the applicable backup requirements are preserved.
+  4. The software capabilities are completed now.
+  5. Actual deletion stays disabled until the applicable policy and execution procedure are approved.
+- **Affected documents:** `proposals/document-lifecycle.md`; `admin-panel.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Extends D-207 with the configurable capability. Enables no deletion.
+
+### D-279 — Foreign parties: manual screening and closed commercial participation
+
+- **Date:** 2026-12-28
+- **Status:** Confirmed (OD-019); legal requirements remain
+- **Approver:** Product owner (explicit instruction "Owner Decision — Production Readiness, Legal Requirements, Maintenance and Financial Rules")
+- **Decision:**
+  1. The approved registration and identity verification workflows for foreign individuals and companies are completed.
+  2. Administrators can record manual legal eligibility screening, sanctions screening and, where legally required, beneficial ownership review.
+  3. Screening is manual at first, subject to legal confirmation. Automated international screening services are not required at this stage.
+  4. Foreign commercial participation stays disabled until the applicable legal requirements are confirmed.
+  5. Neither the implementation nor unrelated domestic functionality is delayed.
+- **Affected documents:** `kyc-eligibility.md`; `admin-panel.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Settles the interim screening method left open by D-209 and D-210. Activates no foreign participation.
+
+### D-280 — Maintenance: overrun, disruptive scope, emergency and new approvals
+
+- **Date:** 2026-12-28
+- **Status:** Confirmed (OD-044)
+- **Approver:** Product owner (explicit instruction "Owner Decision — Production Readiness, Legal Requirements, Maintenance and Financial Rules")
+- **Decision:**
+  1. Overrun: the Super Admin may revise the expected completion time, affected users are told the revised schedule, and Maintenance Mode stays active until service health and operational readiness are verified.
+  2. If no conflict-free window exists, planned disruptive maintenance is postponed until one exists. Approved competition and commercial deadline protections are preserved.
+  3. Disruptive maintenance is any operation that interrupts or materially affects user access, offer submission, competition execution, allocation and reserve workflows, contract signing or other time-sensitive commercial operations. This includes software deployments that cause such interruptions. Non-disruptive deployments and maintenance are not unnecessarily restricted.
+  4. Emergency: the Super Admin may activate emergency Maintenance Mode at once; affected users are notified; valid offers, allocations, contracts and commercial records are preserved; the approved interruption, cancellation, deadline and recovery rules apply; users are not penalized for verified platform-caused disruptions; the reason, affected operations, activation time, recovery time and administrative actions are recorded.
+  5. Opportunities may be created, reviewed and approved during planned maintenance while those operations are available. Approval or publication of a competition schedule that conflicts with planned disruptive maintenance is refused, the conflict is shown, and a valid schedule is required. The protections of published opportunities, active competitions and approved remainder competitions are preserved.
+  6. Maintenance Mode is an operational product capability, implemented now. It puts no unnecessary restriction on development, testing, integration or deployment.
+- **Affected documents:** `admin-panel.md`; `competition-rules.md`; `operations-runbooks.md`; `notifications.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Closes OD-044 items 5, 6, 7 and, for creation, review, approval and competition schedules, 14. Whether a new reservation or deadline may fall inside an already planned window stays open (D-236). Nothing is implemented or activated by this record.
+
+### D-281 — Platform fee of an allocation released before invoicing
+
+- **Date:** 2026-12-28
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit instruction "Owner Decision — Production Readiness, Legal Requirements, Maintenance and Financial Rules")
+- **Decision:**
+  1. The rule covers an allocation released before its invoice is issued, including a declined allocation and an expired confirmation deadline, and depends on the cause.
+  2. Participant-caused (own fault, unjustified withdrawal or failure to fulfil an applicable obligation): the applicable fee remains payable under the approved financial rules. Liability is determined through the approved process before the invoice is issued.
+  3. Caused by verified platform failure, organizer restriction or organizer-caused failure, or another verified circumstance outside the participant's control: the participant is charged no fee for that lost allocation.
+  4. Uncertain responsibility: the case goes to an authorized administrator; the allocation and financial records are preserved; the disputed invoice is neither issued nor voided until responsibility is determined; the decision, reason, supporting evidence and audit history are recorded.
+  5. The approved rules on identity restrictions, paused deadlines, valid contracts and independent financial obligations are preserved. No charge is duplicated and no settled invoice is changed retroactively.
+  6. The functionality is implemented now. Financial activation stays subject to the existing approved activation conditions.
+- **Technical reading (MasterAgent):** a decline or an expiry alone does not establish fault. No invoice is issued for a released allocation until its cause is recorded, either by a verified system fact or by an authorized administrator.
+- **Open:** the organizer's own fee for a released allocation is not stated. Until decided it is kept, not invoiced and not voided. Invoices are created at allocation (TD-015), so with issuance on an allocation is already invoiced when it is declined or expires: invoice timing or a rule for an issued invoice must be decided before issuance is switched on. The fee where a participant's own verification lapses without fault (D-237) is not stated and goes to administrator review.
+- **Affected documents:** `fees-invoices-payment.md`; `admin-panel.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Decides the participant's fee. Issues no invoice and activates no financial operation.
