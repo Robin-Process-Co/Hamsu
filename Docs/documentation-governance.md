@@ -664,6 +664,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Option 1)
 - **Decision:** An opportunity may transition from `Allocating` to `Closed, allocated` when every selected allocation for that opportunity has been finalized according to the owning allocation, commitment, and signature rules. Fee collection and main-contract completion are not required. Unpaid platform fees remain debt on the financial lifecycle. An actor with outstanding debt is ineligible to participate in any opportunity until the debt is paid or cleared under the financial owner. Absence of outstanding debt is a participation eligibility condition, not an additional guard for `Closed, allocated`. Opportunity closure, allocation finalization, fee settlement, and main-contract completion remain separate lifecycle concerns.
 - **Amendment (2026-12-28, D-282):** finalization of an allocation follows from the verified digital signatures of both parties on its transaction commitment; fee settlement stays outside the transition.
+- **Amendment (2026-12-28, D-288):** no signature exists; an allocation is final by the selected party's confirmation inside the response deadline (working reading until the owner says otherwise). The earlier D-282 note on verified signatures is superseded.
 - **Affected documents:** `state-machines.md` Sections 4.1, 4.11, 4.13, 6.3, and 12.1; `opportunity-publishing.md` state transitions; `fees-invoices-payment.md` Sections 10 and 11; `kyc-eligibility.md` Sections 8, 9, and 12; `prd-mvp.md` Sections 11 and 13; `glossary.md` lifecycle terminology; this Decision Log.
 - **Effect:** Supplies the previously missing successful whole-opportunity closure guard and label. Does not invent debt-clearance authority, invoice schemas, or main-contract completion rules.
 
@@ -774,6 +775,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Option 2 with fee debt enforcement)
 - **Decision:** Counterparty identity disclosure is permitted once both parties have valid commitment signatures and each party's platform fee obligation has been formally accepted and posted as outstanding platform-fee debt. Final fee collection is not a disclosure prerequisite. Until outstanding fee debt is fully settled, the actor is barred from participating in any new opportunity and from acting as an organizer.
 - **Amendment (2026-12-28, D-282):** the condition "formally accepted" is removed. The fee is accepted once, in the standing platform undertaking, and posted as debt automatically when both digital signatures of the transaction commitment are verified. The two signatures and the posted debt remain the disclosure condition; any unsettled fee debt, overdue or not, bars new activity as organizer and as participant.
+- **Amendment (2026-12-28, D-288):** the sign-then-disclose sequence and both signature conditions are superseded. Disclosure follows confirmed results and final allocation and establishes the transaction; the fee debt is recorded after it. The immediate bar for any outstanding debt is superseded by D-289: only an overdue debt bars.
 - **Affected documents:** `commitment-contract-tracking.md` Sections 5–6; `fees-invoices-payment.md` Sections 8 and 10; `kyc-eligibility.md` Sections 8–9; `state-machines.md` Section 10; `glossary.md` Identity Disclosure; `prd-mvp.md` Section 9.4; `architecture.md` Section 5.3; `rbac.md` Section 10.5; this Decision Log.
 - **Amendment (2026-12-26, OD-044 and OD-054):** a restriction arising solely from a winner fee whose deadline is paused is suspended during the pause (D-268).
 - **Amendment (2026-12-26, OD-057):** this covers both restrictions, participation and acting as organizer (D-273).
@@ -925,6 +927,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Option 2 with 3 calendar days / 72 hours)
 - **Decision:** The platform-fee payment deadline clock starts upon each party’s valid commitment signing (independent per party). Documented default is 3 calendar days (72 hours), fully configurable in the Admin Panel globally or per category, and must be confirmed/configured before go-live. The deadline drives reminders, overdue status display, and operational follow-ups; it does not waive debt or restore eligibility by elapsed time alone.
 - **Amendment (2026-12-28, D-282 and D-283):** signing is no longer an acceptance of the fee. Each party's payment period starts when that transaction is established (D-283), replacing the signing clock; the default duration and its configuration are unchanged.
+- **Amendment (2026-12-28, D-288):** the payment period of each debt starts at establishment (D-283, D-288) and a debt restricts only after it (D-289).
 - **Affected documents:** `fees-invoices-payment.md` Section 4; `admin-panel.md`; `notifications.md`; `state-machines.md`; `implementation-readiness.md`; `prd-mvp.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-049 Parts 5 to 10):** the payment deadline is paused, or does not start, for a winner while the organizer is identity-restricted (D-251).
 - **Effect:** Supplies the missing numeric payment-deadline default while preserving Admin override. Does not invent reminder cadence schedules beyond using this deadline.
@@ -972,6 +975,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Deadlines and Timeframes specification)
 - **Decision:** Initial selected-party response deadline defaults to 24 hours from selection/invitation notification and is Admin-configurable globally or per category. Signature completion deadline defaults to 24 hours after the selected party’s acceptance/confirmation and is likewise Admin-configurable. The response clock starts on issuing the selection notification. Failure to confirm or sign within the applicable configured deadlines causes automatic reservation expiry, allocation release, and invitation of the next eligible backup under Decision D-039.
 - **Amendment (2026-12-28, D-282):** both deadlines stay, for the transaction commitment. The expiry of the signing deadline no longer releases automatically: D-284 sets the pause and the administrator's choices. The response deadline is unchanged.
+- **Amendment (2026-12-28, D-288):** the signature deadline is superseded and no longer exists. The response deadline, its release and its reserve path stand.
 - **Affected documents:** `commitment-contract-tracking.md` Sections 4 and 7; `admin-panel.md`; `state-machines.md` Section 6.4; `notifications.md`; `implementation-readiness.md` IR-08; this Decision Log.
 - **Amendment (2026-12-26, OD-049):** the organizer has a signature deadline identical to the selected participant’s and starting with it (D-250).
 - **Effect:** Supplies numeric commitment deadline defaults with Admin override. Does not invent provider-outage extensions of these clocks or a separate organizer signature-duration default beyond independent organizer signing under D-017.
@@ -984,6 +988,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit chat decision: Reserve Invitation and Escalation Policy)
 - **Decision:** Reserve invitation is a system-wide platform governance policy, not a per-opportunity creation setting. On expiration of the response or signature deadline (Decision D-038) without fulfillment by the provisionally selected participant, the reserved allocation is automatically released and the platform immediately invites the next eligible highest-ranked backup/reserve according to pre-established ranking, without manual intervention and without blocking the workflow. Decision D-007’s per-opportunity/category `automatic` vs `human-approval-required` modes and blocked-until-configured default are superseded for MVP.
+- **Amendment (2026-12-28, D-288):** applies to the response deadline; the signature deadline no longer exists. The D-284 note above is superseded with D-284.
 - **Affected documents:** `commitment-contract-tracking.md` Section 7.1; `state-machines.md` Section 6.5; `competition-rules.md` reserve invitation; `admin-panel.md`; `rbac.md` Section 11.2; `notifications.md`; `fees-invoices-payment.md`; `implementation-readiness.md` IR-08; D-007 and D-038 log notes; this Decision Log.
 - **Amendment (2026-12-26, OD-044 and OD-054):** no new reserve is invited while the organizer is restricted (D-270); after an approved release see D-265.
 - **Amendment (2026-12-28, D-284):** the expiry of the signing deadline no longer releases the allocation or invites a reserve automatically; an administrator decides under D-284, and a reserve is invited only after a release so decided. The expiry of the response deadline is unchanged.
@@ -1043,6 +1048,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Option 1)
 - **Decision:** MVP integrates a real electronic-signature provider configured in the Admin Panel (API/webhooks). Provider brand is not hard-coded in docs. A commitment is validly signed only when the provider reports completed/signed (or equivalent success) and the platform stores the provider evidence identifier for audit. Request dispatch alone is not completion. Manual admin attestation without provider success is not an MVP path.
 - **Amendment (2026-12-28, D-282):** stays, for the transaction commitment: certificate-based digital signatures through an external signature platform, reached through a provider-independent boundary; no one-time code, checkbox, image, upload or manual status substitutes; no own signature engine, PKI, certificate authority or private keys; a simulator for development only; real activation blocked; no vendor chosen.
+- **Amendment (2026-12-28, D-288):** superseded: no signature provider is used for a transaction. The earlier D-282 note is superseded.
 - **Affected documents:** `commitment-contract-tracking.md` Section 3; `admin-panel.md`; `implementation-readiness.md` IR-08; `notifications.md`; this Decision Log.
 - **Effect:** Establishes MVP provider-integration scope and a minimal validity test. Does not invent vendor name, full status enums, or callback-security details.
 
@@ -1305,6 +1311,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Option 1)
 - **Decision:** E-sign provider callbacks require a configured shared secret (HMAC or header token). Each callback’s provider event id (or equivalent) is idempotent under Decision D-062. Transient outages use provider retry and/or operator/admin replay; no second mark-signed path beyond Decision D-045.
 - **Amendment (2026-12-28, D-282):** stays, for the transaction commitment. A transaction is established only by verified signatures, never by a browser redirect or an unverified callback.
+- **Amendment (2026-12-28, D-288):** superseded for transaction signing: no provider callback exists. The earlier D-282 note is superseded.
 - **Affected documents:** `commitment-contract-tracking.md` Section 3; `implementation-readiness.md` IR-08; this Decision Log.
 - **Effect:** Closes callback auth/idempotency for MVP e-sign. Does not invent provider-specific status enums, HMAC algorithm choice beyond “shared secret as supported by the provider,” or numeric retry schedules.
 
@@ -1650,6 +1657,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Decision 111 Option 1)
 - **Decision:** In `PG-contract`, there is **exactly one** platform **`commitment`** aggregate per opaque **`allocation_id`** (`allocation_id` unique on commitment). Party-specific signature obligations and evidence are stored as **child rows or structured fields under that commitment** (not separate commitment heads per signing party). Disclosure grant (D-064 / D-017) remains per allocation and attaches to this commitment/allocation. Reserve replacement releasing an allocation ends or supersedes that commitment path per commitment-contract-tracking rules without requiring a second concurrent active commitment for the same `allocation_id`. No cross-DB FK to `PG-competition`.
 - **Amendment (2026-12-28, D-282):** stays: one transaction commitment per allocation, signed by the organizer and that winner on the same document version. Each allocation is independent of the others.
+- **Amendment (2026-12-28, D-288):** superseded in its signature tracks: no transaction commitment is signed. The earlier D-282 note is superseded.
 - **Affected documents:** `data-models.md` Section 5; `commitment-contract-tracking.md` as needed; `user-journeys.md` J4/J6; this Decision Log.
 - **Effect:** Closes commitment↔allocation cardinality. Does not invent full commitment status enum or signature-evidence column list beyond D-045/D-073. Disclosure-grant key shape settled by Decision D-112.
 
@@ -3730,6 +3738,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-26, OD-047 Part 3):** the deadlines of the restricted signer are unchanged; D-242 pauses only those of unrestricted participants.
 - **Amendment (2026-12-26, OD-049):** where the organizer is under identity review, D-248 is an exception to item 1: the allocation is preserved although the winner’s deadline has expired.
 - **Effect:** Reconciles D-229. Approves policy. Implements and activates nothing.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 ### D-238 — Organizer identity verification revocation
 
@@ -3923,6 +3932,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-052):** the release permission is decided by D-258, the confirmation deadline by D-260.
 - **Effect:** Approves policy. Nothing is implemented or activated.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 ### D-248 — Winner signature deadline during organizer identity review
 
@@ -3936,6 +3946,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. The subsequent action follows the authorized review outcome and approved business rules.
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 ### D-249 — Pausing winner signature deadlines
 
@@ -3951,6 +3962,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a winner whose own passport has expired: its deadline is not paused under D-242, and D-248 then preserves the allocation as an exception to D-237 item 1). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ. A winner who confirms while the organizer is already restricted starts with a paused deadline of full duration (confirming during the pause is allowed, D-270). Pause and release notices name neither the organizer nor the identity problem before disclosure (D-017).
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 ### D-250 — Organizer signature deadline
 
@@ -3967,6 +3979,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-052):** decided by D-259.
 - **Effect:** Approves policy. Nothing is implemented or activated.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 ### D-251 — Winner fee payment deadline
 
@@ -4107,6 +4120,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** `competition-rules.md`; `state-machines.md`; `commitment-contract-tracking.md`; `notifications.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
 - **Amendment (2026-12-26, OD-044 and OD-054):** when both parties miss signing, fault is assessed per party (D-269).
 - **Effect:** Approves policy. Nothing is implemented or activated.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 ### D-260 — Allocation confirmation deadline under organizer restriction
 
@@ -4289,6 +4303,7 @@ This section records explicit product-owner decisions that amend documentation a
   7. Affected parties are notified and the outcome is audited.
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `fees-invoices-payment.md`; `admin-panel.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 ### D-270 — Response deadlines during an organizer identity restriction
 
@@ -4483,7 +4498,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decided the same day:** payment period (D-283), signing deadline (D-284), identities on the commitment (D-285), the activity undertaking of D-198 (D-286).
 - **Open (pending owner decision):** revising an existing offer, approval of an earlier submission and the automatic remainder under a debt (OD-087); what a new version of the standing undertaking, a replaced representative or a renewed verification does to a standing acceptance (OD-082).
 - **Amends:** D-006, D-017, D-033, D-038, D-039, D-109 (timing), D-205 (timing), D-281 (reading), D-045, D-073, D-111, D-198, D-250, D-259 (each carries an amendment note).
-- **Affected documents:** `fees-invoices-payment.md`; `commitment-contract-tracking.md`; `state-machines.md`; `prd-mvp.md`; `glossary.md`; `kyc-eligibility.md`; `rbac.md`; `architecture.md`; `user-journeys.md`; `notifications.md`; `admin-panel.md`; `admin-menu.md`; `access-policy-management.md`; `implementation-readiness.md`; `data-models.md`; `competition-rules.md`; `proposals/SIG-external-signature-provider-requirements.md`; `agent-coordination.md`; this Decision Log.
+- **Amendment (2026-12-28, D-288):** items 3, 4 and 9 (transaction commitment, establishment by verified signatures, unsigned allocations) are superseded: a transaction is established by the platform's disclosure of the counterparties. Item 6 is replaced by D-289 (only an overdue debt bars). Items 1, 2, 5, 7, 8 and 10 stand, with "establishment" read as in D-288. TD-039, TD-040 and TD-043 stand with that reading; OD-082 and OD-087 remain open.
+- **Affected documents:** `fees-invoices-payment.md`; `commitment-contract-tracking.md`; `state-machines.md`; `prd-mvp.md`; `glossary.md`; `kyc-eligibility.md`; `rbac.md`; `architecture.md`; `user-journeys.md`; `notifications.md`; `admin-panel.md`; `admin-menu.md`; `access-policy-management.md`; `implementation-readiness.md`; `data-models.md`; `competition-rules.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Replaces the fee acceptance at signing with one standing undertaking and automatic debt at establishment. Nothing changes in the software until implemented and released; no financial operation is activated.
 
 ### D-283 — Fee payment period starts at establishment
@@ -4492,6 +4508,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit decision of 2026-12-28 following D-282)
 - **Decision:** Each party's 72-hour payment period starts when that transaction is established, as recorded by Hamsu. The restriction for fee debt applies from the moment the debt arises, not after the deadline. This replaces the signing clock of D-033; the duration and its configuration are unchanged.
+- **Amendment (2026-12-28, D-289):** the sentence that the restriction applies from the moment the debt arises is superseded: no restriction applies during the payment period. The start of the period at establishment stands, with establishment as in D-288.
 - **Affected documents:** `fees-invoices-payment.md`; `state-machines.md`; `commitment-contract-tracking.md`; `prd-mvp.md`; `admin-panel.md`; `admin-menu.md`; `notifications.md`; this Decision Log.
 - **Effect:** Fixes the clock start. Activates nothing.
 
@@ -4511,7 +4528,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Open (pending owner decision):** whether a clear miss by the winner alone, with no outage and a known signature state, including the expired-passport case of D-237 item 1, also goes to the administrator is pending owner decision (OD-088). All other missed signing deadlines follow this decision.
 - **Technical determination (MasterAgent, TD-045):** the outcome command's permission key is registered without any grant; granting is the owner's.
 - **Amends:** D-038 and D-039, for the signing deadline only. The expiry of the response deadline still releases the allocation and invites the next reserve.
-- **Affected documents:** `commitment-contract-tracking.md`; `state-machines.md`; `competition-rules.md`; `rbac.md`; `user-journeys.md`; `notifications.md`; `admin-menu.md`; `implementation-readiness.md`; `data-models.md`; `proposals/SIG-external-signature-provider-requirements.md`; this Decision Log.
+- **Amendment (2026-12-28, D-288):** superseded in full: no signing deadline exists. OD-088 is moot.
+- **Affected documents:** `commitment-contract-tracking.md`; `state-machines.md`; `competition-rules.md`; `rbac.md`; `user-journeys.md`; `notifications.md`; `admin-menu.md`; `implementation-readiness.md`; `data-models.md`; this Decision Log.
 - **Effect:** Replaces the automatic release at signing-deadline expiry with an administrator's recorded choice. Creates no override that marks a party as signed.
 
 ### D-285 — Aliases until both signatures are verified (conditional)
@@ -4520,7 +4538,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (explicit decision of 2026-12-28 following D-282)
 - **Decision:** Only aliases are shown until both signatures of the transaction commitment are verified; identities are shown after that. The provider requirements ask each candidate whether it can keep this throughout signing. A technical or legal conflict is reported to the owner before activation.
-- **Affected documents:** `commitment-contract-tracking.md`; `proposals/SIG-external-signature-provider-requirements.md`; this Decision Log.
+- **Amendment (2026-12-28, D-288):** superseded in full: nothing is signed, so no signing step shows aliases. Identities are disclosed by the event of D-288.
+- **Affected documents:** `commitment-contract-tracking.md`; this Decision Log.
 - **Effect:** Keeps D-017 confidentiality through the signing step, subject to what a provider can do.
 
 ### D-286 — Activity risk undertaking stays
@@ -4531,3 +4550,36 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:** The per-activity risk undertaking of D-198 stays. It repeats no part of the fee undertaking, which is accepted once in the standing platform undertaking (D-282).
 - **Affected documents:** `fees-invoices-payment.md`; this Decision Log.
 - **Effect:** Confirms D-198 beside D-282.
+
+### D-288 — Transaction established by disclosure; no transaction signature
+
+- **Date:** 2026-12-28
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit decision of 2026-12-28, replacing the signature model of D-282)
+- **Decision:**
+  1. No transaction-specific signature, certificate, external signature platform or commitment signing exists, and no other acceptance step replaces it.
+  2. A transaction is established when the platform discloses the counterparties to each other after confirmed results and final allocation.
+  3. The disclosure is per allocation, a controlled and audited system event, independent of anyone opening a page, addressed only to that allocation's parties, and idempotent: a repeat never duplicates a fee.
+  4. Fee debt is then posted automatically.
+  5. The standing platform undertaking confirmed with a one-time code (D-282), the activity undertaking of D-198 (D-286), the fee rules and external contract tracking are unchanged.
+- **Working reading (MasterAgent, until the owner says otherwise):** the existing confirmation by the selected party (24 hours, D-038), with its release and reserve path, stays and makes the allocation final.
+- **Supersedes:** the signature parts of D-282 (items 3, 4, 9); D-284; D-285; the signature deadline of D-038 and D-250; provider signing under D-045 and D-073; the signature tracks of D-111; the sign-then-disclose sequence of D-017. Decisions that regulate a signing deadline under identity restrictions (D-237, D-247 to D-250, D-259, D-269) lose their object in those parts and carry a note; their other parts stand. OD-088 is moot.
+- **Affected documents:** `fees-invoices-payment.md`; `commitment-contract-tracking.md`; `state-machines.md`; `competition-rules.md`; `prd-mvp.md`; `glossary.md`; `kyc-eligibility.md`; `rbac.md`; `architecture.md`; `user-journeys.md`; `notifications.md`; `admin-panel.md`; `admin-menu.md`; `access-policy-management.md`; `implementation-readiness.md`; `data-models.md`; `audit-log.md`; `agent-coordination.md`; this Decision Log.
+- **Effect:** Removes transaction signing from the product. Nothing changes in the software until implemented and released; no financial operation is activated.
+
+### D-289 — Fee debt restricts only when overdue
+
+- **Date:** 2026-12-28
+- **Status:** Confirmed
+- **Approver:** Product owner (explicit decision of 2026-12-28, replacing the signature model of D-282)
+- **Decision:**
+  1. A fee debt is recorded at establishment (D-288). Each debt has its own 72-hour payment period.
+  2. No restriction applies during that period.
+  3. A debt unpaid after its period is overdue and bars new activity as organizer and as participant.
+  4. The bar lifts when all overdue debts are settled, even if debts not yet due exist.
+  5. Settlement and existing obligations stay accessible. The pauses of D-251, D-268 and D-273 stand.
+  6. "Outstanding" (recorded, not settled) and "overdue" (unpaid after its period) are used precisely in every document.
+- **Technical determination (MasterAgent, TD-048):** the fee events and the snapshot carry the due time; the eligibility owner compares it at decision time; a pause is a new revision with an empty due time, and its end another revision with the new due time.
+- **Supersedes:** the immediate bar of D-017 and of D-282 item 6; the restriction sentence of D-283.
+- **Affected documents:** `fees-invoices-payment.md`; `kyc-eligibility.md`; `state-machines.md`; `commitment-contract-tracking.md`; `prd-mvp.md`; `glossary.md`; `rbac.md`; `architecture.md`; `notifications.md`; `admin-panel.md`; `admin-menu.md`; `access-policy-management.md`; this Decision Log.
+- **Effect:** Gives every debt a grace period before it restricts. Activates nothing.

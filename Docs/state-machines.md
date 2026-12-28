@@ -8,6 +8,8 @@ Decision D-242 (approved, not yet implemented): during an identity freeze the co
 
 ## 1. Purpose and Authority
 
+> **Superseded by Decision D-288 (2026-12-28).** No transaction-specific signature, certificate, signature provider or commitment signing exists, and no other acceptance step replaces it. A transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation. Text here about commitment signing, signature deadlines and signature providers is kept as history and is not an active rule.
+
 This document owns lifecycle boundaries, state-transition semantics, and cross-lifecycle guards for opportunities and their associated records.
 
 It defines how competition, allocation, commitments, invoices, fee collection, and external goods-contract tracking remain independent while exchanging authorized events.
@@ -460,6 +462,8 @@ A reserve participant waiting for possible invitation is distinct from the reser
 
 ### 6.3 Confirmation and Signature Resolution
 
+> **Superseded by Decision D-288 (2026-12-28).** No transaction-specific signature, certificate, signature provider or commitment signing exists, and no other acceptance step replaces it. A transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation. Text here about commitment signing, signature deadlines and signature providers is kept as history and is not an active rule.
+
 Each required party's confirmation and signature are recorded independently.
 
 Completion of the required process allows the allocation to advance under `commitment-contract-tracking.md` and `competition-rules.md`.
@@ -470,7 +474,7 @@ Identity-disclosure prerequisites remain owned by `commitment-contract-tracking.
 
 ### 6.4 Reservation Expiry and Quantity Release
 
-**Event (Decision D-038):** The configured **response** deadline expires without confirmation. A missed **signing** deadline does not release automatically (Decision D-284): after the provider's status is read an administrator chooses a recorded outcome, and nothing is released or invited while the signature state is unknown, where the organizer missed it, where both missed it or during a confirmed outage. Whether a clear miss by the winner alone, with no outage and a known signature state, including the expired-passport case of D-237 item 1, also goes to the administrator is pending owner decision (OD-088). Before D-284 the result below also applied to a signature-completion deadline that expired without a valid required signature.
+**Event (Decision D-038):** The configured **response** deadline expires without confirmation. (Before D-288 also: the signature-completion deadline expired without a valid required signature; that deadline no longer exists.)
 
 **Result:** The reservation expires automatically, the affected quantity is released, and next-reserve invitation proceeds under Section 6.5 / Decision D-039 when guards are satisfied. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249). **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 
@@ -511,7 +515,7 @@ The source does not specify a general rollback rule when the minimum total is lo
 
 ### 6.7 Non-Payment After Signature
 
-Non-collection after signature enters the applicable financial review or debt process.
+Non-collection after establishment enters the applicable financial review or debt process.
 
 It does not automatically:
 
@@ -523,6 +527,8 @@ It does not automatically:
 **Evidence:** `Final v4.9.docx`, page 12; `Final v4.9.pdf`, page 13; `Docs v2.0.zip/commitment-contract-tracking.md`, lines 40–52.
 
 ## 7. Commitment Lifecycle
+
+> **Superseded by Decision D-288 (2026-12-28).** No transaction-specific signature, certificate, signature provider or commitment signing exists, and no other acceptance step replaces it. A transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation. Text here about commitment signing, signature deadlines and signature providers is kept as history and is not an active rule.
 
 ### 7.1 Per-Party Records
 
@@ -546,16 +552,9 @@ A repeated signature callback must not complete another party's record or create
 
 Completion requires the approvals and valid signatures specified by the commitment owner.
 
-Before D-282 the normal fee-payment deadline started at that party’s valid commitment signature (Decision D-033). Decision D-282 no longer treats commitment signing as an acceptance of the fee; under Decision D-283 each party's payment period starts when that transaction is established. It has a documented default of **3 calendar days (72 hours)**, configurable globally or per category in the Admin Panel. The response and signature deadlines remain separate configurable parameters. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
+Each debt's payment period starts when that transaction is established (Decisions D-283, D-288, D-289; before D-288, at that party’s valid commitment signature under D-033), with a documented default of **3 calendar days (72 hours)**, configurable globally or per category in the Admin Panel. The response and signature deadlines remain separate configurable parameters. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
-The start of each party's fee clock belongs to `fees-invoices-payment.md` and is the establishment of the transaction (Decision D-283). After D-282 the signatures of the transaction commitment establish the transaction and are not an acceptance of the fee.
-
-### 7.3a Establishment of the transaction (Decision D-282)
-
-- **Guard:** both parties' digital signatures of the transaction commitment are verified against the provider's status read, each for the expected signatory, on the same document version, with a verified signing time inside the signing deadline. A redirect, an unverified callback or an administrator's action never satisfies it.
-- **Transition:** the commitment becomes complete and the allocation is finalized, once, in one database transaction.
-- **Effects:** each liable party's invoice and fee debt are created from the waiting obligation and posted (D-109 cardinality; while invoice issuance is off under D-205 the debt posts from the obligation and the invoice reference is added later); each party's 72-hour payment period starts (D-283); the bar on new activity applies at once; the disclosure condition of D-017 is met.
-- **Recovery:** every effect is idempotent. A failure after establishment is retried without asking either party to sign again, and new activity by a liable party is refused while a posting is unresolved.
+The start of each party's fee clock is the establishment of the transaction (D-283, D-288); `fees-invoices-payment.md` owns it.
 
 ### 7.4 Failure to Complete
 
@@ -579,12 +578,12 @@ The sources do not provide a complete invoice-state enum. The collection statuse
 
 No finalized allocation or fee is created for an allocation outcome that fails the minimum-total requirement.
 
-The baseline PRD associates invoice issuance with successful allocation. The baseline architecture requires strong consistency for allocation and fee-invoice creation in the same database transaction. Under Decision D-282 (TD-040) a provisional or unsigned allocation shows nothing as owed: a waiting obligation is written in the allocation transaction, and the invoice and the debt are created together when the transaction is established. The cardinality of D-109 and the fee basis and rate fixed at the end of the competition are unchanged.
+The baseline PRD associates invoice issuance with successful allocation. The baseline architecture requires strong consistency for allocation and fee-invoice creation in the same database transaction. Under Decisions D-282 and D-288 (TD-040) a provisional allocation shows nothing as owed: a waiting obligation is written in the allocation transaction, and the invoice and the debt are created together when the transaction is established. The cardinality of D-109 and the fee basis and rate fixed at the end of the competition are unchanged.
 
 However, the available sources do not fully resolve:
 
 - Whether every reference to allocation creation means provisional selection or finalized allocation.
-- (Settled by D-282, TD-040: the invoice is created when both signatures are verified.)
+- (Settled by D-288 and TD-040: the invoice is created when the transaction is established.)
 - The complete prerequisite set for the invoice record itself.
 
 The architecture's transaction requirement does not decide these business meanings.
@@ -595,7 +594,7 @@ A provisional selection must not be treated as authority to issue a charge merel
 
 ### 8.3 Due Date Versus Creation Time
 
-The primary source places the normal fee due date and payment period after commitment signature. Under Decision D-282 the fee is posted automatically when the transaction is established, that is, when both the organizer's and the winner's digital signatures of the transaction commitment are verified; each party's payment period starts at that moment (D-283).
+The primary source places the normal fee due date and payment period after commitment signature. Decisions D-283 and D-288 replace that: the period starts when the transaction is established.
 
 This does not establish that the invoice record must be created at that same moment.
 
@@ -674,9 +673,9 @@ The baseline does not provide complete retry, reversal, refund-approval, or refu
 
 Failure to collect a due fee enters the documented debt and review process. It does not reuse the provisional-reservation timeout transition.
 
-The primary source describes continuing debt and participation blocking under the relevant conditions. Financial restrictions must be recorded and enforced through the financial and eligibility owners.
+The primary source describes continuing debt and participation blocking under the relevant conditions. A debt inside its 72-hour payment period is outstanding but not overdue and bars nothing; a debt unpaid after that period is overdue and bars new activity as organizer and as participant until every overdue debt of that actor is settled, even if debts not yet due remain (Decision D-289). Financial restrictions must be recorded and enforced through the financial and eligibility owners.
 
-The complete debt-clearance and restriction-release workflow is not specified in the baseline. Receipt upload is not debt settlement, and this document does not invent an automatic release event.
+The complete debt-clearance and restriction-release workflow is not specified in the baseline. Receipt upload is not debt settlement, and this document does not invent an automatic release event; Decisions D-282 and D-289 define it: verified full settlement of every overdue debt lifts the bar automatically.
 
 Behavioral penalties remain separate from invoice status, debt amount, and competition score.
 
@@ -688,23 +687,31 @@ Identity disclosure is a controlled cross-lifecycle action, not an opportunity s
 
 Disclosure is permitted only when:
 
-- The winner has a valid platform commitment signature.
-- The organizer has a valid platform commitment signature.
-- Each party's platform fee for the allocation has been posted as outstanding platform-fee debt on that actor's account. The posting is automatic and needs no acceptance by the party (Decision D-282).
+- The results of the competition are confirmed.
+- The allocation is final (working reading under D-288: the selected party's confirmation inside the response deadline).
+
+Since Decision D-288 no signature and no posted debt is a condition: the disclosure establishes the transaction and the fee debt is recorded after it. Before D-288 the conditions were both parties' commitment signatures and the posted fee debt.
 
 Final fee collection is **not** required for disclosure. Receipt upload alone is insufficient.
 
 ### 10.2 Sequencing (Decision D-017)
 
-Sign the transaction commitment (both verified digital signatures establish the transaction), the fee debt is then posted automatically (D-282), then disclose. Final collection may follow disclosure. Outstanding debt bars new participation and organizer activity under `fees-invoices-payment.md` Section 10 and `kyc-eligibility.md`.
+Confirm, disclose (this establishes the transaction), then record the fee debt (D-288; before it: sign, post fee debt, then disclose). Final collection follows. Overdue debt, not debt inside its payment period, bars new participation and organizer activity (D-289) under `fees-invoices-payment.md` Section 10 and `kyc-eligibility.md`.
 
-Do not require fee collection before signature. Do not treat provisional selection or a single party's signature as disclosure authority.
+Do not require fee collection, a signature or any acceptance before disclosure. Do not treat provisional selection as disclosure authority.
 
 ### 10.3 Disclosure Effects
 
-When the Decision D-017 prerequisites are satisfied and disclosure is authorized, the action follows the disclosure owner and is audited.
+When the prerequisites above are satisfied and disclosure is authorized, the action follows the disclosure owner and is audited.
 
 Disclosure must not independently mark an opportunity completed, an invoice paid/collected, or a goods contract fulfilled.
+
+### 10.4 Establishment of the transaction (Decision D-288)
+
+- **Guard:** confirmed results and a final allocation. No signature, certificate, payment, page view or administrator's action is part of it.
+- **Transition:** the platform discloses the counterparties of that allocation to each other, once, as a controlled and audited system event addressed only to that allocation's parties. Each allocation is independent of the others.
+- **Effects:** the transaction is established; each liable party's invoice and fee debt are created from the waiting obligation (D-109 cardinality; while invoice issuance is off under D-205 the debt is recorded from the obligation and the invoice reference is added later); each debt's 72-hour payment period starts (D-283); no restriction applies during that period (D-289).
+- **Recovery:** every effect is idempotent; a repeat never duplicates a fee, and a failure after the disclosure is retried without any action by the parties.
 
 ## 11. External Goods-Contract Tracking
 
@@ -749,7 +756,7 @@ These identifiers do not constitute a complete source-backed transition graph. P
 
 ### 12.1 Submission Gate
 
-Offer submission requires the applicable approved verification and representative authority, acceptance of opportunity rules, satisfaction of participation restrictions, and absence of outstanding platform-fee debt under `fees-invoices-payment.md` Section 10 and `kyc-eligibility.md` (Decision D-006).
+Offer submission requires the applicable approved verification and representative authority, acceptance of opportunity rules, satisfaction of participation restrictions, and absence of overdue platform-fee debt (D-289) under `fees-invoices-payment.md` Section 10 and `kyc-eligibility.md` (Decision D-006).
 
 A published, active, or `Closed, allocated` opportunity status does not override an actor's ineligibility, and opportunity closure does not clear debt.
 
@@ -875,7 +882,7 @@ This review does not certify the embedded equations or numerical examples in `Ap
 The following source limitations remain attached to their relevant transitions rather than being resolved through implementation assumptions:
 
 - The precise meaning of confirmations required before identity disclosure and their relationship to the baseline fee-payment prerequisite.
-- Invoice creation relative to commitment signatures, distinct from the payment deadline, which starts when the transaction is established (D-283).
+- (Settled by D-283, D-288 and TD-040: invoice creation and the start of the payment period both fall at establishment.)
 - Unspecified allocation, commitment, invoice, and external-contract status identifiers and transition details.
 - Refund authorization, partial-payment completion rules, and the operational process for confirming debt clearance and releasing restrictions.
 - The treatment of a minimum-total failure arising after allocations have already been finalized.
@@ -994,6 +1001,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   4. The request, decision, reason and outcome are recorded in the audit history.
   5. Existing valid signed contracts are preserved.
 - **Open:** how an allocation preserved with no paused deadline (after an expired deadline, D-240, D-248, D-252, D-259) bears on planned Maintenance (an allocation whose deadline is paused does not block it, D-261). No rule is to be assumed.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-248 — Winner signature deadline during organizer identity review
 
@@ -1002,6 +1010,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   2. The allocation is not released automatically and reserve participants are not activated.
   3. The winner is not penalized.
   4. The subsequent action follows the authorized review outcome and approved business rules.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-249 — Pausing winner signature deadlines
 
@@ -1012,6 +1021,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   4. Affected winners are notified of pause and resumption, and every deadline transition is audited.
   5. Unrelated contracts and opportunities are unaffected.
 - **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a winner whose own passport has expired: its deadline is not paused under D-242, and D-248 then preserves the allocation as an exception to D-237 item 1). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ. A winner who confirms while the organizer is already restricted starts with a paused deadline of full duration (confirming during the pause is allowed, D-270). Pause and release notices name neither the organizer nor the identity problem before disclosure (D-017).
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-250 — Organizer signature deadline
 
@@ -1021,6 +1031,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   3. The existing configurable signature duration is used.
   4. Previously approved identity restriction and deadline pause rules apply where applicable.
 - **Open:** none; both points are decided by D-259.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-252 — Late organizer identity clearance
 
@@ -1082,6 +1093,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   5. Organizer, winner and responsible administrators are notified; all decisions and outcomes are audited.
   6. The organizer signature deadline applies to new contracts only; contracts already in the signing stage receive none retroactively.
 - **Open:** what the review may decide (as for D-240).
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-260 — Allocation confirmation deadline under organizer restriction
 
@@ -1132,6 +1144,7 @@ Decisions D-262 and D-263 (approved, not yet implemented): default hours Saturda
   5. No reserve is activated until the review is resolved.
   6. Protections against penalties caused by identity restrictions or platform failures are preserved.
   7. Affected parties are notified and the outcome is audited.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-270 — Response deadlines during an organizer identity restriction
 

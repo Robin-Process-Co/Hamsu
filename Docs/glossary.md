@@ -726,11 +726,13 @@ A refund must not be treated as equivalent to invoice cancellation, debt clearan
 
 ### Platform Commitment / Commitment Letter
 
-The platform-related undertaking executed as part of the approved post-selection process. Since Decision D-282 it is the **transaction commitment**: one per allocation, signed by the organizer and that winner with certificate-based digital signatures on the same document version.
+The platform-related undertaking executed by a selected party as part of the approved post-selection process. Since Decision D-288 no transaction-specific commitment is signed; this entry is history.
 
 **Standing platform undertaking (D-282):** the one undertaking, including the payment of platform fees, that an organizer or participant accepts once with a one-time code after identity verification. It is not repeated per opportunity, allocation or transaction.
 
-**Established transaction (D-282):** an allocation whose transaction commitment carries the verified signatures of both parties. Establishment posts each party's fee as debt and starts the payment period (D-283). A provisional or conditional selection is not an established transaction.
+**Established transaction (D-288):** an allocation whose counterparties the platform has disclosed to each other after confirmed results and final allocation. Establishment records each party's fee as debt and starts its payment period (D-283). A provisional or conditional selection is not an established transaction.
+
+**Outstanding debt / overdue debt (D-289):** a recorded fee debt is outstanding until verified full settlement. It is overdue once its 72-hour payment period has passed unpaid. Only an overdue debt bars new activity.
 
 It is distinct from the main sale or purchase contract.
 
@@ -768,7 +770,7 @@ Related documents: [kyc-eligibility.md](kyc-eligibility.md), [rbac.md](rbac.md),
 
 The authorized release of previously masked identity information.
 
-Under Decision D-017, disclosure requires both parties' valid signatures of the transaction commitment and posting of each party's platform fee as outstanding debt; under Decision D-282 the posting is automatic and the party signs or accepts nothing for the fee of a transaction. Final fee collection is not required for disclosure. Any unsettled fee debt, overdue or not, bars new participation and organizer activity until fully settled. (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
+Under Decision D-288 (replacing the conditions of D-017), disclosure follows confirmed results and final allocation and itself establishes the transaction; no signature, fee posting or fee collection is required for it. A debt inside its 72-hour payment period is outstanding but not overdue and bars nothing; a debt unpaid after that period is overdue and bars new activity as organizer and as participant until every overdue debt of that actor is settled, even if debts not yet due remain (Decision D-289). (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
 
 Ranking, provisional selection, and invoice issuance must not be used as synonyms for disclosure authorization.
 

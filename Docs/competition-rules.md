@@ -777,9 +777,7 @@ Provisional selection must not be presented as unconditional contract completion
 
 **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 
-A missed **signing** deadline does not release automatically (Decision D-284): after the provider's status is read an administrator chooses a recorded outcome, and nothing is released or invited while the signature state is unknown, where the organizer missed it, where both missed it or during a confirmed outage. Whether a clear miss by the winner alone, with no outage and a known signature state, including the expired-passport case of D-237 item 1, also goes to the administrator is pending owner decision (OD-088).
-
-If the provisionally selected participant does not provide the required confirmation within the response period:
+If the provisionally selected participant does not provide the required confirmation within the response period (no signature is required since Decision D-288):
 
 - Its reservation expires under the applicable workflow.
 - The reserved quantity is released.
@@ -1118,7 +1116,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
 - **Amendment (2026-12-26, OD-047 Part 1):** the missed deadline of a restricted organizer is decided by D-240.
 - **Amendment (2026-12-26, OD-047 Part 3):** the deadlines of the restricted signer are unchanged; D-242 pauses only those of unrestricted participants.
 - **Amendment (2026-12-26, OD-049):** where the organizer is under identity review, D-248 is an exception to item 1: the allocation is preserved although the winner’s deadline has expired.
-- **Amendment (2026-12-28, D-284):** item 1 releases at the expiry of a signing deadline missed by the winner alone. Whether a clear miss by the winner alone, with no outage and a known signature state, including the expired-passport case of D-237 item 1, also goes to the administrator is pending owner decision (OD-088); item 1 is neither confirmed nor replaced until then.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-238 — Organizer identity verification revocation
 
@@ -1270,6 +1268,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   4. The request, decision, reason and outcome are recorded in the audit history.
   5. Existing valid signed contracts are preserved.
 - **Open:** how an allocation preserved with no paused deadline (after an expired deadline, D-240, D-248, D-252, D-259) bears on planned Maintenance (an allocation whose deadline is paused does not block it, D-261). No rule is to be assumed.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-248 — Winner signature deadline during organizer identity review
 
@@ -1278,6 +1277,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   2. The allocation is not released automatically and reserve participants are not activated.
   3. The winner is not penalized.
   4. The subsequent action follows the authorized review outcome and approved business rules.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-249 — Pausing winner signature deadlines
 
@@ -1288,6 +1288,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   4. Affected winners are notified of pause and resumption, and every deadline transition is audited.
   5. Unrelated contracts and opportunities are unaffected.
 - **Technical determination TD-029 (MasterAgent):** a paused deadline does not expire, so D-248 applies where a winner’s deadline nevertheless expires while the review is open (for example a winner whose own passport has expired: its deadline is not paused under D-242, and D-248 then preserves the allocation as an exception to D-237 item 1). The organizer’s own deadline is not paused by its own restriction (D-240 item 2), so after a pause the two remaining times differ. A winner who confirms while the organizer is already restricted starts with a paused deadline of full duration (confirming during the pause is allowed, D-270). Pause and release notices name neither the organizer nor the identity problem before disclosure (D-017).
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-250 — Organizer signature deadline
 
@@ -1297,6 +1298,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   3. The existing configurable signature duration is used.
   4. Previously approved identity restriction and deadline pause rules apply where applicable.
 - **Open:** none; both points are decided by D-259.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-251 — Winner fee payment deadline
 
@@ -1380,6 +1382,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   5. Organizer, winner and responsible administrators are notified; all decisions and outcomes are audited.
   6. The organizer signature deadline applies to new contracts only; contracts already in the signing stage receive none retroactively.
 - **Open:** what the review may decide (as for D-240).
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-260 — Allocation confirmation deadline under organizer restriction
 
@@ -1502,6 +1505,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   5. No reserve is activated until the review is resolved.
   6. Protections against penalties caused by identity restrictions or platform failures are preserved.
   7. Affected parties are notified and the outcome is audited.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-270 — Response deadlines during an organizer identity restriction
 

@@ -6,6 +6,8 @@ Decisions D-251, D-252 and D-254 (approved, not yet implemented): the winner’s
 
 ## Source, scope, and ownership
 
+> **Superseded by Decision D-288 (2026-12-28).** No transaction-specific signature, certificate, signature provider or commitment signing exists, and no other acceptance step replaces it. A transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation. Text here about commitment signing, signature deadlines and signature providers is kept as history and is not an active rule.
+
 - **Primary business source:** `Final v4.9.docx`, particularly the commitment, payment, disclosure, conditional-selection, and independent-record provisions on pages 6 and 12.
 - **Canonical baseline:** `Docs v2.0.zip/commitment-contract-tracking.md`, all 70 lines inspected.
 - **Supporting sources:** Relevant canonical documents listed in the evidence section below.
@@ -40,6 +42,8 @@ The sources do not supply a complete commitment text or a field-level distinctio
 
 ## 2. Signing parties and verified actors
 
+> **Superseded by Decision D-288 (2026-12-28).** No transaction-specific signature, certificate, signature provider or commitment signing exists, and no other acceptance step replaces it. A transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation. Text here about commitment signing, signature deadlines and signature providers is kept as history and is not an active rule.
+
 Record each party's commitment completion and signature independently. One party's signature does not establish completion for the other.
 
 **Decision D-111 — Durable cardinality:** Exactly one platform `commitment` aggregate per `allocation_id` in `PG-contract`; each signing party’s completion/evidence is a child track under that aggregate (`data-models.md`). This does not decide separate-document vs shared-artifact UX (still open below).
@@ -49,14 +53,16 @@ For legal entities, signing must be associated with the verified company actor a
 The sources do not specify:
 
 - Whether the two parties sign separate documents or a shared artifact containing independent signatures.
+- Whether an organizer signs separately for every allocation or through another expressly defined arrangement.
 - A signature protocol specific to legal entities.
+- How representative replacement affects pending or completed signatures.
 - Delegation, multiple signatories, or transfer of signing authority.
 
-Decided since: the organizer signs one transaction commitment per allocation, on the same document version as that winner (D-282). A signature valid when made stands if the representative is replaced afterwards; where the signer's identity verification is revoked the case is held for legal review (D-237 item 2). Whether the two signatures sit in one shared file or one file per party stays open until the provider and the legal review settle it (D-285). What a replaced representative does to a pending, not yet given, signature is not specified.
-
-The remaining details require specification. An account update or representative change must not be interpreted as a documented procedure for replacing an existing signature.
+These details require specification. An account update or representative change must not be interpreted as a documented procedure for replacing an existing signature.
 
 ## 3. Templates and electronic-signature integration
+
+> **Superseded by Decision D-288 (2026-12-28).** No transaction-specific signature, certificate, signature provider or commitment signing exists, and no other acceptance step replaces it. A transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation. Text here about commitment signing, signature deadlines and signature providers is kept as history and is not an active rule.
 
 **Decision D-045 — Real provider integration in MVP:**
 
@@ -92,6 +98,8 @@ Still requiring operational/technical detail (not invented beyond D-045 / D-073)
 
 ### Signature completion deadline
 
+> **Superseded by Decision D-288 (2026-12-28).** No transaction-specific signature, certificate, signature provider or commitment signing exists, and no other acceptance step replaces it. A transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation. Text here about commitment signing, signature deadlines and signature providers is kept as history and is not an active rule.
+
 **D-250 (approved, not yet implemented):** the organizer has the same initial signature deadline as the selected participant, starting at the same moment. **D-247 to D-249:** while the organizer is identity-restricted the winner stays bound, the allocation is preserved, the winner’s deadline is paused, and the winner is released only on an approved request.
 
 - **Documented default:** **24 hours** following the selected party’s **acceptance/confirmation** of the allocation, for completing and submitting the required commitment agreement / contract signature.
@@ -100,44 +108,41 @@ Still requiring operational/technical detail (not invented beyond D-045 / D-073)
 
 ### Expiration and reserve progression
 
-- A missed **signing** deadline does not release automatically (Decision D-284): after the provider's status is read an administrator chooses a recorded outcome, and nothing is released or invited while the signature state is unknown, where the organizer missed it, where both missed it or during a confirmed outage. Whether a clear miss by the winner alone, with no outage and a known signature state, including the expired-passport case of D-237 item 1, also goes to the administrator is pending owner decision (OD-088). Before D-284 a missed signing deadline was released like a missed response deadline.
-- If the provisional winner fails to **confirm** within the configured response deadline, the reservation **expires automatically**, the allocation is **released**, and the **next eligible, highest-ranked backup/reserve participant** is **automatically invited** under Decision D-039 (global automatic successive selection; no manual intervention or blocked wait). Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249). **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
+- If the provisional winner fails to **confirm** within the configured response deadline, the reservation **expires automatically** (before D-288 also on a missed signature-completion deadline, which no longer exists), the allocation is **released**, and the **next eligible, highest-ranked backup/reserve participant** is **automatically invited** under Decision D-039 (global automatic successive selection; no manual intervention or blocked wait). Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249). **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 - Expiry, release, and invitation require an immutable audit trail (Section 7).
 
 Applicable timeframes must be announced before the competition. Mid-flight changes to an already-running participant deadline are not authorized by this decision unless a later rule defines them.
 
-Before D-282 the ordinary fee payment clock began after commitment signing (Decision D-033). Decision D-282 no longer treats commitment signing as an acceptance of the fee; under Decision D-283 each party's payment period starts when that transaction is established (`fees-invoices-payment.md`). Invoice issuance, commitment completion, and the start of the payment period remain distinct events. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
+The payment period of each fee debt begins when the transaction is established (Decisions D-283, D-288, D-289; `fees-invoices-payment.md`); before D-288 it began after commitment signing (D-033). Invoice issuance, commitment completion, and the start of the payment period remain distinct events. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
 ## 5. Identity-disclosure gate
 
-**Decision D-017 (2026-12-03):** Counterparty identities and contact details remain masked until all of the following are true for the allocation:
+**Decision D-017 (2026-12-03), replaced in its conditions by Decision D-288 (2026-12-28):** Counterparty identities and contact details remain masked until all of the following are true for the allocation:
 
-1. The winner has a valid platform commitment signature.
-2. The organizer has a valid platform commitment signature.
-3. Each party's platform fee for that allocation has been **posted as outstanding platform-fee debt** on that actor's account under `fees-invoices-payment.md`. Under Decision D-282 the posting is automatic; no acceptance or signature of the fee by the party is part of this predicate.
+1. The results of the competition are confirmed.
+2. The allocation is final. Working reading until the owner says otherwise: the selected party's confirmation inside the response deadline (D-038) makes it final; the release and reserve path of that deadline is unchanged.
+3. Nothing else: no signature, certificate, fee acceptance or payment. The disclosure is itself the event that establishes the transaction: a controlled, audited system event per allocation, independent of anyone opening a page, addressed only to that allocation's parties, and idempotent. Each party's fee is recorded as debt after it, automatically (`fees-invoices-payment.md`). Before D-288 the conditions were both parties' commitment signatures and the posted fee debt.
 
 **Not required for disclosure:**
 
 - Final collection / cash receipt confirmation of the platform fee (Decision D-005 confirmation is not a disclosure prerequisite).
 
-Completion by one party cannot stand in for the other. A receipt upload, payment-processing attempt, signature request, or notification is insufficient by itself.
+A receipt upload, a payment-processing attempt or a notification is neither required for disclosure nor sufficient for it.
 
 Before authorized disclosure, applicable interfaces and notifications use `anonymous_alias` and preserve confidential identity information under RBAC.
 
-`architecture.md` remains the owner of the technical disclosure check; that check must evaluate this Decision D-017 predicate, not a final-collection requirement. Under Decision D-064, `contract-service` owns evaluation and persistence of the disclosure-granted decision in `PG-contract` (read checks to dependencies as needed; no distributed write transaction); subsequent unmasked identity reads authorize against that persisted decision. Under Decision D-112, the persisted row is `disclosure_grant` with surrogate `disclosure_grant_id` and unique `allocation_id` (insert-once / immutable).
+`architecture.md` remains the owner of the technical disclosure check; that check must evaluate the predicate above (D-288), not a signature or a final-collection requirement. Under Decision D-064, `contract-service` owns evaluation and persistence of the disclosure-granted decision in `PG-contract` (read checks to dependencies as needed; no distributed write transaction); subsequent unmasked identity reads authorize against that persisted decision. Under Decision D-112, the persisted row is `disclosure_grant` with surrogate `disclosure_grant_id` and unique `allocation_id` (insert-once / immutable).
 
 ## 6. Payment and signature sequencing
 
-**Decision D-017 — sign-then-disclose with debt posting (amended by D-282):**
+**Sequence since Decision D-288 (replaces the sign-then-disclose sequence of D-017):**
 
-Decision D-282: the commitment of this document is the **transaction commitment**: one per allocation, signed by the organizer and that winner with certificate-based digital signatures on the same document version, through an external signature platform (D-045, D-073 and D-111 stand for it). A one-time code, checkbox, image, upload or manual status never substitutes for a signature, there is no fallback and no administrative override, and the platform builds no signature engine, PKI or certificate authority and holds no private keys. The transaction is established only when both signatures are verified, not by a browser redirect or an unverified callback. Each allocation is independent: one allocation's establishment waits for no other, and debt from one allocation does not stop the completion of existing commitments of the others. The external goods contract, payment of the price and delivery are not prerequisites. What goes is the "formal fee acceptance" of D-017: the fee is accepted once, in the standing platform undertaking, and posted automatically at establishment. Without both signatures no ordinary fee arises; fault liability under D-281 stands; a failure of the provider is not a refusal by a party. Decided the same day: each party's 72-hour payment period starts when that transaction is established, and the debt restriction applies from the moment the debt arises (D-283). The signing deadline pauses during a confirmed outage of Hamsu or of the signature provider; after it expires an administrator chooses, with a recorded reason, one of: release without penalty; release with the fault-based fee, only where responsibility is established under D-281; one new standard deadline; or wait, with a required review deadline. Nothing is released automatically while the outcome of a signature is unknown: one status read is made before every expiry and an unknown outcome goes to reconciliation (D-284). Only aliases are shown until both signatures are verified, then identities; whether a provider can keep this throughout signing is asked of each candidate, and a technical or legal conflict is reported before activation (D-285). The expiry of the response (confirmation) deadline is unchanged by D-284.
+1. The selected party confirms the allocation inside the response deadline; the allocation is final (working reading, D-288).
+2. The platform discloses the counterparties of that allocation to each other. This establishes the transaction.
+3. Each party's platform fee for the allocation is recorded as debt automatically and once, with its own 72-hour payment period (D-283, D-289; `fees-invoices-payment.md`).
+4. Final fee collection follows. A debt bars nothing inside its payment period; an actor with an overdue debt is barred from participating in any new opportunity and from acting as an organizer until every overdue debt is settled (D-289) (`fees-invoices-payment.md` Section 10 and `kyc-eligibility.md`).
 
-1. Parties complete valid commitment signatures under the commitment workflow.
-2. Each party's platform fee for the allocation is posted as outstanding debt on the actor's account automatically when the transaction is established, that is, when the certificate-based digital signatures of both the organizer and the winner on the transaction commitment of that allocation are verified (Decision D-282) (`fees-invoices-payment.md`). Before D-282 the posting followed a formal fee-obligation acceptance associated with signing.
-3. When both signatures are valid and both fee debts are posted, identity disclosure may proceed under Section 5.
-4. Final fee collection may occur after disclosure. Until each actor's outstanding fee debt is fully settled, that actor is barred from participating in any new opportunity and from acting as an organizer (`fees-invoices-payment.md` Section 10 and `kyc-eligibility.md`).
-
-This sequence avoids a circular fee-collection-before-signature requirement. Final collection remains distinct from debt posting and from disclosure.
+No signature and no payment is part of this sequence. Final collection remains distinct from debt posting and from disclosure.
 
 Any separate prepayment branch is **out of MVP** under Decision D-026 and must not be implemented here.
 
@@ -145,15 +150,14 @@ Any separate prepayment branch is **out of MVP** under Decision D-026 and must n
 
 A conditionally selected participant has reserved capacity while completing the applicable response and commitment steps under Decision D-038.
 
-Nonresponse, failure to confirm within the response deadline, withdrawal, and documented violation lead to release of reserved capacity. A missed signing deadline follows Decision D-284 and is not released automatically (the winner-only case is pending owner decision, OD-088). Expiry, forfeiture, withdrawal, and resulting actions require an immutable audit trail. Next-reserve invitation follows Decision D-039. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249). **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
+Nonresponse, failure to confirm within the response deadline, withdrawal, and documented violation lead to release of reserved capacity. Expiry, forfeiture, withdrawal, and resulting actions require an immutable audit trail. Next-reserve invitation follows Decision D-039. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249). **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 
 ### 7.1 Reserve invitation and escalation policy (Decision D-039)
 
 **Decision D-039 (2026-12-04)** supersedes Decision D-007’s per-opportunity/category mode selection and blocked-until-configured default for MVP:
 
 - **System-wide operational policy:** Reserve invitation is managed as a **global platform-level governance policy**, not as a per-opportunity setting during opportunity creation.
-- **Automated successive selection:** Upon expiration of the response deadline (default under Decision D-038; before D-284 also the signature deadline) without fulfillment by the provisionally selected participant, the reserved allocation is **automatically released**. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249).
-- **Signing deadline (Decision D-284, 2026-12-28):** the expiry of the signing deadline no longer releases automatically. The deadline pauses during a confirmed outage of Hamsu or of the signature provider. A signature whose verified signing time is inside the deadline counts even when its verification arrives later. One status read is made before every expiry, and while the outcome is unclear nothing is released and no reserve is invited. After expiry an administrator chooses, with a recorded reason: release without penalty; release with the fault-based fee (only with responsibility established under D-281); one new standard deadline; or wait with a required review deadline. A new standard deadline exists only for an expired deadline, never for a paused one, and a valid signature already given stays. No outcome may be chosen while the signature state is unknown. The pause counts from the verified start of the outage, also when the outage is confirmed after the expiry; an expiry inside it is void. The fault-based fee never applies where the winner is not penalized (D-237 item 1, D-240 item 6, D-247, D-248, D-259 item 3). Whether a clear miss by the winner alone, with no outage and a known signature state, including the expired-passport case of D-237 item 1, also goes to the administrator is pending owner decision (OD-088). No choice marks a party as signed. A result that arrives for an allocation already released is recorded, changes nothing and raises an alert to staff. The automatic release and invitation of this section remain for the response deadline.
+- **Automated successive selection:** Upon expiration of the response deadline (default under Decision D-038; the signature deadline no longer exists, D-288) without fulfillment by the provisionally selected participant, the reserved allocation is **automatically released**. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249).
 - **Immediate next-ranked invitation:** The platform **automatically invites** the next eligible, **highest-ranked** backup/reserve participant according to the pre-established ranking criteria, **without** requiring manual intervention and **without** blocking the workflow, ensuring continuous allocation progression.
 
 Invitation remains distinct from reserve acceptance, signature completion, and finalized allocation. Reserve ordering and allocation feasibility remain with `competition-rules.md`. Replacement preserves original competition conditions; FX treatment remains governed by `fx-rate-policy.md`.
@@ -164,7 +168,7 @@ Post-signature fee nonpayment does not, by itself, select or invite a reserve; s
 
 ## 8. Post-signature failures and independent records
 
-Failure to receive a fee after commitment signing does not, by itself:
+Failure to receive a fee after establishment does not, by itself:
 
 - Cancel the main contract.
 - Automatically select or invite a reserve.
@@ -261,6 +265,7 @@ This reproduction does not claim cover-to-cover primary-source verification, a n
   5. Organizer, winner and responsible administrators are notified; all decisions and outcomes are audited.
   6. The organizer signature deadline applies to new contracts only; contracts already in the signing stage receive none retroactively.
 - **Open:** what the review may decide (as for D-240).
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-269 — Both parties miss the signature deadline
 
@@ -272,6 +277,7 @@ This reproduction does not claim cover-to-cover primary-source verification, a n
   5. No reserve is activated until the review is resolved.
   6. Protections against penalties caused by identity restrictions or platform failures are preserved.
   7. Affected parties are notified and the outcome is audited.
+- **Superseded in part (2026-12-28, D-288):** no commitment signing and no signature deadline exists, so the parts of this decision that regulate signing have no object. Its other parts stand.
 
 #### D-270 — Response deadlines during an organizer identity restriction
 

@@ -675,7 +675,7 @@ Convention for each row:
 |---|---|
 | **Title** | «مهلت پرداخت کارمزد» / Platform-fee payment deadline |
 | **Route** | `/finance/config/fee-payment-deadline` |
-| **Description** | Configure the platform-fee payment deadline duration globally or per category (the period starts when the transaction is established, D-283). |
+| **Description** | Configure the platform-fee payment deadline duration globally or per category; the period starts when the transaction is established (D-283, D-288) and a debt restricts only after it (D-289). |
 | **Roles / permissions** | Config admin (**OPEN key**). |
 | **Key rules** | Default **3 calendar days (72 hours)** from valid commitment signing (**D-033**). Drives reminders/overdue; does not waive debt. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it. |
 | **Status** | **Proposed** (config draft/publish) |
@@ -770,7 +770,7 @@ Convention for each row:
 | **Route** | `/commitments/config/deadlines` |
 | **Description** | Configure initial selected-party response deadline and signature completion deadline (global or per category). |
 | **Roles / permissions** | Config admin (**OPEN key**). |
-| **Key rules** | Defaults **24h** each (**D-038**). Response-deadline expiry follows reserve release / next invitation under **D-039**; signing-deadline expiry follows the administrator's outcome under **D-284**. |
+| **Key rules** | Defaults **24h** each (**D-038**). Expiry of the response deadline follows reserve release / next invitation under **D-039**. The signature deadline no longer exists (**D-288**). |
 | **Status** | **Proposed** (config draft/publish) |
 
 #### 3.5.3 Commitment templates & wording

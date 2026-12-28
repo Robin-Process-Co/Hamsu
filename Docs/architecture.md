@@ -238,7 +238,7 @@ The outbox addresses the gap between database commit and event publication. Publ
 The baseline defines:
 
 - Offer submission, scoring, and ranking within one PostgreSQL transaction in `competition-service`.
-- Allocation and its waiting fee obligation within the same database and transaction; the invoice and the debt are created in the transaction that establishes the transaction (Decision D-282, TD-040; before it, the invoice was created with the allocation).
+- Allocation and its waiting fee obligation within the same database and transaction; the invoice and the debt are created in the transaction that follows establishment (Decisions D-282 and D-288, TD-040; before them, the invoice was created with the allocation).
 - Notification processing through eventually consistent events.
 - Audit ingestion through eventually consistent events.
 
@@ -297,7 +297,7 @@ An event received by one service is not permission to reset another workflow or 
 
 Public and ranking responses expose `anonymous_alias` rather than identity or contact data while disclosure conditions remain unsatisfied.
 
-Under Decision D-017, disclosure requires both parties' valid signatures of the transaction commitment and posting of each party's platform fee as outstanding debt; final fee collection is not required. Under Decision D-282 the invoice owner posts the debt automatically and idempotently when the transaction is established, that is, when both the organizer's and the winner's digital signatures of the transaction commitment are verified; no service asks a party for a separate acceptance of the fee. The transaction commitment is signed with certificate-based digital signatures through an external signature platform behind a provider-independent boundary (`DigitalSignatureProvider`); the platform builds no signature engine, PKI or certificate authority and holds no private keys, and only a simulator exists for development.
+Under Decision D-288 (replacing the conditions of D-017), disclosure follows confirmed results and final allocation and is a controlled, audited, idempotent system event per allocation that establishes the transaction; no signature, signature provider or fee collection is involved. The invoice owner then records each party's fee debt automatically, and the fee events carry the due time so that the eligibility owner bars only overdue debt (D-289, TD-048).
 
 **Decision D-064 — `contract-service` owns the disclosure decision:**
 
