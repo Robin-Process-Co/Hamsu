@@ -144,22 +144,40 @@ export async function listMine(partyId: string | null, opts: { limit?: unknown; 
   };
 }
 
-/** Admin supervision list and approval queue. Served only on the internal command API. */
-export async function adminList(opts: { limit?: unknown; cursor?: unknown; state?: unknown }) {
+/**
+ * TD-014: a `Published` opportunity whose end time has passed was never activated and never will
+ * be. Nothing cancels or reschedules it by itself; it waits for an operator to cancel it. The
+ * supervision reads mark it so that it is not mistaken for an opportunity that is still to start.
+ * Read from the state and the database clock, so it also holds before the activation job has run.
+ */
+export const UNACTIVATED_PAST_END = "unactivated_past_end";
+const UNACTIVATED_PAST_END_SQL = "(state = 'Published' AND end_time IS NOT NULL AND end_time <= clock_timestamp())";
+
+/**
+ * Admin supervision list and approval queue. Served only on the internal command API.
+ * `attention=unactivated_past_end` lists only the opportunities that need that action.
+ */
+export async function adminList(opts: { limit?: unknown; cursor?: unknown; state?: unknown; attention?: unknown }) {
   const limit = parseLimit(opts.limit);
   const cursor = decodeCursor(opts.cursor);
   const state = opts.state === undefined || opts.state === "" ? null : String(opts.state);
-  const rows = await query<OpportunityRow>(
-    `SELECT ${SELECT_COLUMNS} FROM opportunity
+  if (opts.attention !== undefined && opts.attention !== "" && opts.attention !== UNACTIVATED_PAST_END) {
+    throw badRequest("VALIDATION_FAILED", "attention is not a known filter");
+  }
+  const rows = await query<OpportunityRow & { unactivated_past_end: boolean }>(
+    `SELECT ${SELECT_COLUMNS}, ${UNACTIVATED_PAST_END_SQL} AS unactivated_past_end FROM opportunity
       WHERE ($1::text IS NULL OR state = $1)
         AND ($2::timestamptz IS NULL OR (updated_at, opportunity_id) < ($2::timestamptz, $3::uuid))
+        AND (NOT $5::boolean OR ${UNACTIVATED_PAST_END_SQL})
       ORDER BY updated_at DESC, opportunity_id DESC LIMIT $4`,
-    [state, cursor?.at ?? null, cursor?.id ?? null, limit + 1],
+    [state, cursor?.at ?? null, cursor?.id ?? null, limit + 1, opts.attention === UNACTIVATED_PAST_END],
   );
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   return {
-    items: page.map((row) => ({ ...ownerView(row), organizerPartyId: row.organizer_party_id })),
+    items: page.map((row) => ({
+      ...ownerView(row), organizerPartyId: row.organizer_party_id, needsAction: row.unactivated_past_end ? UNACTIVATED_PAST_END : null,
+    })),
     nextCursor: rows.length > limit && last ? encodeCursor(last.updated_at, last.opportunity_id) : null,
   };
 }
@@ -182,9 +200,12 @@ export async function adminDetail(id: string) {
        FROM opportunity_cancellation WHERE opportunity_id = $1`,
     [id],
   );
+  const attention = await query<{ unactivated_past_end: boolean }>(
+    `SELECT ${UNACTIVATED_PAST_END_SQL} AS unactivated_past_end FROM opportunity WHERE opportunity_id = $1`, [id]);
   return {
     ...ownerView(row),
     organizerPartyId: row.organizer_party_id,
+    needsAction: attention[0]?.unactivated_past_end ? UNACTIVATED_PAST_END : null,
     createdByAccountId: row.created_by_account_id,
     boundConfigVersionId: row.bound_config_version_id,
     history: await history(id),

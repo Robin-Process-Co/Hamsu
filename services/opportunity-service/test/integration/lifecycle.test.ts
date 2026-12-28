@@ -7,7 +7,7 @@ import {
   ACTIVATION_REFUSED_END_PASSED, ACTIVATION_REFUSED_NO_FEE_CONDITIONS, cancelByAdmin, cancelByOrganizer, onAllocationStarted, onClosedAllocated, onClosedNoWinner, onRemainderRequested,
   REMAINDER_JOB, runActivation, runEnd, runRemainder,
 } from "../../src/opportunity/lifecycle";
-import { adminDetail, getOpportunity, listMarketplace, listMine } from "../../src/opportunity/queries";
+import { adminDetail, adminList, getOpportunity, listMarketplace, listMine } from "../../src/opportunity/queries";
 import { approveOpportunity, rejectOpportunity } from "../../src/opportunity/review";
 import { ACTIVATE_JOB, END_JOB } from "../../src/opportunity/store";
 import { test } from "../harness";
@@ -192,8 +192,19 @@ test("activation TD-014: an activation that runs at or after the end time does n
   assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1 AND reason = $2", [id, ACTIVATION_REFUSED_END_PASSED]), 1);
   assert.equal(await count("scheduled_job WHERE job_id = $1 AND status IN ('pending', 'leased')", [job.jobId]), 0);
   assert.equal(await count("opportunity WHERE opportunity_id = $1 AND parameters_locked_at IS NULL", [id]), 1);
+
+  // The supervision reads mark it as needing an operator, and only it: a published opportunity still to start is not marked.
+  const waiting = await published();
+  const attention = async () => (await adminList({ attention: "unactivated_past_end" })).items.map((o) => o.opportunityId);
+  const marks = async () => Object.fromEntries((await adminList({})).items.map((o) => [o.opportunityId, o.needsAction]));
+  assert.deepEqual(await attention(), [id]);
+  assert.deepEqual([(await marks())[id], (await marks())[waiting]], ["unactivated_past_end", null]);
+  assert.deepEqual([(await adminDetail(id)).needsAction, (await adminDetail(waiting)).needsAction], ["unactivated_past_end", null]);
+  await assert.rejects(adminList({ attention: "anything" }), (e: { code: string }) => e.code === "VALIDATION_FAILED");
+
   await cancelByAdmin(id, "operator-1", "not activated before its end", null);
   assert.equal(await state(id), "Cancelled");
+  assert.deepEqual([await attention(), (await adminDetail(id)).needsAction], [[], null]);
 });
 
 test("activation: an opportunity without bound fee conditions is not activated and stays Published (D-155)", async () => {
