@@ -2,6 +2,8 @@
 
 Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
 
+Decision D-234 as built (with TD-024): a catalog product is refused at creation and at a change of its name, grade or standard reference when its category already holds the same product (409 `PRODUCT_ALREADY_EXISTS`, naming the existing product and whether it is active). The same product means the same grade and standard reference and the same name in Persian or in English, after normalizing Unicode form, Arabic and Persian letter variants, digits, spaces and case; inactive products count. The check runs under the category's row lock, so repeated or concurrent requests create one product. Records that already exist more than once are listed by `GET /internal/marketplace/catalog/products/duplicates` and are not changed or removed. A database unique index is not added yet: it follows once the hosts are verified free of duplicates.
+
 Decision D-236 items 22 to 30 (approved, not yet implemented): the parent approval also covers the projected remainder schedule and its operating-hour exceptions.
 
 Decision D-241 (approved, not yet implemented): publication quota is restored once per eligible opportunity for platform failures, Maintenance cancellations and confirmed verification errors by the platform or administration; not for passport expiry or fraudulent or invalid evidence. Restoration is limited to the original publication day, Asia/Tehran (D-253).

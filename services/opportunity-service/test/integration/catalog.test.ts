@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
 import {
-  adminCategory, auditTrail, createCategory, createListEntry, createProduct, publicCatalog, publishTemplate,
+  adminCategory, auditTrail, createCategory, createListEntry, createProduct, duplicateProducts, publicCatalog, publishTemplate,
   saveTemplateDraft, updateCategory, updateListEntry, updateProduct,
 } from "../../src/catalog/catalog";
 import { query } from "../../src/infra/db";
@@ -355,4 +355,47 @@ test("command repeat with a new token: a rejection is applied once", async () =>
   assert.equal((await rejectOpportunity(draft.opportunityId, "approver-1", "The base price is not on the product sheet", null)).state, "Draft");
   assert.equal(await code(rejectOpportunity(draft.opportunityId, "approver-1", "The base price is not on the product sheet", null)), "NOT_PENDING_APPROVAL");
   assert.equal(await count("opportunity_approval WHERE opportunity_id = $1 AND decision = 'rejected'", [draft.opportunityId]), 1);
+});
+
+test("catalog D-234: one product per category, grade, standard reference and name; letter variants, digits, spaces and case do not make a new one", async () => {
+  const category = await createCategory(OPERATOR, { code: `t_${randomUUID().slice(0, 8)}`, labelFa: "دسته", labelEn: "Category" });
+  const other = await createCategory(OPERATOR, { code: `t_${randomUUID().slice(0, 8)}`, labelFa: "دیگر", labelEn: "Other" });
+  const base = { categoryId: category.categoryId, nameFa: "روغن پایه ۱۵۰", nameEn: "Base Oil 150", grade: "SN-150", standardReference: "ISIRI 1234" };
+  const refusal = (input: Record<string, unknown>) => createProduct(OPERATOR, input).then(() => null, (e: DomainError) => e);
+  const first = await createProduct(OPERATOR, base);
+
+  // The same product again, typed differently: Arabic letters and digits, extra spaces, other case, a joiner, another English name.
+  const again = await refusal({ ...base, nameFa: "  روغن   پايه ١٥٠ ", nameEn: "Something else", grade: "sn-150", standardReference: "isiri  1234" });
+  assert.deepEqual([again?.code, again?.getStatus(), again?.details], ["PRODUCT_ALREADY_EXISTS", 409, { productId: first.productId, active: true }]);
+  // A match in the English name is enough as well.
+  assert.equal((await refusal({ ...base, nameFa: "نام دیگر", nameEn: "BASE  oil 150" }))?.code, "PRODUCT_ALREADY_EXISTS");
+  // Another grade, another standard reference, or another category: a different product.
+  const grade = await createProduct(OPERATOR, { ...base, grade: "SN-500" });
+  await createProduct(OPERATOR, { ...base, standardReference: null });
+  await createProduct(OPERATOR, { ...base, categoryId: other.categoryId });
+  assert.equal(await count("catalog_product WHERE category_id = $1", [category.categoryId]), 3);
+
+  // An inactive product still counts.
+  const off = await updateProduct(OPERATOR, first.productId, { rowVersion: first.rowVersion, active: false });
+  assert.deepEqual([(await refusal(base))?.code, (await refusal(base))?.details], ["PRODUCT_ALREADY_EXISTS", { productId: first.productId, active: false }]);
+
+  // A change is checked too: the other grade cannot be renamed into the first product; its description can change freely.
+  assert.equal(await code(updateProduct(OPERATOR, grade.productId, { rowVersion: grade.rowVersion, grade: "SN-150" })), "PRODUCT_ALREADY_EXISTS");
+  assert.equal((await updateProduct(OPERATOR, grade.productId, { rowVersion: grade.rowVersion, descriptionEn: "heavier" })).descriptionEn, "heavier");
+  // Writing the same product in another spelling is not a change of what it is.
+  assert.equal((await updateProduct(OPERATOR, first.productId, { rowVersion: off.rowVersion, nameEn: "base oil 150" })).nameEn, "base oil 150");
+
+  // Repeated clicks and concurrent requests: one succeeds.
+  const burst = await Promise.all(Array.from({ length: 6 }, () => refusal({ ...base, grade: "SN-650" })));
+  assert.deepEqual([burst.filter((r) => r === null).length, burst.filter((r) => r?.code === "PRODUCT_ALREADY_EXISTS").length], [1, 5]);
+
+  // Records from before the rule are reported, not removed, and can still be switched off or described.
+  const twin = (await query<{ product_id: string }>(
+    `INSERT INTO catalog_product (product_id, category_id, name_fa, name_en, grade, standard_reference)
+     VALUES (gen_random_uuid(), $1, 'روغن پايه 150', 'Old entry', 'SN-150', 'ISIRI 1234') RETURNING product_id`, [category.categoryId]))[0].product_id;
+  const groups = (await duplicateProducts()).filter((g) => g.categoryId === category.categoryId);
+  assert.deepEqual(groups.map((g) => g.products.map((p) => p.productId).sort()), [[first.productId, twin].sort()]);
+  const twinRow = (await adminCategory(category.categoryId)).products.find((p) => p.productId === twin)!;
+  assert.equal((await updateProduct(OPERATOR, twin, { rowVersion: twinRow.rowVersion, active: false })).active, false);
+  assert.equal(await count("catalog_product WHERE category_id = $1", [category.categoryId]), 5);
 });
