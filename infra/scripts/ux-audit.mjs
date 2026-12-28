@@ -1244,8 +1244,9 @@ function focusState() {
 /** Tabs through the page and back: the order, stops without a clear indicator (WCAG 2.4.7, 1.4.11) and covered stops (2.4.11). */
 async function focusStops(page) {
   const focusOrder = [];
-  const focusWithoutIndicator = [];
-  const focusContrastUnsure = [];
+  const focusBack = [];
+  const unclear = new Set();
+  const unsure = new Set();
   const focusCovered = [];
   for (const key of ["Tab", "Shift+Tab"]) {
     for (let i = 0; i < 40; i += 1) {
@@ -1253,15 +1254,15 @@ async function focusStops(page) {
       await painted(page);
       const stop = await page.evaluate(focusState);
       if (!stop) break;
-      if (key === "Tab") {
-        focusOrder.push(stop.name);
-        if (stop.shown && stop.contrast === null) focusContrastUnsure.push(stop.name);
-        if (!stop.shown || (stop.contrast !== null && stop.contrast < 3)) focusWithoutIndicator.push(stop.contrast === null ? stop.name : `${stop.name} (${stop.contrast})`);
-      }
+      if (key === "Tab") focusOrder.push(stop.name);
+      // Both ways: a dialog that opens with the focus on its last control has stops only on the way back.
+      if (stop.shown && stop.contrast === null) unsure.add(stop.name);
+      if (!stop.shown || (stop.contrast !== null && stop.contrast < 3)) unclear.add(stop.contrast === null ? stop.name : `${stop.name} (${stop.contrast})`);
+      if (key === "Shift+Tab") focusBack.push(stop.name);
       if (stop.seen === "none" || stop.seen === "part") focusCovered.push({ name: stop.name, key, seen: stop.seen, by: stop.by });
     }
   }
-  return { focusOrder, focusWithoutIndicator, focusContrastUnsure, focusCovered };
+  return { focusOrder, focusBack, focusWithoutIndicator: [...unclear], focusContrastUnsure: [...unsure], focusCovered };
 }
 
 /**
