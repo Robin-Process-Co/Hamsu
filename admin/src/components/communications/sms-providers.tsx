@@ -157,7 +157,7 @@ function Provider({ provider, manage, onSave, onBalance, onReload }: {
           <>
             {reasons.length ? <ul className={styles.muted} aria-label={`دلایل خاموش بودن ارسال ${name}`}>{reasons.map((r) => <li key={r}>{r}</li>)}</ul> : null}
             <p className={styles.muted}>
-              اعتبارنامه: <strong>{provider.credentialsDelivered ? "تنظیم شده" : "تنظیم نشده"}</strong>. مقدار آن نمایش داده نمی‌شود و ورود آن هنوز از این صفحه ممکن نیست.
+              اعتبارنامه: <strong>{provider.credentialsDelivered ? "تنظیم شده" : "تنظیم نشده"}</strong>. مقدار آن نمایش داده نمی‌شود.
             </p>
             <form className={styles.stack} noValidate onSubmit={submit}>
               <div className={styles.narrow}>
@@ -176,7 +176,7 @@ function Provider({ provider, manage, onSave, onBalance, onReload }: {
               ) : null}
               {stale ? <div><Button type="button" variant="secondary" disabled={busy} onClick={() => void reload()}>خواندن وضعیت فعلی</Button></div> : null}
               {confirming !== undefined ? (
-                <Confirm text="با ثبت، پیامک اعلان‌ها واقعاً ارسال می‌شود." action="فعال‌سازی ارسال" keep="ارسال خاموش بماند" busy={busy}
+                <Confirm text="با ثبت، پیامک اعلان‌ها، از جمله پیامک‌های در صف، واقعاً ارسال می‌شود." action="فعال‌سازی ارسال" keep="ارسال خاموش بماند" busy={busy}
                   onConfirm={() => void save(confirming)} onCancel={() => setConfirming(undefined)} />
               ) : null}
               {manage ? (
