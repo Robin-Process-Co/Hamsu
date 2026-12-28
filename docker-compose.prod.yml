@@ -7,14 +7,19 @@ x-two-copies: &two-copies
     replicas: 2
 
 services:
-  identity-service: *two-copies
+  # The stage file switches real SMS sending on; here it is off again.
+  identity-service:
+    <<: *two-copies
+    environment:
+      ACCESS_CODE_SMS_ENABLED: "false"
   opportunity-service: *two-copies
   competition-service: *two-copies
   contract-service: *two-copies
   notification-service:
     <<: *two-copies
     environment:
-      MAGFA_SMS_ENABLED: "false" # the stage file switches it on
+      MAGFA_SMS_ENABLED: "false"
+      NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "false"
   audit-service: *two-copies
   config-service: *two-copies
   kong: *two-copies
