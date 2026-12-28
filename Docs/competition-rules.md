@@ -1534,3 +1534,9 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   2. Registration, sign-in, opportunity submission, allocation confirmation, contract signing and other permitted activities remain available 24 hours a day, 7 days a week.
   3. Existing independent restrictions stay in force.
 - **Technical reading:** operating hours and the calendar pause, move or block no response, confirmation, signature or payment deadline and no reservation. Maintenance rules are unchanged.
+
+## Approved 2026-12-28, pending implementation
+
+The Decision Log is canonical.
+
+- **D-280:** a competition schedule that conflicts with planned disruptive maintenance is refused at approval and publication. In emergency maintenance the approved interruption, cancellation, deadline and recovery rules apply, records are preserved, and no user is penalized for a verified platform-caused disruption.

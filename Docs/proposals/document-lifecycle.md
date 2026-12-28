@@ -39,3 +39,9 @@ Related non-document records keep their own approved rules: registration e-mail 
 2. No usable legal-hold function; required before any deletion is switched on.
 3. Access, audit and backup controls of several categories need verification by their owners.
 4. Deletion and anonymization method, including backups.
+
+## Approved 2026-12-28, pending implementation
+
+The Decision Log is canonical.
+
+- **D-278:** configurable retention policy per category (identity, corporate, commercial, contractual, financial and the other categories above), with legal holds. No automatic deletion, and no deletion at all, until the policy and the execution procedure are approved.
