@@ -228,6 +228,8 @@ function configuration() {
   const setting = (key: string, category: string, labelFa: string, unit: string | null, documented: unknown) => ({
     key, category, type: "integer", unit, labelFa, labelEn: key, min: 0, consumers: ["opportunity-service"], decisions: ["D-158"], status: "approved", documented: { value: documented, source: "نمونه" },
   });
+  const open = { open: "08:00", close: "20:00" };
+  const week = { saturday: open, sunday: open, monday: open, tuesday: open, wednesday: open, thursday: open, friday: null };
   const draft = (n: number, settingKey: string, value: number, approved: boolean) => ({
     draftId: `00000000-0000-4000-8000-00000000090${n}`, settingKey, value, note: approved ? null : "یادداشت نمونه برای بازبینی طراحی", status: approved ? "approved" : "pending_approval",
     revision: 2, createdBy: "author.synthetic", authorIds: ["author.synthetic"], createdAt: at(-30), updatedAt: at(-6), baseVersionNo: 1, publishedConfigVersionId: null, approvalValid: approved,
@@ -236,9 +238,10 @@ function configuration() {
   return {
     settings: [setting("publishing.daily_limit", "publishing", "سقف انتشار روزانه برای هر برگزارکننده", "count", 5), setting("policy.min_duration_minutes", "publishing", "حداقل مدت رقابت", "minutes", 240),
       setting("competition.synthetic_window", "competition", "بازهٔ نمونهٔ رقابت", "seconds", 60),
+      { ...setting("competition.operating_hours_weekly", "competition", "ساعات کاری هفتگی رقابت", null, week), type: "weekly_hours", requires: ["policy.min_duration_minutes"] },
       { ...setting("fees.synthetic_rate", "fees", "نرخ نمونه که هنوز تصمیمی ندارد", "percent", 1), type: "decimal", status: "open", decisions: [], documented: undefined },
     ],
-    current: { configVersionId: "00000000-0000-4000-8000-000000000912", versionNo: 2, publishedAt: at(-200), publishedBy: "reviewer.synthetic", entries: [{ settingKey: "publishing.daily_limit", value: 5 }] },
+    current: { configVersionId: "00000000-0000-4000-8000-000000000912", versionNo: 2, publishedAt: at(-200), publishedBy: "reviewer.synthetic", entries: [{ settingKey: "publishing.daily_limit", value: 5 }, { settingKey: "publishing.platform_timezone", value: "Asia/Tehran" }] },
     consumers: [{ consumer: "opportunity-service", appliedVersionNo: 2, reportedAt: at(-1) }],
     drafts: [draft(1, "publishing.daily_limit", 7, true), draft(2, "policy.min_duration_minutes", 240, false)],
     actors: { "author.synthetic": "نویسندهٔ نمونه", "approver.synthetic": "تأییدکنندهٔ نمونه", "reviewer.synthetic": "بازبین نمونه" },

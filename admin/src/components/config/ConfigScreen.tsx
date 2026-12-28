@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { tabIds } from "../../lib/admin-tabs";
 import {
-  CONFIG_TEXT, configDate, configErrorText, configNumber, displayValue, editorText, editorTiers, editorValue, unitLabel,
+  CONFIG_TEXT, configDate, configErrorText, configNumber, dayProblem, displayValue, editorText, editorTiers, editorValue, editorWeek, unitLabel,
   type ConfigLang, type ConfigTextKey,
 } from "../../lib/config-i18n";
-import type {
-  ConfigAuditEntry, ConfigDraft, ConfigDraftStatus, ConfigEvidence, ConfigOverview, ConfigSetting, ConfigTier, ConfigVersionDetail, ConfigVersionHead,
+import {
+  WEEKDAYS, type ConfigAuditEntry, type ConfigDraft, type ConfigDraftStatus, type ConfigEditorDay, type ConfigEvidence, type ConfigOverview,
+  type ConfigSetting, type ConfigTier, type ConfigVersionDetail, type ConfigVersionHead, type Weekday,
 } from "../../lib/config-types";
 import { configFetch, configOutcomeUnknown, useConfigLoad } from "../../lib/use-config-admin";
 import { usePageTab } from "../../lib/use-page-tab";
@@ -120,6 +121,54 @@ function TierEditor(props: { ctx: Ctx; text: string; error: string | null; onCha
   );
 }
 
+/**
+ * One window per weekday of the platform time zone, or none (Decisions D-236, D-262, D-263).
+ * Every day has to be decided: nothing is pre-filled, and a day is never closed by omission.
+ */
+function WeekEditor(props: { ctx: Ctx; text: string; error: string | null; onChange: (text: string) => void }) {
+  const { ctx } = props;
+  const week = editorWeek(props.text);
+  const id = useId();
+  // Once a save was refused, each wrong day stays marked until that day is corrected.
+  const [marked, setMarked] = useState(false);
+  if (props.error && !marked) setMarked(true);
+  const zone = ctx.published.get("publishing.platform_timezone");
+  const set = (day: Weekday, patch: Partial<ConfigEditorDay>) => props.onChange(JSON.stringify({ ...week, [day]: { ...week[day], ...patch } }));
+  return (
+    <fieldset className={styles.tiers}>
+      <legend>{ctx.t("hoursLegend")}</legend>
+      <p className={styles.note}>
+        {ctx.t("hoursHint")}
+        <br />
+        {zone ? <>{ctx.t("hoursZone")} <bdi dir="ltr">{String(zone)}</bdi></> : ctx.t("hoursZoneMissing")}
+      </p>
+      {WEEKDAYS.map((name) => {
+        const day = week[name];
+        const label = ctx.t(`weekday_${name}`);
+        const problem = marked ? dayProblem(day) : null;
+        const problemId = problem ? `${id}-${name}` : undefined;
+        const time = (field: "open" | "close", text: ConfigTextKey) => (
+          <TextInput label={ctx.t(text)} value={day[field]} ltr autoComplete="off" maxLength={5} disabled={day.state !== "open"} aria-invalid={problem === "dayTimes" || undefined} aria-describedby={problem === "dayTimes" ? problemId : undefined} onChange={(event) => set(name, { [field]: event.target.value })} />
+        );
+        return (
+          <div className={styles.dayRow} key={name} role="group" aria-label={label}>
+            <span className={styles.tierNo}>{label}</span>
+            <SelectInput label={ctx.t("dayState")} value={day.state} aria-invalid={problem === "dayUnset" || undefined} aria-describedby={problem === "dayUnset" ? problemId : undefined} onChange={(event) => set(name, { state: event.target.value as ConfigEditorDay["state"] })}>
+              <option value="">{ctx.t("dayChoose")}</option>
+              <option value="open">{ctx.t("dayOpen")}</option>
+              <option value="closed">{ctx.t("dayClosed")}</option>
+            </SelectInput>
+            {time("open", "dayFrom")}
+            {time("close", "dayUntil")}
+            {problem ? <p id={problemId} className={`${styles.tierError} ${styles.dayError}`}>{ctx.t(problem)}</p> : null}
+          </div>
+        );
+      })}
+      {props.error ? <p className={styles.tierError} role="alert">{props.error}</p> : null}
+    </fieldset>
+  );
+}
+
 /** Creates or edits one draft: typed input, unit, documented value and the change it would make. */
 function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: string[]) => void; onStale: () => void; onCancel: () => void }) {
   const { ctx, target } = props;
@@ -146,7 +195,7 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: stri
 
   async function save() {
     if (proposed === null) {
-      const code = setting.type === "integer" ? "NOT_AN_INTEGER" : setting.type === "decimal" ? "NOT_A_NUMBER" : setting.type === "tariff_schedule" ? "TIER_RATE_INVALID" : "TEXT_REQUIRED";
+      const code = setting.type === "integer" ? "NOT_AN_INTEGER" : setting.type === "decimal" ? "NOT_A_NUMBER" : setting.type === "tariff_schedule" ? "TIER_RATE_INVALID" : setting.type === "weekly_hours" ? "WEEKLY_HOURS_INVALID" : "TEXT_REQUIRED";
       setError(configErrorText(ctx.lang, code));
       return;
     }
@@ -182,10 +231,12 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: stri
         <span className={styles.key}>{setting.key}</span>
       </h2>
       {draft?.status === "approved" ? <StatusBanner tone="warning">{ctx.t("editVoids")}</StatusBanner> : null}
-      <div className={setting.type === "tariff_schedule" ? `${styles.editorGrid} ${styles.editorWide}` : styles.editorGrid}>
+      <div className={setting.type === "tariff_schedule" || setting.type === "weekly_hours" ? `${styles.editorGrid} ${styles.editorWide}` : styles.editorGrid}>
         <div className={collection.stack}>
           {setting.type === "tariff_schedule" ? (
             <TierEditor ctx={ctx} text={text} error={error} onChange={setText} />
+          ) : setting.type === "weekly_hours" ? (
+            <WeekEditor ctx={ctx} text={text} error={error} onChange={setText} />
           ) : setting.type === "enum" ? (
             <SelectInput label={fieldLabel} value={text} error={error} requirement="required" onChange={(event) => setText(event.target.value)}>
               <option value="" />

@@ -127,6 +127,32 @@ test("snapshot rules: duration range, automatic-bid range and a complete tariff 
   assert.deepEqual(codes({ "fees.tariff_model": "fixed", "fees.fixed_percent": "1.0", "fees.tiered_schedule": [], "fees.tiered_window_days": 30 }), []);
 });
 
+test("operating hours D-236, D-262: a weekly schedule is one window per weekday or none; hours that cannot hold the minimum duration are refused", () => {
+  const setting = findSetting("competition.operating_hours_weekly")!;
+  const day = { open: "08:00", close: "20:00" };
+  const week = { saturday: day, sunday: day, monday: day, tuesday: day, wednesday: day, thursday: day, friday: null };
+  assert.deepEqual([setting.status, setting.documented], ["approved", { value: week, source: "D-262" }]);
+  assert.deepEqual(checkValue(setting, week), { ok: true, value: week });
+  const code = (value: unknown) => {
+    const result = checkValue(setting, value);
+    return result.ok ? "ok" : result.problem.code;
+  };
+  // A window that would cross midnight cannot be stated, nor a day left out, nor a text.
+  assert.deepEqual(
+    [code({ ...week, saturday: { open: "20:00", close: "02:00" } }), code({ saturday: day }), code("08:00-20:00"), code([day]), code({ ...week, friday: { open: "08:00", close: "08:00" } })],
+    Array(5).fill("WEEKLY_HOURS_INVALID"),
+  );
+  const codes = (entries: Record<string, unknown>) => snapshotProblems(new Map(Object.entries(entries))).map((p) => p.code);
+  const hours = "competition.operating_hours_weekly";
+  assert.deepEqual(codes({ [hours]: week, "policy.min_duration_minutes": 240, "policy.max_duration_minutes": 1440 }), []);
+  // The longest window is 720 minutes: a minimum of 720 still fits, 721 does not (TD-032).
+  assert.deepEqual(codes({ [hours]: week, "policy.min_duration_minutes": 720, "policy.max_duration_minutes": 1440 }), []);
+  assert.deepEqual(codes({ [hours]: week, "policy.min_duration_minutes": 721, "policy.max_duration_minutes": 1440 }), ["OPERATING_HOURS_SHORTER_THAN_MINIMUM_DURATION"]);
+  const closed = Object.fromEntries(Object.keys(week).map((k) => [k, null]));
+  assert.deepEqual(codes({ [hours]: closed, "policy.min_duration_minutes": 1, "policy.max_duration_minutes": 1440 }), ["OPERATING_HOURS_SHORTER_THAN_MINIMUM_DURATION"]);
+  assert.deepEqual(setting.requires, ["publishing.platform_timezone", "policy.min_duration_minutes"]);
+});
+
 test("registry: a percentage stops at 100 and a deadline must be greater than zero", () => {
   const value = (key: string, v: unknown) => { const r = checkValue(findSetting(key)!, v); return r.ok ? "ok" : r.problem.code; };
   assert.deepEqual(["0", "1.0", "100", "100.00000001", "101"].map((v) => value("fees.fixed_percent", v)), ["ok", "ok", "ok", "ABOVE_MAXIMUM", "ABOVE_MAXIMUM"]);

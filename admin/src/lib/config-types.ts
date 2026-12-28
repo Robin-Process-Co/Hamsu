@@ -2,7 +2,7 @@
 export type ConfigSetting = {
   key: string;
   category: "publishing" | "competition" | "allocation" | "fees" | "documents" | "retention";
-  type: "integer" | "decimal" | "enum" | "string" | "string_list" | "tariff_schedule";
+  type: "integer" | "decimal" | "enum" | "string" | "string_list" | "tariff_schedule" | "weekly_hours";
   unit: "hours" | "minutes" | "seconds" | "bytes" | "percent" | "points" | "count" | "days" | "months" | null;
   labelEn: string;
   labelFa: string;
@@ -46,6 +46,13 @@ export type ConfigOverview = {
   actors: Record<string, string>;
   me: { id: string; permissions: string[] };
 };
+
+/** The days of the week in the order they are shown; also the keys of a `weekly_hours` value (Decision D-262). */
+export const WEEKDAYS = ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday"] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+/** One day in the editor: undecided, closed, or a window as it was typed. */
+export type ConfigEditorDay = { state: "" | "open" | "closed"; open: string; close: string };
+export type ConfigEditorWeek = Record<Weekday, ConfigEditorDay>;
 
 export type ConfigTier = { upTo: string | null; percent: string };
 export type ConfigDraftEvent = { action: string; actorId: string; at: string; revision: number; value?: unknown; previous?: unknown; note?: string };
