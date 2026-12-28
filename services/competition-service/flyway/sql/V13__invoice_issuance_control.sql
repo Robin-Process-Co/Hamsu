@@ -62,11 +62,18 @@ CREATE TRIGGER invoice_issuance_change_guard_trg BEFORE UPDATE OR DELETE ON invo
 CREATE TRIGGER invoice_issuance_change_no_truncate BEFORE TRUNCATE ON invoice_issuance_change
   FOR EACH STATEMENT EXECUTE FUNCTION financial_no_truncate();
 
--- An obligation is never removed, and its terms never change. Only its invoice is set, once.
+-- An obligation is never removed, and its terms never change. It is recorded without an invoice;
+-- only its invoice is set, once, and only to the invoice of the same allocation, side and party.
 CREATE FUNCTION invoice_obligation_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'an invoice obligation cannot be removed (%)', OLD.obligation_id USING ERRCODE = 'P0001';
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.invoice_id IS NOT NULL OR NEW.reconciled_at IS NOT NULL THEN
+      RAISE EXCEPTION 'an invoice obligation is recorded without an invoice (%)', NEW.obligation_id USING ERRCODE = 'P0001';
+    END IF;
+    RETURN NEW;
   END IF;
   IF (NEW.obligation_id, NEW.allocation_id, NEW.liable_party_id, NEW.liable_side, NEW.opportunity_id, NEW.currency,
       NEW.fee_basis_amount, NEW.fee_amount_irr, NEW.fee_rate_percent, NEW.tariff_model, NEW.tariff_config_version_id,
@@ -80,10 +87,18 @@ BEGIN
   IF OLD.invoice_id IS NOT NULL AND (NEW.invoice_id, NEW.reconciled_at) IS DISTINCT FROM (OLD.invoice_id, OLD.reconciled_at) THEN
     RAISE EXCEPTION 'the invoice of an obligation is set once (%)', OLD.obligation_id USING ERRCODE = 'P0001';
   END IF;
+  IF NEW.invoice_id IS NOT NULL AND OLD.invoice_id IS NULL AND NOT EXISTS (
+       SELECT 1 FROM invoice i
+        WHERE i.invoice_id = NEW.invoice_id AND i.allocation_id = NEW.allocation_id
+          AND i.liable_side = NEW.liable_side AND i.liable_party_id = NEW.liable_party_id) THEN
+    RAISE EXCEPTION 'the invoice of an obligation is the invoice of its allocation, side and party (%)', OLD.obligation_id USING ERRCODE = 'P0001';
+  END IF;
   RETURN NEW;
 END;
 $$;
 CREATE TRIGGER invoice_obligation_delete_trg BEFORE DELETE ON invoice_obligation
+  FOR EACH ROW EXECUTE FUNCTION invoice_obligation_guard();
+CREATE TRIGGER invoice_obligation_insert_trg BEFORE INSERT ON invoice_obligation
   FOR EACH ROW EXECUTE FUNCTION invoice_obligation_guard();
 CREATE TRIGGER invoice_obligation_update_trg BEFORE UPDATE ON invoice_obligation
   FOR EACH ROW EXECUTE FUNCTION invoice_obligation_guard();

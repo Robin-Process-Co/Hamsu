@@ -146,4 +146,28 @@ test("invoice issuance D-205: every change is recorded once with its actor; the 
     /duplicate key|unique/i,
   );
   assert.equal((await obligations(c.opportunityId)).length, 2);
+
+  // An obligation takes only the invoice of its own allocation, side and party, and is never recorded with one.
+  await setInvoiceIssuance(SUPER_ADMIN, true, at(START + 4000));
+  const other = await withOffer();
+  await end(other.opportunityId);
+  const foreign = (await query<{ invoice_id: string }>("SELECT invoice_id FROM invoice WHERE opportunity_id = $1 AND liable_side = 'organizer'", [other.opportunityId]))[0].invoice_id;
+  const attach = (invoiceId: string) => query(
+    "UPDATE invoice_obligation SET invoice_id = $1, reconciled_at = clock_timestamp() WHERE opportunity_id = $2 AND liable_side = 'organizer'",
+    [invoiceId, c.opportunityId],
+  );
+  await assert.rejects(attach(foreign), /invoice of its allocation, side and party/);
+  await assert.rejects(attach("6f1c0c6e-0000-4000-8000-0000000000aa"), /invoice of its allocation, side and party/);
+  await assert.rejects(
+    query(
+      `INSERT INTO invoice_obligation
+         (obligation_id, allocation_id, liable_party_id, liable_side, opportunity_id, fee_basis_amount, fee_amount_irr, fee_rate_percent,
+          tariff_model, tariff_config_version_id, recorded_at, invoice_id, reconciled_at)
+       SELECT gen_random_uuid(), allocation_id, liable_party_id, liable_side, opportunity_id, fee_basis_amount, fee_amount_irr, fee_rate_percent,
+              tariff_model, tariff_config_version_id, issued_at, invoice_id, clock_timestamp() FROM invoice WHERE invoice_id = $1`,
+      [foreign],
+    ),
+    /recorded without an invoice/,
+  );
+  assert.deepEqual((await obligations(c.opportunityId)).map((o) => o.invoice_id), [null, null]);
 });
