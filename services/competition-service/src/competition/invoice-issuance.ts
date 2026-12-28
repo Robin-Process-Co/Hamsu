@@ -27,13 +27,24 @@ export async function readInvoiceIssuance(): Promise<InvoiceIssuanceState> {
   return row ? { enabled: row.enabled, changedAt: row.changed_at.toISOString(), changedBy: row.changed_by } : { enabled: false, changedAt: null, changedBy: null };
 }
 
+export type InvoiceIssuanceChange = { changeId: string; enabled: boolean; previousEnabled: boolean; actorId: string; changedAt: string };
+
+/** The recorded changes, newest first. */
+export async function readInvoiceIssuanceHistory(limit = 100): Promise<InvoiceIssuanceChange[]> {
+  const rows = await query<{ change_id: string; enabled: boolean; previous_enabled: boolean; actor_id: string; changed_at: Date }>(
+    "SELECT change_id, enabled, previous_enabled, actor_id, changed_at FROM invoice_issuance_change ORDER BY changed_at DESC, change_id LIMIT $1",
+    [Math.min(Math.max(Math.trunc(limit), 1), 500)],
+  );
+  return rows.map((r) => ({ changeId: r.change_id, enabled: r.enabled, previousEnabled: r.previous_enabled, actorId: r.actor_id, changedAt: r.changed_at.toISOString() }));
+}
+
 /**
  * Sets the state and records the change. Setting the state it already has changes nothing and
  * records nothing. Enabling issues no invoice for obligations recorded while it was disabled:
  * they stay pending for the reconciliation (D-205 item 5).
  *
- * The caller must have established that the actor is the Super Admin (`financial:invoice_issuance`,
- * never assignable). No HTTP path calls this yet.
+ * The caller must have established that the actor is the Super Admin (never assignable): the
+ * only HTTP path is `InternalInvoiceIssuanceController`.
  */
 export async function setInvoiceIssuance(actorId: string, enabled: boolean, clockFn: ClockFn = dbClock): Promise<{ changed: boolean; state: InvoiceIssuanceState }> {
   if (!actorId || actorId.length > 200) throw new Error("An actor is required to change invoice issuance");

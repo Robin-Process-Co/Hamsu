@@ -347,6 +347,91 @@ test("http: viewerCanParticipate follows the identity decision, and offer comman
   assert.equal(accepted.body.status, "accepted");
 });
 
+test("http invoice issuance D-205: Super Admin only, own client and audience, operator token used once; unset or shared settings refuse", async () => {
+  await start();
+  await openCompetition();
+  const PATH = "/internal/finance/invoice-issuance";
+  const { adminRealm } = require("../../../../packages/shared/test/admin-tokens.cjs");
+  const realm = adminRealm({ audience: "hamsu-competition-finance-command", clientId: "hamsu-admin-competition-finance-command" });
+  const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "MARKET_COMMAND_AUDIENCE", "MARKET_COMMAND_CLIENT_ID",
+    "COMPETITION_FINANCE_COMMAND_AUDIENCE", "COMPETITION_FINANCE_COMMAND_CLIENT_ID"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const SUPER = { realm_access: { roles: ["super_admin"] } };
+  const put = (headers: Record<string, string>, body: unknown = { enabled: false }) => call(PATH, { method: "PUT", headers, body });
+  const changes = () => count("invoice_issuance_change");
+  try {
+    Object.assign(process.env, realm.environment, { MARKET_COMMAND_AUDIENCE: "hamsu-marketplace-command", MARKET_COMMAND_CLIENT_ID: "hamsu-admin-market-command" });
+    const before = await changes();
+
+    // Not configured, or configured to share the marketplace client or audience: closed for the Super Admin too.
+    const settings: Array<[string | undefined, string | undefined]> = [
+      [undefined, undefined], ["hamsu-competition-finance-command", undefined], [undefined, "hamsu-admin-competition-finance-command"],
+      ["hamsu-marketplace-command", "hamsu-admin-competition-finance-command"], ["hamsu-competition-finance-command", "hamsu-admin-market-command"],
+    ];
+    for (const [audience, client] of settings) {
+      for (const [name, value] of [["COMPETITION_FINANCE_COMMAND_AUDIENCE", audience], ["COMPETITION_FINANCE_COMMAND_CLIENT_ID", client]] as const) {
+        if (value === undefined) delete process.env[name]; else process.env[name] = value;
+      }
+      for (const res of [await call(PATH, { headers: realm.headers(undefined, SUPER) }), await put(realm.headers(undefined, SUPER))]) {
+        assert.deepEqual([res.status, res.body?.code], [503, "FINANCIAL_COMMAND_DISABLED"], `${audience} ${client}`);
+      }
+    }
+    process.env.COMPETITION_FINANCE_COMMAND_AUDIENCE = "hamsu-competition-finance-command";
+    process.env.COMPETITION_FINANCE_COMMAND_CLIENT_ID = "hamsu-admin-competition-finance-command";
+
+    // No tokens, a Main session, a marketplace token, an operator who is not the Super Admin whatever is stated.
+    account("alice");
+    const market = { aud: "hamsu-marketplace-command" };
+    const refusals: Array<[CallOptions, number]> = [
+      [{}, 401],
+      [{ session: "alice" }, 401],
+      [{ headers: { authorization: "Bearer not-a-token", "x-admin-operator-token": "x.y.z" } }, 401],
+      [{ headers: { ...realm.headers(undefined, SUPER), authorization: `Bearer ${realm.service(market)}` } }, 401],
+      [{ headers: { ...realm.headers(), "x-admin-operator-token": realm.operator({ ...SUPER, ...market }) } }, 401],
+      [{ headers: { ...realm.headers(), authorization: `Bearer ${realm.service({ azp: "hamsu-admin-market-command", client_id: "hamsu-admin-market-command" })}` } }, 403],
+      [{ headers: realm.headers() }, 403],
+      [{ headers: { ...realm.headers("super_admin"), "x-admin-role": "super_admin", "x-admin-authority": "super_admin" } }, 403],
+      [{ headers: realm.headers("financial:invoice_issuance", { realm_access: { roles: ["operator", "finance"] } }) }, 403],
+    ];
+    for (const [attempt, status] of refusals) {
+      const read = await call(PATH, attempt);
+      const write = await call(PATH, { ...attempt, method: "PUT", body: { enabled: false } });
+      assert.deepEqual([read.status, write.status], [status, status], JSON.stringify([attempt.headers ? Object.keys(attempt.headers) : attempt, read.body?.code, write.body?.code]));
+      assert.equal(read.body?.state, undefined);
+    }
+    assert.equal((await put(realm.headers())).body.code, "SUPER_ADMIN_ONLY");
+    assert.equal(await changes(), before);
+
+    // The test database starts enabled. The Super Admin reads, then disables: the recorded operator is the token's subject.
+    const first = await call(PATH, { headers: realm.headers(undefined, SUPER) });
+    assert.deepEqual([first.status, first.body.state.enabled], [200, true]);
+    for (const body of [{}, { enabled: "false" }, { enabled: false, actorId: "someone-else" }]) {
+      assert.equal((await put(realm.headers(undefined, SUPER), body)).status, 400, JSON.stringify(body));
+    }
+    assert.equal(await changes(), before);
+    const once = realm.headers(undefined, SUPER);
+    const disabled = await put({ ...once, "x-admin-operator-id": "operator-7" });
+    assert.deepEqual([disabled.status, disabled.body.changed, disabled.body.state.enabled, disabled.body.state.changedBy], [200, true, false, "operator-7"]);
+    const replay = await put(once, { enabled: true });
+    assert.deepEqual([replay.status, replay.body.code], [409, "OPERATOR_TOKEN_REPLAYED"]);
+    const mismatch = await put({ ...realm.headers(undefined, SUPER), "x-admin-operator-id": "someone-else" }, { enabled: true });
+    assert.deepEqual([mismatch.status, mismatch.body.code], [403, "OPERATOR_MISMATCH"]);
+    const same = await put(realm.headers(undefined, SUPER));
+    assert.deepEqual([same.status, same.body.changed], [200, false]);
+    assert.equal(await changes(), before + 1);
+
+    const after = await call(PATH, { headers: realm.headers(undefined, SUPER) });
+    assert.deepEqual([after.body.state.enabled, after.body.state.changedBy, after.body.history.length], [false, "operator-7", before + 1]);
+    assert.deepEqual([after.body.history[0].enabled, after.body.history[0].previousEnabled, after.body.history[0].actorId], [false, true, "operator-7"]);
+    const on = await put(realm.headers(undefined, SUPER), { enabled: true });
+    assert.deepEqual([on.status, on.body.changed, on.body.state.enabled], [200, true, true]);
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
 test("http: shutdown", async () => {
   await rankingHub.stop();
   await app?.close();
