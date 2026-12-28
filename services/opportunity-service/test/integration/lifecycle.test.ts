@@ -266,6 +266,12 @@ test("cancellation cause and publication quota TD-019, D-241, D-253: given back 
   await assert.rejects(direct("organizer", "restored", spare), /restoration_cause_chk/);
   await assert.rejects(direct("unrecorded", "not_eligible", spare), /states its cause/);
   await assert.rejects(direct("fault", "not_eligible", spare), /check constraint/);
+  for (const penalty of ["counts_toward_self_cancel = TRUE", "penalty_points = -1"]) {
+    const [column, value] = penalty.split(" = ");
+    await assert.rejects(query(
+      `INSERT INTO opportunity_cancellation (cancellation_id, opportunity_id, reason, cancelled_at, cause, quota_restoration, ${column})
+       VALUES (gen_random_uuid(), $1, 'direct', clock_timestamp(), 'platform_failure', 'not_consumed', ${value})`, [spare]), /penalty_cause_chk/);
+  }
   // A second restoration for one opportunity, or one that its cancellation does not say, is refused.
   const cancellationOf = async (id: string) => (await query<{ cancellation_id: string }>("SELECT cancellation_id FROM opportunity_cancellation WHERE opportunity_id = $1", [id]))[0].cancellation_id;
   const restore = async (id: string, cause = "platform_failure") => query(

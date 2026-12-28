@@ -19,6 +19,10 @@ ALTER TABLE opportunity_cancellation
   ADD CONSTRAINT opportunity_cancellation_restoration_cause_chk CHECK (
     -- D-241 items 1 and 2: only the three platform-side grounds give quota back.
     quota_restoration <> 'restored' OR cause IN ('platform_failure', 'platform_maintenance', 'verification_error')
+  ),
+  ADD CONSTRAINT opportunity_cancellation_penalty_cause_chk CHECK (
+    -- D-241 item 3, TD-019: a penalty and the self-cancel count belong to the organizer's own cancellation only.
+    cause IN ('organizer', 'unrecorded') OR (NOT counts_toward_self_cancel AND penalty_points IS NULL)
   );
 
 CREATE FUNCTION opportunity_cancellation_cause_guard() RETURNS trigger LANGUAGE plpgsql AS $$
