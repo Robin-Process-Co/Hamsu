@@ -41,12 +41,40 @@ Owners: transaction commitment and the provider boundary — `contract-service` 
 - Idempotent handling of provider events and an operator-triggered replay; never a second "mark as signed" path (D-073).
 - Posting of each party's fee as debt at establishment (D-282), which is not a provider function.
 
-## 4. Pending owner decisions that touch this boundary
+## 4. Security requirements (agreed with the platform security owner, Agent1)
+
+**A provider qualifies only if:**
+
+1. Signatures are made on the provider's platform. The platform never receives a private key, PIN or signing code.
+2. Per signatory it returns: certificate subject, a national identifier or another agreed identity match, serial, issuer, validity, revocation status at signing time, and a trusted time of signing.
+3. The signed file is verifiable independently of the provider, with its hash and the evidence record.
+4. It offers an authenticated status read by request identifier. That read decides; a callback only tells the platform to read.
+5. Callbacks are signed over the raw body (HMAC or asymmetric), with a timestamp, a unique event identifier and the platform's request identifier.
+6. Creation is idempotent under the platform's own reference; completed, refused, expired and cancelled are terminal states; the platform can cancel an open request.
+7. Test and live environments and credentials are separate, rights are limited per credential, and rotation allows an overlap.
+8. Retention of documents and evidence, data location, deletion after the agreement and incident notice are stated.
+
+**On the platform side (`contract-service`), as requirements for the later build:**
+
+1. Callback checked on the raw body in constant time, with a size limit, a short time window and two secrets during rotation; no session or cookie. An unauthenticated call gets a neutral refusal and changes nothing.
+2. The event identifier is a unique row in PostgreSQL, written in the transaction that changes the state; Redis (D-062) is a fast path only. States move forward only; a late or older event is recorded and changes nothing; completed is final.
+3. A party counts as signed only when all hold: the status read says completed; request, allocation and party are the platform's own; the hash signed equals the hash sent; the signatory is the expected person; the certificate was valid and not revoked at signing time; the signing fell inside the deadline. One party never counts for the other. Any mismatch or missing answer means not signed, and is visible to staff.
+4. The transaction is established once, in one database transaction, when both parties are signed.
+5. Before a request is created and again before completion is accepted, `contract-service` asks `identity-service` who may sign for the party now. If the authority ended in between, the process stops and staff see it.
+6. No route, permission or status edit marks a party as signed. An operator may only ask for a new status read or cancel an open request.
+7. Credentials live only in Vault, readable by `contract-service` alone, and never appear in panel answers, logs or Git. The provider address comes from an allowlist; redirects are not followed; every call has a time limit.
+8. Signed documents are kept in private storage of their own, written once, with the hash in the database, short-lived access after a rights check, and every access recorded. Neither party may open a file that shows the other party's identity or certificate before the disclosure gate (D-017).
+9. Logs carry request identifier, event identifier, state and result; never the body, a certificate, a national identifier, a signing link or a token.
+10. Open requests are read periodically and before a deadline expires, so a lost callback does not release a signed allocation. An unknown outcome stays unknown and is never sent again blindly.
+
+**Open point from item 8.** D-282 requires both parties to sign the same document version, while identities stay hidden until disclosure. How one document can carry two signatures without showing one party's identity or certificate to the other before establishment is not decided (OD-085, and `commitment-contract-tracking.md` Section 2). No commitment code is written before it is.
+
+## 5. Pending owner decisions that touch this boundary
 
 - The start of the fee payment clock (OD-083).
 - The outcomes of a missed signature deadline and whether a provider outage pauses it (OD-084).
 - Which identity the commitment document shows before establishment, given that identities are disclosed only after it (OD-085).
 
-## 5. Not authorized by this document
+## 6. Not authorized by this document
 
 Choosing, contacting or paying a provider; sending a real document or real identity data to a provider; production use or activation; any change to the approved decisions it cites.
