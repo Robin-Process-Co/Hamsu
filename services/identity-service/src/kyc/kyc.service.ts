@@ -18,11 +18,11 @@ import {
   companyInfo,
   compareLiveVideoWithNationalCard,
   matchLegalIdWithMembers,
-  sendFinnotextOtp,
   shahkarVerify,
   type LookupOutcome,
 } from "./finnotech-kyc.client";
 import { identityFinnotechServiceReady } from "../finnotech-runtime";
+import { accessCodeSmsReady, sendAccessCode } from "../sms/access-code-sms";
 
 /** Case kinds the Main journeys create (data-models.md §2.5). */
 export type ApplicantCaseKind =
@@ -286,7 +286,7 @@ export class KycService {
     return { ownershipMatchStatus: outcome.outcome, alreadyMatched: false };
   }
 
-  /** Step 2 (D-139 §1): send a Hamsu-generated code to the matched mobile via Finnotext. */
+  /** Step 2 (D-139 §1): send a Hamsu-generated code to the matched mobile through notification-service. */
   async startMobilePossession(userAccountId: string) {
     await this.requireCategory(userAccountId, "iranian_individual");
     await this.assertIranianCaseActionable(userAccountId);
@@ -301,24 +301,12 @@ export class KycService {
       return { alreadyVerified: true as const };
     }
 
-    let issued;
-    try {
-      issued = await this.otp.issueNewChallenge(
-        { purpose: SMS_ACCESS_PURPOSE, userAccountId, deliveryAddress: "" },
-        "sms_access",
-        async (code) => {
-          const sent = await sendFinnotextOtp({
-            mobileE164: mobile.e164_number,
-            message: `کد تأیید همسو: ${code}`,
-          });
-          return { delivered: sent.accepted };
-        },
-      );
-    } catch (err) {
-      if (err instanceof FinnotechServiceUnavailable) throw providerUnavailable();
-      throw err;
-    }
-    if (!issued.delivered) {
+    if (!accessCodeSmsReady()) throw providerUnavailable();
+    const issued = await this.otp.issueThroughSender(
+      { purpose: SMS_ACCESS_PURPOSE, userAccountId, deliveryAddress: "" },
+      (code, messageKey) => sendAccessCode({ messageKey, mobileE164: mobile.e164_number, code }),
+    );
+    if (issued.outcome === "refused" || issued.outcome === "unavailable") {
       throw new ServiceUnavailableException({
         code: "SMS_NOT_SENT",
         message: "The verification SMS could not be sent. Try again later.",
@@ -326,6 +314,8 @@ export class KycService {
     }
     return {
       alreadyVerified: false as const,
+      /** `unknown`: the message may or may not have been sent; the code is valid if it arrived. */
+      sendOutcome: issued.outcome,
       challengeId: issued.challengeId,
       expiresAt: issued.expiresAt,
       resendAvailableAt: issued.resendAvailableAt,
@@ -351,7 +341,7 @@ export class KycService {
       await this.recordCheck(client, {
         caseId,
         purpose: "sms_access",
-        operation: "finnotext_otp",
+        operation: "access_code_sms",
         result: "passed",
         payloadRef: challengeId,
       });

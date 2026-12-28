@@ -1,0 +1,91 @@
+/**
+ * Sends the mobile access code that identity-service generated and will check itself. The text is
+ * fixed here; the code is passed to the provider and is never stored, logged or published.
+ * It needs its own switch, the Magfa switch, the credentials and the sender line, but not the Panel
+ * enable of operational SMS, so it releases no queued message. One message key sends once.
+ */
+import { query } from "../infra/db";
+import { badRequest, conflict } from "../infra/errors";
+import { magfaSms, storedSender, type MagfaAdapter } from "./magfa";
+import type { ChannelProvider } from "./providers";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MOBILE = /^09\d{9}$/;
+const CODE = /^\d{4,8}$/;
+
+/** Persian text awaiting the owner's approval; the switch stays off until then. */
+export const accessCodeText = (code: string) => `همسو\nکد تأیید شماره موبایل: ${code}\nاین کد را به کسی ندهید.`;
+
+export type AccessCodeAnswer = {
+  outcome: "accepted" | "refused" | "unavailable" | "unknown";
+  errorCode?: string;
+  providerMessageId?: string;
+};
+
+type Row = { recipient: string; outcome: string; errorCode: string | null; providerMessageId: string | null };
+
+function answer(row: Omit<Row, "recipient">): AccessCodeAnswer {
+  // A send that never recorded its result is unknown, never a reason to send again.
+  const outcome = row.outcome === "sending" ? "unknown" : (row.outcome as AccessCodeAnswer["outcome"]);
+  return {
+    outcome,
+    ...(row.errorCode ? { errorCode: row.errorCode } : {}),
+    ...(row.providerMessageId ? { providerMessageId: row.providerMessageId } : {}),
+  };
+}
+
+let replacement: (ChannelProvider & Partial<MagfaAdapter>) | null = null;
+
+/** For tests that run the built service: replaces the provider. No setting or request can reach it. */
+export function setAccessCodeProvider(provider: (ChannelProvider & Partial<MagfaAdapter>) | null): void {
+  replacement = provider;
+}
+
+export async function sendAccessCode(
+  input: { message_key?: unknown; recipient?: unknown; code?: unknown },
+  provider: ChannelProvider & Partial<MagfaAdapter> = replacement ?? magfaSms,
+): Promise<AccessCodeAnswer> {
+  const { message_key: key, recipient, code } = input ?? {};
+  // The messages are fixed: no answer repeats what was sent in.
+  if (typeof key !== "string" || !UUID.test(key)) throw badRequest("VALIDATION_FAILED", "message_key must be a UUID");
+  if (typeof recipient !== "string" || !MOBILE.test(recipient)) throw badRequest("VALIDATION_FAILED", "recipient must be a mobile number");
+  if (typeof code !== "string" || !CODE.test(code)) throw badRequest("VALIDATION_FAILED", "code must be 4 to 8 digits");
+  const masked = `+98******${recipient.slice(-4)}`;
+
+  const stored = async () => (await query<Row>(
+    `SELECT recipient_masked AS recipient, outcome, error_code AS "errorCode",
+            provider_message_id AS "providerMessageId" FROM sms_access_code_send WHERE message_key = $1`,
+    [key],
+  ))[0];
+  const repeat = (row: Row) => {
+    if (row.recipient !== masked) throw conflict("MESSAGE_KEY_REUSED", "message_key was used for another recipient");
+    return answer(row);
+  };
+  const known = await stored();
+  if (known) return repeat(known);
+
+  // Nothing is recorded while sending is not possible, so the same key can be used later.
+  if (process.env.NOTIFICATION_ACCESS_CODE_SMS_ENABLED !== "true" || provider.enabled?.() === false) {
+    return { outcome: "unavailable", errorCode: "SMS_SENDING_DISABLED" };
+  }
+  if (provider.hasCredentials?.() === false || !(await storedSender())) {
+    return { outcome: "unavailable", errorCode: "SMS_PROVIDER_NOT_CONFIGURED" };
+  }
+  const claimed = await query(
+    "INSERT INTO sms_access_code_send (message_key, recipient_masked) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING message_key",
+    [key, masked],
+  );
+  if (claimed.length === 0) return repeat(await stored());
+
+  const result = await provider.send({ to: `+98${recipient.slice(1)}`, subject: null, text: accessCodeText(code), messageKey: key });
+  const row = {
+    outcome: result.outcome,
+    errorCode: "errorCode" in result ? result.errorCode : null,
+    providerMessageId: result.outcome === "accepted" ? result.providerMessageId : null,
+  };
+  await query(
+    "UPDATE sms_access_code_send SET outcome = $2, error_code = $3, provider_message_id = $4 WHERE message_key = $1",
+    [key, row.outcome, row.errorCode, row.providerMessageId],
+  );
+  return answer(row);
+}

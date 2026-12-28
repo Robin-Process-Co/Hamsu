@@ -350,7 +350,7 @@ The code keeps these apart: a provider result moves a case to `under_review` or 
 | Operation | Scope | Step | Built | Note |
 |---|---|---|---|---|
 | Mobile ownership (Shahkar) | `facility:shahkar:get` | Individual 1, required | Yes | Whether it can match numbers of foreign persons is to be verified (D-210) |
-| SMS code (Finnotext OTP) | `facility:finnotext-otp:post` | Individual 2, required | Yes | The default SMS provider is Magfa (D-139 amendment); the code still sends through Finnotext |
+| SMS code | — (not a Finnotech operation) | Individual 2, required | Yes, off | Sent by `notification-service` through Magfa (D-139 amendment); `ACCESS_CODE_SMS_ENABLED` is off. The Finnotext adapter (`facility:finnotext-otp:post`) is kept, and no journey calls it |
 | Live video against national card | `kyc:compare-live-video-with-national-card-image:post` | Individual 3, required | Yes | Reachable only after steps 1 and 2 |
 | Company information | `kyb:company-info:get` | Company, required | Yes | — |
 | Board members | `kyb:board-members:get` | Company, required | Yes | — |
