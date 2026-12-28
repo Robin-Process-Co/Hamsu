@@ -4,7 +4,7 @@ import { test } from "../harness";
 import { requireAccessCodeCaller } from "../../src/http/service-caller";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const CLIENT = "hamsu-identity-access-code-command";
+const CLIENT = "svc-identity-service";
 const AUDIENCE = "hamsu-notification-sms";
 const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
