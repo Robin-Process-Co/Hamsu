@@ -294,7 +294,7 @@ Dispatch failures, queue problems, and provider errors require operational monit
 - **Cancellation:** unsent failure alerts and reminders of a recovered incident become `cancelled` with time and reason. A message a provider already took, or with an unknown outcome, keeps that state.
 - **Before every send** (queued records included, also after a channel is switched on): the record is unexpired and not cancelled; its incident has not recovered (the recovery notice excepted); the contact is active, verified and still routed; its template revision is still the published one (`TEMPLATE_SUPERSEDED` otherwise); email is switched on; SMS has a bound adapter (none is). An `unknown` outcome is never retried, and one record exists per event, incident, recipient and channel. A message already in flight when the recovery arrives cannot be recalled.
 - **Templates:** only a published version is rendered. Without one, the record is `failed` with `TEMPLATE_NOT_APPROVED`; the incident itself is still recorded.
-- **Retention:** 180 days from the last change of a final record (`accepted`, `delivered`, `failed`, `expired`, `cancelled`), including Main in-app items. `pending`, `sending` and `unknown` are kept. A hold on a record or incident stops deletion. Cleanup runs only with `RETENTION_CLEANUP_ENABLED`.
+- **Retention:** 180 days from the last change of a final record (`accepted`, `delivered`, `failed`, `expired`, `cancelled`), including Main in-app items. `pending`, `sending` and `unknown` are kept. A hold on a record or incident stops deletion. Cleanup runs only with `RETENTION_CLEANUP_ENABLED`. Support tickets are not deleted even then: they hold documents, and D-278 keeps their cleanup closed in code.
 
 ## 10. Outstanding decisions and verification limits
 
