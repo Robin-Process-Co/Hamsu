@@ -238,7 +238,7 @@ The outbox addresses the gap between database commit and event publication. Publ
 The baseline defines:
 
 - Offer submission, scoring, and ranking within one PostgreSQL transaction in `competition-service`.
-- Allocation and fee-invoice creation within the same database and transaction.
+- Allocation and its waiting fee obligation within the same database and transaction; the invoice and the debt are created in the transaction that establishes the transaction (Decision D-282, TD-040; before it, the invoice was created with the allocation).
 - Notification processing through eventually consistent events.
 - Audit ingestion through eventually consistent events.
 

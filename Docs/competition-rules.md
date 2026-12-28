@@ -1118,6 +1118,7 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
 - **Amendment (2026-12-26, OD-047 Part 1):** the missed deadline of a restricted organizer is decided by D-240.
 - **Amendment (2026-12-26, OD-047 Part 3):** the deadlines of the restricted signer are unchanged; D-242 pauses only those of unrestricted participants.
 - **Amendment (2026-12-26, OD-049):** where the organizer is under identity review, D-248 is an exception to item 1: the allocation is preserved although the winner’s deadline has expired.
+- **Amendment (2026-12-28, D-284):** item 1 releases at the expiry of a signing deadline missed by the winner alone. Whether a clear miss by the winner alone, with no outage and a known signature state, including the expired-passport case of D-237 item 1, also goes to the administrator is pending owner decision (OD-088); item 1 is neither confirmed nor replaced until then.
 
 #### D-238 — Organizer identity verification revocation
 
