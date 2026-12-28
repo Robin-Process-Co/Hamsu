@@ -392,7 +392,7 @@ Historical-reference integrity is settled by Decision D-070; audit-access by Dec
 These are required demonstrations, not statements that tests have already passed.
 
 1. **End-to-end journey:** Automated and manual integration evidence covers opportunity creation, configured approval, offer processing, allocation, invoice creation, reconciliation, commitment tracking, and authorized disclosure.
-2. **Eligibility:** Unverified or restricted actors cannot submit offers; actors with outstanding platform-fee debt cannot participate; company representative authority is checked; organizer-participant separation is enforced.
+2. **Eligibility:** Unverified or restricted actors cannot submit offers; actors with overdue platform-fee debt cannot start new activity as participant or organizer, while a debt inside its 72-hour payment period restricts nothing (D-289); company representative authority is checked; organizer-participant separation is enforced.
 3. **Offers:** One active offer per actor is maintained, revisions retain history, and direction, quantity, increment, and submission-window rules are enforced.
 4. **Automated bidding:** User limits and opportunity rules are respected; stopping automation leaves the active offer intact; manual and automatic bidding are not subscription-gated.
 5. **Scoring:** Exact-decimal evaluation demonstrates the auction/tender formulas, equal-price handling, quantity-score capping, exact-score ranking, and tie-break stages owned by `competition-rules.md`.
