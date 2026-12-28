@@ -213,8 +213,8 @@ async function run() {
   const saSession = randomUUID();
   await query(
     `INSERT INTO admin_auth_session (session_id, keycloak_user_id, state, created_at, last_activity_at,
-       absolute_expires_at, revoked_at, username, access_token_ciphertext)
-     VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,'sa_kyc',$3)`,
+       absolute_expires_at, revoked_at, username, access_token_ciphertext, principal_kind)
+     VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,'sa_kyc',$3,'super_admin')`,
     [saSession, saId, sessionToken(saId)],
   );
 

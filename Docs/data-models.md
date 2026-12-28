@@ -182,7 +182,7 @@ Tracks the single Super Admin linkage and setup completion flags. Passwords and 
 - `revoked_at` TIMESTAMPTZ NULL
 - `pending_totp_secret_ciphertext` TEXT NULL
 - `refresh_token_ciphertext` TEXT NULL
-- `principal_kind` TEXT NULL CHECK (`super_admin` | `operator`). Without a value the session belongs to nobody in particular; it never means the Super Admin.
+- `principal_kind` TEXT NULL CHECK (`super_admin` | `operator`). Without a value the session belongs to nobody in particular; it never means the Super Admin, and the panel ends it.
 
 Indexes: `(keycloak_user_id, revoked_at)`; `(absolute_expires_at)`.
 
@@ -197,7 +197,7 @@ The operators of the Admin Panel. Columns and states: `proposals/admin-operator-
 - Suspension and offboarding need a reason.
 - No row is deleted (O-7).
 
-Passwords, TOTP secrets and person identifiers are not stored here. The panel does not use the table yet.
+Passwords, TOTP secrets and person identifiers are not stored here. The panel reads the table at sign-in and on every request of an operator; nothing in it creates or changes an account yet.
 
 ### 1.8 `admin_operator_identity` (D-165)
 
@@ -209,7 +209,7 @@ Only added to and read.
 
 ### 1.9 `admin_login_throttle` (O-6)
 
-Failed sign-ins per name and source address: `username_sha256`, `source_ip` (PK together), `failures`, `last_failure_at`, `blocked_until`. The name is kept as a hash, because people type passwords into the wrong field. The panel does not use the table yet.
+Failed sign-ins per name and source address: `username_sha256`, `source_ip` (PK together), `failures`, `last_failure_at`, `blocked_until`. The name is kept as an HMAC-SHA-256 with a key of the panel, because people type passwords into the wrong field. After 5 failures the pair waits 60 seconds, 60 more for every further 5, at most 15 minutes; failures are forgotten after 12 hours and after a complete sign-in. The wait is read before an attempt and counted after it, so attempts sent at the same moment pass together; the lockout of the identity provider stays behind it. The panel cannot delete rows (D-190): it uses a forgotten row again, and beyond 10,000 rows the oldest one.
 
 ---
 
