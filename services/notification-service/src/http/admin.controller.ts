@@ -155,8 +155,13 @@ export class AdminController {
 
   @Get("templates")
   async templates(@Req() req: Request) {
+    return listTemplates(await operator(req, "communications:view"));
+  }
+
+  @Get("templates/publication")
+  async publication(@Req() req: Request) {
     await operator(req, "communications:view");
-    return listTemplates();
+    return { open: process.env.TEMPLATE_PUBLICATION_ENABLED === "true" };
   }
 
   @Post("templates/:key/:channel/draft")
