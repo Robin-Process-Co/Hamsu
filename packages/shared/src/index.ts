@@ -12,3 +12,5 @@ export * from "./keep-consumer";
 export * from "./event-consumer";
 export * from "./event-sender";
 export * from "./competition-rules";
+export * from "./object-storage";
+export * from "./antivirus";
