@@ -1047,6 +1047,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Option 2 with specified package)
 - **Decision:** Documentation defaults, Admin-overridable before or after go-live: Fixed fee **1.0%** of allocation basis (IRR-converted when applicable), symmetric for both sides; Tiered window **`X` = 30 calendar days**; volume brackets Tier1 **`[0, 5e9]`**, Tier2 **`(5e9, 15e9]`**, Tier3 **`(15e9, 50e9]`**, Tier4 **`(50e9, ∞)`** IRR, consistent with Decision D-043.
 - **Affected documents:** `fees-invoices-payment.md` Section 3; `admin-panel.md`; `glossary.md`; `implementation-readiness.md`; `prd-mvp.md`; this Decision Log.
+- **Amendment (2026-12-24, D-170):** the bracket figures above are superseded by D-170: 100, 500 and 1,000 billion IRR. The Fixed rate, the window and the bracket form (D-043) stand.
 - **Effect:** Supplies commercial default Fixed rate, window, and brackets without freezing Admin override. Per-tier rates completed in Decision D-047.
 
 ### D-047 — Documented default Tiered fee percentages

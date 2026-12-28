@@ -19,6 +19,8 @@ fail() { echo "FAIL: $*"; exit 1; }
 DEPLOYED_REV="${HAMSU_DEPLOYED_REVISION:-$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)}"
 [[ -n "$DEPLOYED_REV" ]] || fail "HAMSU_DEPLOYED_REVISION / git HEAD unavailable"
 
+# The password file is readable by its owner only from the moment it exists.
+umask 077
 # Also when a check fails, the password does not stay on the host.
 trap 'rm -f "$PASSWORD_FILE_HOST"' EXIT
 
