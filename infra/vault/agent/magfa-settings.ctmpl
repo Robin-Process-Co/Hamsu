@@ -1,0 +1,3 @@
+{{ with secret "secret/data/dev/main/magfa" -}}
+{{ .Data.data | toJSON }}
+{{- end }}

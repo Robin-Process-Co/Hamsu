@@ -285,7 +285,7 @@ Provide version-controlled fee-rule administration under **Decision D-027**:
 - **Global model switch:** select the active platform-wide model — `Fixed` or `Tiered`. The selection applies uniformly across the entire platform once defined; it is not per-opportunity. **Decision D-048 documented go-live default: `Fixed`.** Admin may switch to `Tiered` at any time.
 - **Fixed model (Decision D-042):** configure the single global **Fixed percentage** of allocation fee basis (IRR-converted when required). **Decision D-040:** that same percentage applies to both organizer and participant sides. **Decision D-046 documented default: 1.0%** (Admin-overridable).
 - **Decision D-044:** Do not expose MVP fee-engine controls for min/max caps, discounts, exemptions, tax lines, or late charges.
-- **Tiered model:** configure rolling evaluation window `X` and volume tier boundaries with fee percentage/multiplier per tier. **Decision D-041:** one shared Tiered schedule for both sides. **Decision D-043:** ordinary bands `(min, max]`; base `[0, max_1]`; final `(min_n, ∞)`. **Decision D-046 / D-047 documented defaults:** `X` = **30 calendar days**; brackets **`[0, 5B]`**, **`(5B, 15B]`**, **`(15B, 50B]`**, **`(50B, ∞)`** IRR (B = 1,000,000,000); tier rates **1.0% / 0.8% / 0.6% / 0.4%**. All are Admin-overridable before or after go-live. **Decisions D-166, D-170:** the window is counted in complete `Asia/Tehran` calendar days; the screen offers the owner's defaults (30 days and the four-tier IRR schedule) as a documented value that fills a draft, which still needs approval by another operator and publication.
+- **Tiered model:** configure rolling evaluation window `X` and volume tier boundaries with fee percentage/multiplier per tier. **Decision D-041:** one shared Tiered schedule for both sides. **Decision D-043:** ordinary bands `(min, max]`; base `[0, max_1]`; final `(min_n, ∞)`. **Decision D-046 / D-047 documented defaults, with the tier limits of D-170:** `X` = **30 calendar days**; brackets **`[0, 100B]`**, **`(100B, 500B]`**, **`(500B, 1,000B]`**, **`(1,000B, ∞)`** IRR (B = 1,000,000,000); tier rates **1.0% / 0.8% / 0.6% / 0.4%**. All are Admin-overridable before or after go-live. **Decisions D-166, D-170:** the window is counted in complete `Asia/Tehran` calendar days; the screen offers the owner's defaults (30 days and the four-tier IRR schedule) as a documented value that fills a draft, which still needs approval by another operator and publication.
 - **Volume ledger (Decision D-028):** volume is tracked per party in `IRR` (FX-normalized). An allocation amount is included only after the parent opportunity is `Closed, allocated` **and** that party’s fee for that allocation is fully settled. Organizer and participant ledgers are independent. The panel may expose authorized volume/tier inspection views without inventing numeric thresholds.
 - **Tier snapshot (Decision D-029):** invoicing under Tiered uses prior settled volume only; the allocation being invoiced does not affect its own tier. Party-facing dashboards must show the party’s current fee tier.
 
@@ -636,3 +636,14 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   2. Registration, sign-in, opportunity submission, allocation confirmation, contract signing and other permitted activities remain available 24 hours a day, 7 days a week.
   3. Existing independent restrictions stay in force.
 - **Technical reading:** operating hours and the calendar pause, move or block no response, confirmation, signature or payment deadline and no reservation. Maintenance rules are unchanged.
+
+## Approved 2026-12-28, pending implementation
+
+The Decision Log is canonical.
+
+- **D-276:** the Super Admin completes identity verification before commercial activation; the procedure is implemented now.
+- **D-277:** undertaking management: drafting, versions, approval, publication, acceptance history.
+- **D-278:** retention policy per document category and legal holds; deletion stays disabled.
+- **D-279:** recording of manual eligibility and sanctions screening of foreign parties and, where legally required, beneficial ownership review.
+- **D-280:** expected completion time and its revision; emergency activation; scheduling conflicts shown and refused at approval and publication.
+- **D-281:** a review queue for released allocations of uncertain responsibility, with reason, evidence and history.

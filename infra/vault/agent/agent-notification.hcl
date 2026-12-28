@@ -34,3 +34,11 @@ template {
   perms                = "0400"
   error_on_missing_key = true
 }
+
+# Magfa credentials, written by the Admin Panel. Empty values mean "not configured".
+template {
+  source               = "/vault/agent/magfa-settings.ctmpl"
+  destination          = "/run/secrets/magfa.json"
+  perms                = "0400"
+  error_on_missing_key = true
+}

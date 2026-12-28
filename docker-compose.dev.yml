@@ -305,6 +305,12 @@ services:
       PARTICIPATION_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
       PARTICIPATION_AUDIENCE: hamsu-participation-read
       PARTICIPATION_CLIENTS: svc-opportunity-service,svc-competition-service
+      # Mobile access code (D-139 amendment): sent by notification-service, over this service's own
+      # identity (D-163). A literal: turning it on is a reviewed change and the owner's decision.
+      ACCESS_CODE_SMS_ENABLED: "false"
+      NOTIFICATION_INTERNAL_URL: http://notification-service:3005
+      SERVICE_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
+      SERVICE_CLIENT_ID: svc-identity-service
       CORS_ORIGINS: ${PWA_ORIGIN:-http://localhost:3000}
     # No host publish. Kong reaches identity-service:3001 on backend-net.
     # architecture.md §9.3: Compose healthchecks gate the service.
@@ -457,6 +463,12 @@ services:
       TEMPLATE_PUBLICATION_ENABLED: "false"
       CUSTOMER_SUPPORT_ENABLED: "false"
       MAGFA_SMS_ENABLED: "false"
+      # Access-code send for identity-service only: off, and identity-service is its one caller.
+      NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "false"
+      NOTIFICATION_ACCESS_CODE_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
+      NOTIFICATION_ACCESS_CODE_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
+      NOTIFICATION_ACCESS_CODE_AUDIENCE: hamsu-notification-sms
+      NOTIFICATION_ACCESS_CODE_CLIENTS: svc-identity-service
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -466,6 +478,13 @@ services:
       # Main session checks; the notification center (M08) stays off until it is activated.
       IDENTITY_BASE_URL: http://identity-service:3001
       NOTIFICATION_CENTER_ENABLED: "false"
+      # Admin commands (D-161, D-163): the dedicated client plus the operator's own token. Without
+      # the delivered keys every Admin command is refused.
+      ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
+      ADMIN_SIGNING_KEYS_FILE: /run/admin-signing-keys/signing-keys.json
+      ADMIN_PANEL_CLIENT_ID: hamsu-admin-panel
+      NOTIFICATION_COMMAND_CLIENT_ID: hamsu-admin-notification-command
+      NOTIFICATION_COMMAND_AUDIENCE: hamsu-notification-command
     volumes:
       - ./infra/runtime/smtp:/var/run/hamsu-smtp:ro
     # No host publish. Kong reaches notification-service:3005 on backend-net.
@@ -596,6 +615,11 @@ services:
       CONFIG_COMMAND_AUDIENCE: hamsu-config-command
       CONFIG_COMMAND_CLIENT_SECRET_FILE: ${CONFIG_COMMAND_CLIENT_SECRET_FILE:-}
       CONFIG_COMMAND_BASE_URL: http://config-service:3007
+      # Communications commands (D-173). Empty secret path fails closed.
+      NOTIFICATION_COMMAND_CLIENT_ID: hamsu-admin-notification-command
+      NOTIFICATION_COMMAND_AUDIENCE: hamsu-notification-command
+      NOTIFICATION_COMMAND_CLIENT_SECRET_FILE: ${NOTIFICATION_COMMAND_CLIENT_SECRET_FILE:-}
+      NOTIFICATION_COMMAND_BASE_URL: http://notification-service:3005
       SMTP_PASSWORD_SECRET_PATH: /var/run/hamsu-secrets/smtp_password
       SMTP_SETTINGS_PATH: /var/run/hamsu-smtp/settings.json
     volumes:

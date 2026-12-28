@@ -33,11 +33,23 @@ x-production-mode: &production-mode
     NODE_ENV: production
 
 services:
-  identity-service: *production-mode
+  # The mobile access code by SMS (D-139, D-287), on stage only like the switch of Magfa below. Both
+  # services have to allow it. Production switches it off again in its own file.
+  identity-service:
+    environment:
+      NODE_ENV: production
+      ACCESS_CODE_SMS_ENABLED: "true"
   opportunity-service: *production-mode
   competition-service: *production-mode
   contract-service: *production-mode
-  notification-service: *production-mode
+  # Magfa may be called on stage only (D-139, D-271). Nothing leaves without the credentials and the sender
+  # line; then the access code leaves when an applicant asks for it, a test message when the Admin Panel does,
+  # and operational SMS once the provider is enabled there. Literals: production switches them off again.
+  notification-service:
+    environment:
+      NODE_ENV: production
+      MAGFA_SMS_ENABLED: "true"
+      NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "true"
   audit-service: *production-mode
   config-service: *production-mode
 

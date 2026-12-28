@@ -8,11 +8,12 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 image_of() { grep -oE "$1@sha256:[0-9a-f]{64}" "$ROOT/$2" | sort -u | head -1; }
 KEYCLOAK_IMAGE=$(image_of 'ghcr.io/robin-process-co/hamsu-keycloak' docker-compose.dev.yml)
 VAULT_IMAGE=$(image_of 'hashicorp/vault:[0-9.]+' docker-compose.vault.yml)
+POSTGRES_IMAGE=postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae
 P="hamsu-sid-$$"
 WORK=$(mktemp -d)
 mkdir -m 0700 "$WORK/approle"
 cleanup() {
-  docker rm -f "$P-keycloak" "$P-vault" "$P-agent-opportunity" "$P-agent-competition" >/dev/null 2>&1 || true
+  docker rm -f "$P-keycloak" "$P-vault" "$P-agent-opportunity" "$P-agent-competition" "$P-agent-identity" "$P-postgres" >/dev/null 2>&1 || true
   docker network rm "$P" >/dev/null 2>&1 || true
   sudo -n rm -rf "$WORK" 2>/dev/null || rm -rf "$WORK" || true
 }
@@ -30,6 +31,8 @@ docker run -d --name "$P-keycloak" --network "$P" -p 127.0.0.1:18081:8080 -e KEY
   "$KEYCLOAK_IMAGE" start-dev --http-port=8080 --hostname-strict=false >/dev/null
 docker run -d --name "$P-vault" --network "$P" --network-alias vault --cap-add IPC_LOCK -e VAULT_DEV_ROOT_TOKEN_ID="$VAULT_TOKEN" \
   -e VAULT_ADDR=http://127.0.0.1:8200 "$VAULT_IMAGE" server -dev -dev-listen-address=0.0.0.0:8200 >/dev/null
+docker run -d --name "$P-postgres" -p 127.0.0.1:18432:5432 -e POSTGRES_USER=hamsu -e POSTGRES_PASSWORD=synthetic \
+  -e POSTGRES_DB=notification "$POSTGRES_IMAGE" >/dev/null
 wait_for vault docker exec "$P-vault" vault status
 wait_for keycloak curl -sf -m 3 http://127.0.0.1:18081/realms/master/.well-known/openid-configuration
 
@@ -47,7 +50,7 @@ check "a second run keeps the secret" "$first" "$(sum opportunity)"
 provision --rotate-secrets
 check "rotation replaces the secret" 1 "$([[ "$(sum opportunity)" != "$first" ]] && echo 1)"
 
-for service in opportunity competition; do
+for service in opportunity competition identity; do
   other=$([[ "$service" == opportunity ]] && echo competition || echo opportunity)
   docker run -d --name "$P-agent-$service" --network "$P" --user 0:0 -e VAULT_ADDR=http://vault:8200 -e SERVICE_IDENTITY="$service" \
     -v "$ROOT/infra/vault/agent:/vault/agent:ro" -v "$WORK/approle/$service:/vault/approle:ro" --tmpfs /run/secrets \
@@ -63,5 +66,14 @@ done
 
 export SID_WORK="$WORK" SID_BASE=http://127.0.0.1:18081
 node "$ROOT/infra/scripts/service-identity.test.cjs" || FAIL=$((FAIL + 1))
+
+# The access code by SMS with both real services; only the provider is replaced.
+# Over TCP: the server that prepares the database at first start listens on its socket only.
+wait_for postgres docker exec "$P-postgres" pg_isready -h 127.0.0.1 -U hamsu -d notification
+for file in $(ls "$ROOT"/services/notification-service/flyway/sql/V*.sql | sort -V); do
+  docker exec -i "$P-postgres" psql -q -1 -v ON_ERROR_STOP=1 -U hamsu -d notification <"$file" >/dev/null
+done
+DATABASE_URL=postgres://hamsu:synthetic@127.0.0.1:18432/notification \
+  node "$ROOT/infra/scripts/access-code-sms.pair.test.cjs" || FAIL=$((FAIL + 1))
 echo "results pass=$PASS fail=$FAIL"
 [[ "$FAIL" -eq 0 ]]

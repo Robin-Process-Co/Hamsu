@@ -1,21 +1,12 @@
 import "reflect-metadata";
-import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
-import { HealthModule, ServiceErrorFilter, setupOpenApi } from "@hamsu/shared";
-import { closePool, pingDb } from "./infra/db";
+import { ServiceErrorFilter, setupOpenApi } from "@hamsu/shared";
+import { closePool } from "./infra/db";
 import { startWorkers } from "./workers";
 import { setAdminAuthority } from "./admin/authority";
 import { commandAuthority } from "./admin/command-authority";
-import { NotificationsController } from "./http/notifications.controller";
-import { SupportController } from "./http/support.controller";
-import { AdminController } from "./http/admin.controller";
-import { OpsController } from "./http/ops.controller";
+import { AppModule } from "./app.module";
 
-@Module({
-  imports: [HealthModule.forRoot("notification-service", [pingDb])],
-  controllers: [NotificationsController, SupportController, AdminController, OpsController],
-})
-class AppModule {}
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { logger: ["error", "warn", "log"] });

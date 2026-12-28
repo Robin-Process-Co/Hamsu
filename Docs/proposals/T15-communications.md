@@ -272,7 +272,7 @@ With credentials delivered, the balance inquiry and delivery-report reads reach 
 
 | Topic | Rule |
 |---|---|
-| configuration | credentials (`domain`, `username`, service `password`) in the file `MAGFA_SETTINGS_FILE`, delivered from Vault (not provisioned yet); sender line, enable and default held by the Admin Panel (`sms_provider`); `MAGFA_SMS_ENABLED=true` is the deployment switch, which the Panel cannot override. Anything missing → `unavailable` |
+| configuration | credentials (`domain`, `username`, service `password`) in the file `MAGFA_SETTINGS_FILE`, written by the Admin Panel (write only) to Vault `secret/dev/main/magfa` and rendered for this service; an empty entry is "not configured"; sender line, enable and default held by the Admin Panel (`sms_provider`); `MAGFA_SMS_ENABLED=true` is the deployment switch, which the Panel cannot override. Anything missing → `unavailable` |
 | caller id | numeric `uid` derived from the message key (first 52 bits of SHA-256): the same after a restart, nothing to store |
 | accepted | request and message `status` 0 with an `id`; keep the id. Acceptance is not delivery |
 | refused | a well-formed non-zero `status`, or no connection made (name not resolved, refused). Like every refusal, retried within the 5 attempts of D-077 |
@@ -408,6 +408,8 @@ The clock is the database server's; the calendar is local to the policy time zon
 | `SUPPORT_DOWNLOAD_SIGNING_KEY_FILE` | file with the key that signs five-minute download links (32+ characters; Vault delivery by Agent1 when attachments are near use) | downloads are refused |
 | `TEMPLATE_PUBLICATION_ENABLED` | activation switch | publication is refused |
 | `MAGFA_SMS_ENABLED`, `MAGFA_SETTINGS_FILE` | activation switch and settings file | SMS records are not claimed: they stay pending and expire at their TTL |
+| `NOTIFICATION_ACCESS_CODE_SMS_ENABLED` | activation switch of the access-code send | the send answers `unavailable` |
+| `NOTIFICATION_ACCESS_CODE_OIDC_ISSUER`, `_JWKS_URL`, `_AUDIENCE`, `_CLIENTS` | service caller of the access-code send | every caller is refused |
 | `COMMUNICATION_GRANTS_ENABLED` (Admin Panel) | lists the 12 keys on the permissions page | they cannot be granted |
 | `ADMIN_SIGNING_KEYS_FILE`, `ADMIN_OIDC_ISSUER`, `ADMIN_PANEL_CLIENT_ID`, `NOTIFICATION_COMMAND_AUDIENCE`, `NOTIFICATION_COMMAND_CLIENT_ID` | operator command verification (D-161) | every Admin operation is refused |
 | `NOTIFICATION_COMMAND_BASE_URL`, `NOTIFICATION_COMMAND_CLIENT_SECRET_FILE`, optional `NOTIFICATION_COMMAND_TOKEN_URL` (Admin Panel) | relay to the service | the Panel answers unavailable |

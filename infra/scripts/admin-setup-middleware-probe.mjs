@@ -51,7 +51,7 @@ async function main() {
 
   await page.goto(`${origin}/login`, { waitUntil: "domcontentloaded" });
   await page.getByLabel("نام کاربری").fill(username);
-  await page.getByLabel("کلمه عبور").fill(password);
+  await page.getByLabel("رمز عبور").fill(password);
 
   const [loginRes] = await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/auth/login") && r.request().method() === "POST"),

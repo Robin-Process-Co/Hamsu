@@ -32,7 +32,7 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
 | Stage | the two above, then `docker-compose.stage.yml` |
 | Production | the three above, then `docker-compose.prod.yml` |
 
-- `docker-compose.stage.yml` sets the production mode of every service and of both Keycloak servers, switches the development sign-in of the Admin Panel off, and makes Compose stop while a secret or a public address is missing. `docker-compose.prod.yml` adds only the second copies.
+- `docker-compose.stage.yml` sets the production mode of every service and of both Keycloak servers, switches the development sign-in of the Admin Panel off, and makes Compose stop while a secret or a public address is missing. It also switches real SMS sending on, for stage only: `MAGFA_SMS_ENABLED`, and for the mobile access code `ACCESS_CODE_SMS_ENABLED` (identity-service) and `NOTIFICATION_ACCESS_CODE_SMS_ENABLED` (notification-service). A message still needs the credentials and the sender line. The access code and the test message do **not** need the provider to be enabled in the Admin Panel; operational SMS does. To stop access codes at once, without a deployment: leave the provider disabled, clear its sender line in the Panel and save. The service then answers `unavailable` before it sends anything; the test message stops too. `docker-compose.prod.yml` adds the second copies and sets the three switches back to `"false"`.
 - Before the stack is started or changed, the rendered configuration must pass `infra/security/check-release-compose.py stage` or `prod` (usage in the file). It refuses a missing file, a development default, a public address without HTTPS, and any address of the Admin identity server other than the internal one: that server has no public route (D-055), and the services compare its issuer exactly. Pipe the rendering into it; never print it (§1.2 item 5).
 - Before the edge opens, the steps of `runtime-secrets.py` have run with these files in `COMPOSE`, and `--verify` has passed (§1.2). The check above sees placeholders; `--verify` also sees short, revoked and shared values and asks the servers.
 - `docker-compose.vault.yml` is the development form of Vault: one server with file storage, without TLS, running as root. A form for production is not built.
@@ -449,13 +449,15 @@ Notification email is off unless `NOTIFICATION_EMAIL_ENABLED=true`, even with SM
 4. Before switching sends on, re-check what returned to an older state: contacts, routes, group members, ticket access, the SMS provider's enabled flag, template and policy publications, retention holds. Run retention again.
 5. Wait out the longest operator token lifetime before Admin writes are reopened.
 
+**Magfa setup, in order.** (1) Deploy: provisioning creates an empty Magfa entry and the `hamsu-admin-notification-command` client. (2) In Admin, `سرویس‌دهندهٔ پیامک`: the Super Admin enters domain, user name and service password; set the sender line; keep the provider **disabled**; check the balance (sends nothing). (3) In a reviewed change, set `MAGFA_SMS_ENABLED` to `"true"` and deploy. On stage it is already on (§1.1a), so steps 1 to 3 are one deployment there: leave the provider **disabled**. While the provider stays disabled no operational SMS is sent. (4) Send the test message to your own number and use `بررسی تحویل`. (5) Before enabling the provider for operational SMS, read how many SMS records are pending (delivery monitor): queued, unexpired records are sent as soon as it is enabled.
+
 **Magfa live acceptance checklist.** Not run; sending stays off until every line passes, on the Iranian server, with owner authorization. Simulated tests are not delivery.
 
 1. The server's address is allowed in the Magfa panel if the account restricts sources (else code 29).
 2. The sender line is registered and approved, and confirmed as a service line (codes 8, 27 and 33 do not stop operational messages).
 3. Credentials entered through the Admin Panel reach Vault; no value appears in a page, log, audit record or deployment output.
 4. The Panel shows the credentials as delivered; the balance inquiry answers and is audited.
-5. With the Panel enable on and `MAGFA_SMS_ENABLED` still `"false"`, a queued SMS is not claimed.
+5. With the Panel enable on and `MAGFA_SMS_ENABLED` still `"false"`, a queued SMS is not claimed. Not run on stage, where the switch is on from the first deployment; `alerts.test.ts` of notification-service covers it in CI.
 6. After the switch change is reviewed and deployed: one message to one consented test number; the record is `accepted` with a provider id.
 7. Its delivery report arrives (`delivery_state` = `delivered`); the handset is checked by its owner.
 8. One forced timeout: the record is `unknown`, is not resent, and `mid` reconciliation either finds it or leaves it `unknown`.
@@ -605,6 +607,7 @@ Between the start of the new services and the end of provisioning, Admin command
 | `release_state=incomplete`, `contained … incomplete_release` | An earlier run did not finish (the file is still there, or revisions differ), or a service is down. The financial services are stopped | The release goes on by itself. Nothing else |
 | `running service=… financial=on=…`, `contained … switched_on`, release refused | A container really ran with a financial capability on | 1. Do not start the service by hand. 2. Find out who set the value: the server `.env`, a Compose change, or a container started by hand. 3. Compare the invoice, payment and queue counts in the same log with the previous release; a difference is an incident for the owner, and nothing is corrected, replayed or deleted before a decision. 4. Remove the cause and dispatch the intended commit again. It finds the service stopped and replaces it |
 | `competitions or reservations are open`, release refused | Stopping `competition-service` would take time from the participants, and no rule extends a deadline (D-025). Nothing was stopped | Wait until none is open. Whether a release may run in between is an owner decision |
+| `never_activated_past_end=N` with `WARNING` | N opportunities are still `Published` although their end has passed: they were never activated (TD-014). The release goes on and nothing was changed | Look for the cause: a start refused for missing fee conditions (state history), a configuration that was not synchronized, or a job that did not run. What becomes of the opportunity is an administrator's decision |
 | `configuration does not keep …`, release refused | The new release would start with a value that is not approved | Remove it from the named service and dispatch again |
 | `FAIL` after the services were replaced, `contained … release_not_verified` or `release_in_progress` | The release did not finish | Correct the cause and dispatch the same commit again |
 | `still runs and could not be stopped`, `HOLD NOT CONFIRMED` | The hold is not in place | Highest urgency: `docker stop` the containers of the two services on the host, then dispatch again |
@@ -1025,3 +1028,9 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   4. Environment configuration, credentials and data are kept isolated.
   5. The approved integrated release may be deployed to it after readiness verification.
 - **Limit:** this release only; later deployments need their own authorization. The role alone authorizes no live provider call and no real identity data.
+
+## Approved 2026-12-28, pending implementation
+
+The Decision Log is canonical.
+
+- **D-280:** a deployment that interrupts or materially affects users or time-sensitive commercial operations is disruptive maintenance; non-disruptive deployments are not unnecessarily restricted. Maintenance Mode ends only after service health and operational readiness are verified. This puts no unnecessary restriction on current development, testing or deployment.

@@ -44,6 +44,9 @@ export const identityEligibility: EligibilityFn = async (accountId, partyId) => 
   }
 };
 
+/** The largest value `automatic_bid_instruction.interval_seconds` (INT) holds; about 68 years. */
+const MAX_STORED_INTERVAL_SECONDS = 2_147_483_647;
+
 export type AutoBidInput = { opportunityId: string; limitPrice: unknown; intervalSeconds?: unknown };
 
 /**
@@ -86,6 +89,11 @@ export async function configureAutoBid(actor: Actor, input: AutoBidInput, clockF
       interval = Number(input.intervalSeconds);
       if (!Number.isInteger(interval) || interval <= 0) {
         throw badRequest("VALIDATION_FAILED", "intervalSeconds must be a positive whole number of seconds");
+      }
+      // Not a rule of the competition (D-158 sets no maximum): the column holds a 32-bit number,
+      // and a value beyond it is refused here instead of failing in the database.
+      if (interval > MAX_STORED_INTERVAL_SECONDS) {
+        throw badRequest("VALIDATION_FAILED", "intervalSeconds is larger than can be stored");
       }
     }
     // Decision D-158: the published minimum is required; without it the instruction is refused.
