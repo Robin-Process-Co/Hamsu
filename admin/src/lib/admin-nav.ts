@@ -36,7 +36,8 @@ export type AdminAccessRule =
         | "identity:organizations:view"
         | "kyc:queue:view"
         | "catalog:view"
-        | "config:view";
+        | "config:view"
+        | "communications:view";
     }
   | {
       type: "anyPermission";
@@ -54,7 +55,8 @@ export type AdminDestination = {
     | "permission-grants"
     | "finnotech"
     | "market-catalog"
-    | "config";
+    | "config"
+    | "sms-providers";
   href: string;
   label: string;
   description: string;
@@ -158,6 +160,15 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: "smtp",
     groupId: "communications",
     access: { type: "permission", key: "smtp:manage" },
+  },
+  {
+    id: "sms-providers",
+    href: "/communications/sms-providers",
+    label: "سرویس‌دهندهٔ پیامک",
+    description: "خط فرستنده، اعتبارنامه و پیامک آزمایشی.",
+    icon: "mail",
+    groupId: "communications",
+    access: { type: "permission", key: "communications:view" },
   },
   {
     id: "permission-grants",

@@ -71,9 +71,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ) {
       clearLoginChallengeCookie(res);
     }
+    if (result.retryAfterSeconds) res.setHeader("Retry-After", String(result.retryAfterSeconds));
     const status =
       result.code === "VALIDATION"
         ? 400
+        : result.code === "LOGIN_THROTTLED"
+        ? 429
         : result.code === "SINGLETON_VIOLATED" ||
             result.code === "IDP_SUPER_ADMIN_LIST_FAILED"
           ? 403

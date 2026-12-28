@@ -295,8 +295,8 @@ async function seedSuperAdmin(state = "active") {
   await query(
     `INSERT INTO admin_auth_session (
        session_id, keycloak_user_id, state, created_at, last_activity_at,
-       absolute_expires_at, revoked_at, username
-     ) VALUES ($1,$2,$3,NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,$4)`,
+       absolute_expires_at, revoked_at, username, principal_kind
+     ) VALUES ($1,$2,$3,NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,$4,'super_admin')`,
     [sessionId, keycloakUserId, state, username],
   );
   return { keycloakUserId, username, sessionId };

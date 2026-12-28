@@ -512,6 +512,8 @@ jobs:
         run: bash infra/scripts/compose-files.test.sh
       - name: Read-only server report with real PostgreSQL
         run: bash infra/scripts/server-report.test.sh
+      - name: Search of the logs for stored values, with real PostgreSQL and container logs
+        run: bash infra/scripts/log-value-count.test.sh
       - name: Storage credentials with the pinned object storage
         run: bash infra/scripts/storage-access.test.sh
       - name: Mail password check of a release, on a host without Node.js packages
@@ -540,7 +542,7 @@ jobs:
           REGISTRY_TOKEN: ${{ github.token }}
       - run: npm install
       - run: npm run build:shared
-      - run: npm run build -w @hamsu/config-service -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/identity-service
+      - run: npm run build -w @hamsu/config-service -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/identity-service -w @hamsu/notification-service
       - name: Service identities with real Keycloak and Vault
         run: bash infra/scripts/service-identity.integration.sh
       - name: Stage and production Compose files, with both Keycloak servers in production mode

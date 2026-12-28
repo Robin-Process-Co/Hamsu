@@ -10,17 +10,25 @@ let cache: { url: string; fetchedAt: number; keys: Jwk[] } | null = null;
 
 const rejected = () => new UnauthorizedException({ code: "SERVICE_TOKEN_REJECTED", message: "A valid service token is required" });
 
+/** The participation context and the party resolution (D-172): the market services. */
+export const requireParticipationCaller = (authorization: string | undefined): Promise<string> =>
+  requireServiceCaller(authorization, process.env.PARTICIPATION_AUDIENCE, process.env.PARTICIPATION_CLIENTS);
+
+/** The recipients of a party (TD-034): another audience, so neither token opens the other read. */
+export const requirePartyRecipientsCaller = (authorization: string | undefined): Promise<string> =>
+  requireServiceCaller(authorization, process.env.PARTY_RECIPIENTS_AUDIENCE, process.env.PARTY_RECIPIENTS_CLIENTS);
+
 /**
- * Main-plane service caller of the participation context (Decisions D-163, D-172): a
+ * Main-plane service caller of an internal identity read (Decisions D-163, D-172): a
  * client-credentials token of the `hamsu-services` realm for this audience only, from a listed
  * client. User and Admin tokens have another issuer. With any setting missing every caller is
  * refused, and the `x-hamsu-caller` header is not looked at.
  */
-export async function requireParticipationCaller(authorization: string | undefined): Promise<string> {
+async function requireServiceCaller(authorization: string | undefined, audienceSetting?: string, clientsSetting?: string): Promise<string> {
   const issuer = process.env.PARTICIPATION_OIDC_ISSUER?.trim();
   const jwksUrl = process.env.PARTICIPATION_JWKS_URL?.trim();
-  const audience = process.env.PARTICIPATION_AUDIENCE?.trim();
-  const clients = (process.env.PARTICIPATION_CLIENTS ?? "").split(",").map((c) => c.trim()).filter(Boolean);
+  const audience = audienceSetting?.trim();
+  const clients = (clientsSetting ?? "").split(",").map((c) => c.trim()).filter(Boolean);
   if (!issuer || !jwksUrl || !audience || clients.length === 0) {
     throw new ServiceUnavailableException({ code: "PARTICIPATION_CALLER_UNCONFIGURED", message: "Service callers are not configured" });
   }
@@ -48,7 +56,7 @@ export async function requireParticipationCaller(authorization: string | undefin
     (claims.nbf !== undefined && !(typeof claims.nbf === "number" && claims.nbf <= now + 5))
   ) throw rejected();
   if (typeof claims.azp !== "string" || !clients.includes(claims.azp)) {
-    throw new ForbiddenException({ code: "SERVICE_CLIENT_REJECTED", message: "This service may not read the participation context" });
+    throw new ForbiddenException({ code: "SERVICE_CLIENT_REJECTED", message: "This service may not use this read" });
   }
   return claims.azp;
 }
