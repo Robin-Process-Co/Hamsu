@@ -29,7 +29,7 @@ Progress is measured by what is integrated, tested, deployed and usable, not by 
 
 ## 4. Branches
 
-Snapshot 2026-12-28: 27 branches on GitHub with `main`, 36 local. Merged task branches are removed under `agent.md` §11.8; anything unmerged is kept until the owner authorizes its removal.
+Snapshot 2026-12-28: 30 branches on GitHub with `main`, 38 local. Merged task branches are removed under `agent.md` §11.8; anything unmerged is kept until the owner authorizes its removal.
 
 ## 5. Completion plan (2026-12-28)
 
@@ -51,18 +51,18 @@ Built from four read-only gap audits (Agent1 to Agent4) of `main` `d91d302`: sou
 |---|---|
 | Agent1 | party recipients for notices (TD-034); operator accounts and approval (D-185, D-190, D-191, D-193, D-199); maintenance (D-204, D-280); retention and legal holds (D-278); identity status changes (D-221, D-222, D-239); audit store, search and export; identity side of undertakings (D-277); Super Admin identity (D-276); foreign parties (D-279); SMS access code; monitoring (D-206); scheduled backup and recovery set |
 | Agent2 | bank-transfer receipt submission and review; finance export; recipients on marketplace events (TD-036); missing competition tests; commitment, signature, disclosure and contract tracking (waits for owner decisions and a signature provider); restriction pauses (D-247 to D-270); operating hours and calendar (D-236, D-262 to D-267); Maintenance on schedules |
-| Agent3 | notification centre page; live Admin communication pages; support queue and service levels; marketplace and identity notices; Main support screens |
-| Agent4 | Admin redesign; signed-in acceptance; screens for invoices, receipts, foreign review, weekly hours, audit and reports; independent reviews |
+| Agent3 | notification centre page; live Admin communication pages; support queue and service levels; marketplace and identity notices |
+| Agent4 | Admin redesign; signed-in acceptance; screens for invoices, receipts, foreign review, weekly hours, released allocations (D-281), duplicate products, undertakings (D-277), audit and reports; texts for operating hours and delivery start; Main support page after the gateway route; independent reviews |
 
-Not yet defined in the documents, so not buildable: the figures of the management and operational reports; the artifact structure, deadline triggers and sequencing of `commitment-contract-tracking.md` §12.
+Not yet defined in the documents, so not buildable: the figures of the management and operational reports; among others the artifact structure, deadline triggers, sequencing, company signing, signature validity and correction or cancellation in `commitment-contract-tracking.md` §12.
 
 ### 5.3 Signed-in acceptance order on Test/Stage
 
 Invented data only; the owner types every password and code.
 
-1. First Admin sign-in, second factor, second sign-in; the audit row check.
+1. Admin sign-in with second factor, repeated once.
 2. Mail settings and one test message.
-3. One synthetic individual registration: code, password, dashboard.
+3. One synthetic individual registration: code, password, dashboard. Needs the owner's agreement, because the account stays.
 4. Sign-out, code sign-in, wrong code, resend, password recovery, sessions.
 5. Read-only Main pages in both languages, phone and desktop.
 6. The account in the Admin directory and e-mail report; self-grant refusal.
@@ -76,14 +76,14 @@ Invented data only; the owner types every password and code.
 | Id | Decision |
 |---|---|
 | TD-034 | identity-service resolves a trading party to the accounts that may receive its notices: `GET /internal/identity/party-recipients/{partyId}`, audience `hamsu-party-recipients-read`, only client `svc-notification-service`; an unknown party gives an empty list |
-| TD-035 | the object storage and antivirus clients move to `packages/shared`; receipt review routes use `payment:confirm` and stay closed; receipts follow the image limits until the owner rules otherwise |
+| TD-035 | the object storage and antivirus clients move to `packages/shared`; receipt review routes use `payment:confirm` and stay closed, and a review finding under it is not a payment confirmation; receipts follow the image limits until the owner rules otherwise |
 | TD-036 | marketplace events name their recipients, additively; `competition.cancellation_recipients` names the holders of an effective offer of a cancelled opportunity, in pages of 500 |
-| TD-037 | legal hold keys are `legal_hold:view` and `legal_hold:manage`, registered without grants |
+| TD-037 | legal hold keys are `legal_hold:view` and `legal_hold:manage`, registered without grants; granting them needs the owner |
 | TD-038 | the finance export writes its own `.xlsx`, without a new dependency; a manual opening in a spreadsheet program is part of acceptance |
 
 ## 7. Switches
 
-No transaction, payment, sending or other restricted capability is switched on. Merging is not deployment.
+No transaction, payment, sending or other restricted capability is switched on. Signed-in behaviour is NOT TESTED in every release. Implemented, merged, deployed and operational are different states.
 
 ## 8. Requests, decisions and evidence
 
