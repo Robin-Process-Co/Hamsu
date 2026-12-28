@@ -15,14 +15,14 @@ db -c 'CREATE DATABASE identity'
 while read -r file; do db -d identity -1 -f - <"$file"; done < <(find "$ROOT/services/identity-service/flyway/sql" -name 'V*.sql' | sort -V)
 
 NATIONAL=0499370899 MOBILE=9120000417 EMAIL=lvc.person@example.test CODE=482913 LINK=$(printf 'A%.0s' $(seq 1 43)) RECOVERY=$(printf 'B%.0s' $(seq 1 43)) MARKER=lvc-marker-1
-SINCE=2020-01-01T00:00:00Z
 export MAIN_PG="docker exec -i $P psql -U hamsu" LOG_DIRS="$WORK/logs"
 FAIL=0
 pass() { echo "PASS $1"; }
 bad() { echo "FAIL $1: $2"; FAIL=1; }
 # The log of a container that has stopped.
 logs() { docker rm -f "$P-$1" >/dev/null 2>&1 || true; printf '%s\n' "$2" | docker run -i --name "$P-$1" --entrypoint cat "$IMAGE" >/dev/null; }
-run() { CONTAINERS="$(docker ps -aq --no-trunc --filter "name=^/$P-")" bash "$ROOT/infra/scripts/log-value-count.sh" "$MARKER" "${1:-$SINCE}" 2>&1; }
+# The traffic starts now, in the second after the last container was created, unless a start is given.
+run() { sleep 1; CONTAINERS="$(docker ps -aq --no-trunc --filter "name=^/$P-")" bash "$ROOT/infra/scripts/log-value-count.sh" "$MARKER" "${1:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" 2>&1; }
 expect() {
   local out
   out=$(run "${3:-}") || true
@@ -100,7 +100,8 @@ chmod 600 "$WORK/refused"; expect "a refused value is found" "$P-other [json-fil
 unset EXTRA_VALUES_FILE
 expect "without the file it is not known" "log-value-count: PASS"
 
-expect "a container younger than the traffic" "is younger than the traffic" 2099-01-01T00:00:00Z
+expect "a container younger than the traffic" "is younger than the traffic" 2020-01-01T00:00:00Z
+expect "a start in the future" "is in the future" 2099-01-01T00:00:00Z
 logs clean '{"event":"listening"}'
 expect "the marker is not found" "the marker was not found"
 MAIN_PG=false expect "a database that cannot be read" "the stored values cannot be read"

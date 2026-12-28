@@ -32,6 +32,8 @@ fail() { echo "log-value-count: FAIL - $*"; exit 1; }
 marker="${1:-}" since="${2:-}"
 [[ "$marker" =~ ^[A-Za-z0-9-]{8,64}$ ]] || fail "a marker of 8 to 64 letters, digits or hyphens is required"
 [[ "$since" =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || fail "the start of the traffic is required (UTC)"
+# A start in the future would call every container old enough.
+[[ ! "$since" > "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ]] || fail "the start of the traffic is in the future"
 
 tmp=$(mktemp -d "$([[ -w /dev/shm ]] && echo /dev/shm || echo /tmp)/lvc.XXXXXXXX")
 trap 'rm -rf -- "${tmp:?}"' EXIT
