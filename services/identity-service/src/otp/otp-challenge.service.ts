@@ -30,8 +30,11 @@ import {
  */
 export type OtpSender = (code: string) => Promise<{ delivered: boolean }>;
 
+/** The code that confirms the platform-fee undertaking; it confirms nothing else (D-198). */
+export const UNDERTAKING_PURPOSE = "undertaking_acceptance";
+
 /** Purposes delivered only through an explicit sender; email resend is refused. */
-export const SENDER_ONLY_PURPOSES: ReadonlySet<string> = new Set(["sms_access"]);
+export const SENDER_ONLY_PURPOSES: ReadonlySet<string> = new Set(["sms_access", UNDERTAKING_PURPOSE]);
 
 export type IssuedOtp = {
   challengeId: string;
@@ -121,6 +124,8 @@ export class OtpChallengeService {
     challengeId: string;
     expectedPurpose: string;
     code: string;
+    /** Written together with the use of the code. When it throws, the code stays unused. */
+    inSameTransaction?: (client: PoolClient) => Promise<void>;
   }): Promise<void> {
     const { challengeId, expectedPurpose, code } = input;
 
@@ -204,6 +209,7 @@ export class OtpChallengeService {
           }),
         };
       }
+      await input.inSameTransaction?.(client);
       return { ok: true };
     });
 
