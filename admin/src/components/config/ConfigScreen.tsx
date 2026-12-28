@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { tabIds } from "../../lib/admin-tabs";
 import {
   CONFIG_TEXT, configDate, configErrorText, configNumber, dayProblem, displayValue, editorText, editorTiers, editorValue, editorWeek, unitLabel,
@@ -124,6 +124,10 @@ function TierEditor(props: { ctx: Ctx; text: string; error: string | null; onCha
 function WeekEditor(props: { ctx: Ctx; text: string; error: string | null; onChange: (text: string) => void }) {
   const { ctx } = props;
   const week = editorWeek(props.text);
+  const id = useId();
+  // Once a save was refused, each wrong day stays marked until that day is corrected.
+  const [marked, setMarked] = useState(false);
+  if (props.error && !marked) setMarked(true);
   const zone = ctx.published.get("publishing.platform_timezone");
   const set = (day: Weekday, patch: Partial<ConfigEditorDay>) => props.onChange(JSON.stringify({ ...week, [day]: { ...week[day], ...patch } }));
   return (
@@ -137,21 +141,22 @@ function WeekEditor(props: { ctx: Ctx; text: string; error: string | null; onCha
       {WEEKDAYS.map((name) => {
         const day = week[name];
         const label = ctx.t(`weekday_${name}`);
-        const problem = props.error ? dayProblem(day) : null;
+        const problem = marked ? dayProblem(day) : null;
+        const problemId = problem ? `${id}-${name}` : undefined;
         const time = (field: "open" | "close", text: ConfigTextKey) => (
-          <TextInput label={ctx.t(text)} value={day[field]} ltr autoComplete="off" maxLength={5} disabled={day.state !== "open"} aria-invalid={problem === "dayTimes" || undefined} onChange={(event) => set(name, { [field]: event.target.value })} />
+          <TextInput label={ctx.t(text)} value={day[field]} ltr autoComplete="off" maxLength={5} disabled={day.state !== "open"} aria-invalid={problem === "dayTimes" || undefined} aria-describedby={problem === "dayTimes" ? problemId : undefined} onChange={(event) => set(name, { [field]: event.target.value })} />
         );
         return (
           <div className={styles.dayRow} key={name} role="group" aria-label={label}>
             <span className={styles.tierNo}>{label}</span>
-            <SelectInput label={ctx.t("dayState")} value={day.state} aria-invalid={problem === "dayUnset" || undefined} onChange={(event) => set(name, { state: event.target.value as ConfigEditorDay["state"] })}>
-              <option value="" />
+            <SelectInput label={ctx.t("dayState")} value={day.state} aria-invalid={problem === "dayUnset" || undefined} aria-describedby={problem === "dayUnset" ? problemId : undefined} onChange={(event) => set(name, { state: event.target.value as ConfigEditorDay["state"] })}>
+              <option value="">{ctx.t("dayChoose")}</option>
               <option value="open">{ctx.t("dayOpen")}</option>
               <option value="closed">{ctx.t("dayClosed")}</option>
             </SelectInput>
             {time("open", "dayFrom")}
             {time("close", "dayUntil")}
-            {problem ? <p className={`${styles.tierError} ${styles.dayError}`}>{ctx.t(problem)}</p> : null}
+            {problem ? <p id={problemId} className={`${styles.tierError} ${styles.dayError}`}>{ctx.t(problem)}</p> : null}
           </div>
         );
       })}

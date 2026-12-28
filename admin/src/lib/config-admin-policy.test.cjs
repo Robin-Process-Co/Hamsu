@@ -179,7 +179,7 @@ assert.deepStrictEqual(i18n.editorValue(HOURS, i18n.editorText(HOURS, reordered)
 assert.deepStrictEqual(i18n.editorValue(HOURS, hoursText({ saturday: { state: "open", open: "۷:۳۰", close: " ٢٠:١٥ " } })).saturday, { open: "07:30", close: "20:15" });
 assert.strictEqual(i18n.editorValue(HOURS, hoursText({ saturday: { state: "closed", open: "x", close: "" } })).saturday, null, "the times of a closed day do not matter");
 assert.strictEqual(i18n.editorValue(HOURS, hoursText({ monday: { state: "", open: "", close: "" } })), null, "one undecided day holds the whole week");
-for (const [open, close] of [["20:00", "08:00"], ["08:00", "08:00"], ["", "20:00"], ["08:00", "24:00"], ["8", "20:00"], ["08:60", "20:00"]]) {
+for (const [open, close] of [["1 2:00", "20:00"], ["08:00", "2 0:00"], ["20:00", "08:00"], ["08:00", "08:00"], ["", "20:00"], ["08:00", "24:00"], ["8", "20:00"], ["08:60", "20:00"]]) {
   assert.strictEqual(i18n.dayProblem({ state: "open", open, close }), "dayTimes", `${open}-${close}`);
   assert.strictEqual(i18n.editorValue(HOURS, hoursText({ monday: { state: "open", open, close } })), null);
 }

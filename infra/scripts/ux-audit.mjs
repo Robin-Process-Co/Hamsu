@@ -327,6 +327,11 @@ const weeklyHours = (stop) => async (page) => {
   await day("جمعه").getByText("وضعیت این روز را انتخاب کنید.").waitFor();
   check(sent.length === 0, "an incomplete week not to be sent");
   if (stop === "refused") return;
+  await day("شنبه").getByLabel("ساعت پایان").fill("۲۱:۰۰");
+  const invalid = (name, label) => day(name).getByLabel(label).getAttribute("aria-invalid");
+  check((await invalid("شنبه", "ساعت پایان")) === null && (await invalid("جمعه", "وضعیت روز")) === "true", "only the corrected day to lose its mark");
+  const described = await day("جمعه").getByLabel("وضعیت روز").getAttribute("aria-describedby");
+  check((await page.locator(`[id="${described}"]`).textContent()) === "وضعیت این روز را انتخاب کنید.", "the problem of a day to describe its field");
   await page.getByRole("button", { name: "استفاده از مقدار مستند" }).click();
   await day("شنبه").getByLabel("ساعت شروع").fill("۷:۳۰");
   if (stop === "filled") return;

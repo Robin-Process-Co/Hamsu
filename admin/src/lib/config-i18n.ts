@@ -159,10 +159,10 @@ const FA = {
   weekday_wednesday: "چهارشنبه", weekday_thursday: "پنجشنبه", weekday_friday: "جمعه",
   hoursTo: "تا", dayClosed: "بدون رقابت",
   hoursLegend: "ساعات کاری روزهای هفته",
-  hoursHint: "وضعیت هر هفت روز را تعیین کنید. هر رقابت باید در یک روز و درون همین ساعت‌ها شروع و تمام شود؛ پایان درست در ساعت پایان پذیرفته می‌شود.",
+  hoursHint: "وضعیت هر هفت روز را تعیین کنید. هر رقابت باید در یک روز و درون همین ساعت‌ها شروع و تمام شود؛ پایان درست در ساعت پایان پذیرفته می‌شود. ساعت‌ها ۲۴ساعته‌اند و دیرترین ساعت پایان ۲۳:۵۹ است.",
   hoursZone: "منطقهٔ زمانی این ساعت‌ها:",
   hoursZoneMissing: "منطقهٔ زمانی هنوز منتشر نشده است. باید پیش از این ساعت‌ها یا همراه آن‌ها منتشر شود.",
-  dayState: "وضعیت روز", dayOpen: "رقابت برگزار می‌شود", dayFrom: "ساعت شروع", dayUntil: "ساعت پایان",
+  dayChoose: "انتخاب کنید", dayState: "وضعیت روز", dayOpen: "رقابت برگزار می‌شود", dayFrom: "ساعت شروع", dayUntil: "ساعت پایان",
   dayUnset: "وضعیت این روز را انتخاب کنید.",
   dayTimes: "ساعت‌ها را مانند ۰۸:۰۰ وارد کنید؛ ساعت پایان باید دیرتر از ساعت شروع باشد.",
   err_WEEKLY_HOURS_INVALID: "برای هر روز هفته یا هیچ ساعتی تعیین نشود، یا ساعت شروع و ساعت پایانی دیرتر در همان روز.",
@@ -390,10 +390,10 @@ const EN: Record<keyof typeof FA, string> = {
   weekday_wednesday: "Wednesday", weekday_thursday: "Thursday", weekday_friday: "Friday",
   hoursTo: "to", dayClosed: "no competition",
   hoursLegend: "Operating hours of the weekdays",
-  hoursHint: "Decide each of the seven days. A competition must start and end on one day and inside these hours; an end exactly at the closing time is accepted.",
+  hoursHint: "Decide each of the seven days. A competition must start and end on one day and inside these hours; an end exactly at the closing time is accepted. Times use the 24-hour clock; the latest closing time is 23:59.",
   hoursZone: "Time zone of these hours:",
   hoursZoneMissing: "The time zone is not published yet. It must be published before these hours or together with them.",
-  dayState: "State of the day", dayOpen: "Competitions run", dayFrom: "Opening time", dayUntil: "Closing time",
+  dayChoose: "Choose", dayState: "State of the day", dayOpen: "Competitions run", dayFrom: "Opening time", dayUntil: "Closing time",
   dayUnset: "Choose the state of this day.",
   dayTimes: "Enter the times like 08:00; the closing time must be later than the opening time.",
   err_WEEKLY_HOURS_INVALID: "Each weekday needs either no hours, or an opening time and a later closing time on the same day.",
@@ -521,6 +521,7 @@ export function editorWeek(text: string): ConfigEditorWeek {
 
 /** A typed time of day as "HH:MM", in any of the accepted digits; null when it is not one. */
 function clock(typed: string): string | null {
+  if (/[\s,٬]/.test(typed.trim())) return null; // latinDigits drops these; "1 2:00" is not a time
   const [, hour, minute] = /^(\d{1,2}):(\d{2})$/.exec(latinDigits(typed)) ?? [];
   return hour && Number(hour) < 24 && Number(minute) < 60 ? `${hour.padStart(2, "0")}:${minute}` : null;
 }
