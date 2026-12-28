@@ -112,7 +112,9 @@ const PROVIDER_STATES = [
 
 export default function CommunicationsReview() {
   const router = useRouter();
-  const section = SECTIONS.find((s) => s.id === router.query.section)?.id as SectionId | undefined;
+  // The SMS provider page is real now; the preview of its states has its own address.
+  const wanted = router.query.section === "provider-states" ? "sms-providers" : router.query.section;
+  const section = SECTIONS.find((s) => s.id === wanted)?.id as SectionId | undefined;
   const [keys, setKeys] = useState<string[]>(KEYS);
   const [contacts, setContacts] = useState(CONTACTS);
   const [templates, setTemplates] = useState(TEMPLATES);

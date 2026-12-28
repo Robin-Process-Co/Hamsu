@@ -37,7 +37,12 @@ services:
   opportunity-service: *production-mode
   competition-service: *production-mode
   contract-service: *production-mode
-  notification-service: *production-mode
+  # Magfa may be called on stage only (D-139, D-271). Nothing leaves without credentials and an action in the
+  # Admin Panel. A literal: production reads this file too and switches it off again in its own.
+  notification-service:
+    environment:
+      NODE_ENV: production
+      MAGFA_SMS_ENABLED: "true"
   audit-service: *production-mode
   config-service: *production-mode
 

@@ -54,3 +54,9 @@ template {
   destination = "/run/secrets/config_command_client_secret"
   perms       = "0400"
 }
+
+template {
+  source      = "/vault/agent/notification-command-client-secret.ctmpl"
+  destination = "/run/secrets/notification_command_client_secret"
+  perms       = "0400"
+}
