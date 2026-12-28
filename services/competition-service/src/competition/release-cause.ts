@@ -26,13 +26,23 @@ const NO_FEE_CAUSES: readonly ReleaseCause[] = ["platform", "organizer", "outsid
 
 /** Who recorded it: taken from the verified operator token by the caller, never from the request body. */
 export type ReleaseCauseActor = { operatorId: string; sessionId?: string | null; clientId?: string | null; tokenId?: string | null };
-export type ReleaseCauseInput = { cause: unknown; reason: unknown; evidenceReference?: unknown };
+/**
+ * `expectedCauseId` is the cause the operator saw when deciding: its id, or null when none was
+ * recorded. It must be stated, and the command is refused when another cause is in force by then,
+ * so a decision is never taken on a screen that is out of date.
+ */
+export type ReleaseCauseInput = { cause: unknown; reason: unknown; evidenceReference?: unknown; expectedCauseId: unknown };
 export type ReleaseCauseRecord = {
   causeId: string; allocationId: string; cause: ReleaseCause; reason: string; evidenceReference: string | null;
   actorId: string; recordedAt: string; participantObligation: "closed_without_invoice" | "payable_pending_invoice" | "held_undetermined";
 };
 
-function clean(input: ReleaseCauseInput): { cause: ReleaseCause; reason: string; evidenceReference: string | null } {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function clean(input: ReleaseCauseInput): { cause: ReleaseCause; reason: string; evidenceReference: string | null; expectedCauseId: string | null } {
+  if (input.expectedCauseId !== null && (typeof input.expectedCauseId !== "string" || !UUID_RE.test(input.expectedCauseId))) {
+    throw badRequest("EXPECTED_CAUSE_REQUIRED", "State the cause last seen for this allocation: its id, or null when none was recorded");
+  }
   if (typeof input.cause !== "string" || !(RELEASE_CAUSES as readonly string[]).includes(input.cause)) {
     throw badRequest("RELEASE_CAUSE_INVALID", "The cause is not one of the recorded causes");
   }
@@ -43,7 +53,7 @@ function clean(input: ReleaseCauseInput): { cause: ReleaseCause; reason: string;
   if (evidence !== null && (evidence.length < 1 || evidence.length > 500)) throw badRequest("EVIDENCE_REFERENCE_INVALID", "The evidence reference is not usable");
   // A cause outside the undetermined one is a decision: it names what it rests on.
   if (input.cause !== "undetermined" && evidence === null) throw badRequest("EVIDENCE_REFERENCE_REQUIRED", "A decided cause needs a reference to its evidence");
-  return { cause: input.cause as ReleaseCause, reason, evidenceReference: evidence };
+  return { cause: input.cause as ReleaseCause, reason, evidenceReference: evidence, expectedCauseId: input.expectedCauseId === null ? null : input.expectedCauseId.toLowerCase() };
 }
 
 const dispositionOf = (cause: ReleaseCause): ReleaseCauseRecord["participantObligation"] =>
@@ -56,7 +66,7 @@ const dispositionOf = (cause: ReleaseCause): ReleaseCauseRecord["participantObli
  */
 export async function recordReleaseCause(actor: ReleaseCauseActor, allocationId: string, input: ReleaseCauseInput, clockFn: ClockFn = dbClock): Promise<ReleaseCauseRecord> {
   if (!actor.operatorId || actor.operatorId.length > 200) throw new Error("An actor is required to record a release cause");
-  const { cause, reason, evidenceReference } = clean(input);
+  const { cause, reason, evidenceReference, expectedCauseId } = clean(input);
   return withTransaction(async (db) => {
     const clock = await clockFn(db);
     // The allocation first, then the obligation: the same order as the database guards.
@@ -74,6 +84,12 @@ export async function recordReleaseCause(actor: ReleaseCauseActor, allocationId:
     }
     if (obligation.invoice_id !== null || obligation.closed) {
       throw conflict("RELEASE_CAUSE_FINAL", "The participant's obligation of this allocation is already invoiced or closed; nothing was changed");
+    }
+    const inForce = (await query<{ cause_id: string }>(
+      "SELECT cause_id FROM allocation_release_cause WHERE allocation_id = $1 ORDER BY cause_seq DESC LIMIT 1", [allocationId], db,
+    ))[0]?.cause_id ?? null;
+    if (inForce !== expectedCauseId) {
+      throw conflict("RELEASE_CAUSE_CHANGED", "Another cause is in force for this allocation than the one this decision was based on; nothing was changed", { causeInForce: inForce });
     }
     const causeId = randomUUID();
     await query(
@@ -93,63 +109,90 @@ export async function recordReleaseCause(actor: ReleaseCauseActor, allocationId:
   });
 }
 
+export type ReleaseCauseEntry = {
+  causeId: string; cause: ReleaseCause; reason: string; evidenceReference: string | null; recordedAt: string; recordedBy: string;
+};
 export type ReleasedObligation = {
-  obligationId: string; allocationId: string; opportunityId: string; liableSide: "organizer" | "winning_participant"; liablePartyId: string;
-  feeAmountIrr: string; recordedAt: string; releasedAt: string | null; releaseReason: string | null;
-  cause: ReleaseCause; causeRecordedAt: string | null; causeRecordedBy: string | null;
+  obligationId: string; liableSide: "organizer" | "winning_participant"; liablePartyId: string; feeAmountIrr: string; recordedAt: string;
   /** What the reconciliation may do with it. `held_*` and `closed_without_invoice` issue nothing. */
   disposition: "invoiced" | "closed_without_invoice" | "payable_pending_invoice" | "held_undetermined" | "held_organizer_rule_open";
 };
+export type ReleasedAllocation = {
+  allocationId: string; opportunityId: string; releasedAt: string | null; releaseReason: string | null;
+  /** The cause in force; `undetermined` also when nothing was recorded (`causeInForce` is then null). */
+  cause: ReleaseCause;
+  causeInForce: ReleaseCauseEntry | null;
+  /** Every record, oldest first; the last one is the cause in force. */
+  history: ReleaseCauseEntry[];
+  /** Both sides of the allocation, always together. */
+  obligations: ReleasedObligation[];
+};
 
-export type ReleasedObligationQuery = {
-  /** Also the invoiced and the closed ones. Without it only those still waiting are listed. */
+export type ReleasedAllocationQuery = {
+  /** Also the allocations with nothing left waiting. Without it only those with an obligation that still waits are listed. */
   includeSettled?: boolean;
-  /** The `obligationId` of the last item of the page before. */
+  /** The `allocationId` of the last item of the page before. */
   after?: string | null;
   limit?: number;
 };
 
+const WAITING_SQL = "(o.invoice_id IS NULL AND NOT EXISTS (SELECT 1 FROM invoice_obligation_closure c WHERE c.obligation_id = o.obligation_id))";
+
 /**
- * The obligations of released allocations with the cause in force, oldest release first, in pages.
- * By default only those still waiting for a cause, a rule or an invoice, so that settled ones never
- * push an undecided one out of sight. For the Super Admin.
+ * Released allocations that have invoice obligations, with the cause in force, the whole record of
+ * causes and both obligations, oldest release first, in pages of allocations. By default only those
+ * with an obligation still waiting for a cause, a rule or an invoice, so that settled ones never
+ * push an undecided one out of sight. `nextAfter` is null when no further page exists. For the Super Admin.
  */
-export async function listReleasedObligations(opts: ReleasedObligationQuery = {}): Promise<{ items: ReleasedObligation[]; nextAfter: string | null }> {
-  const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 100), 1), 500);
-  const rows = await query<{
-    obligation_id: string; allocation_id: string; opportunity_id: string; liable_side: "organizer" | "winning_participant"; liable_party_id: string;
-    fee: string; recorded_at: Date; released_at: Date | null; release_reason: string | null; invoice_id: string | null; closed: boolean;
-    cause: ReleaseCause | null; cause_at: Date | null; cause_by: string | null;
-  }>(
-    `SELECT o.obligation_id, o.allocation_id, o.opportunity_id, o.liable_side, o.liable_party_id, o.fee_amount_irr::text AS fee, o.recorded_at,
-            a.released_at, a.release_reason, o.invoice_id,
-            EXISTS (SELECT 1 FROM invoice_obligation_closure c WHERE c.obligation_id = o.obligation_id) AS closed,
-            k.cause, k.recorded_at AS cause_at, k.actor_id AS cause_by
-       FROM invoice_obligation o
-       JOIN allocation a ON a.allocation_id = o.allocation_id AND a.status = 'released'
-       LEFT JOIN LATERAL (
-         SELECT cause, recorded_at, actor_id FROM allocation_release_cause r
-          WHERE r.allocation_id = o.allocation_id ORDER BY r.cause_seq DESC LIMIT 1) k ON TRUE
-      WHERE ($2::boolean OR (o.invoice_id IS NULL AND NOT EXISTS (SELECT 1 FROM invoice_obligation_closure c WHERE c.obligation_id = o.obligation_id)))
-        AND ($3::uuid IS NULL OR (a.released_at, o.obligation_id) > (
-              SELECT pa.released_at, po.obligation_id FROM invoice_obligation po JOIN allocation pa ON pa.allocation_id = po.allocation_id
-               WHERE po.obligation_id = $3::uuid))
-      ORDER BY a.released_at, o.obligation_id
+export async function listReleasedAllocations(opts: ReleasedAllocationQuery = {}): Promise<{ items: ReleasedAllocation[]; nextAfter: string | null }> {
+  const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 50), 1), 200);
+  const allocations = await query<{ allocation_id: string; opportunity_id: string; released_at: Date | null; release_reason: string | null }>(
+    `SELECT a.allocation_id, a.opportunity_id, a.released_at, a.release_reason
+       FROM allocation a
+      WHERE a.status = 'released'
+        AND EXISTS (SELECT 1 FROM invoice_obligation o WHERE o.allocation_id = a.allocation_id AND ($2::boolean OR ${WAITING_SQL}))
+        AND ($3::uuid IS NULL OR (a.released_at, a.allocation_id) > (SELECT p.released_at, p.allocation_id FROM allocation p WHERE p.allocation_id = $3::uuid))
+      ORDER BY a.released_at, a.allocation_id
       LIMIT $1`,
     [limit + 1, opts.includeSettled === true, opts.after ?? null],
   );
-  const page = rows.slice(0, limit);
-  const items = page.map((r) => {
-    const cause: ReleaseCause = r.cause ?? "undetermined";
-    const disposition: ReleasedObligation["disposition"] = r.invoice_id !== null ? "invoiced"
-      : r.closed ? "closed_without_invoice"
-      : r.liable_side === "organizer" ? "held_organizer_rule_open"
-      : cause === "participant" ? "payable_pending_invoice" : "held_undetermined";
+  const page = allocations.slice(0, limit);
+  const ids = page.map((a) => a.allocation_id);
+  const obligations = ids.length === 0 ? [] : await query<{
+    obligation_id: string; allocation_id: string; liable_side: "organizer" | "winning_participant"; liable_party_id: string;
+    fee: string; recorded_at: Date; invoice_id: string | null; closed: boolean;
+  }>(
+    `SELECT o.obligation_id, o.allocation_id, o.liable_side, o.liable_party_id, o.fee_amount_irr::text AS fee, o.recorded_at, o.invoice_id,
+            EXISTS (SELECT 1 FROM invoice_obligation_closure c WHERE c.obligation_id = o.obligation_id) AS closed
+       FROM invoice_obligation o WHERE o.allocation_id = ANY($1::uuid[]) ORDER BY o.liable_side`,
+    [ids],
+  );
+  const causes = ids.length === 0 ? [] : await query<{
+    allocation_id: string; cause_id: string; cause: ReleaseCause; reason: string; evidence_reference: string | null; recorded_at: Date; actor_id: string;
+  }>(
+    `SELECT allocation_id, cause_id, cause, reason, evidence_reference, recorded_at, actor_id
+       FROM allocation_release_cause WHERE allocation_id = ANY($1::uuid[]) ORDER BY cause_seq`,
+    [ids],
+  );
+  const items = page.map((a): ReleasedAllocation => {
+    const history = causes.filter((c) => c.allocation_id === a.allocation_id).map((c): ReleaseCauseEntry => ({
+      causeId: c.cause_id, cause: c.cause, reason: c.reason, evidenceReference: c.evidence_reference,
+      recordedAt: c.recorded_at.toISOString(), recordedBy: c.actor_id,
+    }));
+    const causeInForce = history.length > 0 ? history[history.length - 1] : null;
+    const cause: ReleaseCause = causeInForce?.cause ?? "undetermined";
     return {
-      obligationId: r.obligation_id, allocationId: r.allocation_id, opportunityId: r.opportunity_id, liableSide: r.liable_side, liablePartyId: r.liable_party_id,
-      feeAmountIrr: r.fee, recordedAt: r.recorded_at.toISOString(), releasedAt: r.released_at ? r.released_at.toISOString() : null, releaseReason: r.release_reason,
-      cause, causeRecordedAt: r.cause_at ? r.cause_at.toISOString() : null, causeRecordedBy: r.cause_by, disposition,
+      allocationId: a.allocation_id, opportunityId: a.opportunity_id,
+      releasedAt: a.released_at ? a.released_at.toISOString() : null, releaseReason: a.release_reason,
+      cause, causeInForce, history,
+      obligations: obligations.filter((o) => o.allocation_id === a.allocation_id).map((o): ReleasedObligation => ({
+        obligationId: o.obligation_id, liableSide: o.liable_side, liablePartyId: o.liable_party_id, feeAmountIrr: o.fee, recordedAt: o.recorded_at.toISOString(),
+        disposition: o.invoice_id !== null ? "invoiced"
+          : o.closed ? "closed_without_invoice"
+          : o.liable_side === "organizer" ? "held_organizer_rule_open"
+          : cause === "participant" ? "payable_pending_invoice" : "held_undetermined",
+      })),
     };
   });
-  return { items, nextAfter: rows.length > limit ? page[page.length - 1].obligation_id : null };
+  return { items, nextAfter: allocations.length > limit ? page[page.length - 1].allocation_id : null };
 }

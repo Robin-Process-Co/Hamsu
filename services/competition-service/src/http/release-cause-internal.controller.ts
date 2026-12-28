@@ -1,28 +1,33 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from "@nestjs/swagger";
-import { IsIn, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
-import { listReleasedObligations, recordReleaseCause, RELEASE_CAUSES } from "../competition/release-cause";
+import { Allow } from "class-validator";
+import { listReleasedAllocations, recordReleaseCause, RELEASE_CAUSES } from "../competition/release-cause";
 import { authorizeFinanceSuperAdmin } from "../infra/admin-command";
 import { requireUuid } from "../infra/errors";
 
 type HeaderBag = Record<string, string | string[] | undefined>;
 
+/**
+ * The fields are let through as they come and checked by the service, so that every refusal
+ * carries its own code (`RELEASE_CAUSE_INVALID`, `REASON_REQUIRED`, ...). An unknown field is
+ * still refused by the validation pipe.
+ */
 export class RecordReleaseCauseDto {
   @ApiProperty({ enum: RELEASE_CAUSES })
-  @IsIn(RELEASE_CAUSES as unknown as string[])
-  cause!: string;
+  @Allow()
+  cause!: unknown;
 
-  @ApiProperty({ description: "Why this cause was determined." })
-  @IsString()
-  @MinLength(3)
-  @MaxLength(2000)
-  reason!: string;
+  @ApiProperty({ description: "Why this cause was determined (3 to 2000 characters)." })
+  @Allow()
+  reason!: unknown;
 
-  @ApiPropertyOptional({ description: "Reference to the supporting evidence. Required for every cause except undetermined." })
-  @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  evidenceReference?: string;
+  @ApiPropertyOptional({ description: "Reference to the supporting evidence (up to 500 characters). Required for every cause except undetermined." })
+  @Allow()
+  evidenceReference?: unknown;
+
+  @ApiProperty({ nullable: true, format: "uuid", description: "The causeId in force when the operator decided, or null when none was recorded. 409 RELEASE_CAUSE_CHANGED when another is in force." })
+  @Allow()
+  expectedCauseId!: unknown;
 }
 
 /**
@@ -36,13 +41,13 @@ export class RecordReleaseCauseDto {
 @ApiBearerAuth("bearer")
 @Controller("internal/finance/released-allocations")
 export class InternalReleaseCauseController {
-  @Get("obligations")
-  @ApiOperation({ operationId: "listReleasedObligations", summary: "Invoice obligations of released allocations with their cause (Super Admin only)", description: "Oldest release first, in pages (`after` = the last `obligationId`, answer `nextAfter`). Only those still waiting unless `includeSettled=true`. Audience: internal (hamsu-competition-finance-command). 503 FINANCIAL_COMMAND_DISABLED while the command client is not configured." })
+  @Get()
+  @ApiOperation({ operationId: "listReleasedAllocations", summary: "Released allocations with their invoice obligations, cause in force and record of causes (Super Admin only)", description: "Oldest release first, in pages of allocations (`after` = the last `allocationId`; `nextAfter` is null when no further page exists). Only allocations with an obligation still waiting unless `includeSettled=true`. Audience: internal (hamsu-competition-finance-command). 503 FINANCIAL_COMMAND_DISABLED while the command client is not configured." })
   async list(@Headers() headers: HeaderBag, @Query("includeSettled") includeSettled?: string, @Query("after") after?: string) {
     const from = after === undefined || after === "" ? null : requireUuid(after, "after");
     await authorizeFinanceSuperAdmin(headers, "release_cause.list", "read");
-    // Waiting ones only unless asked: a settled obligation must never push an undecided one off the page.
-    return listReleasedObligations({ includeSettled: includeSettled === "true", after: from });
+    // Waiting ones only unless asked: a settled allocation must never push an undecided one off the page.
+    return listReleasedAllocations({ includeSettled: includeSettled === "true", after: from });
   }
 
   @Post(":allocationId/cause")
