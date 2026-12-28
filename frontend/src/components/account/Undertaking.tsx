@@ -23,6 +23,8 @@ type Request = { id: string; resendAt: number };
 
 /** After these the text or the signer is another one: the pending request can no longer be used. */
 const REQUEST_VOID = new Set(["UNDERTAKING_VERSION_CHANGED", "UNDERTAKING_SIGNER_CHANGED"]);
+/** The way on is the verification page. */
+const TO_VERIFICATION = new Set(["IDENTITY_NOT_VERIFIED", "MOBILE_NOT_VERIFIED", "TRADING_PARTY_NOT_ESTABLISHED"]);
 const NOT_A_REFUSAL = new Set(["OUTCOME_UNKNOWN", "SMS_NOT_AVAILABLE"]);
 
 /**
@@ -86,6 +88,7 @@ export function Undertaking({ locale }: { locale: "fa" | "en" }) {
   async function run(kind: "start" | "complete", action: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
+    const shown = status?.undertaking?.versionId;
     setBusy(kind);
     setMessage(null);
     setCodeError(undefined);
@@ -104,17 +107,21 @@ export function Undertaking({ locale }: { locale: "fa" | "en" }) {
         return;
       }
       if (REQUEST_VOID.has(reason)) drop();
-      setToVerification(reason === "IDENTITY_NOT_VERIFIED" || reason === "MOBILE_NOT_VERIFIED");
+      setToVerification(TO_VERIFICATION.has(reason));
       // After a lost answer or a new version, what the server now holds decides what is shown.
       const current = REQUEST_VOID.has(reason) || reason === "OUTCOME_UNKNOWN" ? await load() : null;
       if (current?.acceptedAt) {
         accepted(current.acceptedAt);
         return;
       }
+      // Another version took effect meanwhile. The pending request belongs to the text that was read,
+      // so its answer must never be shown as an acceptance of the new one.
+      const replaced = current !== null && current.undertaking?.versionId !== shown;
+      if (replaced) drop();
       setMessage({
         tone: NOT_A_REFUSAL.has(reason) ? "warning" : "error",
         text: t([
-          `account:undertaking.error.${reason === "OUTCOME_UNKNOWN" ? `${kind}Unknown` : reason}`,
+          `account:undertaking.error.${replaced ? "UNDERTAKING_VERSION_CHANGED" : reason === "OUTCOME_UNKNOWN" ? `${kind}Unknown` : reason}`,
           `verification:error.${reason}`,
           "verification:error.default",
         ]),

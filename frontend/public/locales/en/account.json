@@ -52,7 +52,11 @@
       "UNDERTAKING_SIGNER_CHANGED": "Your account, authority or mobile number changed. Nothing was accepted; start again.",
       "IDENTITY_NOT_VERIFIED": "Your identity must be verified before you can accept the undertaking.",
       "MOBILE_NOT_VERIFIED": "Your mobile number must be verified before you can accept the undertaking.",
-      "REPRESENTATIVE_NOT_AUTHORIZED": "Only the authorized representative of the company can accept this undertaking."
+      "REPRESENTATIVE_NOT_AUTHORIZED": "Only the authorized representative of the company can accept this undertaking.",
+      "REPRESENTED_PARTY_AMBIGUOUS": "This account represents more than one company, so it is not clear for which one the undertaking would be accepted. Nothing was accepted.",
+      "TRADING_PARTY_NOT_ESTABLISHED": "The trading party of this account is not established yet. See your verification status.",
+      "TRADING_PARTY_SUPERSEDED": "The trading party of this account was replaced by another one. This account cannot accept the undertaking.",
+      "ACCOUNT_NOT_ACTIVE": "This account is not active and cannot accept the undertaking."
     }
   }
 }

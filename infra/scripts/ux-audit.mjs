@@ -933,12 +933,13 @@ const identityNotKept = async (page) => {
 /** The standing undertaking (D-282): its text, the code step, a refused code and the acceptance. Every answer is SIMULATED. */
 const undertaking = (lang, stop) => async (page) => {
   const words = lang === "fa"
-    ? { accept: "تعهدنامه را می‌پذیرم و کد می‌خواهم", confirm: "تأیید کد و پذیرش", refused: "کد درست نیست یا مهلت آن تمام شده است.", done: "تعهدنامه پذیرفته شده است", unsure: "معلوم نیست پیامک کد فرستاده شده باشد.", none: "هنوز تعهدنامه‌ای منتشر نشده است" }
-    : { accept: "I accept the undertaking, send me a code", confirm: "Confirm the code and accept", refused: "The code is wrong or has expired.", done: "The undertaking is accepted", unsure: "We could not confirm that the SMS was sent.", none: "No undertaking is published yet" };
+    ? { accept: "تعهدنامه را می‌پذیرم و کد می‌خواهم", confirm: "تأیید کد و پذیرش", refused: "کد درست نیست یا مهلت آن تمام شده است.", done: "تعهدنامه پذیرفته شده است", unsure: "معلوم نیست پیامک کد فرستاده شده باشد.", changed: "متن تعهدنامه تغییر کرده است.", none: "هنوز تعهدنامه‌ای منتشر نشده است" }
+    : { accept: "I accept the undertaking, send me a code", confirm: "Confirm the code and accept", refused: "The code is wrong or has expired.", done: "The undertaking is accepted", unsure: "We could not confirm that the SMS was sent.", changed: "The text of the undertaking has changed.", none: "No undertaking is published yet" };
   const text = { fa: "متن ساختگی برای آزمون نمایش.\n\n۱. بند نخست ساختگی.\n۲. بند دوم ساختگی.", en: "Synthetic text for a display test.\n\n1. First synthetic clause.\n2. Second synthetic clause." };
   const version = { versionId: "00000000-0000-4000-8000-0000000009a1", versionNumber: 1, effectiveAt: at(-48), text };
+  let served = stop === "none" ? null : version;
   await mainForm(page, lang, "/account/undertaking", (pathname) =>
-    pathname === "/api/v1/auth/undertakings/platform-fee" ? { undertaking: stop === "none" ? null : version, acceptedAt: null } : null);
+    pathname === "/api/v1/auth/undertakings/platform-fee" ? { undertaking: served, acceptedAt: null } : null);
   if (stop === "none") return page.getByText(words.none).waitFor();
   const sent = [];
   await page.route("**/undertakings/platform-fee/acceptance/*", (r) => {
@@ -946,6 +947,11 @@ const undertaking = (lang, stop) => async (page) => {
     sent.push(body);
     if (r.request().url().endsWith("/start")) {
       return r.fulfill({ status: 200, json: { alreadyAccepted: false, sendOutcome: stop === "unconfirmed" ? "unknown" : "accepted", requestId: "00000000-0000-4000-8000-0000000009a2", expiresAt: at(0.1), resendAvailableAt: at(0.02) } });
+    }
+    // The first version is accepted, but the answer is lost and a second version takes effect.
+    if (stop === "replaced") {
+      served = { ...version, versionId: "00000000-0000-4000-8000-0000000009a3", versionNumber: 2 };
+      return r.abort();
     }
     return body.code === "111111"
       ? r.fulfill({ status: 200, json: { acceptedAt: at(0) } })
@@ -962,6 +968,13 @@ const undertaking = (lang, stop) => async (page) => {
   if (stop === "unconfirmed") {
     await page.getByText(words.unsure, { exact: false }).waitFor();
     return check(await code.isEnabled(), "a code that arrives after all to be accepted");
+  }
+  if (stop === "replaced") {
+    await code.fill("111111");
+    await page.getByRole("button", { name: words.confirm }).click();
+    await page.getByText(words.changed, { exact: false }).waitFor();
+    check((await code.count()) === 0 && (await accept.isEnabled()), "the request of the first version to be dropped and the new text to need its own decision");
+    return check((await page.getByText(words.done).count()) === 0 && sent.length === 2, "the first acceptance not shown for the second version");
   }
   await code.fill("222222");
   await page.getByRole("button", { name: words.confirm }).click();
@@ -1138,7 +1151,7 @@ const SURFACES = {
     ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
     ...both("register-company-abroad", companyNote),
     ...both("draft-held", draftHeld),
-    ...["text", "unconfirmed", "refused", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
+    ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
     ["undertaking-none-fa", undertaking("fa", "none"), DEEP_WIDTHS],
     ...both("offer-held", (lang) => offerHeld(lang, false)),
     ...[
