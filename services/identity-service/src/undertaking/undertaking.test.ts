@@ -196,7 +196,7 @@ async function run() {
     const started = await service.start(unsure, { versionId: first, language: "fa" });
     assert.ok(!started.alreadyAccepted);
     assert.equal(started.sendOutcome, "unknown");
-    const message = sent[sent.length - 1];
+    const message: Parameters<UndertakingCodeSender>[0] = sent[sent.length - 1];
     const { rows } = await query<{ challenge: string }>(
       `SELECT challenge_id AS challenge FROM undertaking_acceptance_request WHERE undertaking_acceptance_request_id = $1`, [started.requestId]);
     assert.equal(message.messageKey, rows[0].challenge, "the challenge is the message key");
