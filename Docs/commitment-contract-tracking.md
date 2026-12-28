@@ -105,7 +105,7 @@ Still requiring operational/technical detail (not invented beyond D-045 / D-073)
 
 Applicable timeframes must be announced before the competition. Mid-flight changes to an already-running participant deadline are not authorized by this decision unless a later rule defines them.
 
-The ordinary fee payment clock begins after commitment signing under `fees-invoices-payment.md` (Decision D-033). Invoice issuance, commitment completion, and the start of the payment period remain distinct events. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
+Before D-282 the ordinary fee payment clock began after commitment signing (Decision D-033). Decision D-282 no longer treats that signing as an acceptance of the fee; the event that starts the fee payment deadline is pending owner decision (OD-083) (`fees-invoices-payment.md`). Invoice issuance, commitment completion, and the start of the payment period remain distinct events. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
 ## 5. Identity-disclosure gate
 
@@ -113,7 +113,7 @@ The ordinary fee payment clock begins after commitment signing under `fees-invoi
 
 1. The winner has a valid platform commitment signature.
 2. The organizer has a valid platform commitment signature.
-3. Each party's platform fee obligation for that allocation has been **formally accepted and posted as outstanding platform-fee debt** on that actor's account under `fees-invoices-payment.md`.
+3. Each party's platform fee for that allocation has been **posted as outstanding platform-fee debt** on that actor's account under `fees-invoices-payment.md`. Under Decision D-282 the posting is automatic; no acceptance or signature of the fee by the party is part of this predicate.
 
 **Not required for disclosure:**
 
@@ -127,10 +127,12 @@ Before authorized disclosure, applicable interfaces and notifications use `anony
 
 ## 6. Payment and signature sequencing
 
-**Decision D-017 — sign-then-disclose with debt posting:**
+**Decision D-017 — sign-then-disclose with debt posting (amended by D-282):**
+
+Decision D-282: the commitment of this document is the **transaction commitment**: one per allocation, signed by the organizer and that winner with certificate-based digital signatures on the same document version, through an external signature platform (D-045, D-073 and D-111 stand for it). A one-time code, checkbox, image, upload or manual status never substitutes for a signature, there is no fallback and no administrative override, and the platform builds no signature engine, PKI or certificate authority and holds no private keys. The transaction is established only when both signatures are verified, not by a browser redirect or an unverified callback. Each allocation is independent: one allocation's establishment waits for no other, and debt from one allocation does not stop the completion of existing commitments of the others. The external goods contract, payment of the price and delivery are not prerequisites. What goes is the "formal fee acceptance" of D-017: the fee is accepted once, in the standing platform undertaking, and posted automatically at establishment. Without both signatures no ordinary fee arises; fault liability under D-281 stands; a failure of the provider is not a refusal by a party. Pending owner decisions: the start of the fee payment clock (OD-083); the outcomes of a missed signature deadline and its pause during a provider outage (OD-084); which identity the commitment shows before establishment (OD-085).
 
 1. Parties complete valid commitment signatures under the commitment workflow.
-2. Upon that formal fee-obligation acceptance associated with signing, each party's platform fee for the allocation is posted as outstanding debt on the actor's account (`fees-invoices-payment.md`).
+2. Each party's platform fee for the allocation is posted as outstanding debt on the actor's account automatically when the transaction is established, that is, when the certificate-based digital signatures of both the organizer and the winner on the transaction commitment of that allocation are verified (Decision D-282) (`fees-invoices-payment.md`). Before D-282 the posting followed a formal fee-obligation acceptance associated with signing.
 3. When both signatures are valid and both fee debts are posted, identity disclosure may proceed under Section 5.
 4. Final fee collection may occur after disclosure. Until each actor's outstanding fee debt is fully settled, that actor is barred from participating in any new opportunity and from acting as an organizer (`fees-invoices-payment.md` Section 10 and `kyc-eligibility.md`).
 

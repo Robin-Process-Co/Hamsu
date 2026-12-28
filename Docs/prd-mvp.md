@@ -267,7 +267,7 @@ A missed pre-finalization response/signature deadline and debt arising after sig
 
 The product provides independent obligations and invoices for winner and organizer. Successful allocation can trigger invoice creation, while invoice issue, fee due date, payment confirmation, and commitment signature remain distinct events.
 
-The ordinary fee deadline starts after commitment signature under the financial specification. Its numeric duration remains configurable and must not be inferred from appendix examples.
+Under Decision D-282 each party accepts the platform fee once, in the standing platform undertaking confirmed with a one-time code after identity verification; no separate fee acceptance exists per opportunity, allocation or transaction. Each allocation has one transaction commitment, signed by the organizer and that winner with certificate-based digital signatures through an external signature platform; the transaction is established when both signatures are verified, and each party's fee is then posted as debt automatically. The start of the ordinary fee deadline is pending owner decision (OD-083); before D-282 it started after commitment signature. Its numeric duration remains configurable and must not be inferred from appendix examples.
 
 MVP payment uses transfer to the official account, receipt and transaction-reference submission, and actual reconciliation by the authorized financial function. Receipt upload alone is not proof of payment. Parties cannot confirm their own payments.
 
@@ -293,9 +293,9 @@ The primary commercial contract is established outside the platform. Tracking or
 
 ### 9.4 Disclosure and nonpayment
 
-Under Decision D-017, identity remains hidden until both parties' valid commitment signatures exist and each party's platform fee is posted as outstanding debt. Final fee collection is not required for disclosure; unpaid debt bars new participation and organizer activity until settled. (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
+Under Decision D-017, identity remains hidden until both parties' valid signatures of the transaction commitment exist and each party's platform fee is posted as outstanding debt; under Decision D-282 that posting is automatic. Final fee collection is not required for disclosure; any unsettled fee debt, overdue or not, bars new participation and organizer activity until verified full settlement. (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
 
-The workflow must distinguish invoice creation, signature, debt posting, payment confirmation, and disclosure; none is a substitute for the others.
+The workflow must distinguish invoice creation, signature of the transaction commitment, automatic debt posting, payment confirmation, and disclosure; none is a substitute for the others.
 
 Post-signing nonpayment does not automatically cancel the external goods contract or select a reserve. Debt, restrictions, and any responsible-actor assessment follow their documented processes.
 

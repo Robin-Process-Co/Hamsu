@@ -297,7 +297,7 @@ An event received by one service is not permission to reset another workflow or 
 
 Public and ranking responses expose `anonymous_alias` rather than identity or contact data while disclosure conditions remain unsatisfied.
 
-Under Decision D-017, disclosure requires both parties' valid commitment signatures and posting of each party's platform fee as outstanding debt; final fee collection is not required.
+Under Decision D-017, disclosure requires both parties' valid signatures of the transaction commitment and posting of each party's platform fee as outstanding debt; final fee collection is not required. Under Decision D-282 the invoice owner posts the debt automatically and idempotently when the transaction is established, that is, when both the organizer's and the winner's digital signatures of the transaction commitment are verified; no service asks a party for a separate acceptance of the fee. The transaction commitment is signed with certificate-based digital signatures through an external signature platform behind a provider-independent boundary (`DigitalSignatureProvider`); the platform builds no signature engine, PKI or certificate authority and holds no private keys, and only a simulator exists for development.
 
 **Decision D-064 — `contract-service` owns the disclosure decision:**
 

@@ -546,9 +546,9 @@ A repeated signature callback must not complete another party's record or create
 
 Completion requires the approvals and valid signatures specified by the commitment owner.
 
-Under Decision D-033, the normal fee-payment deadline starts at that party’s valid commitment signature, with a documented default of **3 calendar days (72 hours)**, configurable globally or per category in the Admin Panel. The response and signature deadlines remain separate configurable parameters. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
+Before D-282 the normal fee-payment deadline started at that party’s valid commitment signature (Decision D-033). Decision D-282 no longer treats that signing as an acceptance of the fee; the event that starts the fee payment deadline is pending owner decision (OD-083). It has a documented default of **3 calendar days (72 hours)**, configurable globally or per category in the Admin Panel. The response and signature deadlines remain separate configurable parameters. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
-The source does not fully specify which signature event starts each party's fee clock in every case, including whether it is that party's signature or completion of both signatures. That detail belongs to `fees-invoices-payment.md` and must not be guessed here.
+The start of each party's fee clock belongs to `fees-invoices-payment.md` and is pending owner decision (OD-083); it must not be guessed here. After D-282 the signatures of the transaction commitment establish the transaction and are not an acceptance of the fee.
 
 ### 7.4 Failure to Complete
 
@@ -588,7 +588,7 @@ A provisional selection must not be treated as authority to issue a charge merel
 
 ### 8.3 Due Date Versus Creation Time
 
-The primary source explicitly places the normal fee due date and payment period after commitment signature.
+The primary source places the normal fee due date and payment period after commitment signature. Under Decision D-282 the fee is posted automatically when the transaction is established, that is, when both the organizer's and the winner's digital signatures of the transaction commitment are verified; the clock start is pending owner decision (OD-083).
 
 This does not establish that the invoice record must be created at that same moment.
 
@@ -683,13 +683,13 @@ Disclosure is permitted only when:
 
 - The winner has a valid platform commitment signature.
 - The organizer has a valid platform commitment signature.
-- Each party's platform fee obligation for the allocation has been formally accepted and posted as outstanding platform-fee debt on that actor's account.
+- Each party's platform fee for the allocation has been posted as outstanding platform-fee debt on that actor's account. The posting is automatic and needs no acceptance by the party (Decision D-282).
 
 Final fee collection is **not** required for disclosure. Receipt upload alone is insufficient.
 
 ### 10.2 Sequencing (Decision D-017)
 
-Sign, post fee debt, then disclose. Final collection may follow disclosure. Outstanding debt bars new participation and organizer activity under `fees-invoices-payment.md` Section 10 and `kyc-eligibility.md`.
+Sign the transaction commitment (both verified digital signatures establish the transaction), the fee debt is then posted automatically (D-282), then disclose. Final collection may follow disclosure. Outstanding debt bars new participation and organizer activity under `fees-invoices-payment.md` Section 10 and `kyc-eligibility.md`.
 
 Do not require fee collection before signature. Do not treat provisional selection or a single party's signature as disclosure authority.
 
@@ -868,7 +868,7 @@ This review does not certify the embedded equations or numerical examples in `Ap
 The following source limitations remain attached to their relevant transitions rather than being resolved through implementation assumptions:
 
 - The precise meaning of confirmations required before identity disclosure and their relationship to the baseline fee-payment prerequisite.
-- Invoice creation relative to commitment signatures, distinct from the payment deadline that begins after signature.
+- Invoice creation relative to commitment signatures, distinct from the payment deadline, whose start is pending owner decision after D-282 (OD-083).
 - Unspecified allocation, commitment, invoice, and external-contract status identifiers and transition details.
 - Refund authorization, partial-payment completion rules, and the operational process for confirming debt clearance and releasing restrictions.
 - The treatment of a minimum-total failure arising after allocations have already been finalized.

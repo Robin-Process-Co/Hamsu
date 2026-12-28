@@ -310,7 +310,7 @@ Offer durability: `offer` head + `offer_version` rows (D-105).
 
 1. Parties receive commitment / signature invitations (deadlines default 24h / 24h, Admin-configurable—D-038).
 2. Signature provider callbacks authenticated with shared webhook secret; Redis idempotency (D-073). Evidence id stored (D-045).
-3. Disclosure predicate (D-017): both valid signatures **and** fee debt posted (collection not required).
+3. Disclosure predicate (D-017): both valid signatures of the transaction commitment **and** fee debt posted (collection not required). The debt is posted automatically (D-282); the user signs or accepts nothing for the fee at this step.
 4. `contract-service` evaluates predicate (read checks to dependencies as needed), persists immutable `disclosure_grant` (`disclosure_grant_id` + unique `allocation_id`, D-112) in `PG-contract`, emits disclosure event (D-064).
 5. Only after grant may identity disclosure proceed to authorized consumers; notifications must respect masking rules.
 

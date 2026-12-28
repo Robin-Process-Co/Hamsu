@@ -391,7 +391,7 @@ Rules that hold across the matrix:
 ### C.3 Debt and eligibility
 
 - The fee is outstanding until its invoice is fully settled (D-017, D-032). After a withdrawal that leaves no confirmation the invoice is unpaid again and the event `fee.invoice_settlement_changed` says so (`fee_outstanding: true`); after a valid reconfirmation it says `false`.
-- **Gap, not created by this work:** no code posts debt (`invoice.debt_posted_at` is never written; D-017 ties it to commitment signing, which belongs to the unfinished contract flow), and the eligibility decision is taken by identity (`kyc-eligibility.md`), which does not read invoices today. So the status is restored truthfully here, and the participation and organizer bars follow only when that existing, separately owned enforcement is built. No new restriction or penalty is added.
+- **Gap, not created by this work:** no code posts debt (`invoice.debt_posted_at` is never written; D-017 tied it to a fee acceptance at commitment signing; since D-282 it is posted automatically when both digital signatures of the transaction commitment are verified, which belongs to the unfinished contract flow), and the eligibility decision is taken by identity (`kyc-eligibility.md`), which does not read invoices today. So the status is restored truthfully here, and the participation and organizer bars follow only when that existing, separately owned enforcement is built. No new restriction or penalty is added.
 - Settlement is not an authorization to take part: every other restriction stays as it is.
 
 ### C.4 What is not built

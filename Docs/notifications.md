@@ -74,7 +74,7 @@ The system automatically triggers notifications for the following key milestones
 - **Automatic-Bidding Stop:** Immediate notification to the participant when the system stops the participant's automatic-bidding instruction because a scheduled check found no valid price able to overtake the first-ranked offer's price. See `competition-rules.md`, Section 6.6.
 - **Competition Closing Milestones:** Automated alerts triggered as an opportunity approaches its closing deadline, based on parameters configured in the admin panel (e.g., closing proximity timers).
 - **Conditional Winner Selection:** Notice to the provisional winner upon successful allocation by the system engine, maintaining an anonymous alias until all obligations are met.
-- **Fee and Financial Obligations:** Automated reminders for mandatory post-signature platform fee payments (Decision D-026: no guarantee-deposit or prepayment reminders in MVP).
+- **Fee and Financial Obligations:** Automated reminders for mandatory platform fee payments after the debt is posted (Decision D-282; called post-signature before it) (Decision D-026: no guarantee-deposit or prepayment reminders in MVP).
 - **Document & Commitment Execution:** Notices regarding required KYC document uploads or readiness of legal commitments and final contracts.
 
 
@@ -152,7 +152,7 @@ Automated fee-payment reminders are supported. Under Decision D-033, the due dat
 
 An issued invoice, uploaded receipt, completed reconciliation, and confirmed payment are distinct events. Notification wording must not equate them.
 
-**Decision D-026:** Guarantee-deposit and prepayment reminders are **out of MVP**. Baseline mentions of those reminders do not authorize MVP notification templates or collection demands for deposits or advance prepayments. Only the standard post-signature fee invoice / debt / collection path generates fee obligation notices in MVP.
+**Decision D-026:** Guarantee-deposit and prepayment reminders are **out of MVP**. Baseline mentions of those reminders do not authorize MVP notification templates or collection demands for deposits or advance prepayments. Only the standard fee invoice / debt / collection path generates fee obligation notices in MVP. No notice asks a party to sign, accept or confirm the fee of a transaction (Decision D-282).
 
 ### Documents, commitments, and contracts
 
@@ -307,7 +307,7 @@ The module remains incomplete until the owners resolve:
 - ~~Delivery outcomes, retries, expiry, failover, and deduplication behavior.~~ **Settled by Decisions D-077 / D-094** (bounded retries + fail; defaults max **5** attempts / **24h** TTL; no auto failover; dedupe by notification/event id); full schema and backoff schedule details remain open.
 - Notification handling after KYC eligibility changes.
 - Audience-specific redaction (publication rejection-reason visibility to the Organizer is settled by Decision D-019).
-- Remaining fee-notice timing details for the post-signature path (prepayment/deposits out of MVP under Decision D-026).
+- Remaining fee-notice timing details for the standard fee path, including the clock start that is pending owner decision after D-282 (OD-083) (prepayment/deposits out of MVP under Decision D-026).
 - Complete reserve notice recipient and template mapping under Decision D-039 automatic successive invitation.
 - ~~Preferences, opt-out…~~ **Critical opt-out settled by Decision D-096**; **notification language settled by Decision D-097** (Persian-only MVP). Accessibility details remain open. Amended by D-206 item 3 (critical technical alerts include SMS) and D-230 items 2 and 3; those govern.
 - Notification-record schemas and delivery-data retention.
