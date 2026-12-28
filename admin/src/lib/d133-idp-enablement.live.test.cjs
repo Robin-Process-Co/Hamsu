@@ -95,11 +95,12 @@ async function run() {
   assert.ok(userId);
 
   const sessionId = randomUUID();
+  await require("./test-fixtures/mint-operator-session.cjs").registerOperatorForTests({ query }, { keycloakUserId: userId, username });
   await query(
     `INSERT INTO admin_auth_session (
        session_id, keycloak_user_id, state, created_at, last_activity_at,
-       absolute_expires_at, revoked_at, username
-     ) VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,$3)`,
+       absolute_expires_at, revoked_at, username, principal_kind
+     ) VALUES ($1,$2,'active',NOW(),NOW(),NOW() + INTERVAL '12 hours',NULL,$3,'operator')`,
     [sessionId, userId, username],
   );
 
