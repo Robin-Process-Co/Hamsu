@@ -4,7 +4,7 @@ import { randomUUID } from "crypto";
 import { test } from "../harness";
 import { query } from "../../src/infra/db";
 import { updateProvider } from "../../src/delivery/sms-providers";
-import { accessCodeText, sendAccessCode } from "../../src/delivery/access-code";
+import { accessCodeText, sendAccessCode, setAccessCodeProvider } from "../../src/delivery/access-code";
 import type { ChannelProvider, OutboundMessage } from "../../src/delivery/providers";
 
 const RECIPIENT = "09120000000";
@@ -47,6 +47,12 @@ test("access code: off by default, sent once per key, code and number never stor
     await assert.rejects(sendAccessCode(broken, { ...fake, send: async () => { throw new Error("broke off"); } }));
     assert.deepEqual(await sendAccessCode(broken, fake), { outcome: "unknown" });
     assert.equal(sent.length, 1);
+
+    // The replacement a test of the built service uses.
+    setAccessCodeProvider(fake);
+    assert.equal((await sendAccessCode({ ...broken, message_key: randomUUID() })).outcome, "accepted");
+    setAccessCodeProvider(null);
+    assert.equal(sent.length, 2);
 
     const stored = JSON.stringify(await query("SELECT * FROM sms_access_code_send"));
     assert.ok(!stored.includes(CODE) && !stored.includes("9120000000"));

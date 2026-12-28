@@ -34,9 +34,16 @@ function answer(row: Omit<Row, "recipient">): AccessCodeAnswer {
   };
 }
 
+let replacement: (ChannelProvider & Partial<MagfaAdapter>) | null = null;
+
+/** For tests that run the built service: replaces the provider. No setting or request can reach it. */
+export function setAccessCodeProvider(provider: (ChannelProvider & Partial<MagfaAdapter>) | null): void {
+  replacement = provider;
+}
+
 export async function sendAccessCode(
   input: { message_key?: unknown; recipient?: unknown; code?: unknown },
-  provider: ChannelProvider & Partial<MagfaAdapter> = magfaSms,
+  provider: ChannelProvider & Partial<MagfaAdapter> = replacement ?? magfaSms,
 ): Promise<AccessCodeAnswer> {
   const { message_key: key, recipient, code } = input ?? {};
   // The messages are fixed: no answer repeats what was sent in.
