@@ -66,13 +66,13 @@ require(process.cwd()+"/dist/infra/service-token.js").serviceToken("hamsu-partic
 reads_participation() { $COMPOSE exec -T "$1" node -e "$PARTY_READ"; }
 
 # Without these files Admin sign-in or every Admin command is refused.
-for secret in admin_idp_reader_secret admin_idp_singleton_setup_secret kyc_command_client_secret market_command_client_secret config_command_client_secret; do
+for secret in admin_idp_reader_secret admin_idp_singleton_setup_secret kyc_command_client_secret market_command_client_secret config_command_client_secret notification_command_client_secret; do
   check "admin-panel secret $secret" $COMPOSE exec -T admin-panel test -s "/run/vault-admin-secrets/$secret"
 done
-for service in identity-service opportunity-service competition-service config-service; do
+for service in identity-service opportunity-service competition-service config-service notification-service; do
   check "$service signing keys" $COMPOSE exec -T "$service" test -s /run/admin-signing-keys/signing-keys.json
 done
-for service in opportunity-service competition-service; do
+for service in opportunity-service competition-service identity-service; do
   check "$service own identity" $COMPOSE exec -T "$service" test -s /run/service-identity/client_secret
 done
 for database in identity opportunity competition; do check "$database operator tokens" has_table "$database" operator_token_use; done

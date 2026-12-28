@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { query } from "./db";
 import { identityFinnotechServiceReady } from "./finnotech-runtime";
+import { accessCodeSmsReady } from "./sms/access-code-sms";
 
 export type MobileVerificationStatus = {
   recorded: boolean;
@@ -122,9 +123,8 @@ export class VerificationStatusService {
       nextSteps.push("authority_verification");
     }
 
-    const [shahkar, smsOtp, visualKyc, kybCompany, kybBoard, kybSignatories] = await Promise.all([
+    const [shahkar, visualKyc, kybCompany, kybBoard, kybSignatories] = await Promise.all([
       identityFinnotechServiceReady("shahkar"),
-      identityFinnotechServiceReady("smsOtp"),
       identityFinnotechServiceReady("visualKyc"),
       identityFinnotechServiceReady("companyInfo"),
       identityFinnotechServiceReady("boardMembers"),
@@ -187,7 +187,7 @@ export class VerificationStatusService {
       passportRecorded: Boolean(passport.rows[0]),
       nextSteps,
       companyIdentifiersRecorded,
-      providers: { shahkar, smsOtp, visualKyc, corporateKyb },
+      providers: { shahkar, smsOtp: accessCodeSmsReady(), visualKyc, corporateKyb },
     };
   }
 }

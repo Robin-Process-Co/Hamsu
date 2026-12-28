@@ -575,7 +575,7 @@ export function startMobileOwnershipMatch(): Promise<{ ownershipMatchStatus: str
 
 export function startMobilePossession(): Promise<
   | { alreadyVerified: true }
-  | { alreadyVerified: false; challengeId: string; expiresAt: string; resendAvailableAt: string }
+  | { alreadyVerified: false; sendOutcome: "accepted" | "unknown"; challengeId: string; expiresAt: string; resendAvailableAt: string }
 > {
   return verificationPost(`${V}/mobile-possession/start`, "{}", true);
 }

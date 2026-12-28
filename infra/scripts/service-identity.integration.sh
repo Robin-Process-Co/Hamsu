@@ -12,7 +12,7 @@ P="hamsu-sid-$$"
 WORK=$(mktemp -d)
 mkdir -m 0700 "$WORK/approle"
 cleanup() {
-  docker rm -f "$P-keycloak" "$P-vault" "$P-agent-opportunity" "$P-agent-competition" >/dev/null 2>&1 || true
+  docker rm -f "$P-keycloak" "$P-vault" "$P-agent-opportunity" "$P-agent-competition" "$P-agent-identity" >/dev/null 2>&1 || true
   docker network rm "$P" >/dev/null 2>&1 || true
   sudo -n rm -rf "$WORK" 2>/dev/null || rm -rf "$WORK" || true
 }
@@ -47,7 +47,7 @@ check "a second run keeps the secret" "$first" "$(sum opportunity)"
 provision --rotate-secrets
 check "rotation replaces the secret" 1 "$([[ "$(sum opportunity)" != "$first" ]] && echo 1)"
 
-for service in opportunity competition; do
+for service in opportunity competition identity; do
   other=$([[ "$service" == opportunity ]] && echo competition || echo opportunity)
   docker run -d --name "$P-agent-$service" --network "$P" --user 0:0 -e VAULT_ADDR=http://vault:8200 -e SERVICE_IDENTITY="$service" \
     -v "$ROOT/infra/vault/agent:/vault/agent:ro" -v "$WORK/approle/$service:/vault/approle:ro" --tmpfs /run/secrets \
