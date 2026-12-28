@@ -147,6 +147,10 @@ test("payment receipt: the database itself refuses a changed evidence, a backwar
     /payment_receipt_review_once_uq/,
   );
   await assert.rejects(query("DELETE FROM payment_receipt"), /never deleted|violates foreign key/);
-  await assert.rejects(query("TRUNCATE payment_receipt"), /cannot be truncated/);
+  // The plain form is stopped by the foreign key of the review history before any trigger runs;
+  // CASCADE gets past the foreign key and is the form the trigger itself must refuse.
+  await assert.rejects(query("TRUNCATE payment_receipt"), /referenced in a foreign key constraint/);
+  await assert.rejects(query("TRUNCATE payment_receipt CASCADE"), /cannot be truncated/);
+  assert.equal(await count("payment_receipt_review"), 1);
   assert.equal(await count("payment_receipt"), 1);
 });
