@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from "class-validator";
+import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength } from "class-validator";
 
 /** Money and quantities travel as decimal strings; binary floating point is never used. */
 export const DECIMAL_PATTERN = /^\d{1,30}(\.\d{1,18})?$/;
@@ -61,11 +61,13 @@ export class ConfigureAutoBidDto {
   @Matches(DECIMAL_PATTERN)
   limitPrice!: string;
 
-  @ApiPropertyOptional({ description: "Seconds between checks; the published default applies when omitted." })
+  @ApiPropertyOptional({
+    description: "Whole seconds between checks; the published default applies when omitted. Not below the published minimum; there is no maximum (Decision D-158).",
+    minimum: 1,
+  })
   @IsOptional()
   @IsInt()
   @Min(1)
-  @Max(86400)
   intervalSeconds?: number;
 }
 
