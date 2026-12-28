@@ -242,8 +242,10 @@
   gap: var(--space-3);
 }
 
+/* The column never grows past the page: the shell clips what sticks out, so it would be cut off unseen. */
 .content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--section-gap);
   min-width: 0;
   max-width: 100%;

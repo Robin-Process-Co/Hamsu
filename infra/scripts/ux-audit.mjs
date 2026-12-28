@@ -1117,13 +1117,26 @@ function measure() {
     const ratio = window.textContrast(el);
     if (ratio !== null && ratio < 4.5) lowContrast.push({ name: name(el), ratio: Number(ratio.toFixed(2)) });
   }
+  // A frame that clips hides the sideways scrolling, not the cut text: measure what leaves the window
+  // itself, except inside a part that scrolls or clips on its own.
+  let cut = 0;
+  for (const main of document.querySelectorAll("main")) {
+    for (const el of main.querySelectorAll("*")) {
+      if (!visible(el)) continue;
+      let inner = el.parentElement;
+      while (inner && inner !== main && getComputedStyle(inner).overflowX === "visible") inner = inner.parentElement;
+      if (inner !== main) continue;
+      const box = el.getBoundingClientRect();
+      cut = Math.max(cut, Math.round(-box.left), Math.round(box.right - root.clientWidth));
+    }
+  }
   const tiny = new Set();
   for (const el of document.querySelectorAll("body *")) {
     const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
     if (own && visible(el) && parseFloat(getComputedStyle(el).fontSize) < 12) tiny.add(`${getComputedStyle(el).fontSize} ${name(el)}`);
   }
   return {
-    overflow: Math.max(0, root.scrollWidth - root.clientWidth),
+    overflow: Math.max(cut, root.scrollWidth - root.clientWidth),
     smallTargets: small,
     lowContrast,
     textBelow12px: [...tiny],

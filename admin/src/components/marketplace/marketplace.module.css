@@ -43,6 +43,7 @@
 
 .tabPanel {
   min-width: 0;
+  padding-block-start: var(--space-4);
 }
 
 .table button {
@@ -119,12 +120,14 @@
 /* The parts of a long record page. */
 .sections {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-8);
   min-width: 0;
 }
 
 .stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
