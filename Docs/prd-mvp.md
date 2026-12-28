@@ -396,7 +396,7 @@ These are required demonstrations, not statements that tests have already passed
 3. **Offers:** One active offer per actor is maintained, revisions retain history, and direction, quantity, increment, and submission-window rules are enforced.
 4. **Automated bidding:** User limits and opportunity rules are respected; stopping automation leaves the active offer intact; manual and automatic bidding are not subscription-gated.
 5. **Scoring:** Exact-decimal evaluation demonstrates the auction/tender formulas, equal-price handling, quantity-score capping, exact-score ranking, and tie-break stages owned by `competition-rules.md`.
-6. **Allocation:** Evidence covers lump-sum and divisible conditions, minimum failure, applicable quorum, conditional selection, and reserve processing without altering locked conditions.
+6. **Allocation:** Evidence covers lump-sum and divisible conditions, minimum failure, conditional selection, and reserve processing without altering locked conditions. No participant-count quorum applies: `competition-rules.md` §12.4 does not adopt one.
 7. **Financial separation:** Uploaded receipts do not confirm payment; authorized reconciliation is required; each party's obligation and independent state are retained.
 8. **Commitments and disclosure:** Required confirmations and valid signatures are checked before disclosure. Public rankings and notifications do not leak identity before authorization.
 9. **Failure paths:** FX outage preserves results while holding financial finalization; response/signature expiry is distinguished from post-signing debt; external contracts are not automatically cancelled by a fee failure.
