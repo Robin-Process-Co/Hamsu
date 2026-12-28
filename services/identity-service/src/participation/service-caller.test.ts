@@ -4,7 +4,7 @@ import { generateKeyPairSync, sign, type KeyObject } from "crypto";
 import { createServer } from "http";
 import type { AddressInfo } from "net";
 import { HttpException } from "@nestjs/common";
-import { requireParticipationCaller } from "./service-caller";
+import { requireParticipationCaller, requirePartyRecipientsCaller } from "./service-caller";
 
 const a = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const b = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -18,9 +18,9 @@ function token(claims: Record<string, unknown> = {}, key: KeyObject = a.privateK
   return `Bearer ${body}.${sign("RSA-SHA256", Buffer.from(body), key).toString("base64url")}`;
 }
 
-async function outcome(authorization: string | undefined): Promise<string> {
+async function outcome(authorization: string | undefined, check = requireParticipationCaller): Promise<string> {
   try {
-    return await requireParticipationCaller(authorization);
+    return await check(authorization);
   } catch (err) {
     if (!(err instanceof HttpException)) throw err;
     return `${err.getStatus()} ${(err.getResponse() as { code: string }).code}`;
@@ -62,6 +62,17 @@ async function run() {
   assert.equal(await outcome(token({ azp: undefined })), "403 SERVICE_CLIENT_REJECTED");
   for (let i = 0; i < 5; i += 1) assert.equal(await outcome(token({}, a.privateKey, { kid: "unknown" })), refused);
   assert.equal(fetches, 1, "unknown keys do not flood the issuer");
+
+  // The recipients read (TD-034) has its own audience and client; nothing carries over in either direction.
+  const recipients = (claims: Record<string, unknown> = {}) =>
+    outcome(token({ aud: "hamsu-party-recipients-read", azp: "svc-notification-service", ...claims }), requirePartyRecipientsCaller);
+  assert.equal(await recipients(), "503 PARTICIPATION_CALLER_UNCONFIGURED", "its own settings are missing");
+  Object.assign(process.env, { PARTY_RECIPIENTS_AUDIENCE: "hamsu-party-recipients-read", PARTY_RECIPIENTS_CLIENTS: "svc-notification-service" });
+  assert.equal(await recipients(), "svc-notification-service");
+  assert.equal(await recipients({ aud: AUD }), refused, "a participation token");
+  assert.equal(await recipients({ azp: "svc-opportunity-service" }), "403 SERVICE_CLIENT_REJECTED");
+  assert.equal(await outcome(token({ aud: "hamsu-party-recipients-read" })), refused, "a recipients token at the participation context");
+  assert.equal(await outcome(token({ azp: "svc-notification-service" })), "403 SERVICE_CLIENT_REJECTED");
 
   await new Promise((r) => server.close(r));
   process.env.PARTICIPATION_JWKS_URL = jwks.replace("/certs", "/gone");
