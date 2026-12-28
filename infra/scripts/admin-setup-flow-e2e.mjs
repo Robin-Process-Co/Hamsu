@@ -82,7 +82,7 @@ async function main() {
   // 1) Wrong password
   await page.goto(`${origin}/login`, { waitUntil: "domcontentloaded" });
   await page.getByLabel("نام کاربری").fill(username);
-  await page.getByLabel("کلمه عبور").fill("definitely-wrong-password-xx");
+  await page.getByLabel("رمز عبور").fill("definitely-wrong-password-xx");
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/auth/login") && r.request().method() === "POST"),
     page.getByRole("button", { name: "ادامه" }).click(),
@@ -107,7 +107,7 @@ async function main() {
   // 2) Temp password → setup password
   await page.goto(`${origin}/login`, { waitUntil: "domcontentloaded" });
   await page.getByLabel("نام کاربری").fill(username);
-  await page.getByLabel("کلمه عبور").fill(tempPassword);
+  await page.getByLabel("رمز عبور").fill(tempPassword);
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/auth/login") && r.request().method() === "POST"),
     page.getByRole("button", { name: "ادامه" }).click(),
@@ -129,9 +129,9 @@ async function main() {
   const startWait = page.waitForResponse(
     (r) => r.url().includes("/api/auth/setup/totp/start") && r.request().method() === "POST",
   );
-  await page.getByLabel("کلمه عبور فعلی", { exact: true }).fill(tempPassword);
-  await page.getByLabel("کلمه عبور جدید", { exact: true }).fill(newPassword);
-  await page.getByLabel("تکرار کلمه عبور جدید", { exact: true }).fill(newPassword);
+  await page.getByLabel("رمز عبور فعلی", { exact: true }).fill(tempPassword);
+  await page.getByLabel("رمز عبور جدید", { exact: true }).fill(newPassword);
+  await page.getByLabel("تکرار رمز عبور جدید", { exact: true }).fill(newPassword);
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/auth/setup/password") && r.request().method() === "POST"),
     page.getByRole("button", { name: "ادامه" }).click(),
@@ -236,7 +236,7 @@ async function main() {
   // 8) Re-login with new password + TOTP
   await page.goto(`${origin}/login`, { waitUntil: "domcontentloaded" });
   await page.getByLabel("نام کاربری").fill(username);
-  await page.getByLabel("کلمه عبور").fill(newPassword);
+  await page.getByLabel("رمز عبور").fill(newPassword);
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/api/auth/login") && r.request().method() === "POST"),
     page.getByRole("button", { name: "ادامه" }).click(),

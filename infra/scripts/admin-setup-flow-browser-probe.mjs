@@ -107,7 +107,7 @@ async function main() {
   console.log(`login_title=${await page.title()}`);
 
   await page.getByLabel("نام کاربری").fill(username);
-  await page.getByLabel("کلمه عبور").fill(password);
+  await page.getByLabel("رمز عبور").fill(password);
   await page.getByRole("button", { name: "ادامه" }).click();
 
   // Wait for either navigation or an error banner / URL change.

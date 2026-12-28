@@ -510,3 +510,9 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   2. Registration, sign-in, opportunity submission, allocation confirmation, contract signing and other permitted activities remain available 24 hours a day, 7 days a week.
   3. Existing independent restrictions stay in force.
 - **Technical reading:** operating hours and the calendar pause, move or block no response, confirmation, signature or payment deadline and no reservation. Maintenance rules are unchanged.
+
+## Approved 2026-12-28, pending implementation
+
+The Decision Log is canonical.
+
+- **D-280:** affected users are told of a revised maintenance completion time and of emergency maintenance. No channel is switched on by this rule; message texts need the usual approval.

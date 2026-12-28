@@ -52,7 +52,7 @@ is "neither the workflow nor a script names the files itself" "" "$(xargs grep -
 # deploy-vps goes to a host of the chosen environment only. Its check runs here as it stands in the workflow.
 rmdir "$MARK"
 guard=$(sed -n '/# host:begin/,/# host:end/p' .github/workflows/deploy-vps.yml | sed "s|/opt/hamsu|$DIR|g")
-deploy() { TARGET="${1-development}" FIRST_START="${2:-false}" bash -euo pipefail -c "$guard" >/dev/null 2>&1 && echo passes || echo refused; }
+deploy() { DEPLOY_TARGET="${1-development}" FIRST_START="${2:-false}" bash -euo pipefail -c "$guard" >/dev/null 2>&1 && echo passes || echo refused; }
 is "the workflow has the check once" 1 "$(grep -c '# host:begin' .github/workflows/deploy-vps.yml)"
 is "a release to a host without the file" passes "$(deploy)"
 echo development >"$MARK"; is "a release to a development host" passes "$(deploy)"
@@ -71,6 +71,12 @@ is "a first start for development gives no name" "passes none" "$(deploy develop
 is "a first start names an empty host" "passes stage" "$(deploy stage true) $(cat "$empty/var/deploy-target")"
 # A missing setting of one host must stay empty: `a && secrets.X || secrets.Y` would take that of the other.
 is "no secret of the other host stands in for a missing one" "" "$(grep -nE 'secrets\.(IRAN_)?VPS_' .github/workflows/deploy-vps.yml || true)"
+# The variables that entrypoint.sh of appleboy/ssh-action v1.2.0 sets itself. A value sent under one of these
+# names reaches the host as something else.
+sent=$(sed -n 's/^ *envs: //p' .github/workflows/deploy-vps.yml | tr ',' '\n' | sort -u)
+is "the values sent to the host" "DEPLOY_TARGET FIRST_START GHCR_TOKEN GHCR_USER" "$(paste -sd' ' <<<"$sent")"
+is "no value is sent under a name of the action" "" "$(grep -xE 'TARGET|GITHUB.*|DRONE_.*|CLIENT_.*|DOWNLOAD_.*|INPUT_.*' <<<"$sent" || true)"
+is "every value sent is set in the workflow" "" "$(for name in $sent; do grep -q "^          $name: " .github/workflows/deploy-vps.yml || echo "$name"; done)"
 # Before the first release a stage host has no revision, or an empty line; Compose needs one. The line runs
 # here as it stands in the workflow.
 line=$(grep -F '|| export HAMSU_DEPLOYED_REVISION=' .github/workflows/deploy-vps.yml | sed 's/\${{[^}]*}}/new/')
