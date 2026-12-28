@@ -337,6 +337,10 @@ test("automatic bidding D-158: default 120 s, minimum 60 s at the exact boundary
   assert.equal(await code(59), "INTERVAL_BELOW_MINIMUM");
   assert.equal(await code(60), "ok");
   assert.equal(await code(86_401), "ok"); // the undocumented 86,400 s cap is gone
+  // The storage range is the only upper bound: its last value is taken and gives a valid next check, the next one is refused cleanly.
+  assert.equal(await code(2_147_483_647), "ok");
+  assert.equal(await count("automatic_bid_instruction WHERE opportunity_id = $1 AND interval_seconds = 2147483647 AND next_check_at > updated_at + interval '60 years'", [opportunityId]), 1);
+  assert.equal(await code(2_147_483_648), "VALIDATION_FAILED");
   assert.equal(await code(0), "VALIDATION_FAILED");
   assert.equal(await code(60.5), "VALIDATION_FAILED");
   assert.equal(await code(undefined), "ok");
