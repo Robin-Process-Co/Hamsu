@@ -367,6 +367,11 @@ test("catalog D-234: one product per category, grade, standard reference and nam
   // The same product again, typed differently: Arabic letters and digits, extra spaces, other case, a joiner, another English name.
   const again = await refusal({ ...base, nameFa: "  روغن   پايه ١٥٠ ", nameEn: "Something else", grade: "sn-150", standardReference: "isiri  1234" });
   assert.deepEqual([again?.code, again?.getStatus(), again?.details], ["PRODUCT_ALREADY_EXISTS", 409, { productId: first.productId, active: true }]);
+  // Written with a zero-width non-joiner, with a space or joined, and a grade with or without a space: one product.
+  for (const nameFa of ["روغن\u200Cپایه ۱۵۰", "روغنپایه۱۵۰", "روغن\u200Dپایه 150"]) {
+    assert.equal((await refusal({ ...base, nameFa, nameEn: "Another name", grade: "SN - 150" }))?.code, "PRODUCT_ALREADY_EXISTS", nameFa);
+  }
+  assert.equal((await refusal({ ...base, nameFa: "نام دیگر", nameEn: "BaseOil150", grade: "S N-150" }))?.code, "PRODUCT_ALREADY_EXISTS");
   // A match in the English name is enough as well.
   assert.equal((await refusal({ ...base, nameFa: "نام دیگر", nameEn: "BASE  oil 150" }))?.code, "PRODUCT_ALREADY_EXISTS");
   // Another grade, another standard reference, or another category: a different product.
@@ -384,6 +389,8 @@ test("catalog D-234: one product per category, grade, standard reference and nam
   assert.equal((await updateProduct(OPERATOR, grade.productId, { rowVersion: grade.rowVersion, descriptionEn: "heavier" })).descriptionEn, "heavier");
   // Writing the same product in another spelling is not a change of what it is.
   assert.equal((await updateProduct(OPERATOR, first.productId, { rowVersion: off.rowVersion, nameEn: "base oil 150" })).nameEn, "base oil 150");
+  // The stored text is what was typed, not the compared form.
+  assert.equal(await count("catalog_product WHERE product_id = $1 AND name_fa = 'روغن پایه ۱۵۰' AND grade = 'SN-150'", [first.productId]), 1);
 
   // Repeated clicks and concurrent requests: one succeeds.
   const burst = await Promise.all(Array.from({ length: 6 }, () => refusal({ ...base, grade: "SN-650" })));

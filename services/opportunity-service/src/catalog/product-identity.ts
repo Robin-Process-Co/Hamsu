@@ -1,7 +1,8 @@
 /**
  * What makes two catalog products the same product (Decision D-234, TD-024): the same category,
  * grade and standard reference, and the same name in either language, compared after
- * normalizing Unicode form, Arabic and Persian letter variants, digits, spaces and case.
+ * normalizing Unicode form, Arabic and Persian letter variants, digits and case, and with all
+ * white space and zero-width joiners removed.
  * The same name with another grade or standard reference is a different product.
  */
 
@@ -27,8 +28,9 @@ export function identityKey(value: string | null | undefined): string {
     .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - DIGIT_ZERO.persian))
     .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - DIGIT_ZERO.arabic))
     .replace(/[\u064A\u0649\u0643\u0629\u06C0\u0623\u0625\u0622\u0671\u0624]/g, (c) => LETTER_VARIANTS[c])
-    .replace(/\s+/g, " ")
-    .trim()
+    // All white space goes, not only repeated: "SN 150" and "SN150", or a name written with a space,
+    // with a zero-width non-joiner or joined, are one product (TD-024 as refined). Stored text stays as typed.
+    .replace(/\s+/g, "")
     .toLocaleLowerCase("en-US");
 }
 
