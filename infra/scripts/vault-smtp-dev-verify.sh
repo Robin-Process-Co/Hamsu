@@ -19,6 +19,9 @@ fail() { echo "FAIL: $*"; exit 1; }
 DEPLOYED_REV="${HAMSU_DEPLOYED_REVISION:-$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)}"
 [[ -n "$DEPLOYED_REV" ]] || fail "HAMSU_DEPLOYED_REVISION / git HEAD unavailable"
 
+# Also when a check fails, the password does not stay on the host.
+trap 'rm -f "$PASSWORD_FILE_HOST"' EXIT
+
 # Render via vault CLI into host file (Agent analogue check).
 ROOT_TOKEN=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["root_token"])' "$KEYS_DIR/init.json")
 "${COMPOSE[@]}" exec -T -e VAULT_TOKEN="$ROOT_TOKEN" vault \
@@ -27,39 +30,30 @@ chmod 600 "$PASSWORD_FILE_HOST"
 test -s "$PASSWORD_FILE_HOST" || fail "empty rendered password file"
 pass "Vault KV read + file render"
 
-# Confirm Identity vault mode ignores SMTP_PASSWORD env (prove script).
-export SMTP_SECRET_BACKEND=vault
-export SMTP_PASSWORD_FILE="$PASSWORD_FILE_HOST"
-export SMTP_PASSWORD='must-not-be-used-env-fallback'
-export SMTP_HOST=127.0.0.1
-export SMTP_PORT=1025
-export SMTP_FROM='vault-verify@hamsu.test'
+# The mail code of the image that runs, not a source tree: a host has no Node.js packages. Without a network,
+# and with none of the settings of the service. Values are passed by name, so that no process list shows them.
+identity="$("${COMPOSE[@]}" ps -q identity-service)"
+[[ -n "$identity" ]] || fail "identity-service does not run"
+identity_image="$(docker inspect -f '{{.Image}}' "$identity")"
+export SMTP_PASSWORD='must-not-be-used-env-fallback' EXPECTED_PASSWORD ALLOW_EMPTY
+prove() {
+  docker run --rm --network none --user 0 \
+    -v "$ROOT/infra/vault/lab/prove-smtp-resolve.cjs:/check/prove.cjs:ro" \
+    -v "$PASSWORD_FILE_HOST:/check/smtp_password:ro" \
+    -e SMTP_PASSWORD -e EXPECTED_PASSWORD -e ALLOW_EMPTY -e SMTP_PASSWORD_FILE=/check/smtp_password \
+    -e MAIL_MODULE=/app/services/identity-service/dist/mail.js \
+    "$identity_image" node /check/prove.cjs </dev/null
+}
 
-# Prefer in-container prove if node available on host; otherwise docker run node.
-if command -v node >/dev/null 2>&1; then
-  EXPECTED_PASSWORD="$(tr -d '\r\n' < "$PASSWORD_FILE_HOST")" \
-    node "$ROOT/infra/vault/lab/prove-smtp-resolve.cjs" || fail "resolve/no-env-fallback"
-else
-  docker run --rm --network host \
-    -v "$ROOT:$ROOT:ro" -v "$PASSWORD_FILE_HOST:$PASSWORD_FILE_HOST:ro" \
-    -e SMTP_SECRET_BACKEND -e SMTP_PASSWORD_FILE -e SMTP_PASSWORD \
-    -e EXPECTED_PASSWORD="$(tr -d '\r\n' < "$PASSWORD_FILE_HOST")" \
-    -w "$ROOT" node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 \
-    node infra/vault/lab/prove-smtp-resolve.cjs || fail "resolve/no-env-fallback"
-fi
+# Vault mode takes the password of the file and ignores SMTP_PASSWORD.
+EXPECTED_PASSWORD="$(tr -d '\r\n' < "$PASSWORD_FILE_HOST")" ALLOW_EMPTY=''
+prove || fail "resolve/no-env-fallback"
 pass "Vault mode does not fall back to SMTP_PASSWORD"
 
 # Sealed / unreachable fail-closed: empty file must not use env.
 : > "$PASSWORD_FILE_HOST"
-ALLOW_EMPTY=1 EXPECTED_PASSWORD='' \
-  node "$ROOT/infra/vault/lab/prove-smtp-resolve.cjs" 2>/dev/null \
-  || docker run --rm --network host \
-       -v "$ROOT:$ROOT:ro" -v "$PASSWORD_FILE_HOST:$PASSWORD_FILE_HOST:ro" \
-       -e SMTP_SECRET_BACKEND -e SMTP_PASSWORD_FILE -e SMTP_PASSWORD \
-       -e ALLOW_EMPTY=1 -e EXPECTED_PASSWORD= \
-       -w "$ROOT" node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 \
-       node infra/vault/lab/prove-smtp-resolve.cjs \
-  || fail "empty file fail-closed"
+EXPECTED_PASSWORD='' ALLOW_EMPTY=1
+prove || fail "empty file fail-closed"
 pass "empty/sealed path does not fall back to env"
 
 # Verification is read-only for the store: the operator's saved SMTP password is never replaced.
