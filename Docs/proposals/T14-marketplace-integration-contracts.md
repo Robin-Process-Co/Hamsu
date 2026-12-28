@@ -136,12 +136,13 @@ Baseline identifiers are those listed in `architecture.md` §3.3. Identifiers ma
 | `offer.autobid_stopped` **new** | `opportunity_id`, `participant_party_id`, `reason` |
 | `offer.autobid_suspended` **new (D-152)**, `offer.autobid_resumed` **new (D-152)** | `opportunity_id`, `participant_party_id`, `reason` (`compliance_incomplete`, `participation_not_allowed`, `eligibility_unverified`). Emitted once per change of the hold reason. Recipient: that participant only |
 | `competition.allocation_started` **new** | `opportunity_id`, `closed_at` |
-| `allocation.created`, `reserve.invited` | `allocation_id`, `opportunity_id`, `offer_id`, `participant_party_id`, `organizer_party_id`, `accepted_quantity`, `unit_price`, `transaction_currency`, `rank`, `status` (`provisional`), `is_reserve_invitation`, `reservation_expires_at`, `invoice_ids` (two); envelope `anonymous_alias` set |
+| `allocation.created`, `reserve.invited` | `allocation_id`, `opportunity_id`, `offer_id`, `participant_party_id`, `organizer_party_id`, `accepted_quantity`, `unit_price`, `transaction_currency`, `rank`, `status` (`provisional`), `is_reserve_invitation`, `reservation_expires_at`, `invoice_ids` (two, or empty while invoice issuance is disabled, D-205: the terms are then kept as obligations and no `fee.invoice_issued` follows); envelope `anonymous_alias` set |
 | `allocation.confirmed` **new** | `allocation_id`, `opportunity_id`, `offer_id`, `participant_party_id`, `organizer_party_id`, `confirmed_at`, `signature_deadline` |
 | `allocation.released` **new** | `allocation_id`, `opportunity_id`, `offer_id`, `reason`, `released_at` |
 | `reserve.expired` | `allocation_id`, `opportunity_id`, `reason` |
 | `allocation.finalized` **new** | `allocation_id`, `opportunity_id`, `finalized_at`, `participant_party_id`, `organizer_party_id` (the two party ids added for D-151; `opportunity-service` consumes this event to disclose delivery details to that participant only) |
 | `fee.invoice_issued` | `invoice_id`, `invoice_number` (D-180, added on PR #44), `allocation_id`, `opportunity_id`, `liable_party_id`, `liable_side` (`organizer`/`winning_participant`), `fee_amount_irr`, `fee_basis_amount`, `fee_rate_percent`, `tariff_model`, `tariff_config_version_id` |
+| `fee.invoice_issuance_changed` **new** (D-205) | `change_id`, `enabled`, `previous_enabled`, `changed_at`; envelope `actor_id` is the operator. One per recorded change of the invoice issuance state; nothing consumes it yet |
 | `competition.closed_allocated` **new** | `opportunity_id`, `allocated_quantity`, `remaining_quantity`, `winner_count`, `decided_at` |
 | `competition.closed_no_winner` **new** | `opportunity_id`, `reason` (a closure code such as `no_valid_offer`, `minimum_total_not_met`, `full_completion_not_met`, `reserves_exhausted`), `decided_at` |
 | `competition.remainder_requested` **new** | `opportunity_id`, `remaining_quantity` — internal to the two market services; not a notification trigger |

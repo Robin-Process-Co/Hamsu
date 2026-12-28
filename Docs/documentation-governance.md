@@ -3222,6 +3222,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment (2026-12-28):** the participant's fee for an allocation released before invoicing is decided by cause in D-281.
 - **Affected documents:** `admin-panel.md`; `competition-rules.md`; `operations-runbooks.md`; configuration inventory; API documentation; this Decision Log.
 - **Effect:** Resolves OD-015 part 2. Implementation is separate.
+- **Build state (2026-12-27):** built in `competition-service`: the state and its history (`V13`), the reading under a row lock in the allocation transaction, and the pending obligations. Built on 2026-12-28: the internal Super Admin command (`GET`/`PUT /internal/finance/invoice-issuance`, own client and audience, configured on no host). It reads and disables; it refuses to enable (`409 INVOICE_ISSUANCE_PREREQUISITES_OPEN`) while the prerequisites of enabling are open: the other financial gates (item 5, D-213) and the rule for an invoice issued before a release (D-281, OD-069). Not built: the Admin Panel screen; the reconciliation. For an obligation whose allocation is released, D-281 decides the participant's fee by cause; the organizer's part is open.
 
 ### D-206 — System Monitoring and Alerts
 
