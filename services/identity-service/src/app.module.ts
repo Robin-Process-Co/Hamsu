@@ -26,6 +26,8 @@ import { KycCommandController } from "./kyc/kyc-command.controller";
 import { KycService } from "./kyc/kyc.service";
 import { ParticipationContextController } from "./participation/participation-context.controller";
 import { ParticipationContextService } from "./participation/participation-context.service";
+import { UndertakingController } from "./undertaking/undertaking.controller";
+import { UndertakingService } from "./undertaking/undertaking.service";
 import { PartyRecipientsService } from "./participation/party-recipients";
 
 @Module({
@@ -40,6 +42,7 @@ import { PartyRecipientsService } from "./participation/party-recipients";
     KycController,
     KycCommandController,
     ParticipationContextController,
+    UndertakingController,
   ],
   providers: [
     AuthService,
@@ -56,6 +59,7 @@ import { PartyRecipientsService } from "./participation/party-recipients";
     RegistrationEmailDeliveryCleanupService,
     KycService,
     ParticipationContextService,
+    UndertakingService,
     PartyRecipientsService,
   ],
 })
