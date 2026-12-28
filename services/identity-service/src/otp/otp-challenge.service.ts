@@ -24,11 +24,14 @@ import {
   isRestricted,
 } from "./otp-policy";
 
+/** `refused` and `unavailable`: nothing was sent. `unknown`: the code may still arrive. */
+export type OtpSendOutcome = "accepted" | "refused" | "unavailable" | "unknown";
+
 /**
- * Optional non-email delivery for a challenge (e.g. Finnotext SMS possession, D-139).
- * Receives the plaintext code once; must not log it.
+ * Delivery other than e-mail (SMS possession, D-139). Receives the plaintext code once, with the
+ * challenge id as a key that is new for every code; must not log the code.
  */
-export type OtpSender = (code: string) => Promise<{ delivered: boolean }>;
+export type OtpSender = (code: string, challengeId: string) => Promise<OtpSendOutcome>;
 
 /** Purposes delivered only through an explicit sender; email resend is refused. */
 export const SENDER_ONLY_PURPOSES: ReadonlySet<string> = new Set(["sms_access"]);
@@ -89,13 +92,41 @@ export class OtpChallengeService {
   async issueNewChallenge(
     scope: IssueScope,
     mailPurposeLabel: string,
-    sender?: OtpSender,
   ): Promise<IssuedOtp> {
     return withTransaction(async (client) => {
       await this.lockIssueScope(client, scope);
       await this.assertMayIssue(client, scope);
-      return this.insertOpenChallenge(client, scope, mailPurposeLabel, new Date(), undefined, sender);
+      return this.insertOpenChallenge(client, scope, mailPurposeLabel, new Date());
     });
+  }
+
+  /**
+   * Issues a challenge whose code goes out through `sender`. The limits are checked and the challenge is
+   * stored and committed first: a send may take long and must hold no transaction, and every attempt
+   * counts towards the limits whatever becomes of it. A code that was not sent is closed, so that it
+   * cannot be guessed. After an unknown outcome it stays valid, because the message may have arrived.
+   */
+  async issueThroughSender(
+    scope: IssueScope,
+    sender: OtpSender,
+  ): Promise<Omit<IssuedOtp, "delivered"> & { outcome: OtpSendOutcome }> {
+    const now = new Date();
+    const stored = await withTransaction(async (client) => {
+      await this.lockIssueScope(client, scope);
+      await this.assertMayIssue(client, scope);
+      return this.storeOpenChallenge(client, scope, now);
+    });
+    // A sender that fails without an outcome does not say that nothing was sent.
+    const outcome = await sender(stored.code, stored.challengeId).catch((): OtpSendOutcome => "unknown");
+    if (outcome === "refused" || outcome === "unavailable") {
+      await query(`UPDATE auth_challenge SET status = 'expired' WHERE challenge_id = $1 AND status = 'open'`, [stored.challengeId]);
+    }
+    return {
+      challengeId: stored.challengeId,
+      outcome,
+      expiresAt: stored.expires.toISOString(),
+      resendAvailableAt: new Date(now.getTime() + OTP_RESEND_MIN_INTERVAL_MS).toISOString(),
+    };
   }
 
   /**
@@ -323,14 +354,13 @@ export class OtpChallengeService {
     return rows[0] ?? null;
   }
 
-  private async insertOpenChallenge(
+  /** Stores an open challenge and returns its code, which only the delivery may see. */
+  private async storeOpenChallenge(
     client: PoolClient,
     scope: IssueScope,
-    mailPurposeLabel: string,
     now: Date,
     inherit?: { attemptCount: number; restrictedUntil: Date | null },
-    sender?: OtpSender,
-  ): Promise<IssuedOtp> {
+  ): Promise<{ challengeId: string; code: string; expires: Date }> {
     const code = generateOtpCode();
     const challengeId = uuidv4();
     const expires = challengeExpiresAt(now);
@@ -359,22 +389,17 @@ export class OtpChallengeService {
       ],
     );
 
-    if (sender) {
-      const sent = await sender(code);
-      if (!sent.delivered) {
-        // An undelivered code cannot prove possession; close it so it cannot be guessed.
-        await client.query(
-          `UPDATE auth_challenge SET status = 'expired' WHERE challenge_id = $1 AND status = 'open'`,
-          [challengeId],
-        );
-      }
-      return {
-        challengeId,
-        delivered: sent.delivered,
-        expiresAt: expires.toISOString(),
-        resendAvailableAt: new Date(now.getTime() + OTP_RESEND_MIN_INTERVAL_MS).toISOString(),
-      };
-    }
+    return { challengeId, code, expires };
+  }
+
+  private async insertOpenChallenge(
+    client: PoolClient,
+    scope: IssueScope,
+    mailPurposeLabel: string,
+    now: Date,
+    inherit?: { attemptCount: number; restrictedUntil: Date | null },
+  ): Promise<IssuedOtp> {
+    const { challengeId, code, expires } = await this.storeOpenChallenge(client, scope, now, inherit);
 
     const sendResult = await sendOtpEmail(
       scope.deliveryAddress,
