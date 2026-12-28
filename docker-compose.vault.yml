@@ -101,8 +101,11 @@ services:
       SMTP_SECRET_BACKEND: vault
       SMTP_PASSWORD_FILE: /run/vault-secrets/smtp_password
       CONTACT_KEYS_FILE: /run/vault-secrets/contact_keys.json
+      MAGFA_SETTINGS_FILE: /run/vault-secrets/magfa.json
     volumes:
       - hamsu-notification-secrets:/run/vault-secrets:ro
+      # Public keys that check Admin operator tokens (D-163).
+      - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
 
   # Admin runtime secrets (D-141 command client secret, D-142 read connection), rendered from
   # Vault by a dedicated AppRole (policy admin-runtime-read). Provisioned by
@@ -249,6 +252,7 @@ services:
       KYC_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/kyc_command_client_secret
       MARKET_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/market_command_client_secret
       CONFIG_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/config_command_client_secret
+      NOTIFICATION_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/notification_command_client_secret
       IDENTITY_DATABASE_READ_URL_FILE: /run/vault-admin-secrets/identity_read_url
       ADMIN_DB_URL_FILE: /run/vault-admin-secrets/admin_database_url
       ADMIN_IDP_READER_SECRET_FILE: /run/vault-admin-secrets/admin_idp_reader_secret

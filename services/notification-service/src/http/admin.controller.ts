@@ -10,6 +10,7 @@ import { createContact, createGroup, setGroupActive, listContacts, listGroups, l
 import { confirmVerification, requestVerification } from "../contacts/verification";
 import { smtpEmail } from "../delivery/email";
 import { listProviders, providerBalance, selectedSms, updateProvider } from "../delivery/sms-providers";
+import { checkSmsTest, listSmsTests, sendTestSms } from "../delivery/sms-test";
 import { conflict } from "../infra/errors";
 import { publishPolicy, readPolicy, savePolicyDraft } from "../support/policy";
 import * as support from "../support/tickets";
@@ -42,6 +43,26 @@ export class AdminController {
   async retry(@Req() req: Request) {
     await operator(req, "communications:delivery_retry");
     throw conflict("RETRY_POLICY_UNRESOLVED", "Manual retry has no approved policy");
+  }
+
+  @Get("sms-tests")
+  async smsTests(@Req() req: Request) {
+    await operator(req, "communications:view");
+    return { tests: await listSmsTests() };
+  }
+
+  @Post("sms-tests")
+  @ApiOperation({ summary: "Send the fixed test SMS once; refused while sending is off" })
+  async smsTest(@Req() req: Request, @Body() body: Fields) {
+    const id = await operator(req, "communications:channels_manage", { sensitive: true });
+    return sendTestSms(id, body?.recipient);
+  }
+
+  @Post("sms-tests/:id/check")
+  @ApiOperation({ summary: "Read the delivery status of a test SMS; sends nothing" })
+  async smsTestCheck(@Req() req: Request, @Param("id") testId: string) {
+    await operator(req, "communications:channels_manage");
+    return checkSmsTest(testId);
   }
 
   @Get("sms-providers")

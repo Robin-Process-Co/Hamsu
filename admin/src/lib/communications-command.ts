@@ -24,6 +24,9 @@ const ROUTES = [
   read("communications:view", "incidents"),
   read("communications:delivery_view", "deliveries"),
   write("communications:delivery_retry", `deliveries/${ID}/retry`),
+  read("communications:view", "sms-tests"),
+  write("communications:channels_manage", "sms-tests", true),
+  write("communications:channels_manage", `sms-tests/${ID}/check`),
   read("communications:view", "sms-providers"),
   write("communications:channels_manage", `sms-providers/${KEY}`, true),
   read("communications:channels_manage", `sms-providers/${KEY}/balance`),
@@ -117,7 +120,8 @@ export async function dispatchCommunicationsCommand(input: {
         ...(input.route.changes ? { "Content-Type": "application/json" } : {}),
       },
       body: input.route.changes ? JSON.stringify(input.body ?? {}) : undefined,
-      signal: AbortSignal.timeout(15_000),
+      // Longer than two provider calls of 20 s, so a slow provider answer is not reported as lost.
+      signal: AbortSignal.timeout(45_000),
     });
   } catch (err) {
     if (input.route.changes && !neverSent(err)) throw new CommandOutcomeUnknown("The service did not answer the command");
