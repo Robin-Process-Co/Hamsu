@@ -421,7 +421,8 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
         if (result.alreadyVerified) return { text: t("verification:possession.verified"), advance: true };
         setChallenge({ id: result.challengeId, resendAt: Date.parse(result.resendAvailableAt) });
         setOtp("");
-        return { text: t("verification:possession.sent"), advance: false };
+        // Not known whether the message went out: neither "sent" nor "failed" would be true.
+        return { text: t(result.sendOutcome === "unknown" ? "verification:possession.sentUnknown" : "verification:possession.sent"), advance: false };
       });
     const onVerifyCode = (event: FormEvent) => {
       event.preventDefault();
