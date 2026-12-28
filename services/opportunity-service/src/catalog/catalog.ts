@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import { getPool, query, withTransaction, type Db } from "../infra/db";
 import { badRequest, conflict, forbidden, notFound } from "../infra/errors";
 import { parseDefinition, type AttributeDefinition } from "./attributes";
+import { identityKey, sameProduct, type ProductIdentity } from "./product-identity";
 
 /**
  * Admin-managed product catalog (Decision D-146): reference lists, hierarchical categories,
@@ -232,16 +233,41 @@ const productView = (row: ProductRow) => ({
   active: row.active, rowVersion: row.row_version,
 });
 
+const identityOf = (row: Pick<ProductRow, "name_fa" | "name_en" | "grade" | "standard_reference">): ProductIdentity => ({
+  nameFa: row.name_fa, nameEn: row.name_en, grade: row.grade, standardReference: row.standard_reference,
+});
+
+/**
+ * D-234, TD-024: refuses a product that already exists in its category. Inactive products count.
+ * The caller holds the category row lock, so two requests for the same product (a repeated
+ * click, a retry, two operators) are checked one after the other and only the first succeeds.
+ */
+async function refuseDuplicateProduct(db: Db, categoryId: string, candidate: ProductIdentity, exceptProductId: string | null): Promise<void> {
+  const others = await query<ProductRow>(
+    `SELECT ${PRODUCT_COLUMNS} FROM catalog_product WHERE category_id = $1 AND ($2::uuid IS NULL OR product_id <> $2::uuid) ORDER BY created_at, product_id`,
+    [categoryId, exceptProductId], db,
+  );
+  const existing = others.find((row) => sameProduct(identityOf(row), candidate));
+  if (existing) {
+    throw conflict("PRODUCT_ALREADY_EXISTS", "A product with this name, grade and standard reference already exists in this category", {
+      productId: existing.product_id, active: existing.active,
+    });
+  }
+}
+
 export async function createProduct(operator: Operator, input: Input) {
   const categoryId = uuidOrNull(input, "categoryId") ?? fail("categoryId", "Required");
   const id = randomUUID();
   return withTransaction(async (db) => {
-    if ((await query("SELECT 1 FROM catalog_category WHERE category_id = $1", [categoryId], db)).length === 0) fail("categoryId", "The category does not exist");
+    // The category row is locked for the whole creation: it is the lock of the duplicate check.
+    if ((await query("SELECT 1 FROM catalog_category WHERE category_id = $1 FOR UPDATE", [categoryId], db)).length === 0) fail("categoryId", "The category does not exist");
+    const values = [str(input, "nameFa", 150), str(input, "nameEn", 150), str(input, "grade", 100, false),
+      str(input, "descriptionFa", 2000, false), str(input, "descriptionEn", 2000, false), str(input, "standardReference", 300, false)];
+    await refuseDuplicateProduct(db, categoryId, { nameFa: values[0]!, nameEn: values[1]!, grade: values[2], standardReference: values[5] }, null);
     const rows = await query<ProductRow>(
       `INSERT INTO catalog_product (product_id, category_id, name_fa, name_en, grade, description_fa, description_en, standard_reference)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${PRODUCT_COLUMNS}`,
-      [id, categoryId, str(input, "nameFa", 150), str(input, "nameEn", 150), str(input, "grade", 100, false),
-        str(input, "descriptionFa", 2000, false), str(input, "descriptionEn", 2000, false), str(input, "standardReference", 300, false)],
+      [id, categoryId, ...values],
       db,
     );
     await audit(db, operator, "product", id, "created", null, productView(rows[0]));
@@ -252,23 +278,53 @@ export async function createProduct(operator: Operator, input: Input) {
 export async function updateProduct(operator: Operator, id: string, input: Input) {
   const expected = version(input.rowVersion);
   return withTransaction(async (db) => {
+    // Category first, then the product: the same order as a creation, which locks only the category.
+    const owner = (await query<{ category_id: string }>("SELECT category_id FROM catalog_product WHERE product_id = $1", [id], db))[0];
+    if (!owner) throw notFound("Product not found");
+    await query("SELECT 1 FROM catalog_category WHERE category_id = $1 FOR UPDATE", [owner.category_id], db);
     const before = (await query<ProductRow>(`SELECT ${PRODUCT_COLUMNS} FROM catalog_product WHERE product_id = $1 FOR UPDATE`, [id], db))[0];
     if (!before) throw notFound("Product not found");
     if (before.row_version !== expected) throw stale();
     const pick = (field: string, column: keyof ProductRow, max: number, required: boolean) =>
       input[field] === undefined ? before[column] : str(input, field, max, required);
+    const next = {
+      name_fa: pick("nameFa", "name_fa", 150, true) as string, name_en: pick("nameEn", "name_en", 150, true) as string,
+      grade: pick("grade", "grade", 100, false) as string | null, standard_reference: pick("standardReference", "standard_reference", 300, false) as string | null,
+    };
+    // Only a change of what identifies the product is checked, so a product that already has a twin
+    // (from before this rule) can still be corrected in its description or switched off.
+    const identifying = (["name_fa", "name_en", "grade", "standard_reference"] as const).some((c) => identityKey(next[c]) !== identityKey(before[c]));
+    if (identifying) await refuseDuplicateProduct(db, before.category_id, identityOf(next), id);
     const rows = await query<ProductRow>(
       `UPDATE catalog_product SET name_fa = $2, name_en = $3, grade = $4, description_fa = $5, description_en = $6,
               standard_reference = $7, active = $8, row_version = row_version + 1, updated_at = clock_timestamp()
         WHERE product_id = $1 RETURNING ${PRODUCT_COLUMNS}`,
-      [id, pick("nameFa", "name_fa", 150, true), pick("nameEn", "name_en", 150, true), pick("grade", "grade", 100, false),
+      [id, next.name_fa, next.name_en, next.grade,
         pick("descriptionFa", "description_fa", 2000, false), pick("descriptionEn", "description_en", 2000, false),
-        pick("standardReference", "standard_reference", 300, false), bool(input, "active", before.active)],
+        next.standard_reference, bool(input, "active", before.active)],
       db,
     );
     await audit(db, operator, "product", id, "updated", productView(before), productView(rows[0]));
     return productView(rows[0]);
   });
+}
+
+/**
+ * Products that are the same product under D-234 and exist more than once: records from before
+ * the rule. They are listed for investigation and never changed or removed here (D-234 item 4).
+ * A group holds every product linked to another of the group, directly or through a third.
+ */
+export async function duplicateProducts() {
+  const rows = await query<ProductRow>(`SELECT ${PRODUCT_COLUMNS} FROM catalog_product ORDER BY category_id, created_at, product_id`);
+  // "The same name in either language" is not transitive, so one product can connect groups that
+  // had nothing in common: every group it matches is joined into one.
+  let groups: ProductRow[][] = [];
+  for (const row of rows) {
+    const matches = (g: ProductRow[]) => g[0].category_id === row.category_id && g.some((other) => sameProduct(identityOf(other), identityOf(row)));
+    const joined = groups.filter(matches).flat();
+    groups = [...groups.filter((g) => !matches(g)), [...joined, row]];
+  }
+  return groups.filter((g) => g.length > 1).map((g) => ({ categoryId: g[0].category_id, products: g.map(productView) }));
 }
 
 // ----------------------------------------------------------------------------- templates
