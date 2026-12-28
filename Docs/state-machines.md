@@ -708,7 +708,7 @@ Disclosure must not independently mark an opportunity completed, an invoice paid
 
 ### 10.4 Establishment of the transaction (Decision D-288)
 
-- **Guard:** confirmed results and a final allocation. No signature, certificate, payment, page view or administrator's action is part of it.
+- **Guard:** confirmed results and a final allocation (what makes it final is pending owner decision, OD-090; working reading: the selected party's confirmation). No signature, certificate, payment, page view, organizer step or administrator's action is part of it. While a party of the allocation is identity-restricted or its identity verification is revoked, the disclosure and the establishment are held, no fee is recorded, and the case goes to the existing review; the final rule is pending owner decision (OD-091).
 - **Transition:** the platform discloses the counterparties of that allocation to each other, once, as a controlled and audited system event addressed only to that allocation's parties. Each allocation is independent of the others.
 - **Effects:** the transaction is established; each liable party's invoice and fee debt are created from the waiting obligation (D-109 cardinality; while invoice issuance is off under D-205 the debt is recorded from the obligation and the invoice reference is added later); each debt's 72-hour payment period starts (D-283); no restriction applies during that period (D-289).
 - **Recovery:** every effect is idempotent; a repeat never duplicates a fee, and a failure after the disclosure is retried without any action by the parties.
