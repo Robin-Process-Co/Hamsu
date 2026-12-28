@@ -234,9 +234,12 @@ function configuration() {
     decision: approved ? { approverId: "approver.synthetic", decision: "approved", justification: null, decidedAt: at(-5), draftRevision: 2 } : null,
   });
   return {
-    settings: [setting("publishing.daily_limit", "publishing", "سقف انتشار روزانه برای هر برگزارکننده", "count", 5), setting("policy.min_duration_minutes", "publishing", "حداقل مدت رقابت", "minutes", 240)],
-    current: { configVersionId: "00000000-0000-4000-8000-000000000911", versionNo: 1, publishedAt: at(-200), publishedBy: "reviewer.synthetic", entries: [{ settingKey: "publishing.daily_limit", value: 5 }] },
-    consumers: [{ consumer: "opportunity-service", appliedVersionNo: 1, reportedAt: at(-1) }],
+    settings: [setting("publishing.daily_limit", "publishing", "سقف انتشار روزانه برای هر برگزارکننده", "count", 5), setting("policy.min_duration_minutes", "publishing", "حداقل مدت رقابت", "minutes", 240),
+      setting("competition.synthetic_window", "competition", "بازهٔ نمونهٔ رقابت", "seconds", 60),
+      { ...setting("fees.synthetic_rate", "fees", "نرخ نمونه که هنوز تصمیمی ندارد", "percent", 1), type: "decimal", status: "open", decisions: [], documented: undefined },
+    ],
+    current: { configVersionId: "00000000-0000-4000-8000-000000000912", versionNo: 2, publishedAt: at(-200), publishedBy: "reviewer.synthetic", entries: [{ settingKey: "publishing.daily_limit", value: 5 }] },
+    consumers: [{ consumer: "opportunity-service", appliedVersionNo: 2, reportedAt: at(-1) }],
     drafts: [draft(1, "publishing.daily_limit", 7, true), draft(2, "policy.min_duration_minutes", 240, false)],
     actors: { "author.synthetic": "نویسندهٔ نمونه", "approver.synthetic": "تأییدکنندهٔ نمونه", "reviewer.synthetic": "بازبین نمونه" },
     me: { id: "reviewer.synthetic", permissions: ["config:view", "config:manage", "config:approve", "config:publish"] },
@@ -289,9 +292,46 @@ function categoryDetail(categoryId: string) {
   return { category: found, products: all.products.filter((p) => p.categoryId === categoryId), templates: owns ? [template(2, "draft"), template(1, "published")] : [] };
 }
 
+/** Two published versions, the second with the evidence behind its one change, and the audit entries around it. */
+const CONFIG_ACTORS = { "author.synthetic": "نویسندهٔ نمونه", "approver.synthetic": "تأییدکنندهٔ نمونه", "reviewer.synthetic": "بازبین نمونه" };
+const configVersion = (versionNo: number, value: number, previous: number | null) => ({
+  configVersionId: `00000000-0000-4000-8000-00000000091${versionNo}`, versionNo, publishedAt: at(-400 + versionNo * 100), publishedBy: "reviewer.synthetic", isCurrent: versionNo === 2,
+  changedKeys: [{ settingKey: "publishing.daily_limit", previous, value }],
+});
+const CONFIG_VERSIONS = [configVersion(2, 5, 3), configVersion(1, 3, null)];
+const configVersionDetail = (head: (typeof CONFIG_VERSIONS)[number]) => {
+  const event = (action: string, actorId: string, hours: number, rest: object = {}) => ({ action, actorId, at: at(hours), revision: 1, ...rest });
+  return {
+    ...head,
+    entries: head.changedKeys.map(({ settingKey, value }) => ({ settingKey, value })),
+    approvalEvidence: [{
+      settingKey: "publishing.daily_limit", draftId: "00000000-0000-4000-8000-000000000909", authorId: "author.synthetic", approverId: "approver.synthetic",
+      contributorIds: ["author.synthetic"], draftRevision: 1, approvedAt: at(-202), publisherId: "reviewer.synthetic",
+      history: [
+        event("create", "author.synthetic", -210, { previous: head.changedKeys[0].previous, value: head.changedKeys[0].value }),
+        event("submit", "author.synthetic", -209), event("approve", "approver.synthetic", -202), event("publish", "reviewer.synthetic", -200),
+      ],
+    }],
+  };
+};
+const CONFIG_AUDIT = [
+  { at: at(-200), actorId: "reviewer.synthetic", action: "publish", status: "success", target: null, detail: { versionNo: 2, changes: [{ settingKey: "publishing.daily_limit", value: 5 }] } },
+  { at: at(-201), actorId: "author.synthetic", action: "publish.denied", status: "denied", target: null, detail: { reason: "PERMISSION_DENIED" } },
+];
+
 const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) => [number, unknown]]> = [
   ["GET", /^health$/, () => [200, { ok: true }]],
   ["GET", /^config\/overview$/, () => [200, configuration()]],
+  ["GET", /^config\/versions$/, () => [200, { items: CONFIG_VERSIONS, actors: CONFIG_ACTORS }]],
+  [
+    "GET",
+    /^config\/versions\/(\d+)$/,
+    (m) => {
+      const head = CONFIG_VERSIONS.find((v) => String(v.versionNo) === m[1]);
+      return head ? [200, { version: configVersionDetail(head), actors: CONFIG_ACTORS }] : [404, { code: "NOT_FOUND" }];
+    },
+  ],
+  ["GET", /^config\/audit$/, () => [200, { entries: CONFIG_AUDIT, actors: CONFIG_ACTORS }]],
   ["GET", /^auth\/me$/, () => [200, { username: "reviewer.synthetic", state: "active", setupComplete: true, permissions: PERMISSIONS, isSuperAdmin: true }]],
   ["POST", /^auth\/logout$/, () => [200, { ok: true }]],
   ["GET", /^identity\/parties\/users$/, () => [200, { items: USERS, total: USERS.length }]],

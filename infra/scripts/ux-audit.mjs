@@ -297,17 +297,29 @@ const unknownOutcome = (form, answer) => async (page) => {
   await review.waitFor({ state: "detached" });
   check(server.sent === 1 && (await reason.inputValue()) === TYPED, "nothing sent by the confirmation itself");
 };
-/** The drafts as cards on a phone: every part of a value stands beside its label, not under it. */
+/** The drafts: on a phone every fact names itself, because the column titles are hidden there. */
 const configurationDrafts = async (page) => {
   await admin("/system/configuration?tab=drafts")(page);
   await page.getByRole("button", { name: "انتشار موارد انتخاب‌شده" }).waitFor();
-  const wrong = await page.locator("td[data-label]").evaluateAll((cells) => cells
-    .filter((td) => getComputedStyle(td).display === "grid")
-    .flatMap((td) => [...td.children].filter((el) => {
-      const box = el.getBoundingClientRect();
-      return box.width > 2 && box.right > td.getBoundingClientRect().right - 100;
-    }).map((el) => `${td.dataset.label}: ${el.textContent.slice(0, 30)}`)));
-  check(!wrong.length, `values in the label column: ${wrong.join(" | ")}`);
+  if (page.viewportSize().width > 720) return;
+  const row = page.locator("main tbody tr").first();
+  for (const label of ["تغییر", "نویسنده"]) check(await row.getByText(`${label}:`).isVisible(), `the fact names itself: ${label}`);
+};
+const configurationTab = (tab, ready) => async (page) => {
+  await admin(`/system/configuration?tab=${tab}`)(page);
+  await page.getByText(ready).first().waitFor();
+};
+/** A version opens in its line and shows who wrote and approved the change. */
+const configurationVersion = async (page) => {
+  await configurationTab("versions", "نسخهٔ ۲")(page);
+  await page.locator("main summary").first().click();
+  await page.locator("main").getByText("تأییدکنندهٔ نمونه").first().waitFor();
+};
+/** One setting opened for a change: the editor takes the focus and shows both values. */
+const configurationEditor = async (page) => {
+  await admin("/system/configuration")(page);
+  await page.getByRole("button", { name: /^پیشنهاد/ }).first().click();
+  await page.waitForFunction(() => document.activeElement?.matches("main form"));
 };
 /** A publication that was not confirmed: its own text, the hold of the panel, and nothing sent twice. */
 const publicationUnknown = async (page) => {
@@ -1061,7 +1073,8 @@ const SURFACES = {
     ["command-unknown-market", unknownOutcome(MARKET_FORM, (_s, _json, r) => r.abort()), DEEP_WIDTHS],
     ["command-unknown-kyc", unknownOutcome(KYC_FORM, (_s, json) => json(504, { code: "COMMAND_OUTCOME_UNKNOWN" })), DEEP_WIDTHS],
     ["command-unknown-elsewhere", unknownElsewhere, DEEP_WIDTHS], ["command-operator-refused", operatorRefused, DEEP_WIDTHS], ["command-not-sent", notSent, DEEP_WIDTHS],
-    ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts],
+    ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts], ["configuration-editor", configurationEditor],
+    ["configuration-versions", configurationVersion], ["configuration-audit", configurationTab("audit", "انتشار نسخه")], ["configuration-sync", configurationTab("sync", "همگام‌سازی")],
     ["configuration-publication-unknown", publicationUnknown, DEEP_WIDTHS],
     ["command-denied", denied, DEEP_WIDTHS], ["command-service-refusal", serviceRefusal, DEEP_WIDTHS],
     ["idle-held-market", idleHeld(MARKET_FORM)], ["idle-held-kyc", idleHeld(KYC_FORM), DEEP_WIDTHS],
