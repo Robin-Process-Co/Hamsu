@@ -4357,8 +4357,8 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:**
   1. A one-time script that creates the first Super Admin on the Iranian (Test/Stage) server is approved, including reading the related code.
   2. A GitHub release environment `vps-stage`, limited to the `main` branch, is approved.
-- **Affected documents:** this Decision Log.
-- **Effect:** Both were used for the installation of revision `f481e91`. The first sign-in and second factor are not yet proven. No production activation.
+- **Affected documents:** `operations-runbooks.md` §1.1b (already describes the script); this Decision Log.
+- **Effect:** The script ran once, during the installation of revision `3459e23`; the later installation of `f481e91` left the account untouched. The environment was used for both. The first sign-in and second factor are not yet proven. No production activation.
 
 ### D-276 — Super Admin identity verification and timing of retention periods
 
