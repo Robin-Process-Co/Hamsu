@@ -45,15 +45,15 @@ refused "the development stack" "development sign-in is not switched off" check 
 refused "production without the stage file" "not in production mode" check only-prod prod
 refused "the stage stack as production" "HAMSU_APP_ENV is not production" check stage prod
 
-# Real SMS sending is switched on for stage only: Magfa, and the access code in both services. The caller
+# Real SMS sending and template publication are on for stage only: Magfa, the access code in both services, publishing. The caller
 # settings of the two services have to name the same realm, client and scope.
 for pair in "dev false" "stage true" "prod false"; do
   read -r target expected <<<"$pair"
-  pass "real SMS sending on $target is $expected" python3 -c '
+  pass "real SMS sending and template publication on $target are $expected" python3 -c '
 import json, sys
 services = json.load(open(sys.argv[1]))["services"]
 notification, identity = (services[name]["environment"] for name in ("notification-service", "identity-service"))
-for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED")):
+for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED"), (notification, "TEMPLATE_PUBLICATION_ENABLED")):
     assert owner[name] == sys.argv[2], name
 issuer = notification["NOTIFICATION_ACCESS_CODE_OIDC_ISSUER"]
 assert identity["SERVICE_TOKEN_URL"] == issuer + "/protocol/openid-connect/token", "SERVICE_TOKEN_URL"

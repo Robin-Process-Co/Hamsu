@@ -358,6 +358,46 @@ for (const width of WIDTHS) {
   }
 }
 
+// The real message-text page: the publication question and the history of one text (invented data).
+const CODE_TEXT = { templateKey: "registration.access_code", channel: "sms", locale: "fa-IR", subject: null };
+const ACTIVE_TEXT = "همسو\nکد تأیید شماره موبایل: {{code}}\nاین کد را به کسی ندهید.";
+const DRAFT_TEXT = "همسو\nکد تأیید: {{code}}\nاین کد را به کسی ندهید.";
+for (const width of WIDTHS) {
+  for (const state of ["publish", "history"]) {
+    await step(`admin-message-texts-${state}`, width, async (page) => {
+      await page.route("**/api/communications/**", (route) => {
+        const path = new URL(route.request().url()).pathname;
+        const json = (body) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+        if (path.endsWith("/templates/publication")) return json({ open: true });
+        if (path.endsWith("/history")) return json([
+          { version: 2, status: "draft", subject: null, body: DRAFT_TEXT, createdAt: "2026-12-21T07:30:00.000Z" },
+          { version: 1, status: "active", subject: null, body: ACTIVE_TEXT, createdAt: "2026-12-20T07:30:00.000Z" },
+        ]);
+        if (path.endsWith("/templates")) return json([
+          { ...CODE_TEXT, version: 2, status: "draft", body: DRAFT_TEXT, ownDraft: false },
+          { ...CODE_TEXT, version: 1, status: "active", body: ACTIVE_TEXT },
+        ]);
+        return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ code: "NOT_FOUND" }) });
+      });
+      await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+      await page.route("**/api/auth/me", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({
+        username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
+        permissions: ["communications:view", "communications:templates_manage", "communications:templates_publish"] }) }));
+      await page.goto(`${admin}/communications/message-templates`, { waitUntil: "networkidle" });
+      if (state === "publish") {
+        await page.getByRole("button", { name: "انتشار", exact: true }).click();
+        // The question shows the exact text that will be sent.
+        await must(page.getByRole("alertdialog", { name: "انتشار" }).getByText("کد تأیید: {{code}}", { exact: false }));
+      } else {
+        await page.getByRole("button", { name: "تاریخچه" }).first().click();
+        const versions = page.getByRole("list", { name: "تاریخچهٔ متن" });
+        await must(versions);
+        if ((await versions.getByRole("listitem").count()) !== 2) throw new Error("expected two versions");
+      }
+    });
+  }
+}
+
 // Default deny: without the key the section shows only the missing permission.
 await step("admin-denied", 1440, async (page) => {
   await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });

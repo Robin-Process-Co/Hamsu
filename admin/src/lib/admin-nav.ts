@@ -56,7 +56,8 @@ export type AdminDestination = {
     | "finnotech"
     | "market-catalog"
     | "config"
-    | "sms-providers";
+    | "sms-providers"
+    | "message-templates";
   href: string;
   label: string;
   description: string;
@@ -166,6 +167,15 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     href: "/communications/sms-providers",
     label: "سرویس‌دهندهٔ پیامک",
     description: "خط فرستنده، اعتبارنامه و پیامک آزمایشی.",
+    icon: "mail",
+    groupId: "communications",
+    access: { type: "permission", key: "communications:view" },
+  },
+  {
+    id: "message-templates",
+    href: "/communications/message-templates",
+    label: "متن پیام‌ها",
+    description: "متن پیامک، ایمیل و اعلان؛ پیش‌نویس، انتشار و تاریخچه.",
     icon: "mail",
     groupId: "communications",
     access: { type: "permission", key: "communications:view" },

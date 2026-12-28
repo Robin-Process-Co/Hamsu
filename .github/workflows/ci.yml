@@ -789,10 +789,10 @@ jobs:
           fly migrate | tee /tmp/flyway-repeat.log
           grep -q "No migration necessary" /tmp/flyway-repeat.log
           fly validate
-          # No template is active after a fresh or upgraded database: the wording is unapproved.
+          # After a fresh or upgraded database only the wording approved under D-287 is active; every other text stays unapproved.
           active=$(docker exec -e PGPASSWORD=test "${{ job.services.postgres.id }}" \
-            psql -U hamsu -d notification -At -c "SELECT count(*) FROM notification_template WHERE status = 'active'")
-          test "$active" = "0"
+            psql -U hamsu -d notification -At -c "SELECT coalesce(string_agg(concat_ws('|', template_key, channel, locale, version), ',' ORDER BY template_key, channel, locale, version), '') FROM notification_template WHERE status = 'active'")
+          test "$active" = "registration.access_code|sms|fa-IR|1"
       - run: npm ci
       - run: npm run build:shared
       - run: npm run lint -w @hamsu/notification-service
