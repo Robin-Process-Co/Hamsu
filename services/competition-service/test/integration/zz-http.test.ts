@@ -233,6 +233,19 @@ test("http: responses never carry a party or account identifier", async () => {
   assert.deepEqual(ranking.body.entries.map((e: any) => [e.rank, e.alias, e.mine]), [[1, "P-002", false], [2, "P-001", true]]);
 });
 
+test("http automatic bidding D-158: the route sets no maximum interval; the minimum and the whole-number rule stay", async () => {
+  await start();
+  const id = await openCompetition();
+  account("alice");
+  assert.equal((await call("/api/v1/offers", { method: "POST", session: "alice", body: offer(id) })).status, 201);
+  const put = (intervalSeconds: unknown) => call("/api/v1/offers/automatic-bidding", { method: "PUT", session: "alice", body: { opportunityId: id, limitPrice: "2000", intervalSeconds } });
+  const day = await put(86_401);
+  assert.deepEqual([day.status, day.body.intervalSeconds], [200, 86_401]);
+  assert.equal((await put(604_800)).status, 200);
+  assert.equal((await put(1)).body.code, "INTERVAL_BELOW_MINIMUM");
+  for (const bad of [0, 60.5, "120", 2_147_483_648]) assert.equal((await put(bad)).status, 400, String(bad));
+});
+
 test("http SSE D-074: snapshot on connect, a new snapshot after each committed change", async () => {
   await start();
   const id = await openCompetition();
