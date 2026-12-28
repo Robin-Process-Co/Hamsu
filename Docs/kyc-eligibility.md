@@ -463,3 +463,10 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   4. The financial obligation and the exact remaining payment time are preserved.
   5. Unrelated debts and restrictions are preserved.
   6. The applicable eligibility rules are restored when the payment deadline resumes.
+
+## Approved 2026-12-28, pending implementation
+
+The Decision Log is canonical.
+
+- **D-276:** the Super Admin completes identity verification before commercial activation.
+- **D-279:** foreign individuals and companies complete the approved registration and verification; screening is manual and recorded; their commercial participation stays disabled until the legal requirements are confirmed.
