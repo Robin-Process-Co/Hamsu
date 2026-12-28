@@ -45,16 +45,22 @@ refused "the development stack" "development sign-in is not switched off" check 
 refused "production without the stage file" "not in production mode" check only-prod prod
 refused "the stage stack as production" "HAMSU_APP_ENV is not production" check stage prod
 
-# Real SMS sending is switched on for stage only, and the access code by SMS nowhere.
+# Real SMS sending is switched on for stage only: Magfa, and the access code in both services. The caller
+# settings of the two services have to name the same realm, client and scope.
 for pair in "dev false" "stage true" "prod false"; do
   read -r target expected <<<"$pair"
-  pass "Magfa sending on $target is $expected, the access code stays off" python3 -c '
+  pass "real SMS sending on $target is $expected" python3 -c '
 import json, sys
 services = json.load(open(sys.argv[1]))["services"]
-notification = services["notification-service"]["environment"]
-assert notification["MAGFA_SMS_ENABLED"] == sys.argv[2], "MAGFA_SMS_ENABLED"
-assert notification.get("NOTIFICATION_ACCESS_CODE_SMS_ENABLED", "false") == "false", "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"
-assert services["identity-service"]["environment"].get("ACCESS_CODE_SMS_ENABLED", "false") == "false", "ACCESS_CODE_SMS_ENABLED"
+notification, identity = (services[name]["environment"] for name in ("notification-service", "identity-service"))
+for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED")):
+    assert owner[name] == sys.argv[2], name
+issuer = notification["NOTIFICATION_ACCESS_CODE_OIDC_ISSUER"]
+assert identity["SERVICE_TOKEN_URL"] == issuer + "/protocol/openid-connect/token", "SERVICE_TOKEN_URL"
+assert notification["NOTIFICATION_ACCESS_CODE_JWKS_URL"] == issuer + "/protocol/openid-connect/certs", "NOTIFICATION_ACCESS_CODE_JWKS_URL"
+assert notification["NOTIFICATION_ACCESS_CODE_CLIENTS"] == identity["SERVICE_CLIENT_ID"], "NOTIFICATION_ACCESS_CODE_CLIENTS"
+assert notification["NOTIFICATION_ACCESS_CODE_AUDIENCE"] == "hamsu-notification-sms", "NOTIFICATION_ACCESS_CODE_AUDIENCE"
+assert identity["NOTIFICATION_INTERNAL_URL"] == "http://notification-service:" + notification["PORT"], "NOTIFICATION_INTERNAL_URL"
 ' <(render "$target") "$expected"
 done
 
