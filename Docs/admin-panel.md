@@ -643,7 +643,7 @@ The Decision Log is canonical.
 
 - **D-276:** the Super Admin completes identity verification before commercial activation; the procedure is implemented now.
 - **D-277:** undertaking management: drafting, versions, approval, publication, acceptance history.
-- **D-278:** retention policy per document category and legal holds; deletion stays disabled.
+- **D-278:** retention policy per document category and legal holds; deletion stays disabled. The periods are a category of the operational configuration (built, not deployed); legal holds are not implemented.
 - **D-279:** recording of manual eligibility and sanctions screening of foreign parties and, where legally required, beneficial ownership review.
 - **D-280:** expected completion time and its revision; emergency activation; scheduling conflicts shown and refused at approval and publication.
 - **D-281:** a review queue for released allocations of uncertain responsibility, with reason, evidence and history.

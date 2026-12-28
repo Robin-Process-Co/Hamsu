@@ -6,7 +6,7 @@ import { dispatchDue } from "./delivery/dispatcher";
 import { smtpEmail } from "./delivery/email";
 import { reconcileSms, selectedSms } from "./delivery/sms-providers";
 import { attachmentPorts, rescanDue } from "./attachments/support-attachments";
-import { cleanClosedTickets, cleanDeliveryRecords } from "./retention/retention";
+import { permittedCleanups } from "./retention/retention";
 import { beat } from "./ops/status";
 import { recordEscalations } from "./support/escalation";
 
@@ -55,10 +55,9 @@ export function startWorkers(): () => Promise<void> {
     await step("reminders", sendDueReminders);
     await step("escalations", recordEscalations);
     if (attachmentPorts()) await step("rescan", () => rescanDue());
-    if (process.env.RETENTION_CLEANUP_ENABLED === "true" && Date.now() - cleanedAt >= CLEAN_EVERY_MS) {
+    if (Date.now() - cleanedAt >= CLEAN_EVERY_MS) {
       cleanedAt = Date.now();
-      await step("delivery_retention", cleanDeliveryRecords);
-      await step("ticket_retention", cleanClosedTickets);
+      for (const [name, run] of permittedCleanups()) await step(name, run);
     }
     if (stopped) return;
     timer = setTimeout(() => { running = tick(); }, DISPATCH_EVERY_MS);
