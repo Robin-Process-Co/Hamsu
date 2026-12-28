@@ -105,7 +105,8 @@
   },
   "providerNotReady": "The service for this step is not active yet. There is nothing for you to do now. Nothing was rejected, and your completed steps are kept.",
   "error": {
-    "title": "This step has no result yet",
+    "title": "Step not completed",
+    "unknownTitle": "The result of this step is not known",
     "OUTCOME_UNKNOWN": "No answer was received and the result is not known; the request may have been recorded. Wait about two minutes and refresh the page. If this step is still open, try again.",
     "UNAUTHORIZED": "Your session has ended. Sign in again.",
     "PROVIDER_NOT_ENABLED": "This verification service is not available yet. Nothing was changed.",
