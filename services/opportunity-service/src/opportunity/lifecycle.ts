@@ -13,11 +13,17 @@ import { cancelPendingJobs, finishJob, scheduleJob, type Job } from "../infra/jo
 import { enqueueEvent } from "../infra/outbox";
 import { currentFeeConditions, feeConditionColumns } from "./fee-conditions";
 import { ownerView, parameterPayload, SELECT_COLUMNS, type OpportunityRow } from "./model";
+import { decideQuotaRestoration, recordQuotaRestoration, type CancellationCause, type QuotaRestoration } from "./publication-quota";
 import {
   ACTIVATE_JOB, announcePublished, dbNow, END_JOB, loadOpportunity, recordHistory, transition, type TransitionActor,
 } from "./store";
 
 const SYSTEM: TransitionActor = { type: "system", id: null };
+
+/** History reason of a start the platform refused because no fee conditions were bound at publication (D-175). */
+export const ACTIVATION_REFUSED_NO_FEE_CONDITIONS = "activation_refused:fee_conditions_not_bound";
+/** TD-014: a record whose end time has passed is never activated. */
+export const ACTIVATION_REFUSED_END_PASSED = "activation_refused:end_time_passed";
 
 async function writeCancellation(
   db: PoolClient,
@@ -25,20 +31,51 @@ async function writeCancellation(
   by: { partyId: string | null; actorId: string },
   reason: string | null,
   penalty: { points: number; configVersionId: string } | null,
-): Promise<void> {
+  cause: CancellationCause,
+  platformFailureRecorded: boolean,
+): Promise<QuotaRestoration> {
+  // D-241 item 3 and TD-019: a penalty belongs to the organizer's own cancellation only.
+  if (penalty !== null && cause !== "organizer") throw new Error("a penalty is recorded only for an organizer's cancellation");
+  const quota = await decideQuotaRestoration(db, row.opportunity_id, cause);
+  const cancellationId = randomUUID();
   await query(
     `INSERT INTO opportunity_cancellation
        (cancellation_id, opportunity_id, cancelled_by_party_id, cancelled_by_actor_id, reason, cancelled_at,
-        counts_toward_self_cancel, penalty_points, config_version_id)
-     VALUES ($1, $2, $3, $4, $5, clock_timestamp(), $6, $7, $8)`,
+        counts_toward_self_cancel, penalty_points, config_version_id, cause, quota_restoration, platform_failure_recorded)
+     VALUES ($1, $2, $3, $4, $5, clock_timestamp(), $6, $7, $8, $9, $10, $11)`,
     [
-      randomUUID(), row.opportunity_id, by.partyId, by.actorId, reason,
-      penalty !== null, penalty?.points ?? null, penalty?.configVersionId ?? null,
+      cancellationId, row.opportunity_id, by.partyId, by.actorId, reason,
+      penalty !== null, penalty?.points ?? null, penalty?.configVersionId ?? null, cause, quota, platformFailureRecorded,
     ],
     db,
   );
+  if (quota === "restored") await recordQuotaRestoration(db, row.opportunity_id, cancellationId, cause);
   await cancelPendingJobs(db, ACTIVATE_JOB, row.opportunity_id);
   await cancelPendingJobs(db, END_JOB, row.opportunity_id);
+  return quota;
+}
+
+/**
+ * The cause of an administrator's cancellation (TD-019). The operator states none: it is
+ * `platform_failure` only when the platform itself recorded on this opportunity that it could
+ * not start it for a reason of its own, and `other` in every other case. Whether an operator
+ * may state a quota-restoring cause is an open owner question, so the command takes no such input.
+ */
+const administrativeCause = (platformFailureRecorded: boolean): CancellationCause => (platformFailureRecorded ? "platform_failure" : "other");
+
+/**
+ * Whether the platform itself recorded on this opportunity that it could not start it for a
+ * reason of its own. Stored with every cancellation, also the organizer's own, which stays an
+ * organizer's cancellation with its penalty (D-024): what such a record changes for the
+ * organizer is an open owner question (OD-075), and the stored fact lets the answer be applied
+ * later without guessing.
+ */
+async function platformFailureRecorded(db: PoolClient, opportunityId: string): Promise<boolean> {
+  const evidence = await query(
+    "SELECT 1 FROM opportunity_state_history WHERE opportunity_id = $1 AND actor_type = 'system' AND reason = $2 LIMIT 1",
+    [opportunityId, ACTIVATION_REFUSED_NO_FEE_CONDITIONS], db,
+  );
+  return evidence.length > 0;
 }
 
 /**
@@ -59,7 +96,7 @@ export async function cancelByOrganizer(actor: Actor, id: string, reasonInput: u
 
     if (row.state === "Draft") {
       const next = await transition(db, row, "Cancelled", by, reason || null, { closure_reason: "draft_discarded" });
-      await writeCancellation(db, row, { partyId: actor.partyId, actorId: actor.accountId }, reason || null, null);
+      await writeCancellation(db, row, { partyId: actor.partyId, actorId: actor.accountId }, reason || null, null, "organizer", false);
       return ownerView(next);
     }
     if (row.state !== "Published" && row.state !== "Active") {
@@ -71,10 +108,11 @@ export async function cancelByOrganizer(actor: Actor, id: string, reasonInput: u
     const points = Number(penalty.value);
     if (!Number.isFinite(points)) throw unavailable("CONFIGURATION_INVALID", "The self-cancel penalty is not valid");
 
+    const recorded = await platformFailureRecorded(db, id);
     const next = await transition(db, row, "Cancelled", by, reason, { closure_reason: "cancelled_by_organizer" });
     await writeCancellation(
       db, row, { partyId: actor.partyId, actorId: actor.accountId }, reason,
-      { points, configVersionId: penalty.configVersionId },
+      { points, configVersionId: penalty.configVersionId }, "organizer", recorded,
     );
     await enqueueEvent(db, {
       eventType: "opportunity.cancelled",
@@ -84,14 +122,19 @@ export async function cancelByOrganizer(actor: Actor, id: string, reasonInput: u
       payload: {
         opportunity_id: id, organizer_party_id: row.organizer_party_id, cancelled_by: "organizer",
         previous_state: row.state, reason, counts_toward_self_cancel: true, penalty_points: points,
-        penalty_config_version_id: penalty.configVersionId,
+        penalty_config_version_id: penalty.configVersionId, cause: "organizer", quota_restoration: "not_eligible", platform_failure_recorded: recorded,
       },
     });
     return ownerView(next);
   });
 }
 
-/** Administrative cancellation (Decision D-075). It never counts toward the organizer's self-cancel total. */
+/**
+ * Administrative cancellation (Decision D-075). It never counts toward the organizer's self-cancel
+ * total and carries no penalty. When the platform's own record shows a platform failure, the
+ * organizer's publication quota of that day is given back, once, if that day has not ended
+ * (D-241, D-253).
+ */
 export async function cancelByAdmin(id: string, operatorId: string, reason: string, correlationId: string | null) {
   return withTransaction(async (db) => {
     const row = await loadOpportunity(db, id, true);
@@ -103,7 +146,9 @@ export async function cancelByAdmin(id: string, operatorId: string, reason: stri
       db, row, "Cancelled", { type: "admin", id: operatorId, correlationId }, reason,
       { closure_reason: "cancelled_by_admin" },
     );
-    await writeCancellation(db, row, { partyId: null, actorId: `admin:${operatorId}` }, reason, null);
+    const recorded = await platformFailureRecorded(db, id);
+    const cause = administrativeCause(recorded);
+    const quota = await writeCancellation(db, row, { partyId: null, actorId: `admin:${operatorId}` }, reason, null, cause, recorded);
     await enqueueEvent(db, {
       eventType: "opportunity.cancelled",
       aggregateId: id,
@@ -112,9 +157,10 @@ export async function cancelByAdmin(id: string, operatorId: string, reason: stri
       payload: {
         opportunity_id: id, organizer_party_id: row.organizer_party_id, cancelled_by: "admin",
         previous_state: row.state, reason, counts_toward_self_cancel: false, penalty_points: null,
+        cause, quota_restoration: quota, platform_failure_recorded: recorded,
       },
     });
-    return { opportunityId: id, state: next.state };
+    return { opportunityId: id, state: next.state, cause, quotaRestoration: quota };
   });
 }
 
@@ -123,9 +169,6 @@ export async function cancelByAdmin(id: string, operatorId: string, reason: stri
  * version then in force is bound to the opportunity (Decision D-069); later configuration
  * versions do not change it.
  */
-export const ACTIVATION_REFUSED_NO_FEE_CONDITIONS = "activation_refused:fee_conditions_not_bound";
-/** TD-014: a record whose end time has passed is never activated. */
-export const ACTIVATION_REFUSED_END_PASSED = "activation_refused:end_time_passed";
 
 export async function runActivation(job: Job, workerId: string): Promise<void> {
   await withTransaction(async (db) => {

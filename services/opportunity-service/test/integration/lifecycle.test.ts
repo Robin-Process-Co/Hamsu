@@ -232,6 +232,99 @@ test("activation: an opportunity without bound fee conditions is not activated a
   assert.equal(await state(id), "Cancelled");
 });
 
+test("cancellation cause and publication quota TD-019, D-241, D-253: given back once for the platform's own recorded failure, within the publication day only", async () => {
+  await fresh();
+  const organizer = actor();
+  const counter = async () => (await query<{ n: number }>("SELECT COALESCE(SUM(published_count), 0)::int AS n FROM organizer_publication_day WHERE organizer_party_id = $1", [organizer.partyId]))[0].n;
+  const record = async (id: string) => (await query<{ cause: string; quota_restoration: string; counts_toward_self_cancel: boolean; penalty_points: string | null }>(
+    "SELECT cause, quota_restoration, counts_toward_self_cancel, penalty_points::text FROM opportunity_cancellation WHERE opportunity_id = $1", [id]))[0];
+  const recorded = async (id: string) => (await query<{ r: boolean }>("SELECT platform_failure_recorded AS r FROM opportunity_cancellation WHERE opportunity_id = $1", [id]))[0].r;
+  /** The platform records that it could not start the opportunity for a reason of its own. */
+  const platformFailure = async (id: string) => {
+    await shiftSchedule(id, -1000, 3_600_000);
+    await query("ALTER TABLE opportunity DISABLE TRIGGER USER");
+    try {
+      await query("UPDATE opportunity SET fee_conditions = NULL, fee_config_version_id = NULL WHERE opportunity_id = $1", [id]);
+    } finally {
+      await query("ALTER TABLE opportunity ENABLE TRIGGER USER");
+    }
+    await runActivation(await lease(ACTIVATE_JOB, id), "w1");
+  };
+
+  const failed = await published(organizer);
+  const ordinary = await published(organizer);
+  const own = await published(organizer);
+  const late = await published(organizer);
+  assert.deepEqual([await counter(), await count("publication_quota_use")], [4, 4]);
+
+  // The platform's own record makes the cause; the operator states none. The unit of that day comes back.
+  await platformFailure(failed);
+  const answer = await cancelByAdmin(failed, "operator-1", "published without fee conditions", null);
+  assert.deepEqual([answer.cause, answer.quotaRestoration], ["platform_failure", "restored"]);
+  assert.deepEqual(await record(failed), { cause: "platform_failure", quota_restoration: "restored", counts_toward_self_cancel: false, penalty_points: null });
+  assert.deepEqual([await counter(), await count("publication_quota_restoration WHERE opportunity_id = $1 AND cause = 'platform_failure'", [failed])], [3, 1]);
+  const event = (await events("opportunity.cancelled", failed))[0];
+  assert.deepEqual([event.cause, event.quota_restoration, event.counts_toward_self_cancel, event.penalty_points], ["platform_failure", "restored", false, null]);
+  assert.deepEqual([(await adminDetail(failed)).cancellation?.cause, (await adminDetail(failed)).cancellation?.quotaRestoration], ["platform_failure", "restored"]);
+
+  // An administrator's cancellation without such a record, and the organizer's own, give nothing back.
+  assert.deepEqual([(await cancelByAdmin(ordinary, "operator-1", "requested by compliance", null)).cause, (await record(ordinary)).quota_restoration], ["other", "not_eligible"]);
+  await cancelByOrganizer(organizer, own, "no longer needed");
+  assert.deepEqual([(await record(own)).cause, (await record(own)).quota_restoration, (await record(own)).counts_toward_self_cancel], ["organizer", "not_eligible", true]);
+  assert.equal(await counter(), 3);
+
+  assert.deepEqual([await recorded(failed), await recorded(ordinary), await recorded(own)], [true, false, false]);
+
+  // The organizer's own cancellation of an opportunity the platform could not start stays the organizer's (D-024):
+  // cause, penalty and count as before, nothing given back. Only the fact is stored, for the owner's answer (OD-075).
+  const ownAfterFailure = await published(organizer);
+  await platformFailure(ownAfterFailure);
+  await cancelByOrganizer(organizer, ownAfterFailure, "it never started");
+  assert.deepEqual(await record(ownAfterFailure), { cause: "organizer", quota_restoration: "not_eligible", counts_toward_self_cancel: true, penalty_points: "-1" });
+  assert.deepEqual([await recorded(ownAfterFailure), (await events("opportunity.cancelled", ownAfterFailure))[0].platform_failure_recorded, await counter()], [true, true, 4]);
+  assert.equal((await adminDetail(ownAfterFailure)).cancellation?.platformFailureRecorded, true);
+
+  // D-253: once the platform day of the publication has ended, nothing is given back and nothing is carried forward.
+  await platformFailure(late);
+  await query("ALTER TABLE publication_quota_use DISABLE TRIGGER USER");
+  try {
+    await query("INSERT INTO organizer_publication_day (organizer_party_id, platform_day, published_count) VALUES ($1, current_date - 3, 1)", [organizer.partyId]);
+    await query("UPDATE organizer_publication_day SET published_count = published_count - 1 WHERE organizer_party_id = $1 AND platform_day <> current_date - 3", [organizer.partyId]);
+    await query("UPDATE publication_quota_use SET platform_day = current_date - 3 WHERE opportunity_id = $1", [late]);
+  } finally {
+    await query("ALTER TABLE publication_quota_use ENABLE TRIGGER USER");
+  }
+  assert.deepEqual([(await cancelByAdmin(late, "operator-1", "published without fee conditions", null)).quotaRestoration, await counter()], ["day_ended", 4]);
+  assert.deepEqual([(await record(late)).cause, await count("publication_quota_restoration")], ["platform_failure", 1]);
+
+  // The database keeps the rules by itself.
+  const direct = (cause: string, outcome: string, opportunityId: string) => query(
+    `INSERT INTO opportunity_cancellation (cancellation_id, opportunity_id, reason, cancelled_at, cause, quota_restoration, platform_failure_recorded)
+     VALUES (gen_random_uuid(), $3, 'direct', clock_timestamp(), $1, $2, FALSE)`, [cause, outcome, opportunityId]);
+  const spare = await published(organizer);
+  await assert.rejects(direct("organizer", "restored", spare), /restoration_cause_chk/);
+  await assert.rejects(direct("unrecorded", "not_eligible", spare), /states its cause/);
+  await assert.rejects(direct("fault", "not_eligible", spare), /check constraint/);
+  for (const penalty of ["counts_toward_self_cancel = TRUE", "penalty_points = -1"]) {
+    const [column, value] = penalty.split(" = ");
+    await assert.rejects(query(
+      `INSERT INTO opportunity_cancellation (cancellation_id, opportunity_id, reason, cancelled_at, cause, quota_restoration, platform_failure_recorded, ${column})
+       VALUES (gen_random_uuid(), $1, 'direct', clock_timestamp(), 'platform_failure', 'not_consumed', TRUE, ${value})`, [spare]), /penalty_cause_chk/);
+  }
+  // A second restoration for one opportunity, or one that its cancellation does not say, is refused.
+  const cancellationOf = async (id: string) => (await query<{ cancellation_id: string }>("SELECT cancellation_id FROM opportunity_cancellation WHERE opportunity_id = $1", [id]))[0].cancellation_id;
+  const restore = async (id: string, cause = "platform_failure") => query(
+    `INSERT INTO publication_quota_restoration (opportunity_id, cancellation_id, cause, platform_day, restored_at)
+     SELECT opportunity_id, $2, $3, platform_day, clock_timestamp() FROM publication_quota_use WHERE opportunity_id = $1`, [id, await cancellationOf(id), cause]);
+  await assert.rejects(restore(failed), /duplicate key/);
+  await assert.rejects(restore(ordinary, "platform_failure"), /belongs to the cancellation/);
+  await assert.rejects(restore(late), /belongs to the cancellation/);
+  await assert.rejects(query("UPDATE publication_quota_restoration SET cause = 'verification_error'"), /append-only/);
+  await assert.rejects(query("DELETE FROM publication_quota_use"), /append-only/);
+  // Only the approval of the spare opportunity moved the counter since; no refused write did.
+  assert.equal(await counter(), 5);
+});
+
 test("submit: an indivisible opportunity carries none of the divisible allocation conditions (§3.3)", async () => {
   await fresh();
   const organizer = actor();
@@ -323,11 +416,12 @@ test("cancellation: without the published penalty the organizer cancel fails clo
 test("administrative cancellation D-075 does not count toward the organizer's self-cancel total", async () => {
   await fresh();
   const id = await published();
-  assert.deepEqual(await cancelByAdmin(id, "operator-7", "Regulatory hold on the product", null), { opportunityId: id, state: "Cancelled" });
+  assert.deepEqual(await cancelByAdmin(id, "operator-7", "Regulatory hold on the product", null), { opportunityId: id, state: "Cancelled", cause: "other", quotaRestoration: "not_eligible" });
   const [event] = await events("opportunity.cancelled", id);
   assert.deepEqual([event.cancelled_by, event.counts_toward_self_cancel, event.penalty_points], ["admin", false, null]);
   const detail = await adminDetail(id);
   assert.deepEqual([detail.cancellation!.by, detail.cancellation!.countsTowardSelfCancel], ["admin:operator-7", false]);
+  assert.deepEqual([detail.cancellation!.cause, detail.cancellation!.quotaRestoration, detail.cancellation!.platformFailureRecorded], ["other", "not_eligible", false]);
   assert.equal(await code(cancelByAdmin(id, "operator-7", "again", null)), "NOT_CANCELLABLE");
 });
 
