@@ -1,25 +1,51 @@
-# Read-only look at a running release. States, names, ages and counts only: no arguments, settings or secrets.
+# Read-only look after a release. States, names and counts only: no setting value, address, person or secret.
 set -uo pipefail
 export LC_ALL=C HAMSU_ROOT=/opt/hamsu
 cd /opt/hamsu
-date -u '+now %F %T'; uptime | sed 's/.*load/load/'; free -m | awk 'NR==2{print "memory MiB total "$2" available "$7}'; df -Pk /var/lib/docker | awk 'NR==2{print "disk used "$5" free GiB "int($4/1048576)}'
-echo "-- scripts and build tools running: age in seconds, name"
-ps -eo pid=,ppid=,etimes=,comm=,args= | python3 -c '
-import re,sys
-for l in sys.stdin:
-    p=l.split(None,4)
-    if len(p)<5: continue
-    s=re.findall(r"infra/scripts/([A-Za-z0-9._-]+)",p[4])
-    if s or p[3] in ("docker","docker-compose","docker-buildx","buildkitd","npm","curl","sleep","apt-get","git","tsc","flyway"):
-        sub=[w for w in p[4].split()[1:12] if w in ("compose","build","up","pull","exec","run","wait","ps","logs","stop","buildx","bake","install","ci")]
-        print(p[2],p[3],*sorted(set(s)),*sub)' | sort -rn | head -40
-echo "-- containers: name, state, health, image revision, started"
-docker ps -aq | xargs -r docker inspect -f '{{.Name}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}} exit={{.State.ExitCode}} restarts={{.RestartCount}} {{printf "%.7s" (index .Config.Labels "org.opencontainers.image.revision")}} {{printf "%.19s" .State.StartedAt}}' | sort -k7
-echo "release marker: $([ -e var/release-unfinished ] && echo present || echo absent)"
-echo "-- newest images"
-docker image ls --format '{{.Repository}} {{.CreatedAt}}' | grep -i hamsu | head -14
-echo "-- newest container events, last 60 minutes"
-timeout 5 docker events --since 60m --until 0s --filter type=container --format '{{.Time}} {{.Action}} {{.Actor.Attributes.name}}' 2>/dev/null | grep -vE ' exec_|health_status' | tail -12 | cut -c1-120
-echo "-- network to registries"
-for h in registry-1.docker.io ghcr.io registry.npmjs.org dl-cdn.alpinelinux.org; do echo "$h $(curl -s -o /dev/null -m 8 -w '%{http_code} %{time_total}s' https://$h/ 2>/dev/null)"; done
+date -u '+now %F %T'
+C="$(bash infra/scripts/compose-files.sh)"
+id() { $C ps -q "$1" 2>/dev/null | head -1; }
+echo "-- services"
+for s in frontend admin-panel identity-service opportunity-service competition-service contract-service notification-service audit-service config-service; do
+  i="$(id "$s")"; [ -n "$i" ] || { echo "$s: not running"; continue; }
+  docker inspect -f "$s: {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}} restarts={{.RestartCount}} revision={{index .Config.Labels \"org.opencontainers.image.revision\"}}" "$i"
+done
+echo "containers not running or unhealthy: $($C ps -a --format '{{.Service}} {{.State}} {{.Health}} {{.ExitCode}}' 2>/dev/null | awk '($2!="running" && $4!=0) || $3=="unhealthy"{print $1}' | xargs)"
+echo "-- switches, as each process sees them"
+JS='const fs=require("fs"),e=Object.fromEntries(fs.readFileSync("/proc/1/environ","utf8").split("\0").filter(Boolean).map(l=>[l.slice(0,l.indexOf("=")),l.slice(l.indexOf("=")+1)]));
+for(const k of process.argv.slice(1))console.log(k+": "+(e[k]===undefined?"absent":e[k]==="true"?"on":e[k]==="false"?"off":"other"));'
+timeout 30 docker exec "$(id notification-service)" node -e "$JS" MAGFA_SMS_ENABLED NOTIFICATION_ACCESS_CODE_SMS_ENABLED NOTIFICATION_EMAIL_ENABLED CONTACT_VERIFICATION_ENABLED CUSTOMER_SUPPORT_ENABLED </dev/null 2>&1 | cut -c1-120
+timeout 30 docker exec "$(id identity-service)" node -e "$JS" ACCESS_CODE_SMS_ENABLED </dev/null 2>&1 | cut -c1-120
+echo "-- SMS provider"
+nt() { timeout 30 $C exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d notification -qAt -F " "' <<<"SET default_transaction_read_only = on; $1" 2>&1 | cut -c1-160; }
+nt "SELECT provider_key, 'enabled', enabled, 'default', is_default, 'sender set', coalesce(sender, '') <> '' FROM sms_provider ORDER BY 1"
+nt "SELECT 'would be sent', count(*) FILTER (WHERE status = 'pending' AND expires_at > now()), 'in progress', count(*) FILTER (WHERE status = 'sending') FROM notification_record WHERE channel = 'sms'"
+nt "SELECT 'test messages', count(*) FROM sms_test_send"
+JM='const fs=require("fs"),tls=require("tls");let s={};try{s=JSON.parse(fs.readFileSync("/run/vault-secrets/magfa.json","utf8"));console.log("provider file: readable")}catch(x){console.log("provider file: "+(x.code||"not JSON"))}
+console.log("credentials complete: "+(["domain","username","password"].every(k=>typeof s[k]==="string"&&s[k])?"yes":"no"));
+const c=tls.connect({host:"sms.magfa.com",port:443,servername:"sms.magfa.com"},()=>{console.log("provider reachable over TLS: yes");c.destroy()});c.setTimeout(10000,()=>{console.log("provider reachable: timeout");c.destroy()});c.on("error",x=>console.log("provider reachable: "+(x.code||"error")))'
+timeout 30 docker exec "$(id notification-service)" node -e "$JM" </dev/null 2>&1 | cut -c1-120
+echo "-- service token for the access code: obtained once, the send route is not called"
+JT='const fs=require("fs"),e=Object.fromEntries(fs.readFileSync("/proc/1/environ","utf8").split("\0").filter(Boolean).map(l=>[l.slice(0,l.indexOf("=")),l.slice(l.indexOf("=")+1)])),q=(n,b)=>console.log(n+": "+(b?"equal":"not equal"));
+const {createServiceTokenSource}=require("@hamsu/shared");
+createServiceTokenSource(()=>({tokenUrl:e.SERVICE_TOKEN_URL,clientId:e.SERVICE_CLIENT_ID,secretFile:e.SERVICE_CLIENT_SECRET_FILE})).get("hamsu-notification-sms").then(t=>{
+console.log("token obtained: yes");const c=JSON.parse(Buffer.from(t.split(".")[1],"base64url").toString());
+q("audience",[].concat(c.aud).includes("hamsu-notification-sms"));q("client",(c.azp||c.client_id)==="svc-identity-service");q("issuer",c.iss===e.SERVICE_TOKEN_URL.replace("/protocol/openid-connect/token",""));
+},()=>console.log("token obtained: no"))'
+timeout 30 docker exec "$(id identity-service)" node -e "$JT" </dev/null 2>&1 | cut -c1-120
+nt "SELECT 'access codes sent so far', count(*) FROM sms_access_code_send"
+echo "-- identity provider"
+JF='require("@hamsu/shared").loadFinnotechRuntimeConfig().then(c=>{console.log("settings saved: "+(c?"yes":"no"));if(c)console.log("services on: "+(Object.keys(c.services).filter(k=>c.services[k]).join(",")||"none"))},x=>console.log("settings: "+(/^[A-Z_]{3,60}$/.test(x.message)?x.message:"error")))'
+timeout 30 docker exec "$(id identity-service)" node -e "$JF" </dev/null 2>&1 | cut -c1-160
+echo "-- backups on this host: name, size, files, oldest file age"
+echo "release marker present: $([ -e var/release-unfinished ] && echo yes || echo no)"
+for d in $(ls -d var/backups/predeploy-* 2>/dev/null | tail -6); do echo "$(basename "$d") $(du -sk "$d" | cut -f1) KiB, files $(find "$d" -type f | wc -l), empty $(find "$d" -type f -size 0 | wc -l), mode $(stat -c %a "$d")"; done
+echo "all predeploy copies: $(ls -d var/backups/predeploy-* 2>/dev/null | wc -l), total $(du -sck var/backups 2>/dev/null | tail -1 | cut -f1) KiB"
+[ -s infra/secrets/backup_passphrase ] && echo "passphrase file: present, mode $(stat -c %a infra/secrets/backup_passphrase)" || echo "passphrase file: missing"
+echo "copies of Vault data or uploaded files by name: $(find var/backups -maxdepth 2 \( -iname '*vault*' -o -iname '*seaweed*' -o -iname '*files*' \) 2>/dev/null | wc -l)"
+df -Pk /opt/hamsu /var/lib/docker 2>/dev/null | awk 'NR>1{print "disk "$6": used "$5", free "int($4/1048576)" GiB"}' | sort -u
+echo "application images by revision:"
+docker image ls -q --no-trunc | sort -u | xargs -r docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' 2>/dev/null | grep -E '^[0-9a-f]{40}$' | cut -c1-7 | sort | uniq -c
+echo "migrations applied:"
+for d in identity opportunity competition contract notification config; do echo "$d $(timeout 20 $C exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d $d -qAt -c \"SELECT max(version::int), count(*) FILTER (WHERE NOT success) FROM flyway_schema_history WHERE version IS NOT NULL\"" </dev/null 2>&1 | head -1 | cut -c1-80)"; done
 echo "== end"
