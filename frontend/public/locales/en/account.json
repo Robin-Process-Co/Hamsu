@@ -23,5 +23,40 @@
     "loadFailed": "The session list is unavailable.",
     "retry": "Try again",
     "loading": "Loading sessions…"
+  },
+  "undertaking": {
+    "title": "Hamsu platform fee undertaking",
+    "readTitle": "Text of the undertaking",
+    "acceptedTitle": "The undertaking is accepted",
+    "version": "Version {{n}}, in force from {{date}}",
+    "lead": "Read the whole text. The undertaking binds the trading party: you, or the company you represent. Accepting it does not sign any transaction.",
+    "acceptedBody": "This undertaking was accepted on {{date}} with an SMS code.",
+    "noneTitle": "No undertaking is published yet",
+    "noneBody": "There is nothing for you to do for now.",
+    "loadFailed": "The undertaking could not be read.",
+    "accept": "I accept the undertaking, send me a code",
+    "codeSent": "A code was sent to your verified mobile number. The undertaking is not accepted until you confirm the code.",
+    "codeSentUnknown": "We could not confirm that the SMS was sent. If you receive a code, enter it here. Otherwise, request a new one when the button becomes available. The undertaking is not accepted until you confirm the code.",
+    "codeLabel": "Undertaking acceptance code",
+    "codeHelp": "Enter the 6-digit code from this SMS. Other Hamsu codes are not accepted here.",
+    "confirm": "Confirm the code and accept",
+    "resend": "Send a new code",
+    "toVerification": "Go to identity verification",
+    "error": {
+      "CODE_REFUSED": "The code is wrong or has expired.",
+      "startUnknown": "No answer was received, so it is not known whether a code was sent. Wait a moment and request a new code.",
+      "completeUnknown": "No answer was received and the result is not known. Confirm the same code again; an acceptance is never recorded twice.",
+      "SMS_NOT_AVAILABLE": "The acceptance code cannot be sent at the moment. Nothing was accepted.",
+      "SMS_NOT_SENT": "The code was not sent and nothing was accepted. Try again later.",
+      "UNDERTAKING_VERSION_CHANGED": "The text of the undertaking has changed. Read the new text and decide again.",
+      "UNDERTAKING_SIGNER_CHANGED": "Your account, authority or mobile number changed. Nothing was accepted; start again.",
+      "IDENTITY_NOT_VERIFIED": "Your identity must be verified before you can accept the undertaking.",
+      "MOBILE_NOT_VERIFIED": "Your mobile number must be verified before you can accept the undertaking.",
+      "REPRESENTATIVE_NOT_AUTHORIZED": "Only the authorized representative of the company can accept this undertaking.",
+      "REPRESENTED_PARTY_AMBIGUOUS": "This account represents more than one company, so it is not clear for which one the undertaking would be accepted. Nothing was accepted.",
+      "TRADING_PARTY_NOT_ESTABLISHED": "The trading party of this account is not established yet. See your verification status.",
+      "TRADING_PARTY_SUPERSEDED": "The trading party of this account was replaced by another one. This account cannot accept the undertaking.",
+      "ACCOUNT_NOT_ACTIVE": "This account is not active and cannot accept the undertaking."
+    }
   }
 }
