@@ -636,3 +636,14 @@ The full text is in `competition-rules.md` and the Decision Log; it applies to t
   2. Registration, sign-in, opportunity submission, allocation confirmation, contract signing and other permitted activities remain available 24 hours a day, 7 days a week.
   3. Existing independent restrictions stay in force.
 - **Technical reading:** operating hours and the calendar pause, move or block no response, confirmation, signature or payment deadline and no reservation. Maintenance rules are unchanged.
+
+## Approved 2026-12-28, pending implementation
+
+The Decision Log is canonical.
+
+- **D-276:** the Super Admin completes identity verification before commercial activation; the procedure is implemented now.
+- **D-277:** undertaking management: drafting, versions, approval, publication, acceptance history.
+- **D-278:** retention policy per document category and legal holds; deletion stays disabled.
+- **D-279:** recording of manual eligibility and sanctions screening of foreign parties and, where legally required, beneficial ownership review.
+- **D-280:** expected completion time and its revision; emergency activation; scheduling conflicts shown and refused at approval and publication.
+- **D-281:** a review queue for released allocations of uncertain responsibility, with reason, evidence and history.
