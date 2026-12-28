@@ -16,7 +16,7 @@ import { publishOnce } from "../../../contract-service/src/workers";
 import { submitOffer } from "../../src/competition/offers";
 import {
   executeHistoricalImport, historyComplete, onPaymentConfirmationWithdrawn, onPaymentConfirmed, planHistoricalImport, reconcileLedger,
-  recordConfirmationWithdrawal, recordPaymentConfirmation, type ConfirmationWithdrawalInput,
+  ConfirmationAheadOfClockError, recordConfirmationWithdrawal, recordPaymentConfirmation, type ConfirmationWithdrawalInput,
 } from "../../src/competition/volume-ledger";
 import { planIdentityMapping, type PartyResolution } from "../../src/competition/identity-mapping-plan";
 import { keepConsumer } from "@hamsu/shared";
@@ -947,38 +947,46 @@ test("prerequisite D-167: while the trading-party identity is unconfirmed no tie
   assert.equal(await count("party_tier_determination"), 0);
 });
 
-test("future-dated confirmations D-174: a confirmation or payment dated after now is refused and leaves no settlement, status or volume", async () => {
+test("future-dated confirmations D-174, TD-025: a confirmation ahead of the clock is handed back and stores nothing; a payment after its confirmation is refused for good", async () => {
   await fresh();
   const bidder = actor();
   const now = tehran("2027-03-05", "10:00:00.000");
   const opportunityId = await runToEnd({ organizer: randomUUID(), bidder, amount: 60_000, endMs: now - 2 * HOUR });
   await close(opportunityId, bidder, now - HOUR);
   const [organizerInvoice, participantInvoice] = await invoicesOf(opportunityId);
-  const send = (invoice: InvoiceRow, confirmedMs: number, paidMs: number | null, clockMs: number, id = `pc-${invoice.invoice_id}`) =>
+  const send = (invoice: InvoiceRow, confirmedMs: number, paidMs: number | null, clockMs: number, id = `pc-${invoice.invoice_id}`, eventId: string = randomUUID()) =>
     recordPaymentConfirmation(
-      { invoiceId: invoice.invoice_id, paymentConfirmationId: id, confirmedAt: iso(confirmedMs), paidAt: paidMs === null ? null : iso(paidMs), fullySettled: true, eventId: randomUUID() },
+      { invoiceId: invoice.invoice_id, paymentConfirmationId: id, confirmedAt: iso(confirmedMs), paidAt: paidMs === null ? null : iso(paidMs), fullySettled: true, eventId },
       at(clockMs),
     );
+  const ahead = (promise: Promise<unknown>) =>
+    assert.rejects(promise, (err: unknown) => err instanceof ConfirmationAheadOfClockError && err.confirmationAheadOfClock === true);
   const untouched = async () =>
     assert.deepEqual(
       [await count("invoice_settlement"), await count("party_volume_entry"), (await invoicesOf(opportunityId)).map((i) => i.status)],
       [0, 0, ["issued", "issued"]],
     );
 
-  // Confirmation time one millisecond after the service clock, and far in the future.
-  assert.equal((await send(organizerInvoice, now + 1, null, now)).outcome, "rejected_future_dated");
-  assert.equal((await send(organizerInvoice, now + 40 * 24 * HOUR, null, now)).outcome, "rejected_future_dated");
-  // Confirmed now, but the payment itself is dated in the future.
-  assert.equal((await send(organizerInvoice, now, now + 1, now)).outcome, "rejected_future_dated");
-  // A payment later than its own confirmation, both in the past, is contradictory evidence.
+  // Confirmation time one millisecond after the service clock: no tolerance. The handler fails, so the
+  // consumer hands the event back. The same event delivered again while still ahead is reported once.
+  const nearEvent = randomUUID();
+  await ahead(send(organizerInvoice, now + 1, null, now, "pc-near", nearEvent));
+  await ahead(send(organizerInvoice, now + 1, null, now, "pc-near", nearEvent));
+  // Far in the future: the same treatment, however long the wait.
+  await ahead(send(organizerInvoice, now + 40 * 24 * HOUR, null, now, "pc-far"));
+  // A payment later than its own confirmation is contradictory evidence and is refused for good:
+  // with the confirmation at the clock, with both in the past, and with both ahead of the clock.
+  assert.equal((await send(organizerInvoice, now, now + 1, now)).outcome, "conflict");
   assert.equal((await send(organizerInvoice, now - HOUR, now - 1000, now)).outcome, "conflict");
+  assert.equal((await send(organizerInvoice, now + HOUR, now + 2 * HOUR, now)).outcome, "conflict");
   await untouched();
-  const rejected = await events("fee.settlement_rejected");
-  assert.deepEqual(rejected.map((e) => e.reason), ["confirmation_time_in_future", "confirmation_time_in_future", "payment_time_in_future"]);
-  assert.deepEqual([rejected[0].confirmed_at, rejected[0].observed_at, rejected[0].invoice_id], [iso(now + 1), iso(now), organizerInvoice.invoice_id]);
-  assert.deepEqual((await events("fee.settlement_conflict")).map((e) => e.reason), ["payment_after_confirmation"]);
+  assert.deepEqual(await events("fee.settlement_rejected"), []);
+  const deferred = await events("fee.settlement_deferred");
+  assert.deepEqual(deferred.map((e) => [e.reason, e.payment_confirmation_id]), [["confirmation_time_ahead_of_clock", "pc-near"], ["confirmation_time_ahead_of_clock", "pc-far"]]);
+  assert.deepEqual([deferred[0].confirmed_at, deferred[0].observed_at, deferred[0].invoice_id, deferred[0].source_event_id], [iso(now + 1), iso(now), organizerInvoice.invoice_id, nearEvent]);
+  assert.deepEqual((await events("fee.settlement_conflict")).map((e) => e.reason), ["payment_after_confirmation", "payment_after_confirmation", "payment_after_confirmation"]);
 
-  // A refused record does not count today, and does not start counting when its date arrives:
+  // A confirmation that was not admitted does not count today, and does not start counting by itself when its date arrives:
   // the party's tier on a later day is decided on zero volume.
   const party = organizerInvoice.liable_party_id;
   const later = await tieredAllocation(party, actor(), tehran("2027-04-20", "10:00:00.000"));
@@ -997,7 +1005,7 @@ test("future-dated confirmations D-174: a confirmation or payment dated after no
   // Publication time is a third, unrelated time: an envelope stamped in the past does not make a
   // confirmation dated after the real clock acceptable.
   const published = { ...paymentEvent({ invoice_id: participantInvoice.invoice_id, payment_confirmation_id: "pc-real-clock", confirmed_at: "2099-01-01T00:00:00.000Z", fully_settled: true }), timestamp: "2000-01-01T00:00:00.000Z" };
-  await onPaymentConfirmed(published);
+  await ahead(onPaymentConfirmed(published));
   assert.equal((await invoicesOf(opportunityId))[1].status, "issued");
   assert.equal(await count("invoice_settlement"), 1);
   // The database rule behind the service: a payment after its confirmation cannot be stored at all.
@@ -1504,6 +1512,105 @@ test("confirmations D-177: of three confirmations with two withdrawn, the one th
   await withdraw("pc-c", id, when + 5 * HOUR);
   assert.deepEqual(await settledAt(id), ["issued", null]);
   assert.equal((await entries(bidder.partyId)).reduce((sum, e) => sum + Number(e.amount), 0), 0);
+});
+
+test("payment time TD-025: a confirmation handed back is admitted once the clock reaches its time; a withdrawal that arrives while it waits is kept in order and the payment is never admitted", async () => {
+  await fresh();
+  const party = actor();
+  const when = tehran("2027-03-10", "10:00:00.000");
+  const opportunityId = await runToEnd({ organizer: randomUUID(), bidder: party, amount: 60_000, endMs: when - 2 * HOUR });
+  await close(opportunityId, party, when - HOUR);
+  const [organizerInvoice, participantInvoice] = (await invoicesOf(opportunityId)).map((i) => i.invoice_id);
+  const ahead = (promise: Promise<unknown>) => assert.rejects(promise, (err: unknown) => err instanceof ConfirmationAheadOfClockError);
+
+  // Five seconds ahead: handed back, nothing stored. Evaluated again one millisecond early: still handed back.
+  await ahead(settle(participantInvoice, when + 5000, when, "pc-a"));
+  await ahead(settle(participantInvoice, when + 5000, when + 4999, "pc-a"));
+  assert.deepEqual([await count("invoice_settlement"), await settledAt(participantInvoice)], [0, ["issued", null]]);
+  // Evaluated again at its own time: admitted, with the time it states.
+  assert.equal((await settle(participantInvoice, when + 5000, when + 5000, "pc-a")).outcome, "credited");
+  assert.deepEqual([await count("invoice_settlement"), await settledAt(participantInvoice)], [1, ["settled", iso(when + 5000)]]);
+  assert.equal((await settle(participantInvoice, when + 5000, when + 6000, "pc-a")).outcome, "duplicate");
+
+  // A confirmation one hour ahead waits. Its withdrawal arrives meanwhile and is recorded.
+  await ahead(settle(organizerInvoice, when + HOUR, when, "pc-b"));
+  const withdrawal = await withdraw("pc-b", organizerInvoice, when + 10 * 60_000);
+  assert.deepEqual([withdrawal.outcome, withdrawal.reversalEntryId], ["recorded_before_confirmation", null]);
+  // Still ahead after the withdrawal: handed back again, as it would be up to the dead letter. Nothing is stored for it.
+  await ahead(settle(organizerInvoice, when + HOUR, when + 30 * 60_000, "pc-b"));
+  assert.deepEqual([await count("invoice_settlement"), await settledAt(organizerInvoice)], [1, ["issued", null]]);
+  // Evaluated again after its time, from a retry or from a replay of the dead letter: kept as evidence, never admitted.
+  assert.equal((await settle(organizerInvoice, when + HOUR, when + HOUR, "pc-b")).outcome, "withdrawn_before_arrival");
+  assert.equal((await settle(organizerInvoice, when + HOUR, when + 40 * 24 * HOUR, "pc-b")).outcome, "duplicate");
+  assert.deepEqual([await settledAt(organizerInvoice), await count("party_volume_entry"), (await transitionsOf(organizerInvoice)).length], [["issued", null], 1, 0]);
+  assert.deepEqual((await events("fee.settlement_rejected", organizerInvoice)).map((e) => [e.reason, e.correction_id]), [["confirmation_already_withdrawn", withdrawal.correctionId]]);
+  const report = await reconcileLedger(getPool());
+  assert.deepEqual([report.withdrawalsWithoutConfirmation, report.missingCredits, report.settledWithoutConfirmation, report.unsettledWithConfirmation], [[], [], [], []]);
+});
+
+test("payment time TD-025, real broker: a confirmation ahead of the clock is redelivered and applied when its time has come; one that stays ahead ends in the dead-letter queue with nothing stored", async () => {
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  await fresh(tehran("2026-11-01"));
+  const bidder = actor();
+  const when = tehran("2026-11-12", "10:00:00.000");
+  const opportunityId = await runToEnd({ organizer: randomUUID(), bidder, amount: 60_000, endMs: when - 2 * HOUR });
+  await close(opportunityId, bidder, when - HOUR);
+  const [organizerInvoice, participantInvoice] = await invoicesOf(opportunityId);
+  const produced = (invoice: InvoiceRow, confirmedMs: number) => paymentEvent({
+    payment_confirmation_id: randomUUID(), invoice_id: invoice.invoice_id, allocation_id: invoice.allocation_id,
+    trading_party_id: invoice.liable_party_id, amount: `${invoice.fee}.00`, currency: "IRR",
+    paid_at: iso(when), confirmed_at: iso(confirmedMs), fully_settled: true, causation_id: randomUUID(),
+  });
+  const inbox = `competition-service.inbox.test-${randomUUID()}`;
+  const parking = heldPaymentEvents(inbox).queue;
+  const saved = { sw: process.env.FINANCIAL_PAYMENT_EVENTS_ENABLED, ttl: process.env.EVENT_DEDUP_TTL_SECONDS };
+  process.env.EVENT_DEDUP_TTL_SECONDS = "600";
+  process.env.FINANCIAL_PAYMENT_EVENTS_ENABLED = "true";
+  const failures: Array<{ error: string; retriedInPlace: boolean }> = [];
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+  const admin = await connection.createChannel();
+  const depth = async (queue: string) => (await admin.checkQueue(queue)).messageCount as number;
+  const until = async (what: string, check: () => Promise<boolean>) => {
+    for (let i = 0; i < 300; i++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail(`timed out waiting for: ${what}`);
+  };
+  const publisher = await createPublisher();
+  const handlers = eventHandlers();
+  const stop = await startConsumer({
+    queue: inbox, bindings: Object.keys(handlers), handlers, held: heldPaymentEvents(inbox), maxDeliveries: 5, redeliveryDelayMs: 400,
+    onFailure: (failure) => failures.push(failure),
+  });
+  try {
+    // 1. Two seconds ahead of the real clock: handed back at least once, then applied with the time it states.
+    const soonMs = Date.now() + 2000;
+    await publisher.publish(produced(participantInvoice, soonMs) as never);
+    await until("the confirmation is applied", async () => (await count("invoice_settlement")) === 1);
+    assert.deepEqual(await settledAt(participantInvoice.invoice_id), ["settled", iso(soonMs)]);
+    assert.ok(failures.length >= 1, "the event was handed back before its time");
+    assert.ok(failures.every((f) => /ahead of the ledger clock/.test(f.error) && f.retriedInPlace === false), JSON.stringify(failures));
+    assert.equal(await depth(`${inbox}.dlq`), 0);
+
+    // 2. One hour ahead: every delivery is handed back and the event ends in the dead-letter queue. Nothing is stored.
+    await publisher.publish(produced(organizerInvoice, Date.now() + HOUR) as never);
+    await until("the event is dead-lettered", async () => (await depth(`${inbox}.dlq`)) === 1);
+    assert.equal(await depth(inbox), 0);
+    assert.equal(await count("invoice_settlement"), 1);
+    assert.deepEqual(await settledAt(organizerInvoice.invoice_id), ["issued", null]);
+    // The wait is reported once, however often the event was delivered.
+    assert.deepEqual((await events("fee.settlement_deferred", organizerInvoice.invoice_id)).map((e) => e.reason), ["confirmation_time_ahead_of_clock"]);
+    await stop();
+  } finally {
+    await publisher.close();
+    for (const queue of [inbox, `${inbox}.dlq`, parking]) await admin.deleteQueue(queue).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    for (const [name, value] of [["FINANCIAL_PAYMENT_EVENTS_ENABLED", saved.sw], ["EVENT_DEDUP_TTL_SECONDS", saved.ttl]] as const) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
 });
 
 test("payment events switch, real broker: an event queued before a restart with the switch off is held, not acknowledged away, and is applied once when the switch is on", async () => {

@@ -45,6 +45,17 @@ test("publish: a later version carries unchanged settings forward and records pr
   assert.equal((await query("SELECT 1 FROM published_config_version WHERE is_current")).length, 1);
 });
 
+test("publish D-278: a retention period is published with its history and reaches no service", async () => {
+  await reset();
+  await first();
+  const v = await publish({ publicationId: randomUUID(), expectedVersionNo: 1, changes: [change("retention.financial_months", 120)] }, "p");
+  assert.deepEqual(v.changedKeys, [{ settingKey: "retention.financial_months", previous: null, value: 120 }]);
+  assert.equal((await currentSnapshot()).entries.find((e) => e.settingKey === "retention.financial_months")!.value, 120);
+  for (const consumer of ["opportunity-service", "competition-service"] as const) {
+    assert.equal((await currentSnapshot(consumer)).entries.some((e) => e.settingKey.startsWith("retention.")), false, consumer);
+  }
+});
+
 test("publish: restoring an earlier value is a new version, never an edit", async () => {
   await reset();
   await first();

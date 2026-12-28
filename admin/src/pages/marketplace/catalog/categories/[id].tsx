@@ -1,23 +1,24 @@
 import Head from "next/head";
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdminShell } from "../../../../components/AdminShell";
-import { CheckField, SelectField, StatusTag } from "../../../../components/marketplace/CatalogControls";
+import { CheckField, SelectField } from "../../../../components/marketplace/CatalogControls";
 import { MarketGate, canRun } from "../../../../components/marketplace/MarketGate";
 import { MarketSectionLinks } from "../../../../components/marketplace/MarketSectionLinks";
 import { TemplateEditor, TemplatePublisher, TemplateSummary } from "../../../../components/marketplace/TemplateEditor";
 import styles from "../../../../components/marketplace/marketplace.module.css";
 import { Button } from "../../../../components/ui/Button";
 import { TextArea, TextInput } from "../../../../components/ui/Field";
-import { Panel } from "../../../../components/ui/Panel";
+import { Fact, Facts, Openable, RecordSection, Settings, Split } from "../../../../components/ui/Record";
+import { Status } from "../../../../components/ui/Status";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
 import { useCommandHold, useKeepsTypedText } from "../../../../lib/admin-command";
 import { TEMPLATE_STATUS_LABELS, labelOf, marketNumber, marketTs } from "../../../../lib/market-admin-labels";
 import type { Catalog, CatalogCategory, CatalogProduct, CategoryDetail } from "../../../../lib/market-catalog-types";
 import { marketFetch, useMarketCapabilities, useMarketLoad, type MarketCapabilities } from "../../../../lib/use-market-admin";
 
-function CategoryForm(props: { category: CatalogCategory; catalog: Catalog; mayManage: boolean; onChanged: () => void }) {
+function CategoryForm(props: { category: CatalogCategory; catalog: Catalog; onChanged: () => void }) {
   const { category } = props;
   const [form, setForm] = useState({
     labelFa: category.labelFa,
@@ -60,35 +61,32 @@ function CategoryForm(props: { category: CatalogCategory; catalog: Catalog; mayM
     props.onChanged();
   }
 
-  const disabled = !props.mayManage;
   return (
     <div>
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       {done ? <StatusBanner tone="success">تغییرات دسته ذخیره شد.</StatusBanner> : null}
       <div className={styles.formGrid}>
-        <TextInput label="نام فارسی" value={form.labelFa} maxLength={150} disabled={disabled} onChange={(e) => setForm({ ...form, labelFa: e.target.value })} />
-        <TextInput label="نام انگلیسی" ltr value={form.labelEn} maxLength={150} disabled={disabled} onChange={(e) => setForm({ ...form, labelEn: e.target.value })} />
+        <TextInput label="نام فارسی" value={form.labelFa} maxLength={150} onChange={(e) => setForm({ ...form, labelFa: e.target.value })} />
+        <TextInput label="نام انگلیسی" ltr value={form.labelEn} maxLength={150} onChange={(e) => setForm({ ...form, labelEn: e.target.value })} />
         <SelectField
           id="category-parent"
-          label="دسته‌ی بالادست"
+          label="دستهٔ بالادست"
           value={form.parentCategoryId}
-          disabled={disabled}
+         
           onChange={(parentCategoryId) => setForm({ ...form, parentCategoryId })}
           options={[
             { value: "", label: "ندارد" },
             ...props.catalog.categories.filter((c) => c.categoryId !== category.categoryId).map((c) => ({ value: c.categoryId, label: c.labelFa })),
           ]}
         />
-        <TextInput label="ترتیب نمایش" ltr inputMode="numeric" value={form.displayOrder} disabled={disabled} onChange={(e) => setForm({ ...form, displayOrder: e.target.value })} />
-        <TextArea label="توضیح فارسی (اختیاری)" rows={2} maxLength={2000} value={form.descriptionFa} disabled={disabled} onChange={(e) => setForm({ ...form, descriptionFa: e.target.value })} />
-        <TextArea label="توضیح انگلیسی (اختیاری)" rows={2} maxLength={2000} value={form.descriptionEn} disabled={disabled} onChange={(e) => setForm({ ...form, descriptionEn: e.target.value })} />
-        <CheckField label="دسته فعال است و در فرصت‌های جدید قابل انتخاب است" checked={form.active} disabled={disabled} onChange={(active) => setForm({ ...form, active })} />
+        <TextInput label="ترتیب نمایش" ltr inputMode="numeric" value={form.displayOrder} onChange={(e) => setForm({ ...form, displayOrder: e.target.value })} />
+        <TextArea label="توضیح فارسی (اختیاری)" rows={2} maxLength={2000} value={form.descriptionFa} onChange={(e) => setForm({ ...form, descriptionFa: e.target.value })} />
+        <TextArea label="توضیح انگلیسی (اختیاری)" rows={2} maxLength={2000} value={form.descriptionEn} onChange={(e) => setForm({ ...form, descriptionEn: e.target.value })} />
+        <CheckField label="دسته فعال است و در فرصت‌های جدید قابل انتخاب است" checked={form.active} onChange={(active) => setForm({ ...form, active })} />
       </div>
-      {props.mayManage ? (
-        <div className={styles.actions}>
-          <Button disabled={busy || !form.labelFa.trim() || !form.labelEn.trim()} onClick={() => void save()}>ذخیره‌ی دسته</Button>
-        </div>
-      ) : null}
+      <div className={styles.actions}>
+        <Button disabled={busy || !form.labelFa.trim() || !form.labelEn.trim()} onClick={() => void save()}>ذخیرهٔ دسته</Button>
+      </div>
     </div>
   );
 }
@@ -146,84 +144,86 @@ function ProductEditor(props: { categoryId: string; product: CatalogProduct | nu
 }
 
 function Products(props: { categoryId: string; products: CatalogProduct[]; mayManage: boolean; onChanged: () => void }) {
-  return (
-    <div className={styles.stack}>
-      {props.products.length === 0 ? <p className={styles.muted}>برای این دسته محصولی ثبت نشده است.</p> : null}
-      <div>
-        {props.products.map((p) => (
-          <details className={styles.disclosure} key={`${p.productId}-${p.rowVersion}`}>
-            <summary>
-              <span>{p.nameFa}{p.grade ? <> · <span dir="ltr">{p.grade}</span></> : null}</span>
-              <StatusTag tone={p.active ? "ok" : undefined}>{p.active ? "فعال" : "غیرفعال"}</StatusTag>
-            </summary>
-            <div className={styles.disclosureBody}>
-              {props.mayManage ? (
-                <ProductEditor categoryId={props.categoryId} product={p} onChanged={props.onChanged} />
-              ) : (
-                <dl className={styles.terms}>
-                  <div><dt>نام انگلیسی</dt><dd dir="ltr">{p.nameEn}</dd></div>
-                  <div><dt>مرجع استاندارد</dt><dd dir="ltr">{p.standardReference ?? "—"}</dd></div>
-                </dl>
-              )}
-            </div>
-          </details>
-        ))}
-      </div>
-      {props.mayManage ? (
-        <details className={styles.disclosure}>
-          <summary>افزودن محصول یا گرید</summary>
-          <div className={styles.disclosureBody}>
-            <ProductEditor categoryId={props.categoryId} product={null} onChanged={props.onChanged} />
-          </div>
-        </details>
-      ) : null}
+  const list = props.products.length === 0 ? (
+    <p className={styles.muted}>برای این دسته محصولی ثبت نشده است.</p>
+  ) : (
+    <div>
+      {props.products.map((p) => (
+        <Openable
+          key={`${p.productId}-${p.rowVersion}`}
+          name={p.nameFa}
+          sub={<><bdi dir="ltr">{p.nameEn}</bdi>{p.grade ? <>، گرید <bdi dir="ltr">{p.grade}</bdi></> : null}</>}
+          state={<Status tone={p.active ? "good" : "bad"}>{p.active ? "فعال" : "غیرفعال"}</Status>}
+        >
+          {props.mayManage ? (
+            <ProductEditor categoryId={props.categoryId} product={p} onChanged={props.onChanged} />
+          ) : (
+            <Facts>
+              <Fact label="گرید تجاری" code="short">{p.grade ?? "—"}</Fact>
+              <Fact label="مرجع استاندارد" code="long">{p.standardReference ?? "—"}</Fact>
+            </Facts>
+          )}
+        </Openable>
+      ))}
     </div>
+  );
+  if (!props.mayManage) return list;
+  return (
+    <Split formTitle="افزودن محصول یا گرید" form={<ProductEditor categoryId={props.categoryId} product={null} onChanged={props.onChanged} />}>
+      {list}
+    </Split>
   );
 }
 
-function CategoryView(props: { id: string; capabilities: MarketCapabilities | null }) {
+function CategoryView(props: { id: string; capabilities: MarketCapabilities | null; onName: (name: string | null) => void }) {
   const detail = useMarketLoad<CategoryDetail>(`/catalog/categories/${props.id}`);
   const catalog = useMarketLoad<Catalog>("/catalog");
   const mayManage = canRun(props.capabilities, "catalog.manage");
   const mayPublish = canRun(props.capabilities, "catalog.publish_template");
   const error = detail.error ?? catalog.error;
+  const { onName } = props;
+  const name = detail.data?.category.labelFa ?? null;
+  useEffect(() => onName(name), [onName, name]);
   if (error) return <StatusBanner tone="error">{error}</StatusBanner>;
   if (!detail.data || !catalog.data) return <p className={styles.muted} role="status">در حال بارگذاری…</p>;
   const { category, products, templates } = detail.data;
   const published = templates.find((t) => t.status === "published") ?? null;
   const draft = templates.find((t) => t.status === "draft") ?? null;
   const retired = templates.filter((t) => t.status === "retired");
+  const parent = catalog.data.categories.find((c) => c.categoryId === category.parentCategoryId) ?? null;
   const reload = () => {
     detail.reload();
     catalog.reload();
   };
   return (
-    <div className={styles.stack}>
-      <p><Link href="/marketplace/catalog">بازگشت به کاتالوگ</Link></p>
-      <Panel title={category.labelFa}>
-        <CategoryForm key={`${category.rowVersion}-${mayManage}`} category={category} catalog={catalog.data} mayManage={mayManage} onChanged={reload} />
-      </Panel>
-      <Panel title="محصولات و گریدها">
+    <div className={styles.sections}>
+      <Facts summary>
+        <Fact label="وضعیت"><Status tone={category.active ? "good" : "bad"}>{category.active ? "فعال" : "غیرفعال"}</Status></Fact>
+        <Fact label="نام انگلیسی" code="short">{category.labelEn}</Fact>
+        <Fact label="کد" code="short">{category.code}</Fact>
+        <Fact label="دستهٔ بالادست">{parent ? <Link href={`/marketplace/catalog/categories/${parent.categoryId}`}>{parent.labelFa}</Link> : "ندارد"}</Fact>
+        <Fact label="قالب مشخصات">{published ? `نسخهٔ ${marketNumber(published.versionNo)}` : "منتشرنشده"}</Fact>
+      </Facts>
+      {published ? null : (
+        <StatusBanner tone="warning">برای این دسته قالبی منتشر نشده است؛ فرصت‌های این دسته قابل ثبت برای تأیید نیستند.</StatusBanner>
+      )}
+      <RecordSection title="محصولات و گریدها">
         <Products categoryId={category.categoryId} products={products} mayManage={mayManage} onChanged={reload} />
-      </Panel>
-      <Panel title="قالب مشخصات منتشرشده">
-        {published ? (
-          <>
-            <p className={styles.muted}>
-              نسخه‌ی {marketNumber(published.versionNo)} · انتشار {marketTs(published.publishedAt)}. این نسخه تغییرناپذیر است و فرصت‌هایی که با آن ثبت شده‌اند همین نسخه را نگه می‌دارند.
-            </p>
-            <TemplateSummary template={published} catalog={catalog.data} />
-          </>
-        ) : (
-          <StatusBanner tone="warning">برای این دسته قالبی منتشر نشده است؛ فرصت‌های این دسته قابل ثبت برای تأیید نیستند.</StatusBanner>
-        )}
-      </Panel>
+      </RecordSection>
+      {published ? (
+        <RecordSection title="قالب مشخصات منتشرشده">
+          <p className={styles.muted}>
+            نسخهٔ {marketNumber(published.versionNo)}، انتشار {marketTs(published.publishedAt)}. این نسخه تغییرناپذیر است و فرصت‌هایی که با آن ثبت شده‌اند همین نسخه را نگه می‌دارند.
+          </p>
+          <TemplateSummary template={published} catalog={catalog.data} />
+        </RecordSection>
+      ) : null}
       {mayManage ? (
-        <Panel title={draft ? `پیش‌نویس نسخه‌ی ${marketNumber(draft.versionNo)}` : "پیش‌نویس نسخه‌ی بعدی"}>
+        <RecordSection title={draft ? `پیش‌نویس نسخهٔ ${marketNumber(draft.versionNo)}` : "پیش‌نویس نسخهٔ بعدی"}>
           <p className={styles.muted}>
             {draft
               ? "تغییرات این پیش‌نویس تا زمان انتشار روی هیچ فرصتی اثر ندارد."
-              : "پیش‌نویسی باز نیست. با ذخیره، نسخه‌ی بعدی بر پایه‌ی نسخه‌ی منتشرشده ایجاد می‌شود."}
+              : "پیش‌نویسی باز نیست. با ذخیره، نسخهٔ بعدی بر پایهٔ نسخهٔ منتشرشده ایجاد می‌شود."}
           </p>
           <TemplateEditor
             key={draft ? `draft-${draft.rowVersion}` : `from-${published?.templateVersionId ?? "empty"}`}
@@ -234,28 +234,37 @@ function CategoryView(props: { id: string; capabilities: MarketCapabilities | nu
             mayPublish={mayPublish}
             onChanged={reload}
           />
-        </Panel>
+        </RecordSection>
       ) : draft ? (
-        <Panel title={`پیش‌نویس نسخه‌ی ${marketNumber(draft.versionNo)}`}>
+        <RecordSection title={`پیش‌نویس نسخهٔ ${marketNumber(draft.versionNo)}`}>
           <TemplateSummary template={draft} catalog={catalog.data} />
           {mayPublish ? <TemplatePublisher key={draft.rowVersion} categoryId={category.categoryId} draft={draft} onChanged={reload} /> : null}
-        </Panel>
+        </RecordSection>
       ) : null}
       {retired.length > 0 ? (
-        <Panel title="نسخه‌های پیشین">
-          {retired.map((t) => (
-            <details className={styles.disclosure} key={t.templateVersionId}>
-              <summary>
-                <span>نسخه‌ی {marketNumber(t.versionNo)}</span>
-                <small>{labelOf(TEMPLATE_STATUS_LABELS, t.status)} · انتشار {marketTs(t.publishedAt)}</small>
-              </summary>
-              <div className={styles.disclosureBody}>
+        <RecordSection title="نسخه‌های پیشین">
+          <div>
+            {retired.map((t) => (
+              <Openable key={t.templateVersionId} name={`نسخهٔ ${marketNumber(t.versionNo)}`} sub={`${labelOf(TEMPLATE_STATUS_LABELS, t.status)}، انتشار ${marketTs(t.publishedAt)}`}>
                 <TemplateSummary template={t} catalog={catalog.data!} />
-              </div>
-            </details>
-          ))}
-        </Panel>
+              </Openable>
+            ))}
+          </div>
+        </RecordSection>
       ) : null}
+      {mayManage ? (
+        <RecordSection title="مشخصات دسته">
+          <Settings>
+            <CategoryForm key={category.rowVersion} category={category} catalog={catalog.data} onChanged={reload} />
+          </Settings>
+        </RecordSection>
+      ) : category.descriptionFa || category.descriptionEn ? (
+        <RecordSection title="توضیح دسته">
+          {category.descriptionFa ? <p>{category.descriptionFa}</p> : null}
+          {category.descriptionEn ? <p dir="ltr">{category.descriptionEn}</p> : null}
+        </RecordSection>
+      ) : null}
+      <p><Link href="/marketplace/catalog">بازگشت به کاتالوگ</Link></p>
     </div>
   );
 }
@@ -266,15 +275,16 @@ export default function MarketCatalogCategoryPage() {
   const { capabilities, error } = useMarketCapabilities();
   // Hidden, not removed, while there is no session: typed text comes back with the records.
   const signedOut = useCommandHold().phase === "signed_out";
+  const [name, setName] = useState<string | null>(null);
   return (
     <>
       <Head>
-        <title>دسته‌ی محصول · همسو ادمین</title>
+        <title>دستهٔ محصول · همسو ادمین</title>
       </Head>
-      <AdminShell title="دسته‌ی محصول" support="مشخصات دسته، محصولات و نسخه‌های قالب مشخصات فنی.">
+      <AdminShell title={(signedOut ? null : name) ?? "دستهٔ محصول"}>
         <MarketSectionLinks current="catalog" />
         <MarketGate command="catalog.read" capabilities={capabilities} error={error}>
-          <div hidden={signedOut}>{id ? <CategoryView id={id} capabilities={capabilities} /> : null}</div>
+          <div hidden={signedOut}>{id ? <CategoryView id={id} capabilities={capabilities} onName={setName} /> : null}</div>
         </MarketGate>
       </AdminShell>
     </>

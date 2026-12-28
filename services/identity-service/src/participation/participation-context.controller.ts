@@ -4,7 +4,8 @@ import type { Request } from "express";
 import { logInfo } from "@hamsu/shared";
 import { resolveRecordedParty } from "./identity-resolution";
 import { ParticipationContextService } from "./participation-context.service";
-import { requireParticipationCaller } from "./service-caller";
+import { PartyRecipientsService } from "./party-recipients";
+import { requireParticipationCaller, requirePartyRecipientsCaller } from "./service-caller";
 
 const role = {
   type: "object", required: ["allowed", "reasons"],
@@ -16,7 +17,7 @@ const role = {
 @ApiBearerAuth("mainService")
 @Controller()
 export class ParticipationContextController {
-  constructor(private readonly contexts: ParticipationContextService) {}
+  constructor(private readonly contexts: ParticipationContextService, private readonly recipients: PartyRecipientsService) {}
 
   @Get("internal/identity/participation-context/:userAccountId")
   @Header("Cache-Control", "no-store")
@@ -98,5 +99,37 @@ export class ParticipationContextController {
     const resolution = await resolveRecordedParty(recordedId);
     logInfo("identity-service", "trading_party_resolution_read", { caller, status: resolution.status });
     return resolution;
+  }
+
+  @Get("internal/identity/party-recipients/:partyId")
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({
+    summary: "The accounts that are told what concerns a trading party",
+    description:
+      "For notification-service only. Account ids and nothing else; accounts of a restricted party are included, closed ones are not. " +
+      "An unknown id answers with an empty list. Being listed grants nothing. Read it for every notice and never cache it.",
+  })
+  @ApiOkResponse({
+    schema: {
+      type: "object",
+      required: ["contractVersion", "partyId", "accounts"],
+      properties: {
+        contractVersion: { type: "integer", enum: [1] },
+        partyId: { type: "string", format: "uuid", description: "The id that was asked for" },
+        accounts: {
+          type: "array",
+          items: { type: "object", required: ["userAccountId"], properties: { userAccountId: { type: "string", format: "uuid" } } },
+        },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({ description: "SERVICE_TOKEN_REJECTED" })
+  @ApiForbiddenResponse({ description: "SERVICE_CLIENT_REJECTED" })
+  @ApiServiceUnavailableResponse({ description: "PARTICIPATION_CALLER_UNCONFIGURED, SERVICE_KEYS_UNAVAILABLE" })
+  async partyRecipients(@Req() req: Request, @Param("partyId", ParseUUIDPipe) partyId: string) {
+    const caller = await requirePartyRecipientsCaller(req.headers.authorization);
+    const answer = await this.recipients.forParty(partyId);
+    logInfo("identity-service", "party_recipients_read", { caller, accounts: answer.accounts.length });
+    return answer;
   }
 }

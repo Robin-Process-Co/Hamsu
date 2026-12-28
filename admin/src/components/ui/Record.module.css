@@ -1,0 +1,207 @@
+/* One record: pairs of label and value that flow into as many columns as fit. */
+.frame {
+  container-type: inline-size;
+}
+
+.record {
+  display: grid;
+  gap: var(--space-7);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+  gap: var(--space-4);
+  margin: 0;
+}
+
+.facts dt {
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.facts dd {
+  margin: 0;
+  font: var(--font-body);
+  overflow-wrap: anywhere;
+}
+
+.summary {
+  padding-block: var(--space-4);
+  border-block: var(--border-width) solid var(--border-subtle);
+}
+
+.code {
+  font: var(--font-support);
+}
+
+.section {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.heading {
+  margin: 0;
+  font: var(--font-section-title);
+  color: var(--brand-navy);
+}
+
+.note {
+  margin: 0;
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entries > li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  padding-block: var(--space-3);
+  border-block-start: var(--border-width) solid var(--border-subtle);
+  font: var(--font-body);
+}
+
+.entries > li > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A list with the form that adds to it: the form stays in sight while the list is read. */
+.split {
+  display: grid;
+  gap: var(--space-7) var(--space-8);
+  align-items: start;
+}
+
+.split > * {
+  min-width: 0;
+}
+
+.form {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-panel);
+}
+
+/* Fields of a settings page are as wide as what is typed in them, not as the page. */
+.narrow {
+  display: grid;
+  gap: var(--space-7);
+  max-width: 46rem;
+}
+
+@container (min-width: 56rem) {
+  .split {
+    grid-template-columns: minmax(0, 1fr) 23rem;
+  }
+
+  .form {
+    position: sticky;
+    inset-block-start: var(--space-5);
+  }
+}
+
+/* An identifier has a line of its own on a phone, and two columns where they are free. */
+.long {
+  grid-column: 1 / -1;
+}
+
+@container (min-width: 30rem) {
+  .facts {
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    column-gap: var(--space-6);
+  }
+
+  .long {
+    grid-column: span 2;
+  }
+}
+
+@container (min-width: 60rem) {
+  .record {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-8);
+    align-items: start;
+  }
+
+  .summary {
+    grid-column: 1 / -1;
+  }
+}
+
+/* One record a line. The mark in front turns when the record is open. */
+.openable {
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+.openable:last-child {
+  border-block-end: var(--border-width) solid var(--border-subtle);
+}
+
+.openable > summary {
+  display: grid;
+  grid-template-columns: 0.75rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch-min);
+  padding-block: var(--space-3);
+  list-style: none;
+  cursor: pointer;
+}
+
+.openable > summary::-webkit-details-marker {
+  display: none;
+}
+
+.openable > summary::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-inline-end: 2px solid var(--action-primary);
+  border-block-end: 2px solid var(--action-primary);
+  transform: rotate(45deg);
+}
+
+.openable[open] > summary::before {
+  transform: rotate(-45deg);
+}
+
+.openable > summary:hover {
+  background: var(--surface-page);
+}
+
+.openable > summary:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
+
+.openName {
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.openSub {
+  display: block;
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.openBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  padding-block: var(--space-3) var(--space-5);
+  padding-inline-start: calc(0.75rem + var(--space-3));
+}

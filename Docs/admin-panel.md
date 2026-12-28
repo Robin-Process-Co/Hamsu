@@ -179,7 +179,7 @@ SLA monitoring is a required capability; a numeric SLA, clock-start event, pause
 
 The panel must not treat KYC as an unrestricted enable/disable switch. No general authority to waive mandatory verification requirements is established by the verified baseline.
 
-**Decision D-053:** Do not activate an automated score-band restriction-tier engine, comprehensive scoring system, or customer club/loyalty program in MVP. MVP account controls are unpaid-debt bars (D-017), organizer `Under Review` (D-049), −1 cancel ledger records (D-050), and manual admin account management/restriction under existing permissions. Do not expose live MVP configuration that turns on deferred score-band tiers.
+**Decision D-053:** Do not activate an automated score-band restriction-tier engine, comprehensive scoring system, or customer club/loyalty program in MVP. MVP account controls are overdue-debt bars (D-289, replacing the any-debt bar of D-017), organizer `Under Review` (D-049), −1 cancel ledger records (D-050), and manual admin account management/restriction under existing permissions. Do not expose live MVP configuration that turns on deferred score-band tiers.
 
 ## 4. Product catalog, opportunity forms, and publication
 
@@ -307,19 +307,21 @@ The panel may display related invoices, fee records, and settlement statuses wit
 
 Partial-payment recording follows Decision D-030. **Decision D-032:** No debt-waiver / write-off path in MVP. Debt clears only via full settlement confirmation (Decision D-005). Pre-confirmation correction of obvious invoice calculation errors is allowed with recorded reason and audit; it is not a post-confirmation waiver.
 
-**Decision D-033:** Expose the post-signature platform-fee payment deadline duration, configurable **globally or per category**. Documented default is **3 calendar days (72 hours)** from each party’s valid commitment signing. Authorized administrators must confirm or set this before go-live. The value drives reminders, overdue display, and operational follow-ups; it does not waive debt. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
+**Decision D-033:** Expose the platform-fee payment deadline duration, configurable **globally or per category**. Documented default is **3 calendar days (72 hours)** from the establishment of the transaction, as recorded by Hamsu (Decisions D-283, D-288); before them it ran from each party’s valid commitment signing. The restriction for a debt begins only when this period has passed unpaid (D-289). Authorized administrators must confirm or set this before go-live. The value drives reminders, overdue display, and operational follow-ups; it does not waive debt. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
 ## 7. Signatures, contracts, and exception handling
 
-Provide authorized administration of electronic-signature providers, commitment templates, applicable wording, provider parameters, and commitment deadlines under the commitment owner.
+**Withdrawn by Decision D-288 (2026-12-28):** the Panel administers no electronic-signature provider, no commitment template for a transaction and no signature deadline. The provider and signature-deadline text below is history and is not built. The response deadline setting stays.
 
-**Decision D-045:** Configure the live MVP signature-provider integration (API/webhook endpoints, credentials, and parameters). Provider brand is configuration, not a hard-coded product constant. Valid signature completion requires provider completed/signed success plus stored evidence id per `commitment-contract-tracking.md`. Do not expose an MVP path that marks commitments signed without that provider evidence.
+Before D-288: provide authorized administration of electronic-signature providers, commitment templates, applicable wording, provider parameters, and commitment deadlines under the commitment owner.
+
+**Decision D-045 (superseded by D-288, history):** Configure the live MVP signature-provider integration (API/webhook endpoints, credentials, and parameters). Provider brand is configuration, not a hard-coded product constant. Valid signature completion requires provider completed/signed success plus stored evidence id per `commitment-contract-tracking.md`. Do not expose an MVP path that marks commitments signed without that provider evidence.
 
 **Decision D-038:** Expose separately: **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 - **Initial selected-party response deadline** — documented default **24 hours** from selection notification; configurable globally or per category.
-- **Signature completion deadline** — documented default **24 hours** after the selected party’s acceptance/confirmation; configurable globally or per category.
+- **Signature completion deadline** — withdrawn by D-288; not exposed. (Before: default **24 hours** after the selected party’s acceptance/confirmation.)
 
-On expiry of either applicable window, reservation release and next-reserve invitation follow `commitment-contract-tracking.md` and Decision D-039.
+On expiry of the response deadline, reservation release and next-reserve invitation follow `commitment-contract-tracking.md` and Decision D-039.
 
 The primary source mentions fixed or rotational provider arrangements. Provider-selection mechanics, outage handling, callbacks, retry rules, and a complete integration contract remain unspecified.
 
@@ -380,7 +382,7 @@ Under Decision D-091, truncated notification baseline fragments are excised and 
 - **Session validation (Admin Panel):** Protected handlers resolve the principal only from the server-side `admin_auth_session` row keyed by the HttpOnly session cookie (UUID). Unknown, malformed, expired, and revoked sessions are rejected (**401**). Super Admin setup state is derived from `admin_super_admin_singleton` (password change + TOTP gates); incomplete setup yields **403** `SETUP_INCOMPLETE` on report/SMTP/grants APIs. Non-super-admin principals are checked against Admin IdP enablement (`findUserById`); disabled/missing IdP users cause session revocation and **401**. Username is never accepted from the client as proof of identity. Permission grants are re-resolved from Admin DB on each request (revocation applies to already-issued sessions). Main-app cookies are not Admin sessions.
 - **Login TOTP challenge continuity (D-130):** After password verification, the Admin Panel issues a short-lived server-side challenge row (`admin_login_challenge`) and sets the HttpOnly host-only cookie `hamsu_admin_login_challenge` (`Path=/`, `SameSite=Lax`, `Secure` outside development, `Max-Age=300`). The password-success JSON also returns `challenge_id` so the browser login UI can resubmit the ticket on the TOTP POST (and on challenge inspect via `X-Hamsu-Login-Challenge`) if the cookie is dropped between steps. Cookie remains preferred when present. Challenge values, passwords, TOTP codes, and sealed ciphertext must never appear in logs. `/api/auth/me` runs only after a session cookie is created — not while a login challenge is pending. Challenges live in Admin Postgres (shared across replicas); they are consumed only on successful TOTP verification or explicit cancel.
 - **Setup-route middleware session probe (D-130/D-131):** Edge middleware resolves setup/active state by calling `/api/auth/me` through an **in-container loopback origin** (`ADMIN_MIDDLEWARE_ORIGIN`, default `http://127.0.0.1:$PORT`). It must not hairpin that probe through the public HTTPS Admin hostname; a failed probe incorrectly returns users with a valid setup session to `/login`. After recovery/bootstrap login, the UI navigates from `setup_required` / `state` in the login JSON to `/setup/password` then `/setup/totp` before normal shell access.
-- **Operator interactive login — BLOCKED / incomplete:** Day-one **interactive login** remains the singleton Super Admin journey (D-130). A full non-super-admin Admin IdP login → password/TOTP → session product path for grant recipients is **not** approved in authoritative docs (`admin-panel.md` § OPEN operator scenarios; “Admin operator user scenarios remain unwritten”). Do **not** invent provisioning UI or a public “mint session by username” API. Disposable integration tests may insert operator session rows under `HAMSU_ADMIN_SESSION_TEST_FIXTURE=1` via `admin/src/lib/test-fixtures/mint-operator-session.cjs` only — that is **not** an interactive-login acceptance substitute.
+- **Operator interactive login (D-164; `proposals/admin-operator-lifecycle.md` §6.6):** After the password and TOTP steps the panel resolves the person by the `sub` of the Admin IdP: the singleton Super Admin, or an **active** account of `admin_operator_account`. Everybody else is refused with the answer of a wrong password, and the reason is audited. A session stores whose it is (`principal_kind`); a session without it opens nothing, so everyone signs in once more after the release that brings this. The registry is read on every request: a suspended operator's session ends and does not return. Failed sign-ins are counted per name and source address (O-6). **Still incomplete:** no screen, route or script creates an operator account, because D-056 has to be checked first, and an operator's own password and TOTP setup needs the provisioning client. Do **not** invent provisioning UI or a public “mint session by username” API. Disposable tests create accounts and sessions via `admin/src/lib/test-fixtures/mint-operator-session.cjs` only.
 - Viewing this report does **not** grant SMTP configuration or secret-management permissions (`smtp:manage`). SMTP permissions do **not** grant access to this report.
 
 **Authorized report fields:** delivery-attempt **status**; **timestamp**; **full recipient email address**; **delivery error** (after sanitization).
@@ -440,7 +442,7 @@ The following remain open or require reconciliation:
 - Detailed KYC SLA and foreign-document **operational** review instructions (path exists in `user-registration-authentication.md` §9; procedure depth still OPEN).
 - Exact RBAC technical keys for email-replace and incomplete-registration deactivation (capability boundaries recorded in `rbac.md` §15 pending Decision Log keys). Until those keys and eligibility integrations exist, incomplete-registration deactivation must stay unavailable (not an interim `super_admin`-only execute path).
 - Numeric tariff values (model shape settled by Decision D-027; volume rules by D-028/D-029; partial payment = record only under D-030; platform refunds out of MVP under D-031; no debt waiver in MVP under D-032; prepayment/deposits out of MVP under Decision D-026).
-- Signature-provider integration contracts and rotational selection behavior.
+- (Withdrawn by D-288: signature-provider integration contracts and rotational selection behavior.)
 - Dispute-handling authority and procedures.
 - ~~Audit viewing and export permissions.~~ **Settled by Decision D-071**.
 - Complete BI metrics and report access boundaries.
@@ -643,7 +645,7 @@ The Decision Log is canonical.
 
 - **D-276:** the Super Admin completes identity verification before commercial activation; the procedure is implemented now.
 - **D-277:** undertaking management: drafting, versions, approval, publication, acceptance history.
-- **D-278:** retention policy per document category and legal holds; deletion stays disabled.
+- **D-278:** retention policy per document category and legal holds; deletion stays disabled. The periods are a category of the operational configuration (built, not deployed); legal holds are not implemented.
 - **D-279:** recording of manual eligibility and sanctions screening of foreign parties and, where legally required, beneficial ownership review.
 - **D-280:** expected completion time and its revision; emergency activation; scheduling conflicts shown and refused at approval and publication.
 - **D-281:** a review queue for released allocations of uncertain responsibility, with reason, evidence and history.

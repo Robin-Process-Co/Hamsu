@@ -1,3 +1,4 @@
+import { invoiceIssuanceEnabled, recordInvoiceObligation } from "./invoice-issuance";
 import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
 import { allocateByRank, nextReserve, type Grant } from "../domain/allocation";
@@ -150,14 +151,26 @@ async function createAllocation(
     ["winning_participant", offer.participantPartyId],
   ];
   const invoiceIds: string[] = [];
+  // Decision D-205: read once, under a row lock, for both invoices of this allocation. Disabled,
+  // absent or unreadable issues nothing; what the invoices would have stated is kept as obligations.
+  const issuing = await invoiceIssuanceEnabled(db);
   for (const [side, partyId] of liable) {
     const invoiceId = randomUUID();
-    invoiceIds.push(invoiceId);
     // Fixed: one rate. Tiered: the rate of this party's own tier, applied to the whole basis (D-170).
     const determination = terms.tariff.model === "tiered" ? tiers?.get(partyId) : undefined;
     if (terms.tariff.model === "tiered" && !determination) throw new Error("Tier determination missing for a liable party");
     const percent = terms.tariff.model === "fixed" ? terms.tariff.percent : determination!.percent;
     const fee = feeAmountIrr(basis, percent);
+    if (!issuing) {
+      // No invoice, no invoice number and no invoice event. The terms are those of this moment (item 5).
+      await recordInvoiceObligation(db, {
+        allocationId, liablePartyId: partyId, liableSide: side, opportunityId: competition.opportunityId,
+        feeBasisAmount: basis.toDecimal(), feeAmountIrr: fee, feeRatePercent: percent.toDecimal(), tariffModel: terms.tariff.model,
+        tariffConfigVersionId: terms.tariffConfigVersionId, tierDeterminationId: determination?.determinationId ?? null, recordedAt: clock.iso,
+      });
+      continue;
+    }
+    invoiceIds.push(invoiceId);
     // Decision D-180: the number is taken in this transaction, for the year of the instant that
     // becomes `issued_at`. If the allocation or an invoice fails, the number goes back with it.
     const number = await takeInvoiceNumber(db, clock);
@@ -311,6 +324,13 @@ export async function runCompetitionEnd(job: Job, workerId: string, clockFn: Clo
     if (competition.phase !== "open") return finishJob(db, job, workerId);
     const clock = await clockFn(db);
     if (clock.ms < competition.endMs) throw new Error("Competition end job ran before the scheduled end");
+    // TD-014: a competition that was never activated admitted nothing, and this service decides no
+    // outcome for it. It stays open and unactivated until `opportunity.cancelled` arrives, or until a
+    // late `opportunity.activated` dated before the end schedules this job again.
+    if (!competition.activatedAt) {
+      console.log(JSON.stringify({ service: "competition-service", event: "competition_unactivated_past_end", opportunityId, endTime: competition.endTime.toISOString(), observedAt: clock.iso }));
+      return finishJob(db, job, workerId);
+    }
 
     await stopInstructions(db, opportunityId, null, "stopped", "window_closed");
     const { evaluation, offers } = await recomputeRanking(db, competition);

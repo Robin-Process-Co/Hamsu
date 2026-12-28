@@ -83,7 +83,7 @@ The baseline keeps competition and billing in one transactional core and does **
 
 Responsibilities:
 
-- Platform commitment signing (including e-sign provider webhook handling under Decisions D-045 / D-073).
+- Disclosure of the counterparties of an allocation, which establishes the transaction (Decision D-288; D-064 ownership). Before D-288: platform commitment signing, including e-sign provider webhook handling under Decisions D-045 / D-073; that is withdrawn.
 - Identity-disclosure coordination.
 - External-contract tracking.
 - Payment-receipt upload and financial confirmation interfaces.
@@ -198,7 +198,9 @@ The baseline lists these event identifiers:
 - `allocation.created`
 - `reserve.invited`
 - `reserve.expired`
-- `commitment.signed`
+- `commitment.signed` (withdrawn by D-288; never produced)
+- the disclosure event published by `contract-service` when it grants disclosure for an allocation (D-064, D-288): it establishes the transaction and `competition-service` records the fee debt from it, idempotently by allocation; its name and payload are agreed before implementation
+- `fee.debt_posted`, `fee.debt_settled` (TD-039, TD-048; carry the due time)
 - `fee.invoice_issued`
 - `payment.confirmed`
 - `identity.revealed`
@@ -238,7 +240,7 @@ The outbox addresses the gap between database commit and event publication. Publ
 The baseline defines:
 
 - Offer submission, scoring, and ranking within one PostgreSQL transaction in `competition-service`.
-- Allocation and fee-invoice creation within the same database and transaction.
+- Allocation and its waiting fee obligation within the same database and transaction; the invoice and the debt are created in the transaction that follows establishment (Decisions D-282 and D-288, TD-040; before them, the invoice was created with the allocation).
 - Notification processing through eventually consistent events.
 - Audit ingestion through eventually consistent events.
 
@@ -297,7 +299,7 @@ An event received by one service is not permission to reset another workflow or 
 
 Public and ranking responses expose `anonymous_alias` rather than identity or contact data while disclosure conditions remain unsatisfied.
 
-Under Decision D-017, disclosure requires both parties' valid commitment signatures and posting of each party's platform fee as outstanding debt; final fee collection is not required.
+Under Decision D-288 (replacing the conditions of D-017), disclosure follows confirmed results and final allocation and is a controlled, audited, idempotent system event per allocation that establishes the transaction; no signature, signature provider or fee collection is involved. The invoice owner then records each party's fee debt automatically, and the fee events carry the due time so that the eligibility owner bars only overdue debt (D-289, TD-048).
 
 **Decision D-064 — `contract-service` owns the disclosure decision:**
 

@@ -309,6 +309,13 @@ jobs:
           script: |
             set -euo pipefail
             cd /opt/hamsu
+            # lock:begin
+            # Held until this shell ends: no recovery set is made of a half-finished release, and no service
+            # is replaced while a set has it paused.
+            mkdir -p /opt/hamsu/var/backups
+            exec 7>/opt/hamsu/var/backups/.recovery-set.lock
+            flock -w 600 7 || { echo "FAIL: a recovery set is being made; nothing was changed"; exit 1; }
+            # lock:end
             if [[ ! -f .env ]]; then cp .env.example .env; fi
             bash infra/scripts/seed-dev-secrets.sh
             chmod +x scripts/*.sh infra/scripts/*.sh infra/tls/*.sh || true

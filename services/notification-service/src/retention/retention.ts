@@ -4,6 +4,8 @@
  * RETENTION_CLEANUP_ENABLED is "true". Administrative audit, incidents and every record of
  * another domain are outside both periods.
  *
+ * Support tickets hold documents, so their cleanup is also closed by DOCUMENT_DELETION_APPROVED.
+ *
  * `unknown` deliveries are not final: they wait for reconciliation and are kept.
  */
 import { randomUUID } from "crypto";
@@ -15,6 +17,22 @@ import { attachmentPorts } from "../attachments/support-attachments";
 
 export const DELIVERY_RETENTION_DAYS = 180;
 export const SUPPORT_RETENTION_YEARS = 2;
+/**
+ * D-278: no document is deleted until the retention policy and the execution procedure are approved.
+ * A constant and not a setting: no environment value can open it, only a reviewed change that names
+ * the approval. That change must also make the cleanup read the published retention.support_months:
+ * SUPPORT_RETENTION_YEARS would delete after 24 months although a longer period is in force.
+ */
+export const DOCUMENT_DELETION_APPROVED: boolean = false;
+
+/** The cleanups that may run now. Empty while the switch is off. */
+export function permittedCleanups(): Array<[name: string, run: () => Promise<number>]> {
+  if (process.env.RETENTION_CLEANUP_ENABLED !== "true") return [];
+  const permitted: Array<[string, () => Promise<number>]> = [["delivery_retention", () => cleanDeliveryRecords()]];
+  if (DOCUMENT_DELETION_APPROVED) permitted.push(["ticket_retention", () => cleanClosedTickets()]);
+  return permitted;
+}
+
 const BATCH = 500;
 const MAX_BATCHES = 20;
 

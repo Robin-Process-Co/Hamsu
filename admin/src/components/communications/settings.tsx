@@ -8,6 +8,7 @@ import { StatusBanner } from "../ui/StatusBanner";
 import { TabPanel, Tabs } from "../ui/Tabs";
 import { CommandState, Confirm, DataTable, Gate, Tag, num, useCommand, type Can } from "./kit";
 import { CHANNELS, EVENTS } from "./operations";
+import { CommandRefused } from "./sms-providers";
 import styles from "./comms.module.css";
 
 export type Contact = { contactId: string; label: string; phone: string | null; email: string | null; phoneVerified: boolean; emailVerified: boolean; active: boolean; version: number };
@@ -167,14 +168,66 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
   );
 }
 
-export function Templates({ can, templates, publicationOpen, onSaveDraft, onPublish }: {
+export type TemplateVersion = { version: number; status: "draft" | "active" | "retired"; subject: string | null; body: string; createdAt: string };
+
+const NAMES: Record<string, string> = { "registration.access_code": "کد تأیید شماره موبایل" };
+const VERSION_STATES = { draft: "پیش‌نویس", active: "فعال", retired: "کنارگذاشته" } as const;
+const REFUSALS: Record<string, string> = {
+  TEMPLATE_CODE_REQUIRED: "متن باید {{code}} را دقیقاً یک بار داشته باشد.",
+  TEMPLATE_LINK_NOT_ALLOWED: "در این متن پیوند مجاز نیست.",
+  TEMPLATE_TOO_LONG: "متن از دو بخش پیامک بلندتر است.",
+  TEMPLATE_VARIABLE_NOT_ALLOWED: "متن متغیری دارد که این قالب ندارد.",
+  VERSION_CONFLICT: "پیش‌نویس در این فاصله تغییر کرده است. فهرست دوباره خوانده شد؛ متن شما مانده است.",
+  SELF_PUBLICATION: "نویسندهٔ پیش‌نویس نمی‌تواند آن را منتشر کند.",
+  PUBLICATION_DISABLED: "انتشار هنوز فعال نشده است.",
+};
+
+export function Templates({ can, templates, publicationOpen, onSaveDraft, onPublish, onHistory, onRestore, onReload }: {
   can: Can; templates: Template[]; publicationOpen: boolean;
   onSaveDraft: (templateKey: string, channel: Template["channel"], locale: Template["locale"], body: string) => Promise<unknown>;
   onPublish: (template: Template) => Promise<unknown>;
+  onHistory?: (template: Template) => Promise<TemplateVersion[]>;
+  onRestore?: (template: Template, version: number) => Promise<unknown>;
+  /** Reads the list again; the typed text stays. */
+  onReload?: () => Promise<unknown>;
 }) {
   const [channel, setChannel] = useState<Template["channel"]>("sms");
-  const [editing, setEditing] = useState<{ key: string; body: string; saved: string } | null>(null);
+  const [editing, setEditing] = useState<{ text: string; status: Template["status"]; body: string; saved: string } | null>(null);
+  const [publishing, setPublishing] = useState<string | null>(null);
+  // The editor belongs to a text, not to a version: a re-read never drops what was typed.
+  const textOf = (t: Template) => `${t.templateKey}-${t.channel}-${t.locale}`;
+  const sameText = templates.filter((t) => editing && textOf(t) === editing.text);
+  const editorHost = sameText.find((t) => t.status === editing?.status) ?? sameText[0];
   const command = useCommand();
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [history, setHistory] = useState<{ key: string; versions: TemplateVersion[] | null } | null>(null);
+  // A refusal proves that nothing changed; any other failure leaves the outcome unknown.
+  const attempt = (action: () => Promise<unknown>, done?: () => void) => {
+    setRefusal(null);
+    return command.run(async () => {
+      try {
+        await action();
+      } catch (err) {
+        if (!(err instanceof CommandRefused)) throw err;
+        setRefusal(REFUSALS[err.code] ?? "درخواست پذیرفته نشد. چیزی تغییر نکرد.");
+        if (err.code === "VERSION_CONFLICT") await onReload?.();
+        return;
+      }
+      done?.();
+    });
+  };
+  const openHistory = async (t: Template) => {
+    const key = textKey(t);
+    setHistory({ key, versions: null });
+    setRefusal(null);
+    try {
+      const versions = await onHistory!(t);
+      setHistory((now) => (now?.key === key ? { key, versions } : now));
+    } catch {
+      setHistory(null);
+      setRefusal("تاریخچه خوانده نشد.");
+    }
+  };
   const [discard, setDiscard] = useState<(() => void) | null>(null);
   // Leaving an edited text asks first.
   const leave = (next: () => void) => {
@@ -186,7 +239,7 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
       <div className={styles.stack}>
-        <p className={styles.muted}>هیچ‌یک از نویسندگان یک پیش‌نویس نمی‌توانند آن را منتشر کنند. متن منتشرنشده ارسال نمی‌شود و انتشار تا فعال‌سازی صریح بسته است.</p>
+        <p className={styles.muted}>هیچ‌یک از نویسندگان یک پیش‌نویس نمی‌توانند آن را منتشر کنند. متن منتشرنشده ارسال نمی‌شود{publicationOpen ? "" : " و انتشار تا فعال‌سازی صریح بسته است"}.</p>
         <Tabs label="کانال قالب" idBase="template" value={channel} onChange={(id) => leave(() => { setChannel(id); setEditing(null); })}
           items={(["sms", "email", "in_app"] as const).map((id) => ({ id, label: CHANNELS[id] }))} />
         {discard ? (
@@ -194,34 +247,57 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
             onConfirm={() => { discard(); setDiscard(null); }} onCancel={() => setDiscard(null)} />
         ) : null}
         <CommandState busy={command.busy} unknown={command.unknown} hasText={!!editing} />
+        {refusal ? <StatusBanner tone="error">{refusal}</StatusBanner> : null}
         <TabPanel idBase="template" id={channel} active>
           <div className={styles.stack}>
             {templates.filter((t) => t.channel === channel).map((t) => (
-              <Panel key={textKey(t)} title={`${EVENTS[t.templateKey] ?? t.templateKey} (${LOCALES[t.locale].label})`}>
+              <Panel key={textKey(t)} title={`${EVENTS[t.templateKey] ?? NAMES[t.templateKey] ?? t.templateKey} (${LOCALES[t.locale].label})`}>
                 <div className={styles.stack}>
                   <p className={styles.muted}>
                     <Tag tone={t.status === "active" ? "good" : "warn"}>{t.status === "active" ? "فعال" : "پیش‌نویس"}</Tag> نسخه {num(t.version)}
                   </p>
                   {t.subject ? <strong lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.subject}</strong> : null}
-                  <p lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</p>
-                  {editing?.key === textKey(t) ? (
+                  <p className={styles.sent} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</p>
+                  {editorHost === t && editing ? (
                     <>
+                      {t.templateKey === "registration.access_code" ? <p className={styles.muted}>{"{{code}}"} دقیقاً یک بار، بدون پیوند، حداکثر دو بخش پیامک.</p> : null}
                       <TextArea label="متن پیش‌نویس تازه" rows={4} maxLength={channel === "sms" ? 500 : 4000} value={editing.body} readOnly={command.busy} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}
                         onChange={(e) => setEditing({ ...editing, body: e.target.value })} />
                       <div className={styles.row}>
-                        <Button disabled={command.busy || !editing.body.trim()} onClick={() => void command.run(() => onSaveDraft(t.templateKey, channel, t.locale, editing.body), () => setEditing(null))}>ذخیره پیش‌نویس</Button>
+                        <Button disabled={command.busy || !editing.body.trim()} onClick={() => void attempt(() => onSaveDraft(t.templateKey, channel, t.locale, editing.body), () => setEditing(null))}>ذخیره پیش‌نویس</Button>
                         <Button variant="ghost" onClick={() => leave(() => setEditing(null))}>انصراف</Button>
                       </div>
                     </>
                   ) : (
                     <div className={styles.row}>
-                      {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => leave(() => setEditing({ key: textKey(t), body: t.body, saved: t.body }))}>ویرایش در پیش‌نویس</Button> : null}
+                      {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => leave(() => { setHistory(null); setEditing({ text: textOf(t), status: t.status, body: t.body, saved: t.body }); })}>ویرایش در پیش‌نویس</Button> : null}
                       {t.status === "draft" && can("communications:templates_publish") ? (
-                        <Button disabled={command.busy || !publicationOpen || t.ownDraft} onClick={() => void command.run(() => onPublish(t))}>انتشار</Button>
+                        <Button disabled={command.busy || !publicationOpen || t.ownDraft} onClick={() => setPublishing(textKey(t))}>انتشار</Button>
                       ) : null}
                       {t.status === "draft" && can("communications:templates_publish") && (t.ownDraft || !publicationOpen) ? <p className={styles.muted}>{t.ownDraft ? "این پیش‌نویس را خودتان نوشته‌اید." : "انتشار هنوز فعال نشده است."}</p> : null}
+                      {onHistory && editing?.text !== textOf(t) ? <Button variant="ghost" onClick={() => void openHistory(t)}>تاریخچه</Button> : null}
                     </div>
                   )}
+                  {publishing === textKey(t) ? (
+                    <Confirm action="انتشار" keep="انصراف" busy={command.busy}
+                      text={<>از این پس نسخهٔ {num(t.version)} فرستاده می‌شود:<br /><span className={styles.sent} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</span></>}
+                      onConfirm={() => { setPublishing(null); void attempt(() => onPublish(t)); }} onCancel={() => setPublishing(null)} />
+                  ) : null}
+                  {history?.key === textKey(t) && editing?.text !== textOf(t) ? (
+                    history.versions === null ? <p className={styles.muted} role="status">در حال خواندن…</p> : (
+                      <ul className={styles.stack} aria-label="تاریخچهٔ متن">
+                        {history.versions.map((v) => (
+                          <li key={v.version}>
+                            <span className={styles.muted}>نسخه {num(v.version)} · {VERSION_STATES[v.status]}</span>
+                            <p className={styles.sent} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{v.body}</p>
+                            {onRestore && v.status === "retired" && can("communications:templates_manage") ? (
+                              <Button variant="ghost" disabled={command.busy} onClick={() => void attempt(() => onRestore(t, v.version), () => setHistory(null))}>بازگرداندن به پیش‌نویس</Button>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )
+                  ) : null}
                 </div>
               </Panel>
             ))}

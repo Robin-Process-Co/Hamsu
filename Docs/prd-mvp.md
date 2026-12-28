@@ -265,9 +265,9 @@ A missed pre-finalization response/signature deadline and debt arising after sig
 
 `fees-invoices-payment.md` owns fee calculation, invoices, reconciliation, and payment states.
 
-The product provides independent obligations and invoices for winner and organizer. Successful allocation can trigger invoice creation, while invoice issue, fee due date, payment confirmation, and commitment signature remain distinct events.
+The product provides independent obligations and invoices for winner and organizer. Successful allocation can trigger invoice creation. Under Decisions D-282 and D-288 (TD-040) a provisional allocation shows nothing as owed: a waiting obligation is written in the allocation transaction, and the invoice and the debt are created together when the transaction is established. The cardinality of D-109 and the fee basis and rate fixed at the end of the competition are unchanged. Invoice issue, fee due date and payment confirmation remain distinct events.
 
-The ordinary fee deadline starts after commitment signature under the financial specification. Its numeric duration remains configurable and must not be inferred from appendix examples.
+Under Decision D-282 each party accepts the platform fee once, in the standing platform undertaking confirmed with a one-time code after identity verification. Under Decision D-288 nothing is signed or accepted per transaction: a transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation, and each party's fee is then recorded as debt automatically, with its own payment period (D-283). Before D-288 the ordinary fee deadline started after commitment signature. Its numeric duration remains configurable and must not be inferred from appendix examples.
 
 MVP payment uses transfer to the official account, receipt and transaction-reference submission, and actual reconciliation by the authorized financial function. Receipt upload alone is not proof of payment. Parties cannot confirm their own payments.
 
@@ -285,17 +285,17 @@ If no valid rate or authorized fallback is available, preserve the competition r
 
 The platform commitment and the primary buyer-seller goods contract are separate records and lifecycles.
 
-The required parties sign the platform commitment through the configured electronic-signature integration. Templates, provider parameters, and deadlines are centrally configurable under `commitment-contract-tracking.md`.
+Since Decision D-288 no party signs a platform commitment for a transaction and no electronic-signature integration is used; the standing platform undertaking (D-282) is the only fee undertaking. Before D-288 the required parties signed the platform commitment through a configured electronic-signature integration.
 
-The baseline's sign-and-upload wording does not define a complete manual-upload validity process. Provider evidence and valid-signature conditions require the governing integration specification.
+The baseline's sign-and-upload wording and its provider evidence are history under D-288 and are not built.
 
 The primary commercial contract is established outside the platform. Tracking or synchronizing its status does not make the platform a contracting party or guarantor.
 
 ### 9.4 Disclosure and nonpayment
 
-Under Decision D-017, identity remains hidden until both parties' valid commitment signatures exist and each party's platform fee is posted as outstanding debt. Final fee collection is not required for disclosure; unpaid debt bars new participation and organizer activity until settled. (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
+Under Decision D-288 (replacing the conditions of D-017), identity remains hidden until the results are confirmed and the allocation is final; the platform then discloses the counterparties of that allocation to each other, which establishes the transaction. No signature and no fee collection is required. A debt inside its 72-hour payment period is outstanding but not overdue and bars nothing; a debt unpaid after that period is overdue and bars new activity as organizer and as participant until every overdue debt of that actor is settled, even if debts not yet due remain (Decision D-289). (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
 
-The workflow must distinguish invoice creation, signature, debt posting, payment confirmation, and disclosure; none is a substitute for the others.
+The workflow must distinguish confirmation of the allocation, disclosure, debt recording with invoice creation, and payment confirmation; none is a substitute for the others.
 
 Post-signing nonpayment does not automatically cancel the external goods contract or select a reserve. Debt, restrictions, and any responsible-actor assessment follow their documented processes.
 
@@ -355,10 +355,10 @@ The original PRD sequence combines `Allocated`, `Contract Pending`, and `Complet
 In particular:
 
 - Publication may precede scheduled activation.
-- Under Decision D-006, successful whole-opportunity closure uses `Closed, allocated` when every selected allocation is finalized under allocation, commitment, and signature rules; fee collection and main-contract completion are not required for that transition.
+- Under Decision D-006, successful whole-opportunity closure uses `Closed, allocated` when every selected allocation is finalized by the selected party's confirmation (working reading under Decision D-288; whether that confirmation finalizes is pending owner decision, OD-090); no commitment or signature is part of it since D-288; fee collection and main-contract completion are not required for that transition.
 - No-winner closure (`Closed, no winner`) and authorized cancellation retain distinct reasons from `Closed, allocated`.
 - Disclosure does not prove completion of the external goods trade.
-- Fee confirmation is not a primary opportunity status. Outstanding fee debt is a participation eligibility condition, not an opportunity-closure guard.
+- Fee confirmation is not a primary opportunity status. Overdue fee debt (D-289; a debt inside its payment period does not count) is a participation eligibility condition, not an opportunity-closure guard.
 - Opportunities are preserved on cancellation or closure rather than physically deleted.
 
 A historical reference to `03-state-machines-scoring.md` is not an authoritative Markdown member under Decisions D-001 and D-002. No missing state names or transitions are reconstructed from that reference.
@@ -392,14 +392,14 @@ Historical-reference integrity is settled by Decision D-070; audit-access by Dec
 These are required demonstrations, not statements that tests have already passed.
 
 1. **End-to-end journey:** Automated and manual integration evidence covers opportunity creation, configured approval, offer processing, allocation, invoice creation, reconciliation, commitment tracking, and authorized disclosure.
-2. **Eligibility:** Unverified or restricted actors cannot submit offers; actors with outstanding platform-fee debt cannot participate; company representative authority is checked; organizer-participant separation is enforced.
+2. **Eligibility:** Unverified or restricted actors cannot submit offers; actors with overdue platform-fee debt cannot start new activity as participant or organizer, while a debt inside its 72-hour payment period restricts nothing (D-289); company representative authority is checked; organizer-participant separation is enforced.
 3. **Offers:** One active offer per actor is maintained, revisions retain history, and direction, quantity, increment, and submission-window rules are enforced.
 4. **Automated bidding:** User limits and opportunity rules are respected; stopping automation leaves the active offer intact; manual and automatic bidding are not subscription-gated.
 5. **Scoring:** Exact-decimal evaluation demonstrates the auction/tender formulas, equal-price handling, quantity-score capping, exact-score ranking, and tie-break stages owned by `competition-rules.md`.
-6. **Allocation:** Evidence covers lump-sum and divisible conditions, minimum failure, applicable quorum, conditional selection, and reserve processing without altering locked conditions.
+6. **Allocation:** Evidence covers lump-sum and divisible conditions, minimum failure, conditional selection, and reserve processing without altering locked conditions. No participant-count quorum applies: `competition-rules.md` §12.4 does not adopt one.
 7. **Financial separation:** Uploaded receipts do not confirm payment; authorized reconciliation is required; each party's obligation and independent state are retained.
-8. **Commitments and disclosure:** Required confirmations and valid signatures are checked before disclosure. Public rankings and notifications do not leak identity before authorization.
-9. **Failure paths:** FX outage preserves results while holding financial finalization; response/signature expiry is distinguished from post-signing debt; external contracts are not automatically cancelled by a fee failure.
+8. **Confirmation and disclosure:** The required confirmation and a final allocation are checked before disclosure, and no signature is asked (D-288); the disclosure establishes the transaction and records each party's fee debt once. Public rankings and notifications do not leak identity before authorization.
+9. **Failure paths:** FX outage preserves results while holding financial finalization; response-deadline expiry is distinguished from debt recorded after establishment, and outstanding debt from overdue debt (D-289); external contracts are not automatically cancelled by a fee failure.
 10. **Configuration and time:** Disclosed parameters, lock boundaries, localization, UTC storage, and Tehran presentation behave according to their owners.
 11. **Audit:** Event, read/write coverage, access restrictions, integrity, required retention, and authorized exports are demonstrated against a defined coverage map.
 12. **State independence:** Tests show that opportunity, allocation, commitment, invoice/payment, and external-contract states do not undergo unsupported coupled transitions, including `Closed, allocated` without requiring fee settlement or main-contract completion (Decision D-006).

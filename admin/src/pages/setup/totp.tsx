@@ -6,7 +6,7 @@ import { Button } from "../../components/ui/Button";
 import { TextInput } from "../../components/ui/Field";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { panelWriteError } from "../../lib/panel-write";
-import { Panel, panelStyles } from "../../components/ui/Panel";
+import layout from "../../components/AuthLayout.module.css";
 import { normalizeOtpInput } from "../../lib/otp-digits";
 
 const TOTP_OUTCOME_UNKNOWN = "نتیجه تأیید نشد و ممکن است کد ثبت شده باشد. در همین صفحه کد تازهٔ برنامه را دوباره وارد کنید.";
@@ -107,38 +107,23 @@ export default function SetupTotpPage() {
       wide
     >
       {secret && otpauthUrl ? (
-        <Panel title="ثبت در برنامهٔ اعتبارسنجی">
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "center",
-              padding: "var(--space-4)",
-              background: "var(--surface-subtle)",
-              borderRadius: "var(--radius-control)",
-              border: "var(--border-width) solid var(--border-subtle)",
-            }}
-          >
-            <QRCodeSVG
-              value={otpauthUrl}
-              size={200}
-              level="M"
-              marginSize={2}
-              title="کد QR ثبت احراز هویت یک‌بارمصرف"
-            />
+        <section className={layout.enrol} aria-label="ثبت در برنامهٔ اعتبارسنجی">
+          <QRCodeSVG value={otpauthUrl} size={200} level="M" marginSize={2} title="کد QR ثبت احراز هویت یک‌بارمصرف" />
+          <div className={layout.key}>
+            <p>کلید متنی پشتیبان:</p>
+            <code className="ltr-isolate" dir="ltr">
+              {secret}
+            </code>
+            <Button type="button" variant="secondary" onClick={() => void copySecret()}>
+              {copied ? "کپی شد" : "کپی کلید متنی"}
+            </Button>
+            <p>
+              نمایش کد QR به‌معنای تکمیل ثبت نیست؛ فقط تأیید موفق کد شش‌رقمی توسط سرور دسترسی را باز می‌کند.
+            </p>
           </div>
-          <p className={panelStyles.muted}>کلید متنی پشتیبان:</p>
-          <code className={[panelStyles.pre, "ltr-isolate"].join(" ")} dir="ltr">
-            {secret}
-          </code>
-          <Button type="button" variant="secondary" onClick={() => void copySecret()}>
-            {copied ? "کپی شد" : "کپی کلید متنی"}
-          </Button>
-          <StatusBanner tone="info">
-            نمایش کد QR به‌معنای تکمیل ثبت نیست؛ فقط تأیید موفق کد شش‌رقمی توسط سرور دسترسی را باز می‌کند.
-          </StatusBanner>
-        </Panel>
+        </section>
       ) : (
-        <p className={panelStyles.muted}>در حال آماده‌سازی…</p>
+        <p role="status">در حال آماده‌سازی…</p>
       )}
 
       <form onSubmit={onSubmit} style={{ display: "grid", gap: "var(--space-4)" }}>

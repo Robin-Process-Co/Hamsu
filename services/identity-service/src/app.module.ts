@@ -26,6 +26,9 @@ import { KycCommandController } from "./kyc/kyc-command.controller";
 import { KycService } from "./kyc/kyc.service";
 import { ParticipationContextController } from "./participation/participation-context.controller";
 import { ParticipationContextService } from "./participation/participation-context.service";
+import { UndertakingController } from "./undertaking/undertaking.controller";
+import { UndertakingService } from "./undertaking/undertaking.service";
+import { PartyRecipientsService } from "./participation/party-recipients";
 
 @Module({
   imports: [HealthModule.forRoot("identity-service", [() => pingDb()])],
@@ -39,6 +42,7 @@ import { ParticipationContextService } from "./participation/participation-conte
     KycController,
     KycCommandController,
     ParticipationContextController,
+    UndertakingController,
   ],
   providers: [
     AuthService,
@@ -55,6 +59,8 @@ import { ParticipationContextService } from "./participation/participation-conte
     RegistrationEmailDeliveryCleanupService,
     KycService,
     ParticipationContextService,
+    UndertakingService,
+    PartyRecipientsService,
   ],
 })
 export class AppModule implements OnModuleInit {

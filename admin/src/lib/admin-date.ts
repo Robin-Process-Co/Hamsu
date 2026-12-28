@@ -60,3 +60,15 @@ export function formatAdminDate(value: string | null | undefined): string {
   if (Number.isNaN(date.getTime()) || date.getUTCDate() !== Number(match[3])) return "—";
   return dateOnlyFormatter.format(date);
 }
+
+const sinceFormatter = new Intl.RelativeTimeFormat("fa-IR-u-nu-arabext", { numeric: "always" });
+
+/** How long ago an ISO timestamp was, in whole minutes, hours or days. Show the exact time with it. */
+export function formatSince(value: string | null | undefined, now: number = Date.now()): string {
+  const time = value ? Date.parse(value) : NaN;
+  if (Number.isNaN(time)) return "—";
+  const minutes = Math.max(0, Math.floor((now - time) / 60_000));
+  if (minutes < 60) return sinceFormatter.format(-minutes, "minute");
+  if (minutes < 48 * 60) return sinceFormatter.format(-Math.floor(minutes / 60), "hour");
+  return sinceFormatter.format(-Math.floor(minutes / 1440), "day");
+}
