@@ -13,6 +13,8 @@ const SCOPE = "hamsu-notification-sms";
 const SEND_TIMEOUT_MS = 45_000;
 /** No connection was made, so notification-service has not seen the request. */
 const NOT_CONNECTED: ReadonlySet<unknown> = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
+/** Server errors that notification-service gives while it checks the caller, before anything else. */
+const NOTHING_SENT: ReadonlySet<unknown> = new Set(["SERVICE_CALLER_UNCONFIGURED", "SERVICE_KEYS_UNAVAILABLE"]);
 
 const tokens = createServiceTokenSource(() => ({
   tokenUrl: process.env.SERVICE_TOKEN_URL,
@@ -58,9 +60,9 @@ async function attempt(input: { messageKey: string; mobileE164: string; code: st
     const cause = (err as { cause?: { code?: unknown } }).cause?.code;
     return NOT_CONNECTED.has(cause) ? { outcome: "unavailable", reason: "not_connected" } : { outcome: "unknown", reason: "no_answer" };
   }
-  const body = (await res.json().catch(() => null)) as { outcome?: unknown } | null;
+  const body = (await res.json().catch(() => null)) as { outcome?: unknown; code?: unknown } | null;
   if (res.ok) return OUTCOMES.has(body?.outcome) ? { outcome: body?.outcome as AccessCodeOutcome } : { outcome: "unknown", reason: "malformed_answer" };
   if (res.status === 401) tokens.forget(SCOPE);
-  // A client error is answered before anything is sent. A server error may come after it.
-  return { outcome: res.status < 500 ? "unavailable" : "unknown", reason: `http_${res.status}` };
+  // A client error is answered before anything is sent. Any other server error may come after it.
+  return { outcome: res.status < 500 || NOTHING_SENT.has(body?.code) ? "unavailable" : "unknown", reason: `http_${res.status}` };
 }

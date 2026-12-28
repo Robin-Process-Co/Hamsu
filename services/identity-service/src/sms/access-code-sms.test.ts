@@ -89,6 +89,9 @@ async function run() {
       ["unreadable answer", reply(200, "<html>"), "unknown"],
       ["other outcome", reply(200, { outcome: "delivered" }), "unknown"],
       ["lost connection", (res: ServerResponse) => void res.destroy(), "unknown"],
+      ["other server code", reply(503, { code: "INTERNAL" }), "unknown"],
+      ["caller check not set up", reply(503, { code: "SERVICE_CALLER_UNCONFIGURED" }), "unavailable"],
+      ["caller keys not readable", reply(503, { code: "SERVICE_KEYS_UNAVAILABLE" }), "unavailable"],
       ["refused request", reply(400, { code: "VALIDATION" }), "unavailable"],
       ["refused caller", reply(403, {}), "unavailable"],
     ] as const) {
