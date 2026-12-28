@@ -311,6 +311,10 @@ services:
       NOTIFICATION_INTERNAL_URL: http://notification-service:3005
       SERVICE_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
       SERVICE_CLIENT_ID: svc-identity-service
+      # TD-034: who is told what concerns a party. Same realm, own audience, this one client only.
+      # The client does not exist yet, so every call is refused until it is provisioned.
+      PARTY_RECIPIENTS_AUDIENCE: hamsu-party-recipients-read
+      PARTY_RECIPIENTS_CLIENTS: svc-notification-service
       CORS_ORIGINS: ${PWA_ORIGIN:-http://localhost:3000}
     # No host publish. Kong reaches identity-service:3001 on backend-net.
     # architecture.md §9.3: Compose healthchecks gate the service.
