@@ -255,6 +255,7 @@ test("cancellation cause and publication quota TD-019, D-241, D-253: given back 
   await cancelByOrganizer(organizer, ownAfterFailure, "it never started");
   assert.deepEqual(await record(ownAfterFailure), { cause: "organizer", quota_restoration: "not_eligible", counts_toward_self_cancel: true, penalty_points: "-1" });
   assert.deepEqual([await recorded(ownAfterFailure), (await events("opportunity.cancelled", ownAfterFailure))[0].platform_failure_recorded, await counter()], [true, true, 4]);
+  assert.equal((await adminDetail(ownAfterFailure)).cancellation?.platformFailureRecorded, true);
 
   // D-253: once the platform day of the publication has ended, nothing is given back and nothing is carried forward.
   await platformFailure(late);
@@ -388,11 +389,12 @@ test("cancellation: without the published penalty the organizer cancel fails clo
 test("administrative cancellation D-075 does not count toward the organizer's self-cancel total", async () => {
   await fresh();
   const id = await published();
-  assert.deepEqual(await cancelByAdmin(id, "operator-7", "Regulatory hold on the product", null), { opportunityId: id, state: "Cancelled" });
+  assert.deepEqual(await cancelByAdmin(id, "operator-7", "Regulatory hold on the product", null), { opportunityId: id, state: "Cancelled", cause: "other", quotaRestoration: "not_eligible" });
   const [event] = await events("opportunity.cancelled", id);
   assert.deepEqual([event.cancelled_by, event.counts_toward_self_cancel, event.penalty_points], ["admin", false, null]);
   const detail = await adminDetail(id);
   assert.deepEqual([detail.cancellation!.by, detail.cancellation!.countsTowardSelfCancel], ["admin:operator-7", false]);
+  assert.deepEqual([detail.cancellation!.cause, detail.cancellation!.quotaRestoration, detail.cancellation!.platformFailureRecorded], ["other", "not_eligible", false]);
   assert.equal(await code(cancelByAdmin(id, "operator-7", "again", null)), "NOT_CANCELLABLE");
 });
 

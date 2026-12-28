@@ -176,9 +176,9 @@ export async function adminDetail(id: string) {
   );
   const cancellation = await query<{
     cancelled_by_actor_id: string | null; reason: string | null; cancelled_at: Date;
-    counts_toward_self_cancel: boolean; penalty_points: string | null; cause: string; quota_restoration: string;
+    counts_toward_self_cancel: boolean; penalty_points: string | null; cause: string; quota_restoration: string; platform_failure_recorded: boolean | null;
   }>(
-    `SELECT cancelled_by_actor_id, reason, cancelled_at, counts_toward_self_cancel, penalty_points::text, cause, quota_restoration
+    `SELECT cancelled_by_actor_id, reason, cancelled_at, counts_toward_self_cancel, penalty_points::text, cause, quota_restoration, platform_failure_recorded
        FROM opportunity_cancellation WHERE opportunity_id = $1`,
     [id],
   );
@@ -200,6 +200,8 @@ export async function adminDetail(id: string) {
           penaltyPoints: cancellation[0].penalty_points,
           // `unrecorded` for a cancellation from before causes were recorded (TD-019).
           cause: cancellation[0].cause, quotaRestoration: cancellation[0].quota_restoration,
+          // Whether the platform had recorded its own refused start on this opportunity; null before `V9`.
+          platformFailureRecorded: cancellation[0].platform_failure_recorded,
         }
       : null,
   };
