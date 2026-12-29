@@ -439,6 +439,15 @@ export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> 
   };
 }
 
+/** Time of the identity evidence that the page showed, exactly as this service wrote it. */
+export function parseEvidenceTime(body: unknown): string {
+  const at = body && typeof body === "object" ? (body as { identityEvidenceAt?: unknown }).identityEvidenceAt : undefined;
+  if (typeof at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(at) || Number.isNaN(Date.parse(at))) {
+    throw new PartiesValidationError("The time of the reviewed identity evidence is required");
+  }
+  return at;
+}
+
 /** Bounded reviewer reason (identity enforces the same limit). */
 export function parseReason(body: unknown): string {
   const reason = body && typeof body === "object" ? (body as { reason?: unknown }).reason : undefined;

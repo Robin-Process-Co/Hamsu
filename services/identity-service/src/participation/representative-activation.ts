@@ -9,13 +9,14 @@ export type Activation = { authorityCaseId: string; supersededCaseIds: string[] 
  * (Decision D-290), in the transaction of that decision. Nothing happens while one approval or the
  * person's own identity evidence (D-282) is missing. Marketplace participation stays closed (D-138).
  *
- * Evidence recorded after the CEO approval was seen by no reviewer. It counts only with
- * `evidenceAccepted`, which the separate check of an operator sets.
+ * Evidence recorded after the CEO approval was seen by no reviewer. It counts only when it is the one
+ * that an operator saw and accepted in the separate check (`acceptedEvidenceAt`, in milliseconds, while
+ * the stored time is finer).
  */
 export async function activateRepresentative(
   client: PoolClient,
   decided: DecidedCase,
-  evidenceAccepted = false,
+  acceptedEvidenceAt: Date | null = null,
 ): Promise<Activation | null> {
   if (!["company_kyb", "ceo_kyc", "authority"].includes(decided.case_kind) || !decided.user_account_id) return null;
   const userAccountId = decided.user_account_id;
@@ -44,8 +45,9 @@ export async function activateRepresentative(
        AND ra.organization_id = op.organization_id AND ra.user_account_id = op.user_account_id
        AND ra.status = 'pending' AND ra.signing_authority_status = 'established'
      WHERE op.user_account_id = $1 AND op.ceo_identity_evidence_at IS NOT NULL
-       AND ($2 OR op.ceo_identity_evidence_at <= c.decided_at)`,
-    [userAccountId, evidenceAccepted],
+       AND CASE WHEN $2::timestamptz IS NULL THEN op.ceo_identity_evidence_at <= c.decided_at
+         ELSE op.ceo_identity_evidence_at < $2::timestamptz + INTERVAL '2 milliseconds' END`,
+    [userAccountId, acceptedEvidenceAt],
   );
   const ready = rows[0];
   if (!ready) return null;

@@ -1,6 +1,6 @@
 import { Body, Controller, HttpCode, Post, Req } from "@nestjs/common";
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiProperty, ApiTags } from "@nestjs/swagger";
-import { IsIn, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
+import { IsIn, IsISO8601, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
 import type { Request } from "express";
 import { authorizeKeyedCommand } from "../admin-command";
 import { KYC_PRELIMINARY_REVIEW, SupportService } from "../support.service";
@@ -45,6 +45,12 @@ class RepresentativeCommandDto {
   reason!: string;
 }
 
+class ActivateRepresentativeDto extends RepresentativeCommandDto {
+  @ApiProperty({ format: "date-time", description: "Time of the identity evidence that the operator saw. Newer evidence is refused." })
+  @IsISO8601({ strict: true })
+  identityEvidenceAt!: string;
+}
+
 /**
  * Internal KYC commands (D-141; preliminary review per the D-144 amendment). Not routed by the public gateway or edge.
  * Each call carries the Admin backend client token and the operator's own token (D-161); the operator
@@ -83,9 +89,11 @@ export class KycCommandController {
       "Same caller credential and permission (kyc:decide) as the final decision. Runs only the activation of D-290 with " +
       "its conditions, on an approved authority case. 409 AUTHORITY_NOT_APPROVED or REPRESENTATIVE_CONDITIONS_MISSING: nothing changed.",
   })
-  async activateRepresentative(@Req() req: Request, @Body() body: RepresentativeCommandDto) {
+  async activateRepresentative(@Req() req: Request, @Body() body: ActivateRepresentativeDto) {
     const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.activate_representative", "sensitive");
-    return this.support.activateApprovedRepresentative(operatorId, { verificationCaseId: body.verificationCaseId, reason: body.reason });
+    return this.support.activateApprovedRepresentative(operatorId, {
+      verificationCaseId: body.verificationCaseId, reason: body.reason, identityEvidenceAt: new Date(body.identityEvidenceAt),
+    });
   }
 
   @Post("internal/identity/kyc/deactivate-representative")

@@ -440,8 +440,12 @@ async function run() {
   }
 
   // Checking again activates only when the missing condition is there, once, and never after a replacement.
-  const again = async (u: string) =>
-    support.activateApprovedRepresentative("op2", { verificationCaseId: await caseId(u, "authority"), reason: "Checked again" });
+  const evidenceOf = async (u: string) =>
+    (await query<{ at: Date | null }>(`SELECT ceo_identity_evidence_at AS at FROM organization_operator WHERE user_account_id = $1`, [u])).rows[0].at;
+  const again = async (u: string, seen?: Date) =>
+    support.activateApprovedRepresentative("op2", {
+      verificationCaseId: await caseId(u, "authority"), reason: "Checked again", identityEvidenceAt: seen ?? (await evidenceOf(u)) ?? new Date(),
+    });
   for (const [i, [spoil, repair]] of ([
     [`UPDATE user_account SET status = 'disabled' WHERE user_account_id = $1`, `UPDATE user_account SET status = 'active' WHERE user_account_id = $1`],
     // What a changed national code leaves: no number and no evidence of the earlier person.
@@ -477,6 +481,11 @@ async function run() {
   await decide(unseen, "company_kyb");
   await decide(unseen, "authority");
   assert.deepEqual([await active(unseenOrg), await activations(unseen)], [[], []]);
+  // A page opened before the newest video does not accept it.
+  const earlier = (await evidenceOf(unseen))!;
+  await query(`UPDATE organization_operator SET ceo_identity_evidence_at = ceo_identity_evidence_at + INTERVAL '1 second' WHERE user_account_id = $1`, [unseen]);
+  await assert.rejects(again(unseen, earlier), /newer than the one reviewed/);
+  assert.deepEqual(await active(unseenOrg), []);
   assert.deepEqual(await again(unseen), { activated: true });
   assert.deepEqual(await active(unseenOrg), [{ u: unseen, member: "active" }]);
   // A representative who lost the authority is ended at once, and does not come back on the same approvals.

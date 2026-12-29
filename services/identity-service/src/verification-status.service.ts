@@ -160,6 +160,8 @@ export class VerificationStatusService {
       };
     }
     const lastVisual = visual.rows[0]?.result;
+    // Nothing more is asked of the person once a case of the company was rejected.
+    const companyRejected = cases.rows.some((c) => c.status === "rejected");
 
     return {
       userAccountId,
@@ -194,7 +196,7 @@ export class VerificationStatusService {
         caseKind: c.case_kind,
         status: c.status,
         correctionReason: c.status === "correction_required" ? c.decision_reason
-          : c.case_kind === "ceo_kyc" && c.status === "approved" && representative?.identityEvidenceRecorded === false ? c.video_reason
+          : c.case_kind === "ceo_kyc" && c.status === "approved" && representative?.identityEvidenceRecorded === false && !companyRejected ? c.video_reason
           : null,
         updatedAt: new Date(c.updated_at).toISOString(),
       })),

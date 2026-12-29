@@ -122,9 +122,10 @@ function personalSteps(
   kase: CaseView | null,
   { ready, givesNumber, videoStored }: { ready: boolean; givesNumber: boolean; videoStored: boolean },
 ): JourneyStep[] {
-  // A CEO case approved without the person's evidence keeps these steps open; its approval stays.
+  // A CEO case approved without the person's evidence keeps these steps open, unless the company was rejected.
   const open = !kase || APPLICANT_ACTIONABLE.has(kase.status)
-    || (kase.caseKind === "ceo_kyc" && kase.status === "approved" && me.representative?.identityEvidenceRecorded === false);
+    || (kase.caseKind === "ceo_kyc" && kase.status === "approved" && me.representative?.identityEvidenceRecorded === false
+      && !me.verificationCases.some((c) => c.status === "rejected"));
   /** The reviewer asked this person for another video, on a returned case or on an approved CEO case. */
   const videoAsked = kase?.status === "correction_required" || (kase?.status === "approved" && Boolean(kase.correctionReason));
   const ownershipStatus = me.mobile.ownershipMatchStatus;

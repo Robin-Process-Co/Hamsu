@@ -599,6 +599,12 @@ async function run() {
   assert.deepEqual(await kyc.submitVisualKyc(le2, video()), { caseStatus: "approved" });
   assert.equal((await ceoView())?.correctionReason, null);
 
+  // After a rejection of the signing authority no video is asked for or accepted any more.
+  await support.requestNewVideo("op-decider", { verificationCaseId: (await caseRow(le2, "ceo_kyc"))[0].verification_case_id, reason: "Face not visible" });
+  await query(`UPDATE verification_case SET status = 'rejected' WHERE user_account_id = $1 AND case_kind = 'authority'`, [le2]);
+  assert.equal((await ceoView())?.correctionReason, null);
+  await rejectsCode(() => kyc.submitVisualKyc(le2, video()), "CASE_APPROVED");
+
   // ---------- Redaction ----------
   process.stdout.write = origOut;
   process.stderr.write = origErr;

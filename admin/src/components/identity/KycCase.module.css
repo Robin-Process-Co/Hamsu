@@ -143,6 +143,14 @@ p.when {
   grid-column: 1 / -1;
 }
 
+/* The two answers stand on a row of their own, below the question. */
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+}
+
 @container (max-width: 52rem) {
   .case {
     grid-template-columns: minmax(0, 1fr);

@@ -210,23 +210,23 @@ export class SupportService {
 
   /**
    * Runs the activation of D-290 once more for an approved authority case, when a condition was missing at
-   * the last approval. No approval is given or changed. The operator also accepts identity evidence that
-   * came after the CEO approval. Reached only through the internal
+   * the last approval. No approval is given or changed. The operator also accepts the identity
+   * evidence they saw, even after the CEO approval; newer evidence is refused. Reached only through the internal
    * command after Admin checked current `kyc:decide`.
    */
-  async activateApprovedRepresentative(operatorId: string, input: { verificationCaseId: string; reason: string }) {
+  async activateApprovedRepresentative(operatorId: string, input: { verificationCaseId: string; reason: string; identityEvidenceAt: Date }) {
     const reason = boundedReason(input.reason);
     return withTransaction(async (client) => {
       const c = await this.lockCase(client, input.verificationCaseId);
       if (c.case_kind !== "authority" || c.status !== "approved") {
         throw new ConflictException({ code: "AUTHORITY_NOT_APPROVED", message: "Only an approved signing-authority case can be checked again" });
       }
-      const activation = await activateRepresentative(client, c, true);
+      const activation = await activateRepresentative(client, c, input.identityEvidenceAt);
       // Another case than the one the operator looked at is refused, and the transaction undone.
       if (activation?.authorityCaseId !== c.verification_case_id) {
         throw new ConflictException({
           code: "REPRESENTATIVE_CONDITIONS_MISSING",
-          message: "The representative is already decided, or an approval or the person's own identity evidence is missing",
+          message: "The representative is already decided, or an approval or the person's own identity evidence is missing or newer than the one reviewed",
         });
       }
       await this.writeActivationAudit(client, activation, operatorId, reason);

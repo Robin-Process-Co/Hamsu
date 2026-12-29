@@ -4,7 +4,7 @@ import { endRefusedOperatorSession, OPERATOR_REFUSED_BODY } from "./operator-ref
 import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "./command-delivery";
 import { OperatorTokenRefused } from "./operator-token";
 import { KycCommandUnavailable, dispatchRepresentativeCommand, type RepresentativeCommand } from "./kyc-command-client";
-import { getKycCase, parseReason, requireKycCapability, reportLostAudit, writeKycAudit } from "./kyc-review";
+import { getKycCase, parseEvidenceTime, parseReason, requireKycCapability, reportLostAudit, writeKycAudit } from "./kyc-review";
 import { PartiesValidationError, firstQueryValue, isUuid } from "./parties-query";
 
 /**
@@ -23,11 +23,14 @@ export function representativeCommandRoute(name: RepresentativeCommand) {
     });
     if (!access) return;
     let reason: string;
+    let seen: { identityEvidenceAt?: string } = {};
     try {
       if (!isUuid(caseId)) throw new PartiesValidationError("Case id must be a UUID");
       reason = parseReason(req.body);
+      // The operator accepts the evidence they saw, not a newer one.
+      if (name === "activate-representative") seen = { identityEvidenceAt: parseEvidenceTime(req.body) };
     } catch {
-      res.status(400).json({ code: "VALIDATION", message: "A reason of 1 to 2000 characters is required" });
+      res.status(400).json({ code: "VALIDATION", message: "The case, a reason of 1 to 2000 characters or the reviewed evidence is missing" });
       return;
     }
     try {
@@ -40,7 +43,7 @@ export function representativeCommandRoute(name: RepresentativeCommand) {
       return;
     }
     try {
-      const result = await dispatchRepresentativeCommand(access.session, name, { verificationCaseId: caseId, reason });
+      const result = await dispatchRepresentativeCommand(access.session, name, { verificationCaseId: caseId, reason, ...seen });
       await writeKycAudit({
         actorId: access.session.keycloakUserId,
         action,

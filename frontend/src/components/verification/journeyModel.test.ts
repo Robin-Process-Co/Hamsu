@@ -213,6 +213,8 @@ test("legal entity: the person named as CEO proves their identity after the comp
   const [ceoStep, videoStep] = ["ceo", "visual"].map((id) => again.steps.find((s) => s.id === id));
   assert.deepEqual([ceoStep?.state, videoStep?.state, videoStep?.correctionReason, videoStep?.actionable], ["approved", "correction_required", "Face not visible", true]);
   assert.deepEqual([again.status, again.currentStepId], ["correction_required", "visual"]);
+  const refused = buildJourney(company({ verificationCases: [kase("company_kyb", "approved"), kase("ceo_kyc", "approved"), kase("authority", "rejected")] }));
+  assert.deepEqual([refused.steps.some((s) => s.actionable), refused.status], [false, "rejected"], "nothing more is asked after a rejection");
   const retry = company({ ...stored, representative: { boardListingFinished: false, identityEvidenceRecorded: true } });
   assert.deepEqual([states(retry).ceo, states(retry).visual], ["technical_failure", "complete"]);
 });

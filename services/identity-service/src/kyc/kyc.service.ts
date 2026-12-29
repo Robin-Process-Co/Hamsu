@@ -258,12 +258,14 @@ export class KycService {
 
   /**
    * An approved CEO case without the person's evidence (approved before D-282) keeps the personal steps open
-   * until the evidence is there. The approval itself stays as it is.
+   * until the evidence is there, unless another case of the company was rejected. The approval stays as it is.
    */
   private async assertPersonalStepsOpen(existing: CaseRow, userAccountId: string, client?: PoolClient): Promise<void> {
     if (APPLICANT_ACTIONABLE.has(existing.status)) return;
     if (existing.case_kind === "ceo_kyc" && existing.status === "approved") {
-      const sql = `SELECT 1 FROM organization_operator WHERE user_account_id = $1 AND ceo_identity_evidence_at IS NULL`;
+      const sql = `SELECT 1 FROM organization_operator WHERE user_account_id = $1 AND ceo_identity_evidence_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (case_kind) status FROM verification_case
+          WHERE user_account_id = $1 ORDER BY case_kind, created_at DESC) latest WHERE latest.status = 'rejected')`;
       const missing = client ? await client.query(sql, [userAccountId]) : await query(sql, [userAccountId]);
       if (missing.rowCount) return;
     }
