@@ -22,24 +22,39 @@ const tokens = createServiceTokenSource(() => ({
   secretFile: process.env.SERVICE_CLIENT_SECRET_FILE,
 }));
 
+type CodeMessage = { messageKey: string; mobileE164: string; code: string };
+/** Each kind has a switch, a route and an approved text of its own; none stands in for another (D-198 item 3). */
+const KINDS = {
+  access_code: { enabled: () => process.env.ACCESS_CODE_SMS_ENABLED === "true", route: "access-code" },
+  undertaking_code: { enabled: () => process.env.UNDERTAKING_CODE_SMS_ENABLED === "true", route: "undertaking-code" },
+} as const;
+type Kind = keyof typeof KINDS;
+
+export const accessCodeSmsReady = (): boolean => ready("access_code");
+export const undertakingCodeSmsReady = (): boolean => ready("undertaking_code");
+
 /** Closed unless the switch is exactly "true" and every setting is present. */
-export function accessCodeSmsReady(): boolean {
-  return process.env.ACCESS_CODE_SMS_ENABLED === "true" && Boolean(process.env.NOTIFICATION_INTERNAL_URL) && tokens.configured();
+function ready(kind: Kind): boolean {
+  return KINDS[kind].enabled() && Boolean(process.env.NOTIFICATION_INTERNAL_URL) && tokens.configured();
 }
 
+export const sendAccessCode = (input: CodeMessage): Promise<AccessCodeOutcome> => send("access_code", input);
+/** The code that confirms the standing platform-fee undertaking (D-282). */
+export const sendUndertakingCode = (input: CodeMessage): Promise<AccessCodeOutcome> => send("undertaking_code", input);
+
 /**
- * Hands one access code to notification-service, which owns the text and the provider (Magfa, D-139
+ * Hands one code to notification-service, which owns the text and the provider (Magfa, D-139
  * amendment 2026-12-25). `messageKey` is new for every code; repeating one sends nothing. There is no
  * retry and no other route: a second attempt could send a second message. Never logs the number or code.
  */
-export async function sendAccessCode(input: { messageKey: string; mobileE164: string; code: string }): Promise<AccessCodeOutcome> {
-  const result = await attempt(input);
-  console.log(JSON.stringify({ service: "identity-service", event: "access_code_sms", messageKey: input.messageKey, ...result }));
+async function send(kind: Kind, input: CodeMessage): Promise<AccessCodeOutcome> {
+  const result = await attempt(kind, input);
+  console.log(JSON.stringify({ service: "identity-service", event: `${kind}_sms`, messageKey: input.messageKey, ...result }));
   return result.outcome;
 }
 
-async function attempt(input: { messageKey: string; mobileE164: string; code: string }): Promise<{ outcome: AccessCodeOutcome; reason?: string }> {
-  if (!accessCodeSmsReady()) return { outcome: "unavailable", reason: "not_ready" };
+async function attempt(kind: Kind, input: CodeMessage): Promise<{ outcome: AccessCodeOutcome; reason?: string }> {
+  if (!ready(kind)) return { outcome: "unavailable", reason: "not_ready" };
   const recipient = toIranianDomesticMobile(input.mobileE164);
   if (!recipient) return { outcome: "refused", reason: "not_an_iranian_mobile" };
   let token: string;
@@ -50,7 +65,7 @@ async function attempt(input: { messageKey: string; mobileE164: string; code: st
   }
   let res: Response;
   try {
-    res = await fetch(`${process.env.NOTIFICATION_INTERNAL_URL}/internal/v1/sms/access-code`, {
+    res = await fetch(`${process.env.NOTIFICATION_INTERNAL_URL}/internal/v1/sms/${KINDS[kind].route}`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify({ message_key: input.messageKey, recipient, code: input.code }),
