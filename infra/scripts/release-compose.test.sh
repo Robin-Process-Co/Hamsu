@@ -50,6 +50,18 @@ c = json.load(open(sys.argv[1])); c["services"][sys.argv[2]]["deploy"]["replicas
 for name in opportunity-service competition-service contract-service; do
   refused "a second copy of $name in production" "$name: does not run 1 time(s)" second_copy "$name"
 done
+switched_on() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1]))
+for pair in sys.argv[2:]:
+    service, name = pair.split(":"); assert c["services"][service]["environment"][name] == "false", name
+    c["services"][service]["environment"][name] = "true"
+print(json.dumps(c))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
+RECORD=contract-service:ALLOCATION_RECORD_CONSUMER_ENABLED
+for switch in competition-service:RESULT_CONFIRMATION_ENABLED contract-service:COUNTERPARTY_READ_ENABLED; do
+  refused "$switch without the record of the allocation" "${switch#*:} is on without ALLOCATION_RECORD_CONSUMER_ENABLED" switched_on "$switch"
+  pass "$switch together with the record" switched_on "$switch" "$RECORD"
+done
 
 # Real SMS sending and template publication are on for stage only: Magfa, the access code in both services, publishing. The caller
 # settings of the two services have to name the same realm, client and scope.
@@ -75,6 +87,16 @@ assert notification["NOTIFICATION_ACCESS_CODE_AUDIENCE"] == "hamsu-notification-
 assert identity["NOTIFICATION_INTERNAL_URL"] == "http://notification-service:" + notification["PORT"], "NOTIFICATION_INTERNAL_URL"
 debts = services["competition-service"]["environment"]
 assert debts["RESULT_CONFIRMATION_ENABLED"] == "false", "RESULT_CONFIRMATION_ENABLED"
+contract = services["contract-service"]["environment"]
+for name in ("ALLOCATION_RECORD_CONSUMER_ENABLED", "COUNTERPARTY_READ_ENABLED"):
+    assert contract[name] == "false", name
+assert (debts["ALLOCATION_DISCLOSURE_READ_AUDIENCE"], debts["ALLOCATION_DISCLOSURE_READ_CLIENTS"]) == ("hamsu-allocation-disclosure-read", contract["SERVICE_CLIENT_ID"]), "ALLOCATION_DISCLOSURE_READ"
+assert (debts["ALLOCATION_DISCLOSURE_READ_OIDC_ISSUER"], debts["ALLOCATION_DISCLOSURE_READ_JWKS_URL"]) == (identity["PARTICIPATION_OIDC_ISSUER"], identity["PARTICIPATION_JWKS_URL"]), "ALLOCATION_DISCLOSURE_READ issuer"
+assert contract["SERVICE_CLIENT_ID"] in identity["PARTICIPATION_CLIENTS"].split(","), "PARTICIPATION_CLIENTS"
+assert contract["SERVICE_TOKEN_URL"] == issuer + "/protocol/openid-connect/token", "SERVICE_TOKEN_URL of contract-service"
+assert contract["COMPETITION_INTERNAL_URL"] == "http://competition-service:" + debts["PORT"], "COMPETITION_INTERNAL_URL"
+assert contract["IDENTITY_INTERNAL_URL"] == "http://identity-service:" + identity["PORT"], "IDENTITY_INTERNAL_URL"
+assert len({services[name]["environment"]["REDIS_URL"] for name in ("competition-service", "contract-service")}) == 2, "REDIS_URL"
 assert (debts["FEE_DEBT_READ_AUDIENCE"], debts["FEE_DEBT_READ_CLIENTS"]) == ("hamsu-fee-debt-read", "svc-identity-service"), "FEE_DEBT_READ"
 assert (debts["FEE_DEBT_READ_OIDC_ISSUER"], debts["FEE_DEBT_READ_JWKS_URL"]) == (identity["PARTICIPATION_OIDC_ISSUER"], identity["PARTICIPATION_JWKS_URL"]), "FEE_DEBT_READ issuer"
 ' <(render "$target") "$expected"
