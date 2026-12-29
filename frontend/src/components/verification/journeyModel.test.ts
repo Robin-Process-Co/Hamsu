@@ -198,7 +198,10 @@ test("legal entity: the person named as CEO proves their identity after the comp
   const stored = { mobile: proven, visualKyc: "submitted" as const, representative: { boardListingFinished: true, identityEvidenceRecorded: true } };
   assert.equal(buildJourney(company(stored, "under_review")).status, "awaiting_review");
   assert.equal(states(company(stored, "under_review")).visual, "complete");
-  assert.equal(states(company(stored, "correction_required")).visual, "correction_required");
+  // A returned case has lost its evidence: the company form does not close it, the video step follows.
+  const returned = { ...stored, representative: { boardListingFinished: true, identityEvidenceRecorded: false } };
+  assert.equal(states(company(returned, "correction_required")).visual, "correction_required");
+  assert.deepEqual([buildJourney(company(returned)).currentStepId, states(company(returned)).visual], ["visual", "current"]);
   const retry = company({ ...stored, representative: { boardListingFinished: false, identityEvidenceRecorded: true } });
   assert.deepEqual([states(retry).ceo, states(retry).visual], ["technical_failure", "complete"]);
 });

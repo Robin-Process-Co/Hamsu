@@ -135,7 +135,7 @@
     "IDENTIFIERS_LOCKED": "The company identifiers cannot change after a check was submitted. Contact support.",
     "COMPANY_IDENTIFIERS_REQUIRED": "Submit the company verification step first.",
     "IDENTITY_DATA_CHANGED": "The national code or the mobile number changed in the meantime. Start this step again.",
-    "TOO_MANY_ATTEMPTS": "Several numbers did not match. Try again tomorrow.",
+    "TOO_MANY_ATTEMPTS": "Several numbers could not be confirmed. Try again tomorrow.",
     "ORGANIZATION_REQUIRED": "No company is recorded for this account. Contact support.",
     "default": "The request could not be completed. Try again later."
   },

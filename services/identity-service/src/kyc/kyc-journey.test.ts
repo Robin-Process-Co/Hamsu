@@ -488,6 +488,14 @@ async function run() {
   assert.equal(await ceoStatus(), "under_review");
   assert.deepEqual(await half(), { boardListingFinished: true, identityEvidenceRecorded: true });
   await rejectsCode(() => kyc.startOwnershipMatch(le, "09120000003"), "CASE_UNDER_REVIEW");
+  // A returned case needs a new video; the company form alone does not bring it back to review.
+  await support.requestMissingInformation("op-prelim", { verificationCaseId: companyCaseOf.ceo, reason: "Dark video", authorizationBasis: BASIS });
+  assert.deepEqual(await half(), { boardListingFinished: true, identityEvidenceRecorded: false });
+  assert.equal((await kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE })).ceoStatus, "in_progress");
+  await rejectsCode(() => support.decideVerificationCase("op-decider", { verificationCaseId: companyCaseOf.ceo, outcome: "approved", reason: "x" }), "CASE_NOT_SUBMITTED");
+  assert.equal((await status.forUser(le))?.mobile.accessVerified, true, "the confirmed number stays");
+  assert.deepEqual(await kyc.submitVisualKyc(le, video()), { caseStatus: "under_review" });
+  assert.deepEqual(await half(), { boardListingFinished: true, identityEvidenceRecorded: true });
 
   const kybEvidence = async (kind: string) =>
     (
@@ -505,7 +513,7 @@ async function run() {
   const ceoEvidence = await kybEvidence("ceo_kyc");
   assert.deepEqual(
     ceoEvidence.filter((r) => r.purpose.startsWith("ceo_")).map((r) => [r.purpose, r.result]),
-    [["ceo_board_listing", "technical_failure"], ["ceo_board_listing", "matched"]],
+    [["ceo_board_listing", "technical_failure"], ["ceo_board_listing", "matched"], ["ceo_board_listing", "matched"]],
   );
   assert.equal(ceoEvidence.filter((r) => r.purpose === "ceo_board_listing")[1].listed, true);
   const authorityEvidence = await kybEvidence("authority");

@@ -222,6 +222,10 @@ export class SupportService {
          WHERE verification_case_id = $1`,
         [c.verification_case_id, reason],
       );
+      // A returned CEO case needs a new video: sending the company form again must not bring back the old one.
+      if (c.case_kind === "ceo_kyc") {
+        await client.query(`UPDATE organization_operator SET ceo_identity_evidence_at = NULL WHERE user_account_id = $1`, [c.user_account_id]);
+      }
       await this.writeDecisionAudit(client, {
         caseId: c.verification_case_id,
         action: "request_missing_info",
