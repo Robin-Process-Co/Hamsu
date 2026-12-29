@@ -77,6 +77,21 @@ export function finnotechCheckMessage(reason: string | null | undefined): string
   return FINNOTECH_CHECK_MESSAGES[reason] ?? FINNOTECH_CHECK_MESSAGES.FINNOTECH_TOKEN_REJECTED;
 }
 
+/** The message of a failed check; an HTTP failure also names the status and the provider's code. */
+export function finnotechFailureMessage(failure: {
+  reason?: string;
+  httpStatus?: number;
+  providerCode?: string | null;
+}): string | null {
+  const { reason, httpStatus, providerCode } = failure;
+  if (reason !== "FINNOTECH_TOKEN_HTTP_FAILED" || !httpStatus) return finnotechCheckMessage(reason);
+  const advice =
+    httpStatus >= 500 || httpStatus === 429
+      ? FINNOTECH_CHECK_MESSAGES.FINNOTECH_TOKEN_HTTP_FAILED
+      : "فین‌تک درخواست توکن را نپذیرفت. تنظیمات اتصال و سرویس انتخاب‌شده را بررسی کنید؛ اگر درست بود، این وضعیت را به پشتیبانی فین‌تک بدهید.";
+  return `${advice} وضعیت HTTP: ${httpStatus}.${providerCode ? ` کد خطای فین‌تک: ${providerCode}` : ""}`;
+}
+
 /** Stores the latest check for this scope and credential version. Outcomes only. */
 export async function recordFinnotechServiceCheck(input: {
   scope: string;

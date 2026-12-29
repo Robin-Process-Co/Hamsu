@@ -628,6 +628,12 @@ const representativeStep = (id, button) => async (page) => {
   await start.click();
   await page.getByRole("button", { name: "انصراف" }).waitFor();
 };
+/** While a case of the company is rejected, no other video can be asked for. */
+const noNewVideo = async (page) => {
+  await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000308")(page);
+  await page.getByText("مدیرعامل شرکت ردشدهٔ نمونه").first().waitFor();
+  check(await page.getByRole("button", { name: "درخواست ویدئوی تازه", exact: true }).count() === 0, "no new video for a rejected company");
+};
 /** Approved cases appear only when that status is chosen. */
 const queueApproved = async (page) => {
   await admin("/identity/kyc/queues")(page);
@@ -738,6 +744,18 @@ const pastEndOpportunities = async (page) => {
   await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
   await page.getByRole("link", { name: "فرصت نمونه که زمانش گذشته است" }).waitFor();
   check((await page.locator("main tbody tr").count()) === 1, "only the opportunity that waits to be cancelled");
+};
+/** A failed connection check says so, names the status and code, and never carries the words of a success. */
+const finnotechCheckFailed = async (page) => {
+  await admin("/system/external-services/finnotech")(page);
+  await page.locator("main select").filter({ has: page.locator('option[value="kyb:company-info:get"]') }).selectOption("kyb:company-info:get");
+  await page.getByRole("button", { name: "بررسی اتصال", exact: true }).click();
+  const banner = page.getByText("بررسی اتصال ناموفق بود.");
+  await banner.waitFor();
+  const text = await banner.innerText();
+  check(text.includes("وضعیت HTTP: 400") && text.includes("SYNTHETIC_CODE"), "the failed check names the status and the provider's code");
+  check(!/DONE|توکن صادر کرد/.test(text), "the failed check does not read as a success");
+  await banner.scrollIntoViewIfNeeded();
 };
 const catalogEntry = async (page) => {
   await catalogTab("واحدها")(page);
@@ -1325,6 +1343,7 @@ const SURFACES = {
     ["kyc-representative-check", representativeStep("00000000-0000-4000-8000-000000000305", "بررسی دوبارهٔ فعال‌سازی")],
     ["kyc-representative-end", representativeStep("00000000-0000-4000-8000-000000000306", "غیرفعال کردن نماینده")],
     ["kyc-new-video", representativeStep("00000000-0000-4000-8000-000000000307", "درخواست ویدئوی تازه")],
+    ["kyc-new-video-closed", noNewVideo, DEEP_WIDTHS],
     ["kyc-queues-filtered", queueFiltered], ["kyc-case-help", pageHelp("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
     ["menu-open", menuOpen, new Set([320, 390, 768])], ["menu-compact", menuCompact, new Set([1024, 1440])],
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
@@ -1357,7 +1376,7 @@ const SURFACES = {
     ["permissions", admin("/security/permissions")], ["permissions-revoke", revokeQuestion], ["smtp", admin("/communications/providers/smtp")],
     ["email-delivery", admin("/communications/registration-email-delivery")],
     ["setup-password", setupStep("password")], ["setup-totp", setupStep("totp")],
-    ["finnotech", admin("/system/external-services/finnotech")],
+    ["finnotech", admin("/system/external-services/finnotech")], ["finnotech-check-failed", finnotechCheckFailed],
     ...["tokens", "services", "sms", "history"].map((tab) => [`finnotech-${tab}`, admin(`/system/external-services/finnotech?tab=${tab}`)]),
     ["support-tickets", admin("/support/tickets")],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],

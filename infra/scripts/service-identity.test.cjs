@@ -21,8 +21,10 @@ Object.assign(process.env, {
   PARTICIPATION_JWKS_URL: `${realm}/protocol/openid-connect/certs`,
   PARTICIPATION_AUDIENCE: "hamsu-participation-read",
   PARTICIPATION_CLIENTS: "svc-opportunity-service,svc-competition-service",
+  PARTY_RECIPIENTS_AUDIENCE: "hamsu-party-recipients-read",
+  PARTY_RECIPIENTS_CLIENTS: "svc-notification-service",
 });
-const { requireParticipationCaller } = require(path.join(root, "services/identity-service/dist/participation/service-caller.js"));
+const { requireParticipationCaller, requirePartyRecipientsCaller } = require(path.join(root, "services/identity-service/dist/participation/service-caller.js"));
 const { tokenReaderAuth } = require(path.join(root, "services/config-service/dist/infra/auth.js"));
 
 const token = async (url, form) => {
@@ -89,6 +91,20 @@ test("a token for one API is refused by the other", async () => {
   assert.equal(await refusal(participation), "AUDIENCE_REJECTED");
 });
 
+test("notification-service: identity accepts it for the recipients of a party and for nothing else", async () => {
+  const bearer = `Bearer ${(await own("notification", { scope: "hamsu-party-recipients-read" })).token}`;
+  assert.equal(await requirePartyRecipientsCaller(bearer), "svc-notification-service");
+  await assert.rejects(requireParticipationCaller(bearer), (err) => err.getStatus() === 401);
+  const other = `Bearer ${(await own("opportunity", { scope: "hamsu-participation-read" })).token}`;
+  await assert.rejects(requirePartyRecipientsCaller(other), (err) => err.getStatus() === 401);
+  for (const [service, scope] of [
+    ["opportunity", "hamsu-party-recipients-read"], ["competition", "hamsu-party-recipients-read"], ["identity", "hamsu-party-recipients-read"],
+    ["notification", "hamsu-participation-read"], ["notification", "hamsu-config-read"], ["notification", "hamsu-notification-sms"],
+  ]) {
+    assert.equal((await own(service, { scope })).status, 400, `${service} asked for ${scope}`);
+  }
+});
+
 test("the token carries one audience and lives at most 300 s", async () => {
   const claims = JSON.parse(Buffer.from((await own("opportunity", { scope: "hamsu-config-read" })).token.split(".")[1], "base64url"));
   assert.deepEqual([claims.aud].flat(), ["hamsu-config-read"]);
@@ -123,9 +139,15 @@ test("identity-service: its access-code client presents a token for that API onl
   await assert.rejects(requireParticipationCaller(`Bearer ${seen.token}`), (err) => err.getStatus() === 401);
 });
 
+test("identity-service: its fee-debt token carries that audience only", async () => {
+  const claims = JSON.parse(Buffer.from((await own("identity", { scope: "hamsu-fee-debt-read" })).token.split(".")[1], "base64url"));
+  assert.deepEqual([[claims.aud].flat(), claims.azp], [["hamsu-fee-debt-read"], "svc-identity-service"]);
+});
+
 test("no service gets the scope of an API that it does not call", async () => {
   for (const [service, scope] of [
     ["opportunity", "hamsu-notification-sms"], ["competition", "hamsu-notification-sms"],
+    ["opportunity", "hamsu-fee-debt-read"], ["competition", "hamsu-fee-debt-read"],
     ["identity", "hamsu-config-read"], ["identity", "hamsu-participation-read"],
   ]) {
     const answer = await own(service, { scope });

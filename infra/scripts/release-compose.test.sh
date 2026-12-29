@@ -55,7 +55,8 @@ services = json.load(open(sys.argv[1]))["services"]
 notification, identity = (services[name]["environment"] for name in ("notification-service", "identity-service"))
 for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED"), (notification, "TEMPLATE_PUBLICATION_ENABLED")):
     assert owner[name] == sys.argv[2], name
-assert identity["UNDERTAKING_CODE_SMS_ENABLED"] == "false", "UNDERTAKING_CODE_SMS_ENABLED"
+for name in ("UNDERTAKING_CODE_SMS_ENABLED", "FEE_DEBT_SYNC_ENABLED"):
+    assert identity[name] == "false", name
 issuer = notification["NOTIFICATION_ACCESS_CODE_OIDC_ISSUER"]
 assert identity["SERVICE_TOKEN_URL"] == issuer + "/protocol/openid-connect/token", "SERVICE_TOKEN_URL"
 assert notification["NOTIFICATION_ACCESS_CODE_JWKS_URL"] == issuer + "/protocol/openid-connect/certs", "NOTIFICATION_ACCESS_CODE_JWKS_URL"
