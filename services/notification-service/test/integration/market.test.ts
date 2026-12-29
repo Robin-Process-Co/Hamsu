@@ -37,7 +37,7 @@ test("marketplace notices: every proposed text is a draft whose variables its pr
 });
 
 test("marketplace notices: each account of the party once; a repeat adds nothing", async () => {
-  await query("TRUNCATE in_app_inbox_item, delivery_attempt, notification_record, event_inbox, notification_template, market_deferred_event");
+  await query("TRUNCATE in_app_inbox_item, delivery_attempt, notification_record, event_inbox, notification_template, market_deferred_event, market_closed_subject");
   await query(
     `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, published_at)
      VALUES ('market.allocation_selected', 'in_app', 'fa-IR', 1, 'active', 's', 'until {{deadline}}', now())`,
@@ -82,6 +82,43 @@ test("marketplace notices: an event without recipients is kept and applied once 
   assert.equal(await applyMarketEvent(event, recipients), "duplicate");
   const records = await query("SELECT 1 FROM notification_record WHERE correlation_event_id = $1", [event.event_id]);
   assert.ok(records.length > 0);
+});
+
+test("marketplace notices: a selection that arrives after its answer or cancellation is not shown", async () => {
+  const ids = () => ({ ...payload, allocation_id: randomUUID(), opportunity_id: randomUUID() });
+  const before = await unreadCount(account);
+  // Swapped order: what closes the reservation is applied first, as when the selection was deferred.
+  for (const type of ["allocation.confirmed", "allocation.finalized", "allocation.released"]) {
+    const p = ids();
+    await applyMarketEvent(envelope(type, p), recipients);
+    assert.equal(await applyMarketEvent(envelope("allocation.created", p), recipients), "ignored", type);
+  }
+  const cancelled = ids();
+  await applyMarketEvent(envelope("opportunity.cancelled", { ...cancelled, cancelled_by: "organizer" }), recipients);
+  assert.equal(await applyMarketEvent(envelope("reserve.invited", cancelled), recipients), "ignored");
+  assert.equal(await unreadCount(account), before);
+  // Two consumers receive the same open selection: it is shown once.
+  const event = envelope("allocation.created", ids());
+  const both = await Promise.all([applyMarketEvent(event, recipients), applyMarketEvent(event, recipients)]);
+  assert.deepEqual(both.sort(), ["duplicate", "notified"]);
+  assert.equal(await unreadCount(account), before + 1);
+});
+
+test("marketplace notices: a deferred event that fails does not hold the others, and a pass has a time budget", async () => {
+  await query("TRUNCATE market_deferred_event");
+  const broken = envelope("allocation.finalized", { participant_party_id: "x" });
+  const good = envelope("allocation.confirmed", payload);
+  for (const [event, age] of [[broken, 2], [good, 1]] as const) {
+    await query(
+      `INSERT INTO market_deferred_event (event_id, event_type, envelope, next_attempt_at)
+       VALUES ($1, $2, $3::jsonb, clock_timestamp() - make_interval(mins => $4))`,
+      [event.event_id, event.event_type, JSON.stringify(event), age],
+    );
+  }
+  assert.equal(await replayDeferred(recipients, 0), 0, "no time left");
+  assert.equal(await replayDeferred(recipients), 1);
+  const left = await query<{ event_id: string; attempts: number }>("SELECT event_id, attempts FROM market_deferred_event");
+  assert.deepEqual(left, [{ event_id: broken.event_id, attempts: 2 }]);
 });
 
 test("marketplace notices: a refused caller or an unreadable answer is a failure, never an empty list", async () => {

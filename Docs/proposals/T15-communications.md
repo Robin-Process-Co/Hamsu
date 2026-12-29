@@ -576,9 +576,10 @@ here; team recipients are the configured contact groups.
 
 - Queue `notification.marketplace`, declared by the service only while the switch is on. Events: `allocation.created`, `reserve.invited` (the participant), `allocation.confirmed` (the organizer), `allocation.finalized` (both), `offer.autobid_stopped` (the participant), `opportunity.cancelled` by an administrator and `opportunity.remainder_not_published` (the organizer).
 - Recipients are the accounts identity-service names for the party (TD-034). One in-app notice per account; an event is applied once.
-- When the accounts cannot be read, the event leaves the queue and is kept (`market_deferred_event`); it is applied again after 1 minute, then twice as long each time, at most every 6 hours. A response deadline that has passed is not announced.
+- When the accounts cannot be read, the event leaves the queue and is kept (`market_deferred_event`); it is applied again after 1 minute, then twice as long each time, at most every 6 hours. A response deadline that has passed is not announced. A kept event that fails for another reason waits its turn again without holding the others, and one replay pass starts no new event after 10 seconds.
+- A selection or reserve invitation is not shown once `allocation.confirmed`, `allocation.finalized`, `allocation.released` (now bound, no notice of its own) or `opportunity.cancelled` has closed its reservation or opportunity (`market_closed_subject`, V24, ids only, kept). Two copies applying both at the same instant can still show it.
 - `/internal/v1/ops/status` reports `marketConsumerConnected` (null while off) and `deferredMarketEvents`; the monitor reports a disconnected consumer.
 - The texts (template keys `market.*`, V22) are proposed **drafts**. Without a published text the record says `TEMPLATE_NOT_APPROVED` and nothing is shown.
-- Not covered: e-mail (the recipients read returns no address), SMS, and events that do not name the party (`allocation.released`, `reserve.expired`, cancellation recipients: TD-036), fee and payment notices.
+- Not covered: e-mail (the recipients read returns no address), SMS, and events that do not name the party (a notice for `allocation.released`, `reserve.expired`, cancellation recipients: TD-036), fee and payment notices.
 - Before the switch: the Keycloak client `svc-notification-service` and its secret, the published texts, and an acceptance run.
 
