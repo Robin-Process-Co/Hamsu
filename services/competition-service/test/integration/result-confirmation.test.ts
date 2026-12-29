@@ -307,7 +307,21 @@ test("D-291 feature closed: no window runs. At the window end nothing lapses and
 });
 
 test("D-291 feature closed at selection: the allocation is held from its first moment and its window starts when the feature opens", async () => {
+  // As on a host: neither retry setting exists. The closed path must not depend on one.
+  const savedRetry = process.env.ALLOCATION_HOLD_RETRY_SECONDS;
+  delete process.env.ALLOCATION_HOLD_RETRY_SECONDS;
+  delete process.env.RESULT_CONFIRMATION_RETRY_SECONDS;
+  try {
+    await closedAtSelection();
+  } finally {
+    process.env.ALLOCATION_HOLD_RETRY_SECONDS = savedRetry;
+  }
+});
+
+async function closedAtSelection() {
   const c = await ended([["1300", "100"]], {}, true);
+  const created = (await events("allocation.created"))[0];
+  assert.deepEqual([created.confirm_deadline, created.window_held], [null, true]);
   let [row] = await stored(c.opportunityId);
   assert.deepEqual([row.status, row.confirmation_window_held_at?.toISOString()], ["provisional", iso(END)]);
   await expire(c.opportunityId, row.allocation_id, END + HOUR);
@@ -327,7 +341,17 @@ test("D-291 feature closed at selection: the allocation is held from its first m
   await confirmAsWinner(c.bidders[0], c.opportunityId, row.allocation_id, END + 101 * HOUR);
   await confirmSetAsOrganizer(c.opportunityId, END + 102 * HOUR);
   assert.deepEqual([(await stored(c.opportunityId))[0].status, await count("fee_debt")], ["finalized", 2]);
-});
+  // A blocked establishment waits without the setting too.
+  const d = await ended([["1300", "100"]]);
+  const [only] = (await stored(d.opportunityId)).map((r) => r.allocation_id);
+  await confirmSetAsOrganizer(d.opportunityId, END + HOUR);
+  setVerified(d.bidders[0], false);
+  await confirmAsWinner(d.bidders[0], d.opportunityId, only, END + 2 * HOUR);
+  await runEstablishment(await lease(ESTABLISHMENT_JOB, d.opportunityId), "w1", at(END + 3 * HOUR));
+  assert.deepEqual([(await stored(d.opportunityId))[0].status, await count("fee_debt"), await count("scheduled_job WHERE job_type = $1 AND status = 'pending'", [ESTABLISHMENT_JOB])], ["provisional", 0, 1]);
+  const next = await query<{ run_at: Date }>("SELECT run_at FROM scheduled_job WHERE job_type = $1 AND status = 'pending'", [ESTABLISHMENT_JOB]);
+  assert.equal(next[0].run_at.toISOString(), iso(END + 3 * HOUR + 300_000));
+}
 
 test("D-291 a suspended allocation is with the administrator: the participant's decline is refused, nothing is released and no reserve is invited", async () => {
   const c = await ended([["1300", "100"], ["1200", "100"]]);
@@ -350,13 +374,16 @@ test("D-291 hold with a replaced representative: the establishment waits, is ref
   // Not verified only: a wait, no referral.
   assert.deepEqual([(await stored(c.opportunityId))[0].establishment_referred_at, (await events("allocation.establishment_referred")).length], [null, 0]);
   // The account no longer acts for the party.
-  setActingParty(winner, actor().partyId);
+  setActingParty(winner, null, "REPRESENTATIVE_NOT_AUTHORIZED");
   await runEstablishment(await lease(ESTABLISHMENT_JOB, c.opportunityId), "w1", at(END + 3 * HOUR));
   await runEstablishment(await lease(ESTABLISHMENT_JOB, c.opportunityId), "w1", at(END + 4 * HOUR));
   let [row] = await stored(c.opportunityId);
   assert.deepEqual([row.status, row.establishment_referred_at?.toISOString(), await count("fee_debt")], ["provisional", iso(END + 3 * HOUR), 0]);
   const referred = await events("allocation.establishment_referred");
-  assert.deepEqual(referred.map((e) => [e.allocation_id, e.reason, e.referred_at]), [[a, "confirmer_changed", iso(END + 3 * HOUR)]]);
+  assert.deepEqual(referred.map((e) => [e.allocation_id, e.reason, e.identity_reason, e.referred_at]), [[a, "confirmer_changed", "REPRESENTATIVE_NOT_AUTHORIZED", iso(END + 3 * HOUR)]]);
+  assert.equal((await query<{ r: string }>("SELECT establishment_referral_reason AS r FROM allocation WHERE allocation_id = $1", [a]))[0].r, "REPRESENTATIVE_NOT_AUTHORIZED");
+  // The wait is one job row, however often it ran.
+  assert.equal(await count("scheduled_job WHERE job_type = $1", [ESTABLISHMENT_JOB]), 1);
   const seen = await getParticipantConfirmation(winner.partyId, c.opportunityId, a, at(END + 4 * HOUR));
   assert.deepEqual([seen.state, seen.referredAt], ["establishment_pending", iso(END + 3 * HOUR)]);
   // The window end changes nothing for an allocation both sides confirmed.

@@ -9,7 +9,7 @@ import { conflict, notFound } from "../infra/errors";
 import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
-import { resultConfirmationPort } from "../infra/result-confirmation-port";
+import { confirmationRetrySeconds, resultConfirmationPort } from "../infra/result-confirmation-port";
 import { takeInvoiceNumber } from "./invoice-number";
 import { stopInstructions } from "./offers";
 import { parseSchedule } from "../domain/tiered";
@@ -212,7 +212,7 @@ async function createAllocation(
     jobType: RESERVATION_JOB,
     aggregateId: competition.opportunityId,
     payload: { allocation_id: allocationId, expires_at: expiresAt },
-    runAt: held ? new Date(Number(clock.ms) + resumeDelaySeconds() * 1000).toISOString() : expiresAt,
+    runAt: held ? new Date(Number(clock.ms) + confirmationRetrySeconds() * 1000).toISOString() : expiresAt,
   });
   await enqueueEvent(db, {
     eventType: isReserve ? "reserve.invited" : "allocation.created",
@@ -225,8 +225,10 @@ async function createAllocation(
       accepted_quantity: grant.quantity.toDecimal(), unit_price: grant.price.toDecimal(),
       transaction_currency: competition.transactionCurrency, rank: grant.rank, status: "provisional",
       is_reserve_invitation: isReserve, reservation_expires_at: expiresAt, invoice_ids: invoiceIds,
-      // Decision D-291: both sides confirm before this instant; equal to reservation_expires_at.
-      confirm_deadline: expiresAt,
+      // Decision D-291: both sides confirm before this instant; equal to reservation_expires_at. While the
+      // window is held no deadline runs: the real one comes with allocation.confirmation_deadline_extended.
+      confirm_deadline: held ? null : expiresAt,
+      window_held: held,
     },
   });
   return allocationId;

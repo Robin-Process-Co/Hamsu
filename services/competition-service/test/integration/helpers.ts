@@ -14,7 +14,7 @@ export const END = Date.parse("2027-01-01T11:00:00.000Z");
 export const at = (ms: number): ClockFn => async (): Promise<Clock> => ({ ms: BigInt(ms), iso: new Date(ms).toISOString() });
 
 /** Accounts created by `actor()`, and whether identity currently lets each one take part. */
-const accounts = new Map<string, { partyId: string; allowed: boolean; verified: boolean }>();
+const accounts = new Map<string, { partyId: string | null; allowed: boolean; verified: boolean; reason?: string }>();
 export const actor = (partyId: string = randomUUID()): Actor => {
   const made: Actor = { accountId: randomUUID(), partyId, correlationId: null };
   accounts.set(made.accountId, { partyId, allowed: true, verified: true });
@@ -27,8 +27,8 @@ export const setEligible = (who: Actor, allowed: boolean | null): void => {
 };
 /** Whether identity answers this account as verified for its party (the hold of TD-049). */
 /** The party identity answers this account as acting for (a replaced representative acts for another, or none). */
-export const setActingParty = (who: Actor, partyId: string): void => {
-  accounts.set(who.accountId, { partyId, allowed: accounts.get(who.accountId)?.allowed ?? true, verified: accounts.get(who.accountId)?.verified ?? true });
+export const setActingParty = (who: Actor, partyId: string | null, reason?: string): void => {
+  accounts.set(who.accountId, { partyId, reason, allowed: accounts.get(who.accountId)?.allowed ?? true, verified: accounts.get(who.accountId)?.verified ?? true });
 };
 export const setVerified = (who: Actor, verified: boolean): void => {
   accounts.set(who.accountId, { partyId: who.partyId, allowed: accounts.get(who.accountId)?.allowed ?? true, verified });
@@ -38,7 +38,7 @@ const directIdentity: IdentityPort = {
   async participationContext(userAccountId) {
     const found = accounts.get(userAccountId);
     if (!found) throw new Error("identity unavailable");
-    const decision = { allowed: found.allowed, reasons: [] };
+    const decision = { allowed: found.allowed, reasons: found.reason ? [found.reason] : [] };
     return { partyId: found.partyId, partyType: "legal_entity", verified: found.verified, organizer: decision, participant: decision };
   },
   async sessionCsrfToken() { throw new Error("no session in direct tests"); },

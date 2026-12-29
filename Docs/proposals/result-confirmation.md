@@ -29,7 +29,7 @@ Owner of the topic: `competition-service` (confirmation, establishment, fee debt
 - A deadline moved for a verified disruption (section 7) keeps the state and changes only the window end.
 - **Held window.** No window runs while the code cannot be asked for (`RESULT_CONFIRMATION_ENABLED` closed, section 6.1). An allocation selected then, or one whose window end arrives then, is held (`confirmation_window_held_at`): it is neither lapsed nor suspended, reads show `window_held` and no deadline, and code requests answer `CONFIRMATION_NOT_AVAILABLE`. When the code can be asked for again the allocation gets a full new window from that moment, and `allocation.confirmation_deadline_extended` states it. Limit: a window that was already running when the feature was closed and opened again before its end keeps its end.
 - **Confirmations of the earlier rule.** A `confirmed_at` written before D-291 has no confirmation record and does not count. That participant confirms again with a code; until then the allocation is as unconfirmed by the participant.
-- **Referral of a waiting establishment.** When both sides confirmed and identity answers that an account that confirmed no longer acts for its party (a replaced representative), the establishment keeps waiting and the case is referred to the administrator once (`establishment_referred_at`, `allocation.establishment_referred`). Nothing lapses and nothing is charged; if the account acts for the party again the establishment completes. What the administrator may do is not decided (OD-101).
+- **Referral of a waiting establishment.** When both sides confirmed and identity answers that an account that confirmed no longer acts for its party (a replaced representative), the establishment keeps waiting and the case is referred to the administrator once (`establishment_referred_at`, `allocation.establishment_referred`). Nothing lapses and nothing is charged; if the account acts for the party again the establishment completes. What the administrator may do is not decided (OD-101); whether a confirmation stands after its representative is replaced is with the owner (OD-106), and until then the establishment waits as described.
 - **Decline.** The participant's decline (unchanged, OD-100) is refused with `CONFIRMATION_NOT_OPEN` for a suspended allocation: it is with the administrator, is not released and gets no reserve.
 
 ## 3. The organizer's confirmation of a set
@@ -133,6 +133,10 @@ Refusals (stable codes):
 
 Setting: the code routes of identity are called only when `RESULT_CONFIRMATION_ENABLED` of `competition-service` is the literal `true` and `IDENTITY_INTERNAL_URL` is set. Otherwise every code request and confirmation answers `CONFIRMATION_NOT_AVAILABLE`, and the lapse job waits as under "Identity cannot be asked". The reads stay open. The setting is no financial switch and changes none.
 
+A held window and a waiting establishment are looked at again every `RESULT_CONFIRMATION_RETRY_SECONDS` (optional; 300 s without it). The pace is technical and no rule depends on it; a missing setting refuses nothing.
+
+While a window is held, `allocation.created` and `reserve.invited` carry `window_held: true` and `confirm_deadline: null` (`reservation_expires_at` keeps the stored value and is no running deadline); the deadline comes with `allocation.confirmation_deadline_extended`.
+
 A check that gets no answer from identity in time answers `CONFIRMATION_NOT_AVAILABLE`, although identity may have verified the code. The same request may be sent again: it returns the first result.
 
 Activation and release order (conditions, not optional):
@@ -169,7 +173,7 @@ Identifiers only; no name, contact detail, code or mobile number. All under the 
 | `allocation.released` | existing fields; reason `response_deadline_expired` | the participant did not confirm |
 | `allocation.confirmation_suspended` | `allocation_id`, `opportunity_id`, `reason` (`organizer_not_confirmed`, `both_not_confirmed`), `organizer_party_id`, `participant_party_id` | referred to the administrator |
 | `allocation.confirmation_deadline_extended` | `allocation_id`, `opportunity_id`, `previous_deadline`, `confirm_deadline`, `disruption_id` (null with `reason` = `confirmation_not_available` for a held window), `organizer_party_id`, `participant_party_id` | section 7; a held window that starts (section 2) |
-| `allocation.establishment_referred` | `allocation_id`, `opportunity_id`, `reason` (`confirmer_changed`), `referred_at`, `organizer_party_id`, `participant_party_id` | a waiting establishment referred to the administrator (section 2) |
+| `allocation.establishment_referred` | `allocation_id`, `opportunity_id`, `reason` (`confirmer_changed`), `identity_reason` (identity's reason name for the account, such as `REPRESENTATIVE_NOT_AUTHORIZED`, `ACCOUNT_NOT_ACTIVE`, `TRADING_PARTY_SUPERSEDED`; a name only, or null), `referred_at`, `organizer_party_id`, `participant_party_id` | a waiting establishment referred to the administrator (section 2) |
 | `fee.debt_posted` | as in `trading-party-identity.md` §4.3 | one per side, at establishment |
 
 `allocation.confirmed` (with `signature_deadline`) and `allocation.finalized` are no longer published from the release that carries this change; `commitment.signed` is no longer read.

@@ -32,6 +32,16 @@ const TIMEOUT_MS = 5000;
 /** Closed unless the setting is the literal "true" and the identity address is known. */
 const featureOpen = () => process.env.RESULT_CONFIRMATION_ENABLED === "true" && !!process.env.IDENTITY_INTERNAL_URL;
 
+/**
+ * How often a held window or a waiting establishment is looked at again. A technical retry pace, not
+ * a rule: `RESULT_CONFIRMATION_RETRY_SECONDS` may set it, and without it the pace is 300 s, so a
+ * missing setting never refuses an allocation or stops a wait.
+ */
+export function confirmationRetrySeconds(): number {
+  const value = Number(process.env.RESULT_CONFIRMATION_RETRY_SECONDS);
+  return Number.isInteger(value) && value > 0 && value <= 86_400 ? value : 300;
+}
+
 const notAvailable = () => unavailable("CONFIRMATION_NOT_AVAILABLE", "The confirmation cannot be handled now");
 
 /** Identity's refusal under this service's stable code. The texts carry nothing of the code or the number. */

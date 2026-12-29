@@ -20,6 +20,8 @@ ALTER TABLE allocation
   -- Both sides confirmed, and an account that confirmed no longer acts for its party: the
   -- establishment waits and the case is referred to the administrator. No lapse, no charge.
   ADD COLUMN establishment_referred_at      TIMESTAMPTZ NULL,
+  -- Identity's own reason name for that account at the referral; a name, never a person's data.
+  ADD COLUMN establishment_referral_reason  TEXT NULL CHECK (establishment_referral_reason ~ '^[A-Z_]{3,64}$'),
   ADD COLUMN confirmation_suspension_reason TEXT NULL
     CHECK (confirmation_suspension_reason IN ('organizer_not_confirmed', 'both_not_confirmed')),
   ADD CONSTRAINT allocation_suspension_check
