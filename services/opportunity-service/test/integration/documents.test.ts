@@ -131,6 +131,12 @@ test("fail closed: no storage, no signing key and missing limits all refuse; not
   assert.equal(await code(uploadDocument(organizer, draft.opportunityId, "opportunity", pdf())), "DOCUMENT_STORAGE_UNAVAILABLE");
   setDocumentStorage({ put: async () => { throw new Error("connection refused"); }, get: async () => Buffer.alloc(0) });
   assert.equal(await code(uploadDocument(organizer, draft.opportunityId, "opportunity", pdf())), "DOCUMENT_STORAGE_UNAVAILABLE");
+  const unscanned = memoryStorage();
+  setDocumentStorage(unscanned);
+  setDocumentScanner(null);
+  assert.equal(await code(uploadDocument(organizer, draft.opportunityId, "opportunity", pdf())), "DOCUMENT_STORAGE_UNAVAILABLE");
+  assert.equal(unscanned.objects.size, 0, "without a scanner no file is accepted");
+  setDocumentScanner(CLEAN);
   assert.equal(await count("document"), 0);
 
   setDocumentStorage(memoryStorage());

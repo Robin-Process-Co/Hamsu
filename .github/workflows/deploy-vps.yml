@@ -437,6 +437,8 @@ jobs:
             # bootstrap above removes every vault container, so the Agent is started again here.
             # After the Admin secrets: a failure here must not leave Admin sign-in closed.
             bash infra/scripts/notification-vault-provision.sh
+            # Private file store: its credentials, the store, its door and the bucket. It opens no upload.
+            bash infra/scripts/file-store-provision.sh
             bash infra/scripts/vault-smtp-dev-verify.sh
             bash infra/scripts/vault-smtp-dev-enable-ready.sh
             # Render both public hostnames from this SHA; a retired name disappears here (D-143).

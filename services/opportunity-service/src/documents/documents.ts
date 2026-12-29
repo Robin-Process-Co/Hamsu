@@ -12,7 +12,7 @@ import {
 } from "../opportunity/model";
 import { loadOpportunity } from "../opportunity/store";
 import { documentScanner } from "./scanner";
-import { documentStorage } from "./storage";
+import { documentSecret, documentStorage } from "./storage";
 
 /**
  * Opportunity and offer attachments (Decision D-148; D-086; architecture.md §6).
@@ -115,6 +115,8 @@ export async function uploadDocument(actor: Actor, opportunityId: string, kind: 
     throw unprocessable("DOCUMENT_TYPE_NOT_ALLOWED", "Only PDF, JPG and PNG files whose content matches their type are accepted", { field: "file" });
   }
   const storage = documentStorage();
+  // Nothing is taken in that could never leave quarantine.
+  if (!documentScanner()) throw unavailable("DOCUMENT_STORAGE_UNAVAILABLE", "Files are not accepted without a virus scanner");
 
   return withTransaction(async (db) => {
     // The opportunity row serialises uploads, so the total-size limit cannot be passed by a race.
@@ -236,7 +238,7 @@ async function publishedBytes(key: string): Promise<number | null> {
 }
 
 function signingKey(): Buffer {
-  const key = process.env.DOCUMENT_URL_SIGNING_KEY ?? "";
+  const key = documentSecret("DOCUMENT_URL_SIGNING_KEY");
   if (key.length < 32) throw unavailable("DOCUMENT_STORAGE_UNAVAILABLE", "Document downloads are not available");
   return Buffer.from(key, "utf8");
 }
