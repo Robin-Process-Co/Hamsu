@@ -445,30 +445,32 @@ async function run() {
       await activateHandler(mockReq({ sessionId, method: "POST", query: { caseId: cases.kyb }, body }), res);
       return res;
     };
-    assert.equal((await send(prelimSession, { reason: "x" })).statusCode, 403);
+    const identityEvidenceAt = "2026-01-02T00:00:00.000Z";
+    assert.equal((await send(prelimSession, { reason: "x", identityEvidenceAt })).statusCode, 403);
     assert.equal(identityCalls.length, 0);
-    assert.equal((await send(saSession, { reason: " " })).statusCode, 400);
+    assert.equal((await send(saSession, { reason: " ", identityEvidenceAt })).statusCode, 400);
+    assert.equal((await send(saSession, { reason: "x" })).statusCode, 400, "the reviewed evidence is named");
     assert.equal(identityCalls.length, 0);
     identityReply = { status: 200, body: { activated: true } };
-    assert.equal((await send(saSession, { reason: "Evidence is there now", operatorId: "forged" })).statusCode, 200);
+    assert.equal((await send(saSession, { reason: "Evidence is there now", identityEvidenceAt, operatorId: "forged" })).statusCode, 200);
     const sent = identityCalls.at(-1);
     assert.ok(sent.url.endsWith("/internal/identity/kyc/activate-representative"));
     assert.equal(sent.init.headers["x-admin-permission"], "kyc:decide");
-    assert.deepEqual(JSON.parse(sent.init.body), { verificationCaseId: cases.kyb, reason: "Evidence is there now" });
+    assert.deepEqual(JSON.parse(sent.init.body), { verificationCaseId: cases.kyb, reason: "Evidence is there now", identityEvidenceAt });
     assert.equal(await adminAuditCount("admin.kyc.case.activate_representative", "success"), 1);
   }
 
   // The other two commands about a representative: same permission, each with its own path and audit action.
   for (const name of ["deactivate-representative", "request-new-video"]) {
     const handler = require(`../pages/api/identity/kyc/cases/[caseId]/${name}.ts`).default;
-    const send = async (sessionId, method = "POST") => {
+    const send = async (sessionId, method = "POST", origin = undefined) => {
       identityCalls.length = 0;
       const res = mockRes();
-      await handler(mockReq({ sessionId, method, query: { caseId: cases.kyb }, body: { reason: "Left the company" } }), res);
+      await handler(mockReq({ sessionId, method, origin, query: { caseId: cases.kyb }, body: { reason: "Left the company" } }), res);
       return res.statusCode;
     };
     identityReply = { status: 200, body: {} };
-    assert.deepEqual([await send(prelimSession), await send(queueSession), await send(saSession, "GET")], [403, 403, 405]);
+    assert.deepEqual([await send(prelimSession), await send(queueSession), await send(saSession, "GET"), await send(saSession, "POST", false)], [403, 403, 405, 403]);
     assert.equal(identityCalls.length, 0);
     assert.equal(await send(saSession), 200);
     const sent = identityCalls.at(-1);
@@ -494,6 +496,7 @@ async function run() {
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.case.representative.authority, "pending");
     assert.match(res.body.case.representative.identityEvidenceAt, /^2026-01-02T/);
+    assert.equal(res.body.case.representative.companyRejected, false);
     const times = res.body.case.checks.map((k) => k.recordedAt);
     assert.equal(times.length, 200);
     assert.deepEqual(times, [...times].sort());

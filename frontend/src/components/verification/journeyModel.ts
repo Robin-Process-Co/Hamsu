@@ -92,6 +92,9 @@ function step(id: StepId, state: StepState, actionable = false, correctionReason
   return { id, state, actionable, correctionReason };
 }
 
+/** The server reports the newest case of each kind. */
+const hasRejection = (me: SessionMeResponse) => me.verificationCases.some((c) => c.status === "rejected");
+
 /** Email and password are prerequisites of the limited dashboard itself. */
 function registrationStep(me: SessionMeResponse): JourneyStep {
   return step("registration", me.emailVerified && me.passwordSet ? "complete" : "in_progress");
@@ -122,9 +125,9 @@ function personalSteps(
   kase: CaseView | null,
   { ready, givesNumber, videoStored }: { ready: boolean; givesNumber: boolean; videoStored: boolean },
 ): JourneyStep[] {
-  // A CEO case approved without the person's evidence keeps these steps open; its approval stays.
-  const open = !kase || APPLICANT_ACTIONABLE.has(kase.status)
-    || (kase.caseKind === "ceo_kyc" && kase.status === "approved" && me.representative?.identityEvidenceRecorded === false);
+  // A CEO case approved without the person's evidence keeps these steps open; a rejected case closes them.
+  const open = !hasRejection(me) && (!kase || APPLICANT_ACTIONABLE.has(kase.status)
+    || (kase.caseKind === "ceo_kyc" && kase.status === "approved" && me.representative?.identityEvidenceRecorded === false));
   /** The reviewer asked this person for another video, on a returned case or on an approved CEO case. */
   const videoAsked = kase?.status === "correction_required" || (kase?.status === "approved" && Boolean(kase.correctionReason));
   const ownershipStatus = me.mobile.ownershipMatchStatus;
@@ -149,7 +152,7 @@ function personalSteps(
   let visual: JourneyStep;
   const prerequisites = matched && possessed;
   if (videoStored && !videoAsked) visual = step("visual", "complete");
-  else if (!prerequisites) visual = step("visual", "locked");
+  else if (!open || !prerequisites) visual = step("visual", "locked");
   else if (videoAsked) {
     visual = step("visual", "correction_required", me.providers.visualKyc, kase?.correctionReason ?? null);
   } else if (!me.providers.visualKyc) visual = step("visual", "provider_unavailable");
@@ -199,6 +202,8 @@ function legalEntitySteps(me: SessionMeResponse): JourneyStep[] {
   ];
   const steps = parts.map(([id, kind]) => {
     const kase = caseOf(me, kind);
+    // An open CEO case waits for the personal steps, which a rejected case of the company closes.
+    if (kind === "ceo_kyc" && hasRejection(me) && (!kase || APPLICANT_ACTIONABLE.has(kase.status))) return step(id, "locked");
     if (kase?.status === "correction_required") {
       return step(id, "correction_required", me.providers.corporateKyb, kase.correctionReason);
     }

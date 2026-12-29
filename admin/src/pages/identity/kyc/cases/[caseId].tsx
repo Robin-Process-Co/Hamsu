@@ -37,7 +37,7 @@ type CaseDetail = {
     name: string | null;
     emailMasked: string;
   };
-  representative: { authority: string | null; identityEvidenceAt: string | null } | null;
+  representative: { authority: string | null; identityEvidenceAt: string | null; companyRejected: boolean } | null;
   checks: Array<{
     checkPurpose: string;
     providerOperation: string | null;
@@ -80,7 +80,7 @@ const ERROR_TEXT: Record<string, string> = {
   REPRESENTATIVE_NOT_ACTIVE: "این پرونده نمایندهٔ فعالی ندارد.",
   NEW_VIDEO_NOT_POSSIBLE: "ویدئوی تازه خواسته نشد. یا ویدئویی ثبت نشده، یا دربارهٔ نماینده پیش‌تر تصمیم گرفته شده است.",
   AUTHORITY_NOT_APPROVED: "فقط پروندهٔ تأییدشدهٔ اختیار امضا دوباره بررسی می‌شود.",
-  REPRESENTATIVE_CONDITIONS_MISSING: "نماینده فعال نشد. یا دربارهٔ او پیش‌تر تصمیم گرفته شده، یا یکی از تأییدها یا مدرک هویت خودش موجود نیست.",
+  REPRESENTATIVE_CONDITIONS_MISSING: "نماینده فعال نشد. یا دربارهٔ او پیش‌تر تصمیم گرفته شده، یا یکی از تأییدها یا مدرک هویت خودش موجود نیست، یا مدرک تازه‌تری رسیده است. امتیازها را دوباره ببینید.",
   CASE_NOT_SUBMITTED: "فقط پرونده‌ای که در وضعیت «در بررسی» است قابل اقدام است.",
   TRADING_PARTY_ALREADY_EXISTS: "این شناسهٔ ملی پیش‌تر برای پروندهٔ دیگری تأیید شده است. این پرونده تأیید نمی‌شود؛ نمایندهٔ جدید باید از مسیر احراز نمایندگی اقدام کند.",
   PARTY_IDENTITY_NOT_VERIFIABLE: "پاسخ معتبر مرجع برای شناسهٔ ملی ایرانی در این پرونده ثبت نشده است؛ تأیید ممکن نیست.",
@@ -302,19 +302,21 @@ export default function KycCasePage() {
                       onChange={(e) => setReason(e.target.value)}
                     />
                     <div className={styles.actions}>
-                      <Button variant={step.variant} disabled={busy || !reasonOk} onClick={() => setConfirming("representative")}>
+                      <Button variant={step.variant} disabled={busy || !reasonOk || step.blocked === true} onClick={() => setConfirming("representative")}>
                         {step.button}
                       </Button>
                     </div>
                     {confirming === "representative" ? (
                       <StatusBanner tone="warning">
-                        {step.confirm}{" "}
-                        <Button variant={step.variant} disabled={busy} onClick={() => act(step.path, { reason }, step.done)}>
-                          {step.confirmButton}
-                        </Button>{" "}
-                        <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
-                          انصراف
-                        </Button>
+                        {step.confirm}
+                        <span className={styles.confirm}>
+                          <Button variant={step.variant} disabled={busy} onClick={() => act(step.path, { reason, ...step.payload }, step.done)}>
+                            {step.confirmButton}
+                          </Button>
+                          <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
+                            انصراف
+                          </Button>
+                        </span>
                       </StatusBanner>
                     ) : null}
                   </>
@@ -359,35 +361,39 @@ export default function KycCasePage() {
                     </div>
                     {confirming === "correction" ? (
                       <StatusBanner tone="info">
-                        پرونده برای اصلاح به متقاضی برمی‌گردد و دلیل به او نمایش داده می‌شود. این تصمیم نهایی نیست.{" "}
-                        <Button
-                          variant="secondary"
-                          disabled={busy}
-                          onClick={() =>
-                            act("request-missing-information", { reason }, "درخواست اصلاح ثبت شد.")
-                          }
-                        >
-                          ارسال درخواست
-                        </Button>{" "}
-                        <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
-                          انصراف
-                        </Button>
+                        پرونده برای اصلاح به متقاضی برمی‌گردد و دلیل به او نمایش داده می‌شود. این تصمیم نهایی نیست.
+                        <span className={styles.confirm}>
+                          <Button
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() =>
+                              act("request-missing-information", { reason }, "درخواست اصلاح ثبت شد.")
+                            }
+                          >
+                            ارسال درخواست
+                          </Button>
+                          <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
+                            انصراف
+                          </Button>
+                        </span>
                       </StatusBanner>
                     ) : confirming ? (
                       <StatusBanner tone="warning">
-                        {confirming === "approved" ? "تأیید نهایی قابل بازگشت نیست و صلاحیت مشارکت در بازار را فعال نمی‌کند." : "رد نهایی قابل بازگشت نیست."}{" "}
-                        <Button
-                          variant={confirming === "approved" ? "primary" : "danger"}
-                          disabled={busy}
-                          onClick={() =>
-                            act("decision", { outcome: confirming, reason }, "تصمیم نهایی ثبت شد.")
-                          }
-                        >
-                          تأیید ثبت
-                        </Button>{" "}
-                        <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
-                          انصراف
-                        </Button>
+                        {confirming === "approved" ? "تأیید نهایی قابل بازگشت نیست و صلاحیت مشارکت در بازار را فعال نمی‌کند." : "رد نهایی قابل بازگشت نیست."}
+                        <span className={styles.confirm}>
+                          <Button
+                            variant={confirming === "approved" ? "primary" : "danger"}
+                            disabled={busy}
+                            onClick={() =>
+                              act("decision", { outcome: confirming, reason }, "تصمیم نهایی ثبت شد.")
+                            }
+                          >
+                            تأیید ثبت
+                          </Button>
+                          <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
+                            انصراف
+                          </Button>
+                        </span>
                       </StatusBanner>
                     ) : null}
                   </>
@@ -437,12 +443,15 @@ type RepresentativeStep = {
   confirm: string;
   confirmButton: string;
   done: string;
+  payload?: Record<string, unknown>;
+  /** Shown with its explanation, but nothing can be sent yet. */
+  blocked?: boolean;
 };
 
 /** What a `kyc:decide` holder can still do on an approved case of a company (D-290, TD-012). */
 function representativeStep(detail: CaseDetail): RepresentativeStep | null {
   if (detail.status !== "approved" || !detail.representative) return null;
-  const { authority, identityEvidenceAt } = detail.representative;
+  const { authority, identityEvidenceAt, companyRejected } = detail.representative;
   const kept = "این متن در سابقهٔ پرونده می‌ماند. دکمه پس از نوشتن دلیل فعال می‌شود.";
   if (detail.caseKind === "authority" && authority === "active") {
     return {
@@ -460,7 +469,11 @@ function representativeStep(detail: CaseDetail): RepresentativeStep | null {
     return {
       path: "activate-representative",
       variant: "primary",
-      text: "اختیار امضا تأیید شده است، اما نماینده هنوز فعال نیست. هر سه تأیید شرکت، مدیرعامل و اختیار امضا و مدرک هویت خود مدیرعامل لازم است.",
+      text: identityEvidenceAt
+        ? "اختیار امضا تأیید شده است، اما نماینده هنوز فعال نیست. هر سه تأیید شرکت، مدیرعامل و اختیار امضا و مدرک هویت خود مدیرعامل لازم است."
+        : "اختیار امضا تأیید شده است، اما مدیرعامل هنوز مدرک هویت خودش را ثبت نکرده است. فعال‌سازی پس از ثبت آن ممکن می‌شود.",
+      blocked: !identityEvidenceAt,
+      payload: { identityEvidenceAt },
       reasonHint: kept,
       button: "بررسی دوبارهٔ فعال‌سازی",
       confirm: "پیش از ادامه، در پروندهٔ «احراز مدیرعامل» امتیازهای احراز هویت تصویری و تاریخ آن‌ها را ببینید؛ امتیازی که پس از تأیید مدیرعامل ثبت شده با این اقدام پذیرفته می‌شود. اگر همهٔ شرط‌ها برقرار باشد، نماینده فعال می‌شود.",
@@ -468,7 +481,7 @@ function representativeStep(detail: CaseDetail): RepresentativeStep | null {
       done: "نماینده فعال شد.",
     };
   }
-  if (detail.caseKind === "ceo_kyc" && authority === "pending" && identityEvidenceAt) {
+  if (detail.caseKind === "ceo_kyc" && authority === "pending" && identityEvidenceAt && !companyRejected) {
     return {
       path: "request-new-video",
       variant: "secondary",

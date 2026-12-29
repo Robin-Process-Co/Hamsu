@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 
+/** SQL condition: the newest case of one kind of this account's company ($1: the account) is rejected. */
+export const COMPANY_CASE_REJECTED = `EXISTS (SELECT 1 FROM (
+  SELECT DISTINCT ON (case_kind) status FROM verification_case
+  WHERE user_account_id = $1 AND case_kind IN ('company_kyb', 'ceo_kyc', 'authority')
+  ORDER BY case_kind, created_at DESC) newest WHERE newest.status = 'rejected')`;
+
 type DecidedCase = { verification_case_id: string; case_kind: string; user_account_id: string | null };
 export type Activation = { authorityCaseId: string; supersededCaseIds: string[] };
 
@@ -9,13 +15,14 @@ export type Activation = { authorityCaseId: string; supersededCaseIds: string[] 
  * (Decision D-290), in the transaction of that decision. Nothing happens while one approval or the
  * person's own identity evidence (D-282) is missing. Marketplace participation stays closed (D-138).
  *
- * Evidence recorded after the CEO approval was seen by no reviewer. It counts only with
- * `evidenceAccepted`, which the separate check of an operator sets.
+ * Evidence recorded after the CEO approval was seen by no reviewer. It counts only when it is the one
+ * that an operator saw and accepted in the separate check (`acceptedEvidenceAt`, in milliseconds, while
+ * the stored time is finer).
  */
 export async function activateRepresentative(
   client: PoolClient,
   decided: DecidedCase,
-  evidenceAccepted = false,
+  acceptedEvidenceAt: Date | null = null,
 ): Promise<Activation | null> {
   if (!["company_kyb", "ceo_kyc", "authority"].includes(decided.case_kind) || !decided.user_account_id) return null;
   const userAccountId = decided.user_account_id;
@@ -44,8 +51,9 @@ export async function activateRepresentative(
        AND ra.organization_id = op.organization_id AND ra.user_account_id = op.user_account_id
        AND ra.status = 'pending' AND ra.signing_authority_status = 'established'
      WHERE op.user_account_id = $1 AND op.ceo_identity_evidence_at IS NOT NULL
-       AND ($2 OR op.ceo_identity_evidence_at <= c.decided_at)`,
-    [userAccountId, evidenceAccepted],
+       AND CASE WHEN $2::timestamptz IS NULL THEN op.ceo_identity_evidence_at <= c.decided_at
+         ELSE op.ceo_identity_evidence_at < $2::timestamptz + INTERVAL '2 milliseconds' END`,
+    [userAccountId, acceptedEvidenceAt],
   );
   const ready = rows[0];
   if (!ready) return null;
@@ -114,16 +122,18 @@ export async function endRepresentative(client: PoolClient, authority: { authori
 
 /**
  * Drops the evidence of an approved CEO case so that the person sends a new video. Answers false when there
- * is none, or when the authority of this person is already active, ended or rejected.
+ * is none, when a case of the company is rejected, or when the newest authority of this person is already
+ * active or ended.
  */
 export async function dropIdentityEvidence(client: PoolClient, userAccountId: string): Promise<boolean> {
   await holdCompany(client, userAccountId);
   const dropped = await client.query(
     `UPDATE organization_operator op SET ceo_identity_evidence_at = NULL
      WHERE op.user_account_id = $1 AND op.ceo_identity_evidence_at IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM representative_authority ra
+       AND NOT ${COMPANY_CASE_REJECTED}
+       AND COALESCE((SELECT ra.status FROM representative_authority ra
          WHERE ra.user_account_id = op.user_account_id AND ra.organization_id = op.organization_id
-           AND (ra.status <> 'pending' OR ra.signing_authority_status = 'rejected'))`,
+         ORDER BY ra.created_at DESC LIMIT 1), 'pending') = 'pending'`,
     [userAccountId],
   );
   return dropped.rowCount === 1;

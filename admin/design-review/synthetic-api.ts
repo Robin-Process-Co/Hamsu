@@ -82,7 +82,7 @@ function caseDetail(id: string) {
             { checkPurpose: "visual_kyc", providerOperation: "visual_kyc", result: "passed", recordedAt: at(-7), visual: { faceVerification: "0.97", liveness: "0.94", speechSimilarity: "0.91", printLiveness: null, replayLiveness: null }, kyb: null },
           ],
       representative: item.caseKind === "authority" || item.caseKind === "ceo_kyc"
-        ? { authority: item.verificationCaseId === ACTIVE_CASE ? "active" : "pending", identityEvidenceAt: at(-7) }
+        ? { authority: item.verificationCaseId === ACTIVE_CASE ? "active" : "pending", identityEvidenceAt: at(-7), companyRejected: false }
         : null,
       // Decision history holds reviewer decisions only (verification_decision_audit); a case that
       // is still under review has none.
