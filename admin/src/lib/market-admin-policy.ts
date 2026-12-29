@@ -5,8 +5,9 @@
  * writes marketplace tables. A command is dispatched only when rbac.md §15 defines its
  * permission key and the operator holds that key right now.
  *
- * Open commands: `opportunity:cancel` (Decision D-075) and the four catalog and document keys
- * of Decision D-149. The Super Admin holds them without a grant (D-189); any other operator
+ * Open commands: `opportunity:cancel` (Decision D-075), the four catalog and document keys of
+ * Decision D-149, and the two reads `opportunity:review` (D-191) and `competition:monitor`
+ * (D-192). The Super Admin holds them without a grant (D-189); any other operator
  * needs an explicit grant per key. The remaining commands are not released and stay refused
  * for everyone. A key becomes usable only through a recorded owner decision and a change to
  * `APPROVED_KEYS`; no configuration value can add one.
@@ -30,7 +31,9 @@ export const MARKET_COMMANDS: readonly MarketCommand[] = [
 ];
 
 const APPROVED_KEYS: Partial<Record<MarketCommand, string>> = {
+  "opportunity.review": "opportunity:review",
   "opportunity.cancel": "opportunity:cancel",
+  "competition.view": "competition:monitor",
   "catalog.read": "catalog:view",
   "catalog.manage": "catalog:manage",
   "catalog.publish_template": "catalog:publish",

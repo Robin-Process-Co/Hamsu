@@ -19,6 +19,7 @@ const NOT_EXECUTED = new Set([
   "MARKET_COMMAND_UNAVAILABLE",
   "KYC_COMMAND_UNAVAILABLE",
   "ADMIN_COMMAND_UNCONFIGURED",
+  "FINANCIAL_COMMAND_DISABLED", // answered before the operator token is read, by the panel and by the service
   "SIGNING_KEYS_STALE",
   "CONFIG_UNAVAILABLE",
   // Configuration (lib/config-admin.ts): no lock, so the publication never began; no connection to

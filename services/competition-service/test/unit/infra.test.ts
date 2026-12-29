@@ -109,14 +109,14 @@ test("idempotency: database failure after the reservation releases it so the cal
 });
 
 test("admin commands: OPEN permission keys are refused for everyone", () => {
-  for (const command of ["competition.view", "offer.invalidate", "opportunity.approve", "opportunity.reject", "opportunity.review"]) {
+  for (const command of ["offer.invalidate", "opportunity.approve", "opportunity.reject", "opportunity.review"]) {
     for (const stated of [undefined, "", "super_admin", "*", "opportunity:cancel", command]) {
       assert.throws(() => requireCommandPermission(command, stated), (e: DomainError) => e.code === "PERMISSION_KEY_NOT_APPROVED");
     }
   }
 });
 
-const UNRESOLVED = ["opportunity.review", "opportunity.approve", "opportunity.reject", "competition.view", "offer.invalidate"];
+const UNRESOLVED = ["opportunity.review", "opportunity.approve", "opportunity.reject", "offer.invalidate"];
 /** Sets every `MARKET_COMMAND_KEY_*` name a deployment could try, runs `fn`, then removes them. */
 function withCommandKeyEnvironment(fn: () => void): void {
   const commands = ["opportunity.review", "opportunity.approve", "opportunity.reject", "opportunity.cancel", "competition.view",
@@ -155,15 +155,28 @@ test("admin commands: the approved key must match exactly; there is no wildcard"
   assert.throws(() => requireReason("  "), (e: DomainError) => e.code === "REASON_REQUIRED" && e.getStatus() === 400);
 });
 
+test("admin commands: competition:monitor opens the two reads and nothing else (D-192)", () => {
+  assert.equal(requireCommandPermission("competition.view", "competition:monitor"), "competition:monitor");
+  for (const stated of [undefined, "", "*", "super_admin", "competition:view", "competition.view", "competition:monitor ", "offer:invalidate", "opportunity:review", "opportunity:cancel"]) {
+    assert.throws(() => requireCommandPermission("competition.view", stated), (e: DomainError) => e.code === "PERMISSION_KEY_NOT_APPROVED" && e.getStatus() === 403, String(stated));
+  }
+  // D-192 item 2: a stated permission of any kind does not open the invalidation.
+  for (const stated of ["competition:monitor", "offer:invalidate", "super_admin", "*"]) {
+    assert.throws(() => requireCommandPermission("offer.invalidate", stated), (e: DomainError) => e.code === "PERMISSION_KEY_NOT_APPROVED", stated);
+  }
+});
+
 test("admin commands: the KYC command credential and audience are not accepted by the marketplace API", async () => {
   const kyc = adminRealm({ audience: "kyc-command-api", clientId: "kyc-command" });
   const market = adminRealm({ audience: "market-command-api", clientId: "market-command" });
   Object.assign(process.env, market.environment, { MARKET_COMMAND_CLIENT_ID: "market-command", MARKET_COMMAND_AUDIENCE: "market-command-api" });
   const refused = (headers: Record<string, string>) =>
     authorizeCommand(headers, "competition.view", "read").then(() => "accepted", (e: { code: string }) => e.code);
-  // The identity of a valid caller is settled first; the command itself still has no approved key.
+  assert.equal(await refused(market.headers("competition:monitor")), "accepted");
   assert.equal(await refused(market.headers("competition:view")), "PERMISSION_KEY_NOT_APPROVED");
-  assert.equal(await refused(kyc.headers("competition:view")), "COMMAND_AUTH_REQUIRED");
+  assert.equal(await refused(market.headers()), "PERMISSION_KEY_NOT_APPROVED");
+  assert.equal(await refused(kyc.headers("competition:monitor")), "COMMAND_AUTH_REQUIRED");
+  assert.equal(await refused({ "x-admin-permission": "competition:monitor" }), "COMMAND_AUTH_REQUIRED");
   assert.equal(await refused({ ...market.headers(), authorization: `Bearer ${market.service({ azp: "kyc-command", client_id: "kyc-command" })}` }), "COMMAND_CLIENT_REJECTED");
   assert.equal(await refused({ ...market.headers(), "x-admin-operator-token": market.operator({ aud: "kyc-command-api" }) }), "OPERATOR_TOKEN_INVALID");
 });
