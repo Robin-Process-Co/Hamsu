@@ -24,6 +24,7 @@ export const EVENTS: Record<string, string> = {
   "config.sync_blocked.unknown": "اختلال پایدار با وضعیت محدودیت نامشخص",
   "contact.verification": "کد تأیید تماس سازمانی",
   "registration.access_code": "کد تأیید شماره موبایل",
+  "confirmation.code": "کد تأیید نتیجه",
   "confirmation.result_organizer": "اعلام نتیجه به برگزارکننده",
   "confirmation.result_winner": "اعلام نتیجه به برنده",
   "confirmation.awaiting_you": "در انتظار تأیید طرف دیگر",

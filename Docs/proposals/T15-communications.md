@@ -576,7 +576,8 @@ here; team recipients are the configured contact groups.
 
 - D-291 is today known from the coordinator; the decision register records it separately.
 - V25 adds drafts for `confirmation.*`: result announced (organizer, winner), other side confirmed, transaction established, winner lapsed, suspended for review, deadline extended; each as SMS and in-app. They are edited and published in the Admin Panel under the two-person rule. No text names a counterparty. An SMS takes no link and two parts at most.
-- Nothing sends them yet. Still to come: the code send, account SMS notices, verified disruption records. An automatic SMS detection is evidence only and moves no deadline; "accepted" is never reported as delivered; D-291 evidence is not deleted automatically.
+- Code send (V26): `POST /internal/v1/sms/result-confirmation-code` for identity-service, switch `NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED` (absent means off), 6 digits, published `confirmation.code` only; the code is never stored. "accepted" is not delivery and no delivery report is read for codes yet. Its send records are not deleted by retention.
+- Nothing sends the notices yet. Still to come: account SMS notices, verified disruption records. An automatic SMS detection is evidence only and moves no deadline; "accepted" is never reported as delivered; D-291 evidence is not deleted automatically.
 
 ## Marketplace notices (PLT-073; built, switched off)
 

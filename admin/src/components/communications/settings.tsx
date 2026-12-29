@@ -265,8 +265,8 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
                   <p className={styles.sent} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</p>
                   {editorHost === t && editing ? (
                     <>
-                      {t.templateKey === "registration.access_code" ? <p className={styles.muted}>{"{{code}}"} دقیقاً یک بار، بدون پیوند، حداکثر دو بخش پیامک.</p> : null}
-                      {t.templateKey.startsWith("confirmation.") ? <p className={styles.muted}>تنها متغیر مجاز {"{{deadline}}"} است و فقط در متنی که مهلت دارد. پیامک: بدون پیوند، حداکثر دو بخش.</p> : null}
+                      {t.templateKey === "registration.access_code" || t.templateKey === "confirmation.code" ? <p className={styles.muted}>{"{{code}}"} دقیقاً یک بار، بدون پیوند، حداکثر دو بخش پیامک.</p> : null}
+                      {t.templateKey.startsWith("confirmation.") && t.templateKey !== "confirmation.code" ? <p className={styles.muted}>تنها متغیر مجاز {"{{deadline}}"} است و فقط در متنی که مهلت دارد. پیامک: بدون پیوند، حداکثر دو بخش.</p> : null}
                       <TextArea label="متن پیش‌نویس تازه" rows={4} maxLength={channel === "sms" ? 500 : 4000} value={editing.body} readOnly={command.busy} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}
                         onChange={(e) => setEditing({ ...editing, body: e.target.value })} />
                       <div className={styles.row}>
