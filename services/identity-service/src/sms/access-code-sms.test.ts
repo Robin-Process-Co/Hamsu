@@ -1,5 +1,5 @@
 /**
- * The access-code call against a local stand-in of Keycloak and notification-service.
+ * The access-code and undertaking-code calls against a local stand-in of Keycloak and notification-service.
  * Synthetic number, code and secret; nothing leaves this machine.
  */
 import { strict as assert } from "assert";
@@ -8,7 +8,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "http";
 import type { AddressInfo } from "net";
 import { tmpdir } from "os";
 import { join } from "path";
-import { accessCodeSmsReady, sendAccessCode } from "./access-code-sms";
+import { accessCodeSmsReady, sendAccessCode, sendUndertakingCode, undertakingCodeSmsReady } from "./access-code-sms";
 
 const CODE = "482913";
 const INPUT = { messageKey: "0b6f2c1e-0000-4000-8000-000000000001", mobileE164: "+989121234567", code: CODE };
@@ -19,6 +19,7 @@ async function run() {
   writeFileSync(secretFile, "synthetic-client-secret\n");
 
   let tokenStatus = 200;
+  let route = "/internal/v1/sms/access-code";
   let tokenRequests: string[] = [];
   let sends: Array<{ authorization: string | undefined; body: Record<string, unknown> }> = [];
   let answer: (res: ServerResponse) => void = () => undefined;
@@ -32,7 +33,7 @@ async function run() {
       tokenRequests.push(text);
       return reply(tokenStatus, { access_token: `token-${tokenRequests.length}`, expires_in: 300 })(res);
     }
-    assert.equal(req.url, "/internal/v1/sms/access-code");
+    assert.equal(req.url, route);
     sends.push({ authorization: req.headers.authorization, body: JSON.parse(text) as Record<string, unknown> });
     answer(res);
   });
@@ -107,6 +108,29 @@ async function run() {
     answer = reply(200, { outcome: "accepted" });
     assert.equal(await sendAccessCode(INPUT), "accepted");
     assert.equal(tokenRequests.length, 2);
+
+    // The undertaking code has its own switch and route: the access-code switch does not open it.
+    sends = [];
+    for (const value of [undefined, "false", "TRUE"]) {
+      if (value === undefined) delete process.env.UNDERTAKING_CODE_SMS_ENABLED;
+      else process.env.UNDERTAKING_CODE_SMS_ENABLED = value;
+      assert.equal(undertakingCodeSmsReady(), false, `switch ${value}`);
+      assert.equal(await sendUndertakingCode(INPUT), "unavailable");
+    }
+    assert.equal(sends.length, 0);
+    Object.assign(process.env, { UNDERTAKING_CODE_SMS_ENABLED: "true", ACCESS_CODE_SMS_ENABLED: "false" });
+    assert.deepEqual([undertakingCodeSmsReady(), accessCodeSmsReady()], [true, false]);
+    route = "/internal/v1/sms/undertaking-code";
+    assert.equal(await sendUndertakingCode(INPUT), "accepted");
+    assert.deepEqual(sends[0].body, { message_key: INPUT.messageKey, recipient: "09121234567", code: CODE });
+    for (const [given, expected] of [
+      [reply(409, { code: "MESSAGE_KEY_REUSED" }), "unavailable"], [reply(200, { outcome: "refused" }), "refused"], [reply(500, {}), "unknown"],
+    ] as const) {
+      sends = [];
+      answer = given;
+      assert.equal(await sendUndertakingCode(INPUT), expected);
+      assert.equal(sends.length, 1, "one attempt");
+    }
   } finally {
     server.close();
     server.closeAllConnections();
@@ -114,6 +138,8 @@ async function run() {
   // The kept connections have to be seen as closed first; a request on one of them would be "unknown".
   await new Promise((done) => setTimeout(done, 100));
   // No listener: the request never arrived.
+  assert.equal(await sendUndertakingCode(INPUT), "unavailable");
+  process.env.ACCESS_CODE_SMS_ENABLED = "true";
   assert.equal(await sendAccessCode(INPUT), "unavailable");
   console.log = log;
   for (const needle of [CODE, "9121234567", "synthetic-client-secret", "token-1"]) {
