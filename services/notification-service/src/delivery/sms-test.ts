@@ -65,6 +65,8 @@ export async function sendTestSms(
 export async function checkSmsTest(
   testId: string, adapters: Record<string, ChannelProvider> = { magfa: magfaSms },
 ): Promise<SmsTest & { answered: boolean }> {
+  // The id comes from the address: anything else is unknown, not a database error.
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(testId)) throw notFound("Unknown test message");
   const row = (await query<{ outcome: string; providerMessageId: string | null; provider: string }>(
     `SELECT outcome, provider_message_id AS "providerMessageId", provider_key AS provider
        FROM sms_test_send WHERE test_id = $1`,

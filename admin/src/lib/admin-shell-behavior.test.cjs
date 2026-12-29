@@ -192,6 +192,8 @@ const { INVOICE_STATUS_LABELS, marketErrorLabel } = require("./market-admin-labe
 // The exact codes opportunity-service sends when it refuses an approval (review.ts).
 assert.match(marketErrorLabel("START_TIME_NO_LONGER_VALID", 409), /زمان شروع/);
 assert.match(marketErrorLabel("DAILY_PUBLICATION_LIMIT_REACHED", 409), /سقف انتشار روزانه/);
+assert.match(marketErrorLabel("OUTSIDE_OPERATING_HOURS", 409), /ساعت‌های مجاز برگزاری/);
+assert.match(marketErrorLabel("COMPETITION_ENDS_AFTER_DELIVERY_START", 409), /تاریخ شروع تحویل/);
 assert.deepEqual(["issued", "debt_posted", "settled", "voided"].map((s) => INVOICE_STATUS_LABELS[s]), ["صادرشده", "بدهی ثبت‌شده", "تسویه‌شده", "ابطال‌شده"]);
 
 console.log("admin-shell-behavior.test.cjs: ok");

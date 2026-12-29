@@ -2,26 +2,11 @@ import Head from "next/head";
 import { useRouter } from "next/router";
 import { useCallback, useEffect, useState } from "react";
 import { AdminShell } from "../../components/AdminShell";
-import { CommandRefused, SmsProviders, type ProviderInput, type SmsProvider } from "../../components/communications/sms-providers";
+import { SmsProviders, type ProviderInput, type SmsProvider } from "../../components/communications/sms-providers";
 import { MagfaCredentials, SmsTestPanel, type MagfaCredentialsInput, type SmsTest } from "../../components/communications/sms-test";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import styles from "../../components/communications/comms.module.css";
-
-/**
- * A refusal proves that nothing changed (`CommandRefused`). A lost or failed answer is any other
- * error: the component then says that the outcome is unknown.
- */
-async function call<T>(url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, body === undefined ? undefined : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
-  const answer = await res.json().catch(() => ({}));
-  if (res.ok) return answer as T;
-  if (res.status !== 504 && typeof answer.code === "string") throw new CommandRefused(answer.code);
-  throw new Error("outcome unknown");
-}
-
-const service = <T,>(path: string, body?: unknown) => call<T>(`/api/communications/service/${path}`, body);
+import { communicationsCall as call, communicationsService as service } from "../../lib/communications-client";
 
 export default function SmsProvidersPage() {
   const router = useRouter();

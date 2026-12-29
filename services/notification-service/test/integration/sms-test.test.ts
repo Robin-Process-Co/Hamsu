@@ -6,6 +6,7 @@ import { query } from "../../src/infra/db";
 import { updateProvider } from "../../src/delivery/sms-providers";
 import { checkSmsTest, listSmsTests, sendTestSms, TEST_TEXT } from "../../src/delivery/sms-test";
 import type { ChannelProvider, OutboundMessage } from "../../src/delivery/providers";
+import { cleanDeliveryRecords } from "../../src/retention/retention";
 
 const operator = randomUUID();
 const code = (expected: string) => (err: { code?: string }) => err.code === expected;
@@ -49,4 +50,29 @@ test("sms test send: nothing while off, one masked record per send, delivery rea
   const stored = await query("SELECT * FROM sms_test_send");
   const audits = await query("SELECT details FROM communication_audit WHERE action = 'sms_provider.test_send'");
   assert.ok(!JSON.stringify([stored, audits]).includes("9120000000"));
+});
+
+test("sms test send: a check of something that is not an id finds nothing", async () => {
+  await assert.rejects(checkSmsTest("not-an-id", {}), code("NOT_FOUND"));
+});
+
+test("sms send records: deleted 180 days after a final outcome; unanswered ones are kept", async () => {
+  await query("TRUNCATE sms_test_send, sms_access_code_send");
+  for (const [outcome, age] of [["accepted", 181], ["refused", 181], ["unknown", 181], ["sending", 181], ["accepted", 179]]) {
+    await query(
+      `INSERT INTO sms_access_code_send (message_key, recipient_masked, outcome, created_at)
+       VALUES ($1, '0912***0000', $2, clock_timestamp() - make_interval(days => $3))`,
+      [randomUUID(), outcome, age],
+    );
+    await query(
+      `INSERT INTO sms_test_send (test_id, provider_key, requested_by, recipient_masked, outcome, created_at)
+       VALUES ($1, 'magfa', $2, '0912***0000', $3, clock_timestamp() - make_interval(days => $4))`,
+      [randomUUID(), operator, outcome, age],
+    );
+  }
+  await cleanDeliveryRecords(1);
+  for (const table of ["sms_access_code_send", "sms_test_send"]) {
+    const left = await query<{ outcome: string }>(`SELECT outcome FROM ${table} ORDER BY outcome`);
+    assert.deepEqual(left.map((r) => r.outcome), ["accepted", "sending", "unknown"], table);
+  }
 });

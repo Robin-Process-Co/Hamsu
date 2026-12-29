@@ -173,6 +173,7 @@ async function comparison() {
   Object.assign(process.env, {
     COMPETITION_INTERNAL_URL: base, SERVICE_TOKEN_URL: `${base}/token`, SERVICE_CLIENT_ID: "svc-identity-service", SERVICE_CLIENT_SECRET_FILE: join(credential, "secret"),
   });
+  // Every page of this test shows the same instant, which the tolerance has to cover until the end.
   const page = (debts: unknown, next: unknown = null, snapshot_at: unknown = snapshotAt) => ({ body: { snapshot_at, debts, next_cursor: next } });
   const refused = async (code: string, given: typeof pages) => {
     pages = given;
@@ -186,6 +187,11 @@ async function comparison() {
     [page([row(one, p), row(two, p, { due_at: null })])], [page([row(one, p)], "1"), page([row(one, p)])],
     [page([row(one, p)], "1"), page([], null, at(1000))], [{ body: { snapshot_at: snapshotAt, debts: [] } }], [page([row(one, p)], "0")], [page({})], [{ body: null }],
   ]) await refused("FEE_DEBT_SNAPSHOT_INVALID", bad);
+  // Complete and valid, but not the state of now: from before the read, or from the future.
+  const tolerance = FEE_DEBT_POLICY.clockToleranceSeconds * 1000;
+  for (const wrong of [-FEE_DEBT_POLICY.unknownAfterSeconds * 1000, -tolerance - 5000, tolerance + 5000]) {
+    await refused("FEE_DEBT_SNAPSHOT_NOT_CURRENT", [page([row(one, p)], null, at(wrong))]);
+  }
   await refused("FEE_DEBT_COMPARISON_FAILED", [page([row(one, p), row(two, uuidv4())])]);
 
   seen.length = 0;
@@ -200,6 +206,12 @@ async function comparison() {
   const first = (await sync()).compared_at!;
   assert.deepEqual(await compareFeeDebts(fetchFeeDebtSnapshot), { ok: true, changed: 0 });
   assert.ok((await sync()).compared_at! >= first);
+  // Inside the tolerance the earlier of the two times counts, so the state is never taken as newer than it is.
+  await query(`UPDATE fee_debt_sync SET compared_at = NULL`);
+  const slower = at(-tolerance / 2);
+  pages = [page([row(one, p), row(two, p, { revision: 2, closed_as: "settled", closed_at: at(-1000) })], null, slower)];
+  assert.deepEqual(await compareFeeDebts(fetchFeeDebtSnapshot), { ok: true, changed: 0 });
+  assert.equal((await sync()).compared_at!.toISOString(), slower);
 
   // A snapshot that forgets a debt, or knows an older state of it, is not the whole state.
   const good = (await sync()).compared_at;

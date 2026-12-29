@@ -72,4 +72,6 @@ export const CONFIG_KEYS = {
   tieredSchedule: "fees.tiered_schedule",
   responseDeadlineHours: "allocation.response_deadline_hours",
   signatureDeadlineHours: "allocation.signature_deadline_hours",
+  /** Decision D-033: the payment period of a fee debt, announced with the fee conditions when it is published. */
+  paymentDeadlineHours: "fees.payment_deadline_hours",
 } as const;

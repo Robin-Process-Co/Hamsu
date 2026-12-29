@@ -113,7 +113,7 @@ Delivery: `pending` → `sending` → `accepted`, `failed`, `unknown`; or `expir
 
 ## 8. Not built
 
-Live Admin screens calling §3, upload and download routes, escalation messages, identity and financial notifications, held-allocation messages, the Finnotech operational SMS adapter, the SMS delivery-report poller (the adapter's `report` is called by nothing), Vault delivery of the Magfa settings.
+Live Admin screens of support (inbox, service levels; the operations screens are in pull request #183), upload and download routes, escalation messages, identity and financial notifications, held-allocation messages, the Finnotech operational SMS adapter, the SMS delivery-report poller (a delivery state is read only when someone asks), Vault delivery of the Magfa settings.
 
 ## 9. Database access of the service (input for least privilege)
 

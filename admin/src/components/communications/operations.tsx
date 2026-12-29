@@ -23,6 +23,14 @@ export const EVENTS: Record<string, string> = {
   "config.sync_blocked.activation": "توقف فعال‌سازی رقابت",
   "config.sync_blocked.unknown": "اختلال پایدار با وضعیت محدودیت نامشخص",
   "contact.verification": "کد تأیید تماس سازمانی",
+  "registration.access_code": "کد تأیید شماره موبایل",
+  "allocation.created": "انتخاب برای تخصیص",
+  "reserve.invited": "دعوت فهرست ذخیره",
+  "allocation.confirmed": "تأیید تخصیص",
+  "allocation.finalized": "نهایی‌شدن تخصیص",
+  "offer.autobid_stopped": "توقف پیشنهاددهی خودکار",
+  "opportunity.cancelled": "لغو فرصت",
+  "opportunity.remainder_not_published": "منتشرنشدن باقی‌مانده",
 };
 export const CHANNELS = { in_app: "درون پنل", sms: "پیامک", email: "ایمیل" } as const;
 const STATUS: Record<string, [string, Tone]> = {
@@ -41,6 +49,8 @@ const FAILURES: Record<string, string> = {
   TEMPLATE_SUPERSEDED: "متن با نسخهٔ تازه جایگزین شده", NO_APPROVED_TEXT: "برای این وضعیت متن تأییدشده‌ای نیست",
   RESTORED: "پس از بازیابی پشتیبان ارسال نشد",
   RECIPIENT_NOT_ROUTED: "گیرنده دیگر در مسیر نیست", CONTACT_INACTIVE: "گیرنده غیرفعال است",
+  SMS_SENDING_DISABLED: "ارسال پیامک خاموش است", TTL_EXPIRED: "مهلت ارسال گذشته است", INTERRUPTED: "ارسال نیمه‌کاره ماند",
+  SMTP_NOT_CONFIGURED: "ایمیل پیکربندی نشده است",
 };
 
 const OPERATIONS: Record<string, string> = { "opportunity.publication": "انتشار فرصت", "competition.activation": "فعال‌سازی رقابت" };
@@ -93,7 +103,7 @@ function IncidentTable({ rows }: { rows: Incident[] }) {
 export function Incidents({ can, incidents }: { can: Can; incidents: Incident[] }) {
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
-      <Panel title="همه رخدادها"><IncidentTable rows={incidents} /></Panel>
+      <Panel title="رخدادهای ثبت‌شده"><IncidentTable rows={incidents} /></Panel>
     </Gate>
   );
 }
@@ -119,7 +129,7 @@ export function DeliveryMonitor({ can, deliveries }: { can: Can; deliveries: Del
               { label: "کانال", cell: (d) => CHANNELS[d.channel] },
               { label: "گیرنده", cell: (d) => d.recipientLabel ? <>{d.recipientLabel} <bdi dir="ltr">{d.recipient}</bdi></> : "—" },
               { label: "وضعیت", cell: (d) => <><Tag tone={STATUS[shown(d)]?.[1]}>{STATUS[shown(d)]?.[0] ?? d.status}</Tag>{d.cancelledAt ? <> {when(d.cancelledAt)}</> : null}</> },
-              { label: "علت", cell: (d) => (d.failureCode ? FAILURES[d.failureCode] ?? <bdi dir="ltr">{d.failureCode}</bdi> : "—") },
+              { label: "علت", cell: (d) => (d.failureCode ? FAILURES[d.failureCode] ?? <>{d.failureCode.startsWith("MAGFA_") ? "خطای مگفا " : ""}<bdi dir="ltr">{d.failureCode}</bdi></> : "—") },
               { label: "تلاش", cell: (d) => num(d.attemptCount) },
               { label: "زمان", cell: (d) => when(d.createdAt) },
             ]}

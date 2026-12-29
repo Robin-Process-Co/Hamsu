@@ -399,6 +399,103 @@ for (const width of WIDTHS) {
   }
 }
 
+// The live pages of recipients, incidents and deliveries. Their service answers are SIMULATED.
+for (const width of WIDTHS) {
+  for (const [name, path, expected] of [
+    ["admin-live-recipients", "recipients", "کشیک نمونه"],
+    ["admin-live-incidents", "incident-log", "رقابت‌ها"],
+    ["admin-live-deliveries", "delivery-log", "کشیک نمونه"],
+  ]) {
+    await step(name, width, async (page) => {
+      await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+      await page.route("**/api/communications/service/**", (route) => {
+        const at = new URL(route.request().url()).pathname;
+        const json = (body) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+        if (at.endsWith("/contacts")) return json({
+          contacts: [{ contactId: "c1", label: "کشیک نمونه", phone: "+98******0001", email: null, phoneVerified: true, emailVerified: false, active: true, version: 1 }],
+          groups: [{ groupId: "g1", name: "عملیات", members: ["c1"], active: true }],
+        });
+        if (at.endsWith("/routes")) return json([{ eventType: "config.sync_blocked", groupId: "g1", channel: "sms" }]);
+        if (at.endsWith("/incidents")) return json([{ incidentId: "i1", affectedService: "competition-service", startedAt: "2026-12-21T07:30:00.000Z", blockedAt: null, restricted: false, restrictedOperations: null, recoveredAt: null, reminderSentAt: null, undelivered: 1, pending: 0 }]);
+        if (at.endsWith("/deliveries")) return json([{ notificationId: "d1", eventType: "config.sync_stale", channel: "sms", status: "failed", failureCode: "NO_RECIPIENT", attemptCount: 0, createdAt: "2026-12-21T07:30:00.000Z", recipientLabel: "کشیک نمونه", recipient: "+98******0001" }]);
+        return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ code: "NOT_FOUND" }) });
+      });
+      await page.route("**/api/auth/me", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({
+        username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
+        permissions: ["communications:view", "communications:recipients_manage", "communications:channels_manage", "communications:delivery_view"] }) }));
+      await page.goto(`${admin}/communications/${path}`, { waitUntil: "networkidle" });
+      await must(page.getByText(expected).first());
+    });
+  }
+}
+
+// What the recipients page says when a command or a read fails (SIMULATED service answers).
+for (const scenario of ["refused", "unknown", "replayed", "lost-confirm", "failed-read", "empty"]) {
+  await step(`admin-live-recipients-${scenario}`, 1440, async (page) => {
+    if (scenario !== "empty") errorsExpected.add(page);
+    await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+    let verified = false;
+    await page.route("**/api/communications/service/**", (route) => {
+      const at = new URL(route.request().url()).pathname;
+      const answer = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+      if (route.request().method() === "GET") {
+        if (scenario === "failed-read") return answer({}, 500);
+        if (at.endsWith("/routes")) return answer([]);
+        if (scenario === "empty") return answer({ contacts: [], groups: [] });
+        return answer({
+          contacts: [{ contactId: "c1", label: "کشیک نمونه", phone: null, email: "o***@example.test", phoneVerified: false, emailVerified: verified, active: true, version: 1 }],
+          groups: [],
+        });
+      }
+      if (at.endsWith("/verification/v1")) {
+        verified = true;
+        return route.abort();
+      }
+      if (at.endsWith("/verification")) {
+        return scenario === "refused" ? answer({ code: "VERIFICATION_DISABLED" }, 503) : answer({ verificationId: "v1", outcome: "accepted" });
+      }
+      return scenario === "replayed" ? answer({ code: "OPERATOR_TOKEN_REPLAYED" }, 409) : answer({ code: "COMMAND_OUTCOME_UNKNOWN" }, 504);
+    });
+    await page.route("**/api/auth/me", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({
+      username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
+      permissions: ["communications:view", "communications:recipients_manage", "communications:channels_manage"] }) }));
+    await page.goto(`${admin}/communications/recipients`, { waitUntil: "networkidle" });
+    if (scenario === "failed-read") return must(page.getByText("سرویس ارتباطات پاسخ نداد", { exact: false }));
+    if (scenario === "empty") return must(page.getByText("هنوز گیرنده‌ای ثبت نشده", { exact: false }));
+    if (scenario === "unknown" || scenario === "replayed") {
+      await page.getByLabel("نام گروه تازه").fill("گروه نمونه");
+      await page.getByRole("button", { name: "ساخت گروه" }).click();
+      return must(page.getByText("نتیجهٔ ثبت مشخص نیست", { exact: false }));
+    }
+    await page.getByRole("button", { name: "ارسال کد به ایمیل" }).click();
+    if (scenario === "refused") return must(page.getByText("ارسال کد تأیید هنوز فعال نشده است", { exact: false }));
+    await page.getByLabel("کد تأیید").fill("123456");
+    await page.getByRole("button", { name: "تأیید", exact: true }).click();
+    await page.getByText("تأیید نشانی گیرنده").waitFor({ state: "detached" });
+  });
+}
+
+// A refused balance question names the provider's reason (SIMULATED service answers).
+for (const [code, expected] of [["MAGFA_22", "کد 22"], ["SMS_PROVIDER_NOT_CONFIGURED", "اعتبارنامهٔ سرویس‌دهنده تحویل سامانه نشده است"]]) {
+  await step(`admin-live-balance-${code.toLowerCase()}`, 1440, async (page) => {
+    errorsExpected.add(page);
+    await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+    await page.route("**/api/communications/service/**", (route) => {
+      const at = new URL(route.request().url()).pathname;
+      const answer = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+      if (at.endsWith("/balance")) return answer({ code }, 503);
+      if (at.endsWith("/sms-tests")) return answer({ tests: [] });
+      return answer({ providers: [{ key: "magfa", enabled: false, isDefault: true, sender: "3000", version: 1, available: true, credentialsDelivered: true, sendingSwitch: false }] });
+    });
+    await page.route("**/api/auth/me", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({
+      username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
+      permissions: ["communications:view", "communications:channels_manage"] }) }));
+    await page.goto(`${admin}/communications/sms-providers`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "استعلام موجودی" }).click();
+    await must(page.getByText(expected, { exact: false }));
+  });
+}
+
 // Default deny: without the key the section shows only the missing permission.
 await step("admin-denied", 1440, async (page) => {
   await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
