@@ -59,6 +59,8 @@ function refusal(status: number, body: unknown): DomainError {
   const withDetails = Object.keys(details).length > 0 ? details : undefined;
   if (known && known[1] === status) return new DomainError(known[0], "The confirmation was refused", status, withDetails);
   // Who may confirm is identity's answer; its reason is a name, never a person's data.
+  // A refused service client is a wrong setting of this service, never the person's fault.
+  if (code === "SERVICE_CLIENT_REJECTED") return notAvailable();
   if (status === 403) return new DomainError("CONFIRMER_NOT_VERIFIED", "This account cannot confirm for this party", 403, /^[A-Z_]{3,64}$/.test(code) ? { reason: code } : undefined);
   return notAvailable();
 }
