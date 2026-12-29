@@ -38,6 +38,8 @@ export type KeycloakAdminApi = {
   put(path: string, body: unknown): Promise<AdminResponse>;
 };
 
+export type KeycloakUserApi = KeycloakAdminApi & { delete(path: string): Promise<AdminResponse> };
+
 export class LoginFlowProvisioningError extends Error {
   constructor(readonly step: string, readonly status?: number) {
     super(`login_flow_${step}`);
@@ -55,19 +57,28 @@ export const SIGN_IN_LIMITS = {
   maxDeltaTimeSeconds: 43_200,
 } as const;
 
-/** Sets the sign-in theme and limits on a fresh or an existing realm, and proves the limits by reading them back. */
+/**
+ * Sets the sign-in theme and limits on a fresh or an existing realm, and proves them by reading them back.
+ * Only these settings are sent: Keycloak keeps every other one, also one that somebody changes meanwhile.
+ */
 export async function ensureRealmSettings(api: KeycloakAdminApi): Promise<void> {
-  const read = async (step: string): Promise<Record<string, unknown>> => {
-    const res = await api.get("");
-    if (!res.ok || typeof res.body !== "object" || res.body === null) throw new LoginFlowProvisioningError(step, res.status);
-    return res.body as Record<string, unknown>;
-  };
-  const updated = await api.put("", { ...(await read("read_realm")), loginTheme: "hamsu", ...SIGN_IN_LIMITS });
+  const settings = { loginTheme: "hamsu", ...SIGN_IN_LIMITS };
+  const updated = await api.put("", settings);
   if (!updated.ok) throw new LoginFlowProvisioningError("update_realm", updated.status);
-  const stored = await read("verify_realm");
-  for (const [name, value] of Object.entries(SIGN_IN_LIMITS)) {
+  const read = await api.get("");
+  if (!read.ok || typeof read.body !== "object" || read.body === null) throw new LoginFlowProvisioningError("verify_realm", read.status);
+  const stored = read.body as Record<string, unknown>;
+  for (const [name, value] of Object.entries(settings)) {
     if (stored[name] !== value) throw new LoginFlowProvisioningError("verify_realm");
   }
+}
+
+/**
+ * Forgets the failed sign-ins of one account, so that somebody who has just set a new password need not
+ * wait. Returns false when Keycloak refused; the new password then works after the wait.
+ */
+export async function forgetFailedSignIns(api: Pick<KeycloakUserApi, "delete">, userId: string): Promise<boolean> {
+  return (await api.delete(`/attack-detection/brute-force/users/${encodeURIComponent(userId)}`)).ok;
 }
 
 /** Top-level executions in their current execution order. */

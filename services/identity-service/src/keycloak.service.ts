@@ -3,9 +3,10 @@ import { logInfo } from "@hamsu/shared";
 import {
   ensureLoginFlow,
   ensureRealmSettings,
+  forgetFailedSignIns,
   LOGIN_FLOW_ALIAS,
   LoginFlowProvisioningError,
-  type KeycloakAdminApi,
+  type KeycloakUserApi,
 } from "./keycloak-login-flow";
 
 export type KeycloakTokenBundle = {
@@ -379,7 +380,7 @@ export class KeycloakService {
     });
   }
 
-  private adminApi(headers: Record<string, string>): KeycloakAdminApi {
+  private adminApi(headers: Record<string, string>): KeycloakUserApi {
     const base = `${this.baseUrl}/admin/realms/${this.realm}`;
     const call = async (method: string, path: string, body?: unknown) => {
       const res = await fetch(`${base}${path}`, {
@@ -400,6 +401,7 @@ export class KeycloakService {
       get: (path) => call("GET", path),
       post: (path, body) => call("POST", path, body),
       put: (path, body) => call("PUT", path, body),
+      delete: (path) => call("DELETE", path),
     };
   }
 
@@ -469,6 +471,8 @@ export class KeycloakService {
     this.assertConfigured();
     const adminToken = await this.getServiceAccessToken();
     await this.setUserPassword(userId, password, adminToken);
+    const forgotten = await forgetFailedSignIns(this.adminApi({ Authorization: `Bearer ${adminToken}` }), userId).catch(() => false);
+    if (!forgotten) logInfo("identity-service", "keycloak_forget_failed_sign_ins_failed", {});
     await fetch(`${this.adminUsersUrl()}/${userId}/logout`, {
       method: "POST",
       headers: { Authorization: `Bearer ${adminToken}` },
