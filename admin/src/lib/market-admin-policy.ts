@@ -76,7 +76,7 @@ export function marketObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
-const LIST_PARAMS = ["limit", "cursor", "state", "phase"] as const;
+const LIST_PARAMS = ["limit", "cursor", "state", "phase", "attention"] as const;
 
 /** Only the documented list parameters are forwarded; anything else from the browser is dropped. */
 export function marketListQuery(query: Record<string, string | string[] | undefined>): string {
