@@ -385,7 +385,8 @@ test("D-291 amendment (OD-106): a confirmation stands when the representative is
   setPartyStanding(other.partyId, "IDENTITY_NOT_VERIFIED");
   await confirmAsWinner(other, d.opportunityId, b, END + 2 * HOUR);
   assert.deepEqual([(await stored(d.opportunityId))[0].establishment_referred_at, (await events("allocation.establishment_referred")).length], [null, 0]);
-  setPartyStanding(other.partyId, "TRADING_PARTY_SUPERSEDED");
+  // The referred reason is found wherever it stands among identity's reasons.
+  setPartyStanding(other.partyId, ["IDENTITY_NOT_VERIFIED", "TRADING_PARTY_SUPERSEDED"]);
   await runEstablishment(await lease(ESTABLISHMENT_JOB, d.opportunityId), "w1", at(END + 3 * HOUR));
   await runEstablishment(await lease(ESTABLISHMENT_JOB, d.opportunityId), "w1", at(END + 4 * HOUR));
   [row] = await stored(d.opportunityId);

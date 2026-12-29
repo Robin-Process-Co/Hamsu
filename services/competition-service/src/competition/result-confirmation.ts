@@ -141,7 +141,7 @@ function codeView(issued: Extract<IssuedCode, { kind: "code" }>) {
 
 /**
  * The TD-049 hold, read right now: which parties identity answers as clear, and for a held party
- * identity's first reason name. A party that cannot be read is in neither: the establishment waits.
+ * one of identity's reason names (a referred one when there is one). A party that cannot be read is in neither: the establishment waits.
  */
 type Hold = { clear: Set<string>; held: Map<string, string> };
 async function standingNow(partyIds: string[]): Promise<Hold> {
@@ -150,7 +150,8 @@ async function standingNow(partyIds: string[]): Promise<Hold> {
     try {
       const answer = await partyStandingPort().standing(partyId);
       if (answer.standing === "clear") hold.clear.add(partyId);
-      else hold.held.set(partyId, answer.reasons[0]);
+      // The order of identity's reasons is not part of its contract: a reason that is referred wins.
+      else hold.held.set(partyId, answer.reasons.find((r) => REFERRED.has(r)) ?? answer.reasons[0]);
     } catch {
       // Unreadable counts as not clear: the establishment waits.
     }

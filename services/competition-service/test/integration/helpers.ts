@@ -51,8 +51,8 @@ const directIdentity: IdentityPort = {
  * tests install their own after their reset.
  */
 /** Identity's answer about a party itself: clear unless a reason is set; `null` makes it unreadable. */
-const standings = new Map<string, string | null>();
-export const setPartyStanding = (partyId: string, reason: string | null | undefined): void => {
+const standings = new Map<string, string | string[] | null>();
+export const setPartyStanding = (partyId: string, reason: string | string[] | null | undefined): void => {
   if (reason === undefined) standings.delete(partyId);
   else standings.set(partyId, reason);
 };
@@ -142,7 +142,7 @@ export async function resetDb(): Promise<void> {
       if (!standings.has(partyId)) return { standing: "clear" };
       const reason = standings.get(partyId);
       if (reason === null || reason === undefined) throw new Error("unreadable");
-      return { standing: "held", reasons: [reason] };
+      return { standing: "held", reasons: Array.isArray(reason) ? reason : [reason] };
     },
   });
   // Financial tables refuse TRUNCATE (V11). Only the test database is emptied, by its superuser,
