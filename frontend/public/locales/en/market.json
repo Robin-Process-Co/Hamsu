@@ -173,7 +173,16 @@
     "noWinner": "This opportunity closed without a winner.",
     "locked": "These terms were locked when the competition started and cannot change.",
     "product": "Product and technical specifications",
-    "specificationOnSubmit": "Product specifications are recorded with the current category template version when you submit for approval."
+    "specificationOnSubmit": "Product specifications are recorded with the current category template version when you submit for approval.",
+    "sections": "Sections of this opportunity",
+    "tab": {
+      "terms": "Terms and delivery",
+      "product": "Product and specification",
+      "documents": "Documents",
+      "documentsUnread": ", the documents could not be read",
+      "requirements": "Participant requirements",
+      "history": "History"
+    }
   },
   "closure": {
     "no_valid_offer": "No valid offer was submitted.",
@@ -353,13 +362,16 @@
     "organizerView": "You organize this opportunity. You see the ranking by participant code and cannot submit offers.",
     "sections": "Sections of this competition",
     "section": {
+      "live": "Offer and ranking",
       "ranking": "Ranking",
-      "my-offer": "My offer",
       "autobid": "Automatic bidding",
       "history": "My submissions",
       "allocation": "Allocation",
       "conditions": "Competition rules"
-    }
+    },
+    "unsent": ", has text that was not sent",
+    "undecided": ", at least one allocation is not final yet",
+    "autobidNeedsOffer": "Automatic bidding opens after your first offer."
   },
   "offer": {
     "title": "My offer",
@@ -659,7 +671,6 @@
       "badge": "Invalidated",
       "note": "Hamsu invalidated this offer."
     },
-    "lateNote": "The time to confirm has passed. See the current state on the competition page.",
     "heldNote": "No deadline is running now. See the current state on the competition page."
   },
   "position": {

@@ -584,6 +584,9 @@ Added 2026-12-21 (TASK 12B). The Main component is `frontend/src/components/ui/T
 - The selected tab is kept in the URL, so it can be linked to and stays after a refresh, navigation and a successful submission. It holds only a validated tab id. Never place form values, credentials or identifiers in the URL.
 - Keep hidden panels mounted so edits survive switching. Warn before discarding unsaved edits. Mark a tab that holds a failing field, open it on submit and focus the first failing field.
 - Labels come from the locale files in both languages.
+- In Main, `usePageTab` (`frontend/src/lib/ui/usePageTab.ts`) keeps the tab in `?tab=` and opens the tab of an in-page target, so a link such as `/market/{id}/compete#my-offer` still arrives. The shell asks before typed text is lost by leaving a page (`useLeaveGuard`); the way to sign-in never asks.
+- A tab that cannot be opened yet stays in the row and says why. A count that needs attention, unsent text and a failing field are marked by colour and in words. A row that continues beyond the screen fades at that edge.
+- The UX audit refuses a signed-in page longer than 2000px at 1440px. The steps of registration are exempt.
 
 ### 11.12 Page Composition
 

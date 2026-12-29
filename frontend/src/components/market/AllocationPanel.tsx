@@ -359,16 +359,16 @@ function AllocationCard({ competition, row, organizerView, onChanged }: {
         </Alert>
       ) : null}
       {mayDecline && own.data ? (
-        declining ? (
-          <div className={styles.inlineForm}>
+        <>
+          {declining ? <div className={styles.inlineForm}>
             <Alert tone="warning">{t("market:allocation.declineWarning")}</Alert>
             <div className={styles.actions}>
               <Button loading={busy} onClick={() => void decline()}>{t("market:actions.confirmDecline")}</Button>
               <Button variant="tertiary" disabled={busy} onClick={() => setDeclining(false)}>{t("market:actions.keep")}</Button>
             </div>
-          </div>
-        ) : (
-          <div className={styles.inlineForm}>
+          </div> : null}
+          {/* Hidden, not removed: whoever keeps the allocation still has the code request and its waiting time. */}
+          <div className={styles.inlineForm} hidden={declining}>
             {open ? (
               <>
                 <p className={styles.note}>{t(`market:confirmation.lead.${state === "awaiting_you" ? "awaiting_you" : "announced"}`)}</p>
@@ -390,7 +390,7 @@ function AllocationCard({ competition, row, organizerView, onChanged }: {
             ) : null}
             <div><Button variant="tertiary" onClick={() => setDeclining(true)}>{t("market:actions.declineAllocation")}</Button></div>
           </div>
-        )
+        </>
       ) : null}
     </li>
   );

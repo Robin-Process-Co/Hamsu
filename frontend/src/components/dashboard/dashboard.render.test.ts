@@ -79,6 +79,20 @@ test("unconnected commercial sections and the public support page are not render
   }
 });
 
+test("the dashboard is divided into tabs, and a tab without a source is left out", () => {
+  const html = render(me());
+  assert.match(html, /id="dashboard-tab-overview"[^>]*aria-selected="true"/);
+  assert.match(html, /id="dashboard-panel-account"[^>]*hidden=""/);
+  assert.equal(html.includes("dashboard-tab-trade"), false);
+  const market = renderContent({
+    ...liveDashboardContent(me(), synthetic({ dashboard: "F", view_marketplace: "F" }), workspaceFromCategory("iranian_individual")),
+    opportunities: { status: "ready", items: [row] },
+  });
+  assert.match(market, /id="dashboard-tab-trade"/);
+  // The banner with the state and the main action stays above the tabs.
+  assert.ok(html.indexOf("banner-status-title") < html.indexOf('role="tablist"'));
+});
+
 test("priority actions list only steps the applicant can act on now", () => {
   const html = render(me());
   assert.match(html, /dashboard:priorities\.title/);

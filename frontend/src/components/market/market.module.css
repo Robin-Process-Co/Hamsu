@@ -386,6 +386,10 @@
   min-width: 0;
 }
 
+.inlineForm[hidden] {
+  display: none;
+}
+
 .fieldset {
   display: flex;
   flex-direction: column;
@@ -427,6 +431,12 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.allocationList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+  align-items: start;
 }
 
 /* Confirmation of a result (Decision D-291) */

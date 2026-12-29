@@ -81,10 +81,9 @@ test("cards lead to the terms and invite no action", () => {
     allocation: null, updatedAt: "2027-01-01T10:05:00.000Z",
   };
   const allocation = { allocationId: "a", status: "provisional" as const, quantity: "20", reserveInvitation: false, reservationExpiresAt: "2027-01-02T10:00:00.000Z", confirmedAt: null };
-  const now = Date.parse("2027-01-01T12:00:00.000Z");
   const offers = [
-    renderToStaticMarkup(createElement(OfferCard, { row, group: "active", now })),
-    renderToStaticMarkup(createElement(OfferCard, { row: { ...row, allocation }, group: "provisional", now })),
+    renderToStaticMarkup(createElement(OfferCard, { row, group: "active" })),
+    renderToStaticMarkup(createElement(OfferCard, { row: { ...row, allocation }, group: "provisional" })),
   ];
   for (const html of offers) assert.match(html, new RegExp(`href="/market/${ID}"`));
   for (const html of [...cards, ...offers]) {
