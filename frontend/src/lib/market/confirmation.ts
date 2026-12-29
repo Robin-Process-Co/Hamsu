@@ -34,9 +34,16 @@ export function windowOver(view: Pick<AllocationConfirmation, "confirmDeadline" 
   return view.confirmDeadline !== null && Date.parse(view.confirmDeadline) <= Date.parse(view.serverTime);
 }
 
+/** What has to be said instead of the plain text of the state, if anything. */
+export function noteVariant(view: AllocationConfirmation): "held" | "late" | "referred" | null {
+  if (view.state === "establishment_pending") return view.referredAt ? "referred" : null;
+  if (view.state !== "announced" && view.state !== "awaiting_you") return null;
+  return view.windowHeld ? "held" : windowOver(view) ? "late" : null;
+}
+
 /** True while this side still has to confirm and the window was open at the last reading. */
 export function canConfirm(view: AllocationConfirmation): boolean {
-  return (view.state === "announced" || view.state === "awaiting_you") && !windowOver(view);
+  return (view.state === "announced" || view.state === "awaiting_you") && noteVariant(view) === null;
 }
 
 /** True while the state may still change without anything done on this page. */

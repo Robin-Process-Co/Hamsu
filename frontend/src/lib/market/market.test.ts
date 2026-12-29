@@ -12,7 +12,7 @@ import {
 } from "./catalog.ts";
 import { blockingFields, canStore, draftProblems, initialValues, resumeStep, stepProblems, STEPS, toDraftInput } from "./draft.ts";
 import {
-  canConfirm, CONFIRMATION_REFUSALS, CONFIRMATION_STATES, endsRequest, nextCodeAt, outcomeUnknown, setKey, stateOfRow, windowOver,
+  canConfirm, CONFIRMATION_REFUSALS, CONFIRMATION_STATES, endsRequest, nextCodeAt, noteVariant, outcomeUnknown, setKey, stateOfRow, windowOver,
 } from "./confirmation.ts";
 import { marketErrorCode } from "./error-code.ts";
 import { offerGroup } from "./offers.ts";
@@ -150,18 +150,27 @@ test("result confirmation: every state, refusal and side has its own text in bot
       for (const text of [confirmation.state[state], confirmation.note.organizer[state], confirmation.note.participant[state]]) assert.ok(text, `${locale} ${state}`);
     }
     for (const code of [...CONFIRMATION_REFUSALS, "codeUnknown", "confirmUnknown"]) assert.ok(confirmation.error[code], `${locale} ${code}`);
+    for (const variant of ["held", "late", "referred"]) assert.ok(confirmation[variant], `${locale} ${variant}`);
   }
 });
 
 test("result confirmation: only the server's clock and state open the step", () => {
   const view: AllocationConfirmation = {
-    allocationId: "a", state: "announced", ownConfirmedAt: null, otherSidePending: true, confirmDeadline: "2027-01-02T10:00:00.000Z",
+    allocationId: "a", state: "announced", ownConfirmedAt: null, otherSidePending: true, confirmDeadline: "2027-01-02T10:00:00.000Z", windowHeld: false, referredAt: null,
     serverTime: "2027-01-02T09:59:59.999Z", establishedAt: null, endReason: null,
   };
   assert.deepEqual(CONFIRMATION_STATES.filter((state) => canConfirm({ ...view, state })), ["announced", "awaiting_you"]);
   // The window ends at its last instant, as in the service.
   assert.equal(windowOver(view), false);
   assert.equal(canConfirm({ ...view, serverTime: view.confirmDeadline! }), false);
+  // While the service holds the window nothing runs out and nothing can be confirmed.
+  const held = { ...view, confirmDeadline: null, windowHeld: true };
+  assert.equal(canConfirm(held), false);
+  assert.equal(noteVariant(held), "held");
+  assert.equal(noteVariant(view), null);
+  assert.equal(noteVariant({ ...view, serverTime: view.confirmDeadline! }), "late");
+  assert.equal(noteVariant({ ...view, state: "establishment_pending", referredAt: view.serverTime }), "referred");
+  assert.equal(noteVariant({ ...view, state: "suspended", serverTime: view.confirmDeadline! }), null);
   assert.equal(stateOfRow({ status: "provisional", releaseReason: null }), null);
   assert.equal(stateOfRow({ status: "finalized", releaseReason: null }), "established");
   assert.equal(stateOfRow({ status: "released", releaseReason: "response_deadline_expired" }), "lapsed");

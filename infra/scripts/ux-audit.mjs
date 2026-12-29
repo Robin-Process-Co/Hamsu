@@ -1213,14 +1213,16 @@ const undertaking = (lang, stop) => async (page) => {
 const ALLOCATION = ["00000000-0000-4000-8000-0000000009b1", "00000000-0000-4000-8000-0000000009b2"];
 const confirmation = (lang, side, stop) => async (page) => {
   const words = lang === "fa"
-    ? { ask: "دریافت کد تأیید", submit: "تأیید نتیجه", refused: "کد درست نیست یا مهلت آن تمام شده است.", unsent: "اگر کدی رسید، اینجا قابل استفاده نیست", lost: "معلوم نیست تأیید شما ثبت شده باشد.", changed: "نتیجه تغییر کرده است", wait: "در انتظار تأیید طرف مقابل", established: "معامله برقرار شد", suspended: "برای بررسی به همسو ارجاع شده است", recorded: "تأیید شما ثبت شد." }
-    : { ask: "Get a confirmation code", submit: "Confirm the result", refused: "The code is wrong or has expired.", unsent: "If a code arrives, it cannot be used here", lost: "We could not confirm that your confirmation was recorded.", changed: "The result has changed", wait: "Awaiting the other side", established: "Transaction established", suspended: "referred to Hamsu for review", recorded: "Your confirmation is recorded." };
+    ? { ask: "دریافت کد تأیید", submit: "تأیید نتیجه", refused: "کد درست نیست یا مهلت آن تمام شده است.", unsent: "اگر کدی رسید، اینجا قابل استفاده نیست", lost: "معلوم نیست تأیید شما ثبت شده باشد.", changed: "نتیجه تغییر کرده است", wait: "در انتظار تأیید طرف مقابل", established: "معامله برقرار شد", suspended: "برای بررسی به همسو ارجاع شده است", recorded: "تأیید شما ثبت شد.", held: "تأیید نتیجه هنوز باز نشده است.", referred: "موضوع برای بررسی به همسو ارجاع شده است", decline: "رد تخصیص" }
+    : { ask: "Get a confirmation code", submit: "Confirm the result", refused: "The code is wrong or has expired.", unsent: "If a code arrives, it cannot be used here", lost: "We could not confirm that your confirmation was recorded.", changed: "The result has changed", wait: "Awaiting the other side", established: "Transaction established", suspended: "referred to Hamsu for review", recorded: "Your confirmation is recorded.", held: "Confirmation of the result is not open yet.", referred: "was referred to Hamsu for review", decline: "Decline the allocation" };
   const organizer = side === "organizer";
   const deadline = at(stop === "suspended" ? -1 : 20);
-  const view = (n, over = {}) => ({ allocationId: ALLOCATION[n], state: "announced", ownConfirmedAt: null, otherSidePending: true, confirmDeadline: deadline, serverTime: at(0), establishedAt: null, endReason: null, ...over });
+  const view = (n, over = {}) => ({ allocationId: ALLOCATION[n], state: "announced", ownConfirmedAt: null, otherSidePending: true, confirmDeadline: deadline, windowHeld: false, referredAt: null, serverTime: at(0), establishedAt: null, endReason: null, ...over });
   const ended = { state: "suspended", endReason: "organizer_not_confirmed", otherSidePending: !organizer, ownConfirmedAt: organizer ? null : at(-5) };
   let views = stop === "suspended" ? [view(0, ended), view(1, ended)] : [view(0, organizer ? { state: "awaiting_you", otherSidePending: false } : {}), view(1)];
-  let open = stop === "suspended" ? [] : [...ALLOCATION];
+  if (stop === "held") views = [0, 1].map((n) => view(n, { confirmDeadline: null, windowHeld: true }));
+  if (stop === "referred") views = [0, 1].map((n) => view(n, { state: "establishment_pending", ownConfirmedAt: at(-2), otherSidePending: false, referredAt: at(-1) }));
+  let open = ["suspended", "held", "referred"].includes(stop) ? [] : [...ALLOCATION];
   let version = 1;
   const row = (n) => ({
     allocationId: ALLOCATION[n], opportunityId: OPPORTUNITY, alias: `P-${n + 1}`, quantity: n ? "150" : "350", unitPrice: n ? "118" : "123", rank: n + 1, status: "provisional",
@@ -1261,6 +1263,11 @@ const confirmation = (lang, side, stop) => async (page) => {
   if (stop === "suspended") {
     await panel.getByText(words.suspended, { exact: false }).first().waitFor();
     return check((await panel.getByRole("button").count()) === 0, "nothing to confirm or decline in a suspended result");
+  }
+  if (stop === "held" || stop === "referred") {
+    await panel.getByText(words[stop], { exact: false }).first().waitFor();
+    const may = await panel.getByRole("button").allTextContents();
+    return check(may.join() === (stop === "held" && !organizer ? words.decline : ""), `only what the service still accepts to be offered: ${may}`);
   }
   const ask = panel.getByRole("button", { name: words.ask, exact: true });
   await ask.waitFor();
@@ -1482,7 +1489,7 @@ const SURFACES = {
     ["undertaking-none-fa", undertaking("fa", "none"), DEEP_WIDTHS],
     ...["open", "code"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop)))),
     ...["refused", "recorded", "suspended"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop))))
-      .concat(both("confirm-participant-unsent", (lang) => confirmation(lang, "participant", "unsent")), both("confirm-participant-lost", (lang) => confirmation(lang, "participant", "lost")), both("confirm-organizer-changed", (lang) => confirmation(lang, "organizer", "changed")))
+      .concat(both("confirm-participant-held", (lang) => confirmation(lang, "participant", "held")), both("confirm-organizer-held", (lang) => confirmation(lang, "organizer", "held")), both("confirm-participant-referred", (lang) => confirmation(lang, "participant", "referred")), both("confirm-participant-unsent", (lang) => confirmation(lang, "participant", "unsent")), both("confirm-participant-lost", (lang) => confirmation(lang, "participant", "lost")), both("confirm-organizer-changed", (lang) => confirmation(lang, "organizer", "changed")))
       .map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("offer-held", (lang) => offerHeld(lang, false)),
     ...[

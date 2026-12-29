@@ -130,8 +130,8 @@ const GROUP_TONE: Record<OfferGroup, string> = {
 export function OfferCard({ row, group, now }: { row: MyOfferRow; group: OfferGroup; now: number }) {
   const { t } = useTranslation("market");
   const answer = needsAnswer(row, now);
-  // Selected, not confirmed in time: what became of it is on the page of the competition.
-  const late = !answer && row.allocation?.status === "provisional" && !row.allocation.confirmedAt;
+  // Selected and not confirmed, but no window runs now: the page of the competition says why.
+  const closed = !answer && row.allocation?.status === "provisional" && !row.allocation.confirmedAt;
   const target = group === "active" ? "my-offer" : row.allocation ? "allocation" : "ranking";
   // The competition workspace is closed while the marketplace is read-only; the terms stay readable.
   const href = MARKET_COMMANDS_ENABLED ? `/market/${row.opportunityId}/compete#${target}` : `/market/${row.opportunityId}`;
@@ -187,7 +187,7 @@ export function OfferCard({ row, group, now }: { row: MyOfferRow; group: OfferGr
         ) : null}
         {/* These two notes invite an action that is closed while the marketplace is read-only. */}
         {MARKET_COMMANDS_ENABLED || !(answer || group === "active") ? (
-          <span>{t(answer ? "market:offerGroup.answerNote" : late ? "market:offerGroup.lateNote" : `market:offerGroup.${group}.note`)}</span>
+          <span>{t(answer ? "market:offerGroup.answerNote" : closed ? `market:offerGroup.${row.allocation?.reservationExpiresAt ? "lateNote" : "heldNote"}` : `market:offerGroup.${group}.note`)}</span>
         ) : null}
       </div>
       <Link className={styles.cardAction} href={href} aria-hidden="true" tabIndex={-1}>{t(action)}</Link>

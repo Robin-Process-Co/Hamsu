@@ -139,6 +139,11 @@ test("an offer card asks for a confirmation only while the window is open", () =
   const late = card(Date.parse(deadline));
   assert.match(late, /offerGroup\.lateNote/);
   assert.equal(/answerNote|answerAllocation|offerGroup\.provisional\.note/.test(late), false);
+  const held = renderToStaticMarkup(createElement(OfferCard, {
+    row: { ...row, allocation: { ...row.allocation!, reservationExpiresAt: null } }, group: "provisional", now: Date.parse(deadline) - 1,
+  }));
+  assert.match(held, /offerGroup\.heldNote/);
+  assert.equal(/answerNote|lateNote/.test(held), false);
   assert.match(card(Date.parse(deadline) - 1, "2027-01-01T12:00:00.000Z"), /offerGroup\.provisional\.note/);
 });
 

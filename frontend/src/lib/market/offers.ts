@@ -33,5 +33,5 @@ export function offerGroup(row: MyOfferRow, nowMs: number): OfferGroup {
 export function needsAnswer(row: MyOfferRow, nowMs: number): boolean {
   const allocation = row.allocation;
   if (allocation?.status !== "provisional" || allocation.confirmedAt) return false;
-  return allocation.reservationExpiresAt === null || nowMs < Date.parse(allocation.reservationExpiresAt);
+  return allocation.reservationExpiresAt !== null && nowMs < Date.parse(allocation.reservationExpiresAt);
 }

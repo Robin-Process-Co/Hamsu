@@ -364,7 +364,12 @@ export type AllocationConfirmation = {
   state: ConfirmationState;
   ownConfirmedAt: string | null;
   otherSidePending: boolean;
+  /** Null while the window is held. */
   confirmDeadline: string | null;
+  /** True while codes cannot be asked for: no window runs, and a full one starts once they can. */
+  windowHeld: boolean;
+  /** Set when a confirmed result that is still not established was referred to Hamsu. */
+  referredAt: string | null;
   serverTime: string;
   establishedAt: string | null;
   endReason: string | null;

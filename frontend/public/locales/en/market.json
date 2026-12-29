@@ -151,8 +151,8 @@
     "enableAutoBid": "Turn on automatic bidding",
     "updateAutoBid": "Update automatic bidding",
     "stopAutoBid": "Stop automatic bidding",
-    "declineAllocation": "Decline",
-    "confirmDecline": "Decline the allocation",
+    "declineAllocation": "Decline the allocation",
+    "confirmDecline": "Yes, decline it",
     "continueDraft": "Continue draft",
     "viewAndCompete": "View terms and compete",
     "reviseOrWithdraw": "Revise or withdraw offer",
@@ -470,6 +470,8 @@
     "codeSent": "The code was sent to your verified mobile number. Nothing is confirmed until you enter it.",
     "codeSentUnknown": "We could not confirm that the SMS was sent. If a code arrives, enter it here; otherwise ask for a new one when the button is available.",
     "recorded": "Your confirmation is recorded.",
+    "held": "Confirmation of the result is not open yet. No time runs until then, and you get the full time once it opens.",
+    "referred": "Both sides have confirmed, but the transaction is not established yet. The case was referred to Hamsu for review. You do not need to confirm again.",
     "late": "The time to confirm has passed. The outcome is being recorded.",
     "state": {
       "announced": "Awaiting both confirmations",
@@ -519,7 +521,8 @@
       "CONFIRMATION_MISMATCH": "This code belongs to another result. Ask for a new code.",
       "CONFIRMER_CHANGED": "The authorized representative of this side has changed. The current representative must ask for a new code.",
       "CONFIRMER_NOT_VERIFIED": "This account cannot confirm the result now. Check your identity verification and mobile number."
-    }
+    },
+    "declineClosed": "This allocation cannot be declined now."
   },
   "withdraw": {
     "title": "Withdraw",
@@ -656,7 +659,8 @@
       "badge": "Invalidated",
       "note": "Hamsu invalidated this offer."
     },
-    "lateNote": "The time to confirm has passed. See the current state on the competition page."
+    "lateNote": "The time to confirm has passed. See the current state on the competition page.",
+    "heldNote": "No deadline is running now. See the current state on the competition page."
   },
   "position": {
     "title": "My position in this competition",

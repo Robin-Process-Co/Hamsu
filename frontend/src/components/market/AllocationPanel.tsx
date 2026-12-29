@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
 import { OTP_DIGIT_COUNT } from "@/lib/auth/password";
 import { isMarketApiError, marketApi } from "@/lib/market/api";
-import { canConfirm, endsRequest, isWaiting, nextCodeAt, outcomeUnknown, setKey, stateOfRow, windowOver } from "@/lib/market/confirmation";
+import { canConfirm, endsRequest, isWaiting, nextCodeAt, noteVariant, outcomeUnknown, setKey, stateOfRow } from "@/lib/market/confirmation";
 import { formatInteger } from "@/lib/market/decimal";
 import { formatInstant, serverOffsetMs } from "@/lib/market/time";
 import type {
@@ -212,15 +212,15 @@ function CodeConfirm({ id, offsetMs, covers, requestCode, confirm, onRead, onCon
 }
 
 /** The state in words. It takes the focus after a confirmation, when the form it replaces is gone. */
-function StateNote({ side, state, late, at, noteRef }: {
-  side: "organizer" | "participant"; state: ConfirmationState; late: boolean; at?: string | null; noteRef?: RefObject<HTMLDivElement | null>;
+function StateNote({ side, state, variant, at, noteRef }: {
+  side: "organizer" | "participant"; state: ConfirmationState; variant: ReturnType<typeof noteVariant>; at?: string | null; noteRef?: RefObject<HTMLDivElement | null>;
 }) {
   const { t } = useTranslation("market");
-  const tone = state === "established" ? "success" : state === "suspended" ? "warning" : "info";
+  const tone = state === "established" ? "success" : state === "suspended" || variant === "referred" ? "warning" : "info";
   return (
     <div ref={noteRef} tabIndex={-1} className={styles.stateNote}>
       <Alert tone={tone}>
-        {t(late ? "market:confirmation.late" : `market:confirmation.note.${side}.${state}`)}
+        {t(variant ? `market:confirmation.${variant}` : `market:confirmation.note.${side}.${state}`)}
         {state === "established" && at ? <> <Instant iso={at} /></> : null}
       </Alert>
     </div>
@@ -269,8 +269,10 @@ function OrganizerConfirmation({ competition, rows, read, onChanged, onConfirmed
           <ul className={styles.confirmList}>
             {(covered as Allocation[]).map((row) => (
               <li key={row.allocationId}>
-                <span className="ltr-isolate">{row.alias}</span>
-                <span><Amount value={row.quantity} unit={competition.quantityUnit} /> × <Amount value={row.unitPrice} unit={competition.priceUnit ?? competition.transactionCurrency} /></span>
+                <strong className="ltr-isolate">{row.alias}</strong>
+                {/* Isolated: in Persian text the units of two amounts in one line change places. */}
+                <bdi>{t("market:fields.allocatedQuantity")}: <Amount value={row.quantity} unit={competition.quantityUnit} /></bdi>
+                <bdi>{t("market:fields.unitPrice")}: <Amount value={row.unitPrice} unit={competition.priceUnit ?? competition.transactionCurrency} /></bdi>
               </li>
             ))}
           </ul>
@@ -311,9 +313,11 @@ function AllocationCard({ competition, row, organizerView, onChanged }: {
   const view = reads ? own.data?.value ?? null : organizerView;
   // What the list says about a finished allocation is newer than an earlier reading of its confirmation.
   const state = stateOfRow(row) ?? view?.state ?? null;
-  const late = view !== null && (state === "announced" || state === "awaiting_you") && windowOver(view);
+  const variant = view !== null && view.state === state ? noteVariant(view) : null;
   const open = reads && view !== null && canConfirm(view);
-  const deadline = view ? view.confirmDeadline : row.status === "provisional" ? row.reservationExpiresAt : null;
+  // A held window can still be declined; it only cannot be confirmed yet.
+  const mayDecline = open || (reads && variant === "held");
+  const deadline = view?.confirmDeadline ?? null;
   const reload = () => Promise.all([own.reload(), onChanged()]);
 
   async function decline() {
@@ -348,9 +352,13 @@ function AllocationCard({ competition, row, organizerView, onChanged }: {
       </dl>
       {reads && own.error && !own.data ? <ErrorBlock error={own.error} onRetry={() => void own.reload()} /> : null}
       {reads && own.loading && !own.data ? <LoadingBlock label={t("market:loading")} /> : null}
-      {state && !open ? <StateNote side={side} state={state} late={late} at={view?.establishedAt ?? row.finalizedAt} noteRef={note} /> : null}
-      {error ? <Alert tone="error"><ErrorText error={error} /></Alert> : null}
-      {open && own.data ? (
+      {state && !open ? <StateNote side={side} state={state} variant={variant} at={view?.establishedAt ?? row.finalizedAt} noteRef={note} /> : null}
+      {error ? (
+        <Alert tone="error">
+          {isMarketApiError(error) && error.code === "CONFIRMATION_NOT_OPEN" ? t("market:confirmation.declineClosed") : <ErrorText error={error} />}
+        </Alert>
+      ) : null}
+      {mayDecline && own.data ? (
         declining ? (
           <div className={styles.inlineForm}>
             <Alert tone="warning">{t("market:allocation.declineWarning")}</Alert>
@@ -361,21 +369,25 @@ function AllocationCard({ competition, row, organizerView, onChanged }: {
           </div>
         ) : (
           <div className={styles.inlineForm}>
-            <p className={styles.note}>{t(`market:confirmation.lead.${state === "awaiting_you" ? "awaiting_you" : "announced"}`)}</p>
-            {deadline ? <Deadline iso={deadline} offsetMs={own.data.offsetMs} /> : null}
-            <CodeConfirm
-              id={row.allocationId}
-              offsetMs={own.data.offsetMs}
-              covers={row.allocationId}
-              requestCode={() => marketApi.requestAllocationCode(id, row.allocationId)}
-              confirm={(request, code) => marketApi.confirmAllocation(id, row.allocationId, { requestId: request.id, code })}
-              onRead={reload}
-              onConfirmed={async () => {
-                await reload();
-                window.requestAnimationFrame(() => note.current?.focus());
-              }}
-            />
-            <p className={styles.note}>{t("market:confirmation.effect")}</p>
+            {open ? (
+              <>
+                <p className={styles.note}>{t(`market:confirmation.lead.${state === "awaiting_you" ? "awaiting_you" : "announced"}`)}</p>
+                {deadline ? <Deadline iso={deadline} offsetMs={own.data.offsetMs} /> : null}
+                <CodeConfirm
+                  id={row.allocationId}
+                  offsetMs={own.data.offsetMs}
+                  covers={row.allocationId}
+                  requestCode={() => marketApi.requestAllocationCode(id, row.allocationId)}
+                  confirm={(request, code) => marketApi.confirmAllocation(id, row.allocationId, { requestId: request.id, code })}
+                  onRead={reload}
+                  onConfirmed={async () => {
+                    await reload();
+                    window.requestAnimationFrame(() => note.current?.focus());
+                  }}
+                />
+                <p className={styles.note}>{t("market:confirmation.effect")}</p>
+              </>
+            ) : null}
             <div><Button variant="tertiary" onClick={() => setDeclining(true)}>{t("market:actions.declineAllocation")}</Button></div>
           </div>
         )
