@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { NextRouter } from "next/router";
 import { useRouter } from "next/router";
-import { clearHold, currentHold, holdSignedOut, keepsPage, refreshHeldPage } from "./admin-command";
+import { clearHold, currentHold, holdSignedOut, keepsPage, leaveForSession, refreshHeldPage } from "./admin-command";
 
 /** `leaving`: the operator changed or signed out. The page shows nothing more until the next one has loaded. */
 export type AdminAccessPhase = "loading" | "ready" | "error" | "leaving";
@@ -57,6 +57,7 @@ export function clearAdminAccess(): void {
   inflight = null;
   operator = null;
   clearHold();
+  leaveForSession();
   publish({ ...EMPTY, phase: "leaving" });
 }
 
@@ -116,6 +117,7 @@ function fetchAccess(
           return;
         }
         operator = null;
+        leaveForSession();
         publish({ ...EMPTY, phase: "leaving" });
         void getRouter().replace("/login");
         return;

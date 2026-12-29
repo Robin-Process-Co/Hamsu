@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui/Button";
 import { TextArea, TextInput } from "../ui/Field";
 import { Entries, Fact, Facts, Openable } from "../ui/Record";
@@ -217,6 +217,8 @@ export function TemplateEditor(props: {
   source: CatalogTemplate | null;
   hasDraft: boolean;
   mayPublish: boolean;
+  /** Whether the editor holds changes that are not saved yet. */
+  onEdited: (edited: boolean) => void;
   onChanged: () => void;
 }) {
   const { source } = props;
@@ -230,6 +232,12 @@ export function TemplateEditor(props: {
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   useKeepsTypedText(dirty);
+  const onEdited = useRef(props.onEdited);
+  onEdited.current = props.onEdited;
+  useEffect(() => {
+    onEdited.current(dirty);
+    return () => onEdited.current(false);
+  }, [dirty]);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
@@ -294,9 +302,11 @@ export function TemplateEditor(props: {
     <div className={styles.stack}>
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       {done ? <StatusBanner tone="success">{done}</StatusBanner> : null}
-      <CodeChecks legend="واحدهای مقدار مجاز" entries={units("quantity")} value={quantityUnits} onChange={(v) => { setQuantityUnits(v); touch(); }} hint="اگر هیچ موردی انتخاب نشود، همهٔ واحدهای فعال مجازند." />
-      <CodeChecks legend="واحدهای قیمت مجاز" entries={units("price")} value={priceUnits} onChange={(v) => { setPriceUnits(v); touch(); }} />
-      <CodeChecks legend="بسته‌بندی‌های مجاز" entries={props.catalog.packaging} value={packagingCodes} onChange={(v) => { setPackagingCodes(v); touch(); }} />
+      <div className={styles.checkGroups}>
+        <CodeChecks legend="واحدهای مقدار مجاز" entries={units("quantity")} value={quantityUnits} onChange={(v) => { setQuantityUnits(v); touch(); }} hint="اگر هیچ موردی انتخاب نشود، همهٔ واحدهای فعال مجازند." />
+        <CodeChecks legend="واحدهای قیمت مجاز" entries={units("price")} value={priceUnits} onChange={(v) => { setPriceUnits(v); touch(); }} />
+        <CodeChecks legend="بسته‌بندی‌های مجاز" entries={props.catalog.packaging} value={packagingCodes} onChange={(v) => { setPackagingCodes(v); touch(); }} />
+      </div>
 
       <div>
         <h3 className={styles.sectionTitle}>ویژگی‌های فنی</h3>

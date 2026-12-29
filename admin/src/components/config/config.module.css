@@ -201,6 +201,17 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* The week and, beside it where there is room, the reason and the change it makes. */
+@media (min-width: 1200px) {
+  .editorWeek {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 20rem);
+  }
+}
+
+.group {
+  max-width: 20rem;
+}
+
 .tiers {
   border: var(--border-width) solid var(--border-subtle);
   border-radius: var(--radius-panel);
