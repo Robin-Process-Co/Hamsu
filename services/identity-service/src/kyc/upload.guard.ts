@@ -40,15 +40,19 @@ const uploading = new Set<string>();
 export class IdentityFileSlotGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const http = context.switchToHttp();
-    const account = http.getRequest<Upload>().uploadingAccountId;
+    const request = http.getRequest<Upload>();
+    const response = http.getResponse<Response>();
+    const account = request.uploadingAccountId;
     if (!account) throw new Error("the account of the upload was not checked");
     requireIdentityDocumentPipeline();
-    if (uploading.has(account) || uploading.size >= IDENTITY_UPLOADS_AT_ONCE) {
+    // The sender may have gone while the session was looked up. 'close' has passed then, and nothing would give the place back.
+    const gone = response.destroyed || request.socket.destroyed;
+    if (gone || uploading.has(account) || uploading.size >= IDENTITY_UPLOADS_AT_ONCE) {
       throw new ServiceUnavailableException({ code: "UPLOAD_BUSY", message: "Another file is being received. Try again in a moment. Nothing was changed." });
     }
     uploading.add(account);
     // Also when the sender goes away in the middle of the file.
-    http.getResponse<Response>().once("close", () => uploading.delete(account));
+    response.once("close", () => uploading.delete(account));
     return true;
   }
 }

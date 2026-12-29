@@ -23,10 +23,17 @@ Object.assign(process.env, {
 
 const received: string[] = [];
 let hold: Promise<void> | null = null;
+/** Accounts whose session lookup takes until `answerLookups`. */
+const lookups: string[] = [];
+let answerLookups = () => {};
+const lookupsAnswered = new Promise<void>((done) => { answerLookups = done; });
 @Module({
   controllers: [KycController],
   providers: [
-    { provide: SessionService, useValue: { loadActiveSession: async (id: string) => (id === "ended" ? null : { userAccountId: id }) } },
+    { provide: SessionService, useValue: { loadActiveSession: async (id: string) => {
+      if (id.startsWith("slow-")) { lookups.push(id); await lookupsAnswered; }
+      return id === "ended" ? null : { userAccountId: id };
+    } } },
     { provide: KycService, useValue: {
       submitPassportImage: async (user: string) => { received.push(user); await hold; return { scanStatus: "pending" }; },
       submitVisualKyc: async (user: string) => { received.push(user); return {}; },
@@ -95,15 +102,31 @@ async function run() {
     await until(async () => (await send(headersOf("one-more"))).status === 200, "the places were not given back");
 
     // The sender goes away in the middle of the file: the place is free again.
-    const broken = request({
-      port, host: "127.0.0.1", path: route, method: "POST",
-      headers: { ...headersOf("leaver"), "content-type": "multipart/form-data; boundary=x", "content-length": "1000" },
-    });
-    broken.on("error", () => undefined);
-    broken.write('--x\r\nContent-Disposition: form-data; name="image"; filename="x.png"\r\nContent-Type: image/png\r\n\r\nhalf');
+    const halfFile = (user: string) => {
+      const half = request({
+        port, host: "127.0.0.1", path: route, method: "POST",
+        headers: { ...headersOf(user), "content-type": "multipart/form-data; boundary=x", "content-length": "1000" },
+      });
+      half.on("error", () => undefined);
+      half.write('--x\r\nContent-Disposition: form-data; name="image"; filename="x.png"\r\nContent-Type: image/png\r\n\r\nhalf');
+      return half;
+    };
+    const broken = halfFile("leaver");
     await until(async () => (await send(headersOf("leaver"))).code === "UPLOAD_BUSY", "the half file did not take a place");
     broken.destroy();
     await until(async () => (await send(headersOf("leaver"))).status === 200, "the place of the half file was not given back");
+
+    // Senders that go away while their session is still looked up take no place, however many they are.
+    let closed = 0;
+    app.getHttpServer().on("request", (_req: unknown, res: { on(event: "close", heard: () => void): void }) => res.on("close", () => { closed += 1; }));
+    const early = Array.from({ length: IDENTITY_UPLOADS_AT_ONCE }, (_, i) => halfFile(`slow-${i}`));
+    await until(() => lookups.length === early.length, "the lookups did not begin");
+    for (const half of early) half.destroy();
+    await until(() => closed === early.length, "the service did not notice that the senders left");
+    answerLookups();
+    await new Promise((next) => setTimeout(next, 50));
+    assert.equal((await send(headersOf("a"))).status, 200, "a place was kept for a sender that had left");
+    for (const user of lookups.splice(0)) assert.equal((await send(headersOf(user))).status, 200, user);
 
     // While files are not accepted, none is read.
     setIdentityDocumentPipeline(null);
