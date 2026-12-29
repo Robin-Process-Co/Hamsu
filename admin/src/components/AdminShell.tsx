@@ -26,6 +26,7 @@ import {
 } from "../lib/admin-nav-prefs";
 import { helpFor } from "../lib/admin-help";
 import { hasTypedText, leaveHeldPage, useCommandHold } from "../lib/admin-command";
+import { useUnsavedChangesGuard } from "../lib/use-page-tab";
 import { announceSignOut, clearAdminAccess, useAdminAccess, type AdminAccessPhase } from "../lib/use-admin-access";
 import { AdminNavIcon, BackChevron } from "./AdminNavIcon";
 import { CommandNotice } from "./CommandNotice";
@@ -130,6 +131,7 @@ export function AdminShellView(props: {
   const parent = parentDestination(path, tree);
   const help = helpFor(path);
   useEffect(() => leaveHeldPage, []);
+  useUnsavedChangesGuard(hasTypedText);
   const [navOpen, setNavOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [drawerLayout, setDrawerLayout] = useState(false);
