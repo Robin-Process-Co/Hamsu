@@ -244,6 +244,22 @@ services:
       - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
       - hamsu-competition-identity:/run/service-identity:ro
 
+  vault-agent-contract-client:
+    <<: *service-identity-agent
+    environment:
+      VAULT_ADDR: http://vault:8200
+      SERVICE_IDENTITY: contract
+    volumes:
+      - ./infra/vault/agent:/vault/agent:ro
+      - ./var/vault/approle-services/contract:/vault/approle:ro
+      - hamsu-contract-client:/run/secrets
+
+  contract-service:
+    environment:
+      SERVICE_CLIENT_SECRET_FILE: /run/service-identity/client_secret
+    volumes:
+      - hamsu-contract-client:/run/service-identity:ro
+
   vault-agent-identity-client:
     <<: *service-identity-agent
     environment:
@@ -332,4 +348,5 @@ volumes:
   hamsu-opportunity-identity:
   hamsu-competition-identity:
   hamsu-identity-client:
+  hamsu-contract-client:
   hamsu-notification-client:

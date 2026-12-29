@@ -72,7 +72,7 @@ An identifier is unique by kind, issuing country, jurisdiction, issuing authorit
 |---|---|
 | `PARTICIPATION_OIDC_ISSUER`, `PARTICIPATION_JWKS_URL` | The `hamsu-services` realm |
 | `PARTICIPATION_AUDIENCE` | `hamsu-participation-read` |
-| `PARTICIPATION_CLIENTS` | `svc-opportunity-service,svc-competition-service` |
+| `PARTICIPATION_CLIENTS` | `svc-opportunity-service,svc-competition-service,svc-contract-service` |
 
 **Answer (200).** A verified company and its authorized representative:
 
