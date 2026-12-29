@@ -1,5 +1,6 @@
 /**
- * Retention (D-178): delivery records 180 days after they reached a final state, support
+ * Retention (D-178): delivery records 180 days after they reached a final state (the send
+ * records of access codes and test messages among them), support
  * tickets two years after closure. A hold stops deletion. Nothing runs unless
  * RETENTION_CLEANUP_ENABLED is "true". Administrative audit, incidents and every record of
  * another domain are outside both periods.
@@ -67,6 +68,31 @@ export async function cleanDeliveryRecords(batch = BATCH): Promise<number> {
     });
     total += deleted;
     if (deleted < batch) break;
+  }
+  return total + await cleanSmsSends(batch);
+}
+
+/** An unknown outcome, and a send that never got its answer, are not final: they are kept. */
+async function cleanSmsSends(batch: number): Promise<number> {
+  let total = 0;
+  for (const [table, key] of [["sms_access_code_send", "message_key"], ["sms_test_send", "test_id"]]) {
+    for (let i = 0; i < MAX_BATCHES; i++) {
+      const deleted = await withTransaction(async (db) => {
+        const cutoff = (await query<{ at: Date }>(
+          "SELECT clock_timestamp() - make_interval(days => $1) AS at", [DELIVERY_RETENTION_DAYS], db,
+        ))[0].at;
+        const { rowCount } = await db.query(
+          `DELETE FROM ${table} WHERE ${key} IN (
+             SELECT ${key} FROM ${table} WHERE outcome IN ('accepted', 'refused', 'unavailable') AND created_at < $1
+              ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)`,
+          [cutoff, batch],
+        );
+        if (rowCount) await logRun(db, "delivery", cutoff, rowCount);
+        return rowCount ?? 0;
+      });
+      total += deleted;
+      if (deleted < batch) break;
+    }
   }
   return total;
 }

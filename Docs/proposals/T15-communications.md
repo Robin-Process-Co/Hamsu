@@ -438,7 +438,7 @@ Evidence: the `communications-review` CI artifact (screenshots at 320, 390, 768,
 
 ## Before retention cleanup is ever switched on (D-197)
 
-`RETENTION_CLEANUP_ENABLED` stays `false`. It may be enabled only when both hold: a hold route exists, and records in the D-197 categories, including tickets and access history about administrative offboarding, are excluded or held. The periods are D-178 (delivery records 180 days, closed tickets two years).
+`RETENTION_CLEANUP_ENABLED` stays `false`. It may be enabled only when both hold: a hold route exists, and records in the D-197 categories, including tickets and access history about administrative offboarding, are excluded or held. The periods are D-178 (delivery records 180 days, closed tickets two years). The send records of access codes and test messages are delivery records: they go 180 days after a final outcome; unknown and unanswered ones are kept.
 
 ## Dependency record (D-132, checked 2026-12-27)
 
