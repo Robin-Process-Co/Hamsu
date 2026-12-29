@@ -45,6 +45,8 @@ export const FINNOTECH_CHECK_MESSAGES: Record<string, string> = {
     "فین‌تک شناسه کلاینت، رمز کلاینت یا کد ملی فراخواننده را نپذیرفت. مقادیر صادرشده در پنل فین‌تک را دوباره وارد و ذخیره کنید.",
   FINNOTECH_TOKEN_HTTP_FAILED:
     "سرور فین‌تک خطا برگرداند. چند دقیقه بعد دوباره بررسی کنید؛ اگر ادامه داشت با پشتیبانی فین‌تک تماس بگیرید.",
+  FINNOTECH_TOKEN_REQUEST_REFUSED:
+    "فین‌تک درخواست توکن را نپذیرفت. تنظیمات اتصال و سرویس انتخاب‌شده را بررسی کنید؛ اگر درست بود، وضعیت و کد خطای «بررسی اتصال» را به پشتیبانی فین‌تک بدهید.",
   FINNOTECH_TOKEN_MALFORMED:
     "پاسخ فین‌تک قالب مستند را نداشت. محیط انتخاب‌شده (آزمایشی/عملیاتی) را با نوع اعتبارنامه تطبیق دهید.",
   FINNOTECH_TOKEN_NETWORK:
@@ -77,18 +79,15 @@ export function finnotechCheckMessage(reason: string | null | undefined): string
   return FINNOTECH_CHECK_MESSAGES[reason] ?? FINNOTECH_CHECK_MESSAGES.FINNOTECH_TOKEN_REJECTED;
 }
 
-/** The message of a failed check; an HTTP failure also names the status and the provider's code. */
+/** The message of a failed check; when the provider answered, it also names the status and the provider's code. */
 export function finnotechFailureMessage(failure: {
   reason?: string;
   httpStatus?: number;
   providerCode?: string | null;
 }): string | null {
   const { reason, httpStatus, providerCode } = failure;
-  if (reason !== "FINNOTECH_TOKEN_HTTP_FAILED" || !httpStatus) return finnotechCheckMessage(reason);
-  const advice =
-    httpStatus >= 500 || httpStatus === 429
-      ? FINNOTECH_CHECK_MESSAGES.FINNOTECH_TOKEN_HTTP_FAILED
-      : "فین‌تک درخواست توکن را نپذیرفت. تنظیمات اتصال و سرویس انتخاب‌شده را بررسی کنید؛ اگر درست بود، این وضعیت را به پشتیبانی فین‌تک بدهید.";
+  const advice = finnotechCheckMessage(reason);
+  if (!advice || !httpStatus) return advice;
   return `${advice} وضعیت HTTP: ${httpStatus}.${providerCode ? ` کد خطای فین‌تک: ${providerCode}` : ""}`;
 }
 

@@ -216,6 +216,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
 const AUDIT_REASON_LABELS: Record<string, string> = {
   FINNOTECH_TOKEN_REJECTED: "اطلاعات اتصال پذیرفته نشد",
   FINNOTECH_TOKEN_HTTP_FAILED: "خطای سرور فین‌تک",
+  FINNOTECH_TOKEN_REQUEST_REFUSED: "فین‌تک درخواست را نپذیرفت",
   FINNOTECH_TOKEN_MALFORMED: "پاسخ نامعتبر فین‌تک",
   FINNOTECH_TOKEN_NETWORK: "اتصال به فین‌تک برقرار نشد",
   FINNOTECH_NETWORK_BLOCKED: "نشانی IP سرور مجاز نیست",

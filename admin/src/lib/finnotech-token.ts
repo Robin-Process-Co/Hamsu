@@ -14,7 +14,7 @@ export type TokenCheckResult = {
   /** What a successful check establishes; null when no token was issued. */
   proves: string | null;
   reason?: string;
-  /** Only with FINNOTECH_TOKEN_HTTP_FAILED: the HTTP status and the provider's own error code. */
+  /** Only when the provider answered with an error status: that status and its own error code. */
   httpStatus?: number;
   providerCode?: string | null;
 };
@@ -90,21 +90,33 @@ export function tokenExpiryMs(lifeTime: unknown): number | null {
 
 class TokenHttpFailure extends Error {
   constructor(
+    reason: string,
     readonly httpStatus: number,
     readonly providerCode: string | null,
   ) {
-    super("FINNOTECH_TOKEN_HTTP_FAILED");
+    super(reason);
   }
+}
+
+/** A code that shares this many characters in a row with a value of the request may be a part of it. */
+const ECHO_LENGTH = 5;
+
+function echoes(code: string, value: string): boolean {
+  if (value.length <= ECHO_LENGTH) return value !== "" && code.includes(value);
+  for (let i = 0; i + ECHO_LENGTH <= value.length; i += 1) {
+    if (code.includes(value.slice(i, i + ECHO_LENGTH))) return true;
+  }
+  return false;
 }
 
 /**
  * The provider's error code, for display. The text comes from outside: only a short identifier
- * passes, and never one that repeats a value of the request.
+ * passes, and never one that repeats a value of the request or a part of it.
  */
 function providerErrorCode(payload: unknown, sent: string[]): string | null {
   const code = asRecord(asRecord(payload)?.error)?.code;
   if (typeof code !== "string" || !/^[A-Za-z0-9_.-]{1,64}$/.test(code)) return null;
-  return sent.some((value) => value && code.includes(value)) ? null : code;
+  return sent.some((value) => echoes(code, value)) ? null : code;
 }
 
 async function postToken(
@@ -131,18 +143,17 @@ async function postToken(
   } catch {
     throw new Error("FINNOTECH_TOKEN_NETWORK");
   }
-  if (response.status === 401) {
-    throw new Error("FINNOTECH_TOKEN_REJECTED");
-  }
-  if (response.status === 403) {
+  if (!response.ok) {
+    const { status } = response;
+    const failure = asRecord(await response.json().catch(() => null));
     // Finnotech's edge answers a refused source IP with a non-JSON page; the OAuth service
     // answers a refused credential with a JSON envelope. Only the latter is a credential problem.
-    const body = asRecord(await response.json().catch(() => null));
-    throw new Error(body && (body.status === "FAILED" || body.error) ? "FINNOTECH_TOKEN_REJECTED" : "FINNOTECH_NETWORK_BLOCKED");
-  }
-  if (!response.ok) {
-    const failure = await response.json().catch(() => null);
-    throw new TokenHttpFailure(response.status, providerErrorCode(failure, [clientId, secret, nid]));
+    const reason =
+      status === 401 ? "FINNOTECH_TOKEN_REJECTED"
+      : status === 403 ? (failure && (failure.status === "FAILED" || failure.error) ? "FINNOTECH_TOKEN_REJECTED" : "FINNOTECH_NETWORK_BLOCKED")
+      : status >= 400 && status < 500 && status !== 408 && status !== 429 ? "FINNOTECH_TOKEN_REQUEST_REFUSED"
+      : "FINNOTECH_TOKEN_HTTP_FAILED";
+    throw new TokenHttpFailure(reason, status, providerErrorCode(failure, [clientId, secret, nid]));
   }
   let payload: unknown;
   try {
