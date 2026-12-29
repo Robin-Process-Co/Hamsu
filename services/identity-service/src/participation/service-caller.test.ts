@@ -4,7 +4,7 @@ import { generateKeyPairSync, sign, type KeyObject } from "crypto";
 import { createServer } from "http";
 import type { AddressInfo } from "net";
 import { HttpException } from "@nestjs/common";
-import { requireParticipationCaller, requirePartyRecipientsCaller } from "./service-caller";
+import { requireParticipationCaller, requirePartyRecipientsCaller, requireResultConfirmationCaller } from "./service-caller";
 
 const a = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const b = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -73,6 +73,16 @@ async function run() {
   assert.equal(await recipients({ azp: "svc-opportunity-service" }), "403 SERVICE_CLIENT_REJECTED");
   assert.equal(await outcome(token({ aud: "hamsu-party-recipients-read" })), refused, "a recipients token at the participation context");
   assert.equal(await outcome(token({ azp: "svc-notification-service" })), "403 SERVICE_CLIENT_REJECTED");
+
+  // The code route (D-291): one audience and one client, which may also read the participation context.
+  const confirming = (claims: Record<string, unknown> = {}) =>
+    outcome(token({ aud: "hamsu-result-confirmation", azp: "svc-competition-service", ...claims }), requireResultConfirmationCaller);
+  assert.equal(await confirming(), "503 PARTICIPATION_CALLER_UNCONFIGURED", "its own settings are missing");
+  Object.assign(process.env, { RESULT_CONFIRMATION_AUDIENCE: "hamsu-result-confirmation", RESULT_CONFIRMATION_CLIENTS: "svc-competition-service" });
+  assert.equal(await confirming(), "svc-competition-service");
+  assert.equal(await confirming({ aud: AUD }), refused, "a participation token");
+  for (const azp of ["svc-contract-service", "svc-opportunity-service"]) assert.equal(await confirming({ azp }), "403 SERVICE_CLIENT_REJECTED");
+  assert.equal(await outcome(token({ aud: "hamsu-result-confirmation", azp: "svc-competition-service" })), refused, "its token at the participation context");
 
   await new Promise((r) => server.close(r));
   process.env.PARTICIPATION_JWKS_URL = jwks.replace("/certs", "/gone");

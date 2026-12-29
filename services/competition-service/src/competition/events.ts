@@ -7,7 +7,7 @@ import { cancelPendingJobs, scheduleJob } from "../infra/jobs";
 import type { EventHandler } from "../infra/amqp";
 import { enqueueEvent, type Envelope } from "../infra/outbox";
 import { AUTOBID_JOB, stopInstructions } from "./offers";
-import { END_JOB, finalizeAllocation } from "./closure";
+import { END_JOB } from "./closure";
 import { bumpLock, lockCompetition } from "./store";
 import { onPaymentConfirmationWithdrawn, onPaymentConfirmed } from "./volume-ledger";
 
@@ -216,17 +216,6 @@ export const onOpportunityCancelled: EventHandler = async (envelope) => {
 };
 
 /**
- * DRAFT consumer contract. `commitment.signed` is a baseline event of contract-service,
- * whose payload is not specified yet. The reservation is finalized only when the event
- * states that every required signature for the allocation is complete.
- */
-export const onCommitmentSigned: EventHandler = async (envelope) => {
-  const p = envelope.payload;
-  if (p.all_required_signatures_complete !== true) return;
-  await finalizeAllocation(text(p, "opportunity_id"), text(p, "allocation_id"));
-};
-
-/**
  * Keeps the latest compliance answer of one participant (Decision D-148). Events may arrive
  * out of order or twice; only a newer event changes the row.
  */
@@ -249,7 +238,6 @@ const MARKET_HANDLERS: Record<string, EventHandler> = {
   "opportunity.published": onOpportunityPublished,
   "opportunity.activated": onOpportunityActivated,
   "opportunity.cancelled": onOpportunityCancelled,
-  "commitment.signed": onCommitmentSigned,
 };
 
 /** Defence in depth: a payment handler taken while the switch was on does not apply an event after it went off. */

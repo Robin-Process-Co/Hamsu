@@ -315,7 +315,8 @@ Purpose-bound OTP/link challenges (registration email, sign-in, SMS access, reco
 - `challenge_id` UUID PK
 - `user_account_id` UUID NULL FK (null for pre-account registration request)
 - `registration_request_id` UUID NULL
-- `purpose` TEXT NOT NULL (e.g. `registration_email_otp` | `sign_in` | `sms_access` | `password_reset` | `method_reset_email_link` | `method_reset_sms` | `username_recovery_sms` | `replacement_email_verify` | `undertaking_acceptance`)
+- `purpose` TEXT NOT NULL (e.g. `registration_email_otp` | `sign_in` | `sms_access` | `password_reset` | `method_reset_email_link` | `method_reset_sms` | `username_recovery_sms` | `replacement_email_verify` | `undertaking_acceptance` | `result_confirmation`)
+- `subject_id` UUID NULL (identity migration V18): what the code belongs to when its limits count for that and not for the account; a new code then replaces the open one and keeps its wrong attempts
 - `destination_hint` TEXT NULL (masked; never store raw OTP)
 - `status` TEXT NOT NULL CHECK (`open` | `consumed` | `expired` | `closed_max_attempts` | `superseded`)
 - `attempt_count` INT NOT NULL DEFAULT 0
@@ -325,7 +326,7 @@ Purpose-bound OTP/link challenges (registration email, sign-in, SMS access, reco
 - `created_at` TIMESTAMPTZ NOT NULL
 - `consumed_at` TIMESTAMPTZ NULL
 
-Indexes: `(user_account_id, purpose, status)`; `(registration_request_id, purpose)`.
+Indexes: `(user_account_id, purpose, status)`; `(registration_request_id, purpose)`; `(subject_id, purpose)` where set.
 
 Code/link secrets stored hashed or in secure token store—not in audit. Numeric throttle parameters follow the specification (six-digit OTP rules, 15-minute links, etc.) as product requirements already stated in `user-registration-authentication.md` §5–7—not re-invented here.
 
@@ -439,6 +440,12 @@ Identity migration V14; append-only: no row is changed or removed. The migration
 - `undertaking_acceptance`: request PK and FK; version and party as in the request; `accepted_at`. UNIQUE (party, version). Written in the transaction that uses up the code.
 
 The evidence names the challenge and never repeats its code or the hash of it. `mobile_e164` is personal data and is shown in no public answer. Whether an acceptance of an earlier version still counts is open (OD-082); until it is decided only the version in force counts.
+
+**Confirmation of a competition result (D-291, identity migration V18).** Append-only. `competition-service` owns the window, the set and the result; contract: `proposals/trading-party-identity.md` §4.4.
+
+- `result_confirmation`: `confirmation_id` PK, given by `competition-service`; `role` (`organizer`, `winner`); `trading_party_id` FK; `created_at`. The first request fixes role and party.
+- `result_confirmation_request`: PK; confirmation FK; `user_account_id` FK; `representative_authority_id` FK, NULL for a person; `mobile_e164`; `challenge_id` UNIQUE FK → `auth_challenge`; `requested_at`.
+- `result_confirmation_evidence`: PK; confirmation UNIQUE; request UNIQUE, of the same confirmation; `verified_at`. Written in the transaction that uses up the code. It names no code.
 
 **Fee debts (D-289, identity migration V16).** A read model; `competition-service` owns the debts. Contract: `proposals/trading-party-identity.md` §4.3.
 
@@ -1097,6 +1104,7 @@ Added columns:
 
 - `invoice_issuance_control`, `invoice_issuance_change`, `invoice_obligation` (`V13`, D-205, TD-015) — one state row, created disabled; the append-only history of its changes; and one obligation per allocation and liable side recorded in place of an invoice while issuance is disabled, with basis, fee, rate, tariff model and version, tier determination and time. An obligation has no invoice number; its terms never change and it is never removed; `invoice_id` is set once by the reconciliation.
 - `allocation_release_cause`, `invoice_obligation_closure` (`V14`, D-281) — the append-only record of the cause of an allocation's release (`cause`, `source` = `administrator`, `reason`, `evidence_reference`, operator, session, client and token id, time; the newest row is the cause in force), and the final closure of the participant's obligation without an invoice when that cause lies outside the participant. Guards: a cause only for a released allocation and not after the participant's obligation is invoiced or closed; a closure only by the cause in force; no change, removal or truncation; an obligation of a released allocation takes an invoice only when the cause in force is the participant's, and the organizer's takes none.
+- `result_confirmation`, `result_confirmation_set`, `result_confirmation_set_member` and four columns of `allocation` (`V16`, D-291, `Docs/proposals/result-confirmation.md`) — `result_confirmation`: one row per allocation and side (`organizer`, `participant`) with `confirmation_id` (the set id, or the allocation id for the participant), `party_id`, `account_id`, `request_id` (NULL when the lapse job recorded it from identity's answer), `verified_at`, `evidence_id`, `authority_id`, `recorded_at`. `result_confirmation_set`: `set_id`, `opportunity_id`, `set_version` (unique per opportunity), `digest` of the member list, `created_at`. `result_confirmation_set_member`: per set the `allocation_id`, `participant_party_id`, `accepted_quantity` and `unit_price` the organizer's code was sent for. All three are append-only (a trigger refuses UPDATE and DELETE). No code, no mobile number and no counterparty data is stored. `allocation` gains `organizer_confirmed_at`, `established_at` (set with `status = finalized`), `confirmation_suspended_at` and `confirmation_suspension_reason` (`organizer_not_confirmed`, `both_not_confirmed`), `confirmation_window_held_at` (the window is not running because the code cannot be asked for) and `establishment_referred_at` with `establishment_referral_reason` (a waiting establishment referred to the administrator, and identity's reason name for the account), all NULL for rows that existed before `V16`; no existing row is changed and no time is estimated. Confirmations are read from `result_confirmation` only: a `confirmed_at` written before `V16` has no record and does not count.
 - `fee_debt`, `fee_debt_revision` (`V15`, D-289, TD-039, TD-048) — the platform-fee debt of one liable party of one allocation (`debt_id`, `allocation_id`, `liable_party_id`, `liable_side`, `established_at`, `revision`, `due_at`, `restriction_paused`, `closed_as` (`settled`, `cancelled`) with `closed_at`, `occurred_at`; unique per allocation and side), and the append-only history of its revisions with their `cause` (`transaction_established`, `payment_confirmed`, `confirmation_withdrawn`). No amount is stored: it stays with the invoice, or with the invoice obligation while issuance is disabled (TD-043). Never removed; party, allocation and establishment never change; every change is the next revision. "Overdue" is not stored. Nothing in the service records a debt yet: the establishment of a transaction (D-288) is not built.
 - `competition_opportunity.activated_at` TIMESTAMPTZ NULL (`V12`, TD-014) — the time stated by `opportunity.activated`. NULL means not activated: no offer and no automatic bid is admitted, and the end job closes nothing. Rows that existed before `V12` keep NULL; no time is estimated.
 - `competition_opportunity.closed_allocated_at` TIMESTAMPTZ NULL — written once by the transaction that decides `Closed, allocated`. NULL for competitions closed before `V9`; never estimated.

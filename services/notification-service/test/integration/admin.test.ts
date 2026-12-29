@@ -1,5 +1,7 @@
 import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
+import { readFileSync } from "fs";
+import { join } from "path";
 import { test } from "../harness";
 import { resetTemplates, syncEnvelope } from "../fixtures";
 import { getPool, query } from "../../src/infra/db";
@@ -93,4 +95,21 @@ test("templates: the access-code text takes one code, no link and two parts, and
   assert.equal((await renderTemplate(getPool(), ref.templateKey, "sms", { code: "1234" }))?.body, "کد: 1234");
   // Other tests expect the approved text or their own fixtures.
   await resetTemplates();
+});
+
+test("templates: the confirmation texts are drafts that preview, fit two SMS parts and carry no link", async () => {
+  const sql = readFileSync(join(__dirname, "../../flyway/sql/V25__confirmation_texts.sql"), "utf8");
+  const rows = [...sql.matchAll(/\('(confirmation\.[a-z_]+)', '([^']+)',\s*'([^']+)'\)/g)];
+  assert.equal(rows.length, 7);
+  assert.match(sql, /'draft'/);
+  for (const [, key, subject, body] of rows) {
+    previewTemplate(key, subject, body);
+    assert.ok(smsLength(previewTemplate(key, null, `همسو: ${body}`).body).segments <= 2, key);
+  }
+  const ref = { templateKey: "confirmation.lapsed", channel: "sms" as const };
+  const refused = (body: string, code: string) =>
+    assert.rejects(saveDraft(randomUUID(), { ...ref, body, expectedVersion: 0 }), (e: { code?: string }) => e.code === code, body);
+  await refused("hamsu.ir", "TEMPLATE_LINK_NOT_ALLOWED");
+  await refused("ا".repeat(135), "TEMPLATE_TOO_LONG");
+  await refused("{{deadline}}", "TEMPLATE_VARIABLE_NOT_ALLOWED");
 });

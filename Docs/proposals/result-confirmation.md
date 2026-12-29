@@ -18,6 +18,7 @@ Owner of the topic: `competition-service` (confirmation, establishment, fee debt
 |---|---|---|
 | Announced | selected, quantity reserved, both confirmations pending | `provisional`, window end in `reservation_expires_at` |
 | One side confirmed | the organizer or the participant has confirmed; the other is pending | `provisional` plus the confirmation record |
+| Establishment pending | both confirmed; the establishment waits because a confirming party is not verified or cannot be read (the hold of TD-049), or the fee debts cannot be recorded. Nothing is disclosed and no debt exists. A job tries again; the wait lapses nothing, suspends nothing and charges nothing, and the window end no longer applies | `provisional` plus both confirmation records |
 | Established | both confirmed, counterparties disclosed, transaction and fee debts recorded | `finalized`, `established_at` |
 | Lapsed | the organizer confirmed and the participant did not confirm in the window; quantity released, next reserve considered under D-039 | `released`, cause `response_deadline_expired` (the existing name) |
 | Suspended | the organizer did not confirm in the window, whether the participant confirmed (`organizer_not_confirmed`) or not (`both_not_confirmed`); referred to the Hamsu administrator, never released by the system | `provisional`, suspension record |
@@ -26,6 +27,10 @@ Owner of the topic: `competition-service` (confirmation, establishment, fee debt
 - Each allocation moves on its own. One allocation of a result can be established while another is pending, lapsed or suspended.
 - A suspended allocation is not released and no reserve is invited for it. What the administrator may do with it is not decided (section 9).
 - A deadline moved for a verified disruption (section 7) keeps the state and changes only the window end.
+- **Held window.** No window runs while the code cannot be asked for (`RESULT_CONFIRMATION_ENABLED` closed, section 6.1). An allocation selected then, or one whose window end arrives then, is held (`confirmation_window_held_at`): it is neither lapsed nor suspended, reads show `window_held` and no deadline, and code requests answer `CONFIRMATION_NOT_AVAILABLE`. When the code can be asked for again the allocation gets a full new window from that moment, and `allocation.confirmation_deadline_extended` states it. Limit: a window that was already running when the feature was closed and opened again before its end keeps its end.
+- **Confirmations of the earlier rule.** A `confirmed_at` written before D-291 has no confirmation record and does not count. That participant confirms again with a code; until then the allocation is as unconfirmed by the participant.
+- **Referral of a waiting establishment.** When both sides confirmed and identity answers that an account that confirmed no longer acts for its party (a replaced representative), the establishment keeps waiting and the case is referred to the administrator once (`establishment_referred_at`, `allocation.establishment_referred`). Nothing lapses and nothing is charged; if the account acts for the party again the establishment completes. What the administrator may do is not decided (OD-101); whether a confirmation stands after its representative is replaced is with the owner (OD-106), and until then the establishment waits as described.
+- **Decline.** The participant's decline (unchanged, OD-100) is refused with `CONFIRMATION_NOT_OPEN` for a suspended allocation: it is with the administrator, is not released and gets no reserve.
 
 ## 3. The organizer's confirmation of a set
 
@@ -72,6 +77,9 @@ Internal routes, not on the gateway, service token with audience `hamsu-result-c
 - **The lapse job.** At the window end, before it lapses or suspends anything, the job calls `close` for every confirmation of the allocation that is not recorded yet (the participant's, and the organizer's open sets that contain the allocation). `close` ends the open code of that confirmation, waits for a check still in flight, and answers what identity verified. A `verified_at` inside the window is recorded as the confirmation, and the allocation proceeds as confirmed (established if both sides exist). Otherwise the side counts as not confirmed; a check that arrives later is refused by identity, and a verification with a time at or after the window end is never recorded. While identity cannot be asked, the job waits and neither lapses nor suspends that allocation. The job and a confirming request both take the competition lock, so one of them sees the other's result.
 - **The same request again.** A repeated confirm request for a side that is already recorded returns the recorded result when it carries the `request_id` of that confirmation or the confirmation was recorded by the lapse job; `CONFIRMATION_ALREADY_RECORDED` is for any other request.
 - Refusals of identity, passed on under the codes of section 6.1: wrong or expired code 400; not acting for the party, no verified mobile or the participation reason 403; a confirmation asked for with another role or party, or a changed confirmer, 409; attempts, resend time and send limits 429 (per confirmation, and per account over all its confirmations); message not sent or not available 503. Wrong attempts carry over to the next code of the same confirmation.
+- **What `close` ends.** `close` ends only the open code of that confirmation. It does not end the confirmation: a verification identity already holds stays, and its `verified_at` is final. `close` is idempotent; called again, also after a stop of either service, it answers the same verification or the same `null`.
+- **A set with different window ends.** An organizer's set may hold allocations whose windows end at different times (a reserve invited later). The lapse job of the earliest one closes the set's open code. The `verified_at` of the set is compared with each allocation's own window end: it is recorded for the allocations whose window was still open at that time and for no other. A code that reached the organizer just before that close is void; a new one can be asked for the allocations still open, after the resend time.
+- **Identity cannot be asked.** While `close` gets no answer the lapse job fails and runs again. Nothing lapses and nothing is suspended on an unanswered question.
 - The confirmation message has its own message kind, route and switch in `notification-service` (off). No other code text stands in for it.
 
 ## 6. API of competition-service
@@ -113,12 +121,31 @@ Refusals (stable codes):
 | `CONFIRMATION_SET_CHANGED` | 409 | the set named in the request is not the open set; read it again |
 | `CONFIRMATION_ALREADY_RECORDED` | 409 | this side has already confirmed |
 | `CONFIRMATION_NOT_OPEN` | 409 | lapsed, suspended or established |
-| `CONFIRMATION_SMS_OUTCOME_UNKNOWN` | 202 | the code may have been sent; it is valid if it arrives |
+| `CONFIRMATION_SMS_OUTCOME_UNKNOWN` | 503 | identity did not answer the code request in time; a message may have left, and no `request_id` is known. Ask for a code again after the resend time; a code that arrives from the unanswered request is void then. When identity itself answers that the provider's outcome is unknown, the request succeeds with `send_outcome: unknown` and its `request_id` |
 | `CONFIRMATION_SMS_NOT_SENT` | 503 | surely not sent |
 | `CONFIRMATION_NOT_AVAILABLE` | 503 | the identity route or the message switch is closed |
+| `CONFIRMATION_REQUEST_INVALID` | 400 | the body is not a request id and a code (and, for the organizer, the set id and version) in the stated form |
+| `CONFIRMATION_MISMATCH` | 409 | identity knows this confirmation under another role or party |
+| `CONFIRMER_CHANGED` | 409 | the account that may confirm for the party changed after the code was sent; ask for a new code |
 | `CONFIRMER_NOT_VERIFIED` | 403 | the account may not confirm for this party; carries the participation reason |
 
 "Absent" and "someone else's" give the same 404.
+
+Setting: the code routes of identity are called only when `RESULT_CONFIRMATION_ENABLED` of `competition-service` is the literal `true` and `IDENTITY_INTERNAL_URL` is set. Otherwise every code request and confirmation answers `CONFIRMATION_NOT_AVAILABLE`, and the lapse job waits as under "Identity cannot be asked". The reads stay open. The setting is no financial switch and changes none.
+
+A held window and a waiting establishment are looked at again every `RESULT_CONFIRMATION_RETRY_SECONDS` (optional; 300 s without it). The pace is technical and no rule depends on it; a missing setting refuses nothing.
+
+While a window is held, `allocation.created` and `reserve.invited` carry `window_held: true` and `confirm_deadline: null` (`reservation_expires_at` keeps the stored value and is no running deadline); the deadline comes with `allocation.confirmation_deadline_extended`.
+
+A check that gets no answer from identity in time answers `CONFIRMATION_NOT_AVAILABLE`, although identity may have verified the code. The same request may be sent again: it returns the first result.
+
+Activation and release order (conditions, not optional):
+
+1. `notification-service` binds the new event names with or before this release (PR 203), and `opportunity-service` is released together with `competition-service`: it opens delivery details on `allocation.established`.
+2. The Main client that calls the routes of this section is released together with this service; the earlier `POST …/confirm` no longer exists.
+3. `RESULT_CONFIRMATION_ENABLED` stays closed until the counterparty disclosure read (sections 6.2 and 6.3) is released. D-291 creates the debt only at successful mutual disclosure, so no allocation may be established while the parties cannot read each other.
+4. While it is closed no window runs (section 2, held window); opening it starts full windows.
+5. Going back to the release before this one is not safe once allocations are held or confirmed under this rule: the earlier code releases every allocation whose stored window end has passed and counts no organizer confirmation. A rollback needs its own plan.
 
 ### 6.2 Counterparty
 
@@ -145,7 +172,8 @@ Identifiers only; no name, contact detail, code or mobile number. All under the 
 | `allocation.established` | `allocation_id`, `opportunity_id`, `organizer_party_id`, `participant_party_id`, `established_at` | replaces `allocation.finalized` |
 | `allocation.released` | existing fields; reason `response_deadline_expired` | the participant did not confirm |
 | `allocation.confirmation_suspended` | `allocation_id`, `opportunity_id`, `reason` (`organizer_not_confirmed`, `both_not_confirmed`), `organizer_party_id`, `participant_party_id` | referred to the administrator |
-| `allocation.confirmation_deadline_extended` | `allocation_id`, `opportunity_id`, `confirm_deadline`, `disruption_id`, `organizer_party_id`, `participant_party_id` | section 7 |
+| `allocation.confirmation_deadline_extended` | `allocation_id`, `opportunity_id`, `previous_deadline`, `confirm_deadline`, `disruption_id` (null with `reason` = `confirmation_not_available` for a held window), `organizer_party_id`, `participant_party_id` | section 7; a held window that starts (section 2) |
+| `allocation.establishment_referred` | `allocation_id`, `opportunity_id`, `reason` (`confirmer_changed`), `identity_reason` (identity's reason name for the account, such as `REPRESENTATIVE_NOT_AUTHORIZED`, `ACCOUNT_NOT_ACTIVE`, `TRADING_PARTY_SUPERSEDED`; a name only, or null), `referred_at`, `organizer_party_id`, `participant_party_id` | a waiting establishment referred to the administrator (section 2) |
 | `fee.debt_posted` | as in `trading-party-identity.md` §4.3 | one per side, at establishment |
 
 `allocation.confirmed` (with `signature_deadline`) and `allocation.finalized` are no longer published from the release that carries this change; `commitment.signed` is no longer read.

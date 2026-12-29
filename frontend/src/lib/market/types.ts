@@ -355,6 +355,46 @@ export type AllocationList = {
   items: Allocation[];
 };
 
+export type ConfirmationState =
+  | "announced" | "awaiting_you" | "awaiting_other_side" | "establishment_pending" | "established" | "lapsed" | "released" | "suspended";
+
+/** One allocation as its own party reads it (Decision D-291). Nothing of the other side but whether it is pending. */
+export type AllocationConfirmation = {
+  allocationId: string;
+  state: ConfirmationState;
+  ownConfirmedAt: string | null;
+  otherSidePending: boolean;
+  /** Null while the window is held. */
+  confirmDeadline: string | null;
+  /** True while codes cannot be asked for: no window runs, and a full one starts once they can. */
+  windowHeld: boolean;
+  /** Set when a confirmed result that is still not established was referred to Hamsu. */
+  referredAt: string | null;
+  serverTime: string;
+  establishedAt: string | null;
+  endReason: string | null;
+};
+
+/** `alreadyVerified`: identity had verified this confirmation before, so no message was sent. */
+export type ConfirmationCode =
+  | { alreadyVerified: true }
+  | {
+      alreadyVerified: false;
+      requestId: string;
+      codeExpiresAt: string | null;
+      resendAvailableAt: string | null;
+      attemptsLeft: number | null;
+      sendOutcome: "accepted" | "unknown";
+    };
+
+export type ResultConfirmation = {
+  opportunityId: string;
+  serverTime: string;
+  /** The allocations one code would confirm now; the set has no id until a code is asked for it. */
+  openSet: { setId: string | null; setVersion: number | null; allocationIds: string[] } | null;
+  allocations: AllocationConfirmation[];
+};
+
 export type MyOfferRow = {
   offerId: string;
   opportunityId: string;

@@ -5,7 +5,10 @@ import { ApiCookieAuth, ApiHeader, ApiOperation, ApiResponse, ApiTags } from "@n
 import type { Response } from "express";
 import { Observable } from "rxjs";
 import { configureAutoBid, stopAutoBid } from "../competition/autobid";
-import { confirmAllocation, declineAllocation } from "../competition/closure";
+import { declineAllocation } from "../competition/closure";
+import {
+  confirmAsOrganizer, confirmAsParticipant, getOrganizerConfirmation, getParticipantConfirmation, requestOrganizerCode, requestParticipantCode,
+} from "../competition/result-confirmation";
 import { submitOffer, withdrawOffer } from "../competition/offers";
 import {
   getCompetitionState, getMyOffer, getRanking, listAllocations, listMyOffers,
@@ -15,7 +18,7 @@ import { rankingHub } from "../competition/ranking-hub";
 import { badRequest, requireUuid } from "../infra/errors";
 import { requireInvoiceDetailRead } from "../infra/financial-switches";
 import { fingerprint, idempotencyTtlSeconds, redisIdempotencyStore, runIdempotent } from "../infra/idempotency";
-import { requireLeaving, requireParticipant, requireViewer } from "../infra/identity";
+import { requireLeaving, requireParticipant, requireParty, requireViewer } from "../infra/identity";
 import { ConfigureAutoBidDto, ErrorDto, OpportunityRefDto, PayerInvoiceDetailDto, PayerInvoiceListDto, SubmitOfferDto } from "./dto";
 
 type HeaderBag = Record<string, string | string[] | undefined>;
@@ -32,6 +35,11 @@ function idempotencyKey(headers: HeaderBag): string {
 const SESSION_NOTE =
   "DRAFT transport: the Main session is resolved through identity-service. " +
   "How services receive a proven session is not decided (architecture.md §6, D-134/D-135).";
+
+/** Who may confirm is identity's decision at the moment the code is used; the roles of D-138 are not asked. */
+const CONFIRMATION_NOTE =
+  "The code is issued and checked by identity-service; it is a security control, not a signature. A confirmation alone creates nothing: " +
+  "the transaction is established when both sides have confirmed inside the window. Closed (503) until the code route is enabled.";
 
 @ApiTags("offers")
 @ApiCookieAuth()
@@ -213,12 +221,58 @@ export class CompetitionsController {
     return listAllocations(requireUuid(id, "id"), viewer.partyId);
   }
 
-  @Post(":id/allocations/:allocationId/confirm")
+  @Get(":id/result-confirmation")
+  @ApiOperation({
+    summary: "Organizer: the result to confirm and the state of every allocation (D-291)",
+    description: "Only the organizer of this competition. Nothing about a participant but whether their confirmation is pending.",
+  })
+  async organizerConfirmation(@Headers() headers: HeaderBag, @Param("id") id: string) {
+    const { viewer } = await requireViewer(headers);
+    return getOrganizerConfirmation(viewer.partyId, requireUuid(id, "id"));
+  }
+
+  @Post(":id/result-confirmation/code")
   @HttpCode(200)
-  @ApiOperation({ summary: "Confirm a provisional selection within the response deadline (D-038)" })
-  async confirm(@Headers() headers: HeaderBag, @Param("id") id: string, @Param("allocationId") allocationId: string) {
-    const actor = await requireParticipant(headers);
-    return confirmAllocation(actor, requireUuid(id, "id"), requireUuid(allocationId, "allocationId"));
+  @ApiOperation({ summary: "Organizer: send a one-time code for the open set of allocations (D-291)", description: CONFIRMATION_NOTE })
+  async organizerCode(@Headers() headers: HeaderBag, @Param("id") id: string) {
+    const { actor } = await requireParty(headers);
+    return requestOrganizerCode(actor, requireUuid(id, "id"));
+  }
+
+  @Post(":id/result-confirmation")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Organizer: confirm the open set with the code (D-291)",
+    description: "Body: setId, setVersion, requestId, code. " + CONFIRMATION_NOTE,
+  })
+  async organizerConfirm(@Headers() headers: HeaderBag, @Param("id") id: string, @Body() body: unknown) {
+    const { actor } = await requireParty(headers);
+    return confirmAsOrganizer(actor, requireUuid(id, "id"), body);
+  }
+
+  @Get(":id/allocations/:allocationId/confirmation")
+  @ApiOperation({ summary: "Selected participant: the confirmation state of the own allocation (D-291)" })
+  async participantConfirmation(@Headers() headers: HeaderBag, @Param("id") id: string, @Param("allocationId") allocationId: string) {
+    const { viewer } = await requireViewer(headers);
+    return getParticipantConfirmation(viewer.partyId, requireUuid(id, "id"), requireUuid(allocationId, "allocationId"));
+  }
+
+  @Post(":id/allocations/:allocationId/confirmation/code")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Selected participant: send a one-time code (D-291)", description: CONFIRMATION_NOTE })
+  async participantCode(@Headers() headers: HeaderBag, @Param("id") id: string, @Param("allocationId") allocationId: string) {
+    const { actor } = await requireParty(headers);
+    return requestParticipantCode(actor, requireUuid(id, "id"), requireUuid(allocationId, "allocationId"));
+  }
+
+  @Post(":id/allocations/:allocationId/confirmation")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Selected participant: confirm with the code (D-291)", description: "Body: requestId, code. " + CONFIRMATION_NOTE })
+  async participantConfirm(
+    @Headers() headers: HeaderBag, @Param("id") id: string, @Param("allocationId") allocationId: string, @Body() body: unknown,
+  ) {
+    const { actor } = await requireParty(headers);
+    return confirmAsParticipant(actor, requireUuid(id, "id"), requireUuid(allocationId, "allocationId"), body);
   }
 
   @Post(":id/allocations/:allocationId/decline")

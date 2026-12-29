@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import {
-  ALLOCATION_RESUME_JOB, confirmAllocation, declineAllocation, END_JOB, finalizeAllocation, RESERVATION_JOB,
-  runAllocationResume, runCompetitionEnd, runReservationExpiry,
+  ALLOCATION_RESUME_JOB, declineAllocation, END_JOB, RESERVATION_JOB,
+  runAllocationResume, runCompetitionEnd,
 } from "../../src/competition/closure";
+import { runReservationExpiry } from "../../src/competition/result-confirmation";
+import { confirmAsWinner, confirmSetAsOrganizer } from "./helpers";
 import { configureAutoBid, runAutoBidCheck } from "../../src/competition/autobid";
 import { onOpportunityCancelled } from "../../src/competition/events";
 import { AUTOBID_JOB, submitOffer } from "../../src/competition/offers";
@@ -275,6 +277,8 @@ test("configuration published later changes neither allocation, reserve replacem
 
   // After allocation: another change. The reserve replacement still uses the bound conditions.
   await setConfig({ "fees.fixed_percent": "5", "allocation.response_deadline_hours": "2" });
+  // Decision D-291: a silent participant loses the allocation only when the organizer has confirmed.
+  await confirmSetAsOrganizer(c.opportunityId, END + HOUR);
   await runReservationExpiry(await lease(RESERVATION_JOB, c.opportunityId, "w1", { allocation_id: rows[0].allocation_id }), "w1", at(END + 24 * HOUR));
   rows = await allocations(c.opportunityId);
   assert.deepEqual(rows.map((r) => [r.rank_at_selection, r.status, r.is_reserve_invitation]), [[1, "released", false], [2, "provisional", true]]);
@@ -285,8 +289,9 @@ test("configuration published later changes neither allocation, reserve replacem
   const invoicesAfter = await query("SELECT invoice_id, fee_amount_irr::text, fee_rate_percent::text FROM invoice WHERE allocation_id = $1 ORDER BY invoice_id", [rows[0].allocation_id]);
   assert.deepEqual(invoicesAfter, invoicesBefore);
 
-  const confirmed = await confirmAllocation(c.bidders[1], c.opportunityId, rows[1].allocation_id, at(END + 25 * HOUR));
-  assert.equal(confirmed.signatureDeadline, new Date(END + 37 * HOUR).toISOString()); // bound 12 h, not the later 1 h
+  // A confirmation starts no second clock: the window of the reserve is still the bound one.
+  const confirmed = await confirmAsWinner(c.bidders[1], c.opportunityId, rows[1].allocation_id, END + 25 * HOUR);
+  assert.deepEqual([confirmed.state, confirmed.confirmDeadline], ["awaiting_other_side", new Date(END + 48 * HOUR).toISOString()]);
 });
 
 test("the bound fee conditions of a competition cannot be rewritten", async () => {
@@ -297,21 +302,22 @@ test("the bound fee conditions of a competition cannot be rewritten", async () =
   );
 });
 
-test("reservation: confirm starts the signature deadline; finalization closes the competition (D-038, D-006)", async () => {
+test("result confirmation: one confirmation creates nothing; the second establishes the allocation and closes the competition (D-291, D-006)", async () => {
   const c = await competition({}, [["1300", "100"]]);
   await end(c.opportunityId);
   const [row] = await allocations(c.opportunityId);
-  const foreign = await confirmAllocation(actor(), c.opportunityId, row.allocation_id, at(END + HOUR)).then(() => "ok", (e: DomainError) => e.code);
+  const foreign = await confirmAsWinner(actor(), c.opportunityId, row.allocation_id, END + HOUR).then(() => "ok", (e: DomainError) => e.code);
   assert.equal(foreign, "NOT_FOUND");
-  assert.equal(await finalizeAllocation(c.opportunityId, row.allocation_id, at(END + HOUR)), false); // not confirmed yet
-  const confirmed = await confirmAllocation(c.bidders[0], c.opportunityId, row.allocation_id, at(END + HOUR));
-  assert.equal(confirmed.signatureDeadline, new Date(END + 25 * HOUR).toISOString());
-  assert.equal((await allocations(c.opportunityId))[0].status, "provisional"); // confirmation is not finalization
-  assert.equal(await finalizeAllocation(c.opportunityId, row.allocation_id, at(END + 2 * HOUR)), true);
-  assert.equal(await finalizeAllocation(c.opportunityId, row.allocation_id, at(END + 2 * HOUR)), false);
+  const confirmed = await confirmAsWinner(c.bidders[0], c.opportunityId, row.allocation_id, END + HOUR);
+  assert.deepEqual([confirmed.state, confirmed.otherSidePending], ["awaiting_other_side", true]);
+  assert.equal((await allocations(c.opportunityId))[0].status, "provisional");
+  assert.deepEqual([await count("fee_debt"), (await events("allocation.established")).length], [0, 0]);
+  await confirmSetAsOrganizer(c.opportunityId, END + 2 * HOUR);
+  assert.equal((await allocations(c.opportunityId))[0].status, "finalized");
   // Decision D-151: the event names the one counterparty that may be shown delivery details.
-  const finalized = await events("allocation.finalized");
-  assert.deepEqual([finalized.length, finalized[0].participant_party_id], [1, c.bidders[0].partyId]);
+  const established = await events("allocation.established");
+  assert.deepEqual([established.length, established[0].participant_party_id, established[0].established_at], [1, c.bidders[0].partyId, new Date(END + 2 * HOUR).toISOString()]);
+  assert.equal(await count("fee_debt"), 2);
   assert.deepEqual(await outcome(c.opportunityId).then((o) => [o.outcome, o.remainder_requested_quantity]), ["closed_allocated", null]);
   assert.equal((await events("competition.closed_allocated")).length, 1);
   assert.equal(await count("scheduled_job WHERE job_type = $1 AND status = 'pending'", [RESERVATION_JOB]), 0);
@@ -334,6 +340,8 @@ test("reserves D-039: expiry and decline release the quantity to the next rank, 
      VALUES (gen_random_uuid(), $1, $2, $3::jsonb, clock_timestamp(), 'pending', clock_timestamp(), clock_timestamp())`,
     [RESERVATION_JOB, c.opportunityId, JSON.stringify(expiry.payload)],
   );
+  // Decision D-291: a silent participant loses the allocation only when the organizer has confirmed.
+  await confirmSetAsOrganizer(c.opportunityId, END + HOUR);
   await runReservationExpiry(await lease(RESERVATION_JOB, c.opportunityId, "w1", { allocation_id: rows[0].allocation_id }), "w1", at(END + 24 * HOUR));
   rows = await allocations(c.opportunityId);
   assert.deepEqual(rows.map((r) => [r.rank_at_selection, r.status, r.is_reserve_invitation]), [[1, "released", false], [2, "provisional", true]]);
@@ -347,6 +355,7 @@ test("reserves D-039: expiry and decline release the quantity to the next rank, 
   assert.deepEqual(rows.map((r) => [r.rank_at_selection, r.status]), [[1, "released"], [2, "released"], [3, "provisional"]]);
 
   // Rank 3 expires too: reserves are exhausted and nothing was finalized.
+  await confirmSetAsOrganizer(c.opportunityId, END + 26 * HOUR);
   await runReservationExpiry(await lease(RESERVATION_JOB, c.opportunityId, "w1", { allocation_id: rows[2].allocation_id }), "w1", at(END + 49 * HOUR));
   assert.deepEqual(await outcome(c.opportunityId).then((o) => [o.outcome, o.outcome_reason]), ["closed_no_winner", "reserves_exhausted"]);
   assert.equal((await events("reserve.expired")).length, 1);
@@ -375,8 +384,8 @@ test("Automatic Extension: one remainder request after finalization, never from 
     const c = await competition(overrides, [["1300", "60"]]);
     await end(c.opportunityId);
     const [row] = await allocations(c.opportunityId);
-    await confirmAllocation(c.bidders[0], c.opportunityId, row.allocation_id, at(END + HOUR));
-    await finalizeAllocation(c.opportunityId, row.allocation_id, at(END + 2 * HOUR));
+    await confirmAsWinner(c.bidders[0], c.opportunityId, row.allocation_id, END + HOUR);
+    await confirmSetAsOrganizer(c.opportunityId, END + 2 * HOUR);
     return { state: await outcome(c.opportunityId), requested: await events("competition.remainder_requested") };
   };
   const enabled = await run({ automatic_extension_enabled: true });
@@ -393,8 +402,8 @@ test("minimum total lost after reserves are exhausted is held, not silently clos
   const c = await competition({ min_total_allocation: "80" }, [["1400", "50"], ["1300", "40"]]);
   await end(c.opportunityId);
   const rows = await allocations(c.opportunityId);
-  await confirmAllocation(c.bidders[0], c.opportunityId, rows[0].allocation_id, at(END + HOUR));
-  await finalizeAllocation(c.opportunityId, rows[0].allocation_id, at(END + 2 * HOUR));
+  await confirmAsWinner(c.bidders[0], c.opportunityId, rows[0].allocation_id, END + HOUR);
+  await confirmSetAsOrganizer(c.opportunityId, END + 2 * HOUR);
   await declineAllocation(c.bidders[1], c.opportunityId, rows[1].allocation_id, at(END + 3 * HOUR));
   const state = await outcome(c.opportunityId);
   assert.deepEqual([state.outcome, state.finalization_hold_reason], ["allocating", "minimum_total_not_met_after_reserves"]);
@@ -462,6 +471,8 @@ test("outage D-157: a stale configuration copy stops nothing here; the competiti
   assert.equal(seen[2]?.event, "config.sync_recovered");
   assert.deepEqual(await invoices(), issued);
   assert.deepEqual((await allocations(c.opportunityId)).map((r) => [r.allocation_id, r.status]), [[rows[0].allocation_id, "provisional"]]);
+  // Decision D-291: a silent participant loses the allocation only when the organizer has confirmed.
+  await confirmSetAsOrganizer(c.opportunityId, END + HOUR);
   await runReservationExpiry(await lease(RESERVATION_JOB, c.opportunityId, "w1", { allocation_id: rows[0].allocation_id }), "w1", at(END + 24 * HOUR));
   rows = await allocations(c.opportunityId);
   assert.deepEqual(rows.map((r) => [r.rank_at_selection, r.status, r.is_reserve_invitation]), [[1, "released", false], [2, "provisional", true]]);

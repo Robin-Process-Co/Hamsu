@@ -121,6 +121,41 @@ test("marketplace notices: a deferred event that fails does not hold the others,
   assert.deepEqual(left, [{ event_id: broken.event_id, attempts: 2 }]);
 });
 
+test("marketplace notices: dual confirmation asks both sides, then the pending one, and never a side that answered", async () => {
+  for (const key of ["result_winner", "result_organizer", "awaiting_you", "established"]) {
+    await query(
+      `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, published_at)
+       VALUES ($1, 'in_app', 'fa-IR', 1, 'active', $2, 'text', now())`,
+      [`confirmation.${key}`, key],
+    );
+  }
+  const soon = new Date(Date.now() + 86_400_000).toISOString();
+  const ids = () => ({ ...payload, allocation_id: randomUUID(), opportunity_id: randomUUID(), confirm_deadline: soon });
+  const counts = async () => [await unreadCount(account), await unreadCount(owner)];
+  let [winner, organizerSide] = await counts();
+
+  const first = ids();
+  await applyMarketEvent(envelope("allocation.created", first), recipients);
+  assert.deepEqual(await counts(), [++winner, ++organizerSide]);
+  await applyMarketEvent(envelope("allocation.side_confirmed", { ...first, side: "participant" }), recipients);
+  assert.deepEqual(await counts(), [winner, ++organizerSide], "only the pending side is asked");
+  await applyMarketEvent(envelope("allocation.established", first), recipients);
+  assert.deepEqual(await counts(), [++winner, ++organizerSide]);
+
+  // Swapped order: the organizer confirmed before the deferred result was applied.
+  const swapped = ids();
+  await applyMarketEvent(envelope("allocation.side_confirmed", { ...swapped, side: "organizer" }), recipients);
+  assert.deepEqual(await counts(), [++winner, organizerSide]);
+  await applyMarketEvent(envelope("allocation.created", swapped), recipients);
+  assert.deepEqual(await counts(), [++winner, organizerSide], "the organizer is not asked again");
+
+  const closed = ids();
+  await applyMarketEvent(envelope("allocation.confirmation_suspended", closed), recipients);
+  assert.equal(await applyMarketEvent(envelope("allocation.side_confirmed", { ...closed, side: "participant" }), recipients), "ignored");
+  assert.equal(await applyMarketEvent(envelope("allocation.released", { ...closed, reason: "declined_by_participant" }), recipients), "ignored");
+  await assert.rejects(applyMarketEvent(envelope("allocation.side_confirmed", { ...ids(), side: "x" }), recipients));
+});
+
 test("marketplace notices: a refused caller or an unreadable answer is a failure, never an empty list", async () => {
   const dir = mkdtempSync(join(tmpdir(), "market-"));
   writeFileSync(join(dir, "secret"), "synthetic");

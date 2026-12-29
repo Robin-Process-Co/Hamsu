@@ -27,11 +27,13 @@ type CodeMessage = { messageKey: string; mobileE164: string; code: string };
 const KINDS = {
   access_code: { enabled: () => process.env.ACCESS_CODE_SMS_ENABLED === "true", route: "access-code" },
   undertaking_code: { enabled: () => process.env.UNDERTAKING_CODE_SMS_ENABLED === "true", route: "undertaking-code" },
+  result_confirmation_code: { enabled: () => process.env.RESULT_CONFIRMATION_SMS_ENABLED === "true", route: "result-confirmation-code" },
 } as const;
 type Kind = keyof typeof KINDS;
 
 export const accessCodeSmsReady = (): boolean => ready("access_code");
 export const undertakingCodeSmsReady = (): boolean => ready("undertaking_code");
+export const resultConfirmationSmsReady = (): boolean => ready("result_confirmation_code");
 
 /** Closed unless the switch is exactly "true" and every setting is present. */
 function ready(kind: Kind): boolean {
@@ -41,6 +43,8 @@ function ready(kind: Kind): boolean {
 export const sendAccessCode = (input: CodeMessage): Promise<AccessCodeOutcome> => send("access_code", input);
 /** The code that confirms the standing platform-fee undertaking (D-282). */
 export const sendUndertakingCode = (input: CodeMessage): Promise<AccessCodeOutcome> => send("undertaking_code", input);
+/** The code that confirms a competition result (D-291). */
+export const sendResultConfirmationCode = (input: CodeMessage): Promise<AccessCodeOutcome> => send("result_confirmation_code", input);
 
 /**
  * Hands one code to notification-service, which owns the text and the provider (Magfa, D-139

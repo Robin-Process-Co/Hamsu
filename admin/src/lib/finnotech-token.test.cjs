@@ -114,9 +114,10 @@ function jsonResponse(status, body) {
   assert.equal(rejected.reason, "FINNOTECH_TOKEN_REJECTED");
   // A failed check proves nothing and must not carry the sentence of a successful one.
   assert.equal(rejected.proves, null);
-  assert.equal(rejected.httpStatus, undefined);
+  assert.equal(rejected.httpStatus, 401);
 
-  const { finnotechFailureMessage } = require("./finnotech-readiness.ts");
+  const { finnotechCheckMessage, finnotechFailureMessage } = require("./finnotech-readiness.ts");
+  assert.match(finnotechFailureMessage(rejected), /شناسه کلاینت.*وضعیت HTTP: 401\.$/);
   const httpFailure = async (status, json) => {
     token.setFinnotechTokenFetch(async () => ({ ok: false, status, json }));
     return token.checkFinnotechCredential({
@@ -137,12 +138,27 @@ function jsonResponse(status, body) {
     scopeEntitled: "unknown",
     scopes: [],
     proves: null,
-    reason: "FINNOTECH_TOKEN_HTTP_FAILED",
+    reason: "FINNOTECH_TOKEN_REQUEST_REFUSED",
     httpStatus: 400,
     providerCode: "INVALID_SCOPE",
   });
   assert.match(finnotechFailureMessage(refused), /وضعیت HTTP: 400\. کد خطای فین‌تک: INVALID_SCOPE$/);
-  assert.equal(finnotechFailureMessage(refused).includes("چند دقیقه بعد"), false);
+  // The stored reason alone gives the same advice later: a refusal is not a server error to wait out.
+  assert.equal(finnotechCheckMessage(refused.reason).includes("چند دقیقه بعد"), false);
+  assert.ok(finnotechFailureMessage(refused).startsWith(finnotechCheckMessage(refused.reason)));
+
+  // A refused credential and a refused address name the status too, and stay two different problems.
+  const forbidden = await httpFailure(403, async () => ({ status: "FAILED", error: { code: "FORBIDDEN" } }));
+  assert.equal(forbidden.reason, "FINNOTECH_TOKEN_REJECTED");
+  assert.match(finnotechFailureMessage(forbidden), /وضعیت HTTP: 403\. کد خطای فین‌تک: FORBIDDEN$/);
+  const blocked = await httpFailure(403, async () => {
+    throw new Error("not json");
+  });
+  assert.equal(blocked.reason, "FINNOTECH_NETWORK_BLOCKED");
+  assert.match(finnotechFailureMessage(blocked), /نشانی IP.*وضعیت HTTP: 403\.$/);
+  for (const status of [408, 429, 500]) {
+    assert.equal((await httpFailure(status, async () => ({}))).reason, "FINNOTECH_TOKEN_HTTP_FAILED", String(status));
+  }
 
   // Without a readable code only the status is shown; a page instead of JSON is such a case.
   const unavailable = await httpFailure(503, async () => {
@@ -151,8 +167,12 @@ function jsonResponse(status, body) {
   assert.equal(unavailable.providerCode, null);
   assert.match(finnotechFailureMessage(unavailable), /چند دقیقه بعد.*وضعیت HTTP: 503\.$/);
 
+  const basic = Buffer.from("client-one:synth-secret").toString("base64").replace(/=+$/, "");
+  assert.match(basic, /^[A-Za-z0-9]{12,64}$/, "a value that only the echo check can stop");
   // Free text, an over-long value or an echoed request value is not an error code.
-  for (const code of ["two words", "<b>x</b>", "x".repeat(65), "", 12, null, "synth-secret", "id-client-one", "nid.0012345678"]) {
+  for (const code of ["two words", "<b>x</b>", "x".repeat(65), "", 12, null, "synth-secret", "id-client-one", "nid.0012345678", "synth-sec", "E-12345",
+    // The credential as it is sent, whole, cut or decorated, and values with changed case or separators.
+    basic, basic.slice(0, 12), `E.${basic.slice(8, 20)}`, "SYNTH_SECRET", "s.y.n.t.h.s.e.c", "00-12-34-56"]) {
     assert.equal((await httpFailure(400, async () => ({ error: { code } }))).providerCode, null, String(code));
   }
 

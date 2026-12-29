@@ -23,8 +23,10 @@ Object.assign(process.env, {
   PARTICIPATION_CLIENTS: "svc-opportunity-service,svc-competition-service",
   PARTY_RECIPIENTS_AUDIENCE: "hamsu-party-recipients-read",
   PARTY_RECIPIENTS_CLIENTS: "svc-notification-service",
+  RESULT_CONFIRMATION_AUDIENCE: "hamsu-result-confirmation",
+  RESULT_CONFIRMATION_CLIENTS: "svc-competition-service",
 });
-const { requireParticipationCaller, requirePartyRecipientsCaller } = require(path.join(root, "services/identity-service/dist/participation/service-caller.js"));
+const { requireParticipationCaller, requirePartyRecipientsCaller, requireResultConfirmationCaller } = require(path.join(root, "services/identity-service/dist/participation/service-caller.js"));
 const { tokenReaderAuth } = require(path.join(root, "services/config-service/dist/infra/auth.js"));
 
 const token = async (url, form) => {
@@ -144,11 +146,20 @@ test("identity-service: its fee-debt token carries that audience only", async ()
   assert.deepEqual([[claims.aud].flat(), claims.azp], [["hamsu-fee-debt-read"], "svc-identity-service"]);
 });
 
+test("competition-service: identity accepts it for the confirmation of a result, with that token only", async () => {
+  const bearer = `Bearer ${(await own("competition", { scope: "hamsu-result-confirmation" })).token}`;
+  assert.equal(await requireResultConfirmationCaller(bearer), "svc-competition-service");
+  await assert.rejects(requireParticipationCaller(bearer), (err) => err.getStatus() === 401);
+  const reading = `Bearer ${(await own("competition", { scope: "hamsu-participation-read" })).token}`;
+  await assert.rejects(requireResultConfirmationCaller(reading), (err) => err.getStatus() === 401);
+});
+
 test("no service gets the scope of an API that it does not call", async () => {
   for (const [service, scope] of [
     ["opportunity", "hamsu-notification-sms"], ["competition", "hamsu-notification-sms"],
     ["opportunity", "hamsu-fee-debt-read"], ["competition", "hamsu-fee-debt-read"],
     ["identity", "hamsu-config-read"], ["identity", "hamsu-participation-read"],
+    ["opportunity", "hamsu-result-confirmation"], ["notification", "hamsu-result-confirmation"], ["identity", "hamsu-result-confirmation"],
   ]) {
     const answer = await own(service, { scope });
     assert.deepEqual([answer.status, answer.token], [400, undefined], `${service} asked for ${scope}`);
