@@ -17,9 +17,9 @@ KC_EXEC="${KC_EXEC:-$COMPOSE exec -T keycloak}"
 VAULT_EXEC="${VAULT_EXEC:-$COMPOSE exec -T -e VAULT_ADDR=http://127.0.0.1:8200 vault}"
 # Not below var/vault/approle: other containers mount that directory whole.
 APPROLE_DIR="${APPROLE_DIR:-$ROOT/var/vault/approle-services}"
-START="${START:-$COMPOSE up -d --force-recreate --no-deps vault-agent-opportunity vault-agent-competition vault-agent-identity-client vault-agent-notification-client}"
+START="${START:-$COMPOSE up -d --force-recreate --no-deps vault-agent-opportunity vault-agent-competition vault-agent-identity-client vault-agent-notification-client vault-agent-contract-client}"
 REALM="hamsu-services"
-SERVICES=(opportunity competition identity notification)
+SERVICES=(opportunity competition identity notification contract)
 ROTATE=0
 case "${1:-}" in
   "") ;;
@@ -82,12 +82,14 @@ access_code_sms=$(ensure_scope hamsu-notification-sms hamsu-notification-sms) ||
 fee_debt_read=$(ensure_scope hamsu-fee-debt-read hamsu-fee-debt-read) || fail "scope hamsu-fee-debt-read is not complete"
 result_confirmation=$(ensure_scope hamsu-result-confirmation hamsu-result-confirmation) || fail "scope hamsu-result-confirmation is not complete"
 party_standing=$(ensure_scope hamsu-party-standing-read hamsu-party-standing-read) || fail "scope hamsu-party-standing-read is not complete"
+allocation_disclosure=$(ensure_scope hamsu-allocation-disclosure-read hamsu-allocation-disclosure-read) || fail "scope hamsu-allocation-disclosure-read is not complete"
 scopes_of() {
   case "$1" in
     notification) echo "$party_recipients" ;;
     opportunity) echo "$config_read $participation_read" ;;
     competition) echo "$config_read $participation_read $result_confirmation $party_standing" ;;
     identity) echo "$access_code_sms $fee_debt_read" ;;
+    contract) echo "$participation_read $allocation_disclosure" ;;
     *) return 1 ;;
   esac
 }

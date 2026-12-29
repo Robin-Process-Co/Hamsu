@@ -20,7 +20,7 @@ Object.assign(process.env, {
   PARTICIPATION_OIDC_ISSUER: realm,
   PARTICIPATION_JWKS_URL: `${realm}/protocol/openid-connect/certs`,
   PARTICIPATION_AUDIENCE: "hamsu-participation-read",
-  PARTICIPATION_CLIENTS: "svc-opportunity-service,svc-competition-service",
+  PARTICIPATION_CLIENTS: "svc-opportunity-service,svc-competition-service,svc-contract-service",
   PARTY_RECIPIENTS_AUDIENCE: "hamsu-party-recipients-read",
   PARTY_RECIPIENTS_CLIENTS: "svc-notification-service",
   RESULT_CONFIRMATION_AUDIENCE: "hamsu-result-confirmation",
@@ -164,6 +164,16 @@ test("competition-service: identity accepts it for the standing of a party, with
   await assert.rejects(requirePartyStandingCaller(reading), (err) => err.getStatus() === 401);
 });
 
+test("contract-service: identity accepts it for the participation context, and the disclosure read has a token of its own", async () => {
+  const reading = (await own("contract", { scope: "hamsu-participation-read" })).token;
+  assert.equal(await requireParticipationCaller(`Bearer ${reading}`), "svc-contract-service");
+  const { token: disclosure } = await own("contract", { scope: "hamsu-allocation-disclosure-read" });
+  const claims = JSON.parse(Buffer.from(disclosure.split(".")[1], "base64url"));
+  assert.deepEqual([[claims.aud].flat(), claims.azp], [["hamsu-allocation-disclosure-read"], "svc-contract-service"]);
+  await assert.rejects(requireParticipationCaller(`Bearer ${disclosure}`), (err) => err.getStatus() === 401);
+  await assert.rejects(requirePartyStandingCaller(`Bearer ${reading}`), (err) => err.getStatus() === 401);
+});
+
 test("no service gets the scope of an API that it does not call", async () => {
   for (const [service, scope] of [
     ["opportunity", "hamsu-notification-sms"], ["competition", "hamsu-notification-sms"],
@@ -171,6 +181,10 @@ test("no service gets the scope of an API that it does not call", async () => {
     ["identity", "hamsu-config-read"], ["identity", "hamsu-participation-read"],
     ["opportunity", "hamsu-result-confirmation"], ["notification", "hamsu-result-confirmation"], ["identity", "hamsu-result-confirmation"],
     ["opportunity", "hamsu-party-standing-read"], ["notification", "hamsu-party-standing-read"], ["identity", "hamsu-party-standing-read"],
+    ["opportunity", "hamsu-allocation-disclosure-read"], ["competition", "hamsu-allocation-disclosure-read"],
+    ["notification", "hamsu-allocation-disclosure-read"], ["identity", "hamsu-allocation-disclosure-read"],
+    ["contract", "hamsu-party-standing-read"], ["contract", "hamsu-party-recipients-read"], ["contract", "hamsu-result-confirmation"],
+    ["contract", "hamsu-fee-debt-read"], ["contract", "hamsu-notification-sms"], ["contract", "hamsu-config-read"],
   ]) {
     const answer = await own(service, { scope });
     assert.deepEqual([answer.status, answer.token], [400, undefined], `${service} asked for ${scope}`);

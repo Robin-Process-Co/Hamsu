@@ -37,7 +37,8 @@ Both commands are internal, are not routed by Kong and need two tokens of the Ad
 
 | Read | Caller | Audience | Status |
 |---|---|---|---|
-| Participation context, party resolution | `svc-opportunity-service`, `svc-competition-service` | `hamsu-participation-read` | Built (PR #45) |
+| Participation context, party resolution | `svc-opportunity-service`, `svc-competition-service`, `svc-contract-service` | `hamsu-participation-read` | Built (PR #45) |
+| Disclosure authorization of an established allocation (D-291) | `svc-contract-service` | `hamsu-allocation-disclosure-read` | Identity of the caller and settings prepared; both switches closed. When the running service gets a database role of its own: SELECT and INSERT on `allocation_transaction` (`V6`), nothing else |
 | Invoice, for a confirmation | `svc-contract-service` | `hamsu-competition-invoice-read` | Proposed |
 | Confirmations, for reconciliation | `svc-competition-service` | `hamsu-contract-confirmation-read` | Proposed |
 

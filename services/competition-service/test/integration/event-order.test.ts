@@ -180,7 +180,9 @@ test("event cut before its commit (TD-004): a handler whose database session end
     let pid: number | null = null;
     for (let i = 0; i < 100 && pid === null; i++) {
       const waiting = await blocker.query<{ pid: number }>(
-        "SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid() AND query ILIKE '%INSERT INTO competition_opportunity%'",
+        // By the lock it waits for, not by its statement text: a statement that waits while it is
+        // still being prepared is not yet shown as the session's query (seen in CI: "COMMIT", idle).
+        "SELECT pid FROM pg_locks WHERE NOT granted AND locktype = 'relation' AND relation = 'competition_opportunity'::regclass AND pid <> pg_backend_pid()",
       );
       pid = waiting.rows[0]?.pid ?? null;
       if (pid === null) await new Promise((resolve) => setTimeout(resolve, 50));

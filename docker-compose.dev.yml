@@ -324,7 +324,7 @@ services:
       PARTICIPATION_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
       PARTICIPATION_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
       PARTICIPATION_AUDIENCE: hamsu-participation-read
-      PARTICIPATION_CLIENTS: svc-opportunity-service,svc-competition-service
+      PARTICIPATION_CLIENTS: svc-opportunity-service,svc-competition-service,svc-contract-service
       # Mobile access code (D-139 amendment): sent by notification-service, over this service's own
       # identity (D-163). A literal: turning it on is a reviewed change and the owner's decision.
       ACCESS_CODE_SMS_ENABLED: "false"
@@ -468,6 +468,12 @@ services:
       FEE_DEBT_READ_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
       FEE_DEBT_READ_AUDIENCE: hamsu-fee-debt-read
       FEE_DEBT_READ_CLIENTS: svc-identity-service
+      # What the two parties of an established allocation may see of each other (D-291): references only, read
+      # by contract-service only.
+      ALLOCATION_DISCLOSURE_READ_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
+      ALLOCATION_DISCLOSURE_READ_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
+      ALLOCATION_DISCLOSURE_READ_AUDIENCE: hamsu-allocation-disclosure-read
+      ALLOCATION_DISCLOSURE_READ_CLIENTS: svc-contract-service
       # How long a held allocation waits before it is tried again. A technical pace (D-182), not a deadline of
       # anyone; without it a hold cannot be recorded.
       ALLOCATION_HOLD_RETRY_SECONDS: "300"
@@ -494,6 +500,18 @@ services:
       PORT: "3004"
       # No financial capability is approved for activation: the payment publisher does not start.
       FINANCIAL_PAYMENT_PUBLISHER_ENABLED: "false"
+      # The other party of an established allocation (D-291). Two switches, both literals. The first keeps the
+      # record that nothing can rebuild later, so it opens before results are confirmed
+      # (RESULT_CONFIRMATION_ENABLED) and before the second one. The second is the public read; which fields
+      # it shows is an open owner decision (OD-102).
+      ALLOCATION_RECORD_CONSUMER_ENABLED: "false"
+      COUNTERPARTY_READ_ENABLED: "false"
+      IDENTITY_BASE_URL: http://identity-service:3001
+      IDENTITY_INTERNAL_URL: http://identity-service:3001
+      COMPETITION_INTERNAL_URL: http://competition-service:3003
+      # Its own identity for both reads; the secret comes from Vault (docker-compose.vault.yml).
+      SERVICE_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
+      SERVICE_CLIENT_ID: svc-contract-service
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/contract
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/3
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672

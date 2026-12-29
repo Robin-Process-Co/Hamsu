@@ -5,7 +5,8 @@ Usage: docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml -f d
          [-f docker-compose.prod.yml] --profile '*' config --format json | check-release-compose.py stage|prod
 
 It finds a missing overlay file, a development mode or default that is left, a public address
-without HTTPS, and another address for the Admin identity server than the internal one. Only names are printed, never a value: the input holds credentials.
+without HTTPS, another address for the Admin identity server than the internal one, and a switch that is
+on without the one it needs. Only names are printed, never a value: the input holds credentials.
 """
 import json
 import re
@@ -30,6 +31,11 @@ INTERNAL = {**{(name, "ADMIN_OIDC_ISSUER"): ADMIN_ISSUER for name in
                ("identity-service", "opportunity-service", "competition-service", "config-service", "admin-panel")},
             ("admin-panel", "ADMIN_IDP_URL"): ADMIN_IDP,
             ("admin-panel", "ADMIN_OIDC_JWKS_URL"): f"{ADMIN_ISSUER}/protocol/openid-connect/certs"}
+
+# What the second switch does cannot be made good later, so the first one never runs without it: the record of
+# an established allocation is written from its event only (D-291).
+RECORD = ("contract-service", "ALLOCATION_RECORD_CONSUMER_ENABLED")
+NEEDS = {("competition-service", "RESULT_CONFIRMATION_ENABLED"): RECORD, ("contract-service", "COUNTERPARTY_READ_ENABLED"): RECORD}
 
 
 def problems(services: dict, target: str) -> list[str]:
@@ -62,6 +68,9 @@ def problems(services: dict, target: str) -> list[str]:
     for (name, key), address in INTERNAL.items():
         if environment(name).get(key) != address:
             found.append(f"{name}: {key} is not the internal address of the Admin identity server")
+    for (name, key), (other, needed) in NEEDS.items():
+        if environment(name).get(key) == "true" and environment(other).get(needed) != "true":
+            found.append(f"{name}: {key} is on without {needed}")
     for name, service in services.items():
         for key, value in environment(name).items():
             if PLACEHOLDER.search(str(value or "")):

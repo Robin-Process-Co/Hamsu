@@ -5,6 +5,7 @@ import { CsrfGuard } from "./infra/csrf";
 import { pingDb } from "./infra/db";
 import { InternalCompetitionsController } from "./http/internal.controller";
 import { CompetitionsController, InvoicesController, OffersController } from "./http/public.controller";
+import { InternalAllocationDisclosureController } from "./http/allocation-disclosure-internal.controller";
 import { ConfigSyncController } from "./http/config-sync.controller";
 import { InternalFeeDebtController } from "./http/fee-debt-internal.controller";
 import { InternalFeesController } from "./http/fees-internal.controller";
@@ -13,7 +14,7 @@ import { InternalReleaseCauseController } from "./http/release-cause-internal.co
 
 @Module({
   imports: [HealthModule.forRoot("competition-service", [pingDb])],
-  controllers: [ConfigSyncController, OffersController, CompetitionsController, InvoicesController, InternalCompetitionsController, InternalFeesController, InternalFeeDebtController, InternalInvoiceIssuanceController, InternalReleaseCauseController],
+  controllers: [ConfigSyncController, OffersController, CompetitionsController, InvoicesController, InternalCompetitionsController, InternalFeesController, InternalFeeDebtController, InternalAllocationDisclosureController, InternalInvoiceIssuanceController, InternalReleaseCauseController],
   providers: [{ provide: APP_GUARD, useClass: CsrfGuard }],
 })
 export class AppModule {}
