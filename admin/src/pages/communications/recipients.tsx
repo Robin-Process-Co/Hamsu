@@ -30,7 +30,7 @@ export default function RecipientsPage() {
         };
         return (
           <>
-            <Contacts can={can} contacts={contacts} groups={groups}
+            <Contacts can={can} contacts={contacts} groups={groups} groupSummary={false}
               onAdd={(input) => change("contacts", {
                 label: input.label, phone: input.phone.trim() || undefined, email: input.email.trim() || undefined,
               })}
@@ -48,7 +48,14 @@ export default function RecipientsPage() {
                 try {
                   await service(`contacts/${id}/verification/${sent.current.get(`${id}:${channel}`)}`, { code });
                 } catch (error) {
-                  if (error instanceof CommandRefused && error.code.startsWith("VERIFICATION_")) return false;
+                  // The answer to a right code may be lost: the list says whether the address is verified.
+                  const verified = await service<{ contacts: Contact[] }>("contacts").then(
+                    (book) => book.contacts.some((c) => c.contactId === id && (channel === "sms" ? c.phoneVerified : c.emailVerified)),
+                    () => false,
+                  );
+                  await reload();
+                  if (verified) return true;
+                  if (error instanceof CommandRefused && error.code === "VERIFICATION_CODE_WRONG") return false;
                   throw error;
                 }
                 await reload();

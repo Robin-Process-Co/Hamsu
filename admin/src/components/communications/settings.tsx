@@ -72,7 +72,9 @@ export function Groups({ can, contacts, groups, onAddGroup, onGroupActive, onMem
   );
 }
 
-export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, onConfirm }: {
+export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, onConfirm, groupSummary = true }: {
+  /** Off where the groups themselves are listed beside the contacts. */
+  groupSummary?: boolean;
   can: Can; contacts: Contact[]; groups: Group[];
   onSendCode: (contactId: string, channel: "sms" | "email") => Promise<unknown>;
   onConfirm: (contactId: string, channel: "sms" | "email", code: string) => boolean | Promise<boolean>;
@@ -151,12 +153,12 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
                 <TextInput label="ایمیل سازمانی" requirement="conditional" ltr type="email" value={form.email} readOnly={command.busy} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
               {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
-              <p className={styles.muted}>گیرنده تا پیش از تأیید شماره یا ایمیل پیامی دریافت نمی‌کند. ارسال کد تا فعال‌سازی صریح بسته است.</p>
+              <p className={styles.muted}>گیرنده تا پیش از تأیید شماره یا ایمیل پیامی دریافت نمی‌کند.</p>
               <div><Button type="submit" disabled={command.busy}>ثبت گیرنده</Button></div>
             </form>
           </Panel>
         ) : null}
-        <Panel title="گروه‌ها">
+        {groupSummary ? <Panel title="گروه‌ها">
           <DataTable
             label="گروه‌های گیرنده" rows={groups} rowKey={(g) => g.groupId} empty="گروهی ساخته نشده است."
             columns={[
@@ -165,7 +167,7 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
               { label: "تعداد", cell: (g) => num(g.members.length) },
             ]}
           />
-        </Panel>
+        </Panel> : null}
       </div>
     </Gate>
   );
@@ -317,6 +319,7 @@ export function Routing({ can, groups, routes, onToggle }: { can: Can; groups: G
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
       <div className={styles.stack}>
+        <h2>مسیر هشدارها</h2>
         <p className={styles.muted}>اعلان درون پنل همیشه ثبت می‌شود. پیامک و ایمیل به گروه‌های انتخاب‌شده می‌رود؛ نبود گیرنده به‌صورت ارسال ناموفق نمایش داده می‌شود.</p>
         <CommandState busy={command.busy} unknown={command.unknown} refused={command.refused} />
         {/* A recovery goes to those the incident addressed. A reminder goes to the recipients of the alert it repeats, so it has no route of its own. */}

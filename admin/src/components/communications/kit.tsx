@@ -4,7 +4,7 @@
  * checks the key of every operation again.
  */
 import Link from "next/link";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "../ui/Button";
 import { Status } from "../ui/Status";
 import { StatusBanner } from "../ui/StatusBanner";
@@ -71,15 +71,27 @@ export function useCommand() {
 }
 
 const REFUSED: Record<string, string> = {
-  VERSION_CONFLICT: "اطلاعات در این فاصله تغییر کرده است. فهرست دوباره خوانده شد.",
+  VERSION_CONFLICT: "اطلاعات در این فاصله تغییر کرده است. مقدارهای فعلی را بررسی کنید و دوباره تلاش کنید.",
+  VALIDATION_FAILED: "اطلاعات واردشده پذیرفته نشد. قالب شماره و ایمیل را بررسی کنید.",
+  DUPLICATE: "این مورد قبلاً ثبت شده است.",
+  CHANNEL_DISABLED: "این کانال هنوز فعال نشده است.",
+  INTERNATIONAL_SMS_DISABLED: "پیامک به شمارهٔ بین‌المللی فعال نیست.",
+  CONTACT_KEYS_UNAVAILABLE: "کلید رمزنگاری تماس‌ها در دسترس نیست. چیزی ثبت نشد.",
+  VERIFICATION_DISABLED: "ارسال کد تأیید هنوز فعال نشده است.",
   VERIFICATION_TEXT_NOT_APPROVED: "متن کد تأیید هنوز منتشر نشده است.",
+  VERIFICATION_RATE_LIMITED: "تعداد درخواست کد بیش از حد مجاز است. بعداً دوباره تلاش کنید.",
   VERIFICATION_NOT_SENT: "کد فرستاده نشد.",
+  VERIFICATION_EXPIRED: "کد منقضی شده است. کد تازه بفرستید.",
+  VERIFICATION_UNUSABLE: "این کد دیگر قابل استفاده نیست. کد تازه بفرستید.",
 };
 
-export function CommandState({ busy, unknown, refused = null, hasText = false }: { busy: boolean; unknown: boolean; refused?: string | null; hasText?: boolean }) {
+export function CommandState({ busy, unknown, refused, hasText = false }: { busy: boolean; unknown: boolean; refused: string | null; hasText?: boolean }) {
+  // The result may be far from the button that was pressed, above all on a phone.
+  const banner = useRef<HTMLDivElement>(null);
+  useEffect(() => { banner.current?.scrollIntoView({ block: "nearest" }); }, [refused, unknown]);
   if (busy) return <p className={styles.muted} role="status">در حال ثبت…</p>;
-  if (refused) return <StatusBanner tone="error">{REFUSED[refused] ?? <>درخواست پذیرفته نشد و چیزی تغییر نکرد: <bdi dir="ltr">{refused}</bdi></>}</StatusBanner>;
-  return unknown ? <StatusBanner tone="error">نتیجهٔ ثبت مشخص نیست. پیش از تلاش دوباره، وضعیت فعلی را بررسی کنید.{hasText ? " متن شما پاک نشده است." : ""}</StatusBanner> : null;
+  if (refused) return <div ref={banner}><StatusBanner tone="error">{REFUSED[refused] ?? <>درخواست پذیرفته نشد و چیزی تغییر نکرد: <bdi dir="ltr">{refused}</bdi></>}</StatusBanner></div>;
+  return unknown ? <div ref={banner}><StatusBanner tone="error">نتیجهٔ ثبت مشخص نیست. پیش از تلاش دوباره، وضعیت فعلی را بررسی کنید.{hasText ? " متن شما پاک نشده است." : ""}</StatusBanner></div> : null;
 }
 
 /** Says what an action does before it is done. */

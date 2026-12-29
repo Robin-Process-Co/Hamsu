@@ -29,6 +29,13 @@ const NOT_EXECUTED = new Set([
   "CONFIG_COMMAND_UNCONFIGURED",
   "IDENTITY_READ_UNAVAILABLE",
   "IDENTITY_UNAVAILABLE", // the operator was not confirmed, so the panel wrote nothing
+  // Communications: the panel found no service to ask, or the service refused before it stored or sent.
+  "COMMUNICATIONS_COMMAND_UNAVAILABLE",
+  "ADMIN_AUTHORITY_NOT_CONFIGURED",
+  "VERIFICATION_DISABLED",
+  "CHANNEL_DISABLED",
+  "VERIFICATION_TEXT_NOT_APPROVED",
+  "CONTACT_KEYS_UNAVAILABLE",
 ]);
 
 /**

@@ -429,6 +429,52 @@ for (const width of WIDTHS) {
   }
 }
 
+// What the recipients page says when a command or a read fails (SIMULATED service answers).
+for (const scenario of ["refused", "unknown", "replayed", "lost-confirm", "failed-read", "empty"]) {
+  await step(`admin-live-recipients-${scenario}`, 1440, async (page) => {
+    if (scenario !== "empty") errorsExpected.add(page);
+    await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+    let verified = false;
+    await page.route("**/api/communications/service/**", (route) => {
+      const at = new URL(route.request().url()).pathname;
+      const answer = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+      if (route.request().method() === "GET") {
+        if (scenario === "failed-read") return answer({}, 500);
+        if (at.endsWith("/routes")) return answer([]);
+        if (scenario === "empty") return answer({ contacts: [], groups: [] });
+        return answer({
+          contacts: [{ contactId: "c1", label: "کشیک نمونه", phone: null, email: "o***@example.test", phoneVerified: false, emailVerified: verified, active: true, version: 1 }],
+          groups: [],
+        });
+      }
+      if (at.endsWith("/verification/v1")) {
+        verified = true;
+        return route.abort();
+      }
+      if (at.endsWith("/verification")) {
+        return scenario === "refused" ? answer({ code: "VERIFICATION_DISABLED" }, 503) : answer({ verificationId: "v1", outcome: "accepted" });
+      }
+      return scenario === "replayed" ? answer({ code: "OPERATOR_TOKEN_REPLAYED" }, 409) : answer({ code: "COMMAND_OUTCOME_UNKNOWN" }, 504);
+    });
+    await page.route("**/api/auth/me", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({
+      username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
+      permissions: ["communications:view", "communications:recipients_manage", "communications:channels_manage"] }) }));
+    await page.goto(`${admin}/communications/recipients`, { waitUntil: "networkidle" });
+    if (scenario === "failed-read") return must(page.getByText("سرویس ارتباطات پاسخ نداد", { exact: false }));
+    if (scenario === "empty") return must(page.getByText("هنوز گیرنده‌ای ثبت نشده", { exact: false }));
+    if (scenario === "unknown" || scenario === "replayed") {
+      await page.getByLabel("نام گروه تازه").fill("گروه نمونه");
+      await page.getByRole("button", { name: "ساخت گروه" }).click();
+      return must(page.getByText("نتیجهٔ ثبت مشخص نیست", { exact: false }));
+    }
+    await page.getByRole("button", { name: "ارسال کد به ایمیل" }).click();
+    if (scenario === "refused") return must(page.getByText("ارسال کد تأیید هنوز فعال نشده است", { exact: false }));
+    await page.getByLabel("کد تأیید").fill("123456");
+    await page.getByRole("button", { name: "تأیید", exact: true }).click();
+    await page.getByText("تأیید نشانی گیرنده").waitFor({ state: "detached" });
+  });
+}
+
 // Default deny: without the key the section shows only the missing permission.
 await step("admin-denied", 1440, async (page) => {
   await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
