@@ -1,0 +1,77 @@
+import { randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
+
+type DecidedCase = { verification_case_id: string; case_kind: string; user_account_id: string | null };
+export type Activation = { authorityCaseId: string; supersededCaseIds: string[] };
+
+/**
+ * Makes the applicant the representative of their company with the last of the three approvals
+ * (Decision D-290), in the transaction of that decision. Nothing happens while one approval or the
+ * person's own identity evidence (D-282) is missing. Marketplace participation stays closed (D-138).
+ */
+export async function activateRepresentative(client: PoolClient, decided: DecidedCase): Promise<Activation | null> {
+  if (!["company_kyb", "ceo_kyc", "authority"].includes(decided.case_kind) || !decided.user_account_id) return null;
+  const userAccountId = decided.user_account_id;
+  // One decision at a time per company: the later of two reviewers sees the approval of the earlier one.
+  const held = await client.query<{ organization_id: string }>(
+    `SELECT o.organization_id FROM organization_operator op JOIN organization o USING (organization_id)
+     WHERE op.user_account_id = $1 FOR UPDATE OF o`,
+    [userAccountId],
+  );
+  const organizationId = held.rows[0]?.organization_id;
+  if (!organizationId) return null;
+
+  const { rows } = await client.query<{ authority_id: string; authority_case_id: string }>(
+    `SELECT ra.representative_authority_id AS authority_id, a.verification_case_id AS authority_case_id
+     FROM organization_operator op
+     JOIN user_account u ON u.user_account_id = op.user_account_id AND u.status = 'active'
+     JOIN mobile_contact mc ON mc.user_account_id = op.user_account_id AND mc.is_primary
+       AND mc.ownership_match_status = 'matched' AND mc.access_verified_at IS NOT NULL
+     JOIN LATERAL (SELECT status FROM verification_case
+       WHERE case_kind = 'company_kyb' AND party_type = 'legal_entity' AND party_id = op.organization_id
+       ORDER BY created_at DESC LIMIT 1) k ON k.status = 'approved'
+     JOIN LATERAL (SELECT status FROM verification_case
+       WHERE case_kind = 'ceo_kyc' AND user_account_id = op.user_account_id AND party_id = op.organization_id
+       ORDER BY created_at DESC LIMIT 1) c ON c.status = 'approved'
+     JOIN LATERAL (SELECT status, party_id, verification_case_id FROM verification_case
+       WHERE case_kind = 'authority' AND user_account_id = op.user_account_id
+       ORDER BY created_at DESC LIMIT 1) a ON a.status = 'approved'
+     JOIN representative_authority ra ON ra.representative_authority_id = a.party_id
+       AND ra.organization_id = op.organization_id AND ra.user_account_id = op.user_account_id
+       AND ra.status = 'pending' AND ra.signing_authority_status = 'established'
+     WHERE op.user_account_id = $1 AND op.ceo_identity_evidence_at IS NOT NULL`,
+    [userAccountId],
+  );
+  const ready = rows[0];
+  if (!ready) return null;
+
+  // TD-012: one atomic switch. The earlier representative loses the company at once.
+  await client.query(
+    `UPDATE organization_membership SET status = 'inactive', updated_at = NOW()
+     WHERE organization_id = $1 AND user_account_id <> $2 AND status = 'active'`,
+    [organizationId, userAccountId],
+  );
+  const superseded = await client.query<{ case_id: string | null }>(
+    `UPDATE representative_authority ra SET status = 'superseded', is_active_v1 = FALSE, updated_at = NOW()
+     WHERE ra.organization_id = $1 AND ra.is_active_v1
+     RETURNING (SELECT c.verification_case_id FROM verification_case c
+       WHERE c.case_kind = 'authority' AND c.party_id = ra.representative_authority_id
+       ORDER BY c.created_at DESC LIMIT 1) AS case_id`,
+    [organizationId],
+  );
+  await client.query(
+    `INSERT INTO organization_membership (membership_id, organization_id, user_account_id, status, created_at, updated_at)
+     VALUES ($1,$2,$3,'active',NOW(),NOW())
+     ON CONFLICT (organization_id, user_account_id) DO UPDATE SET status = 'active', updated_at = NOW()`,
+    [randomUUID(), organizationId, userAccountId],
+  );
+  await client.query(
+    `UPDATE representative_authority SET status = 'active', is_active_v1 = TRUE, updated_at = NOW()
+     WHERE representative_authority_id = $1`,
+    [ready.authority_id],
+  );
+  return {
+    authorityCaseId: ready.authority_case_id,
+    supersededCaseIds: superseded.rows.flatMap((r) => (r.case_id ? [r.case_id] : [])),
+  };
+}

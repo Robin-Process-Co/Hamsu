@@ -2164,7 +2164,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Amendment 2026-12-21 (TASK 09 — complete Finnotech integration; owner instruction: "Approve independent grantable permissions: kyc:queue:view; kyc:preliminary:review. Explicitly grant both to day-one Super Admin. Maintain independent kyc:decide authorization. Restore operational queues, review workspace, correction requests and applicant resubmission. Store approved visual scores in dedicated typed fields through forward-only migration. No automatic score thresholds."):**
   1. Items 3 and 8 are superseded. Permission Catalog keys **`kyc:queue:view`** (queues, case detail, checks, decision history) and **`kyc:preliminary:review`** (return a submitted case as `correction_required` with a reason) are recorded. Both are independently grantable and held by the singleton Super Admin as explicit day-one defaults. `kyc:decide` stays independent: no key implies another. The queue destination is shown only to `kyc:queue:view` holders. Any of the three keys opens a case detail.
   2. Preliminary review runs through `POST /internal/identity/kyc/request-missing-information`, authenticated with the same D-141 command client after the Admin backend checks current `kyc:preliminary:review`. Identity accepts only that basis and records it in `verification_decision_audit`.
-  3. Corporate cases (`company_kyb`, `ceo_kyc`, `authority`) are queued and reviewable. Main submits company verification with provider-backed KYB checks (D-140 amendment). Each case is decided on its own. Approving `authority` records `signing_authority_status = established` only; it does not activate a representative (`is_active_v1` stays false; §3.2.6 remains TASK 10).
+  3. Corporate cases (`company_kyb`, `ceo_kyc`, `authority`) are queued and reviewable. Main submits company verification with provider-backed KYB checks (D-140 amendment). Each case is decided on its own. Approving `authority` records `signing_authority_status = established` only; it does not activate a representative (`is_active_v1` stays false; §3.2.6 remains TASK 10). *(The sentence on activation is superseded by D-290.)*
   4. Item 4 is amended for evidence storage. Visual KYC scores are stored in typed table `visual_kyc_result`, and KYB facts in `kyb_check_result`, through forward-only migration `V9__kyc_kyb_provider_evidence.sql` (`data-models.md` §2.5B, §2.5C). `provider_payload_ref` stays a reference. No score threshold applies (D-119).
   5. Items 6 and 7 stand: non-Iranian review stays Proposed, and D-138 stays inactive.
 - **Affected documents:** `admin-menu.md` §3.2.2 and §3.2.3; `rbac.md` §10.3 and §15; `admin-kyc-permission-matrix.md`; `data-models.md` §2.5A–§2.5C; `admin/review/admin-menu-inventory.md`; this Decision Log.
@@ -4587,3 +4587,19 @@ This section records explicit product-owner decisions that amend documentation a
 - **Supersedes:** the immediate bar of D-017 and of D-282 item 6; the restriction sentence of D-283.
 - **Affected documents:** `fees-invoices-payment.md`; `kyc-eligibility.md`; `state-machines.md`; `commitment-contract-tracking.md`; `prd-mvp.md`; `glossary.md`; `rbac.md`; `architecture.md`; `notifications.md`; `admin-panel.md`; `admin-menu.md`; `access-policy-management.md`; this Decision Log.
 - **Effect:** Gives every debt a grace period before it restricts. Activates nothing.
+
+### D-290 — The last approval activates the company's representative
+
+- **Date:** 2026-12-29
+- **Status:** Confirmed
+- **Approver:** Product owner (OD-092)
+- **Decision:**
+  1. The representative first proves their own identity on their own account: a mobile matched to the same national code, a code confirmed on that mobile, and the live video (D-282).
+  2. The last of the company, CEO and signing-authority approvals by a `kyc:decide` holder activates that representative in the same transaction, only if all three are approved and the proof exists.
+  3. Activation makes the membership and the authority active. A company has one active representative; a replacement supersedes the previous one in the same step (TD-012).
+  4. No new permission is created. Marketplace participation stays closed (D-138).
+- **Implementation:** the activation, and the end of an earlier representative, are entries of the authority case in `verification_decision_audit`.
+- **Supersedes:** item 3 of the TASK 09 amendment of 2026-12-21 (D-144), only where it leaves activation to a separate procedure.
+- **Not decided here:** a signatory other than the CEO as representative.
+- **Affected documents:** `kyc-eligibility.md`; `data-models.md`; this Decision Log.
+- **Effect:** A verified company can act through its verified representative as soon as participation is opened by its own decision.
