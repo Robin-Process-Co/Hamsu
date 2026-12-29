@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "crypto";
+import { attachmentType, type AttachmentType } from "@hamsu/shared";
 import type { PoolClient } from "pg";
 import { checkValues, type AttributeDefinition, type Problem } from "../catalog/attributes";
 import { readConfig, CONFIG_KEYS, requireNumber } from "../infra/config";
@@ -27,25 +28,20 @@ import { documentSecret, documentStorage } from "./storage";
 export const SCAN_JOB = "document_scan";
 export type DocumentKind = "opportunity" | "offer";
 
-const TYPES: Array<{ contentType: string; extensions: string[]; matches: (b: Buffer) => boolean }> = [
-  { contentType: "application/pdf", extensions: ["pdf"], matches: (b) => b.subarray(0, 5).toString("latin1") === "%PDF-" },
-  { contentType: "image/jpeg", extensions: ["jpg", "jpeg"], matches: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
-  {
-    contentType: "image/png", extensions: ["png"],
-    matches: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
-  },
-];
+const EXTENSIONS: Record<AttachmentType, string[]> = {
+  "application/pdf": ["pdf"], "image/jpeg": ["jpg", "jpeg"], "image/png": ["png"],
+};
 
 /**
  * The type a file really is, decided from its signature. The declared content type and the
  * extension must both agree with it; a mismatch is refused, never corrected.
  */
 export function verifiedContentType(bytes: Buffer, declaredType: string, filename: string): string | null {
-  const found = TYPES.find((t) => t.matches(bytes));
+  const found = attachmentType(bytes);
   if (!found) return null;
   const extension = filename.includes(".") ? filename.slice(filename.lastIndexOf(".") + 1).toLowerCase() : "";
   const declared = declaredType.split(";")[0].trim().toLowerCase();
-  return declared === found.contentType && found.extensions.includes(extension) ? found.contentType : null;
+  return declared === found && EXTENSIONS[found].includes(extension) ? found : null;
 }
 
 /** A display name with no path, control or bidi-override characters. */

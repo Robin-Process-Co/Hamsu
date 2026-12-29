@@ -343,6 +343,12 @@ services:
       # TD-034: who is told what concerns a party. Same realm, own audience, this one client only.
       PARTY_RECIPIENTS_AUDIENCE: hamsu-party-recipients-read
       PARTY_RECIPIENTS_CLIENTS: svc-notification-service
+      # Private file store (D-086, D-209). The secret comes from Vault as a file. No CLAMAV_HOST: without a
+      # virus scanner no file is accepted.
+      DOCUMENT_S3_ENDPOINT: http://files:9000
+      DOCUMENT_S3_BUCKET: identity-evidence
+      DOCUMENT_S3_ACCESS_KEY: identity-evidence
+      DOCUMENT_S3_SECRET_KEY_FILE: /run/document-files/secret_key
       # D-291: who may ask for that code and have it checked. Own audience, this one client only.
       RESULT_CONFIRMATION_AUDIENCE: hamsu-result-confirmation
       RESULT_CONFIRMATION_CLIENTS: svc-competition-service

@@ -21,6 +21,7 @@ import { SupportService } from "../support.service";
 import { VerificationStatusService } from "../verification-status.service";
 import { setFinnotechKycFetch } from "./finnotech-kyc.client";
 import { KycService } from "./kyc.service";
+import { IDENTITY_DOCUMENT_LIMITS, scanNextDocument, setIdentityDocumentPipeline } from "./identity-documents";
 
 const SECRET = "synth-journey-secret-4410";
 const SMS_CLIENT_SECRET = "synth-journey-sms-client-5521";
@@ -419,6 +420,92 @@ async function run() {
     () => support.decideVerificationCase("op-decider", { verificationCaseId: niCase, outcome: "approved", reason: "x" }),
     "CASE_KIND_NOT_REVIEWABLE",
   );
+
+  // ---------- Passport image (D-209 item 3, D-086) ----------
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("synthetic")]);
+  const image = { bytes: png, declaredType: "image/png" };
+  const images = async (user: string) =>
+    (await query<{ object_key: string; scan_status: string; scan_attempts: number; is_current: boolean; document_code: string; size_bytes: string }>(
+      `SELECT d.object_key, d.scan_status, d.scan_attempts, d.document_code, d.size_bytes, p.is_current
+         FROM verification_document d JOIN passport_document p USING (passport_document_id)
+        WHERE p.user_account_id = $1 ORDER BY d.uploaded_at`, [user])).rows;
+  const makeDue = () => query(`UPDATE verification_document SET scan_after = NOW() - INTERVAL '1 second'`);
+  // Nothing is configured in this process, as on every host without a scanner.
+  await rejectsCode(() => kyc.submitPassportImage(ni, image), "DOCUMENT_STORAGE_UNAVAILABLE");
+  assert.equal(await scanNextDocument(), "none");
+  const files = new Map<string, Buffer>();
+  let storeDown = false;
+  let verdict: "clean" | "infected" | "throw" = "clean";
+  let scans = 0;
+  setIdentityDocumentPipeline({
+    storage: {
+      put: async (key, bytes) => { if (storeDown) throw new Error("down"); files.set(key, bytes); },
+      get: async (key) => { const found = files.get(key); if (!found) throw new Error("missing"); return found; },
+    },
+    scanner: { scan: async () => { scans += 1; if (verdict === "throw") throw new Error("down"); return { clean: verdict === "clean" } as { clean: true } | { clean: false }; } },
+  });
+  await rejectsCode(() => kyc.submitPassportImage(ir, image), "CATEGORY_MISMATCH");
+  await rejectsCode(() => kyc.submitPassportImage(ni2, image), "PASSPORT_REQUIRED");
+  for (const wrong of [
+    { bytes: Buffer.from("<svg/>"), declaredType: "image/png" },
+    { bytes: png, declaredType: "image/jpeg" },
+    { bytes: Buffer.from("GIF89a synthetic"), declaredType: "image/gif" },
+  ]) await rejectsCode(() => kyc.submitPassportImage(ni, wrong), "DOCUMENT_TYPE_NOT_ALLOWED");
+  const largest = Buffer.concat([png, Buffer.alloc(IDENTITY_DOCUMENT_LIMITS.maxBytes - png.length)]);
+  await rejectsCode(() => kyc.submitPassportImage(ni, { ...image, bytes: Buffer.concat([largest, Buffer.alloc(1)]) }), "DOCUMENT_TOO_LARGE");
+  storeDown = true;
+  await rejectsCode(() => kyc.submitPassportImage(ni, image), "DOCUMENT_STORAGE_UNAVAILABLE");
+  storeDown = false;
+  assert.deepEqual([await images(ni), files.size], [[], 0], "a refused file leaves nothing behind");
+
+  // Two requests at once: one file, in quarantine.
+  const both = await Promise.allSettled([kyc.submitPassportImage(ni, { ...image, bytes: largest }), kyc.submitPassportImage(ni, image)]);
+  assert.deepEqual(both.map((r) => (r.status === "fulfilled" ? r.value.scanStatus : code(r.reason))).sort(), ["CASE_UNDER_REVIEW", "pending"]);
+  const [kept] = await images(ni);
+  assert.deepEqual([(await images(ni)).length, files.size, kept.scan_status, kept.document_code], [1, 1, "pending", "passport_image"]);
+  assert.match(kept.object_key, /^identity\/[0-9a-f]{48}$/, "the key says nothing about the person or the file");
+  await assert.rejects(query(`UPDATE verification_document SET scan_status = 'clean'`), { constraint: "verification_document_scan_check" });
+
+  // Without a verdict the file stays in quarantine and is tried again later, not at once.
+  verdict = "throw";
+  assert.equal(await scanNextDocument(), "failed");
+  assert.equal(await scanNextDocument(), "none");
+  // Other bytes than the uploaded ones are never scanned as this file.
+  const original = files.get(kept.object_key)!;
+  files.set(kept.object_key, Buffer.from("exchanged"));
+  verdict = "clean";
+  await makeDue();
+  const before = scans;
+  assert.deepEqual([await scanNextDocument(), scans], ["failed", before]);
+  files.set(kept.object_key, original);
+  await makeDue();
+  // Two copies of the service: one scan.
+  assert.deepEqual((await Promise.all([scanNextDocument(), scanNextDocument()])).sort(), ["clean", "none"]);
+  assert.equal(scans, before + 1);
+  await makeDue();
+  assert.equal(await scanNextDocument(), "none", "a clean file is final");
+  assert.deepEqual((await images(ni)).map((d) => [d.scan_status, d.scan_attempts]), [["clean", 3]]);
+  await rejectsCode(() => kyc.submitPassportImage(ni, image), "CASE_UNDER_REVIEW");
+
+  // An infected file is final and stays on record; the person may send another one.
+  verdict = "infected";
+  await kyc.submitPassportImage(lastDay, image);
+  assert.equal(await scanNextDocument(), "infected");
+  verdict = "clean";
+  await kyc.submitPassportImage(lastDay, image);
+  assert.equal(await scanNextDocument(), "clean");
+  assert.deepEqual((await images(lastDay)).map((d) => d.scan_status), ["infected", "clean"]);
+
+  // A corrected passport needs its own image; the file of the earlier one is kept (D-221 item 5).
+  await query(`UPDATE verification_case SET status = 'correction_required' WHERE user_account_id = $1 AND case_kind = 'non_iranian_identity'`, [lastDay]);
+  await rejectsCode(() => kyc.submitPassportImage(lastDay, image), "PASSPORT_REQUIRED");
+  await kyc.submitPassport(lastDay, { ...passport, passportNumber: "LASTDAY2" });
+  await kyc.submitPassportImage(lastDay, image);
+  assert.deepEqual((await images(lastDay)).map((d) => d.is_current), [false, false, true]);
+  assert.equal(files.size, 4, "no file is removed");
+  await query(`UPDATE verification_case SET status = 'approved' WHERE user_account_id = $1 AND case_kind = 'non_iranian_identity'`, [lastDay]);
+  await rejectsCode(() => kyc.submitPassportImage(lastDay, image), "CASE_APPROVED");
+  setIdentityDocumentPipeline(undefined);
 
   // ---------- Legal entity ----------
   const le = await seedUser("legal_entity_operator", "le1");

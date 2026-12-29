@@ -24,6 +24,7 @@ import {
 import { identityFinnotechServiceReady } from "../finnotech-runtime";
 import { COMPANY_CASE_REJECTED } from "../participation/representative-activation";
 import { accessCodeSmsReady, sendAccessCode } from "../sms/access-code-sms";
+import { acceptedFile, keepFile, type IdentityFile } from "./identity-documents";
 import { normalizeIranianMobile, toLatinDigits } from "../validation/iran";
 import { COUNTRY_CODES, isIsoDate, isPastIsoDate } from "../validation/legal-entity";
 
@@ -1023,5 +1024,36 @@ export class KycService {
       }
       throw err;
     }
+  }
+
+  /**
+   * The image of the current passport (D-209 item 3). It follows the passport data, whose case is then under
+   * review. One image per passport: a second one is taken only when the scan refused the first, so a reviewer
+   * decides on the file that was there. Files of earlier passports are kept (D-221 item 5).
+   */
+  async submitPassportImage(userAccountId: string, file: IdentityFile) {
+    await this.requireCategory(userAccountId, "non_iranian_individual");
+    const accepted = acceptedFile(file);
+    return withTransaction(async (client) => {
+      await this.lockApplicantCase(client, userAccountId, "non_iranian_identity");
+      const latest = await this.latestCase(client, userAccountId, "non_iranian_identity");
+      if (!latest || APPLICANT_ACTIONABLE.has(latest.status)) {
+        throw new ConflictException({ code: "PASSPORT_REQUIRED", message: "Submit the passport details first" });
+      }
+      if (latest.status !== "under_review") throw caseClosedError(latest.status);
+      const { rows } = await client.query<{ passport_document_id: string; imaged: boolean }>(
+        `SELECT passport_document_id, EXISTS (
+                  SELECT 1 FROM verification_document image
+                   WHERE image.passport_document_id = passport.passport_document_id AND image.scan_status <> 'infected') AS imaged
+           FROM passport_document passport WHERE user_account_id = $1 AND is_current`,
+        [userAccountId],
+      );
+      if (!rows[0]) throw new ConflictException({ code: "PASSPORT_REQUIRED", message: "Submit the passport details first" });
+      if (rows[0].imaged) throw caseClosedError(latest.status);
+      await keepFile(client, file, accepted, {
+        caseId: latest.verification_case_id, documentCode: "passport_image", passportId: rows[0].passport_document_id,
+      });
+      return { scanStatus: "pending" as const };
+    });
   }
 }
