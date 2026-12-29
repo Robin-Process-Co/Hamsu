@@ -48,7 +48,7 @@ test("event repeats without the marker: an activation, a cancellation and a sign
   const cancellation = event("opportunity.cancelled", cancelledOpportunity.opportunityId);
   // TD-036: a party whose offer is no longer effective is not a participant to tell.
   const left = actor();
-  assert.equal(((await submitOffer(left, offerBody(cancelledOpportunity.opportunityId, "1310", "20"), at(MID))).body as { status?: string }).status, "accepted");
+  assert.equal(((await submitOffer(left, offerBody(cancelledOpportunity.opportunityId, "1350", "20"), at(MID))).body as { status?: string }).status, "accepted");
   await withdrawOffer(left, cancelledOpportunity.opportunityId, at(MID + 1000));
   await onOpportunityCancelled(cancellation);
   const afterCancellation = await readModel(cancelledOpportunity.opportunityId);
@@ -69,7 +69,7 @@ test("event repeats without the marker: an activation, a cancellation and a sign
   // Pages: every holder once, in pages of the stated size; a competition without offers produces no event.
   const crowded = await publish();
   const holders: string[] = [];
-  for (const price of ["1300", "1310", "1320", "1330", "1340"]) {
+  for (const price of ["1300", "1350", "1400", "1450", "1500"]) {
     const holder = actor();
     holders.push(holder.partyId);
     assert.equal(((await submitOffer(holder, offerBody(crowded.opportunityId, price, "10"), at(MID))).body as { status?: string }).status, "accepted");
