@@ -1,10 +1,17 @@
 # Production: added after docker-compose.stage.yml, never without it (see there for the command).
-# Two copies of the main-plane services and of the gateway (architecture.md 11.4). The other targets of
+# Two copies of the main-plane services and of the gateway (architecture.md 11.4), except those below. The other targets of
 # 11.4 and 11.5 (standby databases, three brokers, internal TLS) are not built.
 
 x-two-copies: &two-copies
   deploy:
     replicas: 2
+
+# The marketplace services apply events in their order only while one instance reads the queue
+# (operations-runbooks.md 3.4), and the order decides what an offer finds. A second copy waits for a
+# consumer that keeps the order between instances.
+x-one-copy: &one-copy
+  deploy:
+    replicas: 1
 
 services:
   # The stage file switches real SMS sending on; here it is off again.
@@ -12,9 +19,9 @@ services:
     <<: *two-copies
     environment:
       ACCESS_CODE_SMS_ENABLED: "false"
-  opportunity-service: *two-copies
-  competition-service: *two-copies
-  contract-service: *two-copies
+  opportunity-service: *one-copy
+  competition-service: *one-copy
+  contract-service: *one-copy
   notification-service:
     <<: *two-copies
     environment:

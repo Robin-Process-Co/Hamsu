@@ -13,6 +13,8 @@ import sys
 
 APPLICATION = ("identity-service", "opportunity-service", "competition-service", "contract-service",
                "notification-service", "audit-service", "config-service")
+# Alone on their queues, or events are applied out of order (operations-runbooks.md 3.4).
+ONE_COPY = ("opportunity-service", "competition-service", "contract-service")
 # Placeholders that this repository publishes.
 PLACEHOLDER = re.compile(r"change[-_]?me|(?:^|[:=/@ ])(?:dev|test|local)[-_][a-z]", re.IGNORECASE)
 PUBLIC = {"identity-service": ("PUBLIC_APP_URL", "KEYCLOAK_PUBLIC_BASE_URL", "KEYCLOAK_ISSUER", "OIDC_REDIRECT_URI",
@@ -48,8 +50,8 @@ def problems(services: dict, target: str) -> list[str]:
             found.append(f"{name}: HAMSU_APP_ENV is not {expected}")
         if environment(name).get("ADMIN_BOOTSTRAP_DEV_CREDENTIALS") != "false":
             found.append(f"{name}: development sign-in is not switched off")
-    copies = 2 if target == "prod" else 1
     for name in (*APPLICATION, "kong"):
+        copies = 2 if target == "prod" and name not in ONE_COPY else 1
         if ((services.get(name, {}).get("deploy") or {}).get("replicas") or 1) != copies:
             found.append(f"{name}: does not run {copies} time(s)")
     for name, keys in PUBLIC.items():

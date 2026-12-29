@@ -685,7 +685,7 @@ Volume names do not establish backup completeness or recovery behavior.
 
 The baseline specifies:
 
-- Two replicas per NestJS service using `deploy.replicas: 2`.
+- Two replicas per NestJS service using `deploy.replicas: 2`. For now `opportunity-service`, `competition-service` and `contract-service` run as one instance in `docker-compose.prod.yml`: their events keep their order only with one reader per queue (`operations-runbooks.md` §3.4). The target stays, and needs a consumer that keeps the order between instances.
 - Two Kong replicas behind nginx or HAProxy.
 - A PostgreSQL primary and one streaming standby.
 - Manual PostgreSQL failover in MVP; Patroni-based automatic failover after MVP.
