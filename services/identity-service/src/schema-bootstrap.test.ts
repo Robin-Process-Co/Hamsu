@@ -27,11 +27,11 @@ async function run() {
   assert.ok(files.includes("V8__verification_decision_audit.sql"));
   assert.equal(files.includes("V8__verification_check.sql"), false);
   assert.deepEqual(files, [...files].sort(compareFlywaySqlFiles));
-  assert.deepEqual(files.slice(-11), [
+  assert.deepEqual(files.slice(-12), [
     "V9__kyc_kyb_provider_evidence.sql", "V10__structured_legal_entity_registration.sql", "V11__operator_token_use.sql",
     "V12__trading_party.sql", "V13__identity_resolution.sql", "V14__undertaking.sql",
     "V15__representative_identity.sql", "V16__fee_debt.sql", "V17__passport_details.sql",
-    "V18__result_confirmation.sql", "V19__identity_documents.sql",
+    "V18__result_confirmation.sql", "V19__identity_documents.sql", "V20__identity_document_receiving.sql",
   ]);
   // Ordering beyond V9: numeric, not lexical; same-version files keep name order.
   assert.deepEqual(
@@ -219,6 +219,13 @@ async function run() {
   assert.equal(probe[0].exists, false, "a failed migration file leaves no partial change");
   const { rows: notRecorded } = await query(`SELECT 1 FROM schema_bootstrap WHERE filename = 'V99__synthetic_later.sql'`);
   assert.equal(notRecorded.length, 0);
+  // The file itself is right, and its record cannot be written: as if the service had stopped in between.
+  writeFileSync(join(dir, "V99__synthetic_later.sql"), "ALTER TABLE organization ADD COLUMN synthetic_probe TEXT;\n");
+  await query(`ALTER TABLE schema_bootstrap ADD CONSTRAINT no_record CHECK (filename <> 'V99__synthetic_later.sql')`);
+  await assert.rejects(applyIdentitySchemaBootstrap(dir), /no_record/);
+  await query(`ALTER TABLE schema_bootstrap DROP CONSTRAINT no_record`);
+  assert.deepEqual((await applyIdentitySchemaBootstrap(dir)).applied, ["V99__synthetic_later.sql"], "it can be repeated");
+  await query(`DELETE FROM schema_bootstrap WHERE filename = 'V99__synthetic_later.sql'`);
   writeFileSync(
     join(dir, "V99__synthetic_later.sql"),
     "ALTER TABLE organization ADD COLUMN IF NOT EXISTS synthetic_probe TEXT;\n",

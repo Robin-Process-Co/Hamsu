@@ -3,11 +3,11 @@ import { readFileSync } from "fs";
 import { ServiceUnavailableException, UnprocessableEntityException } from "@nestjs/common";
 import { attachmentType, clamdScanner, s3Storage, type AntivirusScanner, type AttachmentType, type ObjectStorage } from "@hamsu/shared";
 import type { PoolClient } from "pg";
-import { withTransaction } from "../db";
+import { query, withTransaction } from "../db";
 
 /**
- * Private files of a verification case (D-086, D-209 item 3). A file goes to the private store under a random
- * key and stays in quarantine until a scan finds it clean. Nothing here gives a file out: no route reads one.
+ * Private files of a verification case (D-086, D-209 item 3). A file is put on record, goes to the private store
+ * under a random key and stays in quarantine until a scan finds it clean. Nothing here gives a file out: no route reads one.
  * File names are not kept, and neither a key nor a content reaches a log.
  */
 
@@ -58,10 +58,16 @@ const unavailable = () =>
   new ServiceUnavailableException({ code: "DOCUMENT_STORAGE_UNAVAILABLE", message: "Files are not accepted at the moment. Nothing was changed." });
 const refused = (code: string, message: string) => new UnprocessableEntityException({ code, message, field: "image" });
 
-/** Refuses a file that could never leave quarantine, and one whose content is not what its sender says. */
-export function acceptedFile(file: IdentityFile): { pipeline: Pipeline; contentType: AttachmentType } {
+/** Refuses while files are not accepted. */
+export function requireIdentityDocumentPipeline(): Pipeline {
   const pipeline = identityDocumentPipeline();
   if (!pipeline) throw unavailable();
+  return pipeline;
+}
+
+/** Refuses a file that could never leave quarantine, and one whose content is not what its sender says. */
+export function acceptedFile(file: IdentityFile): { pipeline: Pipeline; contentType: AttachmentType } {
+  const pipeline = requireIdentityDocumentPipeline();
   if (file.bytes.length > IDENTITY_DOCUMENT_LIMITS.maxBytes) throw refused("DOCUMENT_TOO_LARGE", "The file is larger than the permitted size");
   const contentType = attachmentType(file.bytes);
   if (!contentType || !IDENTITY_DOCUMENT_LIMITS.types.includes(contentType) || contentType !== file.declaredType.split(";")[0].trim().toLowerCase()) {
@@ -70,22 +76,55 @@ export function acceptedFile(file: IdentityFile): { pipeline: Pipeline; contentT
   return { pipeline, contentType };
 }
 
-/** Stores one accepted file and its record, in quarantine. */
-export async function keepFile(
+export type ReceivingFile = { documentId: string; key: string };
+
+/** The record of a file that is about to go to the store, so that the store never holds one nobody knows of. */
+export async function beginFile(
   client: PoolClient,
   file: IdentityFile,
-  { pipeline, contentType }: ReturnType<typeof acceptedFile>,
+  contentType: AttachmentType,
   target: { caseId: string; documentCode: string; passportId: string | null },
-): Promise<void> {
-  const key = `identity/${randomBytes(24).toString("hex")}`;
+): Promise<ReceivingFile> {
+  const receiving = { documentId: randomUUID(), key: `identity/${randomBytes(24).toString("hex")}` };
+  await client.query(
+    `INSERT INTO verification_document (
+       verification_document_id, verification_case_id, passport_document_id, document_code, object_key, content_type, size_bytes, sha256, uploaded_at, scan_status
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW(),'receiving')`,
+    [receiving.documentId, target.caseId, target.passportId, target.documentCode, receiving.key, contentType, file.bytes.length, sha256(file.bytes)],
+  );
+  return receiving;
+}
+
+/** Outside every transaction: a store that hangs must hold neither a lock nor a connection of the database. */
+export async function storeFile(file: IdentityFile, { pipeline, contentType }: ReturnType<typeof acceptedFile>, { key }: ReceivingFile): Promise<void> {
   await pipeline.storage.put(key, file.bytes, contentType).catch(() => {
     throw unavailable();
   });
+}
+
+/** From now on the file is in quarantine and waits for its scan. False when it was given up meanwhile. */
+export async function fileStored(client: PoolClient, { documentId }: ReceivingFile): Promise<boolean> {
+  const { rowCount } = await client.query(
+    `UPDATE verification_document SET scan_status = 'pending', scan_after = NOW()
+      WHERE verification_document_id = $1 AND scan_status = 'receiving'`,
+    [documentId],
+  );
+  return rowCount === 1;
+}
+
+export async function fileLost({ documentId }: ReceivingFile): Promise<void> {
+  await query(`UPDATE verification_document SET scan_status = 'lost' WHERE verification_document_id = $1 AND scan_status = 'receiving'`, [documentId]);
+}
+
+/**
+ * Gives up files whose request ended without a word, for example because the service stopped. The store answers
+ * or is given up after 30 seconds, so after five minutes no request can still be waiting for it.
+ */
+export async function giveUpStaleFiles(client: PoolClient, passportId: string): Promise<void> {
   await client.query(
-    `INSERT INTO verification_document (
-       verification_document_id, verification_case_id, passport_document_id, document_code, object_key, content_type, size_bytes, sha256, uploaded_at
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())`,
-    [randomUUID(), target.caseId, target.passportId, target.documentCode, key, contentType, file.bytes.length, sha256(file.bytes)],
+    `UPDATE verification_document SET scan_status = 'lost'
+      WHERE passport_document_id = $1 AND scan_status = 'receiving' AND uploaded_at < NOW() - INTERVAL '5 minutes'`,
+    [passportId],
   );
 }
 

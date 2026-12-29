@@ -192,13 +192,14 @@ async function run() {
   const upgrade = await applyIdentitySchemaBootstrap(SQL_DIR);
   // Historical filenames are already recorded; only forward migrations newer than the shared
   // fixture apply (V9 typed provider evidence, D-144 amendment; V10 structured legal-entity
-  // registration, D-123 amendment; V11 single-use operator tokens, D-161; V12 trading party and V13 identity resolution, D-172; V14 undertaking and V15 representative identity, D-282; V16 fee debt, D-289; V17 passport details, D-209; V18 result confirmation, D-291; V19 identity documents, D-209), in numeric order.
+  // registration, D-123 amendment; V11 single-use operator tokens, D-161; V12 trading party and V13 identity resolution, D-172; V14 undertaking and V15 representative identity, D-282; V16 fee debt, D-289; V17 passport details, D-209; V18 result confirmation, D-291; V19 and V20 identity documents, D-209), in numeric order.
   assert.deepEqual(
     upgrade.applied,
     ["V9__kyc_kyb_provider_evidence.sql", "V10__structured_legal_entity_registration.sql",
       "V11__operator_token_use.sql", "V12__trading_party.sql", "V13__identity_resolution.sql", "V14__undertaking.sql",
       "V15__representative_identity.sql", "V16__fee_debt.sql", "V17__passport_details.sql",
-      "V18__result_confirmation.sql", "V19__identity_documents.sql"],
+      "V18__result_confirmation.sql", "V19__identity_documents.sql",
+      "V20__identity_document_receiving.sql"],
     "only newer forward migrations apply",
   );
   const after = await survivingCounts();
