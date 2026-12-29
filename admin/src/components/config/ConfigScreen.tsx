@@ -381,7 +381,8 @@ function SettingsTab(props: { ctx: Ctx; onEdit: (target: EditorTarget) => void; 
   );
 }
 
-function DraftsTab(props: { ctx: Ctx; onEdit: (target: EditorTarget) => void; onChanged: (message: string) => void; onError: (code: string | null) => void }) {
+/** `onReason` tells whether a reason for a rejection is typed and not sent. */
+function DraftsTab(props: { ctx: Ctx; onReason: (typed: boolean) => void; onEdit: (target: EditorTarget) => void; onChanged: (message: string) => void; onError: (code: string | null) => void }) {
   const { ctx } = props;
   const drafts = ctx.overview.drafts;
   const [busy, setBusy] = useState(false);
@@ -390,6 +391,12 @@ function DraftsTab(props: { ctx: Ctx; onEdit: (target: EditorTarget) => void; on
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const { onReason } = props;
+  const reasonTyped = reason.trim() !== "" && drafts.some((d) => d.draftId === rejecting);
+  useEffect(() => {
+    onReason(reasonTyped);
+    return () => onReason(false);
+  }, [reasonTyped, onReason]);
   const publishable = drafts.filter((d) => d.approvalValid);
   const chosen = publishable.filter((d) => selected.includes(d.draftId));
 
@@ -826,7 +833,8 @@ export function ConfigScreen(props: { lang: ConfigLang }) {
   // The editor belongs to the tab it was opened from, and stays there with its text while another tab is read.
   const [targetTab, setTargetTab] = useState<TabId>("settings");
   const [edited, setEdited] = useState(false);
-  useUnsavedChangesGuard(edited);
+  const [reasonTyped, setReasonTyped] = useState(false);
+  useUnsavedChangesGuard(edited || reasonTyped);
   const [notice, setNotice] = useState<{ tone: "success" | "error" | "warning"; text: string } | null>(null);
 
   const ctx = useMemo<Ctx | null>(() => {
@@ -889,7 +897,7 @@ export function ConfigScreen(props: { lang: ConfigLang }) {
       <Tabs
         items={[
           { id: "settings", label: t("tabSettings"), edited: mark("settings") },
-          { id: "drafts", label: t("tabDrafts"), count: data.drafts.length || null, edited: mark("drafts") },
+          { id: "drafts", label: t("tabDrafts"), count: data.drafts.length || null, edited: mark("drafts") || reasonTyped },
           { id: "versions", label: t("tabVersions"), edited: mark("versions") },
           { id: "audit", label: t("tabAudit") },
           { id: "sync", label: t("tabSync") },
@@ -927,7 +935,7 @@ export function ConfigScreen(props: { lang: ConfigLang }) {
           {/* Hidden, not removed: what is ticked or typed among the drafts comes back with the tab. */}
           {id === "drafts" ? (
             <div hidden={editing(id)}>
-              <DraftsTab ctx={ctx} onEdit={edit} onChanged={changed} onError={failed} />
+              <DraftsTab ctx={ctx} onReason={setReasonTyped} onEdit={edit} onChanged={changed} onError={failed} />
             </div>
           ) : null}
           {id === tab && !editing(id) ? (

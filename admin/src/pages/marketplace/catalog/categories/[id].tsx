@@ -67,6 +67,7 @@ function CategoryForm(props: { category: CatalogCategory; catalog: Catalog; onEd
         active: form.active,
       },
     });
+    if (result.ok) start.current = form; // saved: no longer an edit, also before the page is read again
     setBusy(false);
     if (!result.ok) {
       setError(result.message);
@@ -130,6 +131,7 @@ function ProductEditor(props: { categoryId: string; product: CatalogProduct | nu
     const result = product
       ? await marketFetch(`/catalog/products/${product.productId}`, { method: "POST", body: { rowVersion: product.rowVersion, ...fields, ...extra } })
       : await marketFetch("/catalog/products", { method: "POST", body: { categoryId: props.categoryId, ...fields } });
+    if (result.ok) start.current = form;
     setBusy(false);
     if (!result.ok) {
       setError(result.message);

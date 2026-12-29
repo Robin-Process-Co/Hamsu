@@ -87,6 +87,18 @@ for (const [file, labels] of [
 }
 // Leaving any page with typed text warns first; a settings value that is being edited does too.
 assert.ok(read("components/AdminShell.tsx").includes("useUnsavedChangesGuard(hasTypedText)"));
-assert.ok(read("components/config/ConfigScreen.tsx").includes("useUnsavedChangesGuard(edited)"));
+assert.ok(read("components/config/ConfigScreen.tsx").includes("useUnsavedChangesGuard(edited || reasonTyped)"));
+
+// Every page or screen with tabs keeps the open one in the address.
+for (const file of [...walk(path.join(__dirname, "../pages")), ...walk(path.join(__dirname, "../components"))]) {
+  if (/components[\\/](ui[\\/]Tabs|marketplace[\\/]MarketFilterTabs)\.tsx$/.test(file)) continue; // the component itself, and a filter whose page owns the address
+  const text = fs.readFileSync(file, "utf8");
+  if (/<Tabs[\s>]/.test(text)) assert.ok(/usePageTab(<[^(]+>)?\(/.test(text), `${file} uses usePageTab`);
+}
+// A full load that the end of a session forces is announced first, so that no page asks to stay.
+for (const file of ["lib/admin-command.ts", "lib/use-admin-access.ts", "pages/identity/kyc/queues.tsx"]) {
+  const parts = read(file).split(/window\.location\.(?:assign|replace)\(/);
+  for (const before of parts.slice(0, -1)) assert.match(before.slice(-160), /leaveForSession\(\)|clearAdminAccess\(\)/, file);
+}
 
 console.log("admin-tabs.test.cjs: ok");

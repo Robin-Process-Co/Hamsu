@@ -352,6 +352,58 @@ await scenario("configuration: a stale revision reads the draft again and cannot
     expect((await t.page.locator("[data-command-hold]").count()) === 0, "no hold");
   });
 
+// The end of the session closes a page with an unsaved value, and nothing may ask to stay on it (Decision D-181, item 6).
+{
+  const EDIT = `POST /api/config/drafts/${ID}/edit`;
+  const signedOut = [401, { code: "UNAUTHORIZED" }];
+  const typeValue = async ({ page }) => {
+    const dialogs = [];
+    page.on("dialog", (dialog) => { dialogs.push(dialog.type()); return dialog.dismiss(); }); // dismissing means staying
+    await page.getByRole("button", { name: "ویرایش" }).click();
+    await page.locator("main form").getByRole("textbox").first().fill("9");
+    return dialogs;
+  };
+  const focus = ({ page }) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  for (const [name, end] of [
+    ["a sign-out in another tab", (t) => t.page.evaluate(() => new BroadcastChannel("hamsu-admin-sign-out").postMessage("signed_out"))],
+    ["another operator", (t, answers) => { answers["GET /api/auth/me"] = [[200, { ...ME, username: "someone-else" }]]; return focus(t); }],
+    ["an expiry found by the session check", (t, answers) => { answers["GET /api/auth/me"] = [signedOut]; return focus(t); }],
+    ["an operator the identity provider refuses", (t, answers) => {
+      answers["GET /api/auth/me"] = [signedOut];
+      answers[EDIT] = [[401, { code: "OPERATOR_TOKEN_INVALID" }]];
+      return t.page.locator("main form button[type=submit]").click();
+    }],
+  ]) {
+    const answers = { [`GET ${CONFIG}`]: [configuration] };
+    await scenario(`leaving: ${name} closes the page without a question`, "/system/configuration?tab=drafts", answers, async (t) => {
+      const dialogs = await typeValue(t);
+      await end(t, answers);
+      await t.page.waitForURL((url) => url.pathname !== "/system/configuration");
+      expect(dialogs.length === 0, `no question, got ${dialogs}`);
+    });
+  }
+  await scenario("leaving: the operator's own way out still asks, and staying keeps the value", "/system/configuration?tab=drafts",
+    { [`GET ${CONFIG}`]: [configuration] }, async (t) => {
+      const dialogs = await typeValue(t);
+      await t.page.locator('nav a[href="/"]').first().click();
+      await t.page.waitForTimeout(300);
+      expect(dialogs.join() === "confirm" && new URL(t.page.url()).pathname === "/system/configuration", `one question, got ${dialogs}`);
+      expect((await t.page.locator("main form").getByRole("textbox").first().inputValue()) === "9", "the value is kept");
+    });
+  const waiting = structuredClone(configuration);
+  Object.assign(waiting[1].drafts[0], { status: "pending_approval", approvalValid: false, decision: null });
+  await scenario("leaving: a typed reason for a rejection asks as well", "/system/configuration?tab=drafts",
+    { [`GET ${CONFIG}`]: [waiting] }, async (t) => {
+      const dialogs = [];
+      t.page.on("dialog", (dialog) => { dialogs.push(dialog.type()); return dialog.dismiss(); });
+      await t.page.locator("main table").getByRole("button", { name: "رد", exact: false }).first().click();
+      await t.page.locator("main form textarea").fill("synthetic reason");
+      await t.page.locator('nav a[href="/"]').first().click();
+      await t.page.waitForTimeout(300);
+      expect(dialogs.join() === "confirm" && (await t.page.locator("main form textarea").inputValue()) === "synthetic reason", `one question, got ${dialogs}`);
+    });
+}
+
 await browser.close();
 session.close();
 console.log(failed ? `${failed} failed` : "admin-unknown-outcome.e2e.mjs: ok");

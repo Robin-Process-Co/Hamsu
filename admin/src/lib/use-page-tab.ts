@@ -1,5 +1,6 @@
 import { useRouter } from "next/router";
 import { useCallback, useEffect, useRef } from "react";
+import { isLeavingForSession, leaveForSession } from "./admin-command";
 import { parseTabParam } from "./admin-tabs";
 
 /**
@@ -27,8 +28,9 @@ const DISCARD_PROMPT = "تغییرات ذخیره‌نشده از بین می‌
 
 /**
  * Warns before leaving the page (reload, close or in-app navigation) while `dirty` is true.
- * Switching tabs on the same page is not leaving it, so it never prompts. Neither does the way to
- * sign-in: the session is over by then, and nobody may be kept on the page after signing out.
+ * Switching tabs on the same page is not leaving it, so it never prompts. Neither does any way out
+ * that the end of the session or another operator forces (`leaveForSession`): nobody may be kept on
+ * the page then. A page that opens sign-in by itself does so because its session is over.
  */
 export function useUnsavedChangesGuard(dirty: boolean | (() => boolean)): void {
   const router = useRouter();
@@ -36,17 +38,18 @@ export function useUnsavedChangesGuard(dirty: boolean | (() => boolean)): void {
   dirtyRef.current = dirty;
 
   useEffect(() => {
-    const isDirty = () => (typeof dirtyRef.current === "function" ? dirtyRef.current() : dirtyRef.current);
+    const isDirty = () => !isLeavingForSession() && (typeof dirtyRef.current === "function" ? dirtyRef.current() : dirtyRef.current);
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!isDirty()) return;
       event.preventDefault();
       event.returnValue = "";
     };
     const onRouteStart = (url: string) => {
-      if (!isDirty()) return;
       const nextPath = url.split("?")[0]?.split("#")[0];
+      if (nextPath === "/login") leaveForSession(); // the server may answer with a full load
+      if (!isDirty()) return;
       const here = router.asPath.split("?")[0]?.split("#")[0];
-      if (nextPath === here || nextPath === "/login") return;
+      if (nextPath === here) return;
       if (window.confirm(DISCARD_PROMPT)) return;
       router.events.emit("routeChangeError");
       // Next.js documents throwing here as the way to cancel a client-side navigation.

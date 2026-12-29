@@ -55,8 +55,23 @@ export function clearHold(): void {
 /** Counts readings of a held page. Only the latest one may end a hold, and none after the page was left. */
 let reading = 0;
 
+/** Set from the moment the session or its operator ended this page until the page is gone. */
+let sessionLeft = false;
+
+/**
+ * Call before every way out that the end of the session, or another operator, forces. Text that is
+ * still typed goes with the page (Decision D-181, item 6), so nothing may ask to stay on it.
+ */
+export function leaveForSession(): void {
+  sessionLeft = true;
+}
+
+/** True while the page is being left because its session or operator ended. */
+export const isLeavingForSession = (): boolean => sessionLeft;
+
 /** The page is left. Its hold ends with it, except that an unknown outcome stays unknown. */
 export function leaveHeldPage(): void {
+  sessionLeft = false;
   reading += 1;
   if (hold.unknownAt === null) clearHold();
   else setHold({ phase: "unknown", busy: false, failed: false });
@@ -139,8 +154,9 @@ export const keepsPage = (): boolean => hold.phase !== "none" || hasTypedText();
 
 /** A page read was answered with 401. A page that keeps text stays; any other page goes to sign-in. */
 export function readUnauthenticated(): void {
-  if (keepsPage()) holdSignedOut();
-  else window.location.assign("/login");
+  if (keepsPage()) return holdSignedOut();
+  leaveForSession();
+  window.location.assign("/login");
 }
 
 async function sessionState(): Promise<"active" | "ended" | "unavailable"> {
@@ -221,7 +237,8 @@ async function sendOnce(url: string, body: unknown): Promise<CommandReply> {
       // Not an ordinary expiry: the identity provider no longer accepts this operator. Kept text goes
       // with the authorization (Decision D-181, item 6); a full load drops the page's memory.
       clearHold();
-      typedForms.clear(); // this text goes with the session, so nothing asks to keep the page
+      typedForms.clear();
+      leaveForSession();
       window.location.replace("/login?session=refused");
       return { kind: "held", message: "", cause: "signed_out", code };
     }
