@@ -184,6 +184,14 @@ const answer = (status, body) => ({ ok: status < 400, status, json: async () => 
   location.pathname = "/x";
   command.clearHold();
 
+  // A page that the end of the session closes asks nothing on its way out, and the next page may ask again.
+  assert.equal(command.isLeavingForSession(), false);
+  command.readUnauthenticated();
+  assert.equal(location.assigned.at(-1), "/login");
+  assert.equal(command.isLeavingForSession(), true);
+  command.leaveHeldPage();
+  assert.equal(command.isLeavingForSession(), false);
+
   // Configuration uses the same path: one hold for the whole panel, with the texts of the page.
   const publish = () => configFetch("/publications", { body: { draftIds: ["d1"] } });
   let posted = 0;

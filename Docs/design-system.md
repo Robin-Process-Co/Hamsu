@@ -577,12 +577,16 @@ Distinguish upload receipt, processing, security checks where applicable, and fi
 
 Added 2026-12-21 (TASK 12B). The Main component is `frontend/src/components/ui/Tabs.tsx`; the Admin one is described in [admin-design-system.md](admin-design-system.md) §2.1. Both follow these rules.
 
+- A long page is divided (D-292): when related sections would stack beyond about two screens, they become tabs, with the key facts, the state and the main action above or beside them. One tab level only. A page that is short enough stays whole, and a sequence of steps, such as registration or identity verification, is a wizard and not tabs. Public marketing pages are not divided.
 - Use tabs only for peer views of one page or one collection. Commands are buttons, navigation is links, ordered steps use a step indicator, and narrowing a list is a filter.
 - Appearance: a baseline divider under the row and a primary-color underline on the selected tab. Each tab is at least 44px tall. The row scrolls horizontally when it overflows.
 - Keyboard: arrows follow the visual order in RTL and LTR, Home and End jump to the ends, and only the selected tab is in the Tab order. Tabs and panels reference each other with `aria-controls` and `aria-labelledby`.
-- URL state, when used, holds only a validated tab id. Never place form values, credentials or identifiers in the URL.
+- The selected tab is kept in the URL, so it can be linked to and stays after a refresh, navigation and a successful submission. It holds only a validated tab id. Never place form values, credentials or identifiers in the URL.
 - Keep hidden panels mounted so edits survive switching. Warn before discarding unsaved edits. Mark a tab that holds a failing field, open it on submit and focus the first failing field.
 - Labels come from the locale files in both languages.
+- In Main, `usePageTab` (`frontend/src/lib/ui/usePageTab.ts`) keeps the tab in `?tab=` and opens the tab of an in-page target, so a link such as `/market/{id}/compete#my-offer` still arrives. The shell asks before typed text is lost by leaving a page (`useLeaveGuard`); the way to sign-in never asks.
+- A tab that cannot be opened yet stays in the row and says why. A count that needs attention, unsent text and a failing field are marked by colour and in words. A row that continues beyond the screen fades at that edge.
+- The UX audit refuses a signed-in page longer than 2000px at 1440px. The steps of registration are exempt.
 
 ### 11.12 Page Composition
 

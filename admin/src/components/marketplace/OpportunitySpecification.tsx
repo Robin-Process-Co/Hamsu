@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "../ui/Button";
 import { TextArea } from "../ui/Field";
 import { StatusBanner } from "../ui/StatusBanner";
@@ -95,7 +95,7 @@ export function SpecificationReview(props: { specification: Specification | null
       )}
       {spec && spec.attributes.length > 0 ? (
         <>
-          <h3 className={styles.sectionTitle}>مشخصات فنی</h3>
+          <h2 className={styles.sectionTitle}>مشخصات فنی</h2>
           <Facts>
             {spec.attributes.map((a) => (
               <Fact key={a.key} label={a.visibility === "public" ? a.labelFa : `${a.labelFa} (محرمانه)`}>
@@ -107,7 +107,7 @@ export function SpecificationReview(props: { specification: Specification | null
       ) : null}
       {spec && spec.participantRequirements.length > 0 ? (
         <>
-          <h3 className={styles.sectionTitle}>الزامات شرکت‌کننده</h3>
+          <h2 className={styles.sectionTitle}>الزامات شرکت‌کننده</h2>
           <Facts>
             {spec.participantRequirements.map((q) => (
               <Fact key={q.key} label={q.labelFa}>{q.required ? "اجباری" : "اختیاری"}</Fact>
@@ -115,7 +115,7 @@ export function SpecificationReview(props: { specification: Specification | null
           </Facts>
         </>
       ) : null}
-      <h3 className={styles.sectionTitle}>شرایط تحویل و تجاری</h3>
+      <h2 className={styles.sectionTitle}>شرایط تحویل و تجاری</h2>
       <Facts>
         <Row label="نوع تحویل" value={terms.deliveryScope === "domestic" ? "داخلی" : terms.deliveryScope === "international" ? "بین‌المللی" : null} />
         <Row label="مبنای تحویل" value={spec?.deliveryBasis?.labelFa} />
@@ -226,9 +226,12 @@ function DocumentCard(props: { item: AdminDocument; pending: boolean; onChanged:
  * Document review for one opportunity. Organizer documents are approved or rejected one by
  * one before publication; participant evidence is listed for supervision only.
  */
-export function DocumentReview(props: { opportunityId: string; pending: boolean }) {
+export function DocumentReview(props: { opportunityId: string; pending: boolean; onOpenCount: (count: number) => void }) {
   const { data, loading, error, reload } = useMarketLoad<{ items: AdminDocument[] }>(`/documents?opportunityId=${props.opportunityId}`);
   const signedOut = useCommandHold().phase === "signed_out";
+  const { onOpenCount } = props;
+  const waiting = props.pending && data ? data.items.filter((d) => d.kind === "opportunity" && d.reviewStatus !== "approved").length : 0;
+  useEffect(() => onOpenCount(waiting), [onOpenCount, waiting]);
   if (error) return <StatusBanner tone="error">{error}</StatusBanner>;
   if (loading && !data) return <p className={styles.muted} role="status">در حال بارگذاری…</p>;
   if (!data) return null;
@@ -259,7 +262,7 @@ export function DocumentReview(props: { opportunityId: string; pending: boolean 
       )}
       {participant.length > 0 ? (
         <div>
-          <h3 className={styles.sectionTitle}>مدارک شرکت‌کنندگان ({marketNumber(participant.length)})</h3>
+          <h2 className={styles.sectionTitle}>مدارک شرکت‌کنندگان ({marketNumber(participant.length)})</h2>
           <p className={styles.muted}>این مدارک به برگزارکننده و سایر شرکت‌کنندگان نمایش داده نمی‌شود.</p>
           {participant.map((item) => (
             <DocumentCard key={item.documentId} item={item} pending={false} onChanged={reload} />

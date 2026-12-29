@@ -20,6 +20,8 @@ const SURFACE = process.env.SURFACE;
 const BASE = process.env.BASE_URL;
 const OUT = process.env.OUT_DIR || "ux-audit-evidence";
 const WIDTHS = [320, 390, 768, 1024, 1280, 1440, 1920];
+/** Longest page on a desktop, a little over two screens. A longer one is divided into tabs (design-system.md §11.11). Marketing pages and the steps of registration are not. */
+const LONGEST_PAGE = 2000;
 const DEEP_WIDTHS = new Set([390, 1440]); // axe and keyboard checks: one phone and one desktop width
 const WORKERS = 4;
 // ONLY=<page>,<page> REPEAT=<n> runs these scenarios n times per width, without the measurements, to show that it is repeatable.
@@ -54,6 +56,14 @@ const dashboard = (lang) => async (page) => {
   await review("", lang)(page);
   const badge = await page.locator('nav [class*="navBadge"]').first().textContent({ timeout: 5000 });
   check((lang === "fa" ? /^[۰-۹]+/ : /^[0-9]+/).test(badge.trim()), `a count in ${lang} digits, got ${badge}`);
+};
+
+/** One tab of the dashboard, with what is above it. */
+const dashboardTab = (id) => (lang) => async (page) => {
+  await review("", lang)(page);
+  await page.locator(`#dashboard-tab-${id}`).click();
+  await page.locator(`#dashboard-panel-${id}`).waitFor();
+  check((await page.locator('[role="tabpanel"]:visible').count()) === 1, "one panel shown");
 };
 
 /** Invoice numbers read left to right in both languages, also beyond six digits. */
@@ -318,13 +328,22 @@ const configurationVersion = async (page) => {
 /** One setting opened for a change: the editor takes the focus and shows both values. */
 const configurationEditor = async (page) => {
   await admin("/system/configuration")(page);
+  await page.getByLabel("گروه تنظیم‌ها").selectOption("competition");
+  await page.waitForURL(/group=competition/);
   await page.getByRole("button", { name: /^پیشنهاد/ }).first().click();
   await page.waitForFunction(() => document.activeElement?.matches("main form"));
+  // Reading another tab keeps what is typed here, and the tab says that it is not saved.
+  const note = page.locator("main form textarea");
+  await note.fill(TYPED);
+  await page.getByRole("tab", { name: "نسخه‌ها" }).click();
+  await note.waitFor({ state: "hidden" });
+  await page.getByRole("tab", { name: /^تنظیمات.*ذخیره‌نشده/ }).click();
+  check((await note.inputValue()) === TYPED, "the typed text to survive a switch of tabs");
 };
 /** The weekly operating hours (D-262): every day has to be decided, and what is sent is what was typed. Answers are SIMULATED. */
 const weeklyHours = (stop) => async (page) => {
   const sent = [];
-  await admin("/system/configuration")(page);
+  await admin("/system/configuration?group=competition")(page);
   await page.route("**/api/config/drafts", (r) => { if (r.request().method() !== "POST") return r.fallback(); sent.push(r.request().postDataJSON()); return r.fulfill({ status: 201, json: { draftId: "00000000-0000-4000-8000-000000000999", revision: 1, missingDependencies: [] } }); });
   await page.getByRole("row", { name: /ساعات کاری هفتگی رقابت/ }).getByRole("button", { name: "پیشنهاد مقدار" }).click();
   const day = (name) => page.getByRole("group", { name, exact: true });
@@ -374,7 +393,16 @@ const unknownElsewhere = async (page) => {
   const { server, send } = await commandForm(page, MARKET_FORM, (_s, _json, r) => r.abort());
   await send();
   await page.locator('[data-command-hold="review"]').waitFor();
-  await page.locator('main a[href="/marketplace/competitions"]').click();
+  // Leaving with typed text asks first (D-292): refused, the page and the text stay; accepted, it leaves.
+  const leave = page.locator('main a[href="/marketplace/competitions"]');
+  const asked = [];
+  page.once("dialog", (d) => { asked.push(d.message()); return d.dismiss(); });
+  await leave.click();
+  await page.waitForTimeout(300);
+  check(asked.length === 1 && asked[0].includes("ذخیره‌نشده") && new URL(page.url()).pathname === MARKET_FORM.route, "to be asked before typed text is lost");
+  check((await page.getByLabel(/^دلیل/).inputValue()) === TYPED, "the typed text to be kept after staying");
+  page.once("dialog", (d) => d.accept());
+  await leave.click();
   await page.waitForURL(/\/marketplace\/competitions$/);
   const box = page.locator('[data-command-hold="unknown"]');
   await box.getByText("تا وضعیت همان صفحه بررسی نشود، درخواست تازه‌ای ارسال نمی‌شود.").waitFor();
@@ -712,16 +740,36 @@ const releaseDisabled = async (page) => {
 };
 const openDocument = async (page) => {
   await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")(page);
-  await page.locator("main summary").first().click();
+  await page.getByRole("tab", { name: /^اسناد پیوست.*سند تأییدنشده/ }).click();
+  await page.waitForURL(/tab=documents/);
+  await page.getByRole("tabpanel").locator("summary").first().click();
   await page.getByRole("button", { name: "رد سند" }).waitFor();
+};
+/** The tab is in the address: it opens directly, survives a reload, and the keyboard moves between tabs. */
+const opportunityRecords = async (page) => {
+  await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=records")(page);
+  await page.reload({ waitUntil: "networkidle" });
+  await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
+  const selected = page.getByRole("tab", { selected: true });
+  check((await selected.innerText()).includes("سوابق و شناسه‌ها"), "the tab of the address after a reload");
+  await selected.focus();
+  await page.keyboard.press("Home");
+  await page.getByText("مرجع استاندارد").waitFor();
+  await page.keyboard.press("ArrowRight"); // right to left: the row wraps to its last tab
+  await page.getByRole("heading", { name: "تاریخچهٔ وضعیت" }).waitFor();
+  check(await selected.evaluate((el) => el === document.activeElement), "the focus on the selected tab");
 };
 /** A new attribute opens by itself and takes the typed name into its line. */
 const templateEditor = async (page) => {
-  await admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")(page);
+  await admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601?tab=draft")(page);
   await page.getByRole("button", { name: "افزودن ویژگی" }).click();
   const added = page.locator("details[open]").last();
   await added.getByLabel("نام فارسی").fill("ویژگی تازهٔ نمونه");
   check((await added.locator("summary").innerText()).includes("ویژگی تازهٔ نمونه"), "the line names the new attribute");
+  await page.getByRole("tab", { name: "قالب منتشرشده" }).click();
+  await added.waitFor({ state: "hidden" });
+  await page.getByRole("tab", { name: /^پیش‌نویس قالب.*ذخیره‌نشده/ }).click();
+  check((await added.getByLabel("نام فارسی").inputValue()) === "ویژگی تازهٔ نمونه", "the typed name to survive a switch of tabs");
   await added.scrollIntoViewIfNeeded();
 };
 const catalogTab = (name) => async (page) => {
@@ -1020,6 +1068,32 @@ const filledOffer = async (page, lang) => {
   await page.locator("#offer-quantity").fill("100");
   await page.locator("#offer-rules").check();
   return { ...f, price, send: page.getByRole("button", { name: words[lang].offer, exact: true }) };
+};
+/** The tabs of the workspace: a link opens the tab of its target, a typed offer outlives the way there, and leaving asks first. */
+const workspaceTabs = (lang) => async (page) => {
+  const f = await filledOffer(page, lang);
+  const tab = (id) => page.locator(`#competition-tab-${id}`);
+  await page.locator('form a[href="#conditions"]').click();
+  await page.locator("#conditions").waitFor();
+  await page.waitForURL(/\?tab=conditions$/);
+  check((await page.evaluate(() => document.activeElement?.id)) === "competition-tab-conditions", "the focus on the opened tab");
+  check((await tab("live").innerText()).includes(lang === "fa" ? "ارسال‌نشده" : "not sent"), "the tab with the typed offer to say so");
+  check((await tab("autobid").getAttribute("aria-disabled")) === "true", "no automatic bidding before an offer");
+  await tab("autobid").click({ force: true });
+  check((await tab("conditions").getAttribute("aria-selected")) === "true", "a closed tab not to open");
+  let asked = 0;
+  const stay = (dialog) => { asked += 1; return dialog.dismiss(); };
+  page.on("dialog", stay);
+  await page.locator(`main header a[href$="/market/${OPPORTUNITY}"]`).click();
+  await page.waitForTimeout(300);
+  check(asked === 1 && page.url().includes("/compete"), "the way out to ask first, and to stay when refused");
+  page.off("dialog", stay);
+  await tab("live").click();
+  check((await f.price.inputValue()) === "123" && (await page.locator("#offer-rules").isChecked()), "the typed offer kept");
+  await tab("conditions").click();
+  await page.reload();
+  await page.locator("#conditions").waitFor();
+  check((await tab("conditions").getAttribute("aria-selected")) === "true" && f.server.commands.length === 0, "the same tab after a refresh, and no command");
 };
 /** The right to see the competition was withdrawn meanwhile: the typed offer goes with it. */
 const offerRevoked = async (page) => {
@@ -1380,6 +1454,7 @@ const readOnlyMarket = (lang, route, empty = false, failed = "") => async (page)
   await page.getByText(lang === "fa" ? "بازار فعلاً فقط برای مشاهده است" : "The marketplace is view-only for now").waitFor();
   await page.waitForFunction(() => !document.querySelector('main [class*="skeleton"]'));
   check((await page.locator("main").first().innerText()).includes("Synthetic opportunity") !== empty, "the records, or an empty state");
+  if (failed) await page.locator("#opportunity-tab-documents").click();
   if (failed) await page.locator("#documents").getByRole("button", { name: lang === "fa" ? "تلاش دوباره" : "Try again" }).waitFor();
   const links = await page.locator("main a[href]").evaluateAll((all) => all.map((a) => a.getAttribute("href")));
   check(!links.some((href) => /compete|opportunities\/new|edit=/.test(href)), `no link to a closed page, got ${links}`);
@@ -1491,7 +1566,7 @@ const SURFACES = {
     ...["refused", "recorded", "suspended"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop))))
       .concat(both("confirm-participant-held", (lang) => confirmation(lang, "participant", "held")), both("confirm-organizer-held", (lang) => confirmation(lang, "organizer", "held")), both("confirm-participant-referred", (lang) => confirmation(lang, "participant", "referred")), both("confirm-participant-unsent", (lang) => confirmation(lang, "participant", "unsent")), both("confirm-participant-lost", (lang) => confirmation(lang, "participant", "lost")), both("confirm-organizer-changed", (lang) => confirmation(lang, "organizer", "changed")))
       .map(([name, go]) => [name, go, DEEP_WIDTHS]),
-    ...both("offer-held", (lang) => offerHeld(lang, false)),
+    ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs),
     ...[
       ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
       ["draft-signed-out", draftSignedOut], ["offer-revoked", offerRevoked], ["offer-rules-changed-fa", offerRulesChanged("fa")], ["offer-rules-changed-en", offerRulesChanged("en")], ["offer-lost", offerLost], ["offer-lost-recorded", offerLostRecorded],
@@ -1501,7 +1576,7 @@ const SURFACES = {
     ...both("draft-steps", draftSteps).map(([name, go]) => [name, go, new Set([390])]),
   ],
   "main-review": () => [
-    ...both("dashboard", dashboard),
+    ...both("dashboard", dashboard), ...both("dashboard-trade", dashboardTab("trade")), ...both("dashboard-account", dashboardTab("account")),
     ...["loading", "empty", "partial"].map((data) => [`dashboard-${data}-fa`, review("", "fa", data)]),
     ...[["market", "#M02"], ["my-opportunities", "#M03"], ["my-offers", "#M04"], ["verification", "/verification"]]
       .flatMap(([name, target]) => both(name, (lang) => review(target, lang))),
@@ -1532,9 +1607,11 @@ const SURFACES = {
     ["market-opportunities-filtered", filteredOpportunities], ["market-opportunities-past-end", pastEndOpportunities],
     ["competitions", admin("/marketplace/competitions")], ["competition", competition],
     ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
+    ["market-opportunity-terms", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=terms")], ["market-opportunity-records", opportunityRecords],
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
     ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")], ["catalog-duplicates", catalogDuplicates],
     ["catalog-category", admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")],
+    ...["template", "details"].map((tab) => [`catalog-category-${tab}`, admin(`/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601?tab=${tab}`)]),
     ["support-deactivate", admin("/support/deactivate-incomplete")],
     ["kyc-cancel-button", cancelButton],
     ["command-refused-market", refused(MARKET_FORM)], ["command-refused-kyc", refused(KYC_FORM)],
@@ -1775,7 +1852,10 @@ const HOME_FOCUS = { hero: 'section[aria-labelledby="home-hero-title"] a >> nth=
 const FOCUS_PICTURES = { "home-fa": HOME_FOCUS, "home-en": HOME_FOCUS, finnotech: { check: 'button:has-text("بررسی اتصال")' }, "offer-resumed-fa": { limit: "#autobid-limit" } };
 async function focusPictures(page, result, name, width) {
   for (const [part, selector] of Object.entries(FOCUS_PICTURES[name] ?? {})) {
-    await page.locator(selector).last().focus(); // the last input was the Tab key, so :focus-visible applies
+    const control = page.locator(selector).last();
+    const panel = await control.evaluate((el) => el.closest('[role="tabpanel"][hidden]')?.id ?? null);
+    if (panel) await page.locator(`[aria-controls="${panel}"]`).click();
+    await control.focus(); // the last input was the Tab key, so :focus-visible applies
     await painted(page);
     await picture(page, result, `${name}-${width}-focus-${part}.png`);
   }
@@ -1853,6 +1933,9 @@ async function capture({ name, go, width }) {
     if (DEEP_WIDTHS.has(width) && await page.evaluate(() => { const end = document.documentElement.scrollHeight - innerHeight; scrollTo(0, end / 2); return end > 200; })) {
       await picture(page, result, `${name}-${width}-scrolled.png`);
     }
+    step = "the page length";
+    result.height = await page.evaluate(() => document.documentElement.scrollHeight);
+    check(SURFACE === "main-public" || name.startsWith("register-") || width !== 1440 || result.height <= LONGEST_PAGE, `a page of at most ${LONGEST_PAGE}px, got ${result.height}px: divide it into tabs (D-292)`);
     step = "the measurements";
     await page.evaluate(() => scrollTo(0, 0));
     // Touch layouts are selected by `pointer: coarse`. The screenshot keeps the plain viewport.
@@ -1881,6 +1964,8 @@ async function capture({ name, go, width }) {
       step = "the focus pictures";
       await focusPictures(page, result, name, width);
     }
+    step = "the page width";
+    check(result.overflow === 0, `a page no wider than the screen, got ${result.overflow}px more`);
   };
   try {
     await within(STUCK_MS, run(), () => step);

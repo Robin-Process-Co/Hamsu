@@ -5,21 +5,29 @@
 
 /**
  * Index of the tab a key moves to, or null when the key is not a tab-navigation key.
- * Arrows follow the visual order: in RTL, ArrowLeft moves to the next tab. Both ends wrap.
+ * Arrows follow the visual order: in RTL, ArrowLeft moves to the next tab. Both ends wrap, and a
+ * disabled tab is passed over.
  */
-export function nextTabIndex(key: string, current: number, count: number, rtl: boolean): number | null {
-  if (count <= 0) return null;
-  const forward = (current + 1) % count;
-  const back = (current - 1 + count) % count;
+export function nextTabIndex(
+  key: string, current: number, count: number, rtl: boolean, enabled: (index: number) => boolean = () => true,
+): number | null {
+  /** The first enabled tab from `start` on, in steps of `step`, or null when no tab is enabled. */
+  const from = (start: number, step: 1 | -1): number | null => {
+    for (let i = 0; i < count; i += 1) {
+      const index = (start + i * step + count * 2) % count;
+      if (enabled(index)) return index;
+    }
+    return null;
+  };
   switch (key) {
     case "Home":
-      return 0;
+      return from(0, 1);
     case "End":
-      return count - 1;
+      return from(count - 1, -1);
     case "ArrowRight":
-      return rtl ? back : forward;
+      return rtl ? from(current - 1, -1) : from(current + 1, 1);
     case "ArrowLeft":
-      return rtl ? forward : back;
+      return rtl ? from(current + 1, 1) : from(current - 1, -1);
     default:
       return null;
   }

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "next-i18next/pages";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { TabPanel, Tabs, type TabItem } from "@/components/ui/Tabs";
 import { TextAreaField } from "@/components/ui/TextField";
 import { marketApi } from "@/lib/market/api";
 import { labelOf } from "@/lib/market/catalog";
@@ -11,6 +12,7 @@ import { formatInteger } from "@/lib/market/decimal";
 import { MARKET_COMMANDS_ENABLED } from "@/lib/market/flag";
 import type { DocumentLimits, MarketDocument, Opportunity } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
+import { usePageTab } from "@/lib/ui/usePageTab";
 import { ErrorBlock, ErrorText, FoldSection, Instant, LoadingBlock, ModeBadge, Panel, RejectionNotice, StateBadge, TimeLeft } from "./MarketParts";
 import { DocumentManager } from "./DocumentManager";
 import { OpportunityTerms } from "./OpportunityTerms";
@@ -21,6 +23,26 @@ import styles from "./market.module.css";
 
 const CANCELLABLE = new Set(["Draft", "Published", "Active"]);
 const COMPETITION_STATES = new Set(["Active", "Ended", "Allocating", "Closed, allocated", "Closed, no winner"]);
+
+const TAB_BASE = "opportunity";
+type DetailTab = "terms" | "product" | "documents" | "requirements" | "history";
+const ANCHORS: Readonly<Record<string, DetailTab>> = {
+  terms: "terms", delivery: "terms", product: "product", documents: "documents", requirements: "requirements", history: "history",
+};
+
+/** The sections of one opportunity. It is mounted with its data, so a link to a section finds it. */
+function DetailTabs({ sections }: { sections: Array<TabItem<DetailTab> & { content: ReactNode }> }) {
+  const { t } = useTranslation("market");
+  const [tab, setTab] = usePageTab<DetailTab>(sections.map((s) => s.id), "terms", TAB_BASE, ANCHORS);
+  return (
+    <div className={styles.stack}>
+      <Tabs items={sections} value={tab} onChange={setTab} label={t("market:detail.sections")} idBase={TAB_BASE} />
+      {sections.map((s) => (
+        <TabPanel key={s.id} idBase={TAB_BASE} id={s.id} active={tab === s.id}><div className={styles.stack}>{s.content}</div></TabPanel>
+      ))}
+    </div>
+  );
+}
 
 type Props = {
   opportunityId: string;
@@ -90,6 +112,109 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
     return t(`market:fields.${field}`, { defaultValue: field });
   };
 
+  const showDocuments = owner || Boolean(documentLoad.error) || documents.some((d) => d.kind === "opportunity");
+  const published = documents.filter((d) => d.kind === "opportunity").length;
+  // Prices, quantities and deadlines come first on every screen; the descriptive detail has its own tabs.
+  const sections: Array<TabItem<DetailTab> & { content: ReactNode }> = [{
+    id: "terms",
+    label: t("market:detail.tab.terms"),
+    content: (
+      <>
+        <Panel id="terms" title={t("market:detail.terms")}>
+          <OpportunityTerms item={item} />
+          {item.parametersLockedAt ? <p className={styles.note}>{t("market:detail.locked")}</p> : null}
+        </Panel>
+        {hasDeliveryTerms(item) ? (
+          <Panel id="delivery" title={t("market:delivery.title")}>
+            <DeliveryTerms item={item} />
+          </Panel>
+        ) : null}
+      </>
+    ),
+  }];
+  if (spec) {
+    sections.push({
+      id: "product",
+      label: t("market:detail.tab.product"),
+      content: (
+        <Panel id="product" title={t("market:detail.product")}>
+          <div className={styles.stack}>
+            <ProductTerms item={item} />
+            <FoldSection label={t("market:spec.title")} hint={t("market:spec.count", { n: formatInteger(spec.attributes.length, locale) })}>
+              <SpecificationTable attributes={spec.attributes} caption={t("market:spec.title")} />
+              <p className={styles.note}>{t("market:spec.locked")}</p>
+            </FoldSection>
+          </div>
+        </Panel>
+      ),
+    });
+  }
+  if (showDocuments) {
+    sections.push({
+      id: "documents",
+      label: t("market:detail.tab.documents"),
+      count: published > 0 ? formatInteger(published, locale) : null,
+      attention: documentLoad.error ? t("market:detail.tab.documentsUnread") : null,
+      content: (
+        <Panel id="documents" title={t("market:documents.title")}>
+          {documentLoad.error && !documentLoad.data ? (
+            <ErrorBlock error={documentLoad.error} onRetry={() => void documentLoad.reload()} />
+          ) : owner ? (
+            <DocumentManager limits={documentLoad.data?.limits}
+              opportunityId={item.opportunityId}
+              kind="opportunity"
+              requirements={organizerDocuments}
+              documents={documents}
+              editable={false}
+              onChanged={() => void documentLoad.reload()}
+            />
+          ) : (
+            <PublishedDocuments documents={documents} />
+          )}
+          {commands && item.state === "Draft" && !item.isRemainder ? <p className={styles.note}>{t("market:documents.editInDraft")}</p> : null}
+        </Panel>
+      ),
+    });
+  }
+  if (asksParticipants && spec) {
+    sections.push({
+      id: "requirements",
+      label: t("market:detail.tab.requirements"),
+      content: (
+        <Panel id="requirements" title={t("market:compliance.title")}>
+          {item.viewerIsOrganizer || !MARKET_COMMANDS_ENABLED ? (
+            <ul className={styles.problemList}>
+              {spec.participantRequirements.map((r) => <li key={r.key}>{labelOf(r, locale)} — {t(r.required ? "market:required" : "market:optional")}</li>)}
+              {spec.documentRequirements.filter((d) => d.party === "participant").map((d) => (
+                <li key={d.key}>{t("market:compliance.document")}: {labelOf(d, locale)} — {t(d.required ? "market:required" : "market:optional")}</li>
+              ))}
+            </ul>
+          ) : (
+            <ParticipantRequirements opportunityId={item.opportunityId} open={item.state === "Published" || item.state === "Active"} />
+          )}
+        </Panel>
+      ),
+    });
+  }
+  if (owner && item.history && item.history.length > 0) {
+    sections.push({
+      id: "history",
+      label: t("market:detail.tab.history"),
+      content: (
+        <Panel id="history" title={t("market:manage.history")}>
+          <ol className={styles.timeline}>
+            {item.history.map((h) => (
+              <li key={`${h.at}-${h.to}`}>
+                <StateBadge state={h.to as Opportunity["state"]} />
+                <Instant iso={h.at} />
+              </li>
+            ))}
+          </ol>
+        </Panel>
+      ),
+    });
+  }
+
   return (
     <div className={styles.stack}>
       <header className={styles.pageHeader}>
@@ -139,66 +264,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
       {owner ? <RejectionNotice item={item} /> : null}
       {owner && item.state === "Pending approval" ? <Alert tone="info">{t("market:manage.pending")}</Alert> : null}
 
-      {/* Prices, quantities and deadlines come before descriptive detail on every screen. */}
-      <Panel id="terms" title={t("market:detail.terms")}>
-        <OpportunityTerms item={item} />
-        {item.parametersLockedAt ? <p className={styles.note}>{t("market:detail.locked")}</p> : null}
-      </Panel>
-
-      {spec ? (
-        <Panel id="product" title={t("market:detail.product")}>
-          <div className={styles.stack}>
-            <ProductTerms item={item} />
-            <FoldSection label={t("market:spec.title")} hint={t("market:spec.count", { n: formatInteger(spec.attributes.length, locale) })}>
-              <SpecificationTable attributes={spec.attributes} caption={t("market:spec.title")} />
-              <p className={styles.note}>{t("market:spec.locked")}</p>
-            </FoldSection>
-          </div>
-        </Panel>
-      ) : commands && item.state === "Draft" ? (
-        <Alert tone="info">{t("market:detail.specificationOnSubmit")}</Alert>
-      ) : null}
-
-      {hasDeliveryTerms(item) ? (
-        <Panel id="delivery" title={t("market:delivery.title")}>
-          <DeliveryTerms item={item} />
-        </Panel>
-      ) : null}
-
-      {owner || documentLoad.error || documents.some((d) => d.kind === "opportunity") ? (
-        <Panel id="documents" title={t("market:documents.title")}>
-          {documentLoad.error && !documentLoad.data ? (
-            <ErrorBlock error={documentLoad.error} onRetry={() => void documentLoad.reload()} />
-          ) : owner ? (
-            <DocumentManager limits={documentLoad.data?.limits}
-              opportunityId={item.opportunityId}
-              kind="opportunity"
-              requirements={organizerDocuments}
-              documents={documents}
-              editable={false}
-              onChanged={() => void documentLoad.reload()}
-            />
-          ) : (
-            <PublishedDocuments documents={documents} />
-          )}
-          {commands && item.state === "Draft" && !item.isRemainder ? <p className={styles.note}>{t("market:documents.editInDraft")}</p> : null}
-        </Panel>
-      ) : null}
-
-      {asksParticipants && spec ? (
-        <Panel id="requirements" title={t("market:compliance.title")}>
-          {item.viewerIsOrganizer || !MARKET_COMMANDS_ENABLED ? (
-            <ul className={styles.problemList}>
-              {spec.participantRequirements.map((r) => <li key={r.key}>{labelOf(r, locale)} — {t(r.required ? "market:required" : "market:optional")}</li>)}
-              {spec.documentRequirements.filter((d) => d.party === "participant").map((d) => (
-                <li key={d.key}>{t("market:compliance.document")}: {labelOf(d, locale)} — {t(d.required ? "market:required" : "market:optional")}</li>
-              ))}
-            </ul>
-          ) : (
-            <ParticipantRequirements opportunityId={item.opportunityId} open={item.state === "Published" || item.state === "Active"} />
-          )}
-        </Panel>
-      ) : null}
+      {commands && item.state === "Draft" && !spec ? <Alert tone="info">{t("market:detail.specificationOnSubmit")}</Alert> : null}
 
       {/* No empty panel: it appears only while an action, or the result of one, exists. */}
       {commands && ((item.state === "Draft" && !item.isRemainder) || CANCELLABLE.has(item.state) || actionError || problems.length > 0) ? (
@@ -257,18 +323,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
         </Panel>
       ) : null}
 
-      {owner && item.history && item.history.length > 0 ? (
-        <Panel id="history" title={t("market:manage.history")}>
-          <ol className={styles.timeline}>
-            {item.history.map((h) => (
-              <li key={`${h.at}-${h.to}`}>
-                <StateBadge state={h.to as Opportunity["state"]} />
-                <Instant iso={h.at} />
-              </li>
-            ))}
-          </ol>
-        </Panel>
-      ) : null}
+      <DetailTabs sections={sections} />
     </div>
   );
 }

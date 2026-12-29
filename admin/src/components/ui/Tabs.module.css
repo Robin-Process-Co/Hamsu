@@ -10,7 +10,21 @@
   border-block-end: var(--border-width) solid var(--border-subtle);
 }
 
+.list[data-more-left] {
+  mask-image: linear-gradient(to right, transparent, #000 3rem);
+}
+
+.list[data-more-right] {
+  mask-image: linear-gradient(to left, transparent, #000 3rem);
+}
+
+.list[data-more-left][data-more-right] {
+  mask-image: linear-gradient(to right, transparent, #000 3rem, #000 calc(100% - 3rem), transparent);
+}
+
+/* Positioned, so the row clips the words for screen readers of a tab out of sight; else they widen the page. */
 .tab {
+  position: relative;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -38,6 +52,12 @@
   font-weight: 600;
 }
 
+.tab[aria-disabled="true"] {
+  color: var(--text-secondary);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 /* Inset ring so the scroll container never clips it. */
 .tab:focus-visible {
   outline: var(--focus-outline-width) solid var(--focus-ring);
@@ -61,6 +81,15 @@
   color: var(--action-primary);
 }
 
+/* After the selected-tab rule: what needs attention keeps its colour on the open tab too. */
+.tab .count[data-tone="attention"],
+.tab[aria-selected="true"] .count[data-tone="attention"],
+.marker[data-tone="attention"] {
+  background: var(--status-warning-surface);
+  color: var(--status-warning-text);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
 .marker {
   display: inline-grid;
   place-items: center;
@@ -77,8 +106,11 @@
   color: var(--text-inverse);
 }
 
-.marker[data-tone="edited"] {
-  color: var(--status-warning-text);
+.dot {
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: var(--status-warning-text);
 }
 
 .panel:focus-visible {

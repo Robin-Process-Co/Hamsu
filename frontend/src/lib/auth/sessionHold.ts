@@ -16,7 +16,12 @@ export type HoldPhase = "none" | "ended" | "review";
 let phase: HoldPhase = "none";
 let goToSignIn: (() => void) | null = null;
 const listeners = new Set<() => void>();
-const typedForms = new Set<symbol>();
+/** Forms with typed text, and whether the form itself asks before the page is left. */
+const typedForms = new Map<symbol, boolean>();
+
+/** True while text would be lost without a question by leaving the page. */
+export const hasUnguardedText = (): boolean => [...typedForms.values()].includes(false);
+
 /** Re-reads one resource of the page. False when no authoritative answer was received. */
 type Refresher = () => Promise<boolean>;
 const refreshers = new Set<Refresher>();
@@ -73,15 +78,16 @@ export function useSignInRedirect(redirect: () => void): void {
 
 /**
  * Declares that this form holds typed text that may outlive the session. Forms opt in one by one: a
- * form with a password, code, identity data or a file must never call this.
+ * form with a password, code, identity data or a file must never call this. `asksItself` is for a form
+ * with its own question before leaving; for the others the shell asks (useLeaveGuard).
  */
-export function useKeepsTypedText(typed: boolean): void {
+export function useKeepsTypedText(typed: boolean, asksItself = false): void {
   useEffect(() => {
     if (!typed) return;
     const form = Symbol("typed form");
-    typedForms.add(form);
+    typedForms.set(form, asksItself);
     return () => void typedForms.delete(form);
-  }, [typed]);
+  }, [typed, asksItself]);
 }
 
 /** Registers how a component reads its data again before a held page may send commands. */
