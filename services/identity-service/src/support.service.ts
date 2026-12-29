@@ -8,6 +8,7 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "./db";
+import { activateRepresentative } from "./participation/representative-activation";
 import { establishTradingParty } from "./participation/trading-party";
 
 /** Granular check purpose recorded with a reviewer outcome (data-models.md §2.5A). */
@@ -171,8 +172,7 @@ export class SupportService {
       );
       if (input.outcome === "approved") await establishTradingParty(client, c);
       if (c.case_kind === "authority") {
-        // Records the reviewed signing-authority outcome only. Activation as
-        // representative (is_active_v1) is a separate TASK 10 procedure.
+        // The reviewed signing-authority outcome. Activation follows below, with the last approval.
         await client.query(
           `UPDATE representative_authority
            SET signing_authority_status = $2, decided_by_actor_id = $3, decided_at = NOW(), updated_at = NOW()
@@ -191,6 +191,16 @@ export class SupportService {
         previousStatus: c.status,
         newStatus: input.outcome,
       });
+      const activation = input.outcome === "approved" ? await activateRepresentative(client, c) : null;
+      if (activation) {
+        const record = (caseId: string, outcome: string, previousStatus: string, newStatus: string) =>
+          this.writeDecisionAudit(client, {
+            caseId, action: "status_change", outcome, reason, actorId: operatorId,
+            permissionKeyUsed: "kyc:decide", caseKind: "authority", previousStatus, newStatus,
+          });
+        for (const caseId of activation.supersededCaseIds) await record(caseId, "representative_superseded", "active", "superseded");
+        await record(activation.authorityCaseId, "representative_activated", "pending", "active");
+      }
       return { decided: true as const, outcome: input.outcome };
     });
   }
@@ -269,7 +279,7 @@ export class SupportService {
     client: PoolClient,
     a: {
       caseId: string;
-      action: "approve" | "reject" | "request_missing_info";
+      action: "approve" | "reject" | "request_missing_info" | "status_change";
       outcome: string | null;
       reason: string;
       actorId: string;

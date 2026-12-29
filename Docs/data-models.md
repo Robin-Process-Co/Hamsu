@@ -482,6 +482,7 @@ Indexes: `(user_account_id)`.
 - `updated_at` TIMESTAMPTZ NOT NULL
 
 Partial UNIQUE: at most one row with (`organization_id`) where `is_active_v1` = TRUE (v1 single active representative).
+The last approval sets `active` here and in `organization_membership`; a replaced representative becomes `superseded`, with an inactive membership (D-290).
 Board membership ≠ CEO ≠ signing authority.
 
 ### 2.5 `verification_case`

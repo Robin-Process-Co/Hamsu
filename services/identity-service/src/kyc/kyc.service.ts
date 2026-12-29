@@ -844,7 +844,7 @@ export class KycService {
     let partyId = organizationId;
     if (kind === "authority") {
       partyId = randomUUID();
-      // Pending authority evidence only: not active, not a representative change (TASK 10).
+      // Pending until the last of the three approvals activates it (D-290).
       await client.query(
         `INSERT INTO representative_authority (
            representative_authority_id, organization_id, user_account_id, status,

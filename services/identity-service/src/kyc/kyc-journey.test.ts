@@ -540,6 +540,7 @@ async function run() {
      WHERE c.verification_case_id = $1`,
     [authorityCase],
   );
+  // The CEO case was rejected, so an established signing authority alone activates nobody.
   assert.deepEqual(authorityRow.rows[0], { signing_authority_status: "established", is_active_v1: false, status: "pending" });
   await rejectsCode(() => kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE }), "CASE_UNDER_REVIEW");
 

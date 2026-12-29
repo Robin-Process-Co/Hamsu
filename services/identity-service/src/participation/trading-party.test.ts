@@ -74,7 +74,7 @@ const partyOf = async (org: string) =>
   (await query<{ p: string | null }>(`SELECT trading_party_id AS p FROM organization WHERE organization_id = $1`, [org])).rows[0].p;
 const parties = async () => Number((await query<{ n: string }>(`SELECT count(*) AS n FROM trading_party`)).rows[0].n);
 
-/** Stands in for the representative activation procedure, which is not approved or built. */
+/** Puts a representative in place directly, for the cases that are not about activation itself. */
 async function authorize(userId: string, org: string) {
   await query(
     `INSERT INTO organization_membership (membership_id, organization_id, user_account_id, status, created_at, updated_at)
@@ -363,10 +363,80 @@ async function run() {
   await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`, [rep]);
   await decide(rep, "ceo_kyc");
   await decide(rep, "authority");
+  // All three approvals, but no confirmed number of the person: nobody is activated (D-290).
   for (const u of [rep, other, probeTaken]) {
     const c = await contexts.forAccount(u);
     assert.deepEqual([c.partyId, c.organizationId, c.representative, c.verified], [null, null, { required: true, authorized: false }, false]);
     assertClosed(c, "REPRESENTATIVE_NOT_AUTHORIZED");
+  }
+
+  // ---------- The last approval activates the representative (D-290) ----------
+  const ORDERS = [["company_kyb", "ceo_kyc", "authority"], ["authority", "company_kyb", "ceo_kyc"], ["ceo_kyc", "authority", "company_kyb"]];
+  const active = async (id: string) => (await query<{ u: string; member: string }>(
+    `SELECT ra.user_account_id AS u, m.status AS member FROM representative_authority ra
+     LEFT JOIN organization_membership m USING (organization_id, user_account_id)
+     WHERE ra.organization_id = $1 AND ra.is_active_v1 AND ra.status = 'active'`, [id])).rows;
+  const activations = async (u: string) => (await query<{ outcome: string; permission: string; actor: string }>(
+    `SELECT a.outcome, a.permission_key_used AS permission, a.decided_by_actor_id AS actor
+     FROM verification_decision_audit a JOIN verification_case c USING (verification_case_id)
+     WHERE c.user_account_id = $1 AND a.action = 'status_change' ORDER BY a.decided_at`, [u])).rows;
+  /** The evidence that the personal steps leave (kyc-journey.test.ts covers the steps themselves). */
+  const prove = async (u: string) => {
+    await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`, [u]);
+    await query(
+      `INSERT INTO mobile_contact (mobile_contact_id, user_account_id, e164_number, country_code, recorded_at, ownership_match_status, access_verified_at)
+       VALUES ($1,$2,'09120000001','IR',NOW(),'matched',NOW())`, [uuidv4(), u]);
+    await query(`UPDATE verification_case SET status = 'under_review' WHERE user_account_id = $1 AND case_kind = 'ceo_kyc'`, [u]);
+  };
+  for (const [i, order] of ORDERS.entries()) {
+    const u = await user();
+    const id = await organization(u);
+    await submit(u, `3030303030${i}`);
+    await prove(u);
+    await decide(u, order[0]);
+    await decide(u, order[1]);
+    assert.deepEqual(await active(id), [], "two approvals are not enough");
+    await decide(u, order[2]);
+    assert.deepEqual(await active(id), [{ u, member: "active" }]);
+    assert.deepEqual(await activations(u), [{ outcome: "representative_activated", permission: "kyc:decide", actor: "op" }]);
+    const c = await contexts.forAccount(u);
+    assert.deepEqual([c.organizationId, c.representative.authorized, c.verified], [id, true, true]);
+    assertClosed(c);
+  }
+  // Two reviewers decide the last two cases at the same moment: exactly one activation.
+  const fast = await user();
+  const fastOrg = await organization(fast);
+  await submit(fast, "70707070707");
+  await prove(fast);
+  await decide(fast, "company_kyb");
+  await Promise.all([decide(fast, "ceo_kyc"), decide(fast, "authority")]);
+  assert.deepEqual(await active(fastOrg), [{ u: fast, member: "active" }]);
+  assert.equal((await activations(fast)).length, 1);
+  // A replacement: another account of the same company, with approvals and proof of its own.
+  const heir = await user();
+  await query(
+    `INSERT INTO organization_operator (user_account_id, organization_id, ceo_full_name, ceo_identity_info, created_at)
+     VALUES ($1,$2,'Synthetic CEO','synthetic',NOW())`, [heir, fastOrg]);
+  await submit(heir, "70707070707");
+  await prove(heir);
+  await decide(heir, "ceo_kyc");
+  await decide(heir, "authority");
+  assert.deepEqual(await active(fastOrg), [{ u: fast, member: "active" }], "the earlier one stays until the last approval");
+  await decide(heir, "company_kyb");
+  assert.deepEqual(await active(fastOrg), [{ u: heir, member: "active" }]);
+  assert.equal((await contexts.forAccount(fast)).partyId, null);
+  assert.deepEqual((await activations(fast)).map((r) => r.outcome), ["representative_activated", "representative_superseded"]);
+  // A rejection activates nobody, and a number that is no longer confirmed does not count.
+  for (const spoil of ["reject", "number"] as const) {
+    const u = await user();
+    const id = await organization(u);
+    await submit(u, spoil === "reject" ? "80808080808" : "90909090909");
+    await prove(u);
+    await decide(u, "company_kyb");
+    await decide(u, "ceo_kyc");
+    if (spoil === "number") await query(`UPDATE mobile_contact SET access_verified_at = NULL WHERE user_account_id = $1`, [u]);
+    await decide(u, "authority", spoil === "reject" ? "rejected" : "approved");
+    assert.deepEqual(await active(id), []);
   }
 
   // ---------- An authorized representative ----------
