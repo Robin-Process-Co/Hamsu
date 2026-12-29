@@ -315,7 +315,8 @@ Purpose-bound OTP/link challenges (registration email, sign-in, SMS access, reco
 - `challenge_id` UUID PK
 - `user_account_id` UUID NULL FK (null for pre-account registration request)
 - `registration_request_id` UUID NULL
-- `purpose` TEXT NOT NULL (e.g. `registration_email_otp` | `sign_in` | `sms_access` | `password_reset` | `method_reset_email_link` | `method_reset_sms` | `username_recovery_sms` | `replacement_email_verify` | `undertaking_acceptance`)
+- `purpose` TEXT NOT NULL (e.g. `registration_email_otp` | `sign_in` | `sms_access` | `password_reset` | `method_reset_email_link` | `method_reset_sms` | `username_recovery_sms` | `replacement_email_verify` | `undertaking_acceptance` | `result_confirmation`)
+- `subject_id` UUID NULL (identity migration V18): what the code belongs to when its limits count for that and not for the account; a new code then replaces the open one and keeps its wrong attempts
 - `destination_hint` TEXT NULL (masked; never store raw OTP)
 - `status` TEXT NOT NULL CHECK (`open` | `consumed` | `expired` | `closed_max_attempts` | `superseded`)
 - `attempt_count` INT NOT NULL DEFAULT 0
@@ -325,7 +326,7 @@ Purpose-bound OTP/link challenges (registration email, sign-in, SMS access, reco
 - `created_at` TIMESTAMPTZ NOT NULL
 - `consumed_at` TIMESTAMPTZ NULL
 
-Indexes: `(user_account_id, purpose, status)`; `(registration_request_id, purpose)`.
+Indexes: `(user_account_id, purpose, status)`; `(registration_request_id, purpose)`; `(subject_id, purpose)` where set.
 
 Code/link secrets stored hashed or in secure token store—not in audit. Numeric throttle parameters follow the specification (six-digit OTP rules, 15-minute links, etc.) as product requirements already stated in `user-registration-authentication.md` §5–7—not re-invented here.
 
@@ -439,6 +440,12 @@ Identity migration V14; append-only: no row is changed or removed. The migration
 - `undertaking_acceptance`: request PK and FK; version and party as in the request; `accepted_at`. UNIQUE (party, version). Written in the transaction that uses up the code.
 
 The evidence names the challenge and never repeats its code or the hash of it. `mobile_e164` is personal data and is shown in no public answer. Whether an acceptance of an earlier version still counts is open (OD-082); until it is decided only the version in force counts.
+
+**Confirmation of a competition result (D-291, identity migration V18).** Append-only. `competition-service` owns the window, the set and the result; contract: `proposals/trading-party-identity.md` §4.4.
+
+- `result_confirmation`: `confirmation_id` PK, given by `competition-service`; `role` (`organizer`, `winner`); `trading_party_id` FK; `created_at`. The first request fixes role and party.
+- `result_confirmation_request`: PK; confirmation FK; `user_account_id` FK; `representative_authority_id` FK, NULL for a person; `mobile_e164`; `challenge_id` UNIQUE FK → `auth_challenge`; `requested_at`.
+- `result_confirmation_evidence`: PK; confirmation UNIQUE; request UNIQUE, of the same confirmation; `verified_at`. Written in the transaction that uses up the code. It names no code.
 
 **Fee debts (D-289, identity migration V16).** A read model; `competition-service` owns the debts. Contract: `proposals/trading-party-identity.md` §4.3.
 

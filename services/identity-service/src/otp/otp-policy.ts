@@ -22,6 +22,13 @@ export const OTP_MAX_SENDS_PER_HOUR = 5;
 /** Max sends per 24 hours per account/registration request and purpose (§5.2). */
 export const OTP_MAX_SENDS_PER_DAY = 10;
 
+/**
+ * Codes of one purpose for one account, where the limits above count per subject and not per account
+ * (result confirmation, D-291). Technical values, not owner decisions.
+ */
+export const OTP_ACCOUNT_MAX_SENDS_PER_HOUR = 20;
+export const OTP_ACCOUNT_MAX_SENDS_PER_DAY = 50;
+
 export type ChallengeStatus =
   | "open"
   | "consumed"

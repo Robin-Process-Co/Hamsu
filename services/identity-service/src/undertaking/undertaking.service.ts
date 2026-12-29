@@ -1,11 +1,11 @@
 import {
-  BadRequestException, ConflictException, ForbiddenException, Injectable, ServiceUnavailableException,
+  BadRequestException, ConflictException, Injectable, ServiceUnavailableException,
 } from "@nestjs/common";
-import type { PoolClient } from "pg";
 import { logInfo } from "@hamsu/shared";
 import { query, queryOn } from "../db";
 import { OtpChallengeService, UNDERTAKING_PURPOSE, type OtpSendOutcome } from "../otp/otp-challenge.service";
 import { ParticipationContextService } from "../participation/participation-context.service";
+import { holdSigner, partySigner } from "../participation/party-signer";
 import { sendUndertakingCode, undertakingCodeSmsReady } from "../sms/access-code-sms";
 
 export type UndertakingLanguage = "fa" | "en";
@@ -30,8 +30,6 @@ type Version = {
   text_fa: string; text_en: string; text_fa_sha256: string; text_en_sha256: string;
 };
 type Acceptance = { undertaking_acceptance_request_id: string; accepted_at: Date };
-/** Who accepts, for whom, and with which number. */
-type Signer = { partyId: string; authorityId: string | null; mobileE164: string };
 
 const versionChanged = () => new ConflictException({
   code: "UNDERTAKING_VERSION_CHANGED", message: "This is not the undertaking in force. Read the current text first.",
@@ -71,7 +69,7 @@ export class UndertakingService {
   async start(userAccountId: string, input: { versionId: string; language: UndertakingLanguage }) {
     const version = await versionInForce(query);
     if (version?.undertaking_version_id !== input.versionId.toLowerCase()) throw versionChanged();
-    const signer = await this.signer(query, userAccountId);
+    const signer = await partySigner(this.contexts, query, userAccountId);
     const standing = await acceptanceOf(query, signer.partyId, version.undertaking_version_id);
     if (standing) return { alreadyAccepted: true as const, acceptedAt: standing.accepted_at.toISOString() };
 
@@ -134,7 +132,7 @@ export class UndertakingService {
       inSameTransaction: async (client) => {
         await holdSigner(client, userAccountId);
         const on = queryOn(client);
-        const signer = await this.signer(on, userAccountId);
+        const signer = await partySigner(this.contexts, on, userAccountId);
         if (signer.partyId !== request.trading_party_id || signer.authorityId !== request.representative_authority_id
           || signer.mobileE164 !== request.mobile_e164) throw signerChanged();
         if ((await versionInForce(on))?.undertaking_version_id !== request.undertaking_version_id) throw versionChanged();
@@ -153,35 +151,6 @@ export class UndertakingService {
       requestId: request.undertaking_acceptance_request_id, versionId: request.undertaking_version_id,
     });
     return { acceptedAt };
-  }
-
-  private async signer(on: typeof query, userAccountId: string): Promise<Signer> {
-    const context = await this.contexts.forAccount(userAccountId, on);
-    if (!context.verified || !context.partyId) {
-      // The first reason is the account's own; the ones that close participation for everyone follow it.
-      throw new ForbiddenException({ code: context.organizer.reasons[0], message: "Only a verified party can accept the undertaking" });
-    }
-    const mobile = await on<{ e164_number: string }>(
-      `SELECT e164_number FROM mobile_contact
-       WHERE user_account_id = $1 AND is_primary AND access_verified_at IS NOT NULL ORDER BY recorded_at DESC LIMIT 1`,
-      [userAccountId],
-    );
-    if (!mobile.rows[0]) {
-      throw new ForbiddenException({ code: "MOBILE_NOT_VERIFIED", message: "The mobile number of this account is not verified" });
-    }
-    const authority = context.organizationId === null ? null : await on<{ id: string }>(
-      `SELECT representative_authority_id AS id FROM representative_authority
-       WHERE organization_id = $1 AND user_account_id = $2 AND is_active_v1`,
-      [context.organizationId, userAccountId],
-    );
-    return { partyId: context.partyId, authorityId: authority?.rows[0]?.id ?? null, mobileE164: mobile.rows[0].e164_number };
-  }
-}
-
-/** Keeps the account, its authority, membership and number as they are until the evidence is written. */
-async function holdSigner(client: PoolClient, userAccountId: string): Promise<void> {
-  for (const table of ["user_account", "organization_membership", "representative_authority", "mobile_contact"]) {
-    await client.query(`SELECT 1 FROM ${table} WHERE user_account_id = $1 FOR SHARE`, [userAccountId]);
   }
 }
 

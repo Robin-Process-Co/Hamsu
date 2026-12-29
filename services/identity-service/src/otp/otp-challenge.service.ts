@@ -15,6 +15,8 @@ import {
   sanitizeSmtpFailure,
 } from "../registration-email-delivery";
 import {
+  OTP_ACCOUNT_MAX_SENDS_PER_DAY,
+  OTP_ACCOUNT_MAX_SENDS_PER_HOUR,
   OTP_MAX_FAILED_ATTEMPTS,
   OTP_RESEND_MIN_INTERVAL_MS,
   OTP_RESTRICTION_MS,
@@ -36,8 +38,11 @@ export type OtpSender = (code: string, challengeId: string) => Promise<OtpSendOu
 /** The code that confirms the platform-fee undertaking; it confirms nothing else (D-198). */
 export const UNDERTAKING_PURPOSE = "undertaking_acceptance";
 
+/** The code with which a party confirms a competition result (D-291); its limits count per confirmation. */
+export const RESULT_CONFIRMATION_PURPOSE = "result_confirmation";
+
 /** Purposes delivered only through an explicit sender; email resend is refused. */
-export const SENDER_ONLY_PURPOSES: ReadonlySet<string> = new Set(["sms_access", UNDERTAKING_PURPOSE]);
+export const SENDER_ONLY_PURPOSES: ReadonlySet<string> = new Set(["sms_access", UNDERTAKING_PURPOSE, RESULT_CONFIRMATION_PURPOSE]);
 
 export type IssuedOtp = {
   challengeId: string;
@@ -57,6 +62,7 @@ export type ChallengeRow = {
   purpose: string;
   user_account_id: string | null;
   registration_request_id: string | null;
+  subject_id: string | null;
   destination_hint: string | null;
   code_hash: string;
   expires_at: Date;
@@ -77,14 +83,19 @@ export type IssueScope = {
   purpose: string;
   userAccountId?: string | null;
   registrationRequestId?: string | null;
+  /**
+   * What the code belongs to, when the limits count for that and not for the account. A new code then
+   * replaces the open one and keeps its count of wrong attempts.
+   */
+  subjectId?: string | null;
   /** Delivery address for this send; not stored raw in destination_hint. */
   deliveryAddress: string;
 };
 
 /**
  * Purpose-bound OTP challenge lifecycle (§5.2 / data-models.md §2.1F).
- * Never logs OTP plaintext. Restriction and send limits key on account or
- * registration_request + purpose only (not destination_hint).
+ * Never logs OTP plaintext. Restriction and send limits key on purpose + subject, or without a subject on
+ * purpose + account or registration_request (not destination_hint).
  */
 @Injectable()
 export class OtpChallengeService {
@@ -112,12 +123,14 @@ export class OtpChallengeService {
   async issueThroughSender(
     scope: IssueScope,
     sender: OtpSender,
-  ): Promise<Omit<IssuedOtp, "delivered"> & { outcome: OtpSendOutcome }> {
+  ): Promise<Omit<IssuedOtp, "delivered"> & { outcome: OtpSendOutcome; failedAttempts: number }> {
     const now = new Date();
     const stored = await withTransaction(async (client) => {
       await this.lockIssueScope(client, scope);
       await this.assertMayIssue(client, scope);
-      return this.storeOpenChallenge(client, scope, now);
+      const failedAttempts = scope.subjectId ? await this.replaceOpenOfSubject(client, scope) : 0;
+      const challenge = await this.storeOpenChallenge(client, scope, now, { attemptCount: failedAttempts, restrictedUntil: null });
+      return { ...challenge, failedAttempts };
     });
     // A sender that fails without an outcome does not say that nothing was sent.
     const outcome = await sender(stored.code, stored.challengeId).catch((): OtpSendOutcome => "unknown");
@@ -127,9 +140,36 @@ export class OtpChallengeService {
     return {
       challengeId: stored.challengeId,
       outcome,
+      failedAttempts: stored.failedAttempts,
       expiresAt: stored.expires.toISOString(),
       resendAvailableAt: new Date(now.getTime() + OTP_RESEND_MIN_INTERVAL_MS).toISOString(),
     };
+  }
+
+  /**
+   * Voids the open code of a subject. A code that is being issued or checked at this moment is waited for,
+   * so afterwards none that was stored before can succeed. The transaction of the caller keeps it so
+   * until it ends.
+   */
+  async closeSubject(client: PoolClient, purpose: string, subjectId: string): Promise<void> {
+    await this.lockSubject(client, purpose, subjectId);
+    await client.query(
+      `UPDATE auth_challenge SET status = 'superseded' WHERE subject_id = $1 AND purpose = $2 AND status = 'open'`,
+      [subjectId, purpose],
+    );
+  }
+
+  /** Closes the open code of the subject. Returns the wrong attempts to carry on; a finished restriction starts anew. */
+  private async replaceOpenOfSubject(client: PoolClient, scope: IssueScope): Promise<number> {
+    await client.query(
+      `UPDATE auth_challenge SET status = 'superseded' WHERE subject_id = $1 AND purpose = $2 AND status = 'open'`,
+      [scope.subjectId, scope.purpose],
+    );
+    const { rows } = await client.query<{ status: string; attempt_count: number }>(
+      `SELECT status, attempt_count FROM auth_challenge WHERE subject_id = $1 AND purpose = $2 ORDER BY created_at DESC LIMIT 1`,
+      [scope.subjectId, scope.purpose],
+    );
+    return !rows[0] || rows[0].status === "closed_max_attempts" ? 0 : rows[0].attempt_count;
   }
 
   /**
@@ -377,8 +417,8 @@ export class OtpChallengeService {
     await client.query(
       `INSERT INTO auth_challenge (
         challenge_id, purpose, user_account_id, registration_request_id, destination_hint,
-        code_hash, expires_at, created_at, status, attempt_count, send_count, restricted_until
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'open',$9,1,$10)`,
+        code_hash, expires_at, created_at, status, attempt_count, send_count, restricted_until, subject_id
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'open',$9,1,$10,$11)`,
       [
         challengeId,
         scope.purpose,
@@ -392,6 +432,7 @@ export class OtpChallengeService {
         inherit?.restrictedUntil
           ? new Date(inherit.restrictedUntil).toISOString()
           : null,
+        scope.subjectId ?? null,
       ],
     );
 
@@ -559,10 +600,23 @@ export class OtpChallengeService {
         ...(cooldownEnds ? { resendAvailableAt: cooldownEnds } : {}),
       });
     }
+    if (scope.subjectId) await this.assertAccountMayIssue(client, scope);
+  }
+
+  /** Limits that count per subject would let an account with many subjects ask for any number of messages. */
+  private async assertAccountMayIssue(client: PoolClient, scope: IssueScope): Promise<void> {
+    const { rows } = await client.query<{ hour: string; day: string }>(
+      `SELECT COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '1 hour')::text AS hour, COUNT(*)::text AS day
+       FROM auth_challenge WHERE purpose = $1 AND user_account_id = $2 AND created_at > NOW() - INTERVAL '24 hours'`,
+      [scope.purpose, scope.userAccountId ?? null],
+    );
+    if (Number(rows[0].hour) >= OTP_ACCOUNT_MAX_SENDS_PER_HOUR || Number(rows[0].day) >= OTP_ACCOUNT_MAX_SENDS_PER_DAY) {
+      throw tooManyRequests({ code: "RATE_LIMITED", message: "Too many verification codes requested. Try again later." });
+    }
   }
 
   /**
-   * Serialize issuance for the same purpose + account/registration subject.
+   * Serialize issuance for the same purpose + account/registration, and then for the subject.
    */
   private async lockIssueScope(client: PoolClient, scope: IssueScope): Promise<void> {
     const subject =
@@ -571,16 +625,27 @@ export class OtpChallengeService {
       scope.purpose,
       subject,
     ]);
+    if (scope.subjectId) await this.lockSubject(client, scope.purpose, scope.subjectId);
+  }
+
+  /**
+   * One at a time per subject. A check that is running holds the row of the open code and is waited for,
+   * so that the limits are read after its result: a fifth wrong attempt must stop the next code.
+   */
+  private async lockSubject(client: PoolClient, purpose: string, subjectId: string): Promise<void> {
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [purpose, subjectId.toLowerCase()]);
+    await client.query(`SELECT 1 FROM auth_challenge WHERE subject_id = $1 AND purpose = $2 AND status = 'open' FOR UPDATE`, [subjectId, purpose]);
   }
 
   private subjectPredicate(
     userParam: string,
     regParam: string,
+    subjectParam: string,
   ): string {
-    return `(
+    return `CASE WHEN ${subjectParam}::uuid IS NOT NULL THEN subject_id = ${subjectParam} ELSE (
       (${userParam}::uuid IS NOT NULL AND user_account_id = ${userParam})
       OR (${regParam}::uuid IS NOT NULL AND registration_request_id = ${regParam})
-    )`;
+    ) END`;
   }
 
   private async findActiveRestriction(
@@ -592,10 +657,10 @@ export class OtpChallengeService {
        WHERE purpose = $1
          AND restricted_until IS NOT NULL
          AND restricted_until > NOW()
-         AND ${this.subjectPredicate("$2", "$3")}
+         AND ${this.subjectPredicate("$2", "$3", "$4")}
        ORDER BY restricted_until DESC
        LIMIT 1`,
-      [scope.purpose, scope.userAccountId ?? null, scope.registrationRequestId ?? null],
+      [scope.purpose, scope.userAccountId ?? null, scope.registrationRequestId ?? null, scope.subjectId ?? null],
     );
     return rows[0]?.restricted_until ?? null;
   }
@@ -619,8 +684,8 @@ export class OtpChallengeService {
          COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '24 hours')::text AS sends_day
        FROM auth_challenge
        WHERE purpose = $1
-         AND ${this.subjectPredicate("$2", "$3")}`,
-      [scope.purpose, scope.userAccountId ?? null, scope.registrationRequestId ?? null],
+         AND ${this.subjectPredicate("$2", "$3", "$4")}`,
+      [scope.purpose, scope.userAccountId ?? null, scope.registrationRequestId ?? null, scope.subjectId ?? null],
     );
     const row = rows[0];
     return {
@@ -639,16 +704,14 @@ export class OtpChallengeService {
       `UPDATE auth_challenge
        SET restricted_until = GREATEST(COALESCE(restricted_until, $1::timestamptz), $1::timestamptz)
        WHERE purpose = $2
-         AND (
-           ($3::uuid IS NOT NULL AND user_account_id = $3)
-           OR ($4::uuid IS NOT NULL AND registration_request_id = $4)
-         )
+         AND ${this.subjectPredicate("$3", "$4", "$5")}
          AND status IN ('open', 'closed_max_attempts', 'expired', 'superseded')`,
       [
         restrictedUntil.toISOString(),
         challenge.purpose,
         challenge.user_account_id,
         challenge.registration_request_id,
+        challenge.subject_id,
       ],
     );
   }
