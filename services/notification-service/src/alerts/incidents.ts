@@ -40,7 +40,7 @@ const SERVICE_NAMES: Record<string, string> = {
 };
 
 /** Persian calendar, Asia/Tehran. Stored instants stay UTC. */
-const tehranTime = new Intl.DateTimeFormat("fa-IR", {
+export const tehranTime = new Intl.DateTimeFormat("fa-IR", {
   timeZone: "Asia/Tehran", dateStyle: "short", timeStyle: "short",
 });
 
