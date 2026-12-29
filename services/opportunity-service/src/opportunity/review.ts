@@ -8,9 +8,10 @@ import { query, withTransaction } from "../infra/db";
 import { conflict, forbidden, notFound, unavailable } from "../infra/errors";
 import { enqueueEvent } from "../infra/outbox";
 import { knownRuleVersion } from "@hamsu/shared";
-import { quantityStepProblems } from "./drafts";
+import { deliveryStartConflict, quantityStepProblems } from "./drafts";
 import { OUTSIDE_OPERATING_HOURS, operatingHoursProblem } from "./operating-hours";
 import type { OpportunityRow } from "./model";
+import { consumeDailyQuota } from "./publication-quota";
 import { announcePublished, dbNow, loadOpportunity, transition, type TransitionActor } from "./store";
 
 async function pending(db: PoolClient, id: string): Promise<OpportunityRow> {
@@ -26,50 +27,6 @@ function refuseSelfApproval(row: OpportunityRow, operatorId: string): void {
   if (operator === row.created_by_account_id.toLowerCase() || operator === row.organizer_party_id.toLowerCase()) {
     throw forbidden("SELF_APPROVAL_FORBIDDEN", "An organizer cannot decide on its own opportunity");
   }
-}
-
-/**
- * Takes one unit of the organizer's daily publication quota (Decisions D-020 / D-051).
- *
- * The counter row for the organizer and platform day is locked for the rest of the
- * approving transaction, so concurrent approvals for one organizer run one after another
- * and the limit cannot be exceeded.
- */
-async function consumeDailyQuota(db: PoolClient, organizerPartyId: string): Promise<void> {
-  const limit = await requireNumber(CONFIG_KEYS.dailyPublicationLimit, db, 0);
-  const zone = await requireConfig<unknown>(CONFIG_KEYS.platformTimezone, db);
-  if (typeof zone.value !== "string" || !zone.value) {
-    throw unavailable("CONFIGURATION_INVALID", "The platform time zone is not valid");
-  }
-  const day = await query<{ day: string }>(
-    "SELECT (clock_timestamp() AT TIME ZONE $1)::date::text AS day",
-    [zone.value],
-    db,
-  );
-  await query(
-    `INSERT INTO organizer_publication_day (organizer_party_id, platform_day, published_count)
-     VALUES ($1, $2::date, 0) ON CONFLICT DO NOTHING`,
-    [organizerPartyId, day[0].day],
-    db,
-  );
-  const counter = await query<{ published_count: number }>(
-    `SELECT published_count FROM organizer_publication_day
-      WHERE organizer_party_id = $1 AND platform_day = $2::date FOR UPDATE`,
-    [organizerPartyId, day[0].day],
-    db,
-  );
-  if (counter[0].published_count >= limit.value) {
-    throw conflict("DAILY_PUBLICATION_LIMIT_REACHED", "The organizer reached today's publication limit", {
-      limit: limit.value,
-      platformDay: day[0].day,
-    });
-  }
-  await query(
-    `UPDATE organizer_publication_day SET published_count = published_count + 1
-      WHERE organizer_party_id = $1 AND platform_day = $2::date`,
-    [organizerPartyId, day[0].day],
-    db,
-  );
 }
 
 /**
@@ -127,7 +84,7 @@ export async function approveOpportunity(id: string, operatorId: string, correla
 
     // Decision D-157: no new publication on configuration that was not confirmed recently.
     await requireSynchronizedConfig(db);
-    await consumeDailyQuota(db, row.organizer_party_id);
+    await consumeDailyQuota(db, row.opportunity_id, row.organizer_party_id);
     // Decision D-155: the announced fee conditions are bound here and never change afterwards.
     const fees = await currentFeeConditions(db, now);
     const rules = await requireConfig<unknown>(CONFIG_KEYS.ruleVersion, db);
@@ -153,6 +110,11 @@ export async function approveOpportunity(id: string, operatorId: string, correla
     if (outside) {
       const { code: reason, ...details } = outside;
       throw conflict(OUTSIDE_OPERATING_HOURS, "The schedule is outside the competition operating hours", { reason, ...details });
+    }
+    // D-231: checked again at publication; a draft submitted before this rule is not published against it.
+    const delivery = await deliveryStartConflict(db, row);
+    if (delivery) {
+      throw conflict("COMPETITION_ENDS_AFTER_DELIVERY_START", "The competition must end before the delivery start date", delivery);
     }
     const published = await transition(db, row, "Published", actor, null, {
       published_at: now.toISOString(),

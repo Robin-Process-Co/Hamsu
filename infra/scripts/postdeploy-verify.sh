@@ -65,19 +65,28 @@ require(process.cwd()+"/dist/infra/service-token.js").serviceToken("hamsu-partic
 .then(async r=>process.exit(r.status===404&&(await r.json()).code==="ACCOUNT_NOT_FOUND"?0:1)).catch(()=>process.exit(1))'
 reads_participation() { $COMPOSE exec -T "$1" node -e "$PARTY_READ"; }
 
+# identity-service puts the sign-in settings and flow in place at start and stays up if that fails. It writes
+# this event only after reading the settings back from the live realm; the last event since its start counts.
+sign_in_configured() {
+  local since
+  since="$(docker inspect -f '{{.State.StartedAt}}' "$($COMPOSE ps -q identity-service)")"
+  [[ "$($COMPOSE logs --no-color --since "$since" identity-service 2>&1 | grep -oE 'keycloak_login_flow_(configured|configure_failed)' | tail -1)" == keycloak_login_flow_configured ]]
+}
+
 # Without these files Admin sign-in or every Admin command is refused.
-for secret in admin_idp_reader_secret admin_idp_singleton_setup_secret kyc_command_client_secret market_command_client_secret config_command_client_secret; do
+for secret in admin_idp_reader_secret admin_idp_singleton_setup_secret kyc_command_client_secret market_command_client_secret config_command_client_secret notification_command_client_secret; do
   check "admin-panel secret $secret" $COMPOSE exec -T admin-panel test -s "/run/vault-admin-secrets/$secret"
 done
-for service in identity-service opportunity-service competition-service config-service; do
+for service in identity-service opportunity-service competition-service config-service notification-service; do
   check "$service signing keys" $COMPOSE exec -T "$service" test -s /run/admin-signing-keys/signing-keys.json
 done
-for service in opportunity-service competition-service; do
+for service in opportunity-service competition-service identity-service; do
   check "$service own identity" $COMPOSE exec -T "$service" test -s /run/service-identity/client_secret
 done
 for database in identity opportunity competition; do check "$database operator tokens" has_table "$database" operator_token_use; done
 check "identity migrations" identity_migrated
 check "identity-service ready" ready identity-service 3001
+check "main sign-in settings and flow" sign_in_configured
 check "opportunity-service ready" ready opportunity-service 3002
 check "competition-service ready" ready competition-service 3003
 check "config-service ready" ready config-service 3007

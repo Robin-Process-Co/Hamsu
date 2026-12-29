@@ -280,7 +280,22 @@ export interface EventConsumerOptions<E extends PublishableEvent> {
   onChannel?: (channel: Amqp) => void;
   /** Pause before a refused event is handed back; `redeliveryDelayMs()` when not given. */
   redeliveryDelayMs?: number;
+  /**
+   * How long the returned close waits for handlers in progress (TD-004 item 5). 0 or absent: it does
+   * not wait. While it waits no further event is taken. A handler that has not finished in this time
+   * is not acknowledged: the connection is closed and the broker delivers its event again.
+   */
+  drainMs?: number;
+  /** Told when `drainMs` ran out with handlers still in progress. */
+  onDrainTimeout?: (state: { inProgress: number }) => void;
 }
+
+/**
+ * Wait of the marketplace consumers for handlers in progress when their service stops. With the two
+ * bounded broker steps around it (`closeMs` each) a stop takes at most about 21 s, below the stop
+ * grace period of 30 s (TD-004 item 5).
+ */
+export const CONSUMER_DRAIN_MS = 15_000;
 
 /**
  * How long a refused event waits before it is handed back to the broker (`EVENT_REDELIVERY_DELAY_MS`,
@@ -381,7 +396,12 @@ export async function startEventConsumer<E extends PublishableEvent>(
       /* channel closed: the message is redelivered */
     }
   };
-  const deliver = async (message: { content: Buffer; properties?: { messageId?: string } } | null) => {
+  /** Set by a close that drains: no further event is begun, and a retry in place ends. */
+  let draining = false;
+  const inProgress = new Set<Promise<void>>();
+  const handle = async (message: { content: Buffer; properties?: { messageId?: string } } | null) => {
+    // Delivered while the consumer was being cancelled: left unanswered, so the broker delivers it again.
+    if (draining) return;
     if (!message) {
       // The broker cancelled the consumer (its queue was removed, for example): the channel is closed so that the caller reconnects.
       await close();
@@ -427,6 +447,8 @@ export async function startEventConsumer<E extends PublishableEvent>(
       await pause(retriedInPlace ? outageDelayMs : delayMs);
       // On a channel that is gone the broker has the message again already, and the retry ends.
       if (gone) return;
+      // A stop does not wait for an outage to end: the event stays unanswered and is delivered again.
+      if (retriedInPlace && draining) return;
       if (!retriedInPlace) {
         settle(() => channel.nack(message, false, true));
         return;
@@ -434,6 +456,14 @@ export async function startEventConsumer<E extends PublishableEvent>(
     }
     }
   };
+  const deliver = (message: { content: Buffer; properties?: { messageId?: string } } | null): Promise<void> => {
+    const work = handle(message);
+    inProgress.add(work);
+    const done = () => { inProgress.delete(work); };
+    work.then(done, done);
+    return work;
+  };
+  const consumerTags: string[] = [];
   const declare = async () => {
     const dlq = `${opts.queue}.dlq`;
     const guarded = { "x-dead-letter-exchange": "", "x-dead-letter-routing-key": dlq, "x-queue-type": "quorum", "x-delivery-limit": opts.maxDeliveries };
@@ -456,8 +486,8 @@ export async function startEventConsumer<E extends PublishableEvent>(
     }
     for (const key of opts.bindings) await channel.bindQueue(opts.queue, exchange, key);
     await channel.prefetch(1);
-    await channel.consume(opts.queue, deliver);
-    if (held?.apply) await channel.consume(held.queue, deliver);
+    consumerTags.push((await channel.consume(opts.queue, deliver)).consumerTag);
+    if (held?.apply) consumerTags.push((await channel.consume(held.queue, deliver)).consumerTag);
   };
   // A failed or stalled declaration closes its connection: a retry must not leave one open each time,
   // and a broker that stops answering must not hold the caller, or its shutdown, for ever.
@@ -467,5 +497,27 @@ export async function startEventConsumer<E extends PublishableEvent>(
     await close();
     throw err;
   }
-  return close;
+  const drainMs = opts.drainMs ?? 0;
+  if (drainMs <= 0) return close;
+  let stopping: Promise<void> | null = null;
+  return () =>
+    (stopping ??= (async () => {
+      draining = true;
+      // A handler waiting to hand its event back does so now.
+      for (const end of [...pauses]) end();
+      // No further delivery. A broker that does not answer must not hold the stop.
+      if (!gone) {
+        await withDeadline(Promise.all(consumerTags.map((tag) => channel.cancel(tag))), limits.closeMs, "cancelling the consumer").catch(() => undefined);
+      }
+      if (inProgress.size > 0) {
+        let timer: NodeJS.Timeout | undefined;
+        const finished = await Promise.race([
+          Promise.allSettled([...inProgress]).then(() => true),
+          new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), drainMs); }),
+        ]);
+        clearTimeout(timer);
+        if (!finished) opts.onDrainTimeout?.({ inProgress: inProgress.size });
+      }
+      await close();
+    })());
 }

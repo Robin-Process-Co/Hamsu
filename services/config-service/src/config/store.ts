@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { isDeepStrictEqual } from "util";
 import type { PoolClient } from "pg";
 import { getPool, query, withTransaction, type Db } from "../infra/db";
 import { badRequest, conflict, forbidden, notFound, requireUuid, unprocessable } from "../infra/errors";
@@ -179,7 +180,7 @@ export async function publish(input: PublicationInput, operatorId: string, auth?
     if (again) {
       const same =
         again.changed_keys.length === changes.length &&
-        changes.every((c) => again.changed_keys.some((k) => k.settingKey === c.settingKey && JSON.stringify(k.value) === JSON.stringify(c.value)));
+        changes.every((c) => again.changed_keys.some((k) => k.settingKey === c.settingKey && isDeepStrictEqual(k.value, c.value)));
       if (!same) throw conflict("PUBLICATION_ID_REUSED", "This publication id was used for a different publication");
       return { ...head(again), replayed: true, changedKeys: again.changed_keys };
     }
@@ -193,7 +194,8 @@ export async function publish(input: PublicationInput, operatorId: string, auth?
     const changedKeys: ChangedKey[] = [];
     for (const c of changes) {
       const previous = snapshot.has(c.settingKey) ? snapshot.get(c.settingKey) : null;
-      if (previous !== null && JSON.stringify(previous) === JSON.stringify(c.value)) continue;
+      // Compared by content: JSONB returns the keys of an object in its own order.
+      if (previous !== null && isDeepStrictEqual(previous, c.value)) continue;
       changedKeys.push({ settingKey: c.settingKey, previous, value: c.value });
       snapshot.set(c.settingKey, c.value);
     }

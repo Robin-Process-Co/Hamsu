@@ -4,7 +4,9 @@ import { useRouter } from "next/router";
 import { AdminShell } from "../../../components/AdminShell";
 import { Button } from "../../../components/ui/Button";
 import { FieldGrid, SecretInput, SelectInput, TextInput } from "../../../components/ui/Field";
-import { Panel, panelStyles } from "../../../components/ui/Panel";
+import { Fact, Facts, RecordSection, Settings as NarrowForm } from "../../../components/ui/Record";
+import records from "../../../components/ui/Records.module.css";
+import { Status, type StatusTone } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { PANEL_OUTCOME_UNKNOWN, panelWriteError } from "../../../lib/panel-write";
 import { TabPanel, Tabs, type TabItem } from "../../../components/ui/Tabs";
@@ -180,15 +182,16 @@ const FIELD_LABELS: Record<string, string> = {
   services: "سرویس‌ها",
 };
 
-const STATE_LABELS: Record<ServiceState, { label: string; tone: "success" | "warning" | "error" | "info" | "neutral" }> = {
-  operational: { label: "عملیاتی", tone: "success" },
-  authenticated: { label: "احراز شده", tone: "info" },
-  enabled: { label: "فعال، بدون تأیید", tone: "info" },
-  disabled: { label: "غیرفعال", tone: "neutral" },
-  not_configured: { label: "پیکربندی نشده", tone: "neutral" },
-  unavailable: { label: "در دسترس نیست", tone: "error" },
-  not_contracted: { label: "خارج از قرارداد", tone: "warning" },
-  contract_clarification: { label: "نیازمند توضیح قرارداد", tone: "warning" },
+/** A state without a tone is a plain fact: nothing failed and nothing is waited for. */
+const STATE_LABELS: Record<ServiceState, { label: string; tone: StatusTone | null }> = {
+  operational: { label: "عملیاتی", tone: "good" },
+  authenticated: { label: "احراز شده", tone: "wait" },
+  enabled: { label: "فعال، بدون تأیید", tone: "wait" },
+  disabled: { label: "غیرفعال", tone: null },
+  not_configured: { label: "پیکربندی نشده", tone: null },
+  unavailable: { label: "در دسترس نیست", tone: "bad" },
+  not_contracted: { label: "خارج از قرارداد", tone: null },
+  contract_clarification: { label: "نیازمند توضیح قرارداد", tone: "unsure" },
 };
 
 const OPERATION_LABELS: Record<string, string> = {
@@ -641,45 +644,20 @@ export default function FinnotechSettingsPage() {
               <h2 id="finnotech-summary-title" className="visually-hidden">
                 خلاصهٔ وضعیت
               </h2>
-              <dl className={styles.summary}>
-                <div>
-                  <dt>اطلاعات اتصال</dt>
-                  <dd>
-                    <span className={styles.badge} data-tone={view.configured ? "info" : "warning"}>
-                      {view.configured ? "ثبت شده" : "ناقص"}
-                    </span>
-                  </dd>
-                </div>
-                <div>
-                  <dt>اعتبار اطلاعات اتصال</dt>
-                  <dd>
-                    <span
-                      className={styles.badge}
-                      data-tone={view.credentialCheck === "yes" ? "success" : view.credentialCheck === "no" ? "error" : undefined}
-                    >
-                      {credentialLabel}
-                    </span>
-                  </dd>
-                </div>
-                <div>
-                  <dt>سرویس‌های عملیاتی</dt>
-                  <dd>
-                    {operationalCount.toLocaleString("fa-IR")} از {SERVICE_KEYS.length.toLocaleString("fa-IR")}
-                  </dd>
-                </div>
-                <div>
-                  <dt>محیط</dt>
-                  <dd>{environmentLabel(view.environment)}</dd>
-                </div>
-                <div>
-                  <dt>آخرین بررسی موفق</dt>
-                  <dd>{formatAdminDateTime(lastSuccessfulCheck)}</dd>
-                </div>
-                <div>
-                  <dt>آخرین تغییر</dt>
-                  <dd>{formatAdminDateTime(view.updatedAt)}</dd>
-                </div>
-              </dl>
+              <Facts summary>
+                <Fact label="اطلاعات اتصال">
+                  <Status tone={view.configured ? "good" : "bad"}>{view.configured ? "ثبت شده" : "ناقص"}</Status>
+                </Fact>
+                <Fact label="اعتبار اطلاعات اتصال">
+                  <Status tone={view.credentialCheck === "yes" ? "good" : view.credentialCheck === "no" ? "bad" : "unsure"}>{credentialLabel}</Status>
+                </Fact>
+                <Fact label="سرویس‌های عملیاتی">
+                  {operationalCount.toLocaleString("fa-IR")} از {SERVICE_KEYS.length.toLocaleString("fa-IR")}
+                </Fact>
+                <Fact label="محیط">{environmentLabel(view.environment)}</Fact>
+                <Fact label="آخرین بررسی موفق">{formatAdminDateTime(lastSuccessfulCheck)}</Fact>
+                <Fact label="آخرین تغییر">{formatAdminDateTime(view.updatedAt)}</Fact>
+              </Facts>
             </section>
             {view.missingFields.length > 0 ? (
               <StatusBanner tone="warning">
@@ -691,7 +669,8 @@ export default function FinnotechSettingsPage() {
               <Tabs items={tabItems} value={tab} onChange={selectTab} label="بخش‌های تنظیمات فین‌تک" idBase="finnotech" />
 
               <TabPanel idBase="finnotech" id="connection" active={tab === "connection"} className={styles.panelStack}>
-                <Panel title="اطلاعات اتصال">
+                <NarrowForm>
+                <RecordSection title="اطلاعات اتصال">
                   <div className={styles.panelBody}>
                     <fieldset className={styles.fieldset}>
                       <legend className={styles.legend}>روش احراز</legend>
@@ -843,10 +822,10 @@ export default function FinnotechSettingsPage() {
                       </div>
                     ) : null}
                   </div>
-                </Panel>
-                <Panel title="بررسی اتصال">
+                </RecordSection>
+                <RecordSection title="بررسی اتصال">
                   <div className={styles.panelBody}>
-                    <p className={panelStyles.muted}>
+                    <p className={styles.muted}>
                       با اطلاعات ذخیره‌شده از فین‌تک توکن گرفته می‌شود. پیامکی ارسال نمی‌شود و هزینهٔ استعلام ندارد.
                     </p>
                     <div className={styles.inlineForm}>
@@ -874,52 +853,28 @@ export default function FinnotechSettingsPage() {
                     </div>
                     {tab === "connection" ? checkBanner : null}
                   </div>
-                </Panel>
+                </RecordSection>
+                </NarrowForm>
               </TabPanel>
 
               <TabPanel idBase="finnotech" id="tokens" active={tab === "tokens"} className={styles.panelStack}>
-                <Panel title="وضعیت توکن">
+                <RecordSection title="وضعیت توکن">
                   <div className={styles.panelBody}>
-                    <dl className={styles.statusGrid}>
-                      <div>
-                        <dt>روش احراز</dt>
-                        <dd>{view.authMode === "direct_token" ? "توکن صادرشده در کنسول" : "دریافت خودکار توکن"}</dd>
-                      </div>
-                      <div>
-                        <dt>توکن دسترسی</dt>
-                        <dd>{view.accessTokenConfigured ? "ذخیره شده" : "ذخیره نشده"}</dd>
-                      </div>
-                      <div>
-                        <dt>انقضا</dt>
-                        <dd>
-                          {view.token.expiresAt
-                            ? `${formatAdminDateTime(view.token.expiresAt)}${view.token.expired ? " (منقضی)" : ""}`
-                            : "نامشخص"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>منبع توکن</dt>
-                        <dd>
-                          {view.token.source === "rotated" ? "تمدید خودکار" : view.token.source === "bundle" ? "ثبت دستی" : "—"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>توکن تمدید</dt>
-                        <dd>{view.token.refreshTokenConfigured ? "ذخیره شده" : "ذخیره نشده"}</dd>
-                      </div>
-                      <div>
-                        <dt>تمدید توکن</dt>
-                        <dd>{view.refreshAvailable ? "در دسترس" : "غیرفعال"}</dd>
-                      </div>
-                    </dl>
-                    {view.token.scopes ? (
-                      <p className={panelStyles.muted}>
-                        سرویس‌های توکن:{" "}
-                        <bdi className="ltr-isolate" dir="ltr">
-                          {view.token.scopes.join(", ") || "—"}
-                        </bdi>
-                      </p>
-                    ) : null}
+                    <Facts>
+                      <Fact label="روش احراز">{view.authMode === "direct_token" ? "توکن صادرشده در کنسول" : "دریافت خودکار توکن"}</Fact>
+                      <Fact label="توکن دسترسی">{view.accessTokenConfigured ? "ذخیره شده" : "ذخیره نشده"}</Fact>
+                      <Fact label="انقضا">
+                        {view.token.expiresAt ? (
+                          view.token.expired ? <Status tone="bad">{`${formatAdminDateTime(view.token.expiresAt)} (منقضی)`}</Status> : formatAdminDateTime(view.token.expiresAt)
+                        ) : "نامشخص"}
+                      </Fact>
+                      <Fact label="منبع توکن">
+                        {view.token.source === "rotated" ? "تمدید خودکار" : view.token.source === "bundle" ? "ثبت دستی" : "—"}
+                      </Fact>
+                      <Fact label="توکن تمدید">{view.token.refreshTokenConfigured ? "ذخیره شده" : "ذخیره نشده"}</Fact>
+                      <Fact label="تمدید توکن">{view.refreshAvailable ? "در دسترس" : "غیرفعال"}</Fact>
+                      {view.token.scopes ? <Fact label="سرویس‌های توکن" code="long">{view.token.scopes.join(", ") || "—"}</Fact> : null}
+                    </Facts>
                     {!view.refreshAvailable ? (
                       <StatusBanner tone="warning">
                         تمدید توکن تا تأیید قرارداد فنی فین‌تک غیرفعال است و درخواست تمدیدی ارسال نمی‌شود.{" "}
@@ -957,56 +912,46 @@ export default function FinnotechSettingsPage() {
                       <StatusBanner tone={!validity.present || validity.expired ? "warning" : "info"}>{validity.message}</StatusBanner>
                     ) : null}
                   </div>
-                </Panel>
+                </RecordSection>
               </TabPanel>
 
               <TabPanel idBase="finnotech" id="services" active={tab === "services"} className={styles.panelStack}>
-                <Panel title="سرویس‌ها">
+                <RecordSection title="سرویس‌ها">
                   <div className={styles.panelBody}>
-                    <p className={panelStyles.muted}>
+                    <p className={styles.muted}>
                       «احراز شده» یعنی فین‌تک برای این سرویس توکن صادر کرده است؛ «عملیاتی» فقط پس از یک فراخوانی واقعی موفق نمایش داده می‌شود.
                     </p>
-                    <div className={styles.tableWrap} role="region" aria-label="جدول سرویس‌های فین‌تک" tabIndex={0}>
-                      <table className={`${styles.table} ${styles.serviceTable}`}>
-                        <caption className="visually-hidden">سرویس‌های فین‌تک</caption>
-                        <thead>
-                          <tr>
-                            <th scope="col">سرویس</th>
-                            <th scope="col">پیکربندی</th>
-                            <th scope="col">قرارداد</th>
-                            <th scope="col">وضعیت</th>
-                            <th scope="col">فعال</th>
-                            <th scope="col">آخرین بررسی</th>
-                            <th scope="col">
-                              <span className="visually-hidden">اقدام</span>
-                            </th>
+                    <div className={records.wrap} role="region" aria-label="جدول سرویس‌های فین‌تک" tabIndex={0}>
+                      <table className={records.table} role="table">
+                        <thead role="rowgroup">
+                          <tr role="row">
+                            <th role="columnheader" scope="col">سرویس</th>
+                            <th role="columnheader" scope="col">وضعیت</th>
+                            <th role="columnheader" scope="col">آخرین بررسی</th>
+                            <th role="columnheader" scope="col">فعال</th>
+                            <th role="columnheader" scope="col"><span className="visually-hidden">اقدام</span></th>
                           </tr>
                         </thead>
-                        <tbody>
+                        <tbody role="rowgroup">
                           {SERVICE_KEYS.map((key) => {
                             const status = view.serviceStatus[key];
                             const state = STATE_LABELS[status.state] ?? STATE_LABELS.not_configured;
                             const message = view.readiness?.[key]?.message;
                             const checking = busy === `check:${SERVICE_SCOPES[key]}`;
                             return (
-                              <tr key={key}>
-                                <th scope="row" className={styles.serviceHeader}>
-                                  <div className={styles.serviceCell}>
-                                    <span className={styles.serviceName}>{SERVICE_LABELS[key]}</span>
-                                    <bdi className={styles.scope} dir="ltr">
-                                      {SERVICE_SCOPES[key]}
-                                    </bdi>
-                                    {message ? <span className={styles.rowNote}>{message}</span> : null}
-                                  </div>
-                                </th>
-                                <td>{flagLabel(status.configured)}</td>
-                                <td className={styles.contractCell}>{contractLabel(status)}</td>
-                                <td>
-                                  <span className={styles.badge} data-tone={state.tone}>
-                                    {state.label}
-                                  </span>
+                              <tr role="row" className={records.row} key={key}>
+                                <td role="cell">
+                                  <span className={records.title}>{SERVICE_LABELS[key]}</span>
+                                  <span className={records.sub}><bdi dir="ltr" className={styles.scope}>{SERVICE_SCOPES[key]}</bdi></span>
+                                  {message ? <span className={styles.rowNote}>{message}</span> : null}
                                 </td>
-                                <td>
+                                <td role="cell">
+                                  {state.tone ? <Status tone={state.tone}>{state.label}</Status> : state.label}
+                                  {contractLabel(status) === state.label ? null : <span className={records.sub}>قرارداد: {contractLabel(status)}</span>}
+                                  <span className={records.sub}>پیکربندی: {flagLabel(status.configured)}</span>
+                                </td>
+                                <td role="cell"><span className={records.phoneLabel}>آخرین بررسی: </span>{formatAdminDateTime(view.readiness?.[key]?.lastCheckedAt)}</td>
+                                <td role="cell">
                                   <label className={styles.toggle}>
                                     <input
                                       type="checkbox"
@@ -1014,14 +959,14 @@ export default function FinnotechSettingsPage() {
                                       disabled={!status.contractConfirmed}
                                       onChange={(event) => setServices({ ...services, [key]: event.target.checked })}
                                     />
+                                    <span className={records.phoneLabel} aria-hidden="true">فعال</span>
                                     <span className="visually-hidden">فعال‌سازی {SERVICE_LABELS[key]}</span>
                                   </label>
                                 </td>
-                                <td className={styles.nowrap}>{formatAdminDateTime(view.readiness?.[key]?.lastCheckedAt)}</td>
-                                <td>
+                                <td role="cell">
                                   <Button
                                     type="button"
-                                    variant="ghost"
+                                    variant="secondary"
                                     onClick={() => void onCheck(SERVICE_SCOPES[key])}
                                     disabled={checkDisabled || !status.contractConfirmed}
                                     aria-busy={checking}
@@ -1038,13 +983,14 @@ export default function FinnotechSettingsPage() {
                     </div>
                     {tab === "services" ? checkBanner : null}
                   </div>
-                </Panel>
+                </RecordSection>
               </TabPanel>
 
               <TabPanel idBase="finnotech" id="sms" active={tab === "sms"} className={styles.panelStack}>
-                <Panel title="پیامک">
+                <NarrowForm>
+                <RecordSection title="پیامک">
                   <div className={styles.panelBody}>
-                    <p className={panelStyles.muted}>
+                    <p className={styles.muted}>
                       {view.smsConfigured ? "سرشماره ثبت شده است." : "سرشماره ثبت نشده است."} این بخش پیامک آزمایشی نمی‌فرستد.
                     </p>
                     <FieldGrid>
@@ -1070,117 +1016,106 @@ export default function FinnotechSettingsPage() {
                       />
                     </FieldGrid>
                   </div>
-                </Panel>
+                </RecordSection>
+                </NarrowForm>
               </TabPanel>
 
               <TabPanel idBase="finnotech" id="history" active={tab === "history"} className={styles.panelStack}>
-                <Panel title="نسخه‌های تنظیمات">
+                <RecordSection title="نسخه‌های تنظیمات">
                   <div className={styles.panelBody}>
-                    <p className={panelStyles.muted}>
+                    <p className={styles.muted}>
                       هر ذخیره یک نسخهٔ تازه است. فقط نام فیلدهای تغییرکرده نمایش داده می‌شود، نه مقدار آن‌ها.
                     </p>
                     {busy === "history" && !history ? <p role="status">در حال بارگذاری…</p> : null}
-                    {history && history.versions.length === 0 ? <p className={panelStyles.muted}>هنوز نسخه‌ای ذخیره نشده است.</p> : null}
+                    {history && history.versions.length === 0 ? <p className={styles.muted}>هنوز نسخه‌ای ذخیره نشده است.</p> : null}
                     {history && history.versions.length > 0 ? (
-                      <div className={styles.tableWrap} role="region" aria-label="جدول نسخه‌های تنظیمات" tabIndex={0}>
-                        <table className={styles.table}>
-                          <caption className="visually-hidden">نسخه‌های تنظیمات فین‌تک</caption>
-                          <thead>
-                            <tr>
-                              <th scope="col">نسخه</th>
-                              <th scope="col">زمان</th>
-                              <th scope="col">عملیات</th>
-                              <th scope="col">کاربر</th>
-                              <th scope="col">فیلدهای تغییرکرده</th>
-                              <th scope="col">
-                                <span className="visually-hidden">اقدام</span>
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {history.versions.map((item) => (
-                              <tr key={item.version}>
-                                <td className={styles.numeric}>{item.version.toLocaleString("fa-IR")}</td>
-                                <td className={styles.nowrap}>{formatAdminDateTime(item.createdAt)}</td>
-                                <td>
+                    <div className={records.wrap} role="region" aria-label="جدول نسخه‌های تنظیمات" tabIndex={0}>
+                      <table className={records.table} role="table">
+                        <thead role="rowgroup">
+                          <tr role="row">
+                            <th role="columnheader" scope="col">نسخه</th>
+                            <th role="columnheader" scope="col">زمان</th>
+                            <th role="columnheader" scope="col">فیلدهای تغییرکرده</th>
+                            <th role="columnheader" scope="col"><span className="visually-hidden">اقدام</span></th>
+                          </tr>
+                        </thead>
+                        <tbody role="rowgroup">
+                          {history.versions.map((item) => (
+                            <tr role="row" className={records.row} key={item.version}>
+                              <td role="cell">
+                                <span className={records.title}>نسخهٔ {item.version.toLocaleString("fa-IR")}</span>
+                                <span className={records.sub}>
                                   {OPERATION_LABELS[item.operation] ?? "تغییر دیگر"}
                                   {item.restoredFrom ? ` از نسخهٔ ${item.restoredFrom.toLocaleString("fa-IR")}` : ""}
-                                </td>
-                                <td>
-                                  <bdi dir="ltr" className={styles.identifier}>
-                                    {shortActor(item.actorId)}
-                                  </bdi>
-                                </td>
-                                <td>{item.changedFields.length ? item.changedFields.map((f) => FIELD_LABELS[f] ?? f).join("، ") : "—"}</td>
-                                <td>
-                                  {item.current ? (
-                                    <span className={styles.badge} data-tone="info">
-                                      نسخهٔ فعلی
-                                    </span>
-                                  ) : item.available ? (
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      onClick={() => void onRollback(item.version)}
-                                      disabled={busy !== null}
-                                      aria-busy={busy === `rollback:${item.version}`}
-                                    >
-                                      بازگردانی
-                                      <span className="visually-hidden"> نسخهٔ {item.version.toLocaleString("fa-IR")}</span>
-                                    </Button>
-                                  ) : (
-                                    "در دسترس نیست"
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                                </span>
+                              </td>
+                              <td role="cell">
+                                <span className={records.phoneLabel}>زمان: </span>{formatAdminDateTime(item.createdAt)}
+                                <span className={records.sub}>کاربر <bdi dir="ltr">{shortActor(item.actorId)}</bdi></span>
+                              </td>
+                              <td role="cell">
+                                <span className={records.phoneLabel}>فیلدهای تغییرکرده: </span>
+                                {item.changedFields.length ? item.changedFields.map((f) => FIELD_LABELS[f] ?? f).join("، ") : "—"}
+                              </td>
+                              <td role="cell">
+                                {item.current ? (
+                                  <Status tone="good">نسخهٔ فعلی</Status>
+                                ) : item.available ? (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    onClick={() => void onRollback(item.version)}
+                                    disabled={busy !== null}
+                                    aria-busy={busy === `rollback:${item.version}`}
+                                  >
+                                    بازگردانی
+                                    <span className="visually-hidden"> نسخهٔ {item.version.toLocaleString("fa-IR")}</span>
+                                  </Button>
+                                ) : (
+                                  "در دسترس نیست"
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                     ) : null}
                   </div>
-                </Panel>
-                <Panel title="رخدادهای ممیزی">
+                </RecordSection>
+                <RecordSection title="رخدادهای ممیزی">
                   <div className={styles.panelBody}>
-                    {history?.auditMessage ? <p className={panelStyles.muted}>{history.auditMessage}</p> : null}
-                    {history?.audit && history.audit.length === 0 ? <p className={panelStyles.muted}>رخدادی ثبت نشده است.</p> : null}
+                    {history?.auditMessage ? <p className={styles.muted}>{history.auditMessage}</p> : null}
+                    {history?.audit && history.audit.length === 0 ? <p className={styles.muted}>رخدادی ثبت نشده است.</p> : null}
                     {history?.audit && history.audit.length > 0 ? (
-                      <div className={styles.tableWrap} role="region" aria-label="جدول رخدادهای ممیزی" tabIndex={0}>
-                        <table className={styles.table}>
-                          <caption className="visually-hidden">رخدادهای ممیزی فین‌تک</caption>
-                          <thead>
-                            <tr>
-                              <th scope="col">زمان</th>
-                              <th scope="col">رخداد</th>
-                              <th scope="col">نتیجه</th>
-                              <th scope="col">کاربر</th>
-                              <th scope="col">علت</th>
+                    <div className={records.wrap} role="region" aria-label="جدول رخدادهای ممیزی" tabIndex={0}>
+                      <table className={records.table} role="table">
+                        <thead role="rowgroup">
+                          <tr role="row">
+                            <th role="columnheader" scope="col">رخداد</th>
+                            <th role="columnheader" scope="col">نتیجه</th>
+                            <th role="columnheader" scope="col">زمان</th>
+                          </tr>
+                        </thead>
+                        <tbody role="rowgroup">
+                          {history.audit.map((row, index) => (
+                            <tr role="row" className={records.row} key={`${row.at}-${index}`}>
+                              <td role="cell">
+                                <span className={records.title}>{AUDIT_ACTION_LABELS[row.action] ?? "رخداد دیگر"}</span>
+                                <span className={records.sub}>کاربر <bdi dir="ltr">{shortActor(row.actorId)}</bdi></span>
+                              </td>
+                              <td role="cell">
+                                <Status tone={row.status === "success" ? "good" : "bad"}>
+                                  {row.status === "success" ? "موفق" : row.status === "denied" ? "رد دسترسی" : "ناموفق"}
+                                </Status>
+                                {row.reason ? <span className={records.sub}>{AUDIT_REASON_LABELS[row.reason] ?? "علت دیگر"}</span> : null}
+                              </td>
+                              <td role="cell"><span className={records.phoneLabel}>زمان: </span>{formatAdminDateTime(row.at)}</td>
                             </tr>
-                          </thead>
-                          <tbody>
-                            {history.audit.map((row, index) => (
-                              <tr key={`${row.at}-${index}`}>
-                                <td className={styles.nowrap}>{formatAdminDateTime(row.at)}</td>
-                                <td>{AUDIT_ACTION_LABELS[row.action] ?? "رخداد دیگر"}</td>
-                                <td>
-                                  <span
-                                    className={styles.badge}
-                                    data-tone={row.status === "success" ? "success" : row.status === "denied" ? "warning" : "error"}
-                                  >
-                                    {row.status === "success" ? "موفق" : row.status === "denied" ? "رد دسترسی" : "ناموفق"}
-                                  </span>
-                                </td>
-                                <td>
-                                  <bdi dir="ltr" className={styles.identifier}>
-                                    {shortActor(row.actorId)}
-                                  </bdi>
-                                </td>
-                                <td>{row.reason ? AUDIT_REASON_LABELS[row.reason] ?? "علت دیگر" : "—"}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                     ) : null}
                     <div className={styles.actions}>
                       <Button type="button" variant="secondary" onClick={() => void loadHistory()} disabled={busy !== null}>
@@ -1188,7 +1123,7 @@ export default function FinnotechSettingsPage() {
                       </Button>
                     </div>
                   </div>
-                </Panel>
+                </RecordSection>
               </TabPanel>
             </div>
 

@@ -390,6 +390,8 @@ export type SessionMeResponse = {
   providers: { shahkar: boolean; smsOtp: boolean; visualKyc: boolean; corporateKyb: boolean };
   /** True when the company national ID and CEO national code were entered (values never returned). */
   companyIdentifiersRecorded: boolean;
+  /** Company accounts: the board listing and the CEO's own identity evidence. Null for a person. */
+  representative?: { boardListingFinished: boolean; identityEvidenceRecorded: boolean } | null;
 };
 
 export type BrowserSession = {
@@ -550,14 +552,16 @@ async function verificationPost<T>(path: string, body: BodyInit | null, json: bo
       body,
     });
   } catch {
-    throw new VerificationRequestError(0, "SERVICE_UNAVAILABLE", "Service unavailable");
+    // The request may have arrived: a lost answer says nothing about what the server did.
+    throw new VerificationRequestError(0, "OUTCOME_UNKNOWN", "No answer received");
   }
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
     const err = unwrapErrorBody(payload);
     throw new VerificationRequestError(
       response.status,
-      err.code || (response.status === 413 ? "VIDEO_TOO_LARGE" : "REQUEST_FAILED"),
+      // A server error without a code comes from the gateway or the CDN; the service may still finish.
+      err.code || (response.status === 413 ? "VIDEO_TOO_LARGE" : response.status >= 500 ? "OUTCOME_UNKNOWN" : "REQUEST_FAILED"),
       err.message || "Request failed",
       err.field,
     );
@@ -567,13 +571,14 @@ async function verificationPost<T>(path: string, body: BodyInit | null, json: bo
 
 const V = "/api/v1/auth/verification";
 
-export function startMobileOwnershipMatch(): Promise<{ ownershipMatchStatus: string; alreadyMatched: boolean }> {
-  return verificationPost(`${V}/mobile-ownership/start`, "{}", true);
+/** `mobile` only for a company account, whose representative gives their own number here. */
+export function startMobileOwnershipMatch(mobile?: string): Promise<{ ownershipMatchStatus: string; alreadyMatched: boolean }> {
+  return verificationPost(`${V}/mobile-ownership/start`, JSON.stringify({ mobile }), true);
 }
 
 export function startMobilePossession(): Promise<
   | { alreadyVerified: true }
-  | { alreadyVerified: false; challengeId: string; expiresAt: string; resendAvailableAt: string }
+  | { alreadyVerified: false; sendOutcome: "accepted" | "unknown"; challengeId: string; expiresAt: string; resendAvailableAt: string }
 > {
   return verificationPost(`${V}/mobile-possession/start`, "{}", true);
 }
@@ -586,7 +591,7 @@ export function submitVisualKyc(input: {
   video: Blob;
   birthDate: string;
   serialNumber: string;
-}): Promise<{ caseStatus: "under_review" }> {
+}): Promise<{ caseStatus: "under_review" | "in_progress" | "approved" }> {
   const form = new FormData();
   form.append("birthDate", input.birthDate);
   form.append("serialNumber", input.serialNumber);
@@ -609,6 +614,30 @@ export function submitCompanyVerification(input: { companyNationalId: string; ce
   temporarilyUnavailable: boolean;
 }> {
   return verificationPost(`${V}/company/submit`, JSON.stringify(input), true);
+}
+
+/** The standing platform-fee undertaking in force, if any, and when this account's party accepted it. */
+export type UndertakingStatus = {
+  undertaking: { versionId: string; versionNumber: number; effectiveAt: string; text: { fa: string; en: string } } | null;
+  acceptedAt: string | null;
+};
+
+const U = "/api/v1/auth/undertakings/platform-fee";
+
+export function fetchUndertaking(): Promise<UndertakingStatus> {
+  return getJson(U);
+}
+
+/** `versionId` and `language` name the text the person read. The server refuses any other version. */
+export function startUndertakingAcceptance(input: { versionId: string; language: "fa" | "en" }): Promise<
+  | { alreadyAccepted: true; acceptedAt: string }
+  | { alreadyAccepted: false; sendOutcome: "accepted" | "unknown"; requestId: string; expiresAt: string; resendAvailableAt: string }
+> {
+  return verificationPost(`${U}/acceptance/start`, JSON.stringify({ ...input, decision: "accept" }), true);
+}
+
+export function completeUndertakingAcceptance(requestId: string, code: string): Promise<{ acceptedAt: string }> {
+  return verificationPost(`${U}/acceptance/complete`, JSON.stringify({ requestId, code }), true);
 }
 
 export function isAuthIntegrationError(

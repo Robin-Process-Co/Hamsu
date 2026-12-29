@@ -1,11 +1,9 @@
 import Head from "next/head";
-import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import { AdminShell } from "../../../../components/AdminShell";
-import { Panel, panelStyles } from "../../../../components/ui/Panel";
+import { Entries, Fact, Facts, Record as RecordView, RecordSection } from "../../../../components/ui/Record";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
-import styles from "../../../../components/ui/Collection.module.css";
 import { formatAdminDate } from "../../../../lib/admin-date";
 import { ACCOUNT_CATEGORY_LABELS, AUTHORITY_STATUS_LABELS, CEO_LINK_STATUS_LABELS, KYC_CHECK_LABELS, KYC_KIND_LABELS, KYC_RESULT_LABELS, KYC_STATUS_LABELS, MEMBERSHIP_STATUS_LABELS, ORGANIZATION_STATUS_LABELS, SIGNING_AUTHORITY_LABELS, adminLabel, auditHistoryNotice, type AuditHistorySection } from "../../../../lib/admin-labels";
 
@@ -33,7 +31,6 @@ export default function OrganizationPartyDetailPage() {
     typeof router.query.organizationId === "string" ? router.query.organizationId : "";
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [denied, setDenied] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -48,8 +45,7 @@ export default function OrganizationPartyDetailPage() {
         return;
       }
       if (res.status === 403) {
-        setDenied(true);
-        setError("مجوز identity:organizations:view برای این حساب موجود نیست.");
+        setError("حساب شما مجوز «مشاهدهٔ شرکت‌ها» را ندارد.");
         return;
       }
       if (!res.ok) {
@@ -83,116 +79,72 @@ export default function OrganizationPartyDetailPage() {
       <Head>
         <title>جزئیات شرکت · همسو ادمین</title>
       </Head>
-      <AdminShell
-        title="جزئیات شرکت"
-        support="ثبت شرکت به‌معنای تأیید احراز شرکت نیست. اطلاعات شرکت به‌معنای اختیار امضا نیست."
-      >
-        <p>
-          <Link href="/identity/parties">بازگشت به فهرست</Link>
-        </p>
-        {denied ? <StatusBanner tone="error">{error}</StatusBanner> : null}
-        {error && !denied ? <StatusBanner tone="error">{error}</StatusBanner> : null}
-        {loading ? <p>در حال بارگذاری…</p> : null}
+      <AdminShell title={detail?.legalName ? String(detail.legalName) : "جزئیات شرکت"}>
+        {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
+        {loading ? <p role="status">در حال بارگذاری…</p> : null}
         {detail ? (
-          <>
-            <Panel title="واقعیت‌های ثبت شرکت">
-              <ul className={styles.sectionList}>
-                <li>شناسه: <span className="ltr-isolate" dir="ltr">{missing(detail.organizationId)}</span></li>
-                <li>نام حقوقی: {missing(detail.legalName)}</li>
-                <li>کشور محل ثبت: {missing(detail.countryOfIncorporation)}</li>
-                <li>شماره ثبت: <span className="ltr-isolate" dir="ltr">{missing(detail.registrationNumber)}</span></li>
-                <li>
-                  نوع شرکت:{" "}
+          <RecordView>
+            <Facts summary>
+              <Fact label="وضعیت شرکت">{adminLabel(ORGANIZATION_STATUS_LABELS, detail.status)}</Fact>
+              <Fact label="احراز شرکت">{adminLabel(ORGANIZATION_STATUS_LABELS, detail.kybStatus)}</Fact>
+              <Fact label="شمارهٔ ثبت" code="short">{missing(detail.registrationNumber)}</Fact>
+              <Fact label="شناسهٔ شرکت" code="long">{missing(detail.organizationId)}</Fact>
+            </Facts>
+            <RecordSection title="اطلاعات ثبت" note="ثبت شرکت به‌معنای تأیید احراز شرکت نیست.">
+              <Facts>
+                <Fact label="نوع شرکت">
                   {detail.companyType === "other"
-                    ? `سایر — ${missing(detail.companyTypeOther)}`
+                    ? `سایر: ${missing(detail.companyTypeOther)}`
                     : COMPANY_TYPE_LABELS[String(detail.companyType)] ?? missing(detail.companyType)}
-                </li>
-                <li>تاریخ ثبت: {detail.registrationDate ? formatAdminDate(String(detail.registrationDate)) : missing(detail.registrationDate)}</li>
-                <li>
-                  قالب اطلاعات ثبت:{" "}
+                </Fact>
+                <Fact label="تاریخ ثبت">{detail.registrationDate ? formatAdminDate(String(detail.registrationDate)) : "ثبت نشده"}</Fact>
+                <Fact label="کشور محل ثبت">{missing(detail.countryOfIncorporation)}</Fact>
+                <Fact label="شرکت خارجی">{missing(detail.isForeign)}</Fact>
+                <Fact label="شکل اطلاعات ثبت">
                   {detail.registrationDataFormat === "structured"
                     ? "ساخت‌یافته"
                     : "متن آزاد پیش از ثبت‌نام ساخت‌یافته (نمایش داده نمی‌شود)"}
-                </li>
-                <li>وضعیت شرکت: {adminLabel(ORGANIZATION_STATUS_LABELS, detail.status)}</li>
-                <li>خارجی: {missing(detail.isForeign)}</li>
-                <li>وضعیت ذخیره‌شده KYB: {adminLabel(ORGANIZATION_STATUS_LABELS, detail.kybStatus)}</li>
-              </ul>
-            </Panel>
-            <Panel title="اپراتور ثبت‌کننده">
+                </Fact>
+              </Facts>
+            </RecordSection>
+            <RecordSection title="اپراتور ثبت‌کننده">
               {operator?.recorded ? (
-                <ul className={styles.sectionList}>
-                  <li>شناسه اپراتور: <span className="ltr-isolate" dir="ltr">{missing(operator.userAccountId)}</span></li>
-                  <li>ایمیل پوشانده: <span className="ltr-isolate" dir="ltr">{missing(operator.emailMasked)}</span></li>
-                  {operator.accountCategory ? <li>دسته حساب اپراتور: {adminLabel(ACCOUNT_CATEGORY_LABELS, operator.accountCategory)}</li> : null}
-                </ul>
+                <Facts>
+                  <Fact label="ایمیل" code="short">{missing(operator.emailMasked)}</Fact>
+                  {operator.accountCategory ? <Fact label="نوع حساب">{adminLabel(ACCOUNT_CATEGORY_LABELS, operator.accountCategory)}</Fact> : null}
+                  <Fact label="شناسهٔ حساب" code="long">{missing(operator.userAccountId)}</Fact>
+                </Facts>
               ) : (
-                <p className={styles.unavailable}>سابقه‌ای نیست.</p>
+                <Entries empty="اپراتوری ثبت نشده است." items={[]} />
               )}
-            </Panel>
-            <Panel title="عضویت‌ها، مدیرعامل و نمایندگی">
-              {memberships.length === 0 ? (
-                <p className={styles.unavailable}>عضویت ثبت نشده است.</p>
-              ) : (
-                <ul className={styles.sectionList}>
-                  {memberships.map((item) => (
-                    <li key={String(item.membershipId)}>
-                      عضو: <bdi className="ltr-isolate" dir="ltr">{missing(item.userAccountId)}</bdi> · {adminLabel(MEMBERSHIP_STATUS_LABELS, item.status)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {ceo.length === 0 ? (
-                <p className={styles.unavailable}>پیوند مدیرعامل ثبت نشده است.</p>
-              ) : (
-                <ul className={styles.sectionList}>
-                  {ceo.map((item) => (
-                    <li key={String(item.organizationCeoLinkId)}>پیوند مدیرعامل: {adminLabel(CEO_LINK_STATUS_LABELS, item.relationshipStatus)}</li>
-                  ))}
-                </ul>
-              )}
-              {authorities.length === 0 ? (
-                <p className={styles.unavailable}>اختیار نمایندگی ثبت نشده است.</p>
-              ) : (
-                <ul className={styles.sectionList}>
-                  {authorities.map((item) => (
-                    <li key={String(item.representativeAuthorityId)}>
-                      اختیار نمایندگی: {adminLabel(AUTHORITY_STATUS_LABELS, item.status)} · امضا: {adminLabel(SIGNING_AUTHORITY_LABELS, item.signingAuthorityStatus)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <p className={styles.unavailable}>اعضای هیئت‌مدیره: در دسترس نیست.</p>
-              <p className={styles.unavailable}>امضاداران مجاز: در دسترس نیست.</p>
-            </Panel>
-            <Panel title="پرونده‌ها و بررسی‌های احراز شرکت">
-              {cases.length === 0 ? (
-                <p className={styles.unavailable}>سابقه‌ای نیست.</p>
-              ) : (
-                <ul className={styles.sectionList}>
-                  {cases.map((item) => (
-                    <li key={String(item.verificationCaseId)}>
-                      {adminLabel(KYC_KIND_LABELS, item.caseKind)} · {adminLabel(KYC_STATUS_LABELS, item.status)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {checks.length === 0 ? (
-                <p className={styles.unavailable}>بررسی ثبت‌شده‌ای نیست.</p>
-              ) : (
-                <ul className={styles.sectionList}>
-                  {checks.map((item, index) => (
-                    <li key={`${item.verificationCaseId}-${index}`}>
-                      {adminLabel(KYC_CHECK_LABELS, item.checkPurpose)} · {adminLabel(KYC_RESULT_LABELS, item.result)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Panel>
-            <Panel title="تاریخچه ممیزی مجاز">
-              <p className={panelStyles.muted}>{auditHistoryNotice(audit)}</p>
-            </Panel>
-          </>
+            </RecordSection>
+            <RecordSection title="پرونده‌های احراز">
+              <Entries
+                empty="پرونده‌ای ثبت نشده است."
+                items={cases.map((item) => ({ key: String(item.verificationCaseId), name: adminLabel(KYC_KIND_LABELS, item.caseKind), state: adminLabel(KYC_STATUS_LABELS, item.status) }))}
+              />
+            </RecordSection>
+            <RecordSection title="بررسی‌های احراز">
+              <Entries
+                empty="بررسی ثبت‌شده‌ای نیست."
+                items={checks.map((item, index) => ({ key: `${item.verificationCaseId}-${index}`, name: adminLabel(KYC_CHECK_LABELS, item.checkPurpose), state: adminLabel(KYC_RESULT_LABELS, item.result) }))}
+              />
+            </RecordSection>
+            <RecordSection title="افراد مرتبط" note="اطلاعات شرکت به‌معنای اختیار امضا نیست.">
+              <Entries
+                empty="عضو، مدیرعامل یا نماینده‌ای ثبت نشده است."
+                items={[
+                  ...memberships.map((item) => ({ key: String(item.membershipId), name: <>عضو <bdi dir="ltr">{missing(item.userAccountId)}</bdi></>, state: adminLabel(MEMBERSHIP_STATUS_LABELS, item.status) })),
+                  ...ceo.map((item) => ({ key: String(item.organizationCeoLinkId), name: "پیوند مدیرعامل", state: adminLabel(CEO_LINK_STATUS_LABELS, item.relationshipStatus) })),
+                  ...authorities.map((item) => ({ key: String(item.representativeAuthorityId), name: "اختیار نمایندگی", state: `${adminLabel(AUTHORITY_STATUS_LABELS, item.status)}؛ اختیار امضا: ${adminLabel(SIGNING_AUTHORITY_LABELS, item.signingAuthorityStatus)}` })),
+                ]}
+              />
+            </RecordSection>
+            <RecordSection
+              title="آنچه این صفحه نشان نمی‌دهد"
+              note={`اعضای هیئت‌مدیره و امضاداران مجاز در دسترس نیستند. ${auditHistoryNotice(audit)}`}
+            />
+          </RecordView>
         ) : null}
       </AdminShell>
     </>

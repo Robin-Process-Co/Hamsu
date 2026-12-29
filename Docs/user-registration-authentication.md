@@ -227,6 +227,8 @@ The initial-registration exception in Section 4.1 shall not be extended to later
 
 Decision D-136 implements that ordinary sign-in as an Authorization Code flow with PKCE. Keycloak verifies the password. identity-service does not receive the ordinary login password. The Hamsu OTP engine remains the business engine and is invoked by the main-realm authenticator after the password succeeds. The browser then holds only the `__Host-hamsu_session` cookie.
 
+**Wrong passwords.** After five wrong passwords the main identity server refuses further password sign-ins of that account for 60 seconds, growing by 60 seconds up to 15 minutes; failures are forgotten after 12 hours. The refusal is always temporary, is answered like a wrong password and disables no account. A new password set through recovery ends it at once. The values equal those of the Admin realm (`operations-runbooks.md`).
+
 ### 5.2. Email and SMS Codes
 
 | Item | Requirement |
@@ -595,7 +597,7 @@ The confirmed sequence shall remain:
 2. Verify the email through the registration email OTP under Sections 4.1 and 5.2.
 3. Request and validate a password under Section 4.2.
 4. Complete account creation and provide limited-dashboard access under Section 4.1.
-5. Complete CEO KYC through the applicable identity-verification process.
+5. Complete CEO KYC through the applicable identity-verification process: the person named as CEO matches their own mobile, confirms a code on it and records the live video on the company account (D-282; `kyc-eligibility.md` §1).
 6. Complete company KYB using the applicable Finnotech corporate-verification services, subject to verified service coverage and project access.
 7. Verify the CEO/company relationship and applicable representative and signing authority under Section 11.3.
 8. Complete any other applicable participation requirements.

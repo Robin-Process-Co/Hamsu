@@ -1,6 +1,6 @@
 import { Body, Controller, HttpCode, Post, Req } from "@nestjs/common";
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiProperty, ApiTags } from "@nestjs/swagger";
-import { IsIn, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
+import { IsIn, IsISO8601, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
 import type { Request } from "express";
 import { authorizeKeyedCommand } from "../admin-command";
 import { KYC_PRELIMINARY_REVIEW, SupportService } from "../support.service";
@@ -33,6 +33,24 @@ class RequestMissingInformationDto {
   reason!: string;
 }
 
+class RepresentativeCommandDto {
+  @ApiProperty({ format: "uuid", description: "The signing-authority case; for a new video the CEO case." })
+  @IsUUID()
+  verificationCaseId!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2000)
+  reason!: string;
+}
+
+class ActivateRepresentativeDto extends RepresentativeCommandDto {
+  @ApiProperty({ format: "date-time", description: "Time of the identity evidence that the operator saw. Newer evidence is refused." })
+  @IsISO8601({ strict: true })
+  identityEvidenceAt!: string;
+}
+
 /**
  * Internal KYC commands (D-141; preliminary review per the D-144 amendment). Not routed by the public gateway or edge.
  * Each call carries the Admin backend client token and the operator's own token (D-161); the operator
@@ -61,6 +79,47 @@ export class KycCommandController {
       outcome: body.outcome,
       reason: body.reason,
     });
+  }
+
+  @Post("internal/identity/kyc/activate-representative")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Check again whether an approved representative can be activated",
+    description:
+      "Same caller credential and permission (kyc:decide) as the final decision. Runs only the activation of D-290 with " +
+      "its conditions, on an approved authority case. 409 AUTHORITY_NOT_APPROVED or REPRESENTATIVE_CONDITIONS_MISSING: nothing changed.",
+  })
+  async activateRepresentative(@Req() req: Request, @Body() body: ActivateRepresentativeDto) {
+    const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.activate_representative", "sensitive");
+    return this.support.activateApprovedRepresentative(operatorId, {
+      verificationCaseId: body.verificationCaseId, reason: body.reason, identityEvidenceAt: new Date(body.identityEvidenceAt),
+    });
+  }
+
+  @Post("internal/identity/kyc/deactivate-representative")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "End an active representative who lost the authority",
+    description:
+      "Same caller credential and permission (kyc:decide) as the final decision (TD-012). The company has nobody who may act " +
+      "for it until another representative is approved. 409 REPRESENTATIVE_NOT_ACTIVE: nothing changed.",
+  })
+  async deactivateRepresentative(@Req() req: Request, @Body() body: RepresentativeCommandDto) {
+    const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.deactivate_representative", "sensitive");
+    return this.support.deactivateRepresentative(operatorId, { verificationCaseId: body.verificationCaseId, reason: body.reason });
+  }
+
+  @Post("internal/identity/kyc/request-new-video")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Ask the person of an approved CEO case for another video",
+    description:
+      "Same caller credential and permission (kyc:decide) as the final decision. Only before the representative is decided; " +
+      "the approval stays. The applicant sees the reason. 409 NEW_VIDEO_NOT_POSSIBLE: nothing changed.",
+  })
+  async requestNewVideo(@Req() req: Request, @Body() body: RepresentativeCommandDto) {
+    const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.request_new_video", "sensitive");
+    return this.support.requestNewVideo(operatorId, { verificationCaseId: body.verificationCaseId, reason: body.reason });
   }
 
   @Post("internal/identity/kyc/request-missing-information")

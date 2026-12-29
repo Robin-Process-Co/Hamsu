@@ -254,12 +254,12 @@ PY
         # Disable VERIFY_PROFILE so Keycloak does not re-block ROPC on incomplete profile.
         auth_put "${KC_URL}/admin/realms/${REALM}/authentication/required-actions/VERIFY_PROFILE" \
           -d '{"alias":"VERIFY_PROFILE","name":"Verify Profile","providerId":"VERIFY_PROFILE","enabled":false,"defaultAction":false,"priority":90,"config":{}}' >/dev/null || true
-        echo "admin-idp-bootstrap: singleton present id=${EXISTING_ID}; requiredActions hygiene HTTP ${CLEAR_CODE}; credentials untouched"
+        echo "admin-idp-bootstrap: singleton present; requiredActions hygiene HTTP ${CLEAR_CODE}; credentials untouched"
       else
-        echo "admin-idp-bootstrap: singleton Super Admin already present id=${EXISTING_ID}; leave credentials untouched"
+        echo "admin-idp-bootstrap: singleton Super Admin already present; leave credentials untouched"
       fi
     else
-      echo "admin-idp-bootstrap: singleton Super Admin already present id=${EXISTING_ID}; leave credentials untouched"
+      echo "admin-idp-bootstrap: singleton Super Admin already present; leave credentials untouched"
     fi
   else
     echo "admin-idp-bootstrap: singleton Super Admin already present; leave credentials untouched"
@@ -326,4 +326,4 @@ if [ "${MAP_CODE}" != "204" ] && [ "${MAP_CODE}" != "200" ] && [ "${MAP_CODE}" !
   exit 9
 fi
 
-echo "admin-idp-bootstrap: created ${APP_ENV} singleton ${BOOTSTRAP_USER} id=${USER_ID}"
+echo "admin-idp-bootstrap: created ${APP_ENV} singleton Super Admin"

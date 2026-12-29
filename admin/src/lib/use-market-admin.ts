@@ -9,11 +9,11 @@ export type MarketResult<T> =
   | { ok: false; status: number; code: string | null; message: string };
 
 /**
- * One same-origin call to the Admin marketplace API. A command is sent once; after a lost session
+ * One same-origin call to the Admin marketplace API, or to the full `/api/` path it is given. A command is sent once; after a lost session
  * or an unknown outcome the page is held (lib/admin-command.ts), so typed text is not lost.
  */
 export async function marketFetch<T>(path: string, init?: { method?: "POST"; body?: unknown }): Promise<MarketResult<T>> {
-  const url = `/api/marketplace${path}`;
+  const url = path.startsWith("/api/") ? path : `/api/marketplace${path}`;
   if (init?.method === "POST") {
     const reply = await sendAdminCommand(url, init.body);
     if (reply.kind === "ok") return { ok: true, data: reply.body as T };

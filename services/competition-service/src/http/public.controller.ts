@@ -149,6 +149,11 @@ export class CompetitionsController {
     const first = await getRanking(opportunityId, viewer.partyId);
     const heartbeatMs = Number(process.env.SSE_HEARTBEAT_MS || 15000);
     return new Observable<MessageEvent>((subscriber) => {
+      // The service is stopping: no stream stays open, the client reconnects to another start.
+      if (rankingHub.isStopped) {
+        subscriber.complete();
+        return undefined;
+      }
       subscriber.next({ type: "snapshot", data: first });
       let busy = false;
       let again = false;
@@ -176,6 +181,8 @@ export class CompetitionsController {
       const onResync = () => void push();
       rankingHub.on("changed", onChanged);
       rankingHub.on("resync", onResync);
+      const onStopping = () => subscriber.complete();
+      rankingHub.once("stopping", onStopping);
       const timer = setInterval(
         () => subscriber.next({ type: "ping", data: { serverTime: new Date().toISOString() } }),
         heartbeatMs,
@@ -184,6 +191,7 @@ export class CompetitionsController {
         clearInterval(timer);
         rankingHub.off("changed", onChanged);
         rankingHub.off("resync", onResync);
+        rankingHub.off("stopping", onStopping);
       };
     });
   }

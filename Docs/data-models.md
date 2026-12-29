@@ -182,7 +182,7 @@ Tracks the single Super Admin linkage and setup completion flags. Passwords and 
 - `revoked_at` TIMESTAMPTZ NULL
 - `pending_totp_secret_ciphertext` TEXT NULL
 - `refresh_token_ciphertext` TEXT NULL
-- `principal_kind` TEXT NULL CHECK (`super_admin` | `operator`). Without a value the session belongs to nobody in particular; it never means the Super Admin.
+- `principal_kind` TEXT NULL CHECK (`super_admin` | `operator`). Without a value the session belongs to nobody in particular; it never means the Super Admin, and the panel ends it.
 
 Indexes: `(keycloak_user_id, revoked_at)`; `(absolute_expires_at)`.
 
@@ -197,7 +197,7 @@ The operators of the Admin Panel. Columns and states: `proposals/admin-operator-
 - Suspension and offboarding need a reason.
 - No row is deleted (O-7).
 
-Passwords, TOTP secrets and person identifiers are not stored here. The panel does not use the table yet.
+Passwords, TOTP secrets and person identifiers are not stored here. The panel reads the table at sign-in and on every request of an operator; nothing in it creates or changes an account yet.
 
 ### 1.8 `admin_operator_identity` (D-165)
 
@@ -209,7 +209,7 @@ Only added to and read.
 
 ### 1.9 `admin_login_throttle` (O-6)
 
-Failed sign-ins per name and source address: `username_sha256`, `source_ip` (PK together), `failures`, `last_failure_at`, `blocked_until`. The name is kept as a hash, because people type passwords into the wrong field. The panel does not use the table yet.
+Failed sign-ins per name and source address: `username_sha256`, `source_ip` (PK together), `failures`, `last_failure_at`, `blocked_until`. The name is kept as an HMAC-SHA-256 with a key of the panel, because people type passwords into the wrong field. After 5 failures the pair waits 60 seconds, 60 more for every further 5, at most 15 minutes; failures are forgotten after 12 hours and after a complete sign-in. The wait is read before an attempt and counted after it, so attempts sent at the same moment pass together; the lockout of the identity provider stays behind it. The panel cannot delete rows (D-190): it uses a forgotten row again, and beyond 10,000 rows the oldest one.
 
 ---
 
@@ -287,7 +287,7 @@ Distinguishes **recorded** vs **verified** vs **SMS-usable** (spec §§2, 6.5, 9
 - `sms_delivery_supported` BOOLEAN NULL (null = unknown; false blocks SMS auth activation)
 - `usable_for_recovery` BOOLEAN NOT NULL DEFAULT FALSE (true only when verified for account **and** usable for required SMS challenges)
 
-UNIQUE (`e164_number`) among accounts that still hold the number for active/pending registration (duplicate mobile blocks new Iranian registration).
+UNIQUE (`e164_number`) among accounts that still hold the number for active/pending registration (duplicate mobile blocks new Iranian registration). A company account holds the number of its representative (D-282), which may already be on that person's own account; `organization_operator.ceo_identity_evidence_at` says that this person's evidence stands and is cleared with the number or the national code.
 Indexes: `(user_account_id, is_primary)`.
 
 **Rules:** Recording a number does not set `access_verified_at` or `usable_for_recovery`. Manual verification ≠ SMS usability. Recovery/method-reset SMS only to `usable_for_recovery` = TRUE.
@@ -316,7 +316,7 @@ Purpose-bound OTP/link challenges (registration email, sign-in, SMS access, reco
 - `challenge_id` UUID PK
 - `user_account_id` UUID NULL FK (null for pre-account registration request)
 - `registration_request_id` UUID NULL
-- `purpose` TEXT NOT NULL (e.g. `registration_email_otp` | `sign_in` | `sms_access` | `password_reset` | `method_reset_email_link` | `method_reset_sms` | `username_recovery_sms` | `replacement_email_verify`)
+- `purpose` TEXT NOT NULL (e.g. `registration_email_otp` | `sign_in` | `sms_access` | `password_reset` | `method_reset_email_link` | `method_reset_sms` | `username_recovery_sms` | `replacement_email_verify` | `undertaking_acceptance`)
 - `destination_hint` TEXT NULL (masked; never store raw OTP)
 - `status` TEXT NOT NULL CHECK (`open` | `consumed` | `expired` | `closed_max_attempts` | `superseded`)
 - `attempt_count` INT NOT NULL DEFAULT 0
@@ -431,6 +431,16 @@ Identity migration V13; append-only; no route writes it.
 - `identity_resolution_decision`: proposal id PK and FK; `approved`; reason; `decided_by` ≠ `proposed_by`; time.
 - `trading_party_mapping`: `recorded_id` PK; `kind`; `canonical_party_id`; `mapping_id` UNIQUE (the approved proposal); `effective_at`. The target is canonical when the row is written; no cycle can form.
 
+### 2.2I Standing platform-fee undertaking (D-198, D-282)
+
+Identity migration V14; append-only: no row is changed or removed. The migration creates no version, `terms_acceptance` (§2.1D) is not converted, and no acceptance opens participation.
+
+- `undertaking_version`: PK; `kind` (`platform_fee`); `version_number`, UNIQUE per kind; `text_fa`, `text_en` and the SHA-256 of each, computed by the database; `effective_at`; `published_by`, `approval_reference`, `published_at`. In force is the highest number whose `effective_at` has come. No route publishes a version yet.
+- `undertaking_acceptance_request`: PK; version FK; `trading_party_id` FK, the bound party (for a company the company itself); `user_account_id` FK; `representative_authority_id` FK, NULL for a person; `language`; `text_sha256`; `mobile_e164`, the number the code went to; `challenge_id` UNIQUE FK → `auth_challenge`; `requested_at`.
+- `undertaking_acceptance`: request PK and FK; version and party as in the request; `accepted_at`. UNIQUE (party, version). Written in the transaction that uses up the code.
+
+The evidence names the challenge and never repeats its code or the hash of it. `mobile_e164` is personal data and is shown in no public answer. Whether an acceptance of an earlier version still counts is open (OD-082); until it is decided only the version in force counts.
+
 ### 2.2A `organization_ceo_link`
 
 CEO identity subject vs account operator are distinct (spec §11.3).
@@ -472,6 +482,7 @@ Indexes: `(user_account_id)`.
 - `updated_at` TIMESTAMPTZ NOT NULL
 
 Partial UNIQUE: at most one row with (`organization_id`) where `is_active_v1` = TRUE (v1 single active representative).
+The last approval sets `active` here and in `organization_membership`; a replaced representative becomes `superseded`, with an inactive membership (D-290).
 Board membership ≠ CEO ≠ signing authority.
 
 ### 2.5 `verification_case`
@@ -720,7 +731,9 @@ Indexes: `(opportunity_id, decided_at)`.
 
 ### 3.3 `opportunity_cancellation`
 
-Approved (TD-019, TD-023, D-238, D-241; not yet implemented): the cancellation cause is recorded, including platform causes.
+TD-019, TD-023, D-241 (`V9`): every cancellation records its `cause` (`organizer`, `platform_failure`, `platform_maintenance`, `verification_error`, `identity_revocation`, `passport_expiry`, `other`; `unrecorded` only for rows from before `V9`) and its `quota_restoration` (`restored`, `not_eligible`, `day_ended`, `not_consumed`; `unrecorded` as before). Built sources today: `organizer` for the organizer's own cancellation; for an administrator's cancellation `platform_failure` when the platform itself recorded `activation_refused:fee_conditions_not_bound` on the opportunity, else `other`. The operator states no cause (OD-074 is open). `platform_failure_recorded` BOOLEAN (NULL only before `V9`) stores, for every cancellation, whether the platform had recorded on the opportunity a start it refused for a reason of its own; the organizer's own cancellation of such an opportunity stays `organizer` with its penalty (D-024), and what the record changes for it is open (OD-075). `platform_maintenance` waits for the Maintenance state (D-227, D-232); `verification_error`, `identity_revocation` and `passport_expiry` (D-238) have no source yet.
+
+`publication_quota_use` (`opportunity_id` PK, `organizer_party_id`, `platform_day`, `used_at`; append-only) records the platform day an approval counted on. `publication_quota_restoration` (`opportunity_id` PK, `cancellation_id` UNIQUE, `cause`, `platform_day`, `restored_at`; append-only) gives the unit back at most once per opportunity: only for `platform_failure`, `platform_maintenance` or `verification_error`, only by the cancellation that says `restored`, and only while the platform day of the publication has not ended (D-253). Its insert lowers `organizer_publication_day.published_count` of that day by one. An opportunity approved before `V9` has no use row and nothing to give back; no backfill.
 
 - `cancellation_id` UUID PK
 - `opportunity_id` UUID NOT NULL FK → `opportunity.opportunity_id`
@@ -822,7 +835,7 @@ Delivered by forward-only migrations `V3` (structure) and `V4` (initial, editabl
 ### 3.9 `catalog_category`, `catalog_product`, `catalog_template_version`, `catalog_attribute`, `catalog_document_requirement`, `catalog_audit` (D-146)
 
 - `catalog_category`: `category_id` UUID PK; `parent_category_id` UUID NULL (self reference, no cycles); `code` TEXT UNIQUE; `label_fa`, `label_en`; `description_fa`, `description_en` NULL; `display_order`; `active`; `row_version`; timestamps.
-- `catalog_product`: `product_id` UUID PK; `category_id` FK; `name_fa`, `name_en`; `grade` NULL; descriptions NULL; `standard_reference` NULL; `active`; `row_version`; timestamps.
+- `catalog_product`: `product_id` UUID PK; `category_id` FK; `name_fa`, `name_en`; `grade` NULL; descriptions NULL; `standard_reference` NULL; `active`; `row_version`; timestamps. One product per category, grade, standard reference and name in either language (D-234, TD-024), enforced by the service under the category row lock; no unique index yet, so the table itself does not refuse a duplicate.
 - `catalog_template_version`: `template_version_id` UUID PK; `category_id` FK; `version_no` INT (UNIQUE with the category); `status` (`draft`, `published`, `retired`); `quantity_units`, `price_units`, `packaging_codes` TEXT[] (an empty list means every active entry); `row_version`; `created_by`, `created_at`; `published_by`, `published_at`. At most one `draft` and one `published` version per category. A trigger makes a non-draft version immutable except for `published` → `retired`.
 - `catalog_attribute`: `attribute_id` UUID PK; `template_version_id` FK; `attribute_key` (UNIQUE in the version); `data_type` (`short_text`, `long_text`, `integer`, `decimal`, `numeric_range`, `single_select`, `multi_select`, `boolean`, `date`, `document_reference`); labels; `help_fa`, `help_en`; `unit_label`; `required`; `min_value`, `max_value` NUMERIC NULL; `max_length`; `options` JSONB (selection types only); `display_order`; `applicability` (`organizer_specification`, `participant_requirement`); `visibility` (`public`, `organizer_and_admin`). Rows of a non-draft version cannot be inserted, changed or deleted.
 - `catalog_document_requirement`: `requirement_id` UUID PK; `template_version_id` FK; `requirement_key`; labels and help; `party` (`organizer`, `participant`); `required`; `display_order`. Same immutability as attributes.
@@ -952,7 +965,7 @@ Indexes: `(opportunity_id, status)`; `(participant_party_id)`.
 
 ### 4.7 `invoice`
 
-**Cardinality (D-109):** Each liable party on an allocation has its own platform-fee invoice (organizer and winning participant separately). This is **not** one invoice total per allocation. Uniqueness **`(allocation_id, liable_party_id)`** prevents duplicate invoices for the same allocation and liable party. Created in the **same** `PG-competition` transaction as the `allocation` row. Fee FX stamps on the row (D-116).
+**Cardinality (D-109):** Each liable party on an allocation has its own platform-fee invoice (organizer and winning participant separately). This is **not** one invoice total per allocation. Uniqueness **`(allocation_id, liable_party_id)`** prevents duplicate invoices for the same allocation and liable party. Before D-282: created in the **same** `PG-competition` transaction as the `allocation` row. Since D-282 and D-288 (TD-040): a waiting obligation is written in that transaction and the invoice is created, with its debt, when the transaction is established. Fee FX stamps on the row (D-116).
 
 - `invoice_id` UUID PK
 - `allocation_id` UUID NOT NULL FK → `allocation.allocation_id`
@@ -1078,6 +1091,9 @@ Migration `V9` of `competition-service` (`V8` is reserved for the operator-token
 
 Added columns:
 
+- `invoice_issuance_control`, `invoice_issuance_change`, `invoice_obligation` (`V13`, D-205, TD-015) — one state row, created disabled; the append-only history of its changes; and one obligation per allocation and liable side recorded in place of an invoice while issuance is disabled, with basis, fee, rate, tariff model and version, tier determination and time. An obligation has no invoice number; its terms never change and it is never removed; `invoice_id` is set once by the reconciliation.
+- `allocation_release_cause`, `invoice_obligation_closure` (`V14`, D-281) — the append-only record of the cause of an allocation's release (`cause`, `source` = `administrator`, `reason`, `evidence_reference`, operator, session, client and token id, time; the newest row is the cause in force), and the final closure of the participant's obligation without an invoice when that cause lies outside the participant. Guards: a cause only for a released allocation and not after the participant's obligation is invoiced or closed; a closure only by the cause in force; no change, removal or truncation; an obligation of a released allocation takes an invoice only when the cause in force is the participant's, and the organizer's takes none.
+- `competition_opportunity.activated_at` TIMESTAMPTZ NULL (`V12`, TD-014) — the time stated by `opportunity.activated`. NULL means not activated: no offer and no automatic bid is admitted, and the end job closes nothing. Rows that existed before `V12` keep NULL; no time is estimated.
 - `competition_opportunity.closed_allocated_at` TIMESTAMPTZ NULL — written once by the transaction that decides `Closed, allocated`. NULL for competitions closed before `V9`; never estimated.
 - `invoice.tier_determination_id` UUID NULL FK → `party_tier_determination`. CHECK: an invoice with `tariff_model = tiered` has one.
 - `invoice.number_year` INT NOT NULL, `invoice.number_seq` BIGINT NOT NULL, `invoice.invoice_number` TEXT generated from the two (`INV-<year>-<number, six digits minimum>`); UNIQUE (`number_year`, `number_seq`), UNIQUE (`invoice_number`); immutable after insert (Decision D-180, `V10`). The UUID `invoice_id` stays the technical identifier.
@@ -1137,6 +1153,8 @@ Partial UNIQUE (`payment_confirmation_id`) for rows that are not reversals: one 
 ## 5. `PG-contract` (`contract-service`)
 
 ### 5.1 `commitment`
+
+> **Superseded by Decision D-288 (2026-12-28).** No transaction-specific signature, certificate, signature provider or commitment signing exists, and no other acceptance step replaces it. A transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation. Text here about commitment signing, signature deadlines and signature providers is kept as history and is not an active rule. Sections 5.1 and 5.2 describe the signed commitment and its signatures and are not to be built. The record of the disclosure event that establishes a transaction (allocation, the two parties, time, idempotency key, audit reference) is to be specified before implementation (D-288).
 
 - `commitment_id` UUID PK
 - `allocation_id` UUID NOT NULL UNIQUE (opaque; D-111)
@@ -1228,6 +1246,8 @@ On insert, emit `payment.confirmation_withdrawn` with the identifiers, amount an
 
 Indexes: `(invoice_id, uploaded_at)`.
 
+**As built (`V5__payment_receipt.sql`, not applied on any host):** `uploader_party_id` is NOT NULL; further columns `request_id` UUID UNIQUE (idempotency of the submission), `reviewed_by_actor_id`, `reviewed_at`, `review_note` (the last review step; internal; a rejection requires the note) and `created_at`. Every review step is also one append-only row of `payment_receipt_review` (`review_id`, `receipt_id` FK, `from_status`, `to_status`, `actor_id`, `note`, `reviewed_at`; one row per receipt and status reached), so the reviewer who took a receipt into review stays known after its outcome. The evidence columns never change; `review_status` moves forward only (`uploaded` → `under_review` → `accepted_for_confirmation` | `rejected`, or from `uploaded` straight to an outcome) and an outcome is final; rows are never deleted or truncated. Several receipts per invoice and a repeated `transaction_reference` are stored and reported to the reviewer, neither refused nor accepted automatically, because `fees-invoices-payment.md` §6 defines no rule for them. A receipt and its review write no event and change no invoice or confirmation. No route, file upload or permission uses the table yet.
+
 ### 5.6 `reserve_progression`
 
 - `reserve_progression_id` UUID PK
@@ -1309,7 +1329,7 @@ What each consumer last reported as applied. Operational status for the Admin Pa
 
 ### 6.5 Setting registry (D-153)
 
-The typed registry of settings (type, unit, structural limits, dependencies, consumers, decision references, approved or open) is code in `config-service` (`src/config/registry.ts`), served to the Admin Panel through the internal API. It holds no live value. Since D-158 and D-159 no setting is open. Values the owner approved are repeated in the registry as documented values with their decision; the Tiered settings (D-159) carry none. The registry also holds rules between settings that a publication must satisfy: minimum ≤ maximum duration, automatic-bid default ≥ minimum, and a complete tariff model. Document sizes are byte counts with 1 MB = 1,048,576 bytes (D-156).
+The typed registry of settings (type, unit, structural limits, dependencies, consumers, decision references, approved or open) is code in `config-service` (`src/config/registry.ts`), served to the Admin Panel through the internal API. It holds no live value. Since D-158 and D-159 no setting is open. The retention periods (D-278, `retention.<category>_months`) have no consumer: they record a policy and nothing acts on them. Values the owner approved are repeated in the registry as documented values with their decision; the Tiered settings (D-159) carry none. The registry also holds rules between settings that a publication must satisfy: minimum ≤ maximum duration, automatic-bid default ≥ minimum, and a complete tariff model. Document sizes are byte counts with 1 MB = 1,048,576 bytes (D-156).
 
 ---
 

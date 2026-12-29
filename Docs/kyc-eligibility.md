@@ -44,6 +44,10 @@ A legal entity has a company account and follows the company identity-verificati
 - The representative’s authority must be verified before the company can submit an offer.
 - A company account and its authorized representative are treated as one verified actor for the applicable transaction.
 
+**Decision D-282 — the representative's own identity:** the person named as CEO proves their identity on the company account, in the same three steps as an Iranian individual: a mobile matched to the same national code, a code confirmed on that mobile, and the live video. The evidence belongs to the CEO case (`ceo_kyc`), which goes to review only when the board listing and this evidence are both there, and cannot be approved without it. Another national code or another number starts the steps again; a case returned for correction needs a new video. The number may already be on that person's own account, and is stored only once it matches. Five numbers that are not confirmed as theirs close the step for 24 hours. A foreign CEO has no online path yet. Approval still activates nothing.
+
+**Decision D-290 — activation:** the last of the company, CEO and signing-authority approvals activates this person as the company's representative in the same transaction, if all three are approved and the evidence above exists. A replacement supersedes the previous representative in the same step (§6). Participation stays closed (D-138). If a condition is missing at the last approval, a `kyc:decide` holder can have the approved authority case checked again: the same activation with the same conditions, with a reason and an audit entry. A CEO case approved without the person's evidence keeps the personal steps open; its approval does not change. Evidence recorded after that approval is accepted only by this check, never by a later approval of another case, and only if it is the evidence the operator saw. Until the representative is decided, a `kyc:decide` holder can ask for another video on the approved CEO case, with a reason that the applicant sees; the approval does not change. While the newest company, CEO or signing-authority case is rejected, the personal steps are closed, no video can be asked for, and the company form does not move an open CEO case.
+
 **Decision D-114 / D-115 — Durable mapping:** `PG-identity` uses `user_account`, `organization`, `organization_membership`, and `representative_authority` (one active verified representative in v1). The party id of a person or a legal entity is the generated `trading_party_id` (D-172). Authoritative schema: `data-models.md`.
 
 **Decision D-172 — Canonical trading party:** one verified person or legal entity of any nationality is one party. It exists only after the case that proves its official identifier is approved, and stays the same when accounts, documents, representatives or roles change. Holding an identifier grants no membership and no eligibility. Contract: `proposals/trading-party-identity.md`.
@@ -192,7 +196,7 @@ A foreign user may submit an offer only after all of the following are complete:
 - The request must include the documents configured for the company and the proposed representative.
 - The existing representative remains the active representative until the replacement is approved.
 - The proposed representative cannot submit offers on behalf of the company before authority verification is approved.
-- During a representative change, the admin panel may restrict offer submission when the existing representative no longer has valid authority or when required documents are missing. Amended by D-201 item 5 and TD-012: on known loss of authority the representative is deactivated at once.
+- During a representative change, the admin panel may restrict offer submission when the existing representative no longer has valid authority or when required documents are missing. Amended by D-201 item 5 and TD-012: on known loss of authority the representative is deactivated at once, by a `kyc:decide` holder with a reason and an audit entry. The same approvals do not activate this person again.
 - Approval or rejection of a representative change is performed by a holder of `kyc:decide` under Decision D-076 / RBAC.
 - The decision, reason, documents, previous representative, proposed representative, and effective time are recorded in the Audit Log.
 - The source does not define a separate automatic approval path for representative changes. No automatic approval is enabled by default.
@@ -203,7 +207,7 @@ A foreign user may submit an offer only after all of the following are complete:
 
 **In scope for MVP:**
 
-- **Unpaid-debt restriction (Decision D-017):** An account with unpaid / outstanding platform-fee debt is blocked from participating in opportunities (and from acting as an organizer) until the debt is fully settled. (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
+- **Unpaid-debt restriction (Decision D-017):** An account with overdue platform-fee debt (unpaid after its 72-hour payment period, Decision D-289; a debt inside that period does not block) is blocked from participating in opportunities (and from acting as an organizer) until every overdue debt is settled, even if debts not yet due remain. (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
 - **Organizer `Under Review` (Decisions D-024 / D-049 / D-079):** After **3** post-publication self-cancellations by default (`X`, Admin-overridable), the organizer’s account is automatically moved to `Under Review` until cleared via `organizer:clear_under_review`.
 - **Cancellation penalty record (Decision D-050):** Record a **−1** point penalty in the audit/event ledger for each post-publication organizer cancellation. This is a **record only**; it does **not** activate a behavioral score-based restriction engine. That point is not the unpublished Negative score column in [access-policy-management.md](access-policy-management.md). Proposed ceilings named Reputation Restricted and administrative restriction are in that file §10.4. They add no column, permission key, threshold, or default cell.
 - **Manual admin action:** Authorized admins may manually manage or restrict accounts when needed, subject to permissions and controls already defined in `rbac.md` / `admin-panel.md`.
@@ -223,7 +227,7 @@ An active MVP restriction (debt bar, `Under Review`, or manual admin restriction
 - A financial-strength-based capacity limit is not required in MVP.
 - No credit score, financial threshold, or capacity limit may be introduced unless it is added through an approved product decision and configuration.
 - Finance-related document or receipt review does not replace identity or authority verification.
-- **Outstanding platform-fee debt (Decisions D-006 / D-017 / `fees-invoices-payment.md` Section 10):** An actor with outstanding platform-fee debt is barred from participating in any new opportunity and from acting as an organizer until the debt is fully settled under the financial owner. Absence of outstanding debt is required for both participant and organizer eligibility. It is not a guard for whole-opportunity transition to `Closed, allocated` or for identity disclosure (disclosure uses signatures + debt posting, not final collection—Decision D-017). (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
+- **Outstanding platform-fee debt (Decisions D-006 / D-017 / `fees-invoices-payment.md` Section 10):** An actor with **overdue** platform-fee debt is barred from participating in any new opportunity and from acting as an organizer. A debt inside its 72-hour payment period is outstanding but not overdue and bars nothing; a debt unpaid after that period is overdue and bars new activity as organizer and as participant until every overdue debt of that actor is settled, even if debts not yet due remain (Decision D-289). The bar is enforced in the backend and lifted automatically by verified full settlement; a submitted receipt is not settlement, and viewing debts, invoices and receipts, paying, support and the completion of existing obligations stay available. Absence of overdue debt is required for both participant and organizer eligibility. It is not a guard for whole-opportunity transition to `Closed, allocated` or for identity disclosure (disclosure follows confirmed results and final allocation and precedes debt recording—Decision D-288). **Standing platform undertaking (D-282):** after successful identity verification each organizer and participant accepts one standing platform undertaking, which includes paying platform fees, and confirms it with a one-time code; for a legal entity it binds the entity through its authorized representative. It is not repeated per opportunity, allocation or transaction. What a new version, a replaced representative or a renewed verification does to it is pending owner decision (OD-082). (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
 - **Organizer `Under Review` (Decisions D-024 / D-049 / D-079):** When an organizer’s cumulative direct post-publication self-cancellations reach threshold **`X`** (**documented default `X = 3`**, Admin-overridable), the organizer account automatically enters `Under Review`. While `Under Review`, the organizer is blocked from creating or publishing new opportunities until cleared by a holder of `organizer:clear_under_review` (day-one default: `super_admin`; grantable; mandatory justification + audit; counter not auto-reset). Draft cancellations do not count toward `X`.
 - **Organizer self-cancel penalty score (Decision D-050):** Each post-publication organizer self-cancel records a documented default of **−1 point** in the user’s penalty/audit ledger (Admin-overridable). Under Decision D-053 this is ledger/record-only in MVP and does not activate score-band restriction automation.
 
@@ -239,10 +243,12 @@ An active MVP restriction (debt bar, `Under Review`, or manual admin restriction
   - Completed authority verification where applicable
   - Completed foreign-user review where applicable
   - No active eligibility restriction
-  - No outstanding platform-fee debt under `fees-invoices-payment.md` Section 10 (Decision D-017) (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
+  - No overdue platform-fee debt under `fees-invoices-payment.md` Section 10 (Decision D-289; a debt inside its payment period does not bar) (Exception, approved, not yet implemented: D-268 and D-273, a fee whose payment deadline is paused.)
+  - An accepted standing platform undertaking (Decision D-282), given once after identity verification
+  - The activity risk undertaking of D-198 where it applies (Decision D-286)
   - Acceptance of the opportunity rules
   - Compliance with the opportunity-specific conditions
-- Opportunity creation / organizer actions require no outstanding platform-fee debt under the same rule (Decision D-017).
+- Opportunity creation / organizer actions require no overdue platform-fee debt under the same rule (Decision D-289), an accepted standing platform undertaking (D-282) and the activity risk undertaking of D-198 where it applies (D-286).
 
 ## 10. User-facing status and privacy
 
@@ -308,8 +314,8 @@ The following gates apply before offer submission is enabled:
 5. A foreign user has completed the configured foreign verification path.
 6. Required compliance checks are complete.
 7. No active eligibility restriction blocks participation.
-8. No outstanding platform-fee debt blocks participation under `fees-invoices-payment.md` Section 10.
-9. The user has accepted the opportunity rules.
+8. No overdue platform-fee debt blocks participation under `fees-invoices-payment.md` Section 10 (D-289).
+9. The user has accepted the opportunity rules, holds an accepted standing platform undertaking (D-282) and has given the activity risk undertaking of D-198 where it applies (D-286).
 10. The opportunity-specific eligibility conditions are satisfied.
 11. The gate decision is recorded with the applicable verification and configuration versions.
 
@@ -348,7 +354,7 @@ The code keeps these apart: a provider result moves a case to `under_review` or 
 | Operation | Scope | Step | Built | Note |
 |---|---|---|---|---|
 | Mobile ownership (Shahkar) | `facility:shahkar:get` | Individual 1, required | Yes | Whether it can match numbers of foreign persons is to be verified (D-210) |
-| SMS code (Finnotext OTP) | `facility:finnotext-otp:post` | Individual 2, required | Yes | The default SMS provider is Magfa (D-139 amendment); the code still sends through Finnotext |
+| SMS code | — (not a Finnotech operation) | Individual 2, required | Yes, off | Sent by `notification-service` through Magfa (D-139 amendment); `ACCESS_CODE_SMS_ENABLED` is off. The Finnotext adapter (`facility:finnotext-otp:post`) is kept, and no journey calls it |
 | Live video against national card | `kyc:compare-live-video-with-national-card-image:post` | Individual 3, required | Yes | Reachable only after steps 1 and 2 |
 | Company information | `kyb:company-info:get` | Company, required | Yes | — |
 | Board members | `kyb:board-members:get` | Company, required | Yes | — |
@@ -463,3 +469,10 @@ Copied from the Decision Log, which stays canonical. Not implemented unless a re
   4. The financial obligation and the exact remaining payment time are preserved.
   5. Unrelated debts and restrictions are preserved.
   6. The applicable eligibility rules are restored when the payment deadline resumes.
+
+## Approved 2026-12-28, pending implementation
+
+The Decision Log is canonical.
+
+- **D-276:** the Super Admin completes identity verification before commercial activation.
+- **D-279:** foreign individuals and companies complete the approved registration and verification; screening is manual and recorded; their commercial participation stays disabled until the legal requirements are confirmed.

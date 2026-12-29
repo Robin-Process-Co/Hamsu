@@ -4,9 +4,12 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
 import { Button } from "../../../components/ui/Button";
 import { TextInput } from "../../../components/ui/Field";
-import { Panel, panelStyles } from "../../../components/ui/Panel";
+import filters from "../../../components/ui/FilterBar.module.css";
+import records from "../../../components/ui/Records.module.css";
+import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { TabPanel, Tabs } from "../../../components/ui/Tabs";
+import { formatSince } from "../../../lib/admin-date";
 import { usePageTab } from "../../../lib/use-page-tab";
 import {
   KYC_KIND_LABELS,
@@ -30,12 +33,19 @@ const KINDS = ["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"] 
 const KIND_TABS = ["all", ...KINDS] as const;
 type KindTab = (typeof KIND_TABS)[number];
 const PAGE_SIZES = [25, 50, 100];
+const STATUSES = [
+  { value: "", label: "همهٔ پرونده‌های باز" },
+  { value: "under_review", label: KYC_STATUS_LABELS.under_review },
+  { value: "correction_required", label: KYC_STATUS_LABELS.correction_required },
+  { value: "approved", label: KYC_STATUS_LABELS.approved },
+] as const;
+const CASE_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export default function KycQueuesPage() {
   const [kindTab, selectKindTab] = usePageTab<KindTab>(KIND_TABS, "all");
   const kind = kindTab === "all" ? "" : kindTab;
-  const [status, setStatus] = useState("");
   const [caseId, setCaseId] = useState("");
+  const [caseIdError, setCaseIdError] = useState<string | null>(null);
   const [applied, setApplied] = useState({ status: "", caseId: "" });
   const [limit, setLimit] = useState(25);
   const [offset, setOffset] = useState(0);
@@ -65,7 +75,7 @@ export default function KycQueuesPage() {
         return;
       }
       if (!res.ok) {
-        setError(typeof body.message === "string" ? body.message : `بارگذاری ممکن نشد (${res.status})`);
+        setError(`خواندن فهرست پرونده‌ها ممکن نشد (${res.status}).`);
         setItems([]);
         setTotal(0);
         return;
@@ -86,8 +96,14 @@ export default function KycQueuesPage() {
 
   function onApply(event: FormEvent) {
     event.preventDefault();
+    const id = caseId.trim();
+    if (id && !CASE_ID.test(id)) {
+      setCaseIdError("شناسهٔ کامل پرونده را وارد کنید؛ ۳۶ نویسه با خط تیره.");
+      return;
+    }
+    setCaseIdError(null);
     setOffset(0);
-    setApplied({ status, caseId: caseId.trim() });
+    setApplied((current) => ({ ...current, caseId: id }));
   }
 
   const pageEnd = Math.min(offset + items.length, total);
@@ -97,12 +113,8 @@ export default function KycQueuesPage() {
       <Head>
         <title>بررسی پرونده‌ها · همسو ادمین</title>
       </Head>
-      <AdminShell
-        title="بررسی پرونده‌ها"
-        support="پرونده‌های احراز هویت در انتظار بررسی یا اصلاح."
-      >
+      <AdminShell title="بررسی پرونده‌ها" support="پرونده‌ای که مدت بیشتری بدون تغییر مانده، اول می‌آید.">
         {denied ? <StatusBanner tone="error">مجوز دسترسی به صف‌های بررسی موجود نیست.</StatusBanner> : null}
-        {error && !denied ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {!denied ? (
           <>
             <Tabs
@@ -120,97 +132,115 @@ export default function KycQueuesPage() {
               idBase="kyc-queue"
             />
             <TabPanel idBase="kyc-queue" id={kindTab} active className={styles.tabPanel}>
-            <Panel title="پرونده‌ها">
-              <form className={styles.toolbar} onSubmit={onApply}>
-                <div className={styles.filters}>
-                  <label>
-                    وضعیت
-                    <select value={status} onChange={(e) => setStatus(e.target.value)}>
-                      <option value="">در بررسی و نیاز به اصلاح</option>
-                      <option value="under_review">در بررسی</option>
-                      <option value="correction_required">نیاز به اصلاح</option>
-                    </select>
-                  </label>
+              <div className={filters.bar}>
+                <fieldset className={filters.choices}>
+                  <legend className="visually-hidden">وضعیت پرونده</legend>
+                  {STATUSES.map((option) => (
+                    <label key={option.value} className={filters.choice}>
+                      <input
+                        type="radio"
+                        name="kyc-status"
+                        checked={applied.status === option.value}
+                        onChange={() => {
+                          setOffset(0);
+                          setApplied((current) => ({ ...current, status: option.value }));
+                        }}
+                      />
+                      <span>{option.label}</span>
+                    </label>
+                  ))}
+                </fieldset>
+                <form className={filters.search} onSubmit={onApply} noValidate>
                   <TextInput
-                    label="شناسه پرونده"
-                    hint="شناسه کامل پرونده (UUID)"
+                    label="شناسهٔ پرونده"
+                    hideLabel
+                    placeholder="شناسهٔ پرونده"
                     value={caseId}
+                    error={caseIdError}
                     onChange={(e) => setCaseId(e.target.value)}
                     ltr
                   />
-                  <label>
-                    اندازه صفحه
-                    <select
-                      value={limit}
-                      onChange={(e) => {
-                        setLimit(Number(e.target.value));
-                        setOffset(0);
-                      }}
-                    >
-                      {PAGE_SIZES.map((size) => (
-                        <option key={size} value={size}>
-                          {size.toLocaleString("fa-IR")}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                <Button type="submit" variant="primary">
-                  اعمال
-                </Button>
-              </form>
+                  <Button type="submit" variant="secondary">پیدا کردن</Button>
+                </form>
+              </div>
+              {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
               {loading ? (
                 <p role="status">در حال بارگذاری…</p>
-              ) : items.length === 0 ? (
-                <p className={panelStyles.body}>پرونده‌ای در این صف نیست.</p>
+              ) : error ? null : items.length === 0 ? (
+                <p>{applied.caseId ? "پرونده‌ای با این شناسه در این صف نیست." : "پرونده‌ای در این صف نیست."}</p>
               ) : (
-                <div className={styles.tableWrap} role="region" aria-label="جدول پرونده‌های صف" tabIndex={0}>
-                  <table className={styles.table}>
-                    <thead>
-                      <tr>
-                        <th>پرونده</th>
-                        <th>نوع</th>
-                        <th>وضعیت</th>
-                        <th>متقاضی</th>
-                        <th>ایمیل</th>
-                        <th>آخرین تغییر</th>
+                <div className={records.wrap} role="region" aria-label="جدول پرونده‌های صف" tabIndex={0}>
+                  <table className={records.table} role="table">
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th role="columnheader" scope="col">متقاضی</th>
+                        <th role="columnheader" scope="col">نوع پرونده</th>
+                        <th role="columnheader" scope="col">وضعیت</th>
+                        <th role="columnheader" scope="col">آخرین تغییر</th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                       {items.map((row) => (
-                        <tr key={row.verificationCaseId}>
-                          <td className="ltr-isolate" dir="ltr">
-                            <Link href={`/identity/kyc/cases/${row.verificationCaseId}`}>
-                              {row.verificationCaseId.slice(0, 8)}
+                        <tr role="row" key={row.verificationCaseId} className={records.row}>
+                          <td role="cell">
+                            <Link className={records.name} href={`/identity/kyc/cases/${row.verificationCaseId}`}>
+                              {row.applicantName || "نام ثبت نشده"}
                             </Link>
+                            <span className={records.sub}>
+                              <bdi dir="ltr">{row.emailMasked}</bdi>
+                            </span>
                           </td>
-                          <td>{label(KYC_KIND_LABELS, row.caseKind)}</td>
-                          <td>{label(KYC_STATUS_LABELS, row.status)}</td>
-                          <td>{row.applicantName || "ثبت نشده"}</td>
-                          <td className="ltr-isolate" dir="ltr">
-                            {row.emailMasked}
+                          <td role="cell">{label(KYC_KIND_LABELS, row.caseKind)}</td>
+                          <td role="cell">
+                            <Status tone={row.status === "approved" ? "good" : row.status === "correction_required" ? "unsure" : "wait"}>
+                              {label(KYC_STATUS_LABELS, row.status)}
+                            </Status>
                           </td>
-                          <td>{formatAdminTs(row.updatedAt)}</td>
+                          <td role="cell">
+                            {formatSince(row.updatedAt)}
+                            <span className={records.sub}>{formatAdminTs(row.updatedAt)}</span>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               )}
-              <div className={styles.pager}>
+              <div className={filters.foot}>
                 <span>
                   {total === 0
-                    ? "۰ مورد"
-                    : `${(offset + 1).toLocaleString("fa-IR")}–${pageEnd.toLocaleString("fa-IR")} از ${total.toLocaleString("fa-IR")}`}
+                    ? "۰ پرونده"
+                    : `${(offset + 1).toLocaleString("fa-IR")} تا ${pageEnd.toLocaleString("fa-IR")} از ${total.toLocaleString("fa-IR")} پرونده`}
                 </span>
-                <Button variant="secondary" disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - limit))}>
-                  قبلی
-                </Button>
-                <Button variant="secondary" disabled={offset + limit >= total || loading} onClick={() => setOffset(offset + limit)}>
-                  بعدی
-                </Button>
+                {total > PAGE_SIZES[0] ? (
+                  <>
+                    <label>
+                      تعداد در صفحه{" "}
+                      <select
+                        value={limit}
+                        onChange={(e) => {
+                          setLimit(Number(e.target.value));
+                          setOffset(0);
+                        }}
+                      >
+                        {PAGE_SIZES.map((size) => (
+                          <option key={size} value={size}>
+                            {size.toLocaleString("fa-IR")}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className={filters.pages}>
+                      <Button variant="secondary" disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - limit))}>
+                        قبلی
+                      </Button>
+                      <Button variant="secondary" disabled={offset + limit >= total || loading} onClick={() => setOffset(offset + limit)}>
+                        بعدی
+                      </Button>
+                    </div>
+                  </>
+                ) : null}
               </div>
-            </Panel>
             </TabPanel>
           </>
         ) : null}

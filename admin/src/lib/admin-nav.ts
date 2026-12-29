@@ -2,7 +2,7 @@
  * Single typed source for the live Admin navigation.
  *
  * Consumed by the desktop sidebar, mobile drawer, landing shortcuts,
- * breadcrumbs, header context, active-route matching, icons, and order.
+ * the way back from a child page, active-route matching, icons, and order.
  * Group ids follow the accepted eight-group baseline in Docs/admin-menu.md §3.1; the live sidebar
  * shows the shorter display labels recorded there (2026-12-21 amendment).
  * Empty groups are omitted. Filtering is presentation only — server routes stay authoritative.
@@ -13,16 +13,14 @@
  */
 
 export const ADMIN_COPY = {
-  headerHome: "پنل مدیریت همسو",
   accessHeading: "دسترسی‌های من",
-  accessHint: "برای شروع، یکی از بخش‌های در دسترس را انتخاب کنید.",
   accessEmpty: "در حال حاضر بخش دیگری برای حساب شما فعال نیست.",
   accessError: "دریافت اطلاعات دسترسی‌ها ممکن نشد.",
   retry: "تلاش مجدد",
   loadingStatus: "در حال دریافت دسترسی‌ها",
 } as const;
 
-export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties" | "review" | "settings";
+export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties" | "review" | "settings" | "catalog";
 
 export type AdminAccessRule =
   | { type: "activeSession" }
@@ -36,7 +34,10 @@ export type AdminAccessRule =
         | "identity:organizations:view"
         | "kyc:queue:view"
         | "catalog:view"
-        | "config:view";
+        | "opportunity:review"
+        | "competition:monitor"
+        | "config:view"
+        | "communications:view";
     }
   | {
       type: "anyPermission";
@@ -53,8 +54,12 @@ export type AdminDestination = {
     | "smtp"
     | "permission-grants"
     | "finnotech"
+    | "market-opportunities"
+    | "market-competitions"
     | "market-catalog"
-    | "config";
+    | "config"
+    | "sms-providers"
+    | "message-templates";
   href: string;
   label: string;
   description: string;
@@ -62,8 +67,6 @@ export type AdminDestination = {
   /** Null keeps the landing as a top-level link, not a one-item group. */
   groupId: "identity" | "marketplace" | "communications" | "security" | "system" | null;
   access: AdminAccessRule;
-  /** Extra breadcrumb labels between the group and the current page. */
-  crumbTrail?: readonly string[];
   /** Child routes reached from this destination that keep it active (no own sidebar item). */
   activeFor?: readonly string[];
 };
@@ -130,14 +133,32 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     activeFor: ["/identity/kyc/cases"],
   },
   {
-    // D-149: the catalog is the only marketplace screen whose key is catalogued, so it is the
-    // only one in the sidebar. The review queue and competition monitoring keep no entry until
-    // their keys are approved (rbac.md §15); nothing here is granted by default.
+    // D-191: reading only. Approving and rejecting stay closed.
+    id: "market-opportunities",
+    href: "/marketplace/opportunities",
+    label: "فرصت‌ها",
+    description: "صف تأیید انتشار و همهٔ فرصت‌های بازار.",
+    icon: "review",
+    groupId: "marketplace",
+    access: { type: "permission", key: "opportunity:review" },
+  },
+  {
+    // D-192: reading only, without participant data.
+    id: "market-competitions",
+    href: "/marketplace/competitions",
+    label: "رقابت‌ها",
+    description: "وضعیت و زمان رقابت‌های جاری.",
+    icon: "review",
+    groupId: "marketplace",
+    access: { type: "permission", key: "competition:monitor" },
+  },
+  {
+    // D-149.
     id: "market-catalog",
     href: "/marketplace/catalog",
     label: "کاتالوگ محصول",
     description: "دسته‌ها، محصولات، واحدها و قالب مشخصات فنی.",
-    icon: "services",
+    icon: "catalog",
     groupId: "marketplace",
     access: { type: "permission", key: "catalog:view" },
   },
@@ -158,6 +179,24 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: "smtp",
     groupId: "communications",
     access: { type: "permission", key: "smtp:manage" },
+  },
+  {
+    id: "sms-providers",
+    href: "/communications/sms-providers",
+    label: "سرویس‌دهندهٔ پیامک",
+    description: "خط فرستنده، اعتبارنامه و پیامک آزمایشی.",
+    icon: "mail",
+    groupId: "communications",
+    access: { type: "permission", key: "communications:view" },
+  },
+  {
+    id: "message-templates",
+    href: "/communications/message-templates",
+    label: "متن پیام‌ها",
+    description: "متن پیامک، ایمیل و اعلان؛ پیش‌نویس، انتشار و تاریخچه.",
+    icon: "mail",
+    groupId: "communications",
+    access: { type: "permission", key: "communications:view" },
   },
   {
     id: "permission-grants",
@@ -207,12 +246,6 @@ export type NavGroup = {
 export type NavTree = {
   home: AdminDestination;
   groups: NavGroup[];
-};
-
-export type Breadcrumb = {
-  label: string;
-  href?: string;
-  current?: boolean;
 };
 
 export function normalizePath(input: string): string {
@@ -280,46 +313,13 @@ export function accessContextFromSnapshot(snapshot: {
   return { status: "loading" };
 }
 
-export function headerContextLabel(pathname: string, tree: NavTree): string {
-  const path = normalizePath(pathname);
-  if (path === "/") return ADMIN_COPY.headerHome;
-  for (const group of tree.groups) {
-    if (group.items.some((item) => destinationMatches(path, item))) {
-      return group.label;
-    }
-  }
-  return ADMIN_COPY.headerHome;
-}
-
 /**
- * Breadcrumbs for operational pages. Group names are text, not links.
- * Unauthorized sections are omitted; the current page title is kept because
- * the open page already shows it.
+ * The destination a child page was reached from, so the page can lead back to it. Null on a
+ * destination's own page and where this account cannot open that destination.
  */
-export function buildBreadcrumbs(
-  pathname: string,
-  tree: NavTree,
-  pageTitle: string,
-): Breadcrumb[] | null {
+export function parentDestination(pathname: string, tree: NavTree): AdminDestination | null {
   const path = normalizePath(pathname);
-  if (path === "/") return null;
-  const home: Breadcrumb = { label: tree.home.label, href: tree.home.href };
-  for (const group of tree.groups) {
-    const current = group.items.find((item) => destinationMatches(path, item));
-    if (current) {
-      const trail = (current.crumbTrail || []).map((label) => ({ label }));
-      // On the destination's own page the crumb names the page; the sidebar label may be shorter.
-      const label = path === normalizePath(current.href) && pageTitle ? pageTitle : current.label;
-      return [home, { label: group.label }, ...trail, { label, current: true }];
-    }
-  }
-  return [home, { label: pageTitle, current: true }];
-}
-
-export function activeGroupId(pathname: string, tree: NavTree): AdminGroupId | null {
-  const path = normalizePath(pathname);
-  const group = tree.groups.find((item) =>
-    item.items.some((destination) => destinationMatches(path, destination)),
-  );
-  return group?.id ?? null;
+  const items = tree.groups.flatMap((group) => group.items);
+  const parent = items.find((item) => destinationMatches(path, item));
+  return parent && normalizePath(parent.href) !== path ? parent : null;
 }

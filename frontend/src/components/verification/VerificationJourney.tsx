@@ -32,9 +32,11 @@ import { toAsciiDigits } from "@/lib/auth/otpInput";
 /** D-118 maximum. The server enforces it; this only avoids a doomed upload. */
 const VIDEO_MAX_BYTES = 5 * 1024 * 1024;
 /** Provider-side unavailability is a warning, never a rejection (D-120). */
-const UNAVAILABLE_CODES = new Set(["VISUAL_KYC_TEMPORARILY_UNAVAILABLE", "KYB_TEMPORARILY_UNAVAILABLE", "PROVIDER_NOT_ENABLED"]);
+const UNAVAILABLE_CODES = new Set(["VISUAL_KYC_TEMPORARILY_UNAVAILABLE", "KYB_TEMPORARILY_UNAVAILABLE", "PROVIDER_NOT_ENABLED", "OUTCOME_UNKNOWN"]);
 
-type Message = { tone: "error" | "warning" | "success"; text: string };
+type Message = { tone: "error" | "warning" | "success"; text: string; title?: string };
+/** `uncertain`: an answer that stays on the step without a success; shown neither as success nor under the error title. */
+type Done = { text: string; advance: boolean; uncertain?: boolean };
 
 /**
  * Step-by-step verification for the signed-in applicant (RA1–RA3, RA9, §11).
@@ -177,7 +179,11 @@ export function VerificationJourney() {
             </div>
             <StateBadge state={step.state} />
           </header>
-          <p className={styles.panelSummary}>{t(`verification:journey.step.${step.id}.summary`)}</p>
+          <p className={styles.panelSummary}>
+            {t(`verification:journey.step.${step.id}.${me.accountCategory === "legal_entity_operator" ? "companySummary" : "summary"}`, {
+              defaultValue: t(`verification:journey.step.${step.id}.summary`),
+            })}
+          </p>
           {flash ? (
             <Alert tone="success">{flash}</Alert>
           ) : null}
@@ -263,6 +269,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
   const [passportNumber, setPassportNumber] = useState("");
   const [companyNationalId, setCompanyNationalId] = useState("");
   const [ceoNationalCode, setCeoNationalCode] = useState("");
+  const [ownMobile, setOwnMobile] = useState("");
 
   useEffect(() => {
     if (!challenge) return;
@@ -279,20 +286,20 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
   }
 
   /** One request at a time; a second click while busy is ignored, not queued. */
-  async function run(key: string, action: () => Promise<{ text: string; advance: boolean } | null>) {
+  async function run(key: string, action: () => Promise<Done | null>) {
     if (lock.current) return;
     lock.current = true;
     setBusy(key);
     setMessage(null);
     setFieldError(null);
-    let done: { text: string; advance: boolean } | null = null;
+    let done: Done | null = null;
     try {
       done = await action();
-      if (done && !done.advance) setMessage({ tone: "success", text: done.text });
+      if (done && !done.advance) setMessage({ tone: done.uncertain ? "warning" : "success", text: done.text });
     } catch (err) {
       const code = err instanceof VerificationRequestError ? err.code : "";
       if (err instanceof VerificationRequestError && err.field) setFieldError({ field: err.field, text: errorText(err) });
-      setMessage({ tone: UNAVAILABLE_CODES.has(code) ? "warning" : "error", text: errorText(err) });
+      setMessage({ tone: UNAVAILABLE_CODES.has(code) ? "warning" : "error", text: errorText(err), title: t(code === "OUTCOME_UNKNOWN" ? "verification:error.unknownTitle" : "verification:error.title") });
     } finally {
       const next = await reload();
       setBusy(null);
@@ -305,7 +312,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
 
   const feedback = message ? (
     <div aria-live="polite">
-      <Alert tone={message.tone} title={message.tone === "success" ? undefined : t("verification:error.title")}>
+      <Alert tone={message.tone} title={message.title}>
         {message.text}
       </Alert>
     </div>
@@ -340,6 +347,8 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
         return <Alert tone="info">{t("verification:journey.supportHandled")}</Alert>;
       case "needs_support":
         return <Alert tone="warning" title={t("verification:journey.needsSupportTitle")}>{t(`verification:journey.step.${step.id}.needsSupport`, { defaultValue: t("verification:journey.needsSupportBody") })}</Alert>;
+      case "in_progress":
+        return step.id === "ceo" ? <Alert tone="info">{t("verification:journey.step.ceo.waiting")}</Alert> : null;
       case "complete":
         return (
           <p className={styles.done}>
@@ -371,6 +380,9 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
     return (
       <div className={styles.panelBody}>
         {stateNote}
+        {step.state === "approved" && step.id === "review" ? (
+          <Link href="/account/undertaking" className={styles.backLink}>{t("verification:case.undertakingLink")}</Link>
+        ) : null}
         {correction}
         {correctionTarget ? (
           <div>
@@ -382,14 +394,24 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
   }
 
   if (step.id === "ownership") {
-    const onOwnership = () =>
-      run("ownership", async () => {
-        const result = await startMobileOwnershipMatch();
+    // The representative of a company gives their own number; a person's was recorded at registration.
+    const givesNumber = me.accountCategory === "legal_entity_operator";
+    const onOwnership = () => {
+      if (givesNumber && !/^09\d{9}$/.test(ownMobile)) {
+        setFieldError({ field: "mobile", text: t("verification:ownership.mobileInvalid") });
+        return;
+      }
+      void run("ownership", async () => {
+        const result = await startMobileOwnershipMatch(givesNumber ? ownMobile : undefined);
         return {
-          text: t(`verification:ownership.${result.ownershipMatchStatus}`, { defaultValue: t("verification:ownership.indeterminate") }),
+          text: t(`verification:ownership.${givesNumber && result.ownershipMatchStatus === "mismatched" ? "companyMismatched" : result.ownershipMatchStatus}`, {
+            defaultValue: t("verification:ownership.indeterminate"),
+          }),
           advance: result.ownershipMatchStatus === "matched",
+          uncertain: result.ownershipMatchStatus !== "matched",
         };
       });
+    };
     return (
       <div className={styles.panelBody}>
         {me.mobile.recorded ? (
@@ -399,8 +421,26 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
           </p>
         ) : null}
         {stateNote}
-        {prep}
+        {givesNumber ? null : prep}
         {feedback}
+        {step.actionable && givesNumber ? (
+          <div className={styles.form}>
+            <TextField
+              id="own-mobile"
+              label={t("verification:ownership.companyMobile")}
+              helpText={t("verification:ownership.companyMobileHelp")}
+              value={ownMobile}
+              onChange={(e) => setOwnMobile(toAsciiDigits(e.target.value, 11))}
+              inputMode="numeric"
+              maxLength={11}
+              autoComplete="tel-national"
+              required
+              isolateLtr
+              disabled={disabled}
+              error={fieldError?.field === "mobile" ? fieldError.text : undefined}
+            />
+          </div>
+        ) : null}
         {step.actionable ? (
           <div className={styles.actions}>
             <Button loading={busy === "ownership"} disabled={disabled} onClick={onOwnership}>
@@ -421,7 +461,9 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
         if (result.alreadyVerified) return { text: t("verification:possession.verified"), advance: true };
         setChallenge({ id: result.challengeId, resendAt: Date.parse(result.resendAvailableAt) });
         setOtp("");
-        return { text: t("verification:possession.sent"), advance: false };
+        // Not known whether the message went out: neither "sent" nor "failed" would be true.
+        const uncertain = result.sendOutcome === "unknown";
+        return { text: t(uncertain ? "verification:possession.sentUnknown" : "verification:possession.sent"), advance: false, uncertain };
       });
     const onVerifyCode = (event: FormEvent) => {
       event.preventDefault();

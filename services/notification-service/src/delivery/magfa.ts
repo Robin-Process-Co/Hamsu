@@ -37,7 +37,7 @@ function credentials(): Credentials | undefined {
 }
 
 /** The sender line the Admin Panel holds. */
-async function storedSender(): Promise<string | null> {
+export async function storedSender(): Promise<string | null> {
   return (await query<{ sender: string | null }>("SELECT sender FROM sms_provider WHERE provider_key = 'magfa'"))[0]?.sender ?? null;
 }
 

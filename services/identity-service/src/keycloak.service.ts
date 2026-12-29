@@ -2,9 +2,11 @@ import { Injectable, ServiceUnavailableException } from "@nestjs/common";
 import { logInfo } from "@hamsu/shared";
 import {
   ensureLoginFlow,
+  ensureRealmSettings,
+  forgetFailedSignIns,
   LOGIN_FLOW_ALIAS,
   LoginFlowProvisioningError,
-  type KeycloakAdminApi,
+  type KeycloakUserApi,
 } from "./keycloak-login-flow";
 
 export type KeycloakTokenBundle = {
@@ -378,7 +380,7 @@ export class KeycloakService {
     });
   }
 
-  private adminApi(headers: Record<string, string>): KeycloakAdminApi {
+  private adminApi(headers: Record<string, string>): KeycloakUserApi {
     const base = `${this.baseUrl}/admin/realms/${this.realm}`;
     const call = async (method: string, path: string, body?: unknown) => {
       const res = await fetch(`${base}${path}`, {
@@ -399,12 +401,13 @@ export class KeycloakService {
       get: (path) => call("GET", path),
       post: (path, body) => call("POST", path, body),
       put: (path, body) => call("PUT", path, body),
+      delete: (path) => call("DELETE", path),
     };
   }
 
   /**
    * Converges the main confidential client onto the Hamsu sign-in flow in a single startup:
-   * flow, executions and order first ({@link ensureLoginFlow}), then the client binding,
+   * realm settings ({@link ensureRealmSettings}), flow, executions and order ({@link ensureLoginFlow}), then the client binding,
    * redirect URI, web origin, PKCE S256 and post-logout URI. Safe to run on every start.
    */
   async configureOrdinaryLogin(redirect: string, appOrigin: string): Promise<void> {
@@ -414,6 +417,7 @@ export class KeycloakService {
     const admin = this.adminApi(auth);
     let flowId: string;
     try {
+      await ensureRealmSettings(admin);
       flowId = await ensureLoginFlow(admin);
     } catch (err) {
       logInfo("identity-service", "keycloak_login_flow_provisioning_failed", {
@@ -460,15 +464,6 @@ export class KeycloakService {
       logInfo("identity-service", "keycloak_login_client_update_failed", { status: updated.status });
       throw new Error("login_client_update_failed");
     }
-    const realmRes = await fetch(`${this.baseUrl}/admin/realms/${this.realm}`, { headers: auth });
-    if (realmRes.ok) {
-      const realm = (await realmRes.json()) as Record<string, unknown>;
-      await fetch(`${this.baseUrl}/admin/realms/${this.realm}`, {
-        method: "PUT",
-        headers: auth,
-        body: JSON.stringify({ ...realm, loginTheme: "hamsu" }),
-      });
-    }
     logInfo("identity-service", "keycloak_login_flow_configured", { flow: LOGIN_FLOW_ALIAS });
   }
 
@@ -476,6 +471,8 @@ export class KeycloakService {
     this.assertConfigured();
     const adminToken = await this.getServiceAccessToken();
     await this.setUserPassword(userId, password, adminToken);
+    const forgotten = await forgetFailedSignIns(this.adminApi({ Authorization: `Bearer ${adminToken}` }), userId).catch(() => false);
+    if (!forgotten) logInfo("identity-service", "keycloak_forget_failed_sign_ins_failed", {});
     await fetch(`${this.adminUsersUrl()}/${userId}/logout`, {
       method: "POST",
       headers: { Authorization: `Bearer ${adminToken}` },

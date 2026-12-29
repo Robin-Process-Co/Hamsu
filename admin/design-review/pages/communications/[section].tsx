@@ -112,7 +112,9 @@ const PROVIDER_STATES = [
 
 export default function CommunicationsReview() {
   const router = useRouter();
-  const section = SECTIONS.find((s) => s.id === router.query.section)?.id as SectionId | undefined;
+  // The SMS provider page is real now; the preview of its states has its own address.
+  const wanted = router.query.section === "provider-states" ? "sms-providers" : router.query.section;
+  const section = SECTIONS.find((s) => s.id === wanted)?.id as SectionId | undefined;
   const [keys, setKeys] = useState<string[]>(KEYS);
   const [contacts, setContacts] = useState(CONTACTS);
   const [templates, setTemplates] = useState(TEMPLATES);
@@ -187,6 +189,11 @@ export default function CommunicationsReview() {
         ) : null}
         {section === "templates" ? (
           <Templates can={can} templates={templates} publicationOpen={false}
+            onHistory={async (t) => [
+              { version: t.version, status: t.status, subject: t.subject, body: t.body, createdAt: at(-1) },
+              { version: t.version - 1, status: "retired" as const, subject: t.subject, body: `${t.body} (نسخهٔ پیشین)`, createdAt: at(-30) },
+            ]}
+            onRestore={async () => undefined}
             onSaveDraft={async (templateKey, channel, locale, body) => setTemplates([...templates.filter((t) => !(t.templateKey === templateKey && t.channel === channel && t.locale === locale && t.status === "draft")), { templateKey, channel, locale, version: 3, status: "draft", subject: null, body, ownDraft: true }])}
             onPublish={async (chosen) => setTemplates(templates.filter((t) => !(t.templateKey === chosen.templateKey && t.channel === chosen.channel && t.locale === chosen.locale && t !== chosen)).map((t) => (t === chosen ? { ...t, status: "active" } : t)))} />
         ) : null}

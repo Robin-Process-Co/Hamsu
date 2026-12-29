@@ -2,7 +2,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next/pages";
 import { MarketPage } from "@/components/market/MarketPage";
-import { ErrorBlock, LoadingBlock } from "@/components/market/MarketParts";
+import { ErrorBlock, LoadingBlock, RejectionNotice } from "@/components/market/MarketParts";
 import { OpportunityDetail } from "@/components/market/OpportunityDetail";
 import { OpportunityForm } from "@/components/market/OpportunityForm";
 import styles from "@/components/market/market.module.css";
@@ -27,6 +27,8 @@ function EditDraft({ opportunityId }: { opportunityId: string }) {
       <div>
         <Link className={styles.linkButtonSecondary} href={`/opportunities/${opportunityId}`}>{t("market:actions.backToDraft")}</Link>
       </div>
+      {/* The list opens a draft here directly, so the reviewer's reason must be on this page too. */}
+      <RejectionNotice item={data} />
       <OpportunityForm draft={data} />
     </div>
   );

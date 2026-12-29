@@ -39,6 +39,11 @@ Evidence: REAL for data rules; SIMULATED for identity, representation and screen
 | GET `sms-providers` | `communications:view` | → `{providers:[{key,enabled,isDefault,sender,version,available,credentialsDelivered,sendingSwitch}]}` | — | read; no credential value |
 | POST `sms-providers/:key` | `…channels_manage` | `{enabled,isDefault,sender,version}` | `PROVIDER_NOT_AVAILABLE`, `SENDER_REQUIRED`, `DEFAULT_REQUIRED`, `VERSION_CONFLICT` | operator token used once; audited |
 | GET `sms-providers/magfa/balance` | `…channels_manage` | → `{balance}` | `SMS_PROVIDER_NOT_CONFIGURED`, `MAGFA_*` | asks the provider, sends nothing; audited |
+| GET `sms-tests` | `communications:view` | → `{tests:[{testId,recipient,outcome,errorCode,delivery,createdAt}]}` (last 10, number masked) | — | read |
+| POST `sms-tests` | `…channels_manage` | `{recipient}` (Iranian mobile) → one test; fixed text, sent once, 3 per hour. Needs the deployment switch, credentials and sender line, not the provider enable; releases no queued record | `VALIDATION_FAILED`, `SMS_SENDING_DISABLED`, `SMS_PROVIDER_NOT_CONFIGURED`, `TEST_LIMIT_REACHED` | operator token used once; audited |
+| POST `sms-tests/:id/check` | `…channels_manage` | → the test with its delivery state and `answered` | `REPORT_NOT_AVAILABLE` | reads the provider, sends nothing |
+
+Magfa credentials are written only by the Super Admin, through the panel route `POST /api/communications/magfa-credentials`; no value is read back.
 | GET `incidents` | `communications:view` | `limit`≤100, `before`, `openOnly` → incidents with `restricted` true/false/null (unknown), `restrictedOperations`, `undelivered`, `pending` | — | read |
 | GET `deliveries` | `communications:delivery_view` | `status`, `incidentId`, paging → status, `failureCode`, attempts, template version, masked recipient | — | read |
 | POST `deliveries/:id/retry` | `communications:delivery_retry` | — | always `RETRY_POLICY_UNRESOLVED` | none |
@@ -55,6 +60,7 @@ Evidence: REAL for data rules; SIMULATED for identity, representation and screen
 | POST `templates/:key/:channel/preview` | `…view` | `{locale?,subject?,body}` → `{subject,body,sms}`; `sms` = `{characters,encoding,segments}` | `TEMPLATE_VARIABLE_NOT_ALLOWED` | synthetic values; nothing stored or sent |
 | POST `templates/:key/:channel/restore` | `…templates_manage` | `{locale?,version,expectedVersion}` → `{version}` | `NOT_FOUND`, `VERSION_CONFLICT` | new draft; writers of the old text stay editors; publication is separate |
 | POST `templates/:key/:channel/publish` | `…templates_publish` | `{version}` | `SELF_PUBLICATION`, `PUBLICATION_DISABLED`, `VERSION_CONFLICT` | operator token used once; disabled `TEMPLATE_PUBLICATION_ENABLED` |
+| GET `templates/publication` | `…view` | — | — | whether publication is switched on |
 | GET `support/tickets`, `/:id` | `support:view` | assigned tickets only; conversation with notes, history, targets, `escalations` | `NOT_FOUND` | read |
 | GET `support/unassigned` | `support:assign` | reference, status, targets; no subject or text | — | read |
 | POST `support/tickets/:id/messages`, `/status` | `support:handle` | `{body,clientKey,internal?}` / `{status,version}` | `TICKET_NOT_OPEN`, `INVALID_TRANSITION`, `REOPEN_WINDOW_EXPIRED` | assignee only; first visible reply sets the first response |
@@ -70,12 +76,17 @@ Evidence: REAL for service rules and refusal without tokens; NOT TESTED with a r
 
 `document` (support policy): `{timezone, week:{"0".."6":[["HH:MM","HH:MM"]]}, holidays:["YYYY-MM-DD"], targets:{critical|high|normal|low:{firstResponseMinutes, resolutionMinutes|null, clock:"business"|"elapsed"}}, categories:[{key,nameFa,nameEn,active}], escalation:{atPercent, groupId|null}}`.
 
+Template `registration.access_code` (D-287, SMS, fa-IR): the text of the mobile access code. A draft takes `{{code}}` exactly once, no link and at most 134 characters after the code; the send uses the published version.
+
 ## 4. Internal operations
 
 | Path | Audience | Response | State |
 |---|---|---|---|
 | GET `/health`, `/ready` | internal | liveness; database readiness | active |
 | GET `/internal/v1/ops/status` | internal, no gateway route, no credential yet | consumer and worker state, backlog counts | active |
+| POST `/internal/v1/sms/access-code` | internal, no gateway route; identity-service client only (below) | `{outcome, errorCode?, providerMessageId?}` | switch off |
+
+**Access-code send.** For identity-service, which generates and checks the code itself. Service token of the `hamsu-services` realm (the service identity pattern of D-163): client `svc-identity-service` with the optional scope `hamsu-notification-sms`, audience `hamsu-notification-sms`, service account only, no other caller; with any `NOTIFICATION_ACCESS_CODE_*` setting missing every call is refused (`503`). Body: `message_key` (UUID, one per generated code), `recipient` (`09` and nine digits), `code` (4 to 8 digits). The message text is fixed in the service and its Persian wording needs the owner's approval before any send. Answer `200`: `accepted` (the provider took it, not delivered), `refused`, `unavailable` (nothing sent; the same key may be used later while nothing was recorded) or `unknown` (never send that code again). A repeated key returns the stored outcome and sends nothing; another recipient for it is `409 MESSAGE_KEY_REUSED` (compared by the stored masked form, since the number is not kept; nothing is sent either way). A repeat while the first request is running answers `unknown`. A call that ends in a server error is `unknown` too. The provider call may take 20 s: the caller waits 45 s and treats a lost answer as `unknown`. Kept: key, masked number, outcome, error code, provider id; never the code or the text. Gates: `NOTIFICATION_ACCESS_CODE_SMS_ENABLED`, `MAGFA_SMS_ENABLED`, credentials and sender line; the Panel enable is not needed, so no queued message is released. Request limits per person stay with identity-service.
 
 ## 5. Attachments (no endpoint)
 

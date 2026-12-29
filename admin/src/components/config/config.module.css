@@ -1,8 +1,9 @@
-/* Configuration screens (Decision D-153). Tables, tags and forms come from the shared
-   collection styles; only what those do not cover is here. Design tokens only. */
+/* Configuration screens (Decision D-153). Lists, facts and states come from the shared
+   record components; only what those do not cover is here. Design tokens only. */
 
 .page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--section-gap);
   min-width: 0;
 }
@@ -10,35 +11,6 @@
 /* English view: the page content reads left to right with the interface font. */
 .page[dir="ltr"] {
   text-align: left;
-}
-
-.summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-6);
-  margin: 0;
-}
-
-.summary div {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-
-.summary dt {
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.summary dd {
-  margin: 0;
-  font-weight: 600;
-}
-
-.versionNo {
-  font-size: 20px;
-  font-variant-numeric: tabular-nums;
 }
 
 .key {
@@ -92,11 +64,13 @@
   border-radius: var(--radius-panel);
   background: var(--surface-default);
   padding: var(--space-5);
+  margin-block-end: var(--space-5);
   display: grid;
   gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.editor h3 {
+.editor h2 {
   margin: 0;
   font: var(--font-panel-title);
 }
@@ -111,25 +85,6 @@
   grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
   gap: var(--space-4) var(--space-6);
   align-items: start;
-}
-
-.valueRow {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-2);
-}
-
-.valueRow > :first-child {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.unit {
-  min-height: var(--control-height);
-  display: inline-flex;
-  align-items: center;
-  color: var(--text-secondary);
-  white-space: nowrap;
 }
 
 .compare {
@@ -204,9 +159,8 @@
 }
 
 .changeList li {
-  padding: var(--space-3);
-  border: var(--border-width) solid var(--border-subtle);
-  border-radius: var(--radius-control);
+  padding-block: var(--space-3);
+  border-block-start: var(--border-width) solid var(--border-subtle);
 }
 
 @media (max-width: 720px) {
@@ -227,15 +181,19 @@
   }
 }
 
-/* Configuration tables carry dates, names and actions in one row: cells wrap so the action column stays in view. */
-.compact.compact.compact td,
-.compact.compact.compact th {
-  white-space: normal;
-  min-width: 0;
-}
+/* The columns keep their place from one group of settings to the next. */
+@media (min-width: 721px) {
+  .settings {
+    table-layout: fixed;
+  }
 
-.compact.compact.compact td:last-child {
-  min-width: 9rem;
+  .settings th:nth-child(1) {
+    width: 34%;
+  }
+
+  .settings th:nth-child(4) {
+    width: 24%;
+  }
 }
 
 /* Tiered tariff editor (Decision D-159). */
@@ -290,5 +248,41 @@
 
   .tiers button {
     min-height: var(--touch-min);
+  }
+}
+
+/* One weekday of the operating hours. On wide screens the labels of the first row head the columns. */
+.dayRow {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 14rem) minmax(0, 8rem) minmax(0, 8rem);
+  gap: var(--space-2) var(--space-3);
+  align-items: end;
+}
+
+.dayError {
+  grid-column: 2 / -1;
+}
+
+@media (min-width: 768px) {
+  .dayRow + .dayRow label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 767px) {
+  .dayRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding-block-end: var(--space-3);
+    border-block-end: var(--border-width) solid var(--border-subtle);
+  }
+
+  .dayRow > :nth-child(-n + 2),
+  .dayError {
+    grid-column: 1 / -1;
   }
 }

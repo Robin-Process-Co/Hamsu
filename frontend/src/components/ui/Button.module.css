@@ -17,6 +17,17 @@
     color var(--motion-fast) ease;
 }
 
+/* An icon stands in the middle of its label's line, with the gap of the button between them. */
+.content:has(> svg) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.content > svg {
+  flex: none;
+}
+
 .button:disabled {
   opacity: 0.55;
   cursor: not-allowed;

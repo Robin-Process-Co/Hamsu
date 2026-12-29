@@ -74,7 +74,7 @@ const partyOf = async (org: string) =>
   (await query<{ p: string | null }>(`SELECT trading_party_id AS p FROM organization WHERE organization_id = $1`, [org])).rows[0].p;
 const parties = async () => Number((await query<{ n: string }>(`SELECT count(*) AS n FROM trading_party`)).rows[0].n);
 
-/** Stands in for the representative activation procedure, which is not approved or built. */
+/** Puts a representative in place directly, for the cases that are not about activation itself. */
 async function authorize(userId: string, org: string) {
   await query(
     `INSERT INTO organization_membership (membership_id, organization_id, user_account_id, status, created_at, updated_at)
@@ -358,13 +358,198 @@ async function run() {
   assert.deepEqual(await submit(probeTaken), await submit(probeFree, "20202020202"));
 
   // ---------- Knowing or registering a company gives no access ----------
+  await query(`UPDATE verification_case SET status = 'under_review' WHERE verification_case_id = $1`, [await caseId(rep, "ceo_kyc")]);
+  assert.equal(await code(() => decide(rep, "ceo_kyc")), "REPRESENTATIVE_IDENTITY_MISSING", "a board listing alone proves no person");
+  await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`, [rep]);
   await decide(rep, "ceo_kyc");
   await decide(rep, "authority");
+  // All three approvals, but no confirmed number of the person: nobody is activated (D-290).
   for (const u of [rep, other, probeTaken]) {
     const c = await contexts.forAccount(u);
     assert.deepEqual([c.partyId, c.organizationId, c.representative, c.verified], [null, null, { required: true, authorized: false }, false]);
     assertClosed(c, "REPRESENTATIVE_NOT_AUTHORIZED");
   }
+
+  // ---------- The last approval activates the representative (D-290) ----------
+  const ORDERS = [["company_kyb", "ceo_kyc", "authority"], ["authority", "company_kyb", "ceo_kyc"], ["ceo_kyc", "authority", "company_kyb"]];
+  const active = async (id: string) => (await query<{ u: string; member: string }>(
+    `SELECT ra.user_account_id AS u, m.status AS member FROM representative_authority ra
+     LEFT JOIN organization_membership m USING (organization_id, user_account_id)
+     WHERE ra.organization_id = $1 AND ra.is_active_v1 AND ra.status = 'active'`, [id])).rows;
+  const activations = async (u: string) => (await query<{ outcome: string; permission: string; actor: string }>(
+    `SELECT a.outcome, a.permission_key_used AS permission, a.decided_by_actor_id AS actor
+     FROM verification_decision_audit a JOIN verification_case c USING (verification_case_id)
+     WHERE c.user_account_id = $1 AND a.action = 'status_change' ORDER BY a.decided_at`, [u])).rows;
+  /** The evidence that the personal steps leave (kyc-journey.test.ts covers the steps themselves). */
+  const prove = async (u: string) => {
+    await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`, [u]);
+    await query(
+      `INSERT INTO mobile_contact (mobile_contact_id, user_account_id, e164_number, country_code, recorded_at, ownership_match_status, access_verified_at)
+       VALUES ($1,$2,'09120000001','IR',NOW(),'matched',NOW())`, [uuidv4(), u]);
+    await query(`UPDATE verification_case SET status = 'under_review' WHERE user_account_id = $1 AND case_kind = 'ceo_kyc'`, [u]);
+  };
+  for (const [i, order] of ORDERS.entries()) {
+    const u = await user();
+    const id = await organization(u);
+    await submit(u, `3030303030${i}`);
+    await prove(u);
+    await decide(u, order[0]);
+    await decide(u, order[1]);
+    assert.deepEqual(await active(id), [], "two approvals are not enough");
+    await decide(u, order[2]);
+    assert.deepEqual(await active(id), [{ u, member: "active" }]);
+    assert.deepEqual(await activations(u), [{ outcome: "representative_activated", permission: "kyc:decide", actor: "op" }]);
+    const c = await contexts.forAccount(u);
+    assert.deepEqual([c.organizationId, c.representative.authorized, c.verified], [id, true, true]);
+    assertClosed(c);
+  }
+  // Two reviewers decide the last two cases at the same moment: exactly one activation.
+  const fast = await user();
+  const fastOrg = await organization(fast);
+  await submit(fast, "70707070707");
+  await prove(fast);
+  await decide(fast, "company_kyb");
+  await Promise.all([decide(fast, "ceo_kyc"), decide(fast, "authority")]);
+  assert.deepEqual(await active(fastOrg), [{ u: fast, member: "active" }]);
+  assert.equal((await activations(fast)).length, 1);
+  // A replacement: another account of the same company, with approvals and proof of its own.
+  const heir = await user();
+  await query(
+    `INSERT INTO organization_operator (user_account_id, organization_id, ceo_full_name, ceo_identity_info, created_at)
+     VALUES ($1,$2,'Synthetic CEO','synthetic',NOW())`, [heir, fastOrg]);
+  await submit(heir, "70707070707");
+  await prove(heir);
+  await decide(heir, "ceo_kyc");
+  await decide(heir, "authority");
+  assert.deepEqual(await active(fastOrg), [{ u: fast, member: "active" }], "the earlier one stays until the last approval");
+  await decide(heir, "company_kyb");
+  assert.deepEqual(await active(fastOrg), [{ u: heir, member: "active" }]);
+  assert.equal((await contexts.forAccount(fast)).partyId, null);
+  assert.deepEqual((await activations(fast)).map((r) => r.outcome), ["representative_activated", "representative_superseded"]);
+  // A rejection activates nobody, and a number that is no longer confirmed does not count.
+  for (const spoil of ["reject", "number"] as const) {
+    const u = await user();
+    const id = await organization(u);
+    await submit(u, spoil === "reject" ? "80808080808" : "90909090909");
+    await prove(u);
+    await decide(u, "company_kyb");
+    await decide(u, "ceo_kyc");
+    if (spoil === "number") await query(`UPDATE mobile_contact SET access_verified_at = NULL WHERE user_account_id = $1`, [u]);
+    await decide(u, "authority", spoil === "reject" ? "rejected" : "approved");
+    assert.deepEqual(await active(id), []);
+  }
+
+  // Checking again activates only when the missing condition is there, once, and never after a replacement.
+  const evidenceOf = async (u: string) =>
+    (await query<{ at: Date | null }>(`SELECT ceo_identity_evidence_at AS at FROM organization_operator WHERE user_account_id = $1`, [u])).rows[0].at;
+  const again = async (u: string, seen?: Date) =>
+    support.activateApprovedRepresentative("op2", {
+      verificationCaseId: await caseId(u, "authority"), reason: "Checked again", identityEvidenceAt: seen ?? (await evidenceOf(u)) ?? new Date(),
+    });
+  for (const [i, [spoil, repair]] of ([
+    [`UPDATE user_account SET status = 'disabled' WHERE user_account_id = $1`, `UPDATE user_account SET status = 'active' WHERE user_account_id = $1`],
+    // What a changed national code leaves: no number and no evidence of the earlier person.
+    [`UPDATE organization_operator SET ceo_identity_evidence_at = NULL WHERE user_account_id = $1`, `UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`],
+  ] as const).entries()) {
+    const u = await user();
+    const id = await organization(u);
+    await submit(u, `6060606060${i}`);
+    await prove(u);
+    await decide(u, "company_kyb");
+    await decide(u, "ceo_kyc");
+    await assert.rejects(again(u), /approved signing-authority/);
+    await query(spoil, [u]);
+    await decide(u, "authority");
+    await assert.rejects(again(u), /missing/);
+    assert.deepEqual([await active(id), await activations(u)], [[], []]);
+    await query(repair, [u]);
+    assert.deepEqual(await again(u), { activated: true });
+    assert.deepEqual(await active(id), [{ u, member: "active" }]);
+    assert.deepEqual(await activations(u), [{ outcome: "representative_activated", permission: "kyc:decide", actor: "op2" }]);
+    await assert.rejects(again(u), /already decided/);
+    assert.equal((await activations(u)).length, 1);
+  }
+  await assert.rejects(again(fast), /already decided/);
+  assert.deepEqual(await active(fastOrg), [{ u: heir, member: "active" }], "a replaced representative does not come back");
+  // Evidence that came after the CEO approval was seen by nobody: the last approval does not accept it.
+  const unseen = await user();
+  const unseenOrg = await organization(unseen);
+  await submit(unseen, "52525252525");
+  await prove(unseen);
+  await decide(unseen, "ceo_kyc");
+  await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`, [unseen]);
+  await decide(unseen, "company_kyb");
+  await decide(unseen, "authority");
+  assert.deepEqual([await active(unseenOrg), await activations(unseen)], [[], []]);
+  // Only the evidence the operator saw is accepted.
+  const earlier = (await evidenceOf(unseen))!;
+  await query(`UPDATE organization_operator SET ceo_identity_evidence_at = ceo_identity_evidence_at + INTERVAL '1 second' WHERE user_account_id = $1`, [unseen]);
+  await assert.rejects(again(unseen, earlier), /newer than the one reviewed/);
+  assert.deepEqual(await active(unseenOrg), []);
+  assert.deepEqual(await again(unseen), { activated: true });
+  assert.deepEqual(await active(unseenOrg), [{ u: unseen, member: "active" }]);
+  // A representative who lost the authority is ended at once, and does not come back on the same approvals.
+  const end = async (u: string) =>
+    support.deactivateRepresentative("op2", { verificationCaseId: await caseId(u, "authority"), reason: "Left the company" });
+  const newVideo = async (u: string) =>
+    support.requestNewVideo("op2", { verificationCaseId: await caseId(u, "ceo_kyc"), reason: "Face not visible" });
+  assert.equal(await code(() => newVideo(unseen)), "NEW_VIDEO_NOT_POSSIBLE", "the representative is already active");
+  assert.equal(await code(() => end(fast)), "REPRESENTATIVE_NOT_ACTIVE");
+  assert.deepEqual(await active(fastOrg), [{ u: heir, member: "active" }], "a refusal does not touch the successor");
+  assert.equal(await code(async () => support.deactivateRepresentative("op2", { verificationCaseId: await caseId(unseen, "company_kyb"), reason: "x" })), "REPRESENTATIVE_NOT_ACTIVE");
+  assert.deepEqual(await end(unseen), { deactivated: true });
+  assert.deepEqual(await active(unseenOrg), []);
+  assertClosed(await contexts.forAccount(unseen), "REPRESENTATIVE_NOT_AUTHORIZED");
+  assert.deepEqual((await activations(unseen)).map((r) => [r.outcome, r.permission]),
+    [["representative_activated", "kyc:decide"], ["representative_deactivated", "kyc:decide"]]);
+  assert.equal((await query(`SELECT 1 FROM organization_membership WHERE user_account_id = $1 AND status = 'active'`, [unseen])).rowCount, 0);
+  assert.equal(await code(() => end(unseen)), "REPRESENTATIVE_NOT_ACTIVE");
+  await assert.rejects(again(unseen), /already decided/);
+  assert.equal(await code(() => newVideo(unseen)), "NEW_VIDEO_NOT_POSSIBLE");
+  // Another video on an approved CEO case: the approval stays, and only a check accepts the new one.
+  const retake = await user();
+  const retakeOrg = await organization(retake);
+  await submit(retake, "53535353535");
+  await prove(retake);
+  assert.equal(await code(() => newVideo(retake)), "NEW_VIDEO_NOT_POSSIBLE", "a case under review is returned instead");
+  await decide(retake, "ceo_kyc");
+  // No request while a case of the company is rejected, and the evidence stays; the newest case counts.
+  const retakeProof = await evidenceOf(retake);
+  for (const kind of ["company_kyb", "authority"]) {
+    await query(`UPDATE verification_case SET status = 'rejected' WHERE verification_case_id = $1`, [await caseId(retake, kind)]);
+    assert.equal(await code(() => newVideo(retake)), "NEW_VIDEO_NOT_POSSIBLE", `${kind} is rejected`);
+    assert.deepEqual(await evidenceOf(retake), retakeProof);
+    await query(`UPDATE verification_case SET status = 'under_review' WHERE verification_case_id = $1`, [await caseId(retake, kind)]);
+  }
+  await query(
+    `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id, case_kind, status, created_at, updated_at)
+     SELECT gen_random_uuid(), party_type, party_id, user_account_id, case_kind, 'rejected', created_at - INTERVAL '1 day', updated_at
+     FROM verification_case WHERE verification_case_id = $1`, [await caseId(retake, "company_kyb")]);
+  assert.deepEqual(await newVideo(retake), { requested: true });
+  assert.equal(await code(() => newVideo(retake)), "NEW_VIDEO_NOT_POSSIBLE", "one request at a time");
+  await decide(retake, "company_kyb");
+  await decide(retake, "authority");
+  await assert.rejects(again(retake), /missing/);
+  await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`, [retake]);
+  assert.equal((await query<{ status: string }>(`SELECT status FROM verification_case WHERE verification_case_id = $1`, [await caseId(retake, "ceo_kyc")])).rows[0].status, "approved");
+  assert.deepEqual(await active(retakeOrg), []);
+  assert.deepEqual(await again(retake), { activated: true });
+  assert.deepEqual(await active(retakeOrg), [{ u: retake, member: "active" }]);
+  // A returned case: the other two approvals activate nobody until it is approved with new evidence.
+  const back = await user();
+  const backOrg = await organization(back);
+  await submit(back, "51515151515");
+  await prove(back);
+  const backCeo = await caseId(back, "ceo_kyc");
+  await support.requestMissingInformation("op", { verificationCaseId: backCeo, reason: "Dark video", authorizationBasis: "kyc:preliminary:review" });
+  await decide(back, "company_kyb");
+  await decide(back, "authority");
+  await assert.rejects(again(back), /missing/);
+  assert.deepEqual(await active(backOrg), []);
+  await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`, [back]);
+  await query(`UPDATE verification_case SET status = 'under_review' WHERE verification_case_id = $1`, [backCeo]);
+  await decide(back, "ceo_kyc");
+  assert.deepEqual(await active(backOrg), [{ u: back, member: "active" }]);
 
   // ---------- An authorized representative ----------
   await authorize(rep, org);

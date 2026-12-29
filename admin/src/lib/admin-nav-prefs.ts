@@ -4,7 +4,6 @@
  */
 
 export const SIDEBAR_COLLAPSED_KEY = "hamsu.admin.sidebar.collapsed";
-export const SIDEBAR_OPEN_GROUPS_KEY = "hamsu.admin.sidebar.openGroups";
 export const SIDEBAR_SCROLL_KEY = "hamsu.admin.sidebar.scroll";
 
 type KeyValueStore = {
@@ -23,30 +22,6 @@ export function readCollapsedPreference(storage: KeyValueStore): boolean {
 export function writeCollapsedPreference(storage: KeyValueStore, collapsed: boolean): void {
   try {
     storage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? "1" : "0");
-  } catch {
-    // Blocked storage must not break the shell.
-  }
-}
-
-export function readOpenGroups(
-  storage: KeyValueStore,
-  allowedIds: readonly string[],
-): string[] {
-  try {
-    const raw = storage.getItem(SIDEBAR_OPEN_GROUPS_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const allowed = new Set(allowedIds);
-    return parsed.filter((id): id is string => typeof id === "string" && allowed.has(id));
-  } catch {
-    return [];
-  }
-}
-
-export function writeOpenGroups(storage: KeyValueStore, groupIds: readonly string[]): void {
-  try {
-    storage.setItem(SIDEBAR_OPEN_GROUPS_KEY, JSON.stringify([...groupIds]));
   } catch {
     // Blocked storage must not break the shell.
   }

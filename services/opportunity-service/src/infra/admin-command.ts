@@ -19,6 +19,7 @@ export type CommandKind = "read" | "sensitive";
  */
 const APPROVED_KEYS: Record<string, string> = {
   "opportunity.cancel": "opportunity:cancel",
+  "opportunity.review": "opportunity:review", // D-191: the two reads; approve and reject stay closed (D-018)
   // Decision D-149: four independent keys.
   "catalog.read": "catalog:view",
   "catalog.manage": "catalog:manage",

@@ -8,6 +8,7 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "./db";
+import { activateRepresentative, dropIdentityEvidence, endRepresentative, type Activation } from "./participation/representative-activation";
 import { establishTradingParty } from "./participation/trading-party";
 
 /** Granular check purpose recorded with a reviewer outcome (data-models.md §2.5A). */
@@ -34,6 +35,17 @@ export const REVIEWABLE_CASE_KINDS: ReadonlySet<string> = new Set([
 
 /** Permission Catalog key that authorizes preliminary review (D-144 amendment). */
 export const KYC_PRELIMINARY_REVIEW = "kyc:preliminary:review";
+
+/** Audit outcome of a request for another video; the applicant is shown its reason. */
+export const NEW_VIDEO_REQUESTED = "new_video_requested";
+
+function boundedReason(input: string): string {
+  const reason = input.trim();
+  if (!reason || reason.length > 2000) {
+    throw new BadRequestException({ code: "VALIDATION", message: "Reason required" });
+  }
+  return reason;
+}
 
 /**
  * Main-plane support command operations (§12 review queues).
@@ -144,6 +156,18 @@ export class SupportService {
       if (c.status !== "under_review") {
         throw new ConflictException({ code: "CASE_NOT_SUBMITTED", message: "Only a case under review can be decided" });
       }
+      if (input.outcome === "approved" && c.case_kind === "ceo_kyc") {
+        const person = await client.query(
+          `SELECT 1 FROM organization_operator WHERE user_account_id = $1 AND ceo_identity_evidence_at IS NOT NULL`,
+          [c.user_account_id],
+        );
+        if (person.rowCount === 0) {
+          throw new ConflictException({
+            code: "REPRESENTATIVE_IDENTITY_MISSING",
+            message: "The person named as CEO has not proven their own identity on this account",
+          });
+        }
+      }
       await client.query(
         `UPDATE verification_case
          SET status = $2, decided_by_actor_id = $3, decision_reason = $4, updated_at = NOW()
@@ -159,8 +183,7 @@ export class SupportService {
       );
       if (input.outcome === "approved") await establishTradingParty(client, c);
       if (c.case_kind === "authority") {
-        // Records the reviewed signing-authority outcome only. Activation as
-        // representative (is_active_v1) is a separate TASK 10 procedure.
+        // The reviewed signing-authority outcome. Activation follows below, with the last approval.
         await client.query(
           `UPDATE representative_authority
            SET signing_authority_status = $2, decided_by_actor_id = $3, decided_at = NOW(), updated_at = NOW()
@@ -179,7 +202,80 @@ export class SupportService {
         previousStatus: c.status,
         newStatus: input.outcome,
       });
+      const activation = input.outcome === "approved" ? await activateRepresentative(client, c) : null;
+      if (activation) await this.writeActivationAudit(client, activation, operatorId, reason);
       return { decided: true as const, outcome: input.outcome };
+    });
+  }
+
+  /**
+   * Runs the activation of D-290 once more for an approved authority case, when a condition was missing at
+   * the last approval. No approval is given or changed. The operator also accepts the identity
+   * evidence they saw, even after the CEO approval; newer evidence is refused. Reached only through the internal
+   * command after Admin checked current `kyc:decide`.
+   */
+  async activateApprovedRepresentative(operatorId: string, input: { verificationCaseId: string; reason: string; identityEvidenceAt: Date }) {
+    const reason = boundedReason(input.reason);
+    return withTransaction(async (client) => {
+      const c = await this.lockCase(client, input.verificationCaseId);
+      if (c.case_kind !== "authority" || c.status !== "approved") {
+        throw new ConflictException({ code: "AUTHORITY_NOT_APPROVED", message: "Only an approved signing-authority case can be checked again" });
+      }
+      const activation = await activateRepresentative(client, c, input.identityEvidenceAt);
+      // Another case than the one the operator looked at is refused, and the transaction undone.
+      if (activation?.authorityCaseId !== c.verification_case_id) {
+        throw new ConflictException({
+          code: "REPRESENTATIVE_CONDITIONS_MISSING",
+          message: "The representative is already decided, or an approval or the person's own identity evidence is missing or newer than the one reviewed",
+        });
+      }
+      await this.writeActivationAudit(client, activation, operatorId, reason);
+      return { activated: true as const };
+    });
+  }
+
+  /**
+   * Ends an active representative who is known to have lost the authority (TD-012). The approvals of the
+   * three cases stay as they are; this person does not become active again on them. Permission as above.
+   */
+  async deactivateRepresentative(operatorId: string, input: { verificationCaseId: string; reason: string }) {
+    const reason = boundedReason(input.reason);
+    return withTransaction(async (client) => {
+      const c = await this.lockCase(client, input.verificationCaseId);
+      const ended = c.case_kind === "authority" && c.user_account_id !== null
+        && await endRepresentative(client, { authorityId: c.party_id, userAccountId: c.user_account_id });
+      if (!ended) {
+        throw new ConflictException({ code: "REPRESENTATIVE_NOT_ACTIVE", message: "This case has no active representative" });
+      }
+      await this.writeDecisionAudit(client, {
+        caseId: c.verification_case_id, action: "status_change", outcome: "representative_deactivated", reason, actorId: operatorId,
+        permissionKeyUsed: "kyc:decide", caseKind: c.case_kind, previousStatus: "active", newStatus: "superseded",
+      });
+      return { deactivated: true as const };
+    });
+  }
+
+  /**
+   * Asks the person of an approved CEO case for another video while they are not the representative yet.
+   * The approval stays; the new video counts only after an operator checks the activation again (D-290).
+   */
+  async requestNewVideo(operatorId: string, input: { verificationCaseId: string; reason: string }) {
+    const reason = boundedReason(input.reason);
+    return withTransaction(async (client) => {
+      const c = await this.lockCase(client, input.verificationCaseId);
+      const dropped = c.case_kind === "ceo_kyc" && c.status === "approved" && c.user_account_id !== null
+        && await dropIdentityEvidence(client, c.user_account_id);
+      if (!dropped) {
+        throw new ConflictException({
+          code: "NEW_VIDEO_NOT_POSSIBLE",
+          message: "Only the video of an approved CEO case can be asked for again, before the representative is decided and while no case of the company is rejected",
+        });
+      }
+      await this.writeDecisionAudit(client, {
+        caseId: c.verification_case_id, action: "request_missing_info", outcome: NEW_VIDEO_REQUESTED, reason, actorId: operatorId,
+        permissionKeyUsed: "kyc:decide", caseKind: c.case_kind, previousStatus: c.status, newStatus: c.status,
+      });
+      return { requested: true as const };
     });
   }
 
@@ -210,6 +306,10 @@ export class SupportService {
          WHERE verification_case_id = $1`,
         [c.verification_case_id, reason],
       );
+      // A returned CEO case needs a new video: sending the company form again must not bring back the old one.
+      if (c.case_kind === "ceo_kyc") {
+        await client.query(`UPDATE organization_operator SET ceo_identity_evidence_at = NULL WHERE user_account_id = $1`, [c.user_account_id]);
+      }
       await this.writeDecisionAudit(client, {
         caseId: c.verification_case_id,
         action: "request_missing_info",
@@ -231,8 +331,9 @@ export class SupportService {
       case_kind: string;
       status: string;
       party_id: string;
+      user_account_id: string | null;
     }>(
-      `SELECT verification_case_id, case_kind, status, party_id
+      `SELECT verification_case_id, case_kind, status, party_id, user_account_id
        FROM verification_case WHERE verification_case_id = $1 FOR UPDATE`,
       [caseId],
     );
@@ -248,11 +349,21 @@ export class SupportService {
     return rows[0];
   }
 
+  private async writeActivationAudit(client: PoolClient, activation: Activation, actorId: string, reason: string) {
+    const record = (caseId: string, outcome: string, previousStatus: string, newStatus: string) =>
+      this.writeDecisionAudit(client, {
+        caseId, action: "status_change", outcome, reason, actorId,
+        permissionKeyUsed: "kyc:decide", caseKind: "authority", previousStatus, newStatus,
+      });
+    for (const caseId of activation.supersededCaseIds) await record(caseId, "representative_superseded", "active", "superseded");
+    await record(activation.authorityCaseId, "representative_activated", "pending", "active");
+  }
+
   private async writeDecisionAudit(
     client: PoolClient,
     a: {
       caseId: string;
-      action: "approve" | "reject" | "request_missing_info";
+      action: "approve" | "reject" | "request_missing_info" | "status_change";
       outcome: string | null;
       reason: string;
       actorId: string;

@@ -4,16 +4,16 @@ import { query } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import { createDraft, submitDraft, updateDraft } from "../../src/opportunity/drafts";
 import {
-  ACTIVATION_REFUSED_NO_FEE_CONDITIONS, cancelByAdmin, cancelByOrganizer, onAllocationStarted, onClosedAllocated, onClosedNoWinner, onRemainderRequested,
+  ACTIVATION_REFUSED_END_PASSED, ACTIVATION_REFUSED_NO_FEE_CONDITIONS, cancelByAdmin, cancelByOrganizer, onAllocationStarted, onClosedAllocated, onClosedNoWinner, onRemainderRequested,
   REMAINDER_JOB, runActivation, runEnd, runRemainder,
 } from "../../src/opportunity/lifecycle";
-import { adminDetail, getOpportunity, listMarketplace, listMine } from "../../src/opportunity/queries";
+import { adminDetail, adminList, getOpportunity, listMarketplace, listMine } from "../../src/opportunity/queries";
 import { approveOpportunity, rejectOpportunity } from "../../src/opportunity/review";
 import { ACTIVATE_JOB, END_JOB } from "../../src/opportunity/store";
 import { test } from "../harness";
 import {
   actor, count, DEFAULT_CONFIG, draftInput, envelope, events, forceEndNow, inHours, lease, pendingOpportunity, resetDb,
-  setConfig, shiftSchedule, state,
+  setConfig, shiftSchedule, state, TEST_ZONE,
 } from "./helpers";
 
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e: DomainError) => e.code ?? String(e));
@@ -151,6 +151,30 @@ test("rejection: reason recorded, back to Draft, shown to the organizer, resubmi
   assert.equal(await count("opportunity_approval WHERE decision = 'rejected'"), 4);
 });
 
+test("rejection: the reason reaches the organizer only, also after a later publication (D-019)", async () => {
+  await fresh();
+  const organizer = actor();
+  const reason = "Synthetic refusal reason for the organizer only";
+  const id = await pendingOpportunity(organizer);
+  await rejectOpportunity(id, "approver-1", reason, null);
+  const others = [actor().partyId, null];
+  for (const viewer of others) assert.equal(await code(getOpportunity(id, viewer)), "NOT_FOUND");
+
+  const draft = (await getOpportunity(id, organizer.partyId)) as { rowVersion: string };
+  await submitDraft(organizer, id, draft.rowVersion);
+  await approveOpportunity(id, "approver-1", null);
+  assert.equal(await state(id), "Published");
+  for (const viewer of others) {
+    const view = await getOpportunity(id, viewer);
+    assert.equal("lastRejection" in view || "history" in view, false);
+    const listed = await listMarketplace(viewer, {});
+    assert.equal(listed.items.length, 1);
+    assert.equal(JSON.stringify([view, listed]).includes(reason), false);
+  }
+  const own = (await getOpportunity(id, organizer.partyId)) as { lastRejection: { reason: string } };
+  assert.equal(own.lastRejection.reason, reason);
+});
+
 test("activation: parameters lock and the configuration version binds at Active (D-069)", async () => {
   await fresh();
   const id = await published();
@@ -180,6 +204,33 @@ test("activation: parameters lock and the configuration version binds at Active 
   await assert.rejects(query("UPDATE opportunity SET state = 'Closed, allocated' WHERE opportunity_id = $1", [id]), /not allowed/);
 });
 
+test("activation TD-014: an activation that runs at or after the end time does not happen; the opportunity stays Published and can be cancelled", async () => {
+  await fresh();
+  const id = await published();
+  // The job comes late: start and end have both passed.
+  await shiftSchedule(id, -3_600_000, -1000);
+  const job = await lease(ACTIVATE_JOB, id);
+  await runActivation(job, "w1");
+  assert.equal(await state(id), "Published");
+  assert.equal((await events("opportunity.activated", id)).length, 0);
+  assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1 AND reason = $2", [id, ACTIVATION_REFUSED_END_PASSED]), 1);
+  assert.equal(await count("scheduled_job WHERE job_id = $1 AND status IN ('pending', 'leased')", [job.jobId]), 0);
+  assert.equal(await count("opportunity WHERE opportunity_id = $1 AND parameters_locked_at IS NULL", [id]), 1);
+
+  // The supervision reads mark it as needing an operator, and only it: a published opportunity still to start is not marked.
+  const waiting = await published();
+  const attention = async () => (await adminList({ attention: "unactivated_past_end" })).items.map((o) => o.opportunityId);
+  const marks = async () => Object.fromEntries((await adminList({})).items.map((o) => [o.opportunityId, o.needsAction]));
+  assert.deepEqual(await attention(), [id]);
+  assert.deepEqual([(await marks())[id], (await marks())[waiting]], ["unactivated_past_end", null]);
+  assert.deepEqual([(await adminDetail(id)).needsAction, (await adminDetail(waiting)).needsAction], ["unactivated_past_end", null]);
+  await assert.rejects(adminList({ attention: "anything" }), (e: { code: string }) => e.code === "VALIDATION_FAILED");
+
+  await cancelByAdmin(id, "operator-1", "not activated before its end", null);
+  assert.equal(await state(id), "Cancelled");
+  assert.deepEqual([await attention(), (await adminDetail(id)).needsAction], [[], null]);
+});
+
 test("activation: an opportunity without bound fee conditions is not activated and stays Published (D-155)", async () => {
   await fresh();
   const id = await published();
@@ -203,6 +254,99 @@ test("activation: an opportunity without bound fee conditions is not activated a
   assert.equal((await listMarketplace(randomUUID(), {})).items.length, 0);
   await cancelByAdmin(id, "operator-1", "published without fee conditions", null);
   assert.equal(await state(id), "Cancelled");
+});
+
+test("cancellation cause and publication quota TD-019, D-241, D-253: given back once for the platform's own recorded failure, within the publication day only", async () => {
+  await fresh();
+  const organizer = actor();
+  const counter = async () => (await query<{ n: number }>("SELECT COALESCE(SUM(published_count), 0)::int AS n FROM organizer_publication_day WHERE organizer_party_id = $1", [organizer.partyId]))[0].n;
+  const record = async (id: string) => (await query<{ cause: string; quota_restoration: string; counts_toward_self_cancel: boolean; penalty_points: string | null }>(
+    "SELECT cause, quota_restoration, counts_toward_self_cancel, penalty_points::text FROM opportunity_cancellation WHERE opportunity_id = $1", [id]))[0];
+  const recorded = async (id: string) => (await query<{ r: boolean }>("SELECT platform_failure_recorded AS r FROM opportunity_cancellation WHERE opportunity_id = $1", [id]))[0].r;
+  /** The platform records that it could not start the opportunity for a reason of its own. */
+  const platformFailure = async (id: string) => {
+    await shiftSchedule(id, -1000, 3_600_000);
+    await query("ALTER TABLE opportunity DISABLE TRIGGER USER");
+    try {
+      await query("UPDATE opportunity SET fee_conditions = NULL, fee_config_version_id = NULL WHERE opportunity_id = $1", [id]);
+    } finally {
+      await query("ALTER TABLE opportunity ENABLE TRIGGER USER");
+    }
+    await runActivation(await lease(ACTIVATE_JOB, id), "w1");
+  };
+
+  const failed = await published(organizer);
+  const ordinary = await published(organizer);
+  const own = await published(organizer);
+  const late = await published(organizer);
+  assert.deepEqual([await counter(), await count("publication_quota_use")], [4, 4]);
+
+  // The platform's own record makes the cause; the operator states none. The unit of that day comes back.
+  await platformFailure(failed);
+  const answer = await cancelByAdmin(failed, "operator-1", "published without fee conditions", null);
+  assert.deepEqual([answer.cause, answer.quotaRestoration], ["platform_failure", "restored"]);
+  assert.deepEqual(await record(failed), { cause: "platform_failure", quota_restoration: "restored", counts_toward_self_cancel: false, penalty_points: null });
+  assert.deepEqual([await counter(), await count("publication_quota_restoration WHERE opportunity_id = $1 AND cause = 'platform_failure'", [failed])], [3, 1]);
+  const event = (await events("opportunity.cancelled", failed))[0];
+  assert.deepEqual([event.cause, event.quota_restoration, event.counts_toward_self_cancel, event.penalty_points], ["platform_failure", "restored", false, null]);
+  assert.deepEqual([(await adminDetail(failed)).cancellation?.cause, (await adminDetail(failed)).cancellation?.quotaRestoration], ["platform_failure", "restored"]);
+
+  // An administrator's cancellation without such a record, and the organizer's own, give nothing back.
+  assert.deepEqual([(await cancelByAdmin(ordinary, "operator-1", "requested by compliance", null)).cause, (await record(ordinary)).quota_restoration], ["other", "not_eligible"]);
+  await cancelByOrganizer(organizer, own, "no longer needed");
+  assert.deepEqual([(await record(own)).cause, (await record(own)).quota_restoration, (await record(own)).counts_toward_self_cancel], ["organizer", "not_eligible", true]);
+  assert.equal(await counter(), 3);
+
+  assert.deepEqual([await recorded(failed), await recorded(ordinary), await recorded(own)], [true, false, false]);
+
+  // The organizer's own cancellation of an opportunity the platform could not start stays the organizer's (D-024):
+  // cause, penalty and count as before, nothing given back. Only the fact is stored, for the owner's answer (OD-075).
+  const ownAfterFailure = await published(organizer);
+  await platformFailure(ownAfterFailure);
+  await cancelByOrganizer(organizer, ownAfterFailure, "it never started");
+  assert.deepEqual(await record(ownAfterFailure), { cause: "organizer", quota_restoration: "not_eligible", counts_toward_self_cancel: true, penalty_points: "-1" });
+  assert.deepEqual([await recorded(ownAfterFailure), (await events("opportunity.cancelled", ownAfterFailure))[0].platform_failure_recorded, await counter()], [true, true, 4]);
+  assert.equal((await adminDetail(ownAfterFailure)).cancellation?.platformFailureRecorded, true);
+
+  // D-253: once the platform day of the publication has ended, nothing is given back and nothing is carried forward.
+  await platformFailure(late);
+  await query("ALTER TABLE publication_quota_use DISABLE TRIGGER USER");
+  try {
+    await query("INSERT INTO organizer_publication_day (organizer_party_id, platform_day, published_count) VALUES ($1, current_date - 3, 1)", [organizer.partyId]);
+    await query("UPDATE organizer_publication_day SET published_count = published_count - 1 WHERE organizer_party_id = $1 AND platform_day <> current_date - 3", [organizer.partyId]);
+    await query("UPDATE publication_quota_use SET platform_day = current_date - 3 WHERE opportunity_id = $1", [late]);
+  } finally {
+    await query("ALTER TABLE publication_quota_use ENABLE TRIGGER USER");
+  }
+  assert.deepEqual([(await cancelByAdmin(late, "operator-1", "published without fee conditions", null)).quotaRestoration, await counter()], ["day_ended", 4]);
+  assert.deepEqual([(await record(late)).cause, await count("publication_quota_restoration")], ["platform_failure", 1]);
+
+  // The database keeps the rules by itself.
+  const direct = (cause: string, outcome: string, opportunityId: string) => query(
+    `INSERT INTO opportunity_cancellation (cancellation_id, opportunity_id, reason, cancelled_at, cause, quota_restoration, platform_failure_recorded)
+     VALUES (gen_random_uuid(), $3, 'direct', clock_timestamp(), $1, $2, FALSE)`, [cause, outcome, opportunityId]);
+  const spare = await published(organizer);
+  await assert.rejects(direct("organizer", "restored", spare), /restoration_cause_chk/);
+  await assert.rejects(direct("unrecorded", "not_eligible", spare), /states its cause/);
+  await assert.rejects(direct("fault", "not_eligible", spare), /check constraint/);
+  for (const penalty of ["counts_toward_self_cancel = TRUE", "penalty_points = -1"]) {
+    const [column, value] = penalty.split(" = ");
+    await assert.rejects(query(
+      `INSERT INTO opportunity_cancellation (cancellation_id, opportunity_id, reason, cancelled_at, cause, quota_restoration, platform_failure_recorded, ${column})
+       VALUES (gen_random_uuid(), $1, 'direct', clock_timestamp(), 'platform_failure', 'not_consumed', TRUE, ${value})`, [spare]), /penalty_cause_chk/);
+  }
+  // A second restoration for one opportunity, or one that its cancellation does not say, is refused.
+  const cancellationOf = async (id: string) => (await query<{ cancellation_id: string }>("SELECT cancellation_id FROM opportunity_cancellation WHERE opportunity_id = $1", [id]))[0].cancellation_id;
+  const restore = async (id: string, cause = "platform_failure") => query(
+    `INSERT INTO publication_quota_restoration (opportunity_id, cancellation_id, cause, platform_day, restored_at)
+     SELECT opportunity_id, $2, $3, platform_day, clock_timestamp() FROM publication_quota_use WHERE opportunity_id = $1`, [id, await cancellationOf(id), cause]);
+  await assert.rejects(restore(failed), /duplicate key/);
+  await assert.rejects(restore(ordinary, "platform_failure"), /belongs to the cancellation/);
+  await assert.rejects(restore(late), /belongs to the cancellation/);
+  await assert.rejects(query("UPDATE publication_quota_restoration SET cause = 'verification_error'"), /append-only/);
+  await assert.rejects(query("DELETE FROM publication_quota_use"), /append-only/);
+  // Only the approval of the spare opportunity moved the counter since; no refused write did.
+  assert.equal(await counter(), 5);
 });
 
 test("submit: an indivisible opportunity carries none of the divisible allocation conditions (§3.3)", async () => {
@@ -296,11 +440,12 @@ test("cancellation: without the published penalty the organizer cancel fails clo
 test("administrative cancellation D-075 does not count toward the organizer's self-cancel total", async () => {
   await fresh();
   const id = await published();
-  assert.deepEqual(await cancelByAdmin(id, "operator-7", "Regulatory hold on the product", null), { opportunityId: id, state: "Cancelled" });
+  assert.deepEqual(await cancelByAdmin(id, "operator-7", "Regulatory hold on the product", null), { opportunityId: id, state: "Cancelled", cause: "other", quotaRestoration: "not_eligible" });
   const [event] = await events("opportunity.cancelled", id);
   assert.deepEqual([event.cancelled_by, event.counts_toward_self_cancel, event.penalty_points], ["admin", false, null]);
   const detail = await adminDetail(id);
   assert.deepEqual([detail.cancellation!.by, detail.cancellation!.countsTowardSelfCancel], ["admin:operator-7", false]);
+  assert.deepEqual([detail.cancellation!.cause, detail.cancellation!.quotaRestoration, detail.cancellation!.platformFailureRecorded], ["other", "not_eligible", false]);
   assert.equal(await code(cancelByAdmin(id, "operator-7", "again", null)), "NOT_CANCELLABLE");
 });
 
@@ -435,10 +580,10 @@ test("fee conditions D-155: bound at publication, announced in the event, unchan
   const later = await published(actor());
   assert.equal((await feeOf(later)).fee_conditions!.fixedPercent, "4");
 
-  // A remainder is a new publication: it binds the conditions in force when it is created, not the parent's.
+  // D-225: an automatic remainder keeps its parent's conditions and their version; the later tariff does not reach the chain.
   await onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: id, remaining_quantity: "40" }));
   const child = (await query<{ opportunity_id: string }>("SELECT opportunity_id FROM opportunity WHERE parent_opportunity_id = $1", [id]))[0];
-  assert.equal((await feeOf(child.opportunity_id)).fee_conditions!.fixedPercent, "4");
+  assert.deepEqual(await feeOf(child.opportunity_id), bound);
   assert.deepEqual(await feeOf(id), bound);
 });
 
@@ -671,6 +816,129 @@ test("approval D-235, D-246: a pending opportunity whose quantities are off the 
   await query("UPDATE opportunity SET qcap = 100 WHERE opportunity_id = $1", [id]);
   assert.equal(await code(approveOpportunity(id, "approver-1", null)), "ok");
   assert.equal(await state(id), "Published");
+});
+
+test("remainder D-203, D-225, D-226: without the two completion conditions, with the parent's fee conditions and rule version, never past the delivery start", async () => {
+  await fresh({ "remainder.start_delay_minutes": 60, "competition.rule_version": "competition-v2", "fees.fixed_percent": "1.5" });
+  const notices = (id: string) => events("opportunity.remainder_not_published", id);
+  const request = (id: string, remaining = "40") => onRemainderRequested(envelope("competition.remainder_requested", { opportunity_id: id, remaining_quantity: remaining }));
+  const childOf = async (id: string) => (await query<{
+    opportunity_id: string; min_total_allocation: string | null; full_completion_required: boolean; rule_version: string;
+    min_allocation_quantity: string | null; max_winner_count: number | null; delivery_start: string | null;
+  }>(
+    `SELECT opportunity_id, min_total_allocation::text, full_completion_required, rule_version, min_allocation_quantity::text,
+            max_winner_count, delivery_start::text FROM opportunity WHERE parent_opportunity_id = $1`, [id]))[0];
+
+  // The parent asks for a minimum total of 60 and full completion. 40 remain: before D-203 that stopped the remainder.
+  const parent = await active(actor(), { automaticExtensionEnabled: true, minTotalAllocation: "60", fullCompletionRequired: true, minAllocationQuantity: "10", maxWinnerCount: 3 });
+  const parentBound = await feeOf(parent);
+  // Tariff and rule version change after the parent was bound.
+  await setConfig({ "fees.fixed_percent": "4", "competition.rule_version": "competition-v1" });
+  await request(parent);
+  const child = await childOf(parent);
+  assert.deepEqual(
+    [child.min_total_allocation, child.full_completion_required, child.min_allocation_quantity, child.max_winner_count, child.rule_version],
+    [null, false, "10", 3, "competition-v2"],
+  );
+  assert.deepEqual(await feeOf(child.opportunity_id), parentBound);
+  assert.equal(parentBound.fee_conditions!.fixedPercent, "1.5");
+  const published = (await events("opportunity.published", child.opportunity_id))[0];
+  assert.deepEqual([published.rule_version, published.is_remainder], ["competition-v2", true]);
+  assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1 AND reason LIKE '%not inherited (D-203)%' AND reason LIKE '%inherited (D-225)%'", [child.opportunity_id]), 1);
+  assert.equal((await notices(parent)).length, 0);
+  // The parent itself is untouched.
+  assert.equal(await count("opportunity WHERE opportunity_id = $1 AND min_total_allocation = 60 AND full_completion_required", [parent]), 1);
+
+  // D-226: the remainder would run from +60 to +120 minutes. Delivery starting today (00:00 Asia/Tehran has passed) is too early.
+  const today = (await query<{ d: string }>("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Tehran')::date::text AS d"))[0].d;
+  const tight = await active(actor(), { automaticExtensionEnabled: true });
+  const setDelivery = async (id: string, date: string) => {
+    await query("ALTER TABLE opportunity DISABLE TRIGGER USER");
+    try {
+      await query("UPDATE opportunity SET delivery_start = $2::date WHERE opportunity_id = $1", [id, date]);
+    } finally {
+      await query("ALTER TABLE opportunity ENABLE TRIGGER USER");
+    }
+  };
+  await setDelivery(tight, today);
+  await request(tight);
+  await request(tight); // redelivery
+  assert.equal(await count("opportunity WHERE parent_opportunity_id = $1", [tight]), 0);
+  assert.equal(await count("opportunity_state_history WHERE opportunity_id = $1 AND reason = 'remainder_not_published:would_end_after_delivery_start'", [tight]), 1);
+  const [notice, ...more] = await notices(tight);
+  assert.deepEqual([notice.reason, notice.remaining_quantity, notice.extension_consumed, more.length], ["would_end_after_delivery_start", "40", true, 0]);
+  assert.equal(await count("opportunity WHERE opportunity_id = $1 AND created_by_account_id::text = $2 AND organizer_party_id::text = $3", [tight, String(notice.created_by_account_id), String(notice.organizer_party_id)]), 1);
+  // The finding is final: moving the delivery date afterwards does not publish it, and the parent's dates were not changed by the service.
+  await setDelivery(tight, "2099-01-01");
+  await request(tight);
+  assert.deepEqual([await count("opportunity WHERE parent_opportunity_id = $1", [tight]), (await notices(tight)).length], [0, 1]);
+
+  // A delivery start far enough ahead, or none at all, does not stop the remainder; the date is inherited as it is.
+  const ahead = await active(actor(), { automaticExtensionEnabled: true });
+  await setDelivery(ahead, "2099-01-01");
+  await request(ahead);
+  assert.equal((await childOf(ahead)).delivery_start, "2099-01-01");
+
+  // D-225: a parent that was never bound to fee conditions gets no remainder; today's conditions are not put in their place.
+  const unbound = await active(actor(), { automaticExtensionEnabled: true });
+  await query("ALTER TABLE opportunity DISABLE TRIGGER USER");
+  try {
+    await query("UPDATE opportunity SET fee_conditions = NULL, fee_config_version_id = NULL WHERE opportunity_id = $1", [unbound]);
+  } finally {
+    await query("ALTER TABLE opportunity ENABLE TRIGGER USER");
+  }
+  await request(unbound);
+  assert.deepEqual([await count("opportunity WHERE parent_opportunity_id = $1", [unbound]), (await notices(unbound)).map((n) => n.reason)], [0, ["parent_conditions_not_bound"]]);
+
+  // D-224: a remainder no valid offer fits is announced once with its reason.
+  const small = await active(actor(), { automaticExtensionEnabled: true, minimumQuantity: "50" });
+  await request(small);
+  await request(small);
+  assert.deepEqual((await notices(small)).map((n) => n.reason), ["inherited_minimum_exceeds_remaining_quantity"]);
+});
+
+test("delivery start D-231: optional; when given, the competition ends before 00:00 Asia/Tehran of that date, at submission and at publication", async () => {
+  await fresh();
+  const organizer = actor();
+  const today = (await query<{ d: string }>("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Tehran')::date::text AS d"))[0].d;
+  const submit = async (extra: Record<string, unknown>) => {
+    const draft = await createDraft(organizer, draftInput(extra));
+    return { id: draft.opportunityId, result: await submitDraft(organizer, draft.opportunityId, draft.rowVersion).then(() => "ok", (e: DomainError) => e) };
+  };
+  // No date: nothing to compare. A date far ahead: accepted.
+  assert.equal((await submit({})).result, "ok");
+  const ahead = await submit({ deliveryStart: "2099-01-01" });
+  assert.equal(ahead.result, "ok");
+  // The competition ends hours from now; a delivery that starts today began at 00:00 already.
+  const early = await submit({ deliveryStart: today });
+  const refusal = early.result as DomainError;
+  assert.deepEqual([refusal.code, refusal.getStatus(), (refusal.details as { field: string; deliveryStart: string }).field, (refusal.details as { deliveryStart: string }).deliveryStart],
+    ["COMPETITION_ENDS_AFTER_DELIVERY_START", 422, "endTime", today]);
+  assert.equal(await state(early.id), "Draft");
+
+  // The boundary itself: an end exactly at 00:00 Asia/Tehran of the delivery start is accepted, one millisecond later is refused.
+  // The operating hours (D-236) keep a competition inside one platform day. For these two schedules the platform zone is one
+  // where 00:00 Asia/Tehran is midday, so the hours never decide this boundary.
+  await setConfig({ "publishing.platform_timezone": "Etc/GMT+8" });
+  const edge = (await query<{ day: string; midnight: Date }>(
+    `SELECT d.day::text AS day, (d.day::timestamp AT TIME ZONE 'Asia/Tehran') AS midnight
+       FROM (SELECT ((clock_timestamp() AT TIME ZONE 'Asia/Tehran')::date + 3) AS day) d`))[0];
+  const window = (endMs: number) => ({ deliveryStart: edge.day, startTime: new Date(endMs - 3_600_000).toISOString(), endTime: new Date(endMs).toISOString() });
+  assert.equal((await submit(window(edge.midnight.getTime()))).result, "ok");
+  const justAfter = (await submit(window(edge.midnight.getTime() + 1))).result as DomainError;
+  assert.deepEqual([justAfter.code, (justAfter.details as { latestEnd: string }).latestEnd], ["COMPETITION_ENDS_AFTER_DELIVERY_START", edge.midnight.toISOString()]);
+
+  await setConfig({ "publishing.platform_timezone": TEST_ZONE });
+
+  // Publication checks again: a record that reached approval with a conflicting date is not published.
+  await query("UPDATE opportunity SET delivery_start = $2::date WHERE opportunity_id = $1", [ahead.id, today]);
+  const refused = await approveOpportunity(ahead.id, "approver-1", null).then(() => null, (e: DomainError) => e);
+  assert.deepEqual([refused?.code, refused?.getStatus(), await state(ahead.id)], ["COMPETITION_ENDS_AFTER_DELIVERY_START", 409, "Pending approval"]);
+  // Nothing of the refused approval stays: no approval row, no quota, no fee conditions.
+  assert.deepEqual([await count("opportunity_approval WHERE opportunity_id = $1", [ahead.id]), await count("organizer_publication_day WHERE published_count > 0")], [0, 0]);
+  await query("UPDATE opportunity SET delivery_start = '2099-01-01' WHERE opportunity_id = $1", [ahead.id]);
+  await approveOpportunity(ahead.id, "approver-1", null);
+  assert.equal(await state(ahead.id), "Published");
 });
 
 test("remainder D-235: a quantity off the parent's grid is not published and never rounded; on the grid it is a multiple of the step", async () => {

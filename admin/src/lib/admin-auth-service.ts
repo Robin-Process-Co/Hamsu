@@ -1,6 +1,8 @@
 import { randomUUID } from "crypto";
 import { query, withAdminTransaction } from "./admin-db";
 import { reportLostRecord, writeAdminAudit } from "./admin-audit";
+import { countFailedSignIn, forgetFailedSignIns, signInWait } from "./admin-login-throttle";
+import { findPrincipal, signInRefusal, type PrincipalKind } from "./admin-principal";
 import { openSealed, seal } from "./crypto-box";
 import {
   clearIdpRequiredActions,
@@ -44,13 +46,8 @@ export function loginChallengeCookieName(): string {
   return LOGIN_CHALLENGE_COOKIE;
 }
 
-export async function ensureSingletonRow(input: {
-  keycloakUserId: string;
-  username: string;
-}): Promise<{
-  passwordChangedAt: Date | null;
-  totpVerifiedAt: Date | null;
-}> {
+/** The one account that holds the Super Admin role at the identity provider, if any holds it. */
+async function superAdminRoleHolder(): Promise<string | null> {
   let supers: Array<{ id: string; username: string }>;
   try {
     supers = await listSuperAdminUsers();
@@ -68,7 +65,18 @@ export async function ensureSingletonRow(input: {
       code: "SINGLETON_VIOLATED",
     });
   }
-  if (supers.length === 1 && supers[0].id !== input.keycloakUserId) {
+  return supers[0]?.id ?? null;
+}
+
+export async function ensureSingletonRow(input: {
+  keycloakUserId: string;
+  username: string;
+}): Promise<{
+  passwordChangedAt: Date | null;
+  totpVerifiedAt: Date | null;
+}> {
+  const holder = await superAdminRoleHolder();
+  if (holder && holder !== input.keycloakUserId) {
     throw Object.assign(new Error("Another Super Admin already exists"), {
       code: "SINGLETON_VIOLATED",
     });
@@ -88,6 +96,10 @@ export async function ensureSingletonRow(input: {
       });
     }
     if (!row) {
+      // Only the holder of the role becomes the Super Admin of this panel, never whoever comes first.
+      if (holder !== input.keycloakUserId) {
+        throw Object.assign(new Error("This account does not hold the Super Admin role"), { code: "SINGLETON_VIOLATED" });
+      }
       await client.query(
         `INSERT INTO admin_super_admin_singleton (
           singleton_key, keycloak_user_id, username, password_changed_at, totp_verified_at, created_at, updated_at
@@ -112,8 +124,48 @@ function deriveState(
   return "active";
 }
 
+const WRONG_CREDENTIALS = { ok: false, code: "INVALID_CREDENTIALS", message: "نام کاربری یا رمز عبور نادرست است." } as const;
+
+/** Who signed in, by the subject the identity provider confirmed. Throws with a code when nobody may. */
+async function establishPrincipal(input: {
+  keycloakUserId: string;
+  username: string;
+}): Promise<{ kind: PrincipalKind; state: SessionState }> {
+  const principal = await findPrincipal(input.keycloakUserId);
+  const refusal = await signInRefusal(principal);
+  if (refusal) throw Object.assign(new Error("This account may not sign in"), { code: refusal });
+  if (principal?.kind === "operator") return { kind: "operator", state: "active" };
+  const setup = await ensureSingletonRow(input);
+  return { kind: "super_admin", state: deriveState(setup.passwordChangedAt, setup.totpVerifiedAt) };
+}
+
+/** The reason is audited. The person learns no more than after a wrong password. */
+async function refuseSignIn(code: string, actor: string, username: string, ipAddress?: string): Promise<LoginAdminResult> {
+  await writeAdminAudit({ adminActorId: actor, action: "admin.login", status: "denied", ipAddress, detail: { code } });
+  if (code === "OPERATOR_NOT_ACTIVE" || code === "UNKNOWN_ADMIN_PRINCIPAL") {
+    // Counted like a wrong password: otherwise the missing wait would tell that it was the right one.
+    await countFailedSignIn(username, ipAddress);
+    return WRONG_CREDENTIALS;
+  }
+  return { ok: false, code, message: "بررسی حساب مدیر ارشد ناموفق بود." };
+}
+
+/** An attempt that comes too early is not passed on to the identity provider. */
+async function refuseTooEarly(username: string, ipAddress?: string): Promise<LoginAdminResult | null> {
+  const seconds = await signInWait(username, ipAddress);
+  if (seconds === 0) return null;
+  await writeAdminAudit({ adminActorId: "unknown", action: "admin.login", status: "denied", ipAddress, detail: { code: "LOGIN_THROTTLED" } });
+  return {
+    ok: false,
+    code: "LOGIN_THROTTLED",
+    message: `تعداد تلاش‌های ناموفق زیاد بود. ${Math.ceil(seconds / 60).toLocaleString("fa-IR")} دقیقهٔ دیگر دوباره وارد شوید.`,
+    retryAfterSeconds: seconds,
+  };
+}
+
 async function createSession(input: {
   keycloakUserId: string;
+  principalKind: PrincipalKind;
   state: SessionState;
   username?: string | null;
   accessToken?: string | null;
@@ -124,8 +176,8 @@ async function createSession(input: {
   await query(
     `INSERT INTO admin_auth_session (
       session_id, keycloak_user_id, state, created_at, last_activity_at, absolute_expires_at,
-      pending_totp_secret_ciphertext, refresh_token_ciphertext, access_token_ciphertext, username
-    ) VALUES ($1,$2,$3,NOW(),NOW(),$4,NULL,$5,$6,$7)`,
+      pending_totp_secret_ciphertext, refresh_token_ciphertext, access_token_ciphertext, username, principal_kind
+    ) VALUES ($1,$2,$3,NOW(),NOW(),$4,NULL,$5,$6,$7,$8)`,
     [
       sessionId,
       input.keycloakUserId,
@@ -134,6 +186,7 @@ async function createSession(input: {
       input.refreshToken ? seal(input.refreshToken) : null,
       input.accessToken ? seal(input.accessToken) : null,
       input.username ?? null,
+      input.principalKind,
     ],
   );
   return sessionId;
@@ -153,7 +206,7 @@ export type LoginAdminResult =
       state: SessionState;
       username: string;
     }
-  | { ok: false; code: string; message: string };
+  | { ok: false; code: string; message: string; retryAfterSeconds?: number };
 
 async function createLoginChallenge(input: {
   username: string;
@@ -291,26 +344,6 @@ async function issueTotpChallenge(input: {
   };
 }
 
-async function loadSetupMarkers(keycloakUserId: string): Promise<{
-  passwordChangedAt: Date | null;
-  totpVerifiedAt: Date | null;
-} | null> {
-  const { rows } = await query<{
-    password_changed_at: Date | null;
-    totp_verified_at: Date | null;
-  }>(
-    `SELECT password_changed_at, totp_verified_at
-     FROM admin_super_admin_singleton WHERE keycloak_user_id = $1`,
-    [keycloakUserId],
-  );
-  const row = rows[0];
-  if (!row) return null;
-  return {
-    passwordChangedAt: row.password_changed_at,
-    totpVerifiedAt: row.totp_verified_at,
-  };
-}
-
 /**
  * When Admin DB says TOTP is not enrolled, residual IdP OTP must never trigger a
  * step-up challenge. Strip leftovers after Keycloak accepted the password
@@ -352,21 +385,13 @@ async function finalizeLoginAfterGrant(input: {
     return { ok: false, code: "INVALID_TOKEN", message: "Token missing subject" };
   }
 
-  let setup;
+  let established;
   try {
-    setup = await ensureSingletonRow({ keycloakUserId, username });
+    established = await establishPrincipal({ keycloakUserId, username });
   } catch (err) {
-    const code = (err as { code?: string }).code || "SINGLETON_VIOLATED";
-    await writeAdminAudit({
-      adminActorId: keycloakUserId,
-      action: "admin.login",
-      status: "denied",
-      detail: { code },
-    });
-    return { ok: false, code, message: "بررسی حساب مدیر ارشد ناموفق بود." };
+    return refuseSignIn((err as { code?: string }).code || "SINGLETON_VIOLATED", keycloakUserId, input.fallbackUsername, input.ipAddress);
   }
-
-  const state = deriveState(setup.passwordChangedAt, setup.totpVerifiedAt);
+  const { kind, state } = established;
 
   // Active accounts require a verified TOTP on each subsequent sign-in (D-130).
   if (state === "active" && !input.totp) {
@@ -385,6 +410,7 @@ async function finalizeLoginAfterGrant(input: {
 
   const sessionId = await createSession({
     keycloakUserId,
+    principalKind: kind,
     username,
     state,
     accessToken: input.accessToken,
@@ -396,8 +422,9 @@ async function finalizeLoginAfterGrant(input: {
     action: "admin.login",
     status: "success",
     ipAddress: input.ipAddress,
-    detail: { state },
+    detail: { state, principal: kind },
   });
+  await forgetFailedSignIns(input.fallbackUsername, input.ipAddress);
 
   return { ok: true, sessionId, state, username };
 }
@@ -423,6 +450,8 @@ export async function loginAdmin(input: {
   // Step 2 — browser TOTP step: challenge cookie + TOTP only (no password resend).
   if (totp && challengeLookup.status === "valid") {
     const challenge = challengeLookup.challenge;
+    const tooEarly = await refuseTooEarly(challenge.username, input.ipAddress);
+    if (tooEarly) return tooEarly;
     let grant = await passwordGrant({
       username: challenge.username,
       password: challenge.password,
@@ -430,7 +459,8 @@ export async function loginAdmin(input: {
     });
     if (!grant.ok && grant.code === "SETUP_REQUIRED") {
       const user = await findUserByUsername(challenge.username);
-      if (user?.id) {
+      // The setup client may change the Super Admin's account and no other.
+      if (user?.id && (await findPrincipal(user.id))?.kind === "super_admin") {
         try {
           await clearIdpRequiredActions(user.id);
           grant = await passwordGrant({
@@ -444,6 +474,7 @@ export async function loginAdmin(input: {
       }
     }
     if (!grant.ok) {
+      if (grant.code === "INVALID_CREDENTIALS" || grant.code === "TOTP_REQUIRED") await countFailedSignIn(challenge.username, input.ipAddress);
       await writeAdminAudit({
         adminActorId: challenge.keycloakUserId || challenge.username,
         action: "admin.login",
@@ -511,8 +542,11 @@ export async function loginAdmin(input: {
   // Credentials step: IdP must accept the password before any TOTP challenge is issued.
   // Keycloak's full direct-grant (password+OTP) returns the same invalid_grant for a wrong
   // password and for a missing OTP, so never treat INVALID_CREDENTIALS as proof of password OK.
+  const tooEarly = await refuseTooEarly(username, input.ipAddress);
+  if (tooEarly) return tooEarly;
   const passwordCheck = await verifyAdminPassword({ username, password });
   if (!passwordCheck.ok) {
+    if (passwordCheck.code === "INVALID_CREDENTIALS") await countFailedSignIn(username, input.ipAddress);
     await writeAdminAudit({
       adminActorId: username,
       action: "admin.login",
@@ -533,19 +567,26 @@ export async function loginAdmin(input: {
         message: "سامانه احراز هویت ادمین در حال حاضر در دسترس نیست.",
       };
     }
-    return {
-      ok: false,
-      code: "INVALID_CREDENTIALS",
-      message: "نام کاربری یا رمز عبور نادرست است.",
-    };
+    return WRONG_CREDENTIALS;
   }
 
   const idpUser = await findUserByUsername(username);
-  const setupMarkers = idpUser?.id ? await loadSetupMarkers(idpUser.id) : null;
+  const principal = idpUser?.id ? await findPrincipal(idpUser.id) : null;
+  const refusal = await signInRefusal(principal);
+  if (refusal) return refuseSignIn(refusal, idpUser?.id || username, username, input.ipAddress);
+  if (!principal) {
+    // Nobody is registered yet. The steps below may change the account at the identity provider, so
+    // whoever does not hold the role is refused before them.
+    try {
+      if (!idpUser?.id || (await superAdminRoleHolder()) !== idpUser.id) return refuseSignIn("SINGLETON_VIOLATED", idpUser?.id || username, username, input.ipAddress);
+    } catch (err) {
+      return refuseSignIn((err as { code?: string }).code || "SINGLETON_VIOLATED", idpUser?.id || username, username, input.ipAddress);
+    }
+  }
+  const isOperator = principal?.kind === "operator";
   const pendingSetup =
-    !setupMarkers ||
-    !setupMarkers.passwordChangedAt ||
-    !setupMarkers.totpVerifiedAt;
+    !principal ||
+    (principal.kind === "super_admin" && (!principal.passwordChangedAt || !principal.totpVerifiedAt));
 
   // Active accounts: password already verified → issue TOTP challenge (no session yet).
   if (!totp && !pendingSetup) {
@@ -565,7 +606,7 @@ export async function loginAdmin(input: {
   });
 
   if (!grant.ok && grant.code === "SETUP_REQUIRED") {
-    if (idpUser?.id) {
+    if (idpUser?.id && !isOperator) {
       try {
         await clearIdpRequiredActions(idpUser.id);
         grant = await passwordGrant({ username, password, totp });
@@ -585,6 +626,7 @@ export async function loginAdmin(input: {
   }
 
   if (!grant.ok) {
+    if (grant.code === "INVALID_CREDENTIALS") await countFailedSignIn(username, input.ipAddress);
     await writeAdminAudit({
       adminActorId: username,
       action: "admin.login",
@@ -610,27 +652,15 @@ export async function loginAdmin(input: {
 
   const payload = decodeJwtPayload(grant.tokens.access_token);
   const keycloakUserId = String(payload.sub || "");
-  let setup;
+  let established;
   try {
-    setup = await ensureSingletonRow({
-      keycloakUserId,
-      username: String(payload.preferred_username || username),
-    });
+    established = await establishPrincipal({ keycloakUserId, username: String(payload.preferred_username || username) });
   } catch (err) {
-    const code = (err as { code?: string }).code || "SINGLETON_VIOLATED";
-    await writeAdminAudit({
-      adminActorId: keycloakUserId || username,
-      action: "admin.login",
-      status: "denied",
-      ipAddress: input.ipAddress,
-      detail: { code },
-    });
-    return { ok: false, code, message: "بررسی حساب مدیر ارشد ناموفق بود." };
+    return refuseSignIn((err as { code?: string }).code || "SINGLETON_VIOLATED", keycloakUserId || username, username, input.ipAddress);
   }
-  const state = deriveState(setup.passwordChangedAt, setup.totpVerifiedAt);
 
   // Defense in depth: active + password verified + no totp must never create a session here.
-  if (state === "active" && !totp) {
+  if (established.state === "active" && !totp) {
     return issueTotpChallenge({
       username,
       password,
@@ -678,7 +708,8 @@ async function revokeSessionRow(sessionId: string): Promise<void> {
  * Load a server-side Admin session from the HttpOnly session cookie value.
  * Principal identity is `keycloak_user_id` from Admin DB — never trust a client-supplied username.
  * Super Admin setup gates come from `admin_super_admin_singleton`.
- * Non-super-admin principals must be enabled in Admin IdP (unless test fixture mode).
+ * An operator needs an active account in the registry, read on every request, and an enabled account
+ * in Admin IdP (unless test fixture mode). A session without `principal_kind` opens nothing.
  */
 export async function loadSession(
   sessionId: string | undefined,
@@ -696,10 +727,10 @@ export async function loadSession(
     revoked_at: Date | null;
     access_token_ciphertext: string | null;
     renewable: boolean;
-    username: string | null;
+    principal_kind: PrincipalKind | null;
   }>(
     `SELECT session_id, keycloak_user_id, state, absolute_expires_at, last_activity_at,
-            revoked_at, access_token_ciphertext, refresh_token_ciphertext IS NOT NULL AS renewable, username
+            revoked_at, access_token_ciphertext, refresh_token_ciphertext IS NOT NULL AS renewable, principal_kind
      FROM admin_auth_session WHERE session_id = $1`,
     [sid],
   );
@@ -710,21 +741,14 @@ export async function loadSession(
     return null;
   }
 
-  const singleton = await query<{
-    username: string;
-    password_changed_at: Date | null;
-    totp_verified_at: Date | null;
-  }>(
-    `SELECT username, password_changed_at, totp_verified_at
-     FROM admin_super_admin_singleton WHERE keycloak_user_id = $1`,
-    [row.keycloak_user_id],
-  );
-  const s = singleton.rows[0];
-  let username: string;
-  if (s) {
+  const principal = await findPrincipal(row.keycloak_user_id);
+  if (!principal || principal.kind !== row.principal_kind) {
+    await revokeSessionRow(sid);
+    return null;
+  }
+  if (principal.kind === "super_admin") {
     // Authoritative Super Admin account store (D-130).
-    username = s.username;
-    const expected = deriveState(s.password_changed_at, s.totp_verified_at);
+    const expected = deriveState(principal.passwordChangedAt, principal.totpVerifiedAt);
     if (expected !== row.state) {
       await query(`UPDATE admin_auth_session SET state = $2 WHERE session_id = $1`, [
         sid,
@@ -733,10 +757,11 @@ export async function loadSession(
       row.state = expected;
     }
   } else {
-    // Grant-recipient / non-super-admin principal.
-    // Interactive login remains incomplete (admin-panel.md); session minting is not a public API.
-    if (!row.username || row.state !== "active") return null;
-    username = row.username;
+    // Suspended, offboarded or sent back to setup: this session is over, also after a reactivation.
+    if (principal.status !== "active" || row.state !== "active") {
+      await revokeSessionRow(sid);
+      return null;
+    }
     if (!allowSessionTestFixture()) {
       let idpUser;
       try {
@@ -748,8 +773,6 @@ export async function loadSession(
         await revokeSessionRow(sid);
         return null;
       }
-      // Prefer IdP username when present; never accept a client-posted username.
-      if (idpUser.username) username = idpUser.username;
     }
   }
 
@@ -772,7 +795,7 @@ export async function loadSession(
   return {
     sessionId: row.session_id,
     keycloakUserId: row.keycloak_user_id,
-    username,
+    username: principal.username,
     state: row.state,
     accessToken,
   };

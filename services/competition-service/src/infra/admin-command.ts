@@ -19,6 +19,7 @@ export type CommandKind = "read" | "sensitive";
  */
 const APPROVED_KEYS: Record<string, string> = {
   "opportunity.cancel": "opportunity:cancel",
+  "competition.view": "competition:monitor", // D-192: read only, without participant data
 };
 
 /**
@@ -51,6 +52,41 @@ export function requireCommandPermission(command: string, statedPermission: unkn
  */
 export function refuseFinancialCommand(): never {
   throw unavailable("FINANCIAL_COMMAND_DISABLED", "This command is not available until operator authentication is integrated");
+}
+
+/**
+ * Decision D-205 (item 2): the invoice issuance control belongs to the Super Admin alone. It is
+ * not a Permission Catalog key and cannot be assigned, so the command map above has no entry
+ * for it and `X-Admin-Permission` is not read.
+ *
+ * The command has its own client and audience (`hamsu-admin-competition-finance-command`,
+ * `hamsu-competition-finance-command`): a token for the marketplace commands is not accepted
+ * here, and neither setting may repeat the marketplace one. Unset or repeated settings refuse
+ * every request. The Super Admin is proven by the realm role inside the verified operator
+ * token (Decision D-161), as `authorizeSuperAdminCommand` of identity-service does.
+ */
+export async function authorizeFinanceSuperAdmin(headers: HeaderBag, command: string, kind: CommandKind): Promise<AdminCommandCaller> {
+  const audience = process.env.COMPETITION_FINANCE_COMMAND_AUDIENCE;
+  const clientIds = process.env.COMPETITION_FINANCE_COMMAND_CLIENT_ID;
+  const marketClients = (process.env.MARKET_COMMAND_CLIENT_ID || "").split(",").map((c) => c.trim()).filter(Boolean);
+  const sharesMarketClient = (clientIds || "").split(",").some((c) => marketClients.includes(c.trim()));
+  if (!audience || !clientIds || audience === process.env.MARKET_COMMAND_AUDIENCE || sharesMarketClient) {
+    throw unavailable("FINANCIAL_COMMAND_DISABLED", "This command is not configured");
+  }
+  const caller = requireAdminCommandCaller(headers, { audience, clientIds });
+  if (!caller.realmRoles.includes("super_admin")) {
+    throw forbidden("SUPER_ADMIN_ONLY", "This command is limited to the Super Admin");
+  }
+  if (kind === "sensitive") {
+    await consumeOperatorToken(caller, async (sql, params) => (await getPool().query(sql, params as never[])).rowCount ?? 0);
+  }
+  // Who acted, through which client and session. Never a token.
+  console.log(JSON.stringify({
+    service: process.env.SERVICE_NAME, event: "admin_command_authorized", command, permission: "super_admin",
+    operatorId: caller.operatorId, sessionId: caller.sessionId, clientId: caller.clientId,
+    correlationId: headerValue(headers, "x-request-id") ?? null,
+  }));
+  return caller;
 }
 
 export function requireReason(value: unknown): string {

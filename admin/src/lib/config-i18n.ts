@@ -1,5 +1,5 @@
 import { formatAdminDateTime } from "./admin-date";
-import type { ConfigSetting, ConfigTier } from "./config-types";
+import { WEEKDAYS, type ConfigEditorDay, type ConfigEditorWeek, type ConfigSetting, type ConfigTier, type Weekday } from "./config-types";
 
 /**
  * Text, numbers, units and dates of the configuration screens in Persian (RTL) and English
@@ -122,6 +122,9 @@ const FA = {
   category_allocation: "تخصیص",
   category_fees: "کارمزد",
   category_documents: "مدارک",
+  category_retention: "مدت نگهداری مدارک",
+  retentionNotice: "این مدت‌ها فقط ثبت می‌شوند. هیچ مدرکی حذف نمی‌شود تا سیاست نگهداری و روش حذف پس از بررسی حقوقی تأیید شوند.",
+  usedByNone: "هیچ سرویسی",
   unit_hours: "ساعت",
   unit_minutes: "دقیقه",
   unit_seconds: "ثانیه",
@@ -129,6 +132,7 @@ const FA = {
   unit_percent: "درصد",
   unit_points: "امتیاز",
   unit_days: "روز",
+  unit_months: "ماه",
   editors: "ویرایشگران",
   approvedRevision: "بازنگری تأییدشده",
   history: "سوابق اقدام‌ها",
@@ -154,6 +158,13 @@ const FA = {
   weekday_saturday: "شنبه", weekday_sunday: "یکشنبه", weekday_monday: "دوشنبه", weekday_tuesday: "سه‌شنبه",
   weekday_wednesday: "چهارشنبه", weekday_thursday: "پنجشنبه", weekday_friday: "جمعه",
   hoursTo: "تا", dayClosed: "بدون رقابت",
+  hoursLegend: "ساعات کاری روزهای هفته",
+  hoursHint: "وضعیت هر هفت روز را تعیین کنید. هر رقابت باید در یک روز و درون همین ساعت‌ها شروع و تمام شود؛ پایان درست در ساعت پایان پذیرفته می‌شود. ساعت‌ها ۲۴ساعته‌اند و دیرترین ساعت پایان ۲۳:۵۹ است.",
+  hoursZone: "منطقهٔ زمانی این ساعت‌ها:",
+  hoursZoneMissing: "منطقهٔ زمانی هنوز منتشر نشده است. باید پیش از این ساعت‌ها یا همراه آن‌ها منتشر شود.",
+  dayChoose: "انتخاب کنید", dayState: "وضعیت روز", dayOpen: "رقابت برگزار می‌شود", dayFrom: "ساعت شروع", dayUntil: "ساعت پایان",
+  dayUnset: "وضعیت این روز را انتخاب کنید.",
+  dayTimes: "ساعت‌ها را مانند ۰۸:۰۰ وارد کنید؛ ساعت پایان باید دیرتر از ساعت شروع باشد.",
   err_WEEKLY_HOURS_INVALID: "برای هر روز هفته یا هیچ ساعتی تعیین نشود، یا ساعت شروع و ساعت پایانی دیرتر در همان روز.",
   err_OPERATING_HOURS_SHORTER_THAN_MINIMUM_DURATION: "هیچ روزی به اندازهٔ حداقل مدت رقابت باز نیست.",
   rial: "ریال",
@@ -342,6 +353,9 @@ const EN: Record<keyof typeof FA, string> = {
   category_allocation: "Allocation",
   category_fees: "Fees",
   category_documents: "Documents",
+  category_retention: "Document retention periods",
+  retentionNotice: "These periods are only recorded. No document is deleted until the retention policy and the deletion procedure are approved after legal review.",
+  usedByNone: "No service",
   unit_hours: "h",
   unit_minutes: "min",
   unit_seconds: "s",
@@ -349,6 +363,7 @@ const EN: Record<keyof typeof FA, string> = {
   unit_percent: "%",
   unit_points: "points",
   unit_days: "days",
+  unit_months: "months",
   editors: "Editors",
   approvedRevision: "Approved revision",
   history: "Action history",
@@ -374,6 +389,13 @@ const EN: Record<keyof typeof FA, string> = {
   weekday_saturday: "Saturday", weekday_sunday: "Sunday", weekday_monday: "Monday", weekday_tuesday: "Tuesday",
   weekday_wednesday: "Wednesday", weekday_thursday: "Thursday", weekday_friday: "Friday",
   hoursTo: "to", dayClosed: "no competition",
+  hoursLegend: "Operating hours of the weekdays",
+  hoursHint: "Decide each of the seven days. A competition must start and end on one day and inside these hours; an end exactly at the closing time is accepted. Times use the 24-hour clock; the latest closing time is 23:59.",
+  hoursZone: "Time zone of these hours:",
+  hoursZoneMissing: "The time zone is not published yet. It must be published before these hours or together with them.",
+  dayChoose: "Choose", dayState: "State of the day", dayOpen: "Competitions run", dayFrom: "Opening time", dayUntil: "Closing time",
+  dayUnset: "Choose the state of this day.",
+  dayTimes: "Enter the times like 08:00; the closing time must be later than the opening time.",
   err_WEEKLY_HOURS_INVALID: "Each weekday needs either no hours, or an opening time and a later closing time on the same day.",
   err_OPERATING_HOURS_SHORTER_THAN_MINIMUM_DURATION: "No day is open for as long as the minimum competition duration.",
   rial: "IRR",
@@ -486,6 +508,32 @@ const MB = 1024 * 1024;
 
 const EMPTY_SCHEDULE: ConfigTier[] = [{ upTo: "", percent: "" }, { upTo: null, percent: "" }];
 
+/** The week held in the editor's text. Never throws: a day that is not there is undecided, so no day is closed by omission. */
+export function editorWeek(text: string): ConfigEditorWeek {
+  let held: Partial<ConfigEditorWeek> = {};
+  try {
+    held = (JSON.parse(text) as Partial<ConfigEditorWeek> | null) ?? {};
+  } catch {
+    // fall through
+  }
+  return Object.fromEntries(WEEKDAYS.map((name) => [name, { state: "", open: "", close: "", ...held[name] }])) as ConfigEditorWeek;
+}
+
+/** A typed time of day as "HH:MM", in any of the accepted digits; null when it is not one. */
+function clock(typed: string): string | null {
+  if (/[\s,٬]/.test(typed.trim())) return null; // latinDigits drops these; "1 2:00" is not a time
+  const [, hour, minute] = /^(\d{1,2}):(\d{2})$/.exec(latinDigits(typed)) ?? [];
+  return hour && Number(hour) < 24 && Number(minute) < 60 ? `${hour.padStart(2, "0")}:${minute}` : null;
+}
+
+/** What is missing in one day of the editor, or null. */
+export function dayProblem(day: ConfigEditorDay): "dayUnset" | "dayTimes" | null {
+  if (day.state !== "open") return day.state ? null : "dayUnset";
+  const from = clock(day.open);
+  const until = clock(day.close);
+  return from && until && until > from ? null : "dayTimes";
+}
+
 /** The tiers held in the editor's text. Never throws: unreadable text is an empty schedule. */
 export function editorTiers(text: string): ConfigTier[] {
   try {
@@ -499,6 +547,13 @@ export function editorTiers(text: string): ConfigTier[] {
 
 /** The number shown in the editor for a stored value: megabytes for byte sizes, the value itself otherwise. */
 export function editorText(setting: ConfigSetting, value: unknown): string {
+  if (setting.type === "weekly_hours") {
+    if (!value || typeof value !== "object") return "{}";
+    const stored = value as Partial<Record<Weekday, { open: string; close: string } | null>>;
+    const day = (hours: { open: string; close: string } | null | undefined) =>
+      hours ? { state: "open", ...hours } : { state: hours === null ? "closed" : "", open: "", close: "" };
+    return JSON.stringify(Object.fromEntries(WEEKDAYS.map((name) => [name, day(stored[name])])));
+  }
   if (setting.type === "tariff_schedule") return JSON.stringify(Array.isArray(value) && value.length ? value : EMPTY_SCHEDULE);
   if (value === null || value === undefined) return "";
   if (Array.isArray(value)) return value.join(", ");
@@ -529,6 +584,11 @@ export function editorValue(setting: ConfigSetting, text: string): unknown | nul
       const complete = tiers.every((tier) => /^\d+(\.\d+)?$/.test(tier.percent) && (tier.upTo === null || /^\d+$/.test(tier.upTo)));
       return complete ? tiers : null;
     }
+    case "weekly_hours": {
+      const week = editorWeek(raw);
+      if (WEEKDAYS.some((name) => dayProblem(week[name]))) return null;
+      return Object.fromEntries(WEEKDAYS.map((name) => [name, week[name].state === "open" ? { open: clock(week[name].open), close: clock(week[name].close) } : null]));
+    }
     case "string_list":
       return raw.split(/[,،]/).map((s) => s.trim().toUpperCase()).filter(Boolean);
     default:
@@ -537,8 +597,6 @@ export function editorValue(setting: ConfigSetting, text: string): unknown | nul
 }
 
 /** A stored value as the operator reads it: localized digits, unit and option names. */
-const WEEKDAY_ORDER = ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday"] as const;
-
 export function displayValue(lang: ConfigLang, setting: ConfigSetting | undefined, value: unknown): string {
   const t = CONFIG_TEXT[lang] as Record<string, string>;
   if (value === null || value === undefined) return t.notSet;
@@ -553,7 +611,7 @@ export function displayValue(lang: ConfigLang, setting: ConfigSetting | undefine
   if (typeof value === "object") {
     // Weekly operating hours: one clause per weekday, in the order of the week.
     const hours = value as Record<string, { open: string; close: string } | null>;
-    return WEEKDAY_ORDER.filter((day) => day in hours)
+    return WEEKDAYS.filter((day) => day in hours)
       .map((day) => `${t[`weekday_${day}`]}: ${hours[day] ? `${grouped(lang, hours[day]!.open)} ${t.hoursTo} ${grouped(lang, hours[day]!.close)}` : t.dayClosed}`)
       .join(lang === "fa" ? "؛ " : "; ");
   }

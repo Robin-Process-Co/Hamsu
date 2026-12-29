@@ -32,6 +32,9 @@ async function confidential(page) {
   return PRIVATE.find(([, pattern]) => pattern.test(latin(text)))?.[0] ?? null;
 }
 
+// Pages whose scenario answers a request with a failure on purpose: the browser logs it itself.
+const errorsExpected = new WeakSet();
+
 async function step(name, width, run) {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   const outside = [];
@@ -43,7 +46,7 @@ async function step(name, width, run) {
   });
   const page = await context.newPage();
   const errors = [];
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on("console", (m) => m.type() === "error" && !(errorsExpected.has(page) && m.text().startsWith("Failed to load resource")) && errors.push(m.text()));
   page.on("pageerror", (e) => errors.push(e.message));
   let failure = null;
   try {
@@ -80,7 +83,7 @@ async function openMain(page, fragment, lang) {
 for (const width of WIDTHS) {
   for (const lang of ["fa", "en"]) {
     const t = lang === "fa"
-      ? { inbox: "اعلان‌ها", unread: "خوانده‌نشده", readAll: "خواندن همه", none: "اعلان خوانده‌نشده‌ای ندارید.", newAction: "درخواست تازه", send: "ارسال", required: "موضوع را بنویسید.", subject: "موضوع", message: "شرح درخواست" }
+      ? { inbox: "اعلان‌ها", unread: "خوانده‌نشده", readAll: "علامت‌گذاری همه به‌عنوان خوانده‌شده", none: "اعلان خوانده‌نشده‌ای ندارید.", newAction: "درخواست تازه", send: "ارسال", required: "موضوع را بنویسید.", subject: "موضوع", message: "شرح درخواست" }
       : { inbox: "Notifications", unread: "Unread", readAll: "Mark all as read", none: "You have no unread notifications.", newAction: "New request", send: "Send", required: "Enter a subject.", subject: "Subject", message: "Describe your request" };
 
     await step(`main-notifications-${lang}`, width, async (page) => {
@@ -271,7 +274,7 @@ for (const width of WIDTHS) {
   ]) {
     await step(`admin-sms-providers-${slug}`, width, async (page) => {
       await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
-      await page.goto(`${admin}/communications/sms-providers`, { waitUntil: "networkidle" });
+      await page.goto(`${admin}/communications/provider-states`, { waitUntil: "networkidle" });
       await must(page.getByText("ارسال پیامک اعلان‌ها خاموش است.", { exact: false }));
       // The review switches are at the foot, which the review badge may cover: used from script.
       if (slug === "no-permission") {
@@ -302,6 +305,95 @@ for (const width of WIDTHS) {
       if (slug === "saved") {
         await page.getByRole("button", { name: "ثبت تنظیمات" }).click();
         await must(page.getByRole("status").filter({ hasText: "ثبت شد." }));
+      }
+    });
+  }
+}
+
+// The real SMS provider page: its own API calls are answered here with invented data.
+const PROVIDER = { key: "magfa", enabled: false, isDefault: true, sender: "3000000000", version: 1, available: true, credentialsDelivered: true, sendingSwitch: true };
+const TEST = { testId: "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f", recipient: "+98******0000", errorCode: null, delivery: null, createdAt: "2026-12-21T07:30:00.000Z" };
+for (const width of WIDTHS) {
+  for (const state of ["off", "confirm", "accepted", "unknown", "refused"]) {
+    await step(`admin-sms-page-${state}`, width, async (page) => {
+      // The refused and the lost answer are meant to fail; the browser logs that by itself.
+      if (state === "refused" || state === "unknown") errorsExpected.add(page);
+      let tests = [];
+      // Entering opens the dashboard, which reads its own data: the page's answers start after it.
+      await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+      await page.route("**/api/communications/**", (route) => {
+        const path = new URL(route.request().url()).pathname;
+        const post = route.request().method() === "POST";
+        const json = (status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+        if (path.endsWith("/sms-providers")) return json(200, { providers: [{ ...PROVIDER, sendingSwitch: state !== "off" }] });
+        if (path.endsWith("/check")) return json(200, { ...tests[0], answered: false });
+        if (!path.endsWith("/sms-tests")) return json(404, { code: "NOT_FOUND" });
+        if (!post) return json(200, { tests });
+        // A refusal proves that nothing was sent; a lost answer does not.
+        if (state === "refused") return json(409, { code: "TEST_LIMIT_REACHED" });
+        tests = [{ ...TEST, outcome: state === "unknown" ? "unknown" : "accepted" }];
+        return state === "unknown" ? route.abort() : json(200, tests[0]);
+      });
+      await page.route("**/api/auth/me", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({
+        username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
+        permissions: ["communications:view", "communications:channels_manage"] }) }));
+      await page.goto(`${admin}/communications/sms-providers`, { waitUntil: "networkidle" });
+      await must(page.getByText("اعتبارنامهٔ مگفا", { exact: true }));
+      const send = page.getByRole("button", { name: "ارسال آزمایشی" });
+      if (state === "off") {
+        if (!(await send.isDisabled())) throw new Error("test send open while sending is off");
+        return;
+      }
+      await page.getByLabel("شمارهٔ موبایل شما").fill("09120000000");
+      await send.click();
+      await must(page.getByRole("alertdialog", { name: "ارسال پیامک" }));
+      if (state === "confirm") return;
+      await page.getByRole("button", { name: "ارسال پیامک" }).click();
+      if (state === "refused") await must(page.getByText("سقف سه پیامک", { exact: false }));
+      else {
+        if (state === "unknown") await must(page.getByText("نتیجه مشخص نیست", { exact: false }));
+        await page.getByRole("button", { name: "بررسی تحویل" }).click();
+        await must(page.getByText("وضعیت تازه‌ای از سرویس‌دهنده دریافت نشد.", { exact: false }));
+      }
+    });
+  }
+}
+
+// The real message-text page: the publication question and the history of one text (invented data).
+const CODE_TEXT = { templateKey: "registration.access_code", channel: "sms", locale: "fa-IR", subject: null };
+const ACTIVE_TEXT = "همسو\nکد تأیید شماره موبایل: {{code}}\nاین کد را به کسی ندهید.";
+const DRAFT_TEXT = "همسو\nکد تأیید: {{code}}\nاین کد را به کسی ندهید.";
+for (const width of WIDTHS) {
+  for (const state of ["publish", "history"]) {
+    await step(`admin-message-texts-${state}`, width, async (page) => {
+      await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+      await page.route("**/api/communications/**", (route) => {
+        const path = new URL(route.request().url()).pathname;
+        const json = (body) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+        if (path.endsWith("/templates/publication")) return json({ open: true });
+        if (path.endsWith("/history")) return json([
+          { version: 2, status: "draft", subject: null, body: DRAFT_TEXT, createdAt: "2026-12-21T07:30:00.000Z" },
+          { version: 1, status: "active", subject: null, body: ACTIVE_TEXT, createdAt: "2026-12-20T07:30:00.000Z" },
+        ]);
+        if (path.endsWith("/templates")) return json([
+          { ...CODE_TEXT, version: 2, status: "draft", body: DRAFT_TEXT, ownDraft: false },
+          { ...CODE_TEXT, version: 1, status: "active", body: ACTIVE_TEXT },
+        ]);
+        return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ code: "NOT_FOUND" }) });
+      });
+      await page.route("**/api/auth/me", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({
+        username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
+        permissions: ["communications:view", "communications:templates_manage", "communications:templates_publish"] }) }));
+      await page.goto(`${admin}/communications/message-templates`, { waitUntil: "networkidle" });
+      if (state === "publish") {
+        await page.getByRole("button", { name: "انتشار", exact: true }).click();
+        // The question shows the exact text that will be sent.
+        await must(page.getByRole("alertdialog", { name: "انتشار" }).getByText("کد تأیید: {{code}}", { exact: false }));
+      } else {
+        await page.getByRole("button", { name: "تاریخچه" }).first().click();
+        const versions = page.getByRole("list", { name: "تاریخچهٔ متن" });
+        await must(versions);
+        if ((await versions.getByRole("listitem").count()) !== 2) throw new Error("expected two versions");
       }
     });
   }

@@ -202,6 +202,11 @@ if [[ "${exists[opportunity]}" == 1 ]]; then
   unsent=$(rows opportunity outbox_message "published_at IS NULL")
   echo "readiness: rows opportunities=$opportunities published_opportunities=$published opportunity_settings=$settings opportunity_unsent_events=$unsent"
   if [[ "$unsent" != no_table ]]; then unsent_types opportunity; fi
+  # Still Published although its end has passed: it was never activated (TD-014). It is not changed and
+  # does not stop a release; a person looks for the cause and decides what becomes of it.
+  overdue=$(rows opportunity opportunity "state = 'Published' AND end_time <= now()")
+  echo "readiness: rows never_activated_past_end=$overdue"
+  if [[ "$overdue" =~ ^[1-9] ]]; then echo "readiness: WARNING - $overdue published opportunities were never activated and their end has passed; nothing was changed"; fi
 fi
 if [[ "${exists[competition]}" == 1 ]]; then
   competitions=$(rows competition competition_opportunity true)

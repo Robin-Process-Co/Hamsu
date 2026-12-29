@@ -143,6 +143,24 @@ Errors: 401 `SERVICE_TOKEN_REJECTED`, 403 `SERVICE_CLIENT_REJECTED`, 404 `ACCOUN
 
 A party may be joined later, so the final party of an id can change. A consumer that stores an alias keeps the `mappingId` of the last step, adds a new entry when the answer changes, and rewrites nothing. No mapping exists, and none is authorized.
 
+### 4.2 Recipients of a party, version 1 (TD-034)
+
+`GET /internal/identity/party-recipients/{partyId}`, for `svc-notification-service` only, with the audience `hamsu-party-recipients-read`. A token for section 4 or 4.1 does not open it, and its token does not open them. It names the accounts that are told what concerns the party, and nothing else:
+
+```json
+{
+  "contractVersion": 1,
+  "partyId": "22222222-2222-4222-8222-222222222222",
+  "accounts": [{ "userAccountId": "11111111-1111-4111-8111-111111111111" }]
+}
+```
+
+- An account is listed exactly when the participation context answers with this party for it: the holder of a person's party, or the representative of a company with active membership, active authority and established signing authority. An account that represents more than one company is listed for none of them, as there.
+- Accounts of a party under a verification restriction are listed (D-229). Closed and inactive accounts are not.
+- An id that was joined to another party leads to the accounts of the party it is now. `partyId` repeats the id that was asked for. The accounts of the joined party act for nobody and are not listed.
+- An unknown or unmapped id answers 200 with an empty list. An empty list means that nobody can be told, not that the notice was delivered.
+- The client is not provisioned yet; until then every call is refused.
+
 ## 5. Lifecycle and revocation
 
 | Change | `partyId` | Permission |

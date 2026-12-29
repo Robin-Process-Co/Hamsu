@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import { onParticipantComplianceChanged } from "../../src/competition/events";
 import { configureAutoBid, runAutoBidCheck } from "../../src/competition/autobid";
 import { AUTOBID_JOB, submitOffer } from "../../src/competition/offers";
-import { adminCompetitionDetail, adminListCompetitions, getCompetitionState, getMyOffer, listMyOffers } from "../../src/competition/queries";
+import { getCompetitionState, getMyOffer, listMyOffers, monitorCompetition, monitorCompetitions } from "../../src/competition/queries";
 import { query } from "../../src/infra/db";
 import type { Envelope } from "../../src/infra/outbox";
 import { test } from "../harness";
@@ -65,9 +65,9 @@ test("missing display labels: a competition published without them works everywh
   const mine = (await listMyOffers(a.partyId, { limit: undefined, cursor: undefined })).items as Array<Record<string, any>>;
   assert.equal(mine.length, 1);
   assert.deepEqual([mine[0].title, mine[0].priceUnit, mine[0].quantityUnit], [null, null, null]);
-  const admin = (await adminListCompetitions({ limit: undefined, cursor: undefined })).items as Array<Record<string, any>>;
+  const admin = (await monitorCompetitions({ limit: undefined, cursor: undefined })).items as Array<Record<string, any>>;
   assert.deepEqual([admin.length, admin[0].title, admin[0].quantityUnit], [1, null, null]);
-  assert.equal(((await adminCompetitionDetail(opportunityId)) as Record<string, any>).opportunityId, opportunityId);
+  assert.equal((await monitorCompetition(opportunityId)).opportunityId, opportunityId);
   // The organizer's view is unaffected too.
   assert.equal((await getCompetitionState(opportunityId, organizerPartyId, true)).viewerIsOrganizer, true);
 });

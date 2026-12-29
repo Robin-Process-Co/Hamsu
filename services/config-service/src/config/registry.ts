@@ -17,10 +17,10 @@ export type ConsumerService = "opportunity-service" | "competition-service";
 
 export type Setting = {
   key: string;
-  category: "publishing" | "competition" | "allocation" | "fees" | "documents";
+  category: "publishing" | "competition" | "allocation" | "fees" | "documents" | "retention";
   type: SettingType;
   /** Unit of the stored value, or null when it has none. */
-  unit: "hours" | "minutes" | "seconds" | "bytes" | "percent" | "points" | "count" | "days" | null;
+  unit: "hours" | "minutes" | "seconds" | "bytes" | "percent" | "points" | "count" | "days" | "months" | null;
   labelEn: string;
   labelFa: string;
   /** Structural limits only. No commercial threshold is defined here. */
@@ -35,6 +35,7 @@ export type Setting = {
   positive?: boolean;
   /** Settings that must be present in the same published snapshot. */
   requires?: readonly string[];
+  /** Empty only for a setting that no service acts on yet. */
   consumers: readonly ConsumerService[];
   decisions: readonly string[];
   status: "approved" | "open";
@@ -42,6 +43,35 @@ export type Setting = {
 };
 
 const MB = 1024 * 1024;
+
+/**
+ * Document categories with their own retention period (Decision D-278), from the inventory in
+ * `Docs/proposals/document-lifecycle.md`. Audit records are not here: D-100 and D-101 own them.
+ */
+const RETENTION_CATEGORIES: ReadonlyArray<readonly [name: string, labelEn: string, labelFa: string, documented?: Setting["documented"]]> = [
+  ["identity", "Identity verification documents", "مدارک احراز هویت اشخاص"],
+  ["corporate", "Company verification documents", "مدارک احراز هویت شرکت‌ها"],
+  ["representative", "Representative authority evidence", "مدارک اختیار نماینده"],
+  ["participant_evidence", "Participant evidence", "مدارک شرکت‌کنندگان"],
+  ["opportunity_documents", "Opportunity and organizer documents", "مدارک فرصت و برگزارکننده"],
+  ["commercial_records", "Competition, offer and allocation records", "سوابق رقابت، پیشنهاد و تخصیص"],
+  ["contracts", "Contracts and attachments", "قراردادها و پیوست‌ها"],
+  ["financial", "Invoices and payment documents", "فاکتورها و مدارک پرداخت"],
+  ["undertakings", "Undertaking acceptance evidence", "مدارک پذیرش تعهدنامه"],
+  ["support", "Support tickets and attachments", "تیکت‌های پشتیبانی و پیوست‌ها", { value: 24, source: "D-178" }],
+  ["administrative", "Administrative and offboarding records", "سوابق اداری و پایان همکاری"],
+];
+
+/**
+ * A period is a recorded policy and nothing more: no service reads it and nothing is deleted by it.
+ * Deletion needs an approved policy and an approved execution procedure first (D-278 items 2 and 5).
+ */
+const RETENTION_SETTINGS: readonly Setting[] = RETENTION_CATEGORIES.map(([name, labelEn, labelFa, documented]) => ({
+  key: `retention.${name}_months`, category: "retention", type: "integer", unit: "months", min: 1, max: 1200,
+  labelEn: `Retention period: ${labelEn}`, labelFa: `مدت نگهداری: ${labelFa}`,
+  consumers: [], decisions: documented ? ["D-207", "D-278", documented.source] : ["D-207", "D-278"], status: "approved",
+  ...(documented ? { documented } : {}),
+}));
 
 export const SETTINGS: readonly Setting[] = [
   {
@@ -146,7 +176,7 @@ export const SETTINGS: readonly Setting[] = [
   },
   {
     key: "allocation.signature_deadline_hours", category: "allocation", type: "decimal", unit: "hours", min: 0, positive: true,
-    labelEn: "Deadline to complete the signature", labelFa: "مهلت تکمیل امضا",
+    labelEn: "Time an allocation is held after the participant confirms", labelFa: "مدت نگه‌داری تخصیص پس از تأیید شرکت‌کننده",
     consumers: ["opportunity-service"], decisions: ["D-038", "D-155"], status: "approved",
     documented: { value: "24", source: "D-038" },
   },
@@ -217,6 +247,7 @@ export const SETTINGS: readonly Setting[] = [
     consumers: ["opportunity-service"], decisions: ["D-148"], status: "approved",
     documented: { value: 300, source: "D-148" },
   },
+  ...RETENTION_SETTINGS,
 ];
 
 const BY_KEY = new Map(SETTINGS.map((s) => [s.key, s]));

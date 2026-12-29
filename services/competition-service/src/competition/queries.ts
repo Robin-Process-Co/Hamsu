@@ -75,9 +75,11 @@ export async function getCompetitionState(opportunityId: string, viewerPartyId: 
   const status =
     competition.phase === "cancelled" ? "cancelled"
     : competition.phase === "closed" ? (competition.outcome ?? "allocating")
-    : clock.ms < competition.startMs ? "scheduled"
-    : clock.ms < competition.endMs ? "open"
-    : "ended";
+    : clock.ms >= competition.endMs ? "ended"
+    // TD-014: inside the window by the clock but not activated, no offer is admitted yet. The viewer
+    // is shown what the refusal of an offer says: the competition has not begun.
+    : clock.ms < competition.startMs || !competition.activatedAt ? "scheduled"
+    : "open";
   return {
     ...publicParameters(competition),
     status,
@@ -370,12 +372,11 @@ const ALLOCATION_SELECT = `
     LEFT JOIN opportunity_participant_alias a
       ON a.opportunity_id = al.opportunity_id AND a.participant_party_id = al.participant_party_id`;
 
-function allocationView(r: AllocationView, includeParty: boolean) {
+function allocationView(r: AllocationView) {
   return {
     allocationId: r.allocation_id,
     opportunityId: r.opportunity_id,
     alias: r.anonymous_alias,
-    ...(includeParty ? { participantPartyId: r.participant_party_id, offerId: r.offer_id } : {}),
     quantity: dec(r.accepted_quantity),
     unitPrice: dec(r.unit_price),
     rank: r.rank_at_selection,
@@ -409,43 +410,42 @@ export async function listAllocations(opportunityId: string, viewerPartyId: stri
     outcome: competition.outcome,
     outcomeReason: competition.outcomeReason,
     onHold: competition.finalizationHoldReason !== null,
-    items: rows.map((r) => ({ ...allocationView(r, false), mine: r.participant_party_id === viewerPartyId })),
+    items: rows.map((r) => ({ ...allocationView(r), mine: r.participant_party_id === viewerPartyId })),
   };
 }
 
-/** Admin monitoring list. Internal operational view; served only on the internal command API. */
-export async function adminListCompetitions(opts: { limit: unknown; cursor: unknown; phase?: unknown }) {
+/**
+ * Monitoring of active competitions (Decision D-192 item 1, `competition:monitor`): status, time and whether
+ * offers are taken. No party, alias, price, rank, allocation or invoice is read here. The fields are named
+ * one by one, so a new field of the competition never reaches this answer by itself.
+ */
+export async function monitorCompetitions(opts: { limit: unknown; cursor: unknown }) {
   const limit = parseLimit(opts.limit);
   const cursor = decodeCursor(opts.cursor);
-  const phase = opts.phase === undefined || opts.phase === "" ? null : String(opts.phase);
-  if (phase && !["open", "closed", "cancelled"].includes(phase)) throw badRequest("VALIDATION_FAILED", "phase is not valid");
   const rows = await query<{
     opportunity_id: string;
     title: string | null;
     quantity_unit: string | null;
     qcap: string;
-    organizer_party_id: string;
     competition_mode: string;
     transaction_currency: string;
     start_time: Date;
     end_time: Date;
-    phase: string;
-    outcome: string | null;
-    outcome_reason: string | null;
-    finalization_hold_reason: string | null;
+    status: string;
     offers: string;
-    allocations: string;
   }>(
-    `SELECT co.opportunity_id, co.title, co.quantity_unit, co.qcap::text, co.organizer_party_id, co.competition_mode, co.transaction_currency, co.start_time,
-            co.end_time, co.phase, co.outcome, co.outcome_reason, co.finalization_hold_reason,
-            (SELECT count(*) FROM offer o WHERE o.opportunity_id = co.opportunity_id AND o.status = 'active')::text AS offers,
-            (SELECT count(*) FROM allocation a WHERE a.opportunity_id = co.opportunity_id
-               AND a.status IN ('provisional', 'finalized'))::text AS allocations
+    `SELECT co.opportunity_id, co.title, co.quantity_unit, co.qcap::text, co.competition_mode, co.transaction_currency,
+            co.start_time, co.end_time,
+            CASE WHEN clock_timestamp() >= co.end_time THEN 'ended'
+                 WHEN clock_timestamp() < co.start_time OR co.activated_at IS NULL THEN 'scheduled'
+                 ELSE 'open' END AS status,
+            (SELECT count(*) FROM offer o WHERE o.opportunity_id = co.opportunity_id AND o.status = 'active'
+               AND o.current_offer_version_id IS NOT NULL)::text AS offers
        FROM competition_opportunity co
-      WHERE ($1::text IS NULL OR co.phase = $1)
-        AND ($2::timestamptz IS NULL OR (co.end_time, co.opportunity_id) < ($2::timestamptz, $3::uuid))
-      ORDER BY co.end_time DESC, co.opportunity_id DESC LIMIT $4`,
-    [phase, cursor?.at ?? null, cursor?.id ?? null, limit + 1],
+      WHERE co.phase = 'open'
+        AND ($1::timestamptz IS NULL OR (co.end_time, co.opportunity_id) < ($1::timestamptz, $2::uuid))
+      ORDER BY co.end_time DESC, co.opportunity_id DESC LIMIT $3`,
+    [cursor?.at ?? null, cursor?.id ?? null, limit + 1],
   );
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
@@ -453,94 +453,37 @@ export async function adminListCompetitions(opts: { limit: unknown; cursor: unkn
     items: page.map((r) => ({
       opportunityId: r.opportunity_id,
       title: r.title,
-      quantityCap: dec(r.qcap),
-      quantityUnit: r.quantity_unit,
-      organizerPartyId: r.organizer_party_id,
       mode: r.competition_mode,
       transactionCurrency: r.transaction_currency,
+      quantityUnit: r.quantity_unit,
+      quantityCap: dec(r.qcap),
       startTime: r.start_time.toISOString(),
       endTime: r.end_time.toISOString(),
-      phase: r.phase,
-      outcome: r.outcome,
-      outcomeReason: r.outcome_reason,
-      holdReason: r.finalization_hold_reason,
+      status: r.status,
       activeOfferCount: Number(r.offers),
-      liveAllocationCount: Number(r.allocations),
     })),
     nextCursor: rows.length > limit && last ? encodeCursor(last.end_time, last.opportunity_id) : null,
   };
 }
 
-/** Admin detail: parameters, ranking, allocations and invoices of one competition. */
-export async function adminCompetitionDetail(opportunityId: string) {
-  const competition = await loadCompetition(getPool(), opportunityId);
-  if (!competition) throw notFound("Competition not found");
-  const clock = await dbClock(getPool());
-  const ranking = await query<{
-    rank_position: number;
-    anonymous_alias: string;
-    participant_party_id: string;
-    offer_id: string;
-    score_total: string;
-    unit_price: string;
-    quantity: string;
-    submission_time: Date;
-    registration_number: string;
-    is_automatic: boolean;
-  }>(
-    `SELECT r.rank_position, r.anonymous_alias, r.participant_party_id, r.offer_id, r.score_total::text,
-            v.unit_price::text, v.quantity::text, v.submission_time, v.registration_number::text, v.is_automatic
-       FROM ranking_entry r JOIN offer_version v ON v.offer_version_id = r.offer_version_id
-      WHERE r.opportunity_id = $1 ORDER BY r.rank_position`,
-    [opportunityId],
-  );
-  const allocations = await query<AllocationView>(
-    `${ALLOCATION_SELECT} WHERE al.opportunity_id = $1 ORDER BY al.created_at`,
-    [opportunityId],
-  );
-  const invoices = await query<{
-    invoice_id: string;
-    allocation_id: string;
-    liable_party_id: string;
-    liable_side: string;
-    fee_amount_irr: string;
-    status: string;
-    issued_at: Date;
-  }>(
-    `SELECT invoice_id, allocation_id, liable_party_id, liable_side, fee_amount_irr::text, status, issued_at
-       FROM invoice WHERE opportunity_id = $1 ORDER BY issued_at`,
-    [opportunityId],
-  );
+/** One active competition for monitoring. One that is closed or cancelled is not found. */
+export async function monitorCompetition(opportunityId: string) {
+  const state = await getCompetitionState(opportunityId, null, false);
+  if (!["scheduled", "open", "ended"].includes(state.status)) throw notFound("Competition not found");
   return {
-    ...publicParameters(competition),
-    organizerPartyId: competition.organizerPartyId,
-    phase: competition.phase,
-    outcome: competition.outcome,
-    outcomeReason: competition.outcomeReason,
-    holdReason: competition.finalizationHoldReason,
-    remainderRequestedQuantity: competition.remainderRequestedQuantity?.toDecimal() ?? null,
-    serverTime: clock.iso,
-    ranking: ranking.map((r) => ({
-      rank: r.rank_position,
-      alias: r.anonymous_alias,
-      participantPartyId: r.participant_party_id,
-      offerId: r.offer_id,
-      score: dec(r.score_total),
-      unitPrice: dec(r.unit_price),
-      quantity: dec(r.quantity),
-      submissionTime: r.submission_time.toISOString(),
-      registrationNumber: r.registration_number,
-      automatic: r.is_automatic,
-    })),
-    allocations: allocations.map((r) => allocationView(r, true)),
-    invoices: invoices.map((r) => ({
-      invoiceId: r.invoice_id,
-      allocationId: r.allocation_id,
-      liablePartyId: r.liable_party_id,
-      liableSide: r.liable_side,
-      feeAmount: dec(r.fee_amount_irr),
-      status: r.status,
-      issuedAt: r.issued_at.toISOString(),
-    })),
+    opportunityId: state.opportunityId,
+    title: state.title,
+    mode: state.mode,
+    transactionCurrency: state.transactionCurrency,
+    priceUnit: state.priceUnit,
+    quantityUnit: state.quantityUnit,
+    quantityCap: state.quantityCap,
+    basePrice: state.basePrice,
+    startTime: state.startTime,
+    endTime: state.endTime,
+    status: state.status,
+    acceptsOffers: state.status === "open",
+    activeOfferCount: state.activeOfferCount,
+    serverTime: state.serverTime,
   };
 }

@@ -6,3 +6,6 @@ path "secret/data/dev/main/smtp" {
 path "secret/data/dev/main/notification-contact-keys" {
   capabilities = ["read"]
 }
+path "secret/data/dev/main/magfa" {
+  capabilities = ["read"]
+}

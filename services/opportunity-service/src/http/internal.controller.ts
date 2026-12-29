@@ -12,9 +12,9 @@ import { ReasonDto } from "./dto";
 /**
  * Internal Admin commands for opportunities. `/internal/marketplace` is not a Kong route.
  *
- * Only `opportunity.cancel` has an approved permission key (`opportunity:cancel`, D-075).
- * Review, approve and reject have no approved key in rbac.md §15 and are refused for every
- * caller until the owner records one.
+ * The two reads need `opportunity:review` (D-191) and the cancellation `opportunity:cancel` (D-075).
+ * Approve and reject are refused for every caller until an operator account is linked to a real
+ * person (D-018).
  */
 @ApiTags("internal-marketplace")
 @ApiBearerAuth("bearer")
@@ -23,19 +23,20 @@ import { ReasonDto } from "./dto";
 @Controller("internal/marketplace/opportunities")
 export class InternalOpportunitiesController {
   @Get()
-  @ApiOperation({ summary: "Supervision list / approval queue (fail-closed: permission key OPEN)" })
+  @ApiOperation({ summary: "Supervision list / approval queue (opportunity:review)" })
   async list(
     @Headers() headers: HeaderBag,
     @Query("limit") limit?: string,
     @Query("cursor") cursor?: string,
     @Query("state") state?: string,
+    @Query("attention") attention?: string,
   ) {
     await authorizeCommand(headers, "opportunity.review", "read");
-    return adminList({ limit, cursor, state });
+    return adminList({ limit, cursor, state, attention });
   }
 
   @Get(":id")
-  @ApiOperation({ summary: "Supervision detail with approvals and history (fail-closed: permission key OPEN)" })
+  @ApiOperation({ summary: "Supervision detail with approvals and history (opportunity:review)" })
   async detail(@Headers() headers: HeaderBag, @Param("id") id: string) {
     await authorizeCommand(headers, "opportunity.review", "read");
     return adminDetail(requireUuid(id, "id"));

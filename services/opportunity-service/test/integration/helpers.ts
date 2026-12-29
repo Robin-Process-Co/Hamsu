@@ -10,7 +10,7 @@ export const actor = (partyId: string = randomUUID()): Actor => ({ accountId: ra
 export async function resetDb(): Promise<void> {
   // TRUNCATE is not a row delete, so the retention triggers do not block test cleanup.
   await query(
-    `TRUNCATE opportunity_counterparty, opportunity_state_history, opportunity_cancellation, opportunity_approval, organizer_publication_day,
+    `TRUNCATE publication_quota_restoration, publication_quota_use, opportunity_counterparty, opportunity_state_history, opportunity_cancellation, opportunity_approval, organizer_publication_day,
               document_access_log, participant_compliance, opportunity_document, document,
               opportunity, outbox_message, scheduled_job, config_local_read_model RESTART IDENTITY CASCADE`,
   );

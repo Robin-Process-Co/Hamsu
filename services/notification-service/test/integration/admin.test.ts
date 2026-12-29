@@ -2,10 +2,11 @@ import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
 import { test } from "../harness";
 import { resetTemplates, syncEnvelope } from "../fixtures";
-import { query } from "../../src/infra/db";
+import { getPool, query } from "../../src/infra/db";
 import { parseSyncAlert } from "../../src/alerts/contract";
 import { applySyncAlert } from "../../src/alerts/incidents";
-import { previewTemplate, publishDraft, restoreVersion, saveDraft, smsLength, templateHistory } from "../../src/admin/templates";
+import { listTemplates, previewTemplate, publishDraft, restoreVersion, saveDraft, smsLength, templateHistory } from "../../src/admin/templates";
+import { renderTemplate } from "../../src/delivery/templates";
 import { listDeliveries, listIncidents } from "../../src/admin/monitoring";
 
 const author = randomUUID();
@@ -67,4 +68,29 @@ test("templates: a preview uses synthetic values and counts SMS parts as operato
   assert.deepEqual(smsLength("[€"), { characters: 4, encoding: "GSM-7", segments: 1 });
   assert.deepEqual(smsLength("س".repeat(70)), { characters: 70, encoding: "UCS-2", segments: 1 });
   assert.deepEqual(smsLength("س".repeat(135)), { characters: 135, encoding: "UCS-2", segments: 3 });
+});
+
+test("templates: the access-code text takes one code, no link and two parts, and the send uses it", async () => {
+  const [writer, approver] = [randomUUID(), randomUUID()];
+  const ref = { templateKey: "registration.access_code", channel: "sms" as const };
+  const refused = (body: string, code: string) =>
+    assert.rejects(saveDraft(writer, { ...ref, body, expectedVersion: 0 }), (e: { code?: string }) => e.code === code, body);
+  await refused("بدون کد", "TEMPLATE_CODE_REQUIRED");
+  await refused("{code}", "TEMPLATE_CODE_REQUIRED");
+  await refused("{{code}} {{code}}", "TEMPLATE_CODE_REQUIRED");
+  await refused("{{code}} https://x", "TEMPLATE_LINK_NOT_ALLOWED");
+  await refused("{{code}} hamsu.ir", "TEMPLATE_LINK_NOT_ALLOWED");
+  await refused(`{{code}} ${"ا".repeat(130)}`, "TEMPLATE_TOO_LONG");
+  await refused("{{code}} {{name}}", "TEMPLATE_VARIABLE_NOT_ALLOWED");
+  await assert.rejects(saveDraft(writer, { ...ref, channel: "email", subject: "s", body: "{{code}}", expectedVersion: 0 }));
+
+  const version = await saveDraft(writer, { ...ref, body: "کد: {{code}}", expectedVersion: 0 });
+  const mine = async (operator: string) => (await listTemplates(operator))
+    .find((t) => t.templateKey === ref.templateKey && t.status === "draft")?.ownDraft;
+  assert.deepEqual([await mine(writer), await mine(approver)], [true, false]);
+  await assert.rejects(publishDraft(writer, ref, version), (e: { code?: string }) => e.code === "SELF_PUBLICATION");
+  await publishDraft(approver, ref, version);
+  assert.equal((await renderTemplate(getPool(), ref.templateKey, "sms", { code: "1234" }))?.body, "کد: 1234");
+  // Other tests expect the approved text or their own fixtures.
+  await resetTemplates();
 });

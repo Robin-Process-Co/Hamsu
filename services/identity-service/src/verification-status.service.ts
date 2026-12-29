@@ -1,6 +1,8 @@
 import { Injectable } from "@nestjs/common";
 import { query } from "./db";
 import { identityFinnotechServiceReady } from "./finnotech-runtime";
+import { accessCodeSmsReady } from "./sms/access-code-sms";
+import { NEW_VIDEO_REQUESTED } from "./support.service";
 
 export type MobileVerificationStatus = {
   recorded: boolean;
@@ -26,7 +28,7 @@ export type AccountVerificationStatus = {
   verificationCases: Array<{
     caseKind: string;
     status: string;
-    /** Reviewer's missing-information request, shown only while correction is required. */
+    /** Reviewer's request, shown while correction is required or, on an approved CEO case, a new video. */
     correctionReason: string | null;
     updatedAt: string;
   }>;
@@ -35,6 +37,8 @@ export type AccountVerificationStatus = {
   passportRecorded: boolean;
   /** Company national ID and CEO national code were entered; the values are never returned. */
   companyIdentifiersRecorded: boolean;
+  /** Company accounts: the two halves of the CEO case. Null for a person. */
+  representative: { boardListingFinished: boolean; identityEvidenceRecorded: boolean } | null;
   nextSteps: string[];
   /** Admin-managed Finnotech service readiness (D-139). Not an approval or eligibility signal. */
   providers: {
@@ -88,10 +92,14 @@ export class VerificationStatusService {
       case_kind: string;
       status: string;
       decision_reason: string | null;
+      video_reason: string | null;
       updated_at: Date;
     }>(
-      `SELECT DISTINCT ON (case_kind) case_kind, status, decision_reason, updated_at
-       FROM verification_case
+      `SELECT DISTINCT ON (case_kind) case_kind, status, decision_reason, updated_at,
+              (SELECT a.reason FROM verification_decision_audit a
+               WHERE a.verification_case_id = c.verification_case_id AND a.outcome = '${NEW_VIDEO_REQUESTED}'
+               ORDER BY a.decided_at DESC LIMIT 1) AS video_reason
+       FROM verification_case c
        WHERE user_account_id = $1
        ORDER BY case_kind, created_at DESC`,
       [userAccountId],
@@ -122,9 +130,8 @@ export class VerificationStatusService {
       nextSteps.push("authority_verification");
     }
 
-    const [shahkar, smsOtp, visualKyc, kybCompany, kybBoard, kybSignatories] = await Promise.all([
+    const [shahkar, visualKyc, kybCompany, kybBoard, kybSignatories] = await Promise.all([
       identityFinnotechServiceReady("shahkar"),
-      identityFinnotechServiceReady("smsOtp"),
       identityFinnotechServiceReady("visualKyc"),
       identityFinnotechServiceReady("companyInfo"),
       identityFinnotechServiceReady("boardMembers"),
@@ -133,16 +140,28 @@ export class VerificationStatusService {
     // Membership matching is optional evidence while its contract is pending (D-140 amendment).
     const corporateKyb = kybCompany && kybBoard && kybSignatories;
     let companyIdentifiersRecorded = false;
+    let representative: AccountVerificationStatus["representative"] = null;
     if (account.account_category === "legal_entity_operator") {
-      const ids = await query<{ recorded: boolean }>(
-        `SELECT (o.company_national_id IS NOT NULL AND op.ceo_national_code IS NOT NULL) AS recorded
+      const ids = await query<{ recorded: boolean; evidence: boolean; listing: string | null }>(
+        `SELECT (o.company_national_id IS NOT NULL AND op.ceo_national_code IS NOT NULL) AS recorded,
+                op.ceo_identity_evidence_at IS NOT NULL AS evidence,
+                (SELECT k.result FROM verification_check k JOIN verification_case c USING (verification_case_id)
+                 WHERE c.user_account_id = op.user_account_id AND c.case_kind = 'ceo_kyc' AND k.check_purpose = 'ceo_board_listing'
+                 ORDER BY k.recorded_at DESC LIMIT 1) AS listing
          FROM organization_operator op JOIN organization o USING (organization_id)
          WHERE op.user_account_id = $1`,
         [userAccountId],
       );
       companyIdentifiersRecorded = Boolean(ids.rows[0]?.recorded);
+      const listing = ids.rows[0]?.listing ?? null;
+      representative = {
+        boardListingFinished: listing !== null && listing !== "technical_failure",
+        identityEvidenceRecorded: Boolean(ids.rows[0]?.evidence),
+      };
     }
     const lastVisual = visual.rows[0]?.result;
+    // No video is asked for while a case of the company is rejected.
+    const companyRejected = cases.rows.some((c) => c.status === "rejected");
 
     return {
       userAccountId,
@@ -176,7 +195,9 @@ export class VerificationStatusService {
       verificationCases: cases.rows.map((c) => ({
         caseKind: c.case_kind,
         status: c.status,
-        correctionReason: c.status === "correction_required" ? c.decision_reason : null,
+        correctionReason: c.status === "correction_required" ? c.decision_reason
+          : c.case_kind === "ceo_kyc" && c.status === "approved" && representative?.identityEvidenceRecorded === false && !companyRejected ? c.video_reason
+          : null,
         updatedAt: new Date(c.updated_at).toISOString(),
       })),
       visualKyc: !lastVisual
@@ -187,7 +208,8 @@ export class VerificationStatusService {
       passportRecorded: Boolean(passport.rows[0]),
       nextSteps,
       companyIdentifiersRecorded,
-      providers: { shahkar, smsOtp, visualKyc, corporateKyb },
+      representative,
+      providers: { shahkar, smsOtp: accessCodeSmsReady(), visualKyc, corporateKyb },
     };
   }
 }

@@ -1,15 +1,16 @@
 import Head from "next/head";
-import Link from "next/link";
 import { useRouter } from "next/router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AdminShell } from "../../../../components/AdminShell";
 import { Button } from "../../../../components/ui/Button";
 import { TextArea } from "../../../../components/ui/Field";
-import { Panel, panelStyles } from "../../../../components/ui/Panel";
+import { Status, type StatusTone } from "../../../../components/ui/Status";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
+import { AUTHORITY_STATUS_LABELS } from "../../../../lib/admin-labels";
 import {
   KYC_ACTION_LABELS,
   KYC_CHECK_LABELS,
+  KYC_EVENT_LABELS,
   KYC_KIND_LABELS,
   KYC_RESULT_LABELS,
   KYC_STATUS_LABELS,
@@ -20,7 +21,8 @@ import {
 } from "../../../../lib/kyc-labels";
 import { currentHold, readUnauthenticated, refreshHeldPage, sendAdminCommand, useCommandHold, useHoldRefresh, useKeepsTypedText } from "../../../../lib/admin-command";
 import { refusalMessage } from "../../../../lib/command-outcome";
-import styles from "../../../../components/ui/Collection.module.css";
+import { formatSince } from "../../../../lib/admin-date";
+import styles from "../../../../components/identity/KycCase.module.css";
 
 type CaseDetail = {
   verificationCaseId: string;
@@ -35,6 +37,7 @@ type CaseDetail = {
     name: string | null;
     emailMasked: string;
   };
+  representative: { authority: string | null; identityEvidenceAt: string | null; companyRejected: boolean } | null;
   checks: Array<{
     checkPurpose: string;
     providerOperation: string | null;
@@ -73,6 +76,11 @@ type Capabilities = { queueAccess: boolean; preliminaryReview: boolean; finalDec
 
 const ERROR_TEXT: Record<string, string> = {
   CASE_ALREADY_DECIDED: "این پرونده قبلاً تصمیم‌گیری شده است.",
+  REPRESENTATIVE_IDENTITY_MISSING: "مدیرعامل هنوز هویت خودش را در این حساب ثابت نکرده است. پرونده را برای اصلاح برگردانید.",
+  REPRESENTATIVE_NOT_ACTIVE: "این پرونده نمایندهٔ فعالی ندارد.",
+  NEW_VIDEO_NOT_POSSIBLE: "ویدئوی تازه خواسته نشد. یا ویدئویی ثبت نشده، یا دربارهٔ نماینده پیش‌تر تصمیم گرفته شده است.",
+  AUTHORITY_NOT_APPROVED: "فقط پروندهٔ تأییدشدهٔ اختیار امضا دوباره بررسی می‌شود.",
+  REPRESENTATIVE_CONDITIONS_MISSING: "نماینده فعال نشد. یا دربارهٔ او پیش‌تر تصمیم گرفته شده، یا یکی از تأییدها یا مدرک هویت خودش موجود نیست، یا مدرک تازه‌تری رسیده است. امتیازها را دوباره ببینید.",
   CASE_NOT_SUBMITTED: "فقط پرونده‌ای که در وضعیت «در بررسی» است قابل اقدام است.",
   TRADING_PARTY_ALREADY_EXISTS: "این شناسهٔ ملی پیش‌تر برای پروندهٔ دیگری تأیید شده است. این پرونده تأیید نمی‌شود؛ نمایندهٔ جدید باید از مسیر احراز نمایندگی اقدام کند.",
   PARTY_IDENTITY_NOT_VERIFIABLE: "پاسخ معتبر مرجع برای شناسهٔ ملی ایرانی در این پرونده ثبت نشده است؛ تأیید ممکن نیست.",
@@ -102,7 +110,7 @@ export default function KycCasePage() {
   const [notFound, setNotFound] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState<"approved" | "rejected" | "correction" | null>(null);
+  const [confirming, setConfirming] = useState<"approved" | "rejected" | "correction" | "representative" | null>(null);
 
   // Applicant evidence is not shown without a session; the typed reason stays.
   const hold = useCommandHold();
@@ -189,6 +197,7 @@ export default function KycCasePage() {
   }
 
   const actionable = detail?.status === "under_review";
+  const step = detail && caps?.finalDecision ? representativeStep(detail) : null;
   const reasonOk = reason.trim().length > 0 && reason.trim().length <= 2000;
 
   return (
@@ -196,13 +205,7 @@ export default function KycCasePage() {
       <Head>
         <title>پرونده احراز · همسو ادمین</title>
       </Head>
-      <AdminShell
-        title="پرونده احراز"
-        support="بررسی شواهد و ثبت اقدام. تأیید هویت، صلاحیت مشارکت را فعال نمی‌کند."
-        pageAction={
-          caps?.queueAccess ? <Link href="/identity/kyc/queues">بازگشت به صف</Link> : undefined
-        }
-      >
+      <AdminShell title={detail && !signedOut ? detail.applicant.name || "متقاضی بدون نام" : "پروندهٔ احراز هویت"}>
         {denied ? <StatusBanner tone="error">مجوز مشاهده این پرونده موجود نیست.</StatusBanner> : null}
         {notFound ? <StatusBanner tone="error">پرونده پیدا نشد.</StatusBanner> : null}
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
@@ -216,85 +219,122 @@ export default function KycCasePage() {
           </>
         ) : null}
         {detail ? (
-          <>
+          <div className={styles.frame}>
+          <div className={styles.case}>
             {signedOut ? null : (
-            <>
-            <Panel title="خلاصه پرونده">
-              <dl className={styles.sectionList}>
-                <dt>شناسه</dt>
-                <dd className="ltr-isolate" dir="ltr">{detail.verificationCaseId}</dd>
-                <dt>نوع</dt>
-                <dd>{label(KYC_KIND_LABELS, detail.caseKind)}</dd>
-                <dt>وضعیت</dt>
-                <dd>{label(KYC_STATUS_LABELS, detail.status)}</dd>
-                <dt>متقاضی</dt>
-                <dd>
-                  {detail.applicant.name || "ثبت نشده"} ·{" "}
-                  <span className="ltr-isolate" dir="ltr">{detail.applicant.emailMasked}</span>
-                </dd>
-                <dt>آخرین تغییر</dt>
-                <dd>{formatAdminTs(detail.updatedAt)}</dd>
-                {detail.decisionReason ? (
-                  <>
-                    <dt>آخرین دلیل ثبت‌شده</dt>
-                    <dd>{detail.decisionReason}</dd>
-                  </>
-                ) : null}
-              </dl>
-            </Panel>
+              <>
+                <dl className={styles.facts}>
+                  <div>
+                    <dt>وضعیت</dt>
+                    <dd>{label(KYC_STATUS_LABELS, detail.status)}</dd>
+                  </div>
+                  <div>
+                    <dt>نوع پرونده</dt>
+                    <dd>{label(KYC_KIND_LABELS, detail.caseKind)}</dd>
+                  </div>
+                  <div>
+                    <dt>ایمیل متقاضی</dt>
+                    <dd><bdi dir="ltr">{detail.applicant.emailMasked}</bdi></dd>
+                  </div>
+                  <div>
+                    <dt>آخرین تغییر</dt>
+                    <dd>{formatSince(detail.updatedAt)}<span className={styles.exact}>{formatAdminTs(detail.updatedAt)}</span></dd>
+                  </div>
+                  <div className={styles.long}>
+                    <dt>شناسهٔ پرونده</dt>
+                    <dd><bdi dir="ltr" className={styles.id}>{detail.verificationCaseId}</bdi></dd>
+                  </div>
+                  {detail.representative ? (
+                    <>
+                      <div>
+                        <dt>نمایندگی</dt>
+                        <dd>{label(AUTHORITY_STATUS_LABELS, detail.representative.authority)}</dd>
+                      </div>
+                      <div>
+                        <dt>مدرک هویت مدیرعامل</dt>
+                        <dd>{detail.representative.identityEvidenceAt ? formatAdminTs(detail.representative.identityEvidenceAt) : "ثبت نشده"}</dd>
+                      </div>
+                    </>
+                  ) : null}
+                  {detail.decisionReason ? (
+                    <div className={styles.wide}>
+                      <dt>آخرین دلیل ثبت‌شده</dt>
+                      <dd>{detail.decisionReason}</dd>
+                    </div>
+                  ) : null}
+                </dl>
 
-            <Panel title="بررسی‌ها">
-              {detail.checks.length === 0 ? (
-                <p className={panelStyles.body}>بررسی ثبت‌شده‌ای وجود ندارد.</p>
-              ) : (
-                <div className={styles.tableWrap} role="region" aria-label="جدول بررسی‌های پرونده" tabIndex={0}>
-                  <table className={styles.table}>
-                    <thead>
-                      <tr>
-                        <th>بررسی</th>
-                        <th>نتیجه</th>
-                        <th>زمان</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {detail.checks.map((check, i) => (
-                        <tr key={`${check.checkPurpose}-${i}`}>
-                          <td>{label(KYC_CHECK_LABELS, check.checkPurpose)}</td>
-                          <td>
-                            {label(KYC_RESULT_LABELS, check.result)}
+                <section className={styles.evidence} aria-labelledby="case-checks">
+                  <h2 id="case-checks" className={styles.heading}>بررسی‌های انجام‌شده</h2>
+                  {detail.checks.length === 0 ? (
+                    <p className={styles.text}>بررسی ثبت‌شده‌ای وجود ندارد.</p>
+                  ) : (
+                    <>
+                      <p className={styles.text}>{resultSummary(detail.checks)}</p>
+                      <ul className={styles.checks}>
+                        {detail.checks.map((check, i) => (
+                          <li key={`${check.checkPurpose}-${i}`} className={styles.check}>
+                            <h3 className={styles.checkName}>{label(KYC_CHECK_LABELS, check.checkPurpose)}</h3>
+                            <Status tone={RESULT_TONES[check.result] ?? "unsure"}>{label(KYC_RESULT_LABELS, check.result)}</Status>
+                            <span className={styles.when}>{formatAdminTs(check.recordedAt)}</span>
                             <Evidence check={check} />
-                          </td>
-                          <td>{formatAdminTs(check.recordedAt)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              <p className={styles.unavailable}>
-                نتایج ارائه‌دهنده فقط شواهد بررسی‌اند. آستانه عددی تعیین نشده است و تصمیم با بازبین است.
-              </p>
-            </Panel>
-            </>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </section>
+              </>
             )}
 
             {caps?.finalDecision || caps?.preliminaryReview ? (
-              <Panel title="اقدام بازبین">
-                {!actionable ? (
-                  <p className={panelStyles.body}>
+              <section className={styles.decision} aria-labelledby="case-decision">
+                <h2 id="case-decision" className={styles.heading}>اقدام بازبین</h2>
+                {step ? (
+                  <>
+                    <p className={styles.text}>{step.text}</p>
+                    <TextArea
+                      label="دلیل"
+                      hint={step.reasonHint}
+                      value={reason}
+                      maxLength={2000}
+                      rows={3}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                    <div className={styles.actions}>
+                      <Button variant={step.variant} disabled={busy || !reasonOk || step.blocked === true} onClick={() => setConfirming("representative")}>
+                        {step.button}
+                      </Button>
+                    </div>
+                    {confirming === "representative" ? (
+                      <StatusBanner tone="warning">
+                        {step.confirm}
+                        <span className={styles.confirm}>
+                          <Button variant={step.variant} disabled={busy} onClick={() => act(step.path, { reason, ...step.payload }, step.done)}>
+                            {step.confirmButton}
+                          </Button>
+                          <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
+                            انصراف
+                          </Button>
+                        </span>
+                      </StatusBanner>
+                    ) : null}
+                  </>
+                ) : !actionable ? (
+                  <p className={styles.text}>
                     این پرونده در وضعیت «{label(KYC_STATUS_LABELS, detail.status)}» است و اقدامی برای آن باز نیست.
                   </p>
                 ) : (
                   <>
                     <TextArea
                       label="دلیل"
-                      hint="برای متقاضی و سابقه ممیزی ثبت می‌شود."
+                      hint="متقاضی این متن را می‌بیند و در سابقهٔ پرونده می‌ماند. دکمه‌ها پس از نوشتن دلیل فعال می‌شوند."
                       value={reason}
                       maxLength={2000}
-                      rows={4}
+                      rows={5}
                       onChange={(e) => setReason(e.target.value)}
                     />
-                    <div className={styles.pager}>
+                    <div className={styles.actions}>
                       {caps.preliminaryReview ? (
                         <Button variant="secondary" disabled={busy || !reasonOk} onClick={() => setConfirming("correction")}>
                           درخواست اصلاح از متقاضی
@@ -321,67 +361,162 @@ export default function KycCasePage() {
                     </div>
                     {confirming === "correction" ? (
                       <StatusBanner tone="info">
-                        پرونده برای اصلاح به متقاضی برمی‌گردد و دلیل به او نمایش داده می‌شود. این تصمیم نهایی نیست.{" "}
-                        <Button
-                          variant="secondary"
-                          disabled={busy}
-                          onClick={() =>
-                            act("request-missing-information", { reason }, "درخواست اصلاح ثبت شد.")
-                          }
-                        >
-                          ارسال درخواست
-                        </Button>{" "}
-                        <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
-                          انصراف
-                        </Button>
+                        پرونده برای اصلاح به متقاضی برمی‌گردد و دلیل به او نمایش داده می‌شود. این تصمیم نهایی نیست.
+                        <span className={styles.confirm}>
+                          <Button
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() =>
+                              act("request-missing-information", { reason }, "درخواست اصلاح ثبت شد.")
+                            }
+                          >
+                            ارسال درخواست
+                          </Button>
+                          <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
+                            انصراف
+                          </Button>
+                        </span>
                       </StatusBanner>
                     ) : confirming ? (
                       <StatusBanner tone="warning">
-                        {confirming === "approved" ? "تأیید نهایی" : "رد نهایی"} قابل بازگشت نیست.{" "}
-                        <Button
-                          variant={confirming === "approved" ? "primary" : "danger"}
-                          disabled={busy}
-                          onClick={() =>
-                            act("decision", { outcome: confirming, reason }, "تصمیم نهایی ثبت شد.")
-                          }
-                        >
-                          تأیید ثبت
-                        </Button>{" "}
-                        <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
-                          انصراف
-                        </Button>
+                        {confirming === "approved" ? "تأیید نهایی قابل بازگشت نیست و صلاحیت مشارکت در بازار را فعال نمی‌کند." : "رد نهایی قابل بازگشت نیست."}
+                        <span className={styles.confirm}>
+                          <Button
+                            variant={confirming === "approved" ? "primary" : "danger"}
+                            disabled={busy}
+                            onClick={() =>
+                              act("decision", { outcome: confirming, reason }, "تصمیم نهایی ثبت شد.")
+                            }
+                          >
+                            تأیید ثبت
+                          </Button>
+                          <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
+                            انصراف
+                          </Button>
+                        </span>
                       </StatusBanner>
                     ) : null}
                   </>
                 )}
-              </Panel>
+              </section>
             ) : null}
 
             {signedOut ? null : (
-            <Panel title="سابقه تصمیم‌ها">
-              {detail.history.length === 0 ? (
-                <p className={panelStyles.body}>اقدامی ثبت نشده است.</p>
-              ) : (
-                <ol className={styles.sectionList}>
-                  {detail.history.map((h, i) => (
-                    <li key={i}>
-                      {label(KYC_ACTION_LABELS, h.action)} · {formatAdminTs(h.decidedAt)} ·{" "}
-                      {label(KYC_STATUS_LABELS, h.previousStatus)} ← {label(KYC_STATUS_LABELS, h.newStatus)}
-                      <br />
-                      {h.reason}
-                      <br />
-                      <span className="ltr-isolate" dir="ltr">{h.actorId}</span>
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </Panel>
+              <section className={styles.history} aria-labelledby="case-history">
+                <h2 id="case-history" className={styles.heading}>سابقهٔ تصمیم‌ها</h2>
+                {detail.history.length === 0 ? (
+                  <p className={styles.text}>هنوز اقدامی برای این پرونده ثبت نشده است.</p>
+                ) : (
+                  <ol className={styles.decisions}>
+                    {detail.history.map((h, i) => (
+                      <li key={i}>
+                        <strong>{(h.outcome && KYC_EVENT_LABELS[h.outcome]) || label(KYC_ACTION_LABELS, h.action)}</strong>
+                        <span className={styles.when}>{formatAdminTs(h.decidedAt)}</span>
+                        <p className={styles.text}>{h.reason}</p>
+                        <span className={styles.when}>
+                          {h.outcome && KYC_EVENT_LABELS[h.outcome]
+                            ? null
+                            : `از «${label(KYC_STATUS_LABELS, h.previousStatus)}» به «${label(KYC_STATUS_LABELS, h.newStatus)}»، `}
+                          شناسهٔ بازبین{" "}
+                          <bdi dir="ltr" className={styles.id}>{h.actorId}</bdi>
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
             )}
-          </>
+          </div>
+          </div>
         ) : null}
       </AdminShell>
     </>
   );
+}
+
+type RepresentativeStep = {
+  path: "activate-representative" | "deactivate-representative" | "request-new-video";
+  variant: "primary" | "secondary" | "danger";
+  text: string;
+  reasonHint: string;
+  button: string;
+  confirm: string;
+  confirmButton: string;
+  done: string;
+  payload?: Record<string, unknown>;
+  /** Shown with its explanation, but nothing can be sent yet. */
+  blocked?: boolean;
+};
+
+/** What a `kyc:decide` holder can still do on an approved case of a company (D-290, TD-012). */
+function representativeStep(detail: CaseDetail): RepresentativeStep | null {
+  if (detail.status !== "approved" || !detail.representative) return null;
+  const { authority, identityEvidenceAt, companyRejected } = detail.representative;
+  const kept = "این متن در سابقهٔ پرونده می‌ماند. دکمه پس از نوشتن دلیل فعال می‌شود.";
+  if (detail.caseKind === "authority" && authority === "active") {
+    return {
+      path: "deactivate-representative",
+      variant: "danger",
+      text: "نماینده فعال است. اگر اختیارش را از دست داده، او را غیرفعال کنید.",
+      reasonHint: kept,
+      button: "غیرفعال کردن نماینده",
+      confirm: "نماینده همین حالا غیرفعال می‌شود و با تأییدهای فعلی دوباره فعال نمی‌شود. شرکت تا تأیید نمایندهٔ تازه کسی را ندارد که به نام آن اقدام کند.",
+      confirmButton: "تأیید و غیرفعال کردن",
+      done: "نماینده غیرفعال شد.",
+    };
+  }
+  if (detail.caseKind === "authority" && authority === "pending") {
+    return {
+      path: "activate-representative",
+      variant: "primary",
+      text: identityEvidenceAt
+        ? "اختیار امضا تأیید شده است، اما نماینده هنوز فعال نیست. هر سه تأیید شرکت، مدیرعامل و اختیار امضا و مدرک هویت خود مدیرعامل لازم است."
+        : "اختیار امضا تأیید شده است، اما مدیرعامل هنوز مدرک هویت خودش را ثبت نکرده است. فعال‌سازی پس از ثبت آن ممکن می‌شود.",
+      blocked: !identityEvidenceAt,
+      payload: { identityEvidenceAt },
+      reasonHint: kept,
+      button: "بررسی دوبارهٔ فعال‌سازی",
+      confirm: "پیش از ادامه، در پروندهٔ «احراز مدیرعامل» امتیازهای احراز هویت تصویری و تاریخ آن‌ها را ببینید؛ امتیازی که پس از تأیید مدیرعامل ثبت شده با این اقدام پذیرفته می‌شود. اگر همهٔ شرط‌ها برقرار باشد، نماینده فعال می‌شود.",
+      confirmButton: "تأیید و بررسی",
+      done: "نماینده فعال شد.",
+    };
+  }
+  if (detail.caseKind === "ceo_kyc" && authority === "pending" && identityEvidenceAt && !companyRejected) {
+    return {
+      path: "request-new-video",
+      variant: "secondary",
+      text: "مدیرعامل تأیید شده است، اما هنوز نمایندهٔ فعال نیست. اگر نتیجهٔ ویدئوی او کافی نیست، ویدئوی تازه بخواهید.",
+      reasonHint: "متقاضی این متن را می‌بیند و در سابقهٔ پرونده می‌ماند. دکمه پس از نوشتن دلیل فعال می‌شود.",
+      button: "درخواست ویدئوی تازه",
+      confirm: "مدرک هویت فعلی کنار گذاشته می‌شود و متقاضی باید ویدئوی تازه بفرستد. تأیید این پرونده تغییر نمی‌کند.",
+      confirmButton: "ارسال درخواست",
+      done: "درخواست ویدئوی تازه ثبت شد.",
+    };
+  }
+  return null;
+}
+
+/** How a stored check result is marked. A result without a documented meaning stays "unsure". */
+const RESULT_TONES: Record<string, StatusTone> = {
+  matched: "good",
+  passed: "good",
+  approved: "good",
+  mismatched: "bad",
+  failed: "bad",
+  rejected: "bad",
+  pending: "wait",
+  under_review: "wait",
+};
+
+/** Counts the stored results as they are; it derives no verdict (D-119). */
+function resultSummary(checks: CaseDetail["checks"]): string {
+  const counts = new Map<string, number>();
+  for (const check of checks) {
+    const name = label(KYC_RESULT_LABELS, check.result);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const parts = [...counts].map(([name, n]) => `${n.toLocaleString("fa-IR")} ${name}`);
+  return `${checks.length.toLocaleString("fa-IR")} بررسی: ${parts.join("، ")}.`;
 }
 
 const SIGNATURE_LABELS: Record<string, string> = {
@@ -392,89 +527,37 @@ const SIGNATURE_LABELS: Record<string, string> = {
 
 /** Provider evidence as returned; no threshold or verdict is derived (D-119). */
 function Evidence({ check }: { check: CaseDetail["checks"][number] }) {
-  const v = check.visual;
-  const k = check.kyb;
-  if (!v && !k) return null;
+  const { visual: v, kyb: k } = check;
+  const number = (value: string) => <bdi dir="ltr">{value}</bdi>;
+  const facts: Array<[string, ReactNode]> = [];
+  if (v) {
+    facts.push(["امتیاز تطابق چهره", number(providerScore(v.faceVerification))], ["امتیاز زنده‌بودن", number(providerScore(v.liveness))]);
+    if (v.speechSimilarity != null) facts.push(["امتیاز شباهت گفتار", number(providerScore(v.speechSimilarity))]);
+    if (v.printLiveness) facts.push(["تشخیص چاپ", providerText(v.printLiveness)]);
+    if (v.replayLiveness) facts.push(["تشخیص بازپخش", providerText(v.replayLiveness)]);
+  }
+  if (k) {
+    if (k.companyTitle) facts.push(["نام شرکت", k.companyTitle]);
+    if (k.registrationNo) facts.push(["شماره ثبت", number(k.registrationNo)]);
+    if (k.registrationStatus) facts.push(["وضعیت ثبتی", k.registrationStatus]);
+    if (k.registrationDate) facts.push(["تاریخ ثبت", k.registrationDate]);
+    if (k.subjectListed != null) facts.push(["مدیرعامل در فهرست", k.subjectListed ? "بله" : "خیر"]);
+    if (k.subjectRoles.length) facts.push(["سمت‌ها", k.subjectRoles.join("، ")]);
+    if (k.signatureCategories.length) facts.push(["نوع امضا", k.signatureCategories.map((c) => SIGNATURE_LABELS[c] ?? c).join("، ")]);
+    if (k.newspaperDate) facts.push(["تاریخ روزنامه رسمی", k.newspaperDate]);
+  }
+  if (facts.length === 0) return null;
   return (
-    <dl className={styles.sectionList}>
-      {v ? (
-        <>
-          <dt>امتیاز تطابق چهره</dt>
-          <dd><bdi dir="ltr">{providerScore(v.faceVerification)}</bdi></dd>
-          <dt>امتیاز زنده‌بودن</dt>
-          <dd><bdi dir="ltr">{providerScore(v.liveness)}</bdi></dd>
-          {v.speechSimilarity != null ? (
-            <>
-              <dt>امتیاز شباهت گفتار</dt>
-              <dd><bdi dir="ltr">{providerScore(v.speechSimilarity)}</bdi></dd>
-            </>
-          ) : null}
-          {v.printLiveness ? (
-            <>
-              <dt>تشخیص چاپ</dt>
-              <dd>{providerText(v.printLiveness)}</dd>
-            </>
-          ) : null}
-          {v.replayLiveness ? (
-            <>
-              <dt>تشخیص بازپخش</dt>
-              <dd>{providerText(v.replayLiveness)}</dd>
-            </>
-          ) : null}
-        </>
-      ) : null}
-      {k ? (
-        <>
-          {k.companyTitle ? (
-            <>
-              <dt>نام شرکت</dt>
-              <dd>{k.companyTitle}</dd>
-            </>
-          ) : null}
-          {k.registrationNo ? (
-            <>
-              <dt>شماره ثبت</dt>
-              <dd className="ltr-isolate" dir="ltr">{k.registrationNo}</dd>
-            </>
-          ) : null}
-          {k.registrationStatus ? (
-            <>
-              <dt>وضعیت ثبتی</dt>
-              <dd>{k.registrationStatus}</dd>
-            </>
-          ) : null}
-          {k.registrationDate ? (
-            <>
-              <dt>تاریخ ثبت</dt>
-              <dd>{k.registrationDate}</dd>
-            </>
-          ) : null}
-          {k.subjectListed != null ? (
-            <>
-              <dt>مدیرعامل در فهرست</dt>
-              <dd>{k.subjectListed ? "بله" : "خیر"}</dd>
-            </>
-          ) : null}
-          {k.subjectRoles.length ? (
-            <>
-              <dt>سمت‌ها</dt>
-              <dd>{k.subjectRoles.join("، ")}</dd>
-            </>
-          ) : null}
-          {k.signatureCategories.length ? (
-            <>
-              <dt>نوع امضا</dt>
-              <dd>{k.signatureCategories.map((c) => SIGNATURE_LABELS[c] ?? c).join("، ")}</dd>
-            </>
-          ) : null}
-          {k.newspaperDate ? (
-            <>
-              <dt>تاریخ روزنامه رسمی</dt>
-              <dd>{k.newspaperDate}</dd>
-            </>
-          ) : null}
-        </>
-      ) : null}
-    </dl>
+    <div className={styles.answer}>
+      <dl className={styles.facts}>
+        {facts.map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {v ? <p className={styles.when}>امتیازها همان پاسخ سرویس احراز هویت‌اند. حد قبولی تعیین نشده است و تصمیم با بازبین است.</p> : null}
+    </div>
   );
 }

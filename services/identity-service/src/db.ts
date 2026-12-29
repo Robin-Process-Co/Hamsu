@@ -27,6 +27,14 @@ export async function query<T extends QueryResultRow>(
   return { rows: result.rows, rowCount: result.rowCount ?? 0 };
 }
 
+/** `query` on one connection, for reads that belong to its transaction. */
+export function queryOn(client: PoolClient): typeof query {
+  return async <T extends QueryResultRow>(text: string, params?: unknown[]) => {
+    const result = await client.query<T>(text, params);
+    return { rows: result.rows, rowCount: result.rowCount ?? 0 };
+  };
+}
+
 export async function withTransaction<T>(
   fn: (client: PoolClient) => Promise<T>,
 ): Promise<T> {

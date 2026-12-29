@@ -98,6 +98,8 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
   withoutPage("audit:view", "D-071"),
   withoutPage("audit:export", "D-071"),
   withoutPage("opportunity:cancel", "D-075"),
+  withoutPage("opportunity:review", "D-191"),
+  withoutPage("competition:monitor", "D-192"),
   withoutPage("organizer:clear_under_review", "D-079"),
   withoutPage("organizer:reset_self_cancel_count", "D-081"),
   withoutPage("payment:confirm", "D-005"),
@@ -109,10 +111,8 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
 
   { key: "fx:resolve_hold", decision: "D-078", holder: "super_admin", state: "active", grantPage: false },
 
-  awaiting("opportunity:review", "delegable", "D-191"),
   awaiting("opportunity:approve", "delegable", "D-191"),
   awaiting("opportunity:reject", "delegable", "D-191"),
-  awaiting("competition:monitor", "delegable", "D-192"),
   awaiting("system_monitoring:view", "delegable", "D-206"),
   awaiting("system_monitoring:configure", "super_admin", "D-206"),
   awaiting("system:maintenance", "super_admin", "D-204"),

@@ -34,11 +34,11 @@ Apply **one** status to every menu item. These statuses govern **proposal review
 
 | Rule | Source |
 |---|---|
-| Desktop-first shell; Persian RTL; sidebar on the **right** at ≥1280px (264px; brand.navy) | §1.2, §1.6, §1.8 |
+| Desktop-first shell; Persian RTL; navigation column on the **right** at ≥1280px (248px; light, current row brand.navy) | §1.2, §1.6, §1.8 |
 | Brand colors: navy `#0D3547`, teal `#00857D`, action primary `#006B64`; light surfaces | §1.3 |
 | Geometry: 8px control radius, 12px panel radius, 40px desktop control height | §1.5 |
 | Live nav: only approved + authorized destinations; no speculative disabled placeholders | §1.6 |
-| Header: page context, account identity, logout — no global search / notification counters / env switchers without approved requirement | §1.6 |
+| Account identity and logout in the navigation column (in the top bar below 1024px) — no global search / notification counters / env switchers without approved requirement | §1.6 |
 | Sign-in, mandatory password change, TOTP enroll/verify: **separate AuthLayout**, no operational sidebar | §1.9; **D-130** |
 
 ### 1.4 Plane and configuration boundaries
@@ -451,9 +451,9 @@ Convention for each row:
 | **Title** | «نظارت بر فرصت‌ها» / Opportunity supervision |
 | **Route** | `/marketplace/opportunities` |
 | **Description** | Supervise opportunities and statuses across the lifecycle; open case detail for authorized actions (approve path, cancel, etc.). |
-| **Roles / permissions** | `admin`, `super_admin`, `approver` (assigned scope); mutations need matching permissions. |
+| **Roles / permissions** | `opportunity:review` (**D-191**), held by the Super Admin without a grant. Cancelling needs `opportunity:cancel`; approve and reject stay closed for everyone (**D-018**). |
 | **Key rules** | Independent state machines must not be collapsed into one status (`admin-panel.md` §9). |
-| **Status** | **Proposed** |
+| **Status** | **Live**, shown only to a holder of `opportunity:review`. |
 
 #### 3.3.2 Publication approval queues
 
@@ -610,6 +610,17 @@ Convention for each row:
 | **Key rules** | No general admin right to assign ranks/winners manually (`admin-panel.md` §1; `rbac.md` §6.11 / §8.4). |
 | **Status** | **Excluded** |
 
+#### 3.3.16 Competition monitoring
+
+| Field | Content |
+|---|---|
+| **Title** | «رقابت‌ها» / Competitions |
+| **Route** | `/marketplace/competitions` |
+| **Description** | Active competitions with status, start and end, whether offers are taken and how many are active. |
+| **Roles / permissions** | `competition:monitor` (**D-192**), held by the Super Admin without a grant. |
+| **Key rules** | Read only. No participant or organizer identity, alias, price, rank, allocation or invoice; `offer:invalidate` is disabled for everyone. |
+| **Status** | **Live**, shown only to a holder of `competition:monitor`. |
+
 ---
 
 ### 3.4 Financial & FX — «مالی و ارز»
@@ -675,9 +686,9 @@ Convention for each row:
 |---|---|
 | **Title** | «مهلت پرداخت کارمزد» / Platform-fee payment deadline |
 | **Route** | `/finance/config/fee-payment-deadline` |
-| **Description** | Configure post-signature platform-fee payment deadline duration globally or per category. |
+| **Description** | Configure the platform-fee payment deadline duration globally or per category; the period starts when the transaction is established (D-283, D-288) and a debt restricts only after it (D-289). |
 | **Roles / permissions** | Config admin (**OPEN key**). |
-| **Key rules** | Default **3 calendar days (72 hours)** from valid commitment signing (**D-033**). Drives reminders/overdue; does not waive debt. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it. |
+| **Key rules** | Default **3 calendar days (72 hours)** from the establishment of the transaction (**D-283**, **D-288**; before them, from valid commitment signing under D-033). Drives reminders/overdue; a debt restricts only when overdue (**D-289**); does not waive debt. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it. |
 | **Status** | **Proposed** (config draft/publish) |
 
 #### 3.4.7 FX sources & aggregation
@@ -747,6 +758,17 @@ Convention for each row:
 | **Source** | `admin-panel.md` §6; **D-026**, **D-031**, **D-032** |
 | **Status** | **Excluded** |
 
+#### 3.4.13 Released allocations
+
+| Field | Content |
+|---|---|
+| **Title** | «تخصیص‌های آزادشده» / Released allocations |
+| **Route** | `/finance/released-allocations` |
+| **Description** | Allocations released before invoicing, with both fee obligations, the cause in force and the record of causes. Records the cause of a release (**D-281**). |
+| **Roles / permissions** | Singleton Super Admin only, checked by `competition-service` from the operator token. No Permission Catalog key. |
+| **Key rules** | A decided cause needs a reference to its evidence. A cause outside the participant closes the participant's obligation for good and is asked twice. The command names the cause last seen. Issues no invoice. |
+| **Status** | Screen built, not live: no sidebar entry while the finance command client is set up on no host; the Admin backend route answers `503 FINANCIAL_COMMAND_DISABLED` until then. |
+
 ---
 
 ### 3.5 Commitments & Contracts — «تعهدات و قراردادها»
@@ -766,11 +788,11 @@ Convention for each row:
 
 | Field | Content |
 |---|---|
-| **Title** | «مهلت‌های پاسخ و امضا» / Response & signature deadlines |
+| **Title** | «مهلت پاسخ» / Response deadline (before D-288: «مهلت‌های پاسخ و امضا» / Response & signature deadlines) |
 | **Route** | `/commitments/config/deadlines` |
-| **Description** | Configure initial selected-party response deadline and signature completion deadline (global or per category). |
+| **Description** | Configure the initial selected-party response deadline (global or per category). The signature completion deadline is withdrawn by **D-288** and is not offered. |
 | **Roles / permissions** | Config admin (**OPEN key**). |
-| **Key rules** | Defaults **24h** each (**D-038**). Expiry follows reserve release / next invitation under **D-039**. |
+| **Key rules** | Default **24h** (**D-038**). Expiry of the response deadline follows reserve release / next invitation under **D-039**. The signature deadline no longer exists (**D-288**). |
 | **Status** | **Proposed** (config draft/publish) |
 
 #### 3.5.3 Commitment templates & wording
@@ -779,7 +801,7 @@ Convention for each row:
 |---|---|
 | **Title** | «قالب‌های تعهد» / Commitment templates |
 | **Route** | `/commitments/templates` |
-| **Description** | Centrally manage commitment templates, wording, and provider parameters. |
+| **Description** | Centrally manage commitment templates, wording, and provider parameters. Since **D-288** no transaction commitment is signed; whether this entry keeps any use (for example the text of the standing platform undertaking) is not decided, and it is not built for transaction commitments. |
 | **Roles / permissions** | Finance/admin integration affinity (**OPEN keys**). |
 | **Key rules** | Template admin ≠ gateway credential access (`rbac.md` §4.4). |
 | **Status** | **Proposed** (config + panel) |
@@ -793,7 +815,7 @@ Convention for each row:
 | **Description** | Configure live MVP signature-provider integration (API/webhooks, credentials, brand parameters). |
 | **Roles / permissions** | Finance capability description includes integration admin (`admin-panel.md` §2); secrets under architecture store. Exact keys OPEN. |
 | **Key rules** | **D-045:** valid completion requires provider completed/signed success + stored evidence id. **No** MVP path to mark signed without provider evidence. Provider brand is configuration, not hard-coded. Outage/rotation contracts OPEN. |
-| **Status** | **Proposed** (integration contract OPEN) |
+| **Status** | **Withdrawn by D-288 (2026-12-28)** — not to be built; no signature provider is used for a transaction. Kept as history (was: Proposed, integration contract OPEN). |
 
 #### 3.5.5 External main-contract tracking
 
