@@ -9,6 +9,8 @@ import { attachmentPorts, rescanDue } from "./attachments/support-attachments";
 import { permittedCleanups } from "./retention/retention";
 import { beat } from "./ops/status";
 import { recordEscalations } from "./support/escalation";
+import { applyMarketEvent, MARKET_EVENTS, MARKET_QUEUE } from "./market/notices";
+import { httpRecipientsPort } from "./market/recipients";
 
 const DISPATCH_EVERY_MS = 15_000;
 const CLEAN_EVERY_MS = 24 * 3600 * 1000;
@@ -32,6 +34,17 @@ export function startWorkers(): () => Promise<void> {
     }, { onClosed, connectionName: `${ALERT_QUEUE} consumer` }),
     (err) => logInfo("notification-service", "alert_consumer_unavailable", describeUnexpectedError(err)),
   );
+
+  // Off unless switched on. While it is off the queue is not declared, so no event is kept for later.
+  const stopMarket = process.env.NOTIFICATION_MARKET_NOTICES_ENABLED === "true"
+    ? keepConsumer(
+      (onClosed) => startAlertConsumer(url, async (envelope) => {
+        const result = await applyMarketEvent(envelope, httpRecipientsPort);
+        logInfo("notification-service", "market_event_applied", { result });
+      }, { onClosed, queue: MARKET_QUEUE, keys: MARKET_EVENTS, onState: () => undefined, connectionName: `${MARKET_QUEUE} consumer` }),
+      (err) => logInfo("notification-service", "market_consumer_unavailable", describeUnexpectedError(err)),
+    )
+    : async () => undefined;
 
   let cleanedAt = 0;
   let stopped = false;
@@ -79,6 +92,7 @@ export function startWorkers(): () => Promise<void> {
     clearTimeout(timer);
     clearTimeout(reportTimer);
     await stopConsumer();
+    await stopMarket();
     // A send in progress finishes, so that its outcome is recorded.
     await running;
     await reading;
