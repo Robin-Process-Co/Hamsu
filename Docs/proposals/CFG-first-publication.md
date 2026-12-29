@@ -91,6 +91,8 @@ The service that stores the configuration accepts a smaller first version, as lo
 
 These are the 20 mandatory settings. The two services list 19 of them as required (`opp/http/config-sync.controller.ts:12-19`; `comp/http/config-sync.controller.ts:12-14`). The twentieth, `fees.fixed_percent`, is not in those lists because it is needed only when the model is Fixed, which is the approved model.
 
+Added later and not one of the 20: `fees.payment_deadline_hours` (decimal, hours, greater than zero; documented value **72**, D-033 with D-283 and D-289), the payment period of a fee debt counted from the establishment of the transaction. It is copied into the fee conditions of an opportunity at publication like the other deadlines (D-155). It is optional for now: an opportunity published without it announces no period, and no fee debt can then be recorded for its allocations; no period is assumed in its place. It has to be published before fee debts are recorded on a host.
+
 These groups must be published together, or the publication is refused (`registry.ts:306-334`):
 
 - daily limit with time zone

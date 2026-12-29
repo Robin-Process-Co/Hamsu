@@ -77,6 +77,7 @@ These are proposed for version 1. They are **not active**: they become values on
 | `allocation.signature_deadline_hours` | 24 | D-038 |
 | `fees.tariff_model` | `fixed` | D-048 |
 | `fees.fixed_percent` | 1.0 | D-042, D-046 |
+| `fees.payment_deadline_hours` | 72 | D-033, D-283, D-289 |
 | `documents.max_file_bytes` | 10 MB, stored as 10,485,760 bytes | D-148 — byte reading to be confirmed (§11, F2) |
 | `documents.max_total_bytes` | 50 MB, stored as 52,428,800 bytes | D-148 — same |
 | `documents.max_participant_total_bytes` | 50 MB, stored as 52,428,800 bytes | D-148 amendment — same |

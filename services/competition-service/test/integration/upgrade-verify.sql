@@ -67,5 +67,9 @@ BEGIN
   IF (SELECT (SELECT count(*) FROM allocation_release_cause) + (SELECT count(*) FROM invoice_obligation_closure)) <> 0 THEN
     RAISE EXCEPTION 'the upgrade must record no release cause and close no obligation';
   END IF;
+  -- Decision D-289: the upgrade records no fee debt.
+  IF (SELECT (SELECT count(*) FROM fee_debt) + (SELECT count(*) FROM fee_debt_revision)) <> 0 THEN
+    RAISE EXCEPTION 'the upgrade must record no fee debt';
+  END IF;
 END $$;
 SELECT 'upgrade verified' AS result;

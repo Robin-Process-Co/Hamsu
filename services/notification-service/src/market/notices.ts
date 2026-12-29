@@ -4,6 +4,7 @@
  * opportunity-service and competition-service; unknown fields are ignored.
  */
 import { randomUUID } from "crypto";
+import { describeUnexpectedError, logInfo } from "@hamsu/shared";
 import type { PoolClient } from "pg";
 import { ContractViolation } from "../alerts/contract";
 import { DELIVERY_TTL_HOURS, tehranTime } from "../alerts/incidents";
@@ -26,7 +27,10 @@ function partyOf(payload: Payload, field: string): string {
 function selected(template: string, payload: Payload): Notice[] {
   const expires = new Date(String(payload.reservation_expires_at));
   if (Number.isNaN(expires.getTime())) throw new ContractViolation("Invalid marketplace event: reservation_expires_at");
-  return [{ template, party: partyOf(payload, "participant_party_id"), variables: { deadline: tehranTime.format(expires) } }];
+  const party = partyOf(payload, "participant_party_id");
+  // A deadline that has passed is not announced, however late the event is applied.
+  if (expires.getTime() <= Date.now()) return [];
+  return [{ template, party, variables: { deadline: tehranTime.format(expires) } }];
 }
 
 const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
@@ -44,7 +48,7 @@ const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
 
 export const MARKET_EVENTS = Object.keys(NOTICES);
 
-export type MarketResult = "notified" | "duplicate" | "ignored";
+export type MarketResult = "notified" | "duplicate" | "ignored" | "deferred";
 
 export async function applyMarketEvent(envelope: unknown, recipients: RecipientsPort): Promise<MarketResult> {
   const e = (envelope ?? {}) as Record<string, unknown>;
@@ -53,12 +57,23 @@ export async function applyMarketEvent(envelope: unknown, recipients: Recipients
   const eventId = e.event_id;
   if (typeof eventId !== "string" || !UUID_RE.test(eventId)) throw new ContractViolation("Invalid marketplace event: event_id");
   const notices = NOTICES[eventType]((e.payload ?? {}) as Payload);
-  if (!notices.length) return "ignored";
+  if (!notices.length) {
+    await forget(eventId);
+    return "ignored";
+  }
   // Read before the transaction: no database lock is held while another service answers.
   const addressed: Array<Notice & { accounts: string[] }> = [];
-  for (const notice of notices) addressed.push({ ...notice, accounts: await recipients.accountsOf(notice.party) });
+  try {
+    for (const notice of notices) addressed.push({ ...notice, accounts: await recipients.accountsOf(notice.party) });
+  } catch (err) {
+    // Whatever the cause, the event leaves the queue and is applied again later.
+    logInfo("notification-service", "market_event_deferred", describeUnexpectedError(err));
+    await defer(eventId, eventType, envelope);
+    return "deferred";
+  }
 
   return withTransaction(async (db) => {
+    await db.query("DELETE FROM market_deferred_event WHERE event_id = $1", [eventId]);
     const fresh = await query(
       "INSERT INTO event_inbox (event_id, event_type) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING event_id",
       [eventId, eventType], db,
@@ -92,4 +107,35 @@ async function record(db: PoolClient, eventId: string, eventType: string, notice
       );
     }
   }
+}
+
+async function forget(eventId: string): Promise<void> {
+  await query("DELETE FROM market_deferred_event WHERE event_id = $1", [eventId]);
+}
+
+/** Waits one minute, then twice as long each time, at most six hours. It never gives up. */
+async function defer(eventId: string, eventType: string, envelope: unknown): Promise<void> {
+  await query(
+    `INSERT INTO market_deferred_event AS d (event_id, event_type, envelope, next_attempt_at)
+     VALUES ($1, $2, $3::jsonb, clock_timestamp() + interval '1 minute')
+     ON CONFLICT (event_id) DO UPDATE SET attempts = d.attempts + 1,
+       next_attempt_at = clock_timestamp() + LEAST(interval '1 minute' * power(2, LEAST(d.attempts, 9)), interval '6 hours')`,
+    [eventId, eventType, JSON.stringify(envelope)],
+  );
+}
+
+/**
+ * Applies the deferred events that are due. The first that still cannot be read ends the pass, so
+ * that an unreachable identity-service costs one call, not one per event.
+ */
+export async function replayDeferred(recipients: RecipientsPort): Promise<number> {
+  const due = await query<{ envelope: unknown }>(
+    "SELECT envelope FROM market_deferred_event WHERE next_attempt_at <= clock_timestamp() ORDER BY next_attempt_at LIMIT 20",
+  );
+  let applied = 0;
+  for (const row of due) {
+    if ((await applyMarketEvent(row.envelope, recipients)) === "deferred") break;
+    applied += 1;
+  }
+  return applied;
 }

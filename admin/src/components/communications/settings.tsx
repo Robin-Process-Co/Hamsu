@@ -35,7 +35,7 @@ export function Groups({ can, contacts, groups, onAddGroup, onGroupActive, onMem
   if (!can("communications:view")) return null;
   return (
     <div className={styles.stack}>
-      <CommandState busy={command.busy} unknown={command.unknown} hasText />
+      <CommandState busy={command.busy} unknown={command.unknown} refused={command.refused} hasText />
       <Panel title="گروه‌های گیرنده">
         <p className={styles.muted}>عضویت فقط تعیین می‌کند چه کسی پیام می‌گیرد و هیچ مجوزی نمی‌دهد. پیام تنها به نشانی تأییدشدهٔ گیرندهٔ فعال می‌رود.</p>
         {groups.map((g) => (
@@ -72,10 +72,12 @@ export function Groups({ can, contacts, groups, onAddGroup, onGroupActive, onMem
   );
 }
 
-export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, onConfirm }: {
+export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, onConfirm, groupSummary = true }: {
+  /** Off where the groups themselves are listed beside the contacts. */
+  groupSummary?: boolean;
   can: Can; contacts: Contact[]; groups: Group[];
   onSendCode: (contactId: string, channel: "sms" | "email") => Promise<unknown>;
-  onConfirm: (contactId: string, channel: "sms" | "email", code: string) => boolean;
+  onConfirm: (contactId: string, channel: "sms" | "email", code: string) => boolean | Promise<boolean>;
   onAdd: (input: { label: string; phone: string; email: string }) => Promise<unknown>; onToggle: (contactId: string) => Promise<unknown>;
 }) {
   const [form, setForm] = useState({ label: "", phone: "", email: "" });
@@ -95,7 +97,10 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
   function confirm(event: FormEvent) {
     event.preventDefault();
     if (!pending) return;
-    setPending(onConfirm(pending.id, pending.channel, pending.code.trim()) ? null : { ...pending, wrong: true });
+    const asked = pending;
+    void command.run(async () => {
+      setPending((await onConfirm(asked.id, asked.channel, asked.code.trim())) ? null : { ...asked, wrong: true });
+    });
   }
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -109,7 +114,7 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
       <div className={styles.stack}>
-        <CommandState busy={command.busy} unknown={command.unknown} hasText />
+        <CommandState busy={command.busy} unknown={command.unknown} refused={command.refused} hasText />
         <Panel title="گیرندگان">
           <DataTable
             label="گیرندگان" rows={contacts} rowKey={(c) => c.contactId} empty="هنوز گیرنده‌ای ثبت نشده؛ پیامک و ایمیل هشدار ارسال نمی‌شود."
@@ -132,7 +137,7 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
               <p className={styles.muted}>کد شش‌رقمی ارسال‌شده به گیرنده را وارد کنید. کد پنج دقیقه اعتبار دارد و پس از پنج ورود نادرست باطل می‌شود.</p>
               <div className={styles.row}>
                 <TextInput label="کد تأیید" ltr inputMode="numeric" autoComplete="off" value={pending.code} onChange={(e) => setPending({ ...pending, code: normalizeOtpInput(e.target.value), wrong: false })} />
-                <Button type="submit" disabled={pending.code.trim().length !== 6}>تأیید</Button>
+                <Button type="submit" disabled={command.busy || pending.code.trim().length !== 6}>تأیید</Button>
                 <Button variant="ghost" onClick={() => setPending(null)}>انصراف</Button>
               </div>
               {pending.wrong ? <StatusBanner tone="error">کد پذیرفته نشد.</StatusBanner> : null}
@@ -148,12 +153,12 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
                 <TextInput label="ایمیل سازمانی" requirement="conditional" ltr type="email" value={form.email} readOnly={command.busy} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
               {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
-              <p className={styles.muted}>گیرنده تا پیش از تأیید شماره یا ایمیل پیامی دریافت نمی‌کند. ارسال کد تا فعال‌سازی صریح بسته است.</p>
+              <p className={styles.muted}>گیرنده تا پیش از تأیید شماره یا ایمیل پیامی دریافت نمی‌کند.</p>
               <div><Button type="submit" disabled={command.busy}>ثبت گیرنده</Button></div>
             </form>
           </Panel>
         ) : null}
-        <Panel title="گروه‌ها">
+        {groupSummary ? <Panel title="گروه‌ها">
           <DataTable
             label="گروه‌های گیرنده" rows={groups} rowKey={(g) => g.groupId} empty="گروهی ساخته نشده است."
             columns={[
@@ -162,7 +167,7 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
               { label: "تعداد", cell: (g) => num(g.members.length) },
             ]}
           />
-        </Panel>
+        </Panel> : null}
       </div>
     </Gate>
   );
@@ -246,7 +251,7 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
           <Confirm text="متن ذخیره‌نشده حذف می‌شود." action="حذف متن" keep="ادامهٔ ویرایش"
             onConfirm={() => { discard(); setDiscard(null); }} onCancel={() => setDiscard(null)} />
         ) : null}
-        <CommandState busy={command.busy} unknown={command.unknown} hasText={!!editing} />
+        <CommandState busy={command.busy} unknown={command.unknown} refused={command.refused} hasText={!!editing} />
         {refusal ? <StatusBanner tone="error">{refusal}</StatusBanner> : null}
         <TabPanel idBase="template" id={channel} active>
           <div className={styles.stack}>
@@ -314,8 +319,9 @@ export function Routing({ can, groups, routes, onToggle }: { can: Can; groups: G
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
       <div className={styles.stack}>
+        <h2 className={styles.heading}>مسیر هشدارها</h2>
         <p className={styles.muted}>اعلان درون پنل همیشه ثبت می‌شود. پیامک و ایمیل به گروه‌های انتخاب‌شده می‌رود؛ نبود گیرنده به‌صورت ارسال ناموفق نمایش داده می‌شود.</p>
-        <CommandState busy={command.busy} unknown={command.unknown} />
+        <CommandState busy={command.busy} unknown={command.unknown} refused={command.refused} />
         {/* A recovery goes to those the incident addressed. A reminder goes to the recipients of the alert it repeats, so it has no route of its own. */}
         {Object.entries(EVENTS).filter(([eventType]) => eventType.startsWith("config.") && eventType !== "config.sync_reminder" && eventType !== "config.sync_recovered" && !eventType.startsWith("config.sync_blocked.")).map(([eventType, label]) => (
           <Panel key={eventType} title={label}>

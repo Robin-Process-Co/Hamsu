@@ -165,7 +165,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 
 ### 4.3 Fee debts of a party, version 1 (D-289)
 
-`competition-service` holds the fee ledger and publishes the state of each debt. `identity-service` keeps a read model of it and answers from there. Nothing here carries an amount or a name. **The reading side is built and switched off (`FEE_DEBT_SYNC_ENABLED`, a literal `"false"` in Compose). The publishing side is not built.**
+`competition-service` holds the fee ledger and publishes the state of each debt. `identity-service` keeps a read model of it and answers from there. Nothing here carries an amount or a name. **The reading side is built and switched off (`FEE_DEBT_SYNC_ENABLED`, a literal `"false"` in Compose). The publishing side is built; it records no debt until the establishment of a transaction is built, and its read is closed until its caller settings exist.**
 
 **Events**, on the exchange `hamsu.domain`, routing key equal to the event name, in the envelope of `architecture.md` §3.3:
 
@@ -201,13 +201,15 @@ A party may be joined later, so the final party of an id can change. A consumer 
 - It holds every debt, closed ones included, each with its current revision. For an open debt `closed_as` and `closed_at` are null.
 - Every page has the same `snapshot_at`. `next_cursor` goes into the query parameter `cursor` of the next page; only null ends the snapshot.
 - A snapshot with an invalid row, or without a debt or revision that identity already knows from before `snapshot_at`, is refused whole.
+- `snapshot_at` is the time of the first page, from the database that is read. A snapshot from before the read began, or from the future, by more than `clockToleranceSeconds` is refused whole: an old copy would otherwise count as a fresh comparison. The answer must not be cached.
 
-**The two settings of the contract** (`FEE_DEBT_POLICY` in the code):
+**The settings of the contract** (`FEE_DEBT_POLICY` in the code):
 
 | Setting | Value | Meaning |
 |---|---|---|
 | `compareSeconds` | 60 | Pause between two comparisons with the snapshot |
 | `unknownAfterSeconds` | 900 | From this age of the last complete comparison on, the state is unknown |
+| `clockToleranceSeconds` | 30 | How far the clocks of the two databases may differ when the age of a snapshot is checked |
 
 **Decision.** Computed at each reading of the participation context, never stored:
 

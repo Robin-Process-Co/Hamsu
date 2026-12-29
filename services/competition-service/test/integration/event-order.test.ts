@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
 import { confirmAllocation, END_JOB, runCompetitionEnd } from "../../src/competition/closure";
-import { onCommitmentSigned, onOpportunityActivated, onOpportunityCancelled, onOpportunityPublished } from "../../src/competition/events";
-import { submitOffer } from "../../src/competition/offers";
-import { getPool, query } from "../../src/infra/db";
+import { announceCancellationRecipients, onCommitmentSigned, onOpportunityActivated, onOpportunityCancelled, onOpportunityPublished } from "../../src/competition/events";
+import { submitOffer, withdrawOffer } from "../../src/competition/offers";
+import { getPool, query, withTransaction } from "../../src/infra/db";
 import { getCompetitionState } from "../../src/competition/queries";
 import type { Envelope } from "../../src/infra/outbox";
 import { test } from "../harness";
@@ -42,18 +42,45 @@ test("event repeats without the marker: an activation, a cancellation and a sign
   assert.deepEqual(await readModel(activatedOpportunity.opportunityId), afterActivation);
 
   // opportunity.cancelled, with an offer and an end job in place
-  const cancelledOpportunity = await publish();
+  const cancelledOpportunity = await publish({ withdrawal_deadline: new Date(START + 600_000).toISOString() });
   const bidder = actor();
   assert.equal(((await submitOffer(bidder, offerBody(cancelledOpportunity.opportunityId, "1300", "60"), at(MID))).body as { status?: string }).status, "accepted");
   const cancellation = event("opportunity.cancelled", cancelledOpportunity.opportunityId);
+  // TD-036: a party whose offer is no longer effective is not a participant to tell.
+  const left = actor();
+  assert.equal(((await submitOffer(left, offerBody(cancelledOpportunity.opportunityId, "1350", "20"), at(MID))).body as { status?: string }).status, "accepted");
+  await withdrawOffer(left, cancelledOpportunity.opportunityId, at(MID + 1000));
   await onOpportunityCancelled(cancellation);
   const afterCancellation = await readModel(cancelledOpportunity.opportunityId);
   assert.equal(afterCancellation.phase, "cancelled");
+  const recipients = await events("competition.cancellation_recipients", cancelledOpportunity.opportunityId);
+  assert.deepEqual(
+    recipients.map((e) => [e.opportunity_id, e.page, e.page_count, e.participant_party_ids]),
+    [[cancelledOpportunity.opportunityId, 1, 1, [bidder.partyId]]],
+  );
+  assert.equal(Number.isNaN(Date.parse(String(recipients[0].cancelled_at))), false);
   assert.equal(await pendingJobs(cancelledOpportunity.opportunityId), 0);
   const closedAt = await query("SELECT closed_at, updated_at FROM competition_opportunity WHERE opportunity_id = $1", [cancelledOpportunity.opportunityId]);
   await onOpportunityCancelled(cancellation);
   assert.deepEqual(await readModel(cancelledOpportunity.opportunityId), afterCancellation);
   assert.deepEqual(await query("SELECT closed_at, updated_at FROM competition_opportunity WHERE opportunity_id = $1", [cancelledOpportunity.opportunityId]), closedAt);
+  // The repeated delivery names nobody again.
+  assert.equal((await events("competition.cancellation_recipients", cancelledOpportunity.opportunityId)).length, 1);
+  // Pages: every holder once, in pages of the stated size; a competition without offers produces no event.
+  const crowded = await publish();
+  const holders: string[] = [];
+  for (const price of ["1300", "1350", "1400", "1450", "1500"]) {
+    const holder = actor();
+    holders.push(holder.partyId);
+    assert.equal(((await submitOffer(holder, offerBody(crowded.opportunityId, price, "10"), at(MID))).body as { status?: string }).status, "accepted");
+  }
+  assert.equal(await withTransaction((db) => announceCancellationRecipients(db, crowded.opportunityId, new Date(MID).toISOString(), 2)), 3);
+  const pages = await events("competition.cancellation_recipients", crowded.opportunityId);
+  assert.deepEqual(pages.map((e) => [e.page, e.page_count, (e.participant_party_ids as string[]).length]), [[1, 3, 2], [2, 3, 2], [3, 3, 1]]);
+  assert.deepEqual(pages.flatMap((e) => e.participant_party_ids as string[]), [...holders].sort());
+  const empty = await publish();
+  await onOpportunityCancelled(event("opportunity.cancelled", empty.opportunityId));
+  assert.deepEqual([(await readModel(empty.opportunityId)).phase, (await events("competition.cancellation_recipients", empty.opportunityId)).length], ["cancelled", 0]);
   // A late activation does not reopen a cancelled competition.
   await onOpportunityActivated(event("opportunity.activated", cancelledOpportunity.opportunityId, { rule_version: "competition-v2", activated_at: new Date(START).toISOString() }));
   assert.deepEqual(await readModel(cancelledOpportunity.opportunityId), afterCancellation);

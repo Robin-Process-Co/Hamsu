@@ -6,6 +6,11 @@ export const setConsumerConnected = (value: boolean): void => {
   consumerConnected = value;
 };
 
+let marketConsumerConnected = false;
+export const setMarketConsumerConnected = (value: boolean): void => {
+  marketConsumerConnected = value;
+};
+
 export async function beat(worker: "delivery"): Promise<void> {
   await query(
     `INSERT INTO worker_heartbeat (worker, beat_at) VALUES ($1, clock_timestamp())
@@ -24,8 +29,12 @@ export async function operationalStatus() {
        FROM notification_record WHERE channel = 'sms' OR (channel = 'email' AND $1)`,
     [process.env.NOTIFICATION_EMAIL_ENABLED === "true"],
   ))[0];
+  const deferred = (await query<{ n: number }>("SELECT COUNT(*)::int AS n FROM market_deferred_event"))[0].n;
   return {
     consumerConnected, deliveryHeartbeatAgeSeconds: row.beat, dueDeliveries: row.due,
     oldestDueSeconds: row.oldest, unknownDeliveries: row.unknown,
+    // Null while the marketplace notices are switched off.
+    marketConsumerConnected: process.env.NOTIFICATION_MARKET_NOTICES_ENABLED === "true" ? marketConsumerConnected : null,
+    deferredMarketEvents: deferred,
   };
 }

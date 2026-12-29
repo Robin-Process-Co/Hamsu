@@ -14,6 +14,7 @@ import { blockingFields, canStore, draftProblems, initialValues, resumeStep, ste
 import { marketErrorCode } from "./error-code.ts";
 import { offerGroup } from "./offers.ts";
 import { nextPrice, offerHints } from "./rules.ts";
+import { OPERATING_HOURS_REASONS, scheduleRefusalDetail, WEEKDAYS } from "./schedule-refusal.ts";
 import { latestRead } from "./useLoad.ts";
 import type { Catalog, MarketDocument, MyOfferRow, SpecificationAttribute } from "./types.ts";
 import { formatInstant, fromPlatformInput, remaining, serverOffsetMs, toPlatformInput } from "./time.ts";
@@ -135,7 +136,34 @@ test("every text key used by the market components exists in both locales", () =
 test("refusals that need their own text have their own text in both languages", () => {
   for (const locale of ["fa", "en"]) {
     const { errors } = JSON.parse(readFileSync(join(root, `public/locales/${locale}/market.json`), "utf8"));
-    for (const code of ["TRADING_PARTY_NOT_ESTABLISHED", "PARTICIPATION_CONTEXT_UNAVAILABLE", "MARKET_READ_ONLY", "FEE_CONDITIONS_NOT_BOUND"]) assert.ok(errors[code], `${locale} ${code}`);
+    for (const code of ["TRADING_PARTY_NOT_ESTABLISHED", "PARTICIPATION_CONTEXT_UNAVAILABLE", "MARKET_READ_ONLY", "FEE_CONDITIONS_NOT_BOUND", "OUTSIDE_OPERATING_HOURS", "COMPETITION_ENDS_AFTER_DELIVERY_START"]) assert.ok(errors[code], `${locale} ${code}`);
+  }
+});
+
+test("a refused schedule names the rule and the hours the server stated, and guesses nothing", () => {
+  for (const locale of ["fa", "en"]) {
+    const texts = JSON.parse(readFileSync(join(root, `public/locales/${locale}/market.json`), "utf8"));
+    const t = (key: string, values: Record<string, string> = {}) => {
+      const text = key.replace("market:", "").split(".").reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], texts);
+      assert.equal(typeof text, "string", `${locale} ${key}`);
+      return (text as string).replace(/\{\{(\w+)\}\}/g, (_, name: string) => {
+        assert.ok(values[name], `${locale} ${key} ${name}`);
+        return values[name];
+      });
+    };
+    const said = (details?: Record<string, unknown>) => scheduleRefusalDetail("OUTSIDE_OPERATING_HOURS", details, t, locale);
+    const hours = { open: "08:00", close: "20:00", timeZone: "Asia/Tehran" };
+    const seen = new Set<string>();
+    for (const reason of OPERATING_HOURS_REASONS) for (const weekday of WEEKDAYS) seen.add(said({ reason, weekday, ...hours })!);
+    assert.equal(seen.size, 1 + 3 * WEEKDAYS.length);
+    const late = said({ reason: "ENDS_AFTER_CLOSING", weekday: "saturday", ...hours })!;
+    for (const part of locale === "fa" ? ["شنبه", "۰۸:۰۰", "۲۰:۰۰", "تهران"] : ["Saturday", "08:00", "20:00", "Tehran"]) assert.ok(late.includes(part), part);
+    assert.ok(said({ reason: "ENDS_AFTER_CLOSING", weekday: "saturday", ...hours, timeZone: "Etc/GMT+8" })!.includes("Etc/GMT+8"));
+    for (const unusable of [undefined, {}, { reason: "OTHER" }, { reason: "DAY_CLOSED" }, { reason: "ENDS_AFTER_CLOSING", weekday: "saturday" }]) assert.equal(said(unusable), null);
+    const end = "2026-12-23T20:30:00.000Z";
+    assert.ok(scheduleRefusalDetail("COMPETITION_ENDS_AFTER_DELIVERY_START", { latestEnd: end }, t, locale)!.endsWith(formatInstant(end, locale)));
+    assert.equal(scheduleRefusalDetail("COMPETITION_ENDS_AFTER_DELIVERY_START", {}, t, locale), null);
+    assert.equal(scheduleRefusalDetail("DURATION_OUT_OF_RANGE", { reason: "DAY_CLOSED", weekday: "friday" }, t, locale), null);
   }
 });
 
