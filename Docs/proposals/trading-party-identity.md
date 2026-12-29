@@ -201,13 +201,15 @@ A party may be joined later, so the final party of an id can change. A consumer 
 - It holds every debt, closed ones included, each with its current revision. For an open debt `closed_as` and `closed_at` are null.
 - Every page has the same `snapshot_at`. `next_cursor` goes into the query parameter `cursor` of the next page; only null ends the snapshot.
 - A snapshot with an invalid row, or without a debt or revision that identity already knows from before `snapshot_at`, is refused whole.
+- `snapshot_at` is the time of the first page, from the database that is read. A snapshot from before the read began, or from the future, by more than `clockToleranceSeconds` is refused whole: an old copy would otherwise count as a fresh comparison. The answer must not be cached.
 
-**The two settings of the contract** (`FEE_DEBT_POLICY` in the code):
+**The settings of the contract** (`FEE_DEBT_POLICY` in the code):
 
 | Setting | Value | Meaning |
 |---|---|---|
 | `compareSeconds` | 60 | Pause between two comparisons with the snapshot |
 | `unknownAfterSeconds` | 900 | From this age of the last complete comparison on, the state is unknown |
+| `clockToleranceSeconds` | 30 | How far the clocks of the two databases may differ when the age of a snapshot is checked |
 
 **Decision.** Computed at each reading of the participation context, never stored:
 

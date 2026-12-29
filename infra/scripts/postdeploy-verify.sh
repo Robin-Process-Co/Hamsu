@@ -80,7 +80,7 @@ done
 for service in identity-service opportunity-service competition-service config-service notification-service; do
   check "$service signing keys" $COMPOSE exec -T "$service" test -s /run/admin-signing-keys/signing-keys.json
 done
-for service in opportunity-service competition-service identity-service; do
+for service in opportunity-service competition-service identity-service notification-service; do
   check "$service own identity" $COMPOSE exec -T "$service" test -s /run/service-identity/client_secret
 done
 for database in identity opportunity competition; do check "$database operator tokens" has_table "$database" operator_token_use; done
