@@ -31,6 +31,7 @@ import { UndertakingService } from "./undertaking/undertaking.service";
 import { ResultConfirmationController } from "./result-confirmation/result-confirmation.controller";
 import { ResultConfirmationService } from "./result-confirmation/result-confirmation.service";
 import { PartyRecipientsService } from "./participation/party-recipients";
+import { PartyStandingService } from "./participation/party-standing";
 import { FeeDebtWorker } from "./participation/fee-debt.worker";
 
 @Module({
@@ -66,6 +67,7 @@ import { FeeDebtWorker } from "./participation/fee-debt.worker";
     UndertakingService,
     ResultConfirmationService,
     PartyRecipientsService,
+    PartyStandingService,
     FeeDebtWorker,
   ],
 })

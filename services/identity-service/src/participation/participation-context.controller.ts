@@ -5,7 +5,8 @@ import { logInfo } from "@hamsu/shared";
 import { resolveRecordedParty } from "./identity-resolution";
 import { ParticipationContextService } from "./participation-context.service";
 import { PartyRecipientsService } from "./party-recipients";
-import { requireParticipationCaller, requirePartyRecipientsCaller } from "./service-caller";
+import { PartyStandingService } from "./party-standing";
+import { requireParticipationCaller, requirePartyRecipientsCaller, requirePartyStandingCaller } from "./service-caller";
 
 const role = {
   type: "object", required: ["allowed", "reasons"],
@@ -17,7 +18,8 @@ const role = {
 @ApiBearerAuth("mainService")
 @Controller()
 export class ParticipationContextController {
-  constructor(private readonly contexts: ParticipationContextService, private readonly recipients: PartyRecipientsService) {}
+  constructor(private readonly contexts: ParticipationContextService, private readonly recipients: PartyRecipientsService,
+    private readonly standings: PartyStandingService) {}
 
   @Get("internal/identity/participation-context/:userAccountId")
   @Header("Cache-Control", "no-store")
@@ -130,6 +132,37 @@ export class ParticipationContextController {
     const caller = await requirePartyRecipientsCaller(req.headers.authorization);
     const answer = await this.recipients.forParty(partyId);
     logInfo("identity-service", "party_recipients_read", { caller, accounts: answer.accounts.length });
+    return answer;
+  }
+
+  @Get("internal/identity/party-standing/:partyId")
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({
+    summary: "Whether a party is verified and nothing holds it",
+    description:
+      "For competition-service only, before it establishes a transaction that both sides confirmed. It says nothing about who acts for the party. " +
+      "Only `clear` lets the establishment go on; `held`, any other answer and no answer hold it. Read it each time and never cache it.",
+  })
+  @ApiOkResponse({
+    schema: {
+      type: "object",
+      required: ["contractVersion", "partyId", "standing", "reasons"],
+      properties: {
+        contractVersion: { type: "integer", enum: [1] },
+        partyId: { type: "string", format: "uuid" },
+        standing: { type: "string", enum: ["clear", "held"] },
+        reasons: { type: "array", items: { type: "string" }, description: "Empty exactly when `clear`" },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({ description: "SERVICE_TOKEN_REJECTED" })
+  @ApiForbiddenResponse({ description: "SERVICE_CLIENT_REJECTED" })
+  @ApiNotFoundResponse({ description: "PARTY_NOT_FOUND" })
+  @ApiServiceUnavailableResponse({ description: "PARTICIPATION_CALLER_UNCONFIGURED, SERVICE_KEYS_UNAVAILABLE" })
+  async standing(@Req() req: Request, @Param("partyId", ParseUUIDPipe) partyId: string) {
+    const caller = await requirePartyStandingCaller(req.headers.authorization);
+    const answer = await this.standings.forParty(partyId);
+    logInfo("identity-service", "party_standing_read", { caller, standing: answer.standing, reasons: answer.reasons });
     return answer;
   }
 }
