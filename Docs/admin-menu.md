@@ -747,6 +747,17 @@ Convention for each row:
 | **Source** | `admin-panel.md` §6; **D-026**, **D-031**, **D-032** |
 | **Status** | **Excluded** |
 
+#### 3.4.13 Released allocations
+
+| Field | Content |
+|---|---|
+| **Title** | «تخصیص‌های آزادشده» / Released allocations |
+| **Route** | `/finance/released-allocations` |
+| **Description** | Allocations released before invoicing, with both fee obligations, the cause in force and the record of causes. Records the cause of a release (**D-281**). |
+| **Roles / permissions** | Singleton Super Admin only, checked by `competition-service` from the operator token. No Permission Catalog key. |
+| **Key rules** | A decided cause needs a reference to its evidence. A cause outside the participant closes the participant's obligation for good and is asked twice. The command names the cause last seen. Issues no invoice. |
+| **Status** | Screen built, not live: no sidebar entry until the Admin backend route and the finance command client exist. |
+
 ---
 
 ### 3.5 Commitments & Contracts — «تعهدات و قراردادها»
