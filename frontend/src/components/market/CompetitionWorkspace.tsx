@@ -13,6 +13,7 @@ import { formatInstant, serverOffsetMs } from "@/lib/market/time";
 import type { AllocationList, CompetitionState, MyOffer, OfferAck, RankingEntry } from "@/lib/market/types";
 import { isOutcomeUnknown, isRefusal, useLoad } from "@/lib/market/useLoad";
 import { useRankingStream } from "@/lib/market/useRankingStream";
+import { AllocationPanel } from "./AllocationPanel";
 import { Check } from "./MarketFields";
 import { Amount, Countdown, EmptyBlock, ErrorBlock, ErrorText, Instant, LoadingBlock, ModeBadge, Panel, Term } from "./MarketParts";
 import styles from "./market.module.css";
@@ -406,81 +407,6 @@ function AutoBidPanel({ competition, mine, onChanged }: Omit<OfferFormProps, "ac
           ) : null}
         </div>
       </form>
-    </div>
-  );
-}
-
-function AllocationPanel({ competition, list, onChanged }: { competition: CompetitionState; list: AllocationList; onChanged: () => Promise<void> }) {
-  const { t } = useTranslation("market");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [declining, setDeclining] = useState<string | null>(null);
-
-  async function act(allocationId: string, action: "confirm" | "decline") {
-    setBusy(allocationId);
-    setError(null);
-    try {
-      if (action === "confirm") await marketApi.confirmAllocation(competition.opportunityId, allocationId);
-      else await marketApi.declineAllocation(competition.opportunityId, allocationId);
-      setDeclining(null);
-      await onChanged();
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  return (
-    <div className={styles.stack}>
-      {list.onHold ? <Alert tone="warning">{t("market:allocation.onHold")}</Alert> : null}
-      {error ? <Alert tone="error"><ErrorText error={error} /></Alert> : null}
-      {list.items.length === 0 ? (
-        <EmptyBlock title={t(competition.viewerIsOrganizer ? "market:allocation.noneOrganizer" : "market:allocation.noneParticipant")} />
-      ) : (
-        <ul className={styles.allocationList}>
-          {list.items.map((row) => (
-            <li key={row.allocationId} className={styles.card}>
-              <div className={styles.badges}>
-                <span className={`${styles.badge} ${styles[`tone_${row.status === "finalized" ? "success" : row.status === "released" ? "neutral" : "warning"}`]}`}>
-                  {t(`market:allocationStatus.${row.status}`)}
-                </span>
-                {row.reserveInvitation ? <span className={`${styles.badge} ${styles.tone_info}`}>{t("market:allocation.reserve")}</span> : null}
-                {row.mine ? <span className={`${styles.badge} ${styles.tone_brand}`}>{t("market:ranking.you")}</span> : null}
-              </div>
-              <dl className={styles.terms}>
-                <Term label={t("market:fields.alias")}><span className="ltr-isolate">{row.alias}</span></Term>
-                <Term label={t("market:fields.rank")}><Amount value={String(row.rank)} /></Term>
-                <Term label={t("market:fields.allocatedQuantity")}><Amount value={row.quantity} /></Term>
-                <Term label={t("market:fields.unitPrice")}><Amount value={row.unitPrice} unit={competition.transactionCurrency} /></Term>
-                {row.status === "provisional" && row.reservationExpiresAt ? (
-                  <Term label={t(row.confirmedAt ? "market:fields.holdDeadline" : "market:fields.responseDeadline")}>
-                    <Instant iso={row.reservationExpiresAt} />
-                  </Term>
-                ) : null}
-              </dl>
-              {row.status === "provisional" ? <p className={styles.note}>{t("market:allocation.provisionalNote")}</p> : null}
-              {row.mine && row.status === "provisional" && !row.confirmedAt ? (
-                declining === row.allocationId ? (
-                  <div className={styles.inlineForm}>
-                    <Alert tone="warning">{t("market:allocation.declineWarning")}</Alert>
-                    <div className={styles.actions}>
-                      <Button loading={busy === row.allocationId} onClick={() => void act(row.allocationId, "decline")}>{t("market:actions.confirmDecline")}</Button>
-                      <Button variant="tertiary" onClick={() => setDeclining(null)}>{t("market:actions.keep")}</Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className={styles.actions}>
-                    <Button loading={busy === row.allocationId} onClick={() => void act(row.allocationId, "confirm")}>{t("market:actions.confirmAllocation")}</Button>
-                    <Button variant="secondary" disabled={busy !== null} onClick={() => setDeclining(row.allocationId)}>{t("market:actions.declineAllocation")}</Button>
-                  </div>
-                )
-              ) : null}
-              {row.mine && row.status === "provisional" && row.confirmedAt ? <Alert tone="info">{t("market:allocation.awaitingFinal")}</Alert> : null}
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }

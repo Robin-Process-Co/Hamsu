@@ -26,7 +26,12 @@ export function offerGroup(row: MyOfferRow, nowMs: number): OfferGroup {
   return row.competitionOutcome === "closed_allocated" || row.competitionOutcome === "closed_no_winner" ? "unsuccessful" : "pending";
 }
 
-/** True while the participant still has to answer a provisional allocation or reserve invitation. */
-export function needsAnswer(row: MyOfferRow): boolean {
-  return row.allocation?.status === "provisional" && !row.allocation.confirmedAt;
+/**
+ * True while the participant still has to confirm or decline a provisional allocation or reserve
+ * invitation. The list has no server clock: this only words the card, and the service keeps the window.
+ */
+export function needsAnswer(row: MyOfferRow, nowMs: number): boolean {
+  const allocation = row.allocation;
+  if (allocation?.status !== "provisional" || allocation.confirmedAt) return false;
+  return allocation.reservationExpiresAt !== null && nowMs < Date.parse(allocation.reservationExpiresAt);
 }

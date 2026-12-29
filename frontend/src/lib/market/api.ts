@@ -11,8 +11,8 @@ import { isHeld, sessionEnded } from "@/lib/auth/sessionHold";
 import { resolveBrowserApiBase } from "@/lib/auth/api-base";
 import { marketErrorCode } from "./error-code";
 import type { DocumentLimits,
-  AllocationList, AutomaticBidding, Catalog, CompetitionState, DraftInput, MarketDocument, MyOffer, MyOfferRow, OfferAck,
-  OfferInput, Opportunity, Page, ParticipantCompliance, RankingSnapshot,
+  AllocationConfirmation, AllocationList, AutomaticBidding, Catalog, CompetitionState, ConfirmationCode, DraftInput, MarketDocument, MyOffer,
+  MyOfferRow, OfferAck, OfferInput, Opportunity, Page, ParticipantCompliance, RankingSnapshot, ResultConfirmation,
 } from "./types";
 
 export class MarketApiError extends Error {
@@ -173,11 +173,21 @@ export const marketApi = {
   getRanking: (id: string) => request<RankingSnapshot>(`/api/v1/competitions/${id}/ranking`),
   getMyOffer: (id: string) => request<MyOffer>(`/api/v1/competitions/${id}/my-offer`),
   getAllocations: (id: string) => request<AllocationList>(`/api/v1/competitions/${id}/allocations`),
-  confirmAllocation: (id: string, allocationId: string) =>
-    request<{ status: string; signatureDeadline: string }>(
-      `/api/v1/competitions/${id}/allocations/${allocationId}/confirm`,
+  /** Decision D-291: each side confirms the announced result with its own one-time code. */
+  getAllocationConfirmation: (id: string, allocationId: string) =>
+    request<AllocationConfirmation>(`/api/v1/competitions/${id}/allocations/${allocationId}/confirmation`),
+  requestAllocationCode: (id: string, allocationId: string) =>
+    request<ConfirmationCode>(`/api/v1/competitions/${id}/allocations/${allocationId}/confirmation/code`, { method: "POST" }),
+  confirmAllocation: (id: string, allocationId: string, input: { requestId: string; code: string }) =>
+    request<AllocationConfirmation>(`/api/v1/competitions/${id}/allocations/${allocationId}/confirmation`, { method: "POST", body: input }),
+  getResultConfirmation: (id: string) => request<ResultConfirmation>(`/api/v1/competitions/${id}/result-confirmation`),
+  requestResultCode: (id: string) =>
+    request<ConfirmationCode & { setId: string; setVersion: number; allocationIds: string[] }>(
+      `/api/v1/competitions/${id}/result-confirmation/code`,
       { method: "POST" },
     ),
+  confirmResult: (id: string, input: { setId: string; setVersion: number; requestId: string; code: string }) =>
+    request<ResultConfirmation>(`/api/v1/competitions/${id}/result-confirmation`, { method: "POST", body: input }),
   declineAllocation: (id: string, allocationId: string) =>
     request<{ status: string }>(`/api/v1/competitions/${id}/allocations/${allocationId}/decline`, { method: "POST" }),
 

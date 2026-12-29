@@ -429,6 +429,58 @@
   list-style: none;
 }
 
+/* Confirmation of a result (Decision D-291) */
+
+.confirmBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-control);
+  border-radius: var(--radius-card);
+}
+
+.confirmTitle {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+
+.confirmForm {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 26rem;
+}
+
+.confirmList {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.confirmList li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  justify-content: space-between;
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.deadline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+}
+
+.stateNote:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: var(--focus-offset);
+}
+
 .timeline li {
   /* State and time sit in two aligned columns so the times can be scanned downwards. */
   display: grid;
