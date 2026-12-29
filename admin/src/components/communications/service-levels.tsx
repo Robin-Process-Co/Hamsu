@@ -68,7 +68,7 @@ export function ServiceLevels({ can, active, draft, initial, groups, onSave, onP
   return (
     <Gate allowed={can("support:manage")} permission="support:manage">
       <form ref={formRef} className={styles.stack} onSubmit={save} noValidate>
-        <CommandState busy={command.busy} unknown={command.unknown} hasText />
+        <CommandState busy={command.busy} unknown={command.unknown} refused={command.refused} hasText />
         <StatusBanner tone={active ? "info" : "warning"}>
           {active
             ? `نسخهٔ ${num(active.version)} فعال است. تغییر تنها بر تیکت‌های تازه اثر دارد.`
