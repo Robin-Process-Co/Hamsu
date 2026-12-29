@@ -871,6 +871,18 @@ const draftSteps = (lang) => async (page) => {
     check(row.every((b, i) => i === 0 || b.left >= row[i - 1].right), `stages that do not overlap at ${width}`);
   }
 };
+/** D-019: a returned draft opens in the form, with the reviewer's reason above it. */
+const draftReturned = (lang) => async (page) => {
+  const reason = lang === "fa" ? "قیمت پایه با برگهٔ محصول یکی نیست.\nمقدار کل را هم بازبینی کنید." : "The base price differs from the product sheet.\nPlease check the total quantity too.";
+  const draft = listed(9, { opportunityId: OPPORTUNITY, state: "Draft", viewerIsOrganizer: true, rowVersion: "2", publishedAt: null, lastRejection: { reason, decidedAt: at(-2) } });
+  const f = await mainForm(page, lang, `/opportunities/${OPPORTUNITY}?edit=1`, (pathname) =>
+    pathname === `/api/v1/opportunities/${OPPORTUNITY}` ? draft : pathname.endsWith("/documents") ? { items: [] } : null);
+  const notice = page.locator("main").getByText(reason.split("\n")[0]);
+  await notice.waitFor();
+  check((await notice.innerText()).trim() === reason, "the whole reason with its line break");
+  check((await page.locator("main form").count()) === 1, "the form of the draft under the reason");
+  check(f.server.commands.length === 0, "no command");
+};
 const filledOffer = async (page, lang) => {
   const f = await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`);
   const price = page.locator("#offer-price");
@@ -1195,6 +1207,7 @@ const SURFACES = {
     ["tab", "twice", "more", "count"].map((fault) => [`notifications-fault-${fault}-fa`, inboxFaults(fault), DEEP_WIDTHS]),
   ),
   "main-forms": () => [
+    ...both("draft-returned", draftReturned),
     ...both("register-individual-blank", (lang) => blankRegistration(lang, [0, 0], "reg-first-name")),
     ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
     ...both("register-company-abroad", companyNote),

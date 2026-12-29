@@ -45,6 +45,31 @@ export class LoginFlowProvisioningError extends Error {
   }
 }
 
+/** The same limits as the Admin realm (admin-idp-clients-provision.sh). A lockout is always temporary. */
+export const SIGN_IN_LIMITS = {
+  bruteForceProtected: true,
+  permanentLockout: false,
+  failureFactor: 5,
+  waitIncrementSeconds: 60,
+  maxFailureWaitSeconds: 900,
+  maxDeltaTimeSeconds: 43_200,
+} as const;
+
+/** Sets the sign-in theme and limits on a fresh or an existing realm, and proves the limits by reading them back. */
+export async function ensureRealmSettings(api: KeycloakAdminApi): Promise<void> {
+  const read = async (step: string): Promise<Record<string, unknown>> => {
+    const res = await api.get("");
+    if (!res.ok || typeof res.body !== "object" || res.body === null) throw new LoginFlowProvisioningError(step, res.status);
+    return res.body as Record<string, unknown>;
+  };
+  const updated = await api.put("", { ...(await read("read_realm")), loginTheme: "hamsu", ...SIGN_IN_LIMITS });
+  if (!updated.ok) throw new LoginFlowProvisioningError("update_realm", updated.status);
+  const stored = await read("verify_realm");
+  for (const [name, value] of Object.entries(SIGN_IN_LIMITS)) {
+    if (stored[name] !== value) throw new LoginFlowProvisioningError("verify_realm");
+  }
+}
+
 /** Top-level executions in their current execution order. */
 export function topLevel(executions: FlowExecution[]): FlowExecution[] {
   return executions
