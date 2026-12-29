@@ -200,7 +200,7 @@ The baseline lists these event identifiers:
 - `reserve.expired`
 - `commitment.signed` (withdrawn by D-288; never produced)
 - the disclosure event published by `contract-service` when it grants disclosure for an allocation (D-064, D-288): it establishes the transaction and `competition-service` records the fee debt from it, idempotently by allocation; its name and payload are agreed before implementation
-- `fee.debt_posted`, `fee.debt_closed` (TD-039, TD-048, D-289; published by `competition-service`, read by `identity-service`; contract in `proposals/trading-party-identity.md` §4.3; the publisher is not built)
+- `fee.debt_posted`, `fee.debt_closed` (TD-039, TD-048, D-289; published by `competition-service`, read by `identity-service`; contract in `proposals/trading-party-identity.md` §4.3; the publisher records no debt until the establishment of a transaction is built)
 - `fee.invoice_issued`
 - `payment.confirmed`
 - `identity.revealed`

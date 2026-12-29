@@ -140,8 +140,11 @@ export async function postEstablishedDebts(db: PoolClient, input: EstablishmentI
   if (hours === null || !PERIOD.test(hours) || !(Number(hours) > 0)) {
     throw conflict("PAYMENT_PERIOD_NOT_BOUND", "The opportunity announced no payment period for its fees");
   }
+  // A period beyond what a date can hold is no usable period either: refused by name, not by a range error.
+  const due = new Date(establishedMs + Math.round(Number(hours) * 3_600_000));
+  if (Number.isNaN(due.getTime())) throw conflict("PAYMENT_PERIOD_NOT_BOUND", "The opportunity announced no usable payment period for its fees");
   const establishedAt = new Date(establishedMs).toISOString();
-  const open: DebtState = { dueAt: new Date(establishedMs + Math.round(Number(hours) * 3_600_000)).toISOString(), paused: false, closedAs: null };
+  const open: DebtState = { dueAt: due.toISOString(), paused: false, closedAs: null };
   const posted: string[] = [];
   for (const party of owing) {
     const debtId = randomUUID();
