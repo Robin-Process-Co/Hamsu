@@ -316,6 +316,8 @@ async function run() {
   await migrationKeepsHistory();
 
   await resetIdentitySchemaForTests();
+  // No fee debt is known and the state is current; fee-debt.test.ts covers the rest.
+  await query(`UPDATE fee_debt_sync SET compared_at = NOW()`);
   const vault = await startFakeVault();
   putFinnotechBundle(vault, { nid: "0099999999", secret: "synthetic", services: { companyInfo: true, boardMembers: true, authorizedSignatories: true } });
   clearIdentityFinnotechTokenCache();

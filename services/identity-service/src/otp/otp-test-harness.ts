@@ -16,6 +16,8 @@ export async function resetIdentitySchemaForTests(): Promise<void> {
   }
   await query(`
     DROP TABLE IF EXISTS schema_bootstrap CASCADE;
+    DROP TABLE IF EXISTS fee_debt CASCADE;
+    DROP TABLE IF EXISTS fee_debt_sync CASCADE;
     DROP TABLE IF EXISTS undertaking_acceptance CASCADE;
     DROP TABLE IF EXISTS undertaking_acceptance_request CASCADE;
     DROP TABLE IF EXISTS undertaking_version CASCADE;
