@@ -67,8 +67,8 @@ status() { in_client "curl -s -o /dev/null -w '%{http_code}' --max-time 10 $1" |
 KEY='--aws-sigv4 aws:amz:us-east-1:s3 -u "market-documents:$(cat /run/document-files/secret_key)"'
 door=http://files:9000
 object=$door/market-documents/0a1b2c3d4e5f/1
-# Both refuse with 403; only the door answers in the words of nginx.
-refuser() { in_client "curl -s --path-as-is -w '%{http_code}' --max-time 10 $1" | tr -d '\n' | sed -E 's/.*nginx.*403$/door/; s/.*<Error>.*403$/store/'; }
+# Both refuse with 403; only the door answers in the words of nginx. A request that was never made is neither.
+refuser() { in_client "curl -sS -w '%{http_code}' --max-time 10 $1" | tr -d '\n' | sed -E 's/.*nginx.*403$/door/; s/.*<Error>.*403$/store/'; }
 in_client 'echo synthetic >/tmp/file'
 check "the consumer writes its bucket" 200 "$(status "$KEY -T /tmp/file $door/market-documents/0a1b2c3d4e5f/1")"
 check "it reads the same content" synthetic "$(in_client "curl -s --max-time 10 $KEY $door/market-documents/0a1b2c3d4e5f/1")"
@@ -79,10 +79,11 @@ check "the door passes no management interface" 403 "$(status "-X POST -H 'X-Amz
 check "the door passes no query" door "$(refuser "$KEY '$object?tagging'")"
 check "nor an empty one" door "$(refuser "$KEY '$object?'")"
 check "nor a write with a query" door "$(refuser "$KEY -T /tmp/file '$object?uploadId=1&partNumber=1'")"
-check "the door passes no address that only becomes the bucket's" door "$(refuser "$KEY $door/another/../market-documents/0a1b2c3d4e5f/1")"
-check "nor one that leaves it" door "$(refuser "$KEY $door/market-documents/0a1b2c3d4e5f/../../another/0a1b2c3d4e5f")"
-check "nor an encoded one" door "$(refuser "$KEY $door/%6darket-documents/0a1b2c3d4e5f/1")"
-check "nor encoded dots" door "$(refuser "$KEY $door/market-documents/0a1b2c3d4e5f/%2e%2e/1")"
+# Unsigned: what the door lets through would be refused by the store, in its own words.
+check "the door passes no address that only becomes the bucket's" door "$(refuser "--path-as-is $door/another/../market-documents/0a1b2c3d4e5f/1")"
+check "nor one that leaves it" door "$(refuser "--path-as-is $door/market-documents/0a1b2c3d4e5f/../../another/0a1b2c3d4e5f")"
+check "nor an encoded one" door "$(refuser "--path-as-is $door/%6darket-documents/0a1b2c3d4e5f/1")"
+check "nor encoded dots" door "$(refuser "--path-as-is $door/market-documents/0a1b2c3d4e5f/%2e%2e/1")"
 for source in x-amz-copy-source x-amz-rename-source; do
   check "the door passes no $source" door "$(refuser "$KEY -X PUT -H '$source: /market-documents/0a1b2c3d4e5f/1' $door/market-documents/0a1b2c3d4e5f/3")"
 done
