@@ -85,6 +85,16 @@ const ERROR_LABELS: Record<string, string> = {
   DOCUMENT_QUARANTINED: "این فایل هنوز از پویش ضدویروس عبور نکرده و در قرنطینه است.",
   DOCUMENT_STORAGE_UNAVAILABLE: "ذخیره‌سازی اسناد در دسترس نیست. فایلی ارائه نشد.",
   OFFER_NOT_ACTIVE: "این پیشنهاد دیگر در رقابت نیست.",
+  FINANCIAL_COMMAND_DISABLED: "این بخش مالی روی این سرور هنوز راه‌اندازی نشده است.",
+  SUPER_ADMIN_ONLY: "این بخش فقط برای مدیر ارشد است.",
+  RELEASE_CAUSE_INVALID: "علت انتخاب‌شده معتبر نیست.",
+  EXPECTED_CAUSE_REQUIRED: "علت قبلی این تخصیص همراه درخواست فرستاده نشد. صفحه را دوباره بارگذاری کنید.",
+  EVIDENCE_REFERENCE_INVALID: "نشانی مدرک معتبر نیست (۱ تا ۵۰۰ نویسه).",
+  EVIDENCE_REFERENCE_REQUIRED: "برای این علت، نشانی مدرک لازم است.",
+  ALLOCATION_NOT_RELEASED: "این تخصیص آزاد نشده است. علتی ثبت نشد.",
+  RELEASE_CAUSE_NOT_APPLICABLE: "این تخصیص کارمزد معلقی ندارد. علتی ثبت نشد.",
+  RELEASE_CAUSE_FINAL: "کارمزد شرکت‌کننده برای این تخصیص پیش‌تر صورتحساب شده یا بسته شده است. علتی ثبت نشد.",
+  RELEASE_CAUSE_CHANGED: "هم‌زمان علت دیگری برای این تخصیص ثبت شده است و درخواست شما ثبت نشد. سابقهٔ تازه را ببینید و دوباره تصمیم بگیرید.",
   COMPETITION_NOT_OPEN: "رقابت باز نیست؛ ابطال پس از پایان از این مسیر ممکن نیست.",
 };
 
@@ -97,6 +107,7 @@ export function marketErrorLabel(code: unknown, status: number): string {
 
 /** Message for a failed read. It never says anything about a change: a read makes none. */
 export function marketReadErrorLabel(code: string | null, status: number): string {
+  if (code === "FINANCIAL_COMMAND_DISABLED") return ERROR_LABELS[code];
   if (status === 0 || status >= 500 || !(code && ERROR_LABELS[code])) return `خواندن اطلاعات ممکن نشد${status ? ` (${status})` : ""}. صفحه را دوباره بارگذاری کنید.`;
   return ERROR_LABELS[code];
 }

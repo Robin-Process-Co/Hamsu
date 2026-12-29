@@ -3,7 +3,7 @@
 این فایل فقط برای بازبینی مالک است. سند حاکم نیست، منوی دوم تولید نیست، و توسط برنامه وارد نمی‌شود.
 مرجع وضعیت هر مورد همچنان `Docs/admin-menu.md` است. گروه‌های A تا H همان گروه‌بندی پذیرفته‌شده در بخش ۳.۱ همان سند هستند؛ وضعیت Proposed یا Excluded هر مورد جدا از پذیرش گروه‌بندی است.
 
-تعداد ردیف‌های بخش ۴: 73
+تعداد ردیف‌های بخش ۴: 74
 
 ## مقصدهای زنده در کد فعلی
 
@@ -85,6 +85,7 @@
 | 3.4.10 | آستانه‌های اعتبار نرخ | /finance/fx/thresholds | standalone-menu | **Proposed** (config draft/publish) | FX/config admin (**OPEN key**). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.4.11 | رفع تعلیق و اصلاح نرخ ارز | /finance/fx/holds | standalone-menu | **Proposed** | `fx:resolve_hold` (day-one `super_admin`) (**D-078**); corrections `super_admin` or `finance` with justification (**D-034**). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.4.12 | none | — | excluded-action | **Excluded** | — | none | Omitted. Excluded from live navigation. |
+| 3.4.13 | تخصیص‌های آزادشده | /finance/released-allocations | standalone-menu | Screen built, not live | Singleton Super Admin (**D-281**). | none | Omitted while the finance command client is set up on no host. |
 ### گروه E — تعهدات و قراردادها
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |
