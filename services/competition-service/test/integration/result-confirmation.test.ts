@@ -5,6 +5,7 @@ import {
   confirmAsOrganizer, confirmAsParticipant, ESTABLISHMENT_JOB, getOrganizerConfirmation, getParticipantConfirmation,
   requestOrganizerCode, requestParticipantCode, runEstablishment, runReservationExpiry,
 } from "../../src/competition/result-confirmation";
+import { listAllocations, listMyOffers } from "../../src/competition/queries";
 import { query } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import type { Actor } from "../../src/infra/identity";
@@ -311,10 +312,18 @@ test("D-291 feature closed at selection: the allocation is held from its first m
   assert.deepEqual([row.status, row.confirmation_window_held_at?.toISOString()], ["provisional", iso(END)]);
   await expire(c.opportunityId, row.allocation_id, END + HOUR);
   assert.equal((await stored(c.opportunityId))[0].confirmation_window_held_at?.toISOString(), iso(END));
+  // The list reads state no deadline while none is running.
+  const lists = async () => [
+    (await listMyOffers(c.bidders[0].partyId, { limit: 10, cursor: undefined })).items[0].allocation?.reservationExpiresAt ?? null,
+    (await listAllocations(c.opportunityId, c.bidders[0].partyId)).items[0].reservationExpiresAt,
+    (await listAllocations(c.opportunityId, c.organizer.partyId)).items[0].reservationExpiresAt,
+  ];
+  assert.deepEqual(await lists(), [null, null, null]);
   confirmationDouble.closed = false;
   await expire(c.opportunityId, row.allocation_id, END + 100 * HOUR);
   [row] = await stored(c.opportunityId);
   assert.deepEqual([row.status, row.confirmation_window_held_at, row.reservation_expires_at?.toISOString()], ["provisional", null, iso(END + 124 * HOUR)]);
+  assert.deepEqual(await lists(), [iso(END + 124 * HOUR), iso(END + 124 * HOUR), iso(END + 124 * HOUR)]);
   await confirmAsWinner(c.bidders[0], c.opportunityId, row.allocation_id, END + 101 * HOUR);
   await confirmSetAsOrganizer(c.opportunityId, END + 102 * HOUR);
   assert.deepEqual([(await stored(c.opportunityId))[0].status, await count("fee_debt")], ["finalized", 2]);
