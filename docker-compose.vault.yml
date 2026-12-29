@@ -205,6 +205,7 @@ services:
       - ./var/vault/approle-files:/vault/approle:ro
       - hamsu-files-store:/run/files-store
       - hamsu-files-market:/run/files-market
+      - hamsu-files-identity:/run/files-identity
     networks:
       - backend-net
 
@@ -284,6 +285,7 @@ services:
       - hamsu-smtp-secret:/run/vault-secrets:ro
       - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
       - hamsu-identity-client:/run/service-identity:ro
+      - hamsu-files-identity:/run/document-files:ro
       - ./var/vault/approle/finnotech-identity:/vault/approle-finnotech:ro
 
   admin-panel:
@@ -326,6 +328,7 @@ volumes:
   hamsu-admin-runtime-secrets:
   hamsu-admin-signing-keys:
   hamsu-files-market:
+  hamsu-files-identity:
   hamsu-opportunity-identity:
   hamsu-competition-identity:
   hamsu-identity-client:

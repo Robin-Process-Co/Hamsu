@@ -29,7 +29,12 @@ template {
   {{ with secret "secret/data/files/market-documents" -}}
   {"identities": [{"name": "market-documents",
     "credentials": [{"accessKey": "market-documents", "secretKey": {{ .Data.data.secret_key | toJSON }}}],
-    "actions": ["Read:market-documents", "Write:market-documents"]}]}
+    "actions": ["Read:market-documents", "Write:market-documents"]},
+  {{- end }}
+  {{ with secret "secret/data/files/identity-evidence" -}}
+   {"name": "identity-evidence",
+    "credentials": [{"accessKey": "identity-evidence", "secretKey": {{ .Data.data.secret_key | toJSON }}}],
+    "actions": ["Read:identity-evidence", "Write:identity-evidence"]}]}
   {{- end }}
   EOT
 }
@@ -46,4 +51,11 @@ template {
   perms                = "0400"
   error_on_missing_key = true
   contents             = "{{ with secret \"secret/data/files/market-documents\" }}{{ .Data.data.url_signing_key }}{{ end }}"
+}
+
+template {
+  destination          = "/run/files-identity/secret_key"
+  perms                = "0400"
+  error_on_missing_key = true
+  contents             = "{{ with secret \"secret/data/files/identity-evidence\" }}{{ .Data.data.secret_key }}{{ end }}"
 }

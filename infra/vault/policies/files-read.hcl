@@ -2,3 +2,7 @@
 path "secret/data/files/market-documents" {
   capabilities = ["read"]
 }
+
+path "secret/data/files/identity-evidence" {
+  capabilities = ["read"]
+}
