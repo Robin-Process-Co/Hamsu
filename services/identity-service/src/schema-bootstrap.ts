@@ -1,6 +1,6 @@
 import { readFileSync, existsSync, readdirSync } from "fs";
 import { join } from "path";
-import { getPool, query } from "./db";
+import { query, withTransaction } from "./db";
 
 /**
  * Development / Compose schema applicator for identity-service.
@@ -11,6 +11,7 @@ import { getPool, query } from "./db";
  * Behavior:
  * - Runs on identity-service startup when DATABASE_URL is set.
  * - Skips files already recorded in `schema_bootstrap` (repeat-safe).
+ * - Applies a file and records it in one transaction, so a file must not contain BEGIN, COMMIT or CONCURRENTLY.
  * - Does **not** write `flyway_schema_history`; a future Flyway CLI/container against a
  *   bootstrap-managed database is a separate transition and must be planned (baseline
  *   or repair) — not silently assumed compatible.
@@ -57,11 +58,11 @@ export async function applyIdentitySchemaBootstrap(
       continue;
     }
     const sql = readFileSync(join(sqlDir, file), "utf8");
-    await getPool().query(sql);
-    await query(
-      `INSERT INTO schema_bootstrap (filename, applied_at) VALUES ($1, NOW())`,
-      [file],
-    );
+    // The file and its record together: a stop in between must not leave a file that is applied and unknown.
+    await withTransaction(async (client) => {
+      await client.query(sql);
+      await client.query(`INSERT INTO schema_bootstrap (filename, applied_at) VALUES ($1, NOW())`, [file]);
+    });
     applied.push(file);
   }
 

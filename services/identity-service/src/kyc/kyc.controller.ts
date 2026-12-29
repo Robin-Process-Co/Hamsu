@@ -7,6 +7,7 @@ import {
   Post,
   UnauthorizedException,
   UploadedFile,
+  UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
@@ -34,6 +35,7 @@ import { SECURE_PASSWORD_CHANNEL_HEADER } from "../secure-password-channel";
 import { KycService } from "./kyc.service";
 import { VISUAL_KYC_VIDEO_MAX_BYTES } from "./finnotech-kyc.client";
 import { IDENTITY_DOCUMENT_TRANSPORT_BYTES } from "./identity-documents";
+import { IdentityFileSlotGuard, SignedInUploadGuard } from "./upload.guard";
 
 class CompleteMobilePossessionDto {
   @ApiProperty({ format: "uuid" })
@@ -205,6 +207,7 @@ export class KycController {
   @Post("iranian/visual-kyc")
   @HttpCode(200)
   @apply(...MUTATION_HEADERS)
+  @UseGuards(SignedInUploadGuard)
   @UseInterceptors(
     // No storage option: the Nest/multer default keeps the upload in memory, never on disk.
     FileInterceptor("video", {
@@ -271,6 +274,7 @@ export class KycController {
   @Post("non-iranian/passport/image")
   @HttpCode(200)
   @apply(...MUTATION_HEADERS)
+  @UseGuards(SignedInUploadGuard, IdentityFileSlotGuard)
   @UseInterceptors(
     // No storage option: the upload stays in memory, never on disk.
     FileInterceptor("image", { limits: { fileSize: IDENTITY_DOCUMENT_TRANSPORT_BYTES, files: 1, fields: 0 } }),
@@ -283,7 +287,7 @@ export class KycController {
       "HTTPS edge only. PDF, JPG or PNG, at most 10,485,760 bytes; content and declared type must agree. The file is kept " +
       "privately and stays in quarantine until it is scanned. No route returns it. PASSPORT_REQUIRED (409): the passport details " +
       "come first. DOCUMENT_TYPE_NOT_ALLOWED, DOCUMENT_TOO_LARGE (422). DOCUMENT_STORAGE_UNAVAILABLE (503): no file is taken " +
-      "while the store or the virus scanner is not configured.",
+      "while the store or the virus scanner is not configured. UPLOAD_BUSY (503): one file per account and a few in all at once.",
   })
   @ApiOkResponse({ description: "{ scanStatus: pending }" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })

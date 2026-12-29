@@ -2,9 +2,10 @@ import { createHash, randomUUID } from "crypto";
 import type { PoolClient } from "pg";
 import { getPool, query, withTransaction, type Db } from "../infra/db";
 import { badRequest, conflict, DomainError, notFound, unavailable } from "../infra/errors";
-import { identityPort, type Actor } from "../infra/identity";
+import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, deferJob, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
+import { partyStandingPort } from "../infra/party-standing-port";
 import { confirmationRetrySeconds, resultConfirmationPort, type IssuedCode, type Verified } from "../infra/result-confirmation-port";
 import { addHours, releaseAllocation, RESERVATION_JOB, settleOutcome } from "./closure";
 import { postEstablishedDebts } from "./fee-debt";
@@ -19,8 +20,10 @@ import { bumpLock, dbClock, loadCompetition, lockCompetition, type Clock, type C
  * - A confirmation alone creates nothing. When both confirmations of an allocation exist, the
  *   allocation is established, which is the disclosure authorization of its two parties, and both
  *   fee debts are recorded, all in one transaction under the competition lock.
- * - The hold of TD-049 (OD-091 is open): while either confirming party is not verified, or cannot
- *   be read, the establishment waits. Nothing lapses and nothing is charged because of the hold.
+ * - The hold of TD-049 (OD-091 is open): while either party of the allocation is not in order, or
+ *   cannot be read, the establishment waits. Nothing lapses and nothing is charged because of the
+ *   hold. The party itself is asked, not the account that confirmed: a confirmation stands when a
+ *   company's representative is replaced afterwards (owner amendment of 2026-12-30 to D-291).
  * - A participant who does not confirm inside the window loses the allocation; an organizer who
  *   does not confirm suspends it for the administrator. What the administrator may then do is not
  *   decided (OD-101), so nothing here resolves a suspension.
@@ -75,7 +78,6 @@ async function loadRows(db: Db, opportunityId: string): Promise<Row[]> {
 const ownTime = (row: Row, side: Side) => (side === "participant" ? row.confirmed_at : row.organizer_confirmed_at);
 const otherTime = (row: Row, side: Side) => (side === "participant" ? row.organizer_confirmed_at : row.confirmed_at);
 const iso = (value: Date | null) => (value === null ? null : value.toISOString());
-const key = (who: { account_id: string; party_id: string }) => `${who.account_id}|${who.party_id}`;
 /** Still waiting for confirmations: selected, not suspended, window not over. */
 const isOpen = (row: Row, clock: Clock) =>
   row.status === "provisional" && !row.confirmation_suspended_at && !row.confirmation_window_held_at &&
@@ -138,30 +140,26 @@ function codeView(issued: Extract<IssuedCode, { kind: "code" }>) {
 }
 
 /**
- * The TD-049 hold, read right now: which confirmers identity answers as verified for exactly their
- * party, and which it answers as no longer acting for that party at all.
+ * The TD-049 hold, read right now: which parties identity answers as clear, and for a held party
+ * one of identity's reason names (a referred one when there is one). A party that cannot be read is in neither: the establishment waits.
  */
-type Hold = { verified: Set<string>; changed: Map<string, string | null> };
-async function verifiedNow(confirmers: Confirmer[]): Promise<Hold> {
-  const hold: Hold = { verified: new Set(), changed: new Map() };
-  const asked = new Set<string>();
-  for (const who of confirmers) {
-    if (asked.has(key(who))) continue;
-    asked.add(key(who));
+type Hold = { clear: Set<string>; held: Map<string, string> };
+async function standingNow(partyIds: string[]): Promise<Hold> {
+  const hold: Hold = { clear: new Set(), held: new Map() };
+  for (const partyId of new Set(partyIds)) {
     try {
-      const context = await identityPort().participationContext(who.account_id);
-      if (context.partyId !== who.party_id) {
-        // Identity's reason name for the account (not authorized, not active, party superseded, ...).
-        const reason = context.organizer?.reasons?.[0] ?? context.participant?.reasons?.[0];
-        hold.changed.set(key(who), typeof reason === "string" && /^[A-Z_]{3,64}$/.test(reason) ? reason : null);
-      }
-      else if (context.verified === true) hold.verified.add(key(who));
+      const answer = await partyStandingPort().standing(partyId);
+      if (answer.standing === "clear") hold.clear.add(partyId);
+      // The order of identity's reasons is not part of its contract: a reason that is referred wins.
+      else hold.held.set(partyId, answer.reasons.find((r) => REFERRED.has(r)) ?? answer.reasons[0]);
     } catch {
-      // Unreadable counts as not verified: the establishment waits.
+      // Unreadable counts as not clear: the establishment waits.
     }
   }
   return hold;
 }
+/** Holds that do not end by themselves go to the administrator once; an unverified identity only waits. */
+const REFERRED = new Set(["TRADING_PARTY_SUPERSEDED", "PARTY_HOLDER_UNCLEAR"]);
 
 const confirmersOf = (db: Db, allocationIds: string[]) =>
   query<Confirmer & { allocation_id: string }>(
@@ -221,7 +219,8 @@ async function establishOrWait(db: PoolClient, competition: Competition, row: Ro
   const confirmers = await confirmersOf(db, [row.allocation_id]);
   if (confirmers.length < 2 || row.status !== "provisional" || row.confirmation_suspended_at) return false;
   await cancelPendingJobs(db, ESTABLISHMENT_JOB, competition.opportunityId, { allocation_id: row.allocation_id });
-  if (hold !== null && confirmers.every((who) => hold.verified.has(key(who)))) {
+  const parties = [competition.organizerPartyId, row.participant_party_id];
+  if (hold !== null && parties.every((partyId) => hold.clear.has(partyId))) {
     await db.query("SAVEPOINT establishment");
     try {
       await query(
@@ -254,11 +253,11 @@ async function establishOrWait(db: PoolClient, competition: Competition, row: Ro
       if (!(err instanceof DomainError)) throw err;
     }
   }
-  if (hold !== null && !row.establishment_referred_at && confirmers.some((who) => hold.changed.has(key(who)))) {
-    // The account that confirmed no longer acts for its party (a replaced representative). The wait
-    // could last for good, so the case goes to the administrator once. Still no lapse and no charge;
-    // the job keeps trying, and what the administrator may do is not decided (OD-101).
-    const identityReason = confirmers.map((who) => hold.changed.get(key(who))).find((r) => typeof r === "string") ?? null;
+  const identityReason = hold === null ? null : parties.map((partyId) => hold.held.get(partyId)).find((r) => r !== undefined && REFERRED.has(r)) ?? null;
+  if (identityReason !== null && !row.establishment_referred_at) {
+    // The party is held for a reason that does not end by itself (a joined party, an unclear holder).
+    // The wait could last for good, so the case goes to the administrator once. Still no lapse and
+    // no charge; the job keeps trying, and what the administrator may do is not decided (OD-101).
     await query(
       "UPDATE allocation SET establishment_referred_at = $2, establishment_referral_reason = $3, updated_at = $2 WHERE allocation_id = $1",
       [row.allocation_id, clock.iso, identityReason], db);
@@ -268,7 +267,7 @@ async function establishOrWait(db: PoolClient, competition: Competition, row: Ro
       aggregateId: competition.opportunityId,
       actorId: "system",
       payload: {
-        allocation_id: row.allocation_id, opportunity_id: competition.opportunityId, reason: "confirmer_changed", identity_reason: identityReason, referred_at: clock.iso,
+        allocation_id: row.allocation_id, opportunity_id: competition.opportunityId, reason: "party_held", identity_reason: identityReason, referred_at: clock.iso,
         participant_party_id: row.participant_party_id, organizer_party_id: competition.organizerPartyId,
       },
     });
@@ -353,7 +352,8 @@ async function recordParticipant(actor: Actor, opportunityId: string, allocation
   const pool = getPool();
   const before = await ownRow(pool, actor.partyId, opportunityId, allocationId);
   const confirmer = { account_id: verified.accountId ?? actor.accountId, party_id: actor.partyId };
-  const held = before.organizer_confirmed_at ? await verifiedNow([...(await confirmersOf(pool, [allocationId])), confirmer]) : null;
+  const organizerPartyId = (await loadCompetition(pool, opportunityId))?.organizerPartyId;
+  const held = before.organizer_confirmed_at && organizerPartyId ? await standingNow([organizerPartyId, actor.partyId]) : null;
   return withTransaction(async (db) => {
     if (!(await lockCompetition(db, opportunityId))) throw notFound("Allocation not found");
     const competition = (await loadCompetition(db, opportunityId))!;
@@ -462,7 +462,8 @@ async function recordOrganizer(actor: Actor, opportunityId: string, setId: strin
   const pool = getPool();
   const members = await setMembers(pool, setId);
   const confirmer = { account_id: verified.accountId ?? actor.accountId, party_id: actor.partyId };
-  const held = await verifiedNow([...(await confirmersOf(pool, members)), confirmer]);
+  const participants = (await loadRows(pool, opportunityId)).filter((r) => members.includes(r.allocation_id)).map((r) => r.participant_party_id);
+  const held = await standingNow([actor.partyId, ...participants]);
   await withTransaction(async (db) => {
     if (!(await lockCompetition(db, opportunityId))) throw notFound("Competition not found");
     const competition = await organizerCompetition(db, actor.partyId, opportunityId);
@@ -629,7 +630,9 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
 export async function runEstablishment(job: Job, workerId: string, clockFn: ClockFn = dbClock): Promise<void> {
   const opportunityId = job.aggregateId!;
   const allocationId = String(job.payload.allocation_id);
-  const held = await verifiedNow(await confirmersOf(getPool(), [allocationId]));
+  const waiting = (await loadRows(getPool(), opportunityId)).find((r) => r.allocation_id === allocationId);
+  const organizerPartyId = (await loadCompetition(getPool(), opportunityId))?.organizerPartyId;
+  const held = waiting && organizerPartyId ? await standingNow([organizerPartyId, waiting.participant_party_id]) : null;
   await withTransaction(async (db) => {
     if (!(await lockCompetition(db, opportunityId))) return finishJob(db, job, workerId);
     const competition = (await loadCompetition(db, opportunityId))!;

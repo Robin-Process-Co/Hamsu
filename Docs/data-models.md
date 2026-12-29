@@ -576,7 +576,7 @@ KYB identifiers entered by the operator: `organization.company_national_id` TEXT
 - `uploaded_at` TIMESTAMPTZ NOT NULL
 - `passport_document_id` UUID NULL FK → `passport_document`; set for `document_code` `passport_image` (`V19`)
 - `size_bytes` BIGINT NULL, `sha256` TEXT NULL: both or none
-- `scan_status` (`pending`, `failed`, `clean`, `infected`): the first two are quarantine, the last two are final; `scan_attempts` INT; `scan_after`, not scanned again before; `scanned_at` TIMESTAMPTZ NULL
+- `scan_status` (`receiving`, `pending`, `failed`, `clean`, `infected`, `lost`): `receiving` until the store has confirmed the file; `pending` and `failed` are quarantine; `clean`, `infected` and `lost` are final. `lost` (`V20`): the store did not confirm it in time, or the case was decided meanwhile, and the store may hold something under the key; `scan_attempts` INT; `scan_after`, not scanned again before; `scanned_at` TIMESTAMPTZ NULL
 
 `object_key` is unique and random and carries no name. The original file name is not kept. A row and its file are never deleted by the application (D-221 item 5, D-278).
 

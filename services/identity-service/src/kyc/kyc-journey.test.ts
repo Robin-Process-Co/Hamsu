@@ -435,11 +435,12 @@ async function run() {
   assert.equal(await scanNextDocument(), "none");
   const files = new Map<string, Buffer>();
   let storeDown = false;
+  let storeWaits: (() => Promise<void>) | null = null;
   let verdict: "clean" | "infected" | "throw" = "clean";
   let scans = 0;
   setIdentityDocumentPipeline({
     storage: {
-      put: async (key, bytes) => { if (storeDown) throw new Error("down"); files.set(key, bytes); },
+      put: async (key, bytes) => { if (storeDown) throw new Error("down"); await storeWaits?.(); files.set(key, bytes); },
       get: async (key) => { const found = files.get(key); if (!found) throw new Error("missing"); return found; },
     },
     scanner: { scan: async () => { scans += 1; if (verdict === "throw") throw new Error("down"); return { clean: verdict === "clean" } as { clean: true } | { clean: false }; } },
@@ -456,7 +457,54 @@ async function run() {
   storeDown = true;
   await rejectsCode(() => kyc.submitPassportImage(ni, image), "DOCUMENT_STORAGE_UNAVAILABLE");
   storeDown = false;
-  assert.deepEqual([await images(ni), files.size], [[], 0], "a refused file leaves nothing behind");
+  assert.deepEqual([(await images(ni)).map((d) => d.scan_status), files.size], [["lost"], 0], "the attempt is on record, and is no image");
+  assert.equal(await scanNextDocument(), "none");
+  await query(`DELETE FROM verification_document WHERE scan_status = 'lost'`);
+
+  // The store hangs: no database connection waits with it, and a decision made meanwhile counts.
+  const slow = await seedUser("non_iranian_individual", "ni4");
+  await kyc.submitPassport(slow, { ...passport, passportNumber: "SLOW0001" });
+  const setSlow = (status: string) =>
+    query(`UPDATE verification_case SET status = $2 WHERE user_account_id = $1 AND case_kind = 'non_iranian_identity'`, [slow, status]);
+  for (const [status, answer] of [["approved", "CASE_APPROVED"], ["correction_required", "PASSPORT_REQUIRED"], ["under_review", "pending"]]) {
+    let reached = () => {};
+    let release = () => {};
+    const atStore = new Promise<void>((done) => { reached = done; });
+    storeWaits = () => new Promise<void>((done) => { release = done; reached(); });
+    const sending = kyc.submitPassportImage(slow, image).then((r) => r.scanStatus as string, code);
+    await atStore;
+    const { rows: open } = await query<{ n: string }>(
+      `SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction'`);
+    assert.equal(open[0].n, "0", "nothing is held while the store writes");
+    assert.equal(await scanNextDocument(), "none", "a file that is still coming is not scanned");
+    await rejectsCode(() => kyc.submitPassportImage(slow, image), "CASE_UNDER_REVIEW");
+    await setSlow(status);
+    release();
+    assert.equal(await sending, answer);
+    await setSlow("under_review");
+  }
+  storeWaits = null;
+  assert.deepEqual((await images(slow)).map((d) => d.scan_status), ["lost", "lost", "pending"]);
+  // Corrected while the file was on its way: the image of the earlier passport is not the image of the new one.
+  const corrected = await seedUser("non_iranian_individual", "ni5");
+  await kyc.submitPassport(corrected, { ...passport, passportNumber: "CORRECT1" });
+  storeWaits = async () => {
+    await query(`UPDATE verification_case SET status = 'correction_required' WHERE user_account_id = $1 AND case_kind = 'non_iranian_identity'`, [corrected]);
+    await kyc.submitPassport(corrected, { ...passport, passportNumber: "CORRECT2" });
+  };
+  await rejectsCode(() => kyc.submitPassportImage(corrected, image), "PASSPORT_REQUIRED");
+  storeWaits = null;
+  assert.deepEqual((await images(corrected)).map((d) => [d.scan_status, d.is_current]), [["lost", false]]);
+
+  // The service stopped while a file was coming: after a while the person can send it again.
+  await query(`UPDATE verification_document SET scan_status = 'receiving' WHERE scan_status = 'pending'`);
+  await rejectsCode(() => kyc.submitPassportImage(slow, image), "CASE_UNDER_REVIEW");
+  await query(`UPDATE verification_document SET uploaded_at = NOW() - INTERVAL '6 minutes' WHERE scan_status = 'receiving'`);
+  await kyc.submitPassportImage(slow, image);
+  assert.deepEqual((await images(slow)).map((d) => d.scan_status).sort(), ["lost", "lost", "lost", "pending"]);
+  assert.equal(await scanNextDocument(), "clean");
+  files.clear();
+  scans = 0;
 
   // Two requests at once: one file, in quarantine.
   const uploads = await Promise.allSettled([kyc.submitPassportImage(ni, { ...image, bytes: largest }), kyc.submitPassportImage(ni, image)]);
