@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "next-i18next/pages";
 import {
   VerificationRequestError,
@@ -18,16 +18,18 @@ import { OTP_DIGIT_COUNT } from "@/lib/auth/password";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
-import { TextField } from "@/components/ui/TextField";
+import { SelectField, TextField } from "@/components/ui/TextField";
 import { DateField } from "@/components/ui/DateField";
 import { FileField, fileFieldLabels } from "@/components/ui/FileField";
 import { dateFieldLabels } from "@/components/ui/dateFieldLabels";
+import { countryOptions } from "@/lib/countries";
 import { isoToJalaliText, isoToParts, todayIso } from "@/lib/date/calendar";
 import { IconArrowForward, IconCheck, IconRefresh } from "@/components/icons/MaterialIcon";
 import { buildJourney, formatCount, type Journey, type JourneyStep, type StepId } from "./journeyModel";
 import { JourneyProgress, JourneyStepper, Preparation, STEP_META, StateBadge } from "./JourneyParts";
 import styles from "./verification.module.css";
 import { toAsciiDigits } from "@/lib/auth/otpInput";
+import { toLatinDigits } from "@/lib/validation/iran";
 
 /** D-118 maximum. The server enforces it; this only avoids a doomed upload. */
 const VIDEO_MAX_BYTES = 5 * 1024 * 1024;
@@ -267,6 +269,14 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
   const [videoError, setVideoError] = useState<string | undefined>(undefined);
   const [country, setCountry] = useState("");
   const [passportNumber, setPassportNumber] = useState("");
+  const [legalName, setLegalName] = useState("");
+  const [nationality, setNationality] = useState("");
+  const [secondNationality, setSecondNationality] = useState("");
+  const [passportBirthDate, setPassportBirthDate] = useState("");
+  const [expiresOn, setExpiresOn] = useState("");
+  const [passportErrors, setPassportErrors] = useState<Record<string, string>>({});
+  const allCountries = useMemo(() => countryOptions(router.locale ?? "fa"), [router.locale]);
+  const foreignCountries = useMemo(() => allCountries.filter((option) => option.value !== "IR"), [allCountries]);
   const [companyNationalId, setCompanyNationalId] = useState("");
   const [ceoNationalCode, setCeoNationalCode] = useState("");
   const [ownMobile, setOwnMobile] = useState("");
@@ -616,12 +626,42 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
   }
 
   if (step.id === "passport") {
-    const onPassport = (event: FormEvent) => {
+    const passportError = (field: string) => passportErrors[field] ?? (fieldError?.field === field ? fieldError.text : undefined);
+    const onPassport = (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
+      if (busy) return;
+      const form = event.currentTarget;
+      const wrong: Record<string, string> = {};
+      for (const [field, value] of Object.entries({ legalName, nationalities: nationality, birthDate: passportBirthDate, countryOfIssuance: country, passportNumber, expiresOn })) {
+        if (!value.trim()) wrong[field] = t("verification:passport.required");
+      }
+      // The date field gives back the person's own text when it is not a date.
+      if (passportBirthDate && !isoToParts(passportBirthDate)) wrong.birthDate = t("verification:passport.dateInvalid");
+      if (expiresOn && !isoToParts(expiresOn)) wrong.expiresOn = t("verification:passport.dateInvalid");
+      setPassportErrors(wrong);
+      if (Object.keys(wrong).length > 0) {
+        setFieldError(null);
+        setMessage({ tone: "error", text: t("verification:error.VALIDATION"), title: t("verification:error.title") });
+        window.requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+        return;
+      }
       void run("passport", async () => {
-        await submitPassport({ countryOfIssuance: country.trim(), passportNumber: passportNumber.trim() });
+        await submitPassport({
+          countryOfIssuance: country,
+          passportNumber: toLatinDigits(passportNumber).trim(),
+          legalName: legalName.trim(),
+          nationalities: [nationality, secondNationality].filter(Boolean),
+          birthDate: passportBirthDate,
+          expiresOn,
+        });
         return { text: t("verification:journey.submittedForReview"), advance: true };
       });
+    };
+    // A passport prints its dates in the Gregorian calendar, whatever the language of the page.
+    const passportDateLabels = {
+      ...dateFieldLabels(t),
+      format: t("verification:passport.dateFormat"),
+      placeholder: t("verification:passport.datePlaceholder"),
     };
     return (
       <div className={styles.panelBody}>
@@ -632,17 +672,63 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
         {step.actionable ? (
           <form onSubmit={onPassport} className={styles.form} noValidate>
             <TextField
-              id="passport-country"
-              label={t("verification:passport.country")}
-              helpText={t("verification:passport.countryHelp")}
-              value={country}
-              onChange={(e) => setCountry(e.target.value.toUpperCase())}
-              maxLength={2}
-              autoComplete="off"
+              id="passport-name"
+              label={t("verification:passport.legalName")}
+              helpText={t("verification:passport.legalNameHelp")}
+              value={legalName}
+              onChange={(e) => setLegalName(e.target.value)}
+              maxLength={200}
+              autoComplete="name"
               required
               isolateLtr
               disabled={disabled}
-              error={fieldError?.field === "countryOfIssuance" ? fieldError.text : undefined}
+              error={passportError("legalName")}
+            />
+            <SelectField
+              id="passport-nationality"
+              label={t("verification:passport.nationality")}
+              value={nationality}
+              onChange={(e) => setNationality(e.target.value)}
+              options={foreignCountries}
+              placeholder={t("verification:passport.selectCountry")}
+              required
+              disabled={disabled}
+              error={passportError("nationalities")}
+            />
+            <SelectField
+              id="passport-second-nationality"
+              label={t("verification:passport.secondNationality")}
+              optionalLabel={t("common:optional")}
+              helpText={t("verification:passport.secondNationalityHelp")}
+              value={secondNationality}
+              onChange={(e) => setSecondNationality(e.target.value)}
+              options={allCountries}
+              placeholder={t("verification:passport.none")}
+              disabled={disabled}
+            />
+            <DateField
+              id="passport-birth-date"
+              label={t("verification:passport.birthDate")}
+              value={passportBirthDate}
+              onChange={setPassportBirthDate}
+              locale={router.locale ?? "fa"}
+              calendar="gregorian"
+              labels={passportDateLabels}
+              max={todayIso()}
+              required
+              disabled={disabled}
+              error={passportError("birthDate")}
+            />
+            <SelectField
+              id="passport-country"
+              label={t("verification:passport.country")}
+              value={country}
+              onChange={(e) => setCountry(e.target.value)}
+              options={foreignCountries}
+              placeholder={t("verification:passport.selectCountry")}
+              required
+              disabled={disabled}
+              error={passportError("countryOfIssuance")}
             />
             <TextField
               id="passport-number"
@@ -654,7 +740,20 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
               required
               isolateLtr
               disabled={disabled}
-              error={fieldError?.field === "passportNumber" ? fieldError.text : undefined}
+              error={passportError("passportNumber")}
+            />
+            <DateField
+              id="passport-expiry"
+              label={t("verification:passport.expiresOn")}
+              value={expiresOn}
+              onChange={setExpiresOn}
+              locale={router.locale ?? "fa"}
+              calendar="gregorian"
+              labels={passportDateLabels}
+              min={todayIso()}
+              required
+              disabled={disabled}
+              error={passportError("expiresOn")}
             />
             <div className={styles.actions}>
               <Button type="submit" loading={busy === "passport"} disabled={disabled}>

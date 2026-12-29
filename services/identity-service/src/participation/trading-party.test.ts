@@ -202,7 +202,9 @@ async function policyLifecycle() {
 async function foreignParties() {
   const account = await user("non_iranian_individual");
   assertClosed(await contexts.forAccount(account), "IDENTITY_NOT_VERIFIED", "TRADING_PARTY_NOT_ESTABLISHED");
-  await kyc.submitPassport(account, { countryOfIssuance: "DE", passportNumber: "C01X00T47" });
+  await kyc.submitPassport(account, {
+    countryOfIssuance: "DE", passportNumber: "C01X00T47", legalName: "Synthetic Holder", nationalities: ["DE"], birthDate: "1990-05-20", expiresOn: "2090-01-31",
+  });
   assert.equal(await code(() => decide(account, "non_iranian_identity")), "CASE_KIND_NOT_REVIEWABLE");
   const evidenceCase = await caseId(account, "non_iranian_identity");
   const create = (type: PartyType, ...evidence: VerifiedIdentifier[]) => withTransaction((c) => createParty(c, type, evidenceCase, evidence));

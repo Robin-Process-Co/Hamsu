@@ -25,6 +25,46 @@ import { identityFinnotechServiceReady } from "../finnotech-runtime";
 import { COMPANY_CASE_REJECTED } from "../participation/representative-activation";
 import { accessCodeSmsReady, sendAccessCode } from "../sms/access-code-sms";
 import { normalizeIranianMobile, toLatinDigits } from "../validation/iran";
+import { COUNTRY_CODES, isIsoDate, isPastIsoDate } from "../validation/legal-entity";
+
+export type PassportInput = {
+  countryOfIssuance: string;
+  passportNumber: string;
+  legalName: string;
+  nationalities: string[];
+  birthDate: string;
+  expiresOn: string;
+};
+
+/** Today in Tehran: a passport is valid until the end of its last day there (D-229). */
+const tehranToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran" }).format(new Date());
+
+const passportError = (field: keyof PassportInput, message: string, code = "VALIDATION") => new BadRequestException({ code, message, field });
+
+/** The passport as it is stored, or the first field of the form that is wrong. */
+function readPassport(input: PassportInput): PassportInput {
+  const countryOfIssuance = input.countryOfIssuance.trim().toUpperCase();
+  const passportNumber = input.passportNumber.trim().toUpperCase().replace(/\s+/g, "");
+  const legalName = input.legalName.normalize("NFC").trim().replace(/\s+/g, " ");
+  const nationalities = [...new Set(input.nationalities.map((code) => code.trim().toUpperCase()))];
+  if (legalName.length > 200 || !/\p{L}/u.test(legalName) || /[\p{N}<>]|(?!\u200c)\p{C}/u.test(legalName)) {
+    throw passportError("legalName", "Name is invalid");
+  }
+  // The first one is the nationality of the registration, which is not Iranian on this path.
+  if (!nationalities.length || nationalities.length > 5 || nationalities[0] === "IR" || !nationalities.every((code) => COUNTRY_CODES.has(code))) {
+    throw passportError("nationalities", "Nationality is invalid");
+  }
+  if (!isPastIsoDate(input.birthDate)) throw passportError("birthDate", "Birth date is invalid");
+  // One spelling per country: "DE" and "DEU" would let one passport be recorded twice (D-172).
+  // An Iranian passport is no evidence of its own: the national code is (D-172).
+  if (!COUNTRY_CODES.has(countryOfIssuance) || countryOfIssuance === "IR") {
+    throw passportError("countryOfIssuance", "Country of issuance is invalid");
+  }
+  if (!/^[A-Z0-9]{5,20}$/.test(passportNumber)) throw passportError("passportNumber", "Passport number is invalid");
+  if (!isIsoDate(input.expiresOn) || input.expiresOn <= input.birthDate) throw passportError("expiresOn", "Expiry date is invalid");
+  if (input.expiresOn < tehranToday()) throw passportError("expiresOn", "The passport has expired", "PASSPORT_EXPIRED");
+  return { countryOfIssuance, passportNumber, legalName, nationalities, birthDate: input.birthDate, expiresOn: input.expiresOn };
+}
 
 /** Case kinds the Main journeys create (data-models.md §2.5). */
 export type ApplicantCaseKind =
@@ -924,17 +964,10 @@ export class KycService {
    * Non-Iranian individual: record the passport (country + number uniqueness,
    * kyc-eligibility.md §5) and open separate identity and mobile support reviews.
    */
-  async submitPassport(userAccountId: string, input: { countryOfIssuance: string; passportNumber: string }) {
+  async submitPassport(userAccountId: string, input: PassportInput) {
     await this.requireCategory(userAccountId, "non_iranian_individual");
-    const country = input.countryOfIssuance.trim().toUpperCase();
-    const number = input.passportNumber.trim().toUpperCase().replace(/\s+/g, "");
-    // One spelling per country: "DE" and "DEU" would let one passport be recorded twice (D-172).
-    if (!/^[A-Z]{2}$/.test(country)) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Country of issuance is invalid", field: "countryOfIssuance" });
-    }
-    if (!/^[A-Z0-9]{5,20}$/.test(number)) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Passport number is invalid", field: "passportNumber" });
-    }
+    const passport = readPassport(input);
+    const { countryOfIssuance: country, passportNumber: number } = passport;
     try {
       return await withTransaction(async (client) => {
         await this.lockApplicantCase(client, userAccountId, "non_iranian_identity");
@@ -958,9 +991,10 @@ export class KycService {
         );
         await client.query(
           `INSERT INTO passport_document (
-             passport_document_id, user_account_id, country_of_issuance, passport_number, is_current, created_at
-           ) VALUES ($1,$2,$3,$4,TRUE,NOW())`,
-          [randomUUID(), userAccountId, country, number],
+             passport_document_id, user_account_id, country_of_issuance, passport_number,
+             legal_name, nationality_country_codes, birth_date, expires_on, is_current, created_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,TRUE,NOW())`,
+          [randomUUID(), userAccountId, country, number, passport.legalName, passport.nationalities, passport.birthDate, passport.expiresOn],
         );
         const identityStatus = await this.moveToReview(client, latest, {
           userAccountId,

@@ -599,7 +599,18 @@ export function submitVisualKyc(input: {
   return verificationPost(`${V}/iranian/visual-kyc`, form, false);
 }
 
-export function submitPassport(input: { countryOfIssuance: string; passportNumber: string }): Promise<{
+export type PassportSubmission = {
+  countryOfIssuance: string;
+  passportNumber: string;
+  /** As printed in the passport. */
+  legalName: string;
+  nationalities: string[];
+  /** ISO dates. */
+  birthDate: string;
+  expiresOn: string;
+};
+
+export function submitPassport(input: PassportSubmission): Promise<{
   identityStatus: string;
   mobileStatus: string | null;
 }> {
