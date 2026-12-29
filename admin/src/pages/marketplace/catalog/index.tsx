@@ -9,13 +9,13 @@ import { MarketSectionLinks } from "../../../components/marketplace/MarketSectio
 import styles from "../../../components/marketplace/marketplace.module.css";
 import { Button } from "../../../components/ui/Button";
 import { TextInput } from "../../../components/ui/Field";
-import { Fact, Facts, Openable, Split } from "../../../components/ui/Record";
+import { Fact, Facts, Openable, RecordSection, Split } from "../../../components/ui/Record";
 import records from "../../../components/ui/Records.module.css";
 import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { useCommandHold, useKeepsTypedText } from "../../../lib/admin-command";
-import { CATALOG_ACTION_LABELS, CATALOG_ENTITY_LABELS, labelOf, marketNumber, marketTs } from "../../../lib/market-admin-labels";
-import type { Catalog, CatalogEntry } from "../../../lib/market-catalog-types";
+import { CATALOG_ACTION_LABELS, CATALOG_ENTITY_LABELS, labelOf, marketNumber, marketTs, shortId } from "../../../lib/market-admin-labels";
+import type { Catalog, CatalogEntry, CatalogProduct } from "../../../lib/market-catalog-types";
 import { marketFetch, useMarketCapabilities, useMarketLoad } from "../../../lib/use-market-admin";
 
 const VIEWS = [
@@ -23,6 +23,7 @@ const VIEWS = [
   { value: "units", label: "واحدها" },
   { value: "packaging", label: "بسته‌بندی" },
   { value: "delivery-bases", label: "مبنای تحویل" },
+  { value: "duplicates", label: "محصول‌های تکراری" },
   { value: "audit", label: "سوابق تغییر" },
 ] as const;
 type View = (typeof VIEWS)[number]["value"];
@@ -253,6 +254,58 @@ function ReferenceList(props: { list: ListName; entries: CatalogEntry[]; mayMana
   );
 }
 
+type DuplicateGroup = { categoryId: string; products: CatalogProduct[] };
+
+/** Products recorded more than once before D-234 refused it. The service lists them and changes none. */
+function Duplicates() {
+  const { data, loading, error } = useMarketLoad<{ groups: DuplicateGroup[] }>("/catalog/products/duplicates");
+  const catalog = useMarketLoad<Catalog>("/catalog").data;
+  if (error) return <StatusBanner tone="error">{error}</StatusBanner>;
+  if (loading && !data) return <p className={styles.muted} role="status">در حال بارگذاری…</p>;
+  if (!data || data.groups.length === 0) return <p className={styles.muted}>محصول تکراری در کاتالوگ نیست.</p>;
+  return (
+    <div className={styles.sections}>
+      <p className={styles.muted}>
+        در هر گروه، محصول‌ها در یک دسته‌اند، گرید و مرجع استاندارد یکسان دارند و نام فارسی یا انگلیسی‌شان یکی است. اینجا چیزی حذف یا ادغام نمی‌شود. برای بررسی، محصول را در صفحهٔ دستهٔ آن ببینید.
+      </p>
+      {data.groups.map((group) => {
+        const category = catalog?.categories.find((c) => c.categoryId === group.categoryId)?.labelFa;
+        const title = group.products[0].nameFa;
+        return (
+          <RecordSection key={group.products[0].productId} title={title}>
+            <Link href={`/marketplace/catalog/categories/${group.categoryId}`}>{category ? <>دستهٔ <bdi>{category}</bdi></> : "صفحهٔ دسته"}</Link>
+            <div className={records.wrap} role="region" aria-label={`محصول‌های تکراری ${title}`} tabIndex={0}>
+              <table className={records.table} role="table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">محصول</th>
+                    <th role="columnheader" scope="col">وضعیت</th>
+                    <th role="columnheader" scope="col">گرید</th>
+                    <th role="columnheader" scope="col">مرجع استاندارد</th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup">
+                  {group.products.map((p) => (
+                    <tr role="row" key={p.productId} className={records.row}>
+                      <td role="cell">
+                        <span className={records.title}><bdi>{p.nameFa}</bdi></span>
+                        <span className={records.sub}><bdi dir="ltr">{p.nameEn}</bdi>، شناسه <bdi dir="ltr" title={p.productId}>{shortId(p.productId)}</bdi></span>
+                      </td>
+                      <td role="cell"><Status tone={p.active ? "good" : "bad"}>{p.active ? "فعال" : "غیرفعال"}</Status></td>
+                      <td role="cell"><span className={records.phoneLabel}>گرید: </span>{p.grade ? <bdi>{p.grade}</bdi> : "ثبت نشده"}</td>
+                      <td role="cell"><span className={records.phoneLabel}>مرجع استاندارد: </span>{p.standardReference ? <bdi>{p.standardReference}</bdi> : "ثبت نشده"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </RecordSection>
+        );
+      })}
+    </div>
+  );
+}
+
 type AuditItem = { auditId: string; entityType: string; entityId: string; action: string; operatorId: string; before: unknown; after: unknown; at: string };
 
 function AuditTrail() {
@@ -297,6 +350,8 @@ function CatalogView(props: { mayManage: boolean }) {
         ) : null}
         {view === "audit" ? (
           <AuditTrail />
+        ) : view === "duplicates" ? (
+          <Duplicates />
         ) : error ? (
           <StatusBanner tone="error">{error}</StatusBanner>
         ) : loading && !data ? (

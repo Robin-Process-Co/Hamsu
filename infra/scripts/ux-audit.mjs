@@ -706,6 +706,23 @@ const catalogTab = (name) => async (page) => {
   await admin("/marketplace/catalog")(page);
   await page.getByRole("tab", { name }).click();
 };
+/** Both groups, every product of them, and nothing here that could change one. */
+const catalogDuplicates = async (page) => {
+  await catalogTab("محصول‌های تکراری")(page);
+  await page.getByRole("region", { name: /^محصول‌های تکراری/ }).first().waitFor();
+  check((await page.locator("main tbody tr").count()) === 4, "two groups of two products");
+  check((await page.getByRole("tabpanel").getByRole("button").count()) === 0, "no command among the duplicates");
+};
+/** Opportunities that wait to be cancelled: the view is in the address and survives a reload. */
+const pastEndOpportunities = async (page) => {
+  await admin("/marketplace/opportunities")(page);
+  await page.getByRole("tab", { name: "در انتظار لغو" }).click();
+  await page.waitForURL(/attention=unactivated_past_end/);
+  await page.reload({ waitUntil: "networkidle" });
+  await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
+  await page.getByRole("link", { name: "فرصت نمونه که زمانش گذشته است" }).waitFor();
+  check((await page.locator("main tbody tr").count()) === 1, "only the opportunity that waits to be cancelled");
+};
 const catalogEntry = async (page) => {
   await catalogTab("واحدها")(page);
   await page.locator("main summary").first().click();
@@ -1292,11 +1309,11 @@ const SURFACES = {
     ["menu-open", menuOpen, new Set([320, 390, 768])], ["menu-compact", menuCompact, new Set([1024, 1440])],
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
-    ["market-opportunities-filtered", filteredOpportunities],
+    ["market-opportunities-filtered", filteredOpportunities], ["market-opportunities-past-end", pastEndOpportunities],
     ["competitions", admin("/marketplace/competitions")], ["competition", competition],
     ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
-    ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")],
+    ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")], ["catalog-duplicates", catalogDuplicates],
     ["catalog-category", admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")],
     ["support-deactivate", admin("/support/deactivate-incomplete")],
     ["kyc-cancel-button", cancelButton],
