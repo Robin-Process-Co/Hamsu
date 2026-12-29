@@ -38,7 +38,9 @@ vault_cli write "$ROLE" token_policies=files-read token_ttl=15m token_max_ttl=1h
 # ---- 2. Credentials ----------------------------------------------------------------------------
 # cas=0 is refused by Vault itself when any version exists, whatever this script believes.
 if vault_cli kv metadata get "$SECRET" </dev/null >/dev/null 2>&1; then
-  vault_cli kv get -field=secret_key "$SECRET" </dev/null >/dev/null 2>&1 || fail "the stored credentials are unreadable; restore them"
+  for field in secret_key url_signing_key; do
+    [[ -n "$(vault_cli kv get -field="$field" "$SECRET" </dev/null 2>/dev/null)" ]] || fail "the stored credentials are unreadable or empty; restore them"
+  done
   log "credentials=kept"
 else
   python3 -c 'import json, secrets; print(json.dumps({"secret_key": secrets.token_hex(32), "url_signing_key": secrets.token_hex(32)}))' \
@@ -52,17 +54,20 @@ mkdir -p "$APPROLE_DIR"
 vault_cli read -field=role_id "$ROLE/role-id" </dev/null >"$APPROLE_DIR/role_id"
 [[ -s "$APPROLE_DIR/secret_id" ]] || vault_cli write -field=secret_id -f "$ROLE/secret-id" </dev/null >"$APPROLE_DIR/secret_id"
 $COMPOSE up -d --force-recreate --no-deps vault-agent-files >/dev/null 2>&1 </dev/null || fail "the agent did not start"
-# Files of an earlier run survive in the volumes, so they are compared with Vault. Only hashes are compared.
-hash_of() { tr -d '\r\n' | sha256sum | cut -d' ' -f1; }
+# Files of an earlier run survive in the volumes, so they are compared with Vault. Only hashes are compared,
+# and nothing at all has no hash: two empty answers are not equal credentials.
+hash_of() { python3 -c 'import hashlib, sys; v = sys.stdin.buffer.read().strip(); print(hashlib.sha256(v).hexdigest() if v else "")'; }
+same() { [[ -n "$1" && -n "$2" && "$1" == "$2" ]]; }
+in_vault() { vault_cli kv get -field="$1" "$SECRET" </dev/null 2>/dev/null | hash_of; }
+in_agent() { $COMPOSE exec -T vault-agent-files cat "$1" </dev/null 2>/dev/null; }
 delivered() {
   local field
   for field in secret_key url_signing_key; do
-    [[ "$($COMPOSE exec -T vault-agent-files cat "/run/files-market/$field" </dev/null 2>/dev/null | hash_of)" == \
-       "$(vault_cli kv get -field="$field" "$SECRET" </dev/null | hash_of)" ]] || return 1
+    same "$(in_agent "/run/files-market/$field" | hash_of)" "$(in_vault "$field")" || return 1
   done
-  [[ "$($COMPOSE exec -T vault-agent-files cat /run/files-store/s3.json </dev/null 2>/dev/null \
-    | python3 -c 'import json,sys; [i] = json.load(sys.stdin)["identities"]; print(i["credentials"][0]["secretKey"])' 2>/dev/null | hash_of)" == \
-     "$(vault_cli kv get -field=secret_key "$SECRET" </dev/null | hash_of)" ]]
+  same "$(in_agent /run/files-store/s3.json \
+    | python3 -c 'import json,sys; [i] = json.load(sys.stdin)["identities"]; print(i["credentials"][0]["secretKey"])' 2>/dev/null | hash_of)" \
+    "$(in_vault secret_key)"
 }
 for _ in $(seq 1 60); do delivered && break; sleep 1; done
 delivered || fail "the agent did not deliver the credentials"

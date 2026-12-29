@@ -437,8 +437,6 @@ jobs:
             # bootstrap above removes every vault container, so the Agent is started again here.
             # After the Admin secrets: a failure here must not leave Admin sign-in closed.
             bash infra/scripts/notification-vault-provision.sh
-            # Private file store: its credentials, the store, its door and the bucket. It opens no upload.
-            bash infra/scripts/file-store-provision.sh
             bash infra/scripts/vault-smtp-dev-verify.sh
             bash infra/scripts/vault-smtp-dev-enable-ready.sh
             # Render both public hostnames from this SHA; a retired name disappears here (D-143).
@@ -494,3 +492,8 @@ jobs:
             echo "ADMIN_PUBLIC_URL=${ADMIN_PUBLIC_URL:-unset}"
             echo "SMTP_SECURE_STORAGE_READY=$(grep -E '^SMTP_SECURE_STORAGE_READY=' .env 2>/dev/null | cut -d= -f2- || echo unset)"
             echo "VAULT_SMTP_BOOTSTRAP=completed_gate_enabled_after_verify"
+            # Private file store: its credentials, the store, its door and the bucket. It opens no upload and
+            # no service needs it, so it comes after the release is complete: a failure is reported and
+            # fails the job, and holds nothing.
+            bash infra/scripts/file-store-provision.sh </dev/null \
+              || { echo "FILE_STORE=FAILED (the release above is complete; runbook 1.2.5)"; exit 1; }
