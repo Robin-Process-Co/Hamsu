@@ -117,13 +117,15 @@ The payment period of each fee debt begins when the transaction is established (
 
 ## 5. Identity-disclosure gate
 
+**Decision D-291 (2026-12-29):** after the results are final and announced, the organizer and each selected participant confirm with a one-time code inside 24 hours of the announcement. When both confirmations of an allocation exist, its counterparties are disclosed to each other; that establishes the transaction and records both fee debts at that moment. A participant who does not confirm loses the allocation and the next reserve is considered; an organizer who does not confirm suspends it for the Hamsu administrator. The working reading of D-288 (the selected party's confirmation alone makes the allocation final) no longer applies. Contract: `proposals/result-confirmation.md`. Approved, not yet implemented.
+
 **Decision D-017 (2026-12-03), replaced in its conditions by Decision D-288 (2026-12-28):** Counterparty identities and contact details remain masked until all of the following are true for the allocation:
 
 1. The results of the competition are confirmed.
-2. The allocation is final. Working reading until the owner says otherwise: the selected party's confirmation inside the response deadline (D-038) makes it final; the release and reserve path of that deadline is unchanged.
+2. The organizer and the selected participant have each confirmed with a one-time code inside the confirmation window (Decision D-291; the working reading of D-288, that the selected party's confirmation alone makes the allocation final, is superseded).
 3. Nothing else: no signature, certificate, fee acceptance or payment. The disclosure is itself the event that establishes the transaction: a controlled, audited system event per allocation, independent of anyone opening a page, addressed only to that allocation's parties, and idempotent. Each party's fee is recorded as debt after it, automatically (`fees-invoices-payment.md`). Before D-288 the conditions were both parties' commitment signatures and the posted fee debt.
 
-While a party of the allocation is identity-restricted or its identity verification is revoked, the disclosure and the establishment are held, no fee is recorded, and the case goes to the existing review; the final rule is pending owner decision (OD-091). Whether the selected party's confirmation finalizes an allocation is pending owner decision (OD-090). A minimum total or full completion that fails after some transactions are established is already decided: established transactions and obligations stand, reserves first, then the remainder policy (D-198 item 6, D-203 item 1). The organizer takes no step between the end of the competition and establishment.
+While a party of the allocation is identity-restricted or its identity verification is revoked, the disclosure and the establishment are held, no fee is recorded, and the case goes to the existing review; the final rule is pending owner decision (OD-091). OD-090 is answered by Decision D-291. A minimum total or full completion that fails after some transactions are established is already decided: established transactions and obligations stand, reserves first, then the remainder policy (D-198 item 6, D-203 item 1). The organizer's step between the end of the competition and establishment is the confirmation of D-291.
 
 **Not required for disclosure:**
 
@@ -139,7 +141,7 @@ Before authorized disclosure, applicable interfaces and notifications use `anony
 
 **Sequence since Decision D-288 (replaces the sign-then-disclose sequence of D-017):**
 
-1. The selected party confirms the allocation inside the response deadline; the allocation is final (working reading, D-288).
+1. The organizer and the selected participant each confirm the announced result with a one-time code inside the confirmation window (D-291; the working reading of D-288 is superseded).
 2. The platform discloses the counterparties of that allocation to each other. This establishes the transaction.
 3. Each party's platform fee for the allocation is recorded as debt automatically and once, with its own 72-hour payment period (D-283, D-289; `fees-invoices-payment.md`).
 4. Final fee collection follows. A debt bars nothing inside its payment period; an actor with an overdue debt is barred from participating in any new opportunity and from acting as an organizer until every overdue debt is settled (D-289) (`fees-invoices-payment.md` Section 10 and `kyc-eligibility.md`).
