@@ -46,6 +46,7 @@ KEY="${HAMSU_RECOVERY_PUBLIC_KEY:-$ROOT/infra/recovery/public.asc}"
 MAIN="${HAMSU_PG_MAIN_CONTAINER:-hamsu-dev-postgres-1}"
 ADMIN="${HAMSU_PG_ADMIN_CONTAINER:-hamsu-dev-postgres-admin-1}"
 FILES="${HAMSU_FILES_CONTAINER:-hamsu-dev-minio-1}"
+FILES_VOLUME="${HAMSU_FILES_VOLUME:-hamsu-dev_minio-data}"
 VAULT="${HAMSU_VAULT_CONTAINER:-hamsu-dev-vault-1}"
 read -r -a WRITERS <<<"${HAMSU_WRITER_CONTAINERS-hamsu-dev-identity-service-1 hamsu-dev-config-service-1 hamsu-dev-opportunity-service-1 hamsu-dev-competition-service-1 hamsu-dev-contract-service-1 hamsu-dev-notification-service-1 hamsu-dev-admin-panel-1 hamsu-dev-keycloak-1 hamsu-dev-keycloak-admin-1}"
 # Longer than a broker heartbeat, a pause would cost the services their connections.
@@ -129,7 +130,18 @@ pause() {
   echo "$1" >>"$STATE"; docker pause "$1" >/dev/null || fail "could not pause $1"
 }
 
-for c in "$MAIN" "$ADMIN" "$FILES" "$VAULT" ${WRITERS[@]+"${WRITERS[@]}"}; do
+# A host where the file store was never started has no uploaded files, and its set says so. A store that is
+# gone while its volume still holds something is a fault: then the set would silently miss files.
+no_file_store() {
+  local volumes left
+  [[ "$(state_of "$FILES")" == gone ]] || return 1
+  volumes="$(docker volume ls -q)" || return 1
+  grep -qxF -- "$FILES_VOLUME" <<<"$volumes" || return 0
+  left="$(docker run --rm --init --name "$HELPER" --network none --user 0:0 -v "$FILES_VOLUME:/files:ro,nocopy" --entrypoint find \
+    "$(docker inspect -f '{{.Image}}' "$VAULT")" /files -mindepth 1)" && [[ -z "$left" ]]
+}
+STORE=("$FILES"); ! no_file_store || STORE=()
+for c in "$MAIN" "$ADMIN" ${STORE[@]+"${STORE[@]}"} "$VAULT" ${WRITERS[@]+"${WRITERS[@]}"}; do
   [[ "$(docker inspect -f '{{.State.Status}}' "$c" 2>/dev/null)" == running ]] || fail "$c is not running"
 done
 one_state
@@ -151,9 +163,10 @@ helper() {
   docker run --rm --init --name "$HELPER" --network none --user 0:0 --volumes-from "$container:ro" --entrypoint "$1" "$(docker inspect -f '{{.Image}}' "$container")" "${@:2}"
 }
 db_kib() { docker exec "$1" psql -U "$2" -d postgres -At -c "SELECT COALESCE(sum(pg_database_size(oid)), 0)::bigint / 1024 FROM pg_database"; }
+files_size() { [[ ${#STORE[@]} -gt 0 ]] || { echo 0; return; }; helper "$FILES" du -sk /data | cut -f1; }
 # One assignment each: inside an arithmetic expression a failed query would count as nothing.
 main_kib="$(db_kib "$MAIN" "${HAMSU_PG_MAIN_USER:-hamsu}")" && admin_kib="$(db_kib "$ADMIN" "${HAMSU_PG_ADMIN_USER:-hamsu_admin}")" \
-  && files_kib="$(helper "$FILES" du -sk /data | cut -f1)" && vault_kib="$(helper "$VAULT" du -sk /vault/data | cut -f1)" \
+  && files_kib="$(files_size)" && vault_kib="$(helper "$VAULT" du -sk /vault/data | cut -f1)" \
   && docker_dir="$(docker info -f '{{.DockerRootDir}}')" || fail "the size of the data could not be read"
 # The dumps, their restored copy (in Docker's directory) and the set before and after encryption.
 need=$(( (main_kib + admin_kib) * 4 + (files_kib + vault_kib) * 2 + RESERVE_KIB ))
@@ -174,11 +187,13 @@ started=$SECONDS
 for c in ${WRITERS[@]+"${WRITERS[@]}"}; do pause "$c"; done
 timeout "$PAUSE_LIMIT" bash "$HERE/network-hardening-backup.sh" >"$WORK/dump.log" 2>&1 9>&- \
   || explain "$WORK/dump.log" "the databases could not be dumped within ${PAUSE_LIMIT} s"
-# Files after the databases: every stored document row then has its file.
-pause "$FILES"
-left=$(( PAUSE_LIMIT - (SECONDS - started) )); [[ "$left" -gt 0 ]] || fail "the pause took too long"
 export -f helper
-FILES="$FILES" timeout "$left" bash -c 'helper "$FILES" tar -C /data -cf - .' >"$SET/files.tar" 9>&- || fail "the uploaded files could not be copied in time"
+if [[ ${#STORE[@]} -gt 0 ]]; then
+  # Files after the databases: every stored document row then has its file.
+  pause "$FILES"
+  left=$(( PAUSE_LIMIT - (SECONDS - started) )); [[ "$left" -gt 0 ]] || fail "the pause took too long"
+  FILES="$FILES" timeout "$left" bash -c 'helper "$FILES" tar -C /data -cf - .' >"$SET/files.tar" 9>&- || fail "the uploaded files could not be copied in time"
+fi
 still_paused || fail "a service was continued or restarted during the copy"
 continue_all || fail "the services could not be continued"
 paused_seconds=$(( SECONDS - started ))
@@ -192,18 +207,20 @@ continue_all || fail "Vault could not be continued"
 tar -C "$ROOT" -cf "$SET/settings.tar" "${SETTINGS[@]}"
 # A release in between would leave old databases beside new settings.
 one_state
+[[ ${#STORE[@]} -gt 0 ]] || no_file_store || fail "a file store was started during the copy"
 
 # The copy is proven before it is encrypted: afterwards this host cannot read it.
 bash "$HERE/network-hardening-restore-verify.sh" >"$WORK/restore.log" 2>&1 9>&- || explain "$WORK/restore.log" "the dumps could not be restored in isolation"
 
 image() { docker inspect -f '{{.Config.Image}}' "$1"; }
-python3 - "$SET/set.json" "$ID" "$COMMIT" "$paused_seconds" "$(image "$FILES")" "$(image "$VAULT")" "${SETTINGS[@]}" <<'PY'
+python3 - "$SET/set.json" "$ID" "$COMMIT" "$paused_seconds" "${STORE[0]:+$(image "$FILES")}" "$(image "$VAULT")" "${SETTINGS[@]}" <<'PY'
 import json, sys
 path, ident, commit, paused, files, vault, *settings = sys.argv[1:]
+missing = [] if files else ["uploaded files: this host has no file store"]
 with open(path, "w") as out:
     json.dump({"format": 1, "id": ident, "commit": commit, "paused_seconds": int(paused), "settings": settings,
-               "images": {"files": files, "vault": vault},
-               "not_included": ["Vault unseal keys", "files the Vault agents write", "broker messages", "Redis"]}, out, indent=2)
+               "images": {"files": files or None, "vault": vault},
+               "not_included": ["Vault unseal keys", "files the Vault agents write", "broker messages", "Redis"] + missing}, out, indent=2)
 PY
 (cd "$SET" && list_files . | xargs -d '\n' sha256sum >SHA256SUMS)
 
@@ -213,4 +230,4 @@ tar -C "$SET" -cf - . | gpg --batch --quiet --homedir "$RING" --trust-model alwa
   || fail "the set could not be encrypted"
 sync "$WORK/out.gpg"
 mv "$WORK/out.gpg" "$OUT"
-echo "recovery_set: CREATED file=$(basename "$OUT") sha256=$(sha256sum "$OUT" | cut -d' ' -f1) kib=$(du -k "$OUT" | cut -f1) key=$FPR paused_seconds=$paused_seconds dumps=restored"
+echo "recovery_set: CREATED file=$(basename "$OUT") sha256=$(sha256sum "$OUT" | cut -d' ' -f1) kib=$(du -k "$OUT" | cut -f1) key=$FPR paused_seconds=$paused_seconds files=$([[ ${#STORE[@]} -gt 0 ]] && echo copied || echo none) dumps=restored"
