@@ -9,6 +9,8 @@ form.stack { max-width: 46rem; }
 ul.stack { margin: 0; padding: 0; list-style: none; }
 /* A message as it is sent: its line breaks are part of the text. */
 .sent { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+/* The heading of a group of sections, sized as their own. */
+.heading { margin: var(--space-4) 0 0; font: var(--font-section-title); color: var(--brand-navy); }
 .muted { margin: 0; max-width: 75ch; font: var(--font-support); color: var(--text-secondary); }
 .sub { display: block; font: var(--font-support); font-weight: 400; color: var(--text-secondary); }
 .wrapTable { overflow-x: auto; min-width: 0; container-type: inline-size; }

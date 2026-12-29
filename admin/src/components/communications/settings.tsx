@@ -319,7 +319,7 @@ export function Routing({ can, groups, routes, onToggle }: { can: Can; groups: G
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
       <div className={styles.stack}>
-        <h2>مسیر هشدارها</h2>
+        <h2 className={styles.heading}>مسیر هشدارها</h2>
         <p className={styles.muted}>اعلان درون پنل همیشه ثبت می‌شود. پیامک و ایمیل به گروه‌های انتخاب‌شده می‌رود؛ نبود گیرنده به‌صورت ارسال ناموفق نمایش داده می‌شود.</p>
         <CommandState busy={command.busy} unknown={command.unknown} refused={command.refused} />
         {/* A recovery goes to those the incident addressed. A reminder goes to the recipients of the alert it repeats, so it has no route of its own. */}

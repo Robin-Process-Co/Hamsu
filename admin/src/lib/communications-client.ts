@@ -14,6 +14,8 @@ export async function communicationsCall<T>(url: string, body?: unknown): Promis
   const code = typeof answer.code === "string" ? answer.code : null;
   const outcome = commandOutcome(res.status, code);
   if (outcome === "ok") return answer as T;
+  // A read changes nothing: the reason of a service that answered 503 is kept for the page.
+  if (body === undefined && res.status === 503 && code) throw new CommandRefused(code);
   if (outcome === "unknown") throw new Error("outcome unknown");
   throw new CommandRefused(code ?? `HTTP_${res.status}`);
 }

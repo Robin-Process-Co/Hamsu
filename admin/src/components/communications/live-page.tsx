@@ -51,6 +51,7 @@ export function CommunicationsPage<T>({ title, support, permission, load, childr
         <Gate allowed={allowed} permission={permission}>
           <div className={styles.stack}>
             {failed ? <StatusBanner tone="error">سرویس ارتباطات پاسخ نداد. اطلاعات خوانده نشد.</StatusBanner> : null}
+            {failed && data === null ? <div><Button variant="secondary" onClick={() => void reload()}>تلاش دوباره</Button></div> : null}
             {data === null ? (failed ? null : loading) : children(data, can, reload)}
           </div>
         </Gate>

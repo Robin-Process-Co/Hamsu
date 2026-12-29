@@ -475,6 +475,27 @@ for (const scenario of ["refused", "unknown", "replayed", "lost-confirm", "faile
   });
 }
 
+// A refused balance question names the provider's reason (SIMULATED service answers).
+for (const [code, expected] of [["MAGFA_22", "کد 22"], ["SMS_PROVIDER_NOT_CONFIGURED", "اعتبارنامهٔ سرویس‌دهنده تحویل سامانه نشده است"]]) {
+  await step(`admin-live-balance-${code.toLowerCase()}`, 1440, async (page) => {
+    errorsExpected.add(page);
+    await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+    await page.route("**/api/communications/service/**", (route) => {
+      const at = new URL(route.request().url()).pathname;
+      const answer = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+      if (at.endsWith("/balance")) return answer({ code }, 503);
+      if (at.endsWith("/sms-tests")) return answer({ tests: [] });
+      return answer({ providers: [{ key: "magfa", enabled: false, isDefault: true, sender: "3000", version: 1, available: true, credentialsDelivered: true, sendingSwitch: false }] });
+    });
+    await page.route("**/api/auth/me", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({
+      username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
+      permissions: ["communications:view", "communications:channels_manage"] }) }));
+    await page.goto(`${admin}/communications/sms-providers`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "استعلام موجودی" }).click();
+    await must(page.getByText(expected, { exact: false }));
+  });
+}
+
 // Default deny: without the key the section shows only the missing permission.
 await step("admin-denied", 1440, async (page) => {
   await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
