@@ -142,7 +142,16 @@ v kv metadata delete secret/files/identity-evidence >/dev/null </dev/null
 provision
 check "a new consumer leaves the credentials of the other" "$market" "$(v kv get -format=json -field=data secret/files/market-documents </dev/null | sha256sum)"
 check "and its files" synthetic "$(in_client "curl -s --max-time 10 $KEY $object")"
-check "and gets credentials that work" 200 "$(status "$IDENTITY -T /tmp/evidence $evidence")"
+# A store that has just started takes writes a little later than reads.
+began=$SECONDS; written=000
+while (( SECONDS - began < 90 )); do written=$(status "$IDENTITY -T /tmp/evidence $evidence"); [[ "$written" == 200 ]] && break; sleep 1; done
+echo "observed: a write after a restart took $((SECONDS - began)) s"
+check "and gets credentials that work" 200 "$written"
+if [[ "$written" != 200 ]]; then
+  echo volume.list | "${C[@]}" exec -T minio weed shell -master=127.0.0.1:9333 2>/dev/null | head -40
+  "${C[@]}" logs --tail 40 minio
+fi
+echo volume.list | "${C[@]}" exec -T minio weed shell -master=127.0.0.1:9333 2>/dev/null | grep -E "Topology|DataNode|collection" | cut -c1-160 | head -30
 "${C[@]}" restart minio >/dev/null 2>&1
 for _ in $(seq 1 60); do [[ "$(status "$KEY $door/market-documents/0a1b2c3d4e5f/1")" == 200 ]] && break; sleep 1; done
 check "a restarted store is reached again" 200 "$(status "$KEY $door/market-documents/0a1b2c3d4e5f/1")"
