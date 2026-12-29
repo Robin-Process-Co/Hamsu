@@ -98,7 +98,7 @@ gpg --batch --armor --export 'synthetic signing only' >"$WORK/signing.asc"
 gpg --batch --armor --export "$FPR" >"$HOST/infra/recovery/public.asc"
 
 create() {
-  env -u GNUPGHOME HAMSU_ROOT="$HOST" HAMSU_PG_MAIN_CONTAINER="$P-pg-main" HAMSU_PG_ADMIN_CONTAINER="$P-pg-admin" HAMSU_FILES_CONTAINER="$P-files-1" \
+  env -u GNUPGHOME HAMSU_ROOT="$HOST" HAMSU_PG_MAIN_CONTAINER="$P-pg-main" HAMSU_PG_ADMIN_CONTAINER="$P-pg-admin" HAMSU_FILES_CONTAINER="$P-files-1" HAMSU_FILES_VOLUME="$P-files" \
     HAMSU_VAULT_CONTAINER="$P-vault-1" HAMSU_WRITER_CONTAINERS="$P-writer $P-writer-2" "$@" bash "$SCRIPT" create
 }
 nothing_paused() { [[ -z "$(docker ps -q --filter "name=$P" --filter status=paused)" ]]; }
@@ -131,6 +131,17 @@ gpg --batch --armor --export-secret-keys "$FPR" >"$WORK/private.asc"
 refused "a private key in place of the public one" "private key" HAMSU_RECOVERY_PUBLIC_KEY="$WORK/private.asc"
 refused "a key that cannot encrypt" "cannot encrypt" HAMSU_RECOVERY_PUBLIC_KEY="$WORK/signing.asc"
 refused "a service that is not running" "is not running" HAMSU_WRITER_CONTAINERS="$P-absent"
+refused "a lost file store whose files remain" "is not running" HAMSU_FILES_CONTAINER="$P-absent"
+docker volume create "$P-empty" >/dev/null
+for volume in empty never-made; do
+  if out="$(create HAMSU_FILES_CONTAINER="$P-absent" HAMSU_FILES_VOLUME="$P-$volume" 2>&1)" && grep -q 'files=none' <<<"$out"; then
+    pass "a host without a file store ($volume)"
+    bash "$SCRIPT" open "$HOST/var/backups/$(sed -n 's/.*file=\([^ ]*\).*/\1/p' <<<"$out")" "$(sed -n 's/.*sha256=\([^ ]*\).*/\1/p' <<<"$out")" "$WORK/$volume"
+    check "its set says so ($volume)" bash -c '[ ! -e "$1/files.tar" ] && grep -q "no file store" "$1/set.json"' _ "$WORK/$volume"
+  else bad "a host without a file store ($volume)"; echo "$out" | tail -3; fi
+done
+check "looking for a volume does not make one" bash -c '! docker volume inspect "$1" >/dev/null 2>&1' _ "$P-never-made"
+check "nothing is paused after it" nothing_paused
 refused "a pause that would take too long" "within 0.01 s\|too long" HAMSU_PAUSE_LIMIT_SECONDS=0.01
 refused "too little disk space" "not enough free disk space" HAMSU_DISK_RESERVE_KIB=99999999999999
 mv "$HOST/var/nginx" "$HOST/var/nginx-away"

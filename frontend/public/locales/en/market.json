@@ -62,7 +62,7 @@
     "score": "Score",
     "allocatedQuantity": "Allocated quantity",
     "responseDeadline": "Respond by",
-    "signatureDeadline": "Sign by",
+    "holdDeadline": "Held until",
     "categoryId": "Product category",
     "productId": "Product",
     "packagingCode": "Packaging",
@@ -435,9 +435,9 @@
     "noneOrganizer": "No allocation has been made yet.",
     "noneParticipant": "No quantity has been allocated to you.",
     "reserve": "Reserve invitation",
-    "provisionalNote": "Provisional selection is not a completed contract. It becomes final after confirmation and signatures.",
+    "provisionalNote": "A provisional selection is not an established transaction. The allocation stays provisional after the selected participant confirms, and is released if it is not final by its deadline.",
     "declineWarning": "If you decline, the quantity is offered to the next participant. This cannot be undone.",
-    "awaitingSignature": "You confirmed. The allocation becomes final when the commitment is signed before the deadline."
+    "awaitingFinal": "Your confirmation is recorded and the allocation is still provisional. It is held for you until the deadline, and released if it is not final by then."
   },
   "withdraw": {
     "title": "Withdraw",
@@ -522,7 +522,7 @@
     "toEnd": "Ends in",
     "toStart": "Starts in",
     "toAnswer": "Answer within",
-    "toSign": "Sign within"
+    "toHoldEnd": "Held for"
   },
   "schedule": {
     "notSet": "No schedule yet"
@@ -538,12 +538,12 @@
     "reserve": {
       "title": "Reserve invitations",
       "badge": "Reserve invitation",
-      "note": "You confirmed. The allocation becomes final when the commitment is signed before the deadline."
+      "note": "Your confirmation is recorded and the allocation is still provisional. It is held for you until the deadline, and released if it is not final by then."
     },
     "provisional": {
       "title": "Provisional allocations",
       "badge": "Provisional allocation",
-      "note": "You confirmed. The allocation becomes final when the commitment is signed before the deadline."
+      "note": "Your confirmation is recorded and the allocation is still provisional. It is held for you until the deadline, and released if it is not final by then."
     },
     "active": {
       "title": "Active offers",
@@ -607,7 +607,7 @@
     "minTotal": "If less than {{minTotal}} {{quantityUnit}} can be allocated, no winner is announced.",
     "winners": "At most {{winners}} winners are selected.",
     "fullCompletion": "A winner is announced only if the whole quantity is allocated.",
-    "provisional": "Selection after the end is provisional and becomes final after confirmation and signature within the announced deadline.",
+    "provisional": "Selection after the end is provisional. It is released if it is not answered, or not final, by its deadline.",
     "anonymous": "Participants are shown by code only."
   },
   "spec": {

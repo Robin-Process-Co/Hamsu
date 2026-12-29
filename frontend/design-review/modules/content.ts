@@ -88,18 +88,6 @@ const RECEIPT_FORM: FormSpec = {
   success: L("رسید نمونه برای بررسی ارسال شد (فقط در بازبینی).", "Sample receipt sent for review (review only)."),
 };
 
-const SIGN_FORM: FormSpec = {
-  id: "sign",
-  title: L("تأیید و امضای تعهدنامه", "Confirm and sign the commitment"),
-  intro: L("امضا با کد یک‌بارمصرف پیامکی انجام می‌شود. در بازبینی پیامکی ارسال نمی‌شود.", "Signing uses a one-time SMS code. No SMS is sent in the review."),
-  fields: [
-    { id: "code", label: L("کد تأیید", "Verification code"), kind: "text", required: true, ltr: true, pattern: /^\d{6}$/, patternError: L("کد ۶ رقمی را وارد کنید.", "Enter the 6-digit code.") },
-    { id: "ack", label: L("مفاد تعهدنامه را خوانده‌ام.", "I have read the commitment."), kind: "checkbox", required: true },
-  ],
-  submit: L("امضا", "Sign"),
-  success: L("امضای نمونه ثبت شد (فقط در بازبینی).", "Sample signature recorded (review only)."),
-};
-
 export const TICKET_FORM: FormSpec = {
   id: "ticket",
   title: L("درخواست پشتیبانی جدید", "New support request"),
@@ -288,11 +276,11 @@ function trx(id: string, tab: string, product: keyof typeof PRODUCTS, qty: numbe
       { label: L("مقدار تخصیص‌یافته", "Allocated quantity"), value: ton(qty) },
       { label: L("فرصت مرتبط", "Related opportunity"), value: { ltr: "OPP-SYN-103" } },
       { label: L("پیشنهاد مرتبط", "Related offer"), value: { ltr: "OFR-SYN-303" } },
-      { label: L("تعهدنامه مرتبط", "Related commitment"), value: { ltr: "CMT-SYN-501" } },
+      { label: L("تعهدنامه مرتبط", "Related undertaking"), value: { ltr: "CMT-SYN-501" } },
     ],
     timeline: [
       { date: at(-48), text: L("نتیجه رقابت اعلام شد", "Competition result announced") },
-      { date: at(-24), text: L("تعهدنامه صادر شد", "Commitment issued") },
+      { date: at(-24), text: L("هویت دو طرف به یکدیگر اعلام و معامله برقرار شد", "Parties disclosed to each other; transaction established") },
       { date: at(-8), text: L("صورتحساب کارمزد صادر شد", "Platform-fee invoice issued") },
     ],
   };
@@ -312,7 +300,7 @@ export const MY_TRANSACTIONS: CollectionSpec = {
     { id: "updated", label: L("آخرین تغییر", "Last update"), numeric: true },
   ],
   rows: [
-    trx("TRX-SYN-401", "ongoing", "base", 300, T("warning", "در انتظار امضا", "Awaiting signature")),
+    trx("TRX-SYN-401", "ongoing", "base", 300, T("info", "در انتظار قرارداد کالا", "Awaiting goods contract")),
     trx("TRX-SYN-402", "ongoing", "naphtha", 800, T("info", "در انتظار تحویل", "Awaiting delivery")),
     trx("TRX-SYN-403", "completed", "gasoil", 1000, T("success", "تکمیل‌شده", "Completed")),
   ],
@@ -322,7 +310,7 @@ export const MY_TRANSACTIONS: CollectionSpec = {
 
 /* M06 Commitments and contracts */
 
-function cmt(id: string, tab: string, title: Text, hours: number, status: Row["status"], sign = false): Row {
+function cmt(id: string, tab: string, title: Text, hours: number, status: Row["status"]): Row {
   return {
     id,
     tab,
@@ -337,7 +325,6 @@ function cmt(id: string, tab: string, title: Text, hours: number, status: Row["s
     ],
     documents: [L("متن تعهدنامه (PDF)", "Commitment text (PDF)"), L("پیوست مشخصات تحویل", "Delivery specification annex")],
     timeline: [{ date: at(-24), text: L("صادر شد", "Issued") }],
-    actions: sign ? [{ label: L("بررسی و امضا", "Review and sign"), primary: true, form: SIGN_FORM }] : [],
   };
 }
 
@@ -347,7 +334,6 @@ export const CONTRACTS: CollectionSpec = {
   intro: L("تعهدات زمان‌دار و قراردادها با مهلت‌های رسمی. فقط اقدام‌هایی نمایش داده می‌شوند که سامانه اجازه داده است.", "Time-bound commitments and contracts with official deadlines. Only server-authorized actions are shown."),
   tabs: [
     { id: "action", label: L("نیازمند اقدام", "Needs action") },
-    { id: "signatures", label: L("امضای لازم", "Signature needed") },
     { id: "contracts", label: L("قراردادها", "Contracts") },
     { id: "done", label: L("تکمیل‌شده", "Completed") },
   ],
@@ -359,7 +345,7 @@ export const CONTRACTS: CollectionSpec = {
     { id: "deadline", label: L("مهلت رسمی", "Official deadline"), numeric: true },
   ],
   rows: [
-    cmt("CMT-SYN-501", "signatures", L("تعهدنامه معامله", "Transaction commitment"), 20, T("warning", "در انتظار امضا", "Awaiting signature"), true),
+    cmt("CMT-SYN-501", "done", L("تعهدنامه ریسک فعالیت", "Activity risk undertaking"), -60, T("success", "پذیرفته‌شده", "Accepted")),
     cmt("CMT-SYN-502", "action", L("ارسال برنامه بارگیری", "Loading schedule"), 44, T("warning", "نیازمند اقدام", "Action needed")),
     cmt("CNT-SYN-503", "contracts", L("قرارداد فروش", "Sales contract"), 400, T("success", "فعال", "Active")),
     cmt("CMT-SYN-504", "done", L("تأیید تحویل", "Delivery confirmation"), -10, T("neutral", "تکمیل‌شده", "Completed")),
@@ -455,7 +441,7 @@ export const NOTIFICATIONS: CollectionSpec = {
     note("N1", "unread", L("فرصت تازه‌ای مطابق محصولات شما منتشر شد.", "A new opportunity for your products was published."), -1, true, "OPP-SYN-105"),
     note("N2", "unread", L("نتیجه پیشنهاد OFR-SYN-303 اعلام شد.", "The result of offer OFR-SYN-303 was announced."), -5, true, "OFR-SYN-303"),
     note("N3", "activity", L("صورتحساب INV-1405-000001 صادر شد.", "Invoice INV-1405-000001 was issued."), -26, false, "INV-1405-000001"),
-    note("N4", "activity", L("تعهدنامه CMT-SYN-501 منتظر امضای شماست.", "Commitment CMT-SYN-501 awaits your signature."), -30, false, "CMT-SYN-501"),
+    note("N4", "activity", L("معامله TRX-SYN-401 برقرار شد.", "Transaction TRX-SYN-401 was established."), -30, false, "TRX-SYN-401"),
   ],
   emptyTitle: L("اعلان تازه‌ای ندارید", "No new notifications"),
   emptyBody: L("اعلان‌های جدید اینجا نمایش داده می‌شوند.", "New notifications appear here."),

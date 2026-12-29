@@ -55,8 +55,8 @@ export function AuthLayout({
 
   const logoSrc =
     locale === "fa"
-      ? "/brand/Hamsu-H-Logo-FA-8192.png"
-      : "/brand/Hamsu-H-Logo-EN-8192.png";
+      ? "/brand/Hamsu-H-Logo-FA-480.png"
+      : "/brand/Hamsu-H-Logo-EN-480.png";
 
   const shellInert = introActive && !introResolved;
 
@@ -122,7 +122,7 @@ export function AuthLayout({
         </div>
       </aside>
 
-      <div className={styles.main}>
+      <main className={styles.main}>
         <div
           className={styles.shell}
           // `inert` keeps controls out of tab order while the decorative intro overlays.
@@ -150,7 +150,7 @@ export function AuthLayout({
             {footer ? <div className={styles.footerNav}>{footer}</div> : null}
           </section>
         </div>
-      </div>
+      </main>
     </div>
   );
 }
