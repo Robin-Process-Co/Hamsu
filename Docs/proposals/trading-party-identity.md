@@ -240,7 +240,9 @@ A party may be joined later, so the final party of an id can change. A consumer 
 | Wrong attempts per confirmation, then a pause | 5, then 15 minutes |
 | Between two codes of one confirmation | 60 seconds |
 | Codes per confirmation | 5 an hour, 10 in 24 hours |
-| Codes per account over all its confirmations | 20 an hour, 50 in 24 hours |
+| Codes per account over all its confirmations (`OTP_ACCOUNT_MAX_SENDS_PER_HOUR`, `OTP_ACCOUNT_MAX_SENDS_PER_DAY`) | 20 an hour, 50 in 24 hours |
+
+**Known limit.** A participant confirms each allocation with a code of its own. An account with more than 50 allocations of one result cannot confirm all of them inside a 24-hour window. The organizer is not affected: one code covers the whole set.
 
 | Refusal | Status |
 |---|---|

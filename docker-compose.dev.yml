@@ -510,6 +510,8 @@ services:
       MAGFA_SMS_ENABLED: "false"
       # Access-code send for identity-service only: off, and identity-service is its one caller.
       NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "false"
+      # The code that confirms a competition result (D-291): the other half of RESULT_CONFIRMATION_SMS_ENABLED.
+      NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED: "false"
       NOTIFICATION_ACCESS_CODE_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
       NOTIFICATION_ACCESS_CODE_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
       NOTIFICATION_ACCESS_CODE_AUDIENCE: hamsu-notification-sms

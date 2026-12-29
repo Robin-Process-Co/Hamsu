@@ -155,7 +155,10 @@ async function run() {
   const messages = sent.length;
   assert.deepEqual(await service.sendCode(mine), done);
   assert.equal(sent.length, messages);
-  assert.deepEqual(await service.close(mine), { verified: { ...done, account_id: user } });
+  for (let i = 0; i < 2; i += 1) {
+    assert.deepEqual(await service.close(mine), { verified: { ...done, account_id: user } }, "the same answer each time");
+    assert.deepEqual(await service.sendCode(mine), done);
+  }
   assert.equal(await count("result_confirmation_evidence"), 1);
 
   // An organizer set of the same person is a confirmation of its own, with its own limits.
