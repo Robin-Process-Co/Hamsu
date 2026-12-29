@@ -159,7 +159,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 - Accounts of a party under a verification restriction are listed (D-229). Closed and inactive accounts are not.
 - An id that was joined to another party leads to the accounts of the party it is now. `partyId` repeats the id that was asked for. The accounts of the joined party act for nobody and are not listed.
 - An unknown or unmapped id answers 200 with an empty list. An empty list means that nobody can be told, not that the notice was delivered.
-- The client is not provisioned yet; until then every call is refused.
+- `service-identity-provision.sh` creates the client and its scope at each release; the Vault Agent gives its secret to `notification-service` only.
 
 ## 5. Lifecycle and revocation
 
