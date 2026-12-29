@@ -43,7 +43,7 @@ async function main() {
     const res = await fetch(action, { method: "POST", redirect: "manual", headers: { cookie }, body: new URLSearchParams({ username: "synthetic", password }) });
     if (res.status === 302) return "signed in";
     assert.equal(res.status, 200, "the form again");
-    return (await res.text()).replace(/<(script|style)[\s\S]*?<\/\1>/g, " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    return (await res.text()).replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
   };
   let refused;
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -81,6 +81,7 @@ async function main() {
   assert.equal(await signIn("wrong"), refused);
   await pause(1200);
   const wrongPage = await page("wrong");
+  assert.match(wrongPage, /The email or password is incorrect\./, "the page names the refusal");
   await pause(1200);
   assert.equal(await signIn(PASSWORD), "signed in", "a right password in between starts the count again");
   await fail(SIGN_IN_LIMITS.failureFactor);
