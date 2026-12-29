@@ -124,7 +124,7 @@ test("participation context: the real adapter refuses when identity gives no wel
 });
 
 test("documents: without a complete storage or scanner configuration nothing is stored or released (TASK 14N)", () => {
-  const names = ["DOCUMENT_S3_ENDPOINT", "DOCUMENT_S3_BUCKET", "DOCUMENT_S3_ACCESS_KEY", "DOCUMENT_S3_SECRET_KEY", "CLAMAV_HOST", "CLAMAV_PORT"];
+  const names = ["DOCUMENT_S3_ENDPOINT", "DOCUMENT_S3_BUCKET", "DOCUMENT_S3_ACCESS_KEY", "DOCUMENT_S3_SECRET_KEY", "DOCUMENT_S3_SECRET_KEY_FILE", "CLAMAV_HOST", "CLAMAV_PORT"];
   const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
   const complete: Record<string, string> = {
     DOCUMENT_S3_ENDPOINT: "http://storage.invalid:8333", DOCUMENT_S3_BUCKET: "market-documents",
@@ -146,6 +146,17 @@ test("documents: without a complete storage or scanner configuration nothing is 
     process.env.DOCUMENT_S3_BUCKET = "../public";
     setDocumentStorage(undefined);
     assert.throws(() => documentStorage(), refused);
+
+    // The secret from a file: unreadable or empty refuses, and a later delivery is noticed without a restart.
+    process.env.DOCUMENT_S3_BUCKET = "market-documents";
+    const file = join(mkdtempSync(join(tmpdir(), "hamsu-files-")), "secret_key");
+    process.env.DOCUMENT_S3_SECRET_KEY_FILE = file;
+    setDocumentStorage(undefined);
+    assert.throws(() => documentStorage(), refused);
+    writeFileSync(file, "\n");
+    assert.throws(() => documentStorage(), refused);
+    writeFileSync(file, "unit-test-value\n");
+    assert.ok(documentStorage());
 
     // No scanner host, or an unusable port: there is no scanner, so no file can receive a clean verdict.
     setDocumentScanner(undefined);

@@ -179,6 +179,33 @@ services:
     networks:
       - backend-net
 
+  # Credentials of the private file store, provisioned by infra/scripts/file-store-provision.sh. One volume
+  # for the store, one for each consumer.
+  vault-agent-files:
+    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    user: "0:0"
+    restart: unless-stopped
+    depends_on:
+      - vault
+    environment:
+      VAULT_ADDR: http://vault:8200
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        if [ ! -s /vault/approle/role_id ] || [ ! -s /vault/approle/secret_id ]; then
+          echo "vault-agent-files: waiting for AppRole files from file-store-provision"
+          sleep infinity
+        fi
+        exec vault agent -config=/vault/agent/agent-files.hcl
+    volumes:
+      - ./infra/vault/agent:/vault/agent:ro
+      - ./var/vault/approle-files:/vault/approle:ro
+      - hamsu-files-store:/run/files-store
+      - hamsu-files-market:/run/files-market
+    networks:
+      - backend-net
+
   vault-agent-opportunity:
     <<: *service-identity-agent
     environment:
@@ -195,6 +222,7 @@ services:
     volumes:
       - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
       - hamsu-opportunity-identity:/run/service-identity:ro
+      - hamsu-files-market:/run/document-files:ro
 
   vault-agent-competition:
     <<: *service-identity-agent
@@ -285,6 +313,7 @@ volumes:
   hamsu-notification-secrets:
   hamsu-admin-runtime-secrets:
   hamsu-admin-signing-keys:
+  hamsu-files-market:
   hamsu-opportunity-identity:
   hamsu-competition-identity:
   hamsu-identity-client:

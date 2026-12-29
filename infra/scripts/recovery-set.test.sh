@@ -142,6 +142,17 @@ for volume in empty never-made; do
 done
 check "looking for a volume does not make one" bash -c '! docker volume inspect "$1" >/dev/null 2>&1' _ "$P-never-made"
 check "nothing is paused after it" nothing_paused
+# The store appears after the run found none: the set would miss its files.
+late_store() {
+  local run _
+  create HAMSU_FILES_CONTAINER="$P-late" HAMSU_FILES_VOLUME="$P-empty" >"$WORK/late.log" 2>&1 & run=$!
+  for _ in $(seq 600); do [[ -z "$(docker ps -q --filter "name=$P-writer" --filter status=paused)" ]] || break; sleep 0.05; done
+  docker run -d --name "$P-late" --entrypoint sleep "$PG" 1000 >/dev/null
+  if wait "$run"; then echo "a set was made"; return 1; fi
+  grep -q "a file store was started during the copy" "$WORK/late.log" || { tail -3 "$WORK/late.log"; return 1; }
+}
+check "a store started during the copy ends the run" late_store
+check "nothing is paused after that" nothing_paused
 refused "a pause that would take too long" "within 0.01 s\|too long" HAMSU_PAUSE_LIMIT_SECONDS=0.01
 refused "too little disk space" "not enough free disk space" HAMSU_DISK_RESERVE_KIB=99999999999999
 mv "$HOST/var/nginx" "$HOST/var/nginx-away"

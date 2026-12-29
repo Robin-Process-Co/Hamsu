@@ -168,6 +168,18 @@ If a release ends early after `--prepare`, start it again: every step completes 
 
 The financial services stay stopped until a complete release (§1.15). A password that a Keycloak server is about to get stands in `.env` under its name with `_NEXT`; never remove such a line by hand.
 
+#### 1.2.5 Private file store (D-086, D-148)
+
+| Topic | Procedure / contract |
+|---|---|
+| Provision | `bash infra/scripts/file-store-provision.sh` on the authorized host; `deploy-vps` runs it on every deployment, after the release is complete. Idempotent; prints outcomes only. It starts the store (`minio`), its door (`files`) and makes the private bucket. |
+| Who reaches it | Consumers use `http://files:9000`. The store is on `files-net` with its door only and has no way out; its internal ports know no identity, so nothing else may join that network. |
+| Credentials | `secret/files/market-documents`, created once: the S3 secret and the link key of `opportunity-service`. AppRole `files`, policy `files-read`. `vault-agent-files` writes them into one volume per reader; the environment of no container holds them. A consumer can read and write its own bucket, and cannot make a bucket. |
+| Uploads | Closed: without a virus scanner (`CLAMAV_HOST`) `opportunity-service` refuses every file with `DOCUMENT_STORAGE_UNAVAILABLE`. |
+| Backup | A recovery set copies the volume `minio-data`; from the first start on, the store has to run while a set is made. |
+| Partial failure | `FILE_STORE=FAILED` fails the job after the release is complete: every service runs the new revision, and nothing depends on the store while uploads are closed. The line `file_store: FAIL` before it names the step. Remove the cause and run the script again; it continues where it stopped, creates the credentials only if there are none, and keeps the files. If the credentials are reported as unreadable or empty, restore that Vault entry; do not create a new one, because issued links and the store depend on it. |
+| Roll-back | Stop and remove the three containers `files`, `minio` and `vault-agent-files` (`docker compose … rm -sf files minio vault-agent-files`). Keep the volumes `minio-data`, `hamsu-files-store` and `hamsu-files-market` and the Vault entry. If the release is rolled back to a revision without this section, check afterwards that no `minio` container runs: the older definition starts the store without identities and must not be used on this volume. Going forward again is a normal release. |
+
 ### 1.3 Service ordering and health
 
 1. Bring up infrastructure dependencies first (PostgreSQL, Redis, RabbitMQ, MinIO, Keycloak), then application services, Kong, and frontend.
@@ -366,7 +378,7 @@ This plan is the authorized review of the published ports. It does not change th
 | 5432, 5433 | public | no host publish; volumes `pg-identity-data`, `pg-admin-data` |
 | 6379 | public | no host publish; volume `redis-data` |
 | 5672, 15672 | public | no host publish; volume `rabbitmq-data` |
-| 9000, 9333 | public | no host publish; volume `minio-data` |
+| 9000, 9333 | public | no host publish; volume `minio-data`; reached only through the service `files` (§1.2.5) |
 | 8000, 8001 | public | no host publish; Kong file is a bind mount, not a data volume |
 | 8080, 8081 | public | no host publish; volumes `keycloak-data`, `keycloak-admin-data` |
 | 3001–3007 | public | no host publish; no database volumes on these containers |

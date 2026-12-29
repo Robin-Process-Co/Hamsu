@@ -8,8 +8,11 @@ on:
   pull_request:
     paths:
       - infra/vault/**
+      - docker-compose.dev.yml
       - docker-compose.vault.yml
       - infra/scripts/notification-vault-provision.sh
+      - infra/scripts/file-store-provision.sh
+      - infra/nginx/private-files.conf
       - services/identity-service/src/mail.ts
       - admin/src/lib/vault-smtp.ts
       - admin/src/lib/admin-smtp.ts
@@ -59,3 +62,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Provision, rotate, renew, outage and disclosure checks (synthetic)
         run: bash infra/vault/lab/notification-vault.integration.sh
+
+  # Real overlay, provisioning script, policy, Agent, store and door for the private files.
+  file-store:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Provision the private file store and check who reaches it (synthetic)
+        run: bash infra/vault/lab/file-store.integration.sh
