@@ -25,9 +25,13 @@ async function main() {
   const call = await admin();
   const realm = "sign-in-limits";
   const api = Object.fromEntries(["get", "post", "put"].map((m) => [m, (where, body) => call(m.toUpperCase(), `/${realm}${where}`, body)]));
-  const signIn = async (password) => (await form(`${base}/realms/${realm}/protocol/openid-connect/token`, {
-    grant_type: "password", client_id: "check", username: "synthetic", password,
-  })).status;
+  /** "signed in", or the status and body of the refusal. */
+  const signIn = async (password) => {
+    const res = await form(`${base}/realms/${realm}/protocol/openid-connect/token`, {
+      grant_type: "password", client_id: "check", username: "synthetic", password,
+    });
+    return res.status === 200 ? "signed in" : `${res.status} ${await res.text()}`;
+  };
   const created = await call("POST", "", {
     realm, enabled: true, accessTokenLifespan: 777, bruteForceProtected: false,
     clients: [{ clientId: "check", publicClient: true, directAccessGrantsEnabled: true }],
@@ -35,21 +39,23 @@ async function main() {
   });
   assert.equal(created.status, 201, "realm");
   // The control: without the limits, wrong passwords change nothing.
-  for (let i = 0; i < 6; i += 1) assert.equal(await signIn("wrong"), 401);
-  assert.equal(await signIn(PASSWORD), 200, "the right password works before");
+  const refused = await signIn("wrong");
+  assert.match(refused, /^4\d\d .*"invalid_grant"/, "a wrong password");
+  for (let i = 0; i < 5; i += 1) assert.equal(await signIn("wrong"), refused);
+  assert.equal(await signIn(PASSWORD), "signed in", "the right password works before");
 
   await ensureRealmSettings(api);
   await ensureRealmSettings(api);
   const stored = (await api.get("")).body;
   assert.equal(stored.accessTokenLifespan, 777, "other settings stay");
   assert.equal(stored.loginTheme, "hamsu");
-  assert.equal(await signIn(PASSWORD), 200, "the right password still works");
+  assert.equal(await signIn(PASSWORD), "signed in", "the right password still works");
   // A pause between them: two failures within a second would already count as an attack of their own.
   for (let i = 0; i < SIGN_IN_LIMITS.failureFactor; i += 1) {
-    assert.equal(await signIn("wrong"), 401);
+    assert.equal(await signIn("wrong"), refused);
     await new Promise((done) => setTimeout(done, 1200));
   }
-  assert.notEqual(await signIn(PASSWORD), 200, "after five failures the right password is refused");
+  assert.equal(await signIn(PASSWORD), refused, "after five failures the right password is answered like a wrong one");
   const account = (await api.get("/users?username=synthetic&exact=true")).body[0];
   assert.equal(account.enabled, true, "the account itself is not disabled");
 
