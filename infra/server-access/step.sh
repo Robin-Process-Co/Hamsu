@@ -53,4 +53,7 @@ for d in opportunity competition contract notification config; do echo "$d $(tim
 db() { timeout 20 $C exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$0" -qAt -F " "' "$1" <<<"SET default_transaction_read_only = on; $2" 2>&1 | head -5 | cut -c1-160; }
 echo "identity migrations: $(db identity "SELECT count(*) FROM schema_bootstrap") rows in schema_bootstrap"
 echo "invoice issuance on: $(db competition "SELECT enabled FROM invoice_issuance_control"), invoices: $(db competition "SELECT count(*) FROM invoice"), obligations: $(db competition "SELECT count(*) FROM invoice_obligation")"
+echo "undertaking versions: $(db identity "SELECT count(*) FROM undertaking_version"), requests: $(db identity "SELECT count(*) FROM undertaking_acceptance_request"), acceptances: $(db identity "SELECT count(*) FROM undertaking_acceptance")"
+echo "recovery key file: $([ -s infra/recovery/public.asc ] && echo present || echo missing), private part: $(grep -c PRIVATE infra/recovery/public.asc), gpg on host: $(command -v gpg >/dev/null && echo yes || echo no), sets: $(find var/backups -maxdepth 1 -name 'recovery-*' | wc -l)"
+echo "recovery lock held: $(flock -n var/backups/.recovery-set.lock true && echo no || echo yes)"
 echo "== end"
