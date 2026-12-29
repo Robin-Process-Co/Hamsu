@@ -35,17 +35,17 @@ async function main() {
     return status === 200 ? "signed in" : `${status} ${JSON.stringify(body)}`;
   };
   /** The sign-in page after one attempt without its scripts and the values of this one visit, or "signed in". */
-  const page = async (password) => {
+  const page = async (password, username = "synthetic") => {
     const query = new URLSearchParams({ client_id: "check", response_type: "code", scope: "openid", redirect_uri: "http://127.0.0.1:9/done" });
     const first = await fetch(`${base}/realms/${realm}/protocol/openid-connect/auth?${query}`);
     assert.equal(first.status, 200, "sign-in page");
     const action = /<form[^>]*action="([^"]+)"/.exec(await first.text())[1].replaceAll("&amp;", "&");
     const cookie = first.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
-    const res = await fetch(action, { method: "POST", redirect: "manual", headers: { cookie }, body: new URLSearchParams({ username: "synthetic", password }) });
+    const res = await fetch(action, { method: "POST", redirect: "manual", headers: { cookie }, body: new URLSearchParams({ username, password }) });
     if (res.status === 302) return "signed in";
     assert.equal(res.status, 200, "the form again");
     return (await res.text()).replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
-      .replace(/(session_code|execution|tab_id|client_data)=[^"&]*/g, "$1").replace(/\s+/g, " ").trim();
+      .replaceAll(`value="${username}"`, 'value=""').replace(/(session_code|execution|tab_id|client_data)=[^"&]*/g, "$1").replace(/\s+/g, " ").trim();
   };
   let refused;
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -63,7 +63,7 @@ async function main() {
   const created = await call("POST", "", {
     realm, enabled: true, accessTokenLifespan: 777, bruteForceProtected: false,
     clients: [{ clientId: "check", publicClient: true, directAccessGrantsEnabled: true, redirectUris: ["http://127.0.0.1:9/done"] }],
-    users: ["synthetic", "waiting", "recovering"].map(user),
+    users: ["synthetic", "waiting", "recovering", "suspended"].map(user),
   });
   assert.equal(created.status, 201, "realm");
   // The control: without the limits, wrong passwords change nothing.
@@ -107,6 +107,15 @@ async function main() {
   console.log(`observed: a new password alone answers "${await signIn("synthetic-New-2", "recovering")}" during the wait`);
   assert.equal(await forgetFailedSignIns(api, id), true);
   assert.equal(await signIn("synthetic-New-2", "recovering"), "signed in", "a new password works at once");
+
+  // A disabled account: only the person who knows its password may learn that.
+  const suspended = (await api.get("/users?username=suspended&exact=true")).body[0];
+  assert.ok((await api.put(`/users/${suspended.id}`, { ...suspended, enabled: false })).ok);
+  assert.equal(await page("wrong", "suspended"), wrongPage, "a disabled account and a wrong password");
+  await pause(1200);
+  const known = await page(PASSWORD, "suspended");
+  assert.notEqual(known, "signed in");
+  console.log(`observed: a disabled account with the right password reads "${known.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()}"`);
 
   for (const lang of ["en", "fa"]) {
     const text = readFileSync(path.join(root, `infra/keycloak/themes/hamsu/login/messages/messages_${lang}.properties`), "utf8");
