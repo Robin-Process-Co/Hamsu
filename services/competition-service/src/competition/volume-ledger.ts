@@ -6,6 +6,7 @@ import { query, withTransaction, type Db } from "../infra/db";
 import { badRequest, conflict, requireUuid } from "../infra/errors";
 import type { EventHandler } from "../infra/amqp";
 import { enqueueEvent } from "../infra/outbox";
+import { followInvoiceSettlement } from "./fee-debt";
 import { dbClock, lockCompetition, type Clock, type ClockFn } from "./store";
 
 /**
@@ -166,8 +167,8 @@ export type SettlementState = { status: string; settledAt: string | null };
  * The caller holds the competition lock.
  */
 export async function recomputeInvoiceSettlement(db: PoolClient, invoiceId: string, clock: Clock, why: SettlementCause): Promise<{ changed: boolean; previous: SettlementState; resulting: SettlementState }> {
-  const invoice = (await query<{ status: string; settled_at: Date | null; debt_posted_at: Date | null; liable_party_id: string; allocation_id: string }>(
-    "SELECT status, settled_at, debt_posted_at, liable_party_id, allocation_id FROM invoice WHERE invoice_id = $1 FOR UPDATE", [invoiceId], db,
+  const invoice = (await query<{ status: string; settled_at: Date | null; debt_posted_at: Date | null; liable_party_id: string; allocation_id: string; liable_side: Side }>(
+    "SELECT status, settled_at, debt_posted_at, liable_party_id, allocation_id, liable_side FROM invoice WHERE invoice_id = $1 FOR UPDATE", [invoiceId], db,
   ))[0];
   if (!invoice) throw new Error("Invoice is not known yet");
   const previous: SettlementState = { status: invoice.status, settledAt: invoice.settled_at?.toISOString() ?? null };
@@ -209,6 +210,10 @@ export async function recomputeInvoiceSettlement(db: PoolClient, invoiceId: stri
       fee_outstanding: resulting.status !== "settled",
     },
   });
+  // Decision D-289: the debt of this invoice, when one was recorded, closes and opens with it.
+  if ((resulting.status === "settled") !== (previous.status === "settled")) {
+    await followInvoiceSettlement(db, invoice.allocation_id, invoice.liable_side, resulting.status === "settled", why.cause, clock, why.eventId);
+  }
   return { changed: true, previous, resulting };
 }
 

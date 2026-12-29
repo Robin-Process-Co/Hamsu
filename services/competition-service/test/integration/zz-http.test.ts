@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
-import { randomUUID } from "crypto";
+import { generateKeyPairSync, randomUUID, sign } from "crypto";
+import { createServer } from "http";
 import type { AddressInfo } from "net";
 import { ValidationPipe, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
@@ -594,6 +595,68 @@ test("http monitoring D-192: only competition:monitor reads, no participant data
     }
     assert.equal(await count("offer WHERE status = 'active'"), 1);
   } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
+test("http fee debt snapshot D-289: a service read for the one listed client of its audience; closed until configured, and no session or operator opens it", async () => {
+  await start();
+  await openCompetition();
+  const PATH = "/internal/fee-debts/snapshot";
+  const NAMES = ["FEE_DEBT_READ_OIDC_ISSUER", "FEE_DEBT_READ_JWKS_URL", "FEE_DEBT_READ_AUDIENCE", "FEE_DEBT_READ_CLIENTS"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const keys = createServer((_req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "fee-debt-test" }] }));
+  });
+  await new Promise<void>((resolve) => keys.listen(0, "127.0.0.1", resolve));
+  const issuer = `http://127.0.0.1:${(keys.address() as AddressInfo).port}`;
+  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const bearer = (claims: object = {}) => {
+    const client = "svc-identity-service";
+    const data = `${part({ alg: "RS256", kid: "fee-debt-test" })}.${part({
+      iss: issuer, aud: "hamsu-fee-debt-read", azp: client, exp: Math.floor(Date.now() / 1000) + 60, preferred_username: `service-account-${client}`, ...claims,
+    })}`;
+    return { authorization: `Bearer ${data}.${sign("RSA-SHA256", Buffer.from(data), privateKey).toString("base64url")}` };
+  };
+  try {
+    for (const name of NAMES) delete process.env[name];
+    // Not configured: closed, also for a token that would be valid.
+    const closed = await call(PATH, { headers: bearer() });
+    assert.deepEqual([closed.status, closed.body?.code], [503, "SERVICE_CALLER_UNCONFIGURED"]);
+    Object.assign(process.env, {
+      FEE_DEBT_READ_OIDC_ISSUER: issuer, FEE_DEBT_READ_JWKS_URL: `${issuer}/certs`, FEE_DEBT_READ_AUDIENCE: "hamsu-fee-debt-read", FEE_DEBT_READ_CLIENTS: "svc-identity-service",
+    });
+
+    const open = await call(PATH, { headers: bearer() });
+    assert.equal(open.status, 200);
+    assert.deepEqual([open.body.debts, open.body.next_cursor, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(open.body.snapshot_at)], [[], null, true]);
+
+    // No token, a Main session, a token for another audience, another service, an operator's claims.
+    account("alice");
+    const other = "svc-opportunity-service";
+    const refusals: Array<[CallOptions, number]> = [
+      [{}, 401],
+      [{ session: "alice" }, 401],
+      [{ headers: { authorization: "Bearer not-a-token" } }, 401],
+      [{ headers: bearer({ aud: "hamsu-identity-context" }) }, 401],
+      [{ headers: bearer({ azp: other, preferred_username: `service-account-${other}` }) }, 403],
+      [{ headers: bearer({ preferred_username: "operator-7", realm_access: { roles: ["super_admin"] } }) }, 403],
+    ];
+    for (const [attempt, status] of refusals) {
+      const res = await call(PATH, attempt);
+      assert.equal(res.status, status, JSON.stringify([attempt.headers ? Object.keys(attempt.headers) : attempt, res.body?.code]));
+      assert.equal(res.body?.debts, undefined);
+    }
+    const bad = await call(`${PATH}?cursor=x`, { headers: bearer() });
+    assert.deepEqual([bad.status, bad.body?.code], [400, "CURSOR_INVALID"]);
+    // A read only: nothing was recorded or announced.
+    assert.deepEqual([await count("fee_debt"), await count("outbox_message WHERE event_type LIKE 'fee.debt%'")], [0, 0]);
+  } finally {
+    await new Promise((resolve) => keys.close(resolve));
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
