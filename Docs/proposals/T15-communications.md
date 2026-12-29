@@ -407,6 +407,8 @@ The clock is the database server's; the calendar is local to the policy time zon
 | `RETENTION_CLEANUP_ENABLED` | activation switch | nothing is deleted |
 | `SUPPORT_DOWNLOAD_SIGNING_KEY_FILE` | file with the key that signs five-minute download links (32+ characters; Vault delivery by Agent1 when attachments are near use) | downloads are refused |
 | `TEMPLATE_PUBLICATION_ENABLED` | activation switch | publication is refused; open on stage only (D-287) |
+| `NOTIFICATION_MARKET_NOTICES_ENABLED` | activation switch | no marketplace consumer and no queue; off in every environment (§ Marketplace notices) |
+| `SERVICE_TOKEN_URL`, `SERVICE_CLIENT_ID`, `SERVICE_CLIENT_SECRET_FILE` | service identity (D-163) | the recipients of a party cannot be read and the event is retried |
 | `MAGFA_SMS_ENABLED`, `MAGFA_SETTINGS_FILE` | activation switch and settings file | SMS records are not claimed: they stay pending and expire at their TTL |
 | `NOTIFICATION_ACCESS_CODE_SMS_ENABLED` | activation switch of the access-code send | the send answers `unavailable` |
 | `NOTIFICATION_ACCESS_CODE_OIDC_ISSUER`, `_JWKS_URL`, `_AUDIENCE`, `_CLIENTS` | service caller of the access-code send | every caller is refused |
@@ -570,3 +572,11 @@ notifies the organizer, the affected users and the responsible administrators,
 on the same infrastructure (D-230). The publisher (Agent2) marks that reason in
 the cancellation event. Who the responsible administrators are is not defined
 here; team recipients are the configured contact groups.
+## Marketplace notices (PLT-073; built, switched off)
+
+- Queue `notification.marketplace`, declared by the service only while the switch is on. Events: `allocation.created`, `reserve.invited` (the participant), `allocation.confirmed` (the organizer), `allocation.finalized` (both), `offer.autobid_stopped` (the participant), `opportunity.cancelled` by an administrator and `opportunity.remainder_not_published` (the organizer).
+- Recipients are the accounts identity-service names for the party (TD-034). One in-app notice per account; an event is applied once.
+- The texts (template keys `market.*`, V22) are proposed **drafts**. Without a published text the record says `TEMPLATE_NOT_APPROVED` and nothing is shown.
+- Not covered: e-mail (the recipients read returns no address), SMS, and events that do not name the party (`allocation.released`, `reserve.expired`, cancellation recipients: TD-036), fee and payment notices.
+- Before the switch: the Keycloak client `svc-notification-service` and its secret, the published texts, and an acceptance run.
+

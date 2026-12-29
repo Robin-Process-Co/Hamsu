@@ -112,3 +112,27 @@ test("real broker: a connection closed while an alert is being handled ends no p
     await connection.close();
   }
 });
+
+test("a consumer with its own keys gets those events only", async () => {
+  const url = process.env.RABBITMQ_URL;
+  if (!url) throw new Error("RABBITMQ_URL is required");
+  const amqp = require("amqplib");
+  const connection = await amqp.connect(url);
+  const channel = await connection.createConfirmChannel();
+  const queue = `test.market.${randomUUID()}`;
+  const seen: unknown[] = [];
+  const stop = await startAlertConsumer(url, async (envelope) => { seen.push(envelope); },
+    { queue, keys: ["allocation.created"], onState: () => undefined });
+  try {
+    channel.publish("hamsu.domain", "config.sync_blocked", Buffer.from(JSON.stringify({ n: 1 })));
+    channel.publish("hamsu.domain", "allocation.created", Buffer.from(JSON.stringify({ n: 2 })));
+    await channel.waitForConfirms();
+    await until(() => seen.length === 1);
+    assert.deepEqual(seen, [{ n: 2 }]);
+  } finally {
+    await stop();
+    await channel.deleteQueue(queue);
+    await channel.deleteQueue(`${queue}.dlq`);
+    await connection.close();
+  }
+});
