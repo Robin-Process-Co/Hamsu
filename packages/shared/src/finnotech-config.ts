@@ -211,8 +211,7 @@ export function parseFinnotechBundle(data: unknown): FinnotechConfigBundle {
     clientCredentialsFallback: raw.clientCredentialsFallback === true,
     clientId: str(raw.clientId, 128),
     clientSecret: str(raw.clientSecret, 512),
-    // The caller is a person (national ID, 10 digits) or a company (national identifier, 11).
-    nid: /^\d{10,11}$/.test(str(raw.nid, 11)) ? str(raw.nid, 11) : "",
+    nid: /^\d{10}$/.test(str(raw.nid, 10)) ? str(raw.nid, 10) : "",
     environment: raw.environment === "production" || raw.environment === "sandbox" ? raw.environment : "",
     accessToken: str(raw.accessToken),
     refreshToken: str(raw.refreshToken),

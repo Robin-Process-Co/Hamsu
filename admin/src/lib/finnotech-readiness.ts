@@ -42,7 +42,7 @@ const IDENTITY_OPERATIONS: Record<FinnotechServiceKey, string | null> = {
 /** Persian, actionable text for each recorded check failure. */
 export const FINNOTECH_CHECK_MESSAGES: Record<string, string> = {
   FINNOTECH_TOKEN_REJECTED:
-    "فین‌تک شناسه کلاینت، رمز کلاینت یا کد ملی یا شناسهٔ ملی فراخواننده را نپذیرفت. مقادیر صادرشده در پنل فین‌تک را دوباره وارد و ذخیره کنید.",
+    "فین‌تک شناسه کلاینت، رمز کلاینت یا کد ملی فراخواننده را نپذیرفت. مقادیر صادرشده در پنل فین‌تک را دوباره وارد و ذخیره کنید.",
   FINNOTECH_TOKEN_HTTP_FAILED:
     "سرور فین‌تک خطا برگرداند. چند دقیقه بعد دوباره بررسی کنید؛ اگر ادامه داشت با پشتیبانی فین‌تک تماس بگیرید.",
   FINNOTECH_TOKEN_MALFORMED:

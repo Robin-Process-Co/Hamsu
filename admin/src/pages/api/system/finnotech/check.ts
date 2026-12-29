@@ -34,7 +34,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!saved) {
     res.status(409).json({
       code: "NOT_CONFIGURED",
-      message: "بررسی اتصال به شناسه برنامه، گذرواژه برنامه، کد ملی یا شناسهٔ ملی فراخواننده و محیط نیاز دارد.",
+      message: "بررسی اتصال به شناسه برنامه، گذرواژه برنامه، کد ملی فراخواننده و محیط نیاز دارد.",
     });
     return;
   }

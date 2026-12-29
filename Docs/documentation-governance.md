@@ -2052,8 +2052,6 @@ This section records explicit product-owner decisions that amend documentation a
 
 - **Amendment 2026-12-25 (Magfa account; owner confirmation):** The Magfa account exists; eligibility is verified at provider acceptance. The complete Magfa integration is built, reviewed and accepted by simulation now, and deployed with sending disabled. Simulated runs are not delivery. Live connectivity and delivery acceptance waits for the Iranian server.
 
-- **Technical determination (MasterAgent, 2026-12-29):** the caller identifier (`nid`) of the token request may be a person's national ID (10 digits) or a company's national identifier (11 digits); no other length is accepted. Where this entry says "caller national ID", it means this identifier. It stays confidential and is shown masked. Accepting the format is not proof that Finnotech accepts the value: only a connection check shows that.
-
 ### D-140 — Finnotech request fields for the Iranian journey
 
 - **Date:** 2026-12-18
