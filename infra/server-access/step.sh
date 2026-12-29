@@ -1,35 +1,4 @@
-# One recovery set, ordered by the owner, then the usual look. States, names, sizes and counts only.
-set -uo pipefail
-export LC_ALL=C HAMSU_ROOT=/opt/hamsu
-cd /opt/hamsu
-echo "-- before"
-date -u '+now %F %T'
-want=9F7FED19871D3A0663C21875F332818981665073
-ring="$(mktemp -d)"
-have="$(gpg --batch --homedir "$ring" --with-colons --show-keys infra/recovery/public.asc 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}')"
-rm -rf "${ring:?}"
-sets="$(find var/backups -maxdepth 1 -name 'recovery-*.tar.gpg' | wc -l)"
-paused="$(docker ps --filter status=paused -q | wc -l)"
-echo "key as confirmed: $([ "$have" = "$want" ] && echo yes || echo no), sets: $sets, paused: $paused, release marker: $([ -e var/release-unfinished ] && echo yes || echo no)"
-if [ "$have" = "$want" ] && [ "$sets" = 0 ] && [ "$paused" = 0 ] && [ ! -e var/release-unfinished ]; then
-  echo "-- create"
-  timeout -k 60 1080 bash infra/scripts/recovery-set.sh create </dev/null 2>&1 | cut -c1-400
-  echo "exit code: ${PIPESTATUS[0]}"
-  if [ "$(docker ps --filter status=paused -q | wc -l)" != 0 ]; then
-    echo "something is still paused: resume"
-    bash infra/scripts/recovery-set.sh resume </dev/null 2>&1 | cut -c1-400
-  fi
-else
-  echo "not started"
-fi
-for _ in $(seq 1 24); do
-  [ -z "$(docker ps --filter health=unhealthy -q)$(docker ps --filter health=starting -q)" ] && break
-  sleep 5
-done
-echo "-- after"
-date -u '+now %F %T'
-echo "paused: $(docker ps --filter status=paused -q | wc -l), unhealthy: $(docker ps --filter health=unhealthy -q | wc -l), helpers left: $(docker ps -a --filter name=hamsu-recovery-helper -q | wc -l), work folders left: $(find var/backups -maxdepth 1 -type d -name '.recovery-set.??????' | wc -l)"
-for f in $(find var/backups -maxdepth 1 -name 'recovery-*.tar.gpg'); do echo "set $(basename "$f") $(stat -c '%s bytes, mode %a, owner %U' "$f") sha256 $(sha256sum "$f" | cut -d' ' -f1)"; done
+# Read-only look after a release. States, names and counts only: no setting value, address, person or secret.
 set -uo pipefail
 export LC_ALL=C HAMSU_ROOT=/opt/hamsu
 cd /opt/hamsu
@@ -87,4 +56,14 @@ echo "invoice issuance on: $(db competition "SELECT enabled FROM invoice_issuanc
 echo "undertaking versions: $(db identity "SELECT count(*) FROM undertaking_version"), requests: $(db identity "SELECT count(*) FROM undertaking_acceptance_request"), acceptances: $(db identity "SELECT count(*) FROM undertaking_acceptance")"
 echo "recovery key file: $([ -s infra/recovery/public.asc ] && echo present || echo missing), private part: $(grep -c PRIVATE infra/recovery/public.asc), gpg on host: $(command -v gpg >/dev/null && echo yes || echo no), sets: $(find var/backups -maxdepth 1 -name 'recovery-*' | wc -l)"
 echo "recovery lock held: $(flock -n var/backups/.recovery-set.lock true && echo no || echo yes)"
+echo "representative evidence column (V15): $(db identity "SELECT count(*) FROM information_schema.columns WHERE table_name = 'organization_operator' AND column_name = 'ceo_identity_evidence_at'")"
+echo "active representatives: $(db identity "SELECT count(*) FROM representative_authority WHERE is_active_v1")"
+i="$($C ps -q identity-service 2>/dev/null | head -1)"
+docker inspect -f 'identity-service {{.State.Status}} restarts={{.RestartCount}} revision={{index .Config.Labels "org.opencontainers.image.revision"}}' "$i"
+since="$(docker inspect -f '{{.State.StartedAt}}' "$i")"
+echo "login events since start: $($C logs --no-color --since "$since" identity-service </dev/null 2>&1 | grep -oE 'keycloak_(login_flow_(configured|configure_failed)|forget_failed_sign_ins_failed)' | sort | uniq -c | xargs)"
+echo "-- realm values"
+q() { docker exec hamsu-dev-postgres-1 psql -U hamsu -d keycloak -qAt -F ' ' -c "$1" </dev/null 2>&1 | cut -c1-200; }
+s="$(q "SELECT table_schema FROM information_schema.tables WHERE table_name = 'realm' LIMIT 1")"
+q "SET default_transaction_read_only = on; SELECT a.name, a.value FROM $s.realm_attribute a JOIN $s.realm r ON r.id = a.realm_id WHERE r.name = 'hamsu-main' AND a.name ~* 'brute|failure|quick|deltaTime|lockout|waitIncrement' ORDER BY 1"
 echo "== end"
