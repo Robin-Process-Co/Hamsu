@@ -77,5 +77,19 @@ for file in $(ls "$ROOT"/services/notification-service/flyway/sql/V*.sql | sort 
 done
 DATABASE_URL=postgres://hamsu:synthetic@127.0.0.1:18432/notification \
   node "$ROOT/infra/scripts/access-code-sms.pair.test.cjs" || FAIL=$((FAIL + 1))
+
+# The fee debts with both real services, each with its own database.
+for service in competition identity; do
+  docker exec "$P-postgres" createdb -U hamsu "$service"
+  for file in $(ls "$ROOT/services/$service-service/flyway/sql"/V*.sql | sort -V); do
+    docker exec -i "$P-postgres" psql -q -1 -v ON_ERROR_STOP=1 -U hamsu -d "$service" <"$file" >/dev/null
+  done
+done
+# The allocation of a synthetic debt does not exist here. Its reference is dropped in this database only.
+docker exec "$P-postgres" psql -q -v ON_ERROR_STOP=1 -U hamsu -d competition \
+  -c 'ALTER TABLE fee_debt DROP CONSTRAINT fee_debt_allocation_id_fkey' >/dev/null
+COMPETITION_TEST_URL=postgres://hamsu:synthetic@127.0.0.1:18432/competition \
+  IDENTITY_TEST_URL=postgres://hamsu:synthetic@127.0.0.1:18432/identity \
+  node "$ROOT/infra/scripts/fee-debt.pair.test.cjs" || FAIL=$((FAIL + 1))
 echo "results pass=$PASS fail=$FAIL"
 [[ "$FAIL" -eq 0 ]]
