@@ -45,7 +45,7 @@ export async function resetDb(): Promise<void> {
   await withTransaction(async (db) => {
     await db.query("SET LOCAL session_replication_role = replica");
     await db.query(
-    `TRUNCATE invoice_obligation_closure, allocation_release_cause, invoice_obligation, invoice_issuance_change, invoice, allocation, ranking_entry, automatic_bid_instruction, offer_submission_rejection,
+    `TRUNCATE fee_debt_revision, fee_debt, invoice_obligation_closure, allocation_release_cause, invoice_obligation, invoice_issuance_change, invoice, allocation, ranking_entry, automatic_bid_instruction, offer_submission_rejection,
               offer_version, offer, opportunity_participant_alias, competition_closure_record,
               competition_opportunity, competition_lock, participant_compliance, outbox_message, scheduled_job, config_local_read_model,
               party_volume_entry, invoice_status_transition, volume_correction, invoice_settlement, party_tier_determination, volume_ledger_milestone

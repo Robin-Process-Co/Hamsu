@@ -20,6 +20,12 @@ export type FeeConditions = {
   tieredSchedule: Array<{ upTo: string | null; percent: string }> | null;
   responseDeadlineHours: string;
   signatureDeadlineHours: string;
+  /**
+   * Payment period of a fee debt, counted from the establishment of the transaction (D-033, D-283,
+   * D-289). Null when the setting was not published: then nothing was announced, and no period is
+   * assumed in its place.
+   */
+  paymentDeadlineHours: string | null;
   configVersionId: string;
   boundAt: string;
 };
@@ -55,6 +61,7 @@ export async function currentFeeConditions(db: PoolClient, now: Date): Promise<F
   }
   const response = await requireConfig<unknown>(CONFIG_KEYS.responseDeadlineHours, db);
   const signature = await requireConfig<unknown>(CONFIG_KEYS.signatureDeadlineHours, db);
+  const payment = await readConfig<unknown>(CONFIG_KEYS.paymentDeadlineHours, db);
   const conditions: FeeConditions = {
     tariffModel: model.value,
     fixedPercent: null,
@@ -62,6 +69,7 @@ export async function currentFeeConditions(db: PoolClient, now: Date): Promise<F
     tieredSchedule: null,
     responseDeadlineHours: positiveDecimal(response.value, CONFIG_KEYS.responseDeadlineHours),
     signatureDeadlineHours: positiveDecimal(signature.value, CONFIG_KEYS.signatureDeadlineHours),
+    paymentDeadlineHours: payment ? positiveDecimal(payment.value, CONFIG_KEYS.paymentDeadlineHours) : null,
     // One snapshot is applied whole, so every row of the read model names the same version.
     configVersionId: model.configVersionId,
     boundAt: now.toISOString(),

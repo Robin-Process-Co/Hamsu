@@ -156,7 +156,9 @@ test("operating hours D-236, D-262: a weekly schedule is one window per weekday 
 test("registry: a percentage stops at 100 and a deadline must be greater than zero", () => {
   const value = (key: string, v: unknown) => { const r = checkValue(findSetting(key)!, v); return r.ok ? "ok" : r.problem.code; };
   assert.deepEqual(["0", "1.0", "100", "100.00000001", "101"].map((v) => value("fees.fixed_percent", v)), ["ok", "ok", "ok", "ABOVE_MAXIMUM", "ABOVE_MAXIMUM"]);
-  for (const key of ["allocation.response_deadline_hours", "allocation.signature_deadline_hours"]) {
+  // D-033: the payment period of a fee debt is a setting, documented as 72 hours; no code holds the number.
+  assert.deepEqual(findSetting("fees.payment_deadline_hours")!.documented, { value: "72", source: "D-033" });
+  for (const key of ["allocation.response_deadline_hours", "allocation.signature_deadline_hours", "fees.payment_deadline_hours"]) {
     assert.deepEqual(["0", "0.0", "0.5", "24"].map((v) => value(key, v)), ["BELOW_MINIMUM", "BELOW_MINIMUM", "ok", "ok"]);
   }
   // A lead time of zero stays allowed: its consumer accepts it.

@@ -45,6 +45,8 @@ export type FeeConditions = {
   tieredSchedule: Array<{ upTo: string | null; percent: string }> | null;
   responseDeadlineHours: string;
   signatureDeadlineHours: string;
+  /** Payment period of a fee debt (D-033, D-289) as announced; null when the opportunity announced none. */
+  paymentDeadlineHours: string | null;
   configVersionId: string;
 };
 
@@ -60,6 +62,7 @@ function feeConditionsOf(value: unknown, versionId: unknown): FeeConditions | nu
     tieredSchedule: Array.isArray(c.tieredSchedule) ? c.tieredSchedule : null,
     responseDeadlineHours: c.responseDeadlineHours,
     signatureDeadlineHours: c.signatureDeadlineHours,
+    paymentDeadlineHours: typeof c.paymentDeadlineHours === "string" ? c.paymentDeadlineHours : null,
     configVersionId: versionId,
   };
 }
