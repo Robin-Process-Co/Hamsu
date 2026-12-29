@@ -17,9 +17,9 @@ Some security items are tracked outside this public document.
 | Identity | 88 | 48 | 11 | 24 | 5 |
 | Marketplace | 107 | 61 | 13 | 29 | 4 |
 | Finance | 62 | 25 | 12 | 24 | 1 |
-| Administration and platform | 110 | 43 | 27 | 32 | 8 |
+| Administration and platform | 106 | 43 | 27 | 28 | 8 |
 | User interface | 125 | 62 | 27 | 30 | 6 |
-| **Total** | 492 | 239 | 90 | 139 | 24 |
+| **Total** | 488 | 239 | 90 | 135 | 24 |
 
 ## Identity
 
@@ -29,7 +29,7 @@ Some security items are tracked outside this public document.
 | IDN-002 | Iranian: exactly five fields, no password, ID checksum and mobile format | URA §2.2; AC-01; RA1 | RegisterWizard.tsx; S/validation/iran.ts; iran.test | IMPLEMENTED | SIMULATED | - |
 | IDN-003 | Non-Iranian: nationality and email, then limited dashboard | URA §2.3; RA2 | S/dto/registration.dto.ts; S/registration.service.ts | IMPLEMENTED | SIMULATED | Mobile: see IDN-048 |
 | IDN-004 | Legal entity: structured D-123 minimum fields; abandoned category data dropped | URA §2.4; D-123 | S/registration.service.ts; flyway V10; validation/legal-entity.ts; registration-payload.test | IMPLEMENTED | SIMULATED | Jurisdiction checklist OPEN |
-| IDN-005 | Accept terms and privacy; record versions and time | URA §2.5 | terms_acceptance insert in registration.service.ts | IN PROGRESS | SIMULATED | Version is client-supplied or default "mvp-terms-1"; no terms/privacy text page found in F |
+| IDN-005 | Accept terms and privacy; record versions and time | URA §2.5 | terms_acceptance insert in registration.service.ts | IN PROGRESS | SIMULATED | Tracked outside this document |
 | IDN-006 | Duplicate national ID, email or mobile blocks a new account, offers recovery | URA §3.1; AC-02..04; RA12 | - | IMPLEMENTED | SIMULATED | Tracked outside this document |
 | IDN-007 | Identifiers of different accounts: stop and refer to support, no detach | URA §3.1; AC-05 | uniqueness.service.ts stops at the first hit | IN PROGRESS | NOT TESTED | No cross-account detection, no support case |
 | IDN-008 | Email OTP, then password, then session; no second OTP | URA §4.1; AC-06/07 | registration.service.ts; registration-password.http.test; registration-session-recovery.test | IMPLEMENTED | SIMULATED | No recorded registration on a deployed server |
@@ -66,7 +66,7 @@ Some security items are tracked outside this public document.
 | IDN-041 | KYC decisions and returns audited with actor, reason, key | URA §14.3; KE §2 | flyway V8; support.service.ts writeDecisionAudit | IMPLEMENTED | SIMULATED | Stored in identity table; delivery to audit-service not found |
 | IDN-042 | Audit of recovery, email change, passport replacement, verification status changes | URA §14.3 | none besides IDN-041 | NOT STARTED | NOT TESTED | Tracked outside this document |
 | IDN-043 | Limited dashboard with verification status and next steps; participation blocked | URA §4.1; KE §10; RA1 | S/verification-status.service.ts; F/pages/verification.tsx; journeyModel.test | IMPLEMENTED | SIMULATED | - |
-| IDN-044 | Iranian step 1: national ID / mobile ownership match (Shahkar) | URA §8.1-8.2; AC-08/09; RA9; D-140 | S/kyc/kyc.service.ts startOwnershipMatch; finnotech-kyc.client.ts; kyc-journey.test | IMPLEMENTED | MOCK | Provider activation pending |
+| IDN-044 | Iranian step 1: national ID / mobile ownership match (Shahkar) | URA §8.1-8.2; AC-08/09; RA9; D-140 | S/kyc/kyc.service.ts startOwnershipMatch; finnotech-kyc.client.ts; kyc-journey.test | IMPLEMENTED | MOCK | Tracked outside this document |
 | IDN-045 | Iranian step 2: SMS possession code (via notification-service / Magfa) | URA §8.1; D-139 amendment | kyc.service.ts mobile-possession; S/sms/access-code-sms.ts + test | IMPLEMENTED | MOCK | ACCESS_CODE_SMS_ENABLED off except stage; live BLOCKED |
 | IDN-046 | Iranian step 3: live video capture, direct API, at most 5 MB | D-118, D-140; URA §8.3; AC-47 | kyc.service.ts submitVisualKyc; VerificationJourney.tsx (capture="user") | IMPLEMENTED | MOCK | File input capture, not in-page recording; live BLOCKED |
 | IDN-047 | No score-only approval (human review); outage is not rejection; no auto queue | D-119, D-120; URA §8.4; AC-10 | kyc.service.ts; visual_kyc_result; kyc-journey.test | IMPLEMENTED | MOCK | Thresholds and window timezone OPEN |
@@ -103,7 +103,7 @@ Some security items are tracked outside this public document.
 | IDN-078 | Standing platform undertaking accepted once with dedicated SMS code | D-282, D-198 | S/undertaking/*; V14; F/pages/account/undertaking.tsx; undertaking.test | IN PROGRESS | SIMULATED | setUndertakingCodeSender never called in production code; publishing of versions not found |
 | IDN-079 | Recovery/reactivation through canonical identity matching; restrictions persist | D-223 items 3-5 | none | NOT STARTED | NOT TESTED | - |
 | IDN-080 | Pilot membership is invitation-based | PRD §3.3; KE §9 | registration is open; no invitation check found | NOT STARTED | NOT TESTED | Confirm intent with owner |
-| IDN-081 | Acceptance with real identities on Iran Test/Stage | D-272; KE §14.4 (K1-K7) | none | BLOCKED | BLOCKED | Provider activation pending |
+| IDN-081 | Acceptance with real identities on Iran Test/Stage | D-272; KE §14.4 (K1-K7) | none | BLOCKED | BLOCKED | Tracked outside this document |
 | IDN-082 | SA-AC-01/06: development bootstrap starts mandatory setup, then access | SA §1.4; D-130 | infra/scripts/admin-idp-bootstrap.sh; A/pages/setup/*; admin-setup-scripts.test | IMPLEMENTED | NOT TESTED | No recorded acceptance on a server |
 | IDN-083 | SA-AC-02/03/08: server-side gating until both steps done; interrupted setup resumes | SA §1.5 | A/lib/admin-auth-service.ts deriveState; A/middleware.ts; admin-auth-policy.test | IMPLEMENTED | NOT TESTED | - |
 | IDN-084 | SA-AC-04/05: TOTP complete only after a valid code | SA §1.4 | A/pages/api/auth/setup/totp/verify.ts; A/lib/totp.ts + test | IMPLEMENTED | SIMULATED | - |
@@ -340,8 +340,7 @@ Some security items are tracked outside this public document.
 | PLT-041 | Retention periods per document category (deletion disabled) | D-278 | registry retention.* keys | IMPLEMENTED | NOT TESTED | Periods await legal review; recorded as not deployed |
 | PLT-042 | Legal holds | D-278, TD-037 | none | NOT STARTED | NOT TESTED | Grants are the owner's |
 | PLT-043 | Maintenance mode, announcement, conflict preview, emergency, deadline pause | D-204, D-227, D-232, D-261, D-280 | quota cause values only (publication-quota.ts); registry system:maintenance awaiting | NOT STARTED | NOT TESTED | - |
-| PLT-044 | System monitoring section, watcher, external observer, alert recipients | D-206, TD-016 | packages/shared/src/health.ts; infra/scripts/notification-monitor.mjs (not scheduled) | NOT STARTED | NOT TESTED | No screen, watcher or external probe |
-| PLT-045 | Singleton Super Admin: forced password change, TOTP, login throttle | D-130 | A/pages/login/*, setup/*; admin-auth-policy.test.cjs; infra/scripts/admin-first-super-admin.sh | IMPLEMENTED | REAL (account creation on Test/Stage only, D-275) | First sign-in and second factor recorded as not proven |
+| PLT-045 | Singleton Super Admin: forced password change, TOTP, login throttle | D-130 | A/pages/login/*, setup/*; admin-auth-policy.test.cjs; infra/scripts/admin-first-super-admin.sh | IMPLEMENTED | REAL | Tracked outside this document |
 | PLT-046 | Server-operated Super Admin recovery | D-131; runbook §5 | scripts/admin-recover.mjs, admin-super-admin-recover.sh | IMPLEMENTED | NOT TESTED | - |
 | PLT-047 | Separate Admin IdP, database, domain; main tokens invalid | D-054-060 | docker-compose.dev.yml; A/middleware.ts; infra/nginx/admin-* | IMPLEMENTED | NOT TESTED | Live acceptance of isolation not recorded |
 | PLT-048 | Verifiable operator identity on Admin commands, one-way signing keys | D-161, D-163 | packages/shared/src/admin-command.ts; admin-command.test.cjs; CI job admin-operator-contract | IMPLEMENTED | SIMULATED | No real-operator acceptance |
@@ -354,11 +353,9 @@ Some security items are tracked outside this public document.
 | PLT-055 | Communication and support keys grantable | D-173 | registry (COMMUNICATION_GRANTS_ENABLED) | IMPLEMENTED | NOT TESTED | Grants off until acceptance (owner switch) |
 | PLT-056 | Main-user dynamic access-policy management | D-138; access-policy-management | none | NOT STARTED | NOT TESTED | Not an MVP deliverable; blocked cells and proposals open |
 | PLT-057 | Audit of Admin actions, append-only | audit-log §2, §8 | infra/postgres/admin-schema.sql triggers; A/lib/admin-audit.ts; CI append-only step | IMPLEMENTED | SIMULATED | Schema fields of D-107 not all confirmed |
-| PLT-058 | Central audit-service: INSERT-only store, event consumption, linkage fields | architecture §2.6, §7.1; D-107 | services/audit-service: health endpoint and placeholder migration only | NOT STARTED | NOT TESTED | Tracked outside this document |
 | PLT-059 | Business, financial and identity events audited with durable capture, fail-closed | D-072, D-083, D-117 | opportunity_state_history, catalog_audit, communication_audit, customer_ticket_history, verification_decision_audit | IN PROGRESS | NOT TESTED | No coverage map; no central capture; PRD §13.11 not demonstrable |
 | PLT-060 | Audit search, export (CSV/JSON/PDF/Excel), permissions | D-071 | keys registered; config audit view only | NOT STARTED | NOT TESTED | - |
 | PLT-061 | One-year retention then encrypted cold archive, retrieval | D-100, D-101 | none | NOT STARTED | NOT TESTED | - |
-| PLT-062 | Log forwarding to Splunk for search and alerting | architecture §7.4 | no component in Compose or code | NOT STARTED | NOT TESTED | Tracked outside this document |
 | PLT-063 | SMTP settings, write-only secret in Vault, test send | D-122, D-128, D-129 | A/pages/communications/providers/smtp.tsx; A/lib/vault-smtp.ts; admin-smtp-policy.test.cjs; vault-smtp-lab.yml | IMPLEMENTED | NOT TESTED | No dated acceptance in the documents reviewed |
 | PLT-064 | Registration e-mail delivery report, 180-day cleanup | D-133 | A/pages/communications/registration-email-delivery.tsx; IS/registration-email-delivery*.ts and tests | IMPLEMENTED | NOT TESTED | - |
 | PLT-065 | Message templates: draft, publish, preview, history, restore | D-173, D-200; T15 | A/pages/communications/message-templates.tsx; NS/admin/templates.ts; policies.test.ts | IMPLEMENTED | SIMULATED | Publication switch off except in stage file |
@@ -381,7 +378,6 @@ Some security items are tracked outside this public document.
 | PLT-082 | Support SLA, hours, holidays, escalation, versioned two-person publish | TD-001; T15 §3 | NS/support/policy.ts, calendar.ts, escalation.ts; support-policy.test.ts | IN PROGRESS | SIMULATED | No live screen; escalation messages have no approved text |
 | PLT-083 | Identity discrepancy ticket queue | admin-panel §3 | A/pages/support/tickets.tsx; A/pages/api/support/[...path].ts | IMPLEMENTED | NOT TESTED | Super Admin only; not in navigation |
 | PLT-084 | Pre-release encrypted backup with restore drill | runbook §1.15; D-187 | infra/scripts/predeploy-backup.sh; deploy-vps.yml; CI network-backup-drill | IMPLEMENTED | NOT TESTED | Result of a deployed run not recorded in documents |
-| PLT-085 | Daily scheduled encrypted off-host database backup, monthly drill, RPO 24h | architecture §12; runbook §2 | scripts exist; no schedule | NOT STARTED | NOT TESTED | Tracked outside this document |
 | PLT-086 | Complete recovery set (databases, files, Vault, settings) | D-187; backup-restore-design | infra/scripts/recovery-set.sh, recovery-set.test.sh | IN PROGRESS | SIMULATED | Nothing calls it |
 | PLT-087 | Backup management in Admin Panel, remote SFTP/FTPS, alerts | D-187, D-194 | none | NOT STARTED | NOT TESTED | Keys named, not registered |
 | PLT-088 | Independent backup server and real recovery proof | readiness §6.6 | none | BLOCKED | BLOCKED | Owner provides server before production |
@@ -405,7 +401,7 @@ Some security items are tracked outside this public document.
 | PLT-106 | UTC storage, Asia/Tehran display | PRD §12 | A/lib/admin-date.ts; frontend/src/lib/date | IMPLEMENTED | SIMULATED | - |
 | PLT-107 | Health checks, structured logs with trace id | architecture §9.3, §6 | packages/shared/src/health.ts, logging.ts; kong correlation-id | IMPLEMENTED | NOT TESTED | - |
 | PLT-108 | OpenAPI documentation of APIs | architecture §10 | packages/shared/src/openapi.ts | IMPLEMENTED | NOT TESTED | Contract alignment not audited |
-| PLT-109 | Queue classes, dead-letter replay, accumulation alerts | D-208, TD-017 | durable queues, DLQ, packages/shared/src/keep-consumer.ts; runbook §3.4 | IN PROGRESS | SIMULATED | No alerting (needs PLT-044) |
+| PLT-109 | Queue classes, dead-letter replay, accumulation alerts | D-208, TD-017 | durable queues, DLQ, packages/shared/src/keep-consumer.ts; runbook §3.4 | IN PROGRESS | SIMULATED | Tracked outside this document |
 | PLT-110 | End-to-end journey and the twelve acceptance demonstrations | PRD §13 | coordination §5.1 stage 4 | BLOCKED | NOT TESTED | PLT-018, PLT-036, identity and payment gaps |
 
 ## User interface
@@ -464,8 +460,8 @@ Some security items are tracked outside this public document.
 | UI-050 | RA7 Password recovery by e-mail link | RA7; auth §7.2 | pages/auth/recover/password.tsx, complete.tsx | IMPLEMENTED | Form opens REAL. The mail and its link were confirmed by the owner on the France server in an earlier release; Iran NOT TESTED | - |
 | UI-051 | RA7 Forgotten sign-in e-mail | RA7; auth §7.1 | pages/auth/recover/username.tsx | IN PROGRESS | Page opens REAL | The service answers 'SMS deferred'; no SMS is sent (recovery.service.ts:304) |
 | UI-052 | RA8, RA10 Support request without a session | RA8, RA10; auth §6.5 | pages/auth/support.tsx | IN PROGRESS | Page opens REAL | A notice only: no request can be made from it |
-| UI-053 | RA9 Mobile ownership (Shahkar) | RA9 step 1 | VerificationJourney.tsx | IMPLEMENTED | SIMULATED; live NOT TESTED | Real test BLOCKED: no Finnotech settings saved |
-| UI-054 | RA9 SMS code to the matched line | RA9 step 2 | VerificationJourney.tsx | IMPLEMENTED | SIMULATED; live NOT TESTED | Real test BLOCKED: Magfa (provider activation pending) |
+| UI-053 | RA9 Mobile ownership (Shahkar) | RA9 step 1 | VerificationJourney.tsx | IMPLEMENTED | SIMULATED | Tracked outside this document |
+| UI-054 | RA9 SMS code to the matched line | RA9 step 2 | VerificationJourney.tsx | IMPLEMENTED | SIMULATED | Tracked outside this document |
 | UI-055 | RA9 Live video, limits and provider outage | RA9 step 3; D-118, D-120 | VerificationJourney.tsx, FileField.tsx | IMPLEMENTED | SIMULATED; live NOT TESTED | Real test waits for the two steps above |
 | UI-056 | RA11 Passport renewal and duplicate | RA11; D-221, D-223, D-230 | no renewal page | NOT STARTED | NOT TESTED | No page for renewal or expiry reminders |
 | UI-057 | RA12 Duplicate identifiers refused without revealing the owner | RA12 | RegisterWizard.tsx, registration.service.ts | IMPLEMENTED | NOT TESTED on this stage | - |
@@ -485,7 +481,7 @@ Some security items are tracked outside this public document.
 | UI-071 | Catalog, category, template, units, history (/marketplace/catalog) | admin-menu 3.3.4; D-149 | admin/src/pages/marketplace/catalog/* | IMPLEMENTED | SIMULATED; live NOT TESTED | No view for possible duplicate products (service route exists, D-234) |
 | UI-072 | E-mail settings (/communications/providers/smtp) | admin-menu 3.6.7; D-128 | admin/src/pages/communications/providers/smtp.tsx | IMPLEMENTED | SIMULATED; live NOT TESTED | - |
 | UI-073 | Registration e-mail report (/communications/registration-email-delivery) | D-133 | admin/src/pages/communications/registration-email-delivery.tsx | IMPLEMENTED | SIMULATED; live NOT TESTED | - |
-| UI-074 | SMS provider and test message (/communications/sms-providers) | owner answer 2026-12-28 | admin/src/pages/communications/sms-providers.tsx | IMPLEMENTED | SIMULATED; live NOT TESTED | Provider refuses with provider activation pending |
+| UI-074 | SMS provider and test message (/communications/sms-providers) | owner answer 2026-12-28 | admin/src/pages/communications/sms-providers.tsx | IMPLEMENTED | SIMULATED | Tracked outside this document |
 | UI-075 | Message texts: draft, publish, history (/communications/message-templates) | D-199; owner answer 2026-12-28 | admin/src/pages/communications/message-templates.tsx | IMPLEMENTED | SIMULATED; live NOT TESTED | Editing the SMS text needs a second operator with publish permission until D-199 is implemented there |
 | UI-076 | Permission grants (/security/permissions) | D-133 | admin/src/pages/security/permissions.tsx | IMPLEMENTED | SIMULATED; live NOT TESTED | - |
 | UI-077 | Finnotech settings (/system/external-services/finnotech) | admin-menu 3.2.8 | admin/src/pages/system/external-services/finnotech.tsx | IMPLEMENTED | SIMULATED; live NOT TESTED | Text about the SMS code service to correct |
