@@ -176,7 +176,7 @@ export const SETTINGS: readonly Setting[] = [
   },
   {
     key: "allocation.signature_deadline_hours", category: "allocation", type: "decimal", unit: "hours", min: 0, positive: true,
-    labelEn: "Deadline to complete the signature", labelFa: "مهلت تکمیل امضا",
+    labelEn: "Time an allocation is held after the participant confirms", labelFa: "مدت نگه‌داری تخصیص پس از تأیید شرکت‌کننده",
     consumers: ["opportunity-service"], decisions: ["D-038", "D-155"], status: "approved",
     documented: { value: "24", source: "D-038" },
   },
