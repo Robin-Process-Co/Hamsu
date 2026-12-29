@@ -115,7 +115,9 @@ test("fee debt D-289: recorded once per liable party at establishment, from the 
   ]) {
     await assert.rejects(query(statement, [id]), /fee debt/, statement);
   }
-  await assert.rejects(query("TRUNCATE fee_debt_revision"), /cannot be truncated/);
+  // The two tables refer to each other, so only both together can be named; the guard refuses that.
+  await assert.rejects(query("TRUNCATE fee_debt_revision, fee_debt"), /cannot be truncated/);
+  await assert.rejects(query("TRUNCATE fee_debt_revision"), /cannot truncate a table referenced in a foreign key constraint/);
   // A next revision without its history row would be invisible to the snapshot: the commit is refused.
   await assert.rejects(
     withTransaction(async (db) => void (await db.query("UPDATE fee_debt SET revision = revision + 1 WHERE debt_id = $1", [id]))),
