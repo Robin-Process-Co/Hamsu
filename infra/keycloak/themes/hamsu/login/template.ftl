@@ -54,7 +54,7 @@
         <p>${msg("authPanelBody")}</p>
       </div>
     </aside>
-    <div class="main">
+    <main class="main">
       <div class="shell">
         <div class="logo-pad">
           <img src="${url.resourcesPath}/img/${logo}" alt="${msg("logoAlt")}">
@@ -79,7 +79,7 @@
           </#if>
         </section>
       </div>
-    </div>
+    </main>
   </div>
 </body>
 </html>

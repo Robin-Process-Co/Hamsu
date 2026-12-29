@@ -51,7 +51,7 @@ test("authentication header is outside the form column", () => {
   );
   const header = html.indexOf('class="topBar"');
   const brand = html.indexOf('class="brandPanel"');
-  const main = html.indexOf('class="main"');
+  const main = html.indexOf('<main class="main"');
   assert.ok(header >= 0 && brand > header && main > brand);
   assert.match(html, /aria-label="common:backHome"/);
   assert.match(html, /<a href="\/"/);

@@ -6,9 +6,11 @@ import { Button } from "../../../../components/ui/Button";
 import { TextArea } from "../../../../components/ui/Field";
 import { Status, type StatusTone } from "../../../../components/ui/Status";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
+import { AUTHORITY_STATUS_LABELS } from "../../../../lib/admin-labels";
 import {
   KYC_ACTION_LABELS,
   KYC_CHECK_LABELS,
+  KYC_EVENT_LABELS,
   KYC_KIND_LABELS,
   KYC_RESULT_LABELS,
   KYC_STATUS_LABELS,
@@ -35,6 +37,7 @@ type CaseDetail = {
     name: string | null;
     emailMasked: string;
   };
+  representative: { authority: string | null; identityEvidenceAt: string | null } | null;
   checks: Array<{
     checkPurpose: string;
     providerOperation: string | null;
@@ -73,6 +76,11 @@ type Capabilities = { queueAccess: boolean; preliminaryReview: boolean; finalDec
 
 const ERROR_TEXT: Record<string, string> = {
   CASE_ALREADY_DECIDED: "این پرونده قبلاً تصمیم‌گیری شده است.",
+  REPRESENTATIVE_IDENTITY_MISSING: "مدیرعامل هنوز هویت خودش را در این حساب ثابت نکرده است. پرونده را برای اصلاح برگردانید.",
+  REPRESENTATIVE_NOT_ACTIVE: "این پرونده نمایندهٔ فعالی ندارد.",
+  NEW_VIDEO_NOT_POSSIBLE: "ویدئوی تازه خواسته نشد. یا ویدئویی ثبت نشده، یا دربارهٔ نماینده پیش‌تر تصمیم گرفته شده است.",
+  AUTHORITY_NOT_APPROVED: "فقط پروندهٔ تأییدشدهٔ اختیار امضا دوباره بررسی می‌شود.",
+  REPRESENTATIVE_CONDITIONS_MISSING: "نماینده فعال نشد. یا دربارهٔ او پیش‌تر تصمیم گرفته شده، یا یکی از تأییدها یا مدرک هویت خودش موجود نیست.",
   CASE_NOT_SUBMITTED: "فقط پرونده‌ای که در وضعیت «در بررسی» است قابل اقدام است.",
   TRADING_PARTY_ALREADY_EXISTS: "این شناسهٔ ملی پیش‌تر برای پروندهٔ دیگری تأیید شده است. این پرونده تأیید نمی‌شود؛ نمایندهٔ جدید باید از مسیر احراز نمایندگی اقدام کند.",
   PARTY_IDENTITY_NOT_VERIFIABLE: "پاسخ معتبر مرجع برای شناسهٔ ملی ایرانی در این پرونده ثبت نشده است؛ تأیید ممکن نیست.",
@@ -102,7 +110,7 @@ export default function KycCasePage() {
   const [notFound, setNotFound] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState<"approved" | "rejected" | "correction" | null>(null);
+  const [confirming, setConfirming] = useState<"approved" | "rejected" | "correction" | "representative" | null>(null);
 
   // Applicant evidence is not shown without a session; the typed reason stays.
   const hold = useCommandHold();
@@ -189,6 +197,7 @@ export default function KycCasePage() {
   }
 
   const actionable = detail?.status === "under_review";
+  const step = detail && caps?.finalDecision ? representativeStep(detail) : null;
   const reasonOk = reason.trim().length > 0 && reason.trim().length <= 2000;
 
   return (
@@ -235,6 +244,18 @@ export default function KycCasePage() {
                     <dt>شناسهٔ پرونده</dt>
                     <dd><bdi dir="ltr" className={styles.id}>{detail.verificationCaseId}</bdi></dd>
                   </div>
+                  {detail.representative ? (
+                    <>
+                      <div>
+                        <dt>نمایندگی</dt>
+                        <dd>{label(AUTHORITY_STATUS_LABELS, detail.representative.authority)}</dd>
+                      </div>
+                      <div>
+                        <dt>مدرک هویت مدیرعامل</dt>
+                        <dd>{detail.representative.identityEvidenceAt ? formatAdminTs(detail.representative.identityEvidenceAt) : "ثبت نشده"}</dd>
+                      </div>
+                    </>
+                  ) : null}
                   {detail.decisionReason ? (
                     <div className={styles.wide}>
                       <dt>آخرین دلیل ثبت‌شده</dt>
@@ -269,7 +290,35 @@ export default function KycCasePage() {
             {caps?.finalDecision || caps?.preliminaryReview ? (
               <section className={styles.decision} aria-labelledby="case-decision">
                 <h2 id="case-decision" className={styles.heading}>اقدام بازبین</h2>
-                {!actionable ? (
+                {step ? (
+                  <>
+                    <p className={styles.text}>{step.text}</p>
+                    <TextArea
+                      label="دلیل"
+                      hint={step.reasonHint}
+                      value={reason}
+                      maxLength={2000}
+                      rows={3}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                    <div className={styles.actions}>
+                      <Button variant={step.variant} disabled={busy || !reasonOk} onClick={() => setConfirming("representative")}>
+                        {step.button}
+                      </Button>
+                    </div>
+                    {confirming === "representative" ? (
+                      <StatusBanner tone="warning">
+                        {step.confirm}{" "}
+                        <Button variant={step.variant} disabled={busy} onClick={() => act(step.path, { reason }, step.done)}>
+                          {step.confirmButton}
+                        </Button>{" "}
+                        <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
+                          انصراف
+                        </Button>
+                      </StatusBanner>
+                    ) : null}
+                  </>
+                ) : !actionable ? (
                   <p className={styles.text}>
                     این پرونده در وضعیت «{label(KYC_STATUS_LABELS, detail.status)}» است و اقدامی برای آن باز نیست.
                   </p>
@@ -355,11 +404,14 @@ export default function KycCasePage() {
                   <ol className={styles.decisions}>
                     {detail.history.map((h, i) => (
                       <li key={i}>
-                        <strong>{label(KYC_ACTION_LABELS, h.action)}</strong>
+                        <strong>{(h.outcome && KYC_EVENT_LABELS[h.outcome]) || label(KYC_ACTION_LABELS, h.action)}</strong>
                         <span className={styles.when}>{formatAdminTs(h.decidedAt)}</span>
                         <p className={styles.text}>{h.reason}</p>
                         <span className={styles.when}>
-                          از «{label(KYC_STATUS_LABELS, h.previousStatus)}» به «{label(KYC_STATUS_LABELS, h.newStatus)}»، شناسهٔ بازبین{" "}
+                          {h.outcome && KYC_EVENT_LABELS[h.outcome]
+                            ? null
+                            : `از «${label(KYC_STATUS_LABELS, h.previousStatus)}» به «${label(KYC_STATUS_LABELS, h.newStatus)}»، `}
+                          شناسهٔ بازبین{" "}
                           <bdi dir="ltr" className={styles.id}>{h.actorId}</bdi>
                         </span>
                       </li>
@@ -374,6 +426,61 @@ export default function KycCasePage() {
       </AdminShell>
     </>
   );
+}
+
+type RepresentativeStep = {
+  path: "activate-representative" | "deactivate-representative" | "request-new-video";
+  variant: "primary" | "secondary" | "danger";
+  text: string;
+  reasonHint: string;
+  button: string;
+  confirm: string;
+  confirmButton: string;
+  done: string;
+};
+
+/** What a `kyc:decide` holder can still do on an approved case of a company (D-290, TD-012). */
+function representativeStep(detail: CaseDetail): RepresentativeStep | null {
+  if (detail.status !== "approved" || !detail.representative) return null;
+  const { authority, identityEvidenceAt } = detail.representative;
+  const kept = "این متن در سابقهٔ پرونده می‌ماند. دکمه پس از نوشتن دلیل فعال می‌شود.";
+  if (detail.caseKind === "authority" && authority === "active") {
+    return {
+      path: "deactivate-representative",
+      variant: "danger",
+      text: "نماینده فعال است. اگر اختیارش را از دست داده، او را غیرفعال کنید.",
+      reasonHint: kept,
+      button: "غیرفعال کردن نماینده",
+      confirm: "نماینده همین حالا غیرفعال می‌شود و با تأییدهای فعلی دوباره فعال نمی‌شود. شرکت تا تأیید نمایندهٔ تازه کسی را ندارد که به نام آن اقدام کند.",
+      confirmButton: "تأیید و غیرفعال کردن",
+      done: "نماینده غیرفعال شد.",
+    };
+  }
+  if (detail.caseKind === "authority" && authority === "pending") {
+    return {
+      path: "activate-representative",
+      variant: "primary",
+      text: "اختیار امضا تأیید شده است، اما نماینده هنوز فعال نیست. هر سه تأیید شرکت، مدیرعامل و اختیار امضا و مدرک هویت خود مدیرعامل لازم است.",
+      reasonHint: kept,
+      button: "بررسی دوبارهٔ فعال‌سازی",
+      confirm: "پیش از ادامه، در پروندهٔ «احراز مدیرعامل» امتیازهای احراز هویت تصویری و تاریخ آن‌ها را ببینید؛ امتیازی که پس از تأیید مدیرعامل ثبت شده با این اقدام پذیرفته می‌شود. اگر همهٔ شرط‌ها برقرار باشد، نماینده فعال می‌شود.",
+      confirmButton: "تأیید و بررسی",
+      done: "نماینده فعال شد.",
+    };
+  }
+  if (detail.caseKind === "ceo_kyc" && authority === "pending" && identityEvidenceAt) {
+    return {
+      path: "request-new-video",
+      variant: "secondary",
+      text: "مدیرعامل تأیید شده است، اما هنوز نمایندهٔ فعال نیست. اگر نتیجهٔ ویدئوی او کافی نیست، ویدئوی تازه بخواهید.",
+      reasonHint: "متقاضی این متن را می‌بیند و در سابقهٔ پرونده می‌ماند. دکمه پس از نوشتن دلیل فعال می‌شود.",
+      button: "درخواست ویدئوی تازه",
+      confirm: "مدرک هویت فعلی کنار گذاشته می‌شود و متقاضی باید ویدئوی تازه بفرستد. تأیید این پرونده تغییر نمی‌کند.",
+      confirmButton: "ارسال درخواست",
+      done: "درخواست ویدئوی تازه ثبت شد.",
+    };
+  }
+  return null;
 }
 
 /** How a stored check result is marked. A result without a documented meaning stays "unsure". */

@@ -21,6 +21,8 @@ const PERMISSIONS = [
   "kyc:preliminary:review",
   "kyc:decide",
   "config:view",
+  "opportunity:review",
+  "competition:monitor",
 ];
 
 const USERS = [
@@ -42,7 +44,12 @@ const QUEUE = [
   { verificationCaseId: "00000000-0000-4000-8000-000000000302", caseKind: "company_kyb", status: "under_review", applicantName: "شرکت نمونه پالایش آرین", emailMasked: "o***3@example.test", createdAt: at(-50), updatedAt: at(-20) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000303", caseKind: "ceo_kyc", status: "correction_required", applicantName: "مدیرعامل نمونه", emailMasked: "o***3@example.test", createdAt: at(-50), updatedAt: at(-4) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000304", caseKind: "authority", status: "under_review", applicantName: "نماینده نمونه", emailMasked: "o***3@example.test", createdAt: at(-48), updatedAt: at(-10) },
+  // Approved: listed only when that status is chosen. The representative waits, is active, or may send another video.
+  { verificationCaseId: "00000000-0000-4000-8000-000000000305", caseKind: "authority", status: "approved", applicantName: "نمایندهٔ منتظر نمونه", emailMasked: "o***3@example.test", createdAt: at(-80), updatedAt: at(-30) },
+  { verificationCaseId: "00000000-0000-4000-8000-000000000306", caseKind: "authority", status: "approved", applicantName: "نمایندهٔ فعال نمونه", emailMasked: "o***3@example.test", createdAt: at(-90), updatedAt: at(-40) },
+  { verificationCaseId: "00000000-0000-4000-8000-000000000307", caseKind: "ceo_kyc", status: "approved", applicantName: "مدیرعامل تأییدشدهٔ نمونه", emailMasked: "o***3@example.test", createdAt: at(-80), updatedAt: at(-32) },
 ];
+const ACTIVE_CASE = QUEUE[5].verificationCaseId;
 
 /** Same rule as the real party routes: audit history needs `audit:view`, and only its source is returned. */
 function auditHistory() {
@@ -74,12 +81,22 @@ function caseDetail(id: string) {
             { checkPurpose: "sms_access", providerOperation: "sms_otp", result: "passed", recordedAt: at(-26), visual: null, kyb: null },
             { checkPurpose: "visual_kyc", providerOperation: "visual_kyc", result: "passed", recordedAt: at(-7), visual: { faceVerification: "0.97", liveness: "0.94", speechSimilarity: "0.91", printLiveness: null, replayLiveness: null }, kyb: null },
           ],
+      representative: item.caseKind === "authority" || item.caseKind === "ceo_kyc"
+        ? { authority: item.verificationCaseId === ACTIVE_CASE ? "active" : "pending", identityEvidenceAt: at(-7) }
+        : null,
       // Decision history holds reviewer decisions only (verification_decision_audit); a case that
       // is still under review has none.
       history:
         item.status === "correction_required"
           ? [{ action: "request_missing_info", outcome: null, reason: "تصویر پشت کارت ملی خوانا نیست (نمونهٔ ساختگی).", actorId: "00000000-0000-4000-8000-000000000901", previousStatus: "under_review", newStatus: "correction_required", decidedAt: item.updatedAt }]
-          : [],
+          : item.status === "approved"
+            ? [
+                { action: "approve", outcome: "approved", reason: "مدارک بررسی شد (نمونهٔ ساختگی).", actorId: "00000000-0000-4000-8000-000000000901", previousStatus: "under_review", newStatus: "approved", decidedAt: item.updatedAt },
+                ...(item.verificationCaseId === ACTIVE_CASE
+                  ? [{ action: "status_change", outcome: "representative_activated", reason: "مدارک بررسی شد (نمونهٔ ساختگی).", actorId: "00000000-0000-4000-8000-000000000901", previousStatus: "pending", newStatus: "active", decidedAt: item.updatedAt }]
+                  : []),
+              ]
+            : [],
     },
     capabilities: { queueAccess: true, preliminaryReview: true, finalDecision: true },
   };
@@ -140,11 +157,14 @@ const OPPORTUNITIES = MARKET_STATES.map((state, i) => ({
   isRemainder: i === 3,
 }));
 
+/** Published, never started, and its end time passed: the operator has to cancel it. */
+const PAST_END = { ...OPPORTUNITIES[2], opportunityId: "00000000-0000-4000-8000-00000000050a", title: "فرصت نمونه که زمانش گذشته است", startTime: at(-72), endTime: at(-24), needsAction: "unactivated_past_end" };
+
 /** One opportunity as the reviewer reads it: the first waits for a decision, the last was cancelled by the platform. */
 const CANCELLED_ID = "00000000-0000-4000-8000-000000000509";
 function opportunityDetail(id: string) {
   const cancelled = id === CANCELLED_ID;
-  const item = cancelled ? { ...OPPORTUNITIES[2], opportunityId: id, title: "فرصت لغوشدهٔ نمونه", state: "Cancelled" } : OPPORTUNITIES.find((o) => o.opportunityId === id);
+  const item = cancelled ? { ...OPPORTUNITIES[2], opportunityId: id, title: "فرصت لغوشدهٔ نمونه", state: "Cancelled" } : [...OPPORTUNITIES, PAST_END].find((o) => o.opportunityId === id);
   if (!item) return null;
   const pending = item.state === "Pending approval";
   const attribute = (key: string, labelFa: string, value: unknown, rest: object = {}) => ({
@@ -200,28 +220,13 @@ function opportunityDocuments(opportunityId: string) {
   ];
 }
 
-/** One open competition with every stored invoice status, including the historical partial one. */
-function competitionDetail(item: (typeof OPPORTUNITIES)[number]) {
-  const id = (group: number, i: number) => `00000000-0000-4000-8000-00000000${group}${i + 1}`;
-  return {
-    opportunityId: item.opportunityId,
-    title: `${item.title} با عنوانی بلند که باید در عرض موبایل بدون بریدگی یا سرریز نمایش داده شود`,
-    priceUnit: "IRR", quantityUnit: "تن", quantityCap: "500", basePrice: "185000000",
-    mode: item.mode, transactionCurrency: "IRR", startTime: item.startTime, endTime: item.endTime,
-    phase: "open", outcome: null, outcomeReason: null, holdReason: null, remainderRequestedQuantity: null, serverTime: at(0),
-    ranking: [0, 1, 2].map((i) => ({
-      rank: i + 1, alias: `P-${i + 1}`, participantPartyId: id(7001, i), offerId: id(7002, i), score: String(0.98 - i / 10),
-      unitPrice: String(190_000_000 - i * 1_000_000), quantity: "100", submissionTime: at(-i - 1), registrationNumber: `SYN-${i + 1}`, automatic: i === 2,
-    })),
-    allocations: ["provisional", "finalized", "released"].map((status, i) => ({
-      allocationId: id(7004, i), alias: `P-${i + 1}`, participantPartyId: id(7001, i), quantity: "100", unitPrice: String(190_000_000 - i * 1_000_000), rank: i + 1, status,
-      reserveInvitation: i === 1, reservationExpiresAt: i === 0 ? at(24) : null, releaseReason: i === 2 ? "signature_deadline_expired" : null,
-    })),
-    invoices: ["issued", "debt_posted", "partially_paid", "settled", "voided"].map((status, i) => ({
-      invoiceId: id(7003, i), allocationId: id(7004, i), liableSide: i % 2 ? "winning_participant" : "organizer", feeAmount: String(12_500_000 * (i + 1)), status, issuedAt: at(-i * 24),
-    })),
-  };
-}
+/** Active competitions as the monitoring read answers them: no participant data (D-192). */
+const COMPETITIONS = OPPORTUNITIES.slice(1, 4).map((item, i) => ({
+  opportunityId: item.opportunityId,
+  title: item.title && `${item.title} با عنوانی بلند که باید در عرض موبایل بدون بریدگی یا سرریز نمایش داده شود`,
+  mode: item.mode, transactionCurrency: "IRR", quantityUnit: "تن", quantityCap: "500",
+  startTime: item.startTime, endTime: item.endTime, status: ["ended", "scheduled", "open"][i], activeOfferCount: [4, 0, 3][i],
+}));
 
 /** Invented settings, one approved draft and one that waits for approval. */
 function configuration() {
@@ -297,6 +302,27 @@ function categoryDetail(categoryId: string) {
 
 /** Two published versions, the second with the evidence behind its one change, and the audit entries around it. */
 const CONFIG_ACTORS = { "author.synthetic": "نویسندهٔ نمونه", "approver.synthetic": "تأییدکنندهٔ نمونه", "reviewer.synthetic": "بازبین نمونه" };
+const releasedSide = (n: number, side: "organizer" | "winning_participant", fee: string, disposition: string) => ({
+  obligationId: `00000000-0000-4000-8000-00000000${side === "organizer" ? "09a" : "09b"}${n}`, liableSide: side,
+  liablePartyId: `00000000-0000-4000-8000-00000000${side === "organizer" ? "09c" : "09d"}${n}`, feeAmountIrr: fee, recordedAt: at(-60), disposition,
+});
+const releasedCause = (n: number, cause: string, reason: string, evidenceReference: string | null) => ({
+  causeId: `00000000-0000-4000-8000-0000000009e${n}`, cause, reason, evidenceReference, recordedAt: at(-20 + n), recordedBy: "reviewer.synthetic",
+});
+const released = (n: number, releaseReason: string, disposition: string, history: ReturnType<typeof releasedCause>[]) => ({
+  allocationId: `00000000-0000-4000-8000-0000000009f${n}`, opportunityId: "00000000-0000-4000-8000-000000000503", releasedAt: at(-50 + n), releaseReason,
+  cause: history[history.length - 1]?.cause ?? "undetermined", causeInForce: history[history.length - 1] ?? null, history,
+  obligations: [releasedSide(n, "organizer", "1250000000", "held_organizer_rule_open"), releasedSide(n, "winning_participant", "1250000000", disposition)],
+});
+const RELEASED = [
+  released(1, "declined_by_participant", "held_undetermined", []),
+  released(2, "response_deadline_expired", "payable_pending_invoice", [
+    releasedCause(1, "undetermined", "گزارش اختلال هنوز بررسی می‌شود (ساختگی).", null),
+    releasedCause(2, "participant", "اختلالی در مهلت پاسخ ثبت نشده بود (ساختگی).", "REPORT-SYN-12"),
+  ]),
+  released(3, "response_deadline_expired", "closed_without_invoice", [releasedCause(3, "platform", "سامانه در مهلت پاسخ در دسترس نبود (ساختگی).", "INCIDENT-SYN-3")]),
+];
+
 const configVersion = (versionNo: number, value: number, previous: number | null) => ({
   configVersionId: `00000000-0000-4000-8000-00000000091${versionNo}`, versionNo, publishedAt: at(-400 + versionNo * 100), publishedBy: "reviewer.synthetic", isCurrent: versionNo === 2,
   changedKeys: [{ settingKey: "publishing.daily_limit", previous, value }],
@@ -401,8 +427,8 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       const kind = typeof req.query.kind === "string" ? req.query.kind : "";
       const status = typeof req.query.status === "string" ? req.query.status : "";
       // The real list starts with the case that was changed longest ago.
-      const items = QUEUE.filter((q) => (!kind || q.caseKind === kind) && (!status || q.status === status)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
-      const counts = Object.fromEntries(["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"].map((k) => [k, QUEUE.filter((q) => q.caseKind === k).length]));
+      const items = QUEUE.filter((q) => (!kind || q.caseKind === kind) && (status ? q.status === status : q.status !== "approved")).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+      const counts = Object.fromEntries(["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"].map((k) => [k, QUEUE.filter((q) => q.caseKind === k && q.status !== "approved").length]));
       return [200, { items, total: items.length, counts }];
     },
   ],
@@ -473,10 +499,23 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       ],
     }],
   ],
-  // Marketplace pages: this reviewer may look, and may open the cancel and invalidation forms.
-  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true }, "opportunity.approve": { keyApproved: true, granted: true }, "opportunity.reject": { keyApproved: true, granted: true }, "document.review": { keyApproved: true, granted: true }, "competition.view": { keyApproved: true, granted: true }, "offer.invalidate": { keyApproved: true, granted: true }, "catalog.read": { keyApproved: true, granted: true }, "catalog.manage": { keyApproved: true, granted: true } } }]],
+  ["GET", /^finance\/released-allocations$/, (_m, req) => [200, { items: req.query.includeSettled ? RELEASED : RELEASED.slice(0, 2), nextAfter: null }]],
+  ["POST", /^finance\/released-allocations\/[0-9a-f-]+\/cause$/, () => [200, {}]],
+  // Marketplace pages: this reviewer may look, and may open the cancel form.
+  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true }, "opportunity.approve": { keyApproved: true, granted: true }, "opportunity.reject": { keyApproved: true, granted: true }, "document.review": { keyApproved: true, granted: true }, "competition.view": { keyApproved: true, granted: true }, "catalog.read": { keyApproved: true, granted: true }, "catalog.manage": { keyApproved: true, granted: true } } }]],
   ["GET", /^marketplace\/documents$/, (_m, req) => [200, { items: opportunityDocuments(String(req.query.opportunityId ?? "")) }]],
   ["GET", /^marketplace\/catalog$/, () => [200, catalog()]],
+  [
+    "GET",
+    /^marketplace\/catalog\/products\/duplicates$/,
+    () => {
+      const [first, second, third] = catalog().products;
+      return [200, { groups: [
+        { categoryId: CATEGORY, products: [first, { ...first, productId: "00000000-0000-4000-8000-00000000061a", nameFa: "روغن پایه‌ی سبک", active: false }] },
+        { categoryId: CATEGORY, products: [third, { ...third, productId: "10000000-0000-4000-8000-00000000061b", nameFa: `${second.nameFa} با نامی بلند که باید در عرض موبایل درست شکسته شود`, active: true }] },
+      ] }];
+    },
+  ],
   [
     "GET",
     /^marketplace\/catalog\/audit$/,
@@ -493,7 +532,7 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
   [
     "GET",
     /^marketplace\/opportunities$/,
-    (_m, req) => [200, { items: OPPORTUNITIES.filter((o) => !req.query.state || o.state === req.query.state), nextCursor: null }],
+    (_m, req) => [200, { items: req.query.attention ? [PAST_END] : [...OPPORTUNITIES, PAST_END].filter((o) => !req.query.state || o.state === req.query.state), nextCursor: null }],
   ],
   [
     "GET",
@@ -503,12 +542,13 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       return found ? [200, found] : [404, { code: "NOT_FOUND" }];
     },
   ],
+  ["GET", /^marketplace\/competitions$/, () => [200, { items: COMPETITIONS, nextCursor: null }]],
   [
     "GET",
     /^marketplace\/competitions\/([0-9a-f-]+)$/,
     (m) => {
-      const item = OPPORTUNITIES.find((o) => o.opportunityId === m[1]);
-      return item ? [200, competitionDetail(item)] : [404, { code: "NOT_FOUND" }];
+      const item = COMPETITIONS.find((o) => o.opportunityId === m[1]);
+      return item ? [200, { ...item, priceUnit: "IRR", basePrice: "185000000", acceptsOffers: item.status === "open", serverTime: at(0) }] : [404, { code: "NOT_FOUND" }];
     },
   ],
 ];

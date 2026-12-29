@@ -9,7 +9,7 @@ export function MarketSectionLinks(props: { current: "opportunities" | "competit
         فرصت‌ها و صف تأیید
       </Link>
       <Link href="/marketplace/competitions" aria-current={props.current === "competitions" ? "page" : undefined}>
-        رقابت‌ها و تخصیص
+        رقابت‌ها
       </Link>
       <Link href="/marketplace/catalog" aria-current={props.current === "catalog" ? "page" : undefined}>
         کاتالوگ محصول

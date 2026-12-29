@@ -451,9 +451,9 @@ Convention for each row:
 | **Title** | «نظارت بر فرصت‌ها» / Opportunity supervision |
 | **Route** | `/marketplace/opportunities` |
 | **Description** | Supervise opportunities and statuses across the lifecycle; open case detail for authorized actions (approve path, cancel, etc.). |
-| **Roles / permissions** | `admin`, `super_admin`, `approver` (assigned scope); mutations need matching permissions. |
+| **Roles / permissions** | `opportunity:review` (**D-191**), held by the Super Admin without a grant. Cancelling needs `opportunity:cancel`; approve and reject stay closed for everyone (**D-018**). |
 | **Key rules** | Independent state machines must not be collapsed into one status (`admin-panel.md` §9). |
-| **Status** | **Proposed** |
+| **Status** | **Live**, shown only to a holder of `opportunity:review`. |
 
 #### 3.3.2 Publication approval queues
 
@@ -610,6 +610,17 @@ Convention for each row:
 | **Key rules** | No general admin right to assign ranks/winners manually (`admin-panel.md` §1; `rbac.md` §6.11 / §8.4). |
 | **Status** | **Excluded** |
 
+#### 3.3.16 Competition monitoring
+
+| Field | Content |
+|---|---|
+| **Title** | «رقابت‌ها» / Competitions |
+| **Route** | `/marketplace/competitions` |
+| **Description** | Active competitions with status, start and end, whether offers are taken and how many are active. |
+| **Roles / permissions** | `competition:monitor` (**D-192**), held by the Super Admin without a grant. |
+| **Key rules** | Read only. No participant or organizer identity, alias, price, rank, allocation or invoice; `offer:invalidate` is disabled for everyone. |
+| **Status** | **Live**, shown only to a holder of `competition:monitor`. |
+
 ---
 
 ### 3.4 Financial & FX — «مالی و ارز»
@@ -746,6 +757,17 @@ Convention for each row:
 | **Key rules** | Do not expose live MVP configuration for these paths. |
 | **Source** | `admin-panel.md` §6; **D-026**, **D-031**, **D-032** |
 | **Status** | **Excluded** |
+
+#### 3.4.13 Released allocations
+
+| Field | Content |
+|---|---|
+| **Title** | «تخصیص‌های آزادشده» / Released allocations |
+| **Route** | `/finance/released-allocations` |
+| **Description** | Allocations released before invoicing, with both fee obligations, the cause in force and the record of causes. Records the cause of a release (**D-281**). |
+| **Roles / permissions** | Singleton Super Admin only, checked by `competition-service` from the operator token. No Permission Catalog key. |
+| **Key rules** | A decided cause needs a reference to its evidence. A cause outside the participant closes the participant's obligation for good and is asked twice. The command names the cause last seen. Issues no invoice. |
+| **Status** | Screen built, not live: no sidebar entry while the finance command client is set up on no host; the Admin backend route answers `503 FINANCIAL_COMMAND_DISABLED` until then. |
 
 ---
 

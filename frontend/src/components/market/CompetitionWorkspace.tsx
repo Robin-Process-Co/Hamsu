@@ -454,7 +454,7 @@ function AllocationPanel({ competition, list, onChanged }: { competition: Compet
                 <Term label={t("market:fields.allocatedQuantity")}><Amount value={row.quantity} /></Term>
                 <Term label={t("market:fields.unitPrice")}><Amount value={row.unitPrice} unit={competition.transactionCurrency} /></Term>
                 {row.status === "provisional" && row.reservationExpiresAt ? (
-                  <Term label={t(row.confirmedAt ? "market:fields.signatureDeadline" : "market:fields.responseDeadline")}>
+                  <Term label={t(row.confirmedAt ? "market:fields.holdDeadline" : "market:fields.responseDeadline")}>
                     <Instant iso={row.reservationExpiresAt} />
                   </Term>
                 ) : null}
@@ -476,7 +476,7 @@ function AllocationPanel({ competition, list, onChanged }: { competition: Compet
                   </div>
                 )
               ) : null}
-              {row.mine && row.status === "provisional" && row.confirmedAt ? <Alert tone="info">{t("market:allocation.awaitingSignature")}</Alert> : null}
+              {row.mine && row.status === "provisional" && row.confirmedAt ? <Alert tone="info">{t("market:allocation.awaitingFinal")}</Alert> : null}
             </li>
           ))}
         </ul>

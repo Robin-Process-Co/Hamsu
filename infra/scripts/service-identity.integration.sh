@@ -28,6 +28,7 @@ export SID_ADMIN_PASSWORD VAULT_TOKEN
 docker network create "$P" >/dev/null
 docker run -d --name "$P-keycloak" --network "$P" -p 127.0.0.1:18081:8080 -e KEYCLOAK_ADMIN=admin \
   -e KEYCLOAK_ADMIN_PASSWORD="$SID_ADMIN_PASSWORD" -e KC_HTTP_ENABLED=true -e KC_TRACING_ENABLED=false \
+  -v "$ROOT/infra/keycloak/themes/hamsu:/opt/keycloak/themes/hamsu:ro" \
   "$KEYCLOAK_IMAGE" start-dev --http-port=8080 --hostname-strict=false >/dev/null
 docker run -d --name "$P-vault" --network "$P" --network-alias vault --cap-add IPC_LOCK -e VAULT_DEV_ROOT_TOKEN_ID="$VAULT_TOKEN" \
   -e VAULT_ADDR=http://127.0.0.1:8200 "$VAULT_IMAGE" server -dev -dev-listen-address=0.0.0.0:8200 >/dev/null
@@ -66,6 +67,7 @@ done
 
 export SID_WORK="$WORK" SID_BASE=http://127.0.0.1:18081
 node "$ROOT/infra/scripts/service-identity.test.cjs" || FAIL=$((FAIL + 1))
+node "$ROOT/infra/scripts/main-realm-settings.live.test.cjs" || FAIL=$((FAIL + 1))
 
 # The access code by SMS with both real services; only the provider is replaced.
 # Over TCP: the server that prepares the database at first start listens on its socket only.

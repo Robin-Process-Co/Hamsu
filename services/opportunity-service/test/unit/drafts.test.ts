@@ -84,9 +84,10 @@ test("public view never carries the organizer's identity", () => {
   assert.equal(opportunityView(row(), "00000000-0000-4000-8000-0000000000aa").viewerIsOrganizer, true);
 });
 
-test("admin commands: approved keys are exact; opportunity review commands stay fail closed (D-149)", () => {
+test("admin commands: approved keys are exact; approve and reject stay fail closed (D-149, D-191)", () => {
   assert.equal(requireCommandPermission("opportunity.cancel", "opportunity:cancel"), "opportunity:cancel");
   const approved: Record<string, string> = {
+    "opportunity.review": "opportunity:review",
     "catalog.read": "catalog:view", "catalog.manage": "catalog:manage",
     "catalog.publish_template": "catalog:publish", "document.review": "opportunity_document:review",
   };
@@ -97,12 +98,14 @@ test("admin commands: approved keys are exact; opportunity review commands stay 
       assert.throws(() => requireCommandPermission(command, stated), (e: DomainError) => e.getStatus() === 403, `${command} ${stated}`);
     }
   }
-  for (const command of ["opportunity.approve", "opportunity.reject", "opportunity.review"]) {
-    assert.throws(() => requireCommandPermission(command, "opportunity:cancel"), (e: DomainError) => e.code === "PERMISSION_KEY_NOT_APPROVED");
+  for (const command of ["opportunity.approve", "opportunity.reject"]) {
+    for (const stated of ["opportunity:cancel", "opportunity:review", command.replace(".", ":"), "super_admin", "*"]) {
+      assert.throws(() => requireCommandPermission(command, stated), (e: DomainError) => e.code === "PERMISSION_KEY_NOT_APPROVED", `${command} ${stated}`);
+    }
   }
 });
 
-const UNRESOLVED = ["opportunity.review", "opportunity.approve", "opportunity.reject", "competition.view", "offer.invalidate"];
+const UNRESOLVED = ["opportunity.approve", "opportunity.reject", "competition.view", "offer.invalidate"];
 /** Sets every `MARKET_COMMAND_KEY_*` name a deployment could try, runs `fn`, then removes them. */
 function withCommandKeyEnvironment(fn: () => void): void {
   const commands = ["opportunity.review", "opportunity.approve", "opportunity.reject", "opportunity.cancel", "competition.view",

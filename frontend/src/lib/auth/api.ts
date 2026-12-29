@@ -390,6 +390,8 @@ export type SessionMeResponse = {
   providers: { shahkar: boolean; smsOtp: boolean; visualKyc: boolean; corporateKyb: boolean };
   /** True when the company national ID and CEO national code were entered (values never returned). */
   companyIdentifiersRecorded: boolean;
+  /** Company accounts: the board listing and the CEO's own identity evidence. Null for a person. */
+  representative?: { boardListingFinished: boolean; identityEvidenceRecorded: boolean } | null;
 };
 
 export type BrowserSession = {
@@ -569,8 +571,9 @@ async function verificationPost<T>(path: string, body: BodyInit | null, json: bo
 
 const V = "/api/v1/auth/verification";
 
-export function startMobileOwnershipMatch(): Promise<{ ownershipMatchStatus: string; alreadyMatched: boolean }> {
-  return verificationPost(`${V}/mobile-ownership/start`, "{}", true);
+/** `mobile` only for a company account, whose representative gives their own number here. */
+export function startMobileOwnershipMatch(mobile?: string): Promise<{ ownershipMatchStatus: string; alreadyMatched: boolean }> {
+  return verificationPost(`${V}/mobile-ownership/start`, JSON.stringify({ mobile }), true);
 }
 
 export function startMobilePossession(): Promise<
@@ -588,7 +591,7 @@ export function submitVisualKyc(input: {
   video: Blob;
   birthDate: string;
   serialNumber: string;
-}): Promise<{ caseStatus: "under_review" }> {
+}): Promise<{ caseStatus: "under_review" | "in_progress" | "approved" }> {
   const form = new FormData();
   form.append("birthDate", input.birthDate);
   form.append("serialNumber", input.serialNumber);

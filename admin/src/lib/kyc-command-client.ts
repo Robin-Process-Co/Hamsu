@@ -100,7 +100,9 @@ async function commandAccessToken(): Promise<string> {
   return payload.access_token;
 }
 
-type CommandName = "final-decision" | "request-missing-information";
+/** Commands about the representative of a company, all under `kyc:decide`. */
+export type RepresentativeCommand = "activate-representative" | "deactivate-representative" | "request-new-video";
+type CommandName = "final-decision" | "request-missing-information" | RepresentativeCommand;
 
 /**
  * Internal command URL. `IDENTITY_KYC_COMMAND_URL` names the final-decision endpoint; the
@@ -163,6 +165,15 @@ export async function dispatchRequestMissingInformation(
   return sendIdentityCommand(session, commandUrl("request-missing-information"), {
     permission: "kyc:preliminary:review", body: command, sensitive: true,
   });
+}
+
+/** Sent only after the Admin backend checked current `kyc:decide`. */
+export async function dispatchRepresentativeCommand(
+  session: AdminSession,
+  name: RepresentativeCommand,
+  command: { verificationCaseId: string; reason: string },
+): Promise<{ status: number; body: unknown }> {
+  return sendIdentityCommand(session, commandUrl(name), { permission: "kyc:decide", body: command, sensitive: true });
 }
 
 /**

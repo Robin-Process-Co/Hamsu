@@ -90,8 +90,8 @@ export function LogoIntro({ locale, enabled, onFinished }: LogoIntroProps) {
 
   const logoSrc =
     locale === "fa"
-      ? "/brand/Hamsu-H-Logo-FA-8192.png"
-      : "/brand/Hamsu-H-Logo-EN-8192.png";
+      ? "/brand/Hamsu-H-Logo-FA-480.png"
+      : "/brand/Hamsu-H-Logo-EN-480.png";
 
   const overlayClass = [
     styles.overlay,

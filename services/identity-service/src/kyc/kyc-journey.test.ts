@@ -419,14 +419,83 @@ async function run() {
   const first = await kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE });
   kybDown.clear();
   assert.deepEqual(first, { companyKybStatus: "under_review", ceoStatus: "in_progress", authorityStatus: "under_review", temporarilyUnavailable: true });
+  const companyCaseOf = { ceo: (await caseRow(le, "ceo_kyc"))[0].verification_case_id };
   await rejectsCode(
     () => kyc.submitCompanyVerification(le, { companyNationalId: "20202020202", ceoNationalCode: CEO_CODE }),
     "IDENTIFIERS_LOCKED",
   );
   kybCalls.length = 0;
   const retry = await kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE });
-  assert.deepEqual(retry, { companyKybStatus: "under_review", ceoStatus: "under_review", authorityStatus: "under_review", temporarilyUnavailable: false });
+  assert.deepEqual(retry, { companyKybStatus: "under_review", ceoStatus: "in_progress", authorityStatus: "under_review", temporarilyUnavailable: false });
   assert.deepEqual(kybCalls, ["boardMembers"], "only the open case is re-checked; membership matching stays off while its contract is pending");
+
+  // ---------- The person named as CEO proves their own identity on the CEO case (D-282, TD-041) ----------
+  const ceoStatus = async () => (await caseRow(le, "ceo_kyc"))[0].status;
+  const half = async () => (await status.forUser(le))?.representative;
+  assert.deepEqual(await half(), { boardListingFinished: true, identityEvidenceRecorded: false });
+  assert.equal((await status.forUser(ir))?.representative, null);
+  await rejectsCode(() => support.decideVerificationCase("op-decider", { verificationCaseId: companyCaseOf.ceo, outcome: "approved", reason: "x" }), "CASE_NOT_SUBMITTED");
+  await rejectsCode(() => kyc.startOwnershipMatch(le), "MOBILE_NOT_RECORDED");
+  await rejectsCode(() => kyc.startOwnershipMatch(le, "0912"), "VALIDATION");
+  await rejectsCode(() => kyc.startOwnershipMatch(other, "09120000009"), "VALIDATION");
+  await rejectsCode(() => kyc.startMobilePossession(le), "OWNERSHIP_REQUIRED");
+  await rejectsCode(() => kyc.submitVisualKyc(le, video()), "PREREQUISITES_INCOMPLETE");
+
+  // Trying numbers against one national code is limited.
+  shahkarValid = false;
+  for (let i = 0; i < 5; i += 1) assert.equal((await kyc.startOwnershipMatch(le, `0912000010${i}`)).ownershipMatchStatus, "mismatched");
+  providerCalls = 0;
+  await rejectsCode(() => kyc.startOwnershipMatch(le, "09120000106"), "TOO_MANY_ATTEMPTS");
+  assert.equal(providerCalls, 0);
+  assert.equal((await status.forUser(le))?.mobile.recorded, false, "a number that did not match is not kept");
+  await query(`UPDATE verification_check SET recorded_at = recorded_at - INTERVAL '25 hours' WHERE result = 'mismatched'`);
+  shahkarValid = true;
+
+  // The person may use the number of their own account; that one keeps its proof.
+  assert.equal((await kyc.startOwnershipMatch(le, "۰۹۱۲۱۲۳۴۵۶۷")).ownershipMatchStatus, "matched");
+  const early = await kyc.startMobilePossession(le);
+  if (early.alreadyVerified) throw new Error("unreachable");
+  const earlyCode = smsSent[smsSent.length - 1].code;
+  // A code for the earlier number does not confirm the new one.
+  assert.equal((await kyc.startOwnershipMatch(le, "09120000001")).ownershipMatchStatus, "matched");
+  await rejectsCode(() => kyc.completeMobilePossession(le, early.challengeId, earlyCode), "IDENTITY_DATA_CHANGED");
+  assert.equal((await status.forUser(le))?.mobile.accessVerified, false);
+  assert.equal((await status.forUser(ir))?.mobile.accessVerified, true);
+  await query(`UPDATE auth_challenge SET created_at = created_at - INTERVAL '3 minutes' WHERE user_account_id = $1`, [le]);
+  // The same when the number changes while the message is on its way.
+  duringSms = async () => {
+    duringSms = async () => undefined;
+    await kyc.startOwnershipMatch(le, "09120000002");
+  };
+  const overtaken = await kyc.startMobilePossession(le);
+  if (overtaken.alreadyVerified) throw new Error("unreachable");
+  await rejectsCode(() => kyc.completeMobilePossession(le, overtaken.challengeId, smsSent[smsSent.length - 1].code), "IDENTITY_DATA_CHANGED");
+  await query(`UPDATE auth_challenge SET created_at = created_at - INTERVAL '3 minutes' WHERE user_account_id = $1`, [le]);
+
+  const confirm = async () => {
+    const issued = await kyc.startMobilePossession(le);
+    if (issued.alreadyVerified) throw new Error("unreachable");
+    assert.equal(smsSent[smsSent.length - 1].recipient, "09120000002");
+    await kyc.completeMobilePossession(le, issued.challengeId, smsSent[smsSent.length - 1].code);
+  };
+  await confirm();
+  assert.equal(await ceoStatus(), "in_progress");
+  shahkarValid = false;
+  assert.equal((await kyc.startOwnershipMatch(le, "09120000005")).ownershipMatchStatus, "mismatched");
+  shahkarValid = true;
+  assert.equal((await status.forUser(le))?.mobile.accessVerified, true, "a wrong second number leaves the confirmed one");
+  assert.deepEqual(await kyc.submitVisualKyc(le, video()), { caseStatus: "under_review" });
+  assert.equal(await ceoStatus(), "under_review");
+  assert.deepEqual(await half(), { boardListingFinished: true, identityEvidenceRecorded: true });
+  await rejectsCode(() => kyc.startOwnershipMatch(le, "09120000003"), "CASE_UNDER_REVIEW");
+  // A returned case needs a new video; the company form alone does not bring it back to review.
+  await support.requestMissingInformation("op-prelim", { verificationCaseId: companyCaseOf.ceo, reason: "Dark video", authorizationBasis: BASIS });
+  assert.deepEqual(await half(), { boardListingFinished: true, identityEvidenceRecorded: false });
+  assert.equal((await kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE })).ceoStatus, "in_progress");
+  await rejectsCode(() => support.decideVerificationCase("op-decider", { verificationCaseId: companyCaseOf.ceo, outcome: "approved", reason: "x" }), "CASE_NOT_SUBMITTED");
+  assert.equal((await status.forUser(le))?.mobile.accessVerified, true, "the confirmed number stays");
+  assert.deepEqual(await kyc.submitVisualKyc(le, video()), { caseStatus: "under_review" });
+  assert.deepEqual(await half(), { boardListingFinished: true, identityEvidenceRecorded: true });
 
   const kybEvidence = async (kind: string) =>
     (
@@ -443,10 +512,10 @@ async function run() {
   assert.deepEqual(companyEvidence.map((r) => [r.purpose, r.result, r.operation]), [["company_registration", "passed", "company_info"]]);
   const ceoEvidence = await kybEvidence("ceo_kyc");
   assert.deepEqual(
-    ceoEvidence.map((r) => [r.purpose, r.result]),
-    [["ceo_board_listing", "technical_failure"], ["ceo_board_listing", "matched"]],
+    ceoEvidence.filter((r) => r.purpose.startsWith("ceo_")).map((r) => [r.purpose, r.result]),
+    [["ceo_board_listing", "technical_failure"], ["ceo_board_listing", "matched"], ["ceo_board_listing", "matched"]],
   );
-  assert.equal(ceoEvidence[1].listed, true);
+  assert.equal(ceoEvidence.filter((r) => r.purpose === "ceo_board_listing")[1].listed, true);
   const authorityEvidence = await kybEvidence("authority");
   assert.deepEqual(authorityEvidence.map((r) => [r.purpose, r.result, r.listed]), [["authorized_signatory_listing", "matched", true]]);
   assert.deepEqual(authorityEvidence[0].cats, ["obligatory"]);
@@ -471,6 +540,7 @@ async function run() {
      WHERE c.verification_case_id = $1`,
     [authorityCase],
   );
+  // The CEO case was rejected, so an established signing authority alone activates nobody.
   assert.deepEqual(authorityRow.rows[0], { signing_authority_status: "established", is_active_v1: false, status: "pending" });
   await rejectsCode(() => kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE }), "CASE_UNDER_REVIEW");
 
@@ -480,6 +550,54 @@ async function run() {
   assert.equal(me?.providers.corporateKyb, true);
   assert.equal(JSON.stringify(me).includes(CEO_CODE), false, "status never echoes identifiers");
   assert.equal(JSON.stringify(me).includes(COMPANY_ID), false, "status never echoes identifiers");
+
+  // ---------- Another CEO starts the personal proof again ----------
+  const le2 = await seedUser("legal_entity_operator", "le2");
+  const org2 = uuidv4();
+  await query(
+    `INSERT INTO organization (organization_id, legal_name, country_of_incorporation, company_registration_info, created_at, updated_at)
+     VALUES ($1,'Synthetic Second Co','IR','synthetic',NOW(),NOW())`, [org2]);
+  await query(
+    `INSERT INTO organization_operator (user_account_id, organization_id, ceo_full_name, ceo_identity_info, created_at)
+     VALUES ($1,$2,'Synthetic CEO','synthetic',NOW())`, [le2, org2]);
+  await rejectsCode(() => kyc.startOwnershipMatch(le2, "09120000004"), "COMPANY_IDENTIFIERS_REQUIRED");
+  for (const name of ["companyInfo", "boardMembers", "authorizedSignatories"]) kybDown.add(name);
+  const company2 = { companyNationalId: "20202020202", ceoNationalCode: CEO_CODE };
+  await kyc.submitCompanyVerification(le2, company2);
+  await kyc.startOwnershipMatch(le2, "09120000004");
+  const issued2 = await kyc.startMobilePossession(le2);
+  if (issued2.alreadyVerified) throw new Error("unreachable");
+  await kyc.completeMobilePossession(le2, issued2.challengeId, smsSent[smsSent.length - 1].code);
+  assert.deepEqual(await kyc.submitVisualKyc(le2, video()), { caseStatus: "in_progress" }, "the board listing is still missing");
+  assert.deepEqual((await status.forUser(le2))?.representative, { boardListingFinished: false, identityEvidenceRecorded: true });
+  await kyc.submitCompanyVerification(le2, company2);
+  assert.equal((await status.forUser(le2))?.representative?.identityEvidenceRecorded, true, "a retry for the same person keeps the evidence");
+  await kyc.submitCompanyVerification(le2, { ...company2, ceoNationalCode: NATIONAL_ID });
+  kybDown.clear();
+  me = await status.forUser(le2);
+  assert.deepEqual([me?.representative?.identityEvidenceRecorded, me?.mobile.ownershipMatchStatus, me?.mobile.accessVerified], [false, "not_recorded", false]);
+  assert.equal((await kyc.submitCompanyVerification(le2, { ...company2, ceoNationalCode: NATIONAL_ID })).ceoStatus, "in_progress");
+
+  // ---------- A CEO case approved before the personal steps existed (D-290) ----------
+  await query(`UPDATE verification_case SET status = 'approved' WHERE user_account_id = $1`, [le2]);
+  assert.equal((await kyc.startOwnershipMatch(le2, "09120000004")).ownershipMatchStatus, "matched");
+  await query(`UPDATE auth_challenge SET created_at = created_at - INTERVAL '3 minutes' WHERE user_account_id = $1`, [le2]);
+  const issued3 = await kyc.startMobilePossession(le2);
+  if (issued3.alreadyVerified) throw new Error("unreachable");
+  await kyc.completeMobilePossession(le2, issued3.challengeId, smsSent[smsSent.length - 1].code);
+  assert.deepEqual(await kyc.submitVisualKyc(le2, video()), { caseStatus: "approved" });
+  assert.equal((await caseRow(le2, "ceo_kyc"))[0].status, "approved", "the approval stays as it was");
+  assert.equal((await status.forUser(le2))?.representative?.identityEvidenceRecorded, true);
+  await rejectsCode(() => kyc.submitVisualKyc(le2, video()), "CASE_APPROVED");
+  await rejectsCode(() => kyc.startOwnershipMatch(le2, "09120000006"), "CASE_APPROVED");
+  await rejectsCode(() => kyc.submitCompanyVerification(le2, company2), "CASE_APPROVED");
+  // A reviewer asks for another video: the applicant sees why, and the step closes again with the new one.
+  const ceoView = async () => (await status.forUser(le2))?.verificationCases.find((c) => c.caseKind === "ceo_kyc");
+  assert.equal((await ceoView())?.correctionReason, null);
+  await support.requestNewVideo("op-decider", { verificationCaseId: (await caseRow(le2, "ceo_kyc"))[0].verification_case_id, reason: "Face not visible" });
+  assert.deepEqual([(await ceoView())?.status, (await ceoView())?.correctionReason], ["approved", "Face not visible"]);
+  assert.deepEqual(await kyc.submitVisualKyc(le2, video()), { caseStatus: "approved" });
+  assert.equal((await ceoView())?.correctionReason, null);
 
   // ---------- Redaction ----------
   process.stdout.write = origOut;

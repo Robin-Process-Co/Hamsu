@@ -287,7 +287,7 @@ Distinguishes **recorded** vs **verified** vs **SMS-usable** (spec §§2, 6.5, 9
 - `sms_delivery_supported` BOOLEAN NULL (null = unknown; false blocks SMS auth activation)
 - `usable_for_recovery` BOOLEAN NOT NULL DEFAULT FALSE (true only when verified for account **and** usable for required SMS challenges)
 
-UNIQUE (`e164_number`) among accounts that still hold the number for active/pending registration (duplicate mobile blocks new Iranian registration).
+UNIQUE (`e164_number`) among accounts that still hold the number for active/pending registration (duplicate mobile blocks new Iranian registration). A company account holds the number of its representative (D-282), which may already be on that person's own account; `organization_operator.ceo_identity_evidence_at` says that this person's evidence stands and is cleared with the number or the national code.
 Indexes: `(user_account_id, is_primary)`.
 
 **Rules:** Recording a number does not set `access_verified_at` or `usable_for_recovery`. Manual verification ≠ SMS usability. Recovery/method-reset SMS only to `usable_for_recovery` = TRUE.
@@ -482,6 +482,7 @@ Indexes: `(user_account_id)`.
 - `updated_at` TIMESTAMPTZ NOT NULL
 
 Partial UNIQUE: at most one row with (`organization_id`) where `is_active_v1` = TRUE (v1 single active representative).
+The last approval sets `active` here and in `organization_membership`; a replaced representative becomes `superseded`, with an inactive membership (D-290).
 Board membership ≠ CEO ≠ signing authority.
 
 ### 2.5 `verification_case`

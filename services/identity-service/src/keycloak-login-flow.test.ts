@@ -6,11 +6,13 @@
 import { strict as assert } from "assert";
 import {
   ensureLoginFlow,
+  ensureRealmSettings,
   LOGIN_FLOW_ALIAS,
   LOGIN_FLOW_PROVIDERS,
   LoginFlowProvisioningError,
   missingProviders,
   nextRaise,
+  SIGN_IN_LIMITS,
   type AdminResponse,
   type KeycloakAdminApi,
 } from "./keycloak-login-flow";
@@ -182,8 +184,33 @@ async function main(): Promise<void> {
     ["hamsu-login-transaction-note"],
   );
 
+  await realmSettings();
   await tokenIssuance();
   console.log("keycloak-login-flow tests ok");
+}
+
+/** The limits are set beside what the realm holds already, and a realm that does not keep them is an error. */
+async function realmSettings(): Promise<void> {
+  const realm = (keeps: boolean, status = 204) => {
+    let stored: Record<string, unknown> = { realm: "hamsu-main", accessTokenLifespan: 900, bruteForceProtected: false };
+    const api: KeycloakAdminApi = {
+      get: async () => ({ ok: true, status: 200, body: { ...stored } }),
+      post: async () => assert.fail("nothing is created"),
+      put: async (path, body) => {
+        assert.equal(path, "");
+        assert.deepEqual(body, { loginTheme: "hamsu", ...SIGN_IN_LIMITS }, "nothing else is sent");
+        if (keeps) stored = { ...stored, ...(body as Record<string, unknown>) };
+        return { ok: status < 300, status, body: null };
+      },
+    };
+    return { api, stored: () => stored };
+  };
+  const good = realm(true);
+  await ensureRealmSettings(good.api);
+  await ensureRealmSettings(good.api);
+  assert.deepEqual(good.stored(), { realm: "hamsu-main", accessTokenLifespan: 900, loginTheme: "hamsu", ...SIGN_IN_LIMITS });
+  await assert.rejects(() => ensureRealmSettings(realm(false).api), /login_flow_verify_realm/);
+  await assert.rejects(() => ensureRealmSettings(realm(true, 403).api), /login_flow_update_realm/);
 }
 
 /** Token issuance never calls legacy Token Exchange V1 and fails closed without a password. */

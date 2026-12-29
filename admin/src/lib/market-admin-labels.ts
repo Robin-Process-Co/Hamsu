@@ -18,19 +18,13 @@ export const OPPORTUNITY_STATE_LABELS: Record<string, string> = {
   Cancelled: "لغوشده",
 };
 
-export const COMPETITION_PHASES = ["open", "closed", "cancelled"] as const;
-
-export const COMPETITION_PHASE_LABELS: Record<string, string> = {
-  open: "باز (پیش از پایان)",
-  closed: "پایان‌یافته",
-  cancelled: "لغوشده",
+/** Status of an active competition, as the monitoring read of competition-service states it. */
+export const COMPETITION_STATUS_LABELS: Record<string, string> = {
+  scheduled: "هنوز شروع نشده",
+  open: "در جریان",
+  ended: "پایان مهلت، در انتظار نتیجه",
 };
-
-export const COMPETITION_OUTCOME_LABELS: Record<string, string> = {
-  allocating: "در حال تخصیص",
-  closed_allocated: "بسته‌شده، تخصیص‌یافته",
-  closed_no_winner: "بسته‌شده، بدون برنده",
-};
+export const COMPETITION_STATUS_TONES: Record<string, "good" | "wait"> = { scheduled: "wait", open: "good", ended: "wait" };
 
 export const MODE_LABELS: Record<string, string> = { auction: "مزایده", tender: "مناقصه" };
 
@@ -91,6 +85,16 @@ const ERROR_LABELS: Record<string, string> = {
   DOCUMENT_QUARANTINED: "این فایل هنوز از پویش ضدویروس عبور نکرده و در قرنطینه است.",
   DOCUMENT_STORAGE_UNAVAILABLE: "ذخیره‌سازی اسناد در دسترس نیست. فایلی ارائه نشد.",
   OFFER_NOT_ACTIVE: "این پیشنهاد دیگر در رقابت نیست.",
+  FINANCIAL_COMMAND_DISABLED: "این بخش مالی روی این سرور هنوز راه‌اندازی نشده است.",
+  SUPER_ADMIN_ONLY: "این بخش فقط برای مدیر ارشد است.",
+  RELEASE_CAUSE_INVALID: "علت انتخاب‌شده معتبر نیست.",
+  EXPECTED_CAUSE_REQUIRED: "علت قبلی این تخصیص همراه درخواست فرستاده نشد. صفحه را دوباره بارگذاری کنید.",
+  EVIDENCE_REFERENCE_INVALID: "نشانی مدرک معتبر نیست (۱ تا ۵۰۰ نویسه).",
+  EVIDENCE_REFERENCE_REQUIRED: "برای این علت، نشانی مدرک لازم است.",
+  ALLOCATION_NOT_RELEASED: "این تخصیص آزاد نشده است. علتی ثبت نشد.",
+  RELEASE_CAUSE_NOT_APPLICABLE: "این تخصیص کارمزد معلقی ندارد. علتی ثبت نشد.",
+  RELEASE_CAUSE_FINAL: "کارمزد شرکت‌کننده برای این تخصیص پیش‌تر صورتحساب شده یا بسته شده است. علتی ثبت نشد.",
+  RELEASE_CAUSE_CHANGED: "هم‌زمان علت دیگری برای این تخصیص ثبت شده است و درخواست شما ثبت نشد. سابقهٔ تازه را ببینید و دوباره تصمیم بگیرید.",
   COMPETITION_NOT_OPEN: "رقابت باز نیست؛ ابطال پس از پایان از این مسیر ممکن نیست.",
 };
 
@@ -103,6 +107,7 @@ export function marketErrorLabel(code: unknown, status: number): string {
 
 /** Message for a failed read. It never says anything about a change: a read makes none. */
 export function marketReadErrorLabel(code: string | null, status: number): string {
+  if (code === "FINANCIAL_COMMAND_DISABLED") return ERROR_LABELS[code];
   if (status === 0 || status >= 500 || !(code && ERROR_LABELS[code])) return `خواندن اطلاعات ممکن نشد${status ? ` (${status})` : ""}. صفحه را دوباره بارگذاری کنید.`;
   return ERROR_LABELS[code];
 }
@@ -132,7 +137,7 @@ export const OPPORTUNITY_STATE_TONES: Record<string, "good" | "bad" | "wait" | "
 export const MARKET_REASON_LABELS: Record<string, string> = {
   declined_by_participant: "انصراف شرکت‌کننده",
   response_deadline_expired: "پایان مهلت پاسخ",
-  signature_deadline_expired: "پایان مهلت امضا",
+  signature_deadline_expired: "پایان مهلت پس از تأیید شرکت‌کننده",
   deadline_expired: "پایان مهلت",
   reserves_exhausted: "ذخیره‌ای باقی نمانده",
   no_winner: "بدون برنده",
@@ -189,20 +194,6 @@ export function marketNumber(value: string | number | null | undefined): string 
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, "٬");
   const fa = (s: string) => s.replace(/\d/g, (d) => FA_DIGITS[Number(d)]);
   return `${sign ? "−" : ""}${fa(grouped)}${fraction ? `٫${fa(fraction)}` : ""}`;
-}
-
-/**
- * A score for reading: at most two decimal places, rounded half up on the exact decimal
- * string (owner decision, TASK 14J). Ranking always uses the exact value in the service.
- */
-export function marketScore(value: string | null | undefined): string {
-  if (!value) return "—";
-  // Scores are bounded by the weights (0 to 100), so hundredths fit a safe integer exactly.
-  const match = /^(\d{1,12})\.(\d{2})(\d)\d*$/.exec(value);
-  if (!match) return marketNumber(value);
-  const scaled = String(Number(match[1] + match[2]) + (match[3] >= "5" ? 1 : 0)).padStart(3, "0");
-  const fraction = scaled.slice(-2).replace(/0+$/, "");
-  return marketNumber(fraction ? `${scaled.slice(0, -2)}.${fraction}` : scaled.slice(0, -2));
 }
 
 /** Short form of an identifier for dense tables; the full value stays in the title and the link. */

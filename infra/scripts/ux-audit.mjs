@@ -619,6 +619,22 @@ const menuCompact = async (page) => {
   await page.locator('[data-sidebar="collapsed"]').waitFor();
   await page.getByRole("link", { name: "کاربر نمونه دو" }).waitFor();
 };
+/** An approved company case: what can still be done, the reason, and the question before it is sent. */
+const representativeStep = (id, button) => async (page) => {
+  await admin(`/identity/kyc/cases/${id}`)(page);
+  const start = page.getByRole("button", { name: button, exact: true });
+  check(await start.isDisabled(), "no command without a reason");
+  await page.getByLabel("دلیل").fill("بررسی نمونه");
+  await start.click();
+  await page.getByRole("button", { name: "انصراف" }).waitFor();
+};
+/** Approved cases appear only when that status is chosen. */
+const queueApproved = async (page) => {
+  await admin("/identity/kyc/queues")(page);
+  check(await page.getByRole("link", { name: "نمایندهٔ فعال نمونه" }).count() === 0, "approved cases outside the open list");
+  await page.getByRole("radio", { name: "تأیید شده" }).check();
+  await page.getByRole("link", { name: "نمایندهٔ فعال نمونه" }).waitFor();
+};
 /** A choice filters at once; a wrong case number is refused in words before anything is asked. */
 const queueFiltered = async (page) => {
   await admin("/identity/kyc/queues")(page);
@@ -631,14 +647,62 @@ const queueFiltered = async (page) => {
 };
 
 const COMPETITION = "/marketplace/competitions/00000000-0000-4000-8000-000000000504";
-const competitionTab = (name) => async (page) => {
+/** D-192: status and time of an active competition, and nothing about who takes part. */
+const competition = async (page) => {
+  await admin("/marketplace/competitions")(page);
+  await page.locator('nav[aria-label="بخش‌های پنل"] a[href="/marketplace/competitions"]').waitFor({ state: "attached" });
   await admin(COMPETITION)(page);
-  await page.getByRole("tab", { name }).click();
+  await page.getByText("در جریان").waitFor();
+  check(!/رتبه‌بندی|تخصیص|صورت‌حساب|ابطال/.test(await page.locator("main").innerText()), "no ranking, allocation, invoice or invalidation");
 };
-const invalidationForm = async (page) => {
-  await competitionTab(/^رتبه‌بندی/)(page);
-  await page.getByRole("button", { name: "ابطال", exact: true }).last().click();
-  await page.waitForFunction(() => document.activeElement?.id === "invalidate-title");
+const RELEASED_PAGE = "/finance/released-allocations";
+/** Beside a long state the name keeps at least half of its row, at every width. */
+const releasedList = async (page) => {
+  await admin(`${RELEASED_PAGE}?view=all`)(page);
+  await page.locator("main summary").first().waitFor();
+  const shares = await page.locator("main summary").evaluateAll((rows) => rows.map((row) => row.firstElementChild.getBoundingClientRect().width / row.getBoundingClientRect().width));
+  check(shares.length > 0 && shares.every((share) => share >= 0.5), `names of at least half the row, got ${shares.map((share) => share.toFixed(2))}`);
+};
+/** D-281: opens the first released allocation and fills its form. Every answer is SIMULATED. */
+const releaseForm = async (page, cause) => {
+  await admin(RELEASED_PAGE)(page);
+  await page.locator("main summary").first().click();
+  const box = page.locator("main details[open]");
+  await box.getByLabel("علت آزادشدن").selectOption(cause);
+  await box.getByLabel("دلیل این تشخیص").fill(TYPED);
+  return box;
+};
+const releaseMissing = async (page) => {
+  const box = await releaseForm(page, "platform");
+  await box.getByRole("button", { name: "ادامه" }).click();
+  await box.getByText("برای این علت، نشانی مدرک لازم است.").waitFor();
+};
+/** A cause that closes the fee is asked twice and is sent once, with the cause that was on the screen. */
+const releaseFinal = (send) => async (page) => {
+  const sent = [];
+  page.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/cause")) sent.push(r.postDataJSON()); });
+  const box = await releaseForm(page, "platform");
+  await box.getByLabel("نشانی مدرک").fill("INCIDENT-SYN-9");
+  await box.getByRole("button", { name: "ادامه" }).click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "H3" && /برای همیشه/.test(document.activeElement.textContent));
+  check(sent.length === 0, "nothing sent before the second question");
+  if (!send) return;
+  await box.getByRole("button", { name: "ثبت قطعی علت" }).click();
+  await page.getByText(/علت ثبت شد: اختلال سامانه/).waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([{ cause: "platform", reason: TYPED, evidenceReference: "INCIDENT-SYN-9", expectedCauseId: null }]), `one command, got ${JSON.stringify(sent)}`);
+};
+/** Another operator decided meanwhile: refused, said so, and the typed text stays. */
+const releaseChanged = async (page) => {
+  await page.route("**/api/finance/released-allocations/*/cause", (r) => r.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ code: "RELEASE_CAUSE_CHANGED" }) }));
+  const box = await releaseForm(page, "undetermined");
+  await box.getByRole("button", { name: "ثبت علت" }).click();
+  await box.getByText(/هم‌زمان علت دیگری/).waitFor();
+  check((await box.getByLabel("دلیل این تشخیص").inputValue()) === TYPED, "the typed text to be kept");
+};
+const releaseDisabled = async (page) => {
+  await page.route("**/api/finance/released-allocations*", (r) => r.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "FINANCIAL_COMMAND_DISABLED" }) }));
+  await admin(RELEASED_PAGE)(page);
+  await page.getByText(/هنوز راه‌اندازی نشده است/).waitFor();
 };
 const openDocument = async (page) => {
   await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")(page);
@@ -658,15 +722,27 @@ const catalogTab = (name) => async (page) => {
   await admin("/marketplace/catalog")(page);
   await page.getByRole("tab", { name }).click();
 };
+/** Both groups, every product of them, and nothing here that could change one. */
+const catalogDuplicates = async (page) => {
+  await catalogTab("محصول‌های تکراری")(page);
+  await page.getByRole("region", { name: /^محصول‌های تکراری/ }).first().waitFor();
+  check((await page.locator("main tbody tr").count()) === 4, "two groups of two products");
+  check((await page.getByRole("tabpanel").getByRole("button").count()) === 0, "no command among the duplicates");
+};
+/** Opportunities that wait to be cancelled: the view is in the address and survives a reload. */
+const pastEndOpportunities = async (page) => {
+  await admin("/marketplace/opportunities")(page);
+  await page.getByRole("tab", { name: "در انتظار لغو" }).click();
+  await page.waitForURL(/attention=unactivated_past_end/);
+  await page.reload({ waitUntil: "networkidle" });
+  await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
+  await page.getByRole("link", { name: "فرصت نمونه که زمانش گذشته است" }).waitFor();
+  check((await page.locator("main tbody tr").count()) === 1, "only the opportunity that waits to be cancelled");
+};
 const catalogEntry = async (page) => {
   await catalogTab("واحدها")(page);
   await page.locator("main summary").first().click();
   await page.getByRole("button", { name: "ذخیرهٔ نام‌ها" }).waitFor();
-};
-const invoices = async (page) => {
-  await competitionTab(/^صورت‌حساب‌ها/)(page);
-  const shown = await page.getByRole("table").innerText();
-  for (const term of ["صادرشده", "بدهی ثبت‌شده", "تسویه‌شده", "ابطال‌شده"]) check(shown.includes(term), `the canonical term ${term}`);
 };
 
 /** A blank registration step: every message under its field, and the focus on the first one. */
@@ -726,14 +802,14 @@ const simulatedAccount = (id) => ({
   providers: { shahkar: true, smsOtp: true, visualKyc: true, corporateKyb: true }, companyIdentifiersRecorded: false,
 });
 
-async function mainForm(page, lang, route, reads = () => null) {
+async function mainForm(page, lang, route, reads = () => null, me = {}) {
   const server = { signedIn: true, account: "account-one", failReads: false, denied: false, answer: "accept", ruleVersion: "1", offer: null, commands: [] };
   await page.route("**/api/v1/**", async (r) => {
     const { pathname } = new URL(r.request().url());
     const json = (status, body) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (pathname === "/api/v1/auth/logout") { server.signedIn = false; return json(200, {}); }
     if (!server.signedIn) return json(401, { code: "UNAUTHORIZED" });
-    if (pathname === "/api/v1/auth/session/me") return json(200, simulatedAccount(server.account));
+    if (pathname === "/api/v1/auth/session/me") return json(200, { ...simulatedAccount(server.account), ...me });
     if (pathname === "/api/v1/auth/session") return json(200, { userAccountId: server.account, registrationLifecycle: "active_restricted", email: `${server.account}@example.test`, csrfToken: "synthetic", absoluteExpiresAt: new Date(Date.now() + 3_600_000).toISOString() });
     if (r.request().method() !== "GET") {
       const body = r.request().postDataJSON();
@@ -871,6 +947,18 @@ const draftSteps = (lang) => async (page) => {
     check(row.every((b, i) => i === 0 || b.left >= row[i - 1].right), `stages that do not overlap at ${width}`);
   }
 };
+/** D-019: a returned draft opens in the form, with the reviewer's reason above it. */
+const draftReturned = (lang) => async (page) => {
+  const reason = lang === "fa" ? "قیمت پایه با برگهٔ محصول یکی نیست.\nمقدار کل را هم بازبینی کنید." : "The base price differs from the product sheet.\nPlease check the total quantity too.";
+  const draft = listed(9, { opportunityId: OPPORTUNITY, state: "Draft", viewerIsOrganizer: true, rowVersion: "2", publishedAt: null, lastRejection: { reason, decidedAt: at(-2) } });
+  const f = await mainForm(page, lang, `/opportunities/${OPPORTUNITY}?edit=1`, (pathname) =>
+    pathname === `/api/v1/opportunities/${OPPORTUNITY}` ? draft : pathname.endsWith("/documents") ? { items: [] } : null);
+  const notice = page.locator("main").getByText(reason.split("\n")[0]);
+  await notice.waitFor();
+  check((await notice.innerText()).trim() === reason, "the whole reason with its line break");
+  check((await page.locator("main form").count()) === 1, "the form of the draft under the reason");
+  check(f.server.commands.length === 0, "no command");
+};
 const filledOffer = async (page, lang) => {
   const f = await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`);
   const price = page.locator("#offer-price");
@@ -959,6 +1047,23 @@ const identityNotKept = async (page) => {
   f.server.signedIn = false;
   await f.readSession();
   await page.waitForURL(/\/auth\/login\?expired=1/);
+};
+
+/** A company account after the company checks: the person named as CEO proves their identity (D-282). Every answer is SIMULATED. */
+const representative = (lang, stop) => async (page) => {
+  const kase = (caseKind, status) => ({ caseKind, status, correctionReason: null, updatedAt: at(-3) });
+  const matched = { recorded: true, e164Masked: null, ownershipMatchStatus: "matched", accessVerified: true, manuallyVerified: false, smsDeliverySupported: true, usableForRecovery: false };
+  await mainForm(page, lang, "/verification", () => null, {
+    accountCategory: "legal_entity_operator", companyIdentifiersRecorded: true,
+    representative: { boardListingFinished: true, identityEvidenceRecorded: false },
+    verificationCases: [kase("company_kyb", "under_review"), kase("ceo_kyc", "in_progress"), kase("authority", "under_review")],
+    ...(stop === "video" ? { mobile: matched } : {}),
+  });
+  if (stop === "video") return page.locator('input[type="file"]').waitFor({ state: "attached" });
+  const field = page.locator("#own-mobile");
+  await field.fill("0912");
+  await page.getByRole("button", { name: lang === "fa" ? "بررسی مالکیت" : "Check ownership", exact: true }).click();
+  await page.locator("#own-mobile[aria-invalid='true']").waitFor();
 };
 
 /** The standing undertaking (D-282): its text, the code step, a refused code and the acceptance. Every answer is SIMULATED. */
@@ -1178,10 +1283,13 @@ const SURFACES = {
     ["tab", "twice", "more", "count"].map((fault) => [`notifications-fault-${fault}-fa`, inboxFaults(fault), DEEP_WIDTHS]),
   ),
   "main-forms": () => [
+    ...both("draft-returned", draftReturned),
     ...both("register-individual-blank", (lang) => blankRegistration(lang, [0, 0], "reg-first-name")),
     ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
     ...both("register-company-abroad", companyNote),
     ...both("draft-held", draftHeld),
+    ...both("representative-number", (lang) => representative(lang, "number")),
+    ...both("representative-video", (lang) => representative(lang, "video")),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
     ["undertaking-none-fa", undertaking("fa", "none"), DEEP_WIDTHS],
     ...both("offer-held", (lang) => offerHeld(lang, false)),
@@ -1213,16 +1321,19 @@ const SURFACES = {
     ["kyc-queues", admin("/identity/kyc/queues")],
     ["kyc-case", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
     ["kyc-case-company", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000302")],
+    ["kyc-queues-approved", queueApproved],
+    ["kyc-representative-check", representativeStep("00000000-0000-4000-8000-000000000305", "بررسی دوبارهٔ فعال‌سازی")],
+    ["kyc-representative-end", representativeStep("00000000-0000-4000-8000-000000000306", "غیرفعال کردن نماینده")],
+    ["kyc-new-video", representativeStep("00000000-0000-4000-8000-000000000307", "درخواست ویدئوی تازه")],
     ["kyc-queues-filtered", queueFiltered], ["kyc-case-help", pageHelp("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
     ["menu-open", menuOpen, new Set([320, 390, 768])], ["menu-compact", menuCompact, new Set([1024, 1440])],
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
-    ["market-opportunities-filtered", filteredOpportunities],
-    ["competition-ranking", competitionTab(/^رتبه‌بندی/)], ["competition-invoices", invoices],
-    ["competition-allocations", competitionTab(/^تخصیص‌ها/)], ["competition-invalidate", invalidationForm],
+    ["market-opportunities-filtered", filteredOpportunities], ["market-opportunities-past-end", pastEndOpportunities],
+    ["competitions", admin("/marketplace/competitions")], ["competition", competition],
     ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
-    ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")],
+    ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")], ["catalog-duplicates", catalogDuplicates],
     ["catalog-category", admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")],
     ["support-deactivate", admin("/support/deactivate-incomplete")],
     ["kyc-cancel-button", cancelButton],
@@ -1249,6 +1360,9 @@ const SURFACES = {
     ["finnotech", admin("/system/external-services/finnotech")],
     ...["tokens", "services", "sms", "history"].map((tab) => [`finnotech-${tab}`, admin(`/system/external-services/finnotech?tab=${tab}`)]),
     ["support-tickets", admin("/support/tickets")],
+    ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
+    ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],
+    ["released-changed", releaseChanged, DEEP_WIDTHS], ["released-disabled", releaseDisabled, DEEP_WIDTHS],
   ],
 };
 if (!SURFACES[SURFACE]) throw new Error(`unknown SURFACE ${SURFACE}`);
