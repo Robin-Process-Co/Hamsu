@@ -149,11 +149,17 @@ Activation and release order (conditions, not optional):
 
 ### 6.2 Counterparty
 
-The counterparty read of an allocation is refused with `COUNTERPARTY_NOT_DISCLOSED` (409) until the allocation is established. The refusal reveals nothing about other allocations. Producer and exact delivery location (D-151) follow the same event: `opportunity-service` opens them on `allocation.established`, not earlier.
+The counterparty read of an allocation is `GET /api/v1/contracts/allocations/{allocationId}/counterparty` (`contract-service`, a signed-in Main session). The reader's party comes from identity for that session; nothing the caller states is read as an authority. `contract-service` asks `competition-service` for the disclosure authorization at request time (section 6.3) and never answers from its own record.
+
+- 200 `{ allocationId, establishedAt, side, counterparty }` for a party of an established allocation; `side` is the reader's own side (`organizer`, `participant`). `counterparty` is `null`: the disclosed fields are not decided (OD-102), so none is read or returned, and no party id leaves the service.
+- 409 `COUNTERPARTY_NOT_DISCLOSED` for everything else, without a difference: an allocation that is not established, an unknown id, an allocation of other parties, an account that acts for no party. The refusal reveals nothing about other allocations.
+- 401 `UNAUTHORIZED` without a valid session. 503 `COUNTERPARTY_READ_NOT_AVAILABLE` while the read is closed; 503 `DISCLOSURE_UNAVAILABLE` or `IDENTITY_UNAVAILABLE` when a dependency gives no answer, which is never read as disclosed or as not disclosed.
+
+Two settings of `contract-service`, each closed unless exactly `true`: `COUNTERPARTY_READ_ENABLED` (this route) and `ALLOCATION_RECORD_CONSUMER_ENABLED` (the consumer that writes the transaction record `allocation_transaction` from `allocation.established`, queue `contract.allocations`; it discloses nothing). The consumer must be open before `RESULT_CONFIRMATION_ENABLED` is opened, or allocations established meanwhile have no record; the read must not be open while the consumer is closed. The read stays closed until the owner's field list (OD-102) is in force. Producer and exact delivery location (D-151) follow the same event: `opportunity-service` opens them on `allocation.established`, not earlier.
 
 ### 6.3 Internal reads (not on the gateway)
 
-- `GET /internal/allocations/{allocationId}/disclosure`: `{ allocation_id, organizer_party_id, participant_party_id, established_at }` for an established allocation, 404 otherwise. Caller: `svc-contract-service`, which serves the counterparty read, with an audience of its own.
+- `GET /internal/allocations/{allocationId}/disclosure`: `{ allocation_id, organizer_party_id, participant_party_id, established_at }` for an established allocation, 404 otherwise. Caller: `svc-contract-service`, which serves the counterparty read, with an audience of its own (`hamsu-allocation-disclosure-read`); closed until its four caller settings exist. Suspended, released and unconfirmed allocations answer 404 like an unknown id.
 - Admin reads: per allocation the confirmation of each side with its time, the window end and the remaining time, the transaction state, the disclosure time, the timeout or failure reason, the disruption adjustments and the referral state. Read only. Permission keys are not decided (section 9).
 
 ## 7. Disruption

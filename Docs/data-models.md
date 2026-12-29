@@ -1213,6 +1213,20 @@ Immutable after insert (D-112).
 - `granted_at` TIMESTAMPTZ NOT NULL
 - `predicate_snapshot` JSONB NOT NULL (frozen D-017 evaluation facts)
 
+### 5.3A `allocation_transaction` (D-288, D-291; `V6`)
+
+The record of the disclosure event that establishes a transaction. One row per allocation, written once from `allocation.established` of `competition-service`. `competition-service` stays the authority for the establishment, for the disclosure authorization and for the fee debts; this row is the copy of `contract-service` for the transaction record and contract tracking and creates no obligation. It replaces `disclosure_grant` (§5.3), which named a commitment that no longer exists (D-288) and is not built.
+
+- `allocation_id` UUID PK
+- `opportunity_id` UUID NOT NULL
+- `organizer_party_id` UUID NOT NULL
+- `participant_party_id` UUID NOT NULL (CHECK: differs from `organizer_party_id`)
+- `established_at` TIMESTAMPTZ NOT NULL (the moment of mutual disclosure, as the event states it)
+- `source_event_id` UUID NOT NULL UNIQUE (idempotency key and audit reference)
+- `recorded_at` TIMESTAMPTZ NOT NULL
+
+Append-only: the migration refuses UPDATE, DELETE and TRUNCATE. A repeated event changes nothing; an event that states other facts for a recorded allocation is refused and never written over. No name, no amount, no confirmation detail and no counterparty field is stored. No existing row of any table is changed.
+
 ### 5.4 `payment_confirmation`
 
 Authoritative SoR in `PG-contract` (D-063 / D-110). Links by opaque **`invoice_id`** (no FK into `PG-competition`). At most **one successful** confirmation per invoice. Confirming one party’s invoice does **not** settle the counterparty’s invoice.
