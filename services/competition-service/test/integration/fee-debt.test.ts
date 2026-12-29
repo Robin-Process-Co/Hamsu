@@ -9,7 +9,7 @@ import { getPool, query, withTransaction } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import type { Actor } from "../../src/infra/identity";
 import { test } from "../harness";
-import { actor, at, count, DEFAULT_CONFIG, END, events, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
+import { actor, at, count, DEFAULT_CONFIG, END, events, feeConditions, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
 /**
  * Fee debts (Decisions D-282, D-288, D-289). Every debt below belongs to a real allocation of a real
@@ -23,9 +23,9 @@ const DUE = ESTABLISHED + 72 * HOUR;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 type Made = { opportunityId: string; organizerPartyId: string; bidder: Actor; allocationId: string };
-/** One ended competition with one allocation: an offer of 100 at 1300 by one bidder. */
-async function allocated(): Promise<Made> {
-  const published = await publish();
+/** One ended competition with one allocation: an offer of 100 at 1300 by one bidder. Its fee conditions announce a payment period of 72 hours. */
+async function allocated(conditions: Record<string, unknown> = { paymentDeadlineHours: "72" }): Promise<Made> {
+  const published = await publish({ fee_conditions: feeConditions(conditions) });
   const bidder = actor();
   const result = await submitOffer(bidder, offerBody(published.opportunityId, "1300", "100"), at(MID));
   assert.equal((result.body as { status?: string }).status, "accepted", JSON.stringify(result.body));
@@ -35,7 +35,7 @@ async function allocated(): Promise<Made> {
 }
 const establish = (allocationId: string, clockMs: number, extra: Partial<EstablishmentInput> = {}) =>
   withTransaction(async (db) =>
-    postEstablishedDebts(db, { allocationId, establishedAt: iso(ESTABLISHED), dueAt: iso(DUE), sourceEventId: randomUUID(), ...extra }, await at(clockMs)(db)));
+    postEstablishedDebts(db, { allocationId, establishedAt: iso(ESTABLISHED), sourceEventId: randomUUID(), ...extra }, await at(clockMs)(db)));
 const refusal = (work: Promise<unknown>) => work.then(() => "accepted", (e: unknown) => (e instanceof DomainError ? e.code : `error: ${(e as Error).message}`));
 const debtsOf = (allocationId: string) =>
   query<{ debt_id: string; liable_side: string; liable_party_id: string; revision: string; closed_as: string | null; due_at: Date | null }>(
@@ -73,19 +73,34 @@ test("fee debt D-289: recorded once per liable party at establishment, from the 
   assert.deepEqual([await count("invoice"), (await events("fee.invoice_issued")).length, (await events("fee.debt_closed")).length], [0, 0, 0]);
 
   // Stated again, also with other times: nothing is recorded, nothing is announced, the first record stands.
-  const again = await establish(c.allocationId, ESTABLISHED + 5000, { establishedAt: iso(ESTABLISHED + HOUR), dueAt: iso(DUE + HOUR) });
+  const again = await establish(c.allocationId, ESTABLISHED + 5000, { establishedAt: iso(ESTABLISHED + HOUR) });
   assert.deepEqual([again.posted, again.existing.sort()], [[], debts.map((d) => d.debt_id).sort()]);
   assert.deepEqual([await count("fee_debt"), await count("fee_debt_revision"), (await events("fee.debt_posted")).length], [2, 2, 2]);
   assert.deepEqual((await debtsOf(c.allocationId)).map((d) => d.due_at?.getTime()), [DUE, DUE]);
 
   // Refused, with nothing recorded.
-  assert.equal(await refusal(establish(c.allocationId, ESTABLISHED, { dueAt: iso(ESTABLISHED) })), "FEE_DEBT_TIMES_INVALID");
-  assert.equal(await refusal(establish(c.allocationId, ESTABLISHED, { dueAt: "soon" })), "FEE_DEBT_TIMES_INVALID");
+  assert.equal(await refusal(establish(c.allocationId, ESTABLISHED, { establishedAt: "soon" })), "FEE_DEBT_TIMES_INVALID");
   assert.equal(await refusal(establish(randomUUID(), ESTABLISHED)), "error: Allocation is not known yet");
   const released = await allocated();
   await declineAllocation(released.bidder, released.opportunityId, released.allocationId, at(END + HOUR));
   assert.equal(await refusal(establish(released.allocationId, ESTABLISHED)), "ALLOCATION_NOT_ESTABLISHABLE");
-  assert.deepEqual([await count("fee_debt"), await count("fee_debt_revision")], [2, 2]);
+  // D-033: the period is the one the opportunity announced. None announced, or an unusable one: no debt, and no 72 hours in its place.
+  for (const conditions of [{}, { paymentDeadlineHours: "0" }, { paymentDeadlineHours: "three days" }, { paymentDeadlineHours: 72 }]) {
+    const unannounced = await allocated(conditions);
+    assert.equal(await refusal(establish(unannounced.allocationId, ESTABLISHED)), "PAYMENT_PERIOD_NOT_BOUND", JSON.stringify(conditions));
+  }
+  // The announced period is applied as it is: half an hour.
+  const short = await allocated({ paymentDeadlineHours: "0.5" });
+  await establish(short.allocationId, ESTABLISHED);
+  assert.deepEqual((await debtsOf(short.allocationId)).map((d) => d.due_at?.getTime()), [ESTABLISHED + HOUR / 2, ESTABLISHED + HOUR / 2]);
+  // One side without a fee record is a fault, not a debt to leave out. Only a test can produce it: the record is guarded.
+  const oneSided = await allocated();
+  await withTransaction(async (db) => {
+    await db.query("SET LOCAL session_replication_role = replica");
+    await db.query("DELETE FROM invoice_obligation WHERE allocation_id = $1 AND liable_side = 'organizer'", [oneSided.allocationId]);
+  });
+  assert.equal(await refusal(establish(oneSided.allocationId, ESTABLISHED)), "FEE_RECORD_MISSING");
+  assert.deepEqual([await count("fee_debt"), await count("fee_debt_revision")], [4, 4]);
 
   // The record itself: never removed, never given to another party, changed only by its next revision; the history never changes.
   const id = debts[0].debt_id;
@@ -101,6 +116,12 @@ test("fee debt D-289: recorded once per liable party at establishment, from the 
     await assert.rejects(query(statement, [id]), /fee debt/, statement);
   }
   await assert.rejects(query("TRUNCATE fee_debt_revision"), /cannot be truncated/);
+  // A next revision without its history row would be invisible to the snapshot: the commit is refused.
+  await assert.rejects(
+    withTransaction(async (db) => void (await db.query("UPDATE fee_debt SET revision = revision + 1 WHERE debt_id = $1", [id]))),
+    /fee_debt_current_revision_fk/,
+  );
+  assert.equal((await debtsOf(c.allocationId))[0].revision, "1");
 });
 
 test("fee debt D-289: a settled invoice closes its debt, a withdrawn confirmation opens it again with its due time, each as the next revision", async () => {

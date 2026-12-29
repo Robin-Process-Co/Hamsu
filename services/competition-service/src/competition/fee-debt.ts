@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 import { query, type Db } from "../infra/db";
 import { badRequest, conflict } from "../infra/errors";
 import { enqueueEvent } from "../infra/outbox";
-import { lockCompetition, type Clock, type ClockFn } from "./store";
+import { loadCompetition, lockCompetition, type Clock, type ClockFn } from "./store";
 
 /**
  * Platform-fee debts (Decisions D-282, D-288, D-289; determinations TD-039, TD-048). The contract
@@ -11,7 +11,8 @@ import { lockCompetition, type Clock, type ClockFn } from "./store";
  *
  * - A debt belongs to one liable party of one allocation and keeps its id for its whole life.
  * - It is recorded when the transaction is established. What establishes a transaction is not
- *   decided here: the caller states the time of establishment and the due time.
+ *   decided here: the caller states the time of establishment. The payment period is the one the
+ *   opportunity announced with its fee conditions (D-033, D-155); no period is assumed here.
  * - Every change is the next revision, kept as history and announced: `fee.debt_posted` for a
  *   debt that is open, `fee.debt_closed` for one that closed. A reader keeps the highest revision.
  * - It carries no amount and no name. Whether a debt is overdue is decided by the reader from
@@ -29,6 +30,8 @@ type DebtRow = {
   restriction_paused: boolean; closed_as: "settled" | "cancelled" | null; closed_at: Date | null; occurred_at: Date;
 };
 type DebtState = { dueAt: string | null; paused: boolean; closedAs: "settled" | "cancelled" | null };
+/** A bound period in hours, as fee conditions store their decimals. */
+const PERIOD = /^\d{1,15}(\.\d{1,8})?$/;
 
 const DEBT_COLUMNS = "debt_id, liable_party_id, liable_side, revision::text, due_at, restriction_paused, closed_as, closed_at, occurred_at";
 /** The reader's name of the side. */
@@ -78,8 +81,6 @@ export type EstablishmentInput = {
   allocationId: string;
   /** When the transaction was established, UTC. */
   establishedAt: string;
-  /** End of the payment period of these debts, UTC. The caller applies the announced period; no default exists here. */
-  dueAt: string;
   /** The event that stated the establishment, when there was one. */
   sourceEventId: string | null;
 };
@@ -93,15 +94,16 @@ export type EstablishmentInput = {
  * while issuance is disabled. A party whose invoice is already settled gets its debt and its
  * closing in the same transaction, so that the reader never sees it open.
  *
- * Refused, with nothing recorded: an allocation that was released or superseded, one without any
- * fee record, and a due time that is not after the establishment.
+ * Refused, with nothing recorded: an allocation that was released or superseded, one that does not
+ * have a fee record for both sides, and one whose opportunity announced no payment period.
+ *
+ * Open, and to be settled before this function gets a caller: nothing cancels a debt. If an
+ * established allocation can still be released, its obligation closed or its invoice voided, the
+ * debt has to close as `cancelled` with it, or it would bar the party for good.
  */
 export async function postEstablishedDebts(db: PoolClient, input: EstablishmentInput, clock: Clock): Promise<{ posted: string[]; existing: string[] }> {
   const establishedMs = Date.parse(input.establishedAt);
-  const dueMs = Date.parse(input.dueAt);
-  if (!Number.isFinite(establishedMs) || !Number.isFinite(dueMs) || dueMs <= establishedMs) {
-    throw badRequest("FEE_DEBT_TIMES_INVALID", "The due time must be after the establishment");
-  }
+  if (!Number.isFinite(establishedMs)) throw badRequest("FEE_DEBT_TIMES_INVALID", "The time of establishment is not a time");
   const known = (await query<{ opportunity_id: string }>("SELECT opportunity_id FROM allocation WHERE allocation_id = $1", [input.allocationId], db))[0];
   if (!known) throw new Error("Allocation is not known yet");
   // The lock of every writer of this competition, so a settlement and this record see each other.
@@ -124,15 +126,23 @@ export async function postEstablishedDebts(db: PoolClient, input: EstablishmentI
     [input.allocationId],
     db,
   );
-  if (liable.length === 0 && existing.length === 0) {
-    throw conflict("FEE_RECORD_MISSING", "The allocation has no invoice and no invoice obligation");
+  // Both sides owe a fee (D-109). One side without a fee record is a fault to look at, not a debt to leave out.
+  const sides = new Set([...liable, ...existing].map((row) => row.liable_side));
+  if (!sides.has("organizer") || !sides.has("winning_participant")) {
+    throw conflict("FEE_RECORD_MISSING", "The allocation does not have a fee record for both sides");
   }
+  const owing = liable.filter((party) => !existing.some((e) => e.liable_side === party.liable_side));
+  const existingIds = existing.map((e) => e.debt_id);
+  if (owing.length === 0) return { posted: [], existing: existingIds };
 
+  const hours = (await loadCompetition(db, known.opportunity_id))?.feeConditions?.paymentDeadlineHours ?? null;
+  if (hours === null || !PERIOD.test(hours) || !(Number(hours) > 0)) {
+    throw conflict("PAYMENT_PERIOD_NOT_BOUND", "The opportunity announced no payment period for its fees");
+  }
   const establishedAt = new Date(establishedMs).toISOString();
-  const open: DebtState = { dueAt: new Date(dueMs).toISOString(), paused: false, closedAs: null };
+  const open: DebtState = { dueAt: new Date(establishedMs + Math.round(Number(hours) * 3_600_000)).toISOString(), paused: false, closedAs: null };
   const posted: string[] = [];
-  for (const party of liable) {
-    if (existing.some((e) => e.liable_side === party.liable_side)) continue;
+  for (const party of owing) {
     const debtId = randomUUID();
     await query(
       `INSERT INTO fee_debt (debt_id, allocation_id, liable_party_id, liable_side, established_at, revision, due_at, restriction_paused, occurred_at)
@@ -145,7 +155,7 @@ export async function postEstablishedDebts(db: PoolClient, input: EstablishmentI
     if (party.settled) await followInvoiceSettlement(db, input.allocationId, party.liable_side, true, "payment_confirmed", clock, input.sourceEventId);
     posted.push(debtId);
   }
-  return { posted, existing: existing.map((e) => e.debt_id) };
+  return { posted, existing: existingIds };
 }
 
 /**

@@ -562,9 +562,11 @@ test("fee conditions D-155: bound at publication, announced in the event, unchan
   );
   const [event] = await events("opportunity.published", id);
   assert.deepEqual(event.fee_conditions, bound.fee_conditions);
+  // D-033: the payment period of the fee debt is announced with the other conditions.
+  assert.equal((bound.fee_conditions as { paymentDeadlineHours?: unknown }).paymentDeadlineHours, "72");
 
   // After publication: a later version changes nothing for this opportunity.
-  await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "3", "allocation.response_deadline_hours": "1", "allocation.signature_deadline_hours": "1" });
+  await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "3", "allocation.response_deadline_hours": "1", "allocation.signature_deadline_hours": "1", "fees.payment_deadline_hours": "1" });
   assert.deepEqual(await feeOf(id), bound);
   // During the Active competition (D-069 lock for the other parameters) and after it ends.
   await shiftSchedule(id, -1000, 3_600_000);

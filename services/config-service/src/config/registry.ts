@@ -194,6 +194,12 @@ export const SETTINGS: readonly Setting[] = [
     documented: { value: "1.0", source: "D-046" },
   },
   {
+    key: "fees.payment_deadline_hours", category: "fees", type: "decimal", unit: "hours", min: 0, positive: true,
+    labelEn: "Time to pay a fee after the transaction is established", labelFa: "مهلت پرداخت کارمزد پس از برقراری معامله",
+    consumers: ["opportunity-service"], decisions: ["D-033", "D-155", "D-283", "D-289"], status: "approved",
+    documented: { value: "72", source: "D-033" },
+  },
+  {
     // Decisions D-027, D-166: the number of complete Asia/Tehran calendar days, ending before the
     // current day, over which a party's settled volume is counted.
     key: "fees.tiered_window_days", category: "fees", type: "integer", unit: "days", min: 1,

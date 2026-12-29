@@ -46,9 +46,15 @@ CREATE TABLE fee_debt_revision (
 );
 CREATE INDEX fee_debt_revision_time_idx ON fee_debt_revision (occurred_at);
 
+-- The current revision of a debt always has its row in the history, which is what the snapshot
+-- reads. Checked at commit, so the debt and its history row are written in either order.
+ALTER TABLE fee_debt ADD CONSTRAINT fee_debt_current_revision_fk
+  FOREIGN KEY (debt_id, revision) REFERENCES fee_debt_revision (debt_id, revision) DEFERRABLE INITIALLY DEFERRED;
+
 -- Guards, in the manner of V11 and V13: they run with the caller's own rights.
 -- A debt is never removed. Who owes, for which allocation and since when never changes. Every
--- change is exactly the next revision and is not dated before the one it replaces.
+-- change is exactly the next revision and is not dated before the one it replaces. A cancelled
+-- debt is final; a settled one can open again (a withdrawn payment confirmation, D-177).
 CREATE FUNCTION fee_debt_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
@@ -64,6 +70,9 @@ BEGIN
      IS DISTINCT FROM
      (OLD.debt_id, OLD.allocation_id, OLD.liable_party_id, OLD.liable_side, OLD.established_at) THEN
     RAISE EXCEPTION 'the party, allocation and establishment of a fee debt cannot change (%)', OLD.debt_id USING ERRCODE = 'P0001';
+  END IF;
+  IF OLD.closed_as = 'cancelled' THEN
+    RAISE EXCEPTION 'a cancelled fee debt cannot change (%)', OLD.debt_id USING ERRCODE = 'P0001';
   END IF;
   IF NEW.revision <> OLD.revision + 1 OR NEW.occurred_at < OLD.occurred_at THEN
     RAISE EXCEPTION 'a fee debt changes only by its next revision (%)', OLD.debt_id USING ERRCODE = 'P0001';

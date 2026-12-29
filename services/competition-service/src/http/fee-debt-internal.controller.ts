@@ -1,4 +1,4 @@
-import { Controller, Get, Headers, Query } from "@nestjs/common";
+import { Controller, Get, Header, Headers, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from "@nestjs/swagger";
 import { feeDebtSnapshot, type FeeDebtSnapshotPage } from "../competition/fee-debt";
 import { dbClock } from "../competition/store";
@@ -20,6 +20,7 @@ import { requireServiceCaller } from "../infra/service-caller";
 @Controller("internal/fee-debts")
 export class InternalFeeDebtController {
   @Get("snapshot")
+  @Header("Cache-Control", "no-store")
   @ApiOperation({
     operationId: "feeDebtSnapshot",
     summary: "Every fee debt with its current revision",

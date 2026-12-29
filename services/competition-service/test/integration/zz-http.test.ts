@@ -632,7 +632,7 @@ test("http fee debt snapshot D-289: a service read for the one listed client of 
     });
 
     const open = await call(PATH, { headers: bearer() });
-    assert.equal(open.status, 200);
+    assert.deepEqual([open.status, open.headers.get("cache-control")], [200, "no-store"]);
     assert.deepEqual([open.body.debts, open.body.next_cursor, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(open.body.snapshot_at)], [[], null, true]);
 
     // No token, a Main session, a token for another audience, another service, an operator's claims.
