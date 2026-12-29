@@ -1,23 +1,25 @@
 import { useRouter } from "next/router";
 import { useCallback, useEffect, useRef } from "react";
+import { isLeavingForSession, leaveForSession } from "./admin-command";
 import { parseTabParam } from "./admin-tabs";
 
 /**
  * Selected tab kept in a validated `?tab=` query value, so refresh, back and forward keep the
- * view. Only the tab id goes into the URL: never form values or credentials.
+ * view. Only the tab id goes into the URL: never form values or credentials. `name` is for a second
+ * choice of the same kind on one page, such as the group of settings shown.
  */
-export function usePageTab<T extends string>(allowed: readonly T[], fallback: T): [T, (next: T) => void] {
+export function usePageTab<T extends string>(allowed: readonly T[], fallback: T, name: "tab" | "group" = "tab"): [T, (next: T) => void] {
   const router = useRouter();
-  const current = parseTabParam(router.query.tab, allowed, fallback);
+  const current = parseTabParam(router.query[name], allowed, fallback);
   const select = useCallback(
     (next: T) => {
       if (next === current) return;
       const query = { ...router.query };
-      if (next === fallback) delete query.tab;
-      else query.tab = next;
+      if (next === fallback) delete query[name];
+      else query[name] = next;
       void router.push({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
     },
-    [current, fallback, router],
+    [current, fallback, name, router],
   );
   return [current, select];
 }
@@ -26,22 +28,26 @@ const DISCARD_PROMPT = "تغییرات ذخیره‌نشده از بین می‌
 
 /**
  * Warns before leaving the page (reload, close or in-app navigation) while `dirty` is true.
- * Switching tabs on the same page is not leaving it, so it never prompts.
+ * Switching tabs on the same page is not leaving it, so it never prompts. Neither does any way out
+ * that the end of the session or another operator forces (`leaveForSession`): nobody may be kept on
+ * the page then. A page that opens sign-in by itself does so because its session is over.
  */
-export function useUnsavedChangesGuard(dirty: boolean): void {
+export function useUnsavedChangesGuard(dirty: boolean | (() => boolean)): void {
   const router = useRouter();
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
   useEffect(() => {
+    const isDirty = () => !isLeavingForSession() && (typeof dirtyRef.current === "function" ? dirtyRef.current() : dirtyRef.current);
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!dirtyRef.current) return;
+      if (!isDirty()) return;
       event.preventDefault();
       event.returnValue = "";
     };
     const onRouteStart = (url: string) => {
-      if (!dirtyRef.current) return;
       const nextPath = url.split("?")[0]?.split("#")[0];
+      if (nextPath === "/login") leaveForSession(); // the server may answer with a full load
+      if (!isDirty()) return;
       const here = router.asPath.split("?")[0]?.split("#")[0];
       if (nextPath === here) return;
       if (window.confirm(DISCARD_PROMPT)) return;
