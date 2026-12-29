@@ -37,7 +37,8 @@ export type AdminAccessRule =
         | "opportunity:review"
         | "competition:monitor"
         | "config:view"
-        | "communications:view";
+        | "communications:view"
+        | "communications:delivery_view";
     }
   | {
       type: "anyPermission";
