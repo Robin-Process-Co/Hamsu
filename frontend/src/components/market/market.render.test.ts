@@ -114,17 +114,16 @@ test("an offer card names the opportunity and never repeats a generic title", ()
     rank: 2, startTime: "2027-01-01T10:00:00.000Z", endTime: "2027-01-01T11:00:00.000Z", competitionPhase: "open", competitionOutcome: null,
     allocation: null, updatedAt: "2027-01-01T10:05:00.000Z",
   };
-  const now = Date.parse("2027-01-01T10:30:00.000Z");
-  const html = renderToStaticMarkup(createElement(OfferCard, { row, group: "active", now }));
+  const html = renderToStaticMarkup(createElement(OfferCard, { row, group: "active" }));
   assert.match(html, /Base oil SN-150/);
   assert.match(html, /market:offerGroup\.active\.badge/);
   assert.match(html, /compete#my-offer/);
   assert.match(html, /IRR\/kg/);
-  const untitled = renderToStaticMarkup(createElement(OfferCard, { row: { ...row, title: null }, group: "pending", now }));
+  const untitled = renderToStaticMarkup(createElement(OfferCard, { row: { ...row, title: null }, group: "pending" }));
   assert.match(untitled, /market:untitled/);
 });
 
-test("an offer card asks for a confirmation only while the window is open", () => {
+test("an offer card asks for a confirmation while a window runs, whatever the device clock says", () => {
   const deadline = "2027-01-02T11:00:00.000Z";
   const row: MyOfferRow = {
     offerId: "o1", opportunityId: "00000000-0000-4000-8000-000000000001", title: "Base oil SN-150", priceUnit: "IRR/kg", quantityUnit: "kg",
@@ -133,18 +132,17 @@ test("an offer card asks for a confirmation only while the window is open", () =
     allocation: { allocationId: "a", status: "provisional", quantity: "20", reserveInvitation: false, reservationExpiresAt: deadline, confirmedAt: null },
     updatedAt: "2027-01-01T11:00:00.000Z",
   };
-  const card = (now: number, confirmedAt: string | null = null) =>
-    renderToStaticMarkup(createElement(OfferCard, { row: { ...row, allocation: { ...row.allocation!, confirmedAt } }, group: "provisional", now }));
-  assert.match(card(Date.parse(deadline) - 1), /offerGroup\.answerNote/);
-  const late = card(Date.parse(deadline));
-  assert.match(late, /offerGroup\.lateNote/);
-  assert.equal(/answerNote|answerAllocation|offerGroup\.provisional\.note/.test(late), false);
+  const card = (confirmedAt: string | null = null) =>
+    renderToStaticMarkup(createElement(OfferCard, { row: { ...row, allocation: { ...row.allocation!, confirmedAt } }, group: "provisional" }));
+  // The device clock is far past this deadline or before it: the card says the same, and names the deadline.
+  assert.match(card(), /offerGroup\.answerNote/);
+  assert.match(card(), /fields\.confirmDeadline/);
   const held = renderToStaticMarkup(createElement(OfferCard, {
-    row: { ...row, allocation: { ...row.allocation!, reservationExpiresAt: null } }, group: "provisional", now: Date.parse(deadline) - 1,
+    row: { ...row, allocation: { ...row.allocation!, reservationExpiresAt: null } }, group: "provisional",
   }));
   assert.match(held, /offerGroup\.heldNote/);
-  assert.equal(/answerNote|lateNote/.test(held), false);
-  assert.match(card(Date.parse(deadline) - 1, "2027-01-01T12:00:00.000Z"), /offerGroup\.provisional\.note/);
+  assert.equal(/answerNote/.test(held), false);
+  assert.match(card("2027-01-01T12:00:00.000Z"), /offerGroup\.provisional\.note/);
 });
 
 test("the result panel offers no confirmation before the service stated who has to confirm", () => {

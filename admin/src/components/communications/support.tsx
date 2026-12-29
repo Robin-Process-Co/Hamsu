@@ -1,5 +1,6 @@
 /** Support inbox, assignment, conversation and counts. */
 import { useEffect, useRef, useState } from "react";
+import { usePageTab, useUnsavedChangesGuard } from "../../lib/use-page-tab";
 import { Button } from "../ui/Button";
 import { SelectInput, TextArea } from "../ui/Field";
 import { Panel } from "../ui/Panel";
@@ -42,6 +43,8 @@ const NEXT: Record<TicketStatus, TicketStatus[]> = {
 };
 const tag = (status: TicketStatus) => <Tag tone={TICKET_STATUS[status][1]}>{TICKET_STATUS[status][0]}</Tag>;
 
+const INBOX_TABS = ["mine", "unassigned"] as const;
+
 export function SupportInbox({ can, me, operators, tickets, categories = [], onAssign, onReply, onStatus, onClassify }: {
   can: Can; me: string; operators: Operator[]; tickets: Ticket[]; categories?: Category[];
   onClassify: (ticketId: string, priority: Priority, category: string | null) => Promise<unknown>;
@@ -51,9 +54,10 @@ export function SupportInbox({ can, me, operators, tickets, categories = [], onA
 }) {
   const view = can("support:view");
   const assign = can("support:assign");
-  const [tab, setTab] = useState<"mine" | "unassigned">("mine");
+  const [tab, setTab] = usePageTab(INBOX_TABS, "mine");
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  useUnsavedChangesGuard(draft.trim() !== "");
   const [internal, setInternal] = useState(false);
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);

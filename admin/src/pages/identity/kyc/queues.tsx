@@ -10,6 +10,7 @@ import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { TabPanel, Tabs } from "../../../components/ui/Tabs";
 import { formatSince } from "../../../lib/admin-date";
+import { leaveForSession } from "../../../lib/admin-command";
 import { usePageTab } from "../../../lib/use-page-tab";
 import {
   KYC_KIND_LABELS,
@@ -67,6 +68,7 @@ export default function KycQueuesPage() {
       const res = await fetch(`/api/identity/kyc/queues?${params}`);
       const body = await res.json().catch(() => ({}));
       if (res.status === 401) {
+        leaveForSession();
         window.location.assign("/login");
         return;
       }

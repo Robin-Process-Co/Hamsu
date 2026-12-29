@@ -214,15 +214,24 @@ Added 2026-12-21 (TASK 12B), revised 2026-12-28 (§1.1). These patterns apply th
 
 ### 2.1 Tabs
 
+A page does not stack all its sections under each other (D-292). When a record or management page is longer than about two screens, its related sections become tabs:
+
+- Above or beside the tabs, always in sight: the facts that identify the record, its state, page-level warnings, and the decision or main action. On a phone the decision follows the open tab.
+- Two to six tabs, named for what the reader looks for, with short Persian labels. One level only: a second choice inside a tab is a select (the group of settings) or a line that opens in place, never a second tab row.
+- A page that is short enough stays whole. A sequence of steps is a wizard with a step indicator, not tabs. A form that opens over a list takes the place of the list until it is saved or cancelled.
+- The browser audit refuses an Admin page over 2,000 px at 1440 px width.
+
 Use tabs only to switch between peer views of one page or one collection: for example, the Finnotech sections, or users and companies. Do not use tabs for commands (use buttons), navigation to another page (use links), ordered steps (use a step indicator), or narrowing a list by a value that is not a peer view (use a filter control).
 
 - Appearance: a 1px baseline divider under the row, and a 2px `action.primary` underline and text on the selected tab. Unselected tabs use `text.secondary`. Each tab is at least 44px tall.
-- A tab may show a factual count from the data source, never an estimate.
+- A tab may show a factual count from the data source, never an estimate. `attention` says in words what needs attention there, and gives the count, or a mark, the warning colour.
+- States: selected, not selected, disabled (`disabledReason` says why; arrow keys pass over it), error (`invalid`), unsaved (`edited`) and attention. None depends on colour alone.
 - Keyboard: arrow keys follow the visual order (in RTL, Left moves to the next tab), Home and End jump to the ends, and selection follows focus. Only the selected tab is in the Tab order.
 - Semantics: `tablist`, `tab` and `tabpanel`, with `aria-controls` and `aria-labelledby` in both directions.
 - Overflow: the row scrolls horizontally on narrow widths; it never wraps into a second row.
-- URL state: the selected tab id may be kept in a validated `?tab=` value so refresh and back/forward keep the view. Unknown values fall back to the default tab. Form values, credentials and identifiers never enter the URL.
-- Unsaved edits: panels stay mounted while hidden, so switching tabs keeps edits. A tab with unsaved edits shows a marker. Leaving the page with unsaved edits asks for confirmation.
+- URL state: the selected tab id may be kept in a validated `?tab=` value so refresh and back/forward keep the view. Unknown values fall back to the default tab. Every page with tabs uses `usePageTab`, so a tab can be linked to directly and stays after a refresh and after a successful command. Form values, credentials and identifiers never enter the URL.
+- Unsaved edits: panels stay mounted while hidden, so switching tabs keeps edits. A tab with unsaved edits shows a marker. Leaving the page with unsaved edits asks for confirmation: the shell does this for every form that keeps typed text, and other forms call `useUnsavedChangesGuard`. Leaving because the session ended, the operator signed out in another tab or another operator signed in never asks: code that forces such a way out calls `leaveForSession` first, and typed text goes with the page (Decision D-181, item 6).
+- Heavy content: a tab that reads much data is `lazy`; it is built when first opened and stays mounted.
 - Validation: a tab that holds a failing field shows an error marker. On submit, the page opens that tab and focuses the first failing field. A required error is never left only in a hidden tab.
 - When only one view is available to the account, show no tab row.
 
@@ -233,7 +242,7 @@ A page has the order: way back (record pages), title, one supporting sentence, p
 | Page | Composition | Components |
 |---|---|---|
 | Work list | Filter bar, then the list; the row opens the record | `FilterBar.module.css`, `Records.module.css` |
-| Record | Summary of the facts that identify it, then sections of label and value; the decision stands beside them | `Record`, `Facts`, `Fact`, `RecordSection`, `Split` |
+| Record | Summary of the facts that identify it, then tabs of sections of label and value; the decision stands beside them | `Tabs`, `Record`, `Facts`, `Fact`, `RecordSection`, `Split` |
 | Settings | Summary, tabs, then sections whose fields are no wider than what is typed in them | `Facts`, `Tabs`, `Settings` |
 | Things that open in place | One line per item with its state; the content opens under it | `Openable` |
 

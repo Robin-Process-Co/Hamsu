@@ -4624,3 +4624,19 @@ This section records explicit product-owner decisions that amend documentation a
 - **Supersedes:** the working reading of D-288; TD-049, except its hold for an identity-restricted or revoked party; the unverified confirmation step of D-038 (its 24-hour response deadline stays as the confirmation window). D-288 items 1, 3 and 4 and D-289 stand. OD-090 is answered.
 - **Affected documents:** `proposals/result-confirmation.md` (contract); `state-machines.md`; `competition-rules.md`; `commitment-contract-tracking.md`; `glossary.md`; `opportunity-publishing.md`; `prd-mvp.md`; `user-journeys.md`; `requirements-traceability.md`; this Decision Log. To follow with the implementation: `fees-invoices-payment.md`; `data-models.md`; `notifications.md`; `admin-panel.md`; `architecture.md`; `audit-log.md`.
 - **Effect:** Replaces the single confirmation by two code-verified confirmations before disclosure. Nothing changes in the software until implemented and released; no financial operation is activated.
+
+### D-292 — Tabs instead of long stacked pages
+
+- **Date:** 2026-12-29
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-29)
+- **Decision:**
+  1. Main and Admin avoid long, vertically stacked pages. Related content is divided into logically organized tabs, on existing and future interfaces. This is a platform-wide standard, not a one-time change.
+  2. Primary information, key status and essential actions stay visible above the tabs. Labels are clear Persian with full RTL support; Main also has its English texts.
+  3. Tabs have distinct active, inactive, disabled and error states, with counters and warnings where they help. The selected tab stays after a refresh, navigation and a successful submission, and has its own URL.
+  4. Unsaved form data survives a switch of tabs, and the user is warned before it is discarded. Data-heavy tabs may load when opened.
+  5. Nested tabs and fragmentation are avoided. Sequential workflows are wizards. Keyboard use, accessibility and responsive behavior are required, and one shared component per application keeps the style consistent.
+  6. Existing functionality and business rules are preserved.
+- **Reading (MasterAgent, Agent4):** beside a record on a wide screen, the decision form counts as visible with every tab; on a phone it follows the open tab. The public home page is not a management page and stays one page.
+- **Affected documents:** `design-system.md` §11.11; `admin-design-system.md` §2.1 and §2.2; this Decision Log.
+- **Effect:** Presentation only. No route, permission or business rule changes.

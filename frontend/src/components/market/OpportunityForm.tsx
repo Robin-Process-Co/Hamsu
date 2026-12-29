@@ -67,7 +67,7 @@ export function OpportunityForm({ draft }: Props) {
   // Stages before the one a saved draft reopens at were already passed, so their gaps are shown.
   const [shown, setShown] = useState<Set<number>>(() => new Set(draft ? Array.from({ length: step }, (_, i) => i) : []));
   const [dirty, setDirty] = useState(false);
-  useKeepsTypedText(dirty);
+  useKeepsTypedText(dirty, true);
   const [busy, setBusy] = useState<"save" | "next" | "submit" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [savedOnce, setSavedOnce] = useState(false);

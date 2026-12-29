@@ -112,5 +112,13 @@
       "title": "Your account is ready",
       "body": "Your next task is available."
     }
+  },
+  "tabs": {
+    "label": "Dashboard sections",
+    "overview": "Actions and updates",
+    "trade": "Market and current work",
+    "account": "Account and verification",
+    "accountApproved": "Account details",
+    "correction": ", a step needs a correction"
   }
 }

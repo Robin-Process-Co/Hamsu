@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { nextTabIndex, tabIds } from "../../lib/ui/tabs";
 import styles from "./Tabs.module.css";
 
@@ -9,6 +9,12 @@ export type TabItem<T extends string> = {
   count?: string | null;
   /** The tab holds a field that failed validation; the label must say so for screen readers. */
   invalidLabel?: string | null;
+  /** The tab holds typed text that was not sent, in words. */
+  editedLabel?: string | null;
+  /** What in this tab needs attention, in words. The count, or a mark where there is none, says so by colour too. */
+  attention?: string | null;
+  /** Why the tab cannot be opened now. The tab stays in the row and says so. */
+  disabledReason?: string | null;
 };
 
 /**
@@ -38,10 +44,32 @@ export function Tabs<T extends string>(props: {
     else if (tab.right > row.right) list.scrollBy({ left: tab.right - row.right + margin });
   }, [props.idBase, props.value]);
 
+  // A row that goes on beyond an edge fades there: a cut between two tabs would look like the end.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || typeof ResizeObserver === "undefined") return;
+    const mark = () => {
+      const row = list.getBoundingClientRect();
+      const first = list.firstElementChild?.getBoundingClientRect();
+      const last = list.lastElementChild?.getBoundingClientRect();
+      if (!first || !last) return;
+      list.toggleAttribute("data-more-left", Math.min(first.left, last.left) < row.left - 1);
+      list.toggleAttribute("data-more-right", Math.max(first.right, last.right) > row.right + 1);
+    };
+    const observer = new ResizeObserver(mark);
+    observer.observe(list);
+    for (const tab of list.children) observer.observe(tab);
+    list.addEventListener("scroll", mark, { passive: true });
+    return () => {
+      observer.disconnect();
+      list.removeEventListener("scroll", mark);
+    };
+  }, [props.items.length]);
+
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const list = listRef.current;
     const rtl = list ? getComputedStyle(list).direction === "rtl" : document.documentElement.dir === "rtl";
-    const next = nextTabIndex(event.key, index, props.items.length, rtl);
+    const next = nextTabIndex(event.key, index, props.items.length, rtl, (i) => !props.items[i]?.disabledReason);
     if (next === null) return;
     event.preventDefault();
     const target = props.items[next];
@@ -64,19 +92,30 @@ export function Tabs<T extends string>(props: {
             className={styles.tab}
             aria-selected={selected}
             aria-controls={ids.panel}
+            aria-disabled={item.disabledReason ? true : undefined}
+            title={item.disabledReason ?? undefined}
             tabIndex={selected ? 0 : -1}
             data-invalid={item.invalidLabel ? "true" : undefined}
-            onClick={() => props.onChange(item.id)}
+            onClick={() => (item.disabledReason ? undefined : props.onChange(item.id))}
             onKeyDown={(event) => onKeyDown(event, index)}
           >
             <span>{item.label}</span>
-            {item.count ? <span className={styles.count}>{item.count}</span> : null}
+            {item.count ? <span className={styles.count} data-tone={item.attention ? "attention" : undefined}>{item.count}</span> : null}
             {item.invalidLabel ? (
-              <span className={styles.marker}>
+              <span className={styles.marker} data-tone="error">
                 <span aria-hidden="true">!</span>
                 <span className="visually-hidden">{item.invalidLabel}</span>
               </span>
+            ) : item.editedLabel ? (
+              <span className={styles.marker} data-tone="edited">
+                <span aria-hidden="true" className={styles.dot} />
+                <span className="visually-hidden">{item.editedLabel}</span>
+              </span>
+            ) : item.attention && !item.count ? (
+              <span className={styles.marker} data-tone="attention" aria-hidden="true">!</span>
             ) : null}
+            {item.attention ? <span className="visually-hidden">{item.attention}</span> : null}
+            {item.disabledReason ? <span className="visually-hidden">{" "}{item.disabledReason}</span> : null}
           </button>
         );
       })}
@@ -84,8 +123,13 @@ export function Tabs<T extends string>(props: {
   );
 }
 
-/** Panel for one tab; stays mounted while hidden so edits survive switching tabs. */
-export function TabPanel(props: { idBase: string; id: string; active: boolean; children: ReactNode; className?: string }) {
+/**
+ * Panel for one tab; stays mounted while hidden so edits survive switching tabs. `lazy` is for a
+ * panel that reads much data: its content is built when the tab is first opened, and stays then.
+ */
+export function TabPanel(props: { idBase: string; id: string; active: boolean; lazy?: boolean; children: ReactNode; className?: string }) {
+  const [opened, setOpened] = useState(props.active);
+  if (props.active && !opened) setOpened(true);
   const ids = tabIds(props.idBase, props.id);
   return (
     <div
@@ -96,7 +140,7 @@ export function TabPanel(props: { idBase: string; id: string; active: boolean; c
       tabIndex={0}
       className={[styles.panel, props.className ?? ""].filter(Boolean).join(" ")}
     >
-      {props.children}
+      {props.lazy && !opened && !props.active ? null : props.children}
     </div>
   );
 }

@@ -150,6 +150,14 @@
   font-weight: 600;
 }
 
+/* The three short choices of a template stand side by side where there is room. */
+.checkGroups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-4) var(--space-6);
+  align-items: start;
+}
+
 .sectionTitle {
   margin: var(--space-4) 0 var(--space-2);
   font-size: 1rem;

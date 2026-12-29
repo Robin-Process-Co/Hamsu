@@ -127,9 +127,9 @@ const GROUP_TONE: Record<OfferGroup, string> = {
   unsuccessful: "neutral", withdrawn: "neutral", invalidated: "error",
 };
 
-export function OfferCard({ row, group, now }: { row: MyOfferRow; group: OfferGroup; now: number }) {
+export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }) {
   const { t } = useTranslation("market");
-  const answer = needsAnswer(row, now);
+  const answer = needsAnswer(row);
   // Selected and not confirmed, but no window runs now: the page of the competition says why.
   const closed = !answer && row.allocation?.status === "provisional" && !row.allocation.confirmedAt;
   const target = group === "active" ? "my-offer" : row.allocation ? "allocation" : "ranking";
@@ -187,7 +187,7 @@ export function OfferCard({ row, group, now }: { row: MyOfferRow; group: OfferGr
         ) : null}
         {/* These two notes invite an action that is closed while the marketplace is read-only. */}
         {MARKET_COMMANDS_ENABLED || !(answer || group === "active") ? (
-          <span>{t(answer ? "market:offerGroup.answerNote" : closed ? `market:offerGroup.${row.allocation?.reservationExpiresAt ? "lateNote" : "heldNote"}` : `market:offerGroup.${group}.note`)}</span>
+          <span>{t(answer ? "market:offerGroup.answerNote" : closed ? "market:offerGroup.heldNote" : `market:offerGroup.${group}.note`)}</span>
         ) : null}
       </div>
       <Link className={styles.cardAction} href={href} aria-hidden="true" tabIndex={-1}>{t(action)}</Link>
@@ -252,7 +252,7 @@ export function MyOffers() {
                 {t(`market:offerGroup.${group}.title`)} <span className={styles.count}><Amount value={String(groups.get(group)!.length)} /></span>
               </h2>
               <div className={styles.grid}>
-                {groups.get(group)!.map((row) => <OfferCard key={row.offerId} row={row} group={group} now={now!} />)}
+                {groups.get(group)!.map((row) => <OfferCard key={row.offerId} row={row} group={group} />)}
               </div>
             </section>
           ))}
