@@ -308,6 +308,9 @@ services:
       # Mobile access code (D-139 amendment): sent by notification-service, over this service's own
       # identity (D-163). A literal: turning it on is a reviewed change and the owner's decision.
       ACCESS_CODE_SMS_ENABLED: "false"
+      # The code that confirms the platform-fee undertaking (D-282): off in every environment until its
+      # own message text is approved.
+      UNDERTAKING_CODE_SMS_ENABLED: "false"
       NOTIFICATION_INTERNAL_URL: http://notification-service:3005
       SERVICE_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
       SERVICE_CLIENT_ID: svc-identity-service

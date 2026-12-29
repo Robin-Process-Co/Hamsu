@@ -6,6 +6,7 @@ import { logInfo } from "@hamsu/shared";
 import { query, queryOn } from "../db";
 import { OtpChallengeService, UNDERTAKING_PURPOSE, type OtpSendOutcome } from "../otp/otp-challenge.service";
 import { ParticipationContextService } from "../participation/participation-context.service";
+import { sendUndertakingCode, undertakingCodeSmsReady } from "../sms/access-code-sms";
 
 export type UndertakingLanguage = "fa" | "en";
 
@@ -16,8 +17,8 @@ export type UndertakingLanguage = "fa" | "en";
 export type UndertakingCodeSender = (input: { messageKey: string; mobileE164: string; code: string }) => Promise<OtpSendOutcome>;
 
 /**
- * No message type for this code is approved in notification-service yet, so nothing can be sent and
- * nothing can be accepted. The access-code message must not stand in for it (D-198 item 3).
+ * Without a sender of its own nothing can be sent and nothing can be accepted: the access-code message
+ * must not stand in for it (D-198 item 3). The real one is closed until its switch is on; a test sets another.
  */
 let codeSender: UndertakingCodeSender | null = null;
 export function setUndertakingCodeSender(sender: UndertakingCodeSender | null): void {
@@ -74,7 +75,7 @@ export class UndertakingService {
     const standing = await acceptanceOf(query, signer.partyId, version.undertaking_version_id);
     if (standing) return { alreadyAccepted: true as const, acceptedAt: standing.accepted_at.toISOString() };
 
-    const send = codeSender;
+    const send = codeSender ?? (undertakingCodeSmsReady() ? sendUndertakingCode : null);
     if (!send) {
       throw new ServiceUnavailableException({ code: "SMS_NOT_AVAILABLE", message: "The confirmation code cannot be sent at the moment." });
     }
