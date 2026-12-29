@@ -756,7 +756,7 @@ Convention for each row:
 | **Description** | Allocations released before invoicing, with both fee obligations, the cause in force and the record of causes. Records the cause of a release (**D-281**). |
 | **Roles / permissions** | Singleton Super Admin only, checked by `competition-service` from the operator token. No Permission Catalog key. |
 | **Key rules** | A decided cause needs a reference to its evidence. A cause outside the participant closes the participant's obligation for good and is asked twice. The command names the cause last seen. Issues no invoice. |
-| **Status** | Screen built, not live: no sidebar entry until the Admin backend route and the finance command client exist. |
+| **Status** | Screen built, not live: no sidebar entry while the finance command client is set up on no host; the Admin backend route answers `503 FINANCIAL_COMMAND_DISABLED` until then. |
 
 ---
 
