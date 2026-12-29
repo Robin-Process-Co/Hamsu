@@ -59,7 +59,10 @@ export type AdminDestination = {
     | "market-catalog"
     | "config"
     | "sms-providers"
-    | "message-templates";
+    | "message-templates"
+    | "recipients"
+    | "incident-log"
+    | "delivery-log";
   href: string;
   label: string;
   description: string;
@@ -197,6 +200,33 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: "mail",
     groupId: "communications",
     access: { type: "permission", key: "communications:view" },
+  },
+  {
+    id: "recipients",
+    href: "/communications/recipients",
+    label: "گیرندگان هشدار",
+    description: "گیرندگان، گروه‌ها و مسیر هر هشدار.",
+    icon: "mail",
+    groupId: "communications",
+    access: { type: "permission", key: "communications:view" },
+  },
+  {
+    id: "incident-log",
+    href: "/communications/incident-log",
+    label: "رخدادهای عملیاتی",
+    description: "اختلال‌های همگام‌سازی و وضعیت آن‌ها.",
+    icon: "mail",
+    groupId: "communications",
+    access: { type: "permission", key: "communications:view" },
+  },
+  {
+    id: "delivery-log",
+    href: "/communications/delivery-log",
+    label: "پایش تحویل",
+    description: "وضعیت هر ارسال و علت آن.",
+    icon: "mail",
+    groupId: "communications",
+    access: { type: "permission", key: "communications:delivery_view" },
   },
   {
     id: "permission-grants",

@@ -49,24 +49,36 @@ const CAPABILITY: Record<string, string> = {
 export function useCommand() {
   const [busy, setBusy] = useState(false);
   const [unknown, setUnknown] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
   async function run(command: () => Promise<unknown>, done?: () => void) {
     if (busy) return;
     setBusy(true);
+    setRefused(null);
     setUnknown(false);
     try {
       await command();
       done?.();
-    } catch {
-      setUnknown(true);
+    } catch (error) {
+      // A refusal carries the service's code and proves that nothing changed.
+      const code = (error as { code?: unknown }).code;
+      if (typeof code === "string") setRefused(code);
+      else setUnknown(true);
     } finally {
       setBusy(false);
     }
   }
-  return { busy, unknown, run, reset: () => setUnknown(false) };
+  return { busy, unknown, refused, run, reset: () => { setUnknown(false); setRefused(null); } };
 }
 
-export function CommandState({ busy, unknown, hasText = false }: { busy: boolean; unknown: boolean; hasText?: boolean }) {
+const REFUSED: Record<string, string> = {
+  VERSION_CONFLICT: "اطلاعات در این فاصله تغییر کرده است. فهرست دوباره خوانده شد.",
+  VERIFICATION_TEXT_NOT_APPROVED: "متن کد تأیید هنوز منتشر نشده است.",
+  VERIFICATION_NOT_SENT: "کد فرستاده نشد.",
+};
+
+export function CommandState({ busy, unknown, refused = null, hasText = false }: { busy: boolean; unknown: boolean; refused?: string | null; hasText?: boolean }) {
   if (busy) return <p className={styles.muted} role="status">در حال ثبت…</p>;
+  if (refused) return <StatusBanner tone="error">{REFUSED[refused] ?? <>درخواست پذیرفته نشد و چیزی تغییر نکرد: <bdi dir="ltr">{refused}</bdi></>}</StatusBanner>;
   return unknown ? <StatusBanner tone="error">نتیجهٔ ثبت مشخص نیست. پیش از تلاش دوباره، وضعیت فعلی را بررسی کنید.{hasText ? " متن شما پاک نشده است." : ""}</StatusBanner> : null;
 }
 

@@ -3,20 +3,9 @@ import { useRouter } from "next/router";
 import { useCallback, useEffect, useState } from "react";
 import { AdminShell } from "../../components/AdminShell";
 import { Templates, type Template, type TemplateVersion } from "../../components/communications/settings";
-import { CommandRefused } from "../../components/communications/sms-providers";
 import { StatusBanner } from "../../components/ui/StatusBanner";
+import { communicationsService as service } from "../../lib/communications-client";
 import styles from "../../components/communications/comms.module.css";
-
-/** A refusal proves that nothing changed (`CommandRefused`). Anything else leaves the outcome unknown. */
-async function service<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api/communications/service/${path}`, body === undefined ? undefined : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
-  const answer = await res.json().catch(() => ({}));
-  if (res.ok) return answer as T;
-  if (res.status !== 504 && typeof answer.code === "string") throw new CommandRefused(answer.code);
-  throw new Error("outcome unknown");
-}
 
 const textPath = (t: Pick<Template, "templateKey" | "channel">) => `templates/${t.templateKey}/${t.channel}`;
 

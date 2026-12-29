@@ -399,6 +399,36 @@ for (const width of WIDTHS) {
   }
 }
 
+// The live pages of recipients, incidents and deliveries. Their service answers are SIMULATED.
+for (const width of WIDTHS) {
+  for (const [name, path, expected] of [
+    ["admin-live-recipients", "recipients", "کشیک نمونه"],
+    ["admin-live-incidents", "incident-log", "رقابت‌ها"],
+    ["admin-live-deliveries", "delivery-log", "کشیک نمونه"],
+  ]) {
+    await step(name, width, async (page) => {
+      await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
+      await page.route("**/api/communications/service/**", (route) => {
+        const at = new URL(route.request().url()).pathname;
+        const json = (body) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+        if (at.endsWith("/contacts")) return json({
+          contacts: [{ contactId: "c1", label: "کشیک نمونه", phone: "+98******0001", email: null, phoneVerified: true, emailVerified: false, active: true, version: 1 }],
+          groups: [{ groupId: "g1", name: "عملیات", members: ["c1"], active: true }],
+        });
+        if (at.endsWith("/routes")) return json([{ eventType: "config.sync_blocked", groupId: "g1", channel: "sms" }]);
+        if (at.endsWith("/incidents")) return json([{ incidentId: "i1", affectedService: "competition-service", startedAt: "2026-12-21T07:30:00.000Z", blockedAt: null, restricted: false, restrictedOperations: null, recoveredAt: null, reminderSentAt: null, undelivered: 1, pending: 0 }]);
+        if (at.endsWith("/deliveries")) return json([{ notificationId: "d1", eventType: "config.sync_stale", channel: "sms", status: "failed", failureCode: "NO_RECIPIENT", attemptCount: 0, createdAt: "2026-12-21T07:30:00.000Z", recipientLabel: "کشیک نمونه", recipient: "+98******0001" }]);
+        return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ code: "NOT_FOUND" }) });
+      });
+      await page.route("**/api/auth/me", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({
+        username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
+        permissions: ["communications:view", "communications:recipients_manage", "communications:channels_manage", "communications:delivery_view"] }) }));
+      await page.goto(`${admin}/communications/${path}`, { waitUntil: "networkidle" });
+      await must(page.getByText(expected).first());
+    });
+  }
+}
+
 // Default deny: without the key the section shows only the missing permission.
 await step("admin-denied", 1440, async (page) => {
   await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
