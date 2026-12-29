@@ -33,8 +33,9 @@ assert list(s["minio"]["networks"]) == ["files-net"] and c["networks"]["files-ne
 assert not s["minio"].get("ports") and not s["files"].get("ports")
 assert holds("hamsu-files-store") == ["minio", "vault-agent-files"], holds("hamsu-files-store")
 assert holds("hamsu-files-market") == ["opportunity-service", "vault-agent-files"], holds("hamsu-files-market")
-env = s["opportunity-service"]["environment"]
-assert not {"DOCUMENT_S3_SECRET_KEY", "DOCUMENT_URL_SIGNING_KEY", "CLAMAV_HOST"} & set(env), "a secret or a scanner in the environment"'
+assert holds("hamsu-files-identity") == ["identity-service", "vault-agent-files"], holds("hamsu-files-identity")
+for name in "opportunity-service", "identity-service":
+    assert not {"DOCUMENT_S3_SECRET_KEY", "DOCUMENT_URL_SIGNING_KEY", "CLAMAV_HOST"} & set(s[name]["environment"]), "a secret or a scanner in the environment"'
 echo "PASS only the door shares the network of the store, and each secret has its own reader"
 # recovery-set.sh finds the store by these names.
 defaults=$(COMPOSE_PROJECT_NAME=hamsu-dev "${C[@]}" config --format json | python3 -c '
@@ -55,12 +56,14 @@ v auth enable approle >/dev/null </dev/null
 
 # ---- Provisioning, twice ------------------------------------------------------------------------
 provision
-first=$(v kv get -format=json -field=data secret/files/market-documents </dev/null | sha256sum)
-check "the secrets are not in the output" 0 "$(for f in secret_key url_signing_key; do grep -cF -- "$(v kv get -field=$f secret/files/market-documents </dev/null)" "$OUT" || true; done | paste -sd+ | bc)"
+stored() { for b in market-documents identity-evidence; do v kv get -format=json -field=data "secret/files/$b" </dev/null; done | sha256sum; }
+first=$(stored)
+check "the secrets are not in the output" 0 "$(for f in market-documents:secret_key market-documents:url_signing_key identity-evidence:secret_key; do grep -cF -- "$(v kv get -field="${f#*:}" "secret/files/${f%:*}" </dev/null)" "$OUT" || true; done | paste -sd+ | bc)"
+check "each consumer has a secret of its own" different "$([[ "$(v kv get -field=secret_key secret/files/market-documents </dev/null)" == "$(v kv get -field=secret_key secret/files/identity-evidence </dev/null)" ]] && echo same || echo different)"
 
-# A client where opportunity-service stands: its network and its volume, nothing else.
+# A client where the two consumers stand: their network and the volume of each.
 EDGE=$("${C[@]}" config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["files"]["image"])')
-docker run -d --name hamsu-files-lab-client --network hamsu-files-lab_backend-net -v hamsu-files-lab_hamsu-files-market:/run/document-files:ro --entrypoint sleep "$EDGE" 600 >/dev/null
+docker run -d --name hamsu-files-lab-client --network hamsu-files-lab_backend-net -v hamsu-files-lab_hamsu-files-market:/run/document-files:ro -v hamsu-files-lab_hamsu-files-identity:/run/identity-files:ro --entrypoint sleep "$EDGE" 600 >/dev/null
 trap 'docker rm -f hamsu-files-lab-client hamsu-files-lab-behind >/dev/null 2>&1 || true; "${C[@]}" down -v >/dev/null 2>&1 || true' EXIT
 in_client() { docker exec -i hamsu-files-lab-client sh -c "$1"; }
 status() { in_client "curl -s -o /dev/null -w '%{http_code}' --max-time 10 $1" || true; }
@@ -72,6 +75,21 @@ refuser() { in_client "curl -sS -w '%{http_code}' --max-time 10 $1" | tr -d '\n'
 in_client 'echo synthetic >/tmp/file'
 check "the consumer writes its bucket" 200 "$(status "$KEY -T /tmp/file $door/market-documents/0a1b2c3d4e5f/1")"
 check "it reads the same content" synthetic "$(in_client "curl -s --max-time 10 $KEY $door/market-documents/0a1b2c3d4e5f/1")"
+# The bucket of identity-service, and the border between the two consumers.
+IDENTITY='--aws-sigv4 aws:amz:us-east-1:s3 -u "identity-evidence:$(cat /run/identity-files/secret_key)"'
+evidence=$door/identity-evidence/0a1b2c3d4e5f/1
+in_client 'echo evidence >/tmp/evidence'
+check "identity writes its bucket" 200 "$(status "$IDENTITY -T /tmp/evidence $evidence")"
+check "it reads the same content" evidence "$(in_client "curl -s --max-time 10 $IDENTITY $evidence")"
+check "the marketplace cannot read it" store "$(refuser "$KEY $evidence")"
+check "nor write there" store "$(refuser "$KEY -T /tmp/file $door/identity-evidence/0a1b2c3d4e5f/2")"
+check "identity cannot read the files of the marketplace" store "$(refuser "$IDENTITY $object")"
+check "nor write there" store "$(refuser "$IDENTITY -T /tmp/evidence $door/market-documents/0a1b2c3d4e5f/2")"
+check "an unsigned read of identity evidence is refused" store "$(refuser "$evidence")"
+check "the door passes no listing of identity evidence" door "$(refuser "$IDENTITY '$door/identity-evidence?list-type=2'")"
+check "no deletion in it" 403 "$(status "$IDENTITY -X DELETE $evidence")"
+check "and no way from one bucket to the other" door "$(refuser "--path-as-is $door/identity-evidence/../market-documents/0a1b2c3d4e5f/1")"
+check "identity gets no link key" none "$(in_client '[ -e /run/identity-files/url_signing_key ] && echo there || echo none')"
 check "the door passes no other bucket" 403 "$(status "$KEY -X PUT $door/another")"
 check "the door passes no listing" 403 "$(status "$KEY '$door/market-documents?list-type=2'")"
 check "the door passes no deletion" 403 "$(status "$KEY -X DELETE $door/market-documents/0a1b2c3d4e5f/1")"
@@ -114,8 +132,26 @@ check "an empty credential stops the run" refused "$(bash "$REPO/infra/scripts/f
 v kv put secret/files/market-documents - <<<"$kept" >/dev/null
 
 provision
-check "a second run keeps the secrets" "$first" "$(v kv get -format=json -field=data secret/files/market-documents </dev/null | sha256sum)"
+check "a second run keeps the secrets" "$first" "$(stored)"
 check "and the files" synthetic "$(in_client "curl -s --max-time 10 $KEY $door/market-documents/0a1b2c3d4e5f/1")"
+check "of both consumers" evidence "$(in_client "curl -s --max-time 10 $IDENTITY $evidence")"
+
+# A host from before identity had a bucket: its marketplace credentials and files stay as they are.
+market=$(v kv get -format=json -field=data secret/files/market-documents </dev/null | sha256sum)
+v kv metadata delete secret/files/identity-evidence >/dev/null </dev/null
+provision
+check "a new consumer leaves the credentials of the other" "$market" "$(v kv get -format=json -field=data secret/files/market-documents </dev/null | sha256sum)"
+check "and its files" synthetic "$(in_client "curl -s --max-time 10 $KEY $object")"
+# A store that has just started takes writes a little later than reads.
+began=$SECONDS; written=000
+while (( SECONDS - began < 90 )); do written=$(status "$IDENTITY -T /tmp/evidence $evidence"); [[ "$written" == 200 ]] && break; sleep 1; done
+echo "observed: a write after a restart took $((SECONDS - began)) s"
+check "and gets credentials that work" 200 "$written"
+if [[ "$written" != 200 ]]; then
+  echo volume.list | "${C[@]}" exec -T minio weed shell -master=127.0.0.1:9333 2>/dev/null | head -40
+  "${C[@]}" logs --tail 40 minio
+fi
+echo volume.list | "${C[@]}" exec -T minio weed shell -master=127.0.0.1:9333 2>/dev/null | grep -E "Topology|DataNode|collection" | cut -c1-160 | head -30
 "${C[@]}" restart minio >/dev/null 2>&1
 for _ in $(seq 1 60); do [[ "$(status "$KEY $door/market-documents/0a1b2c3d4e5f/1")" == 200 ]] && break; sleep 1; done
 check "a restarted store is reached again" 200 "$(status "$KEY $door/market-documents/0a1b2c3d4e5f/1")"
