@@ -68,8 +68,9 @@ STATE="$BASE/.recovery-set.paused"
 WORK=""; export HELPER="hamsu-recovery-helper-$$"
 # Fails when Docker does not answer: only then is a container that is not listed really gone.
 state_of() {
-  local all
-  docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null && return
+  local all state
+  # Held back until it succeeds: for a container that does not exist, Docker prints an empty line.
+  state="$(docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null)" && { echo "$state"; return; }
   all="$(docker ps -a --format '{{.Names}}' 2>/dev/null)" && ! grep -qxF -- "$1" <<<"$all" && echo gone
 }
 # Before anything continues: a service that ran during the copy makes the set inconsistent.
