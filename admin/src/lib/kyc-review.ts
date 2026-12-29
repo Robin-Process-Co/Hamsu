@@ -49,6 +49,8 @@ export function isQueueKind(kind: string): boolean {
 
 /** Queue shows cases that need or await reviewer attention. Decided cases stay in history. */
 export const KYC_QUEUE_STATUSES = ["under_review", "correction_required"] as const;
+/** Listed only when asked for: an approved case may still wait for the activation of its representative (D-290). */
+const KYC_FILTER_STATUSES = [...KYC_QUEUE_STATUSES, "approved"] as const;
 
 type Capability = keyof KycCapabilities;
 
@@ -160,7 +162,7 @@ export async function listKycQueue(query: Record<string, unknown>): Promise<KycQ
   if (kind && !(KYC_QUEUE_KINDS as readonly string[]).includes(kind)) {
     throw new PartiesValidationError("Unknown queue");
   }
-  if (status && !(KYC_QUEUE_STATUSES as readonly string[]).includes(status)) {
+  if (status && !(KYC_FILTER_STATUSES as readonly string[]).includes(status)) {
     throw new PartiesValidationError("Unknown queue status");
   }
   if (caseId && !isUuid(caseId)) {
@@ -246,6 +248,8 @@ export type KycCaseDetail = {
     name: string | null;
     emailMasked: string;
   };
+  /** CEO and signing-authority cases: where this person stands as the company's representative. */
+  representative: { authority: string | null; identityEvidenceAt: string | null } | null;
   checks: Array<{
     checkPurpose: string;
     providerOperation: string | null;
@@ -288,6 +292,7 @@ export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> 
     case_kind: string;
     status: string;
     party_type: string;
+    party_id: string;
     provider: string | null;
     decision_reason: string | null;
     created_at: Date;
@@ -298,7 +303,7 @@ export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> 
     last_name: string | null;
     email: string | null;
   }>(
-    `SELECT c.verification_case_id, c.case_kind, c.status, c.party_type, c.provider, c.decision_reason,
+    `SELECT c.verification_case_id, c.case_kind, c.status, c.party_type, c.party_id, c.provider, c.decision_reason,
             c.created_at, c.updated_at, c.user_account_id,
             u.account_category, u.first_name, u.last_name, u.email
      FROM verification_case c
@@ -308,6 +313,27 @@ export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> 
   );
   const c = caseRes.rows[0];
   if (!c || !isQueueKind(c.case_kind)) return null;
+
+  let representative: KycCaseDetail["representative"] = null;
+  if (c.case_kind === "ceo_kyc" || c.case_kind === "authority") {
+    const standing = await identityReadQuery<{ authority: string | null; evidence_at: Date | null }>(
+      `SELECT op.ceo_identity_evidence_at AS evidence_at,
+              (SELECT CASE WHEN ra.signing_authority_status = 'rejected' THEN 'rejected' ELSE ra.status END
+               FROM representative_authority ra
+               WHERE ra.user_account_id = op.user_account_id AND ra.organization_id = op.organization_id
+                 AND ($2::uuid IS NULL OR ra.representative_authority_id = $2::uuid)
+               ORDER BY ra.created_at DESC LIMIT 1) AS authority
+       FROM organization_operator op WHERE op.user_account_id = $1`,
+      [c.user_account_id, c.case_kind === "authority" ? c.party_id : null],
+    );
+    const row = standing.rows[0];
+    if (row) {
+      representative = {
+        authority: row.authority,
+        identityEvidenceAt: row.evidence_at ? new Date(row.evidence_at).toISOString() : null,
+      };
+    }
+  }
 
   const checks = await identityReadQuery<{
     check_purpose: string;
@@ -338,7 +364,7 @@ export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> 
      LEFT JOIN visual_kyc_result v ON v.verification_check_id = k.verification_check_id
      LEFT JOIN kyb_check_result b ON b.verification_check_id = k.verification_check_id
      WHERE k.verification_case_id = $1
-     ORDER BY k.recorded_at ASC LIMIT 200`,
+     ORDER BY k.recorded_at DESC LIMIT 200`,
     [caseId],
   );
   const history = await identityReadQuery<{
@@ -352,7 +378,7 @@ export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> 
   }>(
     `SELECT action, outcome, reason, decided_by_actor_id, previous_status, new_status, decided_at
      FROM verification_decision_audit WHERE verification_case_id = $1
-     ORDER BY decided_at ASC LIMIT 200`,
+     ORDER BY decided_at DESC LIMIT 200`,
     [caseId],
   );
 
@@ -371,7 +397,9 @@ export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> 
       name: displayName(c.first_name, c.last_name),
       emailMasked: maskEmail(c.email),
     },
-    checks: checks.rows.map((k) => ({
+    representative,
+    // The newest 200 are read, and shown oldest first.
+    checks: checks.rows.reverse().map((k) => ({
       checkPurpose: k.check_purpose,
       providerOperation: k.provider_operation,
       result: k.result,
@@ -399,7 +427,7 @@ export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> 
           }
         : null,
     })),
-    history: history.rows.map((h) => ({
+    history: history.rows.reverse().map((h) => ({
       action: h.action,
       outcome: h.outcome,
       reason: h.reason,

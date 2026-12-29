@@ -8,7 +8,7 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "./db";
-import { activateRepresentative, type Activation } from "./participation/representative-activation";
+import { activateRepresentative, dropIdentityEvidence, endRepresentative, type Activation } from "./participation/representative-activation";
 import { establishTradingParty } from "./participation/trading-party";
 
 /** Granular check purpose recorded with a reviewer outcome (data-models.md §2.5A). */
@@ -35,6 +35,17 @@ export const REVIEWABLE_CASE_KINDS: ReadonlySet<string> = new Set([
 
 /** Permission Catalog key that authorizes preliminary review (D-144 amendment). */
 export const KYC_PRELIMINARY_REVIEW = "kyc:preliminary:review";
+
+/** Audit outcome of a request for another video; the applicant is shown its reason. */
+export const NEW_VIDEO_REQUESTED = "new_video_requested";
+
+function boundedReason(input: string): string {
+  const reason = input.trim();
+  if (!reason || reason.length > 2000) {
+    throw new BadRequestException({ code: "VALIDATION", message: "Reason required" });
+  }
+  return reason;
+}
 
 /**
  * Main-plane support command operations (§12 review queues).
@@ -204,10 +215,7 @@ export class SupportService {
    * command after Admin checked current `kyc:decide`.
    */
   async activateApprovedRepresentative(operatorId: string, input: { verificationCaseId: string; reason: string }) {
-    const reason = input.reason.trim();
-    if (!reason || reason.length > 2000) {
-      throw new BadRequestException({ code: "VALIDATION", message: "Reason required" });
-    }
+    const reason = boundedReason(input.reason);
     return withTransaction(async (client) => {
       const c = await this.lockCase(client, input.verificationCaseId);
       if (c.case_kind !== "authority" || c.status !== "approved") {
@@ -223,6 +231,51 @@ export class SupportService {
       }
       await this.writeActivationAudit(client, activation, operatorId, reason);
       return { activated: true as const };
+    });
+  }
+
+  /**
+   * Ends an active representative who is known to have lost the authority (TD-012). The approvals of the
+   * three cases stay as they are; this person does not become active again on them. Permission as above.
+   */
+  async deactivateRepresentative(operatorId: string, input: { verificationCaseId: string; reason: string }) {
+    const reason = boundedReason(input.reason);
+    return withTransaction(async (client) => {
+      const c = await this.lockCase(client, input.verificationCaseId);
+      const ended = c.case_kind === "authority" && c.user_account_id !== null
+        && await endRepresentative(client, { authorityId: c.party_id, userAccountId: c.user_account_id });
+      if (!ended) {
+        throw new ConflictException({ code: "REPRESENTATIVE_NOT_ACTIVE", message: "This case has no active representative" });
+      }
+      await this.writeDecisionAudit(client, {
+        caseId: c.verification_case_id, action: "status_change", outcome: "representative_deactivated", reason, actorId: operatorId,
+        permissionKeyUsed: "kyc:decide", caseKind: c.case_kind, previousStatus: "active", newStatus: "superseded",
+      });
+      return { deactivated: true as const };
+    });
+  }
+
+  /**
+   * Asks the person of an approved CEO case for another video while they are not the representative yet.
+   * The approval stays; the new video counts only after an operator checks the activation again (D-290).
+   */
+  async requestNewVideo(operatorId: string, input: { verificationCaseId: string; reason: string }) {
+    const reason = boundedReason(input.reason);
+    return withTransaction(async (client) => {
+      const c = await this.lockCase(client, input.verificationCaseId);
+      const dropped = c.case_kind === "ceo_kyc" && c.status === "approved" && c.user_account_id !== null
+        && await dropIdentityEvidence(client, c.user_account_id);
+      if (!dropped) {
+        throw new ConflictException({
+          code: "NEW_VIDEO_NOT_POSSIBLE",
+          message: "Only the video of an approved CEO case can be asked for again, before the representative is decided",
+        });
+      }
+      await this.writeDecisionAudit(client, {
+        caseId: c.verification_case_id, action: "request_missing_info", outcome: NEW_VIDEO_REQUESTED, reason, actorId: operatorId,
+        permissionKeyUsed: "kyc:decide", caseKind: c.case_kind, previousStatus: c.status, newStatus: c.status,
+      });
+      return { requested: true as const };
     });
   }
 

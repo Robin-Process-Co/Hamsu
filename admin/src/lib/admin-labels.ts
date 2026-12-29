@@ -64,7 +64,7 @@ export const AUTHORITY_STATUS_LABELS: LabelMap = {
   pending: "در انتظار",
   active: "فعال",
   rejected: "رد شده",
-  superseded: "جایگزین شده",
+  superseded: "پایان‌یافته",
 };
 
 export const SIGNING_AUTHORITY_LABELS: LabelMap = {
