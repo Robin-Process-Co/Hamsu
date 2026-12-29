@@ -1,5 +1,6 @@
-// Run by service-identity.integration.sh. Both real sides of the confirmation of a result by code (D-291):
-// the compiled adapter of competition-service, the compiled routes of identity-service with its database,
+// Run by service-identity.integration.sh. Both real sides of the confirmation of a result by code and of the
+// question that follows it, whether a party is in order now (D-291):
+// the compiled adapters of competition-service, the compiled routes of identity-service with its database,
 // and tokens of a real Keycloak. The settings are the ones in docker-compose.dev.yml, except the two
 // switches, which are closed there. Only the SMS sender is replaced. Synthetic people; nothing leaves the job.
 const assert = require("node:assert/strict");
@@ -25,7 +26,8 @@ function setting(service, name) {
   assert.equal(values.length, 1, `${service} has ${name} once`);
   return values[0].replace("http://keycloak:8080", process.env.SID_BASE);
 }
-for (const name of ["PARTICIPATION_OIDC_ISSUER", "PARTICIPATION_JWKS_URL", "RESULT_CONFIRMATION_AUDIENCE", "RESULT_CONFIRMATION_CLIENTS"]) {
+for (const name of ["PARTICIPATION_OIDC_ISSUER", "PARTICIPATION_JWKS_URL", "RESULT_CONFIRMATION_AUDIENCE", "RESULT_CONFIRMATION_CLIENTS",
+  "PARTY_STANDING_AUDIENCE", "PARTY_STANDING_CLIENTS"]) {
   process.env[name] = setting("identity-service", name);
 }
 for (const name of ["CONFIG_READ_TOKEN_URL", "CONFIG_READ_CLIENT_ID"]) process.env[name] = setting("competition-service", name);
@@ -33,10 +35,15 @@ process.env.CONFIG_READ_CLIENT_SECRET_FILE = secretFile("competition");
 process.env.DATABASE_URL = process.env.IDENTITY_TEST_URL;
 
 const { httpResultConfirmationPort: port } = require(path.join(competition, "dist/infra/result-confirmation-port.js"));
-const { forgetServiceToken } = require(path.join(competition, "dist/infra/service-token.js"));
+const { httpPartyStandingPort } = require(path.join(competition, "dist/infra/party-standing-port.js"));
+const { forgetServiceToken, serviceToken } = require(path.join(competition, "dist/infra/service-token.js"));
 const { query, withTransaction, getPool } = require(path.join(identity, "dist/db.js"));
 const { createParty } = require(path.join(identity, "dist/participation/trading-party.js"));
 const { ParticipationContextService } = require(path.join(identity, "dist/participation/participation-context.service.js"));
+const { ParticipationContextController } = require(path.join(identity, "dist/participation/participation-context.controller.js"));
+const { PartyRecipientsService } = require(path.join(identity, "dist/participation/party-recipients.js"));
+const { PartyStandingService } = require(path.join(identity, "dist/participation/party-standing.js"));
+const { decideResolution, proposeResolution } = require(path.join(identity, "dist/participation/identity-resolution.js"));
 const { OtpChallengeService } = require(path.join(identity, "dist/otp/otp-challenge.service.js"));
 const { UnexpectedErrorFilter } = require(path.join(identity, "dist/unexpected-error.filter.js"));
 const { ResultConfirmationController } = require(path.join(identity, "dist/result-confirmation/result-confirmation.controller.js"));
@@ -53,7 +60,10 @@ before(async () => {
   const { Module, ValidationPipe } = from("@nestjs/common");
   const { NestFactory } = from("@nestjs/core");
   class Routes {}
-  Module({ controllers: [ResultConfirmationController], providers: [ResultConfirmationService, OtpChallengeService, ParticipationContextService] })(Routes);
+  Module({
+    controllers: [ResultConfirmationController, ParticipationContextController],
+    providers: [ResultConfirmationService, OtpChallengeService, ParticipationContextService, PartyStandingService, { provide: PartyRecipientsService, useValue: {} }],
+  })(Routes);
   app = await NestFactory.create(Routes, { logger: ["error", "warn"] });
   // As in main.ts.
   app.useGlobalFilters(new UnexpectedErrorFilter(app.getHttpAdapter()));
@@ -67,7 +77,7 @@ before(async () => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const answer = await fetch(direct + req.url, {
-      method: req.method, body: Buffer.concat(chunks),
+      method: req.method, body: chunks.length > 0 ? Buffer.concat(chunks) : undefined,
       headers: { "content-type": "application/json", authorization: req.headers.authorization ?? "" },
     });
     const body = await answer.text();
@@ -91,26 +101,61 @@ beforeEach(() => {
 });
 
 let seq = 0;
-/** A verified person with an own mobile, acting for the own party. */
-async function person() {
+/** An account with an own mobile. */
+async function account(category) {
   const accountId = randomUUID();
-  const caseId = randomUUID();
   seq += 1;
   await query(
     `INSERT INTO user_account (user_account_id, account_category, email, email_verified_at, password_set_at, password_hash,
        registration_lifecycle, status, is_foreign, created_at, updated_at)
-     VALUES ($1,'iranian_individual',$2,NOW(),NOW(),'x','active_restricted','active',FALSE,NOW(),NOW())`, [accountId, `pair${seq}@example.test`]);
+     VALUES ($1,$2,$3,NOW(),NOW(),'x','active_restricted','active',FALSE,NOW(),NOW())`, [accountId, category, `pair${seq}@example.test`]);
   await query(
     `INSERT INTO mobile_contact (mobile_contact_id, user_account_id, e164_number, country_code, is_primary, recorded_at, access_verified_at)
      VALUES ($1,$2,$3,'IR',TRUE,NOW(),NOW())`, [randomUUID(), accountId, `+9891200005${String(seq).padStart(2, "0")}`]);
+  return accountId;
+}
+/** A verified person with an own mobile, acting for the own party. */
+async function person() {
+  const accountId = await account("iranian_individual");
+  const caseId = randomUUID();
   await query(
     `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id, case_kind, status, created_at, updated_at)
      VALUES ($1,'natural_person',$2,$2,'iranian_individual_kyc','approved',NOW(),NOW())`, [caseId, accountId]);
   const partyId = await withTransaction((c) => createParty(c, "natural_person", caseId, [
     { scheme: "ir_person_national_id", issuingCountry: "IR", value: `90000000${String(seq).padStart(2, "0")}` }]));
   await query(`UPDATE user_account SET trading_party_id = $2 WHERE user_account_id = $1`, [accountId, partyId]);
-  return { accountId, partyId };
+  return { accountId, partyId, caseId };
 }
+/** From now on this account, and no other, acts for the company. */
+async function represent(accountId, organizationId) {
+  await query(`UPDATE representative_authority SET is_active_v1 = FALSE, status = 'superseded' WHERE organization_id = $1 AND is_active_v1`, [organizationId]);
+  await query(
+    `INSERT INTO organization_membership (membership_id, organization_id, user_account_id, status, created_at, updated_at)
+     VALUES ($1,$2,$3,'active',NOW(),NOW())`, [randomUUID(), organizationId, accountId]);
+  await query(
+    `INSERT INTO representative_authority (representative_authority_id, organization_id, user_account_id, status, is_active_v1,
+       signing_authority_status, created_at, updated_at) VALUES ($1,$2,$3,'active',TRUE,'established',NOW(),NOW())`, [randomUUID(), organizationId, accountId]);
+}
+/** A verified company with its representative. */
+async function company() {
+  const accountId = await account("legal_entity_operator");
+  const organizationId = randomUUID();
+  await query(
+    `INSERT INTO organization (organization_id, legal_name, country_of_incorporation, company_registration_info, created_at, updated_at)
+     VALUES ($1,'Synthetic Co','IR','synthetic',NOW(),NOW())`, [organizationId]);
+  const cases = [randomUUID(), randomUUID()];
+  for (const [i, kind] of ["company_kyb", "ceo_kyc"].entries()) {
+    await query(
+      `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id, case_kind, status, created_at, updated_at)
+       VALUES ($1,'legal_entity',$2,$3,$4,'approved',NOW(),NOW())`, [cases[i], organizationId, accountId, kind]);
+  }
+  const partyId = await withTransaction((c) => createParty(c, "legal_entity", cases[0], [
+    { scheme: "ir_company_national_id", issuingCountry: "IR", value: `101010101${String(seq).padStart(2, "0")}` }]));
+  await query(`UPDATE organization SET trading_party_id = $2 WHERE organization_id = $1`, [organizationId, partyId]);
+  await represent(accountId, organizationId);
+  return { accountId, partyId, organizationId };
+}
+const standing = (partyId) => httpPartyStandingPort.standing(partyId);
 const confirmation = async (role = "winner") => ({ confirmationId: randomUUID(), role, ...(await person()) });
 const ref = ({ confirmationId, role, partyId }) => ({ confirmationId, role, partyId });
 /** Moves the codes of a confirmation back, so that the next one is not too early. */
@@ -241,4 +286,60 @@ test("a wrong setting is told as a fault of the service, never of the person", a
   await closed("RESULT_CONFIRMATION_CLIENTS", "");
   assert.equal(sent.length, sentBefore);
   assert.equal((await ask(c)).answer.kind, "code", "and with the right settings it works");
+});
+
+test("a confirmation stands when the representative of the company is replaced after it", async () => {
+  const c = await company();
+  const confirming = { confirmationId: randomUUID(), role: "organizer", accountId: c.accountId, partyId: c.partyId };
+  const first = await port.check({ ...confirming, ...(await ask(confirming)) });
+  await represent(await account("legal_entity_operator"), c.organizationId);
+  assert.equal((await refusal(port.issue({ ...confirming, confirmationId: randomUUID() }))).details.reason, "NOT_ACTING_FOR_PARTY", "that account confirms nothing new");
+  assert.deepEqual(await port.close(ref(confirming)), first);
+  assert.deepEqual(await standing(c.partyId), { standing: "clear" }, "and the party is asked, not the account");
+});
+
+test("a party that is not in order is held, with the reason of identity", async () => {
+  const [one, joined] = [await person(), await person()];
+  assert.deepEqual(await standing(one.partyId), { standing: "clear" });
+  await query(`UPDATE verification_case SET status = 'under_review' WHERE verification_case_id = $1`, [one.caseId]);
+  assert.deepEqual(await standing(one.partyId), { standing: "held", reasons: ["IDENTITY_NOT_VERIFIED"] });
+  await query(`UPDATE verification_case SET status = 'approved' WHERE verification_case_id = $1`, [one.caseId]);
+  assert.deepEqual(await standing(one.partyId), { standing: "clear" }, "nothing is kept from the answer before");
+
+  const proposalId = await withTransaction((c) => proposeResolution(c, {
+    idempotencyKey: randomUUID(), signal: "unrelated_documents", subjects: [joined.partyId], evidenceCaseId: one.caseId, reason: "Reviewed", proposedBy: "maker",
+    outcome: { kind: "party_join", recordedId: joined.partyId, canonicalPartyId: one.partyId },
+  }));
+  await withTransaction((c) => decideResolution(c, { proposalId, approved: true, reason: "Reviewed", decidedBy: "checker" }));
+  assert.deepEqual(await standing(joined.partyId), { standing: "held", reasons: ["TRADING_PARTY_SUPERSEDED"] });
+  assert.deepEqual(await standing(one.partyId), { standing: "clear" });
+  await query(`UPDATE user_account SET trading_party_id = NULL WHERE user_account_id = $1`, [one.accountId]);
+  assert.deepEqual(await standing(one.partyId), { standing: "held", reasons: ["PARTY_HOLDER_UNCLEAR"] });
+});
+
+test("no clear answer without the right party, caller and settings", async () => {
+  const { partyId } = await person();
+  await assert.rejects(standing(randomUUID()), "an unknown party");
+  losing = true;
+  await assert.rejects(standing(partyId), "a lost answer");
+  losing = false;
+  for (const [name, value] of [["PARTY_STANDING_CLIENTS", "svc-contract-service"], ["PARTY_STANDING_CLIENTS", ""], ["PARTY_STANDING_AUDIENCE", "hamsu-participation-read"]]) {
+    const kept = process.env[name];
+    process.env[name] = value;
+    try {
+      await assert.rejects(standing(partyId), `${name}=${value}`);
+    } finally {
+      process.env[name] = kept;
+    }
+  }
+  assert.deepEqual(await standing(partyId), { standing: "clear" });
+
+  const read = async (id, scope) => {
+    const res = await fetch(`${direct}/internal/identity/party-standing/${id}`, { headers: scope ? { authorization: `Bearer ${await serviceToken(scope)}` } : {} });
+    return [res.status, res.headers.get("cache-control"), (await res.json()).code];
+  };
+  const own = "hamsu-party-standing-read";
+  assert.deepEqual((await read(partyId, own)).slice(0, 2), [200, "no-store"]);
+  assert.deepEqual(await Promise.all([read(partyId), read(partyId, "hamsu-participation-read"), read("1", own), read(randomUUID(), own)]).then((all) => all.map(([status]) => status)), [401, 401, 400, 404]);
+  assert.equal((await read(randomUUID(), own))[2], "PARTY_NOT_FOUND");
 });
