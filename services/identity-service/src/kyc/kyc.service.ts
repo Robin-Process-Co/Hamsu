@@ -24,7 +24,7 @@ import {
 import { identityFinnotechServiceReady } from "../finnotech-runtime";
 import { COMPANY_CASE_REJECTED } from "../participation/representative-activation";
 import { accessCodeSmsReady, sendAccessCode } from "../sms/access-code-sms";
-import { acceptedFile, keepFile, type IdentityFile } from "./identity-documents";
+import { acceptedFile, beginFile, fileLost, fileStored, giveUpStaleFiles, storeFile, type IdentityFile } from "./identity-documents";
 import { normalizeIranianMobile, toLatinDigits } from "../validation/iran";
 import { COUNTRY_CODES, isIsoDate, isPastIsoDate } from "../validation/legal-entity";
 
@@ -141,6 +141,8 @@ function lookupResult(purpose: string, outcome: LookupOutcome<unknown>, ceoNatio
   const people = (purpose === "ceo_board_listing" ? facts.boardMembers : facts.holders) as { nationalId: string }[];
   return people.some((p) => p.nationalId === ceoNationalCode) ? "matched" : "mismatched";
 }
+
+const passportRequired = () => new ConflictException({ code: "PASSPORT_REQUIRED", message: "Submit the passport details first" });
 
 function caseClosedError(status: string): HttpException {
   if (status === "approved") {
@@ -1034,26 +1036,48 @@ export class KycService {
   async submitPassportImage(userAccountId: string, file: IdentityFile) {
     await this.requireCategory(userAccountId, "non_iranian_individual");
     const accepted = acceptedFile(file);
-    return withTransaction(async (client) => {
-      await this.lockApplicantCase(client, userAccountId, "non_iranian_identity");
-      const latest = await this.latestCase(client, userAccountId, "non_iranian_identity");
-      if (!latest || APPLICANT_ACTIONABLE.has(latest.status)) {
-        throw new ConflictException({ code: "PASSPORT_REQUIRED", message: "Submit the passport details first" });
-      }
-      if (latest.status !== "under_review") throw caseClosedError(latest.status);
-      const { rows } = await client.query<{ passport_document_id: string; imaged: boolean }>(
-        `SELECT passport_document_id, EXISTS (
-                  SELECT 1 FROM verification_document image
-                   WHERE image.passport_document_id = passport.passport_document_id AND image.scan_status <> 'infected') AS imaged
-           FROM passport_document passport WHERE user_account_id = $1 AND is_current`,
-        [userAccountId],
-      );
-      if (!rows[0]) throw new ConflictException({ code: "PASSPORT_REQUIRED", message: "Submit the passport details first" });
-      if (rows[0].imaged) throw caseClosedError(latest.status);
-      await keepFile(client, file, accepted, {
-        caseId: latest.verification_case_id, documentCode: "passport_image", passportId: rows[0].passport_document_id,
-      });
-      return { scanStatus: "pending" as const };
+    const receiving = await withTransaction(async (client) => {
+      const target = await this.passportWithoutImage(client, userAccountId, null);
+      return { ...target, ...(await beginFile(client, file, accepted.contentType, { ...target, documentCode: "passport_image" })) };
     });
+    try {
+      await storeFile(file, accepted, receiving);
+      await withTransaction(async (client) => {
+        // The case may have been decided while the store was writing.
+        const { passportId } = await this.passportWithoutImage(client, userAccountId, receiving.documentId);
+        // Corrected meanwhile: the image belongs to the earlier passport.
+        if (passportId !== receiving.passportId) throw passportRequired();
+        if (!(await fileStored(client, receiving))) throw caseClosedError("under_review");
+      });
+    } catch (err) {
+      // If this fails too, the record stays 'receiving' and is given up by the next attempt.
+      await fileLost(receiving).catch(() => undefined);
+      throw err;
+    }
+    return { scanStatus: "pending" as const };
+  }
+
+  /** The current passport of a case under review, if no other file is its image. Holds the case until the end of the transaction. */
+  private async passportWithoutImage(client: PoolClient, userAccountId: string, own: string | null): Promise<{ caseId: string; passportId: string }> {
+    await this.lockApplicantCase(client, userAccountId, "non_iranian_identity");
+    const latest = await this.latestCase(client, userAccountId, "non_iranian_identity");
+    if (!latest) throw passportRequired();
+    // A reviewer does not take the lock of the applicant; the row is what both change.
+    const held = await client.query<{ status: string }>(
+      `SELECT status FROM verification_case WHERE verification_case_id = $1 FOR UPDATE`, [latest.verification_case_id]);
+    const status = held.rows[0].status;
+    if (APPLICANT_ACTIONABLE.has(status)) throw passportRequired();
+    if (status !== "under_review") throw caseClosedError(status);
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT passport_document_id AS id FROM passport_document WHERE user_account_id = $1 AND is_current`, [userAccountId]);
+    if (!rows[0]) throw passportRequired();
+    await giveUpStaleFiles(client, rows[0].id);
+    const image = await client.query(
+      `SELECT 1 FROM verification_document
+        WHERE passport_document_id = $1 AND scan_status NOT IN ('infected', 'lost') AND verification_document_id IS DISTINCT FROM $2::uuid`,
+      [rows[0].id, own],
+    );
+    if (image.rowCount) throw caseClosedError(status);
+    return { caseId: latest.verification_case_id, passportId: rows[0].id };
   }
 }
