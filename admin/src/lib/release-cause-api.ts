@@ -4,6 +4,7 @@ import { reportLostRecord, writeAdminAudit } from "./admin-audit";
 import type { AdminSession } from "./admin-auth-service";
 import { sessionIsSuperAdminSingleton } from "./admin-rbac";
 import { OUTCOME_UNKNOWN_BODY } from "./command-delivery";
+import { commandOutcome } from "./command-outcome";
 import { FinanceCommandDisabled, FinanceCommandUnavailable, dispatchFinanceCommand } from "./finance-command-client";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
 import { isMarketUuid, marketObject } from "./market-admin-policy";
@@ -85,7 +86,10 @@ async function forward(req: NextApiRequest, res: NextApiResponse, session: Admin
     res.status(504).json(OUTCOME_UNKNOWN_BODY);
     return;
   }
-  await record(answer.status < 300 ? "success" : "failure", { serviceStatus: answer.status });
+  // The audit row says what the operator is told: a server failure does not prove that nothing was recorded.
+  const code = marketObject(answer.body)?.code;
+  const outcome = commandOutcome(answer.status, typeof code === "string" ? code : null);
+  await record(outcome === "ok" ? "success" : outcome === "unknown" ? "incomplete" : "failure", { serviceStatus: answer.status });
   res.status(answer.status).json(answer.body);
 }
 

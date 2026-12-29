@@ -140,6 +140,12 @@ const serviceCalls = () => calls.filter((c) => !c.url.endsWith("/token"));
     assert.deepEqual([answer.status, answer.body.code, audits[0].status], [status, code, "failure"]);
   }
 
+  // A server failure with a code of its own may have come after the cause was stored; so may a repeated token.
+  for (const [status, code] of [[500, "INTERNAL_ERROR"], [503, "DATABASE_UNAVAILABLE"], [409, "OPERATOR_TOKEN_REPLAYED"]]) {
+    answer = await call(record, { service: [status, { code }] });
+    assert.deepEqual([answer.status, answer.body.code, audits.map((a) => a.status)], [status, code, ["incomplete"]]);
+  }
+
   // A write is called unknown unless it certainly was not carried out. A read never is.
   const refusedConnection = Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
   for (const [changes, status, code, outcome] of [
