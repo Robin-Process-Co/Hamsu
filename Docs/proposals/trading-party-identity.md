@@ -110,7 +110,9 @@ No national identifier, document number, nationality, name or contact is returne
 | `IDENTITY_NOT_VERIFIED` | A required case is not approved |
 | `TRADING_PARTY_NOT_ESTABLISHED` | No party exists for the record |
 | `TRADING_PARTY_SUPERSEDED` | The party was joined to another one; access to that one is a separate decision |
-| `ELIGIBILITY_CHECKS_INCOMPLETE` | Always: manual restriction, fee debt and Under Review have no source in identity yet |
+| `FEE_DEBT_OVERDUE` | The party has an overdue platform-fee debt (section 4.3) |
+| `FEE_DEBT_UNKNOWN` | The state of the fee debts is not known now. It never means that a debt is overdue |
+| `ELIGIBILITY_CHECKS_INCOMPLETE` | Always: manual restriction and Under Review have no source in identity yet |
 | `PARTICIPATION_NOT_ACTIVATED` | Always: D-138 is not activated. While it is given, the market services also refuse withdrawing an offer, stopping automatic bidding, declining an allocation, cancelling an opportunity and deleting a document (D-195) |
 
 Errors: 401 `SERVICE_TOKEN_REJECTED`, 403 `SERVICE_CLIENT_REJECTED`, 404 `ACCOUNT_NOT_FOUND`, 503 `PARTICIPATION_CALLER_UNCONFIGURED` or `SERVICE_KEYS_UNAVAILABLE`.
@@ -160,6 +162,59 @@ A party may be joined later, so the final party of an id can change. A consumer 
 - An id that was joined to another party leads to the accounts of the party it is now. `partyId` repeats the id that was asked for. The accounts of the joined party act for nobody and are not listed.
 - An unknown or unmapped id answers 200 with an empty list. An empty list means that nobody can be told, not that the notice was delivered.
 - `service-identity-provision.sh` creates the client and its scope at each release; the Vault Agent gives its secret to `notification-service` only.
+
+### 4.3 Fee debts of a party, version 1 (D-289)
+
+`competition-service` holds the fee ledger and publishes the state of each debt. `identity-service` keeps a read model of it and answers from there. Nothing here carries an amount or a name. **The reading side is built and switched off (`FEE_DEBT_SYNC_ENABLED`, a literal `"false"` in Compose). The publishing side is not built.**
+
+**Events**, on the exchange `hamsu.domain`, routing key equal to the event name, in the envelope of `architecture.md` §3.3:
+
+| Field | `fee.debt_posted` | `fee.debt_closed` |
+|---|---|---|
+| `debt_id` | UUID, the same for the life of the debt | the same |
+| `party_id` | Canonical trading party that owes | the same |
+| `revision` | Whole number from 1, rising with every change of the debt | the same |
+| `side` | `organizer` or `participant` | not sent |
+| `due_at` | UTC time (`…Z`). Null only while `restriction_paused` is true | not sent |
+| `restriction_paused` | true while the debt bars nothing (D-268, D-273) | not sent |
+| `occurred_at` | UTC time of this revision | not sent; `closed_at` stands for it |
+| `closed_as`, `closed_at` | not sent | `settled` or `cancelled`, and the UTC time. A cancelled debt is not reported as paid |
+
+- The highest `revision` of a debt counts; an equal or lower one changes nothing. Events may therefore repeat or arrive in any order.
+- A moved due time, a pause and the end of a pause are new `fee.debt_posted` events. So is a withdrawn confirmation of a payment: it opens the debt again.
+- Unknown fields are ignored. An event that breaks the table, or names a party that identity does not know, is refused and ends in `identity-service.inbox.dlq`.
+
+**Snapshot.** `GET /internal/fee-debts/snapshot` at `competition-service`, for `svc-identity-service` only, audience `hamsu-fee-debt-read`. Kong does not route it.
+
+```json
+{
+  "snapshot_at": "2027-01-01T00:00:00.000Z",
+  "debts": [
+    { "debt_id": "88888888-8888-4888-8888-888888888888", "party_id": "22222222-2222-4222-8222-222222222222",
+      "side": "participant", "revision": 2, "due_at": "2026-12-30T00:00:00.000Z", "restriction_paused": false,
+      "closed_as": "settled", "closed_at": "2026-12-31T00:00:00.000Z", "occurred_at": "2026-12-31T00:00:00.000Z" }
+  ],
+  "next_cursor": null
+}
+```
+
+- It holds every debt, closed ones included, each with its current revision. For an open debt `closed_as` and `closed_at` are null.
+- Every page has the same `snapshot_at`. `next_cursor` goes into the query parameter `cursor` of the next page; only null ends the snapshot.
+- A snapshot with an invalid row, or without a debt or revision that identity already knows from before `snapshot_at`, is refused whole.
+
+**The two settings of the contract** (`FEE_DEBT_POLICY` in the code):
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `compareSeconds` | 60 | Pause between two comparisons with the snapshot |
+| `unknownAfterSeconds` | 900 | From this age of the last complete comparison on, the state is unknown |
+
+**Decision.** Computed at each reading of the participation context, never stored:
+
+- Overdue: a debt that is not closed, not paused, and whose `due_at` has passed. One overdue debt closes both roles (`FEE_DEBT_OVERDUE`); they stay closed until every overdue debt is closed. A debt inside its payment period bars nothing.
+- Before the first complete comparison, and from `unknownAfterSeconds` on, both roles are closed with `FEE_DEBT_UNKNOWN`. It is given alone, also when an overdue debt is on record, because that debt may have been paid since.
+- A debt recorded for a party that was joined to another one counts for the party it is now.
+- These reasons open nothing: `PARTICIPATION_NOT_ACTIVATED` stays (D-138).
 
 ## 5. Lifecycle and revocation
 

@@ -79,11 +79,12 @@ party_recipients=$(ensure_scope hamsu-party-recipients-read hamsu-party-recipien
 config_read=$(ensure_scope hamsu-config-read hamsu-config-read) || fail "scope hamsu-config-read is not complete"
 participation_read=$(ensure_scope hamsu-participation-read hamsu-participation-read) || fail "scope hamsu-participation-read is not complete"
 access_code_sms=$(ensure_scope hamsu-notification-sms hamsu-notification-sms) || fail "scope hamsu-notification-sms is not complete"
+fee_debt_read=$(ensure_scope hamsu-fee-debt-read hamsu-fee-debt-read) || fail "scope hamsu-fee-debt-read is not complete"
 scopes_of() {
   case "$1" in
     notification) echo "$party_recipients" ;;
     opportunity | competition) echo "$config_read $participation_read" ;;
-    identity) echo "$access_code_sms" ;;
+    identity) echo "$access_code_sms $fee_debt_read" ;;
     *) return 1 ;;
   esac
 }

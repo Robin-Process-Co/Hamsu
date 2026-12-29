@@ -628,6 +628,12 @@ const representativeStep = (id, button) => async (page) => {
   await start.click();
   await page.getByRole("button", { name: "انصراف" }).waitFor();
 };
+/** While a case of the company is rejected, no other video can be asked for. */
+const noNewVideo = async (page) => {
+  await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000308")(page);
+  await page.getByText("مدیرعامل شرکت ردشدهٔ نمونه").first().waitFor();
+  check(await page.getByRole("button", { name: "درخواست ویدئوی تازه", exact: true }).count() === 0, "no new video for a rejected company");
+};
 /** Approved cases appear only when that status is chosen. */
 const queueApproved = async (page) => {
   await admin("/identity/kyc/queues")(page);
@@ -1325,6 +1331,7 @@ const SURFACES = {
     ["kyc-representative-check", representativeStep("00000000-0000-4000-8000-000000000305", "بررسی دوبارهٔ فعال‌سازی")],
     ["kyc-representative-end", representativeStep("00000000-0000-4000-8000-000000000306", "غیرفعال کردن نماینده")],
     ["kyc-new-video", representativeStep("00000000-0000-4000-8000-000000000307", "درخواست ویدئوی تازه")],
+    ["kyc-new-video-closed", noNewVideo, DEEP_WIDTHS],
     ["kyc-queues-filtered", queueFiltered], ["kyc-case-help", pageHelp("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
     ["menu-open", menuOpen, new Set([320, 390, 768])], ["menu-compact", menuCompact, new Set([1024, 1440])],
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
