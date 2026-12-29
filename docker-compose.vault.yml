@@ -102,8 +102,10 @@ services:
       SMTP_PASSWORD_FILE: /run/vault-secrets/smtp_password
       CONTACT_KEYS_FILE: /run/vault-secrets/contact_keys.json
       MAGFA_SETTINGS_FILE: /run/vault-secrets/magfa.json
+      SERVICE_CLIENT_SECRET_FILE: /run/service-identity/client_secret
     volumes:
       - hamsu-notification-secrets:/run/vault-secrets:ro
+      - hamsu-notification-client:/run/service-identity:ro
       # Public keys that check Admin operator tokens (D-163).
       - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
 
@@ -223,6 +225,16 @@ services:
       - ./var/vault/approle-services/identity:/vault/approle:ro
       - hamsu-identity-client:/run/secrets
 
+  vault-agent-notification-client:
+    <<: *service-identity-agent
+    environment:
+      VAULT_ADDR: http://vault:8200
+      SERVICE_IDENTITY: notification
+    volumes:
+      - ./infra/vault/agent:/vault/agent:ro
+      - ./var/vault/approle-services/notification:/vault/approle:ro
+      - hamsu-notification-client:/run/secrets
+
   config-service:
     volumes:
       - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
@@ -288,3 +300,4 @@ volumes:
   hamsu-opportunity-identity:
   hamsu-competition-identity:
   hamsu-identity-client:
+  hamsu-notification-client:

@@ -17,9 +17,9 @@ KC_EXEC="${KC_EXEC:-$COMPOSE exec -T keycloak}"
 VAULT_EXEC="${VAULT_EXEC:-$COMPOSE exec -T -e VAULT_ADDR=http://127.0.0.1:8200 vault}"
 # Not below var/vault/approle: other containers mount that directory whole.
 APPROLE_DIR="${APPROLE_DIR:-$ROOT/var/vault/approle-services}"
-START="${START:-$COMPOSE up -d --force-recreate --no-deps vault-agent-opportunity vault-agent-competition vault-agent-identity-client}"
+START="${START:-$COMPOSE up -d --force-recreate --no-deps vault-agent-opportunity vault-agent-competition vault-agent-identity-client vault-agent-notification-client}"
 REALM="hamsu-services"
-SERVICES=(opportunity competition identity)
+SERVICES=(opportunity competition identity notification)
 ROTATE=0
 case "${1:-}" in
   "") ;;
@@ -75,11 +75,13 @@ ensure_scope() {
   fi
   echo "$scope"
 }
+party_recipients=$(ensure_scope hamsu-party-recipients-read hamsu-party-recipients-read) || fail "scope hamsu-party-recipients-read is not complete"
 config_read=$(ensure_scope hamsu-config-read hamsu-config-read) || fail "scope hamsu-config-read is not complete"
 participation_read=$(ensure_scope hamsu-participation-read hamsu-participation-read) || fail "scope hamsu-participation-read is not complete"
 access_code_sms=$(ensure_scope hamsu-notification-sms hamsu-notification-sms) || fail "scope hamsu-notification-sms is not complete"
 scopes_of() {
   case "$1" in
+    notification) echo "$party_recipients" ;;
     opportunity | competition) echo "$config_read $participation_read" ;;
     identity) echo "$access_code_sms" ;;
     *) return 1 ;;
