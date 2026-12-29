@@ -66,24 +66,39 @@ in_client() { docker exec -i hamsu-files-lab-client sh -c "$1"; }
 status() { in_client "curl -s -o /dev/null -w '%{http_code}' --max-time 10 $1" || true; }
 KEY='--aws-sigv4 aws:amz:us-east-1:s3 -u "market-documents:$(cat /run/document-files/secret_key)"'
 door=http://files:9000
+object=$door/market-documents/0a1b2c3d4e5f/1
+# Both refuse with 403; only the door answers in the words of nginx.
+refuser() { in_client "curl -s --path-as-is -w '%{http_code}' --max-time 10 $1" | tr -d '\n' | sed -E 's/.*nginx.*403$/door/; s/.*<Error>.*403$/store/'; }
 in_client 'echo synthetic >/tmp/file'
-check "the consumer writes its bucket" 200 "$(status "$KEY -T /tmp/file $door/market-documents/a%20b")"
-check "it reads the same content" synthetic "$(in_client "curl -s --max-time 10 $KEY $door/market-documents/a%20b")"
+check "the consumer writes its bucket" 200 "$(status "$KEY -T /tmp/file $door/market-documents/0a1b2c3d4e5f/1")"
+check "it reads the same content" synthetic "$(in_client "curl -s --max-time 10 $KEY $door/market-documents/0a1b2c3d4e5f/1")"
 check "the door passes no other bucket" 403 "$(status "$KEY -X PUT $door/another")"
 check "the door passes no listing" 403 "$(status "$KEY '$door/market-documents?list-type=2'")"
-check "the door passes no deletion" 403 "$(status "$KEY -X DELETE $door/market-documents/a%20b")"
+check "the door passes no deletion" 403 "$(status "$KEY -X DELETE $door/market-documents/0a1b2c3d4e5f/1")"
 check "the door passes no management interface" 403 "$(status "-X POST -H 'X-Amz-Target: S3Tables.ListTableBuckets' -H 's3-account-id: admin' $door/")"
+check "the door passes no query" door "$(refuser "$KEY '$object?tagging'")"
+check "nor an empty one" door "$(refuser "$KEY '$object?'")"
+check "nor a write with a query" door "$(refuser "$KEY -T /tmp/file '$object?uploadId=1&partNumber=1'")"
+check "the door passes no address that only becomes the bucket's" door "$(refuser "$KEY $door/another/../market-documents/0a1b2c3d4e5f/1")"
+check "nor one that leaves it" door "$(refuser "$KEY $door/market-documents/0a1b2c3d4e5f/../../another/0a1b2c3d4e5f")"
+check "nor an encoded one" door "$(refuser "$KEY $door/%6darket-documents/0a1b2c3d4e5f/1")"
+check "nor encoded dots" door "$(refuser "$KEY $door/market-documents/0a1b2c3d4e5f/%2e%2e/1")"
+for source in x-amz-copy-source x-amz-rename-source; do
+  check "the door passes no $source" door "$(refuser "$KEY -X PUT -H '$source: /market-documents/0a1b2c3d4e5f/1' $door/market-documents/0a1b2c3d4e5f/3")"
+done
+check "a signed header the consumer does not use does not reach the store" store "$(refuser "$KEY -T /tmp/file -H 'x-amz-acl: public-read' $door/market-documents/0a1b2c3d4e5f/4")"
+check "the object is still where it was" synthetic "$(in_client "curl -s --max-time 10 $KEY $object")"
 # Behind the door, where only the store and the door stand: the store itself refuses the same.
 docker run -d --name hamsu-files-lab-behind --network hamsu-files-lab_files-net -v hamsu-files-lab_hamsu-files-market:/run/document-files:ro --entrypoint sleep "$EDGE" 600 >/dev/null
 behind() { docker exec -i hamsu-files-lab-behind sh -c "curl -s -o /dev/null -w '%{http_code}' --max-time 10 $1" || true; }
-check "the identity reads its bucket at the store" 200 "$(behind "$KEY http://minio:8333/market-documents/a%20b")"
+check "the identity reads its bucket at the store" 200 "$(behind "$KEY http://minio:8333/market-documents/0a1b2c3d4e5f/1")"
 check "it cannot create a bucket" 403 "$(behind "$KEY -X PUT http://minio:8333/another")"
 check "it cannot list its bucket" 403 "$(behind "$KEY 'http://minio:8333/market-documents?list-type=2'")"
 check "a caller without a signature cannot name itself administrator" 403 "$(behind "-X POST -H 'Content-Type: application/x-amz-json-1.1' -H 'X-Amz-Target: S3Tables.ListTableBuckets' -H 's3-account-id: admin' -d '{}' http://minio:8333/")"
 docker rm -f hamsu-files-lab-behind >/dev/null
-check "an unsigned read is refused" 403 "$(status "$door/market-documents/a%20b")"
-check "an unsigned write is refused" 403 "$(status "-T /tmp/file $door/market-documents/c")"
-check "a wrong secret is refused" 403 "$(status "--aws-sigv4 aws:amz:us-east-1:s3 -u market-documents:wrong $door/market-documents/a%20b")"
+check "an unsigned read is refused" 403 "$(status "$door/market-documents/0a1b2c3d4e5f/1")"
+check "an unsigned write is refused" 403 "$(status "-T /tmp/file $door/market-documents/0a1b2c3d4e5f/2")"
+check "a wrong secret is refused" 403 "$(status "--aws-sigv4 aws:amz:us-east-1:s3 -u market-documents:wrong $door/market-documents/0a1b2c3d4e5f/1")"
 check "the store itself has no name on the network of the services" 000 "$(status http://minio:8333/)"
 address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$("${C[@]}" ps -q minio)")
 for port in 8333 8888 9333 8080 18333 18888 19333 18080; do
@@ -99,8 +114,8 @@ v kv put secret/files/market-documents - <<<"$kept" >/dev/null
 
 provision
 check "a second run keeps the secrets" "$first" "$(v kv get -format=json -field=data secret/files/market-documents </dev/null | sha256sum)"
-check "and the files" synthetic "$(in_client "curl -s --max-time 10 $KEY $door/market-documents/a%20b")"
+check "and the files" synthetic "$(in_client "curl -s --max-time 10 $KEY $door/market-documents/0a1b2c3d4e5f/1")"
 "${C[@]}" restart minio >/dev/null 2>&1
-for _ in $(seq 1 60); do [[ "$(status "$KEY $door/market-documents/a%20b")" == 200 ]] && break; sleep 1; done
-check "a restarted store is reached again" 200 "$(status "$KEY $door/market-documents/a%20b")"
+for _ in $(seq 1 60); do [[ "$(status "$KEY $door/market-documents/0a1b2c3d4e5f/1")" == 200 ]] && break; sleep 1; done
+check "a restarted store is reached again" 200 "$(status "$KEY $door/market-documents/0a1b2c3d4e5f/1")"
 exit "$FAIL"
