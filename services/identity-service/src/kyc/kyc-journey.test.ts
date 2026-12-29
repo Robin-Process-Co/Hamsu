@@ -459,8 +459,8 @@ async function run() {
   assert.deepEqual([await images(ni), files.size], [[], 0], "a refused file leaves nothing behind");
 
   // Two requests at once: one file, in quarantine.
-  const both = await Promise.allSettled([kyc.submitPassportImage(ni, { ...image, bytes: largest }), kyc.submitPassportImage(ni, image)]);
-  assert.deepEqual(both.map((r) => (r.status === "fulfilled" ? r.value.scanStatus : code(r.reason))).sort(), ["CASE_UNDER_REVIEW", "pending"]);
+  const uploads = await Promise.allSettled([kyc.submitPassportImage(ni, { ...image, bytes: largest }), kyc.submitPassportImage(ni, image)]);
+  assert.deepEqual(uploads.map((r) => (r.status === "fulfilled" ? r.value.scanStatus : code(r.reason))).sort(), ["CASE_UNDER_REVIEW", "pending"]);
   const [kept] = await images(ni);
   assert.deepEqual([(await images(ni)).length, files.size, kept.scan_status, kept.document_code], [1, 1, "pending", "passport_image"]);
   assert.match(kept.object_key, /^identity\/[0-9a-f]{48}$/, "the key says nothing about the person or the file");
