@@ -25,7 +25,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
+import { ArrayMaxSize, IsArray, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
 import { SessionService } from "../session.service";
 import { IdentityErrorBodyDto } from "../dto/auth.dto";
 import { assertBrowserMutation, type BrowserMutationInput } from "../oidc/browser-session";
@@ -69,9 +69,8 @@ class PassportDto {
   @MaxLength(200)
   legalName!: string;
 
-  @ApiProperty({ type: [String], description: "Every nationality, ISO 3166-1 alpha-2, one to five", example: ["DE"] })
+  @ApiProperty({ type: [String], description: "Every nationality, ISO 3166-1 alpha-2, one to five; the first is not IR", example: ["DE"] })
   @IsArray()
-  @ArrayMinSize(1)
   @ArrayMaxSize(5)
   @IsString({ each: true })
   @MaxLength(2, { each: true })

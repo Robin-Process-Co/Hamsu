@@ -1103,23 +1103,32 @@ const identityNotKept = async (page) => {
   await page.waitForURL(/\/auth\/login\?expired=1/);
 };
 
-/** The passport step (D-209): dates in the calendar of the passport on both pages, one request, and an expired passport. Every answer is SIMULATED. */
-const passport = (lang) => async (page) => {
+/** The passport step (D-209): dates in the calendar of the passport on both pages, one request, an expired passport, and an empty form. Every answer is SIMULATED. */
+const passport = (lang, stop) => async (page) => {
   await mainForm(page, lang, "/verification");
   const sent = [];
   await page.route("**/verification/non-iranian/passport", (r) => {
     sent.push(r.request().postDataJSON());
     return r.fulfill({ status: 400, json: { code: "PASSPORT_EXPIRED", message: "synthetic", field: "expiresOn" } });
   });
+  const submit = page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true });
+  if (stop === "empty") {
+    await page.locator("#passport-expiry").fill("2031/01");
+    await submit.click();
+    await page.waitForFunction(() => document.activeElement?.id === "passport-name");
+    const marked = await page.locator('form [aria-invalid="true"]').evaluateAll((fields) => fields.map((field) => field.id));
+    check(marked.join() === "passport-name,passport-nationality,passport-birth-date,passport-country,passport-number,passport-expiry", `every empty field marked: ${marked}`);
+    return check(sent.length === 0, "no request from an incomplete form");
+  }
   await page.locator("#passport-name").fill("SYNTHETIC HOLDER");
   await page.locator("#passport-nationality").selectOption("DE");
   await page.locator("#passport-second-nationality").selectOption("TR");
   await page.locator("#passport-birth-date").fill("1990/05/20");
   await page.locator("#passport-country").selectOption("DE");
-  check((await page.locator('#passport-country option[value="IR"]').count()) === 0, "no Iranian passport to choose");
+  check((await page.locator('#passport-country option[value="IR"], #passport-nationality option[value="IR"]').count()) === 0, "neither an Iranian passport nor Iran as the first nationality");
   await page.locator("#passport-number").fill("SYNTHETIC1");
   await page.locator("#passport-expiry").fill("2031/01/31");
-  await page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true }).dblclick();
+  await submit.dblclick();
   await page.locator("#passport-expiry[aria-invalid='true']").waitFor();
   check(JSON.stringify(sent) === JSON.stringify([{
     countryOfIssuance: "DE", passportNumber: "SYNTHETIC1", legalName: "SYNTHETIC HOLDER", nationalities: ["DE", "TR"], birthDate: "1990-05-20", expiresOn: "2031-01-31",
@@ -1367,7 +1376,8 @@ const SURFACES = {
     ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
     ...both("register-company-abroad", companyNote),
     ...both("draft-held", draftHeld),
-    ...both("passport", (lang) => passport(lang)),
+    ...both("passport-expired", (lang) => passport(lang, "expired")),
+    ...both("passport-empty", (lang) => passport(lang, "empty")),
     ...both("representative-number", (lang) => representative(lang, "number")),
     ...both("representative-video", (lang) => representative(lang, "video")),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),

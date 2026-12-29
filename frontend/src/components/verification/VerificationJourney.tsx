@@ -274,7 +274,9 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
   const [secondNationality, setSecondNationality] = useState("");
   const [passportBirthDate, setPassportBirthDate] = useState("");
   const [expiresOn, setExpiresOn] = useState("");
+  const [passportErrors, setPassportErrors] = useState<Record<string, string>>({});
   const allCountries = useMemo(() => countryOptions(router.locale ?? "fa"), [router.locale]);
+  const foreignCountries = useMemo(() => allCountries.filter((option) => option.value !== "IR"), [allCountries]);
   const [companyNationalId, setCompanyNationalId] = useState("");
   const [ceoNationalCode, setCeoNationalCode] = useState("");
   const [ownMobile, setOwnMobile] = useState("");
@@ -624,8 +626,25 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
   }
 
   if (step.id === "passport") {
-    const onPassport = (event: FormEvent) => {
+    const passportError = (field: string) => passportErrors[field] ?? (fieldError?.field === field ? fieldError.text : undefined);
+    const onPassport = (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
+      if (busy) return;
+      const form = event.currentTarget;
+      const wrong: Record<string, string> = {};
+      for (const [field, value] of Object.entries({ legalName, nationalities: nationality, birthDate: passportBirthDate, countryOfIssuance: country, passportNumber, expiresOn })) {
+        if (!value.trim()) wrong[field] = t("verification:passport.required");
+      }
+      // The date field gives back the person's own text when it is not a date.
+      if (passportBirthDate && !isoToParts(passportBirthDate)) wrong.birthDate = t("verification:passport.dateInvalid");
+      if (expiresOn && !isoToParts(expiresOn)) wrong.expiresOn = t("verification:passport.dateInvalid");
+      setPassportErrors(wrong);
+      if (Object.keys(wrong).length > 0) {
+        setFieldError(null);
+        setMessage({ tone: "error", text: t("verification:error.VALIDATION"), title: t("verification:error.title") });
+        window.requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+        return;
+      }
       void run("passport", async () => {
         await submitPassport({
           countryOfIssuance: country,
@@ -663,22 +682,23 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
               required
               isolateLtr
               disabled={disabled}
-              error={fieldError?.field === "legalName" ? fieldError.text : undefined}
+              error={passportError("legalName")}
             />
             <SelectField
               id="passport-nationality"
               label={t("verification:passport.nationality")}
               value={nationality}
               onChange={(e) => setNationality(e.target.value)}
-              options={allCountries}
+              options={foreignCountries}
               placeholder={t("verification:passport.selectCountry")}
               required
               disabled={disabled}
-              error={fieldError?.field === "nationalities" ? fieldError.text : undefined}
+              error={passportError("nationalities")}
             />
             <SelectField
               id="passport-second-nationality"
               label={t("verification:passport.secondNationality")}
+              optionalLabel={t("common:optional")}
               helpText={t("verification:passport.secondNationalityHelp")}
               value={secondNationality}
               onChange={(e) => setSecondNationality(e.target.value)}
@@ -697,18 +717,18 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
               max={todayIso()}
               required
               disabled={disabled}
-              error={fieldError?.field === "birthDate" ? fieldError.text : undefined}
+              error={passportError("birthDate")}
             />
             <SelectField
               id="passport-country"
               label={t("verification:passport.country")}
               value={country}
               onChange={(e) => setCountry(e.target.value)}
-              options={allCountries.filter((option) => option.value !== "IR")}
+              options={foreignCountries}
               placeholder={t("verification:passport.selectCountry")}
               required
               disabled={disabled}
-              error={fieldError?.field === "countryOfIssuance" ? fieldError.text : undefined}
+              error={passportError("countryOfIssuance")}
             />
             <TextField
               id="passport-number"
@@ -720,7 +740,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
               required
               isolateLtr
               disabled={disabled}
-              error={fieldError?.field === "passportNumber" ? fieldError.text : undefined}
+              error={passportError("passportNumber")}
             />
             <DateField
               id="passport-expiry"
@@ -733,7 +753,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
               min={todayIso()}
               required
               disabled={disabled}
-              error={fieldError?.field === "expiresOn" ? fieldError.text : undefined}
+              error={passportError("expiresOn")}
             />
             <div className={styles.actions}>
               <Button type="submit" loading={busy === "passport"} disabled={disabled}>

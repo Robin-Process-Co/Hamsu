@@ -101,6 +101,8 @@
     "expiresOn": "Expiry date",
     "dateFormat": "Year/month/day, as in the passport",
     "datePlaceholder": "1990/05/20",
+    "required": "Complete this field.",
+    "dateInvalid": "Enter the full date as year/month/day.",
     "number": "Passport number",
     "submit": "Submit for review",
     "submitted": "Your passport details are recorded."
