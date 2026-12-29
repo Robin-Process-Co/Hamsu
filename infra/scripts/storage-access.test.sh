@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 IMAGE=$(grep -oE 'chrislusf/seaweedfs:[0-9.]+@sha256:[0-9a-f]{64}' "$ROOT/docker-compose.dev.yml" | sort -u | head -1)
 P="hamsu-storage-$$"
 WORK=$(mktemp -d)
-trap 'docker rm -f "$P-open" "$P-closed" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
+trap 'docker rm -f "$P-open" "$P-closed" "$P-local" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
 FAIL=0
 check() { if [[ "$2" == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1: expected $2, got $3"; FAIL=1; fi; }
 status() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$@" || true; }
@@ -61,4 +61,11 @@ echo "observed with identities: own_list=$(signed market "$closed/market-documen
 answer=$(curl -s --max-time 10 http://127.0.0.1:19334/dir/assign || true)
 fid=$(sed -nE 's/.*"fid":"([^"]+)".*/\1/p' <<<"$answer"); token=$(sed -nE 's/.*"auth":"([^"]+)".*/\1/p' <<<"$answer")
 echo "observed internal ports: master_assigns=$([[ -n "$fid" ]] && echo yes || echo no) master_gives_write_token=$([[ -n "$token" ]] && echo yes || echo no) volume_write_unsigned=$(status -F "file=@$WORK/file" "http://127.0.0.1:19080/$fid") volume_write_with_that_token=$(status -H "Authorization: Bearer $token" -F "file=@$WORK/file" "http://127.0.0.1:19080/$fid") volume_read_unsigned=$(status "http://127.0.0.1:19080/$fid")"
+
+# Which addresses the parts listen on when only the S3 door is opened to other containers.
+docker run --rm "$IMAGE" server -h 2>&1 | grep -iE -A1 '^ *-(ip|s3|filer|master|volume|iam|admin)[a-z.]*(bind|grpc|iam|port|disableHttp)' || true
+docker run -d --name "$P-local" -v "$WORK/s3.json:/etc/hamsu-s3.json:ro" "$IMAGE" server -s3 -s3.config=/etc/hamsu-s3.json -dir=/data -ip=127.0.0.1 -ip.bind=127.0.0.1 -s3.ip.bind=0.0.0.0 >/dev/null || true
+sleep 8
+docker logs --tail 5 "$P-local" 2>&1 | cut -c1-200
+echo "observed listeners (hex address:port):"; docker exec "$P-local" sh -c 'awk "\$4 == \"0A\" {print \$2}" /proc/net/tcp /proc/net/tcp6; id -u' || true
 exit "$FAIL"

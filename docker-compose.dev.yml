@@ -100,7 +100,7 @@ services:
   # unavailable (410 / pull denied). SeaweedFS provides the S3 API contract (architecture D-086
   # allows later swap to MinIO/AWS S3 without changing the S3 API usage).
   minio:
-    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
     <<: *service-common
     command: ["server", "-s3", "-dir=/data", "-ip.bind=0.0.0.0"]
     volumes:
