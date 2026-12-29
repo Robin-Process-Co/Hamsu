@@ -603,6 +603,7 @@ async function run() {
   await support.requestNewVideo("op-decider", { verificationCaseId: (await caseRow(le2, "ceo_kyc"))[0].verification_case_id, reason: "Face not visible" });
   const setCase = async (kind: string, next: string) =>
     query(`UPDATE verification_case SET status = $3 WHERE user_account_id = $1 AND case_kind = $2`, [le2, kind, next]);
+  const form2 = { ...company2, ceoNationalCode: NATIONAL_ID };
   for (const refused of ["authority", "company_kyb"]) {
     await setCase(refused, "rejected");
     assert.equal((await ceoView())?.correctionReason, null);
@@ -611,12 +612,22 @@ async function run() {
       await rejectsCode(() => kyc.submitVisualKyc(le2, video()), "CASE_REJECTED");
       await rejectsCode(() => kyc.startOwnershipMatch(le2, "09120000006"), "CASE_REJECTED");
       await rejectsCode(() => kyc.startMobilePossession(le2), "CASE_REJECTED");
+      if (ceo !== "approved") await rejectsCode(() => kyc.submitCompanyVerification(le2, form2), "CASE_REJECTED");
       assert.equal((await ceoView())?.status, ceo, `${refused} rejected: the CEO case stays ${ceo}`);
       assert.equal((await status.forUser(le2))?.representative?.identityEvidenceRecorded, false);
     }
     await setCase("ceo_kyc", "approved");
     await setCase(refused, "approved");
   }
+  // The company form still serves the other open case, and leaves the CEO case where it is.
+  await setCase("company_kyb", "rejected");
+  await setCase("ceo_kyc", "in_progress");
+  await setCase("authority", "correction_required");
+  await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`, [le2]);
+  const partly = await kyc.submitCompanyVerification(le2, form2);
+  assert.deepEqual([partly.companyKybStatus, partly.ceoStatus, partly.authorityStatus], ["rejected", "in_progress", "under_review"]);
+  await setCase("company_kyb", "approved");
+  await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NULL WHERE user_account_id = $1`, [le2]);
   // The newest case of a kind counts: a later one opens the steps again.
   await setCase("authority", "rejected");
   await setCase("ceo_kyc", "correction_required");
@@ -625,6 +636,8 @@ async function run() {
     `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id, case_kind, status, created_at, updated_at)
      VALUES ($1,'representative_authority',$2,$3,'authority','under_review',clock_timestamp(),clock_timestamp())`, [uuidv4(), uuidv4(), le2]);
   assert.deepEqual(await kyc.submitVisualKyc(le2, video()), { caseStatus: "under_review" });
+  await setCase("ceo_kyc", "in_progress");
+  assert.equal((await kyc.submitCompanyVerification(le2, form2)).ceoStatus, "under_review");
 
   // ---------- Redaction ----------
   process.stdout.write = origOut;

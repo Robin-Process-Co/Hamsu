@@ -685,7 +685,9 @@ export class KycService {
     const actionable = new Set(
       kinds.filter((_, i) => !before[i] || APPLICANT_ACTIONABLE.has(before[i]!.status)),
     );
-    if (actionable.size === 0) throw caseClosedError(before[0]?.status ?? "under_review");
+    // An open CEO case does not move while a case of the company is rejected.
+    const ceoClosed = before.some((c) => c?.status === "rejected") && actionable.delete("ceo_kyc");
+    if (actionable.size === 0) throw caseClosedError(ceoClosed ? "rejected" : before[0]?.status ?? "under_review");
     // Identifiers may change only while every corporate case is still open to the applicant.
     const stored = org.rows[0];
     const changing =
@@ -744,6 +746,9 @@ export class KycService {
       );
       // A number matched to one person says nothing about another, and is not kept without a match.
       if (!samePerson) await client.query(`DELETE FROM mobile_contact WHERE user_account_id = $1`, [userAccountId]);
+      // Read again: a reviewer may have decided during the provider calls.
+      const refused = await client.query<{ rejected: boolean }>(`SELECT ${COMPANY_CASE_REJECTED} AS rejected`, [userAccountId]);
+      if (refused.rows[0].rejected) actionable.delete("ceo_kyc");
       const statuses: Record<string, string> = {};
       let unavailable = false;
       for (const kind of kinds) {
