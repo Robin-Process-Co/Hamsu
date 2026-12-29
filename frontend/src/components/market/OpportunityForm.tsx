@@ -334,7 +334,9 @@ export function OpportunityForm({ draft }: Props) {
   );
 
   const earliest = isMarketApiError(error) && error.code === "START_TOO_SOON" ? (error.details?.earliestStart as string | undefined) : undefined;
-  const scheduleDetail = isMarketApiError(error) ? scheduleRefusalDetail(error.code, error.details, t, locale) : null;
+  const scheduleDetail = isMarketApiError(error)
+    ? scheduleRefusalDetail(error.code, error.details, (key, v) => String(t(key, { day: v?.day, open: v?.open, close: v?.close, zone: v?.zone })), locale)
+    : null;
   const serverProblems = isMarketApiError(error) ? (error.details?.problems as Array<{ field: string; code: string }> | undefined) : undefined;
   const key = STEPS[step].key;
   const deliveryOpen = DELIVERY_FIELDS.some((field) => values[field] !== "" || problems[field]);
