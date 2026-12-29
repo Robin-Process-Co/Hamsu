@@ -6,6 +6,8 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { IconInfo } from "@/components/icons/MaterialIcon";
 import { buildJourney, formatCount, type Journey } from "@/components/verification/journeyModel";
+import { TabPanel, Tabs, type TabItem } from "@/components/ui/Tabs";
+import { usePageTab } from "@/lib/ui/usePageTab";
 import { useUiLocale } from "@/lib/i18n/useUiLocale";
 import { AccountReadiness } from "./AccountReadiness";
 import { AccountSummary } from "./AccountSummary";
@@ -18,6 +20,7 @@ import { SummaryCard } from "./SummaryCard";
 import { WelcomeBanner, type BannerFact } from "./WelcomeBanner";
 import {
   actionableStepIds,
+  formatNumber,
   isKnownLifecycle,
   type ActiveWorkPanel,
   type ActivityItem,
@@ -76,6 +79,9 @@ export function liveDashboardContent(me: SessionMeResponse, access: AccessSnapsh
   };
 }
 
+const TAB_BASE = "dashboard";
+type DashboardTab = "overview" | "trade" | "account";
+
 type Translate = ReturnType<typeof useTranslation>["t"];
 
 /** Approved accounts see facts, not progress: completed steps and the registration status. */
@@ -130,6 +136,18 @@ export function DashboardView({ content, dateLabel, stale, refreshing, onRetry }
   const showActivity = content.activity !== null && canView(access, "notifications");
   const categoryLabel = t(`dashboard:category.${me.accountCategory}`, { defaultValue: me.accountCategory });
 
+  const corrections = journey.steps.filter((step) => step.state === "correction_required").length;
+  const tabs: TabItem<DashboardTab>[] = [
+    { id: "overview", label: t("dashboard:tabs.overview"), count: priorities.length > 0 ? formatNumber(locale, priorities.length) : null },
+    ...(showMarket || showWork ? [{ id: "trade" as const, label: t("dashboard:tabs.trade") }] : []),
+    {
+      id: "account",
+      label: t(approved ? "dashboard:tabs.accountApproved" : "dashboard:tabs.account"),
+      attention: corrections > 0 ? t("dashboard:tabs.correction") : null,
+    },
+  ];
+  const [tab, setTab] = usePageTab<DashboardTab>(tabs.map((item) => item.id), "overview", TAB_BASE);
+
   return (
     <div className={styles.page}>
       {stale ? (
@@ -154,19 +172,32 @@ export function DashboardView({ content, dateLabel, stale, refreshing, onRetry }
           {summaries.map((item) => <SummaryCard key={item.id} item={item} />)}
         </section>
       ) : null}
-      <div className={styles.columns}>
-        <div className={styles.primaryColumn}>
-          {!approved ? <AccountReadiness journey={journey} detailOnly /> : null}
+      <Tabs items={tabs} value={tab} onChange={setTab} label={t("dashboard:tabs.label")} idBase={TAB_BASE} />
+      <TabPanel idBase={TAB_BASE} id="overview" active={tab === "overview"}>
+        <div className={showActivity || !showMarket ? styles.columns : styles.primaryColumn}>
           <PriorityActions state={{ status: "ready", items: priorities }} />
-          {showMarket && content.opportunities ? <OpportunityTable state={content.opportunities} readOnly={isReadOnly(access, "view_marketplace")} /> : null}
-          {showWork && content.activeWork ? <ActiveWork state={content.activeWork} /> : null}
+          {showActivity || !showMarket ? (
+            <div className={styles.secondaryColumn}>
+              {showActivity && content.activity ? <ActivityFeed state={content.activity} /> : null}
+              {!showMarket ? <GuidanceSection /> : null}
+            </div>
+          ) : null}
         </div>
-        <div className={styles.secondaryColumn}>
-          {showActivity && content.activity ? <ActivityFeed state={content.activity} /> : null}
+      </TabPanel>
+      {showMarket || showWork ? (
+        <TabPanel idBase={TAB_BASE} id="trade" active={tab === "trade"}>
+          <div className={styles.primaryColumn}>
+            {showWork && content.activeWork ? <ActiveWork state={content.activeWork} /> : null}
+            {showMarket && content.opportunities ? <OpportunityTable state={content.opportunities} readOnly={isReadOnly(access, "view_marketplace")} /> : null}
+          </div>
+        </TabPanel>
+      ) : null}
+      <TabPanel idBase={TAB_BASE} id="account" active={tab === "account"}>
+        <div className={approved ? styles.primaryColumn : styles.columns}>
+          {!approved ? <AccountReadiness journey={journey} detailOnly /> : null}
           <AccountSummary me={me} workspace={workspace} />
-          {!showMarket ? <GuidanceSection /> : null}
         </div>
-      </div>
+      </TabPanel>
     </div>
   );
 }

@@ -20,7 +20,7 @@ const SURFACE = process.env.SURFACE;
 const BASE = process.env.BASE_URL;
 const OUT = process.env.OUT_DIR || "ux-audit-evidence";
 const WIDTHS = [320, 390, 768, 1024, 1280, 1440, 1920];
-/** Longest Admin page on a desktop, a little over two screens. A longer one is divided into tabs (admin-design-system.md §2.1). */
+/** Longest page on a desktop, a little over two screens. A longer one is divided into tabs (design-system.md §11.11). Marketing pages and the steps of registration are not. */
 const LONGEST_PAGE = 2000;
 const DEEP_WIDTHS = new Set([390, 1440]); // axe and keyboard checks: one phone and one desktop width
 const WORKERS = 4;
@@ -56,6 +56,14 @@ const dashboard = (lang) => async (page) => {
   await review("", lang)(page);
   const badge = await page.locator('nav [class*="navBadge"]').first().textContent({ timeout: 5000 });
   check((lang === "fa" ? /^[۰-۹]+/ : /^[0-9]+/).test(badge.trim()), `a count in ${lang} digits, got ${badge}`);
+};
+
+/** One tab of the dashboard, with what is above it. */
+const dashboardTab = (id) => (lang) => async (page) => {
+  await review("", lang)(page);
+  await page.locator(`#dashboard-tab-${id}`).click();
+  await page.locator(`#dashboard-panel-${id}`).waitFor();
+  check((await page.locator('[role="tabpanel"]:visible').count()) === 1, "one panel shown");
 };
 
 /** Invoice numbers read left to right in both languages, also beyond six digits. */
@@ -1061,6 +1069,32 @@ const filledOffer = async (page, lang) => {
   await page.locator("#offer-rules").check();
   return { ...f, price, send: page.getByRole("button", { name: words[lang].offer, exact: true }) };
 };
+/** The tabs of the workspace: a link opens the tab of its target, a typed offer outlives the way there, and leaving asks first. */
+const workspaceTabs = (lang) => async (page) => {
+  const f = await filledOffer(page, lang);
+  const tab = (id) => page.locator(`#competition-tab-${id}`);
+  await page.locator('form a[href="#conditions"]').click();
+  await page.locator("#conditions").waitFor();
+  await page.waitForURL(/\?tab=conditions$/);
+  check((await page.evaluate(() => document.activeElement?.id)) === "competition-tab-conditions", "the focus on the opened tab");
+  check((await tab("live").innerText()).includes(lang === "fa" ? "ارسال‌نشده" : "not sent"), "the tab with the typed offer to say so");
+  check((await tab("autobid").getAttribute("aria-disabled")) === "true", "no automatic bidding before an offer");
+  await tab("autobid").click({ force: true });
+  check((await tab("conditions").getAttribute("aria-selected")) === "true", "a closed tab not to open");
+  let asked = 0;
+  const stay = (dialog) => { asked += 1; return dialog.dismiss(); };
+  page.on("dialog", stay);
+  await page.locator(`main header a[href$="/market/${OPPORTUNITY}"]`).click();
+  await page.waitForTimeout(300);
+  check(asked === 1 && page.url().includes("/compete"), "the way out to ask first, and to stay when refused");
+  page.off("dialog", stay);
+  await tab("live").click();
+  check((await f.price.inputValue()) === "123" && (await page.locator("#offer-rules").isChecked()), "the typed offer kept");
+  await tab("conditions").click();
+  await page.reload();
+  await page.locator("#conditions").waitFor();
+  check((await tab("conditions").getAttribute("aria-selected")) === "true" && f.server.commands.length === 0, "the same tab after a refresh, and no command");
+};
 /** The right to see the competition was withdrawn meanwhile: the typed offer goes with it. */
 const offerRevoked = async (page) => {
   const f = await filledOffer(page, "fa");
@@ -1420,6 +1454,7 @@ const readOnlyMarket = (lang, route, empty = false, failed = "") => async (page)
   await page.getByText(lang === "fa" ? "بازار فعلاً فقط برای مشاهده است" : "The marketplace is view-only for now").waitFor();
   await page.waitForFunction(() => !document.querySelector('main [class*="skeleton"]'));
   check((await page.locator("main").first().innerText()).includes("Synthetic opportunity") !== empty, "the records, or an empty state");
+  if (failed) await page.locator("#opportunity-tab-documents").click();
   if (failed) await page.locator("#documents").getByRole("button", { name: lang === "fa" ? "تلاش دوباره" : "Try again" }).waitFor();
   const links = await page.locator("main a[href]").evaluateAll((all) => all.map((a) => a.getAttribute("href")));
   check(!links.some((href) => /compete|opportunities\/new|edit=/.test(href)), `no link to a closed page, got ${links}`);
@@ -1531,7 +1566,7 @@ const SURFACES = {
     ...["refused", "recorded", "suspended"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop))))
       .concat(both("confirm-participant-held", (lang) => confirmation(lang, "participant", "held")), both("confirm-organizer-held", (lang) => confirmation(lang, "organizer", "held")), both("confirm-participant-referred", (lang) => confirmation(lang, "participant", "referred")), both("confirm-participant-unsent", (lang) => confirmation(lang, "participant", "unsent")), both("confirm-participant-lost", (lang) => confirmation(lang, "participant", "lost")), both("confirm-organizer-changed", (lang) => confirmation(lang, "organizer", "changed")))
       .map(([name, go]) => [name, go, DEEP_WIDTHS]),
-    ...both("offer-held", (lang) => offerHeld(lang, false)),
+    ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs),
     ...[
       ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
       ["draft-signed-out", draftSignedOut], ["offer-revoked", offerRevoked], ["offer-rules-changed-fa", offerRulesChanged("fa")], ["offer-rules-changed-en", offerRulesChanged("en")], ["offer-lost", offerLost], ["offer-lost-recorded", offerLostRecorded],
@@ -1541,7 +1576,7 @@ const SURFACES = {
     ...both("draft-steps", draftSteps).map(([name, go]) => [name, go, new Set([390])]),
   ],
   "main-review": () => [
-    ...both("dashboard", dashboard),
+    ...both("dashboard", dashboard), ...both("dashboard-trade", dashboardTab("trade")), ...both("dashboard-account", dashboardTab("account")),
     ...["loading", "empty", "partial"].map((data) => [`dashboard-${data}-fa`, review("", "fa", data)]),
     ...[["market", "#M02"], ["my-opportunities", "#M03"], ["my-offers", "#M04"], ["verification", "/verification"]]
       .flatMap(([name, target]) => both(name, (lang) => review(target, lang))),
@@ -1817,7 +1852,10 @@ const HOME_FOCUS = { hero: 'section[aria-labelledby="home-hero-title"] a >> nth=
 const FOCUS_PICTURES = { "home-fa": HOME_FOCUS, "home-en": HOME_FOCUS, finnotech: { check: 'button:has-text("بررسی اتصال")' }, "offer-resumed-fa": { limit: "#autobid-limit" } };
 async function focusPictures(page, result, name, width) {
   for (const [part, selector] of Object.entries(FOCUS_PICTURES[name] ?? {})) {
-    await page.locator(selector).last().focus(); // the last input was the Tab key, so :focus-visible applies
+    const control = page.locator(selector).last();
+    const panel = await control.evaluate((el) => el.closest('[role="tabpanel"][hidden]')?.id ?? null);
+    if (panel) await page.locator(`[aria-controls="${panel}"]`).click();
+    await control.focus(); // the last input was the Tab key, so :focus-visible applies
     await painted(page);
     await picture(page, result, `${name}-${width}-focus-${part}.png`);
   }
@@ -1897,7 +1935,7 @@ async function capture({ name, go, width }) {
     }
     step = "the page length";
     result.height = await page.evaluate(() => document.documentElement.scrollHeight);
-    check(SURFACE !== "admin-review" || width !== 1440 || result.height <= LONGEST_PAGE, `a page of at most ${LONGEST_PAGE}px, got ${result.height}px: divide it into tabs (D-292)`);
+    check(SURFACE === "main-public" || name.startsWith("register-") || width !== 1440 || result.height <= LONGEST_PAGE, `a page of at most ${LONGEST_PAGE}px, got ${result.height}px: divide it into tabs (D-292)`);
     step = "the measurements";
     await page.evaluate(() => scrollTo(0, 0));
     // Touch layouts are selected by `pointer: coarse`. The screenshot keeps the plain viewport.
