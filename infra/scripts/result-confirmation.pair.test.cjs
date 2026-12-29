@@ -174,7 +174,8 @@ test("every refusal arrives under its own code", async () => {
   assert.ok(early.details.resend_available_at);
   assert.equal(await code(port.check({ ...c, requestId: randomUUID(), code: asked.code })), "CONFIRMATION_CODE_INVALID");
   assert.equal(await code(port.issue({ ...c, role: "organizer" })), "CONFIRMATION_MISMATCH");
-  assert.equal(await code(port.close(ref({ ...c, role: "organizer" }))), "CONFIRMATION_MISMATCH");
+  // No person waits for `close`. Every refusal is unreadable there, so the window is never ended by one.
+  assert.equal(await code(port.close(ref({ ...c, role: "organizer" }))), "CONFIRMATION_NOT_AVAILABLE");
   const stranger = await person();
   assert.deepEqual(await refusal(port.issue({ ...c, accountId: stranger.accountId })),
     { code: "CONFIRMER_NOT_VERIFIED", status: 403, details: { reason: "NOT_ACTING_FOR_PARTY" } });
