@@ -227,6 +227,8 @@ The initial-registration exception in Section 4.1 shall not be extended to later
 
 Decision D-136 implements that ordinary sign-in as an Authorization Code flow with PKCE. Keycloak verifies the password. identity-service does not receive the ordinary login password. The Hamsu OTP engine remains the business engine and is invoked by the main-realm authenticator after the password succeeds. The browser then holds only the `__Host-hamsu_session` cookie.
 
+**Wrong passwords.** After five wrong passwords the main identity server refuses further password sign-ins of that account for 60 seconds, growing by 60 seconds up to 15 minutes; failures are forgotten after 12 hours. The refusal is always temporary, looks like any other failed sign-in and disables no account. The values equal those of the Admin realm (`operations-runbooks.md`).
+
 ### 5.2. Email and SMS Codes
 
 | Item | Requirement |

@@ -66,6 +66,7 @@ done
 
 export SID_WORK="$WORK" SID_BASE=http://127.0.0.1:18081
 node "$ROOT/infra/scripts/service-identity.test.cjs" || FAIL=$((FAIL + 1))
+node "$ROOT/infra/scripts/main-realm-settings.live.test.cjs" || FAIL=$((FAIL + 1))
 
 # The access code by SMS with both real services; only the provider is replaced.
 # Over TCP: the server that prepares the database at first start listens on its socket only.
