@@ -1250,6 +1250,13 @@
   overflow-wrap: anywhere;
 }
 
+.reviewReason {
+  margin: 0;
+  text-align: start;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .documentSlot {
   display: grid;
   gap: var(--space-2);

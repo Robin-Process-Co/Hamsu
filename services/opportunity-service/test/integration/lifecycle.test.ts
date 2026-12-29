@@ -151,6 +151,30 @@ test("rejection: reason recorded, back to Draft, shown to the organizer, resubmi
   assert.equal(await count("opportunity_approval WHERE decision = 'rejected'"), 4);
 });
 
+test("rejection: the reason reaches the organizer only, also after a later publication (D-019)", async () => {
+  await fresh();
+  const organizer = actor();
+  const reason = "Synthetic refusal reason for the organizer only";
+  const id = await pendingOpportunity(organizer);
+  await rejectOpportunity(id, "approver-1", reason, null);
+  const others = [actor().partyId, null];
+  for (const viewer of others) assert.equal(await code(getOpportunity(id, viewer)), "NOT_FOUND");
+
+  const draft = (await getOpportunity(id, organizer.partyId)) as { rowVersion: string };
+  await submitDraft(organizer, id, draft.rowVersion);
+  await approveOpportunity(id, "approver-1", null);
+  assert.equal(await state(id), "Published");
+  for (const viewer of others) {
+    const view = await getOpportunity(id, viewer);
+    assert.equal("lastRejection" in view || "history" in view, false);
+    const listed = await listMarketplace(viewer, {});
+    assert.equal(listed.items.length, 1);
+    assert.equal(JSON.stringify([view, listed]).includes(reason), false);
+  }
+  const own = (await getOpportunity(id, organizer.partyId)) as { lastRejection: { reason: string } };
+  assert.equal(own.lastRejection.reason, reason);
+});
+
 test("activation: parameters lock and the configuration version binds at Active (D-069)", async () => {
   await fresh();
   const id = await published();
