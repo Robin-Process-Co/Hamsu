@@ -44,6 +44,12 @@ done
 refused "the development stack" "development sign-in is not switched off" check dev stage
 refused "production without the stage file" "not in production mode" check only-prod prod
 refused "the stage stack as production" "HAMSU_APP_ENV is not production" check stage prod
+second_copy() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1])); c["services"][sys.argv[2]]["deploy"]["replicas"] = 2; print(json.dumps(c))' "$DIR/prod.json" "$1" | python3 infra/security/check-release-compose.py prod; }
+for name in opportunity-service competition-service contract-service; do
+  refused "a second copy of $name in production" "$name: does not run 1 time(s)" second_copy "$name"
+done
 
 # Real SMS sending and template publication are on for stage only: Magfa, the access code in both services, publishing. The caller
 # settings of the two services have to name the same realm, client and scope.
