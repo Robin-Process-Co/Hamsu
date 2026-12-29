@@ -94,7 +94,7 @@
   },
   "restriction": {
     "title": "A restriction applies to your account",
-    "outstanding_debt": "You have an unpaid platform fee. New offers and opportunities are unavailable until it is settled in full.",
+    "outstanding_debt": "A platform fee is overdue. New offers and opportunities are unavailable until every overdue fee is settled.",
     "negative_score": "A recorded negative history limits new participation.",
     "administrative": "Your account has an administrative restriction.",
     "retained": "Your earlier records, current obligations and support stay available."
