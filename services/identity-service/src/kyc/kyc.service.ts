@@ -275,41 +275,40 @@ export class KycService {
     return rows[0] ?? null;
   }
 
+  private async assertMayTryNumber(userAccountId: string): Promise<void> {
+    const { rows } = await query<{ n: string }>(
+      `SELECT count(*) AS n FROM verification_check k JOIN verification_case c USING (verification_case_id)
+       WHERE c.user_account_id = $1 AND c.case_kind = 'ceo_kyc' AND k.check_purpose = 'national_id_mobile_ownership'
+         AND k.result IN ('mismatched', 'indeterminate') AND k.recorded_at > NOW() - INTERVAL '24 hours'`,
+      [userAccountId],
+    );
+    if (Number(rows[0].n) >= REPRESENTATIVE_MISMATCH_LIMIT) {
+      throw new HttpException(
+        { code: "TOO_MANY_ATTEMPTS", message: "Too many numbers were tried. Try again tomorrow." },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
+
   /**
-   * Records the number the representative gives. Another number starts the proof again: neither the match nor
-   * the confirmed code nor the video of the earlier one counts for it.
+   * Stores the representative's number once it matched. Another number starts the proof again: neither the
+   * confirmed code nor the video of the earlier one counts for it. The caller holds the CEO case.
    */
-  private async recordRepresentativeMobile(userAccountId: string, e164: string): Promise<void> {
-    await withTransaction(async (client) => {
-      const caseId = await this.actionablePersonalCase(client, userAccountId, "ceo_kyc");
-      const recent = await client.query<{ n: string }>(
-        `SELECT count(*) AS n FROM verification_check
-         WHERE verification_case_id = $1 AND check_purpose = 'national_id_mobile_ownership'
-           AND result IN ('mismatched', 'indeterminate') AND recorded_at > NOW() - INTERVAL '24 hours'`,
-        [caseId],
-      );
-      if (Number(recent.rows[0].n) >= REPRESENTATIVE_MISMATCH_LIMIT) {
-        throw new HttpException(
-          { code: "TOO_MANY_ATTEMPTS", message: "Too many numbers were tried. Try again tomorrow." },
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
-      }
-      const mobile = await this.primaryMobile(userAccountId, client);
-      if (mobile?.e164_number === e164) return;
-      await client.query(`DELETE FROM mobile_contact WHERE user_account_id = $1`, [userAccountId]);
-      // The time is taken while the case is held: a code issued before it belongs to the earlier number.
-      await client.query(
-        `INSERT INTO mobile_contact (mobile_contact_id, user_account_id, e164_number, country_code, recorded_at)
-         VALUES ($1,$2,$3,'IR',$4)`,
-        [randomUUID(), userAccountId, e164, new Date()],
-      );
-      await client.query(`UPDATE organization_operator SET ceo_identity_evidence_at = NULL WHERE user_account_id = $1`, [userAccountId]);
-    });
+  private async storeMatchedNumber(client: PoolClient, userAccountId: string, e164: string): Promise<void> {
+    await client.query(`DELETE FROM mobile_contact WHERE user_account_id = $1`, [userAccountId]);
+    // The time is taken while the case is held: a code issued before it belongs to the earlier number.
+    await client.query(
+      `INSERT INTO mobile_contact (mobile_contact_id, user_account_id, e164_number, country_code, recorded_at, ownership_match_status)
+       VALUES ($1,$2,$3,'IR',$4,'matched')`,
+      [randomUUID(), userAccountId, e164, new Date()],
+    );
+    await client.query(`UPDATE organization_operator SET ceo_identity_evidence_at = NULL WHERE user_account_id = $1`, [userAccountId]);
   }
 
   /**
    * Step 1 (D-140 §1): Shahkar national-ID / mobile ownership match. A person's number was recorded at
-   * registration; the representative of a company gives their own here.
+   * registration. The representative of a company gives their own here, and it is stored only when it matches,
+   * so nobody can hold a number that is not theirs.
    */
   async startOwnershipMatch(userAccountId: string, newMobile?: string) {
     const { kind, nationalCode } = await this.subject(userAccountId);
@@ -323,32 +322,29 @@ export class KycService {
     }
     this.ownershipInFlight.add(userAccountId);
     try {
-      if (given) {
-        // Without the provider the earlier number and its proof stay as they are.
-        if (!(await identityFinnotechServiceReady("shahkar"))) throw providerUnavailable();
-        await this.recordRepresentativeMobile(userAccountId, given);
-      }
-      return await this.matchOwnership(userAccountId, kind, nationalCode);
+      return await this.matchOwnership(userAccountId, kind, nationalCode, given);
     } finally {
       this.ownershipInFlight.delete(userAccountId);
     }
   }
 
-  private async matchOwnership(userAccountId: string, kind: Subject["kind"], nationalCode: string | null) {
+  private async matchOwnership(userAccountId: string, kind: Subject["kind"], nationalCode: string | null, given: string | null) {
     const mobile = await this.primaryMobile(userAccountId);
-    if (!nationalCode || !mobile) {
+    const number = given ?? mobile?.e164_number;
+    if (!nationalCode || !number) {
       throw new BadRequestException({
         code: "MOBILE_NOT_RECORDED",
         message: "A national ID and a recorded mobile are required before the ownership match",
       });
     }
-    if (mobile.ownership_match_status === "matched") {
+    if (mobile?.e164_number === number && mobile.ownership_match_status === "matched") {
       return { ownershipMatchStatus: "matched" as const, alreadyMatched: true };
     }
+    if (given) await this.assertMayTryNumber(userAccountId);
 
     let outcome;
     try {
-      outcome = await shahkarVerify({ mobileE164: mobile.e164_number, nationalCode });
+      outcome = await shahkarVerify({ mobileE164: number, nationalCode });
     } catch (err) {
       if (err instanceof FinnotechServiceUnavailable) throw providerUnavailable();
       throw err;
@@ -364,11 +360,14 @@ export class KycService {
         result: outcome.outcome,
         payloadRef: outcome.trackId,
       });
-      const updated = await client.query(
-        `UPDATE mobile_contact SET ownership_match_status = $2 WHERE mobile_contact_id = $1`,
-        [mobile.mobile_contact_id, outcome.outcome],
-      );
-      if (updated.rowCount !== 1) throw subjectChanged();
+      if (!given) {
+        await client.query(
+          `UPDATE mobile_contact SET ownership_match_status = $2 WHERE mobile_contact_id = $1`,
+          [mobile!.mobile_contact_id, outcome.outcome],
+        );
+      } else if (outcome.outcome === "matched") {
+        await this.storeMatchedNumber(client, userAccountId, given);
+      }
       await client.query(
         `UPDATE verification_case SET updated_at = NOW() WHERE verification_case_id = $1`,
         [caseId],
@@ -726,13 +725,8 @@ export class KycService {
            ceo_identity_evidence_at = CASE WHEN $3 THEN ceo_identity_evidence_at END WHERE user_account_id = $1`,
         [userAccountId, ceoNationalCode, samePerson],
       );
-      // A number matched to one person says nothing about another.
-      if (!samePerson) {
-        await client.query(
-          `UPDATE mobile_contact SET ownership_match_status = 'not_checked', access_verified_at = NULL WHERE user_account_id = $1`,
-          [userAccountId],
-        );
-      }
+      // A number matched to one person says nothing about another, and is not kept without a match.
+      if (!samePerson) await client.query(`DELETE FROM mobile_contact WHERE user_account_id = $1`, [userAccountId]);
       const statuses: Record<string, string> = {};
       let unavailable = false;
       for (const kind of kinds) {

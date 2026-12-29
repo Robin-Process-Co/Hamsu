@@ -447,6 +447,7 @@ async function run() {
   providerCalls = 0;
   await rejectsCode(() => kyc.startOwnershipMatch(le, "09120000106"), "TOO_MANY_ATTEMPTS");
   assert.equal(providerCalls, 0);
+  assert.equal((await status.forUser(le))?.mobile.recorded, false, "a number that did not match is not kept");
   await query(`UPDATE verification_check SET recorded_at = recorded_at - INTERVAL '25 hours' WHERE result = 'mismatched'`);
   shahkarValid = true;
 
@@ -479,6 +480,10 @@ async function run() {
   };
   await confirm();
   assert.equal(await ceoStatus(), "in_progress");
+  shahkarValid = false;
+  assert.equal((await kyc.startOwnershipMatch(le, "09120000005")).ownershipMatchStatus, "mismatched");
+  shahkarValid = true;
+  assert.equal((await status.forUser(le))?.mobile.accessVerified, true, "a wrong second number leaves the confirmed one");
   assert.deepEqual(await kyc.submitVisualKyc(le, video()), { caseStatus: "under_review" });
   assert.equal(await ceoStatus(), "under_review");
   assert.deepEqual(await half(), { boardListingFinished: true, identityEvidenceRecorded: true });
@@ -561,7 +566,7 @@ async function run() {
   await kyc.submitCompanyVerification(le2, { ...company2, ceoNationalCode: NATIONAL_ID });
   kybDown.clear();
   me = await status.forUser(le2);
-  assert.deepEqual([me?.representative?.identityEvidenceRecorded, me?.mobile.ownershipMatchStatus, me?.mobile.accessVerified], [false, "not_checked", false]);
+  assert.deepEqual([me?.representative?.identityEvidenceRecorded, me?.mobile.ownershipMatchStatus, me?.mobile.accessVerified], [false, "not_recorded", false]);
   assert.equal((await kyc.submitCompanyVerification(le2, { ...company2, ceoNationalCode: NATIONAL_ID })).ceoStatus, "in_progress");
 
   // ---------- Redaction ----------
