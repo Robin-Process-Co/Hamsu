@@ -54,7 +54,6 @@ export class UniquenessService {
       }
     }
 
-    // The number of a company's representative is evidence about a person, who may also have an account of their own.
     if (input.checkIranianMobile && input.mobile) {
       const e164 = normalizeIranianMobile(input.mobile);
       if (e164) {
@@ -64,7 +63,6 @@ export class UniquenessService {
            JOIN user_account ua ON ua.user_account_id = mc.user_account_id
            WHERE mc.e164_number = $1
              AND ua.registration_lifecycle <> 'deactivated_incomplete'
-             AND ua.account_category <> 'legal_entity_operator'
            LIMIT 1`,
           [e164],
         );

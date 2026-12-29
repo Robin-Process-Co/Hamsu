@@ -18,7 +18,6 @@ import { putFinnotechBundle, startFakeVault, type FakeVault } from "../finnotech
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { SupportService } from "../support.service";
-import { UniquenessService } from "../uniqueness.service";
 import { VerificationStatusService } from "../verification-status.service";
 import { setFinnotechKycFetch } from "./finnotech-kyc.client";
 import { KycService } from "./kyc.service";
@@ -484,8 +483,6 @@ async function run() {
   assert.equal(await ceoStatus(), "under_review");
   assert.deepEqual(await half(), { boardListingFinished: true, identityEvidenceRecorded: true });
   await rejectsCode(() => kyc.startOwnershipMatch(le, "09120000003"), "CASE_UNDER_REVIEW");
-  // The number of a representative does not stop that person from opening an account of their own.
-  await new UniquenessService().assertRegistrationIdentifiersAvailable({ email: "own@example.test", mobile: "09120000002", checkIranianMobile: true });
 
   const kybEvidence = async (kind: string) =>
     (
