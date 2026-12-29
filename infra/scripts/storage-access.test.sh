@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 IMAGE=$(grep -oE 'chrislusf/seaweedfs:[0-9.]+@sha256:[0-9a-f]{64}' "$ROOT/docker-compose.dev.yml" | sort -u | head -1)
 P="hamsu-storage-$$"
 WORK=$(mktemp -d)
-trap 'docker rm -f "$P-open" "$P-closed" "$P-local" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
+trap 'docker rm -f "$P-door" "$P-open" "$P-closed" "$P-local" >/dev/null 2>&1 || true; docker network rm "$P" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
 FAIL=0
 check() { if [[ "$2" == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1: expected $2, got $3"; FAIL=1; fi; }
 status() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$@" || true; }
@@ -62,10 +62,24 @@ answer=$(curl -s --max-time 10 http://127.0.0.1:19334/dir/assign || true)
 fid=$(sed -nE 's/.*"fid":"([^"]+)".*/\1/p' <<<"$answer"); token=$(sed -nE 's/.*"auth":"([^"]+)".*/\1/p' <<<"$answer")
 echo "observed internal ports: master_assigns=$([[ -n "$fid" ]] && echo yes || echo no) master_gives_write_token=$([[ -n "$token" ]] && echo yes || echo no) volume_write_unsigned=$(status -F "file=@$WORK/file" "http://127.0.0.1:19080/$fid") volume_write_with_that_token=$(status -H "Authorization: Bearer $token" -F "file=@$WORK/file" "http://127.0.0.1:19080/$fid") volume_read_unsigned=$(status "http://127.0.0.1:19080/$fid")"
 
-# Which addresses the parts listen on when only the S3 door is opened to other containers.
-docker run --rm "$IMAGE" server -h 2>&1 | grep -iE -A1 '^ *-(ip|s3|filer|master|volume|iam|admin)[a-z.]*(bind|grpc|iam|port|disableHttp)' || true
-docker run -d --name "$P-local" -v "$WORK/s3.json:/etc/hamsu-s3.json:ro" "$IMAGE" server -s3 -s3.config=/etc/hamsu-s3.json -dir=/data -ip=127.0.0.1 -ip.bind=127.0.0.1 -s3.ip.bind=0.0.0.0 >/dev/null || true
-sleep 8
-docker logs --tail 5 "$P-local" 2>&1 | cut -c1-200
-echo "observed listeners (hex address:port):"; docker exec "$P-local" sh -c 'awk "\$4 == \"0A\" {print \$2}" /proc/net/tcp /proc/net/tcp6; id -u' || true
+# 3. The design: every part on 127.0.0.1, one door in front of the S3 port in the same network namespace.
+NGINX=$(grep -oE 'nginx:[0-9.]+-alpine@sha256:[0-9a-f]{64}' "$ROOT/infra/docker/nginx-edge/Dockerfile")
+docker network create "$P" >/dev/null
+docker run -d --name "$P-local" --network "$P" --network-alias files -p 127.0.0.1:20900:9000 -v "$WORK/s3.json:/etc/hamsu-s3.json:ro" \
+  -e WEED_JWT_SIGNING_KEY=write-ci -e WEED_JWT_SIGNING_READ_KEY=read-ci -e WEED_JWT_FILER_SIGNING_KEY=filer-write-ci -e WEED_JWT_FILER_SIGNING_READ_KEY=filer-read-ci \
+  "$IMAGE" server -s3 -s3.config=/etc/hamsu-s3.json -dir=/data -ip=127.0.0.1 -ip.bind=127.0.0.1 -s3.ip.bind=127.0.0.1 -s3.port.iceberg=0 -s3.port.lance=0 >/dev/null
+docker run -d --name "$P-door" --network "container:$P-local" -v "$ROOT/infra/nginx/private-files.conf:/etc/nginx/conf.d/default.conf:ro" "$NGINX" >/dev/null
+door=http://127.0.0.1:20900
+for _ in $(seq 1 60); do [[ "$(signed provision -X PUT $door/market-documents)" == 200 ]] && break; sleep 1; done
+check "through the door: a consumer writes its bucket" 200 "$(signed market -T "$WORK/file" "$door/market-documents/a%20b")"
+check "through the door: it reads the same content" synthetic "$(curl -s --max-time 10 --aws-sigv4 aws:amz:us-east-1:s3 -u market:market-secret-ci "$door/market-documents/a%20b")"
+check "through the door: another consumer is refused" 403 "$(signed identity "$door/market-documents/a%20b")"
+check "through the door: an unsigned read is refused" 403 "$(status "$door/market-documents/a%20b")"
+# State 0A is LISTEN; 127.0.0.1 is 0100007F and port 9000 is 2328. Docker's own name server is at 127.0.0.11 (0B00007F).
+open_ports=$(docker exec "$P-local" sh -c 'cat /proc/net/tcp /proc/net/tcp6' | awk '$4 == "0A" {print $2}' | grep -vE '^0[1B]00007F:' | sed 's/.*://' | sort -u | xargs)
+check "only the door listens for other containers" 2328 "$open_ports"
+# The same seen from another container: the door answers, the ports behind it do not.
+reach() { docker run --rm --network "$P" --entrypoint sh "$NGINX" -c "nc -z -w 3 files $1 && echo open || echo closed" 2>/dev/null; }
+check "another container reaches the door" open "$(reach 9000)"
+for port in 8333 18333 8888 18888 9333 19333 8080 18080; do check "another container cannot reach port $port" closed "$(reach $port)"; done
 exit "$FAIL"
