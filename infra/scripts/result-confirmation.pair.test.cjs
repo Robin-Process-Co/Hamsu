@@ -293,7 +293,7 @@ test("a confirmation stands when the representative of the company is replaced a
   const confirming = { confirmationId: randomUUID(), role: "organizer", accountId: c.accountId, partyId: c.partyId };
   const first = await port.check({ ...confirming, ...(await ask(confirming)) });
   await represent(await account("legal_entity_operator"), c.organizationId);
-  assert.equal((await refusal(port.issue({ ...confirming, confirmationId: randomUUID() }))).details.reason, "NOT_ACTING_FOR_PARTY", "that account confirms nothing new");
+  assert.equal((await refusal(port.issue({ ...confirming, confirmationId: randomUUID() }))).details.reason, "REPRESENTATIVE_NOT_AUTHORIZED", "that account confirms nothing new");
   assert.deepEqual(await port.close(ref(confirming)), first);
   assert.deepEqual(await standing(c.partyId), { standing: "clear" }, "and the party is asked, not the account");
 });
@@ -313,8 +313,15 @@ test("a party that is not in order is held, with the reason of identity", async 
   await withTransaction((c) => decideResolution(c, { proposalId, approved: true, reason: "Reviewed", decidedBy: "checker" }));
   assert.deepEqual(await standing(joined.partyId), { standing: "held", reasons: ["TRADING_PARTY_SUPERSEDED"] });
   assert.deepEqual(await standing(one.partyId), { standing: "clear" });
-  await query(`UPDATE user_account SET trading_party_id = NULL WHERE user_account_id = $1`, [one.accountId]);
-  assert.deepEqual(await standing(one.partyId), { standing: "held", reasons: ["PARTY_HOLDER_UNCLEAR"] });
+
+  // A party that no account holds yet.
+  const [accountId, caseId] = [await account("iranian_individual"), randomUUID()];
+  await query(
+    `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id, case_kind, status, created_at, updated_at)
+     VALUES ($1,'natural_person',$2,$2,'iranian_individual_kyc','approved',NOW(),NOW())`, [caseId, accountId]);
+  const unheld = await withTransaction((c) => createParty(c, "natural_person", caseId, [
+    { scheme: "ir_person_national_id", issuingCountry: "IR", value: `90000000${String(seq).padStart(2, "0")}` }]));
+  assert.deepEqual(await standing(unheld), { standing: "held", reasons: ["PARTY_HOLDER_UNCLEAR"] });
 });
 
 test("no clear answer without the right party, caller and settings", async () => {
