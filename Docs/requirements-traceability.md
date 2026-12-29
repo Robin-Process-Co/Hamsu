@@ -72,10 +72,10 @@ Some security items are tracked outside this public document.
 | IDN-047 | No score-only approval (human review); outage is not rejection; no auto queue | D-119, D-120; URA §8.4; AC-10 | kyc.service.ts; visual_kyc_result; kyc-journey.test | IMPLEMENTED | MOCK | Thresholds and window timezone OPEN |
 | IDN-048 | Non-Iranian users: mandatory Iranian mobile with SMS verification | D-210; URA §9.2 | registration collects no mobile; SMS steps require iranian_individual | NOT STARTED | NOT TESTED | non_iranian_mobile case is never opened |
 | IDN-049 | Passport uniqueness country + number; recover existing account | URA §3.2, §9.3; AC-25/45; RA11 | kyc.service.ts submitPassport; DB unique | IMPLEMENTED | SIMULATED | Refusal gives no recovery direction; no late-association review flow |
-| IDN-050 | Full passport data: nationality(ies), legal name, birth date, validity, image | D-209 item 3; URA §9.1; II §3 | PassportDto; identity V17; kyc-journey.test.ts | IN PROGRESS | SIMULATED | No image: no upload route or storage |
+| IDN-050 | Full passport data: nationality(ies), legal name, birth date, validity, image | D-209 item 3; URA §9.1; II §3 | PassportDto; identity V17; kyc-journey.test.ts | IN PROGRESS | SIMULATED | The image has a route and private storage; it is closed without a virus scanner, and the form does not ask for it |
 | IDN-051 | Manual review, approve/reject/correct foreign persons in Admin | D-209; URA §9, §12; AC-27/29; D-144 | REVIEWABLE_CASE_KINDS excludes non_iranian_* | NOT STARTED | NOT TESTED | Foreign cases open but cannot be decided |
 | IDN-052 | Passport renewal or replacement on the same account after continuity review | URA §9.3; D-223; AC-26; II §3 | party evidence history (V12, trading-party.ts) | IN PROGRESS | SIMULATED | Approved applicant cannot submit a new passport |
-| IDN-053 | Passport expiry: record date, reminders, stop new activity, renew | D-221, D-229, D-230 | expires_on column only (V12) | NOT STARTED | NOT TESTED | - |
+| IDN-053 | Passport expiry: record date, reminders, stop new activity, renew | D-221, D-229, D-230 | PassportDto, V17: the date is recorded, an expired passport refused | IN PROGRESS | SIMULATED | No reminder, no pause of new activity, no renewal |
 | IDN-054 | Revoke identity verification with reason and evidence; block new activity | D-222, D-239, D-238, D-237 | no revoked status or route | NOT STARTED | NOT TESTED | Revocation permission key is the owner's |
 | IDN-055 | Optional foreign-national code with Finnotech inquiry as evidence | D-220 | client foreignerIdInquiry + client test | IN PROGRESS | MOCK | No form field or journey call |
 | IDN-056 | Foreign company KYB: registration documents, representative, signing evidence, no Iranian IDs | D-209 item 3; II §4 | company submit requires 11-digit Iranian company ID | NOT STARTED | NOT TESTED | - |
@@ -91,7 +91,7 @@ Some security items are tracked outside this public document.
 | IDN-066 | Revalidate checks when material information changes | URA §8.4; §16.2 | only company identifier lock | NOT STARTED | NOT TESTED | No profile edit path exists either |
 | IDN-067 | Configurable providers, versioned and audited | KE §3; D-139 | A/pages/system/external-services/finnotech.tsx; finnotech-runtime.test; A/lib/finnotech-*.test | IMPLEMENTED | SIMULATED | Finnotech only |
 | IDN-068 | Configurable required-document checklists per identity type | KE §3, §12-13 | none | NOT STARTED | NOT TESTED | No list defined by any source |
-| IDN-069 | Identity document upload, private storage, access control and audit | URA §2.5; D-207; II §3/§8 | none in identity-service | NOT STARTED | NOT TESTED | - |
+| IDN-069 | Identity document upload, private storage, access control and audit | URA §2.5; D-207; II §3/§8 | identity-documents.ts, V19; kyc-journey.test.ts | IN PROGRESS | SIMULATED | Passport image only. No view, so no view audit; closed without a virus scanner |
 | IDN-070 | Configurable review SLA with overdue visibility | KE §3 SLA | none | NOT STARTED | NOT TESTED | No values approved |
 | IDN-071 | Document retention, legal hold, deletion disabled | D-207, D-278 | none for identity records | NOT STARTED | NOT TESTED | - |
 | IDN-072 | Read-only Admin users and companies directory with masking | D-142 | A/pages/identity/parties/*; parties-*.test | IMPLEMENTED | SIMULATED | - |
@@ -100,6 +100,7 @@ Some security items are tracked outside this public document.
 | IDN-075 | Identity resolution: case, proposal, second-person decision, mapping | D-172; II §6 | V13; participation/identity-resolution.ts + test | IN PROGRESS | SIMULATED | No route or permissions (inactive by design; D-209 TD-018 defers joins) |
 | IDN-076 | Participation context for market services (verified, authorized, closed by default) | D-172; D-138 | participation-context.*; service-caller.test | IMPLEMENTED | SIMULATED | Participation closed for everyone |
 | IDN-077 | Party recipients for notices | TD-034 | participation/party-recipients.ts + test | IMPLEMENTED | SIMULATED | - |
+| IDN-091 | Standing of a party before its transaction is established | D-291 (OD-106) | participation/party-standing.ts + test | IMPLEMENTED | SIMULATED | No manual restriction is recorded yet |
 | IDN-078 | Standing platform undertaking accepted once with dedicated SMS code | D-282, D-198 | S/undertaking/*; V14; F/pages/account/undertaking.tsx; undertaking.test | IN PROGRESS | SIMULATED | setUndertakingCodeSender never called in production code; publishing of versions not found |
 | IDN-079 | Recovery/reactivation through canonical identity matching; restrictions persist | D-223 items 3-5 | none | NOT STARTED | NOT TESTED | - |
 | IDN-080 | Pilot membership is invitation-based | PRD §3.3; KE §9 | registration is open; no invitation check found | NOT STARTED | NOT TESTED | Confirm intent with owner |

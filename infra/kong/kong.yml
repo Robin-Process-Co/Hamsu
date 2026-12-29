@@ -23,6 +23,19 @@ services:
           - /api/v1/auth
           - /api/v1/registration
         strip_path: false
+      # Passport image (D-209): the only route here that carries a file of this size. The same ceiling as at the edge.
+      - name: identity-passport-image
+        methods:
+          - POST
+        paths:
+          - "~/api/v1/auth/verification/non-iranian/passport/image$"
+        strip_path: false
+        plugins:
+          - name: request-size-limiting
+            config:
+              allowed_payload_size: 12582912
+              size_unit: bytes
+              require_content_length: false
     # No CORS rule here: the edge refuses a foreign origin, and identity-service names its own
     # configured origin, which differs per environment (D-135).
 

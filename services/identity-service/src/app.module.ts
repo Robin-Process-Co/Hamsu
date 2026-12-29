@@ -24,6 +24,7 @@ import { publicAppUrl, redirectUri } from "./oidc/origins";
 import { KycController } from "./kyc/kyc.controller";
 import { KycCommandController } from "./kyc/kyc-command.controller";
 import { KycService } from "./kyc/kyc.service";
+import { DocumentScanWorker } from "./kyc/document-scan.worker";
 import { ParticipationContextController } from "./participation/participation-context.controller";
 import { ParticipationContextService } from "./participation/participation-context.service";
 import { UndertakingController } from "./undertaking/undertaking.controller";
@@ -31,6 +32,7 @@ import { UndertakingService } from "./undertaking/undertaking.service";
 import { ResultConfirmationController } from "./result-confirmation/result-confirmation.controller";
 import { ResultConfirmationService } from "./result-confirmation/result-confirmation.service";
 import { PartyRecipientsService } from "./participation/party-recipients";
+import { PartyStandingService } from "./participation/party-standing";
 import { FeeDebtWorker } from "./participation/fee-debt.worker";
 
 @Module({
@@ -66,7 +68,9 @@ import { FeeDebtWorker } from "./participation/fee-debt.worker";
     UndertakingService,
     ResultConfirmationService,
     PartyRecipientsService,
+    PartyStandingService,
     FeeDebtWorker,
+    DocumentScanWorker,
   ],
 })
 export class AppModule implements OnModuleInit {
