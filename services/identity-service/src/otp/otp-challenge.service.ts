@@ -146,6 +146,19 @@ export class OtpChallengeService {
     };
   }
 
+  /**
+   * Voids the open code of a subject. A code that is being issued or checked at this moment is waited for,
+   * so afterwards none that was stored before can succeed. The transaction of the caller keeps it so
+   * until it ends.
+   */
+  async closeSubject(client: PoolClient, purpose: string, subjectId: string): Promise<void> {
+    await this.lockSubject(client, purpose, subjectId);
+    await client.query(
+      `UPDATE auth_challenge SET status = 'superseded' WHERE subject_id = $1 AND purpose = $2 AND status = 'open'`,
+      [subjectId, purpose],
+    );
+  }
+
   /** Closes the open code of the subject. Returns the wrong attempts to carry on; a finished restriction starts anew. */
   private async replaceOpenOfSubject(client: PoolClient, scope: IssueScope): Promise<number> {
     await client.query(
@@ -612,9 +625,16 @@ export class OtpChallengeService {
       scope.purpose,
       subject,
     ]);
-    if (scope.subjectId) {
-      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [scope.purpose, scope.subjectId]);
-    }
+    if (scope.subjectId) await this.lockSubject(client, scope.purpose, scope.subjectId);
+  }
+
+  /**
+   * One at a time per subject. A check that is running holds the row of the open code and is waited for,
+   * so that the limits are read after its result: a fifth wrong attempt must stop the next code.
+   */
+  private async lockSubject(client: PoolClient, purpose: string, subjectId: string): Promise<void> {
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [purpose, subjectId.toLowerCase()]);
+    await client.query(`SELECT 1 FROM auth_challenge WHERE subject_id = $1 AND purpose = $2 AND status = 'open' FOR UPDATE`, [subjectId, purpose]);
   }
 
   private subjectPredicate(

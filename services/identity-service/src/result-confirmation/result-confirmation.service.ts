@@ -2,7 +2,7 @@ import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, ServiceUnavailableException,
 } from "@nestjs/common";
 import { logInfo } from "@hamsu/shared";
-import { query, queryOn } from "../db";
+import { query, queryOn, withTransaction } from "../db";
 import { OtpChallengeService, RESULT_CONFIRMATION_PURPOSE, type OtpSendOutcome } from "../otp/otp-challenge.service";
 import { OTP_MAX_FAILED_ATTEMPTS } from "../otp/otp-policy";
 import { ParticipationContextService } from "../participation/participation-context.service";
@@ -132,17 +132,17 @@ export class ResultConfirmationService {
   }
 
   /**
-   * Closes the open code and says what is stored, for the end of the window. A check that is running is
-   * waited for on the row of its code: it is either in this answer or can no longer succeed. Whether the
-   * account still acts for the party is not asked.
+   * Closes the open code and says what is stored, for the end of the window. A check or a new code that is
+   * under way is waited for: a verification is either in this answer, or no code stored so far can lead to
+   * one. A request for a code that arrives later makes a new one. Whether the account still acts for the
+   * party is not asked.
    */
   async close(input: Omit<Confirmation, "accountId">): Promise<{ verified: (Verified & { account_id: string }) | null }> {
     await this.sameConfirmation(input);
-    await query(
-      `UPDATE auth_challenge SET status = 'superseded' WHERE subject_id = $1 AND purpose = $2 AND status = 'open'`,
-      [input.confirmationId, RESULT_CONFIRMATION_PURPOSE],
-    );
-    const stored = await this.evidence(input.confirmationId);
+    const stored = await withTransaction(async (client) => {
+      await this.otp.closeSubject(client, RESULT_CONFIRMATION_PURPOSE, input.confirmationId);
+      return this.evidence(input.confirmationId, queryOn(client));
+    });
     return { verified: stored && { ...answer(stored), account_id: stored.account } };
   }
 
@@ -163,8 +163,8 @@ export class ResultConfirmationService {
     return answer(row);
   }
 
-  private async evidence(confirmationId: string): Promise<Evidence | null> {
-    const { rows } = await query<Evidence>(
+  private async evidence(confirmationId: string, on: typeof query = query): Promise<Evidence | null> {
+    const { rows } = await on<Evidence>(
       `SELECT e.result_confirmation_evidence_id AS id, e.verified_at AS at, r.representative_authority_id AS authority, r.user_account_id AS account
        FROM result_confirmation_evidence e JOIN result_confirmation_request r USING (result_confirmation_request_id)
        WHERE e.confirmation_id = $1`,

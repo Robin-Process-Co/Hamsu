@@ -85,6 +85,14 @@ async function authorize(user: string, org: string): Promise<string> {
 const count = async (what: string) => Number((await query<{ n: string }>(`SELECT count(*) AS n FROM ${what}`)).rows[0].n);
 /** Moves every earlier code back, so that the next one is not too early. */
 const pass = (interval = "2 minutes") => query(`UPDATE auth_challenge SET created_at = created_at - $1::interval`, [interval]);
+/** Until this many statements wait for a lock. */
+async function waiting(n: number): Promise<void> {
+  for (let i = 0; i < 200; i += 1) {
+    if ((await count(`pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)) >= n) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error("the statement did not wait");
+}
 const other = (right: string) => (right === "123456" ? "654321" : "123456");
 
 async function run() {
@@ -190,13 +198,6 @@ async function run() {
     // Holds the account, so that the check stops between using the code and writing the evidence.
     await client.query(`SELECT 1 FROM user_account WHERE user_account_id = $1 FOR UPDATE`, [user]);
     const running = check(ending, extended, extended.code);
-    const waiting = async (n: number) => {
-      for (let i = 0; i < 200; i += 1) {
-        if ((await count(`pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)) >= n) return;
-        await new Promise((r) => setTimeout(r, 25));
-      }
-      throw new Error("the statement did not wait");
-    };
     await waiting(1);
     held.closing = service.close(ending);
     await waiting(2);
@@ -205,6 +206,42 @@ async function run() {
   const closed = (await held.closing)?.verified;
   assert.ok(closed);
   assert.equal(closed.evidence_id, (await check(ending, extended, extended.code)).evidence_id);
+
+  // A new code that replaces the open one, but is not committed yet, is waited for and closed as well.
+  const crossing = winner();
+  await ask(crossing);
+  await pass();
+  const late: { sending?: ReturnType<typeof service.sendCode>; closing?: ReturnType<typeof service.close> } = {};
+  await withTransaction(async (client) => {
+    // The new row refers to the account, so its insert waits here, after the earlier code was replaced.
+    await client.query(`SELECT 1 FROM user_account WHERE user_account_id = $1 FOR UPDATE`, [user]);
+    late.sending = service.sendCode(crossing);
+    await waiting(1);
+    late.closing = service.close({ ...crossing, confirmationId: crossing.confirmationId.toUpperCase() });
+    await waiting(2);
+  });
+  assert.deepEqual(await late.closing, { verified: null });
+  const crossed = await late.sending;
+  assert.ok(crossed && "request_id" in crossed);
+  assert.equal(await count(`auth_challenge WHERE subject_id = '${crossing.confirmationId}' AND status = 'open'`), 0);
+  assert.equal(await code(check(crossing, crossed, sent[sent.length - 1].code)), "CODE_INVALID");
+  assert.deepEqual(await service.close(crossing), { verified: null });
+
+  // A new code asked for during the fifth wrong attempt meets the pause and brings no new attempts.
+  const guessing = winner();
+  const guessed = await ask(guessing);
+  for (let i = 0; i < 4; i += 1) assert.equal(await code(check(guessing, guessed, other(guessed.code))), "CODE_INVALID");
+  await pass();
+  const racing: { fifth?: Promise<string>; renewed?: Promise<string> } = {};
+  await withTransaction(async (client) => {
+    await client.query(`SELECT 1 FROM auth_challenge WHERE subject_id = $1 AND status = 'open' FOR UPDATE`, [guessing.confirmationId]);
+    racing.fifth = code(check(guessing, guessed, other(guessed.code)));
+    await waiting(1);
+    racing.renewed = code(service.sendCode(guessing));
+    await waiting(2);
+  });
+  assert.deepEqual([await racing.fifth, await racing.renewed], ["CODE_ATTEMPTS_EXCEEDED", "CODE_ATTEMPTS_EXCEEDED"]);
+  assert.equal(await count(`auth_challenge WHERE subject_id = '${guessing.confirmationId}'`), 1);
 
   // Not sent: said so, and that code is dead. Unknown: the message may have arrived and its code is good.
   for (const outcome of ["refused", "unavailable"] as const) {
