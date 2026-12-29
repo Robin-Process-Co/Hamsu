@@ -1,6 +1,7 @@
 /**
  * Retention (D-178): delivery records 180 days after they reached a final state (the send
- * records of access codes and test messages among them), support
+ * records of access codes and test messages among them; those of result-confirmation codes are
+ * evidence (D-291) and are not deleted until their period is decided), support
  * tickets two years after closure. A hold stops deletion. Nothing runs unless
  * RETENTION_CLEANUP_ENABLED is "true". Administrative audit, incidents and every record of
  * another domain are outside both periods.
@@ -75,7 +76,9 @@ export async function cleanDeliveryRecords(batch = BATCH): Promise<number> {
 /** An unknown outcome, and a send that never got its answer, are not final: they are kept. */
 async function cleanSmsSends(batch: number): Promise<number> {
   let total = 0;
-  for (const [table, key] of [["sms_access_code_send", "message_key"], ["sms_test_send", "test_id"]]) {
+  for (const [table, key, only] of [
+    ["sms_access_code_send", "message_key", "kind = 'access_code' AND"], ["sms_test_send", "test_id", ""],
+  ]) {
     for (let i = 0; i < MAX_BATCHES; i++) {
       const deleted = await withTransaction(async (db) => {
         const cutoff = (await query<{ at: Date }>(
@@ -83,7 +86,7 @@ async function cleanSmsSends(batch: number): Promise<number> {
         ))[0].at;
         const { rowCount } = await db.query(
           `DELETE FROM ${table} WHERE ${key} IN (
-             SELECT ${key} FROM ${table} WHERE outcome IN ('accepted', 'refused', 'unavailable') AND created_at < $1
+             SELECT ${key} FROM ${table} WHERE ${only} outcome IN ('accepted', 'refused', 'unavailable') AND created_at < $1
               ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)`,
           [cutoff, batch],
         );

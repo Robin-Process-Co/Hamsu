@@ -26,4 +26,23 @@ export class AccessCodeController {
     await requireAccessCodeCaller(authorization);
     return sendAccessCode(body);
   }
+
+  @Post("result-confirmation-code")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Send one code that confirms an announced result (D-291); off unless switched on" })
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["message_key", "recipient", "code"],
+      properties: {
+        message_key: { type: "string", format: "uuid" },
+        recipient: { type: "string", pattern: "^09\\d{9}$" },
+        code: { type: "string", pattern: "^\\d{6}$", writeOnly: true },
+      },
+    },
+  })
+  async sendResultConfirmation(@Headers("authorization") authorization: string | undefined, @Body() body: Record<string, unknown>) {
+    await requireAccessCodeCaller(authorization);
+    return sendAccessCode(body, undefined, "result_confirmation");
+  }
 }
