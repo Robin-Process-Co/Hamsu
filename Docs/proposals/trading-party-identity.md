@@ -252,6 +252,26 @@ A party may be joined later, so the final party of an id can change. A consumer 
 | `CODE_ATTEMPTS_EXCEEDED` (`retry_at`), `CODE_RESEND_TOO_EARLY` (`resend_available_at`), `CODE_SEND_LIMIT` | 429 |
 | `SMS_NOT_SENT` (surely not sent; `resend_available_at`), `SMS_NOT_AVAILABLE` | 503 |
 
+### 4.5 Standing of a party, version 1 (D-291)
+
+`GET /internal/identity/party-standing/{partyId}`, for `svc-competition-service` only, audience `hamsu-party-standing-read`. It is read before a transaction that both sides confirmed is established. The owner decided (OD-106) that a confirmation stands when the representative of the company is replaced after confirming; the question is therefore about the party and not about the account that confirmed.
+
+```json
+{ "contractVersion": 1, "partyId": "22222222-2222-4222-8222-222222222222", "standing": "clear", "reasons": [] }
+```
+
+| `reasons` | Meaning; `standing` is `held` |
+|---|---|
+| `IDENTITY_NOT_VERIFIED` | A required case is not approved now. For a company its own case and the one of its CEO |
+| `ACCOUNT_NOT_ACTIVE` | The account of a person is not active |
+| `TRADING_PARTY_SUPERSEDED` | The party was joined to another one. What follows is not decided |
+| `PARTY_HOLDER_UNCLEAR` | Not exactly one person or company holds the party |
+
+- Only `clear` lets the establishment go on. `held`, a reason that the caller does not know, `404 PARTY_NOT_FOUND`, every other status and no answer hold it. The answer is never cached.
+- A company without a representative at this moment, or with another one, is `clear` if its cases are approved.
+- A fee debt is no reason here: it closes new participation (section 4.3). Its effect on a result that is being confirmed belongs to OD-091.
+- Identity records no manual restriction yet. When it does, a restricted party is `held` with a reason of its own.
+
 ## 5. Lifecycle and revocation
 
 | Change | `partyId` | Permission |

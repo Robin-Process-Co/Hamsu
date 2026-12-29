@@ -203,11 +203,7 @@ export class OtpChallengeService {
     type VerifyOutcome = { ok: true } | { ok: false; error: HttpException };
 
     const outcome = await withTransaction(async (client): Promise<VerifyOutcome> => {
-      const locked = await client.query<ChallengeRow>(
-        `SELECT * FROM auth_challenge WHERE challenge_id = $1 FOR UPDATE`,
-        [challengeId],
-      );
-      const challenge = locked.rows[0];
+      const challenge = await this.lockChallenge(client, challengeId);
       if (!challenge) {
         return {
           ok: false,
@@ -296,11 +292,7 @@ export class OtpChallengeService {
    */
   async resend(challengeId: string, mailPurposeLabel?: string): Promise<IssuedOtp> {
     return withTransaction(async (client) => {
-      const priorRes = await client.query<ChallengeRow>(
-        `SELECT * FROM auth_challenge WHERE challenge_id = $1 FOR UPDATE`,
-        [challengeId],
-      );
-      const prior = priorRes.rows[0];
+      const prior = await this.lockChallenge(client, challengeId);
       if (!prior) {
         throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
       }
@@ -330,7 +322,6 @@ export class OtpChallengeService {
         registrationRequestId: prior.registration_request_id,
         deliveryAddress,
       };
-      await this.lockIssueScope(client, scope);
       await this.assertMayIssue(client, scope, {
         ignoreCooldownFromChallengeId: prior.challenge_id,
       });
@@ -616,25 +607,33 @@ export class OtpChallengeService {
   }
 
   /**
-   * Serialize issuance for the same purpose + account/registration, and then for the subject.
+   * One at a time for the same purpose + account/registration, and then for the subject: issuing, checking
+   * and sending again. The limits are therefore read after the result of a check that was running.
    */
-  private async lockIssueScope(client: PoolClient, scope: IssueScope): Promise<void> {
+  private async lockIssueScope(client: PoolClient, scope: Omit<IssueScope, "deliveryAddress">): Promise<void> {
     const subject =
       scope.userAccountId ?? scope.registrationRequestId ?? "unscoped";
     await client.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [
       scope.purpose,
-      subject,
+      subject.toLowerCase(),
     ]);
     if (scope.subjectId) await this.lockSubject(client, scope.purpose, scope.subjectId);
   }
 
-  /**
-   * One at a time per subject. A check that is running holds the row of the open code and is waited for,
-   * so that the limits are read after its result: a fifth wrong attempt must stop the next code.
-   */
+  /** The row of one code, behind the lock of its scope. Always in this order, or two calls could block each other. */
+  private async lockChallenge(client: PoolClient, challengeId: string): Promise<ChallengeRow | undefined> {
+    const { rows } = await client.query<ChallengeRow>(`SELECT * FROM auth_challenge WHERE challenge_id = $1`, [challengeId]);
+    const found = rows[0];
+    if (!found) return undefined;
+    // What a code belongs to never changes.
+    await this.lockIssueScope(client, {
+      purpose: found.purpose, userAccountId: found.user_account_id, registrationRequestId: found.registration_request_id, subjectId: found.subject_id,
+    });
+    return (await client.query<ChallengeRow>(`SELECT * FROM auth_challenge WHERE challenge_id = $1 FOR UPDATE`, [challengeId])).rows[0];
+  }
+
   private async lockSubject(client: PoolClient, purpose: string, subjectId: string): Promise<void> {
     await client.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [purpose, subjectId.toLowerCase()]);
-    await client.query(`SELECT 1 FROM auth_challenge WHERE subject_id = $1 AND purpose = $2 AND status = 'open' FOR UPDATE`, [subjectId, purpose]);
   }
 
   private subjectPredicate(

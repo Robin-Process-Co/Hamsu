@@ -264,7 +264,7 @@ Non-Iranian (and renewal) passport evidence; stable person remains `user_account
 - `passport_number` TEXT NOT NULL
 - `legal_name` TEXT NULL, as printed; `nationality_country_codes` TEXT[] NULL, one to five ISO 3166-1 alpha-2 codes; `birth_date` DATE NULL; `expires_on` DATE NULL, the last day of validity (D-209 item 3, D-221 item 1, `V17`). All four or none: rows from before `V17` have none. They are the applicant's statement until a reviewer decides
 - `is_current` BOOLEAN NOT NULL DEFAULT TRUE
-- `object_key` TEXT NULL (MinIO image/scan)
+- `object_key` TEXT NULL, not used: the image is a `verification_document` (§2.6) that names this row
 - `created_at` TIMESTAMPTZ NOT NULL
 - `superseded_at` TIMESTAMPTZ NULL
 
@@ -574,8 +574,15 @@ KYB identifiers entered by the operator: `organization.company_national_id` TEXT
 - `object_key` TEXT NOT NULL (MinIO)
 - `content_type` TEXT NULL
 - `uploaded_at` TIMESTAMPTZ NOT NULL
+- `passport_document_id` UUID NULL FK → `passport_document`; set for `document_code` `passport_image` (`V19`)
+- `size_bytes` BIGINT NULL, `sha256` TEXT NULL: both or none
+- `scan_status` (`pending`, `failed`, `clean`, `infected`): the first two are quarantine, the last two are final; `scan_attempts` INT; `scan_after`, not scanned again before; `scanned_at` TIMESTAMPTZ NULL
 
-Indexes: `(verification_case_id)`.
+`object_key` is unique and random and carries no name. The original file name is not kept. A row and its file are never deleted by the application (D-221 item 5, D-278).
+
+Accepted files: PDF, JPG and PNG, at most 10,485,760 bytes each. This is a technical determination of MasterAgent (2026-12-29, D-182), equal to the marketplace limits; the product owner can change it. No file is accepted while no virus scanner is configured, and no route returns a file.
+
+Indexes: `(verification_case_id)`, `(passport_document_id)`, `(scan_after)` for files in quarantine.
 
 ### 2.6A `support_ticket`
 

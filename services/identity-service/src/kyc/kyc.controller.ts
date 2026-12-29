@@ -33,6 +33,7 @@ import { isTrustedSecureChannel } from "../oidc/edge-trust";
 import { SECURE_PASSWORD_CHANNEL_HEADER } from "../secure-password-channel";
 import { KycService } from "./kyc.service";
 import { VISUAL_KYC_VIDEO_MAX_BYTES } from "./finnotech-kyc.client";
+import { IDENTITY_DOCUMENT_TRANSPORT_BYTES } from "./identity-documents";
 
 class CompleteMobilePossessionDto {
   @ApiProperty({ format: "uuid" })
@@ -252,7 +253,7 @@ export class KycController {
   @apply(...MUTATION_HEADERS)
   @ApiOperation({
     summary: "Non-Iranian identity: record passport and request support review",
-    description: "Country + passport number must be unique among current passports. An expired passport is refused (400 PASSPORT_EXPIRED). The image is not collected yet. Review is manual.",
+    description: "Country + passport number must be unique among current passports. An expired passport is refused (400 PASSPORT_EXPIRED). The image follows on its own route. Review is manual.",
   })
   @ApiOkResponse({ description: "{ identityStatus, mobileStatus }" })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
@@ -265,6 +266,44 @@ export class KycController {
   ) {
     const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
     return this.kyc.submitPassport(userId, body);
+  }
+
+  @Post("non-iranian/passport/image")
+  @HttpCode(200)
+  @apply(...MUTATION_HEADERS)
+  @UseInterceptors(
+    // No storage option: the upload stays in memory, never on disk.
+    FileInterceptor("image", { limits: { fileSize: IDENTITY_DOCUMENT_TRANSPORT_BYTES, files: 1, fields: 0 } }),
+  )
+  @ApiConsumes("multipart/form-data")
+  @ApiBody({ schema: { type: "object", required: ["image"], properties: { image: { type: "string", format: "binary" } } } })
+  @ApiOperation({
+    summary: "Non-Iranian identity: the image of the submitted passport",
+    description:
+      "HTTPS edge only. PDF, JPG or PNG, at most 10,485,760 bytes; content and declared type must agree. The file is kept " +
+      "privately and stays in quarantine until it is scanned. No route returns it. PASSPORT_REQUIRED (409): the passport details " +
+      "come first. DOCUMENT_TYPE_NOT_ALLOWED, DOCUMENT_TOO_LARGE (422). DOCUMENT_STORAGE_UNAVAILABLE (503): no file is taken " +
+      "while the store or the virus scanner is not configured.",
+  })
+  @ApiOkResponse({ description: "{ scanStatus: pending }" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiConflictResponse({ type: IdentityErrorBodyDto })
+  @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto })
+  async passportImage(
+    @UploadedFile() image: { buffer: Buffer; mimetype: string } | undefined,
+    @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel?: string,
+    @Headers("x-hamsu-edge-auth") edgeAuth?: string,
+    @Headers("cookie") cookieHeader?: string,
+    @Headers("x-hamsu-csrf") csrfHeader?: string,
+    @Headers("origin") origin?: string,
+    @Headers("referer") referer?: string,
+  ) {
+    if (!isTrustedSecureChannel(secureChannel, edgeAuth)) {
+      throw new BadRequestException({ code: "SECURE_CHANNEL_REQUIRED", message: "A passport image requires a secure connection" });
+    }
+    const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
+    if (!image?.buffer.length) throw new BadRequestException({ code: "VALIDATION", message: "The image is required", field: "image" });
+    return this.kyc.submitPassportImage(userId, { bytes: image.buffer, declaredType: image.mimetype });
   }
 
   @Post("company/submit")

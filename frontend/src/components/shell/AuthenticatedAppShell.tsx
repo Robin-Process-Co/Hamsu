@@ -9,6 +9,7 @@ import {
   useSignInRedirect,
 } from "@/lib/auth/sessionHold";
 import { SessionMeProvider, useSessionMeState } from "@/lib/auth/useSessionMe";
+import { useLeaveGuard } from "@/lib/ui/usePageTab";
 import { filterNavigation, flattenNavigation } from "@/lib/navigation/registry";
 import { workspaceFromCategory } from "@/lib/navigation/workspace";
 import { MainShellView } from "./MainShellView";
@@ -26,7 +27,7 @@ type ShellProps = {
  * One `session/me` reader is shared with the page through `SessionMeProvider`.
  */
 export function AuthenticatedAppShell({ title, children }: ShellProps) {
-  const { t } = useTranslation(["dashboard", "navigation"]);
+  const { t } = useTranslation(["dashboard", "navigation", "common"]);
   const router = useRouter();
   const sessionMe = useSessionMeState(true);
   const [session, setSession] = useState<BrowserSession | null>(null);
@@ -68,6 +69,8 @@ export function AuthenticatedAppShell({ title, children }: ShellProps) {
     noteSession(false);
     void router.replace("/auth/login?logged_out=1");
   }, [router]);
+
+  useLeaveGuard(t("common:leavePrompt"));
 
   const hold = useHoldPhase();
   const [resuming, setResuming] = useState(false);

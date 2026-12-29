@@ -1,6 +1,7 @@
 /** Organizational contacts, templates with two-person publication, and channel routes. */
 import { useState, type FormEvent } from "react";
 import { normalizeOtpInput } from "../../lib/otp-digits";
+import { usePageTab, useUnsavedChangesGuard } from "../../lib/use-page-tab";
 import { Button } from "../ui/Button";
 import { TextArea, TextInput } from "../ui/Field";
 import { Panel } from "../ui/Panel";
@@ -173,6 +174,7 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
   );
 }
 
+const TEMPLATE_CHANNELS = ["sms", "email", "in_app"] as const;
 export type TemplateVersion = { version: number; status: "draft" | "active" | "retired"; subject: string | null; body: string; createdAt: string };
 
 const NAMES: Record<string, string> = { "registration.access_code": "کد تأیید شماره موبایل" };
@@ -196,8 +198,9 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
   /** Reads the list again; the typed text stays. */
   onReload?: () => Promise<unknown>;
 }) {
-  const [channel, setChannel] = useState<Template["channel"]>("sms");
+  const [channel, setChannel] = usePageTab<Template["channel"]>(TEMPLATE_CHANNELS, "sms");
   const [editing, setEditing] = useState<{ text: string; status: Template["status"]; body: string; saved: string } | null>(null);
+  useUnsavedChangesGuard(editing !== null && editing.body !== editing.saved);
   const [publishing, setPublishing] = useState<string | null>(null);
   // The editor belongs to a text, not to a version: a re-read never drops what was typed.
   const textOf = (t: Template) => `${t.templateKey}-${t.channel}-${t.locale}`;
@@ -246,7 +249,7 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
       <div className={styles.stack}>
         <p className={styles.muted}>هیچ‌یک از نویسندگان یک پیش‌نویس نمی‌توانند آن را منتشر کنند. متن منتشرنشده ارسال نمی‌شود{publicationOpen ? "" : " و انتشار تا فعال‌سازی صریح بسته است"}.</p>
         <Tabs label="کانال قالب" idBase="template" value={channel} onChange={(id) => leave(() => { setChannel(id); setEditing(null); })}
-          items={(["sms", "email", "in_app"] as const).map((id) => ({ id, label: CHANNELS[id] }))} />
+          items={TEMPLATE_CHANNELS.map((id) => ({ id, label: CHANNELS[id] }))} />
         {discard ? (
           <Confirm text="متن ذخیره‌نشده حذف می‌شود." action="حذف متن" keep="ادامهٔ ویرایش"
             onConfirm={() => { discard(); setDiscard(null); }} onCancel={() => setDiscard(null)} />

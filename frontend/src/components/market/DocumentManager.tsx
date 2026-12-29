@@ -19,7 +19,11 @@ export function DownloadButton({ document: item, label }: { document: MarketDocu
     setError(null);
     try {
       const { url } = await marketApi.requestDownload(item.documentId);
-      window.location.assign(`${marketApiBase()}${url}`);
+      // A download link, not a navigation: the page stays, so nothing asks about typed text.
+      const link = window.document.createElement("a");
+      link.href = `${marketApiBase()}${url}`;
+      link.download = "";
+      link.click();
     } catch (err) {
       setError(err);
     }

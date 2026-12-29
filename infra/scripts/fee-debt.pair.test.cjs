@@ -79,6 +79,12 @@ test("the switch of the comparison is off in Compose", () => {
   assert.equal(setting("identity-service", "FEE_DEBT_SYNC_ENABLED"), "false");
 });
 
+test("the read of the debts has one audience and one caller", () => {
+  // Exact: the refusals below end at the audience and would not notice a second caller.
+  assert.equal(setting("competition-service", "FEE_DEBT_READ_AUDIENCE"), "hamsu-fee-debt-read");
+  assert.equal(setting("competition-service", "FEE_DEBT_READ_CLIENTS"), "svc-identity-service");
+});
+
 test("with the settings of Compose, identity-service reads every debt and decides from it", async () => {
   const [free, late, open] = [await party(), await party(), await party()];
   assert.equal(await feeDebtReason(free), "FEE_DEBT_UNKNOWN", "nothing was compared yet");

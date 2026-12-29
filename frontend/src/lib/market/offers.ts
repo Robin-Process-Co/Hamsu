@@ -28,10 +28,11 @@ export function offerGroup(row: MyOfferRow, nowMs: number): OfferGroup {
 
 /**
  * True while the participant still has to confirm or decline a provisional allocation or reserve
- * invitation. The list has no server clock: this only words the card, and the service keeps the window.
+ * invitation. The list has no server clock and the device clock may be wrong, so an ended window
+ * is not judged here: the card names the deadline, and the competition page has the service's answer.
  */
-export function needsAnswer(row: MyOfferRow, nowMs: number): boolean {
+export function needsAnswer(row: MyOfferRow): boolean {
   const allocation = row.allocation;
   if (allocation?.status !== "provisional" || allocation.confirmedAt) return false;
-  return allocation.reservationExpiresAt !== null && nowMs < Date.parse(allocation.reservationExpiresAt);
+  return allocation.reservationExpiresAt !== null;
 }

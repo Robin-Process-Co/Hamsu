@@ -33,5 +33,6 @@
     "choose": "Choose file",
     "change": "Change file",
     "empty": "No file selected"
-  }
+  },
+  "leavePrompt": "What you typed was not sent and is lost when you leave. Leave this page?"
 }
