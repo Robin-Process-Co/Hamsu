@@ -1817,6 +1817,8 @@ async function capture({ name, go, width }) {
       step = "the focus pictures";
       await focusPictures(page, result, name, width);
     }
+    step = "the page width";
+    check(result.overflow === 0, `a page no wider than the screen, got ${result.overflow}px more`);
   };
   try {
     await within(STUCK_MS, run(), () => step);

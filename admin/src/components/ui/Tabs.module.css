@@ -22,7 +22,9 @@
   mask-image: linear-gradient(to right, transparent, #000 3rem, #000 calc(100% - 3rem), transparent);
 }
 
+/* Positioned, so the row clips the words for screen readers of a tab out of sight; else they widen the page. */
 .tab {
+  position: relative;
   flex: none;
   display: inline-flex;
   align-items: center;
