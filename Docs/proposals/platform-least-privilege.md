@@ -88,7 +88,7 @@ The existing storage stays. Each consumer gets a bucket and an identity of its o
 | Consumer | Bucket content | Rights | State |
 |---|---|---|---|
 | opportunity-service | Opportunity and offer documents | read, write | Code exists, storage not configured |
-| identity-service | KYC and KYB evidence | read, write | Planned |
+| identity-service | KYC and KYB evidence | read, write | Bucket and credential in code; no upload route |
 | contract-service | Payment evidence, signed contracts | read, write | Stores nothing today |
 | notification-service (support) | Support attachments | read, write, delete (rejected or expired files) | On its branch; no storage bound |
 | Admin panel | None. It reads through the owning service | none | Rule |
