@@ -110,7 +110,7 @@ type Settings = {
 type CheckResult = {
   credentialCheck: "succeeded" | "failed";
   scopeEntitled: boolean | "unknown";
-  proves: string;
+  proves: string | null;
   message: string | null;
 };
 
@@ -614,9 +614,14 @@ export default function FinnotechSettingsPage() {
 
   const checkBanner = check ? (
     <StatusBanner tone={check.credentialCheck === "succeeded" ? "info" : "error"}>
-      {check.credentialCheck === "succeeded" ? "فین‌تک برای سرویس مورد بررسی توکن صادر کرد." : "فین‌تک توکن صادر نکرد."}{" "}
-      این سرویس در توکن:{" "}
-      {flagLabel(check.scopeEntitled === true ? "yes" : check.scopeEntitled === false ? "no" : "unknown")}. {check.proves}
+      {check.credentialCheck === "succeeded" ? (
+        <>
+          فین‌تک برای سرویس مورد بررسی توکن صادر کرد. این سرویس در توکن:{" "}
+          {flagLabel(check.scopeEntitled === true ? "yes" : check.scopeEntitled === false ? "no" : "unknown")}. {check.proves}
+        </>
+      ) : (
+        "بررسی اتصال ناموفق بود."
+      )}
       {check.message ? (
         <>
           <br />

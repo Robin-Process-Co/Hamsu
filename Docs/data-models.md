@@ -441,6 +441,11 @@ Identity migration V14; append-only: no row is changed or removed. The migration
 
 The evidence names the challenge and never repeats its code or the hash of it. `mobile_e164` is personal data and is shown in no public answer. Whether an acceptance of an earlier version still counts is open (OD-082); until it is decided only the version in force counts.
 
+**Fee debts (D-289, identity migration V16).** A read model; `competition-service` owns the debts. Contract: `proposals/trading-party-identity.md` §4.3.
+
+- `fee_debt`: `debt_id` PK; `party_id` FK to `trading_party`; `side` (`organizer`, `participant`; NULL only when nothing but the closing is known); `revision`; `due_at`; `restriction_paused`; `closed_as` (`settled`, `cancelled`) and `closed_at`, both or neither; `occurred_at`; `recorded_at`. Holds the highest revision only. No amount, and no stored "overdue".
+- `fee_debt_sync`: one row; `compared_at`, the beginning of the last complete comparison; `last_attempt_at`; `last_error`, a code.
+
 ### 2.2A `organization_ceo_link`
 
 CEO identity subject vs account operator are distinct (spec §11.3).

@@ -226,7 +226,7 @@ export class SupportService {
       if (activation?.authorityCaseId !== c.verification_case_id) {
         throw new ConflictException({
           code: "REPRESENTATIVE_CONDITIONS_MISSING",
-          message: "The representative is already decided, or an approval or the person's own identity evidence is missing or newer than the one reviewed",
+          message: "The representative is already decided, or an approval or the person's own identity evidence is missing or not the one reviewed",
         });
       }
       await this.writeActivationAudit(client, activation, operatorId, reason);

@@ -54,6 +54,7 @@ function jsonResponse(status, body) {
   });
   assert.equal(ok.credentialCheck, "succeeded");
   assert.equal(ok.scopeEntitled, true);
+  assert.match(ok.proves, /DONE/);
   assert.equal(JSON.stringify(ok).includes("access-token-must-not-leak"), false);
   assert.equal(JSON.stringify(ok).includes("refresh-token-must-not-leak"), false);
   assert.equal(captured.url, "https://sandboxapi.finnotech.ir/dev/v2/oauth2/token");
@@ -111,6 +112,49 @@ function jsonResponse(status, body) {
   });
   assert.equal(rejected.credentialCheck, "failed");
   assert.equal(rejected.reason, "FINNOTECH_TOKEN_REJECTED");
+  // A failed check proves nothing and must not carry the sentence of a successful one.
+  assert.equal(rejected.proves, null);
+  assert.equal(rejected.httpStatus, undefined);
+
+  const { finnotechFailureMessage } = require("./finnotech-readiness.ts");
+  const httpFailure = async (status, json) => {
+    token.setFinnotechTokenFetch(async () => ({ ok: false, status, json }));
+    return token.checkFinnotechCredential({
+      environment: "production",
+      clientId: "client-one",
+      secret: "synth-secret",
+      nid: "0012345678",
+      scope: "facility:shahkar:get",
+      credentialVersion: 4,
+    });
+  };
+  const refused = await httpFailure(400, async () => ({
+    status: "FAILED",
+    error: { code: "INVALID_SCOPE", message: "provider-text-must-not-show" },
+  }));
+  assert.deepEqual(refused, {
+    credentialCheck: "failed",
+    scopeEntitled: "unknown",
+    scopes: [],
+    proves: null,
+    reason: "FINNOTECH_TOKEN_HTTP_FAILED",
+    httpStatus: 400,
+    providerCode: "INVALID_SCOPE",
+  });
+  assert.match(finnotechFailureMessage(refused), /وضعیت HTTP: 400\. کد خطای فین‌تک: INVALID_SCOPE$/);
+  assert.equal(finnotechFailureMessage(refused).includes("چند دقیقه بعد"), false);
+
+  // Without a readable code only the status is shown; a page instead of JSON is such a case.
+  const unavailable = await httpFailure(503, async () => {
+    throw new Error("not json");
+  });
+  assert.equal(unavailable.providerCode, null);
+  assert.match(finnotechFailureMessage(unavailable), /چند دقیقه بعد.*وضعیت HTTP: 503\.$/);
+
+  // Free text, an over-long value or an echoed request value is not an error code.
+  for (const code of ["two words", "<b>x</b>", "x".repeat(65), "", 12, null, "synth-secret", "id-client-one", "nid.0012345678"]) {
+    assert.equal((await httpFailure(400, async () => ({ error: { code } }))).providerCode, null, String(code));
+  }
 
   token.setFinnotechTokenFetch(async () => ({
     ok: true,

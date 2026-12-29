@@ -11,8 +11,12 @@ export type TokenCheckResult = {
   credentialCheck: "succeeded" | "failed";
   scopeEntitled: boolean | "unknown";
   scopes: string[];
-  proves: string;
+  /** What a successful check establishes; null when no token was issued. */
+  proves: string | null;
   reason?: string;
+  /** Only with FINNOTECH_TOKEN_HTTP_FAILED: the HTTP status and the provider's own error code. */
+  httpStatus?: number;
+  providerCode?: string | null;
 };
 
 export type TokenHttpResponse = {
@@ -84,6 +88,25 @@ export function tokenExpiryMs(lifeTime: unknown): number | null {
   return value;
 }
 
+class TokenHttpFailure extends Error {
+  constructor(
+    readonly httpStatus: number,
+    readonly providerCode: string | null,
+  ) {
+    super("FINNOTECH_TOKEN_HTTP_FAILED");
+  }
+}
+
+/**
+ * The provider's error code, for display. The text comes from outside: only a short identifier
+ * passes, and never one that repeats a value of the request.
+ */
+function providerErrorCode(payload: unknown, sent: string[]): string | null {
+  const code = asRecord(asRecord(payload)?.error)?.code;
+  if (typeof code !== "string" || !/^[A-Za-z0-9_.-]{1,64}$/.test(code)) return null;
+  return sent.some((value) => value && code.includes(value)) ? null : code;
+}
+
 async function postToken(
   environment: FinnotechEnvironment,
   clientId: string,
@@ -118,7 +141,8 @@ async function postToken(
     throw new Error(body && (body.status === "FAILED" || body.error) ? "FINNOTECH_TOKEN_REJECTED" : "FINNOTECH_NETWORK_BLOCKED");
   }
   if (!response.ok) {
-    throw new Error("FINNOTECH_TOKEN_HTTP_FAILED");
+    const failure = await response.json().catch(() => null);
+    throw new TokenHttpFailure(response.status, providerErrorCode(failure, [clientId, secret, nid]));
   }
   let payload: unknown;
   try {
@@ -212,8 +236,9 @@ export async function checkFinnotechCredential(input: {
       credentialCheck: "failed",
       scopeEntitled: "unknown",
       scopes: [],
-      proves: PROVES,
+      proves: null,
       reason,
+      ...(err instanceof TokenHttpFailure ? { httpStatus: err.httpStatus, providerCode: err.providerCode } : {}),
     };
   }
 }

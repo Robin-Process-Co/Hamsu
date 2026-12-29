@@ -127,6 +127,10 @@ jobs:
             image_tag: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
             # Separate temporary D-132 allowlist; never reuse Keycloak exception.
             d132_exception: vault
+          - name: seaweedfs
+            # The private file store of docker-compose.dev.yml. Strict path: any fixable finding fails.
+            build_context: ""
+            image_tag: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
     steps:
       - uses: actions/checkout@v4
         with:

@@ -48,8 +48,10 @@ const QUEUE = [
   { verificationCaseId: "00000000-0000-4000-8000-000000000305", caseKind: "authority", status: "approved", applicantName: "نمایندهٔ منتظر نمونه", emailMasked: "o***3@example.test", createdAt: at(-80), updatedAt: at(-30) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000306", caseKind: "authority", status: "approved", applicantName: "نمایندهٔ فعال نمونه", emailMasked: "o***3@example.test", createdAt: at(-90), updatedAt: at(-40) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000307", caseKind: "ceo_kyc", status: "approved", applicantName: "مدیرعامل تأییدشدهٔ نمونه", emailMasked: "o***3@example.test", createdAt: at(-80), updatedAt: at(-32) },
+  { verificationCaseId: "00000000-0000-4000-8000-000000000308", caseKind: "ceo_kyc", status: "approved", applicantName: "مدیرعامل شرکت ردشدهٔ نمونه", emailMasked: "o***4@example.test", createdAt: at(-80), updatedAt: at(-34) },
 ];
 const ACTIVE_CASE = QUEUE[5].verificationCaseId;
+const REJECTED_COMPANY_CASE = QUEUE[7].verificationCaseId;
 
 /** Same rule as the real party routes: audit history needs `audit:view`, and only its source is returned. */
 function auditHistory() {
@@ -82,7 +84,7 @@ function caseDetail(id: string) {
             { checkPurpose: "visual_kyc", providerOperation: "visual_kyc", result: "passed", recordedAt: at(-7), visual: { faceVerification: "0.97", liveness: "0.94", speechSimilarity: "0.91", printLiveness: null, replayLiveness: null }, kyb: null },
           ],
       representative: item.caseKind === "authority" || item.caseKind === "ceo_kyc"
-        ? { authority: item.verificationCaseId === ACTIVE_CASE ? "active" : "pending", identityEvidenceAt: at(-7), companyRejected: false }
+        ? { authority: item.verificationCaseId === ACTIVE_CASE ? "active" : "pending", identityEvidenceAt: at(-7), companyRejected: item.verificationCaseId === REJECTED_COMPANY_CASE }
         : null,
       // Decision history holds reviewer decisions only (verification_decision_audit); a case that
       // is still under review has none.
@@ -451,7 +453,15 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     }],
   ],
   ["PUT", /^system\/finnotech$/, () => [200, finnotech()]],
-  ["POST", /^system\/finnotech\/check$/, () => [200, { credentialCheck: "succeeded", scopeEntitled: true, proves: "credentials", message: "اعتبارنامه نمونه پذیرفته شد (مصنوعی)." }]],
+  [
+    "POST",
+    /^system\/finnotech\/check$/,
+    // The company information service is the one that fails here, so that both banners can be seen.
+    (_m, req) =>
+      req.body?.scope === "kyb:company-info:get"
+        ? [200, { credentialCheck: "failed", scopeEntitled: "unknown", scopes: [], proves: null, message: "فین‌تک درخواست توکن را نپذیرفت (مصنوعی). وضعیت HTTP: 400. کد خطای فین‌تک: SYNTHETIC_CODE", recorded: true }]
+        : [200, { credentialCheck: "succeeded", scopeEntitled: true, proves: "نقطهٔ توکن با وضعیت DONE پاسخ داد (مصنوعی).", message: null }],
+  ],
   ["POST", /^system\/finnotech\/token$/, () => [200, { present: true, source: "rotated", expiresAt: at(20), expired: false, scopes: ["facility:shahkar:get"], message: "توکن نمونه معتبر است (مصنوعی)." }]],
   [
     "GET",

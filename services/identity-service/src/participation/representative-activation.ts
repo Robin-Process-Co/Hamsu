@@ -52,7 +52,8 @@ export async function activateRepresentative(
        AND ra.status = 'pending' AND ra.signing_authority_status = 'established'
      WHERE op.user_account_id = $1 AND op.ceo_identity_evidence_at IS NOT NULL
        AND CASE WHEN $2::timestamptz IS NULL THEN op.ceo_identity_evidence_at <= c.decided_at
-         ELSE op.ceo_identity_evidence_at < $2::timestamptz + INTERVAL '2 milliseconds' END`,
+         ELSE op.ceo_identity_evidence_at >= $2::timestamptz
+           AND op.ceo_identity_evidence_at < $2::timestamptz + INTERVAL '2 milliseconds' END`,
     [userAccountId, acceptedEvidenceAt],
   );
   const ready = rows[0];

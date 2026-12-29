@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { query } from "../db";
+import { feeDebtReason } from "./fee-debt";
 
 export type RoleDecision = { allowed: boolean; reasons: string[] };
 
@@ -21,8 +22,8 @@ export type ParticipationContext = {
 };
 
 /**
- * D-138 is not activated, and identity has no source yet for manual restrictions, unpaid fee debt
- * or the organizer's Under Review state (kyc-eligibility.md §12). Both reasons apply to everyone,
+ * D-138 is not activated, and identity has no source yet for manual restrictions or the
+ * organizer's Under Review state (kyc-eligibility.md §12). Both reasons apply to everyone,
  * so no role is ever allowed. Removing them is a code change that needs an owner decision.
  */
 const CLOSED_FOR_EVERYONE = ["ELIGIBILITY_CHECKS_INCOMPLETE", "PARTICIPATION_NOT_ACTIVATED"];
@@ -54,7 +55,9 @@ export class ParticipationContextService {
       : legal
         ? await this.company(userAccountId, on)
         : await this.person(userAccountId, on);
-    const reasons = [...resolved.reasons, ...CLOSED_FOR_EVERYONE];
+    // D-289: an overdue fee debt closes both roles until every overdue one is closed.
+    const debt = resolved.partyId ? await feeDebtReason(resolved.partyId, on) : null;
+    const reasons = [...resolved.reasons, ...(debt ? [debt] : []), ...CLOSED_FOR_EVERYONE];
     const decision = (): RoleDecision => ({ allowed: reasons.length === 0, reasons: [...reasons] });
     return {
       contractVersion: 1,

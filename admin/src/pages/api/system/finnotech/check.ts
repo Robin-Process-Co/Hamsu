@@ -6,7 +6,7 @@ import {
   loadFinnotechSecrets,
   publicFinnotechError,
 } from "../../../../lib/finnotech-settings";
-import { finnotechCheckMessage, recordFinnotechServiceCheck } from "../../../../lib/finnotech-readiness";
+import { finnotechCheckMessage, finnotechFailureMessage, recordFinnotechServiceCheck } from "../../../../lib/finnotech-readiness";
 import { checkFinnotechCredential } from "../../../../lib/finnotech-token";
 
 /** Token-endpoint check only. Does not call Shahkar, SMS, KYC, or KYB operations. */
@@ -68,7 +68,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     proves: result.proves,
     message:
       result.credentialCheck === "failed"
-        ? finnotechCheckMessage(result.reason)
+        ? finnotechFailureMessage(result)
         : result.scopeEntitled === false
           ? finnotechCheckMessage("SCOPE_NOT_GRANTED")
           : null,

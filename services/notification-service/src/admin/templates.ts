@@ -19,6 +19,7 @@ type TemplateRef = { templateKey: string; channel: Channel; locale?: TemplateLoc
 /** The variables each template may use, with synthetic values for previews. */
 const BASE = { service_name: "رقابت‌ها", version_no: "۷" };
 const OUTAGE = { ...BASE, started_at: "۱۴۰۵/۱۰/۲۰، ۱۳:۳۰" };
+const DEADLINE = { deadline: "۱۴۰۵/۱۰/۲۱، ۱۳:۳۰" };
 const SYNTHETIC: Record<string, Record<string, string>> = {
   "config.sync_stale": OUTAGE,
   "config.sync_blocked": OUTAGE,
@@ -30,6 +31,13 @@ const SYNTHETIC: Record<string, Record<string, string>> = {
   "contact.verification": { code: "۰۰۰۰۰۰" },
   "registration.access_code": { code: "۰۰۰۰۰۰" },
   "config.sync_recovered": { ...BASE, recovered_at: "۱۴۰۵/۱۰/۲۰، ۱۴:۰۵" },
+  "market.allocation_selected": DEADLINE,
+  "market.reserve_invited": DEADLINE,
+  "market.allocation_confirmed": {},
+  "market.allocation_finalized": {},
+  "market.autobid_stopped": {},
+  "market.opportunity_cancelled": {},
+  "market.remainder_not_published": {},
 };
 
 /** A part of a Persian SMS holds 67 characters: two parts at most, with the longest code. */
@@ -59,7 +67,7 @@ function text(value: string, max: number, field: string): string {
 /** The same variables with English values, for previews of an English text. */
 const ENGLISH: Record<string, string> = {
   service_name: "competitions", version_no: "7", code: "000000",
-  started_at: "2027-01-10, 13:30", recovered_at: "2027-01-10, 14:05",
+  started_at: "2027-01-10, 13:30", recovered_at: "2027-01-10, 14:05", deadline: "2027-01-11, 13:30",
 };
 
 const CHANNELS = ["in_app", "email", "sms"];

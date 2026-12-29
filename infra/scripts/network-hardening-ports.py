@@ -20,7 +20,7 @@ if profile == "dev":
         "postgres-admin",
         "redis",
         "rabbitmq",
-        "minio",
+        "files",
         "keycloak",
         "kong",
         "identity-service",
@@ -29,6 +29,7 @@ if profile == "dev":
         "contract-service",
         "notification-service",
         "vault-agent-notification",
+        "vault-agent-files",
         "audit-service",
         "config-service",
         "vault-agent-identity",
@@ -90,6 +91,18 @@ def networks_of(name):
 
 
 if profile == "dev":
+    # D-086: the internal ports of the file store know no identity, so only its door shares its network.
+    files_net = (data.get("networks") or {}).get("files-net") or {}
+    files_members = {name for name in services if "files-net" in networks_of(name)}
+    if (
+        files_members != {"minio", "files"}
+        or networks_of("minio") != {"files-net"}
+        or files_net.get("internal") is not True
+        or services["minio"].get("ports")
+    ):
+        print("the file store must share files-net, an internal network, with its door only", file=sys.stderr)
+        raise SystemExit(1)
+    print("internal service=minio network=files-net published=none")
     # D-055 / D-163: no main-plane service shares a network with the Admin identity provider.
     if networks_of("keycloak-admin") != {"admin-idp-net"} or (services.get("keycloak-admin") or {}).get("ports"):
         print("keycloak-admin must be on admin-idp-net only, without a published port", file=sys.stderr)

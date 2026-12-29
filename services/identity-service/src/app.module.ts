@@ -29,6 +29,7 @@ import { ParticipationContextService } from "./participation/participation-conte
 import { UndertakingController } from "./undertaking/undertaking.controller";
 import { UndertakingService } from "./undertaking/undertaking.service";
 import { PartyRecipientsService } from "./participation/party-recipients";
+import { FeeDebtWorker } from "./participation/fee-debt.worker";
 
 @Module({
   imports: [HealthModule.forRoot("identity-service", [() => pingDb()])],
@@ -61,6 +62,7 @@ import { PartyRecipientsService } from "./participation/party-recipients";
     ParticipationContextService,
     UndertakingService,
     PartyRecipientsService,
+    FeeDebtWorker,
   ],
 })
 export class AppModule implements OnModuleInit {

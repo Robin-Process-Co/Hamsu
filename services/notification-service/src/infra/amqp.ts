@@ -21,6 +21,10 @@ export async function startAlertConsumer(
   handler: (envelope: unknown) => Promise<void>,
   options: {
     queue?: string;
+    /** The routing keys bound to the queue; the three alerts when absent. */
+    keys?: readonly string[];
+    /** Told whether the consumer is connected; the health of the alert consumer when absent. */
+    onState?: (connected: boolean) => void;
     retryPauseMs?: number;
     onClosed?: () => void;
     /** Shown by the broker for this connection. */
@@ -29,6 +33,7 @@ export async function startAlertConsumer(
 ): Promise<() => Promise<void>> {
   const queue = options.queue ?? ALERT_QUEUE;
   const dlq = `${queue}.dlq`;
+  const setState = options.onState ?? setConsumerConnected;
   const pause = options.retryPauseMs ?? RETRY_PAUSE_MS;
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const amqp = require("amqplib");
@@ -45,7 +50,7 @@ export async function startAlertConsumer(
     const onGone = () => {
       if (gone) return;
       gone = true;
-      setConsumerConnected(false);
+      setState(false);
       // The broker may close the channel alone: its connection is closed too.
       void connection.close().catch(() => undefined);
       options.onClosed?.();
@@ -70,7 +75,7 @@ export async function startAlertConsumer(
         "x-queue-type": "quorum", "x-delivery-limit": DELIVERY_LIMIT,
       },
     });
-    for (const key of SYNC_EVENTS) await channel.bindQueue(queue, EXCHANGE, key);
+    for (const key of options.keys ?? SYNC_EVENTS) await channel.bindQueue(queue, EXCHANGE, key);
     await channel.prefetch(1);
     await channel.consume(queue, async (message: { content: Buffer } | null) => {
       if (!message) {
@@ -97,7 +102,7 @@ export async function startAlertConsumer(
         settle(() => channel.nack(message, false, !permanent));
       }
     });
-    setConsumerConnected(true);
+    setState(true);
   } catch (err) {
     await connection.close().catch(() => undefined);
     throw err;

@@ -100,17 +100,37 @@ services:
   # unavailable (410 / pull denied). SeaweedFS provides the S3 API contract (architecture D-086
   # allows later swap to MinIO/AWS S3 without changing the S3 API usage).
   minio:
-    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
-    <<: *service-common
-    command: ["server", "-s3", "-dir=/data", "-ip.bind=0.0.0.0"]
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+    restart: unless-stopped
+    # Its internal ports know no S3 identity, so only its door, the service `files`, shares its network.
+    networks:
+      - files-net
+    # Without the identities that vault-agent-files delivers it does not start: it would accept everyone.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until [ -s /run/files-store/s3.json ]; do echo "file store: waiting for file-store-provision"; sleep 5; done
+        exec /entrypoint.sh server -s3 -s3.config=/run/files-store/s3.json -s3.port.iceberg=0 -s3.port.lance=0 -dir=/data -ip.bind=0.0.0.0
     volumes:
       - minio-data:/data
-    # No host publish. Other containers use minio:8333 and minio:9333 on backend-net.
+      - hamsu-files-store:/run/files-store:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 20
+
+  # The door of the store: consumers reach files:9000 on backend-net, and only the S3 port behind it.
+  files:
+    build:
+      context: ./infra/docker/nginx-edge
+    image: hamsu/nginx-edge:1.30.9
+    restart: unless-stopped
+    volumes:
+      - ./infra/nginx/private-files.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - backend-net
+      - files-net
 
   keycloak:
     # Hardened 26.8.4 (infra/docker/keycloak), built and scanned once by keycloak-image.yml and
@@ -312,10 +332,13 @@ services:
       # own message text is approved.
       UNDERTAKING_CODE_SMS_ENABLED: "false"
       NOTIFICATION_INTERNAL_URL: http://notification-service:3005
+      # Fee debts of competition-service (D-289), read over the same identity. A literal: it is turned on
+      # when that service publishes them. Until then the state is unknown, which closes both roles.
+      FEE_DEBT_SYNC_ENABLED: "false"
+      COMPETITION_INTERNAL_URL: http://competition-service:3003
       SERVICE_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
       SERVICE_CLIENT_ID: svc-identity-service
       # TD-034: who is told what concerns a party. Same realm, own audience, this one client only.
-      # The client does not exist yet, so every call is refused until it is provisioned.
       PARTY_RECIPIENTS_AUDIENCE: hamsu-party-recipients-read
       PARTY_RECIPIENTS_CLIENTS: svc-notification-service
       CORS_ORIGINS: ${PWA_ORIGIN:-http://localhost:3000}
@@ -379,6 +402,13 @@ services:
       CONFIG_RECONCILE_SECONDS: "60"
       # No value is approved yet; without one the event consumers do not start.
       EVENT_DEDUP_TTL_SECONDS: ${EVENT_DEDUP_TTL_SECONDS:-}
+      # Private file store (D-086, D-148). The secrets come from Vault as files. No CLAMAV_HOST: without a
+      # virus scanner no file is accepted.
+      DOCUMENT_S3_ENDPOINT: http://files:9000
+      DOCUMENT_S3_BUCKET: market-documents
+      DOCUMENT_S3_ACCESS_KEY: market-documents
+      DOCUMENT_S3_SECRET_KEY_FILE: /run/document-files/secret_key
+      DOCUMENT_URL_SIGNING_KEY_FILE: /run/document-files/url_signing_key
     # No host publish. Kong reaches opportunity-service:3002 on backend-net.
     depends_on:
       postgres:
@@ -442,12 +472,9 @@ services:
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/contract
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/3
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
-      MINIO_ENDPOINT: http://minio:8333
     # No host publish. Kong reaches contract-service:3004 on backend-net.
     depends_on:
       postgres:
-        condition: service_healthy
-      minio:
         condition: service_healthy
 
   notification-service:
@@ -476,6 +503,11 @@ services:
       NOTIFICATION_ACCESS_CODE_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
       NOTIFICATION_ACCESS_CODE_AUDIENCE: hamsu-notification-sms
       NOTIFICATION_ACCESS_CODE_CLIENTS: svc-identity-service
+      # In-app notices of marketplace events: off. Turning it on also needs the client below provisioned
+      # on the host (service-identity-provision.sh; its secret comes from Vault) and approved texts.
+      NOTIFICATION_MARKET_NOTICES_ENABLED: "false"
+      SERVICE_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
+      SERVICE_CLIENT_ID: svc-notification-service
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -656,6 +688,10 @@ networks:
   # Admin identity provider and its Admin-plane clients only (D-163).
   admin-idp-net:
     driver: bridge
+  # The private file store and its door only; no way out.
+  files-net:
+    driver: bridge
+    internal: true
 
 volumes:
   pg-identity-data:
@@ -668,6 +704,7 @@ volumes:
   redis-data:
   rabbitmq-data:
   minio-data:
+  hamsu-files-store:
   keycloak-data:
   keycloak-admin-data:
 
