@@ -3,7 +3,7 @@
  * party concerned are handled; a text never names a counterparty (§6). The events are owned by
  * opportunity-service and competition-service; unknown fields are ignored.
  */
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { describeUnexpectedError, logInfo } from "@hamsu/shared";
 import type { PoolClient } from "pg";
 import { ContractViolation } from "../alerts/contract";
@@ -34,27 +34,59 @@ const CLOSES: Record<string, string> = {
   "allocation.confirmed": "allocation_id",
   "allocation.finalized": "allocation_id",
   "allocation.released": "allocation_id",
+  "allocation.established": "allocation_id",
+  "allocation.confirmation_suspended": "allocation_id",
   "opportunity.cancelled": "opportunity_id",
 };
 
-function selected(template: string, payload: Payload): Notice[] {
-  const expires = new Date(String(payload.reservation_expires_at));
-  if (Number.isNaN(expires.getTime())) throw new ContractViolation("Invalid marketplace event: reservation_expires_at");
-  const party = partyOf(payload, "participant_party_id");
-  // A deadline that has passed is not announced, however late the event is applied.
-  if (expires.getTime() <= Date.now()) return [];
-  // It asks for an answer, so it is shown only while the reservation and its opportunity are open.
-  return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks: idsOf(payload, ["allocation_id", "opportunity_id"]) }];
+/** One side's own answer to one allocation, as an id of its own in market_closed_subject. */
+function sideOf(allocationId: unknown, side: string): string[] {
+  if (typeof allocationId !== "string" || !UUID_RE.test(allocationId)) return [];
+  const h = createHash("md5").update(`${allocationId.toLowerCase()}:${side}`).digest("hex");
+  return [`${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`];
 }
+
+/** A notice that asks `side` to answer. A deadline that has passed is not announced, however late. */
+function asking(template: string, payload: Payload, field: string, side: "participant" | "organizer"): Notice[] {
+  const expires = new Date(String(payload[field]));
+  if (Number.isNaN(expires.getTime())) throw new ContractViolation(`Invalid marketplace event: ${field}`);
+  const party = partyOf(payload, `${side}_party_id`);
+  if (expires.getTime() <= Date.now()) return [];
+  // Shown only while the reservation, its opportunity and this side's answer are open.
+  const asks = [...idsOf(payload, ["allocation_id", "opportunity_id"]), ...sideOf(payload.allocation_id, side)];
+  return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks }];
+}
+
+/** With `confirm_deadline` both sides confirm (D-291); without it, the winner alone answers. */
+function selected(template: string, payload: Payload): Notice[] {
+  if (payload.confirm_deadline === undefined) return asking(template, payload, "reservation_expires_at", "participant");
+  return [
+    ...asking("confirmation.result_winner", payload, "confirm_deadline", "participant"),
+    ...asking("confirmation.result_organizer", payload, "confirm_deadline", "organizer"),
+  ];
+}
+
+/** One side confirmed: the other is asked again. Without a deadline on the event nothing is said. */
+function sideConfirmed(payload: Payload): Notice[] {
+  if (payload.side !== "participant" && payload.side !== "organizer") throw new ContractViolation("Invalid marketplace event: side");
+  if (payload.confirm_deadline === undefined) return [];
+  return asking("confirmation.awaiting_you", payload, "confirm_deadline", payload.side === "participant" ? "organizer" : "participant");
+}
+
+const bothParties = (template: string, payload: Payload): Notice[] =>
+  ["participant_party_id", "organizer_party_id"].map((field) => ({ template, party: partyOf(payload, field) }));
 
 const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
   "allocation.created": (p) => selected("market.allocation_selected", p),
   "reserve.invited": (p) => selected("market.reserve_invited", p),
   "allocation.confirmed": (p) => [{ template: "market.allocation_confirmed", party: partyOf(p, "organizer_party_id") }],
-  "allocation.finalized": (p) => ["participant_party_id", "organizer_party_id"]
-    .map((field) => ({ template: "market.allocation_finalized", party: partyOf(p, field) })),
-  // Says nothing; it only closes the reservation.
-  "allocation.released": () => [],
+  "allocation.finalized": (p) => bothParties("market.allocation_finalized", p),
+  "allocation.side_confirmed": sideConfirmed,
+  "allocation.established": (p) => bothParties("confirmation.established", p),
+  "allocation.confirmation_suspended": (p) => [{ template: "confirmation.suspended", party: partyOf(p, "organizer_party_id") }],
+  // Only a winner who did not answer in time is told; every release closes the reservation.
+  "allocation.released": (p) => (p.reason === "response_deadline_expired"
+    ? [{ template: "confirmation.lapsed", party: partyOf(p, "participant_party_id") }] : []),
   "offer.autobid_stopped": (p) => [{ template: "market.autobid_stopped", party: partyOf(p, "participant_party_id") }],
   // An organizer who cancels needs no notice of it. Participants wait for the event that names them (TD-036).
   "opportunity.cancelled": (p) => (p.cancelled_by === "admin"
@@ -75,7 +107,8 @@ export async function applyMarketEvent(envelope: unknown, recipients: Recipients
   const payload = (e.payload ?? {}) as Payload;
   const notices = NOTICES[eventType](payload);
   // Kept before anything can defer or ignore the event: the selection it answers may still be waiting.
-  const closed = CLOSES[eventType] ? idsOf(payload, [CLOSES[eventType]]) : [];
+  const closed = CLOSES[eventType] ? idsOf(payload, [CLOSES[eventType]])
+    : eventType === "allocation.side_confirmed" ? sideOf(payload.allocation_id, String(payload.side)) : [];
   if (closed.length) await query("INSERT INTO market_closed_subject (subject_id) VALUES ($1) ON CONFLICT DO NOTHING", closed);
   if (!notices.length) {
     await forget(eventId);
