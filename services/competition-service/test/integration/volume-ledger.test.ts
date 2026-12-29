@@ -1735,16 +1735,20 @@ test("payment events parking queue, real broker: when the parking queue is gone 
   };
   const failures: Array<{ eventId: string | null; error: string }> = [];
   let starts = 0;
+  let ready = 0;
   const stop = keepConsumer(
     (onClosed, signal) => {
       starts++;
-      return startConsumer({ queue: inbox, bindings: [], handlers: {}, held, maxDeliveries: 5, signal, onClosed, onFailure: (failure) => failures.push(failure) });
+      return startConsumer({ queue: inbox, bindings: [], handlers: {}, held, maxDeliveries: 5, signal, onClosed, onFailure: (failure) => failures.push(failure) })
+        .then((close) => { ready++; return close; });
     },
     () => undefined,
     100,
   );
   try {
-    await until("the consumer has started", () => starts === 1);
+    // The whole start, with its bindings: a queue deleted between the declaration and a binding would end
+    // the start itself, and the next start would declare the queue again before the event arrives.
+    await until("the consumer is consuming", () => ready === 1);
     await until("the parking queue is declared", async () => (await depth(parking)) === 0);
     // The parking queue disappears while the consumer runs, and a held event is still found in the inbox.
     await admin.deleteQueue(parking);

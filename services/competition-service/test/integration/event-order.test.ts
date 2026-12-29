@@ -185,7 +185,12 @@ test("event cut before its commit (TD-004): a handler whose database session end
       pid = waiting.rows[0]?.pid ?? null;
       if (pid === null) await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    assert.ok(pid !== null, "the handler waits inside its transaction");
+    if (pid === null) {
+      // What the handler did instead of waiting, so a failure here names its cause.
+      const state = await Promise.race([cut, new Promise<string>((resolve) => setTimeout(() => resolve("still running"), 100))]);
+      const sessions = await blocker.query("SELECT state, wait_event_type, wait_event, left(query, 60) AS query FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND datname = current_database()");
+      assert.fail(`the handler does not wait inside its transaction: ${state}; sessions: ${JSON.stringify(sessions.rows)}`);
+    }
     // The session of the handler ends here, as when its process is killed: its transaction never commits.
     await blocker.query("SELECT pg_terminate_backend($1)", [pid]);
     assert.match(await cut, /^failed: /);

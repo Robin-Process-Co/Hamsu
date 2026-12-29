@@ -177,6 +177,8 @@ async function recordVerified(
       actorId: "system",
       payload: {
         allocation_id: row.allocation_id, opportunity_id: competition.opportunityId, side, confirmed_at: verified.verifiedAt,
+        // The window end the side still pending has to meet.
+        confirm_deadline: row.reservation_expires_at.toISOString(),
         participant_party_id: row.participant_party_id, organizer_party_id: competition.organizerPartyId,
       },
     });
