@@ -2,17 +2,19 @@ import { query, queryOn, withTransaction } from "../db";
 
 /**
  * What identity knows of the platform-fee debts recorded by competition-service (Decision D-289).
- * The contract is in Docs/proposals/trading-party-identity.md §4.1.
+ * The contract is in Docs/proposals/trading-party-identity.md §4.3.
  */
 export const DEBT_POSTED = "fee.debt_posted";
 export const DEBT_CLOSED = "fee.debt_closed";
 
-/** The two numbers of the contract. Fixed here: a longer limit would let an unnoticed outage hide a debt. */
+/** The numbers of the contract. Fixed here: a longer limit would let an unnoticed outage hide a debt. */
 export const FEE_DEBT_POLICY = {
   /** Pause between two comparisons with the publisher's snapshot. */
   compareSeconds: 60,
   /** From this age of the last complete comparison on, the state counts as unknown. */
   unknownAfterSeconds: 900,
+  /** How far the clocks of the two databases may differ when the age of a snapshot is checked. */
+  clockToleranceSeconds: 30,
 } as const;
 
 /** One revision of a debt, as an event or a snapshot row gives it. */
@@ -105,7 +107,9 @@ export async function recordFeeDebts(debts: FeeDebt[], on: typeof query = query)
 
 /**
  * One comparison with the publisher: applies its complete snapshot and records that the model was
- * right when the read began. A debt known here that a later snapshot leaves out, or gives with a lower
+ * right when the read began, or at the time of the snapshot if that is earlier. A snapshot from before
+ * the read began is an old state that a cache or a lagging copy gave, whatever it holds: it is refused.
+ * So is one from the future, which would hide such a lag. A debt known here that a later snapshot leaves out, or gives with a lower
  * revision, means that the snapshot is not the publisher's whole state; then nothing is applied.
  * A failure leaves the time of the last comparison as it is, so the state ages into unknown.
  */
@@ -113,6 +117,12 @@ export async function compareFeeDebts(fetchSnapshot: () => Promise<FeeDebtSnapsh
   try {
     const begun = (await query<{ at: string }>(`SELECT clock_timestamp()::text AS at`)).rows[0].at;
     const snapshot = await fetchSnapshot();
+    const { rows } = await query<{ current: boolean }>(
+      `SELECT $1::timestamptz BETWEEN $2::timestamptz - t.span AND clock_timestamp() + t.span AS current
+         FROM (SELECT make_interval(secs => $3::float8) AS span) t`,
+      [snapshot.snapshotAt, begun, FEE_DEBT_POLICY.clockToleranceSeconds],
+    );
+    if (!rows[0].current) throw Object.assign(new Error("not current"), { feeDebtCode: "FEE_DEBT_SNAPSHOT_NOT_CURRENT" });
     const changed = await withTransaction(async (client) => {
       const on = queryOn(client);
       const written = await recordFeeDebts(snapshot.debts, on);
@@ -123,8 +133,8 @@ export async function compareFeeDebts(fetchSnapshot: () => Promise<FeeDebtSnapsh
       );
       if (rowCount > 0) throw Object.assign(new Error("incomplete"), { feeDebtCode: "FEE_DEBT_SNAPSHOT_INCOMPLETE" });
       await on(
-        `UPDATE fee_debt_sync SET compared_at = GREATEST(compared_at, $1::timestamptz), last_attempt_at = clock_timestamp(), last_error = NULL`,
-        [begun],
+        `UPDATE fee_debt_sync SET compared_at = GREATEST(compared_at, LEAST($1::timestamptz, $2::timestamptz)), last_attempt_at = clock_timestamp(), last_error = NULL`,
+        [begun, snapshot.snapshotAt],
       );
       return written;
     });
