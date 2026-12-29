@@ -1079,6 +1079,7 @@ const workspaceTabs = (lang) => async (page) => {
   check((await page.evaluate(() => document.activeElement?.id)) === "competition-tab-conditions", "the focus on the opened tab");
   check((await tab("live").innerText()).includes(lang === "fa" ? "ارسال‌نشده" : "not sent"), "the tab with the typed offer to say so");
   check((await tab("autobid").getAttribute("aria-disabled")) === "true", "no automatic bidding before an offer");
+  check((await page.locator("#my-offer").textContent()).includes(lang === "fa" ? "پس از ثبت نخستین پیشنهاد باز می‌شود" : "opens after your first offer"), "the reason for the closed tab in plain sight");
   await tab("autobid").click({ force: true });
   check((await tab("conditions").getAttribute("aria-selected")) === "true", "a closed tab not to open");
   let asked = 0;
@@ -1460,7 +1461,7 @@ const readOnlyMarket = (lang, route, empty = false, failed = "") => async (page)
   check(!links.some((href) => /compete|opportunities\/new|edit=/.test(href)), `no link to a closed page, got ${links}`);
   check((await page.locator("#f-title, #offer-price, #cancel-reason").count()) === 0, "no form of a command");
   const text = await page.locator("main").first().innerText();
-  const action = lang === "fa" ? /فرصت جدید|ادامهٔ پیش‌نویس|لغو این فرصت|ارسال برای تأیید|ورود به رقابت|تأیید یا رد تخصیص/ : /New opportunity|Continue draft|Cancel this|Send for approval|Enter the competition|Confirm or decline/;
+  const action = lang === "fa" ? /فرصت جدید|ادامهٔ پیش‌نویس|لغو این فرصت|ارسال برای تأیید|ورود به رقابت|رفتن به صفحهٔ تأیید نتیجه/ : /New opportunity|Continue draft|Cancel this|Send for approval|Enter the competition|Go to the result confirmation/;
   check(!action.test(text), "no invitation to an action");
   for (const closed of ["/opportunities/new", `/market/${LISTED[0].opportunityId}/compete`]) {
     const answer = await page.request.get(`${BASE}${lang === "en" ? "/en" : ""}${closed}`);

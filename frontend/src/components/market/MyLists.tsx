@@ -178,13 +178,7 @@ export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }
       </dl>
       <div className={styles.schedule}>
         {group === "active" ? <TimeLeft targetIso={row.endTime} label={t("market:timeLeft.toEnd")} /> : null}
-        {/* Answering is closed while the marketplace is read-only; the deadline itself stays listed above. */}
-        {MARKET_COMMANDS_ENABLED && row.allocation?.status === "provisional" ? (
-          <TimeLeft
-            targetIso={row.allocation.reservationExpiresAt}
-            label={t("market:timeLeft.toConfirm")}
-          />
-        ) : null}
+        {/* No time left to confirm here: the list has no server clock. The deadline is listed above. */}
         {/* These two notes invite an action that is closed while the marketplace is read-only. */}
         {MARKET_COMMANDS_ENABLED || !(answer || group === "active") ? (
           <span>{t(answer ? "market:offerGroup.answerNote" : closed ? "market:offerGroup.heldNote" : `market:offerGroup.${group}.note`)}</span>
