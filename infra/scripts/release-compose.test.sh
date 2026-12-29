@@ -71,6 +71,10 @@ assert notification["NOTIFICATION_ACCESS_CODE_JWKS_URL"] == issuer + "/protocol/
 assert notification["NOTIFICATION_ACCESS_CODE_CLIENTS"] == identity["SERVICE_CLIENT_ID"], "NOTIFICATION_ACCESS_CODE_CLIENTS"
 assert notification["NOTIFICATION_ACCESS_CODE_AUDIENCE"] == "hamsu-notification-sms", "NOTIFICATION_ACCESS_CODE_AUDIENCE"
 assert identity["NOTIFICATION_INTERNAL_URL"] == "http://notification-service:" + notification["PORT"], "NOTIFICATION_INTERNAL_URL"
+debts = services["competition-service"]["environment"]
+assert debts["RESULT_CONFIRMATION_ENABLED"] == "false", "RESULT_CONFIRMATION_ENABLED"
+assert (debts["FEE_DEBT_READ_AUDIENCE"], debts["FEE_DEBT_READ_CLIENTS"]) == ("hamsu-fee-debt-read", "svc-identity-service"), "FEE_DEBT_READ"
+assert (debts["FEE_DEBT_READ_OIDC_ISSUER"], debts["FEE_DEBT_READ_JWKS_URL"]) == (identity["PARTICIPATION_OIDC_ISSUER"], identity["PARTICIPATION_JWKS_URL"]), "FEE_DEBT_READ issuer"
 ' <(render "$target") "$expected"
 done
 

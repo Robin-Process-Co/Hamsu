@@ -438,6 +438,8 @@ services:
       # Identity allows no organizer and no participant yet, so their commands stay refused.
       IDENTITY_BASE_URL: http://identity-service:3001
       IDENTITY_INTERNAL_URL: http://identity-service:3001
+      # D-291: the confirmation of a result by code. Closed; opened only by a separate, reviewed change.
+      RESULT_CONFIRMATION_ENABLED: "false"
       # Admin command path (D-141 pattern): the dedicated client plus the operator's own token.
       ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
       # D-161/D-163: tokens are checked against Vault-delivered public keys; there is no path to the

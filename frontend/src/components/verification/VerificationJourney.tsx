@@ -287,6 +287,13 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
     return () => window.clearInterval(id);
   }, [challenge]);
 
+  // The service refused a field: the person is taken to it, once it can be used again.
+  useEffect(() => {
+    if (busy || !fieldError) return;
+    const id = window.requestAnimationFrame(() => document.querySelector<HTMLElement>('form [aria-invalid="true"]')?.focus());
+    return () => window.cancelAnimationFrame(id);
+  }, [busy, fieldError]);
+
   function errorText(err: unknown): string {
     if (err instanceof VerificationRequestError) {
       if (err.status === 401 || err.code === "UNAUTHORIZED") void router.replace(signInPath());

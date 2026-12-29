@@ -50,7 +50,7 @@ function readPassport(input: PassportInput): PassportInput {
   if (legalName.length > 200 || !/\p{L}/u.test(legalName) || /[\p{N}<>]|(?!\u200c)\p{C}/u.test(legalName)) {
     throw passportError("legalName", "Name is invalid");
   }
-  // The first one is the nationality of the registration, which is not Iranian on this path.
+  // The first one is the main nationality. A person whose main nationality is Iranian has another path.
   if (!nationalities.length || nationalities.length > 5 || nationalities[0] === "IR" || !nationalities.every((code) => COUNTRY_CODES.has(code))) {
     throw passportError("nationalities", "Nationality is invalid");
   }
