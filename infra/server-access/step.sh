@@ -18,7 +18,18 @@ done
 echo "not running or unhealthy: $($C ps -a --format '{{.Service}} {{.State}} {{.Health}} {{.ExitCode}}' </dev/null 2>/dev/null | awk '($2!="running" && $4!=0) || $3=="unhealthy"{print $1}' | xargs)"
 echo "containers on the network of the store: $(docker network inspect -f '{{len .Containers}} internal={{.Internal}}' hamsu-dev_files-net </dev/null 2>&1 | cut -c1-80)"
 echo "-- store"
-timeout 40 $C exec -T minio sh -c 'echo s3.bucket.list | weed shell -master=127.0.0.1:9333 2>/dev/null' </dev/null | grep -oE 'market-documents|size:[0-9]+|chunk:[0-9]+' | xargs
+timeout 40 $C exec -T minio sh -c 'echo s3.bucket.list | weed shell -master=127.0.0.1:9333 2>/dev/null' </dev/null | grep -oE 'market-documents|identity-evidence|size:[0-9]+|chunk:[0-9]+' | xargs
+timeout 40 $C exec -T minio wget -q -O - http://127.0.0.1:9333/dir/status </dev/null 2>/dev/null | python3 -I -c '
+import json, sys
+t = json.load(sys.stdin)["Topology"]
+print("volume slots: max", t.get("Max"), "free", t.get("Free"))
+for l in t.get("Layouts") or t.get("layouts") or []:
+    w = l.get("writables")
+    print("layout", l.get("collection") or "(none)", "writable volumes", len(w) if isinstance(w, list) else w)' 2>&1 | tail -12 | cut -c1-160
+JI='const fs=require("fs");console.log("identity secret file: "+(()=>{try{return fs.readFileSync("/run/document-files/secret_key","utf8").trim().length>=32?"present":"short"}catch(x){return x.code}})()+", link key: "+(fs.existsSync("/run/document-files/url_signing_key")?"there":"none"));
+const {s3Storage}=require("@hamsu/shared"),s=(b,k)=>s3Storage({endpoint:"http://files:9000",bucket:b,accessKey:"identity-evidence",secretKey:k,region:"us-east-1"},8000),k=fs.readFileSync("/run/document-files/secret_key","utf8").trim(),key="look-"+"0".repeat(12);
+(async()=>{for(const [n,p] of [["own bucket, object that is not there",s("identity-evidence",k)],["the same with a wrong secret",s("identity-evidence","wrong")],["bucket of the marketplace",s("market-documents",k)]])console.log(n+": "+await p.get(key).then(()=>"found",x=>String(x.message||"error").slice(0,80)));})()'
+timeout 60 $C exec -T identity-service node -e "$JI" </dev/null 2>&1 | cut -c1-160
 JO='const e=process.env,fs=require("fs"),out=(n,p)=>p.then(v=>console.log(n+": "+v),x=>console.log(n+": "+(x.cause&&x.cause.code||x.message||"error").slice(0,80)));
 const door="http://files:9000",key="look-"+"0".repeat(12),get=(p,h)=>fetch(door+p,{headers:h||{},signal:AbortSignal.timeout(8000),redirect:"manual"}).then(async r=>{const b=await r.text();return r.status+" "+(b.includes("nginx")?"door":b.includes("<Error>")?"store":"other")});
 (async()=>{for(const n of ["DOCUMENT_S3_SECRET_KEY_FILE","DOCUMENT_URL_SIGNING_KEY_FILE"])console.log(n+": "+(()=>{try{return fs.readFileSync(e[n],"utf8").trim().length>=32?"present":"short"}catch(x){return x.code}})());
