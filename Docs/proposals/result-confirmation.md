@@ -18,6 +18,7 @@ Owner of the topic: `competition-service` (confirmation, establishment, fee debt
 |---|---|---|
 | Announced | selected, quantity reserved, both confirmations pending | `provisional`, window end in `reservation_expires_at` |
 | One side confirmed | the organizer or the participant has confirmed; the other is pending | `provisional` plus the confirmation record |
+| Establishment pending | both confirmed; the establishment waits because a confirming party is not verified or cannot be read (the hold of TD-049), or the fee debts cannot be recorded. Nothing is disclosed and no debt exists. A job tries again; the wait lapses nothing, suspends nothing and charges nothing, and the window end no longer applies | `provisional` plus both confirmation records |
 | Established | both confirmed, counterparties disclosed, transaction and fee debts recorded | `finalized`, `established_at` |
 | Lapsed | the organizer confirmed and the participant did not confirm in the window; quantity released, next reserve considered under D-039 | `released`, cause `response_deadline_expired` (the existing name) |
 | Suspended | the organizer did not confirm in the window, whether the participant confirmed (`organizer_not_confirmed`) or not (`both_not_confirmed`); referred to the Hamsu administrator, never released by the system | `provisional`, suspension record |
@@ -72,6 +73,9 @@ Internal routes, not on the gateway, service token with audience `hamsu-result-c
 - **The lapse job.** At the window end, before it lapses or suspends anything, the job calls `close` for every confirmation of the allocation that is not recorded yet (the participant's, and the organizer's open sets that contain the allocation). `close` ends the open code of that confirmation, waits for a check still in flight, and answers what identity verified. A `verified_at` inside the window is recorded as the confirmation, and the allocation proceeds as confirmed (established if both sides exist). Otherwise the side counts as not confirmed; a check that arrives later is refused by identity, and a verification with a time at or after the window end is never recorded. While identity cannot be asked, the job waits and neither lapses nor suspends that allocation. The job and a confirming request both take the competition lock, so one of them sees the other's result.
 - **The same request again.** A repeated confirm request for a side that is already recorded returns the recorded result when it carries the `request_id` of that confirmation or the confirmation was recorded by the lapse job; `CONFIRMATION_ALREADY_RECORDED` is for any other request.
 - Refusals of identity, passed on under the codes of section 6.1: wrong or expired code 400; not acting for the party, no verified mobile or the participation reason 403; a confirmation asked for with another role or party, or a changed confirmer, 409; attempts, resend time and send limits 429 (per confirmation, and per account over all its confirmations); message not sent or not available 503. Wrong attempts carry over to the next code of the same confirmation.
+- **What `close` ends.** `close` ends only the open code of that confirmation. It does not end the confirmation: a verification identity already holds stays, and its `verified_at` is final. `close` is idempotent; called again, also after a stop of either service, it answers the same verification or the same `null`.
+- **A set with different window ends.** An organizer's set may hold allocations whose windows end at different times (a reserve invited later). The lapse job of the earliest one closes the set's open code. The `verified_at` of the set is compared with each allocation's own window end: it is recorded for the allocations whose window was still open at that time and for no other. A code that reached the organizer just before that close is void; a new one can be asked for the allocations still open, after the resend time.
+- **Identity cannot be asked.** While `close` gets no answer the lapse job fails and runs again. Nothing lapses and nothing is suspended on an unanswered question.
 - The confirmation message has its own message kind, route and switch in `notification-service` (off). No other code text stands in for it.
 
 ## 6. API of competition-service
@@ -113,12 +117,17 @@ Refusals (stable codes):
 | `CONFIRMATION_SET_CHANGED` | 409 | the set named in the request is not the open set; read it again |
 | `CONFIRMATION_ALREADY_RECORDED` | 409 | this side has already confirmed |
 | `CONFIRMATION_NOT_OPEN` | 409 | lapsed, suspended or established |
-| `CONFIRMATION_SMS_OUTCOME_UNKNOWN` | 202 | the code may have been sent; it is valid if it arrives |
+| `CONFIRMATION_SMS_OUTCOME_UNKNOWN` | 503 | identity did not answer the code request in time; a message may have left, and no `request_id` is known. Ask for a code again after the resend time; a code that arrives from the unanswered request is void then. When identity itself answers that the provider's outcome is unknown, the request succeeds with `send_outcome: unknown` and its `request_id` |
 | `CONFIRMATION_SMS_NOT_SENT` | 503 | surely not sent |
 | `CONFIRMATION_NOT_AVAILABLE` | 503 | the identity route or the message switch is closed |
+| `CONFIRMATION_REQUEST_INVALID` | 400 | the body is not a request id and a code (and, for the organizer, the set id and version) in the stated form |
+| `CONFIRMATION_MISMATCH` | 409 | identity knows this confirmation under another role or party |
+| `CONFIRMER_CHANGED` | 409 | the account that may confirm for the party changed after the code was sent; ask for a new code |
 | `CONFIRMER_NOT_VERIFIED` | 403 | the account may not confirm for this party; carries the participation reason |
 
 "Absent" and "someone else's" give the same 404.
+
+Setting: the code routes of identity are called only when `RESULT_CONFIRMATION_ENABLED` of `competition-service` is the literal `true` and `IDENTITY_INTERNAL_URL` is set. Otherwise every code request and confirmation answers `CONFIRMATION_NOT_AVAILABLE`, and the lapse job waits as under "Identity cannot be asked". The reads stay open. The setting is no financial switch and changes none.
 
 ### 6.2 Counterparty
 
