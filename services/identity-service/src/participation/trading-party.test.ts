@@ -358,6 +358,9 @@ async function run() {
   assert.deepEqual(await submit(probeTaken), await submit(probeFree, "20202020202"));
 
   // ---------- Knowing or registering a company gives no access ----------
+  await query(`UPDATE verification_case SET status = 'under_review' WHERE verification_case_id = $1`, [await caseId(rep, "ceo_kyc")]);
+  assert.equal(await code(() => decide(rep, "ceo_kyc")), "REPRESENTATIVE_IDENTITY_MISSING", "a board listing alone proves no person");
+  await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`, [rep]);
   await decide(rep, "ceo_kyc");
   await decide(rep, "authority");
   for (const u of [rep, other, probeTaken]) {

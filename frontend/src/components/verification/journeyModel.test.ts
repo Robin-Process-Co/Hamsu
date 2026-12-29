@@ -147,7 +147,7 @@ test("legal entity: a pending case does not hide a correction on another case", 
       verificationCases: [kase("company_kyb", "correction_required", "Registry mismatch"), kase("ceo_kyc", "under_review"), kase("authority", "under_review")],
     }),
   );
-  assert.deepEqual(journey.steps.map((s) => s.id), ["registration", "company", "ceo", "authority"]);
+  assert.deepEqual(journey.steps.map((s) => s.id), ["registration", "company", "ceo", "authority", "ownership", "possession", "visual"]);
   assert.equal(journey.status, "correction_required");
   assert.equal(journey.currentStepId, "company");
   assert.equal(journey.steps.find((s) => s.id === "ceo")?.state, "awaiting_review");
@@ -169,6 +169,41 @@ test("legal entity: an unfinished provider check is a retry, an unready service 
     me({ accountCategory: "legal_entity_operator", verificationCases: ["company_kyb", "ceo_kyc", "authority"].map((k) => kase(k, "approved")) }),
   );
   assert.equal(done.status, "approved");
+});
+
+test("legal entity: the person named as CEO proves their identity after the company submission", () => {
+  const company = (patch: Partial<SessionMeResponse>, ceo = "in_progress") =>
+    me({
+      accountCategory: "legal_entity_operator",
+      companyIdentifiersRecorded: true,
+      mobile: mobile({ recorded: false, ownershipMatchStatus: "not_recorded" }),
+      representative: { boardListingFinished: true, identityEvidenceRecorded: false },
+      verificationCases: [kase("company_kyb", "under_review"), kase("ceo_kyc", ceo, ceo === "correction_required" ? "Dark video" : null), kase("authority", "under_review")],
+      ...patch,
+    });
+  const before = me({ accountCategory: "legal_entity_operator", mobile: mobile({ recorded: false, ownershipMatchStatus: "not_recorded" }) });
+  assert.equal(states(before).ownership, "locked");
+  assert.equal(buildJourney(before).currentStepId, "company");
+
+  const waiting = buildJourney(company({}));
+  assert.equal(waiting.steps.find((s) => s.id === "ceo")?.state, "in_progress", "not a failed check");
+  assert.deepEqual([waiting.currentStepId, waiting.status], ["ownership", "action_available"]);
+  // Another number can be entered here, so a mismatch needs no support.
+  const wrong = buildJourney(company({ mobile: mobile({ ownershipMatchStatus: "mismatched" }) }));
+  assert.deepEqual([wrong.currentStepId, wrong.steps.find((s) => s.id === "ownership")?.actionable], ["ownership", true]);
+
+  const proven = mobile({ ownershipMatchStatus: "matched", accessVerified: true });
+  // A video of an earlier number or person does not count: the server says whether evidence stands.
+  assert.equal(states(company({ mobile: proven, visualKyc: "submitted" })).visual, "current");
+  const stored = { mobile: proven, visualKyc: "submitted" as const, representative: { boardListingFinished: true, identityEvidenceRecorded: true } };
+  assert.equal(buildJourney(company(stored, "under_review")).status, "awaiting_review");
+  assert.equal(states(company(stored, "under_review")).visual, "complete");
+  // A returned case has lost its evidence: the company form does not close it, the video step follows.
+  const returned = { ...stored, representative: { boardListingFinished: true, identityEvidenceRecorded: false } };
+  assert.equal(states(company(returned, "correction_required")).visual, "correction_required");
+  assert.deepEqual([buildJourney(company(returned)).currentStepId, states(company(returned)).visual], ["visual", "current"]);
+  const retry = company({ ...stored, representative: { boardListingFinished: false, identityEvidenceRecorded: true } });
+  assert.deepEqual([states(retry).ceo, states(retry).visual], ["technical_failure", "complete"]);
 });
 
 test("non-Iranian: passport first, then support reviews without applicant action", () => {

@@ -113,8 +113,15 @@ function reviewState(kase: CaseView | null): StepState {
   }
 }
 
-function iranianSteps(me: SessionMeResponse): JourneyStep[] {
-  const kase = caseOf(me, "iranian_individual_kyc");
+/**
+ * Number, code and video of one person, whose evidence belongs to `kase`. `ready` false: the step before
+ * them is not done yet. `givesNumber`: the applicant enters the number here, so a wrong one is corrected here.
+ */
+function personalSteps(
+  me: SessionMeResponse,
+  kase: CaseView | null,
+  { ready, givesNumber, videoStored }: { ready: boolean; givesNumber: boolean; videoStored: boolean },
+): JourneyStep[] {
   const open = !kase || APPLICANT_ACTIONABLE.has(kase.status);
   const ownershipStatus = me.mobile.ownershipMatchStatus;
   const matched = me.mobile.recorded && ownershipStatus === "matched";
@@ -122,8 +129,8 @@ function iranianSteps(me: SessionMeResponse): JourneyStep[] {
 
   let ownership: JourneyStep;
   if (matched) ownership = step("ownership", "complete");
-  else if (!open) ownership = step("ownership", "locked");
-  else if (!me.mobile.recorded || ownershipStatus === "mismatched") ownership = step("ownership", "needs_support");
+  else if (!open || !ready) ownership = step("ownership", "locked");
+  else if (!givesNumber && (!me.mobile.recorded || ownershipStatus === "mismatched")) ownership = step("ownership", "needs_support");
   else if (!me.providers.shahkar) ownership = step("ownership", "provider_unavailable");
   else if (ownershipStatus === "indeterminate" || ownershipStatus === "technical_failure") {
     ownership = step("ownership", "technical_failure", true);
@@ -137,7 +144,7 @@ function iranianSteps(me: SessionMeResponse): JourneyStep[] {
 
   let visual: JourneyStep;
   const prerequisites = matched && possessed;
-  if (kase && !open) visual = step("visual", "complete");
+  if (videoStored && (kase?.status !== "correction_required")) visual = step("visual", "complete");
   else if (!prerequisites) visual = step("visual", "locked");
   else if (kase?.status === "correction_required") {
     visual = step("visual", "correction_required", me.providers.visualKyc, kase.correctionReason);
@@ -145,8 +152,15 @@ function iranianSteps(me: SessionMeResponse): JourneyStep[] {
   else if (me.visualKyc === "temporarily_unavailable") visual = step("visual", "technical_failure", true);
   else visual = step("visual", "current", true);
 
+  return [ownership, possession, visual];
+}
+
+function iranianSteps(me: SessionMeResponse): JourneyStep[] {
+  const kase = caseOf(me, "iranian_individual_kyc");
+  const submitted = kase !== null && !APPLICANT_ACTIONABLE.has(kase.status);
+  const personal = personalSteps(me, kase, { ready: true, givesNumber: false, videoStored: submitted });
   const review = step("review", reviewState(kase), false, kase?.status === "correction_required" ? kase.correctionReason : null);
-  return [registrationStep(me), ownership, possession, visual, review];
+  return [registrationStep(me), ...personal, review];
 }
 
 function nonIranianSteps(me: SessionMeResponse): JourneyStep[] {
@@ -186,11 +200,18 @@ function legalEntitySteps(me: SessionMeResponse): JourneyStep[] {
     }
     if (kase && !APPLICANT_ACTIONABLE.has(kase.status)) return step(id, reviewState(kase));
     if (!me.providers.corporateKyb) return step(id, "provider_unavailable");
+    // The CEO case also waits for the person it names, who proves their identity in the steps below.
+    if (kind === "ceo_kyc" && kase?.status === "in_progress" && me.representative?.boardListingFinished) return step(id, "in_progress");
     // A corporate case left in progress after a submission means a provider check did not finish.
     if (kase?.status === "in_progress" && me.companyIdentifiersRecorded) return step(id, "technical_failure", true);
     return step(id, "current", true);
   });
-  return [registrationStep(me), ...steps];
+  const personal = personalSteps(me, caseOf(me, "ceo_kyc"), {
+    ready: me.companyIdentifiersRecorded,
+    givesNumber: true,
+    videoStored: me.representative?.identityEvidenceRecorded ?? false,
+  });
+  return [registrationStep(me), ...steps, ...personal];
 }
 
 function statusOf(steps: JourneyStep[]): JourneyStatus {
