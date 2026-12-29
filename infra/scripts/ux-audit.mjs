@@ -745,6 +745,18 @@ const pastEndOpportunities = async (page) => {
   await page.getByRole("link", { name: "فرصت نمونه که زمانش گذشته است" }).waitFor();
   check((await page.locator("main tbody tr").count()) === 1, "only the opportunity that waits to be cancelled");
 };
+/** A failed connection check says so, names the status and code, and never carries the words of a success. */
+const finnotechCheckFailed = async (page) => {
+  await admin("/system/external-services/finnotech")(page);
+  await page.locator("main select").filter({ has: page.locator('option[value="kyb:company-info:get"]') }).selectOption("kyb:company-info:get");
+  await page.getByRole("button", { name: "بررسی اتصال", exact: true }).click();
+  const banner = page.getByText("بررسی اتصال ناموفق بود.");
+  await banner.waitFor();
+  const text = await banner.innerText();
+  check(text.includes("وضعیت HTTP: 400") && text.includes("SYNTHETIC_CODE"), "the failed check names the status and the provider's code");
+  check(!/DONE|توکن صادر کرد/.test(text), "the failed check does not read as a success");
+  await banner.scrollIntoViewIfNeeded();
+};
 const catalogEntry = async (page) => {
   await catalogTab("واحدها")(page);
   await page.locator("main summary").first().click();
@@ -1364,7 +1376,7 @@ const SURFACES = {
     ["permissions", admin("/security/permissions")], ["permissions-revoke", revokeQuestion], ["smtp", admin("/communications/providers/smtp")],
     ["email-delivery", admin("/communications/registration-email-delivery")],
     ["setup-password", setupStep("password")], ["setup-totp", setupStep("totp")],
-    ["finnotech", admin("/system/external-services/finnotech")],
+    ["finnotech", admin("/system/external-services/finnotech")], ["finnotech-check-failed", finnotechCheckFailed],
     ...["tokens", "services", "sms", "history"].map((tab) => [`finnotech-${tab}`, admin(`/system/external-services/finnotech?tab=${tab}`)]),
     ["support-tickets", admin("/support/tickets")],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
