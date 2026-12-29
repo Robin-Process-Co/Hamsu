@@ -31,6 +31,13 @@ const SYNTHETIC: Record<string, Record<string, string>> = {
   "contact.verification": { code: "۰۰۰۰۰۰" },
   "registration.access_code": { code: "۰۰۰۰۰۰" },
   "config.sync_recovered": { ...BASE, recovered_at: "۱۴۰۵/۱۰/۲۰، ۱۴:۰۵" },
+  "confirmation.result_organizer": DEADLINE,
+  "confirmation.result_winner": DEADLINE,
+  "confirmation.awaiting_you": DEADLINE,
+  "confirmation.established": {},
+  "confirmation.lapsed": {},
+  "confirmation.suspended": {},
+  "confirmation.deadline_extended": DEADLINE,
   "market.allocation_selected": DEADLINE,
   "market.reserve_invited": DEADLINE,
   "market.allocation_confirmed": {},
@@ -55,6 +62,14 @@ function checkAccessCodeText(channel: Channel, locale: TemplateLocale, body: str
   if (LINK.test(body)) throw badRequest("TEMPLATE_LINK_NOT_ALLOWED", "The text must not contain a link");
   if (substitute(body, { code: "00000000" }).length > ACCESS_CODE_LIMIT) {
     throw badRequest("TEMPLATE_TOO_LONG", `The message is longer than ${ACCESS_CODE_LIMIT} characters`);
+  }
+}
+
+/** A confirmation SMS (D-291): no link and two parts at most. */
+function checkConfirmationSms(templateKey: string, body: string, locale: TemplateLocale): void {
+  if (LINK.test(body)) throw badRequest("TEMPLATE_LINK_NOT_ALLOWED", "The text must not contain a link");
+  if (smsLength(previewTemplate(templateKey, null, body, locale).body).segments > 2) {
+    throw badRequest("TEMPLATE_TOO_LONG", "The message is longer than two SMS parts");
   }
 }
 
@@ -128,6 +143,7 @@ export async function saveDraft(
   if (ref.templateKey === "contact.verification" && !/\{\{\s*code\s*\}\}/.test(body)) {
     throw badRequest("VALIDATION_FAILED", "The text must contain the code");
   }
+  if (ref.templateKey.startsWith("confirmation.") && ref.channel === "sms") checkConfirmationSms(ref.templateKey, body, locale);
   const actor = operatorId.toLowerCase();
   return withTransaction(async (db) => {
     // Serializes writers of one template.

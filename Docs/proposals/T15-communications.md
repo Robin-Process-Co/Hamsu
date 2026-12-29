@@ -572,6 +572,12 @@ notifies the organizer, the affected users and the responsible administrators,
 on the same infrastructure (D-230). The publisher (Agent2) marks that reason in
 the cancellation event. Who the responsible administrators are is not defined
 here; team recipients are the configured contact groups.
+## Dual confirmation texts (D-291; drafts only)
+
+- D-291 is today known from the coordinator; the decision register records it separately.
+- V25 adds drafts for `confirmation.*`: result announced (organizer, winner), other side confirmed, transaction established, winner lapsed, suspended for review, deadline extended; each as SMS and in-app. They are edited and published in the Admin Panel under the two-person rule. No text names a counterparty. An SMS takes no link and two parts at most.
+- Nothing sends them yet. Still to come: the code send, account SMS notices, verified disruption records. An automatic SMS detection is evidence only and moves no deadline; "accepted" is never reported as delivered; D-291 evidence is not deleted automatically.
+
 ## Marketplace notices (PLT-073; built, switched off)
 
 - Queue `notification.marketplace`, declared by the service only while the switch is on. Events: `allocation.created`, `reserve.invited` (the participant), `allocation.confirmed` (the organizer), `allocation.finalized` (both), `offer.autobid_stopped` (the participant), `opportunity.cancelled` by an administrator and `opportunity.remainder_not_published` (the organizer).
