@@ -169,7 +169,7 @@ export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }
           <Term label={t("market:fields.withdrawalDeadline")}><Instant iso={row.withdrawalDeadline} /></Term>
         ) : null}
         {row.allocation?.status === "provisional" && row.allocation.reservationExpiresAt ? (
-          <Term label={t(row.allocation.confirmedAt ? "market:fields.finalDeadline" : "market:fields.responseDeadline")}>
+          <Term label={t(row.allocation.confirmedAt ? "market:fields.holdDeadline" : "market:fields.responseDeadline")}>
             <Instant iso={row.allocation.reservationExpiresAt} />
           </Term>
         ) : null}
@@ -180,7 +180,7 @@ export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }
         {MARKET_COMMANDS_ENABLED && row.allocation?.status === "provisional" ? (
           <TimeLeft
             targetIso={row.allocation.reservationExpiresAt}
-            label={t(row.allocation.confirmedAt ? "market:timeLeft.toFinal" : "market:timeLeft.toAnswer")}
+            label={t(row.allocation.confirmedAt ? "market:timeLeft.toHoldEnd" : "market:timeLeft.toAnswer")}
           />
         ) : null}
         {/* These two notes invite an action that is closed while the marketplace is read-only. */}

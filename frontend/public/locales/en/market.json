@@ -62,7 +62,7 @@
     "score": "Score",
     "allocatedQuantity": "Allocated quantity",
     "responseDeadline": "Respond by",
-    "finalDeadline": "Deadline to become final",
+    "holdDeadline": "Held until",
     "categoryId": "Product category",
     "productId": "Product",
     "packagingCode": "Packaging",
@@ -435,9 +435,9 @@
     "noneOrganizer": "No allocation has been made yet.",
     "noneParticipant": "No quantity has been allocated to you.",
     "reserve": "Reserve invitation",
-    "provisionalNote": "A provisional selection is not an established transaction. The allocation becomes final after the selected participant confirms, and the transaction is established when the two parties are disclosed to each other.",
+    "provisionalNote": "A provisional selection is not an established transaction. The allocation stays provisional after the selected participant confirms, and is released if it is not final by its deadline.",
     "declineWarning": "If you decline, the quantity is offered to the next participant. This cannot be undone.",
-    "awaitingFinal": "Your confirmation is recorded. Once the allocation is final, Hamsu discloses the two parties to each other and the transaction is established."
+    "awaitingFinal": "Your confirmation is recorded and the allocation is still provisional. It is held for you until the deadline, and released if it is not final by then."
   },
   "withdraw": {
     "title": "Withdraw",
@@ -522,7 +522,7 @@
     "toEnd": "Ends in",
     "toStart": "Starts in",
     "toAnswer": "Answer within",
-    "toFinal": "Time left to become final"
+    "toHoldEnd": "Held for"
   },
   "schedule": {
     "notSet": "No schedule yet"
@@ -538,12 +538,12 @@
     "reserve": {
       "title": "Reserve invitations",
       "badge": "Reserve invitation",
-      "note": "Your confirmation is recorded. Once the allocation is final, Hamsu discloses the two parties to each other and the transaction is established."
+      "note": "Your confirmation is recorded and the allocation is still provisional. It is held for you until the deadline, and released if it is not final by then."
     },
     "provisional": {
       "title": "Provisional allocations",
       "badge": "Provisional allocation",
-      "note": "Your confirmation is recorded. Once the allocation is final, Hamsu discloses the two parties to each other and the transaction is established."
+      "note": "Your confirmation is recorded and the allocation is still provisional. It is held for you until the deadline, and released if it is not final by then."
     },
     "active": {
       "title": "Active offers",
@@ -607,7 +607,7 @@
     "minTotal": "If less than {{minTotal}} {{quantityUnit}} can be allocated, no winner is announced.",
     "winners": "At most {{winners}} winners are selected.",
     "fullCompletion": "A winner is announced only if the whole quantity is allocated.",
-    "provisional": "Selection after the end is provisional and becomes final when the selected participant confirms within the announced deadline.",
+    "provisional": "Selection after the end is provisional. It is released if it is not answered, or not final, by its deadline.",
     "anonymous": "Participants are shown by code only."
   },
   "spec": {

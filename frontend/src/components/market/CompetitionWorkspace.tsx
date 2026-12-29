@@ -454,7 +454,7 @@ function AllocationPanel({ competition, list, onChanged }: { competition: Compet
                 <Term label={t("market:fields.allocatedQuantity")}><Amount value={row.quantity} /></Term>
                 <Term label={t("market:fields.unitPrice")}><Amount value={row.unitPrice} unit={competition.transactionCurrency} /></Term>
                 {row.status === "provisional" && row.reservationExpiresAt ? (
-                  <Term label={t(row.confirmedAt ? "market:fields.finalDeadline" : "market:fields.responseDeadline")}>
+                  <Term label={t(row.confirmedAt ? "market:fields.holdDeadline" : "market:fields.responseDeadline")}>
                     <Instant iso={row.reservationExpiresAt} />
                   </Term>
                 ) : null}
