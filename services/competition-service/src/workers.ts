@@ -2,8 +2,9 @@ import { randomUUID } from "crypto";
 import { CONSUMER_DRAIN_MS, keepConsumer } from "@hamsu/shared";
 import { runAutoBidCheck } from "./competition/autobid";
 import {
-  ALLOCATION_RESUME_JOB, END_JOB, RESERVATION_JOB, runAllocationResume, runCompetitionEnd, runReservationExpiry,
+  ALLOCATION_RESUME_JOB, END_JOB, RESERVATION_JOB, runAllocationResume, runCompetitionEnd,
 } from "./competition/closure";
+import { ESTABLISHMENT_JOB, runEstablishment, runReservationExpiry } from "./competition/result-confirmation";
 import { eventHandlers, heldPaymentEvents, PAYMENT_EVENT_KEYS } from "./competition/events";
 import { AUTOBID_JOB } from "./competition/offers";
 import { outboxSender, startConsumer } from "./infra/amqp";
@@ -20,6 +21,7 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
   [AUTOBID_JOB]: (job, worker) => runAutoBidCheck(job, worker),
   [END_JOB]: (job, worker) => runCompetitionEnd(job, worker),
   [RESERVATION_JOB]: (job, worker) => runReservationExpiry(job, worker),
+  [ESTABLISHMENT_JOB]: (job, worker) => runEstablishment(job, worker),
   [ALLOCATION_RESUME_JOB]: (job, worker) => runAllocationResume(job, worker),
 };
 

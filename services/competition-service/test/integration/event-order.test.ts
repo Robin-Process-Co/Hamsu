@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
-import { confirmAllocation, END_JOB, runCompetitionEnd } from "../../src/competition/closure";
-import { announceCancellationRecipients, onCommitmentSigned, onOpportunityActivated, onOpportunityCancelled, onOpportunityPublished } from "../../src/competition/events";
+import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { confirmAsWinner, confirmSetAsOrganizer } from "./helpers";
+import { announceCancellationRecipients, onOpportunityActivated, onOpportunityCancelled, onOpportunityPublished } from "../../src/competition/events";
 import { submitOffer, withdrawOffer } from "../../src/competition/offers";
 import { getPool, query, withTransaction } from "../../src/infra/db";
 import { getCompetitionState } from "../../src/competition/queries";
@@ -85,27 +86,26 @@ test("event repeats without the marker: an activation, a cancellation and a sign
   await onOpportunityActivated(event("opportunity.activated", cancelledOpportunity.opportunityId, { rule_version: "competition-v2", activated_at: new Date(START).toISOString() }));
   assert.deepEqual(await readModel(cancelledOpportunity.opportunityId), afterCancellation);
 
-  // commitment.signed
+  // Result confirmation (D-291): confirming again changes nothing.
   const signedOpportunity = await publish();
   const winner = actor();
   assert.equal(((await submitOffer(winner, offerBody(signedOpportunity.opportunityId, "1300", "100"), at(MID))).body as { status?: string }).status, "accepted");
   await runCompetitionEnd(await lease(END_JOB, signedOpportunity.opportunityId), "w1", at(END));
   const [allocation] = await query<{ allocation_id: string }>("SELECT allocation_id FROM allocation WHERE opportunity_id = $1", [signedOpportunity.opportunityId]);
-  await confirmAllocation(winner, signedOpportunity.opportunityId, allocation.allocation_id, at(END + HOUR));
+  await confirmAsWinner(winner, signedOpportunity.opportunityId, allocation.allocation_id, END + HOUR);
   const allocationState = () =>
     query("SELECT status, finalized_at FROM allocation WHERE allocation_id = $1", [allocation.allocation_id]);
-  // Not every required signature yet: nothing is finalized.
-  await onCommitmentSigned(event("commitment.signed", signedOpportunity.opportunityId, { allocation_id: allocation.allocation_id, all_required_signatures_complete: false }));
+  // One side only: nothing is established.
   assert.equal((await allocationState())[0].status, "provisional");
-  const signed = event("commitment.signed", signedOpportunity.opportunityId, { allocation_id: allocation.allocation_id, all_required_signatures_complete: true });
-  await onCommitmentSigned(signed);
+  await confirmSetAsOrganizer(signedOpportunity.opportunityId, END + 2 * HOUR);
   const finalized = await allocationState();
   assert.equal(finalized[0].status, "finalized");
   const afterSigning = await readModel(signedOpportunity.opportunityId);
-  await onCommitmentSigned(signed);
+  await assert.rejects(confirmSetAsOrganizer(signedOpportunity.opportunityId, END + 3 * HOUR));
+  await assert.rejects(confirmAsWinner(winner, signedOpportunity.opportunityId, allocation.allocation_id, END + 3 * HOUR));
   assert.deepEqual(await allocationState(), finalized);
   assert.deepEqual(await readModel(signedOpportunity.opportunityId), afterSigning);
-  assert.equal((await events("allocation.finalized", signedOpportunity.opportunityId)).length, 1);
+  assert.equal((await events("allocation.established", signedOpportunity.opportunityId)).length, 1);
 });
 
 test("event repeats without the marker (TD-004): a publication delivered again, also with other content, changes no competition that has offers, was cancelled or has ended", async () => {

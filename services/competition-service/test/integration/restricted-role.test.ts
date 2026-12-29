@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Pool } from "pg";
-import { confirmAllocation, END_JOB, finalizeAllocation, runCompetitionEnd } from "../../src/competition/closure";
+import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { confirmAsWinner, confirmSetAsOrganizer } from "./helpers";
 import {
   determineTiers, executeHistoricalImport, historyComplete, planHistoricalImport, reconcileLedger, recordConfirmationWithdrawal, recordPaymentConfirmation,
 } from "../../src/competition/volume-ledger";
@@ -243,8 +244,8 @@ test("restricted runtime role: payment confirmation, withdrawal, reconciliation 
     assert.equal(((await submitOffer(bidder, offerBody(opportunityId, "10", "10"), at(start + 60_000))).body as { status?: string }).status, "accepted");
     await runCompetitionEnd(await lease(END_JOB, opportunityId), "w1", at(IN_1405));
     const allocationId = (await query<{ allocation_id: string }>("SELECT allocation_id FROM allocation WHERE opportunity_id = $1", [opportunityId]))[0].allocation_id;
-    await confirmAllocation(bidder, opportunityId, allocationId, at(IN_1405 + 60_000));
-    assert.equal(await finalizeAllocation(opportunityId, allocationId, at(IN_1405 + 120_000)), true);
+    await confirmAsWinner(bidder, opportunityId, allocationId, IN_1405 + 60_000);
+    await confirmSetAsOrganizer(opportunityId, IN_1405 + 120_000);
     const invoices = await query<{ invoice_id: string; allocation_id: string; liable_party_id: string; fee: string }>(
       "SELECT invoice_id, allocation_id, liable_party_id, fee_amount_irr::text AS fee FROM invoice WHERE opportunity_id = $1 ORDER BY number_seq", [opportunityId],
     );

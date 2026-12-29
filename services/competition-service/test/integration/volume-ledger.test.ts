@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
 import {
-  ALLOCATION_RESUME_JOB, confirmAllocation, END_JOB, finalizeAllocation, runAllocationResume, runCompetitionEnd,
+  ALLOCATION_RESUME_JOB, END_JOB, runAllocationResume, runCompetitionEnd,
 } from "../../src/competition/closure";
+import { confirmAsWinner, confirmSetAsOrganizer } from "./helpers";
 import { getMyInvoice, listMyInvoices } from "../../src/competition/invoice-reads";
 import { eventHandlers, heldPaymentEvents, PAYMENT_EVENT_KEYS } from "../../src/competition/events";
 import { reconcilePaymentRecords, setPaymentRecordSource } from "../../src/competition/payment-reconciliation";
@@ -104,8 +105,8 @@ const allocationOf = async (opportunityId: string) =>
 /** Confirms the reservation and finalizes it at `closeMs`: the competition becomes `Closed, allocated` then. */
 async function close(opportunityId: string, bidder: Actor, closeMs: number): Promise<void> {
   const allocationId = await allocationOf(opportunityId);
-  await confirmAllocation(bidder, opportunityId, allocationId, at(closeMs - 1000));
-  assert.equal(await finalizeAllocation(opportunityId, allocationId, at(closeMs)), true);
+  await confirmAsWinner(bidder, opportunityId, allocationId, closeMs - 1000);
+  await confirmSetAsOrganizer(opportunityId, closeMs);
 }
 const settle = (invoiceId: string, confirmedMs: number, recordedMs = confirmedMs, confirmationId = `pc-${invoiceId}`) =>
   recordPaymentConfirmation(
@@ -280,10 +281,10 @@ test("ledger: concurrent settlement events, and a settlement racing the closing 
   // Both invoices are confirmed while the competition is being closed.
   const second = await runToEnd({ organizer: randomUUID(), bidder, amount: 40_000, endMs: when + HOUR });
   const allocationId = await allocationOf(second);
-  await confirmAllocation(bidder, second, allocationId, at(when + 2 * HOUR));
+  await confirmAsWinner(bidder, second, allocationId, when + 2 * HOUR);
   const invoices = await invoicesOf(second);
   const results = await Promise.all([
-    finalizeAllocation(second, allocationId, at(when + 3 * HOUR)),
+    confirmSetAsOrganizer(second, when + 3 * HOUR).then(() => true),
     settle(invoices[0].invoice_id, when + 3 * HOUR),
     settle(invoices[1].invoice_id, when + 3 * HOUR),
   ]);

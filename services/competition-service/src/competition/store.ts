@@ -43,8 +43,8 @@ export type FeeConditions = {
   /** Bound Tiered window and schedule (D-155, D-166, D-170); null when the bound model is Fixed. */
   tieredWindowDays: number | null;
   tieredSchedule: Array<{ upTo: string | null; percent: string }> | null;
+  /** The confirmation window of Decisions D-038 and D-291, in hours from the announcement. */
   responseDeadlineHours: string;
-  signatureDeadlineHours: string;
   /** Payment period of a fee debt (D-033, D-289) as announced; null when the opportunity announced none. */
   paymentDeadlineHours: string | null;
   configVersionId: string;
@@ -54,14 +54,13 @@ export type FeeConditions = {
 function feeConditionsOf(value: unknown, versionId: unknown): FeeConditions | null {
   const c = value as Partial<FeeConditions> | null;
   if (!c || typeof versionId !== "string" || (c.tariffModel !== "fixed" && c.tariffModel !== "tiered")) return null;
-  if (typeof c.responseDeadlineHours !== "string" || typeof c.signatureDeadlineHours !== "string") return null;
+  if (typeof c.responseDeadlineHours !== "string") return null;
   return {
     tariffModel: c.tariffModel,
     fixedPercent: typeof c.fixedPercent === "string" ? c.fixedPercent : null,
     tieredWindowDays: typeof c.tieredWindowDays === "number" && Number.isInteger(c.tieredWindowDays) ? c.tieredWindowDays : null,
     tieredSchedule: Array.isArray(c.tieredSchedule) ? c.tieredSchedule : null,
     responseDeadlineHours: c.responseDeadlineHours,
-    signatureDeadlineHours: c.signatureDeadlineHours,
     paymentDeadlineHours: typeof c.paymentDeadlineHours === "string" ? c.paymentDeadlineHours : null,
     configVersionId: versionId,
   };

@@ -5,7 +5,7 @@ import { allocateByRank, nextReserve, type Grant } from "../domain/allocation";
 import { Frac, mustNumeric, parseDecimal } from "../domain/decimal";
 import { evaluate } from "../domain/scoring";
 import { query, withTransaction } from "../infra/db";
-import { conflict, notFound, unavailable } from "../infra/errors";
+import { conflict, notFound } from "../infra/errors";
 import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
@@ -218,6 +218,8 @@ async function createAllocation(
       accepted_quantity: grant.quantity.toDecimal(), unit_price: grant.price.toDecimal(),
       transaction_currency: competition.transactionCurrency, rank: grant.rank, status: "provisional",
       is_reserve_invitation: isReserve, reservation_expires_at: expiresAt, invoice_ids: invoiceIds,
+      // Decision D-291: both sides confirm before this instant; equal to reservation_expires_at.
+      confirm_deadline: expiresAt,
     },
   });
   return allocationId;
@@ -232,7 +234,7 @@ async function setHold(db: PoolClient, competition: Competition, reason: string 
   competition.finalizationHoldReason = reason;
 }
 
-function resumeDelaySeconds(): number {
+export function resumeDelaySeconds(): number {
   const value = Number(process.env.ALLOCATION_HOLD_RETRY_SECONDS);
   if (!Number.isInteger(value) || value <= 0) throw new Error("ALLOCATION_HOLD_RETRY_SECONDS is not configured");
   return value;
@@ -480,14 +482,15 @@ async function fillFreeQuantity(db: PoolClient, competition: Competition, clock:
 }
 
 /**
- * Decides the terminal outcome once no provisional reservation is left.
+ * Decides the terminal outcome once no provisional reservation is left. A suspended confirmation
+ * (Decision D-291) is still provisional, so the competition stays open while one exists.
  *
  * If finalized allocations exist but the announced minimum total or full completion is no
  * longer met after reserves were exhausted, no rule says how the remaining finalized
  * allocations are treated (§14.4 forbids cancelling them unexamined). The competition is
  * then held for an owner-approved procedure instead of being closed either way.
  */
-async function settleOutcome(db: PoolClient, competition: Competition, clock: Clock): Promise<void> {
+export async function settleOutcome(db: PoolClient, competition: Competition, clock: Clock): Promise<void> {
   const allocations = await loadAllocations(db, competition.opportunityId);
   if (allocations.some((a) => a.status === "provisional")) {
     if (competition.finalizationHoldReason) await setHold(db, competition, null);
@@ -543,7 +546,7 @@ async function settleOutcome(db: PoolClient, competition: Competition, clock: Cl
   }
 }
 
-async function releaseAllocation(
+export async function releaseAllocation(
   db: PoolClient,
   competition: Competition,
   allocation: AllocationRow,
@@ -587,28 +590,6 @@ async function releaseAllocation(
   await bumpLock(db, competition.opportunityId);
 }
 
-/** Decision D-038: the response or signature deadline passed without the required step. */
-export async function runReservationExpiry(job: Job, workerId: string, clockFn: ClockFn = dbClock): Promise<void> {
-  const opportunityId = job.aggregateId!;
-  const allocationId = String(job.payload.allocation_id);
-  await withTransaction(async (db) => {
-    if (!(await lockCompetition(db, opportunityId))) return finishJob(db, job, workerId);
-    const competition = (await loadCompetition(db, opportunityId))!;
-    const allocation = (await loadAllocations(db, opportunityId)).find((a) => a.allocation_id === allocationId);
-    const clock = await clockFn(db);
-    // Stale job: the reservation was confirmed (new deadline), finalized or released meanwhile.
-    if (
-      allocation && allocation.status === "provisional" && allocation.reservation_expires_at &&
-      allocation.reservation_expires_at.toISOString() === String(job.payload.expires_at) &&
-      clock.ms >= BigInt(allocation.reservation_expires_at.getTime())
-    ) {
-      const reason = allocation.confirmed_at ? "signature_deadline_expired" : "response_deadline_expired";
-      await releaseAllocation(db, competition, allocation, reason, clock, "system");
-    }
-    await finishJob(db, job, workerId);
-  });
-}
-
 async function ownProvisional(
   db: PoolClient,
   actor: Actor,
@@ -624,54 +605,6 @@ async function ownProvisional(
   return { competition, allocation };
 }
 
-/**
- * The selected participant confirms within the response deadline. The signature-completion
- * deadline then starts (Decision D-038). Confirmation is not finalization.
- */
-export async function confirmAllocation(actor: Actor, opportunityId: string, allocationId: string, clockFn: ClockFn = dbClock) {
-  return withTransaction(async (db) => {
-    const { competition, allocation } = await ownProvisional(db, actor, opportunityId, allocationId);
-    const clock = await clockFn(db);
-    if (allocation.confirmed_at) throw conflict("ALLOCATION_ALREADY_CONFIRMED", "The reservation was already confirmed");
-    if (!allocation.reservation_expires_at || clock.ms >= BigInt(allocation.reservation_expires_at.getTime())) {
-      throw conflict("RESERVATION_EXPIRED", "The response deadline has passed");
-    }
-    // Decision D-155: the signature deadline announced with the opportunity, not today's configuration.
-    const signature = competition.feeConditions;
-    const hours = Number(signature?.signatureDeadlineHours);
-    if (!signature || !Number.isFinite(hours) || hours <= 0) {
-      throw unavailable("CONFIGURATION_UNAVAILABLE", "The signature deadline is not configured");
-    }
-    const expiresAt = addHours(clock, hours);
-    await query(
-      `UPDATE allocation SET confirmed_at = $2, reservation_expires_at = $3, deadline_config_version_id = $4, updated_at = $2
-        WHERE allocation_id = $1`,
-      [allocationId, clock.iso, expiresAt, signature.configVersionId],
-      db,
-    );
-    await cancelPendingJobs(db, RESERVATION_JOB, opportunityId, { allocation_id: allocationId });
-    await scheduleJob(db, {
-      jobType: RESERVATION_JOB,
-      aggregateId: opportunityId,
-      payload: { allocation_id: allocationId, expires_at: expiresAt },
-      runAt: expiresAt,
-    });
-    await enqueueEvent(db, {
-      eventType: "allocation.confirmed",
-      aggregateId: opportunityId,
-      actorId: actor.accountId,
-      correlationId: actor.correlationId,
-      payload: {
-        allocation_id: allocationId, opportunity_id: opportunityId, offer_id: allocation.offer_id,
-        participant_party_id: actor.partyId, organizer_party_id: competition.organizerPartyId,
-        confirmed_at: clock.iso, signature_deadline: expiresAt,
-      },
-    });
-    await bumpLock(db, opportunityId);
-    return { status: "confirmed", allocationId, signatureDeadline: expiresAt, serverTime: clock.iso };
-  });
-}
-
 /** The selected participant declines; the quantity is released to the next reserve. */
 export async function declineAllocation(actor: Actor, opportunityId: string, allocationId: string, clockFn: ClockFn = dbClock) {
   return withTransaction(async (db) => {
@@ -679,40 +612,5 @@ export async function declineAllocation(actor: Actor, opportunityId: string, all
     const clock = await clockFn(db);
     await releaseAllocation(db, competition, allocation, "declined_by_participant", clock, actor.accountId);
     return { status: "released", allocationId, serverTime: clock.iso };
-  });
-}
-
-/**
- * Finalizes a confirmed reservation after the required commitment signatures are complete.
- * The signal belongs to contract-service (commitment-contract-tracking.md); this function is
- * the competition-side effect and is safe to repeat.
- */
-export async function finalizeAllocation(opportunityId: string, allocationId: string, clockFn: ClockFn = dbClock): Promise<boolean> {
-  return withTransaction(async (db) => {
-    if (!(await lockCompetition(db, opportunityId))) return false;
-    const competition = (await loadCompetition(db, opportunityId))!;
-    const allocation = (await loadAllocations(db, opportunityId)).find((a) => a.allocation_id === allocationId);
-    if (!allocation || allocation.status !== "provisional" || !allocation.confirmed_at) return false;
-    const clock = await clockFn(db);
-    await query(
-      `UPDATE allocation SET status = 'finalized', finalized_at = $2, reservation_expires_at = NULL, updated_at = $2
-        WHERE allocation_id = $1`,
-      [allocationId, clock.iso],
-      db,
-    );
-    await cancelPendingJobs(db, RESERVATION_JOB, opportunityId, { allocation_id: allocationId });
-    await enqueueEvent(db, {
-      eventType: "allocation.finalized",
-      aggregateId: opportunityId,
-      actorId: "system",
-      payload: {
-        allocation_id: allocationId, opportunity_id: opportunityId, finalized_at: clock.iso,
-        // Decision D-151: the owning service discloses delivery details to this counterparty only.
-        participant_party_id: allocation.participant_party_id, organizer_party_id: competition.organizerPartyId,
-      },
-    });
-    await settleOutcome(db, competition, clock);
-    await bumpLock(db, opportunityId);
-    return true;
   });
 }
