@@ -28,6 +28,8 @@ const NATIONAL_ID = "0012345678";
 /** Permission Catalog key for preliminary review (D-144 amendment). */
 const BASIS = "kyc:preliminary:review";
 const COMPANY_ID = "10101010101";
+/** What a synthetic passport states besides its country and number. */
+const PASSPORT = { legalName: " Synthetic  Holder ", nationalities: ["de", "TR", "DE"], birthDate: "1990-05-20", expiresOn: "2090-01-31" };
 const CEO_CODE = "0087654321";
 
 function code(err: unknown): string {
@@ -203,7 +205,7 @@ async function run() {
 
   await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "PREREQUISITES_INCOMPLETE");
   await rejectsCode(() => kyc.startMobilePossession(ir), "OWNERSHIP_REQUIRED");
-  await rejectsCode(() => kyc.submitPassport(ir, { countryOfIssuance: "DE", passportNumber: "C01X00T47" }), "CATEGORY_MISMATCH");
+  await rejectsCode(() => kyc.submitPassport(ir, { countryOfIssuance: "DE", passportNumber: "C01X00T47", ...PASSPORT }), "CATEGORY_MISMATCH");
 
   // Disabled provider: nothing is called and nothing changes.
   writeSettings(dir, { shahkar: false }, 2);
@@ -377,11 +379,37 @@ async function run() {
   const ni = await seedUser("non_iranian_individual", "ni1");
   await seedMobile(ni, "+4915112345678");
   const ni2 = await seedUser("non_iranian_individual", "ni2");
-  await rejectsCode(() => kyc.submitPassport(ni, { countryOfIssuance: "DEU", passportNumber: "c01x00t47" }), "VALIDATION");
-  const pass = await kyc.submitPassport(ni, { countryOfIssuance: "de", passportNumber: "c01x00t47" });
+  const passport = { countryOfIssuance: "de", passportNumber: "c01x00t47", ...PASSPORT };
+  const tehran = (days: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran" }).format(Date.now() + days * 86_400_000);
+  for (const [field, values, expected] of [
+    ["countryOfIssuance", ["DEU", "IR", "ZZ", ""], "VALIDATION"],
+    ["passportNumber", ["1234", "C01-X00"], "VALIDATION"],
+    ["legalName", ["", "  ", "...", "Holder 2", "<b>Holder</b>", "Hol\u202eder", "x".repeat(201)], "VALIDATION"],
+    ["nationalities", [[], ["DEU"], ["DE", "ZZ"], ["DE", "TR", "FR", "GB", "IT", "ES"]], "VALIDATION"],
+    ["birthDate", ["", "20/05/1990", "1990-02-30", tehran(3)], "VALIDATION"],
+    ["expiresOn", ["", "2090-02-30", "1990-05-20"], "VALIDATION"],
+    ["expiresOn", [tehran(-1), "2020-01-01"], "PASSPORT_EXPIRED"],
+  ] as const) {
+    for (const value of values) {
+      await assert.rejects(() => kyc.submitPassport(ni, { ...passport, [field]: value }), (err: any) => {
+        assert.deepEqual([err.getStatus(), err.getResponse().code, err.getResponse().field], [400, expected, field], `${field} ${JSON.stringify(value)}`);
+        return true;
+      });
+    }
+  }
+  assert.equal((await query(`SELECT 1 FROM passport_document`)).rowCount, 0, "a refused passport is not recorded");
+  const pass = await kyc.submitPassport(ni, passport);
+  assert.deepEqual((await query(
+    `SELECT country_of_issuance, passport_number, legal_name, nationality_country_codes, birth_date::text, expires_on::text
+       FROM passport_document WHERE user_account_id = $1 AND is_current`, [ni])).rows,
+    [{ country_of_issuance: "DE", passport_number: "C01X00T47", legal_name: "Synthetic Holder", nationality_country_codes: ["DE", "TR"], birth_date: "1990-05-20", expires_on: "2090-01-31" }]);
+  // The last day of validity still counts, and a row is never half filled.
+  const lastDay = await seedUser("non_iranian_individual", "ni3");
+  await kyc.submitPassport(lastDay, { ...passport, passportNumber: "LASTDAY1", expiresOn: tehran(0) });
+  await assert.rejects(query(`UPDATE passport_document SET birth_date = NULL WHERE user_account_id = $1`, [lastDay]), { constraint: "passport_document_details_check" });
   assert.deepEqual(pass, { identityStatus: "under_review", mobileStatus: "under_review" });
-  await rejectsCode(() => kyc.submitPassport(ni2, { countryOfIssuance: "DE", passportNumber: "C01X00T47" }), "DUPLICATE_PASSPORT");
-  await rejectsCode(() => kyc.submitPassport(ni, { countryOfIssuance: "DE", passportNumber: "C01X00T47" }), "CASE_UNDER_REVIEW");
+  await rejectsCode(() => kyc.submitPassport(ni2, passport), "DUPLICATE_PASSPORT");
+  await rejectsCode(() => kyc.submitPassport(ni, passport), "CASE_UNDER_REVIEW");
   const niCase = (await caseRow(ni, "non_iranian_identity"))[0].verification_case_id;
   await rejectsCode(
     () => support.requestMissingInformation("op-prelim", { verificationCaseId: niCase, reason: "x", authorizationBasis: BASIS }),

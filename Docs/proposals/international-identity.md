@@ -59,11 +59,11 @@ Four facts stay separate fields: **nationality**, **country of residence**, **ju
 
 | Topic | Proposal | Today |
 |---|---|---|
-| Collection | Issuing country, document kind, number, validity dates, image; nationality separately, several allowed | Passport country and number only |
+| Collection | Issuing country, document kind, number, validity dates, image; nationality separately, several allowed | Everything except the image |
 | Uploaded document | A claim. It becomes evidence only through a reviewer's decision | No upload route, no storage |
 | Several documents or nationalities | Each verified document is one row of the same party | Built |
 | Renewal, replacement | A new review of the same account; the reviewer confirms continuity and names the replaced document. The party stays | The storage is built. **An approved applicant cannot submit a new passport yet**: the case is closed for the applicant |
-| Expiry | The party stays. Whether participation pauses is open | The evidence table has a column for it; the application does not ask for the date |
+| Expiry | The party stays. Participation pauses after it (D-229); not built | The evidence table has a column for it; the application asks for the date, and nothing acts on it after approval |
 | Further evidence | `correction_required` with a reason, then resubmission | Built for Iranian cases |
 | No automated provider | Manual review with an explicit decision, reason and history (D-209) | Not built |
 | Mobile number | An Iranian number, verified by SMS, as for everyone (D-210). International numbers and SMS come after the MVP | Registration offers no mobile field to a non-Iranian person, so the number cannot be verified yet |
@@ -198,7 +198,7 @@ Settled on 2026-12-25 by D-209, D-210 and the technical determination recorded w
 | 5 | Tax number and LEI | Optional support; never mandatory | Refused |
 | 6 | Reviewer permissions (§7) | The existing KYC view and decide keys cover foreign cases | Foreign cases cannot be decided |
 | 7 | Who proves that a renewed document belongs to the person | The reviewer, against the earlier document | No renewal |
-| 8 | Effect of an expired document | **Open** | The date is not collected, so it has no effect |
+| 8 | Effect of an expired document | Decided by D-221 and D-229 | The date is collected and an expired passport is refused at submission; nothing acts on a later expiry |
 | 9 | Resolution procedure, correction of a wrong join, and access afterwards | Not supported in the MVP; nothing is joined automatically | No joins |
 | 10 | Branches | Not supported in the MVP | Not accepted |
 | 11 | Mergers, succession, dissolution | Not supported in the MVP | Not supported |

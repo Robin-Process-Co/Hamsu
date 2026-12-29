@@ -41,11 +41,15 @@ export { toLatinDigits };
 /** Registration numbers: letters, digits and the separators used on registry certificates. */
 export const REGISTRATION_NUMBER_PATTERN = /^[0-9A-Za-z][0-9A-Za-z/\-. ]{0,49}$/;
 
-/** `YYYY-MM-DD`, a real calendar date, not after `today` (UTC). */
-export function isPastIsoDate(value: unknown, today: Date = new Date()): boolean {
+/** `YYYY-MM-DD`, a real calendar date from 1800 on. */
+export function isIsoDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return false;
-  if (date.getUTCFullYear() < 1800) return false;
-  return date.getTime() <= Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  return date.getUTCFullYear() >= 1800;
+}
+
+/** `YYYY-MM-DD`, a real calendar date, not after `today` (UTC). */
+export function isPastIsoDate(value: unknown, today: Date = new Date()): boolean {
+  return isIsoDate(value) && Date.parse(`${value}T00:00:00.000Z`) <= Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
 }

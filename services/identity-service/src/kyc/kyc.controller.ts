@@ -25,7 +25,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
-import { IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
 import { SessionService } from "../session.service";
 import { IdentityErrorBodyDto } from "../dto/auth.dto";
 import { assertBrowserMutation, type BrowserMutationInput } from "../oidc/browser-session";
@@ -63,6 +63,29 @@ class PassportDto {
   @IsString()
   @MaxLength(32)
   passportNumber!: string;
+
+  @ApiProperty({ description: "Full name as printed in the passport", example: "ERIKA MUSTERMANN" })
+  @IsString()
+  @MaxLength(200)
+  legalName!: string;
+
+  @ApiProperty({ type: [String], description: "Every nationality, ISO 3166-1 alpha-2, one to five", example: ["DE"] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(5)
+  @IsString({ each: true })
+  @MaxLength(2, { each: true })
+  nationalities!: string[];
+
+  @ApiProperty({ description: "Gregorian date YYYY-MM-DD", example: "1990-05-20" })
+  @IsString()
+  @MaxLength(10)
+  birthDate!: string;
+
+  @ApiProperty({ description: "Last day of validity, Gregorian date YYYY-MM-DD; not before today in Tehran", example: "2034-01-31" })
+  @IsString()
+  @MaxLength(10)
+  expiresOn!: string;
 }
 
 class CompanyVerificationDto {
@@ -230,7 +253,7 @@ export class KycController {
   @apply(...MUTATION_HEADERS)
   @ApiOperation({
     summary: "Non-Iranian identity: record passport and request support review",
-    description: "Country + passport number must be unique among current passports. Review is manual.",
+    description: "Country + passport number must be unique among current passports. An expired passport is refused (400 PASSPORT_EXPIRED). The image is not collected yet. Review is manual.",
   })
   @ApiOkResponse({ description: "{ identityStatus, mobileStatus }" })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })

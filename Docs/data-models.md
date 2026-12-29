@@ -256,14 +256,13 @@ UNIQUE (`national_id_number`) for non-deactivated accounts (duplicate national I
 
 ### 2.1B `passport_document`
 
-Approved addition (D-221 item 1, not yet implemented): the passport expiry date is recorded.
-
 Non-Iranian (and renewal) passport evidence; stable person remains `user_account_id`.
 
 - `passport_document_id` UUID PK
 - `user_account_id` UUID NOT NULL FK → `user_account.user_account_id`
 - `country_of_issuance` TEXT NOT NULL (ISO 3166-1 alpha-2; not inferred from nationality alone)
 - `passport_number` TEXT NOT NULL
+- `legal_name` TEXT NULL, as printed; `nationality_country_codes` TEXT[] NULL, one to five ISO 3166-1 alpha-2 codes; `birth_date` DATE NULL; `expires_on` DATE NULL, the last day of validity (D-209 item 3, D-221 item 1, `V17`). All four or none: rows from before `V17` have none. They are the applicant's statement until a reviewer decides
 - `is_current` BOOLEAN NOT NULL DEFAULT TRUE
 - `object_key` TEXT NULL (MinIO image/scan)
 - `created_at` TIMESTAMPTZ NOT NULL
