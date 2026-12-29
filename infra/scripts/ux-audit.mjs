@@ -640,6 +640,13 @@ const competition = async (page) => {
   check(!/رتبه‌بندی|تخصیص|صورت‌حساب|ابطال/.test(await page.locator("main").innerText()), "no ranking, allocation, invoice or invalidation");
 };
 const RELEASED_PAGE = "/finance/released-allocations";
+/** Beside a long state the name keeps at least half of its row, at every width. */
+const releasedList = async (page) => {
+  await admin(`${RELEASED_PAGE}?view=all`)(page);
+  await page.locator("main summary").first().waitFor();
+  const shares = await page.locator("main summary").evaluateAll((rows) => rows.map((row) => row.firstElementChild.getBoundingClientRect().width / row.getBoundingClientRect().width));
+  check(shares.length > 0 && shares.every((share) => share >= 0.5), `names of at least half the row, got ${shares.map((share) => share.toFixed(2))}`);
+};
 /** D-281: opens the first released allocation and fills its form. Every answer is SIMULATED. */
 const releaseForm = async (page, cause) => {
   await admin(RELEASED_PAGE)(page);
@@ -1297,7 +1304,7 @@ const SURFACES = {
     ["finnotech", admin("/system/external-services/finnotech")],
     ...["tokens", "services", "sms", "history"].map((tab) => [`finnotech-${tab}`, admin(`/system/external-services/finnotech?tab=${tab}`)]),
     ["support-tickets", admin("/support/tickets")],
-    ["released-allocations", admin(`${RELEASED_PAGE}?view=all`)], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
+    ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
     ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],
     ["released-changed", releaseChanged, DEEP_WIDTHS], ["released-disabled", releaseDisabled, DEEP_WIDTHS],
   ],
