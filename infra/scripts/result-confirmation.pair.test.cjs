@@ -189,7 +189,8 @@ test("every refusal arrives under its own code", async () => {
   for (let i = 0; i < 5; i += 1) answers.push(await refusal(port.check({ ...wrong, requestId: open.requestId, code: other(open.code) })));
   assert.deepEqual(answers.map((a) => a.code), [...Array(4).fill("CONFIRMATION_CODE_INVALID"), "CONFIRMATION_ATTEMPTS_EXCEEDED"]);
   assert.ok(answers[4].details.retry_at);
-  assert.equal(await code(port.check({ ...wrong, ...open })), "CONFIRMATION_ATTEMPTS_EXCEEDED", "the right code comes too late");
+  // That code is closed, so the right one is no longer valid either; the pause is told when a new one is asked for.
+  assert.equal(await code(port.check({ ...wrong, ...open })), "CONFIRMATION_CODE_INVALID");
   await pass(wrong);
   assert.equal(await code(port.issue(wrong)), "CONFIRMATION_ATTEMPTS_EXCEEDED");
 });
@@ -228,7 +229,7 @@ test("a wrong setting is told as a fault of the service, never of the person", a
     process.env[name] = value;
     forgetServiceToken("hamsu-result-confirmation");
     try {
-      for (const work of [port.issue(c), port.close(ref(c))]) assert.equal(await code(work), "CONFIRMATION_NOT_AVAILABLE", name);
+      for (const work of [() => port.issue(c), () => port.close(ref(c))]) assert.equal(await code(work()), "CONFIRMATION_NOT_AVAILABLE", name);
     } finally {
       process.env[name] = kept;
       forgetServiceToken("hamsu-result-confirmation");
