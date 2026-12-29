@@ -100,7 +100,7 @@ async function commandAccessToken(): Promise<string> {
   return payload.access_token;
 }
 
-type CommandName = "final-decision" | "request-missing-information";
+type CommandName = "final-decision" | "request-missing-information" | "activate-representative";
 
 /**
  * Internal command URL. `IDENTITY_KYC_COMMAND_URL` names the final-decision endpoint; the
@@ -163,6 +163,14 @@ export async function dispatchRequestMissingInformation(
   return sendIdentityCommand(session, commandUrl("request-missing-information"), {
     permission: "kyc:preliminary:review", body: command, sensitive: true,
   });
+}
+
+/** Checks an approved authority case again (D-290). Sent only after the Admin backend checked current `kyc:decide`. */
+export async function dispatchActivateRepresentative(
+  session: AdminSession,
+  command: { verificationCaseId: string; reason: string },
+): Promise<{ status: number; body: unknown }> {
+  return sendIdentityCommand(session, commandUrl("activate-representative"), { permission: "kyc:decide", body: command, sensitive: true });
 }
 
 /**

@@ -439,6 +439,62 @@ async function run() {
     assert.deepEqual(await active(id), []);
   }
 
+  // Checking again activates only when the missing condition is there, once, and never after a replacement.
+  const again = async (u: string) =>
+    support.activateApprovedRepresentative("op2", { verificationCaseId: await caseId(u, "authority"), reason: "Checked again" });
+  for (const [i, [spoil, repair]] of ([
+    [`UPDATE user_account SET status = 'disabled' WHERE user_account_id = $1`, `UPDATE user_account SET status = 'active' WHERE user_account_id = $1`],
+    // What a changed national code leaves: no number and no evidence of the earlier person.
+    [`UPDATE organization_operator SET ceo_identity_evidence_at = NULL WHERE user_account_id = $1`, `UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`],
+  ] as const).entries()) {
+    const u = await user();
+    const id = await organization(u);
+    await submit(u, `6060606060${i}`);
+    await prove(u);
+    await decide(u, "company_kyb");
+    await decide(u, "ceo_kyc");
+    await assert.rejects(again(u), /approved signing-authority/);
+    await query(spoil, [u]);
+    await decide(u, "authority");
+    await assert.rejects(again(u), /missing/);
+    assert.deepEqual([await active(id), await activations(u)], [[], []]);
+    await query(repair, [u]);
+    assert.deepEqual(await again(u), { activated: true });
+    assert.deepEqual(await active(id), [{ u, member: "active" }]);
+    assert.deepEqual(await activations(u), [{ outcome: "representative_activated", permission: "kyc:decide", actor: "op2" }]);
+    await assert.rejects(again(u), /already decided/);
+    assert.equal((await activations(u)).length, 1);
+  }
+  await assert.rejects(again(fast), /already decided/);
+  assert.deepEqual(await active(fastOrg), [{ u: heir, member: "active" }], "a replaced representative does not come back");
+  // Evidence that came after the CEO approval was seen by nobody: the last approval does not accept it.
+  const unseen = await user();
+  const unseenOrg = await organization(unseen);
+  await submit(unseen, "52525252525");
+  await prove(unseen);
+  await decide(unseen, "ceo_kyc");
+  await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`, [unseen]);
+  await decide(unseen, "company_kyb");
+  await decide(unseen, "authority");
+  assert.deepEqual([await active(unseenOrg), await activations(unseen)], [[], []]);
+  assert.deepEqual(await again(unseen), { activated: true });
+  assert.deepEqual(await active(unseenOrg), [{ u: unseen, member: "active" }]);
+  // A returned case: the other two approvals activate nobody until it is approved with new evidence.
+  const back = await user();
+  const backOrg = await organization(back);
+  await submit(back, "51515151515");
+  await prove(back);
+  const backCeo = await caseId(back, "ceo_kyc");
+  await support.requestMissingInformation("op", { verificationCaseId: backCeo, reason: "Dark video", authorizationBasis: "kyc:preliminary:review" });
+  await decide(back, "company_kyb");
+  await decide(back, "authority");
+  await assert.rejects(again(back), /missing/);
+  assert.deepEqual(await active(backOrg), []);
+  await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`, [back]);
+  await query(`UPDATE verification_case SET status = 'under_review' WHERE verification_case_id = $1`, [backCeo]);
+  await decide(back, "ceo_kyc");
+  assert.deepEqual(await active(backOrg), [{ u: back, member: "active" }]);
+
   // ---------- An authorized representative ----------
   await authorize(rep, org);
   const ctx = await contexts.forAccount(rep);

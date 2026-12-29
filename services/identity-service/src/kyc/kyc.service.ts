@@ -238,9 +238,7 @@ export class KycService {
   private async actionablePersonalCase(client: PoolClient, userAccountId: string, kind: Subject["kind"]): Promise<string> {
     await this.lockApplicantCase(client, userAccountId, kind);
     const existing = await this.latestCase(client, userAccountId, kind);
-    if (existing && !APPLICANT_ACTIONABLE.has(existing.status)) {
-      throw caseClosedError(existing.status);
-    }
+    if (existing) await this.assertPersonalStepsOpen(existing, userAccountId, client);
     if (existing) return existing.verification_case_id;
     if (kind !== "iranian_individual_kyc") throw subjectChanged();
     return this.createCase(client, {
@@ -255,9 +253,21 @@ export class KycService {
 
   private async assertPersonalCaseActionable(userAccountId: string, kind: Subject["kind"]): Promise<void> {
     const existing = await this.latestCase(null, userAccountId, kind);
-    if (existing && !APPLICANT_ACTIONABLE.has(existing.status)) {
-      throw caseClosedError(existing.status);
+    if (existing) await this.assertPersonalStepsOpen(existing, userAccountId);
+  }
+
+  /**
+   * An approved CEO case without the person's evidence (approved before D-282) keeps the personal steps open
+   * until the evidence is there. The approval itself stays as it is.
+   */
+  private async assertPersonalStepsOpen(existing: CaseRow, userAccountId: string, client?: PoolClient): Promise<void> {
+    if (APPLICANT_ACTIONABLE.has(existing.status)) return;
+    if (existing.case_kind === "ceo_kyc" && existing.status === "approved") {
+      const sql = `SELECT 1 FROM organization_operator WHERE user_account_id = $1 AND ceo_identity_evidence_at IS NULL`;
+      const missing = client ? await client.query(sql, [userAccountId]) : await query(sql, [userAccountId]);
+      if (missing.rowCount) return;
     }
+    throw caseClosedError(existing.status);
   }
 
   private async primaryMobile(userAccountId: string, client?: PoolClient) {
@@ -561,8 +571,10 @@ export class KycService {
   }
 
   /** The CEO case goes to review when both halves are there: this evidence and the finished board listing. */
-  private async representativeEvidenceStored(client: PoolClient, userAccountId: string, caseId: string): Promise<"under_review" | "in_progress"> {
+  private async representativeEvidenceStored(client: PoolClient, userAccountId: string, caseId: string): Promise<"under_review" | "in_progress" | "approved"> {
     await client.query(`UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`, [userAccountId]);
+    const kase = await client.query<{ status: string }>(`SELECT status FROM verification_case WHERE verification_case_id = $1`, [caseId]);
+    if (kase.rows[0]?.status === "approved") return "approved";
     const { rows } = await client.query<{ result: string }>(
       `SELECT result FROM verification_check WHERE verification_case_id = $1 AND check_purpose = 'ceo_board_listing'
        ORDER BY recorded_at DESC LIMIT 1`,

@@ -122,7 +122,9 @@ function personalSteps(
   kase: CaseView | null,
   { ready, givesNumber, videoStored }: { ready: boolean; givesNumber: boolean; videoStored: boolean },
 ): JourneyStep[] {
-  const open = !kase || APPLICANT_ACTIONABLE.has(kase.status);
+  // A CEO case approved without the person's evidence keeps these steps open; its approval stays.
+  const open = !kase || APPLICANT_ACTIONABLE.has(kase.status)
+    || (kase.caseKind === "ceo_kyc" && kase.status === "approved" && me.representative?.identityEvidenceRecorded === false);
   const ownershipStatus = me.mobile.ownershipMatchStatus;
   const matched = me.mobile.recorded && ownershipStatus === "matched";
   const possessed = me.mobile.accessVerified;

@@ -202,6 +202,12 @@ test("legal entity: the person named as CEO proves their identity after the comp
   const returned = { ...stored, representative: { boardListingFinished: true, identityEvidenceRecorded: false } };
   assert.equal(states(company(returned, "correction_required")).visual, "correction_required");
   assert.deepEqual([buildJourney(company(returned)).currentStepId, states(company(returned)).visual], ["visual", "current"]);
+  // Approved before the personal steps existed: the approval stays, the steps are open until the evidence is there.
+  const early = buildJourney(company({}, "approved"));
+  assert.deepEqual([early.steps.find((s) => s.id === "ceo")?.state, early.currentStepId, early.status], ["approved", "ownership", "action_available"]);
+  assert.equal(states(company({ mobile: proven }, "approved")).visual, "current");
+  assert.equal(states(company(stored, "approved")).visual, "complete");
+  assert.equal(states(company({ representative: null }, "approved")).ownership, "locked");
   const retry = company({ ...stored, representative: { boardListingFinished: false, identityEvidenceRecorded: true } });
   assert.deepEqual([states(retry).ceo, states(retry).visual], ["technical_failure", "complete"]);
 });

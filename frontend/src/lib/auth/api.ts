@@ -591,7 +591,7 @@ export function submitVisualKyc(input: {
   video: Blob;
   birthDate: string;
   serialNumber: string;
-}): Promise<{ caseStatus: "under_review" }> {
+}): Promise<{ caseStatus: "under_review" | "in_progress" | "approved" }> {
   const form = new FormData();
   form.append("birthDate", input.birthDate);
   form.append("serialNumber", input.serialNumber);

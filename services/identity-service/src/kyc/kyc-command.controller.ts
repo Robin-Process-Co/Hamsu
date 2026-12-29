@@ -33,6 +33,18 @@ class RequestMissingInformationDto {
   reason!: string;
 }
 
+class ActivateRepresentativeDto {
+  @ApiProperty({ format: "uuid", description: "The approved signing-authority case." })
+  @IsUUID()
+  verificationCaseId!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2000)
+  reason!: string;
+}
+
 /**
  * Internal KYC commands (D-141; preliminary review per the D-144 amendment). Not routed by the public gateway or edge.
  * Each call carries the Admin backend client token and the operator's own token (D-161); the operator
@@ -61,6 +73,19 @@ export class KycCommandController {
       outcome: body.outcome,
       reason: body.reason,
     });
+  }
+
+  @Post("internal/identity/kyc/activate-representative")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Check again whether an approved representative can be activated",
+    description:
+      "Same caller credential and permission (kyc:decide) as the final decision. Runs only the activation of D-290 with " +
+      "its conditions, on an approved authority case. 409 AUTHORITY_NOT_APPROVED or REPRESENTATIVE_CONDITIONS_MISSING: nothing changed.",
+  })
+  async activateRepresentative(@Req() req: Request, @Body() body: ActivateRepresentativeDto) {
+    const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.activate_representative", "sensitive");
+    return this.support.activateApprovedRepresentative(operatorId, { verificationCaseId: body.verificationCaseId, reason: body.reason });
   }
 
   @Post("internal/identity/kyc/request-missing-information")
