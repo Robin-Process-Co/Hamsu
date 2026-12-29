@@ -18,8 +18,8 @@ Some security items are tracked outside this public document.
 | Marketplace | 107 | 61 | 13 | 29 | 4 |
 | Finance | 62 | 25 | 12 | 24 | 1 |
 | Administration and platform | 110 | 43 | 27 | 32 | 8 |
-| User interface | 125 | 61 | 28 | 30 | 6 |
-| **Total** | 492 | 238 | 91 | 139 | 24 |
+| User interface | 125 | 62 | 27 | 30 | 6 |
+| **Total** | 492 | 239 | 90 | 139 | 24 |
 
 ## Identity
 
@@ -442,7 +442,7 @@ Some security items are tracked outside this public document.
 | UI-028 | Isolated visual review, never in production | main-menu §7 | frontend/design-review; job production-isolation | IMPLEMENTED | CI: green on f153cd94 | - |
 | UI-029 | Platform-fee undertaking page | D-198, D-282 | pages/account/undertaking.tsx | IMPLEMENTED | SIMULATED; live NOT TESTED (redirect and 401 without a session REAL) | No undertaking version is published, so only the empty state can appear. No menu entry; linked from /verification only |
 | UI-030 | Create, edit and submit an opportunity | user-journeys J1 | OpportunityForm.tsx, pages/opportunities/new.tsx | BLOCKED | SIMULATED in a preview build; live answers 404 by design | Commands closed for every account (D-195); activation is the owner's |
-| UI-031 | Organizer sees the rejection reason | D-019; J1 | lib/market/types.ts: no rejection reason in Opportunity | IN PROGRESS | NOT TESTED | Only the reason of a refused document is shown (DocumentManager.tsx). The reason of a refused opportunity has no field in the Main contract and no text on the page |
+| UI-031 | Organizer sees the rejection reason | D-019; J1 | lib/market/types.ts: no rejection reason in Opportunity | IMPLEMENTED | SIMULATED; live NOT TESTED | The draft form that the list opens did not show it: PR 162 |
 | UI-032 | Offer, amendment, withdrawal, automatic bidding, live ranking | J2 | CompetitionWorkspace.tsx | BLOCKED | SIMULATED in a preview build | Closed by D-195 and CLOSED_FOR_EVERYONE |
 | UI-033 | Winner confirms or declines the allocation | J3, J4 | lib/market/api.ts confirm/decline, MyLists.tsx | BLOCKED | SIMULATED in a preview build | Closed by D-195 |
 | UI-034 | Texts without a transaction signature; debt restricts only when overdue | D-288, D-289 | market.json (signatureDeadline, provisionalNote, awaitingSignature, toSign, provisional), dashboard.json, home.json, Admin competitions/[id].tsx | IN PROGRESS | Outdated homepage text REAL; others NOT TESTED | About ten texts per language still speak of signing. My next small PR; not blocked |
