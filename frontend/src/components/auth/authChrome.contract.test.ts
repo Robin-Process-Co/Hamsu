@@ -35,8 +35,9 @@ test("home controls align to the viewport and stay visible on the navy panel", (
 
   const template = readRepo("infra/keycloak/themes/hamsu/login/template.ftl");
   const header = template.indexOf('<header class="topbar">');
-  const main = template.indexOf('<div class="main">');
+  const main = template.indexOf('<main class="main">');
   assert.ok(header >= 0 && header < main);
+  assert.equal(template.split("</main>").length, 2);
 });
 
 test("otp and password styles keep the registration field metrics", () => {

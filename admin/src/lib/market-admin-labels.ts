@@ -143,7 +143,7 @@ export const OPPORTUNITY_STATE_TONES: Record<string, "good" | "bad" | "wait" | "
 export const MARKET_REASON_LABELS: Record<string, string> = {
   declined_by_participant: "انصراف شرکت‌کننده",
   response_deadline_expired: "پایان مهلت پاسخ",
-  signature_deadline_expired: "پایان مهلت امضا",
+  signature_deadline_expired: "پایان مهلت پس از تأیید شرکت‌کننده",
   deadline_expired: "پایان مهلت",
   reserves_exhausted: "ذخیره‌ای باقی نمانده",
   no_winner: "بدون برنده",

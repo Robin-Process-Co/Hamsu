@@ -146,7 +146,7 @@ function summaries(lang: Lang, full: boolean): SummaryItem[] {
     { id: "market", label: t("فرصت‌های باز بازار", "Open marketplace opportunities"), scope: t("فرصت‌های قابل مشاهده برای شما", "Opportunities visible to you"), value: 24, icon: "market", href: "#M02", capability: "view_marketplace" },
     { id: "mine", label: t("فرصت‌های فعال من", "My active opportunities"), scope: t("منتشرشده و باز", "Published and open"), value: 3, icon: "opportunities", href: "#M03", capability: "my_opportunities" },
     { id: "offers", label: t("پیشنهادهای در انتظار نتیجه", "Offers awaiting a result"), scope: t("پیشنهادهای ثبت‌شده شما", "Offers you submitted"), value: 5, icon: "offers", href: "#M04", capability: "my_offers" },
-    { id: "commitments", label: t("تعهدات نیازمند اقدام", "Commitments needing action"), scope: t("امضا یا مدرک لازم", "Signature or document needed"), value: 2, icon: "contracts", href: "#M06", capability: "contracts" },
+    { id: "commitments", label: t("تعهدات نیازمند اقدام", "Commitments needing action"), scope: t("مدرک یا برنامه لازم", "Document or schedule needed"), value: 2, icon: "contracts", href: "#M06", capability: "contracts" },
   ];
   return full ? list : list.slice(0, 1);
 }
@@ -164,7 +164,7 @@ function activeWork(lang: Lang): ActiveWorkPanel[] {
     {
       id: "commitments", title: t("قراردادها و تعهدات", "Contracts and commitments"), icon: "contracts", href: "#M06",
       rows: [
-        { id: "c1", label: t("تعهدنامه معامله TRX-SYN-21", "Commitment TRX-SYN-21"), meta: t("نیازمند امضای شما", "Needs your signature"), status: { tone: "warning", label: t("در انتظار امضا", "Awaiting signature") } },
+        { id: "c1", label: t("برنامه بارگیری TRX-SYN-21", "Loading schedule TRX-SYN-21"), meta: t("نیازمند ارسال شما", "Needs your submission"), status: { tone: "warning", label: t("نیازمند اقدام", "Action needed") } },
       ],
     },
   ];
@@ -182,7 +182,7 @@ function activity(lang: Lang): ActivityItem[] {
 function obligations(lang: Lang, debt: boolean): PriorityItem[] {
   const t = (fa: string, en: string) => (lang === "fa" ? fa : en);
   const items: PriorityItem[] = [
-    { id: "sign", kind: "deadline", title: t("امضای تعهدنامه TRX-SYN-21", "Sign commitment TRX-SYN-21"), detail: t("تعهدات و قراردادها", "Contracts and commitments"), tone: "warning", icon: "contracts", href: "#M06", deadlineIso: later(20) },
+    { id: "loading", kind: "deadline", title: t("ارسال برنامه بارگیری TRX-SYN-21", "Send loading schedule TRX-SYN-21"), detail: t("تعهدات و قراردادها", "Contracts and commitments"), tone: "warning", icon: "contracts", href: "#M06", deadlineIso: later(20) },
   ];
   if (debt) {
     items.unshift({ id: "fee", kind: "deadline", title: t("پرداخت کارمزد پلتفرم", "Pay the platform fee"), detail: t("صورتحساب INV-1405-000001", "Invoice INV-1405-000001"), tone: "error", icon: "finance", href: "#M07", deadlineIso: later(44) });

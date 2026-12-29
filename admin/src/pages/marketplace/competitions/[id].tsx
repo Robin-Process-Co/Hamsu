@@ -294,7 +294,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
           </div>
         )}
         <Pager index={allocations.index} pages={allocations.pages} total={data.allocations.length} go={allocations.go} label="صفحه‌های تخصیص" />
-        <p className={styles.muted}>«انتخاب مشروط» قرارداد نهایی نیست و تا تأیید و امضا می‌تواند آزاد شود.</p>
+        <p className={styles.muted}>«انتخاب مشروط» معاملهٔ برقرارشده نیست و تا قطعی‌شدن تخصیص می‌تواند آزاد شود.</p>
         </>
       ) : null}
 

@@ -29,7 +29,7 @@
     "readTitle": "Text of the undertaking",
     "acceptedTitle": "The undertaking is accepted",
     "version": "Version {{n}}, in force from {{date}}",
-    "lead": "Read the whole text. The undertaking binds the trading party: you, or the company you represent. Accepting it does not sign any transaction.",
+    "lead": "Read the whole text. The undertaking binds the trading party: you, or the company you represent. Accepting it does not by itself establish any transaction.",
     "acceptedBody": "This undertaking was accepted on {{date}} with an SMS code.",
     "noneTitle": "No undertaking is published yet",
     "noneBody": "There is nothing for you to do for now.",
