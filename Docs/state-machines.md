@@ -690,7 +690,7 @@ Identity disclosure is a controlled cross-lifecycle action, not an opportunity s
 Disclosure is permitted only when:
 
 - The results of the competition are confirmed.
-- The allocation is final (working reading under D-288: the selected party's confirmation inside the response deadline).
+- The organizer and the selected participant have each confirmed with a one-time code inside the confirmation window (D-291; superseded working reading under D-288: the selected party's confirmation inside the response deadline).
 
 Since Decision D-288 no signature and no posted debt is a condition: the disclosure establishes the transaction and the fee debt is recorded after it. Before D-288 the conditions were both parties' commitment signatures and the posted fee debt.
 

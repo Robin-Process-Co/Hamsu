@@ -141,7 +141,7 @@ Before authorized disclosure, applicable interfaces and notifications use `anony
 
 **Sequence since Decision D-288 (replaces the sign-then-disclose sequence of D-017):**
 
-1. The selected party confirms the allocation inside the response deadline; the allocation is final (working reading, D-288).
+1. The organizer and the selected participant each confirm the announced result with a one-time code inside the confirmation window (D-291; the working reading of D-288 is superseded).
 2. The platform discloses the counterparties of that allocation to each other. This establishes the transaction.
 3. Each party's platform fee for the allocation is recorded as debt automatically and once, with its own 72-hour payment period (D-283, D-289; `fees-invoices-payment.md`).
 4. Final fee collection follows. A debt bars nothing inside its payment period; an actor with an overdue debt is barred from participating in any new opportunity and from acting as an organizer until every overdue debt is settled (D-289) (`fees-invoices-payment.md` Section 10 and `kyc-eligibility.md`).
