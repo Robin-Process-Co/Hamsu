@@ -18,7 +18,7 @@ async function bootstrap() {
       "Offers, automatic bidding, ranking, allocation, reserves and fee invoices (competition-rules.md). " +
       "Public routes are under /api/v1/offers, /api/v1/competitions and /api/v1/invoices. " +
       "Routes under /internal/marketplace are internal Admin commands and are not exposed through Kong. " +
-      "DRAFT: session transport, the identity participation-context port, the commitment.signed payload " +
+      "DRAFT: session transport, the identity participation-context port, the result-confirmation code port " +
       "and the competition.* / allocation.* event names await owner ratification (D-125).",
   });
   // No `enableShutdownHooks()`: the stop below is the only one, so nothing ends the process before

@@ -293,7 +293,10 @@ export async function listMyOffers(partyId: string | null, opts: { limit: unknow
             r.rank_position, co.competition_mode, co.transaction_currency, co.start_time, co.end_time, co.phase, co.outcome,
             co.title, co.price_unit, co.quantity_unit, co.withdrawal_deadline,
             al.status AS allocation_status, al.accepted_quantity::text AS allocated_quantity, al.allocation_id,
-            al.reservation_expires_at, al.is_reserve_invitation, al.confirmed_at
+            -- No deadline is stated while the window is held (the code cannot be asked for), and only a
+            -- recorded confirmation counts (Decision D-291).
+            CASE WHEN al.status = 'provisional' AND al.confirmation_window_held_at IS NOT NULL THEN NULL ELSE al.reservation_expires_at END AS reservation_expires_at, al.is_reserve_invitation,
+            (SELECT c.verified_at FROM result_confirmation c WHERE c.allocation_id = al.allocation_id AND c.side = 'participant') AS confirmed_at
        FROM offer o
        JOIN competition_opportunity co ON co.opportunity_id = o.opportunity_id
        LEFT JOIN offer_version v ON v.offer_version_id = o.current_offer_version_id
@@ -367,7 +370,9 @@ type AllocationView = {
 const ALLOCATION_SELECT = `
   SELECT al.allocation_id, al.opportunity_id, al.offer_id, al.participant_party_id, a.anonymous_alias,
          al.accepted_quantity::text, al.unit_price::text, al.rank_at_selection, al.status, al.is_reserve_invitation,
-         al.reservation_expires_at, al.confirmed_at, al.finalized_at, al.released_at, al.release_reason, al.created_at
+         CASE WHEN al.status = 'provisional' AND al.confirmation_window_held_at IS NOT NULL THEN NULL ELSE al.reservation_expires_at END AS reservation_expires_at,
+         (SELECT c.verified_at FROM result_confirmation c WHERE c.allocation_id = al.allocation_id AND c.side = 'participant') AS confirmed_at,
+         al.finalized_at, al.released_at, al.release_reason, al.created_at
     FROM allocation al
     LEFT JOIN opportunity_participant_alias a
       ON a.opportunity_id = al.opportunity_id AND a.participant_party_id = al.participant_party_id`;

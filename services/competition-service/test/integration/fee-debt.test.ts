@@ -85,7 +85,7 @@ test("fee debt D-289: recorded once per liable party at establishment, from the 
   await declineAllocation(released.bidder, released.opportunityId, released.allocationId, at(END + HOUR));
   assert.equal(await refusal(establish(released.allocationId, ESTABLISHED)), "ALLOCATION_NOT_ESTABLISHABLE");
   // D-033: the period is the one the opportunity announced. None announced, or an unusable one: no debt, and no 72 hours in its place.
-  for (const conditions of [{}, { paymentDeadlineHours: "0" }, { paymentDeadlineHours: "three days" }, { paymentDeadlineHours: 72 }, { paymentDeadlineHours: "999999999999999" }]) {
+  for (const conditions of [{ paymentDeadlineHours: null }, { paymentDeadlineHours: "0" }, { paymentDeadlineHours: "three days" }, { paymentDeadlineHours: 72 }, { paymentDeadlineHours: "999999999999999" }]) {
     const unannounced = await allocated(conditions);
     assert.equal(await refusal(establish(unannounced.allocationId, ESTABLISHED)), "PAYMENT_PERIOD_NOT_BOUND", JSON.stringify(conditions));
   }

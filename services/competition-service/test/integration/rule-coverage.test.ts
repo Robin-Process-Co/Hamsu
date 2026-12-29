@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { configureAutoBid, runAutoBidCheck } from "../../src/competition/autobid";
-import { confirmAllocation, declineAllocation, END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { declineAllocation, END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { confirmAsWinner } from "./helpers";
 import { AUTOBID_JOB, submitOffer } from "../../src/competition/offers";
 import { query } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
@@ -47,30 +48,30 @@ const instruction = async (partyId: string) =>
   (await query<{ instruction_id: string; status: string; stop_reason: string | null }>(
     "SELECT instruction_id, status, stop_reason FROM automatic_bid_instruction WHERE participant_party_id = $1", [partyId]))[0];
 
-test("response deadline D-038: a confirmation at the deadline and after it is refused; a second confirmation and any answer to a released allocation are refused", async () => {
+test("confirmation window D-038, D-291: a confirmation at the window end and after it is refused; a second confirmation and any answer to a released allocation are refused", async () => {
   const c = await competition({}, [["1300", "100"], ["1200", "100"]]);
   await end(c.opportunityId);
   const [row] = await allocations(c.opportunityId);
   const winner = c.bidders[0];
   // The bound response deadline is 24 hours after the end.
   const deadline = END + 24 * HOUR;
-  assert.equal(await code(confirmAllocation(winner, c.opportunityId, row.allocation_id, at(deadline))), "RESERVATION_EXPIRED");
-  assert.equal(await code(confirmAllocation(winner, c.opportunityId, row.allocation_id, at(deadline + 1))), "RESERVATION_EXPIRED");
+  assert.equal(await code(confirmAsWinner(winner, c.opportunityId, row.allocation_id, deadline)), "CONFIRMATION_DEADLINE_PASSED");
+  assert.equal(await code(confirmAsWinner(winner, c.opportunityId, row.allocation_id, deadline + 1)), "CONFIRMATION_DEADLINE_PASSED");
   // A refused confirmation changes nothing: releasing is the expiry job's work.
   assert.deepEqual((await allocations(c.opportunityId)).map((a) => [a.status, a.confirmed_at]), [["provisional", null]]);
-  assert.equal((await events("allocation.confirmed")).length, 0);
+  assert.equal((await events("allocation.side_confirmed")).length, 0);
 
   // The last instant before the deadline is in time. The same confirmation again is refused and announced once.
-  assert.equal(await code(confirmAllocation(winner, c.opportunityId, row.allocation_id, at(deadline - 1))), "ok");
-  assert.equal(await code(confirmAllocation(winner, c.opportunityId, row.allocation_id, at(deadline - 1))), "ALLOCATION_ALREADY_CONFIRMED");
-  assert.equal((await events("allocation.confirmed")).length, 1);
+  assert.equal(await code(confirmAsWinner(winner, c.opportunityId, row.allocation_id, deadline - 1)), "ok");
+  assert.equal(await code(confirmAsWinner(winner, c.opportunityId, row.allocation_id, deadline - 1)), "CONFIRMATION_ALREADY_RECORDED");
+  assert.equal((await events("allocation.side_confirmed")).length, 1);
 
   // A released allocation takes no answer any more, from the party it belonged to either.
   const d = await competition({}, [["1300", "100"], ["1200", "100"]]);
   await end(d.opportunityId);
   const [first] = await allocations(d.opportunityId);
   assert.equal(await code(declineAllocation(d.bidders[0], d.opportunityId, first.allocation_id, at(END + HOUR))), "ok");
-  assert.equal(await code(confirmAllocation(d.bidders[0], d.opportunityId, first.allocation_id, at(END + HOUR + 1))), "ALLOCATION_NOT_PROVISIONAL");
+  assert.equal(await code(confirmAsWinner(d.bidders[0], d.opportunityId, first.allocation_id, END + HOUR + 1)), "CONFIRMATION_NOT_OPEN");
   assert.equal(await code(declineAllocation(d.bidders[0], d.opportunityId, first.allocation_id, at(END + HOUR + 1))), "ALLOCATION_NOT_PROVISIONAL");
   assert.equal((await events("allocation.released")).length, 1);
   assert.deepEqual((await allocations(d.opportunityId)).map((a) => [a.participant_party_id, a.status]), [

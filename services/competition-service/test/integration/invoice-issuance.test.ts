@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { confirmAllocation, END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { confirmAsWinner } from "./helpers";
 import { readInvoiceIssuance, setInvoiceIssuance } from "../../src/competition/invoice-issuance";
 import { submitOffer } from "../../src/competition/offers";
 import { getPool, query } from "../../src/infra/db";
@@ -53,7 +54,7 @@ test("invoice issuance D-205: disabled, an allocation issues no invoice, takes n
   const created = await events("allocation.created", c.opportunityId);
   assert.deepEqual(created.map((e) => e.invoice_ids), [[]]);
   const [allocation] = await query<{ allocation_id: string }>("SELECT allocation_id FROM allocation WHERE opportunity_id = $1", [c.opportunityId]);
-  await confirmAllocation(c.bidder, c.opportunityId, allocation.allocation_id, at(END + HOUR));
+  await confirmAsWinner(c.bidder, c.opportunityId, allocation.allocation_id, END + HOUR);
 
   // Enabling issues nothing for what is pending: the obligation stays, without an invoice.
   assert.equal((await setInvoiceIssuance(SUPER_ADMIN, true, at(END + 2 * HOUR))).changed, true);

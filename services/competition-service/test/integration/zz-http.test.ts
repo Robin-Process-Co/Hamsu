@@ -154,7 +154,9 @@ test("http: an account without a trading party looks at a competition and can do
   const commands: Array<[string, string, unknown]> = [
     ["POST", "/api/v1/offers", offer(id, "1200")], ["POST", "/api/v1/offers/withdraw", { opportunityId: id }],
     ["PUT", "/api/v1/offers/automatic-bidding", { opportunityId: id, limitPrice: "2000" }], ["DELETE", `/api/v1/offers/automatic-bidding/${id}`, undefined],
-    ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/confirm`, undefined], ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/decline`, undefined],
+    ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/confirmation`, undefined], ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/decline`, undefined],
+    ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/confirmation/code`, undefined],
+    ["POST", `/api/v1/competitions/${id}/result-confirmation`, undefined], ["POST", `/api/v1/competitions/${id}/result-confirmation/code`, undefined],
   ];
   for (const [method, path, body] of commands) {
     const answer = await call(path, { method, session: "visitor", body });
@@ -174,7 +176,6 @@ test("http: while participation is closed a party cannot leave either; its own r
   ];
   const others: Array<[string, string, unknown]> = [
     ["POST", "/api/v1/offers", offer(id, "1200")], ["PUT", "/api/v1/offers/automatic-bidding", { opportunityId: id, limitPrice: "2000" }],
-    ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/confirm`, undefined],
   ];
   const refuse = (reason: string) => {
     const { context } = accounts.get("alice")!;

@@ -107,6 +107,22 @@ export async function completeJob(db: Db, jobId: string, workerId: string): Prom
   return rows.length === 1;
 }
 
+/**
+ * Puts a leased job back for `runAt`, in the handler's transaction. For a job that has to look again
+ * later and has not failed: the same row waits, so a long wait adds no rows.
+ */
+export async function deferJob(db: Db, job: Job, workerId: string, runAt: Date | string): Promise<void> {
+  const rows = await query(
+    `UPDATE scheduled_job
+        SET status = 'pending', run_at = $3, lease_owner = NULL, lease_expires_at = NULL, updated_at = clock_timestamp()
+      WHERE job_id = $1 AND status = 'leased' AND lease_owner = $2
+      RETURNING job_id`,
+    [job.jobId, workerId, runAt],
+    db,
+  );
+  if (rows.length !== 1) throw new Error(`Lease lost for job ${job.jobId}`);
+}
+
 /** Returns a failed job to the queue after `retrySeconds`, or marks it failed for good. */
 export async function failJob(
   jobId: string,

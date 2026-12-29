@@ -1,7 +1,10 @@
 import { randomUUID } from "crypto";
 import { onOpportunityActivated, onOpportunityPublished } from "../../src/competition/events";
+import { confirmAsOrganizer, confirmAsParticipant, requestOrganizerCode, requestParticipantCode } from "../../src/competition/result-confirmation";
 import type { Clock, ClockFn } from "../../src/competition/store";
 import { query, withTransaction, type Db } from "../../src/infra/db";
+import { badRequest, unavailable } from "../../src/infra/errors";
+import { setResultConfirmationPort, type ResultConfirmationPort, type Verified } from "../../src/infra/result-confirmation-port";
 import { setIdentityPort, type Actor, type IdentityPort } from "../../src/infra/identity";
 import type { Job } from "../../src/infra/jobs";
 
@@ -11,24 +14,32 @@ export const END = Date.parse("2027-01-01T11:00:00.000Z");
 export const at = (ms: number): ClockFn => async (): Promise<Clock> => ({ ms: BigInt(ms), iso: new Date(ms).toISOString() });
 
 /** Accounts created by `actor()`, and whether identity currently lets each one take part. */
-const accounts = new Map<string, { partyId: string; allowed: boolean }>();
+const accounts = new Map<string, { partyId: string | null; allowed: boolean; verified: boolean; reason?: string }>();
 export const actor = (partyId: string = randomUUID()): Actor => {
   const made: Actor = { accountId: randomUUID(), partyId, correlationId: null };
-  accounts.set(made.accountId, { partyId, allowed: true });
+  accounts.set(made.accountId, { partyId, allowed: true, verified: true });
   return made;
 };
 /** Changes what the identity double answers for one account; `null` makes identity unreachable for it. */
 export const setEligible = (who: Actor, allowed: boolean | null): void => {
   if (allowed === null) accounts.delete(who.accountId);
-  else accounts.set(who.accountId, { partyId: who.partyId, allowed });
+  else accounts.set(who.accountId, { partyId: who.partyId, allowed, verified: accounts.get(who.accountId)?.verified ?? true });
+};
+/** Whether identity answers this account as verified for its party (the hold of TD-049). */
+/** The party identity answers this account as acting for (a replaced representative acts for another, or none). */
+export const setActingParty = (who: Actor, partyId: string | null, reason?: string): void => {
+  accounts.set(who.accountId, { partyId, reason, allowed: accounts.get(who.accountId)?.allowed ?? true, verified: accounts.get(who.accountId)?.verified ?? true });
+};
+export const setVerified = (who: Actor, verified: boolean): void => {
+  accounts.set(who.accountId, { partyId: who.partyId, allowed: accounts.get(who.accountId)?.allowed ?? true, verified });
 };
 const directIdentity: IdentityPort = {
   async resolveSession() { throw new Error("no session in direct tests"); },
   async participationContext(userAccountId) {
     const found = accounts.get(userAccountId);
     if (!found) throw new Error("identity unavailable");
-    const decision = { allowed: found.allowed, reasons: [] };
-    return { partyId: found.partyId, partyType: "legal_entity", organizer: decision, participant: decision };
+    const decision = { allowed: found.allowed, reasons: found.reason ? [found.reason] : [] };
+    return { partyId: found.partyId, partyType: "legal_entity", verified: found.verified, organizer: decision, participant: decision };
   },
   async sessionCsrfToken() { throw new Error("no session in direct tests"); },
 };
@@ -38,14 +49,91 @@ const directIdentity: IdentityPort = {
  * replaced by whichever file loads last. Each reset installs the direct double again; the HTTP
  * tests install their own after their reset.
  */
+/** The code the identity double accepts. */
+export const TEST_CODE = "246810";
+/**
+ * Stands in for identity-service's code routes (trading-party-identity.md §4.4): one open code per
+ * confirmation, one verification per confirmation for good, `close` ends the open code.
+ */
+export const confirmationDouble = {
+  /** The time identity states as `verified_at`. */
+  nowMs: null as number | null,
+  down: false,
+  /** The feature switch: closed means no code can be asked for and no window runs. */
+  closed: false,
+  verified: new Map<string, Verified>(),
+  open: new Map<string, string>(),
+  port: null as unknown as ResultConfirmationPort,
+};
+confirmationDouble.port = {
+  enabled: () => !confirmationDouble.closed,
+  async issue(input) {
+    if (confirmationDouble.down) throw unavailable("CONFIRMATION_NOT_AVAILABLE", "down");
+    const known = confirmationDouble.verified.get(input.confirmationId);
+    if (known) return { kind: "verified", verified: known };
+    const requestId = randomUUID();
+    confirmationDouble.open.set(input.confirmationId, requestId);
+    return { kind: "code", requestId, sendOutcome: "accepted", expiresAt: null, resendAvailableAt: null, attemptsLeft: 5 };
+  },
+  async check(input) {
+    if (confirmationDouble.down) throw unavailable("CONFIRMATION_NOT_AVAILABLE", "down");
+    const known = confirmationDouble.verified.get(input.confirmationId);
+    if (known) return known;
+    if (confirmationDouble.open.get(input.confirmationId) !== input.requestId || input.code !== TEST_CODE) {
+      throw badRequest("CONFIRMATION_CODE_INVALID", "The confirmation was refused");
+    }
+    const verified: Verified = {
+      verifiedAt: new Date(confirmationDouble.nowMs ?? Date.now()).toISOString(), authorityId: null, evidenceId: randomUUID(), accountId: input.accountId,
+    };
+    confirmationDouble.verified.set(input.confirmationId, verified);
+    confirmationDouble.open.delete(input.confirmationId);
+    return verified;
+  },
+  async close(input) {
+    if (confirmationDouble.down) throw unavailable("CONFIRMATION_NOT_AVAILABLE", "down");
+    confirmationDouble.open.delete(input.confirmationId);
+    return confirmationDouble.verified.get(input.confirmationId) ?? null;
+  },
+};
+
+/** The selected participant asks for a code and confirms with it at `ms` (Decision D-291). */
+export async function confirmAsWinner(bidder: Actor, opportunityId: string, allocationId: string, ms: number) {
+  confirmationDouble.nowMs = ms;
+  const issued = (await requestParticipantCode(bidder, opportunityId, allocationId, at(ms))) as { requestId: string };
+  return confirmAsParticipant(bidder, opportunityId, allocationId, { requestId: issued.requestId, code: TEST_CODE }, at(ms));
+}
+
+const organizers = new Map<string, Actor>();
+/** One account that acts for the organizer of a competition. */
+export async function organizerActor(opportunityId: string): Promise<Actor> {
+  const rows = await query<{ organizer_party_id: string }>("SELECT organizer_party_id FROM competition_opportunity WHERE opportunity_id = $1", [opportunityId]);
+  const partyId = rows[0].organizer_party_id;
+  if (!organizers.has(partyId)) organizers.set(partyId, actor(partyId));
+  return organizers.get(partyId)!;
+}
+
+/** The organizer asks for a code for the open set and confirms it at `ms` (Decision D-291). */
+export async function confirmSetAsOrganizer(opportunityId: string, ms: number) {
+  confirmationDouble.nowMs = ms;
+  const who = await organizerActor(opportunityId);
+  const issued = (await requestOrganizerCode(who, opportunityId, at(ms))) as { setId: string; setVersion: number; requestId: string };
+  return confirmAsOrganizer(who, opportunityId, { setId: issued.setId, setVersion: issued.setVersion, requestId: issued.requestId, code: TEST_CODE }, at(ms));
+}
+
 export async function resetDb(): Promise<void> {
   setIdentityPort(directIdentity);
+  confirmationDouble.nowMs = null;
+  confirmationDouble.down = false;
+  confirmationDouble.closed = false;
+  confirmationDouble.verified.clear();
+  confirmationDouble.open.clear();
+  setResultConfirmationPort(confirmationDouble.port);
   // Financial tables refuse TRUNCATE (V11). Only the test database is emptied, by its superuser,
   // with triggers set aside for this one transaction.
   await withTransaction(async (db) => {
     await db.query("SET LOCAL session_replication_role = replica");
     await db.query(
-    `TRUNCATE fee_debt_revision, fee_debt, invoice_obligation_closure, allocation_release_cause, invoice_obligation, invoice_issuance_change, invoice, allocation, ranking_entry, automatic_bid_instruction, offer_submission_rejection,
+    `TRUNCATE result_confirmation, result_confirmation_set_member, result_confirmation_set, fee_debt_revision, fee_debt, invoice_obligation_closure, allocation_release_cause, invoice_obligation, invoice_issuance_change, invoice, allocation, ranking_entry, automatic_bid_instruction, offer_submission_rejection,
               offer_version, offer, opportunity_participant_alias, competition_closure_record,
               competition_opportunity, competition_lock, participant_compliance, outbox_message, scheduled_job, config_local_read_model,
               party_volume_entry, invoice_status_transition, volume_correction, invoice_settlement, party_tier_determination, volume_ledger_milestone
@@ -93,7 +181,7 @@ export const BOUND_VERSION_ID = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
 /** Fee conditions as opportunity-service binds them at publication (Decision D-155). */
 export const feeConditions = (extra: Record<string, unknown> = {}) => ({
   tariffModel: "fixed", fixedPercent: "1.0", tieredWindowDays: null, tieredSchedule: null,
-  responseDeadlineHours: "24", signatureDeadlineHours: "24", configVersionId: BOUND_VERSION_ID,
+  responseDeadlineHours: "24", signatureDeadlineHours: "24", paymentDeadlineHours: "72", configVersionId: BOUND_VERSION_ID,
   boundAt: new Date(START - 3_600_000).toISOString(), ...extra,
 });
 

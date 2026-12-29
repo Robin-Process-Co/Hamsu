@@ -13,6 +13,8 @@ export type RoleDecision = { allowed: boolean; reasons: string[] };
 export type ParticipationContext = {
   partyId: string | null;
   partyType: "natural_person" | "legal_entity";
+  /** Identity verified, with membership and authority for a company. Absent counts as not verified. */
+  verified?: boolean;
   organizer: RoleDecision;
   participant: RoleDecision;
 };
@@ -117,6 +119,7 @@ export const httpIdentityPort: IdentityPort = {
     return {
       partyId: body.partyId?.toLowerCase() ?? null,
       partyType: body.partyType,
+      verified: (body as { verified?: unknown }).verified === true,
       organizer: { allowed: body.organizer.allowed, reasons: body.organizer.reasons },
       participant: { allowed: body.participant.allowed, reasons: body.participant.reasons },
     };
