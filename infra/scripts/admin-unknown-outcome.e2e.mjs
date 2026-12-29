@@ -198,6 +198,7 @@ const signInAgain = async (t, answers) => {
   }] }]];
   answers[`POST ${DOCS}/${ID}/decision`] = [endedSession(answers)];
   await scenario("documents: hidden without a session; the open card and its reason come back after sign-in", `/marketplace/opportunities/${ID}`, answers, async (t) => {
+    await t.page.getByRole("tab", { name: /^اسناد پیوست/ }).click();
     await t.page.getByText("Synthetic certificate").click();
     const reason = t.page.locator(`#doc-reason-${ID}`);
     await reason.fill("synthetic reason");

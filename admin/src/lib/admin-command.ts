@@ -221,6 +221,7 @@ async function sendOnce(url: string, body: unknown): Promise<CommandReply> {
       // Not an ordinary expiry: the identity provider no longer accepts this operator. Kept text goes
       // with the authorization (Decision D-181, item 6); a full load drops the page's memory.
       clearHold();
+      typedForms.clear(); // this text goes with the session, so nothing asks to keep the page
       window.location.replace("/login?session=refused");
       return { kind: "held", message: "", cause: "signed_out", code };
     }

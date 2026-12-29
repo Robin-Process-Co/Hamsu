@@ -1,5 +1,4 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { tabIds } from "../../lib/admin-tabs";
 import {
   CONFIG_TEXT, configDate, configErrorText, configNumber, dayProblem, displayValue, editorText, editorTiers, editorValue, editorWeek, unitLabel,
   type ConfigLang, type ConfigTextKey,
@@ -9,7 +8,7 @@ import {
   type ConfigSetting, type ConfigTier, type ConfigVersionDetail, type ConfigVersionHead, type Weekday,
 } from "../../lib/config-types";
 import { configFetch, configOutcomeUnknown, useConfigLoad } from "../../lib/use-config-admin";
-import { usePageTab } from "../../lib/use-page-tab";
+import { usePageTab, useUnsavedChangesGuard } from "../../lib/use-page-tab";
 import collection from "../marketplace/marketplace.module.css";
 import { Button } from "../ui/Button";
 import { SelectInput, TextArea, TextInput } from "../ui/Field";
@@ -17,13 +16,14 @@ import { Fact, Facts, Openable, RecordSection } from "../ui/Record";
 import records from "../ui/Records.module.css";
 import { Status, type StatusTone } from "../ui/Status";
 import { StatusBanner } from "../ui/StatusBanner";
-import { Tabs } from "../ui/Tabs";
+import { TabPanel, Tabs } from "../ui/Tabs";
 import styles from "./config.module.css";
 
 const TAB_IDS = ["settings", "drafts", "versions", "audit", "sync"] as const;
 type TabId = (typeof TAB_IDS)[number];
 const TAB_BASE = "config";
 const CATEGORIES = ["publishing", "competition", "allocation", "fees", "documents", "retention"] as const;
+type Category = (typeof CATEGORIES)[number];
 
 type Ctx = {
   lang: ConfigLang;
@@ -170,7 +170,7 @@ function WeekEditor(props: { ctx: Ctx; text: string; error: string | null; onCha
 }
 
 /** Creates or edits one draft: typed input, unit, documented value and the change it would make. */
-function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: string[]) => void; onStale: () => void; onCancel: () => void }) {
+function Editor(props: { ctx: Ctx; target: EditorTarget; onEdited: () => void; onSaved: (missing: string[]) => void; onStale: () => void; onCancel: () => void }) {
   const { ctx, target } = props;
   const { setting, draft } = target;
   const start = draft ? draft.value : target.preset;
@@ -181,6 +181,7 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: stri
   // A message about the previous value must not stay next to a corrected one.
   const setText = (next: string) => {
     setTextValue(next);
+    props.onEdited();
     setError(null);
   };
   const box = useRef<HTMLFormElement>(null);
@@ -231,7 +232,7 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: stri
         <span className={styles.key}>{setting.key}</span>
       </h2>
       {draft?.status === "approved" ? <StatusBanner tone="warning">{ctx.t("editVoids")}</StatusBanner> : null}
-      <div className={setting.type === "tariff_schedule" || setting.type === "weekly_hours" ? `${styles.editorGrid} ${styles.editorWide}` : styles.editorGrid}>
+      <div className={setting.type === "tariff_schedule" ? `${styles.editorGrid} ${styles.editorWide}` : setting.type === "weekly_hours" ? `${styles.editorGrid} ${styles.editorWide} ${styles.editorWeek}` : styles.editorGrid}>
         <div className={collection.stack}>
           {setting.type === "tariff_schedule" ? (
             <TierEditor ctx={ctx} text={text} error={error} onChange={setText} />
@@ -269,7 +270,10 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: stri
           ) : null}
         </div>
         <div className={collection.stack}>
-          <TextArea label={ctx.t("note")} hint={ctx.t("noteHint")} requirement="optional" rows={3} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
+          <TextArea label={ctx.t("note")} hint={ctx.t("noteHint")} requirement="optional" rows={3} maxLength={500} value={note} onChange={(event) => {
+              setNote(event.target.value);
+              props.onEdited();
+            }} />
           <dl className={styles.compare} aria-label={ctx.t("comparison")}>
             <dt>{ctx.t("from")}</dt>
             <dd>{current === undefined ? <span className={styles.unset}>{ctx.t("notSet")}</span> : ctx.show(setting.key, current)}</dd>
@@ -295,12 +299,24 @@ function Editor(props: { ctx: Ctx; target: EditorTarget; onSaved: (missing: stri
 function SettingsTab(props: { ctx: Ctx; onEdit: (target: EditorTarget) => void; onOpenDrafts: () => void }) {
   const { ctx } = props;
   const openDrafts = new Map(ctx.overview.drafts.map((d) => [d.settingKey, d]));
+  const rowsOf = (category: string) => ctx.overview.settings.filter((s) => s.category === category);
+  const groups = CATEGORIES.filter((category) => rowsOf(category).length > 0);
+  const [group, setGroup] = usePageTab<Category>(groups, groups[0] ?? CATEGORIES[0], "group");
+  const nameOf = (category: Category) => ctx.t(`category_${category}` as ConfigTextKey);
   return (
     <div className={collection.sections}>
-      {CATEGORIES.map((category) => {
-        const rows = ctx.overview.settings.filter((s) => s.category === category);
-        if (!rows.length) return null;
-        const title = ctx.t(`category_${category}` as ConfigTextKey);
+      {groups.length > 1 ? (
+        <div className={styles.group}>
+          <SelectInput label={ctx.t("settingGroup")} value={group} onChange={(event) => setGroup(event.target.value as Category)}>
+            {groups.map((category) => (
+              <option key={category} value={category}>{`${nameOf(category)} (${configNumber(ctx.lang, rowsOf(category).length)})`}</option>
+            ))}
+          </SelectInput>
+        </div>
+      ) : null}
+      {groups.filter((category) => category === group).map((category) => {
+        const rows = rowsOf(category);
+        const title = nameOf(category);
         return (
           <RecordSection key={category} title={title}>
             {category === "retention" ? <p className={styles.note}>{ctx.t("retentionNotice")}</p> : null}
@@ -807,6 +823,10 @@ export function ConfigScreen(props: { lang: ConfigLang }) {
   const { data, loading, error, reload } = useConfigLoad<ConfigOverview>("/overview");
   const [tab, setTab] = usePageTab(TAB_IDS, "settings");
   const [target, setTarget] = useState<EditorTarget | null>(null);
+  // The editor belongs to the tab it was opened from, and stays there with its text while another tab is read.
+  const [targetTab, setTargetTab] = useState<TabId>("settings");
+  const [edited, setEdited] = useState(false);
+  useUnsavedChangesGuard(edited);
   const [notice, setNotice] = useState<{ tone: "success" | "error" | "warning"; text: string } | null>(null);
 
   const ctx = useMemo<Ctx | null>(() => {
@@ -833,11 +853,21 @@ export function ConfigScreen(props: { lang: ConfigLang }) {
   if (loading && !data) return <p className={collection.muted}>{t("loading")}</p>;
   if (!ctx || !data) return <LoadError ctx={{ lang, t }} code={error?.code ?? null} onRetry={reload} />;
 
-  const panel = tabIds(TAB_BASE, tab);
-  const edit = (next: EditorTarget) => {
-    setNotice(null);
-    setTarget(next);
+  const close = () => {
+    setTarget(null);
+    setEdited(false);
   };
+  const mayDiscard = () => !edited || window.confirm(t("discardEdit"));
+  const edit = (next: EditorTarget) => {
+    if (!mayDiscard()) return;
+    setNotice(null);
+    setEdited(false);
+    setTarget(next);
+    setTargetTab(tab);
+  };
+  /** While a value is being edited, its editor takes the place of the list it was opened from. */
+  const editing = (id: TabId) => target !== null && targetTab === id;
+  const mark = (id: TabId) => edited && editing(id);
   const changed = (text: string) => {
     setNotice({ tone: "success", text });
     reload();
@@ -858,45 +888,58 @@ export function ConfigScreen(props: { lang: ConfigLang }) {
       {notice ? <StatusBanner tone={notice.tone}>{notice.text}</StatusBanner> : null}
       <Tabs
         items={[
-          { id: "settings", label: t("tabSettings") },
-          { id: "drafts", label: t("tabDrafts"), count: data.drafts.length || null },
-          { id: "versions", label: t("tabVersions") },
+          { id: "settings", label: t("tabSettings"), edited: mark("settings") },
+          { id: "drafts", label: t("tabDrafts"), count: data.drafts.length || null, edited: mark("drafts") },
+          { id: "versions", label: t("tabVersions"), edited: mark("versions") },
           { id: "audit", label: t("tabAudit") },
           { id: "sync", label: t("tabSync") },
         ]}
         value={tab}
         onChange={(next: TabId) => {
-          setTarget(null);
           setNotice(null);
           setTab(next);
         }}
         label={t("tabsLabel")}
         idBase={TAB_BASE}
       />
-      <div id={panel.panel} role="tabpanel" aria-labelledby={panel.tab} className={collection.stack}>
-        {target ? (
-          <Editor
-            key={`${target.setting.key}-${target.draft?.draftId ?? "new"}`}
-            ctx={ctx}
-            target={target}
-            onStale={reload}
-            onCancel={() => setTarget(null)}
-            onSaved={(missing) => {
-              setTarget(null);
-              if (missing.length) {
-                setNotice({ tone: "warning", text: `${t("savedOk")} ${t("dependencyMissing")} ${missing.map((key) => ctx.settingName(key)).join(lang === "fa" ? "، " : ", ")}` });
-                reload();
-              } else changed(t("savedOk"));
-              setTab("drafts");
-            }}
-          />
-        ) : null}
-        {tab === "settings" ? <SettingsTab ctx={ctx} onEdit={edit} onOpenDrafts={() => setTab("drafts")} /> : null}
-        {tab === "drafts" ? <DraftsTab ctx={ctx} onEdit={edit} onChanged={changed} onError={failed} /> : null}
-        {tab === "versions" ? <VersionsTab ctx={ctx} onRestore={edit} /> : null}
-        {tab === "audit" ? <AuditTab ctx={ctx} /> : null}
-        {tab === "sync" ? <SyncTab ctx={ctx} /> : null}
-      </div>
+      {TAB_IDS.map((id) => (
+        <TabPanel key={id} idBase={TAB_BASE} id={id} active={tab === id} lazy>
+          {target && editing(id) ? (
+            <Editor
+              key={`${target.setting.key}-${target.draft?.draftId ?? "new"}`}
+              ctx={ctx}
+              target={target}
+              onEdited={() => setEdited(true)}
+              onStale={reload}
+              onCancel={() => {
+                if (mayDiscard()) close();
+              }}
+              onSaved={(missing) => {
+                close();
+                if (missing.length) {
+                  setNotice({ tone: "warning", text: `${t("savedOk")} ${t("dependencyMissing")} ${missing.map((key) => ctx.settingName(key)).join(lang === "fa" ? "، " : ", ")}` });
+                  reload();
+                } else changed(t("savedOk"));
+                setTab("drafts");
+              }}
+            />
+          ) : null}
+          {/* Hidden, not removed: what is ticked or typed among the drafts comes back with the tab. */}
+          {id === "drafts" ? (
+            <div hidden={editing(id)}>
+              <DraftsTab ctx={ctx} onEdit={edit} onChanged={changed} onError={failed} />
+            </div>
+          ) : null}
+          {id === tab && !editing(id) ? (
+            <>
+              {id === "settings" ? <SettingsTab ctx={ctx} onEdit={edit} onOpenDrafts={() => setTab("drafts")} /> : null}
+              {id === "versions" ? <VersionsTab ctx={ctx} onRestore={edit} /> : null}
+              {id === "audit" ? <AuditTab ctx={ctx} /> : null}
+              {id === "sync" ? <SyncTab ctx={ctx} /> : null}
+            </>
+          ) : null}
+        </TabPanel>
+      ))}
     </div>
   );
 }

@@ -20,6 +20,8 @@ const SURFACE = process.env.SURFACE;
 const BASE = process.env.BASE_URL;
 const OUT = process.env.OUT_DIR || "ux-audit-evidence";
 const WIDTHS = [320, 390, 768, 1024, 1280, 1440, 1920];
+/** Longest Admin page on a desktop, a little over two screens. A longer one is divided into tabs (admin-design-system.md §2.1). */
+const LONGEST_PAGE = 2000;
 const DEEP_WIDTHS = new Set([390, 1440]); // axe and keyboard checks: one phone and one desktop width
 const WORKERS = 4;
 // ONLY=<page>,<page> REPEAT=<n> runs these scenarios n times per width, without the measurements, to show that it is repeatable.
@@ -318,13 +320,22 @@ const configurationVersion = async (page) => {
 /** One setting opened for a change: the editor takes the focus and shows both values. */
 const configurationEditor = async (page) => {
   await admin("/system/configuration")(page);
+  await page.getByLabel("گروه تنظیم‌ها").selectOption("competition");
+  await page.waitForURL(/group=competition/);
   await page.getByRole("button", { name: /^پیشنهاد/ }).first().click();
   await page.waitForFunction(() => document.activeElement?.matches("main form"));
+  // Reading another tab keeps what is typed here, and the tab says that it is not saved.
+  const note = page.locator("main form textarea");
+  await note.fill(TYPED);
+  await page.getByRole("tab", { name: "نسخه‌ها" }).click();
+  await note.waitFor({ state: "hidden" });
+  await page.getByRole("tab", { name: /^تنظیمات.*ذخیره‌نشده/ }).click();
+  check((await note.inputValue()) === TYPED, "the typed text to survive a switch of tabs");
 };
 /** The weekly operating hours (D-262): every day has to be decided, and what is sent is what was typed. Answers are SIMULATED. */
 const weeklyHours = (stop) => async (page) => {
   const sent = [];
-  await admin("/system/configuration")(page);
+  await admin("/system/configuration?group=competition")(page);
   await page.route("**/api/config/drafts", (r) => { if (r.request().method() !== "POST") return r.fallback(); sent.push(r.request().postDataJSON()); return r.fulfill({ status: 201, json: { draftId: "00000000-0000-4000-8000-000000000999", revision: 1, missingDependencies: [] } }); });
   await page.getByRole("row", { name: /ساعات کاری هفتگی رقابت/ }).getByRole("button", { name: "پیشنهاد مقدار" }).click();
   const day = (name) => page.getByRole("group", { name, exact: true });
@@ -374,7 +385,16 @@ const unknownElsewhere = async (page) => {
   const { server, send } = await commandForm(page, MARKET_FORM, (_s, _json, r) => r.abort());
   await send();
   await page.locator('[data-command-hold="review"]').waitFor();
-  await page.locator('main a[href="/marketplace/competitions"]').click();
+  // Leaving with typed text asks first (D-292): refused, the page and the text stay; accepted, it leaves.
+  const leave = page.locator('main a[href="/marketplace/competitions"]');
+  const asked = [];
+  page.once("dialog", (d) => { asked.push(d.message()); return d.dismiss(); });
+  await leave.click();
+  await page.waitForTimeout(300);
+  check(asked.length === 1 && asked[0].includes("ذخیره‌نشده") && new URL(page.url()).pathname === MARKET_FORM.route, "to be asked before typed text is lost");
+  check((await page.getByLabel(/^دلیل/).inputValue()) === TYPED, "the typed text to be kept after staying");
+  page.once("dialog", (d) => d.accept());
+  await leave.click();
   await page.waitForURL(/\/marketplace\/competitions$/);
   const box = page.locator('[data-command-hold="unknown"]');
   await box.getByText("تا وضعیت همان صفحه بررسی نشود، درخواست تازه‌ای ارسال نمی‌شود.").waitFor();
@@ -712,16 +732,36 @@ const releaseDisabled = async (page) => {
 };
 const openDocument = async (page) => {
   await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")(page);
-  await page.locator("main summary").first().click();
+  await page.getByRole("tab", { name: /^اسناد پیوست.*سند تأییدنشده/ }).click();
+  await page.waitForURL(/tab=documents/);
+  await page.getByRole("tabpanel").locator("summary").first().click();
   await page.getByRole("button", { name: "رد سند" }).waitFor();
+};
+/** The tab is in the address: it opens directly, survives a reload, and the keyboard moves between tabs. */
+const opportunityRecords = async (page) => {
+  await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=records")(page);
+  await page.reload({ waitUntil: "networkidle" });
+  await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
+  const selected = page.getByRole("tab", { selected: true });
+  check((await selected.innerText()).includes("سوابق و شناسه‌ها"), "the tab of the address after a reload");
+  await selected.focus();
+  await page.keyboard.press("Home");
+  await page.getByText("مرجع استاندارد").waitFor();
+  await page.keyboard.press("ArrowRight"); // right to left: the row wraps to its last tab
+  await page.getByRole("heading", { name: "تاریخچهٔ وضعیت" }).waitFor();
+  check(await selected.evaluate((el) => el === document.activeElement), "the focus on the selected tab");
 };
 /** A new attribute opens by itself and takes the typed name into its line. */
 const templateEditor = async (page) => {
-  await admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")(page);
+  await admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601?tab=draft")(page);
   await page.getByRole("button", { name: "افزودن ویژگی" }).click();
   const added = page.locator("details[open]").last();
   await added.getByLabel("نام فارسی").fill("ویژگی تازهٔ نمونه");
   check((await added.locator("summary").innerText()).includes("ویژگی تازهٔ نمونه"), "the line names the new attribute");
+  await page.getByRole("tab", { name: "قالب منتشرشده" }).click();
+  await added.waitFor({ state: "hidden" });
+  await page.getByRole("tab", { name: /^پیش‌نویس قالب.*ذخیره‌نشده/ }).click();
+  check((await added.getByLabel("نام فارسی").inputValue()) === "ویژگی تازهٔ نمونه", "the typed name to survive a switch of tabs");
   await added.scrollIntoViewIfNeeded();
 };
 const catalogTab = (name) => async (page) => {
@@ -1423,9 +1463,11 @@ const SURFACES = {
     ["market-opportunities-filtered", filteredOpportunities], ["market-opportunities-past-end", pastEndOpportunities],
     ["competitions", admin("/marketplace/competitions")], ["competition", competition],
     ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
+    ["market-opportunity-terms", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=terms")], ["market-opportunity-records", opportunityRecords],
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
     ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")], ["catalog-duplicates", catalogDuplicates],
     ["catalog-category", admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")],
+    ...["template", "details"].map((tab) => [`catalog-category-${tab}`, admin(`/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601?tab=${tab}`)]),
     ["support-deactivate", admin("/support/deactivate-incomplete")],
     ["kyc-cancel-button", cancelButton],
     ["command-refused-market", refused(MARKET_FORM)], ["command-refused-kyc", refused(KYC_FORM)],
@@ -1744,6 +1786,9 @@ async function capture({ name, go, width }) {
     if (DEEP_WIDTHS.has(width) && await page.evaluate(() => { const end = document.documentElement.scrollHeight - innerHeight; scrollTo(0, end / 2); return end > 200; })) {
       await picture(page, result, `${name}-${width}-scrolled.png`);
     }
+    step = "the page length";
+    result.height = await page.evaluate(() => document.documentElement.scrollHeight);
+    check(SURFACE !== "admin-review" || width !== 1440 || result.height <= LONGEST_PAGE, `a page of at most ${LONGEST_PAGE}px, got ${result.height}px: divide it into tabs (D-292)`);
     step = "the measurements";
     await page.evaluate(() => scrollTo(0, 0));
     // Touch layouts are selected by `pointer: coarse`. The screenshot keeps the plain viewport.

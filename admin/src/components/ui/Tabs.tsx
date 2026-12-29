@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { nextTabIndex, tabIds } from "../../lib/admin-tabs";
 import styles from "./Tabs.module.css";
 
@@ -11,6 +11,10 @@ export type TabItem<T extends string> = {
   invalid?: boolean;
   /** The tab holds unsaved edits. */
   edited?: boolean;
+  /** What in this tab needs attention, in words. The count, or a mark where there is none, says so by colour too. */
+  attention?: string;
+  /** Why the tab cannot be opened now. The tab stays in the row and says so. */
+  disabledReason?: string;
 };
 
 /**
@@ -44,7 +48,7 @@ export function Tabs<T extends string>(props: {
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const list = listRef.current;
     const rtl = list ? getComputedStyle(list).direction === "rtl" : true;
-    const next = nextTabIndex(event.key, index, props.items.length, rtl);
+    const next = nextTabIndex(event.key, index, props.items.length, rtl, (i) => !props.items[i]?.disabledReason);
     if (next === null) return;
     event.preventDefault();
     const target = props.items[next];
@@ -67,14 +71,16 @@ export function Tabs<T extends string>(props: {
             className={styles.tab}
             aria-selected={selected}
             aria-controls={ids.panel}
+            aria-disabled={item.disabledReason ? true : undefined}
+            title={item.disabledReason}
             tabIndex={selected ? 0 : -1}
             data-invalid={item.invalid ? "true" : undefined}
-            onClick={() => props.onChange(item.id)}
+            onClick={() => (item.disabledReason ? undefined : props.onChange(item.id))}
             onKeyDown={(event) => onKeyDown(event, index)}
           >
             <span>{item.label}</span>
             {item.count != null ? (
-              <span className={styles.count}>{item.count.toLocaleString("fa-IR")}</span>
+              <span className={styles.count} data-tone={item.attention ? "attention" : undefined}>{item.count.toLocaleString("fa-IR")}</span>
             ) : null}
             {item.invalid ? (
               <span className={styles.marker} data-tone="error">
@@ -86,7 +92,11 @@ export function Tabs<T extends string>(props: {
                 <span aria-hidden="true">•</span>
                 <span className="visually-hidden">، تغییر ذخیره‌نشده</span>
               </span>
+            ) : item.attention && item.count == null ? (
+              <span className={styles.marker} data-tone="attention" aria-hidden="true">!</span>
             ) : null}
+            {item.attention ? <span className="visually-hidden">، {item.attention}</span> : null}
+            {item.disabledReason ? <span className="visually-hidden">، {item.disabledReason}</span> : null}
           </button>
         );
       })}
@@ -96,9 +106,12 @@ export function Tabs<T extends string>(props: {
 
 /**
  * Panel for one tab. Panels stay mounted while hidden so edits survive switching and a failing
- * field can be focused even when its tab was not open.
+ * field can be focused even when its tab was not open. `lazy` is for a panel that reads much data:
+ * its content is built when the tab is first opened, and stays from then on.
  */
-export function TabPanel(props: { idBase: string; id: string; active: boolean; children: ReactNode; className?: string }) {
+export function TabPanel(props: { idBase: string; id: string; active: boolean; lazy?: boolean; children: ReactNode; className?: string }) {
+  const [opened, setOpened] = useState(props.active);
+  if (props.active && !opened) setOpened(true);
   const ids = tabIds(props.idBase, props.id);
   return (
     <div
@@ -109,7 +122,7 @@ export function TabPanel(props: { idBase: string; id: string; active: boolean; c
       tabIndex={0}
       className={[styles.panel, props.className || ""].filter(Boolean).join(" ")}
     >
-      {props.children}
+      {props.lazy && !opened && !props.active ? null : props.children}
     </div>
   );
 }

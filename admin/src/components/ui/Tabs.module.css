@@ -38,6 +38,12 @@
   font-weight: 600;
 }
 
+.tab[aria-disabled="true"] {
+  color: var(--text-secondary);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 /* Inset ring so the scroll container never clips it. */
 .tab:focus-visible {
   outline: var(--focus-outline-width) solid var(--focus-ring);
@@ -59,6 +65,14 @@
 .tab[aria-selected="true"] .count {
   background: var(--surface-selected);
   color: var(--action-primary);
+}
+
+/* After the selected-tab rule: what needs attention keeps its colour on the open tab too. */
+.tab .count[data-tone="attention"],
+.tab[aria-selected="true"] .count[data-tone="attention"],
+.marker[data-tone="attention"] {
+  background: var(--status-warning-surface);
+  color: var(--status-warning-text);
 }
 
 .marker {
