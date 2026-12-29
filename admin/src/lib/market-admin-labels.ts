@@ -18,19 +18,13 @@ export const OPPORTUNITY_STATE_LABELS: Record<string, string> = {
   Cancelled: "لغوشده",
 };
 
-export const COMPETITION_PHASES = ["open", "closed", "cancelled"] as const;
-
-export const COMPETITION_PHASE_LABELS: Record<string, string> = {
-  open: "باز (پیش از پایان)",
-  closed: "پایان‌یافته",
-  cancelled: "لغوشده",
+/** Status of an active competition, as the monitoring read of competition-service states it. */
+export const COMPETITION_STATUS_LABELS: Record<string, string> = {
+  scheduled: "هنوز شروع نشده",
+  open: "در جریان",
+  ended: "پایان مهلت، در انتظار نتیجه",
 };
-
-export const COMPETITION_OUTCOME_LABELS: Record<string, string> = {
-  allocating: "در حال تخصیص",
-  closed_allocated: "بسته‌شده، تخصیص‌یافته",
-  closed_no_winner: "بسته‌شده، بدون برنده",
-};
+export const COMPETITION_STATUS_TONES: Record<string, "good" | "wait"> = { scheduled: "wait", open: "good", ended: "wait" };
 
 export const MODE_LABELS: Record<string, string> = { auction: "مزایده", tender: "مناقصه" };
 
@@ -189,20 +183,6 @@ export function marketNumber(value: string | number | null | undefined): string 
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, "٬");
   const fa = (s: string) => s.replace(/\d/g, (d) => FA_DIGITS[Number(d)]);
   return `${sign ? "−" : ""}${fa(grouped)}${fraction ? `٫${fa(fraction)}` : ""}`;
-}
-
-/**
- * A score for reading: at most two decimal places, rounded half up on the exact decimal
- * string (owner decision, TASK 14J). Ranking always uses the exact value in the service.
- */
-export function marketScore(value: string | null | undefined): string {
-  if (!value) return "—";
-  // Scores are bounded by the weights (0 to 100), so hundredths fit a safe integer exactly.
-  const match = /^(\d{1,12})\.(\d{2})(\d)\d*$/.exec(value);
-  if (!match) return marketNumber(value);
-  const scaled = String(Number(match[1] + match[2]) + (match[3] >= "5" ? 1 : 0)).padStart(3, "0");
-  const fraction = scaled.slice(-2).replace(/0+$/, "");
-  return marketNumber(fraction ? `${scaled.slice(0, -2)}.${fraction}` : scaled.slice(0, -2));
 }
 
 /** Short form of an identifier for dense tables; the full value stays in the title and the link. */

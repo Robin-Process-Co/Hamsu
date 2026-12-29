@@ -451,9 +451,9 @@ Convention for each row:
 | **Title** | «نظارت بر فرصت‌ها» / Opportunity supervision |
 | **Route** | `/marketplace/opportunities` |
 | **Description** | Supervise opportunities and statuses across the lifecycle; open case detail for authorized actions (approve path, cancel, etc.). |
-| **Roles / permissions** | `admin`, `super_admin`, `approver` (assigned scope); mutations need matching permissions. |
+| **Roles / permissions** | `opportunity:review` (**D-191**), held by the Super Admin without a grant. Cancelling needs `opportunity:cancel`; approve and reject stay closed for everyone (**D-018**). |
 | **Key rules** | Independent state machines must not be collapsed into one status (`admin-panel.md` §9). |
-| **Status** | **Proposed** |
+| **Status** | **Live**, shown only to a holder of `opportunity:review`. |
 
 #### 3.3.2 Publication approval queues
 
@@ -609,6 +609,17 @@ Convention for each row:
 | **Roles / permissions** | — |
 | **Key rules** | No general admin right to assign ranks/winners manually (`admin-panel.md` §1; `rbac.md` §6.11 / §8.4). |
 | **Status** | **Excluded** |
+
+#### 3.3.16 Competition monitoring
+
+| Field | Content |
+|---|---|
+| **Title** | «رقابت‌ها» / Competitions |
+| **Route** | `/marketplace/competitions` |
+| **Description** | Active competitions with status, start and end, whether offers are taken and how many are active. |
+| **Roles / permissions** | `competition:monitor` (**D-192**), held by the Super Admin without a grant. |
+| **Key rules** | Read only. No participant or organizer identity, alias, price, rank, allocation or invoice; `offer:invalidate` is disabled for everyone. |
+| **Status** | **Live**, shown only to a holder of `competition:monitor`. |
 
 ---
 

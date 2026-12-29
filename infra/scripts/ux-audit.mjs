@@ -631,14 +631,13 @@ const queueFiltered = async (page) => {
 };
 
 const COMPETITION = "/marketplace/competitions/00000000-0000-4000-8000-000000000504";
-const competitionTab = (name) => async (page) => {
+/** D-192: status and time of an active competition, and nothing about who takes part. */
+const competition = async (page) => {
+  await admin("/marketplace/competitions")(page);
+  await page.locator('nav[aria-label="بخش‌های پنل"] a[href="/marketplace/competitions"]').waitFor({ state: "attached" });
   await admin(COMPETITION)(page);
-  await page.getByRole("tab", { name }).click();
-};
-const invalidationForm = async (page) => {
-  await competitionTab(/^رتبه‌بندی/)(page);
-  await page.getByRole("button", { name: "ابطال", exact: true }).last().click();
-  await page.waitForFunction(() => document.activeElement?.id === "invalidate-title");
+  await page.getByText("در جریان").waitFor();
+  check(!/رتبه‌بندی|تخصیص|صورت‌حساب|ابطال/.test(await page.locator("main").innerText()), "no ranking, allocation, invoice or invalidation");
 };
 const openDocument = async (page) => {
   await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")(page);
@@ -662,11 +661,6 @@ const catalogEntry = async (page) => {
   await catalogTab("واحدها")(page);
   await page.locator("main summary").first().click();
   await page.getByRole("button", { name: "ذخیرهٔ نام‌ها" }).waitFor();
-};
-const invoices = async (page) => {
-  await competitionTab(/^صورت‌حساب‌ها/)(page);
-  const shown = await page.getByRole("table").innerText();
-  for (const term of ["صادرشده", "بدهی ثبت‌شده", "تسویه‌شده", "ابطال‌شده"]) check(shown.includes(term), `the canonical term ${term}`);
 };
 
 /** A blank registration step: every message under its field, and the focus on the first one. */
@@ -1218,8 +1212,7 @@ const SURFACES = {
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
     ["market-opportunities-filtered", filteredOpportunities],
-    ["competition-ranking", competitionTab(/^رتبه‌بندی/)], ["competition-invoices", invoices],
-    ["competition-allocations", competitionTab(/^تخصیص‌ها/)], ["competition-invalidate", invalidationForm],
+    ["competitions", admin("/marketplace/competitions")], ["competition", competition],
     ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
     ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")],

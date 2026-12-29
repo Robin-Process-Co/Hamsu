@@ -201,6 +201,18 @@ test("http internal: commands without an approved permission key are refused for
   }
   assert.equal(await state(id), "Pending approval");
 
+  // D-191: the review key opens the two reads, and neither decision.
+  const list = await call("/internal/marketplace/opportunities", { headers: admin("opportunity:review") });
+  assert.deepEqual([list.status, list.body.items.map((i: { opportunityId: string }) => i.opportunityId)], [200, [id]]);
+  assert.equal((await call(`/internal/marketplace/opportunities/${id}`, { headers: admin("opportunity:review") })).status, 200);
+  for (const [method, path, body] of refused.filter(([method]) => method === "POST")) {
+    const res = await call(path, { method, body, headers: admin("opportunity:review") });
+    assert.deepEqual([res.status, res.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], path);
+  }
+  assert.equal((await call("/internal/marketplace/opportunities", { headers: { "x-admin-permission": "opportunity:review", "x-admin-operator-token": realm.operator() } })).status, 401);
+  assert.equal((await call("/internal/marketplace/opportunities", { session: "org", headers: { "x-admin-permission": "opportunity:review" } })).status, 401);
+  assert.equal(await state(id), "Pending approval");
+
   // Configuration cannot activate an unresolved command over HTTP either (TASK 14N).
   const names = ["MARKET_COMMAND_KEY_OPPORTUNITY_REVIEW", "MARKET_COMMAND_KEY_OPPORTUNITY_APPROVE", "MARKET_COMMAND_KEY_OPPORTUNITY_REJECT"];
   for (const name of names) process.env[name] = "opportunity:approve";

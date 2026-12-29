@@ -3,7 +3,7 @@
 این فایل فقط برای بازبینی مالک است. سند حاکم نیست، منوی دوم تولید نیست، و توسط برنامه وارد نمی‌شود.
 مرجع وضعیت هر مورد همچنان `Docs/admin-menu.md` است. گروه‌های A تا H همان گروه‌بندی پذیرفته‌شده در بخش ۳.۱ همان سند هستند؛ وضعیت Proposed یا Excluded هر مورد جدا از پذیرش گروه‌بندی است.
 
-تعداد ردیف‌های بخش ۴: 72
+تعداد ردیف‌های بخش ۴: 73
 
 ## مقصدهای زنده در کد فعلی
 
@@ -17,6 +17,8 @@
 | تنظیمات مجوزها | `/security/permissions` | پرچم `isSuperAdmin` که فقط از `sessionIsSuperAdminSingleton` می‌آید؛ معادل `/security/rbac` نیست |
 | تنظیمات فین‌تک | `/system/external-services/finnotech` | `finnotech:manage` |
 | کاربران و شرکت‌ها | `/identity/parties` | `identity:users:view` یا `identity:organizations:view` |
+| فرصت‌ها | `/marketplace/opportunities` | `opportunity:review` |
+| رقابت‌ها | `/marketplace/competitions` | `competition:monitor` |
 
 صفحه `/security/permissions` سطح اعطای کلیدهای قابل‌اعطا را پیاده کرده است. ساخت نقش سفارشی در این صفحه نیست.
 
@@ -51,7 +53,7 @@
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |
 |---|---|---|---|---|---|---|---|
-| 3.3.1 | نظارت بر فرصت‌ها | /marketplace/opportunities | standalone-menu | **Proposed** | `admin`, `super_admin`, `approver` (assigned scope); mutations need matching permissions. | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
+| 3.3.1 | فرصت‌ها | /marketplace/opportunities | standalone-menu | **Live** | `opportunity:review` (**D-191**). | admin/src/pages/marketplace/opportunities/index.tsx | Included for a holder of the key. |
 | 3.3.2 | صف تأیید انتشار | /marketplace/approvals | standalone-menu | **Proposed** | `approver`, `admin` (`rbac.md` §6.3). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.3.3 | پیکربندی مسیر تأیید | /marketplace/config/approval-paths | standalone-menu | **Proposed** (config draft/publish) | Config admin / `super_admin` affinity (**OPEN key**); publish **D-057**. | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.3.4 | کاتالوگ محصول و فرم‌ها | /marketplace/catalog | standalone-menu | **Proposed** (config + panel) | `admin` / `super_admin` affinity (**OPEN keys**). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
@@ -66,6 +68,7 @@
 | 3.3.13 | آستانه Under Review | /marketplace/config/self-cancel-threshold | standalone-menu | **Proposed** (config draft/publish) | Config admin (**OPEN key**). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.3.14 | none | — | excluded-action | **Excluded** | — | none | Omitted. Excluded from live navigation. |
 | 3.3.15 | none | — | excluded-action | **Excluded** | — | none | Omitted. Excluded from live navigation. |
+| 3.3.16 | رقابت‌ها | /marketplace/competitions | standalone-menu | **Live** | `competition:monitor` (**D-192**). | admin/src/pages/marketplace/competitions/index.tsx | Included for a holder of the key. |
 ### گروه D — مالی و ارز
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |
