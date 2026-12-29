@@ -198,6 +198,7 @@ The baseline lists these event identifiers:
 - `allocation.created`
 - `reserve.invited`
 - `reserve.expired`
+- `competition.cancellation_recipients` (TD-036; the participants of a cancelled competition, in pages of 500)
 - `commitment.signed` (withdrawn by D-288; never produced)
 - the disclosure event published by `contract-service` when it grants disclosure for an allocation (D-064, D-288): it establishes the transaction and `competition-service` records the fee debt from it, idempotently by allocation; its name and payload are agreed before implementation
 - `fee.debt_posted`, `fee.debt_settled` (TD-039, TD-048; carry the due time)

@@ -568,6 +568,8 @@ async function releaseAllocation(
     payload: {
       allocation_id: allocation.allocation_id, opportunity_id: competition.opportunityId,
       offer_id: allocation.offer_id, reason, released_at: clock.iso,
+      // TD-036: the two parties of the released allocation, so that a reader need not look them up.
+      participant_party_id: allocation.participant_party_id, organizer_party_id: competition.organizerPartyId,
     },
   });
   if (allocation.is_reserve_invitation && reason.endsWith("deadline_expired")) {
@@ -575,7 +577,10 @@ async function releaseAllocation(
       eventType: "reserve.expired",
       aggregateId: competition.opportunityId,
       actorId: "system",
-      payload: { allocation_id: allocation.allocation_id, opportunity_id: competition.opportunityId, reason },
+      payload: {
+        allocation_id: allocation.allocation_id, opportunity_id: competition.opportunityId, reason,
+        participant_party_id: allocation.participant_party_id, organizer_party_id: competition.organizerPartyId,
+      },
     });
   }
   await fillFreeQuantity(db, competition, clock);

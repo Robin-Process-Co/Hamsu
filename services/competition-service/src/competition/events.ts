@@ -1,10 +1,11 @@
 import { knownRuleVersion } from "@hamsu/shared";
+import type { PoolClient } from "pg";
 import { parseDecimal } from "../domain/decimal";
 import { paymentEventsEnabled } from "../infra/financial-switches";
 import { query, withTransaction } from "../infra/db";
 import { cancelPendingJobs, scheduleJob } from "../infra/jobs";
 import type { EventHandler } from "../infra/amqp";
-import type { Envelope } from "../infra/outbox";
+import { enqueueEvent, type Envelope } from "../infra/outbox";
 import { AUTOBID_JOB, stopInstructions } from "./offers";
 import { END_JOB, finalizeAllocation } from "./closure";
 import { bumpLock, lockCompetition } from "./store";
@@ -153,6 +154,38 @@ export const onOpportunityActivated: EventHandler = async (envelope) => {
   });
 };
 
+/** TD-036: the most parties one `competition.cancellation_recipients` event names. */
+export const CANCELLATION_RECIPIENTS_PAGE = 500;
+
+/**
+ * Names the participants of a cancelled competition (D-024, TD-036): the parties that held an
+ * effective offer when the cancellation was applied, in pages. A withdrawn or invalidated offer
+ * names nobody, and a competition without offers produces no event. The organizer is not in
+ * the list: `opportunity.cancelled` names that party already.
+ */
+export async function announceCancellationRecipients(
+  db: PoolClient, opportunityId: string, cancelledAt: string, pageSize = CANCELLATION_RECIPIENTS_PAGE,
+): Promise<number> {
+  const parties = (await query<{ participant_party_id: string }>(
+    "SELECT participant_party_id FROM offer WHERE opportunity_id = $1 AND status = 'active' ORDER BY participant_party_id",
+    [opportunityId],
+    db,
+  )).map((row) => row.participant_party_id);
+  const pageCount = Math.ceil(parties.length / pageSize);
+  for (let page = 1; page <= pageCount; page += 1) {
+    await enqueueEvent(db, {
+      eventType: "competition.cancellation_recipients",
+      aggregateId: opportunityId,
+      actorId: "system",
+      payload: {
+        opportunity_id: opportunityId, cancelled_at: cancelledAt, page, page_count: pageCount,
+        participant_party_ids: parties.slice((page - 1) * pageSize, page * pageSize),
+      },
+    });
+  }
+  return pageCount;
+}
+
 /** Cancellation stops the competition; offer history stays as evidence. */
 export const onOpportunityCancelled: EventHandler = async (envelope) => {
   const opportunityId = text(envelope.payload, "opportunity_id");
@@ -166,13 +199,15 @@ export const onOpportunityCancelled: EventHandler = async (envelope) => {
     // once, was overtaken. Limit: nothing stores the early cancellation, so a publication replayed
     // alone from the dead-letter queue would open a cancelled competition (operations-runbooks.md section 3.4).
     if (!(await lockCompetition(db, opportunityId))) throw new Error("Competition is not known yet");
-    const changed = await query(
+    const changed = await query<{ closed_at: Date }>(
       `UPDATE competition_opportunity SET phase = 'cancelled', closed_at = clock_timestamp(), updated_at = clock_timestamp()
-        WHERE opportunity_id = $1 AND phase = 'open' RETURNING opportunity_id`,
+        WHERE opportunity_id = $1 AND phase = 'open' RETURNING closed_at`,
       [opportunityId],
       db,
     );
     if (changed.length === 0) return;
+    // In the transaction of the cancellation, so a repeated delivery names nobody twice.
+    await announceCancellationRecipients(db, opportunityId, changed[0].closed_at.toISOString());
     await stopInstructions(db, opportunityId, null, "stopped", "opportunity_cancelled");
     await cancelPendingJobs(db, END_JOB, opportunityId);
     await cancelPendingJobs(db, AUTOBID_JOB, opportunityId);
