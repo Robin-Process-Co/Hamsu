@@ -142,11 +142,14 @@ const OPPORTUNITIES = MARKET_STATES.map((state, i) => ({
   isRemainder: i === 3,
 }));
 
+/** Published, never started, and its end time passed: the operator has to cancel it. */
+const PAST_END = { ...OPPORTUNITIES[2], opportunityId: "00000000-0000-4000-8000-00000000050a", title: "فرصت نمونه که زمانش گذشته است", startTime: at(-72), endTime: at(-24), needsAction: "unactivated_past_end" };
+
 /** One opportunity as the reviewer reads it: the first waits for a decision, the last was cancelled by the platform. */
 const CANCELLED_ID = "00000000-0000-4000-8000-000000000509";
 function opportunityDetail(id: string) {
   const cancelled = id === CANCELLED_ID;
-  const item = cancelled ? { ...OPPORTUNITIES[2], opportunityId: id, title: "فرصت لغوشدهٔ نمونه", state: "Cancelled" } : OPPORTUNITIES.find((o) => o.opportunityId === id);
+  const item = cancelled ? { ...OPPORTUNITIES[2], opportunityId: id, title: "فرصت لغوشدهٔ نمونه", state: "Cancelled" } : [...OPPORTUNITIES, PAST_END].find((o) => o.opportunityId === id);
   if (!item) return null;
   const pending = item.state === "Pending approval";
   const attribute = (key: string, labelFa: string, value: unknown, rest: object = {}) => ({
@@ -489,6 +492,17 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
   ["GET", /^marketplace\/catalog$/, () => [200, catalog()]],
   [
     "GET",
+    /^marketplace\/catalog\/products\/duplicates$/,
+    () => {
+      const [first, second, third] = catalog().products;
+      return [200, { groups: [
+        { categoryId: CATEGORY, products: [first, { ...first, productId: "00000000-0000-4000-8000-00000000061a", nameFa: "روغن پایه‌ی سبک", active: false }] },
+        { categoryId: CATEGORY, products: [third, { ...third, productId: "10000000-0000-4000-8000-00000000061b", nameFa: `${second.nameFa} با نامی بلند که باید در عرض موبایل درست شکسته شود`, active: true }] },
+      ] }];
+    },
+  ],
+  [
+    "GET",
     /^marketplace\/catalog\/audit$/,
     () => [200, { items: [{ auditId: "00000000-0000-4000-8000-000000000631", entityType: "category", entityId: CATEGORY, action: "created", operatorId: "author.synthetic", before: null, after: { code: "sample_base_oil" }, at: at(-96) }] }],
   ],
@@ -503,7 +517,7 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
   [
     "GET",
     /^marketplace\/opportunities$/,
-    (_m, req) => [200, { items: OPPORTUNITIES.filter((o) => !req.query.state || o.state === req.query.state), nextCursor: null }],
+    (_m, req) => [200, { items: req.query.attention ? [PAST_END] : [...OPPORTUNITIES, PAST_END].filter((o) => !req.query.state || o.state === req.query.state), nextCursor: null }],
   ],
   [
     "GET",

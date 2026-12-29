@@ -124,6 +124,7 @@ for (const bad of ["", "  ", "ab", "x".repeat(2001), 5, null, undefined]) assert
 assert.equal(marketListQuery({}), "");
 assert.equal(marketListQuery({ state: "Pending approval", limit: "25", operatorId: "x", permission: "y" }), "?limit=25&state=Pending+approval");
 assert.equal(marketListQuery({ cursor: ["a", "b"], phase: "" }), "?cursor=a");
+assert.equal(marketListQuery({ attention: "unactivated_past_end" }), "?attention=unactivated_past_end");
 
 // Source rules: no marketplace database access from Admin, a dedicated credential, no navigation change.
 const lib = (name) => fs.readFileSync(path.join(__dirname, name), "utf8");
