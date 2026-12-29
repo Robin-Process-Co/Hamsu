@@ -46,8 +46,10 @@ for(const s of ["hamsu-config-read","hamsu-participation-read","hamsu-notificati
 })()'
 timeout 60 $C exec -T notification-service node -e "$JN" </dev/null 2>&1 | cut -c1-160
 echo "-- identity"
-q() { timeout 20 $C exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d identity -qAt -F " "' <<<"SET default_transaction_read_only = on; $1" 2>&1 | head -3 | cut -c1-160; }
+q() { timeout 20 $C exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d '"${D:-identity}"' -qAt -F " "' <<<"SET default_transaction_read_only = on; $1" 2>&1 | head -3 | cut -c1-160; }
 echo "debt tables: $(q "SELECT count(*) FROM information_schema.tables WHERE table_name IN ('fee_debt', 'fee_debt_sync')"), debts: $(q "SELECT count(*) FROM fee_debt"), compared: $(q "SELECT count(compared_at) FROM fee_debt_sync")"
+echo "last identity migration: $(q "SELECT max(version::int) FROM flyway_schema_history WHERE success AND version IS NOT NULL"), last comparison error: $(q "SELECT coalesce(last_error, 'none') FROM fee_debt_sync")"
+echo "competition: last migration $(D=competition q "SELECT max(version::int) FROM flyway_schema_history WHERE success AND version IS NOT NULL"), debts $(D=competition q "SELECT count(*) FROM fee_debt")"
 echo "recovery sets: $(find var/backups -maxdepth 1 -name 'recovery-*' | wc -l)"
 df -Pk /opt/hamsu | awk 'NR>1{print "disk used "$5}'
 echo "== end"
