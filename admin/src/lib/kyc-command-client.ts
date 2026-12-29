@@ -171,7 +171,7 @@ export async function dispatchRequestMissingInformation(
 export async function dispatchRepresentativeCommand(
   session: AdminSession,
   name: RepresentativeCommand,
-  command: { verificationCaseId: string; reason: string },
+  command: { verificationCaseId: string; reason: string; identityEvidenceAt?: string },
 ): Promise<{ status: number; body: unknown }> {
   return sendIdentityCommand(session, commandUrl(name), { permission: "kyc:decide", body: command, sensitive: true });
 }

@@ -22,6 +22,7 @@ import {
   type LookupOutcome,
 } from "./finnotech-kyc.client";
 import { identityFinnotechServiceReady } from "../finnotech-runtime";
+import { COMPANY_CASE_REJECTED } from "../participation/representative-activation";
 import { accessCodeSmsReady, sendAccessCode } from "../sms/access-code-sms";
 import { normalizeIranianMobile, toLatinDigits } from "../validation/iran";
 
@@ -257,16 +258,20 @@ export class KycService {
   }
 
   /**
-   * An approved CEO case without the person's evidence (approved before D-282) keeps the personal steps open
-   * until the evidence is there. The approval itself stays as it is.
+   * The personal steps are open while the applicant may act on the case. An approved CEO case without the
+   * person's evidence keeps them open too, and stays approved. A rejected case of the company closes them.
    */
   private async assertPersonalStepsOpen(existing: CaseRow, userAccountId: string, client?: PoolClient): Promise<void> {
-    if (APPLICANT_ACTIONABLE.has(existing.status)) return;
-    if (existing.case_kind === "ceo_kyc" && existing.status === "approved") {
-      const sql = `SELECT 1 FROM organization_operator WHERE user_account_id = $1 AND ceo_identity_evidence_at IS NULL`;
-      const missing = client ? await client.query(sql, [userAccountId]) : await query(sql, [userAccountId]);
-      if (missing.rowCount) return;
+    const actionable = APPLICANT_ACTIONABLE.has(existing.status);
+    if (existing.case_kind === "ceo_kyc" && (actionable || existing.status === "approved")) {
+      const sql = `SELECT ceo_identity_evidence_at IS NULL AS missing, ${COMPANY_CASE_REJECTED} AS rejected
+        FROM organization_operator WHERE user_account_id = $1`;
+      type Row = { missing: boolean; rejected: boolean };
+      const { rows } = client ? await client.query<Row>(sql, [userAccountId]) : await query<Row>(sql, [userAccountId]);
+      if (rows[0]?.rejected) throw caseClosedError("rejected");
+      if (rows[0]?.missing) return;
     }
+    if (actionable) return;
     throw caseClosedError(existing.status);
   }
 
@@ -680,7 +685,9 @@ export class KycService {
     const actionable = new Set(
       kinds.filter((_, i) => !before[i] || APPLICANT_ACTIONABLE.has(before[i]!.status)),
     );
-    if (actionable.size === 0) throw caseClosedError(before[0]?.status ?? "under_review");
+    // An open CEO case does not move while a case of the company is rejected.
+    const ceoClosed = before.some((c) => c?.status === "rejected") && actionable.delete("ceo_kyc");
+    if (actionable.size === 0) throw caseClosedError(ceoClosed ? "rejected" : before[0]?.status ?? "under_review");
     // Identifiers may change only while every corporate case is still open to the applicant.
     const stored = org.rows[0];
     const changing =
@@ -739,6 +746,9 @@ export class KycService {
       );
       // A number matched to one person says nothing about another, and is not kept without a match.
       if (!samePerson) await client.query(`DELETE FROM mobile_contact WHERE user_account_id = $1`, [userAccountId]);
+      // Read again: a reviewer may have decided during the provider calls.
+      const refused = await client.query<{ rejected: boolean }>(`SELECT ${COMPANY_CASE_REJECTED} AS rejected`, [userAccountId]);
+      if (refused.rows[0].rejected) actionable.delete("ceo_kyc");
       const statuses: Record<string, string> = {};
       let unavailable = false;
       for (const kind of kinds) {
