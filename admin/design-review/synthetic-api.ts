@@ -44,7 +44,12 @@ const QUEUE = [
   { verificationCaseId: "00000000-0000-4000-8000-000000000302", caseKind: "company_kyb", status: "under_review", applicantName: "شرکت نمونه پالایش آرین", emailMasked: "o***3@example.test", createdAt: at(-50), updatedAt: at(-20) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000303", caseKind: "ceo_kyc", status: "correction_required", applicantName: "مدیرعامل نمونه", emailMasked: "o***3@example.test", createdAt: at(-50), updatedAt: at(-4) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000304", caseKind: "authority", status: "under_review", applicantName: "نماینده نمونه", emailMasked: "o***3@example.test", createdAt: at(-48), updatedAt: at(-10) },
+  // Approved: listed only when that status is chosen. The representative waits, is active, or may send another video.
+  { verificationCaseId: "00000000-0000-4000-8000-000000000305", caseKind: "authority", status: "approved", applicantName: "نمایندهٔ منتظر نمونه", emailMasked: "o***3@example.test", createdAt: at(-80), updatedAt: at(-30) },
+  { verificationCaseId: "00000000-0000-4000-8000-000000000306", caseKind: "authority", status: "approved", applicantName: "نمایندهٔ فعال نمونه", emailMasked: "o***3@example.test", createdAt: at(-90), updatedAt: at(-40) },
+  { verificationCaseId: "00000000-0000-4000-8000-000000000307", caseKind: "ceo_kyc", status: "approved", applicantName: "مدیرعامل تأییدشدهٔ نمونه", emailMasked: "o***3@example.test", createdAt: at(-80), updatedAt: at(-32) },
 ];
+const ACTIVE_CASE = QUEUE[5].verificationCaseId;
 
 /** Same rule as the real party routes: audit history needs `audit:view`, and only its source is returned. */
 function auditHistory() {
@@ -76,12 +81,22 @@ function caseDetail(id: string) {
             { checkPurpose: "sms_access", providerOperation: "sms_otp", result: "passed", recordedAt: at(-26), visual: null, kyb: null },
             { checkPurpose: "visual_kyc", providerOperation: "visual_kyc", result: "passed", recordedAt: at(-7), visual: { faceVerification: "0.97", liveness: "0.94", speechSimilarity: "0.91", printLiveness: null, replayLiveness: null }, kyb: null },
           ],
+      representative: item.caseKind === "authority" || item.caseKind === "ceo_kyc"
+        ? { authority: item.verificationCaseId === ACTIVE_CASE ? "active" : "pending", identityEvidenceAt: at(-7) }
+        : null,
       // Decision history holds reviewer decisions only (verification_decision_audit); a case that
       // is still under review has none.
       history:
         item.status === "correction_required"
           ? [{ action: "request_missing_info", outcome: null, reason: "تصویر پشت کارت ملی خوانا نیست (نمونهٔ ساختگی).", actorId: "00000000-0000-4000-8000-000000000901", previousStatus: "under_review", newStatus: "correction_required", decidedAt: item.updatedAt }]
-          : [],
+          : item.status === "approved"
+            ? [
+                { action: "approve", outcome: "approved", reason: "مدارک بررسی شد (نمونهٔ ساختگی).", actorId: "00000000-0000-4000-8000-000000000901", previousStatus: "under_review", newStatus: "approved", decidedAt: item.updatedAt },
+                ...(item.verificationCaseId === ACTIVE_CASE
+                  ? [{ action: "status_change", outcome: "representative_activated", reason: "مدارک بررسی شد (نمونهٔ ساختگی).", actorId: "00000000-0000-4000-8000-000000000901", previousStatus: "pending", newStatus: "active", decidedAt: item.updatedAt }]
+                  : []),
+              ]
+            : [],
     },
     capabilities: { queueAccess: true, preliminaryReview: true, finalDecision: true },
   };
@@ -412,8 +427,8 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       const kind = typeof req.query.kind === "string" ? req.query.kind : "";
       const status = typeof req.query.status === "string" ? req.query.status : "";
       // The real list starts with the case that was changed longest ago.
-      const items = QUEUE.filter((q) => (!kind || q.caseKind === kind) && (!status || q.status === status)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
-      const counts = Object.fromEntries(["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"].map((k) => [k, QUEUE.filter((q) => q.caseKind === k).length]));
+      const items = QUEUE.filter((q) => (!kind || q.caseKind === kind) && (status ? q.status === status : q.status !== "approved")).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+      const counts = Object.fromEntries(["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"].map((k) => [k, QUEUE.filter((q) => q.caseKind === k && q.status !== "approved").length]));
       return [200, { items, total: items.length, counts }];
     },
   ],
