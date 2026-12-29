@@ -5,7 +5,7 @@
  */
 import { strict as assert } from "assert";
 import { HttpException, HttpStatus } from "@nestjs/common";
-import { query } from "../db";
+import { query, withTransaction } from "../db";
 import { OtpChallengeService } from "./otp-challenge.service";
 import { RegistrationService } from "../registration.service";
 import {
@@ -330,6 +330,42 @@ async function run() {
     assert.equal(row?.attempt_count, 5);
     assert.equal(row?.status, "closed_max_attempts");
     assert.ok(row?.restricted_until);
+  }
+
+  // --- A new code asked for during the fifth wrong attempt meets the restriction ---
+  {
+    const { userAccountId } = await seedUserAccount("fifth");
+    const { challengeId } = await insertOpenChallengeFixture({
+      purpose: SIGN_IN,
+      userAccountId,
+      plaintextCode: "888888",
+      attemptCount: OTP_MAX_FAILED_ATTEMPTS - 1,
+      issuedAt: new Date(Date.now() - 2 * 60_000),
+    });
+    const waiting = async (n: number) => {
+      for (let i = 0; i < 200; i += 1) {
+        const { rows } = await query<{ n: string }>(
+          `SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        );
+        if (Number(rows[0].n) >= n) return;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error("the statement did not wait");
+    };
+    const refusal = (work: Promise<unknown>) => work.then(() => null, (err: unknown) => err);
+    const racing: { fifth?: Promise<unknown>; renewed?: Promise<unknown> } = {};
+    await withTransaction(async (client) => {
+      await client.query(`SELECT 1 FROM auth_challenge WHERE challenge_id = $1 FOR UPDATE`, [challengeId]);
+      racing.fifth = refusal(otp.verifyOpenChallenge({ challengeId, expectedPurpose: SIGN_IN, code: "000000" }));
+      await waiting(1);
+      racing.renewed = refusal(otp.issueNewChallenge({ purpose: SIGN_IN, userAccountId, deliveryAddress: "fifth@example.test" }, "test"));
+      await waiting(2);
+    });
+    for (const outcome of [await racing.fifth, await racing.renewed]) {
+      assert.ok(isHttp(outcome, HttpStatus.TOO_MANY_REQUESTS, "CHALLENGE_RESTRICTED"));
+    }
+    const { rows } = await query<{ c: string }>(`SELECT COUNT(*)::text AS c FROM auth_challenge WHERE user_account_id = $1`, [userAccountId]);
+    assert.equal(Number(rows[0].c), 1);
   }
 
   // --- Concurrent issuance: cannot exceed cooldown (second blocked) ---
