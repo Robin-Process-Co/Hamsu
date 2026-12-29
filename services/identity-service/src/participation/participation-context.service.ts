@@ -37,6 +37,18 @@ type Resolved = Pick<ParticipationContext, "partyId" | "organizationId" | "verif
 const SUPERSEDED = (owner: "u" | "o") =>
   `EXISTS (SELECT 1 FROM trading_party_mapping x WHERE x.recorded_id = ${owner}.trading_party_id) AS superseded`;
 
+/** What a decision about a company needs from its row `o`, whoever acts for it. */
+export const COMPANY_STANDING = `o.organization_id, o.trading_party_id, ${SUPERSEDED("o")},
+              (SELECT c.status FROM verification_case c
+               WHERE c.party_type = 'legal_entity' AND c.party_id = o.organization_id AND c.case_kind = 'company_kyb'
+               ORDER BY c.created_at DESC LIMIT 1) AS company_status,
+              (SELECT c.status FROM verification_case c
+               WHERE c.party_type = 'legal_entity' AND c.party_id = o.organization_id AND c.case_kind = 'ceo_kyc'
+               ORDER BY c.created_at DESC LIMIT 1) AS ceo_status`;
+export type CompanyStanding = {
+  organization_id: string; trading_party_id: string | null; superseded: boolean; company_status: string | null; ceo_status: string | null;
+};
+
 @Injectable()
 export class ParticipationContextService {
   /** `on` lets a caller read inside its own transaction. */
@@ -84,7 +96,7 @@ export class ParticipationContextService {
        FROM user_account u WHERE u.user_account_id = $1`,
       [userAccountId],
     );
-    return verifiedParty(rows[0]?.trading_party_id ?? null, null, rows[0]?.case_status === "approved", rows[0]?.superseded ?? false);
+    return resolvedParty(rows[0]?.trading_party_id ?? null, null, rows[0]?.case_status === "approved", rows[0]?.superseded ?? false);
   }
 
   /**
@@ -93,16 +105,8 @@ export class ParticipationContextService {
    * names no organization and no trading party.
    */
   private async company(userAccountId: string, on: typeof query): Promise<Resolved> {
-    const { rows } = await on<{
-      organization_id: string; trading_party_id: string | null; superseded: boolean; company_status: string | null; ceo_status: string | null;
-    }>(
-      `SELECT o.organization_id, o.trading_party_id, ${SUPERSEDED("o")},
-              (SELECT c.status FROM verification_case c
-               WHERE c.party_type = 'legal_entity' AND c.party_id = o.organization_id AND c.case_kind = 'company_kyb'
-               ORDER BY c.created_at DESC LIMIT 1) AS company_status,
-              (SELECT c.status FROM verification_case c
-               WHERE c.party_type = 'legal_entity' AND c.party_id = o.organization_id AND c.case_kind = 'ceo_kyc'
-               ORDER BY c.created_at DESC LIMIT 1) AS ceo_status
+    const { rows } = await on<CompanyStanding>(
+      `SELECT ${COMPANY_STANDING}
        FROM representative_authority ra
        JOIN organization_membership m
          ON m.organization_id = ra.organization_id AND m.user_account_id = ra.user_account_id AND m.status = 'active'
@@ -114,10 +118,7 @@ export class ParticipationContextService {
     if (rows.length === 0) return nothing("REPRESENTATIVE_NOT_AUTHORIZED");
     // Choosing between companies needs a rule nobody approved.
     if (rows.length > 1) return nothing("REPRESENTED_PARTY_AMBIGUOUS");
-    const org = rows[0];
-    return verifiedParty(
-      org.trading_party_id, org.organization_id, org.company_status === "approved" && org.ceo_status === "approved", org.superseded,
-    );
+    return verifiedParty(rows[0]);
   }
 }
 
@@ -125,7 +126,14 @@ function nothing(reason: string): Resolved {
   return { partyId: null, organizationId: null, verified: false, authorized: false, reasons: [reason] };
 }
 
-function verifiedParty(partyId: string | null, organizationId: string | null, casesApproved: boolean, superseded: boolean): Resolved {
+/** The company itself: its party and its two cases. Who may act for it was asked before, or does not matter. */
+export function verifiedParty(org: CompanyStanding): Resolved {
+  return resolvedParty(
+    org.trading_party_id, org.organization_id, org.company_status === "approved" && org.ceo_status === "approved", org.superseded,
+  );
+}
+
+function resolvedParty(partyId: string | null, organizationId: string | null, casesApproved: boolean, superseded: boolean): Resolved {
   if (superseded) return nothing("TRADING_PARTY_SUPERSEDED");
   const reasons: string[] = [];
   if (!casesApproved) reasons.push("IDENTITY_NOT_VERIFIED");

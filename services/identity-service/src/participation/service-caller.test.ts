@@ -4,7 +4,7 @@ import { generateKeyPairSync, sign, type KeyObject } from "crypto";
 import { createServer } from "http";
 import type { AddressInfo } from "net";
 import { HttpException } from "@nestjs/common";
-import { requireParticipationCaller, requirePartyRecipientsCaller, requireResultConfirmationCaller } from "./service-caller";
+import { requireParticipationCaller, requirePartyRecipientsCaller, requirePartyStandingCaller, requireResultConfirmationCaller } from "./service-caller";
 
 const a = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const b = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -83,6 +83,16 @@ async function run() {
   assert.equal(await confirming({ aud: AUD }), refused, "a participation token");
   for (const azp of ["svc-contract-service", "svc-opportunity-service"]) assert.equal(await confirming({ azp }), "403 SERVICE_CLIENT_REJECTED");
   assert.equal(await outcome(token({ aud: "hamsu-result-confirmation", azp: "svc-competition-service" })), refused, "its token at the participation context");
+
+  // The standing of a party (D-291): the same caller with yet another audience.
+  const standing = (claims: Record<string, unknown> = {}) =>
+    outcome(token({ aud: "hamsu-party-standing-read", azp: "svc-competition-service", ...claims }), requirePartyStandingCaller);
+  assert.equal(await standing(), "503 PARTICIPATION_CALLER_UNCONFIGURED", "its own settings are missing");
+  Object.assign(process.env, { PARTY_STANDING_AUDIENCE: "hamsu-party-standing-read", PARTY_STANDING_CLIENTS: "svc-competition-service" });
+  assert.equal(await standing(), "svc-competition-service");
+  for (const aud of [AUD, "hamsu-result-confirmation"]) assert.equal(await standing({ aud }), refused, aud);
+  for (const azp of ["svc-contract-service", "svc-opportunity-service"]) assert.equal(await standing({ azp }), "403 SERVICE_CLIENT_REJECTED");
+  assert.equal(await confirming({ aud: "hamsu-party-standing-read" }), refused, "its token at the code route");
 
   await new Promise((r) => server.close(r));
   process.env.PARTICIPATION_JWKS_URL = jwks.replace("/certs", "/gone");

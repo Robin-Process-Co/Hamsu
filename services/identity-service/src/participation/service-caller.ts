@@ -22,6 +22,10 @@ export const requirePartyRecipientsCaller = (authorization: string | undefined):
 export const requireResultConfirmationCaller = (authorization: string | undefined): Promise<string> =>
   requireServiceCaller(authorization, process.env.RESULT_CONFIRMATION_AUDIENCE, process.env.RESULT_CONFIRMATION_CLIENTS);
 
+/** Whether a party is verified and not held (D-291): competition-service only, before it establishes a transaction. */
+export const requirePartyStandingCaller = (authorization: string | undefined): Promise<string> =>
+  requireServiceCaller(authorization, process.env.PARTY_STANDING_AUDIENCE, process.env.PARTY_STANDING_CLIENTS);
+
 /**
  * Main-plane service caller of an internal identity route (Decisions D-163, D-172): a
  * client-credentials token of the `hamsu-services` realm for this audience only, from a listed
