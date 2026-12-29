@@ -34,7 +34,7 @@ export function Button({
       {...props}
     >
       {loading ? <span className={styles.spinner} aria-hidden="true" /> : null}
-      <span>{children}</span>
+      <span className={styles.content}>{children}</span>
     </button>
   );
 }
