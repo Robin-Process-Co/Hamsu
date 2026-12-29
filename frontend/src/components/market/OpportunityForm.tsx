@@ -14,6 +14,7 @@ import {
   applies, canStore, draftProblems, initialValues, isRequired, resumeStep, stepOf, stepProblems, STEPS, toDraftInput,
   type DecimalField, type FieldName, type FormValues, type TimeField, blockingFields, IMMEDIATE_PROBLEMS } from "@/lib/market/draft";
 import { formatDecimal, parseDecimal } from "@/lib/market/decimal";
+import { scheduleRefusalDetail } from "@/lib/market/schedule-refusal";
 import { formatInstant } from "@/lib/market/time";
 import type { DocumentLimits, Catalog, MarketDocument, Opportunity, OpportunityDocumentRequirement } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
@@ -240,6 +241,9 @@ export function OpportunityForm({ draft }: Props) {
         await router.replace(`/opportunities/${stored.id}`);
         return;
       } catch (err) {
+        // The refusal is shown at the stage it is about, where the value can be corrected.
+        const field = isMarketApiError(err) ? err.details?.field : undefined;
+        if (typeof field === "string" && stepOf(field) !== step) go(stepOf(field));
         setError(err);
       }
     }
@@ -330,6 +334,7 @@ export function OpportunityForm({ draft }: Props) {
   );
 
   const earliest = isMarketApiError(error) && error.code === "START_TOO_SOON" ? (error.details?.earliestStart as string | undefined) : undefined;
+  const scheduleDetail = isMarketApiError(error) ? scheduleRefusalDetail(error.code, error.details, t, locale) : null;
   const serverProblems = isMarketApiError(error) ? (error.details?.problems as Array<{ field: string; code: string }> | undefined) : undefined;
   const key = STEPS[step].key;
   const deliveryOpen = DELIVERY_FIELDS.some((field) => values[field] !== "" || problems[field]);
@@ -400,6 +405,7 @@ export function OpportunityForm({ draft }: Props) {
         <Alert tone="error">
           <ErrorText error={error} />
           {earliest ? ` ${t("market:form.earliestStart")} ${formatInstant(earliest, locale)}` : ""}
+          {scheduleDetail ? ` ${scheduleDetail}` : ""}
           {serverProblems ? (
             <ul className={styles.problemList}>
               {serverProblems.map((p) => (

@@ -814,6 +814,8 @@ async function mainForm(page, lang, route, reads = () => null, me = {}) {
     if (r.request().method() !== "GET") {
       const body = r.request().postDataJSON();
       server.commands.push({ ...body, key: r.request().headers()["idempotency-key"] });
+      const refusal = server.refuse?.(pathname);
+      if (refusal) return json(422, refusal);
       if (server.answer === "rules") return json(422, { code: "RULES_NOT_ACCEPTED", message: "synthetic", details: { ruleVersion: server.ruleVersion } });
       if (server.answer !== "lost") {
         server.offer = {
@@ -959,6 +961,40 @@ const draftReturned = (lang) => async (page) => {
   check((await page.locator("main form").count()) === 1, "the form of the draft under the reason");
   check(f.server.commands.length === 0, "no command");
 };
+/** A schedule the server refuses at submission: the form returns to its stage and names the rule and the hours. */
+const draftRefusedSchedule = (code, details, said) => (lang) => async (page) => {
+  const category = "00000000-0000-4000-8000-0000000007f1";
+  const label = (text) => ({ labelFa: text, labelEn: text });
+  const draft = listed(9, {
+    opportunityId: OPPORTUNITY, state: "Draft", viewerIsOrganizer: true, rowVersion: "2", publishedAt: null, categoryId: category,
+    startTime: at(48), endTime: at(60), specifications: {}, documentRequirements: [],
+  });
+  const template = { templateVersionId: "t1", versionNo: 1, quantityUnits: [], priceUnits: [], packagingCodes: [], attributes: [], documentRequirements: [] };
+  const catalog = {
+    categories: [{ categoryId: category, parentCategoryId: null, code: "synthetic", descriptionFa: null, descriptionEn: null, template, ...label("Synthetic category") }],
+    products: [], units: [{ code: "t", kind: "quantity", ...label("t") }, { code: "USD/t", kind: "price", ...label("USD/t") }], packaging: [], deliveryBases: [],
+  };
+  const f = await mainForm(page, lang, `/opportunities/${OPPORTUNITY}?edit=1&step=6`, (pathname) =>
+    pathname === "/api/v1/opportunities/catalog" ? catalog : pathname === `/api/v1/opportunities/${OPPORTUNITY}` ? draft : pathname.endsWith("/documents") ? { items: [] } : null);
+  f.server.refuse = (pathname) => (pathname.endsWith("/submit") ? { code, message: "synthetic", details } : null);
+  await page.getByRole("button", { name: lang === "fa" ? "ارسال برای تأیید" : "Send for approval" }).click();
+  const alert = page.locator("main form").getByText(said[lang][0]);
+  await alert.waitFor();
+  for (const part of said[lang]) check((await alert.innerText()).includes(part), `the refusal names ${part}`);
+  check((await page.locator('ol button[aria-current="step"] span[aria-hidden="true"]').innerText()).trim() === (lang === "fa" ? "۵" : "5"), "the schedule stage");
+  check(await alert.evaluate((el) => { const b = el.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }), "the refusal in view");
+  check(f.server.commands.length === 1, "one submission");
+};
+const outsideHours = draftRefusedSchedule(
+  "OUTSIDE_OPERATING_HOURS",
+  { reason: "ENDS_AFTER_CLOSING", field: "endTime", weekday: "saturday", open: "08:00", close: "20:00", timeZone: "Asia/Tehran" },
+  { fa: ["ساعت‌های مجاز برگزاری", "شنبه", "۰۸:۰۰", "۲۰:۰۰"], en: ["operating hours", "Saturday", "08:00", "20:00"] },
+);
+const endsAfterDelivery = draftRefusedSchedule(
+  "COMPETITION_ENDS_AFTER_DELIVERY_START",
+  { field: "endTime", deliveryStart: "2026-12-24", latestEnd: "2026-12-23T20:30:00.000Z" },
+  { fa: ["پیش از تاریخ شروع تحویل", "دیرترین زمان پایان مجاز"], en: ["before the delivery start date", "Latest permitted end", "24 Dec 2026"] },
+);
 const filledOffer = async (page, lang) => {
   const f = await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`);
   const price = page.locator("#offer-price");
@@ -1284,6 +1320,8 @@ const SURFACES = {
   ),
   "main-forms": () => [
     ...both("draft-returned", draftReturned),
+    ...both("draft-outside-hours", outsideHours),
+    ...both("draft-ends-after-delivery", endsAfterDelivery),
     ...both("register-individual-blank", (lang) => blankRegistration(lang, [0, 0], "reg-first-name")),
     ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
     ...both("register-company-abroad", companyNote),

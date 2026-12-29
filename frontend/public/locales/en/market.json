@@ -270,6 +270,22 @@
     "unsaved": "You have unsaved changes",
     "saveNeeds": "A draft can be saved once it has a total quantity and a transaction currency. Until then your values stay on this page.",
     "earliestStart": "Earliest permitted start:",
+    "latestEnd": "Latest permitted end:",
+    "outsideHours": {
+      "SCHEDULE_SPANS_DAYS": "The competition must start and end on the same day.",
+      "DAY_CLOSED": "No competition runs on {{day}}. Choose another day.",
+      "STARTS_BEFORE_OPENING": "On {{day}} competitions run from {{open}} to {{close}} ({{zone}}). The start is earlier than that.",
+      "ENDS_AFTER_CLOSING": "On {{day}} competitions run from {{open}} to {{close}} ({{zone}}). The end is later than that."
+    },
+    "weekdays": {
+      "saturday": "Saturday",
+      "sunday": "Sunday",
+      "monday": "Monday",
+      "tuesday": "Tuesday",
+      "wednesday": "Wednesday",
+      "thursday": "Thursday",
+      "friday": "Friday"
+    },
     "indivisibleRules": "This opportunity is not divided, so multi-winner allocation conditions do not apply.",
     "saveAndNext": "Save and continue",
     "unitNeedsCategory": "Choose a product category in the first step.",
@@ -479,6 +495,8 @@
     "QUANTITY_NOT_ON_STEP": "A quantity is not an exact multiple of the quantity step. The draft was not saved; correct the value. Quantities are not rounded.",
     "START_TOO_SOON": "The start time is too close. Choose a later start.",
     "DURATION_OUT_OF_RANGE": "The length of the competition is outside the allowed range.",
+    "OUTSIDE_OPERATING_HOURS": "The competition is outside the permitted operating hours.",
+    "COMPETITION_ENDS_AFTER_DELIVERY_START": "The competition must end before the delivery start date. Change the end time or the delivery start date.",
     "VERSION_CONFLICT": "This draft was changed elsewhere. Reload the page to see the latest version.",
     "NOT_EDITABLE": "This opportunity can no longer be edited.",
     "NOT_CANCELLABLE": "This opportunity can no longer be cancelled.",
