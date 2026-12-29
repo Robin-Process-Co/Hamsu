@@ -631,14 +631,62 @@ const queueFiltered = async (page) => {
 };
 
 const COMPETITION = "/marketplace/competitions/00000000-0000-4000-8000-000000000504";
-const competitionTab = (name) => async (page) => {
+/** D-192: status and time of an active competition, and nothing about who takes part. */
+const competition = async (page) => {
+  await admin("/marketplace/competitions")(page);
+  await page.locator('nav[aria-label="بخش‌های پنل"] a[href="/marketplace/competitions"]').waitFor({ state: "attached" });
   await admin(COMPETITION)(page);
-  await page.getByRole("tab", { name }).click();
+  await page.getByText("در جریان").waitFor();
+  check(!/رتبه‌بندی|تخصیص|صورت‌حساب|ابطال/.test(await page.locator("main").innerText()), "no ranking, allocation, invoice or invalidation");
 };
-const invalidationForm = async (page) => {
-  await competitionTab(/^رتبه‌بندی/)(page);
-  await page.getByRole("button", { name: "ابطال", exact: true }).last().click();
-  await page.waitForFunction(() => document.activeElement?.id === "invalidate-title");
+const RELEASED_PAGE = "/finance/released-allocations";
+/** Beside a long state the name keeps at least half of its row, at every width. */
+const releasedList = async (page) => {
+  await admin(`${RELEASED_PAGE}?view=all`)(page);
+  await page.locator("main summary").first().waitFor();
+  const shares = await page.locator("main summary").evaluateAll((rows) => rows.map((row) => row.firstElementChild.getBoundingClientRect().width / row.getBoundingClientRect().width));
+  check(shares.length > 0 && shares.every((share) => share >= 0.5), `names of at least half the row, got ${shares.map((share) => share.toFixed(2))}`);
+};
+/** D-281: opens the first released allocation and fills its form. Every answer is SIMULATED. */
+const releaseForm = async (page, cause) => {
+  await admin(RELEASED_PAGE)(page);
+  await page.locator("main summary").first().click();
+  const box = page.locator("main details[open]");
+  await box.getByLabel("علت آزادشدن").selectOption(cause);
+  await box.getByLabel("دلیل این تشخیص").fill(TYPED);
+  return box;
+};
+const releaseMissing = async (page) => {
+  const box = await releaseForm(page, "platform");
+  await box.getByRole("button", { name: "ادامه" }).click();
+  await box.getByText("برای این علت، نشانی مدرک لازم است.").waitFor();
+};
+/** A cause that closes the fee is asked twice and is sent once, with the cause that was on the screen. */
+const releaseFinal = (send) => async (page) => {
+  const sent = [];
+  page.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/cause")) sent.push(r.postDataJSON()); });
+  const box = await releaseForm(page, "platform");
+  await box.getByLabel("نشانی مدرک").fill("INCIDENT-SYN-9");
+  await box.getByRole("button", { name: "ادامه" }).click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "H3" && /برای همیشه/.test(document.activeElement.textContent));
+  check(sent.length === 0, "nothing sent before the second question");
+  if (!send) return;
+  await box.getByRole("button", { name: "ثبت قطعی علت" }).click();
+  await page.getByText(/علت ثبت شد: اختلال سامانه/).waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([{ cause: "platform", reason: TYPED, evidenceReference: "INCIDENT-SYN-9", expectedCauseId: null }]), `one command, got ${JSON.stringify(sent)}`);
+};
+/** Another operator decided meanwhile: refused, said so, and the typed text stays. */
+const releaseChanged = async (page) => {
+  await page.route("**/api/finance/released-allocations/*/cause", (r) => r.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ code: "RELEASE_CAUSE_CHANGED" }) }));
+  const box = await releaseForm(page, "undetermined");
+  await box.getByRole("button", { name: "ثبت علت" }).click();
+  await box.getByText(/هم‌زمان علت دیگری/).waitFor();
+  check((await box.getByLabel("دلیل این تشخیص").inputValue()) === TYPED, "the typed text to be kept");
+};
+const releaseDisabled = async (page) => {
+  await page.route("**/api/finance/released-allocations*", (r) => r.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "FINANCIAL_COMMAND_DISABLED" }) }));
+  await admin(RELEASED_PAGE)(page);
+  await page.getByText(/هنوز راه‌اندازی نشده است/).waitFor();
 };
 const openDocument = async (page) => {
   await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")(page);
@@ -662,11 +710,6 @@ const catalogEntry = async (page) => {
   await catalogTab("واحدها")(page);
   await page.locator("main summary").first().click();
   await page.getByRole("button", { name: "ذخیرهٔ نام‌ها" }).waitFor();
-};
-const invoices = async (page) => {
-  await competitionTab(/^صورت‌حساب‌ها/)(page);
-  const shown = await page.getByRole("table").innerText();
-  for (const term of ["صادرشده", "بدهی ثبت‌شده", "تسویه‌شده", "ابطال‌شده"]) check(shown.includes(term), `the canonical term ${term}`);
 };
 
 /** A blank registration step: every message under its field, and the focus on the first one. */
@@ -726,14 +769,14 @@ const simulatedAccount = (id) => ({
   providers: { shahkar: true, smsOtp: true, visualKyc: true, corporateKyb: true }, companyIdentifiersRecorded: false,
 });
 
-async function mainForm(page, lang, route, reads = () => null) {
+async function mainForm(page, lang, route, reads = () => null, me = {}) {
   const server = { signedIn: true, account: "account-one", failReads: false, denied: false, answer: "accept", ruleVersion: "1", offer: null, commands: [] };
   await page.route("**/api/v1/**", async (r) => {
     const { pathname } = new URL(r.request().url());
     const json = (status, body) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (pathname === "/api/v1/auth/logout") { server.signedIn = false; return json(200, {}); }
     if (!server.signedIn) return json(401, { code: "UNAUTHORIZED" });
-    if (pathname === "/api/v1/auth/session/me") return json(200, simulatedAccount(server.account));
+    if (pathname === "/api/v1/auth/session/me") return json(200, { ...simulatedAccount(server.account), ...me });
     if (pathname === "/api/v1/auth/session") return json(200, { userAccountId: server.account, registrationLifecycle: "active_restricted", email: `${server.account}@example.test`, csrfToken: "synthetic", absoluteExpiresAt: new Date(Date.now() + 3_600_000).toISOString() });
     if (r.request().method() !== "GET") {
       const body = r.request().postDataJSON();
@@ -973,6 +1016,23 @@ const identityNotKept = async (page) => {
   await page.waitForURL(/\/auth\/login\?expired=1/);
 };
 
+/** A company account after the company checks: the person named as CEO proves their identity (D-282). Every answer is SIMULATED. */
+const representative = (lang, stop) => async (page) => {
+  const kase = (caseKind, status) => ({ caseKind, status, correctionReason: null, updatedAt: at(-3) });
+  const matched = { recorded: true, e164Masked: null, ownershipMatchStatus: "matched", accessVerified: true, manuallyVerified: false, smsDeliverySupported: true, usableForRecovery: false };
+  await mainForm(page, lang, "/verification", () => null, {
+    accountCategory: "legal_entity_operator", companyIdentifiersRecorded: true,
+    representative: { boardListingFinished: true, identityEvidenceRecorded: false },
+    verificationCases: [kase("company_kyb", "under_review"), kase("ceo_kyc", "in_progress"), kase("authority", "under_review")],
+    ...(stop === "video" ? { mobile: matched } : {}),
+  });
+  if (stop === "video") return page.locator('input[type="file"]').waitFor({ state: "attached" });
+  const field = page.locator("#own-mobile");
+  await field.fill("0912");
+  await page.getByRole("button", { name: lang === "fa" ? "بررسی مالکیت" : "Check ownership", exact: true }).click();
+  await page.locator("#own-mobile[aria-invalid='true']").waitFor();
+};
+
 /** The standing undertaking (D-282): its text, the code step, a refused code and the acceptance. Every answer is SIMULATED. */
 const undertaking = (lang, stop) => async (page) => {
   const words = lang === "fa"
@@ -1195,6 +1255,8 @@ const SURFACES = {
     ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
     ...both("register-company-abroad", companyNote),
     ...both("draft-held", draftHeld),
+    ...both("representative-number", (lang) => representative(lang, "number")),
+    ...both("representative-video", (lang) => representative(lang, "video")),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
     ["undertaking-none-fa", undertaking("fa", "none"), DEEP_WIDTHS],
     ...both("offer-held", (lang) => offerHeld(lang, false)),
@@ -1231,8 +1293,7 @@ const SURFACES = {
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
     ["market-opportunities-filtered", filteredOpportunities],
-    ["competition-ranking", competitionTab(/^رتبه‌بندی/)], ["competition-invoices", invoices],
-    ["competition-allocations", competitionTab(/^تخصیص‌ها/)], ["competition-invalidate", invalidationForm],
+    ["competitions", admin("/marketplace/competitions")], ["competition", competition],
     ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
     ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")],
@@ -1262,6 +1323,9 @@ const SURFACES = {
     ["finnotech", admin("/system/external-services/finnotech")],
     ...["tokens", "services", "sms", "history"].map((tab) => [`finnotech-${tab}`, admin(`/system/external-services/finnotech?tab=${tab}`)]),
     ["support-tickets", admin("/support/tickets")],
+    ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
+    ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],
+    ["released-changed", releaseChanged, DEEP_WIDTHS], ["released-disabled", releaseDisabled, DEEP_WIDTHS],
   ],
 };
 if (!SURFACES[SURFACE]) throw new Error(`unknown SURFACE ${SURFACE}`);

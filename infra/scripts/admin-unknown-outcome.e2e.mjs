@@ -183,30 +183,6 @@ const endedSession = (answers) => () => {
   answers["GET /api/auth/me"] = [[401, { code: "UNAUTHORIZED" }]];
   return [401, { code: "UNAUTHORIZED" }];
 };
-{
-  const COMP = `/api/marketplace/competitions/${ID}`;
-  const answers = {
-    "GET /api/marketplace/capabilities": [[200, { commands: { "competition.view": allowed, "offer.invalidate": allowed } }]],
-    [`GET ${COMP}`]: [[200, {
-      opportunityId: ID, title: "Synthetic cargo", priceUnit: "USD", quantityUnit: "t", quantityCap: "100", basePrice: "10", mode: "auction", transactionCurrency: "USD",
-      startTime: "2026-12-01T08:00:00Z", endTime: "2026-12-30T08:00:00Z", phase: "open", outcome: null, outcomeReason: null, holdReason: null, remainderRequestedQuantity: null,
-      serverTime: "2026-12-02T08:00:00Z", allocations: [], invoices: [],
-      ranking: [{ rank: 1, alias: "P-77", participantPartyId: ID, offerId: ID, score: "1", unitPrice: "12", quantity: "100", submissionTime: "2026-12-02T08:00:00Z", registrationNumber: "SYN-1", automatic: false }],
-    }]],
-  };
-  answers[`POST ${COMP}/offers/${ID}/invalidate`] = [endedSession(answers)];
-  await scenario("competition: without a session the typed text stays and no record does", `/marketplace/competitions/${ID}`, answers, async (t) => {
-    await t.sees("Synthetic cargo");
-    await t.page.getByRole("button", { name: "ابطال", exact: true }).click();
-    await t.page.getByLabel("دلیل ابطال").fill("synthetic reason");
-    await t.page.getByLabel("اثر بر محاسبات").fill("synthetic impact");
-    await t.page.getByRole("button", { name: "ثبت ابطال" }).click();
-    await t.page.locator('[data-command-hold="signed_out"]').waitFor();
-    expect(!/Synthetic cargo|P-77|SYN-1/.test(await t.text()), "no title, participant or offer");
-    expect((await t.page.locator("main table").count()) === 0, "no table");
-    expect((await t.page.getByLabel("دلیل ابطال").inputValue()) === "synthetic reason", "the text is kept");
-  });
-}
 const signInAgain = async (t, answers) => {
   delete answers["GET /api/auth/me"];
   await t.page.getByRole("button", { name: "وارد شدم، ادامه" }).click();

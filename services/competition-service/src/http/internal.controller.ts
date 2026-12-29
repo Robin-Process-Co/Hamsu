@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { exitOffer } from "../competition/offers";
-import { adminCompetitionDetail, adminListCompetitions } from "../competition/queries";
+import { monitorCompetition, monitorCompetitions } from "../competition/queries";
 import { dbClock, loadCompetition, lockCompetition } from "../competition/store";
 import { headerValue as one, type HeaderBag } from "@hamsu/shared";
 import { authorizeCommand } from "../infra/admin-command";
@@ -14,8 +14,8 @@ import { InvalidateOfferDto } from "./dto";
  * Internal Admin commands for competitions. The `/internal/marketplace` prefix is not a
  * Kong route, so these are reachable on the backend network only.
  *
- * `competition.view` and `offer.invalidate` have no approved permission key in rbac.md §15
- * and are therefore refused for every caller until the owner records one.
+ * The two reads need `competition:monitor` (D-192 item 1) and carry no participant data.
+ * `offer.invalidate` is disabled for everybody, the Super Admin included (D-192 item 2).
  */
 @ApiTags("internal-marketplace")
 @ApiBearerAuth("bearer")
@@ -24,22 +24,17 @@ import { InvalidateOfferDto } from "./dto";
 @Controller("internal/marketplace/competitions")
 export class InternalCompetitionsController {
   @Get()
-  @ApiOperation({ summary: "Monitoring list (fail-closed: permission key OPEN)" })
-  async list(
-    @Headers() headers: HeaderBag,
-    @Query("limit") limit?: string,
-    @Query("cursor") cursor?: string,
-    @Query("phase") phase?: string,
-  ) {
+  @ApiOperation({ summary: "Active competitions: status and time, no participant data (competition:monitor)" })
+  async list(@Headers() headers: HeaderBag, @Query("limit") limit?: string, @Query("cursor") cursor?: string) {
     await authorizeCommand(headers, "competition.view", "read");
-    return adminListCompetitions({ limit, cursor, phase });
+    return monitorCompetitions({ limit, cursor });
   }
 
   @Get(":id")
-  @ApiOperation({ summary: "Monitoring detail (fail-closed: permission key OPEN)" })
+  @ApiOperation({ summary: "One active competition: status and time, no participant data (competition:monitor)" })
   async detail(@Headers() headers: HeaderBag, @Param("id") id: string) {
     await authorizeCommand(headers, "competition.view", "read");
-    return adminCompetitionDetail(requireUuid(id, "id"));
+    return monitorCompetition(requireUuid(id, "id"));
   }
 
   @Post(":id/offers/:offerId/invalidate")

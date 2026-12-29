@@ -179,7 +179,11 @@ export function VerificationJourney() {
             </div>
             <StateBadge state={step.state} />
           </header>
-          <p className={styles.panelSummary}>{t(`verification:journey.step.${step.id}.summary`)}</p>
+          <p className={styles.panelSummary}>
+            {t(`verification:journey.step.${step.id}.${me.accountCategory === "legal_entity_operator" ? "companySummary" : "summary"}`, {
+              defaultValue: t(`verification:journey.step.${step.id}.summary`),
+            })}
+          </p>
           {flash ? (
             <Alert tone="success">{flash}</Alert>
           ) : null}
@@ -265,6 +269,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
   const [passportNumber, setPassportNumber] = useState("");
   const [companyNationalId, setCompanyNationalId] = useState("");
   const [ceoNationalCode, setCeoNationalCode] = useState("");
+  const [ownMobile, setOwnMobile] = useState("");
 
   useEffect(() => {
     if (!challenge) return;
@@ -342,6 +347,8 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
         return <Alert tone="info">{t("verification:journey.supportHandled")}</Alert>;
       case "needs_support":
         return <Alert tone="warning" title={t("verification:journey.needsSupportTitle")}>{t(`verification:journey.step.${step.id}.needsSupport`, { defaultValue: t("verification:journey.needsSupportBody") })}</Alert>;
+      case "in_progress":
+        return step.id === "ceo" ? <Alert tone="info">{t("verification:journey.step.ceo.waiting")}</Alert> : null;
       case "complete":
         return (
           <p className={styles.done}>
@@ -387,15 +394,24 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
   }
 
   if (step.id === "ownership") {
-    const onOwnership = () =>
-      run("ownership", async () => {
-        const result = await startMobileOwnershipMatch();
+    // The representative of a company gives their own number; a person's was recorded at registration.
+    const givesNumber = me.accountCategory === "legal_entity_operator";
+    const onOwnership = () => {
+      if (givesNumber && !/^09\d{9}$/.test(ownMobile)) {
+        setFieldError({ field: "mobile", text: t("verification:ownership.mobileInvalid") });
+        return;
+      }
+      void run("ownership", async () => {
+        const result = await startMobileOwnershipMatch(givesNumber ? ownMobile : undefined);
         return {
-          text: t(`verification:ownership.${result.ownershipMatchStatus}`, { defaultValue: t("verification:ownership.indeterminate") }),
+          text: t(`verification:ownership.${givesNumber && result.ownershipMatchStatus === "mismatched" ? "companyMismatched" : result.ownershipMatchStatus}`, {
+            defaultValue: t("verification:ownership.indeterminate"),
+          }),
           advance: result.ownershipMatchStatus === "matched",
           uncertain: result.ownershipMatchStatus !== "matched",
         };
       });
+    };
     return (
       <div className={styles.panelBody}>
         {me.mobile.recorded ? (
@@ -405,8 +421,26 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
           </p>
         ) : null}
         {stateNote}
-        {prep}
+        {givesNumber ? null : prep}
         {feedback}
+        {step.actionable && givesNumber ? (
+          <div className={styles.form}>
+            <TextField
+              id="own-mobile"
+              label={t("verification:ownership.companyMobile")}
+              helpText={t("verification:ownership.companyMobileHelp")}
+              value={ownMobile}
+              onChange={(e) => setOwnMobile(toAsciiDigits(e.target.value, 11))}
+              inputMode="numeric"
+              maxLength={11}
+              autoComplete="tel-national"
+              required
+              isolateLtr
+              disabled={disabled}
+              error={fieldError?.field === "mobile" ? fieldError.text : undefined}
+            />
+          </div>
+        ) : null}
         {step.actionable ? (
           <div className={styles.actions}>
             <Button loading={busy === "ownership"} disabled={disabled} onClick={onOwnership}>

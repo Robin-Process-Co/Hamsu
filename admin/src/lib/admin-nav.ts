@@ -34,6 +34,8 @@ export type AdminAccessRule =
         | "identity:organizations:view"
         | "kyc:queue:view"
         | "catalog:view"
+        | "opportunity:review"
+        | "competition:monitor"
         | "config:view"
         | "communications:view";
     }
@@ -52,6 +54,8 @@ export type AdminDestination = {
     | "smtp"
     | "permission-grants"
     | "finnotech"
+    | "market-opportunities"
+    | "market-competitions"
     | "market-catalog"
     | "config"
     | "sms-providers"
@@ -129,9 +133,27 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     activeFor: ["/identity/kyc/cases"],
   },
   {
-    // D-149: the catalog is the only marketplace screen whose key is catalogued, so it is the
-    // only one in the sidebar. The review queue and competition monitoring keep no entry until
-    // their keys are approved (rbac.md §15); nothing here is granted by default.
+    // D-191: reading only. Approving and rejecting stay closed.
+    id: "market-opportunities",
+    href: "/marketplace/opportunities",
+    label: "فرصت‌ها",
+    description: "صف تأیید انتشار و همهٔ فرصت‌های بازار.",
+    icon: "review",
+    groupId: "marketplace",
+    access: { type: "permission", key: "opportunity:review" },
+  },
+  {
+    // D-192: reading only, without participant data.
+    id: "market-competitions",
+    href: "/marketplace/competitions",
+    label: "رقابت‌ها",
+    description: "وضعیت و زمان رقابت‌های جاری.",
+    icon: "review",
+    groupId: "marketplace",
+    access: { type: "permission", key: "competition:monitor" },
+  },
+  {
+    // D-149.
     id: "market-catalog",
     href: "/marketplace/catalog",
     label: "کاتالوگ محصول",

@@ -543,6 +543,63 @@ test("http release cause D-281: Super Admin only through the finance command cli
   }
 });
 
+test("http monitoring D-192: only competition:monitor reads, no participant data leaves, and the invalidation stays closed", async () => {
+  await start();
+  const id = await openCompetition();
+  account("alice");
+  assert.equal((await call("/api/v1/offers", { method: "POST", session: "alice", body: offer(id) })).body.status, "accepted");
+  const [stored] = await query<{ offer_id: string; participant_party_id: string }>("SELECT offer_id, participant_party_id FROM offer");
+  const realm = financeRealm();
+  const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "MARKET_COMMAND_AUDIENCE", "MARKET_COMMAND_CLIENT_ID"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const aud = "hamsu-marketplace-command";
+  const client = { aud, azp: "hamsu-admin-market-command", client_id: "hamsu-admin-market-command" };
+  const headers = (permission?: string, service: object = client, operator: object = { aud }): Record<string, string> => ({
+    authorization: `Bearer ${realm.service(service)}`, "x-admin-operator-token": realm.operator(operator), ...(permission ? { "x-admin-permission": permission } : {}),
+  });
+  try {
+    Object.assign(process.env, realm.environment, { MARKET_COMMAND_AUDIENCE: aud, MARKET_COMMAND_CLIENT_ID: client.client_id });
+    const paths = ["/internal/marketplace/competitions", `/internal/marketplace/competitions/${id}`];
+    const SUPER = { aud, realm_access: { roles: ["super_admin"] } };
+    for (const path of paths) {
+      const read = await call(path, { headers: headers("competition:monitor") });
+      assert.equal(read.status, 200, path);
+      const text = JSON.stringify(read.body);
+      assert.ok(text.includes(id));
+      for (const secret of [stored.offer_id, stored.participant_party_id, "1100"]) assert.equal(text.includes(`"${secret}"`), false, `${path} ${secret}`);
+      assert.equal(/party|alias|offerId|ranking|allocation|invoice/i.test(text), false, path);
+
+      for (const permission of [undefined, "competition:view", "opportunity:review", "opportunity:cancel", "offer:invalidate", "*", "super_admin"]) {
+        const refused = await call(path, { headers: headers(permission, client, SUPER) });
+        assert.deepEqual([refused.status, refused.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
+      }
+      const { authorization, ...noBearer } = headers("competition:monitor");
+      const { "x-admin-operator-token": operatorToken, ...noOperator } = headers("competition:monitor");
+      assert.ok(authorization && operatorToken);
+      for (const [what, attempt, status] of [
+        ["no bearer", noBearer, 401], ["no operator token", noOperator, 401],
+        ["another audience", headers("competition:monitor", { ...client, aud: "hamsu-competition-finance-command" }), 401],
+        ["an operator token for another audience", headers("competition:monitor", client, {}), 401],
+        ["another client", headers("competition:monitor", { aud }), 403],
+      ] as Array<[string, Record<string, string>, number]>) {
+        assert.equal((await call(path, { headers: attempt })).status, status, `${path} ${what}`);
+      }
+    }
+    // D-192 item 2: closed for the Super Admin too, whatever is stated.
+    for (const permission of ["competition:monitor", "offer:invalidate", "super_admin"]) {
+      const res = await call(`${paths[1]}/offers/${stored.offer_id}/invalidate`, {
+        method: "POST", headers: headers(permission, client, SUPER), body: { reason: "not acceptable", calculationImpact: "ranking changes" },
+      });
+      assert.deepEqual([res.status, res.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], permission);
+    }
+    assert.equal(await count("offer WHERE status = 'active'"), 1);
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
 test("http stop: an open ranking stream ends with the stop, a later one ends at once, and the server closes", async () => {
   await start();
   const id = await openCompetition();
