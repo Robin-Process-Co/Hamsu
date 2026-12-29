@@ -34,9 +34,10 @@ const KIND_TABS = ["all", ...KINDS] as const;
 type KindTab = (typeof KIND_TABS)[number];
 const PAGE_SIZES = [25, 50, 100];
 const STATUSES = [
-  { value: "", label: "همه" },
+  { value: "", label: "همهٔ پرونده‌های باز" },
   { value: "under_review", label: KYC_STATUS_LABELS.under_review },
   { value: "correction_required", label: KYC_STATUS_LABELS.correction_required },
+  { value: "approved", label: KYC_STATUS_LABELS.approved },
 ] as const;
 const CASE_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -191,7 +192,7 @@ export default function KycQueuesPage() {
                           </td>
                           <td role="cell">{label(KYC_KIND_LABELS, row.caseKind)}</td>
                           <td role="cell">
-                            <Status tone={row.status === "correction_required" ? "unsure" : "wait"}>
+                            <Status tone={row.status === "approved" ? "good" : row.status === "correction_required" ? "unsure" : "wait"}>
                               {label(KYC_STATUS_LABELS, row.status)}
                             </Status>
                           </td>

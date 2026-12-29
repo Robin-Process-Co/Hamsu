@@ -19,13 +19,8 @@ export async function activateRepresentative(
 ): Promise<Activation | null> {
   if (!["company_kyb", "ceo_kyc", "authority"].includes(decided.case_kind) || !decided.user_account_id) return null;
   const userAccountId = decided.user_account_id;
-  // One decision at a time per company: the later of two reviewers sees the approval of the earlier one.
-  const held = await client.query<{ organization_id: string }>(
-    `SELECT o.organization_id FROM organization_operator op JOIN organization o USING (organization_id)
-     WHERE op.user_account_id = $1 FOR UPDATE OF o`,
-    [userAccountId],
-  );
-  const organizationId = held.rows[0]?.organization_id;
+  // The later of two reviewers sees the approval of the earlier one.
+  const organizationId = await holdCompany(client, userAccountId);
   if (!organizationId) return null;
 
   const { rows } = await client.query<{ authority_id: string; authority_case_id: string }>(
@@ -84,4 +79,52 @@ export async function activateRepresentative(
     authorityCaseId: ready.authority_case_id,
     supersededCaseIds: superseded.rows.flatMap((r) => (r.case_id ? [r.case_id] : [])),
   };
+}
+
+/** One change of the representative at a time per company. */
+async function holdCompany(client: PoolClient, userAccountId: string): Promise<string | undefined> {
+  const held = await client.query<{ organization_id: string }>(
+    `SELECT o.organization_id FROM organization_operator op JOIN organization o USING (organization_id)
+     WHERE op.user_account_id = $1 FOR UPDATE OF o`,
+    [userAccountId],
+  );
+  return held.rows[0]?.organization_id;
+}
+
+/**
+ * Ends an active authority without a successor (TD-012): the company has nobody who may act for it until
+ * another representative is approved. Answers false when the authority is not active; the caller then undoes
+ * the transaction. An unfinished undertaking acceptance of this person fails its own check afterwards.
+ */
+export async function endRepresentative(client: PoolClient, authority: { authorityId: string; userAccountId: string }): Promise<boolean> {
+  const organizationId = await holdCompany(client, authority.userAccountId);
+  // Membership before authority, the order in which an undertaking acceptance holds them.
+  await client.query(
+    `UPDATE organization_membership SET status = 'inactive', updated_at = NOW()
+     WHERE organization_id = $1 AND user_account_id = $2 AND status = 'active'`,
+    [organizationId, authority.userAccountId],
+  );
+  const ended = await client.query(
+    `UPDATE representative_authority SET status = 'superseded', is_active_v1 = FALSE, updated_at = NOW()
+     WHERE representative_authority_id = $1 AND organization_id = $2 AND user_account_id = $3 AND is_active_v1`,
+    [authority.authorityId, organizationId, authority.userAccountId],
+  );
+  return ended.rowCount === 1;
+}
+
+/**
+ * Drops the evidence of an approved CEO case so that the person sends a new video. Answers false when there
+ * is none, or when the authority of this person is already active, ended or rejected.
+ */
+export async function dropIdentityEvidence(client: PoolClient, userAccountId: string): Promise<boolean> {
+  await holdCompany(client, userAccountId);
+  const dropped = await client.query(
+    `UPDATE organization_operator op SET ceo_identity_evidence_at = NULL
+     WHERE op.user_account_id = $1 AND op.ceo_identity_evidence_at IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM representative_authority ra
+         WHERE ra.user_account_id = op.user_account_id AND ra.organization_id = op.organization_id
+           AND (ra.status <> 'pending' OR ra.signing_authority_status = 'rejected'))`,
+    [userAccountId],
+  );
+  return dropped.rowCount === 1;
 }

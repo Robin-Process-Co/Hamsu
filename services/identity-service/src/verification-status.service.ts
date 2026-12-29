@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { query } from "./db";
 import { identityFinnotechServiceReady } from "./finnotech-runtime";
 import { accessCodeSmsReady } from "./sms/access-code-sms";
+import { NEW_VIDEO_REQUESTED } from "./support.service";
 
 export type MobileVerificationStatus = {
   recorded: boolean;
@@ -27,7 +28,7 @@ export type AccountVerificationStatus = {
   verificationCases: Array<{
     caseKind: string;
     status: string;
-    /** Reviewer's missing-information request, shown only while correction is required. */
+    /** Reviewer's request, shown while correction is required or, on an approved CEO case, a new video. */
     correctionReason: string | null;
     updatedAt: string;
   }>;
@@ -91,10 +92,14 @@ export class VerificationStatusService {
       case_kind: string;
       status: string;
       decision_reason: string | null;
+      video_reason: string | null;
       updated_at: Date;
     }>(
-      `SELECT DISTINCT ON (case_kind) case_kind, status, decision_reason, updated_at
-       FROM verification_case
+      `SELECT DISTINCT ON (case_kind) case_kind, status, decision_reason, updated_at,
+              (SELECT a.reason FROM verification_decision_audit a
+               WHERE a.verification_case_id = c.verification_case_id AND a.outcome = '${NEW_VIDEO_REQUESTED}'
+               ORDER BY a.decided_at DESC LIMIT 1) AS video_reason
+       FROM verification_case c
        WHERE user_account_id = $1
        ORDER BY case_kind, created_at DESC`,
       [userAccountId],
@@ -188,7 +193,9 @@ export class VerificationStatusService {
       verificationCases: cases.rows.map((c) => ({
         caseKind: c.case_kind,
         status: c.status,
-        correctionReason: c.status === "correction_required" ? c.decision_reason : null,
+        correctionReason: c.status === "correction_required" ? c.decision_reason
+          : c.case_kind === "ceo_kyc" && c.status === "approved" && representative?.identityEvidenceRecorded === false ? c.video_reason
+          : null,
         updatedAt: new Date(c.updated_at).toISOString(),
       })),
       visualKyc: !lastVisual

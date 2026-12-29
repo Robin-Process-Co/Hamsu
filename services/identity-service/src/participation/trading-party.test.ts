@@ -479,6 +479,41 @@ async function run() {
   assert.deepEqual([await active(unseenOrg), await activations(unseen)], [[], []]);
   assert.deepEqual(await again(unseen), { activated: true });
   assert.deepEqual(await active(unseenOrg), [{ u: unseen, member: "active" }]);
+  // A representative who lost the authority is ended at once, and does not come back on the same approvals.
+  const end = async (u: string) =>
+    support.deactivateRepresentative("op2", { verificationCaseId: await caseId(u, "authority"), reason: "Left the company" });
+  const newVideo = async (u: string) =>
+    support.requestNewVideo("op2", { verificationCaseId: await caseId(u, "ceo_kyc"), reason: "Face not visible" });
+  assert.equal(await code(() => newVideo(unseen)), "NEW_VIDEO_NOT_POSSIBLE", "the representative is already active");
+  assert.equal(await code(() => end(fast)), "REPRESENTATIVE_NOT_ACTIVE");
+  assert.deepEqual(await active(fastOrg), [{ u: heir, member: "active" }], "a refusal does not touch the successor");
+  assert.equal(await code(async () => support.deactivateRepresentative("op2", { verificationCaseId: await caseId(unseen, "company_kyb"), reason: "x" })), "REPRESENTATIVE_NOT_ACTIVE");
+  assert.deepEqual(await end(unseen), { deactivated: true });
+  assert.deepEqual(await active(unseenOrg), []);
+  assertClosed(await contexts.forAccount(unseen), "REPRESENTATIVE_NOT_AUTHORIZED");
+  assert.deepEqual((await activations(unseen)).map((r) => [r.outcome, r.permission]),
+    [["representative_activated", "kyc:decide"], ["representative_deactivated", "kyc:decide"]]);
+  assert.equal((await query(`SELECT 1 FROM organization_membership WHERE user_account_id = $1 AND status = 'active'`, [unseen])).rowCount, 0);
+  assert.equal(await code(() => end(unseen)), "REPRESENTATIVE_NOT_ACTIVE");
+  await assert.rejects(again(unseen), /already decided/);
+  assert.equal(await code(() => newVideo(unseen)), "NEW_VIDEO_NOT_POSSIBLE");
+  // Another video on an approved CEO case: the approval stays, and only a check accepts the new one.
+  const retake = await user();
+  const retakeOrg = await organization(retake);
+  await submit(retake, "53535353535");
+  await prove(retake);
+  assert.equal(await code(() => newVideo(retake)), "NEW_VIDEO_NOT_POSSIBLE", "a case under review is returned instead");
+  await decide(retake, "ceo_kyc");
+  assert.deepEqual(await newVideo(retake), { requested: true });
+  assert.equal(await code(() => newVideo(retake)), "NEW_VIDEO_NOT_POSSIBLE", "one request at a time");
+  await decide(retake, "company_kyb");
+  await decide(retake, "authority");
+  await assert.rejects(again(retake), /missing/);
+  await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`, [retake]);
+  assert.equal((await query<{ status: string }>(`SELECT status FROM verification_case WHERE verification_case_id = $1`, [await caseId(retake, "ceo_kyc")])).rows[0].status, "approved");
+  assert.deepEqual(await active(retakeOrg), []);
+  assert.deepEqual(await again(retake), { activated: true });
+  assert.deepEqual(await active(retakeOrg), [{ u: retake, member: "active" }]);
   // A returned case: the other two approvals activate nobody until it is approved with new evidence.
   const back = await user();
   const backOrg = await organization(back);

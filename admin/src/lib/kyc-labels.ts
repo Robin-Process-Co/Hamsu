@@ -59,6 +59,14 @@ export const KYC_ACTION_LABELS: Record<string, string> = {
   status_change: "تغییر وضعیت",
 };
 
+/** Entries of the case history that change the representative or the evidence, not the status of the case. */
+export const KYC_EVENT_LABELS: Record<string, string> = {
+  representative_activated: "فعال شدن نماینده",
+  representative_superseded: "پایان نمایندگی با تأیید نمایندهٔ تازه",
+  representative_deactivated: "غیرفعال شدن نماینده",
+  new_video_requested: "درخواست ویدئوی تازه",
+};
+
 /** Marks a stored value that has no documented label; the machine value stays visible. */
 export function unknownValue(value: string): string {
   return `مقدار ناشناخته (${value})`;

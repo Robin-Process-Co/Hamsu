@@ -33,8 +33,8 @@ class RequestMissingInformationDto {
   reason!: string;
 }
 
-class ActivateRepresentativeDto {
-  @ApiProperty({ format: "uuid", description: "The approved signing-authority case." })
+class RepresentativeCommandDto {
+  @ApiProperty({ format: "uuid", description: "The signing-authority case; for a new video the CEO case." })
   @IsUUID()
   verificationCaseId!: string;
 
@@ -83,9 +83,35 @@ export class KycCommandController {
       "Same caller credential and permission (kyc:decide) as the final decision. Runs only the activation of D-290 with " +
       "its conditions, on an approved authority case. 409 AUTHORITY_NOT_APPROVED or REPRESENTATIVE_CONDITIONS_MISSING: nothing changed.",
   })
-  async activateRepresentative(@Req() req: Request, @Body() body: ActivateRepresentativeDto) {
+  async activateRepresentative(@Req() req: Request, @Body() body: RepresentativeCommandDto) {
     const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.activate_representative", "sensitive");
     return this.support.activateApprovedRepresentative(operatorId, { verificationCaseId: body.verificationCaseId, reason: body.reason });
+  }
+
+  @Post("internal/identity/kyc/deactivate-representative")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "End an active representative who lost the authority",
+    description:
+      "Same caller credential and permission (kyc:decide) as the final decision (TD-012). The company has nobody who may act " +
+      "for it until another representative is approved. 409 REPRESENTATIVE_NOT_ACTIVE: nothing changed.",
+  })
+  async deactivateRepresentative(@Req() req: Request, @Body() body: RepresentativeCommandDto) {
+    const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.deactivate_representative", "sensitive");
+    return this.support.deactivateRepresentative(operatorId, { verificationCaseId: body.verificationCaseId, reason: body.reason });
+  }
+
+  @Post("internal/identity/kyc/request-new-video")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Ask the person of an approved CEO case for another video",
+    description:
+      "Same caller credential and permission (kyc:decide) as the final decision. Only before the representative is decided; " +
+      "the approval stays. The applicant sees the reason. 409 NEW_VIDEO_NOT_POSSIBLE: nothing changed.",
+  })
+  async requestNewVideo(@Req() req: Request, @Body() body: RepresentativeCommandDto) {
+    const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.request_new_video", "sensitive");
+    return this.support.requestNewVideo(operatorId, { verificationCaseId: body.verificationCaseId, reason: body.reason });
   }
 
   @Post("internal/identity/kyc/request-missing-information")

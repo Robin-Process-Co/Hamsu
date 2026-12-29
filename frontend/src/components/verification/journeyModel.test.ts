@@ -208,6 +208,11 @@ test("legal entity: the person named as CEO proves their identity after the comp
   assert.equal(states(company({ mobile: proven }, "approved")).visual, "current");
   assert.equal(states(company(stored, "approved")).visual, "complete");
   assert.equal(states(company({ representative: null }, "approved")).ownership, "locked");
+  // Another video is asked for on the approved case: the reason is shown at the video step, not at the approval.
+  const again = buildJourney(company({ mobile: proven, verificationCases: [kase("company_kyb", "approved"), kase("ceo_kyc", "approved", "Face not visible"), kase("authority", "approved")] }));
+  const [ceoStep, videoStep] = ["ceo", "visual"].map((id) => again.steps.find((s) => s.id === id));
+  assert.deepEqual([ceoStep?.state, videoStep?.state, videoStep?.correctionReason, videoStep?.actionable], ["approved", "correction_required", "Face not visible", true]);
+  assert.deepEqual([again.status, again.currentStepId], ["correction_required", "visual"]);
   const retry = company({ ...stored, representative: { boardListingFinished: false, identityEvidenceRecorded: true } });
   assert.deepEqual([states(retry).ceo, states(retry).visual], ["technical_failure", "complete"]);
 });

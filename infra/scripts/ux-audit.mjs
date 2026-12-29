@@ -619,6 +619,22 @@ const menuCompact = async (page) => {
   await page.locator('[data-sidebar="collapsed"]').waitFor();
   await page.getByRole("link", { name: "کاربر نمونه دو" }).waitFor();
 };
+/** An approved company case: what can still be done, the reason, and the question before it is sent. */
+const representativeStep = (id, button) => async (page) => {
+  await admin(`/identity/kyc/cases/${id}`)(page);
+  const start = page.getByRole("button", { name: button, exact: true });
+  check(await start.isDisabled(), "no command without a reason");
+  await page.getByLabel("دلیل").fill("بررسی نمونه");
+  await start.click();
+  await page.getByRole("button", { name: "انصراف" }).waitFor();
+};
+/** Approved cases appear only when that status is chosen. */
+const queueApproved = async (page) => {
+  await admin("/identity/kyc/queues")(page);
+  check(await page.getByRole("link", { name: "نمایندهٔ فعال نمونه" }).count() === 0, "approved cases outside the open list");
+  await page.getByRole("radio", { name: "تأیید شده" }).check();
+  await page.getByRole("link", { name: "نمایندهٔ فعال نمونه" }).waitFor();
+};
 /** A choice filters at once; a wrong case number is refused in words before anything is asked. */
 const queueFiltered = async (page) => {
   await admin("/identity/kyc/queues")(page);
@@ -1305,6 +1321,10 @@ const SURFACES = {
     ["kyc-queues", admin("/identity/kyc/queues")],
     ["kyc-case", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
     ["kyc-case-company", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000302")],
+    ["kyc-queues-approved", queueApproved],
+    ["kyc-representative-check", representativeStep("00000000-0000-4000-8000-000000000305", "بررسی دوبارهٔ فعال‌سازی")],
+    ["kyc-representative-end", representativeStep("00000000-0000-4000-8000-000000000306", "غیرفعال کردن نماینده")],
+    ["kyc-new-video", representativeStep("00000000-0000-4000-8000-000000000307", "درخواست ویدئوی تازه")],
     ["kyc-queues-filtered", queueFiltered], ["kyc-case-help", pageHelp("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
     ["menu-open", menuOpen, new Set([320, 390, 768])], ["menu-compact", menuCompact, new Set([1024, 1440])],
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],

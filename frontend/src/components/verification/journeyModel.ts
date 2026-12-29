@@ -125,6 +125,8 @@ function personalSteps(
   // A CEO case approved without the person's evidence keeps these steps open; its approval stays.
   const open = !kase || APPLICANT_ACTIONABLE.has(kase.status)
     || (kase.caseKind === "ceo_kyc" && kase.status === "approved" && me.representative?.identityEvidenceRecorded === false);
+  /** The reviewer asked this person for another video, on a returned case or on an approved CEO case. */
+  const videoAsked = kase?.status === "correction_required" || (kase?.status === "approved" && Boolean(kase.correctionReason));
   const ownershipStatus = me.mobile.ownershipMatchStatus;
   const matched = me.mobile.recorded && ownershipStatus === "matched";
   const possessed = me.mobile.accessVerified;
@@ -146,10 +148,10 @@ function personalSteps(
 
   let visual: JourneyStep;
   const prerequisites = matched && possessed;
-  if (videoStored && (kase?.status !== "correction_required")) visual = step("visual", "complete");
+  if (videoStored && !videoAsked) visual = step("visual", "complete");
   else if (!prerequisites) visual = step("visual", "locked");
-  else if (kase?.status === "correction_required") {
-    visual = step("visual", "correction_required", me.providers.visualKyc, kase.correctionReason);
+  else if (videoAsked) {
+    visual = step("visual", "correction_required", me.providers.visualKyc, kase?.correctionReason ?? null);
   } else if (!me.providers.visualKyc) visual = step("visual", "provider_unavailable");
   else if (me.visualKyc === "temporarily_unavailable") visual = step("visual", "technical_failure", true);
   else visual = step("visual", "current", true);

@@ -150,7 +150,7 @@ async function seedIdentity() {
         [users[key], category, `${key}.applicant@example.test`, key === "ni"],
       );
     }
-    const cases = { ir: randomUUID(), ni: randomUUID(), decided: randomUUID(), kyb: randomUUID() };
+    const cases = { ir: randomUUID(), ni: randomUUID(), decided: randomUUID(), kyb: randomUUID(), authority: randomUUID() };
     const insertCase = `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id,
         case_kind, status, created_at, updated_at) VALUES ($1,'natural_person',$2,$2,$3,$4,NOW(),NOW())`;
     await pool.query(insertCase, [cases.ir, users.ir, "iranian_individual_kyc", "under_review"]);
@@ -183,6 +183,23 @@ async function seedIdentity() {
        VALUES ($1,'company_info','Synthetic Oil Co','555','active',NOW())`,
       [kybCheck],
     );
+    const [organizationId, authorityId] = [randomUUID(), randomUUID()];
+    await pool.query(
+      `INSERT INTO organization (organization_id, legal_name, country_of_incorporation, company_registration_info, created_at, updated_at)
+       VALUES ($1,'Synthetic Oil Co','IR','synthetic',NOW(),NOW())`, [organizationId]);
+    await pool.query(
+      `INSERT INTO organization_operator (user_account_id, organization_id, ceo_full_name, ceo_identity_info, ceo_identity_evidence_at, created_at)
+       VALUES ($1,$2,'Synthetic CEO','synthetic','2026-01-02T00:00:00Z',NOW())`, [users.ir, organizationId]);
+    await pool.query(
+      `INSERT INTO representative_authority (representative_authority_id, organization_id, user_account_id, status, signing_authority_status, created_at, updated_at)
+       VALUES ($1,$2,$3,'pending','established',NOW(),NOW())`, [authorityId, organizationId, users.ir]);
+    await pool.query(
+      `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id, case_kind, status, created_at, updated_at)
+       VALUES ($1,'legal_entity',$2,$3,'authority','approved',NOW(),NOW())`, [cases.authority, authorityId, users.ir]);
+    await pool.query(
+      `INSERT INTO verification_check (verification_check_id, verification_case_id, check_purpose, provider_operation, result, recorded_at)
+       SELECT gen_random_uuid(), $1, 'authorized_signatory_listing', 'kyb_authorized_signatories', 'matched',
+              '2026-01-01T00:00:00Z'::timestamptz + n * interval '1 minute' FROM generate_series(0, 209) n`, [cases.authority]);
     return { users, cases };
   } finally {
     await pool.end();
@@ -439,6 +456,51 @@ async function run() {
     assert.equal(sent.init.headers["x-admin-permission"], "kyc:decide");
     assert.deepEqual(JSON.parse(sent.init.body), { verificationCaseId: cases.kyb, reason: "Evidence is there now" });
     assert.equal(await adminAuditCount("admin.kyc.case.activate_representative", "success"), 1);
+  }
+
+  // The other two commands about a representative: same permission, each with its own path and audit action.
+  for (const name of ["deactivate-representative", "request-new-video"]) {
+    const handler = require(`../pages/api/identity/kyc/cases/[caseId]/${name}.ts`).default;
+    const send = async (sessionId, method = "POST") => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await handler(mockReq({ sessionId, method, query: { caseId: cases.kyb }, body: { reason: "Left the company" } }), res);
+      return res.statusCode;
+    };
+    identityReply = { status: 200, body: {} };
+    assert.deepEqual([await send(prelimSession), await send(queueSession), await send(saSession, "GET")], [403, 403, 405]);
+    assert.equal(identityCalls.length, 0);
+    assert.equal(await send(saSession), 200);
+    const sent = identityCalls.at(-1);
+    assert.ok(sent.url.endsWith(`/internal/identity/kyc/${name}`));
+    assert.equal(sent.init.headers["x-admin-permission"], "kyc:decide");
+    assert.deepEqual(JSON.parse(sent.init.body), { verificationCaseId: cases.kyb, reason: "Left the company" });
+    assert.equal(await adminAuditCount(`admin.kyc.case.${name.replace(/-/g, "_")}`, "success"), 1);
+  }
+
+  // An approved authority case is found by its status only, and names where the representative stands.
+  // More than 200 checks: the newest are read, still in the order of time.
+  {
+    const list = async (q) => {
+      const res = mockRes();
+      await queuesHandler(mockReq({ sessionId: queueSession, query: q }), res);
+      assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+      return res.body.items.map((i) => i.verificationCaseId);
+    };
+    assert.deepEqual(await list({ status: "approved", kind: "authority" }), [cases.authority]);
+    assert.equal((await list({})).includes(cases.authority), false);
+    const res = mockRes();
+    await caseHandler(mockReq({ sessionId: opSession, query: { caseId: cases.authority } }), res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.case.representative.authority, "pending");
+    assert.match(res.body.case.representative.identityEvidenceAt, /^2026-01-02T/);
+    const times = res.body.case.checks.map((k) => k.recordedAt);
+    assert.equal(times.length, 200);
+    assert.deepEqual(times, [...times].sort());
+    assert.equal(times.at(-1), "2026-01-01T03:29:00.000Z", "the newest of 210 is there");
+    const plain = mockRes();
+    await caseHandler(mockReq({ sessionId: opSession, query: { caseId: cases.kyb } }), plain);
+    assert.equal(plain.body.case.representative, null);
   }
 
   // Identity conflict is passed through and audited as a failure.

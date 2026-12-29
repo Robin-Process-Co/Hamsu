@@ -591,6 +591,13 @@ async function run() {
   await rejectsCode(() => kyc.submitVisualKyc(le2, video()), "CASE_APPROVED");
   await rejectsCode(() => kyc.startOwnershipMatch(le2, "09120000006"), "CASE_APPROVED");
   await rejectsCode(() => kyc.submitCompanyVerification(le2, company2), "CASE_APPROVED");
+  // A reviewer asks for another video: the applicant sees why, and the step closes again with the new one.
+  const ceoView = async () => (await status.forUser(le2))?.verificationCases.find((c) => c.caseKind === "ceo_kyc");
+  assert.equal((await ceoView())?.correctionReason, null);
+  await support.requestNewVideo("op-decider", { verificationCaseId: (await caseRow(le2, "ceo_kyc"))[0].verification_case_id, reason: "Face not visible" });
+  assert.deepEqual([(await ceoView())?.status, (await ceoView())?.correctionReason], ["approved", "Face not visible"]);
+  assert.deepEqual(await kyc.submitVisualKyc(le2, video()), { caseStatus: "approved" });
+  assert.equal((await ceoView())?.correctionReason, null);
 
   // ---------- Redaction ----------
   process.stdout.write = origOut;
