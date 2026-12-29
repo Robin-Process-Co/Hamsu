@@ -82,7 +82,7 @@ for (const [file, labels] of [
   ["pages/marketplace/catalog/categories/[id].tsx", ["محصولات و گریدها", "قالب منتشرشده", "پیش‌نویس قالب", "مشخصات دسته"]],
 ]) {
   const text = read(file);
-  assert.ok(text.includes("usePageTab(") && text.includes("<TabPanel"), `${file} keeps its tab in the address and its panels mounted`);
+  assert.ok(/usePageTab(<\w+>)?\(/.test(text) && text.includes("<TabPanel"), `${file} keeps its tab in the address and its panels mounted`);
   for (const label of labels) assert.ok(text.includes(`"${label}"`), `${file}: ${label}`);
 }
 // Leaving any page with typed text warns first; a settings value that is being edited does too.

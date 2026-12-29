@@ -45,6 +45,28 @@ export function Tabs<T extends string>(props: {
     else if (tab.right > row.right) list.scrollBy({ left: tab.right - row.right + margin });
   }, [props.idBase, props.value]);
 
+  // A row that goes on beyond an edge fades there: a cut between two tabs would look like the end.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || typeof ResizeObserver === "undefined") return;
+    const mark = () => {
+      const row = list.getBoundingClientRect();
+      const first = list.firstElementChild?.getBoundingClientRect();
+      const last = list.lastElementChild?.getBoundingClientRect();
+      if (!first || !last) return;
+      list.toggleAttribute("data-more-left", Math.min(first.left, last.left) < row.left - 1);
+      list.toggleAttribute("data-more-right", Math.max(first.right, last.right) > row.right + 1);
+    };
+    const observer = new ResizeObserver(mark);
+    observer.observe(list);
+    for (const tab of list.children) observer.observe(tab);
+    list.addEventListener("scroll", mark, { passive: true });
+    return () => {
+      observer.disconnect();
+      list.removeEventListener("scroll", mark);
+    };
+  }, [props.items.length]);
+
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const list = listRef.current;
     const rtl = list ? getComputedStyle(list).direction === "rtl" : true;
@@ -89,7 +111,7 @@ export function Tabs<T extends string>(props: {
               </span>
             ) : item.edited ? (
               <span className={styles.marker} data-tone="edited">
-                <span aria-hidden="true">•</span>
+                <span aria-hidden="true" className={styles.dot} />
                 <span className="visually-hidden">، تغییر ذخیره‌نشده</span>
               </span>
             ) : item.attention && item.count == null ? (

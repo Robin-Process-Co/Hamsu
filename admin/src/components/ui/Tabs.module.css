@@ -10,6 +10,18 @@
   border-block-end: var(--border-width) solid var(--border-subtle);
 }
 
+.list[data-more-left] {
+  mask-image: linear-gradient(to right, transparent, #000 3rem);
+}
+
+.list[data-more-right] {
+  mask-image: linear-gradient(to left, transparent, #000 3rem);
+}
+
+.list[data-more-left][data-more-right] {
+  mask-image: linear-gradient(to right, transparent, #000 3rem, #000 calc(100% - 3rem), transparent);
+}
+
 .tab {
   flex: none;
   display: inline-flex;
@@ -73,6 +85,7 @@
 .marker[data-tone="attention"] {
   background: var(--status-warning-surface);
   color: var(--status-warning-text);
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .marker {
@@ -91,8 +104,11 @@
   color: var(--text-inverse);
 }
 
-.marker[data-tone="edited"] {
-  color: var(--status-warning-text);
+.dot {
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: var(--status-warning-text);
 }
 
 .panel:focus-visible {
