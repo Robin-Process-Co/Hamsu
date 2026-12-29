@@ -65,12 +65,18 @@ for name in ("UNDERTAKING_CODE_SMS_ENABLED", "RESULT_CONFIRMATION_SMS_ENABLED", 
     assert identity[name] == "false", name
 assert notification["NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"] == "false", "NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"
 assert (identity["RESULT_CONFIRMATION_AUDIENCE"], identity["RESULT_CONFIRMATION_CLIENTS"]) == ("hamsu-result-confirmation", "svc-competition-service"), "RESULT_CONFIRMATION"
+assert (identity["PARTY_STANDING_AUDIENCE"], identity["PARTY_STANDING_CLIENTS"]) == ("hamsu-party-standing-read", "svc-competition-service"), "PARTY_STANDING"
+assert services["competition-service"]["environment"]["ALLOCATION_HOLD_RETRY_SECONDS"] == "300", "ALLOCATION_HOLD_RETRY_SECONDS"
 issuer = notification["NOTIFICATION_ACCESS_CODE_OIDC_ISSUER"]
 assert identity["SERVICE_TOKEN_URL"] == issuer + "/protocol/openid-connect/token", "SERVICE_TOKEN_URL"
 assert notification["NOTIFICATION_ACCESS_CODE_JWKS_URL"] == issuer + "/protocol/openid-connect/certs", "NOTIFICATION_ACCESS_CODE_JWKS_URL"
 assert notification["NOTIFICATION_ACCESS_CODE_CLIENTS"] == identity["SERVICE_CLIENT_ID"], "NOTIFICATION_ACCESS_CODE_CLIENTS"
 assert notification["NOTIFICATION_ACCESS_CODE_AUDIENCE"] == "hamsu-notification-sms", "NOTIFICATION_ACCESS_CODE_AUDIENCE"
 assert identity["NOTIFICATION_INTERNAL_URL"] == "http://notification-service:" + notification["PORT"], "NOTIFICATION_INTERNAL_URL"
+debts = services["competition-service"]["environment"]
+assert debts["RESULT_CONFIRMATION_ENABLED"] == "false", "RESULT_CONFIRMATION_ENABLED"
+assert (debts["FEE_DEBT_READ_AUDIENCE"], debts["FEE_DEBT_READ_CLIENTS"]) == ("hamsu-fee-debt-read", "svc-identity-service"), "FEE_DEBT_READ"
+assert (debts["FEE_DEBT_READ_OIDC_ISSUER"], debts["FEE_DEBT_READ_JWKS_URL"]) == (identity["PARTICIPATION_OIDC_ISSUER"], identity["PARTICIPATION_JWKS_URL"]), "FEE_DEBT_READ issuer"
 ' <(render "$target") "$expected"
 done
 

@@ -1,4 +1,4 @@
-// Run by service-identity.integration.sh. Both real sides of the access-code send: the compiled client of
+// Run by service-identity.integration.sh. Both real sides of the access-code send and of the code that confirms a result (D-291): the compiled client of
 // identity-service, the compiled notification-service with its database, and tokens of a real Keycloak.
 // Only the SMS provider is replaced. Synthetic number and code; nothing leaves the job.
 const assert = require("node:assert/strict");
@@ -29,7 +29,7 @@ Object.assign(process.env, {
 });
 const { setAccessCodeProvider } = require(path.join(service, "dist/delivery/access-code.js"));
 const { query, closePool } = require(path.join(service, "dist/infra/db.js"));
-const { sendAccessCode } = require(path.join(root, "services/identity-service/dist/sms/access-code-sms.js"));
+const { sendAccessCode, sendResultConfirmationCode } = require(path.join(root, "services/identity-service/dist/sms/access-code-sms.js"));
 
 let app;
 let given;
@@ -58,6 +58,21 @@ after(async () => {
 });
 
 const send = (messageKey = randomUUID()) => sendAccessCode({ messageKey, mobileE164: MOBILE, code: CODE });
+const confirm = (messageKey = randomUUID()) => sendResultConfirmationCode({ messageKey, mobileE164: MOBILE, code: CODE });
+async function token(name, scope) {
+  const res = await fetch(process.env.SERVICE_TOKEN_URL, {
+    method: "POST",
+    body: new URLSearchParams({ grant_type: "client_credentials", client_id: `svc-${name}-service`, client_secret: readFileSync(secretFile(name), "utf8").trim(), scope }),
+  });
+  const value = (await res.json()).access_token;
+  assert.ok(value, `${name} has a token for ${scope}`);
+  return value;
+}
+const post = (route, authorization, messageKey = randomUUID()) => fetch(`${process.env.NOTIFICATION_INTERNAL_URL}/internal/v1/sms/${route}`, {
+  method: "POST",
+  headers: { "content-type": "application/json", ...(authorization ? { authorization } : {}) },
+  body: JSON.stringify({ message_key: messageKey, recipient: "09120000417", code: CODE }),
+});
 const stored = async (key) => (await query("SELECT outcome FROM sms_access_code_send WHERE message_key = $1", [key]))[0]?.outcome;
 
 test("the outcome of the provider reaches identity-service, and a repeated key sends nothing", async () => {
@@ -104,28 +119,50 @@ test("caller settings missing in notification-service: not sent, and said so", a
   }
 });
 
+test("the code that confirms a result needs both of its switches and an approved text of its own", async () => {
+  const sentBefore = messages.length;
+  const key = randomUUID();
+  given = { outcome: "accepted", providerMessageId: "2" };
+  // The access code is open on both sides all the time, and opens nothing here.
+  assert.equal(await confirm(key), "unavailable", "closed in identity-service");
+  process.env.RESULT_CONFIRMATION_SMS_ENABLED = "true";
+  try {
+    assert.equal(await confirm(key), "unavailable", "closed in notification-service");
+    process.env.NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED = "true";
+    const reason = async () => (await (await post("result-confirmation-code", `Bearer ${await token("identity", "hamsu-notification-sms")}`)).json()).errorCode;
+    assert.equal(await reason(), "SMS_TEXT_NOT_APPROVED", "the text of the migration is a draft");
+    assert.equal(await confirm(key), "unavailable");
+    assert.deepEqual([messages.length, await stored(key)], [sentBefore, undefined], "nothing was sent or recorded");
+
+    await query(`UPDATE notification_template SET status = 'active', body = 'synthetic result {{code}}', published_by = gen_random_uuid(), published_at = now()
+                  WHERE template_key = 'confirmation.code' AND channel = 'sms' AND locale = 'fa-IR'`);
+    assert.equal(await confirm(key), "accepted", "the same key can be used once the text is approved");
+    assert.equal(await confirm(key), "accepted");
+    assert.equal(messages.length, sentBefore + 1, "sent once");
+    assert.deepEqual([messages.at(-1).to, messages.at(-1).text], [MOBILE, `synthetic result ${CODE}`]);
+    assert.equal(await send(key), "unavailable", "one key never stands for two kinds of message");
+    assert.equal(messages.length, sentBefore + 1);
+    for (const outcome of ["refused", "unknown"]) {
+      given = { outcome, errorCode: "SYNTHETIC" };
+      assert.equal(await confirm(), outcome);
+    }
+  } finally {
+    delete process.env.RESULT_CONFIRMATION_SMS_ENABLED;
+    delete process.env.NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED;
+  }
+});
+
 test("another service, a token for another API and no token are refused", async () => {
   const sentBefore = messages.length;
-  const token = async (name, scope) => {
-    const res = await fetch(process.env.SERVICE_TOKEN_URL, {
-      method: "POST",
-      body: new URLSearchParams({ grant_type: "client_credentials", client_id: `svc-${name}-service`, client_secret: readFileSync(secretFile(name), "utf8").trim(), scope }),
-    });
-    const value = (await res.json()).access_token;
-    assert.ok(value, `${name} has a token for ${scope}`);
-    return value;
-  };
   for (const authorization of [
     undefined,
     `Bearer ${await token("opportunity", "hamsu-config-read")}`,
     `Bearer ${await token("identity", "openid")}`,
   ]) {
-    const res = await fetch(`${process.env.NOTIFICATION_INTERNAL_URL}/internal/v1/sms/access-code`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(authorization ? { authorization } : {}) },
-      body: JSON.stringify({ message_key: randomUUID(), recipient: "09120000417", code: CODE }),
-    });
-    assert.ok([401, 403].includes(res.status), `status ${res.status}`);
+    for (const route of ["access-code", "result-confirmation-code"]) {
+      const { status } = await post(route, authorization);
+      assert.ok([401, 403].includes(status), `${route}: status ${status}`);
+    }
   }
   assert.equal(messages.length, sentBefore);
 });
@@ -133,7 +170,7 @@ test("another service, a token for another API and no token are refused", async 
 test("neither the number nor the code is stored or logged", async () => {
   const rows = JSON.stringify(await query("SELECT * FROM sms_access_code_send"));
   const log = written.join("");
-  assert.ok(log.includes("access_code_sms"), "the log was captured");
+  for (const event of ["access_code_sms", "result_confirmation_code_sms"]) assert.ok(log.includes(event), "the log was captured");
   for (const needle of [CODE, "9120000417"]) {
     assert.equal(rows.includes(needle), false, "stored");
     assert.equal(log.includes(needle), false, "logged");

@@ -100,6 +100,7 @@ Some security items are tracked outside this public document.
 | IDN-075 | Identity resolution: case, proposal, second-person decision, mapping | D-172; II §6 | V13; participation/identity-resolution.ts + test | IN PROGRESS | SIMULATED | No route or permissions (inactive by design; D-209 TD-018 defers joins) |
 | IDN-076 | Participation context for market services (verified, authorized, closed by default) | D-172; D-138 | participation-context.*; service-caller.test | IMPLEMENTED | SIMULATED | Participation closed for everyone |
 | IDN-077 | Party recipients for notices | TD-034 | participation/party-recipients.ts + test | IMPLEMENTED | SIMULATED | - |
+| IDN-091 | Standing of a party before its transaction is established | D-291 (OD-106) | participation/party-standing.ts + test | IMPLEMENTED | SIMULATED | No manual restriction is recorded yet |
 | IDN-078 | Standing platform undertaking accepted once with dedicated SMS code | D-282, D-198 | S/undertaking/*; V14; F/pages/account/undertaking.tsx; undertaking.test | IN PROGRESS | SIMULATED | setUndertakingCodeSender never called in production code; publishing of versions not found |
 | IDN-079 | Recovery/reactivation through canonical identity matching; restrictions persist | D-223 items 3-5 | none | NOT STARTED | NOT TESTED | - |
 | IDN-080 | Pilot membership is invitation-based | PRD §3.3; KE §9 | registration is open; no invitation check found | NOT STARTED | NOT TESTED | Confirm intent with owner |

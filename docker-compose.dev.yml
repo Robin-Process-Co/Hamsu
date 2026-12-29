@@ -352,6 +352,9 @@ services:
       # D-291: who may ask for that code and have it checked. Own audience, this one client only.
       RESULT_CONFIRMATION_AUDIENCE: hamsu-result-confirmation
       RESULT_CONFIRMATION_CLIENTS: svc-competition-service
+      # D-291: whether a party is verified and not held, before its transaction is established.
+      PARTY_STANDING_AUDIENCE: hamsu-party-standing-read
+      PARTY_STANDING_CLIENTS: svc-competition-service
       CORS_ORIGINS: ${PWA_ORIGIN:-http://localhost:3000}
     # No host publish. Kong reaches identity-service:3001 on backend-net.
     # architecture.md §9.3: Compose healthchecks gate the service.
@@ -444,6 +447,8 @@ services:
       # Identity allows no organizer and no participant yet, so their commands stay refused.
       IDENTITY_BASE_URL: http://identity-service:3001
       IDENTITY_INTERNAL_URL: http://identity-service:3001
+      # D-291: the confirmation of a result by code. Closed; opened only by a separate, reviewed change.
+      RESULT_CONFIRMATION_ENABLED: "false"
       # Admin command path (D-141 pattern): the dedicated client plus the operator's own token.
       ADMIN_OIDC_ISSUER: ${ADMIN_OIDC_ISSUER:-http://keycloak-admin:8080/realms/hamsu-admin}
       # D-161/D-163: tokens are checked against Vault-delivered public keys; there is no path to the
@@ -463,6 +468,9 @@ services:
       FEE_DEBT_READ_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
       FEE_DEBT_READ_AUDIENCE: hamsu-fee-debt-read
       FEE_DEBT_READ_CLIENTS: svc-identity-service
+      # How long a held allocation waits before it is tried again. A technical pace (D-182), not a deadline of
+      # anyone; without it a hold cannot be recorded.
+      ALLOCATION_HOLD_RETRY_SECONDS: "300"
       # No value is approved yet; without one the event consumers do not start.
       EVENT_DEDUP_TTL_SECONDS: ${EVENT_DEDUP_TTL_SECONDS:-}
       # No financial capability is approved for activation. Literals, so that no host variable can switch one on.

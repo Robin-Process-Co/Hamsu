@@ -633,6 +633,8 @@ The connection to the server can be cut so hard that the run cannot set the hold
 
 **Release with `opportunity-service` `V9` (cancellation cause, publication quota use).** Between the migration step and the start of the new container, and after a return to an older image, the older code cannot cancel an opportunity: its insert names neither cause nor quota outcome and is refused, and the cancellation rolls back whole. An approval by older code in that time records no quota use, so nothing can later be given back for it. Both fail safely; release while no cancellation is in progress, and do not return to an image from before `V9` without knowing this.
 
+**Return to an image from before the passport details (identity `V17`).** `identity-service` and the Main frontend go back together: the older service refuses the fields that the newer form sends, and the newer service requires fields that the older form does not have. The passport step is then closed, nothing is stored wrongly.
+
 After a restart of the broker alone, `opportunity-service` and `competition-service` may stop sending until they are restarted; their events stay in the outbox.
 
 A return to a revision before the fixed host name starts the broker as a node of another name. The login is made again from `.env`, but queued messages stay behind on the node `rabbit@rabbitmq` in the volume, and `--check` does not see them. Read the queues before such a return; if messages wait, the owner decides.
