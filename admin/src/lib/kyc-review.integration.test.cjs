@@ -208,6 +208,7 @@ async function seedIdentity() {
 
 /** The review reads identity with a login that cannot write, so a changed case needs the owner's. */
 async function setCaseStatus(caseId, status) {
+  const { Pool } = require("pg");
   const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
   try {
     await pool.query("UPDATE verification_case SET status = $2 WHERE verification_case_id = $1", [caseId, status]);
