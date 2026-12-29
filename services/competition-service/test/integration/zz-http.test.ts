@@ -13,7 +13,7 @@ import { rankingHub } from "../../src/competition/ranking-hub";
 import { query } from "../../src/infra/db";
 import { setIdentityPort, type IdentityPort, type ParticipationContext } from "../../src/infra/identity";
 import { test } from "../harness";
-import { actor, at, count, DEFAULT_CONFIG, END, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
+import { actor, at, confirmAsWinner, confirmSetAsOrganizer, count, DEFAULT_CONFIG, END, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
 /** Identity test double: cookie `s=<name>` is a session; contexts are set per test. */
 const accounts = new Map<string, { accountId: string; context: ParticipationContext }>();
@@ -656,6 +656,97 @@ test("http fee debt snapshot D-289: a service read for the one listed client of 
     assert.deepEqual([bad.status, bad.body?.code], [400, "CURSOR_INVALID"]);
     // A read only: nothing was recorded or announced.
     assert.deepEqual([await count("fee_debt"), await count("outbox_message WHERE event_type LIKE 'fee.debt%'")], [0, 0]);
+  } finally {
+    await new Promise((resolve) => keys.close(resolve));
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
+test("http allocation disclosure D-291: a service read for the one listed client of its audience; only an established allocation is answered, and no session or operator opens it", async () => {
+  await start();
+  // Two winners; only the first allocation becomes established (both of its sides confirm).
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const published = await publish();
+  const bidders = [actor(), actor()];
+  await submitOffer(bidders[0], offerBody(published.opportunityId, "1400", "60"), at(START + 60_000));
+  await submitOffer(bidders[1], offerBody(published.opportunityId, "1300", "40"), at(START + 60_001));
+  await runCompetitionEnd(await lease(END_JOB, published.opportunityId), "w1", at(END));
+  const rows = await query<{ allocation_id: string; participant_party_id: string; organizer_party_id: string }>(
+    `SELECT a.allocation_id, a.participant_party_id, c.organizer_party_id FROM allocation a JOIN competition_opportunity c ON c.opportunity_id = a.opportunity_id
+      WHERE a.opportunity_id = $1 ORDER BY a.rank_at_selection`, [published.opportunityId]);
+  assert.equal(rows.length, 2);
+  const [established, waiting] = rows;
+  await confirmSetAsOrganizer(published.opportunityId, END + 3_600_000);
+  accounts.clear();
+
+  const PATH = (id: string) => `/internal/allocations/${id}/disclosure`;
+  const NAMES = ["ALLOCATION_DISCLOSURE_READ_OIDC_ISSUER", "ALLOCATION_DISCLOSURE_READ_JWKS_URL", "ALLOCATION_DISCLOSURE_READ_AUDIENCE", "ALLOCATION_DISCLOSURE_READ_CLIENTS"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const keys = createServer((_req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "disclosure-test" }] }));
+  });
+  await new Promise<void>((resolve) => keys.listen(0, "127.0.0.1", resolve));
+  const issuer = `http://127.0.0.1:${(keys.address() as AddressInfo).port}`;
+  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const bearer = (claims: object = {}) => {
+    const client = "svc-contract-service";
+    const data = `${part({ alg: "RS256", kid: "disclosure-test" })}.${part({
+      iss: issuer, aud: "hamsu-allocation-disclosure-read", azp: client, exp: Math.floor(Date.now() / 1000) + 60, preferred_username: `service-account-${client}`, ...claims,
+    })}`;
+    return { authorization: `Bearer ${data}.${sign("RSA-SHA256", Buffer.from(data), privateKey).toString("base64url")}` };
+  };
+  try {
+    for (const name of NAMES) delete process.env[name];
+    // Not configured: closed, also for a token that would be valid.
+    const closed = await call(PATH(established.allocation_id), { headers: bearer() });
+    assert.deepEqual([closed.status, closed.body?.code], [503, "SERVICE_CALLER_UNCONFIGURED"]);
+    Object.assign(process.env, {
+      ALLOCATION_DISCLOSURE_READ_OIDC_ISSUER: issuer, ALLOCATION_DISCLOSURE_READ_JWKS_URL: `${issuer}/certs`,
+      ALLOCATION_DISCLOSURE_READ_AUDIENCE: "hamsu-allocation-disclosure-read", ALLOCATION_DISCLOSURE_READ_CLIENTS: "svc-contract-service",
+    });
+
+    // One confirmation creates nothing: the organizer confirmed the set, no participant has.
+    for (const row of rows) {
+      const early = await call(PATH(row.allocation_id), { headers: bearer() });
+      assert.deepEqual([early.status, early.body?.code, early.body?.participant_party_id], [404, "NOT_FOUND", undefined]);
+    }
+    await confirmAsWinner(bidders[0], published.opportunityId, established.allocation_id, END + 2 * 3_600_000);
+
+    const open = await call(PATH(established.allocation_id), { headers: bearer() });
+    assert.deepEqual([open.status, open.headers.get("cache-control")], [200, "no-store"]);
+    assert.deepEqual(open.body, {
+      allocation_id: established.allocation_id, organizer_party_id: established.organizer_party_id,
+      participant_party_id: established.participant_party_id, established_at: new Date(END + 2 * 3_600_000).toISOString(),
+    });
+    // The other allocation of the same result, an unknown id and a value that is no id: the same refusal.
+    for (const id of [waiting.allocation_id, randomUUID(), "x", "1%20OR%201=1"]) {
+      const res = await call(PATH(id), { headers: bearer() });
+      assert.deepEqual([res.status, res.body?.code, res.body?.participant_party_id], [404, "NOT_FOUND", undefined], id);
+    }
+
+    // No token, a Main session, a token for another audience, another service, an operator's claims.
+    account("alice");
+    const other = "svc-identity-service";
+    const refusals: Array<[CallOptions, number]> = [
+      [{}, 401],
+      [{ session: "alice" }, 401],
+      [{ headers: { authorization: "Bearer not-a-token" } }, 401],
+      [{ headers: bearer({ aud: "hamsu-fee-debt-read" }) }, 401],
+      [{ headers: bearer({ azp: other, preferred_username: `service-account-${other}` }) }, 403],
+      [{ headers: bearer({ preferred_username: "operator-7", realm_access: { roles: ["super_admin"] } }) }, 403],
+    ];
+    for (const [attempt, status] of refusals) {
+      const res = await call(PATH(established.allocation_id), attempt);
+      assert.equal(res.status, status, JSON.stringify([attempt.headers ? Object.keys(attempt.headers) : attempt, res.body?.code]));
+      assert.equal(res.body?.participant_party_id, undefined);
+    }
+    // A read only: nothing was announced by it.
+    assert.equal(await count("outbox_message WHERE event_type = 'allocation.established'"), 1);
   } finally {
     await new Promise((resolve) => keys.close(resolve));
     for (const [name, value] of saved) {
