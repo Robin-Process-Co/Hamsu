@@ -350,6 +350,11 @@ test("reserves D-039: expiry and decline release the quantity to the next rank, 
   await runReservationExpiry(await lease(RESERVATION_JOB, c.opportunityId, "w1", { allocation_id: rows[2].allocation_id }), "w1", at(END + 49 * HOUR));
   assert.deepEqual(await outcome(c.opportunityId).then((o) => [o.outcome, o.outcome_reason]), ["closed_no_winner", "reserves_exhausted"]);
   assert.equal((await events("reserve.expired")).length, 1);
+  // TD-036: both events of a release name the two parties of that allocation.
+  const named = (list: Array<Record<string, unknown>>) => list.map((e) => [e.allocation_id, e.participant_party_id, e.organizer_party_id]).sort();
+  assert.deepEqual(named(await events("allocation.released")), rows.map((r) => [r.allocation_id, r.participant_party_id, c.organizerPartyId]).sort());
+  assert.equal(new Set(rows.map((r) => r.participant_party_id)).size, 3);
+  assert.deepEqual(named(await events("reserve.expired")), [[rows[2].allocation_id, rows[2].participant_party_id, c.organizerPartyId]]);
   const view = await listAllocations(c.opportunityId, c.bidders[0].partyId);
   assert.deepEqual(view.items.map((i) => [i.status, i.mine]), [["released", true]]);
 });
