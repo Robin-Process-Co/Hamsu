@@ -29,6 +29,7 @@ import { buildJourney, formatCount, type Journey, type JourneyStep, type StepId 
 import { JourneyProgress, JourneyStepper, Preparation, STEP_META, StateBadge } from "./JourneyParts";
 import styles from "./verification.module.css";
 import { toAsciiDigits } from "@/lib/auth/otpInput";
+import { toLatinDigits } from "@/lib/validation/iran";
 
 /** D-118 maximum. The server enforces it; this only avoids a doomed upload. */
 const VIDEO_MAX_BYTES = 5 * 1024 * 1024;
@@ -628,7 +629,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
       void run("passport", async () => {
         await submitPassport({
           countryOfIssuance: country,
-          passportNumber: toAsciiDigits(passportNumber).trim(),
+          passportNumber: toLatinDigits(passportNumber).trim(),
           legalName: legalName.trim(),
           nationalities: [nationality, secondNationality].filter(Boolean),
           birthDate: passportBirthDate,
