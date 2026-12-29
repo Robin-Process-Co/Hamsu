@@ -249,7 +249,7 @@ export type KycCaseDetail = {
     emailMasked: string;
   };
   /** CEO and signing-authority cases: where this person stands as the company's representative. */
-  representative: { authority: string | null; identityEvidenceAt: string | null } | null;
+  representative: { authority: string | null; identityEvidenceAt: string | null; companyRejected: boolean } | null;
   checks: Array<{
     checkPurpose: string;
     providerOperation: string | null;
@@ -316,8 +316,12 @@ export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> 
 
   let representative: KycCaseDetail["representative"] = null;
   if (c.case_kind === "ceo_kyc" || c.case_kind === "authority") {
-    const standing = await identityReadQuery<{ authority: string | null; evidence_at: Date | null }>(
+    const standing = await identityReadQuery<{ authority: string | null; evidence_at: Date | null; company_rejected: boolean }>(
       `SELECT op.ceo_identity_evidence_at AS evidence_at,
+              EXISTS (SELECT 1 FROM (
+                SELECT DISTINCT ON (case_kind) status FROM verification_case
+                WHERE user_account_id = op.user_account_id AND case_kind IN ('company_kyb', 'ceo_kyc', 'authority')
+                ORDER BY case_kind, created_at DESC) newest WHERE newest.status = 'rejected') AS company_rejected,
               (SELECT CASE WHEN ra.signing_authority_status = 'rejected' THEN 'rejected' ELSE ra.status END
                FROM representative_authority ra
                WHERE ra.user_account_id = op.user_account_id AND ra.organization_id = op.organization_id
@@ -331,6 +335,7 @@ export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> 
       representative = {
         authority: row.authority,
         identityEvidenceAt: row.evidence_at ? new Date(row.evidence_at).toISOString() : null,
+        companyRejected: row.company_rejected,
       };
     }
   }

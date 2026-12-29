@@ -37,7 +37,7 @@ type CaseDetail = {
     name: string | null;
     emailMasked: string;
   };
-  representative: { authority: string | null; identityEvidenceAt: string | null } | null;
+  representative: { authority: string | null; identityEvidenceAt: string | null; companyRejected: boolean } | null;
   checks: Array<{
     checkPurpose: string;
     providerOperation: string | null;
@@ -451,7 +451,7 @@ type RepresentativeStep = {
 /** What a `kyc:decide` holder can still do on an approved case of a company (D-290, TD-012). */
 function representativeStep(detail: CaseDetail): RepresentativeStep | null {
   if (detail.status !== "approved" || !detail.representative) return null;
-  const { authority, identityEvidenceAt } = detail.representative;
+  const { authority, identityEvidenceAt, companyRejected } = detail.representative;
   const kept = "این متن در سابقهٔ پرونده می‌ماند. دکمه پس از نوشتن دلیل فعال می‌شود.";
   if (detail.caseKind === "authority" && authority === "active") {
     return {
@@ -481,7 +481,7 @@ function representativeStep(detail: CaseDetail): RepresentativeStep | null {
       done: "نماینده فعال شد.",
     };
   }
-  if (detail.caseKind === "ceo_kyc" && authority === "pending" && identityEvidenceAt) {
+  if (detail.caseKind === "ceo_kyc" && authority === "pending" && identityEvidenceAt && !companyRejected) {
     return {
       path: "request-new-video",
       variant: "secondary",

@@ -160,7 +160,7 @@ export class VerificationStatusService {
       };
     }
     const lastVisual = visual.rows[0]?.result;
-    // Nothing more is asked of the person once a case of the company was rejected.
+    // No video is asked for while a case of the company is rejected.
     const companyRejected = cases.rows.some((c) => c.status === "rejected");
 
     return {

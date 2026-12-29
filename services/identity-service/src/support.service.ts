@@ -268,7 +268,7 @@ export class SupportService {
       if (!dropped) {
         throw new ConflictException({
           code: "NEW_VIDEO_NOT_POSSIBLE",
-          message: "Only the video of an approved CEO case can be asked for again, before the representative is decided",
+          message: "Only the video of an approved CEO case can be asked for again, before the representative is decided and while no case of the company is rejected",
         });
       }
       await this.writeDecisionAudit(client, {

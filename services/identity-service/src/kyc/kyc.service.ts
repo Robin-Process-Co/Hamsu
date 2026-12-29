@@ -22,6 +22,7 @@ import {
   type LookupOutcome,
 } from "./finnotech-kyc.client";
 import { identityFinnotechServiceReady } from "../finnotech-runtime";
+import { COMPANY_CASE_REJECTED } from "../participation/representative-activation";
 import { accessCodeSmsReady, sendAccessCode } from "../sms/access-code-sms";
 import { normalizeIranianMobile, toLatinDigits } from "../validation/iran";
 
@@ -257,18 +258,20 @@ export class KycService {
   }
 
   /**
-   * An approved CEO case without the person's evidence (approved before D-282) keeps the personal steps open
-   * until the evidence is there, unless another case of the company was rejected. The approval stays as it is.
+   * The personal steps are open while the applicant may act on the case. An approved CEO case without the
+   * person's evidence keeps them open too, and stays approved. A rejected case of the company closes them.
    */
   private async assertPersonalStepsOpen(existing: CaseRow, userAccountId: string, client?: PoolClient): Promise<void> {
-    if (APPLICANT_ACTIONABLE.has(existing.status)) return;
-    if (existing.case_kind === "ceo_kyc" && existing.status === "approved") {
-      const sql = `SELECT 1 FROM organization_operator WHERE user_account_id = $1 AND ceo_identity_evidence_at IS NULL
-        AND NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (case_kind) status FROM verification_case
-          WHERE user_account_id = $1 ORDER BY case_kind, created_at DESC) latest WHERE latest.status = 'rejected')`;
-      const missing = client ? await client.query(sql, [userAccountId]) : await query(sql, [userAccountId]);
-      if (missing.rowCount) return;
+    const actionable = APPLICANT_ACTIONABLE.has(existing.status);
+    if (existing.case_kind === "ceo_kyc" && (actionable || existing.status === "approved")) {
+      const sql = `SELECT ceo_identity_evidence_at IS NULL AS missing, ${COMPANY_CASE_REJECTED} AS rejected
+        FROM organization_operator WHERE user_account_id = $1`;
+      type Row = { missing: boolean; rejected: boolean };
+      const { rows } = client ? await client.query<Row>(sql, [userAccountId]) : await query<Row>(sql, [userAccountId]);
+      if (rows[0]?.rejected) throw caseClosedError("rejected");
+      if (rows[0]?.missing) return;
     }
+    if (actionable) return;
     throw caseClosedError(existing.status);
   }
 

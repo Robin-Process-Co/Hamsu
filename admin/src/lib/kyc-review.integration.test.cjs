@@ -496,6 +496,7 @@ async function run() {
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.case.representative.authority, "pending");
     assert.match(res.body.case.representative.identityEvidenceAt, /^2026-01-02T/);
+    assert.equal(res.body.case.representative.companyRejected, false);
     const times = res.body.case.checks.map((k) => k.recordedAt);
     assert.equal(times.length, 200);
     assert.deepEqual(times, [...times].sort());

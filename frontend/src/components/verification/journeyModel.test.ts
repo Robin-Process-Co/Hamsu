@@ -213,8 +213,17 @@ test("legal entity: the person named as CEO proves their identity after the comp
   const [ceoStep, videoStep] = ["ceo", "visual"].map((id) => again.steps.find((s) => s.id === id));
   assert.deepEqual([ceoStep?.state, videoStep?.state, videoStep?.correctionReason, videoStep?.actionable], ["approved", "correction_required", "Face not visible", true]);
   assert.deepEqual([again.status, again.currentStepId], ["correction_required", "visual"]);
-  const refused = buildJourney(company({ verificationCases: [kase("company_kyb", "approved"), kase("ceo_kyc", "approved"), kase("authority", "rejected")] }));
-  assert.deepEqual([refused.steps.some((s) => s.actionable), refused.status], [false, "rejected"], "nothing more is asked after a rejection");
+  // A rejected case of the company closes the CEO case and the personal steps, whatever the CEO case waits for.
+  for (const [companyStatus, authorityStatus] of [["approved", "rejected"], ["rejected", "approved"]]) {
+    for (const ceo of ["approved", "correction_required", "in_progress"]) {
+      const refused = buildJourney(company({
+        mobile: proven,
+        verificationCases: [kase("company_kyb", companyStatus), kase("ceo_kyc", ceo, "Dark video"), kase("authority", authorityStatus)],
+      }));
+      assert.deepEqual([refused.steps.some((s) => s.actionable), refused.primaryAction, refused.status], [false, null, "rejected"], `${companyStatus}, ${ceo}`);
+      assert.equal(refused.steps.find((s) => s.id === "visual")?.state, "locked");
+    }
+  }
   const retry = company({ ...stored, representative: { boardListingFinished: false, identityEvidenceRecorded: true } });
   assert.deepEqual([states(retry).ceo, states(retry).visual], ["technical_failure", "complete"]);
 });

@@ -481,7 +481,7 @@ async function run() {
   await decide(unseen, "company_kyb");
   await decide(unseen, "authority");
   assert.deepEqual([await active(unseenOrg), await activations(unseen)], [[], []]);
-  // A page opened before the newest video does not accept it.
+  // Only the evidence the operator saw is accepted.
   const earlier = (await evidenceOf(unseen))!;
   await query(`UPDATE organization_operator SET ceo_identity_evidence_at = ceo_identity_evidence_at + INTERVAL '1 second' WHERE user_account_id = $1`, [unseen]);
   await assert.rejects(again(unseen, earlier), /newer than the one reviewed/);
@@ -513,6 +513,18 @@ async function run() {
   await prove(retake);
   assert.equal(await code(() => newVideo(retake)), "NEW_VIDEO_NOT_POSSIBLE", "a case under review is returned instead");
   await decide(retake, "ceo_kyc");
+  // No request while a case of the company is rejected, and the evidence stays; the newest case counts.
+  const retakeProof = await evidenceOf(retake);
+  for (const kind of ["company_kyb", "authority"]) {
+    await query(`UPDATE verification_case SET status = 'rejected' WHERE verification_case_id = $1`, [await caseId(retake, kind)]);
+    assert.equal(await code(() => newVideo(retake)), "NEW_VIDEO_NOT_POSSIBLE", `${kind} is rejected`);
+    assert.deepEqual(await evidenceOf(retake), retakeProof);
+    await query(`UPDATE verification_case SET status = 'under_review' WHERE verification_case_id = $1`, [await caseId(retake, kind)]);
+  }
+  await query(
+    `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id, case_kind, status, created_at, updated_at)
+     SELECT gen_random_uuid(), party_type, party_id, user_account_id, case_kind, 'rejected', created_at - INTERVAL '1 day', updated_at
+     FROM verification_case WHERE verification_case_id = $1`, [await caseId(retake, "company_kyb")]);
   assert.deepEqual(await newVideo(retake), { requested: true });
   assert.equal(await code(() => newVideo(retake)), "NEW_VIDEO_NOT_POSSIBLE", "one request at a time");
   await decide(retake, "company_kyb");
