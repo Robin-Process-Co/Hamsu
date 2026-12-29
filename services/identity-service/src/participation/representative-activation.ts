@@ -8,8 +8,15 @@ export type Activation = { authorityCaseId: string; supersededCaseIds: string[] 
  * Makes the applicant the representative of their company with the last of the three approvals
  * (Decision D-290), in the transaction of that decision. Nothing happens while one approval or the
  * person's own identity evidence (D-282) is missing. Marketplace participation stays closed (D-138).
+ *
+ * Evidence recorded after the CEO approval was seen by no reviewer. It counts only with
+ * `evidenceAccepted`, which the separate check of an operator sets.
  */
-export async function activateRepresentative(client: PoolClient, decided: DecidedCase): Promise<Activation | null> {
+export async function activateRepresentative(
+  client: PoolClient,
+  decided: DecidedCase,
+  evidenceAccepted = false,
+): Promise<Activation | null> {
   if (!["company_kyb", "ceo_kyc", "authority"].includes(decided.case_kind) || !decided.user_account_id) return null;
   const userAccountId = decided.user_account_id;
   // One decision at a time per company: the later of two reviewers sees the approval of the earlier one.
@@ -30,7 +37,9 @@ export async function activateRepresentative(client: PoolClient, decided: Decide
      JOIN LATERAL (SELECT status FROM verification_case
        WHERE case_kind = 'company_kyb' AND party_type = 'legal_entity' AND party_id = op.organization_id
        ORDER BY created_at DESC LIMIT 1) k ON k.status = 'approved'
-     JOIN LATERAL (SELECT status FROM verification_case
+     JOIN LATERAL (SELECT status, (SELECT max(k.recorded_at) FROM verification_check k
+         WHERE k.verification_case_id = verification_case.verification_case_id
+           AND k.provider_operation = 'support_final_decision') AS decided_at FROM verification_case
        WHERE case_kind = 'ceo_kyc' AND user_account_id = op.user_account_id AND party_id = op.organization_id
        ORDER BY created_at DESC LIMIT 1) c ON c.status = 'approved'
      JOIN LATERAL (SELECT status, party_id, verification_case_id FROM verification_case
@@ -39,8 +48,9 @@ export async function activateRepresentative(client: PoolClient, decided: Decide
      JOIN representative_authority ra ON ra.representative_authority_id = a.party_id
        AND ra.organization_id = op.organization_id AND ra.user_account_id = op.user_account_id
        AND ra.status = 'pending' AND ra.signing_authority_status = 'established'
-     WHERE op.user_account_id = $1 AND op.ceo_identity_evidence_at IS NOT NULL`,
-    [userAccountId],
+     WHERE op.user_account_id = $1 AND op.ceo_identity_evidence_at IS NOT NULL
+       AND ($2 OR op.ceo_identity_evidence_at <= c.decided_at)`,
+    [userAccountId, evidenceAccepted],
   );
   const ready = rows[0];
   if (!ready) return null;

@@ -467,6 +467,18 @@ async function run() {
   }
   await assert.rejects(again(fast), /already decided/);
   assert.deepEqual(await active(fastOrg), [{ u: heir, member: "active" }], "a replaced representative does not come back");
+  // Evidence that came after the CEO approval was seen by nobody: the last approval does not accept it.
+  const unseen = await user();
+  const unseenOrg = await organization(unseen);
+  await submit(unseen, "52525252525");
+  await prove(unseen);
+  await decide(unseen, "ceo_kyc");
+  await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NOW() WHERE user_account_id = $1`, [unseen]);
+  await decide(unseen, "company_kyb");
+  await decide(unseen, "authority");
+  assert.deepEqual([await active(unseenOrg), await activations(unseen)], [[], []]);
+  assert.deepEqual(await again(unseen), { activated: true });
+  assert.deepEqual(await active(unseenOrg), [{ u: unseen, member: "active" }]);
   // A returned case: the other two approvals activate nobody until it is approved with new evidence.
   const back = await user();
   const backOrg = await organization(back);

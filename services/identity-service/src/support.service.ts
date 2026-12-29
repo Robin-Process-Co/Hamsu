@@ -199,7 +199,8 @@ export class SupportService {
 
   /**
    * Runs the activation of D-290 once more for an approved authority case, when a condition was missing at
-   * the last approval. Same conditions, no approval is given or changed. Reached only through the internal
+   * the last approval. No approval is given or changed. The operator also accepts identity evidence that
+   * came after the CEO approval. Reached only through the internal
    * command after Admin checked current `kyc:decide`.
    */
   async activateApprovedRepresentative(operatorId: string, input: { verificationCaseId: string; reason: string }) {
@@ -212,7 +213,7 @@ export class SupportService {
       if (c.case_kind !== "authority" || c.status !== "approved") {
         throw new ConflictException({ code: "AUTHORITY_NOT_APPROVED", message: "Only an approved signing-authority case can be checked again" });
       }
-      const activation = await activateRepresentative(client, c);
+      const activation = await activateRepresentative(client, c, true);
       // Another case than the one the operator looked at is refused, and the transaction undone.
       if (activation?.authorityCaseId !== c.verification_case_id) {
         throw new ConflictException({
