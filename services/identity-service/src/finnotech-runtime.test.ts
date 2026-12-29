@@ -48,6 +48,13 @@ async function run() {
   putFinnotechBundle(vault, { secret: "" });
   assert.equal(await identityFinnotechConfigured(), false);
 
+  // The caller identifier is a person's (10 digits) or a company's (11); any other length is unusable.
+  for (const [nid, usable] of [["001234567", false], ["0012345678", true], ["00123456789", true], ["001234567890", false]] as const) {
+    putFinnotechBundle(vault, { nid });
+    assert.equal(await identityFinnotechConfigured(), usable, `${nid.length} digits`);
+    if (usable) assert.equal((await loadFinnotechRuntimeConfig())?.nid, nid);
+  }
+
   // Direct-token mode needs only environment, client ID and a token.
   putFinnotechBundle(vault, { authMode: "direct_token", secret: "", nid: "", accessToken: "synth-direct" });
   const direct = await loadFinnotechRuntimeConfig();

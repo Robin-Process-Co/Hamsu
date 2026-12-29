@@ -235,6 +235,39 @@ function jsonResponse(status, body) {
   const stale = await pending;
   assert.equal(stale.credentialCheck, "failed");
   assert.equal(stale.reason, "FINNOTECH_TOKEN_STALE");
+
+  // The caller is a person (10 digits) or a company (11): kept as text, masked, and sent as saved.
+  const saveCaller = async (nid) =>
+    settings.updateFinnotechSettings({
+      actorId: "actor",
+      clientId: "client-one",
+      nid,
+      environment: "sandbox",
+      services: noServices,
+      expectedVersion: (await settings.getFinnotechPublicSettings()).configVersion,
+      replaceCredentials: true,
+    });
+  for (const [nid, masked] of [["0012345678", "********78"], ["00123456789", "*********89"]]) {
+    const saved = await saveCaller(nid);
+    assert.equal(saved.nidConfigured, true);
+    assert.equal(saved.nidMasked, masked);
+    assert.equal(JSON.stringify(saved).includes(nid), false);
+    const secrets = await settings.loadFinnotechSecrets();
+    assert.equal(secrets.nid, nid);
+    let sent = null;
+    token.setFinnotechTokenFetch(async (_url, init) => {
+      sent = JSON.parse(init.body);
+      return jsonResponse(200, { status: "DONE", result: { value: "tok", lifeTime: 1000 } });
+    });
+    const checked = await token.checkFinnotechCredential({ ...secrets, scope: "facility:shahkar:get" });
+    assert.equal(checked.credentialCheck, "succeeded");
+    assert.equal(sent.nid, nid);
+  }
+  for (const nid of ["001234567", "001234567890", "0012345678a", "00123 45678"]) {
+    await assert.rejects(saveCaller(nid), /FINNOTECH_NID_INVALID/, nid);
+    assert.equal(settings.parseBundle({ nid }).nid, "", nid);
+  }
+  assert.equal((await settings.loadFinnotechSecrets()).nid, "00123456789");
   settings.setFinnotechAuditWriter(null);
   await vault.close();
 

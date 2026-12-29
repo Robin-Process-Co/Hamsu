@@ -241,6 +241,9 @@ function emptyBundle(): FinnotechBundle {
   };
 }
 
+/** The caller's identifier: a person's national ID (10 digits) or a company's (11), as text. */
+const CALLER_ID = /^\d{10,11}$/;
+
 function str(value: unknown, max = 8192): string {
   return typeof value === "string" && value.length <= max ? value : "";
 }
@@ -265,7 +268,7 @@ export function parseBundle(data: unknown): FinnotechBundle {
     clientCredentialsFallback: raw.clientCredentialsFallback === true,
     clientId: str(raw.clientId, 128),
     clientSecret: str(raw.clientSecret, 512),
-    nid: /^\d{10}$/.test(str(raw.nid, 10)) ? str(raw.nid, 10) : "",
+    nid: CALLER_ID.test(str(raw.nid, 11)) ? str(raw.nid, 11) : "",
     environment: raw.environment === "production" || raw.environment === "sandbox" ? raw.environment : "",
     accessToken: str(raw.accessToken),
     refreshToken: str(raw.refreshToken),
@@ -411,8 +414,8 @@ async function readState(): Promise<State> {
 }
 
 function maskNid(nid: string): string | null {
-  if (!/^\d{10}$/.test(nid)) return null;
-  return `********${nid.slice(-2)}`;
+  if (!CALLER_ID.test(nid)) return null;
+  return `${"*".repeat(nid.length - 2)}${nid.slice(-2)}`;
 }
 
 function baseState(
@@ -451,7 +454,7 @@ function toPublic(state: State): FinnotechPublicSettings {
     authMode: bundle.authMode,
     clientCredentialsFallback: bundle.clientCredentialsFallback,
     clientId: bundle.clientId,
-    nidConfigured: /^\d{10}$/.test(bundle.nid),
+    nidConfigured: CALLER_ID.test(bundle.nid),
     nidMasked: maskNid(bundle.nid),
     environment: bundle.environment || null,
     host: bundle.environment ? FINNOTECH_HOSTS[bundle.environment] : null,
@@ -590,7 +593,7 @@ export async function updateFinnotechSettings(input: {
   if (clientId.length > 128 || /\s/.test(clientId)) throw new Error("FINNOTECH_CLIENT_ID_INVALID");
   let nid = current.nid;
   if (typeof input.nid === "string" && input.nid.trim().length > 0) {
-    if (!/^\d{10}$/.test(input.nid.trim())) throw new Error("FINNOTECH_NID_INVALID");
+    if (!CALLER_ID.test(input.nid.trim())) throw new Error("FINNOTECH_NID_INVALID");
     nid = input.nid.trim();
   }
   const environment = input.environment;
@@ -877,7 +880,7 @@ export function publicFinnotechError(err: unknown): { status: number; code: stri
     };
   }
   const fieldMessages: Record<string, string> = {
-    FINNOTECH_NID_INVALID: "کد ملی فراخواننده باید ۱۰ رقم باشد.",
+    FINNOTECH_NID_INVALID: "کد ملی باید ۱۰ رقم و شناسهٔ ملی شرکت ۱۱ رقم باشد.",
     FINNOTECH_CLIENT_ID_INVALID: "شناسه برنامه معتبر نیست.",
     FINNOTECH_ENVIRONMENT_INVALID: "محیط انتخاب‌شده معتبر نیست.",
     FINNOTECH_HOST_INVALID: "میزبان فین‌تک باید از محیط انتخاب‌شده مشتق شود.",

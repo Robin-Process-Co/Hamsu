@@ -173,7 +173,7 @@ const FIELD_LABELS: Record<string, string> = {
   environment: "محیط",
   clientId: "شناسه برنامه",
   clientSecret: "گذرواژه برنامه",
-  nid: "کد ملی فراخواننده",
+  nid: "کد ملی یا شناسهٔ ملی فراخواننده",
   accessToken: "توکن دسترسی",
   refreshToken: "توکن تمدید",
   authMode: "روش احراز",
@@ -412,7 +412,7 @@ export default function FinnotechSettingsPage() {
     const id = clientId.trim();
     if (id && (id.length > 128 || /\s/.test(id))) next.clientId = "شناسه برنامه نباید فاصله داشته باشد.";
     if (secret && /\s/.test(secret.trim())) next.secret = "گذرواژه برنامه نباید فاصله داشته باشد.";
-    if (nid.trim() && !/^\d{10}$/.test(nid.trim())) next.nid = "کد ملی فراخواننده باید ۱۰ رقم باشد.";
+    if (nid.trim() && !/^\d{10,11}$/.test(nid.trim())) next.nid = "کد ملی باید ۱۰ رقم و شناسهٔ ملی شرکت ۱۱ رقم باشد.";
     if (accessToken && (/\s/.test(accessToken.trim()) || accessToken.trim().length < 8)) {
       next.accessToken = "توکن دسترسی کامل نیست یا فاصله دارد.";
     }
@@ -689,7 +689,7 @@ export default function FinnotechSettingsPage() {
                         />
                         <span>
                           دریافت خودکار توکن
-                          <span className={styles.choiceHint}>با شناسه برنامه، گذرواژه برنامه و کد ملی فراخواننده</span>
+                          <span className={styles.choiceHint}>با شناسه برنامه، گذرواژه برنامه و کد ملی یا شناسهٔ ملی فراخواننده</span>
                         </span>
                       </label>
                       <label className={styles.choice}>
@@ -766,7 +766,7 @@ export default function FinnotechSettingsPage() {
                       />
                       <TextInput
                         id={FIELD_IDS.nid}
-                        label="کد ملی فراخواننده"
+                        label="کد ملی یا شناسهٔ ملی فراخواننده"
                         requirement={authMode === "client_credentials" ? "required" : "conditional"}
                         value={nid}
                         onChange={(event) => setNid(event.target.value)}
