@@ -11,7 +11,7 @@ import type { Actor } from "../../src/infra/identity";
 import { test } from "../harness";
 import {
   actor, at, confirmAsWinner, confirmationDouble, confirmSetAsOrganizer, count, DEFAULT_CONFIG, END, events, feeConditions, lease, offerBody,
-  organizerActor, publish, resetDb, setConfig, setVerified, START, TEST_CODE,
+  organizerActor, publish, resetDb, setActingParty, setConfig, setVerified, START, TEST_CODE,
 } from "./helpers";
 
 // Decision D-291 (Docs/proposals/result-confirmation.md). The identity double stands in for the
@@ -25,7 +25,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const code = (attempt: Promise<unknown>) => attempt.then(() => "ok", (e: DomainError) => e.code);
 
 /** A competition that has ended and selected its winners; offers are (price, quantity) in rank order. */
-async function ended(offers: Array<[string, string]>, overrides: Record<string, unknown> = {}) {
+async function ended(offers: Array<[string, string]>, overrides: Record<string, unknown> = {}, closedAtEnd = false) {
   await resetDb();
   await setConfig(DEFAULT_CONFIG);
   const published = await publish(overrides);
@@ -36,16 +36,19 @@ async function ended(offers: Array<[string, string]>, overrides: Record<string, 
     const result = await submitOffer(bidder, offerBody(published.opportunityId, price, quantity), at(MID + i));
     assert.equal((result.body as { status?: string }).status, "accepted", JSON.stringify(result.body));
   }
+  confirmationDouble.closed = closedAtEnd;
   await runCompetitionEnd(await lease(END_JOB, published.opportunityId), "w1", at(END));
   return { ...published, bidders, organizer: await organizerActor(published.opportunityId) };
 }
 type Stored = {
   allocation_id: string; participant_party_id: string; status: string; release_reason: string | null; confirmed_at: Date | null;
   organizer_confirmed_at: Date | null; established_at: Date | null; confirmation_suspension_reason: string | null;
+  confirmation_window_held_at: Date | null; establishment_referred_at: Date | null; reservation_expires_at: Date | null;
 };
 const stored = (opportunityId: string) =>
   query<Stored>(
-    `SELECT allocation_id, participant_party_id, status, release_reason, confirmed_at, organizer_confirmed_at, established_at, confirmation_suspension_reason
+    `SELECT allocation_id, participant_party_id, status, release_reason, confirmed_at, organizer_confirmed_at, established_at, confirmation_suspension_reason,
+            confirmation_window_held_at, establishment_referred_at, reservation_expires_at
        FROM allocation WHERE opportunity_id = $1 ORDER BY created_at, rank_at_selection`,
     [opportunityId],
   );
@@ -242,4 +245,117 @@ test("D-291 no debt without establishment: an opportunity that announced no paym
   // The window end does not lapse an allocation both sides confirmed.
   await expire(c.opportunityId, a, DEADLINE);
   assert.deepEqual((await stored(c.opportunityId)).map((r) => [r.status, r.confirmation_suspension_reason]), [["provisional", null]]);
+});
+
+test("D-291 feature closed: no window runs. At the window end nothing lapses and nothing is suspended; when the code can be asked for again the allocation gets a full new window", async () => {
+  // Upgrade case: allocations selected under the earlier rule, one of them confirmed under it, and the feature closed.
+  const c = await ended([["1400", "60"], ["1300", "40"]]);
+  const [a, b] = (await stored(c.opportunityId)).map((r) => r.allocation_id);
+  await query("UPDATE allocation SET confirmed_at = $2 WHERE allocation_id = $1", [a, iso(END + HOUR)]);
+  confirmationDouble.closed = true;
+  for (const ms of [DEADLINE, DEADLINE + HOUR, DEADLINE + 30 * HOUR]) {
+    await expire(c.opportunityId, a, ms);
+    await expire(c.opportunityId, b, ms);
+  }
+  let rows = await stored(c.opportunityId);
+  assert.deepEqual(rows.map((r) => [r.status, r.confirmation_suspension_reason, r.confirmation_window_held_at?.toISOString()]),
+    [["provisional", null, iso(DEADLINE)], ["provisional", null, iso(DEADLINE)]]);
+  assert.deepEqual([(await events("allocation.released")).length, (await events("allocation.confirmation_suspended")).length, (await events("reserve.invited")).length], [0, 0, 0]);
+  // One waiting job per allocation, however often it ran.
+  assert.equal(await count("scheduled_job WHERE job_type = $1 AND status = 'pending'", [RESERVATION_JOB]), 2);
+  const held = await getParticipantConfirmation(c.bidders[1].partyId, c.opportunityId, b, at(DEADLINE + 30 * HOUR));
+  assert.deepEqual([held.state, held.windowHeld, held.confirmDeadline], ["announced", true, null]);
+  assert.equal(await code(requestParticipantCode(c.bidders[1], c.opportunityId, b, at(DEADLINE + 30 * HOUR))), "CONFIRMATION_NOT_AVAILABLE");
+  assert.equal(await code(requestOrganizerCode(c.organizer, c.opportunityId, at(DEADLINE + 30 * HOUR))), "CONFIRMATION_NOT_AVAILABLE");
+
+  // The feature opens long after the old window ended: nothing lapses at once, each gets the full window from then.
+  confirmationDouble.closed = false;
+  const opened = DEADLINE + 40 * HOUR;
+  await expire(c.opportunityId, a, opened);
+  await expire(c.opportunityId, b, opened);
+  rows = await stored(c.opportunityId);
+  assert.deepEqual(rows.map((r) => [r.status, r.confirmation_window_held_at, r.reservation_expires_at?.toISOString()]),
+    [["provisional", null, iso(opened + 24 * HOUR)], ["provisional", null, iso(opened + 24 * HOUR)]]);
+  const moved = await events("allocation.confirmation_deadline_extended");
+  assert.deepEqual(moved.map((e) => [e.previous_deadline, e.confirm_deadline, e.disruption_id, e.reason]).sort(),
+    [[iso(DEADLINE), iso(opened + 24 * HOUR), null, "confirmation_not_available"], [iso(DEADLINE), iso(opened + 24 * HOUR), null, "confirmation_not_available"]]);
+  assert.equal(await count("scheduled_job WHERE job_type = $1 AND status = 'pending'", [RESERVATION_JOB]), 2);
+
+  // The confirmation of the earlier rule does not count: with the organizer's confirmation alone nothing is established.
+  const legacy = await getParticipantConfirmation(c.bidders[0].partyId, c.opportunityId, a, at(opened + HOUR));
+  assert.deepEqual([legacy.state, legacy.ownConfirmedAt, legacy.windowHeld], ["announced", null, false]);
+  await confirmSetAsOrganizer(c.opportunityId, opened + HOUR);
+  assert.deepEqual([(await stored(c.opportunityId))[0].status, await count("fee_debt"), await count("scheduled_job WHERE job_type = $1", [ESTABLISHMENT_JOB])], ["provisional", 0, 0]);
+  assert.equal((await getParticipantConfirmation(c.bidders[0].partyId, c.opportunityId, a, at(opened + HOUR))).state, "awaiting_you");
+  // That participant confirms again, with a code, and the allocation is established.
+  await confirmAsWinner(c.bidders[0], c.opportunityId, a, opened + 2 * HOUR);
+  rows = await stored(c.opportunityId);
+  assert.deepEqual([rows[0].status, rows[0].confirmed_at?.toISOString(), await count("fee_debt")], ["finalized", iso(opened + 2 * HOUR), 2]);
+  // The other one, never confirmed by its participant, lapses at the end of the new window and not before.
+  await expire(c.opportunityId, b, opened + 24 * HOUR);
+  assert.deepEqual((await stored(c.opportunityId)).map((r) => [r.status, r.release_reason]), [["finalized", null], ["released", "response_deadline_expired"]]);
+
+  // A legacy confirmation alone at the window end, feature open: the organizer confirmed, the participant did not confirm again, so it lapses.
+  const d = await ended([["1300", "100"]]);
+  const [only] = (await stored(d.opportunityId)).map((r) => r.allocation_id);
+  await query("UPDATE allocation SET confirmed_at = $2 WHERE allocation_id = $1", [only, iso(END + HOUR)]);
+  await confirmSetAsOrganizer(d.opportunityId, END + 2 * HOUR);
+  await expire(d.opportunityId, only, DEADLINE);
+  assert.deepEqual((await stored(d.opportunityId)).map((r) => [r.status, r.release_reason]), [["released", "response_deadline_expired"]]);
+  assert.equal(await count("fee_debt"), 0);
+});
+
+test("D-291 feature closed at selection: the allocation is held from its first moment and its window starts when the feature opens", async () => {
+  const c = await ended([["1300", "100"]], {}, true);
+  let [row] = await stored(c.opportunityId);
+  assert.deepEqual([row.status, row.confirmation_window_held_at?.toISOString()], ["provisional", iso(END)]);
+  await expire(c.opportunityId, row.allocation_id, END + HOUR);
+  assert.equal((await stored(c.opportunityId))[0].confirmation_window_held_at?.toISOString(), iso(END));
+  confirmationDouble.closed = false;
+  await expire(c.opportunityId, row.allocation_id, END + 100 * HOUR);
+  [row] = await stored(c.opportunityId);
+  assert.deepEqual([row.status, row.confirmation_window_held_at, row.reservation_expires_at?.toISOString()], ["provisional", null, iso(END + 124 * HOUR)]);
+  await confirmAsWinner(c.bidders[0], c.opportunityId, row.allocation_id, END + 101 * HOUR);
+  await confirmSetAsOrganizer(c.opportunityId, END + 102 * HOUR);
+  assert.deepEqual([(await stored(c.opportunityId))[0].status, await count("fee_debt")], ["finalized", 2]);
+});
+
+test("D-291 a suspended allocation is with the administrator: the participant's decline is refused, nothing is released and no reserve is invited", async () => {
+  const c = await ended([["1300", "100"], ["1200", "100"]]);
+  const [a] = (await stored(c.opportunityId)).map((r) => r.allocation_id);
+  await confirmAsWinner(c.bidders[0], c.opportunityId, a, END + HOUR);
+  await expire(c.opportunityId, a, DEADLINE);
+  assert.equal((await stored(c.opportunityId))[0].confirmation_suspension_reason, "organizer_not_confirmed");
+  assert.equal(await code(declineAllocation(c.bidders[0], c.opportunityId, a, at(DEADLINE + HOUR))), "CONFIRMATION_NOT_OPEN");
+  const rows = await stored(c.opportunityId);
+  assert.deepEqual([rows.length, rows[0].status, (await events("allocation.released")).length, (await events("reserve.invited")).length], [1, "provisional", 0, 0]);
+});
+
+test("D-291 hold with a replaced representative: the establishment waits, is referred to the administrator once, lapses nothing, and completes if that account acts for the party again", async () => {
+  const c = await ended([["1300", "100"]]);
+  const [a] = (await stored(c.opportunityId)).map((r) => r.allocation_id);
+  const winner = c.bidders[0];
+  await confirmSetAsOrganizer(c.opportunityId, END + HOUR);
+  setVerified(winner, false);
+  await confirmAsWinner(winner, c.opportunityId, a, END + 2 * HOUR);
+  // Not verified only: a wait, no referral.
+  assert.deepEqual([(await stored(c.opportunityId))[0].establishment_referred_at, (await events("allocation.establishment_referred")).length], [null, 0]);
+  // The account no longer acts for the party.
+  setActingParty(winner, actor().partyId);
+  await runEstablishment(await lease(ESTABLISHMENT_JOB, c.opportunityId), "w1", at(END + 3 * HOUR));
+  await runEstablishment(await lease(ESTABLISHMENT_JOB, c.opportunityId), "w1", at(END + 4 * HOUR));
+  let [row] = await stored(c.opportunityId);
+  assert.deepEqual([row.status, row.establishment_referred_at?.toISOString(), await count("fee_debt")], ["provisional", iso(END + 3 * HOUR), 0]);
+  const referred = await events("allocation.establishment_referred");
+  assert.deepEqual(referred.map((e) => [e.allocation_id, e.reason, e.referred_at]), [[a, "confirmer_changed", iso(END + 3 * HOUR)]]);
+  const seen = await getParticipantConfirmation(winner.partyId, c.opportunityId, a, at(END + 4 * HOUR));
+  assert.deepEqual([seen.state, seen.referredAt], ["establishment_pending", iso(END + 3 * HOUR)]);
+  // The window end changes nothing for an allocation both sides confirmed.
+  await expire(c.opportunityId, a, DEADLINE);
+  assert.deepEqual((await stored(c.opportunityId)).map((r) => [r.status, r.confirmation_suspension_reason]), [["provisional", null]]);
+  setActingParty(winner, winner.partyId);
+  setVerified(winner, true);
+  await runEstablishment(await lease(ESTABLISHMENT_JOB, c.opportunityId), "w1", at(DEADLINE + HOUR));
+  [row] = await stored(c.opportunityId);
+  assert.deepEqual([row.status, await count("fee_debt")], ["finalized", 2]);
 });

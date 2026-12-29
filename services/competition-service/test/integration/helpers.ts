@@ -26,6 +26,10 @@ export const setEligible = (who: Actor, allowed: boolean | null): void => {
   else accounts.set(who.accountId, { partyId: who.partyId, allowed, verified: accounts.get(who.accountId)?.verified ?? true });
 };
 /** Whether identity answers this account as verified for its party (the hold of TD-049). */
+/** The party identity answers this account as acting for (a replaced representative acts for another, or none). */
+export const setActingParty = (who: Actor, partyId: string): void => {
+  accounts.set(who.accountId, { partyId, allowed: accounts.get(who.accountId)?.allowed ?? true, verified: accounts.get(who.accountId)?.verified ?? true });
+};
 export const setVerified = (who: Actor, verified: boolean): void => {
   accounts.set(who.accountId, { partyId: who.partyId, allowed: accounts.get(who.accountId)?.allowed ?? true, verified });
 };
@@ -55,11 +59,14 @@ export const confirmationDouble = {
   /** The time identity states as `verified_at`. */
   nowMs: null as number | null,
   down: false,
+  /** The feature switch: closed means no code can be asked for and no window runs. */
+  closed: false,
   verified: new Map<string, Verified>(),
   open: new Map<string, string>(),
   port: null as unknown as ResultConfirmationPort,
 };
 confirmationDouble.port = {
+  enabled: () => !confirmationDouble.closed,
   async issue(input) {
     if (confirmationDouble.down) throw unavailable("CONFIRMATION_NOT_AVAILABLE", "down");
     const known = confirmationDouble.verified.get(input.confirmationId);
@@ -117,6 +124,7 @@ export async function resetDb(): Promise<void> {
   setIdentityPort(directIdentity);
   confirmationDouble.nowMs = null;
   confirmationDouble.down = false;
+  confirmationDouble.closed = false;
   confirmationDouble.verified.clear();
   confirmationDouble.open.clear();
   setResultConfirmationPort(confirmationDouble.port);

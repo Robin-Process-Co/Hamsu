@@ -2,6 +2,9 @@
 -- one-time code; when both confirmations of an allocation exist it is established. Forward-only and
 -- additive: no existing row is read or changed, and nothing is recorded by this migration.
 --
+-- A `confirmed_at` written before this migration has no record in `result_confirmation` and does
+-- not count as a confirmation under D-291: the service reads confirmations from the records only.
+--
 -- `allocation.confirmed_at` stays the time of the selected participant's confirmation. The stored
 -- status `finalized` keeps its name and means "established" from here on.
 ALTER TABLE allocation
@@ -10,6 +13,13 @@ ALTER TABLE allocation
   ADD COLUMN established_at                 TIMESTAMPTZ NULL,
   -- The organizer did not confirm inside the window: referred to the administrator, never released by the system.
   ADD COLUMN confirmation_suspended_at      TIMESTAMPTZ NULL,
+  -- The window is not running because the confirmation code cannot be asked for (the feature is
+  -- closed). Nothing lapses and nothing is suspended while this is set; a full new window starts
+  -- when the code can be asked for again.
+  ADD COLUMN confirmation_window_held_at    TIMESTAMPTZ NULL,
+  -- Both sides confirmed, and an account that confirmed no longer acts for its party: the
+  -- establishment waits and the case is referred to the administrator. No lapse, no charge.
+  ADD COLUMN establishment_referred_at      TIMESTAMPTZ NULL,
   ADD COLUMN confirmation_suspension_reason TEXT NULL
     CHECK (confirmation_suspension_reason IN ('organizer_not_confirmed', 'both_not_confirmed')),
   ADD CONSTRAINT allocation_suspension_check

@@ -9,6 +9,7 @@ import { conflict, notFound } from "../infra/errors";
 import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
+import { resultConfirmationPort } from "../infra/result-confirmation-port";
 import { takeInvoiceNumber } from "./invoice-number";
 import { stopInstructions } from "./offers";
 import { parseSchedule } from "../domain/tiered";
@@ -104,7 +105,7 @@ export function feeAmountIrr(basis: Frac, percent: Frac): string {
   return basis.mul(percent).div(Frac.HUNDRED).add(HALF).toFixedTruncated(0);
 }
 
-function addHours(clock: Clock, hours: number): string {
+export function addHours(clock: Clock, hours: number): string {
   return new Date(Number(clock.ms) + Math.round(hours * 3_600_000)).toISOString();
 }
 
@@ -201,11 +202,17 @@ async function createAllocation(
     });
   }
 
+  // No window runs while the code cannot be asked for: the allocation is held from its first moment,
+  // and the job gives it a full window when the feature is open (result-confirmation.ts).
+  const held = !resultConfirmationPort().enabled();
+  if (held) {
+    await query("UPDATE allocation SET confirmation_window_held_at = $2 WHERE allocation_id = $1", [allocationId, clock.iso], db);
+  }
   await scheduleJob(db, {
     jobType: RESERVATION_JOB,
     aggregateId: competition.opportunityId,
     payload: { allocation_id: allocationId, expires_at: expiresAt },
-    runAt: expiresAt,
+    runAt: held ? new Date(Number(clock.ms) + resumeDelaySeconds() * 1000).toISOString() : expiresAt,
   });
   await enqueueEvent(db, {
     eventType: isReserve ? "reserve.invited" : "allocation.created",
@@ -610,6 +617,10 @@ export async function declineAllocation(actor: Actor, opportunityId: string, all
   return withTransaction(async (db) => {
     const { competition, allocation } = await ownProvisional(db, actor, opportunityId, allocationId);
     const clock = await clockFn(db);
+    // A suspended allocation is with the administrator (D-291): the system releases it for nobody,
+    // and no reserve is invited for it.
+    const suspended = await query("SELECT 1 FROM allocation WHERE allocation_id = $1 AND confirmation_suspended_at IS NOT NULL", [allocationId], db);
+    if (suspended.length > 0) throw conflict("CONFIRMATION_NOT_OPEN", "This result is no longer open");
     await releaseAllocation(db, competition, allocation, "declined_by_participant", clock, actor.accountId);
     return { status: "released", allocationId, serverTime: clock.iso };
   });

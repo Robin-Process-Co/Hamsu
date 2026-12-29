@@ -16,6 +16,8 @@ export type IssuedCode =
   | { kind: "verified"; verified: Verified };
 
 export type ResultConfirmationPort = {
+  /** Whether a code can be asked for at all. While false no confirmation window runs. */
+  enabled(): boolean;
   issue(input: ConfirmationRef & { accountId: string }): Promise<IssuedCode>;
   check(input: ConfirmationRef & { accountId: string; requestId: string; code: string }): Promise<Verified>;
   /** Ends the open code of a confirmation and answers what identity verified, or null. Safe to repeat. */
@@ -26,6 +28,9 @@ const SCOPE = "hamsu-result-confirmation";
 // The send may take up to 45 s on the identity side; check and close answer fast (architecture.md §3.1).
 const CODE_TIMEOUT_MS = 50_000;
 const TIMEOUT_MS = 5000;
+
+/** Closed unless the setting is the literal "true" and the identity address is known. */
+const featureOpen = () => process.env.RESULT_CONFIRMATION_ENABLED === "true" && !!process.env.IDENTITY_INTERNAL_URL;
 
 const notAvailable = () => unavailable("CONFIRMATION_NOT_AVAILABLE", "The confirmation cannot be handled now");
 
@@ -79,7 +84,7 @@ function verifiedOf(body: unknown): Verified | null {
 
 async function post(path: string, payload: Record<string, unknown>, timeoutMs: number): Promise<{ status: number; body: unknown } | "timeout"> {
   const base = process.env.IDENTITY_INTERNAL_URL;
-  if (!base || process.env.RESULT_CONFIRMATION_ENABLED !== "true") throw notAvailable();
+  if (!base || !featureOpen()) throw notAvailable();
   let token: string;
   try {
     token = await serviceToken(SCOPE);
@@ -105,6 +110,8 @@ const wire = (ref: ConfirmationRef) => ({ confirmation_id: ref.confirmationId, r
 
 /** HTTP adapter. Closed unless `RESULT_CONFIRMATION_ENABLED` is the literal "true". */
 export const httpResultConfirmationPort: ResultConfirmationPort = {
+  enabled: featureOpen,
+
   async issue(input) {
     const result = await post("code", { ...wire(input), account_id: input.accountId }, CODE_TIMEOUT_MS);
     // The message may have left: a time-out is never reported as "not sent".

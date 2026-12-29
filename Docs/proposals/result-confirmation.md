@@ -27,6 +27,10 @@ Owner of the topic: `competition-service` (confirmation, establishment, fee debt
 - Each allocation moves on its own. One allocation of a result can be established while another is pending, lapsed or suspended.
 - A suspended allocation is not released and no reserve is invited for it. What the administrator may do with it is not decided (section 9).
 - A deadline moved for a verified disruption (section 7) keeps the state and changes only the window end.
+- **Held window.** No window runs while the code cannot be asked for (`RESULT_CONFIRMATION_ENABLED` closed, section 6.1). An allocation selected then, or one whose window end arrives then, is held (`confirmation_window_held_at`): it is neither lapsed nor suspended, reads show `window_held` and no deadline, and code requests answer `CONFIRMATION_NOT_AVAILABLE`. When the code can be asked for again the allocation gets a full new window from that moment, and `allocation.confirmation_deadline_extended` states it. Limit: a window that was already running when the feature was closed and opened again before its end keeps its end.
+- **Confirmations of the earlier rule.** A `confirmed_at` written before D-291 has no confirmation record and does not count. That participant confirms again with a code; until then the allocation is as unconfirmed by the participant.
+- **Referral of a waiting establishment.** When both sides confirmed and identity answers that an account that confirmed no longer acts for its party (a replaced representative), the establishment keeps waiting and the case is referred to the administrator once (`establishment_referred_at`, `allocation.establishment_referred`). Nothing lapses and nothing is charged; if the account acts for the party again the establishment completes. What the administrator may do is not decided (OD-101).
+- **Decline.** The participant's decline (unchanged, OD-100) is refused with `CONFIRMATION_NOT_OPEN` for a suspended allocation: it is with the administrator, is not released and gets no reserve.
 
 ## 3. The organizer's confirmation of a set
 
@@ -129,6 +133,16 @@ Refusals (stable codes):
 
 Setting: the code routes of identity are called only when `RESULT_CONFIRMATION_ENABLED` of `competition-service` is the literal `true` and `IDENTITY_INTERNAL_URL` is set. Otherwise every code request and confirmation answers `CONFIRMATION_NOT_AVAILABLE`, and the lapse job waits as under "Identity cannot be asked". The reads stay open. The setting is no financial switch and changes none.
 
+A check that gets no answer from identity in time answers `CONFIRMATION_NOT_AVAILABLE`, although identity may have verified the code. The same request may be sent again: it returns the first result.
+
+Activation and release order (conditions, not optional):
+
+1. `notification-service` binds the new event names with or before this release (PR 203), and `opportunity-service` is released together with `competition-service`: it opens delivery details on `allocation.established`.
+2. The Main client that calls the routes of this section is released together with this service; the earlier `POST …/confirm` no longer exists.
+3. `RESULT_CONFIRMATION_ENABLED` stays closed until the counterparty disclosure read (sections 6.2 and 6.3) is released. D-291 creates the debt only at successful mutual disclosure, so no allocation may be established while the parties cannot read each other.
+4. While it is closed no window runs (section 2, held window); opening it starts full windows.
+5. Going back to the release before this one is not safe once allocations are held or confirmed under this rule: the earlier code releases every allocation whose stored window end has passed and counts no organizer confirmation. A rollback needs its own plan.
+
 ### 6.2 Counterparty
 
 The counterparty read of an allocation is refused with `COUNTERPARTY_NOT_DISCLOSED` (409) until the allocation is established. The refusal reveals nothing about other allocations. Producer and exact delivery location (D-151) follow the same event: `opportunity-service` opens them on `allocation.established`, not earlier.
@@ -154,7 +168,8 @@ Identifiers only; no name, contact detail, code or mobile number. All under the 
 | `allocation.established` | `allocation_id`, `opportunity_id`, `organizer_party_id`, `participant_party_id`, `established_at` | replaces `allocation.finalized` |
 | `allocation.released` | existing fields; reason `response_deadline_expired` | the participant did not confirm |
 | `allocation.confirmation_suspended` | `allocation_id`, `opportunity_id`, `reason` (`organizer_not_confirmed`, `both_not_confirmed`), `organizer_party_id`, `participant_party_id` | referred to the administrator |
-| `allocation.confirmation_deadline_extended` | `allocation_id`, `opportunity_id`, `confirm_deadline`, `disruption_id`, `organizer_party_id`, `participant_party_id` | section 7 |
+| `allocation.confirmation_deadline_extended` | `allocation_id`, `opportunity_id`, `previous_deadline`, `confirm_deadline`, `disruption_id` (null with `reason` = `confirmation_not_available` for a held window), `organizer_party_id`, `participant_party_id` | section 7; a held window that starts (section 2) |
+| `allocation.establishment_referred` | `allocation_id`, `opportunity_id`, `reason` (`confirmer_changed`), `referred_at`, `organizer_party_id`, `participant_party_id` | a waiting establishment referred to the administrator (section 2) |
 | `fee.debt_posted` | as in `trading-party-identity.md` §4.3 | one per side, at establishment |
 
 `allocation.confirmed` (with `signature_deadline`) and `allocation.finalized` are no longer published from the release that carries this change; `commitment.signed` is no longer read.

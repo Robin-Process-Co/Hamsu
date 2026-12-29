@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from "crypto";
 import type { PoolClient } from "pg";
 import { getPool, query, withTransaction, type Db } from "../infra/db";
-import { badRequest, conflict, DomainError, notFound } from "../infra/errors";
+import { badRequest, conflict, DomainError, notFound, unavailable } from "../infra/errors";
 import { identityPort, type Actor } from "../infra/identity";
 import { cancelPendingJobs, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
 import { resultConfirmationPort, type IssuedCode, type Verified } from "../infra/result-confirmation-port";
-import { releaseAllocation, RESERVATION_JOB, resumeDelaySeconds, settleOutcome } from "./closure";
+import { addHours, releaseAllocation, RESERVATION_JOB, resumeDelaySeconds, settleOutcome } from "./closure";
 import { postEstablishedDebts } from "./fee-debt";
 import { bumpLock, dbClock, loadCompetition, lockCompetition, type Clock, type ClockFn, type Competition } from "./store";
 
@@ -24,6 +24,10 @@ import { bumpLock, dbClock, loadCompetition, lockCompetition, type Clock, type C
  * - A participant who does not confirm inside the window loses the allocation; an organizer who
  *   does not confirm suspends it for the administrator. What the administrator may then do is not
  *   decided (OD-101), so nothing here resolves a suspension.
+ * - No window runs while the code cannot be asked for (the feature is closed): such an allocation
+ *   is held, neither lapsed nor suspended, and gets a full new window when the feature is open.
+ * - A confirmation is a row of `result_confirmation`. A `confirmed_at` written before D-291 has no
+ *   such row and does not count; that participant confirms again.
  */
 export const ESTABLISHMENT_JOB = "allocation_establishment";
 
@@ -43,6 +47,8 @@ type Row = {
   established_at: Date | null;
   confirmation_suspended_at: Date | null;
   confirmation_suspension_reason: string | null;
+  confirmation_window_held_at: Date | null;
+  establishment_referred_at: Date | null;
   release_reason: string | null;
 };
 type Confirmer = { account_id: string; party_id: string };
@@ -52,10 +58,15 @@ const CODE = /^[0-9]{4,10}$/;
 
 async function loadRows(db: Db, opportunityId: string): Promise<Row[]> {
   return query<Row>(
-    `SELECT allocation_id, opportunity_id, offer_id, participant_party_id, accepted_quantity::text, unit_price::text, status,
-            is_reserve_invitation, reservation_expires_at, confirmed_at, organizer_confirmed_at, established_at,
-            confirmation_suspended_at, confirmation_suspension_reason, release_reason
-       FROM allocation WHERE opportunity_id = $1 ORDER BY created_at, allocation_id`,
+    // The confirmation times come from the records, never from the allocation's own columns: a
+    // `confirmed_at` of the rule before D-291 is not a verified confirmation.
+    `SELECT a.allocation_id, a.opportunity_id, a.offer_id, a.participant_party_id, a.accepted_quantity::text, a.unit_price::text, a.status,
+            a.is_reserve_invitation, a.reservation_expires_at,
+            (SELECT c.verified_at FROM result_confirmation c WHERE c.allocation_id = a.allocation_id AND c.side = 'participant') AS confirmed_at,
+            (SELECT c.verified_at FROM result_confirmation c WHERE c.allocation_id = a.allocation_id AND c.side = 'organizer') AS organizer_confirmed_at,
+            a.established_at, a.confirmation_suspended_at, a.confirmation_suspension_reason, a.confirmation_window_held_at,
+            a.establishment_referred_at, a.release_reason
+       FROM allocation a WHERE a.opportunity_id = $1 ORDER BY a.created_at, a.allocation_id`,
     [opportunityId],
     db,
   );
@@ -67,8 +78,9 @@ const iso = (value: Date | null) => (value === null ? null : value.toISOString()
 const key = (who: { account_id: string; party_id: string }) => `${who.account_id}|${who.party_id}`;
 /** Still waiting for confirmations: selected, not suspended, window not over. */
 const isOpen = (row: Row, clock: Clock) =>
-  row.status === "provisional" && !row.confirmation_suspended_at && row.reservation_expires_at !== null &&
-  clock.ms < BigInt(row.reservation_expires_at.getTime());
+  row.status === "provisional" && !row.confirmation_suspended_at && !row.confirmation_window_held_at &&
+  row.reservation_expires_at !== null && clock.ms < BigInt(row.reservation_expires_at.getTime());
+const notAvailable = () => unavailable("CONFIRMATION_NOT_AVAILABLE", "The confirmation cannot be handled now");
 
 function stateOf(row: Row, side: Side): string {
   if (row.status === "finalized") return "established";
@@ -88,7 +100,10 @@ function view(row: Row, side: Side, clock: Clock) {
     state: stateOf(row, side),
     ownConfirmedAt: iso(ownTime(row, side)),
     otherSidePending: row.status === "provisional" && otherTime(row, side) === null,
-    confirmDeadline: iso(row.reservation_expires_at),
+    // A held window has no end yet: it gets a full one when the code can be asked for.
+    confirmDeadline: row.confirmation_window_held_at ? null : iso(row.reservation_expires_at),
+    windowHeld: row.status === "provisional" && row.confirmation_window_held_at !== null,
+    referredAt: row.status === "provisional" ? iso(row.establishment_referred_at) : null,
     serverTime: clock.iso,
     establishedAt: iso(row.established_at),
     endReason: row.status === "released" ? row.release_reason : row.confirmation_suspension_reason,
@@ -102,6 +117,7 @@ function guardOpen(row: Row, side: Side, clock: Clock): void {
     throw conflict("CONFIRMATION_NOT_OPEN", "This result is no longer open for confirmation");
   }
   if (ownTime(row, side)) throw conflict("CONFIRMATION_ALREADY_RECORDED", "This side has already confirmed");
+  if (row.confirmation_window_held_at) throw notAvailable();
   if (!isOpen(row, clock)) throw conflict("CONFIRMATION_DEADLINE_PASSED", "The confirmation window is over");
 }
 
@@ -121,21 +137,26 @@ function codeView(issued: Extract<IssuedCode, { kind: "code" }>) {
   };
 }
 
-/** The TD-049 hold: which confirmers identity answers as verified for exactly their party, right now. */
-async function verifiedNow(confirmers: Confirmer[]): Promise<Set<string>> {
-  const verified = new Set<string>();
+/**
+ * The TD-049 hold, read right now: which confirmers identity answers as verified for exactly their
+ * party, and which it answers as no longer acting for that party at all.
+ */
+type Hold = { verified: Set<string>; changed: Set<string> };
+async function verifiedNow(confirmers: Confirmer[]): Promise<Hold> {
+  const hold: Hold = { verified: new Set(), changed: new Set() };
   const asked = new Set<string>();
   for (const who of confirmers) {
     if (asked.has(key(who))) continue;
     asked.add(key(who));
     try {
       const context = await identityPort().participationContext(who.account_id);
-      if (context.partyId === who.party_id && context.verified === true) verified.add(key(who));
+      if (context.partyId !== who.party_id) hold.changed.add(key(who));
+      else if (context.verified === true) hold.verified.add(key(who));
     } catch {
       // Unreadable counts as not verified: the establishment waits.
     }
   }
-  return verified;
+  return hold;
 }
 
 const confirmersOf = (db: Db, allocationIds: string[]) =>
@@ -192,11 +213,11 @@ async function recordVerified(
  * `verified` is the hold answer read before the transaction; null means it was not read, and the
  * establishment job reads it. Returns whether the allocation was established.
  */
-async function establishOrWait(db: PoolClient, competition: Competition, row: Row, verified: Set<string> | null, clock: Clock): Promise<boolean> {
+async function establishOrWait(db: PoolClient, competition: Competition, row: Row, hold: Hold | null, clock: Clock): Promise<boolean> {
   const confirmers = await confirmersOf(db, [row.allocation_id]);
   if (confirmers.length < 2 || row.status !== "provisional" || row.confirmation_suspended_at) return false;
   await cancelPendingJobs(db, ESTABLISHMENT_JOB, competition.opportunityId, { allocation_id: row.allocation_id });
-  if (verified !== null && confirmers.every((who) => verified.has(key(who)))) {
+  if (hold !== null && confirmers.every((who) => hold.verified.has(key(who)))) {
     await db.query("SAVEPOINT establishment");
     try {
       await query(
@@ -229,11 +250,28 @@ async function establishOrWait(db: PoolClient, competition: Competition, row: Ro
       if (!(err instanceof DomainError)) throw err;
     }
   }
+  if (hold !== null && !row.establishment_referred_at && confirmers.some((who) => hold.changed.has(key(who)))) {
+    // The account that confirmed no longer acts for its party (a replaced representative). The wait
+    // could last for good, so the case goes to the administrator once. Still no lapse and no charge;
+    // the job keeps trying, and what the administrator may do is not decided (OD-101).
+    await query("UPDATE allocation SET establishment_referred_at = $2, updated_at = $2 WHERE allocation_id = $1", [row.allocation_id, clock.iso], db);
+    row.establishment_referred_at = new Date(Number(clock.ms));
+    await enqueueEvent(db, {
+      eventType: "allocation.establishment_referred",
+      aggregateId: competition.opportunityId,
+      actorId: "system",
+      payload: {
+        allocation_id: row.allocation_id, opportunity_id: competition.opportunityId, reason: "confirmer_changed", referred_at: clock.iso,
+        participant_party_id: row.participant_party_id, organizer_party_id: competition.organizerPartyId,
+      },
+    });
+    await bumpLock(db, competition.opportunityId);
+  }
   await scheduleJob(db, {
     jobType: ESTABLISHMENT_JOB,
     aggregateId: competition.opportunityId,
     payload: { allocation_id: row.allocation_id },
-    runAt: verified === null ? clock.iso : new Date(Number(clock.ms) + resumeDelaySeconds() * 1000).toISOString(),
+    runAt: hold === null ? clock.iso : new Date(Number(clock.ms) + resumeDelaySeconds() * 1000).toISOString(),
   });
   return false;
 }
@@ -248,7 +286,7 @@ async function setMembers(db: Db, setId: string): Promise<string[]> {
  */
 async function applyVerified(
   db: PoolClient, competition: Competition, side: Side, confirmationId: string, partyId: string,
-  verified: Verified, requestId: string | null, clock: Clock, held: Set<string> | null,
+  verified: Verified, requestId: string | null, clock: Clock, held: Hold | null,
 ): Promise<Row[]> {
   const rows = await loadRows(db, competition.opportunityId);
   const members = side === "participant" ? [confirmationId] : await setMembers(db, confirmationId);
@@ -380,8 +418,12 @@ export async function requestOrganizerCode(actor: Actor, opportunityId: string, 
     if (!(await lockCompetition(db, opportunityId))) throw notFound("Competition not found");
     await organizerCompetition(db, actor.partyId, opportunityId);
     const clock = await clockFn(db);
-    const open = uncovered(await loadRows(db, opportunityId), clock);
-    if (open.length === 0) throw conflict("CONFIRMATION_NOT_OPEN", "No result is open for confirmation");
+    const rows = await loadRows(db, opportunityId);
+    const open = uncovered(rows, clock);
+    if (open.length === 0) {
+      if (rows.some((r) => r.status === "provisional" && r.confirmation_window_held_at && !r.organizer_confirmed_at)) throw notAvailable();
+      throw conflict("CONFIRMATION_NOT_OPEN", "No result is open for confirmation");
+    }
     const digest = digestOf(open);
     const latest = await latestSet(db, opportunityId);
     const allocationIds = open.map((r) => r.allocation_id);
@@ -464,13 +506,63 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
   const allocationId = String(job.payload.allocation_id);
   const pool = getPool();
   const due = (row: Row | undefined, clock: Clock): row is Row =>
-    !!row && row.status === "provisional" && !row.confirmation_suspended_at && !!row.reservation_expires_at &&
-    row.reservation_expires_at.toISOString() === String(job.payload.expires_at) &&
+    !!row && row.status === "provisional" && !row.confirmation_suspended_at && !row.confirmation_window_held_at &&
+    !!row.reservation_expires_at && row.reservation_expires_at.toISOString() === String(job.payload.expires_at) &&
     clock.ms >= BigInt(row.reservation_expires_at.getTime());
+
+  /** This job's own window of an allocation still waiting; anything else is a stale job. */
+  const mine = (row: Row | undefined): row is Row =>
+    !!row && row.status === "provisional" && !row.confirmation_suspended_at && !!row.reservation_expires_at &&
+    row.reservation_expires_at.toISOString() === String(job.payload.expires_at);
 
   const closed: Array<{ side: Side; confirmationId: string; partyId: string; verified: Verified }> = [];
   const before = (await loadRows(pool, opportunityId)).find((r) => r.allocation_id === allocationId);
   const competitionBefore = await loadCompetition(pool, opportunityId);
+  const open = resultConfirmationPort().enabled();
+  if (competitionBefore && mine(before) && (!open || before.confirmation_window_held_at)) {
+    await withTransaction(async (db) => {
+      if (!(await lockCompetition(db, opportunityId))) return finishJob(db, job, workerId);
+      const competition = (await loadCompetition(db, opportunityId))!;
+      const clock = await clockFn(db);
+      const row = (await loadRows(db, opportunityId)).find((r) => r.allocation_id === allocationId);
+      if (mine(row) && !open) {
+        // No window runs while the code cannot be asked for: nothing lapses, nothing is suspended.
+        if (!row.confirmation_window_held_at) {
+          await query("UPDATE allocation SET confirmation_window_held_at = $2, updated_at = $2 WHERE allocation_id = $1", [allocationId, clock.iso], db);
+          await bumpLock(db, opportunityId);
+        }
+        await scheduleJob(db, {
+          jobType: RESERVATION_JOB, aggregateId: opportunityId, payload: job.payload,
+          runAt: new Date(Number(clock.ms) + resumeDelaySeconds() * 1000).toISOString(),
+        });
+      } else if (mine(row) && row.confirmation_window_held_at) {
+        // The code can be asked for again: a full new window from now, for the sides still missing.
+        const hours = Number(competition.feeConditions?.responseDeadlineHours);
+        if (!Number.isFinite(hours) || hours <= 0) throw new Error("The bound confirmation window cannot be read");
+        const previous = row.reservation_expires_at!.toISOString();
+        const expiresAt = addHours(clock, hours);
+        await query(
+          "UPDATE allocation SET reservation_expires_at = $2, confirmation_window_held_at = NULL, updated_at = $3 WHERE allocation_id = $1",
+          [allocationId, expiresAt, clock.iso], db);
+        await cancelPendingJobs(db, RESERVATION_JOB, opportunityId, { allocation_id: allocationId });
+        await scheduleJob(db, { jobType: RESERVATION_JOB, aggregateId: opportunityId, payload: { allocation_id: allocationId, expires_at: expiresAt }, runAt: expiresAt });
+        await enqueueEvent(db, {
+          eventType: "allocation.confirmation_deadline_extended",
+          aggregateId: opportunityId,
+          actorId: "system",
+          payload: {
+            allocation_id: allocationId, opportunity_id: opportunityId, previous_deadline: previous, confirm_deadline: expiresAt,
+            // Not a verified disruption (section 7): the window did not run while the feature was closed.
+            disruption_id: null, reason: "confirmation_not_available",
+            participant_party_id: row.participant_party_id, organizer_party_id: competition.organizerPartyId,
+          },
+        });
+        await bumpLock(db, opportunityId);
+      }
+      await finishJob(db, job, workerId);
+    });
+    return;
+  }
   if (competitionBefore && due(before, await clockFn(pool))) {
     const asks: Array<{ side: Side; confirmationId: string; partyId: string }> = [];
     if (!before.confirmed_at) asks.push({ side: "participant", confirmationId: allocationId, partyId: before.participant_party_id });
