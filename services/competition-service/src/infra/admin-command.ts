@@ -19,6 +19,7 @@ export type CommandKind = "read" | "sensitive";
  */
 const APPROVED_KEYS: Record<string, string> = {
   "opportunity.cancel": "opportunity:cancel",
+  "competition.view": "competition:monitor", // D-192: read only, without participant data
 };
 
 /**

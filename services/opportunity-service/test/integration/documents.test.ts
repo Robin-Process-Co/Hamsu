@@ -11,6 +11,7 @@ import { query } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import { createDraft, submitDraft } from "../../src/opportunity/drafts";
 import { onRemainderRequested } from "../../src/opportunity/lifecycle";
+import { adminDetail, adminList } from "../../src/opportunity/queries";
 import { approveOpportunity } from "../../src/opportunity/review";
 import { test } from "../harness";
 import {
@@ -319,6 +320,10 @@ test("participant evidence: only its uploader and Admin read it; compliance gate
   // Participant evidence stays outside document review: not listed, not opened (D-191, D-192).
   assert.ok(!(await adminListDocuments(draft.opportunityId)).items.some((d) => d.documentId === evidence.documentId));
   assert.equal(await code(adminContent("reviewer-1", evidence.documentId, "corr-evidence")), "NOT_FOUND");
+  // Nor in what `opportunity:review` reads: neither the file nor who sent it (D-191, D-192 item 4).
+  const reviewed = JSON.stringify([await adminDetail(draft.opportunityId), await adminList({ limit: undefined, cursor: undefined, state: undefined, attention: undefined })]);
+  assert.ok(reviewed.includes(draft.opportunityId));
+  for (const hidden of [evidence.documentId, "Buyer Co licence.pdf", buyer.partyId, buyer.accountId]) assert.equal(reviewed.includes(hidden), false, hidden);
   assert.equal((await getCompliance(draft.opportunityId, rival.partyId)).complete, false);
 
   // Withdrawing a declaration or the document makes the participant incomplete again.

@@ -64,10 +64,10 @@ const SUPER = "00000000-0000-4000-8000-000000000001";
 const OPERATOR = "00000000-0000-4000-8000-000000000002";
 const session = (id) => ({ keycloakUserId: id });
 
-// Names whose function is not released (opportunity review, approval, rejection, competition monitoring),
+// Names whose function is not released (opportunity approval and rejection),
 // the disabled offer invalidation (D-192) and internal command names: nobody can hold them.
 const UNAPPROVED_MARKETPLACE = [
-  "opportunity:review", "opportunity:approve", "opportunity:reject", "competition:monitor", "offer:invalidate",
+  "opportunity:approve", "opportunity:reject", "offer:invalidate",
   "opportunity.review", "competition.monitor", "offer.invalidate", "catalog.read", "marketplace:*",
 ];
 const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view", "KYC:QUEUE:VIEW", "kyc:queue:view\u200c", "", null, 7, {}];
@@ -115,9 +115,10 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
       "audit:export", "audit:view", "catalog:manage", "catalog:publish", "catalog:view", "communications:channels_manage",
       "communications:delivery_view", "communications:recipients_manage",
       "communications:templates_manage", "communications:templates_publish", "communications:view",
+      "competition:monitor",
       "config:approve", "config:manage",
       "config:publish", "config:view", "finnotech:manage", "fx:resolve_hold", "identity:organizations:view",
-      "identity:users:view", "kyc:decide", "kyc:preliminary:review", "kyc:queue:view", "opportunity:cancel",
+      "identity:users:view", "kyc:decide", "kyc:preliminary:review", "kyc:queue:view", "opportunity:cancel", "opportunity:review",
       "opportunity_document:review", "organizer:clear_under_review", "organizer:reset_self_cancel_count", "payment:confirm",
       "registration_email_delivery:view", "smtp:manage", "support:assign", "support:handle", "support:manage",
       "support:reports_view", "support:view",
@@ -229,7 +230,7 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     const C = rbac.classifyPermission;
     assert.strictEqual(C(rbac.KYC_QUEUE_VIEW), "delegable");
     for (const k of ["super_admin", "admin", "*", "admin:*", "marketplace:*", "kyc:*"]) assert.strictEqual(C(k), "reserved", `${k} is reserved`);
-    for (const k of ["opportunity:review", "opportunity:approve", "opportunity:reject", "competition:monitor"]) {
+    for (const k of ["opportunity:approve", "opportunity:reject"]) {
       assert.strictEqual(C(k), "awaiting", `${k} waits for its function`);
     }
     assert.strictEqual(C("offer:invalidate"), "disabled");
@@ -303,7 +304,7 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
   assert.strictEqual(db.audits.length, 3);
 
   // An audit failure never widens access and is retried later.
-  db.grants.push({ id: "66666666-6666-4666-8666-666666666666", grantee: OPERATOR, key: "competition:monitor" });
+  db.grants.push({ id: "66666666-6666-4666-8666-666666666666", grantee: OPERATOR, key: "opportunity:reject" });
   db.failAudit = true;
   assert.deepStrictEqual(await rbac.resolveAdminPermissions(session(OPERATOR)), [rbac.KYC_QUEUE_VIEW]);
   db.failAudit = false;
@@ -314,7 +315,7 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
   assert.strictEqual(await rbac.sessionHasPermission(session(OPERATOR), rbac.KYC_QUEUE_VIEW), true);
   assert.strictEqual(await rbac.sessionHasPermission(session(OPERATOR), "opportunity:approve"), false);
   const before = db.statements.length;
-  assert.strictEqual(await rbac.sessionHasPermission(session(SUPER), "competition:monitor"), false);
+  assert.strictEqual(await rbac.sessionHasPermission(session(SUPER), "opportunity:reject"), false);
   assert.strictEqual(db.statements.length, before, "an uncatalogued permission is refused before any lookup");
 
   // Grant listing keeps every row and flags the ineffective ones for revocation.

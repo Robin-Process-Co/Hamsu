@@ -198,7 +198,8 @@ async function realmSettings(): Promise<void> {
       post: async () => assert.fail("nothing is created"),
       put: async (path, body) => {
         assert.equal(path, "");
-        if (keeps) stored = body as Record<string, unknown>;
+        assert.deepEqual(body, { loginTheme: "hamsu", ...SIGN_IN_LIMITS }, "nothing else is sent");
+        if (keeps) stored = { ...stored, ...(body as Record<string, unknown>) };
         return { ok: status < 300, status, body: null };
       },
     };

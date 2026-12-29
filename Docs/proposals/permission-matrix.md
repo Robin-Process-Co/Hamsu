@@ -168,7 +168,7 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | `invoice:export` | `invoice:view` | delegable; suggested: Finance officer | no | mandatory date range; at most 10,000 rows; one export at a time per operator; time limit; formulas made harmless; no public storage; full audit record | no | none | no | no | no | no | no | earlier decision; D-192 |
 | `payment_correction:export` | `payment_correction:view` | delegable; suggested: Finance officer | no | mandatory date range; at most 10,000 rows; one export at a time per operator; time limit; formulas made harmless; no public storage; full audit record | no | none | no | no | no | no | no | earlier decision; D-192 |
 | `competition_hold:view` | none | delegable; suggested: Marketplace officer | no | no release or override | no | planned: competition | no | no | no | no | no | earlier decision; D-179, D-185 |
-| `competition:monitor` | none | delegable; suggested: Marketplace supervisor | no | read only, no intervention; D-056 | no | refused for everyone | yes | no | to change: the present answer holds identities | yes, refused | refusal | earlier decision; D-192 |
+| `competition:monitor` | none | delegable; suggested: Marketplace supervisor | yes | read only, no intervention; D-056 | no | exact key | yes | yes | yes, without participant data | no | key, refusals, fields of the answer | earlier decision; D-192 |
 
 ### Publication of opportunities
 
@@ -180,7 +180,7 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 
 | Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `opportunity:review` | none | delegable; suggested: Marketplace officer | no | none | no | refused for everyone | yes | no | yes | yes, refused | refusal | derived from an approved operation; `opportunity-publishing.md`, D-191 |
+| `opportunity:review` | none | delegable; suggested: Marketplace officer | yes | none | no | exact key | yes | yes | yes | no | key and refusals | derived from an approved operation; `opportunity-publishing.md`, D-191 |
 | `opportunity:approve` | `opportunity:review` | delegable, closed until operators are linked to persons; suggested: Marketplace officer | no | D-018: never one's own; needs the operator's link to a person | yes, never one's own (D-018) | refused for everyone | yes | no | yes | yes, refused | rules and refusal | derived from an approved operation; `opportunity-publishing.md`, D-191 |
 | `opportunity:reject` | `opportunity:review` | delegable, closed until operators are linked to persons; suggested: Marketplace officer | no | as approval | yes, never one's own (D-018) | refused for everyone | yes | no | yes | yes, refused | rules and refusal | derived from an approved operation; `opportunity-publishing.md`, D-191 |
 
