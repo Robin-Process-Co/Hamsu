@@ -206,6 +206,16 @@ async function seedIdentity() {
   }
 }
 
+/** The review reads identity with a login that cannot write, so a changed case needs the owner's. */
+async function setCaseStatus(caseId, status) {
+  const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
+  try {
+    await pool.query("UPDATE verification_case SET status = $2 WHERE verification_case_id = $1", [caseId, status]);
+  } finally {
+    await pool.end();
+  }
+}
+
 async function adminAuditCount(action, status) {
   const { rows } = await query(
     `SELECT COUNT(*)::int AS c FROM admin_panel_audit WHERE action = $1 AND status = $2`,
@@ -498,11 +508,11 @@ async function run() {
     assert.match(res.body.case.representative.identityEvidenceAt, /^2026-01-02T/);
     assert.equal(res.body.case.representative.companyRejected, false);
     // A rejected case of the company closes the way to another video.
-    await pool.query("UPDATE verification_case SET status = 'rejected' WHERE verification_case_id = $1", [cases.kyb]);
+    await setCaseStatus(cases.kyb, "rejected");
     const closed = mockRes();
     await caseHandler(mockReq({ sessionId: opSession, query: { caseId: cases.authority } }), closed);
     assert.equal(closed.body.case.representative.companyRejected, true);
-    await pool.query("UPDATE verification_case SET status = 'under_review' WHERE verification_case_id = $1", [cases.kyb]);
+    await setCaseStatus(cases.kyb, "under_review");
     const times = res.body.case.checks.map((k) => k.recordedAt);
     assert.equal(times.length, 200);
     assert.deepEqual(times, [...times].sort());
