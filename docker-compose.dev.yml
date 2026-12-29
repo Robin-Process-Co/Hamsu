@@ -506,7 +506,7 @@ services:
       # it shows is an open owner decision (OD-102).
       ALLOCATION_RECORD_CONSUMER_ENABLED: "false"
       COUNTERPARTY_READ_ENABLED: "false"
-      EVENT_DEDUP_TTL_SECONDS: ${EVENT_DEDUP_TTL_SECONDS:-}
+      IDENTITY_BASE_URL: http://identity-service:3001
       IDENTITY_INTERNAL_URL: http://identity-service:3001
       COMPETITION_INTERNAL_URL: http://competition-service:3003
       # Its own identity for both reads; the secret comes from Vault (docker-compose.vault.yml).

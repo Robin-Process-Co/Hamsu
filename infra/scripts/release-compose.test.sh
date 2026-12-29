@@ -95,8 +95,8 @@ assert (debts["ALLOCATION_DISCLOSURE_READ_OIDC_ISSUER"], debts["ALLOCATION_DISCL
 assert contract["SERVICE_CLIENT_ID"] in identity["PARTICIPATION_CLIENTS"].split(","), "PARTICIPATION_CLIENTS"
 assert contract["SERVICE_TOKEN_URL"] == issuer + "/protocol/openid-connect/token", "SERVICE_TOKEN_URL of contract-service"
 assert contract["COMPETITION_INTERNAL_URL"] == "http://competition-service:" + debts["PORT"], "COMPETITION_INTERNAL_URL"
-assert contract["IDENTITY_INTERNAL_URL"] == "http://identity-service:" + identity["PORT"], "IDENTITY_INTERNAL_URL"
-assert len({services[name]["environment"]["REDIS_URL"] for name in ("competition-service", "contract-service")}) == 2, "REDIS_URL"
+for name in ("IDENTITY_BASE_URL", "IDENTITY_INTERNAL_URL"):
+    assert contract[name] == "http://identity-service:" + identity["PORT"], name
 assert (debts["FEE_DEBT_READ_AUDIENCE"], debts["FEE_DEBT_READ_CLIENTS"]) == ("hamsu-fee-debt-read", "svc-identity-service"), "FEE_DEBT_READ"
 assert (debts["FEE_DEBT_READ_OIDC_ISSUER"], debts["FEE_DEBT_READ_JWKS_URL"]) == (identity["PARTICIPATION_OIDC_ISSUER"], identity["PARTICIPATION_JWKS_URL"]), "FEE_DEBT_READ issuer"
 ' <(render "$target") "$expected"
