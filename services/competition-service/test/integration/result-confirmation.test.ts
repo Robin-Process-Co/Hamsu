@@ -12,7 +12,7 @@ import type { Actor } from "../../src/infra/identity";
 import { test } from "../harness";
 import {
   actor, at, confirmAsWinner, confirmationDouble, confirmSetAsOrganizer, count, DEFAULT_CONFIG, END, events, feeConditions, lease, offerBody,
-  organizerActor, publish, resetDb, setActingParty, setConfig, setVerified, START, TEST_CODE,
+  organizerActor, publish, resetDb, setActingParty, setConfig, setPartyStanding, setVerified, START, TEST_CODE,
 } from "./helpers";
 
 // Decision D-291 (Docs/proposals/result-confirmation.md). The identity double stands in for the
@@ -212,12 +212,12 @@ test("D-291 no lost confirmation: a code identity verified inside the window is 
   let rows = await stored(c.opportunityId);
   assert.deepEqual([rows[0].status, rows[0].confirmed_at?.toISOString(), await count("result_confirmation WHERE side = 'participant' AND request_id IS NULL")], ["provisional", iso(END + 2 * HOUR), 1]);
 
-  // The hold of TD-049: while the winner is not verified the establishment waits; no debt, no lapse.
-  setVerified(winner, false);
+  // The hold of TD-049: while the winner's party is not verified the establishment waits; no debt, no lapse.
+  setPartyStanding(winner.partyId, "IDENTITY_NOT_VERIFIED");
   await runEstablishment(await lease(ESTABLISHMENT_JOB, c.opportunityId), "w1", at(DEADLINE + HOUR));
   assert.deepEqual([(await stored(c.opportunityId))[0].status, await count("fee_debt"), await count("scheduled_job WHERE job_type = $1 AND status = 'pending'", [ESTABLISHMENT_JOB])], ["provisional", 0, 1]);
   assert.equal((await getParticipantConfirmation(winner.partyId, c.opportunityId, a, at(DEADLINE + HOUR))).state, "establishment_pending");
-  setVerified(winner, true);
+  setPartyStanding(winner.partyId, undefined);
   await runEstablishment(await lease(ESTABLISHMENT_JOB, c.opportunityId), "w1", at(DEADLINE + 2 * HOUR));
   rows = await stored(c.opportunityId);
   assert.deepEqual([rows[0].status, rows[0].established_at?.toISOString(), await count("fee_debt")], ["finalized", iso(DEADLINE + 2 * HOUR), 2]);
@@ -345,7 +345,7 @@ async function closedAtSelection() {
   const d = await ended([["1300", "100"]]);
   const [only] = (await stored(d.opportunityId)).map((r) => r.allocation_id);
   await confirmSetAsOrganizer(d.opportunityId, END + HOUR);
-  setVerified(d.bidders[0], false);
+  setPartyStanding(d.bidders[0].partyId, null); // identity cannot be read
   await confirmAsWinner(d.bidders[0], d.opportunityId, only, END + 2 * HOUR);
   await runEstablishment(await lease(ESTABLISHMENT_JOB, d.opportunityId), "w1", at(END + 3 * HOUR));
   assert.deepEqual([(await stored(d.opportunityId))[0].status, await count("fee_debt"), await count("scheduled_job WHERE job_type = $1 AND status = 'pending'", [ESTABLISHMENT_JOB])], ["provisional", 0, 1]);
@@ -364,34 +364,49 @@ test("D-291 a suspended allocation is with the administrator: the participant's 
   assert.deepEqual([rows.length, rows[0].status, (await events("allocation.released")).length, (await events("reserve.invited")).length], [1, "provisional", 0, 0]);
 });
 
-test("D-291 hold with a replaced representative: the establishment waits, is referred to the administrator once, lapses nothing, and completes if that account acts for the party again", async () => {
+test("D-291 amendment (OD-106): a confirmation stands when the representative is replaced afterwards; the establishment asks about the party, and a party held for good is referred once", async () => {
+  // The winner's representative confirmed and no longer acts for the company; the company itself is in order.
   const c = await ended([["1300", "100"]]);
   const [a] = (await stored(c.opportunityId)).map((r) => r.allocation_id);
   const winner = c.bidders[0];
-  await confirmSetAsOrganizer(c.opportunityId, END + HOUR);
-  setVerified(winner, false);
-  await confirmAsWinner(winner, c.opportunityId, a, END + 2 * HOUR);
-  // Not verified only: a wait, no referral.
-  assert.deepEqual([(await stored(c.opportunityId))[0].establishment_referred_at, (await events("allocation.establishment_referred")).length], [null, 0]);
-  // The account no longer acts for the party.
+  await confirmAsWinner(winner, c.opportunityId, a, END + HOUR);
   setActingParty(winner, null, "REPRESENTATIVE_NOT_AUTHORIZED");
-  await runEstablishment(await lease(ESTABLISHMENT_JOB, c.opportunityId), "w1", at(END + 3 * HOUR));
-  await runEstablishment(await lease(ESTABLISHMENT_JOB, c.opportunityId), "w1", at(END + 4 * HOUR));
+  setVerified(winner, false);
+  await confirmSetAsOrganizer(c.opportunityId, END + 2 * HOUR);
   let [row] = await stored(c.opportunityId);
+  assert.deepEqual([row.status, row.established_at?.toISOString(), await count("fee_debt"), (await events("allocation.establishment_referred")).length],
+    ["finalized", iso(END + 2 * HOUR), 2, 0]);
+
+  // An unverified party only waits: no referral. A party joined to another is held for good: referred once, with identity's reason.
+  const d = await ended([["1300", "100"]]);
+  const [b] = (await stored(d.opportunityId)).map((r) => r.allocation_id);
+  const other = d.bidders[0];
+  await confirmSetAsOrganizer(d.opportunityId, END + HOUR);
+  setPartyStanding(other.partyId, "IDENTITY_NOT_VERIFIED");
+  await confirmAsWinner(other, d.opportunityId, b, END + 2 * HOUR);
+  assert.deepEqual([(await stored(d.opportunityId))[0].establishment_referred_at, (await events("allocation.establishment_referred")).length], [null, 0]);
+  setPartyStanding(other.partyId, "TRADING_PARTY_SUPERSEDED");
+  await runEstablishment(await lease(ESTABLISHMENT_JOB, d.opportunityId), "w1", at(END + 3 * HOUR));
+  await runEstablishment(await lease(ESTABLISHMENT_JOB, d.opportunityId), "w1", at(END + 4 * HOUR));
+  [row] = await stored(d.opportunityId);
   assert.deepEqual([row.status, row.establishment_referred_at?.toISOString(), await count("fee_debt")], ["provisional", iso(END + 3 * HOUR), 0]);
   const referred = await events("allocation.establishment_referred");
-  assert.deepEqual(referred.map((e) => [e.allocation_id, e.reason, e.identity_reason, e.referred_at]), [[a, "confirmer_changed", "REPRESENTATIVE_NOT_AUTHORIZED", iso(END + 3 * HOUR)]]);
-  assert.equal((await query<{ r: string }>("SELECT establishment_referral_reason AS r FROM allocation WHERE allocation_id = $1", [a]))[0].r, "REPRESENTATIVE_NOT_AUTHORIZED");
+  assert.deepEqual(referred.map((e) => [e.allocation_id, e.reason, e.identity_reason, e.referred_at]), [[b, "party_held", "TRADING_PARTY_SUPERSEDED", iso(END + 3 * HOUR)]]);
+  assert.equal((await query<{ r: string }>("SELECT establishment_referral_reason AS r FROM allocation WHERE allocation_id = $1", [b]))[0].r, "TRADING_PARTY_SUPERSEDED");
   // The wait is one job row, however often it ran.
   assert.equal(await count("scheduled_job WHERE job_type = $1", [ESTABLISHMENT_JOB]), 1);
-  const seen = await getParticipantConfirmation(winner.partyId, c.opportunityId, a, at(END + 4 * HOUR));
+  const seen = await getParticipantConfirmation(other.partyId, d.opportunityId, b, at(END + 4 * HOUR));
   assert.deepEqual([seen.state, seen.referredAt], ["establishment_pending", iso(END + 3 * HOUR)]);
   // The window end changes nothing for an allocation both sides confirmed.
-  await expire(c.opportunityId, a, DEADLINE);
-  assert.deepEqual((await stored(c.opportunityId)).map((r) => [r.status, r.confirmation_suspension_reason]), [["provisional", null]]);
-  setActingParty(winner, winner.partyId);
-  setVerified(winner, true);
-  await runEstablishment(await lease(ESTABLISHMENT_JOB, c.opportunityId), "w1", at(DEADLINE + HOUR));
-  [row] = await stored(c.opportunityId);
+  await expire(d.opportunityId, b, DEADLINE);
+  assert.deepEqual((await stored(d.opportunityId)).map((r) => [r.status, r.confirmation_suspension_reason]), [["provisional", null]]);
+  // The organizer's party held is the same hold.
+  setPartyStanding(other.partyId, undefined);
+  setPartyStanding(d.organizer.partyId, "PARTY_HOLDER_UNCLEAR");
+  await runEstablishment(await lease(ESTABLISHMENT_JOB, d.opportunityId), "w1", at(DEADLINE + HOUR));
+  assert.equal((await stored(d.opportunityId))[0].status, "provisional");
+  setPartyStanding(d.organizer.partyId, undefined);
+  await runEstablishment(await lease(ESTABLISHMENT_JOB, d.opportunityId), "w1", at(DEADLINE + 2 * HOUR));
+  [row] = await stored(d.opportunityId);
   assert.deepEqual([row.status, await count("fee_debt")], ["finalized", 2]);
 });

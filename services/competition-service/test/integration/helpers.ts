@@ -4,6 +4,7 @@ import { confirmAsOrganizer, confirmAsParticipant, requestOrganizerCode, request
 import type { Clock, ClockFn } from "../../src/competition/store";
 import { query, withTransaction, type Db } from "../../src/infra/db";
 import { badRequest, unavailable } from "../../src/infra/errors";
+import { setPartyStandingPort } from "../../src/infra/party-standing-port";
 import { setResultConfirmationPort, type ResultConfirmationPort, type Verified } from "../../src/infra/result-confirmation-port";
 import { setIdentityPort, type Actor, type IdentityPort } from "../../src/infra/identity";
 import type { Job } from "../../src/infra/jobs";
@@ -49,6 +50,13 @@ const directIdentity: IdentityPort = {
  * replaced by whichever file loads last. Each reset installs the direct double again; the HTTP
  * tests install their own after their reset.
  */
+/** Identity's answer about a party itself: clear unless a reason is set; `null` makes it unreadable. */
+const standings = new Map<string, string | null>();
+export const setPartyStanding = (partyId: string, reason: string | null | undefined): void => {
+  if (reason === undefined) standings.delete(partyId);
+  else standings.set(partyId, reason);
+};
+
 /** The code the identity double accepts. */
 export const TEST_CODE = "246810";
 /**
@@ -128,6 +136,15 @@ export async function resetDb(): Promise<void> {
   confirmationDouble.verified.clear();
   confirmationDouble.open.clear();
   setResultConfirmationPort(confirmationDouble.port);
+  standings.clear();
+  setPartyStandingPort({
+    async standing(partyId) {
+      if (!standings.has(partyId)) return { standing: "clear" };
+      const reason = standings.get(partyId);
+      if (reason === null || reason === undefined) throw new Error("unreadable");
+      return { standing: "held", reasons: [reason] };
+    },
+  });
   // Financial tables refuse TRUNCATE (V11). Only the test database is emptied, by its superuser,
   // with triggers set aside for this one transaction.
   await withTransaction(async (db) => {
