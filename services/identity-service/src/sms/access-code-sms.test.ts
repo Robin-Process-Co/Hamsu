@@ -8,7 +8,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from "http";
 import type { AddressInfo } from "net";
 import { tmpdir } from "os";
 import { join } from "path";
-import { accessCodeSmsReady, sendAccessCode, sendUndertakingCode, undertakingCodeSmsReady } from "./access-code-sms";
+import {
+  accessCodeSmsReady, resultConfirmationSmsReady, sendAccessCode, sendResultConfirmationCode, sendUndertakingCode, undertakingCodeSmsReady,
+} from "./access-code-sms";
 
 const CODE = "482913";
 const INPUT = { messageKey: "0b6f2c1e-0000-4000-8000-000000000001", mobileE164: "+989121234567", code: CODE };
@@ -131,6 +133,19 @@ async function run() {
       assert.equal(await sendUndertakingCode(INPUT), expected);
       assert.equal(sends.length, 1, "one attempt");
     }
+
+    // So has the code that confirms a result: neither of the other switches opens it.
+    sends = [];
+    answer = reply(200, { outcome: "accepted" });
+    process.env.ACCESS_CODE_SMS_ENABLED = "true";
+    assert.equal(resultConfirmationSmsReady(), false);
+    assert.equal(await sendResultConfirmationCode(INPUT), "unavailable");
+    assert.equal(sends.length, 0);
+    Object.assign(process.env, { RESULT_CONFIRMATION_SMS_ENABLED: "true", UNDERTAKING_CODE_SMS_ENABLED: "false", ACCESS_CODE_SMS_ENABLED: "false" });
+    assert.deepEqual([resultConfirmationSmsReady(), undertakingCodeSmsReady(), accessCodeSmsReady()], [true, false, false]);
+    route = "/internal/v1/sms/result-confirmation-code";
+    assert.equal(await sendResultConfirmationCode(INPUT), "accepted");
+    assert.equal(sends.length, 1);
   } finally {
     server.close();
     server.closeAllConnections();

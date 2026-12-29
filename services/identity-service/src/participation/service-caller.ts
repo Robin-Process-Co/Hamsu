@@ -18,8 +18,12 @@ export const requireParticipationCaller = (authorization: string | undefined): P
 export const requirePartyRecipientsCaller = (authorization: string | undefined): Promise<string> =>
   requireServiceCaller(authorization, process.env.PARTY_RECIPIENTS_AUDIENCE, process.env.PARTY_RECIPIENTS_CLIENTS);
 
+/** The code that confirms a competition result (D-291): competition-service only. */
+export const requireResultConfirmationCaller = (authorization: string | undefined): Promise<string> =>
+  requireServiceCaller(authorization, process.env.RESULT_CONFIRMATION_AUDIENCE, process.env.RESULT_CONFIRMATION_CLIENTS);
+
 /**
- * Main-plane service caller of an internal identity read (Decisions D-163, D-172): a
+ * Main-plane service caller of an internal identity route (Decisions D-163, D-172): a
  * client-credentials token of the `hamsu-services` realm for this audience only, from a listed
  * client. User and Admin tokens have another issuer. With any setting missing every caller is
  * refused, and the `x-hamsu-caller` header is not looked at.

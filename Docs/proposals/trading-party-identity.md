@@ -218,6 +218,38 @@ A party may be joined later, so the final party of an id can change. A consumer 
 - A debt recorded for a party that was joined to another one counts for the party it is now.
 - These reasons open nothing: `PARTICIPATION_NOT_ACTIVATED` stays (D-138).
 
+### 4.4 Confirmation of a competition result, version 1 (D-291)
+
+`identity-service` sends and checks the one-time code; `competition-service` keeps the window, the set and the result. Three routes for `svc-competition-service` only, audience `hamsu-result-confirmation`. Kong does not route them. **Built and switched off: without `RESULT_CONFIRMATION_SMS_ENABLED`, a literal `"false"` in Compose, no code is made.**
+
+| `POST /internal/identity/result-confirmation/…` | In | Out (200) |
+|---|---|---|
+| `code` | `confirmation_id`, `role` (`organizer`, `winner`), `party_id`, `account_id` | `request_id`, `send_outcome` (`accepted`, `unknown`), `expires_at`, `resend_available_at`, `attempts_left`; or the result of `check` if the confirmation is already verified |
+| `check` | the same, `request_id`, `code` | `verified_at`, `authority_id` or null, `evidence_id` |
+| `close` | `confirmation_id`, `role`, `party_id` | `verified`: null, or the result of `check` with `account_id` |
+
+- An account may confirm when the participation context answers with exactly this party and `verified = true`, and its primary mobile number is verified. `organizer.allowed` and `participant.allowed` are not asked. All of it is read again in the transaction that uses up the code; authority and number must be those the code was sent for (`CONFIRMER_CHANGED`).
+- The first `code` call fixes role and party of a `confirmation_id`; another one later is `409 CONFIRMATION_MISMATCH`.
+- A code lives 5 minutes and is used once. A new code replaces the open one, also when its message is then not sent, and keeps the count of wrong attempts.
+- `close` is for the end of the window, also after a lost answer. It closes the open code and counts as no attempt. A running `check` is waited for: it is in the answer, or it can no longer succeed. After `verified: null` a new code is only made by a new `code` call, for example after the window was extended.
+- `verified_at` is the server time at which the check with the right code began.
+- The code reaches no log, error, event or table; only its hash is in `auth_challenge`, as for every code.
+
+| Limit (technical values, `otp-policy.ts`) | Value |
+|---|---|
+| Wrong attempts per confirmation, then a pause | 5, then 15 minutes |
+| Between two codes of one confirmation | 60 seconds |
+| Codes per confirmation | 5 an hour, 10 in 24 hours |
+| Codes per account over all its confirmations | 20 an hour, 50 in 24 hours |
+
+| Refusal | Status |
+|---|---|
+| `CODE_INVALID` (wrong, expired, replaced, unknown) | 400 |
+| `NOT_ACTING_FOR_PARTY`, `MOBILE_NOT_VERIFIED`, or the participation reason | 403 |
+| `CONFIRMATION_MISMATCH`, `CONFIRMER_CHANGED` | 409 |
+| `CODE_ATTEMPTS_EXCEEDED` (`retry_at`), `CODE_RESEND_TOO_EARLY` (`resend_available_at`), `CODE_SEND_LIMIT` | 429 |
+| `SMS_NOT_SENT` (surely not sent; `resend_available_at`), `SMS_NOT_AVAILABLE` | 503 |
+
 ## 5. Lifecycle and revocation
 
 | Change | `partyId` | Permission |
