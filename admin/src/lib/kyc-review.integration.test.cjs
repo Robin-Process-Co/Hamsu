@@ -497,6 +497,12 @@ async function run() {
     assert.equal(res.body.case.representative.authority, "pending");
     assert.match(res.body.case.representative.identityEvidenceAt, /^2026-01-02T/);
     assert.equal(res.body.case.representative.companyRejected, false);
+    // A rejected case of the company closes the way to another video.
+    await pool.query("UPDATE verification_case SET status = 'rejected' WHERE verification_case_id = $1", [cases.kyb]);
+    const closed = mockRes();
+    await caseHandler(mockReq({ sessionId: opSession, query: { caseId: cases.authority } }), closed);
+    assert.equal(closed.body.case.representative.companyRejected, true);
+    await pool.query("UPDATE verification_case SET status = 'under_review' WHERE verification_case_id = $1", [cases.kyb]);
     const times = res.body.case.checks.map((k) => k.recordedAt);
     assert.equal(times.length, 200);
     assert.deepEqual(times, [...times].sort());

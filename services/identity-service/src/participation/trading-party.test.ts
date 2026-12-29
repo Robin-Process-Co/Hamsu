@@ -484,7 +484,8 @@ async function run() {
   // Only the evidence the operator saw is accepted.
   const earlier = (await evidenceOf(unseen))!;
   await query(`UPDATE organization_operator SET ceo_identity_evidence_at = ceo_identity_evidence_at + INTERVAL '1 second' WHERE user_account_id = $1`, [unseen]);
-  await assert.rejects(again(unseen, earlier), /newer than the one reviewed/);
+  const recorded = (await evidenceOf(unseen))!;
+  for (const named of [earlier, new Date(recorded.getTime() + 1000)]) await assert.rejects(again(unseen, named), /not the one reviewed/);
   assert.deepEqual(await active(unseenOrg), []);
   assert.deepEqual(await again(unseen), { activated: true });
   assert.deepEqual(await active(unseenOrg), [{ u: unseen, member: "active" }]);

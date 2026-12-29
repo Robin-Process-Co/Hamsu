@@ -48,8 +48,10 @@ const QUEUE = [
   { verificationCaseId: "00000000-0000-4000-8000-000000000305", caseKind: "authority", status: "approved", applicantName: "نمایندهٔ منتظر نمونه", emailMasked: "o***3@example.test", createdAt: at(-80), updatedAt: at(-30) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000306", caseKind: "authority", status: "approved", applicantName: "نمایندهٔ فعال نمونه", emailMasked: "o***3@example.test", createdAt: at(-90), updatedAt: at(-40) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000307", caseKind: "ceo_kyc", status: "approved", applicantName: "مدیرعامل تأییدشدهٔ نمونه", emailMasked: "o***3@example.test", createdAt: at(-80), updatedAt: at(-32) },
+  { verificationCaseId: "00000000-0000-4000-8000-000000000308", caseKind: "ceo_kyc", status: "approved", applicantName: "مدیرعامل شرکت ردشدهٔ نمونه", emailMasked: "o***4@example.test", createdAt: at(-80), updatedAt: at(-34) },
 ];
 const ACTIVE_CASE = QUEUE[5].verificationCaseId;
+const REJECTED_COMPANY_CASE = QUEUE[7].verificationCaseId;
 
 /** Same rule as the real party routes: audit history needs `audit:view`, and only its source is returned. */
 function auditHistory() {
@@ -82,7 +84,7 @@ function caseDetail(id: string) {
             { checkPurpose: "visual_kyc", providerOperation: "visual_kyc", result: "passed", recordedAt: at(-7), visual: { faceVerification: "0.97", liveness: "0.94", speechSimilarity: "0.91", printLiveness: null, replayLiveness: null }, kyb: null },
           ],
       representative: item.caseKind === "authority" || item.caseKind === "ceo_kyc"
-        ? { authority: item.verificationCaseId === ACTIVE_CASE ? "active" : "pending", identityEvidenceAt: at(-7), companyRejected: false }
+        ? { authority: item.verificationCaseId === ACTIVE_CASE ? "active" : "pending", identityEvidenceAt: at(-7), companyRejected: item.verificationCaseId === REJECTED_COMPANY_CASE }
         : null,
       // Decision history holds reviewer decisions only (verification_decision_audit); a case that
       // is still under review has none.
