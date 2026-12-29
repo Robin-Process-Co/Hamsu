@@ -451,7 +451,15 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     }],
   ],
   ["PUT", /^system\/finnotech$/, () => [200, finnotech()]],
-  ["POST", /^system\/finnotech\/check$/, () => [200, { credentialCheck: "succeeded", scopeEntitled: true, proves: "credentials", message: "اعتبارنامه نمونه پذیرفته شد (مصنوعی)." }]],
+  [
+    "POST",
+    /^system\/finnotech\/check$/,
+    // The company information service is the one that fails here, so that both banners can be seen.
+    (_m, req) =>
+      req.body?.scope === "kyb:company-info:get"
+        ? [200, { credentialCheck: "failed", scopeEntitled: "unknown", scopes: [], proves: null, message: "فین‌تک درخواست توکن را نپذیرفت (مصنوعی). وضعیت HTTP: 400. کد خطای فین‌تک: SYNTHETIC_CODE", recorded: true }]
+        : [200, { credentialCheck: "succeeded", scopeEntitled: true, proves: "نقطهٔ توکن با وضعیت DONE پاسخ داد (مصنوعی).", message: null }],
+  ],
   ["POST", /^system\/finnotech\/token$/, () => [200, { present: true, source: "rotated", expiresAt: at(20), expired: false, scopes: ["facility:shahkar:get"], message: "توکن نمونه معتبر است (مصنوعی)." }]],
   [
     "GET",
