@@ -1,0 +1,158 @@
+# Result confirmation and establishment of a transaction (D-291)
+
+Owner of the topic: `competition-service` (confirmation, establishment, fee debt). Decision: D-291 (2026-12-29). This document is the contract that `identity-service`, `notification-service`, `contract-service`, `opportunity-service`, the Main PWA and the Admin Panel build against.
+
+**Status:** contract, nothing in it is built yet. Every financial switch stays off (D-213). Section 9 lists what the owner has not decided; nothing here settles those points.
+
+## 1. Rule
+
+1. No signature, certificate or signature platform exists, and the undertakings and the fee conditions are not accepted again (D-282, D-288).
+2. After the results are final and announced, the organizer and every selected participant each confirm with a one-time code. The code is a security control for confirming the result and authorizing the mutual disclosure. It is not a signature.
+3. Both confirmations of an allocation must arrive inside the confirmation window: 24 hours from the announcement (`allocation.response_deadline_hours`, bound at publication, D-155).
+4. When both confirmations of an allocation exist, the counterparties of that allocation are disclosed to each other. That disclosure establishes the transaction. The transaction and both fee debts are recorded at that moment, each debt with its own payment period (D-289).
+5. A confirmation alone creates nothing. No disclosure means no transaction and no fee debt.
+
+## 2. States of one allocation
+
+| State | Meaning | Stored |
+|---|---|---|
+| Announced | selected, quantity reserved, both confirmations pending | `provisional`, window end in `reservation_expires_at` |
+| One side confirmed | the organizer or the participant has confirmed; the other is pending | `provisional` plus the confirmation record |
+| Established | both confirmed, counterparties disclosed, transaction and fee debts recorded | `finalized`, `established_at` |
+| Lapsed | the participant did not confirm in the window; quantity released, next reserve considered under D-039 | `released`, cause `confirmation_deadline_expired` |
+| Suspended | the organizer did not confirm in the window (alone or together with the participant); referred to the Hamsu administrator | `provisional`, suspension record |
+
+- `finalized` keeps its stored name and now means "established"; no applied migration changes.
+- Each allocation moves on its own. One allocation of a result can be established while another is pending, lapsed or suspended.
+- A suspended allocation is not released and no reserve is invited for it. What the administrator may do with it is not decided (section 9).
+- A deadline moved for a verified disruption (section 7) keeps the state and changes only the window end.
+
+## 3. The organizer's confirmation of a set
+
+- The organizer confirms all announced allocations of one result with one code.
+- The confirmation is stored with the exact set it covered: for each allocation its id, participant party, quantity and price, and a digest of that list. `set_version` counts the sets of one opportunity.
+- An allocation that did not exist in the confirmed set (a reserve selected later), or whose quantity, price or participant changed, is not covered. The organizer confirms it in a new set that contains only the allocations still uncovered. Covered allocations keep their confirmation.
+- No participant ever reads the set, its size or another participant's row.
+
+## 4. One transaction
+
+Under the competition lock, in one database transaction of `competition-service`:
+
+1. the second confirmation of the allocation is recorded;
+2. the allocation becomes established (`established_at` = the server time of that transaction) and the disclosure authorization of this allocation is recorded for its two parties;
+3. both fee debts are recorded (`fee_debt`, D-289), each due at establishment plus the bound payment period;
+4. `allocation.established` and `fee.debt_posted` enter the outbox.
+
+Either all four happen or none. A repeat of the confirmation, of the event or of the whole request changes nothing (one establishment and one debt per allocation and side, enforced by unique keys).
+
+**Disclosure without waiting for an event.** The disclosure authorization is the row written in step 2. The counterparty read asks `competition-service` for it (`GET /internal/allocations/{allocationId}/disclosure`, section 6.3) at request time, so the counterparty is readable from the moment the transaction commits. `contract-service` keeps its own copy from `allocation.established` for the transaction record and contract tracking; that copy is never the authority for the debt.
+
+**Hold (OD-091, unchanged).** While a party of the allocation is identity-restricted or its identity verification is revoked, the establishment is held and no fee is recorded. This document adds no rule to that hold.
+
+## 5. The code (identity-service)
+
+`identity-service` issues and checks the code. `competition-service` keeps the window, the set and the result. It never stores a code or a mobile number; the code passes through it once in the check call and must not reach logs, errors, events, the outbox or stored idempotency records.
+
+Who may confirm: the account for which the participation context answers this party with `verified = true` (for a company its one active representative, D-290). `organizer.allowed` and `participant.allowed` are not asked (D-138).
+
+Internal routes, not on the gateway, service token with audience `hamsu-result-confirmation`, one listed caller (`svc-competition-service`):
+
+| Route | In | Out |
+|---|---|---|
+| `POST /internal/identity/result-confirmation/code` | `confirmation_id`, `role` (`organizer`, `winner`), `party_id`, `account_id` | `request_id`, `send_outcome` (`accepted`, `unknown`), `expires_at`, `resend_available_at` |
+| `POST /internal/identity/result-confirmation/check` | the same four, `request_id`, `code` | `verified_at`, `authority_id` or null, `evidence_id` |
+
+- `confirmation_id`: one per organizer set, one per allocation for a participant. The first call fixes its role and party.
+- Code valid 5 minutes, single use. A new code voids the earlier ones. A resend never moves the window.
+- Limits count per `confirmation_id` (wrong attempts, time between sends, sends per hour and day; values in `identity-service`).
+- A repeated check of an already verified confirmation by the same account, party and role returns the first `verified_at`. `competition-service` takes the account from the session only.
+- The window is compared with `verified_at`. After the window end `competition-service` calls neither route. A code asked for before the window end and entered after it is late.
+- The confirmation message has its own message kind, route and switch in `notification-service` (off). No other code text stands in for it.
+
+## 6. API of competition-service
+
+### 6.1 Parties (gateway, session, own rows only)
+
+| Route | Who | Purpose |
+|---|---|---|
+| `GET /api/v1/competitions/{id}/result-confirmation` | organizer | the open set and the state of every allocation of the result |
+| `POST /api/v1/competitions/{id}/result-confirmation/code` | organizer | send a code for the open set (`set_id`, `set_version`) |
+| `POST /api/v1/competitions/{id}/result-confirmation` | organizer | confirm the open set with `request_id`, `code`, `set_id`, `set_version` |
+| `GET /api/v1/competitions/{id}/allocations/{allocationId}/confirmation` | selected participant | the state of the own allocation |
+| `POST /api/v1/competitions/{id}/allocations/{allocationId}/confirmation/code` | selected participant | send a code |
+| `POST /api/v1/competitions/{id}/allocations/{allocationId}/confirmation` | selected participant | confirm with `request_id`, `code` |
+
+State of one allocation, as its own party reads it:
+
+| Field | Meaning |
+|---|---|
+| `allocation_id`, `state` | `announced`, `awaiting_other_side`, `awaiting_you`, `established`, `lapsed`, `suspended` |
+| `own_confirmed_at` | time of the caller's confirmation, or null |
+| `other_side_pending` | true or false; nothing else about the other side |
+| `confirm_deadline`, `server_time` | window end and the server clock; the device clock is never used |
+| `established_at` | time of disclosure and establishment, or null |
+| `end_reason` | `confirmation_deadline_expired`, `organizer_not_confirmed`, `both_not_confirmed`, or null |
+| `extension` | `{ disruption_id, previous_deadline, confirm_deadline }` or null |
+
+The organizer's read adds `set_id`, `set_version` and the allocation ids the open set covers. After a code request the answer carries `request_id`, `code_expires_at`, `resend_available_at`, `attempts_left` and `send_outcome`.
+
+Refusals (stable codes):
+
+| Code | Status | Meaning |
+|---|---|---|
+| `CONFIRMATION_CODE_INVALID` | 400 | wrong or expired code (one answer for both) |
+| `CONFIRMATION_ATTEMPTS_EXCEEDED` | 429 | too many wrong attempts; `retry_at` |
+| `CONFIRMATION_RESEND_TOO_EARLY` | 429 | `resend_available_at` |
+| `CONFIRMATION_SEND_LIMIT` | 429 | hourly or daily sends used up |
+| `CONFIRMATION_DEADLINE_PASSED` | 409 | the window is over |
+| `CONFIRMATION_SET_CHANGED` | 409 | the set named in the request is not the open set; read it again |
+| `CONFIRMATION_ALREADY_RECORDED` | 409 | this side has already confirmed |
+| `CONFIRMATION_NOT_OPEN` | 409 | lapsed, suspended or established |
+| `CONFIRMATION_SMS_OUTCOME_UNKNOWN` | 202 | the code may have been sent; it is valid if it arrives |
+| `CONFIRMATION_SMS_NOT_SENT` | 503 | surely not sent |
+| `CONFIRMATION_NOT_AVAILABLE` | 503 | the identity route or the message switch is closed |
+| `CONFIRMER_NOT_VERIFIED` | 403 | the account may not confirm for this party; carries the participation reason |
+
+"Absent" and "someone else's" give the same 404.
+
+### 6.2 Counterparty
+
+The counterparty read of an allocation is refused with `COUNTERPARTY_NOT_DISCLOSED` (409) until the allocation is established. The refusal reveals nothing about other allocations. Producer and exact delivery location (D-151) follow the same event: `opportunity-service` opens them on `allocation.established`, not earlier.
+
+### 6.3 Internal reads (not on the gateway)
+
+- `GET /internal/allocations/{allocationId}/disclosure`: `{ allocation_id, organizer_party_id, participant_party_id, established_at }` for an established allocation, 404 otherwise. Caller: the service that serves the counterparty read.
+- Admin reads: per allocation the confirmation of each side with its time, the window end and the remaining time, the transaction state, the disclosure time, the timeout or failure reason, the disruption adjustments and the referral state. Read only. Permission keys are not decided (section 9).
+
+## 7. Disruption
+
+`notification-service` records a verified platform or SMS-provider disruption and publishes it with `disruption_id`, `scope`, `started_at`, `ended_at`. `competition-service` moves the window end of every open confirmation by the part of the disruption that lies inside that window, records the previous and the new end with the `disruption_id`, and publishes `allocation.confirmation_deadline_extended`. No penalty follows. Who verifies a disruption is not decided (section 9).
+
+## 8. Events
+
+Identifiers only; no name, contact detail, code or mobile number. All under the existing `allocation.#`, `reserve.#` and `fee.#` bindings.
+
+| Event | Payload | Note |
+|---|---|---|
+| `allocation.created` | existing fields, plus `confirm_deadline` | the announcement; `reservation_expires_at` stays, equal to `confirm_deadline` |
+| `reserve.invited` | existing fields, plus `confirm_deadline` | the same window for a reserve; the organizer gets a new set for it |
+| `allocation.side_confirmed` | `allocation_id`, `opportunity_id`, `side` (`organizer`, `participant`), `confirmed_at`, `organizer_party_id`, `participant_party_id` | replaces `allocation.confirmed` |
+| `allocation.established` | `allocation_id`, `opportunity_id`, `organizer_party_id`, `participant_party_id`, `established_at` | replaces `allocation.finalized` |
+| `allocation.released` | existing fields; cause `confirmation_deadline_expired` | the participant did not confirm |
+| `allocation.confirmation_suspended` | `allocation_id`, `opportunity_id`, `reason` (`organizer_not_confirmed`, `both_not_confirmed`), `organizer_party_id`, `participant_party_id` | referred to the administrator |
+| `allocation.confirmation_deadline_extended` | `allocation_id`, `opportunity_id`, `confirm_deadline`, `disruption_id`, `organizer_party_id`, `participant_party_id` | section 7 |
+| `fee.debt_posted` | as in `trading-party-identity.md` §4.3 | one per side, at establishment |
+
+`allocation.confirmed` (with `signature_deadline`) and `allocation.finalized` are no longer published from the release that carries this change; `commitment.signed` is no longer read.
+
+Message templates of `notification-service`, editable in the Admin Panel, texts approved by the owner: `confirmation.result_organizer`, `confirmation.result_winner`, `confirmation.awaiting_you`, `confirmation.established`, `confirmation.lapsed`, `confirmation.suspended`, `confirmation.deadline_extended`, and the code text with its send route.
+
+## 9. Not decided
+
+| Id | Question | Until answered |
+|---|---|---|
+| OD-091 | disclosure while a party is identity-restricted or revoked | the existing hold stays |
+| OD-100 to OD-103 | whether the participant's explicit decline stays; what the administrator may do with a suspended allocation; how long a confirmed participant is held and what they are told when the organizer does not confirm; who verifies a disruption and with which permission; the fields disclosed for a person, an Iranian company and a foreign party; permission keys of the admin reads | referral and reads only; the decline route is unchanged; no resolution command |
+| OD-104 | whether invoices wait for establishment (D-109 creates them with the allocation) | invoices are unchanged; debt is recorded only at establishment |
+
+Real SMS sending is not authorized; evidence on the stage is `SIMULATED` for the message and for the code delivery.

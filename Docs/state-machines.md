@@ -464,6 +464,8 @@ A reserve participant waiting for possible invitation is distinct from the reser
 
 > **Superseded by Decision D-288 (2026-12-28).** No transaction-specific signature, certificate, signature provider or commitment signing exists, and no other acceptance step replaces it. A transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation. Text here about commitment signing, signature deadlines and signature providers is kept as history and is not an active rule.
 
+**Decision D-291 (2026-12-29):** after the results are final and announced, the organizer and each selected participant confirm with a one-time code inside 24 hours of the announcement. When both confirmations of an allocation exist, its counterparties are disclosed to each other; that establishes the transaction and records both fee debts at that moment. A participant who does not confirm loses the allocation and the next reserve is considered; an organizer who does not confirm suspends it for the Hamsu administrator. The working reading of D-288 (the selected party's confirmation alone makes the allocation final) no longer applies. Contract: `proposals/result-confirmation.md`. Approved, not yet implemented.
+
 Each required party's confirmation and signature are recorded independently.
 
 Completion of the required process allows the allocation to advance under `commitment-contract-tracking.md` and `competition-rules.md`.
@@ -707,6 +709,8 @@ When the prerequisites above are satisfied and disclosure is authorized, the act
 Disclosure must not independently mark an opportunity completed, an invoice paid/collected, or a goods contract fulfilled.
 
 ### 10.4 Establishment of the transaction (Decision D-288)
+
+**Decision D-291 (2026-12-29), replacing the guard below:** after the results are final and announced, the organizer and each selected participant confirm with a one-time code inside 24 hours of the announcement. When both confirmations of an allocation exist, its counterparties are disclosed to each other; that establishes the transaction and records both fee debts at that moment. A participant who does not confirm loses the allocation and the next reserve is considered; an organizer who does not confirm suspends it for the Hamsu administrator. The working reading of D-288 (the selected party's confirmation alone makes the allocation final) no longer applies. Contract: `proposals/result-confirmation.md`. Approved, not yet implemented.
 
 - **Guard:** confirmed results and a final allocation (what makes it final is pending owner decision, OD-090; working reading: the selected party's confirmation). No signature, certificate, payment, page view, organizer step or administrator's action is part of it. While a party of the allocation is identity-restricted or its identity verification is revoked, the disclosure and the establishment are held, no fee is recorded, and the case goes to the existing review; the final rule is pending owner decision (OD-091).
 - **Transition:** the platform discloses the counterparties of that allocation to each other, once, as a controlled and audited system event addressed only to that allocation's parties. Each allocation is independent of the others.

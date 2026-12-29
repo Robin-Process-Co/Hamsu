@@ -117,6 +117,8 @@ The payment period of each fee debt begins when the transaction is established (
 
 ## 5. Identity-disclosure gate
 
+**Decision D-291 (2026-12-29):** after the results are final and announced, the organizer and each selected participant confirm with a one-time code inside 24 hours of the announcement. When both confirmations of an allocation exist, its counterparties are disclosed to each other; that establishes the transaction and records both fee debts at that moment. A participant who does not confirm loses the allocation and the next reserve is considered; an organizer who does not confirm suspends it for the Hamsu administrator. The working reading of D-288 (the selected party's confirmation alone makes the allocation final) no longer applies. Contract: `proposals/result-confirmation.md`. Approved, not yet implemented.
+
 **Decision D-017 (2026-12-03), replaced in its conditions by Decision D-288 (2026-12-28):** Counterparty identities and contact details remain masked until all of the following are true for the allocation:
 
 1. The results of the competition are confirmed.
