@@ -2,6 +2,7 @@
 // Keycloak, on a realm that has no limits yet; the realm file has to name the same values.
 // Synthetic account in a disposable server.
 const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const root = path.join(__dirname, "../..");
 const { ensureRealmSettings, forgetFailedSignIns, SIGN_IN_LIMITS } = require(path.join(root, "services/identity-service/dist/keycloak-login-flow.js"));
@@ -33,7 +34,7 @@ async function main() {
     const { status, body } = await answer(...who);
     return status === 200 ? "signed in" : `${status} ${JSON.stringify(body)}`;
   };
-  /** The visible text of the sign-in page after one attempt, or "signed in". */
+  /** The sign-in page after one attempt without its scripts and the values of this one visit, or "signed in". */
   const page = async (password) => {
     const query = new URLSearchParams({ client_id: "check", response_type: "code", scope: "openid", redirect_uri: "http://127.0.0.1:9/done" });
     const first = await fetch(`${base}/realms/${realm}/protocol/openid-connect/auth?${query}`);
@@ -43,7 +44,8 @@ async function main() {
     const res = await fetch(action, { method: "POST", redirect: "manual", headers: { cookie }, body: new URLSearchParams({ username: "synthetic", password }) });
     if (res.status === 302) return "signed in";
     assert.equal(res.status, 200, "the form again");
-    return (await res.text()).replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    return (await res.text()).replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+      .replace(/(session_code|execution|tab_id|client_data)=[^"&]*/g, "$1").replace(/\s+/g, " ").trim();
   };
   let refused;
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -106,6 +108,12 @@ async function main() {
   assert.equal(await forgetFailedSignIns(api, id), true);
   assert.equal(await signIn("synthetic-New-2", "recovering"), "signed in", "a new password works at once");
 
+  for (const lang of ["en", "fa"]) {
+    const text = readFileSync(path.join(root, `infra/keycloak/themes/hamsu/login/messages/messages_${lang}.properties`), "utf8");
+    const says = (key) => new RegExp(`^${key}=(.+?)\\r?$`, "m").exec(text)?.[1];
+    assert.ok(says("invalidUserMessage"));
+    for (const key of ["accountTemporarilyDisabledMessage", "accountPermanentlyDisabledMessage"]) assert.equal(says(key), says("invalidUserMessage"), `${lang} ${key}`);
+  }
   const file = require(path.join(root, "infra/keycloak/hamsu-main-realm.json"));
   for (const [name, value] of Object.entries(SIGN_IN_LIMITS)) assert.equal(file[name], value, `realm file: ${name}`);
   console.log("PASS main realm: sign-in limits");
