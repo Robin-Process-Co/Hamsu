@@ -136,6 +136,11 @@ async function seedSharedUpgradeFixture(): Promise<void> {
       NOW()
     )`,
   );
+  // A passport from before its details were recorded (V17).
+  await query(
+    `INSERT INTO passport_document (passport_document_id, user_account_id, country_of_issuance, passport_number, is_current, created_at)
+     VALUES ('88888888-8888-4888-8888-888888888888', '33333333-3333-3333-3333-333333333333', 'DE', 'FIXTURE1', TRUE, NOW())`,
+  );
 }
 
 async function survivingCounts(): Promise<Record<string, string>> {
@@ -144,6 +149,7 @@ async function survivingCounts(): Promise<Record<string, string>> {
     "registration_password_continuation",
     "auth_session",
     "verification_check",
+    "passport_document",
   ];
   const out: Record<string, string> = {};
   for (const table of tables) {
@@ -201,6 +207,15 @@ async function run() {
     `SELECT result FROM verification_check WHERE verification_check_id = '77777777-7777-7777-7777-777777777777'`,
   );
   assert.equal(underReview[0].result, "under_review");
+  const passport = `FROM passport_document WHERE passport_document_id = '88888888-8888-4888-8888-888888888888'`;
+  const { rows: earlier } = await query(
+    `SELECT passport_number, is_current, legal_name, nationality_country_codes, birth_date, expires_on ${passport}`,
+  );
+  assert.deepEqual(earlier, [{
+    passport_number: "FIXTURE1", is_current: true, legal_name: null, nationality_country_codes: null, birth_date: null, expires_on: null,
+  }], "nothing is invented for an earlier passport");
+  await query(`UPDATE passport_document SET is_current = FALSE, superseded_at = NOW() WHERE passport_number = 'FIXTURE1'`);
+  await assert.rejects(query(`UPDATE passport_document SET legal_name = 'A PART' WHERE passport_number = 'FIXTURE1'`), /passport_document_details_check/);
   const upgradeCatalog = await catalog();
   assert.equal(upgradeCatalog, cleanCatalog, "clean install and upgraded shared schema must converge");
 
