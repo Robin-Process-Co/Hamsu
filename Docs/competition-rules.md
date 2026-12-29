@@ -765,7 +765,7 @@ FX conversion and platform fee calculation remain owned by their respective docu
 
 **Decision D-291 (2026-12-29):** after the results are final and announced, the organizer and each selected participant confirm with a one-time code inside 24 hours of the announcement. When both confirmations of an allocation exist, its counterparties are disclosed to each other; that establishes the transaction and records both fee debts at that moment. A participant who does not confirm loses the allocation and the next reserve is considered; an organizer who does not confirm suspends it for the Hamsu administrator. The working reading of D-288 (the selected party's confirmation alone makes the allocation final) no longer applies. Contract: `proposals/result-confirmation.md`. Approved, not yet implemented.
 
-**Decision D-288 (2026-12-28):** no commitment is signed and no signature deadline exists. After the selected participant's confirmation the allocation is final (working reading; OD-090), the platform discloses the counterparties of that allocation to each other, and that establishes the transaction. Where this section speaks of a signature, a signing deadline or an unsigned contract, that text is history. Concluded contracts and obligations of D-198 item 6 and D-203 item 1 are read as established transactions.
+**Decision D-288 (2026-12-28):** no commitment is signed and no signature deadline exists. After the code-verified confirmations of the organizer and of the selected participant (D-291, which replaced the working reading of this decision) the platform discloses the counterparties of that allocation to each other, and that establishes the transaction. Where this section speaks of a signature, a signing deadline or an unsigned contract, that text is history. Concluded contracts and obligations of D-198 item 6 and D-203 item 1 are read as established transactions.
 
 Signing under identity restrictions: D-237 and D-240 (approved, not yet implemented).
 
@@ -897,7 +897,7 @@ The following remain separate lifecycles:
 - Fee collection.
 - Main contract.
 
-Under Decision D-006, whole-opportunity success uses `Closed, allocated` when every selected allocation is finalized by the selected party's confirmation (working reading under Decision D-288; whether that confirmation finalizes is pending owner decision, OD-090); no commitment or signature is part of it since D-288. Fee collection and main-contract completion are not required for that opportunity transition. Overdue platform-fee debt (D-289; a debt inside its payment period does not count) is a participation eligibility condition owned with `fees-invoices-payment.md` and `kyc-eligibility.md`, not an opportunity-closure guard.
+Under Decision D-006, whole-opportunity success uses `Closed, allocated` when every selected allocation is established by the code-verified confirmations of the organizer and of the selected participant and the disclosure that follows them (Decision D-291, which replaced the working reading of D-288 and answered OD-090); no commitment or signature is part of it since D-288. Fee collection and main-contract completion are not required for that opportunity transition. Overdue platform-fee debt (D-289; a debt inside its payment period does not count) is a participation eligibility condition owned with `fees-invoices-payment.md` and `kyc-eligibility.md`, not an opportunity-closure guard.
 
 A screen or event that combines their presentation must not merge their states or invent cross-lifecycle cancellation behavior.
 

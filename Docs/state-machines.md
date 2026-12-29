@@ -348,7 +348,7 @@ The available sources do not establish cancellation from every lifecycle state. 
 
 **Decision D-006 (2026-12-03):**
 
-**Guard:** Every selected allocation for the opportunity has been finalized by the selected party's confirmation (working reading under Decision D-288; whether that confirmation finalizes is pending owner decision, OD-090); no commitment or signature is part of it since D-288, under the owning rules in `competition-rules.md`, `commitment-contract-tracking.md`, and this document's allocation lifecycle.
+**Guard:** Every selected allocation for the opportunity has been established by the code-verified confirmations of the organizer and of the selected participant and the disclosure that follows them (Decision D-291, which replaced the working reading of D-288 and answered OD-090); no commitment or signature is part of it since D-288, under the owning rules in `competition-rules.md`, `commitment-contract-tracking.md`, and this document's allocation lifecycle.
 
 **Not required for this transition:**
 
@@ -470,7 +470,7 @@ Each required party's confirmation and signature are recorded independently.
 
 Completion of the required process allows the allocation to advance under `commitment-contract-tracking.md` and `competition-rules.md`.
 
-Under Decision D-006, allocation finalization for the opportunity transition to `Closed, allocated` depends on the owning allocation rules: an allocation is final by the selected party's confirmation (working reading under Decision D-288; whether that confirmation finalizes is pending owner decision, OD-090); no commitment or signature is part of it since D-288. Platform fee collection and payment confirmation are not prerequisites for that allocation finalization or for the whole-opportunity `Closed, allocated` transition.
+Under Decision D-006, allocation finalization for the opportunity transition to `Closed, allocated` depends on the owning allocation rules: an allocation is final when it is established: both code-verified confirmations and the disclosure (Decision D-291, which replaced the working reading of D-288 and answered OD-090); no commitment or signature is part of it since D-288. Platform fee collection and payment confirmation are not prerequisites for that allocation finalization or for the whole-opportunity `Closed, allocated` transition.
 
 Identity-disclosure prerequisites remain owned by `commitment-contract-tracking.md` and `fees-invoices-payment.md` and must not be collapsed into the opportunity-closure guard.
 
@@ -712,7 +712,7 @@ Disclosure must not independently mark an opportunity completed, an invoice paid
 
 **Decision D-291 (2026-12-29), replacing the guard below:** after the results are final and announced, the organizer and each selected participant confirm with a one-time code inside 24 hours of the announcement. When both confirmations of an allocation exist, its counterparties are disclosed to each other; that establishes the transaction and records both fee debts at that moment. A participant who does not confirm loses the allocation and the next reserve is considered; an organizer who does not confirm suspends it for the Hamsu administrator. The working reading of D-288 (the selected party's confirmation alone makes the allocation final) no longer applies. Contract: `proposals/result-confirmation.md`. Approved, not yet implemented.
 
-- **Guard:** confirmed results and a final allocation (what makes it final is pending owner decision, OD-090; working reading: the selected party's confirmation). No signature, certificate, payment, page view, organizer step or administrator's action is part of it. While a party of the allocation is identity-restricted or its identity verification is revoked, the disclosure and the establishment are held, no fee is recorded, and the case goes to the existing review; the final rule is pending owner decision (OD-091).
+- **Guard:** confirmed and announced results, and the code-verified confirmations of the organizer and of the selected participant inside the confirmation window (Decision D-291; this replaced the working reading of D-288 and answered OD-090). No signature, certificate, payment, page view or administrator's action is part of it. While a party of the allocation is identity-restricted or its identity verification is revoked, the disclosure and the establishment are held, no fee is recorded, and the case goes to the existing review; the final rule is pending owner decision (OD-091).
 - **Transition:** the platform discloses the counterparties of that allocation to each other, once, as a controlled and audited system event addressed only to that allocation's parties. Each allocation is independent of the others.
 - **Effects:** the transaction is established; each liable party's invoice and fee debt are created from the waiting obligation (D-109 cardinality; while invoice issuance is off under D-205 the debt is recorded from the obligation and the invoice reference is added later); each debt's 72-hour payment period starts (D-283); no restriction applies during that period (D-289).
 - **Recovery:** every effect is idempotent; a repeat never duplicates a fee, and a failure after the disclosure is retried without any action by the parties.
