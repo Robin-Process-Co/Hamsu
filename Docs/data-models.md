@@ -256,14 +256,13 @@ UNIQUE (`national_id_number`) for non-deactivated accounts (duplicate national I
 
 ### 2.1B `passport_document`
 
-Approved addition (D-221 item 1, not yet implemented): the passport expiry date is recorded.
-
 Non-Iranian (and renewal) passport evidence; stable person remains `user_account_id`.
 
 - `passport_document_id` UUID PK
 - `user_account_id` UUID NOT NULL FK → `user_account.user_account_id`
 - `country_of_issuance` TEXT NOT NULL (ISO 3166-1 alpha-2; not inferred from nationality alone)
 - `passport_number` TEXT NOT NULL
+- `legal_name` TEXT NULL, as printed; `nationality_country_codes` TEXT[] NULL, one to five ISO 3166-1 alpha-2 codes; `birth_date` DATE NULL; `expires_on` DATE NULL, the last day of validity (D-209 item 3, D-221 item 1, `V17`). All four or none: rows from before `V17` have none. They are the applicant's statement until a reviewer decides
 - `is_current` BOOLEAN NOT NULL DEFAULT TRUE
 - `object_key` TEXT NULL (MinIO image/scan)
 - `created_at` TIMESTAMPTZ NOT NULL
@@ -444,7 +443,7 @@ The evidence names the challenge and never repeats its code or the hash of it. `
 **Fee debts (D-289, identity migration V16).** A read model; `competition-service` owns the debts. Contract: `proposals/trading-party-identity.md` §4.3.
 
 - `fee_debt`: `debt_id` PK; `party_id` FK to `trading_party`; `side` (`organizer`, `participant`; NULL only when nothing but the closing is known); `revision`; `due_at`; `restriction_paused`; `closed_as` (`settled`, `cancelled`) and `closed_at`, both or neither; `occurred_at`; `recorded_at`. Holds the highest revision only. No amount, and no stored "overdue".
-- `fee_debt_sync`: one row; `compared_at`, the beginning of the last complete comparison; `last_attempt_at`; `last_error`, a code.
+- `fee_debt_sync`: one row; `compared_at`, the time at which the model was last known to be complete: the beginning of the last complete comparison, or the `snapshot_at` of its snapshot if that is earlier; it never moves back; `last_attempt_at`; `last_error`, a code.
 
 ### 2.2A `organization_ceo_link`
 

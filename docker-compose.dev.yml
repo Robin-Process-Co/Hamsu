@@ -446,6 +446,12 @@ services:
       CONFIG_READ_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
       CONFIG_READ_CLIENT_ID: svc-competition-service
       CONFIG_RECONCILE_SECONDS: "60"
+      # Fee debts (D-289): read by identity-service only, with a token of the hamsu-services realm for
+      # this audience. The comparison itself stays off there (FEE_DEBT_SYNC_ENABLED).
+      FEE_DEBT_READ_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
+      FEE_DEBT_READ_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
+      FEE_DEBT_READ_AUDIENCE: hamsu-fee-debt-read
+      FEE_DEBT_READ_CLIENTS: svc-identity-service
       # No value is approved yet; without one the event consumers do not start.
       EVENT_DEDUP_TTL_SECONDS: ${EVENT_DEDUP_TTL_SECONDS:-}
       # No financial capability is approved for activation. Literals, so that no host variable can switch one on.
