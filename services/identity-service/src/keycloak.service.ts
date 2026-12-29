@@ -2,6 +2,7 @@ import { Injectable, ServiceUnavailableException } from "@nestjs/common";
 import { logInfo } from "@hamsu/shared";
 import {
   ensureLoginFlow,
+  ensureRealmSettings,
   LOGIN_FLOW_ALIAS,
   LoginFlowProvisioningError,
   type KeycloakAdminApi,
@@ -404,7 +405,7 @@ export class KeycloakService {
 
   /**
    * Converges the main confidential client onto the Hamsu sign-in flow in a single startup:
-   * flow, executions and order first ({@link ensureLoginFlow}), then the client binding,
+   * realm settings ({@link ensureRealmSettings}), flow, executions and order ({@link ensureLoginFlow}), then the client binding,
    * redirect URI, web origin, PKCE S256 and post-logout URI. Safe to run on every start.
    */
   async configureOrdinaryLogin(redirect: string, appOrigin: string): Promise<void> {
@@ -414,6 +415,7 @@ export class KeycloakService {
     const admin = this.adminApi(auth);
     let flowId: string;
     try {
+      await ensureRealmSettings(admin);
       flowId = await ensureLoginFlow(admin);
     } catch (err) {
       logInfo("identity-service", "keycloak_login_flow_provisioning_failed", {
@@ -459,15 +461,6 @@ export class KeycloakService {
     if (!updated.ok) {
       logInfo("identity-service", "keycloak_login_client_update_failed", { status: updated.status });
       throw new Error("login_client_update_failed");
-    }
-    const realmRes = await fetch(`${this.baseUrl}/admin/realms/${this.realm}`, { headers: auth });
-    if (realmRes.ok) {
-      const realm = (await realmRes.json()) as Record<string, unknown>;
-      await fetch(`${this.baseUrl}/admin/realms/${this.realm}`, {
-        method: "PUT",
-        headers: auth,
-        body: JSON.stringify({ ...realm, loginTheme: "hamsu" }),
-      });
     }
     logInfo("identity-service", "keycloak_login_flow_configured", { flow: LOGIN_FLOW_ALIAS });
   }

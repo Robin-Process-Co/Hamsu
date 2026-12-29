@@ -11,7 +11,7 @@ import { formatInteger } from "@/lib/market/decimal";
 import { MARKET_COMMANDS_ENABLED } from "@/lib/market/flag";
 import type { DocumentLimits, MarketDocument, Opportunity } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
-import { ErrorBlock, ErrorText, FoldSection, Instant, LoadingBlock, ModeBadge, Panel, StateBadge, TimeLeft } from "./MarketParts";
+import { ErrorBlock, ErrorText, FoldSection, Instant, LoadingBlock, ModeBadge, Panel, RejectionNotice, StateBadge, TimeLeft } from "./MarketParts";
 import { DocumentManager } from "./DocumentManager";
 import { OpportunityTerms } from "./OpportunityTerms";
 import {
@@ -136,12 +136,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
         </Alert>
       ) : null}
 
-      {owner && item.state === "Draft" && item.lastRejection ? (
-        <Alert tone="warning" title={t("market:manage.rejectedTitle")}>
-          <p>{item.lastRejection.reason}</p>
-          <p><Instant iso={item.lastRejection.decidedAt} /></p>
-        </Alert>
-      ) : null}
+      {owner ? <RejectionNotice item={item} /> : null}
       {owner && item.state === "Pending approval" ? <Alert tone="info">{t("market:manage.pending")}</Alert> : null}
 
       {/* Prices, quantities and deadlines come before descriptive detail on every screen. */}

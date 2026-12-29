@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { MyOfferRow, Opportunity, RankingEntry } from "@/lib/market/types";
 import { RankingTable } from "./CompetitionWorkspace";
-import { StateBadge } from "./MarketParts";
+import { RejectionNotice, StateBadge } from "./MarketParts";
 import { OpportunityCard } from "./MarketplaceList";
 import { OfferCard } from "./MyLists";
 import { initialValues } from "@/lib/market/draft";
@@ -68,6 +68,17 @@ test("card links to the given destination and shows state and mode", () => {
   assert.match(html, /market:mode\.auction/);
   const untitled = renderToStaticMarkup(createElement(OpportunityCard, { item: opportunity({ title: null }), href: "/x" }));
   assert.match(untitled, /market:untitled/);
+});
+
+test("the reviewer's reason is shown on a returned draft, to its organizer only (D-019)", () => {
+  const lastRejection = { reason: "First line\nSecond <line>", decidedAt: "2027-01-01T10:00:00.000Z" };
+  const render = (over: Partial<Opportunity>) => renderToStaticMarkup(createElement(RejectionNotice, { item: opportunity({ state: "Draft", viewerIsOrganizer: true, lastRejection, ...over }) }));
+  const shown = render({});
+  assert.match(shown, /market:manage\.rejectedTitle/);
+  assert.match(shown, /First line\nSecond &lt;line&gt;/);
+  assert.equal(render({ viewerIsOrganizer: false }), "");
+  assert.equal(render({ state: "Pending approval" }), "");
+  assert.equal(render({ lastRejection: null }), "");
 });
 
 test("state badges render every documented state", () => {

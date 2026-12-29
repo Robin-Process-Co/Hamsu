@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { isMarketApiError } from "@/lib/market/api";
 import { formatDecimal, formatInteger } from "@/lib/market/decimal";
 import { formatInstant, remaining } from "@/lib/market/time";
-import type { CompetitionMode, OpportunityState } from "@/lib/market/types";
+import type { CompetitionMode, Opportunity, OpportunityState } from "@/lib/market/types";
 import styles from "./market.module.css";
 
 /** Message for a failed request: the server's stable code when it is known, else a general line. */
@@ -87,6 +87,18 @@ export function Instant({ iso }: { iso: string | null | undefined }) {
   const [text, setText] = useState("");
   useEffect(() => setText(formatInstant(iso, locale)), [iso, locale]);
   return <time dateTime={iso ?? undefined}>{text || "—"}</time>;
+}
+
+/** Decision D-019: why the reviewer sent a draft back, in the reviewer's own words and line breaks. */
+export function RejectionNotice({ item }: { item: Pick<Opportunity, "state" | "viewerIsOrganizer" | "lastRejection"> }) {
+  const { t } = useTranslation("market");
+  if (!item.viewerIsOrganizer || item.state !== "Draft" || !item.lastRejection) return null;
+  return (
+    <Alert tone="warning" title={t("market:manage.rejectedTitle")}>
+      <p className={styles.reviewReason} dir="auto">{item.lastRejection.reason}</p>
+      <p className={styles.note}><Instant iso={item.lastRejection.decidedAt} /></p>
+    </Alert>
+  );
 }
 
 type CountdownProps = {

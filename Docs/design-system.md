@@ -106,7 +106,7 @@ Before production acceptance:
 
 | Token | Proposed value | Intended use |
 |---|---|---|
-| `color.brand.navy` | `#0D3547` | Brand headings, identity areas, admin navigation |
+| `color.brand.navy` | `#0D3547` | Brand headings, identity areas, current row of the admin navigation |
 | `color.brand.teal` | `#00857D` | Brand accents and selected indicators |
 | `color.action.primary` | `#006B64` | Primary buttons and interactive emphasis |
 | `color.action.primaryHover` | `#005B55` | Primary action hover |
@@ -345,7 +345,7 @@ When a browser tab first enters the authentication area (`/auth/login` or `/auth
 
 Rules:
 
-- Use the supplied locale wordmark (`Hamsu-H-Logo-FA-8192` / `Hamsu-H-Logo-EN-8192`) on a white or very light background. Do not redraw the logo or replace the wordmark with typed text.
+- Use the supplied locale wordmark (`Hamsu-H-Logo-FA-8192` / `Hamsu-H-Logo-EN-8192`) on a white or very light background. Load its 480-pixel derivative, not the source file. Do not redraw the logo or replace the wordmark with typed text.
 - The introduction is a brand transition, not a network-loading gate. It must not wait for API responses, provider availability, or font downloads.
 - Show at most once per browser-tab session for initial entry into the authentication area. Use a safe session-scoped client mechanism that stores no credentials or authentication state. If session storage fails, degrade gracefully.
 - Do not replay when switching between login and registration, going back, correcting validation errors, or submitting a form.
@@ -375,13 +375,12 @@ Do not invent navigation destinations for undocumented future user stories. The 
 
 ### 10.2 Admin Website Shell
 
-- Navy sidebar on the inline-start side: right in Persian, left in English.
-- Light main workspace.
+- The navigation column, the workspace and the page heading follow `admin-design-system.md` §§1.6 and 1.7, which own them. The Admin Panel is in Persian; its navigation column is light and on the right.
 - Persistent context for the current section and record.
 - Search and filters suited to the active workspace.
 - Explicit action permissions and approval states.
 
-If an approved light logo is unavailable, place the existing logo on a light brand area rather than rendering it illegibly on navy.
+Place the supplied dark wordmark on a light area only.
 
 Administrative access to a page or queue does not imply permission to approve, reject, confirm payment evidence, or modify identity records.
 
