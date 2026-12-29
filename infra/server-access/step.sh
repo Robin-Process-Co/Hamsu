@@ -1,4 +1,35 @@
-# Read-only look after a release. States, names and counts only: no setting value, address, person or secret.
+# One recovery set, ordered by the owner, then the usual look. States, names, sizes and counts only.
+set -uo pipefail
+export LC_ALL=C HAMSU_ROOT=/opt/hamsu
+cd /opt/hamsu
+echo "-- before"
+date -u '+now %F %T'
+want=9F7FED19871D3A0663C21875F332818981665073
+ring="$(mktemp -d)"
+have="$(gpg --batch --homedir "$ring" --with-colons --show-keys infra/recovery/public.asc 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}')"
+rm -rf "${ring:?}"
+sets="$(find var/backups -maxdepth 1 -name 'recovery-*.tar.gpg' | wc -l)"
+paused="$(docker ps --filter status=paused -q | wc -l)"
+echo "key as confirmed: $([ "$have" = "$want" ] && echo yes || echo no), sets: $sets, paused: $paused, release marker: $([ -e var/release-unfinished ] && echo yes || echo no)"
+if [ "$have" = "$want" ] && [ "$sets" = 0 ] && [ "$paused" = 0 ] && [ ! -e var/release-unfinished ]; then
+  echo "-- create"
+  timeout -k 60 1080 bash infra/scripts/recovery-set.sh create </dev/null 2>&1 | cut -c1-400
+  echo "exit code: ${PIPESTATUS[0]}"
+  if [ "$(docker ps --filter status=paused -q | wc -l)" != 0 ]; then
+    echo "something is still paused: resume"
+    bash infra/scripts/recovery-set.sh resume </dev/null 2>&1 | cut -c1-400
+  fi
+else
+  echo "not started"
+fi
+for _ in $(seq 1 24); do
+  [ -z "$(docker ps --filter health=unhealthy -q)$(docker ps --filter health=starting -q)" ] && break
+  sleep 5
+done
+echo "-- after"
+date -u '+now %F %T'
+echo "paused: $(docker ps --filter status=paused -q | wc -l), unhealthy: $(docker ps --filter health=unhealthy -q | wc -l), helpers left: $(docker ps -a --filter name=hamsu-recovery-helper -q | wc -l), work folders left: $(find var/backups -maxdepth 1 -type d -name '.recovery-set.??????' | wc -l)"
+for f in $(find var/backups -maxdepth 1 -name 'recovery-*.tar.gpg'); do echo "set $(basename "$f") $(stat -c '%s bytes, mode %a, owner %U' "$f") sha256 $(sha256sum "$f" | cut -d' ' -f1)"; done
 set -uo pipefail
 export LC_ALL=C HAMSU_ROOT=/opt/hamsu
 cd /opt/hamsu
