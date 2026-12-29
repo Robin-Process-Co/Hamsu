@@ -20,11 +20,12 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiProperty,
+  ApiPropertyOptional,
   ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
-import { IsString, IsUUID, Matches, MaxLength } from "class-validator";
+import { IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
 import { SessionService } from "../session.service";
 import { IdentityErrorBodyDto } from "../dto/auth.dto";
 import { assertBrowserMutation, type BrowserMutationInput } from "../oidc/browser-session";
@@ -42,6 +43,14 @@ class CompleteMobilePossessionDto {
   @IsString()
   @Matches(/^\d{6}$/)
   code!: string;
+}
+
+class StartOwnershipDto {
+  @ApiPropertyOptional({ description: "Company accounts only: the Iranian mobile of the person named as CEO", example: "09120000001" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  mobile?: string;
 }
 
 class PassportDto {
@@ -116,19 +125,21 @@ export class KycController {
   @apply(...MUTATION_HEADERS)
   @ApiOperation({
     summary: "Iranian KYC step 1: national-ID / mobile ownership match (Shahkar)",
-    description: "Ownership match only. It does not verify possession and does not approve identity.",
+    description: "For a company account the person is the CEO named in the company submission, who gives their own mobile here. TOO_MANY_ATTEMPTS: five numbers did not match within 24 hours. "
+      + "Ownership match only. It does not verify possession and does not approve identity.",
   })
   @ApiOkResponse({ description: "{ ownershipMatchStatus: matched | mismatched | indeterminate | technical_failure }" })
   @ApiUnauthorizedResponse({ type: IdentityErrorBodyDto })
   @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto, description: "PROVIDER_NOT_ENABLED" })
   async startOwnership(
+    @Body() body?: StartOwnershipDto,
     @Headers("cookie") cookieHeader?: string,
     @Headers("x-hamsu-csrf") csrfHeader?: string,
     @Headers("origin") origin?: string,
     @Headers("referer") referer?: string,
   ) {
     const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
-    return this.kyc.startOwnershipMatch(userId);
+    return this.kyc.startOwnershipMatch(userId, body?.mobile);
   }
 
   @Post("mobile-possession/start")
@@ -185,7 +196,7 @@ export class KycController {
       "HTTPS edge only. Provider scores are stored as evidence and the case goes to human review (D-119). " +
       "Provider failure is temporary unavailability, not rejection (D-120). The video is not stored.",
   })
-  @ApiOkResponse({ description: "{ caseStatus: under_review }" })
+  @ApiOkResponse({ description: "{ caseStatus: under_review | in_progress }. in_progress: a company account whose board listing did not finish yet" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
   @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto })

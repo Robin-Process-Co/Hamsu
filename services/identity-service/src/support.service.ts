@@ -144,6 +144,18 @@ export class SupportService {
       if (c.status !== "under_review") {
         throw new ConflictException({ code: "CASE_NOT_SUBMITTED", message: "Only a case under review can be decided" });
       }
+      if (input.outcome === "approved" && c.case_kind === "ceo_kyc") {
+        const person = await client.query(
+          `SELECT 1 FROM organization_operator WHERE user_account_id = $1 AND ceo_identity_evidence_at IS NOT NULL`,
+          [c.user_account_id],
+        );
+        if (person.rowCount === 0) {
+          throw new ConflictException({
+            code: "REPRESENTATIVE_IDENTITY_MISSING",
+            message: "The person named as CEO has not proven their own identity on this account",
+          });
+        }
+      }
       await client.query(
         `UPDATE verification_case
          SET status = $2, decided_by_actor_id = $3, decision_reason = $4, updated_at = NOW()
@@ -231,8 +243,9 @@ export class SupportService {
       case_kind: string;
       status: string;
       party_id: string;
+      user_account_id: string | null;
     }>(
-      `SELECT verification_case_id, case_kind, status, party_id
+      `SELECT verification_case_id, case_kind, status, party_id, user_account_id
        FROM verification_case WHERE verification_case_id = $1 FOR UPDATE`,
       [caseId],
     );

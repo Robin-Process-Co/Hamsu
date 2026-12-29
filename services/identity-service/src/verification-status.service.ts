@@ -36,6 +36,8 @@ export type AccountVerificationStatus = {
   passportRecorded: boolean;
   /** Company national ID and CEO national code were entered; the values are never returned. */
   companyIdentifiersRecorded: boolean;
+  /** Company accounts: the two halves of the CEO case. Null for a person. */
+  representative: { boardListingFinished: boolean; identityEvidenceRecorded: boolean } | null;
   nextSteps: string[];
   /** Admin-managed Finnotech service readiness (D-139). Not an approval or eligibility signal. */
   providers: {
@@ -133,14 +135,24 @@ export class VerificationStatusService {
     // Membership matching is optional evidence while its contract is pending (D-140 amendment).
     const corporateKyb = kybCompany && kybBoard && kybSignatories;
     let companyIdentifiersRecorded = false;
+    let representative: AccountVerificationStatus["representative"] = null;
     if (account.account_category === "legal_entity_operator") {
-      const ids = await query<{ recorded: boolean }>(
-        `SELECT (o.company_national_id IS NOT NULL AND op.ceo_national_code IS NOT NULL) AS recorded
+      const ids = await query<{ recorded: boolean; evidence: boolean; listing: string | null }>(
+        `SELECT (o.company_national_id IS NOT NULL AND op.ceo_national_code IS NOT NULL) AS recorded,
+                op.ceo_identity_evidence_at IS NOT NULL AS evidence,
+                (SELECT k.result FROM verification_check k JOIN verification_case c USING (verification_case_id)
+                 WHERE c.user_account_id = op.user_account_id AND c.case_kind = 'ceo_kyc' AND k.check_purpose = 'ceo_board_listing'
+                 ORDER BY k.recorded_at DESC LIMIT 1) AS listing
          FROM organization_operator op JOIN organization o USING (organization_id)
          WHERE op.user_account_id = $1`,
         [userAccountId],
       );
       companyIdentifiersRecorded = Boolean(ids.rows[0]?.recorded);
+      const listing = ids.rows[0]?.listing ?? null;
+      representative = {
+        boardListingFinished: listing !== null && listing !== "technical_failure",
+        identityEvidenceRecorded: Boolean(ids.rows[0]?.evidence),
+      };
     }
     const lastVisual = visual.rows[0]?.result;
 
@@ -187,6 +199,7 @@ export class VerificationStatusService {
       passportRecorded: Boolean(passport.rows[0]),
       nextSteps,
       companyIdentifiersRecorded,
+      representative,
       providers: { shahkar, smsOtp: accessCodeSmsReady(), visualKyc, corporateKyb },
     };
   }

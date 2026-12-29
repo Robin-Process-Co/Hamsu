@@ -44,6 +44,8 @@ A legal entity has a company account and follows the company identity-verificati
 - The representative’s authority must be verified before the company can submit an offer.
 - A company account and its authorized representative are treated as one verified actor for the applicable transaction.
 
+**Decision D-282 — the representative's own identity:** the person named as CEO proves their identity on the company account, in the same three steps as an Iranian individual: a mobile matched to the same national code, a code confirmed on that mobile, and the live video. The evidence belongs to the CEO case (`ceo_kyc`), which goes to review only when the board listing and this evidence are both there, and cannot be approved without it. Another national code or another number starts the steps again. The number may also be on that person's own account and does not count in the duplicate check of an individual registration. Five numbers that do not match close the step for 24 hours. A foreign CEO has no online path yet. Approval still activates nothing.
+
 **Decision D-114 / D-115 — Durable mapping:** `PG-identity` uses `user_account`, `organization`, `organization_membership`, and `representative_authority` (one active verified representative in v1). The party id of a person or a legal entity is the generated `trading_party_id` (D-172). Authoritative schema: `data-models.md`.
 
 **Decision D-172 — Canonical trading party:** one verified person or legal entity of any nationality is one party. It exists only after the case that proves its official identifier is approved, and stays the same when accounts, documents, representatives or roles change. Holding an identifier grants no membership and no eligibility. Contract: `proposals/trading-party-identity.md`.
