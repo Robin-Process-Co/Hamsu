@@ -43,10 +43,10 @@ export function ModeBadge({ mode }: { mode: CompetitionMode | null }) {
 }
 
 /**
- * Coarse time left until an instant, for lists and summaries. It uses the device clock and is
- * guidance only; the competition workspace counts down on server time.
+ * Coarse time left until an instant, for lists and summaries. Without `offsetMs`, the difference to
+ * the server clock, it uses the device clock and is guidance only.
  */
-export function TimeLeft({ targetIso, label, doneLabel }: { targetIso: string | null | undefined; label: string; doneLabel?: string }) {
+export function TimeLeft({ targetIso, label, doneLabel, offsetMs = 0 }: { targetIso: string | null | undefined; label: string; doneLabel?: string; offsetMs?: number }) {
   const { t } = useTranslation("market");
   const { locale = "fa" } = useRouter();
   const [now, setNow] = useState<number | null>(null);
@@ -56,7 +56,7 @@ export function TimeLeft({ targetIso, label, doneLabel }: { targetIso: string | 
     return () => window.clearInterval(id);
   }, []);
   if (!targetIso || now === null) return null;
-  const left = remaining(targetIso, now);
+  const left = remaining(targetIso, now + offsetMs);
   if (left.totalMs <= 0) return doneLabel ? <span className={styles.timeLeft}>{doneLabel}</span> : null;
   const n = (value: number) => formatInteger(value, locale);
   const text =

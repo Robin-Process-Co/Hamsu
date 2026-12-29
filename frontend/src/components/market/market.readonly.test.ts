@@ -39,7 +39,10 @@ test("no command leaves the page, not even the session read that would precede i
       uploadDocument: () => marketApi.uploadDocument(ID, "offer", new File(["x"], "x.pdf"), "application/pdf"),
       removeDocument: () => marketApi.removeDocument(ID),
       saveCompliance: () => marketApi.saveCompliance(ID, {}),
-      confirmAllocation: () => marketApi.confirmAllocation(ID, ID),
+      requestAllocationCode: () => marketApi.requestAllocationCode(ID, ID),
+      confirmAllocation: () => marketApi.confirmAllocation(ID, ID, { requestId: "r", code: "111111" }),
+      requestResultCode: () => marketApi.requestResultCode(ID),
+      confirmResult: () => marketApi.confirmResult(ID, { setId: ID, setVersion: 1, requestId: "r", code: "111111" }),
       declineAllocation: () => marketApi.declineAllocation(ID, ID),
       submitOffer: () => marketApi.submitOffer({} as OfferInput, "k"),
       withdrawOffer: () => marketApi.withdrawOffer(ID, "k"),
@@ -47,7 +50,8 @@ test("no command leaves the page, not even the session read that would precede i
       stopAutoBid: () => marketApi.stopAutoBid(ID),
     };
     const reads = ["listMarketplace", "listMyOpportunities", "getOpportunity", "getCatalog", "listDocuments", "requestDownload",
-      "getCompliance", "getCompetition", "getRanking", "getMyOffer", "getAllocations", "listMyOffers"];
+      "getCompliance", "getCompetition", "getRanking", "getMyOffer", "getAllocations",
+      "getAllocationConfirmation", "getResultConfirmation", "listMyOffers"];
     // A new function must be added to one of the two lists.
     assert.deepEqual([...Object.keys(commands), ...reads].sort(), Object.keys(marketApi).sort());
     for (const [name, run] of Object.entries(commands)) await assert.rejects(run, { code: "MARKET_READ_ONLY" }, name);
@@ -77,14 +81,15 @@ test("cards lead to the terms and invite no action", () => {
     allocation: null, updatedAt: "2027-01-01T10:05:00.000Z",
   };
   const allocation = { allocationId: "a", status: "provisional" as const, quantity: "20", reserveInvitation: false, reservationExpiresAt: "2027-01-02T10:00:00.000Z", confirmedAt: null };
+  const now = Date.parse("2027-01-01T12:00:00.000Z");
   const offers = [
-    renderToStaticMarkup(createElement(OfferCard, { row, group: "active" })),
-    renderToStaticMarkup(createElement(OfferCard, { row: { ...row, allocation }, group: "provisional" })),
+    renderToStaticMarkup(createElement(OfferCard, { row, group: "active", now })),
+    renderToStaticMarkup(createElement(OfferCard, { row: { ...row, allocation }, group: "provisional", now })),
   ];
   for (const html of offers) assert.match(html, new RegExp(`href="/market/${ID}"`));
   for (const html of [...cards, ...offers]) {
     assert.match(html, /market:actions\.viewTerms/);
     assert.equal((html.match(/market:actions\./g) ?? []).length, 1);
-    assert.equal(/compete|answerNote|timeLeft\.to(Answer|Sign)|offerGroup\.active\.note/.test(html), false);
+    assert.equal(/compete|answerNote|timeLeft\.toConfirm|offerGroup\.active\.note/.test(html), false);
   }
 });

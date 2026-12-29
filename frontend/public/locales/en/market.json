@@ -61,8 +61,6 @@
     "alias": "Participant",
     "score": "Score",
     "allocatedQuantity": "Allocated quantity",
-    "responseDeadline": "Respond by",
-    "holdDeadline": "Held until",
     "categoryId": "Product category",
     "productId": "Product",
     "packagingCode": "Packaging",
@@ -80,7 +78,9 @@
     "partialDeliveryAllowed": "Partial delivery",
     "inspectionRequirements": "Inspection requirements",
     "qualityCertificates": "Quality certificates",
-    "goodsPaymentTerms": "Payment terms for the goods"
+    "goodsPaymentTerms": "Payment terms for the goods",
+    "confirmDeadline": "Confirm by",
+    "ownConfirmedAt": "You confirmed"
   },
   "help": {
     "quantityCap": "The most that can be allocated in this opportunity.",
@@ -103,8 +103,8 @@
     "priceUnit": "The unit the unit price is stated in.",
     "categoryId": "The category sets the units and technical specifications you can record.",
     "productId": "If the product is not listed, leave this empty and describe it in the title.",
-    "producer": "Confidential until an allocation is final. After that, only the party holding the final allocation sees it.",
-    "deliveryLocation": "Confidential until an allocation is final. After that, only the party holding the final allocation sees it.",
+    "producer": "Confidential until the transaction is established. After that, only the party to that transaction sees it.",
+    "deliveryLocation": "Confidential until the transaction is established. After that, only the party to that transaction sees it.",
     "standardReference": "For information only. It adds no requirement for offers."
   },
   "filters": {
@@ -151,13 +151,12 @@
     "enableAutoBid": "Turn on automatic bidding",
     "updateAutoBid": "Update automatic bidding",
     "stopAutoBid": "Stop automatic bidding",
-    "confirmAllocation": "Confirm",
     "declineAllocation": "Decline",
     "confirmDecline": "Decline the allocation",
     "continueDraft": "Continue draft",
     "viewAndCompete": "View terms and compete",
     "reviseOrWithdraw": "Revise or withdraw offer",
-    "answerAllocation": "Answer allocation"
+    "answerAllocation": "Confirm or decline"
   },
   "marketplace": {
     "title": "Marketplace",
@@ -314,8 +313,8 @@
     "invalidated": "Invalidated"
   },
   "allocationStatus": {
-    "provisional": "Provisional",
-    "finalized": "Final",
+    "provisional": "Awaiting confirmation",
+    "finalized": "Transaction established",
     "released": "Released"
   },
   "competitionStatus": {
@@ -451,9 +450,76 @@
     "noneOrganizer": "No allocation has been made yet.",
     "noneParticipant": "No quantity has been allocated to you.",
     "reserve": "Reserve invitation",
-    "provisionalNote": "A provisional selection is not an established transaction. The allocation stays provisional after the selected participant confirms, and is released if it is not final by its deadline.",
-    "declineWarning": "If you decline, the quantity is offered to the next participant. This cannot be undone.",
-    "awaitingFinal": "Your confirmation is recorded and the allocation is still provisional. It is held for you until the deadline, and released if it is not final by then."
+    "declineWarning": "If you decline, the quantity is offered to the next participant. This cannot be undone."
+  },
+  "confirmation": {
+    "organizerTitle": "Confirm the result",
+    "organizerLead": "One SMS code confirms every allocation below. Each one is established separately, once its own participant has confirmed.",
+    "lead": {
+      "announced": "You were selected in this competition. Confirm the result with an SMS code. The organizer must also confirm before the deadline.",
+      "awaiting_you": "The organizer has confirmed the result. Your confirmation is needed to establish the transaction."
+    },
+    "effect": "The code is not a contract signature. When both sides have confirmed, the transaction is established, the two sides see each other's details, and each side's fee debt is recorded.",
+    "requestCode": "Get a confirmation code",
+    "resend": "Send a new code",
+    "resendIn": "Send a code in {{seconds}} s",
+    "resendAt": "Send a code after {{time}}",
+    "codeLabel": "Result confirmation code",
+    "codeHelp": "Enter the six-digit code from the SMS. It is valid for 5 minutes, and a new code does not extend the deadline.",
+    "submit": "Confirm the result",
+    "codeSent": "The code was sent to your verified mobile number. Nothing is confirmed until you enter it.",
+    "codeSentUnknown": "We could not confirm that the SMS was sent. If a code arrives, enter it here; otherwise ask for a new one when the button is available.",
+    "recorded": "Your confirmation is recorded.",
+    "late": "The time to confirm has passed. The outcome is being recorded.",
+    "state": {
+      "announced": "Awaiting both confirmations",
+      "awaiting_you": "Awaiting your confirmation",
+      "awaiting_other_side": "Awaiting the other side",
+      "establishment_pending": "Being completed",
+      "established": "Transaction established",
+      "lapsed": "Not confirmed in time",
+      "released": "Released",
+      "suspended": "Under review by Hamsu"
+    },
+    "note": {
+      "participant": {
+        "announced": "Neither side has confirmed the result yet.",
+        "awaiting_you": "Your confirmation is not recorded yet.",
+        "awaiting_other_side": "Your confirmation is recorded. The transaction is established if the organizer confirms before the deadline.",
+        "establishment_pending": "Both sides have confirmed, but the transaction is not established yet. You do not need to confirm again.",
+        "established": "Both sides confirmed and the transaction is established. Time:",
+        "lapsed": "The result was not confirmed before the deadline and the quantity was released.",
+        "released": "This allocation was released and no transaction was established.",
+        "suspended": "This allocation was referred to Hamsu for review. It cannot be confirmed now, and no transaction is established."
+      },
+      "organizer": {
+        "announced": "Neither you nor the participant has confirmed yet.",
+        "awaiting_you": "The participant has confirmed. Your confirmation is needed.",
+        "awaiting_other_side": "Your confirmation is recorded. The transaction is established if the participant confirms before the deadline.",
+        "establishment_pending": "Both sides have confirmed, but the transaction is not established yet. You do not need to confirm again.",
+        "established": "Both sides confirmed and the transaction is established. Time:",
+        "lapsed": "The participant did not confirm before the deadline and the quantity was released.",
+        "released": "This allocation was released and no transaction was established.",
+        "suspended": "Your confirmation was not recorded before the deadline. This allocation was referred to Hamsu for review and cannot be confirmed now."
+      }
+    },
+    "error": {
+      "codeUnknown": "We could not confirm that the SMS was sent. If a code arrives, it cannot be used here; ask for a new one.",
+      "confirmUnknown": "We could not confirm that your confirmation was recorded. The state was read again. If it still awaits you, send the same code again.",
+      "CONFIRMATION_CODE_INVALID": "The code is wrong or has expired.",
+      "CONFIRMATION_ATTEMPTS_EXCEEDED": "Too many wrong codes. Ask for a new code a little later.",
+      "CONFIRMATION_RESEND_TOO_EARLY": "It is too early for another code. No code was sent.",
+      "CONFIRMATION_SEND_LIMIT": "The limit for sending codes is reached. No code was sent. Try again later.",
+      "CONFIRMATION_DEADLINE_PASSED": "The time to confirm has passed and nothing was recorded.",
+      "CONFIRMATION_SET_CHANGED": "The result has changed and the earlier code no longer applies. Check the new list and ask for a new code.",
+      "CONFIRMATION_ALREADY_RECORDED": "Your confirmation was already recorded.",
+      "CONFIRMATION_NOT_OPEN": "This result cannot be confirmed now.",
+      "CONFIRMATION_SMS_NOT_SENT": "The SMS was not sent. Try again a little later.",
+      "CONFIRMATION_NOT_AVAILABLE": "Confirmation is not available now and no code was sent. Try again a little later.",
+      "CONFIRMATION_MISMATCH": "This code belongs to another result. Ask for a new code.",
+      "CONFIRMER_CHANGED": "The authorized representative of this side has changed. The current representative must ask for a new code.",
+      "CONFIRMER_NOT_VERIFIED": "This account cannot confirm the result now. Check your identity verification and mobile number."
+    }
   },
   "withdraw": {
     "title": "Withdraw",
@@ -508,9 +574,7 @@
     "OFFER_NOT_ACTIVE": "You have no active offer in this competition.",
     "WITHDRAWAL_WINDOW_CLOSED": "The time for withdrawing has passed.",
     "LIMIT_BEHIND_CURRENT_PRICE": "The limit must not be worse than your current price.",
-    "RESERVATION_EXPIRED": "The time to respond has passed.",
     "ALLOCATION_NOT_PROVISIONAL": "This allocation can no longer be changed.",
-    "ALLOCATION_ALREADY_CONFIRMED": "You already confirmed this allocation.",
     "STATE_CHANGED": "The status changed in the meantime. Reload the page.",
     "DOCUMENT_TYPE_NOT_ALLOWED": "Only PDF, JPG and PNG files are accepted, and the content must match the file type.",
     "DOCUMENT_TOO_LARGE": "The file is larger than the permitted size.",
@@ -539,8 +603,7 @@
     "underMinute": "under a minute",
     "toEnd": "Ends in",
     "toStart": "Starts in",
-    "toAnswer": "Answer within",
-    "toHoldEnd": "Held for"
+    "toConfirm": "Time left to confirm"
   },
   "schedule": {
     "notSet": "No schedule yet"
@@ -552,16 +615,16 @@
     "invalidDay": "Enter the complete date as year/month/day."
   },
   "offerGroup": {
-    "answerNote": "Confirm or decline the allocation before the deadline.",
+    "answerNote": "Confirm the result with an SMS code, or decline it, before the deadline.",
     "reserve": {
       "title": "Reserve invitations",
       "badge": "Reserve invitation",
-      "note": "Your confirmation is recorded and the allocation is still provisional. It is held for you until the deadline, and released if it is not final by then."
+      "note": "Your confirmation is recorded. See the current state on the competition page."
     },
     "provisional": {
-      "title": "Provisional allocations",
-      "badge": "Provisional allocation",
-      "note": "Your confirmation is recorded and the allocation is still provisional. It is held for you until the deadline, and released if it is not final by then."
+      "title": "Selected, awaiting confirmation",
+      "badge": "Awaiting confirmation",
+      "note": "Your confirmation is recorded. See the current state on the competition page."
     },
     "active": {
       "title": "Active offers",
@@ -574,9 +637,9 @@
       "note": "The competition has ended and the result is not announced yet."
     },
     "confirmed": {
-      "title": "Confirmed allocations",
-      "badge": "Confirmed allocation",
-      "note": "This allocation is final."
+      "title": "Established transactions",
+      "badge": "Transaction established",
+      "note": "Both sides confirmed the result and the transaction is established."
     },
     "unsuccessful": {
       "title": "No allocation",
@@ -592,7 +655,8 @@
       "title": "Invalidated",
       "badge": "Invalidated",
       "note": "Hamsu invalidated this offer."
-    }
+    },
+    "lateNote": "The time to confirm has passed. See the current state on the competition page."
   },
   "position": {
     "title": "My position in this competition",
@@ -625,7 +689,7 @@
     "minTotal": "If less than {{minTotal}} {{quantityUnit}} can be allocated, no winner is announced.",
     "winners": "At most {{winners}} winners are selected.",
     "fullCompletion": "A winner is announced only if the whole quantity is allocated.",
-    "provisional": "Selection after the end is provisional. It is released if it is not answered, or not final, by its deadline.",
+    "provisional": "After the result is announced, the organizer and each selected participant confirm separately with an SMS code before the deadline. No transaction exists until then.",
     "anonymous": "Participants are shown by code only."
   },
   "spec": {
@@ -643,7 +707,7 @@
     "unit": "Unit",
     "confidential": "Confidential",
     "locked": "These specifications were recorded with the category template version at submission. Later catalog changes do not alter them.",
-    "disclosed": "shown only to you after final allocation"
+    "disclosed": "shown only to you, after the transaction was established"
   },
   "delivery": {
     "title": "Delivery and commercial terms",

@@ -127,9 +127,11 @@ const GROUP_TONE: Record<OfferGroup, string> = {
   unsuccessful: "neutral", withdrawn: "neutral", invalidated: "error",
 };
 
-export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }) {
+export function OfferCard({ row, group, now }: { row: MyOfferRow; group: OfferGroup; now: number }) {
   const { t } = useTranslation("market");
-  const answer = needsAnswer(row);
+  const answer = needsAnswer(row, now);
+  // Selected, not confirmed in time: what became of it is on the page of the competition.
+  const late = !answer && row.allocation?.status === "provisional" && !row.allocation.confirmedAt;
   const target = group === "active" ? "my-offer" : row.allocation ? "allocation" : "ranking";
   // The competition workspace is closed while the marketplace is read-only; the terms stay readable.
   const href = MARKET_COMMANDS_ENABLED ? `/market/${row.opportunityId}/compete#${target}` : `/market/${row.opportunityId}`;
@@ -169,7 +171,7 @@ export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }
           <Term label={t("market:fields.withdrawalDeadline")}><Instant iso={row.withdrawalDeadline} /></Term>
         ) : null}
         {row.allocation?.status === "provisional" && row.allocation.reservationExpiresAt ? (
-          <Term label={t(row.allocation.confirmedAt ? "market:fields.holdDeadline" : "market:fields.responseDeadline")}>
+          <Term label={t("market:fields.confirmDeadline")}>
             <Instant iso={row.allocation.reservationExpiresAt} />
           </Term>
         ) : null}
@@ -180,12 +182,12 @@ export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }
         {MARKET_COMMANDS_ENABLED && row.allocation?.status === "provisional" ? (
           <TimeLeft
             targetIso={row.allocation.reservationExpiresAt}
-            label={t(row.allocation.confirmedAt ? "market:timeLeft.toHoldEnd" : "market:timeLeft.toAnswer")}
+            label={t("market:timeLeft.toConfirm")}
           />
         ) : null}
         {/* These two notes invite an action that is closed while the marketplace is read-only. */}
         {MARKET_COMMANDS_ENABLED || !(answer || group === "active") ? (
-          <span>{t(answer ? "market:offerGroup.answerNote" : `market:offerGroup.${group}.note`)}</span>
+          <span>{t(answer ? "market:offerGroup.answerNote" : late ? "market:offerGroup.lateNote" : `market:offerGroup.${group}.note`)}</span>
         ) : null}
       </div>
       <Link className={styles.cardAction} href={href} aria-hidden="true" tabIndex={-1}>{t(action)}</Link>
@@ -250,7 +252,7 @@ export function MyOffers() {
                 {t(`market:offerGroup.${group}.title`)} <span className={styles.count}><Amount value={String(groups.get(group)!.length)} /></span>
               </h2>
               <div className={styles.grid}>
-                {groups.get(group)!.map((row) => <OfferCard key={row.offerId} row={row} group={group} />)}
+                {groups.get(group)!.map((row) => <OfferCard key={row.offerId} row={row} group={group} now={now!} />)}
               </div>
             </section>
           ))}

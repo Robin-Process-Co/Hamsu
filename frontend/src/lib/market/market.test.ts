@@ -11,12 +11,15 @@ import {
   allowedUnits, attributeProblems, categoryTree, documentGaps, formatDay, requirementsFor, specificationText, uploadContentType,
 } from "./catalog.ts";
 import { blockingFields, canStore, draftProblems, initialValues, resumeStep, stepProblems, STEPS, toDraftInput } from "./draft.ts";
+import {
+  canConfirm, CONFIRMATION_REFUSALS, CONFIRMATION_STATES, endsRequest, nextCodeAt, outcomeUnknown, setKey, stateOfRow, windowOver,
+} from "./confirmation.ts";
 import { marketErrorCode } from "./error-code.ts";
 import { offerGroup } from "./offers.ts";
 import { nextPrice, offerHints } from "./rules.ts";
 import { OPERATING_HOURS_REASONS, scheduleRefusalDetail, WEEKDAYS } from "./schedule-refusal.ts";
 import { latestRead } from "./useLoad.ts";
-import type { Catalog, MarketDocument, MyOfferRow, SpecificationAttribute } from "./types.ts";
+import type { AllocationConfirmation, Catalog, MarketDocument, MyOfferRow, SpecificationAttribute } from "./types.ts";
 import { formatInstant, fromPlatformInput, remaining, serverOffsetMs, toPlatformInput } from "./time.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -122,7 +125,7 @@ test("every text key used by the market components exists in both locales", () =
   const fa = JSON.parse(readFileSync(join(root, "public/locales/fa/market.json"), "utf8"));
   const has = (key: string) => key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], fa) !== undefined;
   const dir = join(root, "src/components/market");
-  const files = ["MarketParts.tsx", "MarketplaceList.tsx", "OpportunityTerms.tsx", "OpportunityDetail.tsx", "OpportunityForm.tsx", "MyLists.tsx", "MarketPage.tsx", "CompetitionWorkspace.tsx"];
+  const files = ["MarketParts.tsx", "MarketplaceList.tsx", "OpportunityTerms.tsx", "OpportunityDetail.tsx", "OpportunityForm.tsx", "MyLists.tsx", "MarketPage.tsx", "CompetitionWorkspace.tsx", "AllocationPanel.tsx"];
   const missing: string[] = [];
   for (const file of files) {
     const source = readFileSync(join(dir, file), "utf8");
@@ -138,6 +141,49 @@ test("refusals that need their own text have their own text in both languages", 
     const { errors } = JSON.parse(readFileSync(join(root, `public/locales/${locale}/market.json`), "utf8"));
     for (const code of ["TRADING_PARTY_NOT_ESTABLISHED", "PARTICIPATION_CONTEXT_UNAVAILABLE", "MARKET_READ_ONLY", "FEE_CONDITIONS_NOT_BOUND", "OUTSIDE_OPERATING_HOURS", "COMPETITION_ENDS_AFTER_DELIVERY_START"]) assert.ok(errors[code], `${locale} ${code}`);
   }
+});
+
+test("result confirmation: every state, refusal and side has its own text in both languages (D-291)", () => {
+  for (const locale of ["fa", "en"]) {
+    const { confirmation } = JSON.parse(readFileSync(join(root, `public/locales/${locale}/market.json`), "utf8"));
+    for (const state of CONFIRMATION_STATES) {
+      for (const text of [confirmation.state[state], confirmation.note.organizer[state], confirmation.note.participant[state]]) assert.ok(text, `${locale} ${state}`);
+    }
+    for (const code of [...CONFIRMATION_REFUSALS, "codeUnknown", "confirmUnknown"]) assert.ok(confirmation.error[code], `${locale} ${code}`);
+  }
+});
+
+test("result confirmation: only the server's clock and state open the step", () => {
+  const view: AllocationConfirmation = {
+    allocationId: "a", state: "announced", ownConfirmedAt: null, otherSidePending: true, confirmDeadline: "2027-01-02T10:00:00.000Z",
+    serverTime: "2027-01-02T09:59:59.999Z", establishedAt: null, endReason: null,
+  };
+  assert.deepEqual(CONFIRMATION_STATES.filter((state) => canConfirm({ ...view, state })), ["announced", "awaiting_you"]);
+  // The window ends at its last instant, as in the service.
+  assert.equal(windowOver(view), false);
+  assert.equal(canConfirm({ ...view, serverTime: view.confirmDeadline! }), false);
+  assert.equal(stateOfRow({ status: "provisional", releaseReason: null }), null);
+  assert.equal(stateOfRow({ status: "finalized", releaseReason: null }), "established");
+  assert.equal(stateOfRow({ status: "released", releaseReason: "response_deadline_expired" }), "lapsed");
+  assert.equal(stateOfRow({ status: "released", releaseReason: "declined_by_participant" }), "released");
+  assert.equal(setKey(["b", "a"]), setKey(["a", "b"]));
+  assert.notEqual(setKey(["a"]), setKey(["a", "b"]));
+});
+
+test("result confirmation: a lost answer is never told as a refusal, and a refusal never as lost", () => {
+  assert.equal(outcomeUnknown("code", "NETWORK", 0), true);
+  assert.equal(outcomeUnknown("code", "CONFIRMATION_SMS_OUTCOME_UNKNOWN", 503), true);
+  assert.equal(outcomeUnknown("code", "CONFIRMATION_SMS_NOT_SENT", 503), false);
+  assert.equal(outcomeUnknown("code", "CONFIRMATION_NOT_AVAILABLE", 503), false);
+  // The service answers a check that timed out with the same code.
+  assert.equal(outcomeUnknown("confirm", "CONFIRMATION_NOT_AVAILABLE", 503), true);
+  assert.equal(outcomeUnknown("confirm", "IDENTITY_UNAVAILABLE", 503), false);
+  assert.equal(outcomeUnknown("confirm", "CONFIRMATION_CODE_INVALID", 400), false);
+  for (const code of ["CONFIRMATION_CODE_INVALID", "CONFIRMATION_RESEND_TOO_EARLY", "NETWORK"]) assert.equal(endsRequest(code), false, code);
+  for (const code of ["CONFIRMATION_SET_CHANGED", "CONFIRMATION_DEADLINE_PASSED", "CONFIRMATION_ATTEMPTS_EXCEEDED"]) assert.equal(endsRequest(code), true, code);
+  assert.equal(nextCodeAt({ resend_available_at: "2027-01-01T10:00:00.000Z" }), Date.parse("2027-01-01T10:00:00.000Z"));
+  assert.equal(nextCodeAt({ retry_at: "2027-01-01T10:00:00.000Z" }), Date.parse("2027-01-01T10:00:00.000Z"));
+  assert.equal(nextCodeAt(undefined), null);
 });
 
 test("a refused schedule names the rule and the hours the server stated, and guesses nothing", () => {

@@ -1209,6 +1209,104 @@ const undertaking = (lang, stop) => async (page) => {
   check(sent.length === 3 && (await code.count()) === 0 && (await accept.count()) === 0, "one confirmation, and nothing left to accept");
 };
 
+/** Confirmation of a result by one side (D-291). Every answer is SIMULATED; no message is sent. */
+const ALLOCATION = ["00000000-0000-4000-8000-0000000009b1", "00000000-0000-4000-8000-0000000009b2"];
+const confirmation = (lang, side, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { ask: "دریافت کد تأیید", submit: "تأیید نتیجه", refused: "کد درست نیست یا مهلت آن تمام شده است.", unsent: "اگر کدی رسید، اینجا قابل استفاده نیست", lost: "معلوم نیست تأیید شما ثبت شده باشد.", changed: "نتیجه تغییر کرده است", wait: "در انتظار تأیید طرف مقابل", established: "معامله برقرار شد", suspended: "برای بررسی به همسو ارجاع شده است", recorded: "تأیید شما ثبت شد." }
+    : { ask: "Get a confirmation code", submit: "Confirm the result", refused: "The code is wrong or has expired.", unsent: "If a code arrives, it cannot be used here", lost: "We could not confirm that your confirmation was recorded.", changed: "The result has changed", wait: "Awaiting the other side", established: "Transaction established", suspended: "referred to Hamsu for review", recorded: "Your confirmation is recorded." };
+  const organizer = side === "organizer";
+  const deadline = at(stop === "suspended" ? -1 : 20);
+  const view = (n, over = {}) => ({ allocationId: ALLOCATION[n], state: "announced", ownConfirmedAt: null, otherSidePending: true, confirmDeadline: deadline, serverTime: at(0), establishedAt: null, endReason: null, ...over });
+  const ended = { state: "suspended", endReason: "organizer_not_confirmed", otherSidePending: !organizer, ownConfirmedAt: organizer ? null : at(-5) };
+  let views = stop === "suspended" ? [view(0, ended), view(1, ended)] : [view(0, organizer ? { state: "awaiting_you", otherSidePending: false } : {}), view(1)];
+  let open = stop === "suspended" ? [] : [...ALLOCATION];
+  let version = 1;
+  const row = (n) => ({
+    allocationId: ALLOCATION[n], opportunityId: OPPORTUNITY, alias: `P-${n + 1}`, quantity: n ? "150" : "350", unitPrice: n ? "118" : "123", rank: n + 1, status: "provisional",
+    reserveInvitation: false, reservationExpiresAt: deadline, confirmedAt: null, finalizedAt: null, releasedAt: null, releaseReason: null, mine: !organizer,
+  });
+  const result = () => ({ opportunityId: OPPORTUNITY, serverTime: at(0), openSet: open.length ? { setId: null, setVersion: null, allocationIds: open } : null, allocations: views });
+  await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`, (pathname) => {
+    if (pathname === `/api/v1/competitions/${OPPORTUNITY}`) return { ...simulatedCompetition("1"), status: "allocating", startTime: at(-6), endTime: at(-4), activeOfferCount: 2, viewerIsOrganizer: organizer };
+    if (pathname.endsWith("/allocations")) return { opportunityId: OPPORTUNITY, outcome: "allocating", outcomeReason: null, onHold: false, items: organizer ? [row(0), row(1)] : [row(0)] };
+    if (pathname.endsWith("/result-confirmation")) return result();
+    return pathname.endsWith(`/${ALLOCATION[0]}/confirmation`) ? { ...views[0], serverTime: at(0) } : null;
+  });
+  const sent = [];
+  await page.route(/confirmation(\/code)?$/, (r) => {
+    if (r.request().method() === "GET") return r.fallback();
+    const { pathname } = new URL(r.request().url());
+    const body = r.request().postData() ? r.request().postDataJSON() : null;
+    sent.push({ pathname, body });
+    if (pathname.endsWith("/code")) {
+      if (stop === "unsent") return r.fulfill({ status: 503, json: { code: "CONFIRMATION_SMS_OUTCOME_UNKNOWN" } });
+      return r.fulfill({ json: { alreadyVerified: false, requestId: `synthetic-${sent.length}`, codeExpiresAt: at(0.08), resendAvailableAt: at(0.02), attemptsLeft: 5, sendOutcome: "accepted", ...(organizer ? { setId: "00000000-0000-4000-8000-0000000009b9", setVersion: version, allocationIds: open } : {}) } });
+    }
+    if (stop === "changed") {
+      version = 2;
+      open = [ALLOCATION[0]];
+      views = [views[0], view(1, { state: "lapsed", endReason: "response_deadline_expired" })];
+      return r.fulfill({ status: 409, json: { code: "CONFIRMATION_SET_CHANGED" } });
+    }
+    if (body.code !== "111111") return r.fulfill({ status: 400, json: { code: "CONFIRMATION_CODE_INVALID" } });
+    // The first correct code is recorded by nobody and its answer is lost; the same code again is.
+    if (stop === "lost" && sent.filter((s) => !s.pathname.endsWith("/code")).length === 1) return r.abort();
+    const mine = { ownConfirmedAt: at(0), state: "awaiting_other_side" };
+    views = organizer ? [view(0, { ...mine, state: "established", otherSidePending: false, establishedAt: at(0) }), view(1, mine)] : [view(0, mine), views[1]];
+    open = [];
+    return r.fulfill({ json: organizer ? result() : views[0] });
+  });
+  const panel = page.locator("#allocation");
+  if (stop === "suspended") {
+    await panel.getByText(words.suspended, { exact: false }).first().waitFor();
+    return check((await panel.getByRole("button").count()) === 0, "nothing to confirm or decline in a suspended result");
+  }
+  const ask = panel.getByRole("button", { name: words.ask, exact: true });
+  await ask.waitFor();
+  await panel.scrollIntoViewIfNeeded();
+  if (stop === "open") return check(sent.length === 0, "no code asked for by itself");
+  await ask.dblclick();
+  if (stop === "unsent") {
+    await panel.getByText(words.unsent, { exact: false }).waitFor();
+    await ask.click({ trial: true }); // waits until a new code can be asked for
+    return check(sent.length === 1 && (await panel.locator("input").count()) === 0, "no code field without a request, and a new code possible");
+  }
+  const code = panel.locator('input[id^="confirm-code-"]');
+  await code.waitFor();
+  await page.waitForFunction(() => document.activeElement?.id.startsWith("confirm-code-"));
+  check(sent.length === 1, "one code request for a double click");
+  if (stop === "code") return;
+  const submit = panel.getByRole("button", { name: words.submit, exact: true });
+  await code.fill(stop === "refused" ? "222222" : "111111");
+  await submit.dblclick();
+  if (stop === "refused") {
+    await panel.getByText(words.refused).waitFor();
+    return check((await panel.getByText(words.wait).count()) === 0 && (await code.inputValue()) === "222222", "a refused code to confirm nothing");
+  }
+  if (stop === "changed") {
+    await panel.getByText(words.changed, { exact: false }).waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('#allocation input').length === 0);
+    return check((await panel.locator("#confirm-set-title ~ ul li").count()) === 1, "only the allocation still open in the new list");
+  }
+  if (stop === "lost") {
+    await panel.getByText(words.lost, { exact: false }).waitFor();
+    check((await code.inputValue()) === "111111" && sent.length === 2, "the same code kept and nothing repeated by itself");
+    await submit.click();
+  }
+  await panel.getByText(words.wait).waitFor();
+  await page.waitForFunction((text) => document.activeElement?.textContent.includes(text), words.recorded);
+  const confirms = sent.filter((s) => !s.pathname.endsWith("/code"));
+  check(confirms.length === (stop === "lost" ? 2 : 1) && confirms.every((s) => s.body.requestId === "synthetic-1"), "one confirmation for a double click, with the request of its code");
+  if (organizer) {
+    check(confirms[0].body.setVersion === 1 && Boolean(confirms[0].body.setId), "the confirmation bound to its set");
+    await panel.getByText(words.established).first().waitFor();
+  }
+  check((await panel.locator("input").count()) === 0 && (await ask.count()) === 0, "nothing left to confirm");
+  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, history.state]));
+  check(!stored.includes("111111"), "the code outside component memory nowhere");
+};
+
 /** The two required setup steps, with a made-up key that belongs to no account. */
 const setupStep = (step) => async (page) => {
   await page.context().addCookies([{ name: "hamsu_admin_session", value: `synthetic-setup_${step}`, url: BASE }]);
@@ -1280,7 +1378,7 @@ const readOnlyMarket = (lang, route, empty = false, failed = "") => async (page)
   check(!links.some((href) => /compete|opportunities\/new|edit=/.test(href)), `no link to a closed page, got ${links}`);
   check((await page.locator("#f-title, #offer-price, #cancel-reason").count()) === 0, "no form of a command");
   const text = await page.locator("main").first().innerText();
-  const action = lang === "fa" ? /فرصت جدید|ادامهٔ پیش‌نویس|لغو این فرصت|ارسال برای تأیید|ورود به رقابت|پاسخ به تخصیص/ : /New opportunity|Continue draft|Cancel this|Send for approval|Enter the competition|Answer allocation/;
+  const action = lang === "fa" ? /فرصت جدید|ادامهٔ پیش‌نویس|لغو این فرصت|ارسال برای تأیید|ورود به رقابت|تأیید یا رد تخصیص/ : /New opportunity|Continue draft|Cancel this|Send for approval|Enter the competition|Confirm or decline/;
   check(!action.test(text), "no invitation to an action");
   for (const closed of ["/opportunities/new", `/market/${LISTED[0].opportunityId}/compete`]) {
     const answer = await page.request.get(`${BASE}${lang === "en" ? "/en" : ""}${closed}`);
@@ -1382,6 +1480,10 @@ const SURFACES = {
     ...both("representative-video", (lang) => representative(lang, "video")),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
     ["undertaking-none-fa", undertaking("fa", "none"), DEEP_WIDTHS],
+    ...["open", "code"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop)))),
+    ...["refused", "recorded", "suspended"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop))))
+      .concat(both("confirm-participant-unsent", (lang) => confirmation(lang, "participant", "unsent")), both("confirm-participant-lost", (lang) => confirmation(lang, "participant", "lost")), both("confirm-organizer-changed", (lang) => confirmation(lang, "organizer", "changed")))
+      .map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("offer-held", (lang) => offerHeld(lang, false)),
     ...[
       ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
