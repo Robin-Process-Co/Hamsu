@@ -53,7 +53,7 @@
     "indeterminate": "The provider could not give a clear result. Try again later.",
     "technical_failure": "The check could not be completed because of a technical problem. Try again later.",
     "companyMobile": "Mobile number of the CEO",
-    "companyMobileHelp": "A number registered to the CEO's own national ID, for example 09120000001.",
+    "companyMobileHelp": "A number registered to the CEO's own national ID, for example 09121234567.",
     "mobileInvalid": "Enter the mobile number with 11 digits, starting with 09.",
     "companyMismatched": "This number is not registered to the CEO's national ID. Enter another number. If the CEO's national code was entered wrongly, contact support."
   },

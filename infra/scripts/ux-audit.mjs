@@ -726,14 +726,14 @@ const simulatedAccount = (id) => ({
   providers: { shahkar: true, smsOtp: true, visualKyc: true, corporateKyb: true }, companyIdentifiersRecorded: false,
 });
 
-async function mainForm(page, lang, route, reads = () => null) {
+async function mainForm(page, lang, route, reads = () => null, me = {}) {
   const server = { signedIn: true, account: "account-one", failReads: false, denied: false, answer: "accept", ruleVersion: "1", offer: null, commands: [] };
   await page.route("**/api/v1/**", async (r) => {
     const { pathname } = new URL(r.request().url());
     const json = (status, body) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (pathname === "/api/v1/auth/logout") { server.signedIn = false; return json(200, {}); }
     if (!server.signedIn) return json(401, { code: "UNAUTHORIZED" });
-    if (pathname === "/api/v1/auth/session/me") return json(200, simulatedAccount(server.account));
+    if (pathname === "/api/v1/auth/session/me") return json(200, { ...simulatedAccount(server.account), ...me });
     if (pathname === "/api/v1/auth/session") return json(200, { userAccountId: server.account, registrationLifecycle: "active_restricted", email: `${server.account}@example.test`, csrfToken: "synthetic", absoluteExpiresAt: new Date(Date.now() + 3_600_000).toISOString() });
     if (r.request().method() !== "GET") {
       const body = r.request().postDataJSON();
@@ -961,6 +961,23 @@ const identityNotKept = async (page) => {
   await page.waitForURL(/\/auth\/login\?expired=1/);
 };
 
+/** A company account after the company checks: the person named as CEO proves their identity (D-282). Every answer is SIMULATED. */
+const representative = (lang, stop) => async (page) => {
+  const kase = (caseKind, status) => ({ caseKind, status, correctionReason: null, updatedAt: at(-3) });
+  const matched = { recorded: true, e164Masked: null, ownershipMatchStatus: "matched", accessVerified: true, manuallyVerified: false, smsDeliverySupported: true, usableForRecovery: false };
+  await mainForm(page, lang, "/verification", () => null, {
+    accountCategory: "legal_entity_operator", companyIdentifiersRecorded: true,
+    representative: { boardListingFinished: true, identityEvidenceRecorded: false },
+    verificationCases: [kase("company_kyb", "under_review"), kase("ceo_kyc", "in_progress"), kase("authority", "under_review")],
+    ...(stop === "video" ? { mobile: matched } : {}),
+  });
+  if (stop === "video") return page.locator('input[type="file"]').waitFor({ state: "attached" });
+  const field = page.locator("#own-mobile");
+  await field.fill("0912");
+  await page.getByRole("button", { name: lang === "fa" ? "بررسی مالکیت" : "Check ownership", exact: true }).click();
+  await page.locator("#own-mobile[aria-invalid='true']").waitFor();
+};
+
 /** The standing undertaking (D-282): its text, the code step, a refused code and the acceptance. Every answer is SIMULATED. */
 const undertaking = (lang, stop) => async (page) => {
   const words = lang === "fa"
@@ -1182,6 +1199,8 @@ const SURFACES = {
     ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
     ...both("register-company-abroad", companyNote),
     ...both("draft-held", draftHeld),
+    ...both("representative-number", (lang) => representative(lang, "number")),
+    ...both("representative-video", (lang) => representative(lang, "video")),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
     ["undertaking-none-fa", undertaking("fa", "none"), DEEP_WIDTHS],
     ...both("offer-held", (lang) => offerHeld(lang, false)),
