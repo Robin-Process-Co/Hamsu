@@ -578,6 +578,20 @@ async function run() {
   assert.deepEqual([me?.representative?.identityEvidenceRecorded, me?.mobile.ownershipMatchStatus, me?.mobile.accessVerified], [false, "not_recorded", false]);
   assert.equal((await kyc.submitCompanyVerification(le2, { ...company2, ceoNationalCode: NATIONAL_ID })).ceoStatus, "in_progress");
 
+  // ---------- A CEO case approved before the personal steps existed (D-290) ----------
+  await query(`UPDATE verification_case SET status = 'approved' WHERE user_account_id = $1`, [le2]);
+  assert.equal((await kyc.startOwnershipMatch(le2, "09120000004")).ownershipMatchStatus, "matched");
+  await query(`UPDATE auth_challenge SET created_at = created_at - INTERVAL '3 minutes' WHERE user_account_id = $1`, [le2]);
+  const issued3 = await kyc.startMobilePossession(le2);
+  if (issued3.alreadyVerified) throw new Error("unreachable");
+  await kyc.completeMobilePossession(le2, issued3.challengeId, smsSent[smsSent.length - 1].code);
+  assert.deepEqual(await kyc.submitVisualKyc(le2, video()), { caseStatus: "approved" });
+  assert.equal((await caseRow(le2, "ceo_kyc"))[0].status, "approved", "the approval stays as it was");
+  assert.equal((await status.forUser(le2))?.representative?.identityEvidenceRecorded, true);
+  await rejectsCode(() => kyc.submitVisualKyc(le2, video()), "CASE_APPROVED");
+  await rejectsCode(() => kyc.startOwnershipMatch(le2, "09120000006"), "CASE_APPROVED");
+  await rejectsCode(() => kyc.submitCompanyVerification(le2, company2), "CASE_APPROVED");
+
   // ---------- Redaction ----------
   process.stdout.write = origOut;
   process.stderr.write = origErr;

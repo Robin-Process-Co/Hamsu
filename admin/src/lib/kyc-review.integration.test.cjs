@@ -419,6 +419,28 @@ async function run() {
     assert.equal(await adminAuditCount("admin.kyc.case.request_missing_information", "success"), 1);
   }
 
+  // Checking an approved representative again: kyc:decide only, own internal path.
+  {
+    const activateHandler = require("../pages/api/identity/kyc/cases/[caseId]/activate-representative").default;
+    const send = async (sessionId, body) => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await activateHandler(mockReq({ sessionId, method: "POST", query: { caseId: cases.kyb }, body }), res);
+      return res;
+    };
+    assert.equal((await send(prelimSession, { reason: "x" })).statusCode, 403);
+    assert.equal(identityCalls.length, 0);
+    assert.equal((await send(saSession, { reason: " " })).statusCode, 400);
+    assert.equal(identityCalls.length, 0);
+    identityReply = { status: 200, body: { activated: true } };
+    assert.equal((await send(saSession, { reason: "Evidence is there now", operatorId: "forged" })).statusCode, 200);
+    const sent = identityCalls.at(-1);
+    assert.ok(sent.url.endsWith("/internal/identity/kyc/activate-representative"));
+    assert.equal(sent.init.headers["x-admin-permission"], "kyc:decide");
+    assert.deepEqual(JSON.parse(sent.init.body), { verificationCaseId: cases.kyb, reason: "Evidence is there now" });
+    assert.equal(await adminAuditCount("admin.kyc.case.activate_representative", "success"), 1);
+  }
+
   // Identity conflict is passed through and audited as a failure.
   {
     const failuresBefore = await adminAuditCount("admin.kyc.case.final_decision", "failure");

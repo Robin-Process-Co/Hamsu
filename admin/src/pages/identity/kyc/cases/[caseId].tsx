@@ -74,6 +74,8 @@ type Capabilities = { queueAccess: boolean; preliminaryReview: boolean; finalDec
 const ERROR_TEXT: Record<string, string> = {
   CASE_ALREADY_DECIDED: "این پرونده قبلاً تصمیم‌گیری شده است.",
   REPRESENTATIVE_IDENTITY_MISSING: "مدیرعامل هنوز هویت خودش را در این حساب ثابت نکرده است. پرونده را برای اصلاح برگردانید.",
+  AUTHORITY_NOT_APPROVED: "فقط پروندهٔ تأییدشدهٔ اختیار امضا دوباره بررسی می‌شود.",
+  REPRESENTATIVE_CONDITIONS_MISSING: "نماینده فعال نشد. یا دربارهٔ او پیش‌تر تصمیم گرفته شده، یا یکی از تأییدها یا مدرک هویت خودش موجود نیست.",
   CASE_NOT_SUBMITTED: "فقط پرونده‌ای که در وضعیت «در بررسی» است قابل اقدام است.",
   TRADING_PARTY_ALREADY_EXISTS: "این شناسهٔ ملی پیش‌تر برای پروندهٔ دیگری تأیید شده است. این پرونده تأیید نمی‌شود؛ نمایندهٔ جدید باید از مسیر احراز نمایندگی اقدام کند.",
   PARTY_IDENTITY_NOT_VERIFIABLE: "پاسخ معتبر مرجع برای شناسهٔ ملی ایرانی در این پرونده ثبت نشده است؛ تأیید ممکن نیست.",
@@ -103,7 +105,7 @@ export default function KycCasePage() {
   const [notFound, setNotFound] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState<"approved" | "rejected" | "correction" | null>(null);
+  const [confirming, setConfirming] = useState<"approved" | "rejected" | "correction" | "activation" | null>(null);
 
   // Applicant evidence is not shown without a session; the typed reason stays.
   const hold = useCommandHold();
@@ -190,6 +192,9 @@ export default function KycCasePage() {
   }
 
   const actionable = detail?.status === "under_review";
+  // The history of an authority case names every activation and replacement (D-290).
+  const awaitsActivation = detail?.caseKind === "authority" && detail.status === "approved" && caps?.finalDecision === true
+    && !detail.history.some((h) => h.action === "status_change");
   const reasonOk = reason.trim().length > 0 && reason.trim().length <= 2000;
 
   return (
@@ -270,7 +275,37 @@ export default function KycCasePage() {
             {caps?.finalDecision || caps?.preliminaryReview ? (
               <section className={styles.decision} aria-labelledby="case-decision">
                 <h2 id="case-decision" className={styles.heading}>اقدام بازبین</h2>
-                {!actionable ? (
+                {awaitsActivation ? (
+                  <>
+                    <p className={styles.text}>
+                      اختیار امضا تأیید شده است، اما نماینده هنوز فعال نیست. هر سه تأیید شرکت، مدیرعامل و اختیار امضا و مدرک هویت خود مدیرعامل لازم است.
+                    </p>
+                    <TextArea
+                      label="دلیل"
+                      hint="این متن در سابقهٔ پرونده می‌ماند. دکمه پس از نوشتن دلیل فعال می‌شود."
+                      value={reason}
+                      maxLength={2000}
+                      rows={3}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                    <div className={styles.actions}>
+                      <Button variant="primary" disabled={busy || !reasonOk} onClick={() => setConfirming("activation")}>
+                        بررسی دوبارهٔ فعال‌سازی
+                      </Button>
+                    </div>
+                    {confirming === "activation" ? (
+                      <StatusBanner tone="warning">
+                        پیش از ادامه، ویدئوی مدیرعامل را در پروندهٔ «احراز مدیرعامل» ببینید. اگر همهٔ شرط‌ها برقرار باشد، نماینده فعال می‌شود.{" "}
+                        <Button variant="primary" disabled={busy} onClick={() => act("activate-representative", { reason }, "نماینده فعال شد.")}>
+                          تأیید و بررسی
+                        </Button>{" "}
+                        <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
+                          انصراف
+                        </Button>
+                      </StatusBanner>
+                    ) : null}
+                  </>
+                ) : !actionable ? (
                   <p className={styles.text}>
                     این پرونده در وضعیت «{label(KYC_STATUS_LABELS, detail.status)}» است و اقدامی برای آن باز نیست.
                   </p>

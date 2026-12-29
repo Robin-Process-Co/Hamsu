@@ -17,6 +17,7 @@ export type CommandKind = "read" | "sensitive";
  */
 const COMMAND_KEYS = {
   "kyc.final_decision": "kyc:decide",
+  "kyc.activate_representative": "kyc:decide",
   "kyc.request_missing_information": "kyc:preliminary:review",
 } as const;
 export type KeyedCommand = keyof typeof COMMAND_KEYS;

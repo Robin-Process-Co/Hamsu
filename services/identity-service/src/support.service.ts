@@ -8,7 +8,7 @@ import {
 import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "./db";
-import { activateRepresentative } from "./participation/representative-activation";
+import { activateRepresentative, type Activation } from "./participation/representative-activation";
 import { establishTradingParty } from "./participation/trading-party";
 
 /** Granular check purpose recorded with a reviewer outcome (data-models.md §2.5A). */
@@ -192,16 +192,36 @@ export class SupportService {
         newStatus: input.outcome,
       });
       const activation = input.outcome === "approved" ? await activateRepresentative(client, c) : null;
-      if (activation) {
-        const record = (caseId: string, outcome: string, previousStatus: string, newStatus: string) =>
-          this.writeDecisionAudit(client, {
-            caseId, action: "status_change", outcome, reason, actorId: operatorId,
-            permissionKeyUsed: "kyc:decide", caseKind: "authority", previousStatus, newStatus,
-          });
-        for (const caseId of activation.supersededCaseIds) await record(caseId, "representative_superseded", "active", "superseded");
-        await record(activation.authorityCaseId, "representative_activated", "pending", "active");
-      }
+      if (activation) await this.writeActivationAudit(client, activation, operatorId, reason);
       return { decided: true as const, outcome: input.outcome };
+    });
+  }
+
+  /**
+   * Runs the activation of D-290 once more for an approved authority case, when a condition was missing at
+   * the last approval. Same conditions, no approval is given or changed. Reached only through the internal
+   * command after Admin checked current `kyc:decide`.
+   */
+  async activateApprovedRepresentative(operatorId: string, input: { verificationCaseId: string; reason: string }) {
+    const reason = input.reason.trim();
+    if (!reason || reason.length > 2000) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Reason required" });
+    }
+    return withTransaction(async (client) => {
+      const c = await this.lockCase(client, input.verificationCaseId);
+      if (c.case_kind !== "authority" || c.status !== "approved") {
+        throw new ConflictException({ code: "AUTHORITY_NOT_APPROVED", message: "Only an approved signing-authority case can be checked again" });
+      }
+      const activation = await activateRepresentative(client, c);
+      // Another case than the one the operator looked at is refused, and the transaction undone.
+      if (activation?.authorityCaseId !== c.verification_case_id) {
+        throw new ConflictException({
+          code: "REPRESENTATIVE_CONDITIONS_MISSING",
+          message: "The representative is already decided, or an approval or the person's own identity evidence is missing",
+        });
+      }
+      await this.writeActivationAudit(client, activation, operatorId, reason);
+      return { activated: true as const };
     });
   }
 
@@ -273,6 +293,16 @@ export class SupportService {
       });
     }
     return rows[0];
+  }
+
+  private async writeActivationAudit(client: PoolClient, activation: Activation, actorId: string, reason: string) {
+    const record = (caseId: string, outcome: string, previousStatus: string, newStatus: string) =>
+      this.writeDecisionAudit(client, {
+        caseId, action: "status_change", outcome, reason, actorId,
+        permissionKeyUsed: "kyc:decide", caseKind: "authority", previousStatus, newStatus,
+      });
+    for (const caseId of activation.supersededCaseIds) await record(caseId, "representative_superseded", "active", "superseded");
+    await record(activation.authorityCaseId, "representative_activated", "pending", "active");
   }
 
   private async writeDecisionAudit(

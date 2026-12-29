@@ -35,6 +35,7 @@ async function run() {
   assert.equal(await decide(once), "operator-7");
   assert.equal(await decide(once), "OPERATOR_TOKEN_REPLAYED");
   assert.equal(await outcome(authorizeKeyedCommand(realm.headers("kyc:decide"), "kyc.request_missing_information", "sensitive")), "PERMISSION_KEY_NOT_APPROVED");
+  assert.equal(await outcome(authorizeKeyedCommand(realm.headers("kyc:preliminary:review"), "kyc.activate_representative", "sensitive")), "PERMISSION_KEY_NOT_APPROVED");
 
   // Support: only the realm role inside the verified token counts.
   const support = (headers: Record<string, unknown>, kind: "read" | "sensitive" = "read") =>
