@@ -38,6 +38,7 @@ export const EVENTS: Record<string, string> = {
   "allocation.finalized": "نهایی‌شدن تخصیص",
   "allocation.side_confirmed": "تأیید یک طرف",
   "allocation.established": "ثبت معامله",
+  "allocation.confirmation_deadline_extended": "تغییر مهلت تأیید",
   "allocation.confirmation_suspended": "ارجاع تأیید به مدیریت",
   "allocation.released": "آزادشدن تخصیص",
   "offer.autobid_stopped": "توقف پیشنهاددهی خودکار",

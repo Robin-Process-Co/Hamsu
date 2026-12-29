@@ -211,3 +211,31 @@ test("marketplace notices: switched off by default; a broken event goes to the d
     await connection.close();
   }
 });
+
+test("marketplace notices: a held window announces nothing until it starts; only a named disruption is called an extension", async () => {
+  await query(
+    `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, published_at)
+     VALUES ('confirmation.deadline_extended', 'in_app', 'fa-IR', 1, 'active', 'extended', '{{deadline}}', now())`,
+  );
+  const soon = new Date(Date.now() + 86_400_000).toISOString();
+  const held = { ...payload, allocation_id: randomUUID(), opportunity_id: randomUUID(), confirm_deadline: null, window_held: true };
+  const counts = async () => [await unreadCount(account), await unreadCount(owner)];
+  let [winner, organizerSide] = await counts();
+  const newest = async () => (await listInbox(owner)).items[0].subject;
+
+  assert.equal(await applyMarketEvent(envelope("allocation.created", held), recipients), "ignored");
+  assert.equal(await applyMarketEvent(envelope("reserve.invited", held), recipients), "ignored");
+  assert.deepEqual(await counts(), [winner, organizerSide]);
+  await assert.rejects(applyMarketEvent(envelope("allocation.created", { ...held, window_held: false }), recipients));
+
+  const opened = { ...held, window_held: undefined, confirm_deadline: soon, disruption_id: null, reason: "confirmation_not_available" };
+  await applyMarketEvent(envelope("allocation.confirmation_deadline_extended", opened), recipients);
+  assert.deepEqual(await counts(), [++winner, ++organizerSide]);
+  assert.equal(await newest(), "result_organizer");
+
+  // A side that has confirmed is not told about the moved end.
+  await applyMarketEvent(envelope("allocation.side_confirmed", { ...opened, confirm_deadline: null, side: "participant" }), recipients);
+  await applyMarketEvent(envelope("allocation.confirmation_deadline_extended", { ...opened, disruption_id: randomUUID() }), recipients);
+  assert.deepEqual(await counts(), [winner, ++organizerSide]);
+  assert.equal(await newest(), "extended");
+});

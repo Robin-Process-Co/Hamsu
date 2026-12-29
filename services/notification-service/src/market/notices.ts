@@ -57,19 +57,35 @@ function asking(template: string, payload: Payload, field: string, side: "partic
   return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks }];
 }
 
-/** With `confirm_deadline` both sides confirm (D-291); without it, the winner alone answers. */
+/**
+ * With `confirm_deadline` both sides confirm (D-291); without it, the winner alone answers. A held
+ * window (`window_held`, deadline null) announces nothing: its start is announced by `extended`.
+ */
 function selected(template: string, payload: Payload): Notice[] {
   if (payload.confirm_deadline === undefined) return asking(template, payload, "reservation_expires_at", "participant");
-  return [
-    ...asking("confirmation.result_winner", payload, "confirm_deadline", "participant"),
-    ...asking("confirmation.result_organizer", payload, "confirm_deadline", "organizer"),
-  ];
+  if (payload.confirm_deadline === null && payload.window_held === true) return [];
+  return announced(payload);
+}
+
+const announced = (payload: Payload): Notice[] => [
+  ...asking("confirmation.result_winner", payload, "confirm_deadline", "participant"),
+  ...asking("confirmation.result_organizer", payload, "confirm_deadline", "organizer"),
+];
+
+/**
+ * A later window end. Only one that names a disruption is called an extension (its text says the
+ * disruption was verified); the start of a held window is announced as the result.
+ */
+function extended(payload: Payload): Notice[] {
+  if (typeof payload.disruption_id !== "string") return announced(payload);
+  return (["participant", "organizer"] as const)
+    .flatMap((side) => asking("confirmation.deadline_extended", payload, "confirm_deadline", side));
 }
 
 /** One side confirmed: the other is asked again. Without a deadline on the event nothing is said. */
 function sideConfirmed(payload: Payload): Notice[] {
   if (payload.side !== "participant" && payload.side !== "organizer") throw new ContractViolation("Invalid marketplace event: side");
-  if (payload.confirm_deadline === undefined) return [];
+  if (payload.confirm_deadline === undefined || payload.confirm_deadline === null) return [];
   return asking("confirmation.awaiting_you", payload, "confirm_deadline", payload.side === "participant" ? "organizer" : "participant");
 }
 
@@ -82,6 +98,7 @@ const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
   "allocation.confirmed": (p) => [{ template: "market.allocation_confirmed", party: partyOf(p, "organizer_party_id") }],
   "allocation.finalized": (p) => bothParties("market.allocation_finalized", p),
   "allocation.side_confirmed": sideConfirmed,
+  "allocation.confirmation_deadline_extended": extended,
   "allocation.established": (p) => bothParties("confirmation.established", p),
   "allocation.confirmation_suspended": (p) => [{ template: "confirmation.suspended", party: partyOf(p, "organizer_party_id") }],
   // Only a winner who did not answer in time is told; every release closes the reservation.
