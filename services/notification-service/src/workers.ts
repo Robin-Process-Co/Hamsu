@@ -9,7 +9,8 @@ import { attachmentPorts, rescanDue } from "./attachments/support-attachments";
 import { permittedCleanups } from "./retention/retention";
 import { beat } from "./ops/status";
 import { recordEscalations } from "./support/escalation";
-import { applyMarketEvent, MARKET_EVENTS, MARKET_QUEUE } from "./market/notices";
+import { marketNoticesEnabled, startMarketConsumer } from "./market/consumer";
+import { replayDeferred } from "./market/notices";
 import { httpRecipientsPort } from "./market/recipients";
 
 const DISPATCH_EVERY_MS = 15_000;
@@ -35,16 +36,7 @@ export function startWorkers(): () => Promise<void> {
     (err) => logInfo("notification-service", "alert_consumer_unavailable", describeUnexpectedError(err)),
   );
 
-  // Off unless switched on. While it is off the queue is not declared, so no event is kept for later.
-  const stopMarket = process.env.NOTIFICATION_MARKET_NOTICES_ENABLED === "true"
-    ? keepConsumer(
-      (onClosed) => startAlertConsumer(url, async (envelope) => {
-        const result = await applyMarketEvent(envelope, httpRecipientsPort);
-        logInfo("notification-service", "market_event_applied", { result });
-      }, { onClosed, queue: MARKET_QUEUE, keys: MARKET_EVENTS, onState: () => undefined, connectionName: `${MARKET_QUEUE} consumer` }),
-      (err) => logInfo("notification-service", "market_consumer_unavailable", describeUnexpectedError(err)),
-    )
-    : async () => undefined;
+  const stopMarket = startMarketConsumer(url);
 
   let cleanedAt = 0;
   let stopped = false;
@@ -67,6 +59,7 @@ export function startWorkers(): () => Promise<void> {
     });
     await step("reminders", sendDueReminders);
     await step("escalations", recordEscalations);
+    if (marketNoticesEnabled()) await step("market_replay", () => replayDeferred(httpRecipientsPort));
     if (attachmentPorts()) await step("rescan", () => rescanDue());
     if (Date.now() - cleanedAt >= CLEAN_EVERY_MS) {
       cleanedAt = Date.now();

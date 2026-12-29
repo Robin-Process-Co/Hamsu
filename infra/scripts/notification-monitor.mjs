@@ -49,6 +49,7 @@ export async function probe({ serviceUrl, brokerUrl, brokerAuth, fetchImpl = fet
     const status = await read(`${serviceUrl}/internal/v1/ops/status`);
     Object.assign(counts, { dueDeliveries: status.dueDeliveries, unknownDeliveries: status.unknownDeliveries });
     if (!status.consumerConnected) failures.push("consumer_disconnected");
+    if (status.marketConsumerConnected === false) failures.push("market_consumer_disconnected");
     if (status.deliveryHeartbeatAgeSeconds === null || status.deliveryHeartbeatAgeSeconds > limits.heartbeatSeconds) {
       failures.push("delivery_worker_stalled");
     }

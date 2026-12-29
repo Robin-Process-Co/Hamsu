@@ -1,13 +1,18 @@
 import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
-import { readFileSync } from "fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { createServer } from "http";
+import type { AddressInfo } from "net";
+import { tmpdir } from "os";
 import { join } from "path";
 import { test } from "../harness";
 import { previewTemplate } from "../../src/admin/templates";
 import { unreadCount, listInbox } from "../../src/center/inbox";
 import { query } from "../../src/infra/db";
-import { applyMarketEvent, MARKET_EVENTS } from "../../src/market/notices";
-import type { RecipientsPort } from "../../src/market/recipients";
+import { startAlertConsumer } from "../../src/infra/amqp";
+import { marketNoticesEnabled } from "../../src/market/consumer";
+import { applyMarketEvent, MARKET_EVENTS, replayDeferred } from "../../src/market/notices";
+import { httpRecipientsPort, type RecipientsPort } from "../../src/market/recipients";
 
 const participant = randomUUID();
 const organizer = randomUUID();
@@ -20,7 +25,7 @@ const recipients: RecipientsPort = {
 const envelope = (eventType: string, payload: Record<string, unknown>, eventId: string = randomUUID()) =>
   ({ event_id: eventId, event_type: eventType, schema_version: 1, payload });
 const payload = {
-  participant_party_id: participant, organizer_party_id: organizer, reservation_expires_at: "2027-01-10T10:00:00Z",
+  participant_party_id: participant, organizer_party_id: organizer, reservation_expires_at: new Date(Date.now() + 86_400_000).toISOString(),
 };
 
 test("marketplace notices: every proposed text is a draft whose variables its preview knows", () => {
@@ -32,7 +37,7 @@ test("marketplace notices: every proposed text is a draft whose variables its pr
 });
 
 test("marketplace notices: each account of the party once; a repeat adds nothing", async () => {
-  await query("TRUNCATE in_app_inbox_item, delivery_attempt, notification_record, event_inbox, notification_template");
+  await query("TRUNCATE in_app_inbox_item, delivery_attempt, notification_record, event_inbox, notification_template, market_deferred_event");
   await query(
     `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, published_at)
      VALUES ('market.allocation_selected', 'in_app', 'fa-IR', 1, 'active', 's', 'until {{deadline}}', now())`,
@@ -54,11 +59,83 @@ test("marketplace notices: without an approved text or a recipient the record sa
   assert.equal(await unreadCount(owner), 0);
 });
 
-test("marketplace notices: an organizer's own cancellation is ignored; a broken or failed event is not taken as done", async () => {
+test("marketplace notices: an organizer's own cancellation and a passed deadline say nothing; a broken event is refused", async () => {
   assert.equal(await applyMarketEvent(envelope("opportunity.cancelled", { ...payload, cancelled_by: "organizer" }), recipients), "ignored");
+  const late = { ...payload, reservation_expires_at: new Date(Date.now() - 1000).toISOString() };
+  assert.equal(await applyMarketEvent(envelope("allocation.created", late), recipients), "ignored");
   await assert.rejects(applyMarketEvent(envelope("allocation.created", { ...payload, participant_party_id: "x" }), recipients));
-  const event = envelope("allocation.finalized", payload);
-  await assert.rejects(applyMarketEvent(event, { accountsOf: async () => { throw new Error("away"); } }));
-  assert.equal(await applyMarketEvent(event, recipients), "notified");
   assert.ok(!MARKET_EVENTS.includes("fee.invoice_issued"));
+});
+
+test("marketplace notices: an event without recipients is kept and applied once when they can be read", async () => {
+  const away: RecipientsPort = { accountsOf: async () => { throw new Error("away"); } };
+  const event = envelope("allocation.finalized", payload);
+  assert.equal(await applyMarketEvent(event, away), "deferred");
+  assert.equal(await replayDeferred(recipients), 0, "not due yet");
+  const due = () => query("UPDATE market_deferred_event SET next_attempt_at = clock_timestamp()");
+  await due();
+  assert.equal(await replayDeferred(away), 0);
+  assert.equal((await query<{ attempts: number }>("SELECT attempts FROM market_deferred_event"))[0].attempts, 2);
+  await due();
+  assert.equal(await replayDeferred(recipients), 1);
+  assert.equal((await query("SELECT 1 FROM market_deferred_event")).length, 0);
+  assert.equal(await applyMarketEvent(event, recipients), "duplicate");
+  const records = await query("SELECT 1 FROM notification_record WHERE correlation_event_id = $1", [event.event_id]);
+  assert.ok(records.length > 0);
+});
+
+test("marketplace notices: a refused caller or an unreadable answer is a failure, never an empty list", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "market-"));
+  writeFileSync(join(dir, "secret"), "synthetic");
+  let answer: { status: number; body: string } = { status: 200, body: "" };
+  const server = createServer((req, res) => {
+    const token = req.url === "/token";
+    res.writeHead(token ? 200 : answer.status, { "content-type": "application/json" });
+    res.end(token ? JSON.stringify({ access_token: "t", expires_in: 60 }) : answer.body);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  Object.assign(process.env, {
+    IDENTITY_BASE_URL: base, SERVICE_TOKEN_URL: `${base}/token`,
+    SERVICE_CLIENT_ID: "svc-notification-service", SERVICE_CLIENT_SECRET_FILE: join(dir, "secret"),
+  });
+  try {
+    answer = { status: 200, body: JSON.stringify({ accounts: [{ userAccountId: account }] }) };
+    assert.deepEqual(await httpRecipientsPort.accountsOf(participant), [account]);
+    for (answer of [{ status: 401, body: "{}" }, { status: 200, body: "not json" }, { status: 200, body: "{}" }, { status: 200, body: '{"accounts":[{}]}' }]) {
+      await assert.rejects(httpRecipientsPort.accountsOf(participant), /could not be read/);
+    }
+  } finally {
+    for (const name of ["IDENTITY_BASE_URL", "SERVICE_TOKEN_URL", "SERVICE_CLIENT_ID", "SERVICE_CLIENT_SECRET_FILE"]) delete process.env[name];
+    server.close();
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("marketplace notices: switched off by default; a broken event goes to the dead-letter queue", async () => {
+  delete process.env.NOTIFICATION_MARKET_NOTICES_ENABLED;
+  assert.equal(marketNoticesEnabled(), false);
+  const url = process.env.RABBITMQ_URL;
+  if (!url) throw new Error("RABBITMQ_URL is required");
+  const amqp = require("amqplib");
+  const connection = await amqp.connect(url);
+  const channel = await connection.createConfirmChannel();
+  const queue = `test.market.${randomUUID()}`;
+  const stop = await startAlertConsumer(url, async (message) => { await applyMarketEvent(message, recipients); },
+    { queue, keys: ["allocation.created"], onState: () => undefined });
+  try {
+    channel.publish("hamsu.domain", "allocation.created", Buffer.from(JSON.stringify({ event_type: "allocation.created" })));
+    await channel.waitForConfirms();
+    let dead = 0;
+    for (let i = 0; i < 100 && !dead; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      dead = (await channel.checkQueue(`${queue}.dlq`)).messageCount;
+    }
+    assert.equal(dead, 1);
+  } finally {
+    await stop();
+    await channel.deleteQueue(queue);
+    await channel.deleteQueue(`${queue}.dlq`);
+    await connection.close();
+  }
 });
