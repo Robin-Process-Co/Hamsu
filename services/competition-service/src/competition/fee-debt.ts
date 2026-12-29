@@ -44,7 +44,8 @@ const notBefore = (clock: Clock, earlier: Date | null) => (earlier !== null && e
 async function announce(db: PoolClient, debt: { debtId: string; partyId: string; side: LiableSide; revision: number }, state: DebtState, occurredAt: string): Promise<void> {
   const head = { debt_id: debt.debtId, party_id: debt.partyId, revision: debt.revision };
   await enqueueEvent(db, {
-    eventType: state.closedAs ? DEBT_CLOSED : DEBT_POSTED,
+    // Written as literals: the test of the queue bindings reads the event types from this line.
+    eventType: state.closedAs ? "fee.debt_closed" : "fee.debt_posted",
     aggregateId: debt.debtId,
     actorId: "system",
     payload: state.closedAs
