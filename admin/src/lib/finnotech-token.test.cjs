@@ -167,8 +167,12 @@ function jsonResponse(status, body) {
   assert.equal(unavailable.providerCode, null);
   assert.match(finnotechFailureMessage(unavailable), /چند دقیقه بعد.*وضعیت HTTP: 503\.$/);
 
+  const basic = Buffer.from("client-one:synth-secret").toString("base64").replace(/=+$/, "");
+  assert.match(basic, /^[A-Za-z0-9]{12,64}$/, "a value that only the echo check can stop");
   // Free text, an over-long value or an echoed request value is not an error code.
-  for (const code of ["two words", "<b>x</b>", "x".repeat(65), "", 12, null, "synth-secret", "id-client-one", "nid.0012345678", "synth-sec", "E-12345"]) {
+  for (const code of ["two words", "<b>x</b>", "x".repeat(65), "", 12, null, "synth-secret", "id-client-one", "nid.0012345678", "synth-sec", "E-12345",
+    // The credential as it is sent, whole, cut or decorated, and values with changed case or separators.
+    basic, basic.slice(0, 12), `E.${basic.slice(8, 20)}`, "SYNTH_SECRET", "s.y.n.t.h.s.e.c", "00-12-34-56"]) {
     assert.equal((await httpFailure(400, async () => ({ error: { code } }))).providerCode, null, String(code));
   }
 

@@ -101,7 +101,12 @@ class TokenHttpFailure extends Error {
 /** A code that shares this many characters in a row with a value of the request may be a part of it. */
 const ECHO_LENGTH = 5;
 
-function echoes(code: string, value: string): boolean {
+/** Letter case and separators do not hide an echo. */
+const plain = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+function echoes(rawCode: string, rawValue: string): boolean {
+  const code = plain(rawCode);
+  const value = plain(rawValue);
   if (value.length <= ECHO_LENGTH) return value !== "" && code.includes(value);
   for (let i = 0; i + ECHO_LENGTH <= value.length; i += 1) {
     if (code.includes(value.slice(i, i + ECHO_LENGTH))) return true;
@@ -126,13 +131,14 @@ async function postToken(
   nid: string,
   scope: string,
 ): Promise<CacheEntry> {
+  const authorization = basicAuth(clientId, secret);
   let response: TokenHttpResponse;
   try {
     response = await tokenFetch(`${FINNOTECH_HOSTS[environment]}/dev/v2/oauth2/token`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: basicAuth(clientId, secret),
+      Authorization: authorization,
     },
     body: JSON.stringify({
       grant_type: "client_credentials",
@@ -153,7 +159,7 @@ async function postToken(
       : status === 403 ? (failure && (failure.status === "FAILED" || failure.error) ? "FINNOTECH_TOKEN_REJECTED" : "FINNOTECH_NETWORK_BLOCKED")
       : status >= 400 && status < 500 && status !== 408 && status !== 429 ? "FINNOTECH_TOKEN_REQUEST_REFUSED"
       : "FINNOTECH_TOKEN_HTTP_FAILED";
-    throw new TokenHttpFailure(reason, status, providerErrorCode(failure, [clientId, secret, nid]));
+    throw new TokenHttpFailure(reason, status, providerErrorCode(failure, [clientId, secret, nid, authorization.slice("Basic ".length)]));
   }
   let payload: unknown;
   try {
