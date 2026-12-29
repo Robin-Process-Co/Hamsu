@@ -446,7 +446,7 @@ Some security items are tracked outside this public document.
 | UI-036 | Fee debt, 72-hour deadline, payment and receipt | J5; D-289 | no live page | NOT STARTED | NOT TESTED | With UI-020 |
 | UI-037 | Reserve progression shown to the next participant | J6 | no page of its own | NOT STARTED | NOT TESTED | - |
 | UI-038 | Organizer cancels an opportunity | J7 | api.ts cancel, OpportunityDetail.tsx | BLOCKED | SIMULATED in a preview build | Closed by D-195 |
-| UI-039 | Reasons for refused schedules (operating hours, end after delivery start) | D-236, D-262, D-263 | PR 121 (draft); texts missing | IN PROGRESS | NOT TESTED | Texts for OUTSIDE_OPERATING_HOURS reasons and COMPETITION_ENDS_AFTER_DELIVERY_START; PR 121 waits for published hours |
+| UI-039 | Reasons for refused schedules (operating hours, end after delivery start) | D-236, D-262, D-263 | texts in `schedule-refusal.ts` and `market-admin-labels.ts`; the check of the hours is PR 121 (draft) | IN PROGRESS | NOT TESTED | The hours are refused only once PR 121 is merged; it waits for published hours |
 | UI-040 | Producer and delivery place shown only to the holder of a final allocation | D-151 | MarketParts / OpportunityDetail | BLOCKED | NOT TESTED | Cannot be seen before a real allocation exists |
 | UI-041 | RA1 Iranian individual registration | RA1; auth §§2.2, 4 | RegisterWizard.tsx | IMPLEMENTED | Form opens REAL; submission NOT TESTED on this stage | - |
 | UI-042 | RA2 Non-Iranian registration | RA2; D-209 | RegisterWizard.tsx | IMPLEMENTED | Form opens REAL; submission NOT TESTED | - |
