@@ -350,7 +350,7 @@ The standing (section 4.5) and the participation context give the reasons `IDENT
 - A person has `name`, a company has `company_name` and `representative_name`. Nothing else about the party is given.
 - **The representative is the one active at the time of the read**, not the one who confirmed the result (OD-106). Without one now, `representative_name` and `contact_mobile` are null.
 - `contact_mobile` is a verified number. Null with status 200 means that none is verified.
-- `404 PARTY_NOT_FOUND`, `409 PARTY_HOLDER_UNCLEAR`, any other status and no answer mean that nothing is shown.
+- `400 SAME_PARTY` when a party asks about itself. `404 PARTY_NOT_FOUND`, `409 PARTY_HOLDER_UNCLEAR` (also for a person whose account is disabled), any other status and no answer mean that nothing is shown.
 - Every answer leaves one permanent row in `party_disclosure_access`, written in the same transaction: no record, no answer. The row holds neither name nor number.
 - The answer is not stored and not cached, and nothing of it is logged. It is read again each time.
 
