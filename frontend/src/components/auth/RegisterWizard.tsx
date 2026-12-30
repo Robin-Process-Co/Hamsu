@@ -32,6 +32,7 @@ import { CheckboxField, SelectField, TextField } from "@/components/ui/TextField
 import { DateField } from "@/components/ui/DateField";
 import { dateFieldLabels } from "@/components/ui/dateFieldLabels";
 import { todayIso } from "@/lib/date/calendar";
+import { formatInteger } from "@/lib/market/decimal";
 import { COMPANY_TYPES, countryOptions, type CompanyType } from "@/lib/countries";
 import { companyVerificationNoteKey, legalEntityFieldErrors } from "@/lib/validation/legalEntity";
 import fieldStyles from "@/components/ui/Field.module.css";
@@ -47,11 +48,22 @@ type Step =
   | "accountReady"
   | "complete";
 
+/**
+ * The company form in three short steps (D-292): the company, its CEO, the contact. Nothing is sent
+ * before the last one; it is still one request.
+ */
+const COMPANY_PARTS = [
+  { title: "auth:companySection", fields: ["legalName", "countryOfIncorporation", "companyType", "companyTypeOther", "registrationNumber", "registrationDate"] },
+  { title: "auth:ceoSection", fields: ["ceoFirstName", "ceoLastName", "ceoNationality"] },
+  { title: "auth:contactSection", fields: ["email", "terms"] },
+];
+
 export function RegisterWizard() {
   const { t } = useTranslation(["auth", "common"]);
   const router = useRouter();
   const [step, setStep] = useState<Step>("category");
   const [category, setCategory] = useState<AccountCategory | null>(null);
+  const [part, setPart] = useState(0);
   const [origin, setOrigin] = useState<IndividualOrigin | null>(null);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -146,6 +158,15 @@ export function RegisterWizard() {
   useEffect(() => {
     if (Object.keys(fieldErrors).length > 0) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [fieldErrors]);
+
+  // Another part of the company form starts at its title, unless a field there needs attention.
+  const partTitle = useRef<HTMLParagraphElement>(null);
+  const shownPart = useRef(0);
+  useEffect(() => {
+    if (shownPart.current === part) return;
+    shownPart.current = part;
+    if (!form.current?.querySelector('[aria-invalid="true"]')) partTitle.current?.focus();
+  }, [part]);
 
   /** Only the selected category's fields are sent; abandoned category input stays local. */
   const draft: RegistrationDraft | null = useMemo(() => {
@@ -267,6 +288,16 @@ export function RegisterWizard() {
       );
     }
 
+    if (category === "legal_entity") {
+      // A step answers for its own fields; the last one for all, and leads back to where one is missing.
+      const last = part === COMPANY_PARTS.length - 1;
+      const wrong = COMPANY_PARTS.findIndex(({ fields }, n) => (last || n === part) && fields.some((field) => next[field]));
+      if (wrong < 0) return true;
+      setPart(wrong);
+      setFieldErrors(Object.fromEntries(Object.entries(next).filter(([field]) => COMPANY_PARTS[wrong].fields.includes(field))));
+      return false;
+    }
+
     setFieldErrors(next);
     return Object.keys(next).length === 0;
   }
@@ -275,7 +306,12 @@ export function RegisterWizard() {
     event.preventDefault();
     clearErrors();
     // Validate first so a blank form (no draft yet) still shows every field error.
-    if (!validateDetails() || !draft) return;
+    if (!validateDetails()) return;
+    if (category === "legal_entity" && part < COMPANY_PARTS.length - 1) {
+      setPart(part + 1);
+      return;
+    }
+    if (!draft) return;
 
     setSubmitting(true);
     try {
@@ -516,6 +552,8 @@ export function RegisterWizard() {
             onClick={() => {
               setCategory("legal_entity");
               setOrigin(null);
+              shownPart.current = 0;
+              setPart(0);
               setStep("details");
             }}
           >
@@ -626,8 +664,10 @@ export function RegisterWizard() {
 
             {category === "legal_entity" ? (
               <>
-                <fieldset className={fieldStyles.group}>
-                  <legend className={fieldStyles.legend}>{t("auth:companySection")}</legend>
+                <p ref={partTitle} id="reg-part" tabIndex={-1} className={fieldStyles.question}>
+                  {t("auth:partOf", { n: formatInteger(part + 1, clockLocale), total: formatInteger(COMPANY_PARTS.length, clockLocale), title: t(COMPANY_PARTS[part].title) })}
+                </p>
+                {part === 0 ? <div role="group" aria-labelledby="reg-part" className={fieldStyles.stack}>
                   <TextField
                     id="reg-legal-name"
                     label={t("auth:legalName")}
@@ -699,9 +739,9 @@ export function RegisterWizard() {
                     helpText={t("auth:registrationDateHelp")}
                     error={fieldErrors.registrationDate}
                   />
-                </fieldset>
-                <fieldset className={fieldStyles.group}>
-                  <legend className={fieldStyles.legend}>{t("auth:ceoSection")}</legend>
+                  {companyNoteKey ? <Alert tone="info">{t(companyNoteKey)}</Alert> : null}
+                </div> : null}
+                {part === 1 ? <div role="group" aria-labelledby="reg-part" className={fieldStyles.stack}>
                   <TextField
                     id="reg-ceo-first-name"
                     label={t("auth:ceoFirstName")}
@@ -736,11 +776,11 @@ export function RegisterWizard() {
                     helpText={t("auth:ceoNationalityHelp")}
                     error={fieldErrors.ceoNationality}
                   />
-                  {companyNoteKey ? <Alert tone="info">{t(companyNoteKey)}</Alert> : null}
-                </fieldset>
+                </div> : null}
               </>
             ) : null}
 
+            {category !== "legal_entity" || part === COMPANY_PARTS.length - 1 ? <>
             <TextField
               id="reg-email"
               label={t("auth:email")}
@@ -765,16 +805,22 @@ export function RegisterWizard() {
             />
 
             <Alert tone="info">{t("auth:limitedAccessNote")}</Alert>
+            </> : null}
 
             <Button type="submit" block loading={submitting}>
-              {submitting ? t("auth:submitting") : t("auth:sendVerification")}
+              {submitting
+                ? t("auth:submitting")
+                : t(category === "legal_entity" && part < COMPANY_PARTS.length - 1 ? "common:continue" : "auth:sendVerification")}
             </Button>
             <Button
               type="button"
               variant="tertiary"
-              onClick={() =>
-                setStep(category === "individual" ? "origin" : "category")
-              }
+              disabled={submitting}
+              onClick={() => {
+                clearErrors();
+                if (category === "legal_entity" && part > 0) setPart(part - 1);
+                else setStep(category === "individual" ? "origin" : "category");
+              }}
             >
               {t("common:back")}
             </Button>
