@@ -34,9 +34,8 @@ function statusChanged(p: Payload): Notice[] {
     case "under_review":
       return [{ template: "identity.verification_under_review", account, oncePerDay: true }];
     case "approved":
-      // Without a party the verification as a whole is not complete, and nothing says it is.
-      return p.party_id === null || p.party_id === undefined
-        ? [] : [{ template: "identity.verification_approved", account, oncePerDay: true }];
+      // Only `complete` says that every case the account needs is approved; a party can exist before.
+      return p.complete === true ? [{ template: "identity.verification_approved", account, oncePerDay: true }] : [];
     case "correction_required":
       return [{ template: "identity.verification_correction", account }];
     case "rejected":

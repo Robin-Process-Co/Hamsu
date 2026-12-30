@@ -37,9 +37,9 @@ test("identity notices: the named account is told once; progress of several case
   assert.equal(await applyIdentityEvent(submitted), "notified");
   assert.equal(await applyIdentityEvent(submitted), "duplicate");
   assert.equal(await applyIdentityEvent(envelope(status, { account_id: account, party_id: null, status: "under_review" })), "ignored");
-  assert.equal(await applyIdentityEvent(envelope(status, { account_id: account, party_id: null, status: "approved" })), "ignored");
+  assert.equal(await applyIdentityEvent(envelope(status, { account_id: account, party_id: randomUUID(), status: "approved", complete: false })), "ignored");
   assert.equal(await unreadCount(account), 1);
-  await applyIdentityEvent(envelope(status, { account_id: account, party_id: randomUUID(), status: "approved" }));
+  await applyIdentityEvent(envelope(status, { account_id: account, party_id: randomUUID(), status: "approved", complete: true }));
   await applyIdentityEvent(envelope(status, { account_id: account, party_id: null, status: "correction_required" }));
   await applyIdentityEvent(envelope("identity.representative_replaced", { new_account_id: account, previous_account_id: previous }));
   await applyIdentityEvent(envelope("identity.passport_expiring", { account_id: previous, days_left: 7 }));
