@@ -183,6 +183,8 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
 }
 
 const TEMPLATE_CHANNELS = ["sms", "email", "in_app"] as const;
+/** Who may publish (D-352). Without an answer the stricter rule is shown. */
+export type Publication = { open: boolean; twoPerson?: boolean; superAdmin?: boolean; version?: number };
 export type TemplateVersion = { version: number; status: "draft" | "active" | "retired"; subject: string | null; body: string; createdAt: string };
 
 const NAMES: Record<string, string> = { "registration.access_code": "کد تأیید شماره موبایل" };
@@ -194,12 +196,15 @@ const REFUSALS: Record<string, string> = {
   TEMPLATE_VARIABLE_NOT_ALLOWED: "متن متغیری دارد که این قالب ندارد.",
   VERSION_CONFLICT: "پیش‌نویس در این فاصله تغییر کرده است. فهرست دوباره خوانده شد؛ متن شما مانده است.",
   WRITER_REQUIRED: "این متن آماده هنوز نویسنده‌ای ندارد. نخست آن را ذخیره کنید؛ سپس شخص دیگری منتشر می‌کند.",
+  SUPER_ADMIN_REQUIRED: "فقط Super Admin می‌تواند حالت انتشار را تغییر دهد.",
   SELF_PUBLICATION: "نویسندهٔ پیش‌نویس نمی‌تواند آن را منتشر کند.",
   PUBLICATION_DISABLED: "انتشار هنوز فعال نشده است.",
 };
 
-export function Templates({ can, templates, publicationOpen, onSaveDraft, onPublish, onHistory, onRestore, onReload }: {
+export function Templates({ can, templates, publicationOpen, publication, onPublicationMode, onSaveDraft, onPublish, onHistory, onRestore, onReload }: {
   can: Can; templates: Template[]; publicationOpen: boolean;
+  publication?: Publication;
+  onPublicationMode?: (twoPerson: boolean) => Promise<unknown>;
   onSaveDraft: (templateKey: string, channel: Template["channel"], locale: Template["locale"], body: string) => Promise<unknown>;
   onPublish: (template: Template) => Promise<unknown>;
   onHistory?: (template: Template) => Promise<TemplateVersion[]>;
@@ -216,6 +221,9 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
   const sameText = templates.filter((t) => editing && textOf(t) === editing.text);
   const editorHost = sameText.find((t) => t.status === editing?.status) ?? sameText[0];
   const command = useCommand();
+  const oneMode = publication?.twoPerson === false;
+  /** The Super Admin in one-person mode needs no second person. */
+  const alone = oneMode && publication?.superAdmin === true;
   const [refusal, setRefusal] = useState<string | null>(null);
   const [history, setHistory] = useState<{ key: string; versions: TemplateVersion[] | null } | null>(null);
   // A refusal proves that nothing changed; any other failure leaves the outcome unknown.
@@ -256,7 +264,15 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
       <div className={styles.stack}>
-        <p className={styles.muted}>هیچ‌یک از نویسندگان یک پیش‌نویس نمی‌توانند آن را منتشر کنند. متن منتشرنشده ارسال نمی‌شود{publicationOpen ? "" : " و انتشار تا فعال‌سازی صریح بسته است"}.</p>
+        <p className={styles.muted}>{alone ? "در حالت تک‌نفره، Super Admin می‌تواند متن خود را منتشر کند؛ دیگران به منتشرکنندهٔ دیگری نیاز دارند." : "هیچ‌یک از نویسندگان یک پیش‌نویس نمی‌توانند آن را منتشر کنند."} متن منتشرنشده ارسال نمی‌شود{publicationOpen ? "" : " و انتشار تا فعال‌سازی صریح بسته است"}.</p>
+        {publication?.superAdmin && onPublicationMode ? (
+          <div className={styles.row}>
+            <span>انتشار متن‌ها: {oneMode ? "تک‌نفره (Super Admin)" : "دونفره"}</span>
+            <Button variant="secondary" disabled={command.busy} onClick={() => void attempt(() => onPublicationMode(oneMode))}>
+              {oneMode ? "دونفره شود" : "تک‌نفره شود"}
+            </Button>
+          </div>
+        ) : null}
         <Tabs label="کانال قالب" idBase="template" value={channel} onChange={(id) => leave(() => { setChannel(id); setEditing(null); })}
           items={TEMPLATE_CHANNELS.map((id) => ({ id, label: CHANNELS[id] }))} />
         {discard ? (
@@ -290,9 +306,9 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
                     <div className={styles.row}>
                       {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => leave(() => { setHistory(null); setEditing({ text: textOf(t), status: t.status, body: t.body, saved: t.body }); })}>ویرایش در پیش‌نویس</Button> : null}
                       {t.status === "draft" && can("communications:templates_publish") ? (
-                        <Button disabled={command.busy || !publicationOpen || t.ownDraft || t.needsWriter} onClick={() => setPublishing(textKey(t))}>انتشار</Button>
+                        <Button disabled={command.busy || !publicationOpen || (!alone && (t.ownDraft || t.needsWriter))} onClick={() => setPublishing(textKey(t))}>انتشار</Button>
                       ) : null}
-                      {t.status === "draft" && can("communications:templates_publish") && (t.ownDraft || t.needsWriter || !publicationOpen) ? <p className={styles.muted}>{t.ownDraft ? "این پیش‌نویس را خودتان نوشته‌اید." : t.needsWriter ? "متن آماده است: یک نفر آن را ذخیره می‌کند و شخص دیگری منتشر می‌کند." : "انتشار هنوز فعال نشده است."}</p> : null}
+                      {t.status === "draft" && can("communications:templates_publish") && ((!alone && (t.ownDraft || t.needsWriter)) || !publicationOpen) ? <p className={styles.muted}>{!alone && t.ownDraft ? "این پیش‌نویس را خودتان نوشته‌اید." : !alone && t.needsWriter ? "متن آماده است: یک نفر آن را ذخیره می‌کند و شخص دیگری منتشر می‌کند." : "انتشار هنوز فعال نشده است."}</p> : null}
                       {onHistory && editing?.text !== textOf(t) ? <Button variant="ghost" onClick={() => void openHistory(t)}>تاریخچه</Button> : null}
                     </div>
                   )}
