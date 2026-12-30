@@ -106,7 +106,7 @@ function caseDetail(id: string) {
             { checkPurpose: "national_id_mobile_ownership", providerOperation: "shahkar", result: "passed", recordedAt: at(-26), visual: null, kyb: null },
             { checkPurpose: "sms_access", providerOperation: "sms_otp", result: "passed", recordedAt: at(-26), visual: null, kyb: null },
             { checkPurpose: "visual_kyc", providerOperation: "visual_kyc", result: "passed", recordedAt: at(-7), visual: { faceVerification: "0.97", liveness: "0.94", speechSimilarity: "0.91", printLiveness: null, replayLiveness: null }, kyb: null },
-            ...(item.caseKind === "authority" ? [] : [{ checkPurpose: "national_identity", providerOperation: "identification_inquiry", result: item === UNCONFIRMED_CASE ? "mismatched" : "matched", recordedAt: at(-7), visual: null, kyb: null, inquiry: { registryName: "نام نمونهٔ مرجع", lifeStatus: "alive" } }]),
+            ...(item.caseKind === "authority" ? [] : [{ checkPurpose: "national_identity", providerOperation: "identification_inquiry", result: item === UNCONFIRMED_CASE ? "mismatched" : "matched", recordedAt: at(-7), visual: null, kyb: null, inquiry: { registryName: "نام نمونهٔ مرجع", recordedName: item.applicantName, lifeStatus: "alive" } }]),
           ],
       representative: item.caseKind === "authority" || item.caseKind === "ceo_kyc"
         ? { authority: item.verificationCaseId === ACTIVE_CASE ? "active" : "pending", identityEvidenceAt: at(-7), companyRejected: item.verificationCaseId === REJECTED_COMPANY_CASE }

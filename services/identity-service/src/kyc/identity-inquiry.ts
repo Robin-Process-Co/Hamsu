@@ -3,6 +3,7 @@ import { ConflictException, HttpException, ServiceUnavailableException } from "@
 import { logError } from "@hamsu/shared";
 import { query, queryOn, withTransaction } from "../db";
 import { toLatinDigits } from "../validation/iran";
+import { identityFinnotechServiceReady } from "../finnotech-runtime";
 import { FinnotechServiceUnavailable, identificationInquiry, type IdentificationInquiryFacts, type LookupOutcome } from "./finnotech-kyc.client";
 import { withProviderCall } from "./provider-call";
 
@@ -76,11 +77,12 @@ export async function newestInquiry(on: On, userAccountId: string): Promise<Aske
 
 /**
  * Asks once for a person: a clear answer for the same national code and birth date is used again and not paid for twice.
- * `again`: a reviewer wants it asked anew. Nothing is decided here, and nobody is rejected by it.
+ * `recorded`: a reviewer wants it asked anew; it runs only when the question is really sent, right before that.
+ * Nothing is decided here, and nobody is rejected by it.
  */
-export function inquireIdentity(s: InquirySubject, again = false): Promise<InquiryResult> {
+export function inquireIdentity(s: InquirySubject, recorded?: () => Promise<void>): Promise<InquiryResult> {
   return withProviderCall(s.userAccountId, "identity_inquiry", async (asks) => {
-    if (!again) {
+    if (!recorded) {
       const { rows: [known] } = await query<Asked>(
         `${ROW} AND r.national_code = $2 AND r.birth_date = $3 AND k.result IN ('matched', 'mismatched') ORDER BY k.recorded_at DESC LIMIT 1`,
         [s.userAccountId, s.nationalCode, s.birthDate]);
@@ -90,19 +92,25 @@ export function inquireIdentity(s: InquirySubject, again = false): Promise<Inqui
         return known.result;
       }
     }
+    if (!(await identityFinnotechServiceReady("identificationInquiry"))) throw notEnabled();
     await asks();
+    await recorded?.();
     let outcome;
     try {
       outcome = await identificationInquiry({ nationalCode: s.nationalCode, birthDate: s.birthDate });
     } catch (err) {
       if (!(err instanceof FinnotechServiceUnavailable)) throw err;
-      throw new ServiceUnavailableException({ code: "PROVIDER_NOT_ENABLED", message: "This verification service is not available yet. Nothing was changed." });
+      throw notEnabled();
     }
     const { result, lifeStatus } = judgeInquiry(outcome, s.birthDate);
     await store(s, result, outcome.trackId, outcome.outcome === "found" ? { firstName: outcome.facts.firstName, lastName: outcome.facts.lastName, lifeStatus } : null);
     return result;
   });
 }
+
+const notEnabled = () => new ServiceUnavailableException({
+  code: "PROVIDER_NOT_ENABLED", message: "This verification service is not available yet. Nothing was changed.",
+});
 
 async function repeatRecord(s: InquirySubject, id: string): Promise<void> {
   const { rows: [k] } = await query<{ result: InquiryResult; ref: string; first: string | null; last: string | null; life: LifeStatus | null }>(

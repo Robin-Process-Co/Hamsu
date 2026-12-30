@@ -328,10 +328,12 @@ export async function getKycCase(caseId: string, viewerId?: string): Promise<Kyc
   const c = caseRes.rows[0];
   if (!c || !isQueueKind(c.case_kind)) return null;
 
+  /** The person this case is about: for a CEO case the CEO, whose name is not the account's. */
+  let personName = displayName(c.first_name, c.last_name);
   let representative: KycCaseDetail["representative"] = null;
   if (c.case_kind === "ceo_kyc" || c.case_kind === "authority") {
-    const standing = await identityReadQuery<{ authority: string | null; evidence_at: Date | null; company_rejected: boolean }>(
-      `SELECT op.ceo_identity_evidence_at AS evidence_at,
+    const standing = await identityReadQuery<{ ceo_full_name: string | null; authority: string | null; evidence_at: Date | null; company_rejected: boolean }>(
+      `SELECT op.ceo_full_name, op.ceo_identity_evidence_at AS evidence_at,
               EXISTS (SELECT 1 FROM (
                 SELECT DISTINCT ON (case_kind) status FROM verification_case
                 WHERE user_account_id = op.user_account_id AND case_kind IN ('company_kyb', 'ceo_kyc', 'authority')
@@ -346,6 +348,7 @@ export async function getKycCase(caseId: string, viewerId?: string): Promise<Kyc
     );
     const row = standing.rows[0];
     if (row) {
+      if (c.case_kind === "ceo_kyc") personName = displayName(row.ceo_full_name, null);
       representative = {
         authority: row.authority,
         identityEvidenceAt: row.evidence_at ? new Date(row.evidence_at).toISOString() : null,
@@ -451,7 +454,7 @@ export async function getKycCase(caseId: string, viewerId?: string): Promise<Kyc
           : null,
       // The name in the registry, to be compared with the applicant's by the reviewer. The birth date is not shown.
       inquiry: k.check_purpose === "national_identity"
-        ? { registryName: displayName(k.inquiry_first_name, k.inquiry_last_name), lifeStatus: k.life_status }
+        ? { registryName: displayName(k.inquiry_first_name, k.inquiry_last_name), recordedName: personName, lifeStatus: k.life_status }
         : null,
       kyb: k.kyb_operation
         ? {

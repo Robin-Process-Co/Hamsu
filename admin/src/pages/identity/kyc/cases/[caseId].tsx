@@ -70,7 +70,7 @@ type CaseDetail = {
       newspaperDate: string | null;
     } | null;
     /** What the registry says about the person (D-344); null for every other check. */
-    inquiry?: { registryName: string | null; lifeStatus: string | null } | null;
+    inquiry?: { registryName: string | null; recordedName: string | null; lifeStatus: string | null } | null;
   }>;
   history: Array<{
     action: string;
@@ -336,7 +336,7 @@ export default function KycCasePage() {
                                 <h3 className={styles.checkName}>{label(KYC_CHECK_LABELS, check.checkPurpose)}</h3>
                                 <Status tone={RESULT_TONES[check.result] ?? "unsure"}>{label(KYC_RESULT_LABELS, check.result)}</Status>
                                 <span className={styles.when}>{formatAdminTs(check.recordedAt)}</span>
-                                <Evidence check={check} accountName={detail.applicant.name} />
+                                <Evidence check={check} />
                               </li>
                             ))}
                           </ul>
@@ -522,7 +522,7 @@ const PERSON_KINDS = new Set(["iranian_individual_kyc", "ceo_kyc"]);
 function inquiryState(detail: CaseDetail): { open: boolean; text: string } | null {
   if (!PERSON_KINDS.has(detail.caseKind)) return null;
   const newest = detail.checks.filter((check) => check.checkPurpose === "national_identity").at(-1);
-  if (!newest) return { open: false, text: "در این پرونده استعلام کد ملی و تاریخ تولد ثبت نشده است. بدون نتیجهٔ «مطابق»، سرویس هویت تأیید را نمی‌پذیرد. اگر تأیید پذیرفته نشد، از متقاضی ویدئوی تازه بخواهید." };
+  if (!newest) return { open: false, text: "در این پرونده استعلام کد ملی و تاریخ تولد ثبت نشده است. بدون نتیجهٔ «مطابق»، سرویس هویت تأیید را نمی‌پذیرد. اگر تأیید پذیرفته نشد، پرونده را برای اصلاح برگردانید تا متقاضی ویدئوی تازه بفرستد." };
   if (newest.result === "matched") return null;
   const why = newest.result === "pending" ? "استعلام کد ملی و تاریخ تولد هنوز انجام نشده است."
     : newest.result === "mismatched" ? (newest.inquiry?.lifeStatus === "deceased" ? "طبق پاسخ استعلام، صاحب این کد ملی فوت شده است." : "تاریخ تولد با کد ملی این شخص مطابق نیست.")
@@ -633,7 +633,7 @@ const SIGNATURE_LABELS: Record<string, string> = {
 };
 
 /** Provider evidence as returned; no threshold or verdict is derived (D-119). */
-function Evidence({ check, accountName }: { check: CaseDetail["checks"][number]; accountName: string | null }) {
+function Evidence({ check }: { check: CaseDetail["checks"][number] }) {
   const { visual: v, kyb: k, inquiry: q } = check;
   const number = (value: string) => <bdi dir="ltr">{value}</bdi>;
   const facts: Array<[string, ReactNode]> = [];
@@ -655,7 +655,7 @@ function Evidence({ check, accountName }: { check: CaseDetail["checks"][number];
   }
   // A name or a life status exists only after an answer; the two names stand side by side for the reviewer.
   if (q && (q.registryName || q.lifeStatus)) {
-    facts.push(["نام در پاسخ استعلام", q.registryName ?? "اعلام نشده"], ["نام ثبت‌شده در حساب", accountName ?? "ثبت نشده"]);
+    facts.push(["نام در پاسخ استعلام", q.registryName ?? "اعلام نشده"], ["نام ثبت‌شده در همسو", q.recordedName ?? "ثبت نشده"]);
     if (q.lifeStatus) facts.push(["وضعیت حیات", label(LIFE_STATUS_LABELS, q.lifeStatus)]);
   }
   if (facts.length === 0) return null;

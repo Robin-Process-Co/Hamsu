@@ -85,7 +85,7 @@ async function run() {
   assert.deepEqual([asked, await results(off)], [1, ["pending", "matched"]]);
   assert.equal(await code(repeat(off)), "IDENTITY_INQUIRY_NOT_POSSIBLE", "it has matched");
   assert.deepEqual((await query(`SELECT action, outcome, reason, decided_by_actor_id AS actor FROM verification_decision_audit WHERE verification_case_id = $1 ORDER BY decided_at`, [off.id])).rows,
-    [1, 2].map(() => ({ action: "status_change", outcome: "identity_inquiry_repeated", reason: "Synthetic", actor: "op" })));
+    [{ action: "status_change", outcome: "identity_inquiry_repeated", reason: "Synthetic", actor: "op" }], "only what was really asked is recorded");
   assert.equal(await approve(off), "ok");
 
   // Once per person: a clear answer is used again, also for a later video. A mismatch rejects nobody.
