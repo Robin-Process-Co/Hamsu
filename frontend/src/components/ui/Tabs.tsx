@@ -40,10 +40,11 @@ export function Tabs<T extends string>(props: {
     const row = list.getBoundingClientRect();
     const tab = selected.getBoundingClientRect();
     // Wider than the padding of a tab: with less, only the empty edge of the next tab shows, and the row looks complete.
-    const peek = 56;
+    // Beside a wide tab both neighbours get an equal part of what is left.
+    const peek = Math.min(56, Math.max(16, (row.width - tab.width) / 2));
     if (tab.left - peek < row.left) list.scrollBy({ left: tab.left - row.left - peek });
     else if (tab.right + peek > row.right) list.scrollBy({ left: tab.right - row.right + peek });
-  }, [props.idBase, props.value]);
+  }, [props.idBase, props.value, props.items.length]);
 
   // A row that goes on beyond an edge fades there: a cut between two tabs would look like the end.
   useEffect(() => {

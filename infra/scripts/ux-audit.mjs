@@ -64,15 +64,17 @@ const dashboardTab = (id) => (lang) => async (page) => {
   await page.locator(`#dashboard-tab-${id}`).click();
   await page.locator(`#dashboard-panel-${id}`).waitFor();
   check((await page.locator('[role="tabpanel"]:visible').count()) === 1, "one panel shown");
-  // On a narrow screen the row goes on beyond the edge: some words of the tabs beside the open one must show.
+  // On a narrow screen the row goes on beyond the edge: some of the words or the count of the tabs beside the open one must show.
   const beside = await page.locator(`#dashboard-tab-${id}`).evaluate((tab) => {
     const row = tab.parentElement.getBoundingClientRect();
     return [tab.previousElementSibling, tab.nextElementSibling].filter(Boolean).map((el) => {
-      const words = el.firstElementChild.getBoundingClientRect();
-      return Math.round(Math.min(words.right, row.right) - Math.max(words.left, row.left));
+      const parts = [...el.children].filter((part) => !part.classList.contains("visually-hidden")).map((part) => part.getBoundingClientRect());
+      const left = Math.min(...parts.map((part) => part.left));
+      const right = Math.max(...parts.map((part) => part.right));
+      return Math.round(Math.min(right, row.right) - Math.max(left, row.left));
     });
   });
-  check(beside.every((px) => px >= 16), `words of the tabs beside the open one, got ${beside} px`);
+  check(beside.every((px) => px >= 16), `the tabs beside the open one in sight, got ${beside} px`);
 };
 
 /** Invoice numbers read left to right in both languages, also beyond six digits. */
