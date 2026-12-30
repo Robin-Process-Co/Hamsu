@@ -309,7 +309,7 @@ Offer durability: `offer` head + `offer_version` rows (D-105).
 **Happy path:**
 
 1. The results are announced to the organizer and to each selected participant by SMS and on the dashboard. Each of them confirms with a one-time code inside the confirmation window (default 24h, Admin-configurable, D-038 and D-291). No commitment or signature invitation is sent (D-288).
-2. The organizer and the selected participant have each confirmed with a one-time code inside the confirmation window (D-291; the working reading of D-288 is superseded). While a party is identity-restricted or revoked the next step is held (TD-049; OD-091).
+2. The organizer and the selected participant have each confirmed with a one-time code inside the confirmation window (D-291; the working reading of D-288 is superseded). While a party is identity-restricted or revoked the disclosure is suspended and the case is referred for authorized review (TD-049; D-304).
 3. Disclosure predicate (D-288, replacing D-017's): confirmed results and final allocation; no signature, fee posting or collection. The disclosure establishes the transaction and the fee debt is recorded after it, automatically.
 4. `contract-service` evaluates predicate (read checks to dependencies as needed), persists immutable `disclosure_grant` (`disclosure_grant_id` + unique `allocation_id`, D-112) in `PG-contract`, emits disclosure event (D-064).
 5. Only after grant may identity disclosure proceed to authorized consumers; notifications must respect masking rules.

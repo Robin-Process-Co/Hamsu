@@ -142,7 +142,7 @@ function jsonResponse(status, body) {
     httpStatus: 400,
     providerCode: "INVALID_SCOPE",
   });
-  assert.match(finnotechFailureMessage(refused), /وضعیت HTTP: 400\. کد خطای فین‌تک: INVALID_SCOPE$/);
+  assert.match(finnotechFailureMessage(refused), /وضعیت HTTP: 400\. کد خطای فینوتک: INVALID_SCOPE$/);
   // The stored reason alone gives the same advice later: a refusal is not a server error to wait out.
   assert.equal(finnotechCheckMessage(refused.reason).includes("چند دقیقه بعد"), false);
   assert.ok(finnotechFailureMessage(refused).startsWith(finnotechCheckMessage(refused.reason)));
@@ -150,7 +150,7 @@ function jsonResponse(status, body) {
   // A refused credential and a refused address name the status too, and stay two different problems.
   const forbidden = await httpFailure(403, async () => ({ status: "FAILED", error: { code: "FORBIDDEN" } }));
   assert.equal(forbidden.reason, "FINNOTECH_TOKEN_REJECTED");
-  assert.match(finnotechFailureMessage(forbidden), /وضعیت HTTP: 403\. کد خطای فین‌تک: FORBIDDEN$/);
+  assert.match(finnotechFailureMessage(forbidden), /وضعیت HTTP: 403\. کد خطای فینوتک: FORBIDDEN$/);
   const blocked = await httpFailure(403, async () => {
     throw new Error("not json");
   });

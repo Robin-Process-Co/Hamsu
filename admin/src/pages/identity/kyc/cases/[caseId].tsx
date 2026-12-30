@@ -6,6 +6,7 @@ import { Button } from "../../../../components/ui/Button";
 import { TextArea } from "../../../../components/ui/Field";
 import { Status, type StatusTone } from "../../../../components/ui/Status";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
+import { TabPanel, Tabs } from "../../../../components/ui/Tabs";
 import { AUTHORITY_STATUS_LABELS } from "../../../../lib/admin-labels";
 import {
   KYC_ACTION_LABELS,
@@ -22,7 +23,10 @@ import {
 import { currentHold, readUnauthenticated, refreshHeldPage, sendAdminCommand, useCommandHold, useHoldRefresh, useKeepsTypedText } from "../../../../lib/admin-command";
 import { refusalMessage } from "../../../../lib/command-outcome";
 import { formatSince } from "../../../../lib/admin-date";
+import { usePageTab } from "../../../../lib/use-page-tab";
 import styles from "../../../../components/identity/KycCase.module.css";
+
+const TAB_IDS = ["checks", "history"] as const;
 
 type CaseDetail = {
   verificationCaseId: string;
@@ -110,6 +114,7 @@ export default function KycCasePage() {
   const [notFound, setNotFound] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = usePageTab(TAB_IDS, "checks");
   const [confirming, setConfirming] = useState<"approved" | "rejected" | "correction" | "representative" | null>(null);
 
   // Applicant evidence is not shown without a session; the typed reason stays.
@@ -264,26 +269,65 @@ export default function KycCasePage() {
                   ) : null}
                 </dl>
 
-                <section className={styles.evidence} aria-labelledby="case-checks">
-                  <h2 id="case-checks" className={styles.heading}>بررسی‌های انجام‌شده</h2>
-                  {detail.checks.length === 0 ? (
-                    <p className={styles.text}>بررسی ثبت‌شده‌ای وجود ندارد.</p>
-                  ) : (
-                    <>
-                      <p className={styles.text}>{resultSummary(detail.checks)}</p>
-                      <ul className={styles.checks}>
-                        {detail.checks.map((check, i) => (
-                          <li key={`${check.checkPurpose}-${i}`} className={styles.check}>
-                            <h3 className={styles.checkName}>{label(KYC_CHECK_LABELS, check.checkPurpose)}</h3>
-                            <Status tone={RESULT_TONES[check.result] ?? "unsure"}>{label(KYC_RESULT_LABELS, check.result)}</Status>
-                            <span className={styles.when}>{formatAdminTs(check.recordedAt)}</span>
-                            <Evidence check={check} />
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                </section>
+                <div className={styles.evidence}>
+                  <Tabs
+                    items={[
+                      { id: "checks", label: "بررسی‌ها", count: detail.checks.length },
+                      { id: "history", label: "سابقهٔ تصمیم‌ها", count: detail.history.length },
+                    ]}
+                    value={tab}
+                    onChange={setTab}
+                    label="مدارک پرونده"
+                    idBase="case"
+                  />
+                  <TabPanel idBase="case" id="checks" active={tab === "checks"}>
+                    <div className={styles.section}>
+                      <h2 className="visually-hidden">بررسی‌های انجام‌شده</h2>
+                      {detail.checks.length === 0 ? (
+                        <p className={styles.text}>بررسی ثبت‌شده‌ای وجود ندارد.</p>
+                      ) : (
+                        <>
+                          <p className={styles.text}>{resultSummary(detail.checks)}</p>
+                          <ul className={styles.checks}>
+                            {detail.checks.map((check, i) => (
+                              <li key={`${check.checkPurpose}-${i}`} className={styles.check}>
+                                <h3 className={styles.checkName}>{label(KYC_CHECK_LABELS, check.checkPurpose)}</h3>
+                                <Status tone={RESULT_TONES[check.result] ?? "unsure"}>{label(KYC_RESULT_LABELS, check.result)}</Status>
+                                <span className={styles.when}>{formatAdminTs(check.recordedAt)}</span>
+                                <Evidence check={check} />
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                    </div>
+                  </TabPanel>
+                  <TabPanel idBase="case" id="history" active={tab === "history"}>
+                    <div className={styles.section}>
+                      <h2 className="visually-hidden">سابقهٔ تصمیم‌ها</h2>
+                      {detail.history.length === 0 ? (
+                        <p className={styles.text}>هنوز اقدامی برای این پرونده ثبت نشده است.</p>
+                      ) : (
+                        <ol className={styles.decisions}>
+                          {detail.history.map((h, i) => (
+                            <li key={i}>
+                              <strong>{(h.outcome && KYC_EVENT_LABELS[h.outcome]) || label(KYC_ACTION_LABELS, h.action)}</strong>
+                              <span className={styles.when}>{formatAdminTs(h.decidedAt)}</span>
+                              <p className={styles.text}>{h.reason}</p>
+                              <span className={styles.when}>
+                                {h.outcome && KYC_EVENT_LABELS[h.outcome]
+                                  ? null
+                                  : `از «${label(KYC_STATUS_LABELS, h.previousStatus)}» به «${label(KYC_STATUS_LABELS, h.newStatus)}»، `}
+                                شناسهٔ بازبین{" "}
+                                <bdi dir="ltr" className={styles.id}>{h.actorId}</bdi>
+                              </span>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </div>
+                  </TabPanel>
+                </div>
               </>
             )}
 
@@ -401,31 +445,6 @@ export default function KycCasePage() {
               </section>
             ) : null}
 
-            {signedOut ? null : (
-              <section className={styles.history} aria-labelledby="case-history">
-                <h2 id="case-history" className={styles.heading}>سابقهٔ تصمیم‌ها</h2>
-                {detail.history.length === 0 ? (
-                  <p className={styles.text}>هنوز اقدامی برای این پرونده ثبت نشده است.</p>
-                ) : (
-                  <ol className={styles.decisions}>
-                    {detail.history.map((h, i) => (
-                      <li key={i}>
-                        <strong>{(h.outcome && KYC_EVENT_LABELS[h.outcome]) || label(KYC_ACTION_LABELS, h.action)}</strong>
-                        <span className={styles.when}>{formatAdminTs(h.decidedAt)}</span>
-                        <p className={styles.text}>{h.reason}</p>
-                        <span className={styles.when}>
-                          {h.outcome && KYC_EVENT_LABELS[h.outcome]
-                            ? null
-                            : `از «${label(KYC_STATUS_LABELS, h.previousStatus)}» به «${label(KYC_STATUS_LABELS, h.newStatus)}»، `}
-                          شناسهٔ بازبین{" "}
-                          <bdi dir="ltr" className={styles.id}>{h.actorId}</bdi>
-                        </span>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </section>
-            )}
           </div>
           </div>
         ) : null}

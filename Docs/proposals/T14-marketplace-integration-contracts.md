@@ -124,7 +124,7 @@ Baseline identifiers are those listed in `architecture.md` §3.3. Identifiers ma
 
 | Event | Payload |
 |---|---|
-| `opportunity.approved` | `opportunity_id`, `approvals` (int), `required_approvals` (int) |
+| `opportunity.approved` | `opportunity_id`, `organizer_party_id`, `approvals` (int), `required_approvals` (int). Sent for every approval; the opportunity is approved when `approvals` reaches `required_approvals` |
 | `opportunity.rejected` **new** | `opportunity_id`, `organizer_party_id`, `reason` |
 | `opportunity.published` | `opportunity_id`, `organizer_party_id`, `title`, `competition_mode` (`auction`/`tender`), `divisible`, `transaction_currency`, `price_unit`, `quantity_unit`, `qcap`, `qmin`, `quantity_step`, `base_price`, `price_step`, `max_price_step`, `price_weight`, `quantity_weight`, `min_allocation_quantity`, `min_total_allocation`, `max_winner_count`, `full_completion_required`, `automatic_extension_enabled`, `start_time`, `end_time`, `withdrawal_deadline`, `rule_version`, `is_remainder`, `parent_opportunity_id` — the authoritative field list is `parameterPayload` in `services/opportunity-service/src/opportunity/model.ts` |
 | `opportunity.activated` **new** | `opportunity_id`, `rule_version`, `bound_config_version_id`, `activated_at` |
@@ -137,7 +137,7 @@ Baseline identifiers are those listed in `architecture.md` §3.3. Identifiers ma
 |---|---|
 | `offer.submitted`, `offer.revised` | `opportunity_id`, `offer_id`, `offer_version_id`, `version_no`, `registration_number`, `submission_time`, `unit_price`, `quantity`, `is_automatic`, `rule_version`; envelope `anonymous_alias` set |
 | `offer.rejected` | `opportunity_id`, `offer_id` (null when the party has no offer yet), `reason_code`, `is_automatic` |
-| `offer.withdrawn` **new**, `offer.invalidated` **new** | `opportunity_id`, `offer_id`, `reason`, `exited_at` |
+| `offer.withdrawn` **new**, `offer.invalidated` **new** | `opportunity_id`, `offer_id`, `participant_party_id`, `reason`, `exited_at` |
 | `offer.autobid_stopped` **new** | `opportunity_id`, `participant_party_id`, `reason` |
 | `offer.autobid_suspended` **new (D-152)**, `offer.autobid_resumed` **new (D-152)** | `opportunity_id`, `participant_party_id`, `reason` (`compliance_incomplete`, `participation_not_allowed`, `eligibility_unverified`). Emitted once per change of the hold reason. Recipient: that participant only |
 | `competition.allocation_started` **new** | `opportunity_id`, `closed_at` |
@@ -150,7 +150,7 @@ Baseline identifiers are those listed in `architecture.md` §3.3. Identifiers ma
 | `fee.invoice_issued` | `invoice_id`, `invoice_number` (D-180, added on PR #44), `allocation_id`, `opportunity_id`, `liable_party_id`, `liable_side` (`organizer`/`winning_participant`), `fee_amount_irr`, `fee_basis_amount`, `fee_rate_percent`, `tariff_model`, `tariff_config_version_id` |
 | `fee.invoice_issuance_changed` **new** (D-205) | `change_id`, `enabled`, `previous_enabled`, `changed_at`; envelope `actor_id` is the operator. One per recorded change of the invoice issuance state; nothing consumes it yet |
 | `competition.closed_allocated` **new** | `opportunity_id`, `allocated_quantity`, `remaining_quantity`, `winner_count`, `decided_at` |
-| `competition.closed_no_winner` **new** | `opportunity_id`, `reason` (a closure code such as `no_valid_offer`, `minimum_total_not_met`, `full_completion_not_met`, `reserves_exhausted`), `decided_at` |
+| `competition.closed_no_winner` **new** | `opportunity_id`, `organizer_party_id`, `reason` (a closure code such as `no_valid_offer`, `minimum_total_not_met`, `full_completion_not_met`, `reserves_exhausted`), `decided_at` |
 | `competition.remainder_requested` **new** | `opportunity_id`, `remaining_quantity` — internal to the two market services; not a notification trigger |
 
 Not emitted: a rank-change event per participant. Live rank is delivered to open workspaces over SSE (D-074). A "you were outbid" notification (`notifications.md` §4) therefore has no event today; whether it should exist, and its rate limit, is an owner decision.

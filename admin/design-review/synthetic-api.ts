@@ -495,7 +495,7 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     // The company information service is the one that fails here, so that both banners can be seen.
     (_m, req) =>
       req.body?.scope === "kyb:company-info:get"
-        ? [200, { credentialCheck: "failed", scopeEntitled: "unknown", scopes: [], proves: null, message: "فین‌تک درخواست توکن را نپذیرفت (مصنوعی). وضعیت HTTP: 400. کد خطای فین‌تک: SYNTHETIC_CODE", recorded: true }]
+        ? [200, { credentialCheck: "failed", scopeEntitled: "unknown", scopes: [], proves: null, message: "فینوتک درخواست توکن را نپذیرفت (مصنوعی). وضعیت HTTP: 400. کد خطای فینوتک: SYNTHETIC_CODE", recorded: true }]
         : [200, { credentialCheck: "succeeded", scopeEntitled: true, proves: "نقطهٔ توکن با وضعیت DONE پاسخ داد (مصنوعی).", message: null }],
   ],
   ["POST", /^system\/finnotech\/token$/, () => [200, { present: true, source: "rotated", expiresAt: at(20), expired: false, scopes: ["facility:shahkar:get"], message: "توکن نمونه معتبر است (مصنوعی)." }]],

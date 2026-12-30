@@ -18,7 +18,7 @@ const SERVICE_LABELS = {
   identificationInquiry: "استعلام هویت",
   shahkar: "تطبیق مالکیت موبایل (شاهکار)",
   smsShahkar: "تأیید پیامکی موبایل و کد ملی",
-  smsOtp: "پیامک رمز یک‌بارمصرف (فین‌تکست)",
+  smsOtp: "پیامک رمز یک‌بارمصرف (فینوتکست)",
   chaparMessaging: "پیام‌رسانی چاپار",
   deathStatusInquiry: "استعلام وضعیت حیات",
   visualKyc: "احراز تصویری",
@@ -215,10 +215,10 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
 /** Persian labels for the reason codes the Finnotech routes write into audit details. */
 const AUDIT_REASON_LABELS: Record<string, string> = {
   FINNOTECH_TOKEN_REJECTED: "اطلاعات اتصال پذیرفته نشد",
-  FINNOTECH_TOKEN_HTTP_FAILED: "خطای سرور فین‌تک",
-  FINNOTECH_TOKEN_REQUEST_REFUSED: "فین‌تک درخواست را نپذیرفت",
-  FINNOTECH_TOKEN_MALFORMED: "پاسخ نامعتبر فین‌تک",
-  FINNOTECH_TOKEN_NETWORK: "اتصال به فین‌تک برقرار نشد",
+  FINNOTECH_TOKEN_HTTP_FAILED: "خطای سرور فینوتک",
+  FINNOTECH_TOKEN_REQUEST_REFUSED: "فینوتک درخواست را نپذیرفت",
+  FINNOTECH_TOKEN_MALFORMED: "پاسخ نامعتبر فینوتک",
+  FINNOTECH_TOKEN_NETWORK: "اتصال به فینوتک برقرار نشد",
   FINNOTECH_NETWORK_BLOCKED: "نشانی IP سرور مجاز نیست",
   FINNOTECH_TOKEN_STALE: "تنظیمات هم‌زمان تغییر کرد",
   FINNOTECH_REFRESH_UNAPPROVED: "تمدید توکن تأیید نشده است",
@@ -269,7 +269,7 @@ function shortActor(id: string): string {
 
 function contractLabel(status: ServiceStatus): string {
   if (!status.contracted) return "خارج از قرارداد";
-  if (!status.contractConfirmed) return "در انتظار توضیح فین‌تک";
+  if (!status.contractConfirmed) return "در انتظار توضیح فینوتک";
   return status.contractEntitlement === "yes" ? "تأیید شده" : "در قرارداد";
 }
 
@@ -357,7 +357,7 @@ export default function FinnotechSettingsPage() {
       }
       const perms = Array.isArray(me.permissions) ? (me.permissions as string[]) : [];
       if (!perms.includes("finnotech:manage")) {
-        setError("حساب شما مجوز مدیریت تنظیمات فین‌تک را ندارد.");
+        setError("حساب شما مجوز مدیریت تنظیمات فینوتک را ندارد.");
         setLoading(false);
         return;
       }
@@ -366,7 +366,7 @@ export default function FinnotechSettingsPage() {
       const body = await readJson(res);
       if (!res.ok) {
         if (res.status === 403) setAllowed(false);
-        setError(typeof body.message === "string" ? body.message : "بارگذاری تنظیمات فین‌تک ممکن نشد.");
+        setError(typeof body.message === "string" ? body.message : "بارگذاری تنظیمات فینوتک ممکن نشد.");
         setLoading(false);
         return;
       }
@@ -617,7 +617,7 @@ export default function FinnotechSettingsPage() {
     <StatusBanner tone={check.credentialCheck === "succeeded" ? "info" : "error"}>
       {check.credentialCheck === "succeeded" ? (
         <>
-          فین‌تک برای سرویس مورد بررسی توکن صادر کرد. این سرویس در توکن:{" "}
+          فینوتک برای سرویس مورد بررسی توکن صادر کرد. این سرویس در توکن:{" "}
           {flagLabel(check.scopeEntitled === true ? "yes" : check.scopeEntitled === false ? "no" : "unknown")}. {check.proves}
         </>
       ) : (
@@ -635,16 +635,16 @@ export default function FinnotechSettingsPage() {
   return (
     <>
       <Head>
-        <title>تنظیمات فین‌تک · همسو ادمین</title>
+        <title>تنظیمات فینوتک · همسو ادمین</title>
       </Head>
-      <AdminShell title="تنظیمات فین‌تک" support="مدیریت اطلاعات اتصال و سرویس‌های فین‌تک">
+      <AdminShell title="تنظیمات فینوتک" support="مدیریت اطلاعات اتصال و سرویس‌های فینوتک">
         {loading ? <p role="status">در حال بارگذاری…</p> : null}
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {success ? <StatusBanner tone="success">{success}</StatusBanner> : null}
         {view && allowed ? (
           <form className={`${styles.stack} ${styles.touchTargets}`} onSubmit={(event) => void onSave(event)} noValidate>
             {!view.secureStorageReady ? (
-              <StatusBanner tone="error">{view.secureStorageMessage || "ذخیره‌سازی امن فین‌تک آماده نیست."}</StatusBanner>
+              <StatusBanner tone="error">{view.secureStorageMessage || "ذخیره‌سازی امن فینوتک آماده نیست."}</StatusBanner>
             ) : null}
             <section aria-labelledby="finnotech-summary-title">
               <h2 id="finnotech-summary-title" className="visually-hidden">
@@ -672,7 +672,7 @@ export default function FinnotechSettingsPage() {
             ) : null}
 
             <div className={styles.tabbed}>
-              <Tabs items={tabItems} value={tab} onChange={selectTab} label="بخش‌های تنظیمات فین‌تک" idBase="finnotech" />
+              <Tabs items={tabItems} value={tab} onChange={selectTab} label="بخش‌های تنظیمات فینوتک" idBase="finnotech" />
 
               <TabPanel idBase="finnotech" id="connection" active={tab === "connection"} className={styles.panelStack}>
                 <NarrowForm>
@@ -702,7 +702,7 @@ export default function FinnotechSettingsPage() {
                           onChange={() => setAuthMode("direct_token")}
                         />
                         <span>
-                          توکن صادرشده در کنسول فین‌تک
+                          توکن صادرشده در کنسول فینوتک
                           <span className={styles.choiceHint}>پس از انقضا، توکن تازه را در همین صفحه وارد کنید</span>
                         </span>
                       </label>
@@ -832,7 +832,7 @@ export default function FinnotechSettingsPage() {
                 <RecordSection title="بررسی اتصال">
                   <div className={styles.panelBody}>
                     <p className={styles.muted}>
-                      با اطلاعات ذخیره‌شده از فین‌تک توکن گرفته می‌شود. پیامکی ارسال نمی‌شود و هزینهٔ استعلام ندارد.
+                      با اطلاعات ذخیره‌شده از فینوتک توکن گرفته می‌شود. پیامکی ارسال نمی‌شود و هزینهٔ استعلام ندارد.
                     </p>
                     <div className={styles.inlineForm}>
                       <SelectInput
@@ -883,11 +883,11 @@ export default function FinnotechSettingsPage() {
                     </Facts>
                     {!view.refreshAvailable ? (
                       <StatusBanner tone="warning">
-                        تمدید توکن تا تأیید قرارداد فنی فین‌تک غیرفعال است و درخواست تمدیدی ارسال نمی‌شود.{" "}
+                        تمدید توکن تا تأیید قرارداد فنی فینوتک غیرفعال است و درخواست تمدیدی ارسال نمی‌شود.{" "}
                         {view.authMode === "direct_token"
                           ? view.clientCredentialsFallback
                             ? "پس از انقضا، توکن تازه خودکار دریافت می‌شود."
-                            : "پس از انقضا، توکن تازه را از کنسول فین‌تک در زبانهٔ «اتصال» وارد کنید."
+                            : "پس از انقضا، توکن تازه را از کنسول فینوتک در زبانهٔ «اتصال» وارد کنید."
                           : "در روش دریافت خودکار، توکن تازه پیش از انقضا دریافت می‌شود."}
                       </StatusBanner>
                     ) : null}
@@ -925,9 +925,9 @@ export default function FinnotechSettingsPage() {
                 <RecordSection title="سرویس‌ها">
                   <div className={styles.panelBody}>
                     <p className={styles.muted}>
-                      «احراز شده» یعنی فین‌تک برای این سرویس توکن صادر کرده است؛ «عملیاتی» فقط پس از یک فراخوانی واقعی موفق نمایش داده می‌شود.
+                      «احراز شده» یعنی فینوتک برای این سرویس توکن صادر کرده است؛ «عملیاتی» فقط پس از یک فراخوانی واقعی موفق نمایش داده می‌شود.
                     </p>
-                    <div className={records.wrap} role="region" aria-label="جدول سرویس‌های فین‌تک" tabIndex={0}>
+                    <div className={records.wrap} role="region" aria-label="جدول سرویس‌های فینوتک" tabIndex={0}>
                       <table className={records.table} role="table">
                         <thead role="rowgroup">
                           <tr role="row">
@@ -1006,7 +1006,7 @@ export default function FinnotechSettingsPage() {
                         requirement="conditional"
                         value={smsFrom}
                         onChange={(event) => setSmsFrom(event.target.value)}
-                        hint="برای پیامک رمز یک‌بارمصرف فین‌تکست لازم است."
+                        hint="برای پیامک رمز یک‌بارمصرف فینوتکست لازم است."
                         ltr
                         inputMode="numeric"
                         autoComplete="off"

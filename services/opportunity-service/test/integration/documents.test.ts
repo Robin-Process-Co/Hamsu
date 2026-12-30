@@ -261,7 +261,10 @@ test("authorization: review before publication, party-bound five-minute links, e
   assert.equal(await code(readDownload(rival, doc.documentId, expires, signature)), "DOWNLOAD_LINK_INVALID");
   assert.equal(await code(readDownload(buyer, second.documentId, expires, signature)), "DOWNLOAD_LINK_INVALID");
   assert.equal(await code(readDownload(buyer, doc.documentId, String(Number(expires) + 600), signature)), "DOWNLOAD_LINK_INVALID");
-  assert.equal(await code(readDownload(buyer, doc.documentId, expires, `${signature.slice(0, -2)}AA`)), "DOWNLOAD_LINK_INVALID");
+  // The first character is replaced by one that is certainly another, so the altered signature never equals the real one.
+  const altered = `${signature[0] === "A" ? "B" : "A"}${signature.slice(1)}`;
+  assert.notEqual(altered, signature);
+  assert.equal(await code(readDownload(buyer, doc.documentId, expires, altered)), "DOWNLOAD_LINK_INVALID");
   assert.equal(await code(readDownload(buyer, doc.documentId, expires, undefined)), "DOWNLOAD_LINK_INVALID");
   await setConfig({ "documents.download_url_ttl_seconds": 1 });
   const short = signed((await requestDownload(buyer, doc.documentId)).url);

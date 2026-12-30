@@ -1,5 +1,5 @@
 /** Organizational contacts, templates with two-person publication, and channel routes. */
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { normalizeOtpInput } from "../../lib/otp-digits";
 import { usePageTab, useUnsavedChangesGuard } from "../../lib/use-page-tab";
 import { Button } from "../ui/Button";
@@ -24,13 +24,17 @@ const textKey = (t: Template) => `${t.templateKey}-${t.locale}-${t.version}`;
 const reach = (value: string | null, verified: boolean) =>
   value ? <><bdi dir="ltr">{value}</bdi> <Tag tone={verified ? "good" : "warn"}>{verified ? "تأیید شده" : "تأیید نشده"}</Tag></> : "—";
 
-export function Groups({ can, contacts, groups, onAddGroup, onGroupActive, onMember }: {
+export function Groups({ can, contacts, groups, onAddGroup, onGroupActive, onMember, onEdited }: {
   can: Can; contacts: Contact[]; groups: Group[];
   onAddGroup: (name: string) => Promise<unknown>; onGroupActive: (groupId: string, active: boolean) => Promise<unknown>;
   onMember: (groupId: string, contactId: string, member: boolean) => Promise<unknown>;
+  /** Says whether a typed name was not sent yet. Must be stable between renders. */
+  onEdited?: (edited: boolean) => void;
 }) {
   const [name, setName] = useState("");
   const [disabling, setDisabling] = useState<Group | null>(null);
+  const edited = name.trim() !== "";
+  useEffect(() => onEdited?.(edited), [onEdited, edited]);
   const command = useCommand();
   const manage = can("communications:recipients_manage");
   if (!can("communications:view")) return null;
@@ -73,13 +77,15 @@ export function Groups({ can, contacts, groups, onAddGroup, onGroupActive, onMem
   );
 }
 
-export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, onConfirm, groupSummary = true }: {
+export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, onConfirm, onEdited, groupSummary = true }: {
   /** Off where the groups themselves are listed beside the contacts. */
   groupSummary?: boolean;
   can: Can; contacts: Contact[]; groups: Group[];
   onSendCode: (contactId: string, channel: "sms" | "email") => Promise<unknown>;
   onConfirm: (contactId: string, channel: "sms" | "email", code: string) => boolean | Promise<boolean>;
   onAdd: (input: { label: string; phone: string; email: string }) => Promise<unknown>; onToggle: (contactId: string) => Promise<unknown>;
+  /** Says whether typed values were not sent yet. Must be stable between renders. */
+  onEdited?: (edited: boolean) => void;
 }) {
   const [form, setForm] = useState({ label: "", phone: "", email: "" });
   const command = useCommand();
@@ -87,6 +93,8 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
   const manage = can("communications:recipients_manage");
   const [deactivating, setDeactivating] = useState<Contact | null>(null);
   const [pending, setPending] = useState<{ id: string; channel: "sms" | "email"; code: string; wrong: boolean } | null>(null);
+  const edited = [form.label, form.phone, form.email].some((value) => value.trim() !== "") || pending !== null;
+  useEffect(() => onEdited?.(edited), [onEdited, edited]);
   const verify = (c: Contact) => ([["sms", c.phone, c.phoneVerified], ["email", c.email, c.emailVerified]] as const)
     .filter(([, value, verified]) => value && !verified && c.active)
     .map(([channel]) => (

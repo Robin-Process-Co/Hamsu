@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useId,
   useState,
   type InputHTMLAttributes,
@@ -35,7 +36,7 @@ function describedBy(id: string, hint?: string, error?: string | null): string |
 export function Field(props: CommonProps & { htmlFor?: string }) {
   return (
     <div className={styles.field}>
-      <label className={props.hideLabel ? "visually-hidden" : styles.label} htmlFor={props.htmlFor}>
+      <label id={props.htmlFor ? `${props.htmlFor}-label` : undefined} className={props.hideLabel ? "visually-hidden" : styles.label} htmlFor={props.htmlFor}>
         {props.label}
         {props.requirement ? (
           <span className={styles.requirement} data-requirement={props.requirement}>
@@ -96,7 +97,22 @@ export function TextInput(
   );
 }
 
-/** Write-only secret field. The stored value is never placed in the input. */
+/** An open eye, or a crossed one while the text is shown. */
+function EyeIcon({ crossed }: { crossed: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" />
+      <circle cx="12" cy="12" r="2.75" />
+      {crossed ? <path d="M4 4l16 16" /> : null}
+    </svg>
+  );
+}
+
+/**
+ * Field for every password, key and token. Write-only: a stored value is never placed in the input.
+ * The text is hidden until its eye button is used, and hidden again when a form is sent, the page is
+ * left or the field closes.
+ */
 export function SecretInput(
   props: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & {
     label: string;
@@ -107,7 +123,21 @@ export function SecretInput(
 ) {
   const { label, hint, error, id, className, requirement, ...rest } = props;
   const inputId = useFieldId(id);
-  const [visible, setVisible] = useState(false);
+  const [shown, setShown] = useState(false);
+  if (shown && rest.disabled) setShown(false);
+  const visible = shown && !rest.disabled;
+  useEffect(() => {
+    if (!shown) return undefined;
+    const hide = () => setShown(false);
+    // Capture: also for a form that handles its own submission. `pagehide` covers a page kept for Back.
+    document.addEventListener("submit", hide, true);
+    window.addEventListener("pagehide", hide);
+    return () => {
+      document.removeEventListener("submit", hide, true);
+      window.removeEventListener("pagehide", hide);
+    };
+  }, [shown]);
+  const action = visible ? "پنهان کردن" : "نمایش";
   return (
     <Field label={label} htmlFor={inputId} hint={hint} error={error} requirement={requirement}>
       <div className={styles.secretWrap}>
@@ -119,19 +149,24 @@ export function SecretInput(
             .filter(Boolean)
             .join(" ")}
           dir="ltr"
-          type={visible ? "text" : "password"}
           autoComplete="new-password"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           {...rest}
+          type={visible ? "text" : "password"}
         />
         <button
           type="button"
           className={styles.secretToggle}
-          aria-pressed={visible}
+          title={action}
           aria-controls={inputId}
-          onClick={() => setVisible((current) => !current)}
+          aria-describedby={`${inputId}-label`}
+          disabled={rest.disabled}
+          onClick={() => setShown(!visible)}
         >
-          {visible ? "پنهان کردن" : "نمایش"}
-          <span className="visually-hidden"> {label}</span>
+          <EyeIcon crossed={visible} />
+          <span className="visually-hidden">{action}</span>
         </button>
       </div>
     </Field>

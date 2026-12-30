@@ -249,7 +249,7 @@ assert.equal(displayLabels["kyc-queues"], "بررسی پرونده‌ها");
 assert.equal(displayLabels.smtp, "تنظیمات ایمیل");
 assert.equal(displayLabels["registration-email-delivery"], "گزارش ارسال ایمیل");
 assert.equal(displayLabels["permission-grants"], "مدیریت مجوزها");
-assert.equal(displayLabels.finnotech, "سرویس‌های فین‌تک");
+assert.equal(displayLabels.finnotech, "سرویس‌های فینوتک");
 const groupLabels = Object.fromEntries(ADMIN_GROUPS.map((group) => [group.id, group.label]));
 assert.equal(groupLabels.identity, "کاربران و احراز هویت");
 assert.equal(groupLabels.communications, "ارتباطات");

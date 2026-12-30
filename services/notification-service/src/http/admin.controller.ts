@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query, Req } from "@nestjs/common";
 import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { adminAuthority, type Permission } from "../admin/authority";
-import { listDeliveries, listIncidents } from "../admin/monitoring";
+import { acknowledgeIncident, listDeliveries, listIncidents } from "../admin/monitoring";
 import {
   listTemplates, previewTemplate, publishDraft, restoreVersion, saveDraft, smsLength, templateHistory,
   type Channel, type TemplateLocale,
@@ -30,6 +30,13 @@ export class AdminController {
   async incidents(@Req() req: Request, @Query() q: Fields) {
     await operator(req, "communications:view");
     return listIncidents({ ...paging(q), openOnly: q.openOnly === "true" });
+  }
+
+  @Post("incidents/acknowledge")
+  @ApiOperation({ summary: "Stop the escalation of one open incident" })
+  async acknowledge(@Req() req: Request, @Body() body: Fields) {
+    const id = await operator(req, "communications:delivery_retry");
+    return acknowledgeIncident(id, body?.incidentId);
   }
 
   @Get("deliveries")

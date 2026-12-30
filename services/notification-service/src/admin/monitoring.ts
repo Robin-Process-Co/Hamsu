@@ -2,8 +2,9 @@
  * Read models for the Admin communication pages. They carry masked contact values only.
  * The caller must have verified the operator and its permission (D-161); no route exists yet.
  */
-import { query } from "../infra/db";
-import { badRequest } from "../infra/errors";
+import { query, withTransaction } from "../infra/db";
+import { badRequest, notFound } from "../infra/errors";
+import { audit } from "./audit";
 
 const STATUSES = ["pending", "sending", "accepted", "delivered", "failed", "expired", "unknown", "cancelled"];
 
@@ -16,6 +17,27 @@ function paging(page: Page): { limit: number; before: Date | null } {
     throw badRequest("VALIDATION_FAILED", "limit must be 1 to 100 and before a time");
   }
   return { limit, before };
+}
+
+/** Stops the escalation of one open incident. A repeat changes nothing. */
+export async function acknowledgeIncident(operatorId: string, incidentId: unknown) {
+  if (typeof incidentId !== "string" || !incidentId || incidentId.length > 200) {
+    throw badRequest("VALIDATION_FAILED", "incidentId is required");
+  }
+  return withTransaction(async (db) => {
+    const incident = (await query<{ acknowledged_at: Date | null; recovered_at: Date | null }>(
+      "SELECT acknowledged_at, recovered_at FROM incident WHERE incident_id = $1 FOR UPDATE", [incidentId], db,
+    ))[0];
+    if (!incident) throw notFound("Unknown incident");
+    if (!incident.acknowledged_at && !incident.recovered_at) {
+      await db.query(
+        "UPDATE incident SET acknowledged_at = clock_timestamp(), acknowledged_by = $2 WHERE incident_id = $1",
+        [incidentId, operatorId],
+      );
+      await audit(db, operatorId, "incident.acknowledge", "incident", incidentId);
+    }
+    return { acknowledged: true };
+  });
 }
 
 /** Incidents, newest first, with the number of mandatory deliveries that did not succeed. */
@@ -31,6 +53,7 @@ export async function listIncidents(page: Page & { openOnly?: boolean } = {}) {
             END AS "restricted",
             i.restricted_operations AS "restrictedOperations",
             i.reminder_sent_at AS "reminderSentAt",
+            i.acknowledged_at AS "acknowledgedAt",
             COUNT(n.*) FILTER (WHERE n.channel <> 'in_app' AND (n.status IN ('failed', 'expired', 'unknown') OR n.delivery_state = 'failed'))::int AS "undelivered",
             COUNT(n.*) FILTER (WHERE n.channel <> 'in_app' AND n.status IN ('pending', 'sending'))::int AS "pending"
        FROM incident i LEFT JOIN notification_record n ON n.incident_id = i.incident_id

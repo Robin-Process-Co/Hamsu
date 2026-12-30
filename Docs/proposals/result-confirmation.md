@@ -53,7 +53,7 @@ Either all four happen or none. A repeat of the confirmation, of the event or of
 
 **Disclosure without waiting for an event.** The disclosure authorization is the row written in step 2. The counterparty read asks `competition-service` for it (`GET /internal/allocations/{allocationId}/disclosure`, section 6.3) at request time, so the counterparty is readable from the moment the transaction commits. `contract-service` keeps its own copy from `allocation.established` for the transaction record and contract tracking; that copy is never the authority for the debt.
 
-**Hold (OD-091, unchanged).** While a party of the allocation is identity-restricted or its identity verification is revoked, the establishment is held and no fee is recorded. This document adds no rule to that hold.
+**Hold (Decision D-304, which answers OD-091).** While a party of the allocation is identity-restricted or its identity verification is revoked, the disclosure is suspended, the establishment is held, no fee is recorded, and the case is referred for authorized review; no automatic penalty, transaction or fee debt follows. The review is not built yet.
 
 ## 5. The code (identity-service)
 
@@ -193,7 +193,7 @@ Message templates of `notification-service`, editable in the Admin Panel, texts 
 
 | Id | Question | Until answered |
 |---|---|---|
-| OD-091 | disclosure while a party is identity-restricted or revoked | the existing hold stays |
+| OD-091 (answered by D-304) | disclosure while a party is identity-restricted or revoked | suspended and referred for authorized review; the existing hold is the built part |
 | OD-100 | whether the participant's explicit decline stays | the decline route is unchanged |
 | OD-101 | what the administrator may do with a suspended allocation; how long a confirmed participant is held and what they are told when the organizer does not confirm | referral and reads only; no resolution command |
 | OD-102 | the fields disclosed for a person, an Iranian company and a foreign party | no field read is built |

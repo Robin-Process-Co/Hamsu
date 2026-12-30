@@ -588,9 +588,17 @@ here; team recipients are the configured contact groups.
 - A selection or reserve invitation is not shown once `allocation.confirmed`, `allocation.finalized`, `allocation.released` (now bound, no notice of its own) or `opportunity.cancelled` has closed its reservation or opportunity (`market_closed_subject`, V24, ids only, kept). Two copies applying both at the same instant can still show it.
 - `/internal/v1/ops/status` reports `marketConsumerConnected` (null while off) and `deferredMarketEvents`; the monitor reports a disconnected consumer.
 - The texts (template keys `market.*`, V22) are proposed **drafts**. Without a published text the record says `TEMPLATE_NOT_APPROVED` and nothing is shown.
+- V27 adds the wording approved in OD-077 as new drafts, and notices for approval, rejection (with its reason, D-019), closing without a winner, participants of a cancellation, an invalidated offer, suspended and resumed automatic bidding and another release. `opportunity.approved` and `competition.closed_no_winner` notify only once they carry `organizer_party_id`, and `offer.invalidated` once it carries `participant_party_id`; until then they are ignored.
 - Not covered: e-mail (the recipients read returns no address), SMS, and events that do not name the party (a notice for `allocation.released`, `reserve.expired`, cancellation recipients: TD-036), fee and payment notices.
 - Before the switch: the Keycloak client `svc-notification-service` and its secret, the published texts, and an acceptance run.
 
+
+## Operational alerts approved in OD-114 (2026-12-30)
+
+- Severity: warning after 300 s without synchronization, critical after 900 s, recovery at once (measured by the publishing services, D-157). The single 60-minute reminder stays.
+- A critical alert that no operator has acknowledged is sent again with the reminder text 15, 30 and 60 minutes after it became critical, at any hour. No round-the-clock human response is promised. The stage times are technical defaults; the reminder and a stage are never sent within 15 minutes of each other.
+- Acknowledging an incident (Admin, key `communications:delivery_retry`) stops its escalation and is audited.
+- Groups `technical-incidents` (every alert), `restriction-operations` (critical with a confirmed restriction) and `support-escalation` exist empty; members are added by name in Admin.
 
 ## Identity verification notices (2026-12-30)
 

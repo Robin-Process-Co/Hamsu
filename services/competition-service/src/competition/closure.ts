@@ -7,11 +7,13 @@ import { evaluate } from "../domain/scoring";
 import { query, withTransaction } from "../infra/db";
 import { conflict, notFound } from "../infra/errors";
 import type { Actor } from "../infra/identity";
-import { cancelPendingJobs, finishJob, scheduleJob, type Job } from "../infra/jobs";
+import { cancelPendingJobs, deferJob, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
 import { confirmationRetrySeconds, resultConfirmationPort } from "../infra/result-confirmation-port";
 import { takeInvoiceNumber } from "./invoice-number";
 import { stopInstructions } from "./offers";
+import { FREEZING_CAUSE, recordFreezeStep } from "./freeze";
+import { KNOWN_CAUSES, partyRestrictionState, partyRestrictionSyncEnabled } from "./party-restriction";
 import { parseSchedule } from "../domain/tiered";
 import { determineTiers, lockParties, recordClosedAllocated, type Determination, type TieredConditions } from "./volume-ledger";
 import {
@@ -270,7 +272,8 @@ async function closeNoWinner(db: PoolClient, competition: Competition, reason: s
     eventType: "competition.closed_no_winner",
     aggregateId: competition.opportunityId,
     actorId: "system",
-    payload: { opportunity_id: competition.opportunityId, reason, decided_at: clock.iso },
+    // The organizer is named for the notice to the organizer; the event stays inside the platform.
+    payload: { opportunity_id: competition.opportunityId, organizer_party_id: competition.organizerPartyId, reason, decided_at: clock.iso },
   });
 }
 
@@ -327,6 +330,41 @@ async function allocateInitial(db: PoolClient, competition: Competition, clock: 
  * Standard completion at the scheduled end (Decision D-025: the scheduled end is the actual
  * end; there is no competition-time extension of any kind).
  */
+/** How long the end of a competition waits before it asks again whether its organizer's restriction is known. */
+function endDeferralSeconds(): number {
+  const seconds = Number(process.env.PARTY_RESTRICTION_DEFER_SECONDS);
+  return Number.isInteger(seconds) && seconds > 0 ? seconds : 60;
+}
+
+/**
+ * A frozen competition that reaches its original end is cancelled without winners (D-243 item 3,
+ * D-256 items 4 and 5): no ranking is recomputed, no allocation is made, and offers and their
+ * history stay as they were. This does not depend on what is known of the organizer at that moment.
+ */
+async function cancelFrozenAtEnd(
+  db: PoolClient, competition: Competition, clock: Clock, basis: { revision?: number | null; causeSince?: string | null } = {},
+): Promise<void> {
+  const opportunityId = competition.opportunityId;
+  const endTime = competition.endTime.toISOString();
+  await query(
+    `UPDATE competition_opportunity
+        SET phase = 'cancelled', closed_at = end_time, outcome_reason = 'frozen_at_original_end',
+            end_deferred_at = NULL, end_deferral_reason = NULL, updated_at = clock_timestamp()
+      WHERE opportunity_id = $1`,
+    [opportunityId], db);
+  await stopInstructions(db, opportunityId, null, "stopped", "competition_cancelled");
+  await recordFreezeStep(db, opportunityId, "cancelled_at_end", "frozen_at_original_end", clock.iso, basis);
+  await enqueueEvent(db, {
+    eventType: "competition.cancelled_while_frozen",
+    aggregateId: opportunityId,
+    actorId: "system",
+    payload: {
+      opportunity_id: opportunityId, cancelled_at: endTime, processed_at: clock.iso,
+      frozen_at: competition.frozenAt ? competition.frozenAt.toISOString() : null, reason: "frozen_at_original_end",
+    },
+  });
+}
+
 export async function runCompetitionEnd(job: Job, workerId: string, clockFn: ClockFn = dbClock): Promise<void> {
   const opportunityId = job.aggregateId!;
   await withTransaction(async (db) => {
@@ -341,6 +379,42 @@ export async function runCompetitionEnd(job: Job, workerId: string, clockFn: Clo
     if (!competition.activatedAt) {
       console.log(JSON.stringify({ service: "competition-service", event: "competition_unactivated_past_end", opportunityId, endTime: competition.endTime.toISOString(), observedAt: clock.iso }));
       return finishJob(db, job, workerId);
+    }
+
+    if (competition.frozenAt) {
+      await cancelFrozenAtEnd(db, competition, clock);
+      return finishJob(db, job, workerId);
+    }
+    // Only while the copy of identity's restrictions is kept. Without it nothing here reads it, and
+    // the end runs as it always did.
+    if (partyRestrictionSyncEnabled()) {
+      const organizer = await partyRestrictionState(competition.organizerPartyId, db);
+      const withoutRule = organizer.state === "known" && organizer.causes.some((item) => !(KNOWN_CAUSES as readonly string[]).includes(item.cause));
+      const waitFor = organizer.state === "unknown" ? "party_restriction_unknown" : withoutRule ? "party_restriction_cause_without_rule" : null;
+      if (waitFor) {
+        // Selecting winners cannot be undone, so it waits. The end time is not changed and no offer is
+        // admitted meanwhile (the window is over); the wait is on record with its reason, and the end
+        // runs under the state that is known once it is known.
+        if (competition.endDeferralReason !== waitFor) {
+          await query(
+            `UPDATE competition_opportunity SET end_deferred_at = COALESCE(end_deferred_at, $2), end_deferral_reason = $3, updated_at = clock_timestamp() WHERE opportunity_id = $1`,
+            [opportunityId, clock.iso, waitFor], db);
+          await recordFreezeStep(db, opportunityId, "end_deferred", waitFor, clock.iso, { revision: organizer.state === "known" ? organizer.revision : null });
+        }
+        return deferJob(db, job, workerId, new Date(Number(clock.ms) + endDeferralSeconds() * 1000));
+      }
+      if (competition.endDeferredAt) {
+        await query(
+          `UPDATE competition_opportunity SET end_deferred_at = NULL, end_deferral_reason = NULL, updated_at = clock_timestamp() WHERE opportunity_id = $1`, [opportunityId], db);
+        await recordFreezeStep(db, opportunityId, "end_deferral_lifted", competition.endDeferralReason ?? "party_restriction_unknown", clock.iso);
+      }
+      // The revocation began before the end but was learned of too late to freeze in time: the
+      // competition counts as frozen at its end all the same (D-238 item 3, D-243 item 3).
+      const revocation = organizer.state === "known" ? organizer.causes.find((item) => item.cause === FREEZING_CAUSE) : undefined;
+      if (revocation && Date.parse(revocation.since) < competition.endTime.getTime()) {
+        await cancelFrozenAtEnd(db, competition, clock, { revision: organizer.state === "known" ? organizer.revision : null, causeSince: revocation.since });
+        return finishJob(db, job, workerId);
+      }
     }
 
     await stopInstructions(db, opportunityId, null, "stopped", "window_closed");
