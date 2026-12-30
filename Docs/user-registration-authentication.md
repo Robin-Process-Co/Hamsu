@@ -110,7 +110,7 @@ An organizational email is recommended, but ownership of a dedicated email domai
 
 ### 2.5. Terms and Document Collection
 
-Applicants shall accept the terms of use and privacy notice. The accepted versions and acceptance timestamp shall be recorded. This acceptance is not opportunity-rule acceptance (`kyc-eligibility.md` §4), not a platform commitment signature (`commitment-contract-tracking.md`), and not the unresolved Agreement signed baseline in `access-policy-management.md`. A participation-agreement predicate is proposed only in that file §10.5 and is not created here.
+Applicants shall accept the terms of use and privacy notice. The accepted versions and acceptance timestamp shall be recorded. The published texts are read from identity-service; once both are published, a registration that shows another version than the one in force is refused (`LEGAL_TEXT_CHANGED`) and the current texts are shown again. This acceptance is not opportunity-rule acceptance (`kyc-eligibility.md` §4), not a platform commitment signature (`commitment-contract-tracking.md`), and not the unresolved Agreement signed baseline in `access-policy-management.md`. A participation-agreement predicate is proposed only in that file §10.5 and is not created here.
 
 The texts are shown at `/privacy` and `/terms` in Persian and English. They are entered in `frontend/src/lib/legal/documents.ts` with a version and a first day, only after the owner has approved both languages. While a text is missing, its address answers 404 and nothing links to it. Once it is published, the registration form links to it and sends its version with the acceptance.
 

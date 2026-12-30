@@ -36,7 +36,8 @@ import { IdentityErrorBodyDto } from "../dto/auth.dto";
 import { assertBrowserMutation, type BrowserMutationInput } from "../oidc/browser-session";
 import { isTrustedSecureChannel } from "../oidc/edge-trust";
 import { SECURE_PASSWORD_CHANNEL_HEADER } from "../secure-password-channel";
-import { ForeignCompanyService } from "./foreign-company.service";
+import { IdentityConsentGuard } from "../legal/identity-consent";
+import { consentForCompanyFile, ForeignCompanyService } from "./foreign-company.service";
 import { FOREIGN_COMPANY_FILES, type ForeignCompanyFile } from "./foreign-company.status";
 import { KycService } from "./kyc.service";
 import { VISUAL_KYC_VIDEO_MAX_BYTES } from "./finnotech-kyc.client";
@@ -242,7 +243,7 @@ export class KycController {
   @Post("iranian/visual-kyc")
   @HttpCode(200)
   @apply(...MUTATION_HEADERS)
-  @UseGuards(SignedInUploadGuard)
+  @UseGuards(SignedInUploadGuard, IdentityConsentGuard("identity_video"))
   @UseInterceptors(
     // No storage option: the Nest/multer default keeps the upload in memory, never on disk.
     FileInterceptor("video", {
@@ -254,7 +255,7 @@ export class KycController {
   @ApiOperation({
     summary: "Iranian KYC step 3: Visual KYC live video (D-118)",
     description:
-      "HTTPS edge only. Provider scores are stored as evidence and the case goes to human review (D-119). " +
+      "HTTPS edge only. CONSENT_REQUIRED (409), CONSENT_NOT_AVAILABLE (503): the consent text of this step comes first. Provider scores are stored as evidence and the case goes to human review (D-119). " +
       "Provider failure is temporary unavailability, not rejection (D-120).",
   })
   @ApiOkResponse({ description: "{ caseStatus: under_review | in_progress }. in_progress: a company account whose board listing did not finish yet" })
@@ -310,7 +311,7 @@ export class KycController {
   @Post("non-iranian/passport/image")
   @HttpCode(200)
   @apply(...MUTATION_HEADERS)
-  @UseGuards(SignedInUploadGuard, IdentityFileSlotGuard)
+  @UseGuards(SignedInUploadGuard, IdentityConsentGuard("passport"), IdentityFileSlotGuard)
   @UseInterceptors(
     // No storage option: the upload stays in memory, never on disk.
     FileInterceptor("image", { limits: { fileSize: IDENTITY_DOCUMENT_TRANSPORT_BYTES, files: 1, fields: 0 } }),
@@ -321,7 +322,7 @@ export class KycController {
     summary: "Non-Iranian identity: the image of the submitted passport",
     description:
       "HTTPS edge only. PDF, JPG or PNG, at most 10,485,760 bytes; name, declared type and content must agree. The file is kept " +
-      "privately and stays in quarantine until it is scanned. No route returns it. PASSPORT_REQUIRED (409): the passport details " +
+      "privately and stays in quarantine until it is scanned. CONSENT_REQUIRED (409), CONSENT_NOT_AVAILABLE (503): as for the video. No route returns it. PASSPORT_REQUIRED (409): the passport details " +
       "come first. DOCUMENT_TYPE_NOT_ALLOWED, DOCUMENT_TOO_LARGE, DOCUMENT_UNREADABLE, DOCUMENT_IMAGE_TOO_LARGE, " +
       "DOCUMENT_TOO_MANY_PAGES, DOCUMENT_PROTECTED, DOCUMENT_ACTIVE_CONTENT (422). DOCUMENT_STORAGE_UNAVAILABLE (503): no file is taken " +
       "while the store or the virus scanner is not configured. UPLOAD_BUSY (503): one file per account and a few in all at once.",
@@ -401,7 +402,7 @@ export class KycController {
   @Post("company/foreign/files/:file")
   @HttpCode(200)
   @apply(...MUTATION_HEADERS)
-  @UseGuards(SignedInUploadGuard, IdentityFileSlotGuard)
+  @UseGuards(SignedInUploadGuard, IdentityConsentGuard((params) => consentForCompanyFile(String(params.file))), IdentityFileSlotGuard)
   @UseInterceptors(
     // No storage option: the upload stays in memory, never on disk.
     FileInterceptor("file", { limits: { fileSize: IDENTITY_DOCUMENT_TRANSPORT_BYTES, files: 1, fields: 0 } }),
@@ -412,7 +413,7 @@ export class KycController {
   @ApiOperation({
     summary: "Foreign company: registration document, CEO passport image or evidence of signing authority",
     description:
-      "The same limits, scan and refusals as the passport image. One file of each kind per submission; a second one only when " +
+      "The same limits, scan, consent and refusals as the passport image. One file of each kind per submission; a second one only when " +
       "the scan refused the first. COMPANY_DETAILS_REQUIRED (409): the details come first. No route returns a file.",
   })
   @ApiOkResponse({ description: "{ scanStatus: pending }" })

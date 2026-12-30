@@ -4,10 +4,11 @@ import { strict as assert } from "assert";
 import { randomBytes } from "crypto";
 import { request } from "http";
 import type { AddressInfo } from "net";
-import { Module } from "@nestjs/common";
+import { ConflictException, Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { CSRF_COOKIE, SESSION_COOKIE } from "../oidc/cookies";
 import { signSessionCsrf } from "../oidc/csrf";
+import { IdentityConsentService } from "../legal/identity-consent";
 import { SessionService } from "../session.service";
 import { setIdentityDocumentPipeline } from "./identity-documents";
 import { ForeignCompanyService } from "./foreign-company.service";
@@ -23,6 +24,8 @@ Object.assign(process.env, {
 });
 
 const received: string[] = [];
+/** The kinds of consent that the routes asked for. */
+const asked: string[] = [];
 let hold: Promise<void> | null = null;
 /** Accounts whose session lookup takes until `answerLookups`. */
 const lookups: string[] = [];
@@ -34,6 +37,10 @@ const lookupsAnswered = new Promise<void>((done) => { answerLookups = done; });
     { provide: SessionService, useValue: { loadActiveSession: async (id: string) => {
       if (id.startsWith("slow-")) { lookups.push(id); await lookupsAnswered; }
       return id === "ended" ? null : { userAccountId: id };
+    } } },
+    { provide: IdentityConsentService, useValue: { require: async (user: string, kind: string) => {
+      asked.push(kind);
+      if (user === "no-consent") throw new ConflictException({ code: "CONSENT_REQUIRED" });
     } } },
     { provide: KycService, useValue: {
       submitPassportImage: async (user: string) => { received.push(user); await hold; return { scanStatus: "pending" }; },
@@ -78,6 +85,11 @@ async function run() {
     return { status: res.status, code: ((await res.json()) as { code?: string }).code };
   };
   try {
+    // Without consent the file is not read either: a wrong name would be refused with 400.
+    for (const path of ["/api/v1/auth/verification/iranian/visual-kyc", route, `${companyFiles}ceo-passport`, `${companyFiles}registration`, `${companyFiles}signing-authority`]) {
+      assert.deepEqual(await send(headersOf("no-consent"), path, "wrong"), { status: 409, code: "CONSENT_REQUIRED" }, path);
+    }
+    assert.deepEqual(asked, ["identity_video", "passport", "passport", "company_documents", "company_documents"]);
     // A file under a wrong name is refused by the reader of the file, with 400. Without a session it does not get that far.
     for (const path of [route, `${companyFiles}registration`, "/api/v1/auth/verification/iranian/visual-kyc"]) {
       const good = headersOf("a");

@@ -28,6 +28,8 @@ import { KycService } from "./kyc/kyc.service";
 import { DocumentScanWorker } from "./kyc/document-scan.worker";
 import { ParticipationContextController } from "./participation/participation-context.controller";
 import { ParticipationContextService } from "./participation/participation-context.service";
+import { IdentityConsentService } from "./legal/identity-consent";
+import { IdentityConsentController, LegalTextController } from "./legal/legal.controller";
 import { UndertakingController } from "./undertaking/undertaking.controller";
 import { UndertakingService } from "./undertaking/undertaking.service";
 import { UndertakingDueWorker } from "./undertaking/undertaking-due";
@@ -52,6 +54,8 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     KycCommandController,
     ParticipationContextController,
     UndertakingController,
+    LegalTextController,
+    IdentityConsentController,
     ResultConfirmationController,
   ],
   providers: [
@@ -71,6 +75,7 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     ForeignCompanyService,
     ParticipationContextService,
     UndertakingService,
+    IdentityConsentService,
     UndertakingDueWorker,
     ResultConfirmationService,
     PartyRecipientsService,

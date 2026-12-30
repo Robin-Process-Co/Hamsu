@@ -17,6 +17,7 @@ import { clearIdentityFinnotechTokenCache } from "../finnotech-runtime";
 import { putFinnotechBundle, startFakeVault, type FakeVault } from "../finnotech-fake-vault.test-helper";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
+import { everyAccountConsents } from "../legal/legal-text.test-helper";
 import { SupportService } from "../support.service";
 import { VerificationStatusService } from "../verification-status.service";
 import { setFinnotechKycFetch } from "./finnotech-kyc.client";
@@ -178,6 +179,7 @@ const video = () => ({ video: WEBM, contentType: "video/webm;codecs=vp8", filena
 async function run() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for kyc-journey.test.ts");
   await resetIdentitySchemaForTests();
+  await everyAccountConsents();
 
   const dir = "";
   vault = await startFakeVault();

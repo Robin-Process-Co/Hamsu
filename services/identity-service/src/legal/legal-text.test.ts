@@ -1,0 +1,131 @@
+/** Published legal texts and the consent before identity material, on an isolated database. Synthetic texts and accounts. */
+import "reflect-metadata";
+import { strict as assert } from "assert";
+import { createHash } from "crypto";
+import { HttpException, ValidationPipe } from "@nestjs/common";
+import { v4 as uuidv4 } from "uuid";
+import { query } from "../db";
+import { OtpChallengeService } from "../otp/otp-challenge.service";
+import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
+import { KycService } from "../kyc/kyc.service";
+import { IdentityConsentController } from "./legal.controller";
+import { IdentityConsentService, requireIdentityConsent } from "./identity-consent";
+import { legalText, versionsForRegistration } from "./legal-text";
+import { publishConsent, publishLegalText } from "./legal-text.test-helper";
+
+const consents = new IdentityConsentService();
+async function code(work: Promise<unknown>): Promise<string> {
+  try {
+    await work;
+    return "ok";
+  } catch (err) {
+    if (!(err instanceof HttpException)) throw err;
+    return (err.getResponse() as { code: string }).code;
+  }
+}
+async function account(): Promise<string> {
+  const id = uuidv4();
+  await query(
+    `INSERT INTO user_account (user_account_id, account_category, email, email_verified_at, password_set_at, password_hash,
+       registration_lifecycle, status, is_foreign, created_at, updated_at)
+     VALUES ($1,'non_iranian_individual',$2,NOW(),NOW(),'x','active_restricted','active',TRUE,NOW(),NOW())`, [id, `${id}@example.test`]);
+  return id;
+}
+
+async function run() {
+  await resetIdentitySchemaForTests();
+  const user = await account();
+  const other = await account();
+  const fixed = { termsVersion: "mvp-terms-1", privacyVersion: "mvp-privacy-1" };
+
+  // Nothing is published: registration as before, and no identity material is taken.
+  assert.deepEqual([await legalText("privacy"), await legalText("terms")], [null, null]);
+  assert.deepEqual(await versionsForRegistration({}), fixed);
+  assert.deepEqual(await versionsForRegistration({ termsVersion: "1", privacyVersion: "1" }), fixed, "an account cannot name a version that does not exist");
+  assert.deepEqual(await consents.current(user, "passport"), { kind: "passport", version: null, acceptedAt: null });
+  assert.equal(await code(requireIdentityConsent(user, "passport")), "CONSENT_NOT_AVAILABLE");
+  assert.equal(await code(consents.accept(user, { kind: "passport", versionId: uuidv4(), language: "fa" })), "CONSENT_VERSION_CHANGED");
+
+  // A text counts from its first day on. Registration changes when both are in force.
+  const privacy = await publishLegalText("privacy", 1);
+  await publishLegalText("privacy", 2, 1);
+  const today = (await query<{ d: string }>(`SELECT to_char(NOW() AT TIME ZONE 'Asia/Tehran', 'YYYY-MM-DD') AS d`)).rows[0].d;
+  assert.deepEqual(await legalText("privacy"), {
+    version: "1", validFrom: today,
+    sections: {
+      fa: [{ title: "Synthetic privacy 1 fa", paragraphs: ["Synthetic text of privacy 1 fa."] }],
+      en: [{ title: "Synthetic privacy 1 en", paragraphs: ["Synthetic text of privacy 1 en."] }],
+    },
+  });
+  assert.deepEqual(await versionsForRegistration({}), fixed);
+  await publishLegalText("terms", 1);
+  assert.equal(await code(versionsForRegistration({})), "LEGAL_TEXT_CHANGED");
+  assert.equal(await code(versionsForRegistration({ termsVersion: "1" })), "LEGAL_TEXT_CHANGED");
+  assert.equal(await code(versionsForRegistration({ termsVersion: "1", privacyVersion: "2" })), "LEGAL_TEXT_CHANGED");
+  assert.deepEqual(await versionsForRegistration({ termsVersion: "1", privacyVersion: "1" }), { termsVersion: "1", privacyVersion: "1" });
+
+  // The consent: shown, accepted once, for one account and one kind.
+  const first = await publishConsent("passport", 1, privacy);
+  await publishConsent("passport", 2, privacy, 1);
+  const shown = await consents.current(user, "passport");
+  assert.deepEqual(shown, {
+    kind: "passport", acceptedAt: null,
+    version: { id: first, number: 1, textFa: "متن 1", textEn: "Text 1\nC:\\second line", checkboxFa: "می‌پذیرم", checkboxEn: "I agree", privacyPolicy: { version: "1" } },
+  });
+  assert.equal(await code(requireIdentityConsent(user, "passport")), "CONSENT_REQUIRED");
+  assert.equal(await code(consents.accept(user, { kind: "identity_video", versionId: first, language: "en" })), "CONSENT_VERSION_CHANGED", "the version of another step");
+  const accepted = await Promise.all(["en", "fa"].map((language) => consents.accept(user, { kind: "passport", versionId: first, language: language as "fa" })));
+  assert.deepEqual(accepted[0], accepted[1]);
+  assert.deepEqual(await consents.accept(user, { kind: "passport", versionId: first.toUpperCase(), language: "fa" }), accepted[0]);
+  assert.equal((await consents.current(user, "passport")).acceptedAt, accepted[0].acceptedAt);
+  const { rows } = await query<{ language: "fa" | "en"; shown_sha256: string; privacy_version_id: string }>(
+    `SELECT language, shown_sha256, privacy_version_id FROM identity_consent_acceptance WHERE user_account_id = $1`, [user]);
+  assert.equal(rows.length, 1);
+  const text = rows[0].language === "fa" ? `${shown.version?.textFa}\n\n${shown.version?.checkboxFa}` : `${shown.version?.textEn}\n\n${shown.version?.checkboxEn}`;
+  assert.deepEqual([rows[0].shown_sha256, rows[0].privacy_version_id], [createHash("sha256").update(text, "utf8").digest("hex"), privacy]);
+  assert.equal(await code(requireIdentityConsent(user, "passport")), "ok");
+  assert.equal(await code(requireIdentityConsent(other, "passport")), "CONSENT_REQUIRED");
+  assert.equal(await code(requireIdentityConsent(user, "company_documents")), "CONSENT_NOT_AVAILABLE");
+
+  // The step asks again itself, so an account without consent gets nowhere without the route in front of it.
+  const image = { bytes: Buffer.from("x"), declaredType: "image/png", filename: "a.png" };
+  assert.equal(await code(new KycService(new OtpChallengeService()).submitPassportImage(other, image)), "CONSENT_REQUIRED");
+
+  // A new text asks again, and so does a new privacy policy: until a text names it, nothing is taken.
+  const third = await publishConsent("passport", 3, privacy);
+  assert.equal(await code(requireIdentityConsent(user, "passport")), "CONSENT_REQUIRED");
+  assert.equal(await code(consents.accept(user, { kind: "passport", versionId: first, language: "fa" })), "CONSENT_VERSION_CHANGED");
+  assert.equal(await code(consents.accept(user, { kind: "passport", versionId: third, language: "fa" })), "ok");
+  const newer = await publishLegalText("privacy", 3);
+  assert.equal(await code(requireIdentityConsent(user, "passport")), "CONSENT_NOT_AVAILABLE");
+  assert.equal(await code(consents.accept(user, { kind: "passport", versionId: third, language: "fa" })), "CONSENT_VERSION_CHANGED");
+  await publishConsent("passport", 4, newer);
+  assert.equal(await code(requireIdentityConsent(user, "passport")), "CONSENT_REQUIRED");
+
+  // Nothing published or accepted changes, and a consent cannot name terms as its privacy policy.
+  for (const table of ["legal_text_version", "identity_consent_version", "identity_consent_acceptance"]) {
+    await assert.rejects(query(`DELETE FROM ${table}`), /rows are permanent/);
+  }
+  await assert.rejects(query(`UPDATE legal_text_version SET sections = sections`), /rows are permanent/);
+  await assert.rejects(publishLegalText("terms", 9).then((terms) => publishConsent("passport", 9, terms)), /foreign key/);
+  for (const sections of ["{}", '{"fa":[],"en":[]}', '{"fa":[{"title":"a","paragraphs":["b"]}],"en":[{"title":1,"paragraphs":["b"]}]}', '{"fa":[{"title":"a","paragraphs":["b"]}],"en":[{"paragraphs":["b"]}]}', '{"fa":[{"title":"a","paragraphs":["b"]}],"en":[{"title":"a","paragraphs":[1]}]}']) {
+    await assert.rejects(query(
+      `INSERT INTO legal_text_version (kind, version_number, sections, valid_from, published_by, approval_reference) VALUES ('terms',99,$1,'2026-01-01','x','x')`, [sections]), /check constraint/, sections);
+  }
+
+  // The request: only a ticked box, a known step and a known language.
+  const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, transformOptions: { enableImplicitConversion: true } });
+  const [metatype] = Reflect.getMetadata("design:paramtypes", IdentityConsentController.prototype, "accept");
+  const good = { kind: "passport", versionId: third, language: "fa", accepted: true };
+  assert.deepEqual({ ...(await pipe.transform(good, { type: "body", metatype })) }, good);
+  for (const wrong of [{ accepted: false }, { accepted: "true" }, { accepted: "false" }, { accepted: undefined }, { kind: "other" }, { language: "de" }, { versionId: "1" }]) {
+    await assert.rejects(pipe.transform({ ...good, ...wrong }, { type: "body", metatype }), HttpException, JSON.stringify(wrong));
+  }
+  console.log("legal text and identity consent tests passed");
+}
+
+run().then(closePool, async (err) => {
+  console.error(err);
+  await closePool();
+  process.exit(1);
+});

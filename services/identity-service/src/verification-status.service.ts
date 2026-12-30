@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { query } from "./db";
 import { identityFinnotechServiceReady } from "./finnotech-runtime";
+import { identityDocumentPipeline } from "./kyc/identity-documents";
 import { foreignCompanyStatus, type ForeignCompanyStatus } from "./kyc/foreign-company.status";
 import { boardListingFinished } from "./kyc/kyc.service";
 import { accessCodeSmsReady } from "./sms/access-code-sms";
@@ -43,6 +44,8 @@ export type AccountVerificationStatus = {
   representative: { boardListingFinished: boolean; identityEvidenceRecorded: boolean } | null;
   /** Only for a company registered outside Iran, which has its own path (D-209). */
   foreignCompany: ForeignCompanyStatus | null;
+  /** Whether identity files are taken at all now: the private store and the virus scanner are configured. */
+  uploadsOpen: boolean;
   nextSteps: string[];
   /** Admin-managed Finnotech service readiness (D-139). Not an approval or eligibility signal. */
   providers: {
@@ -211,6 +214,7 @@ export class VerificationStatusService {
           ? "temporarily_unavailable"
           : "submitted",
       passportRecorded: Boolean(passport.rows[0]),
+      uploadsOpen: identityDocumentPipeline() !== null,
       nextSteps,
       companyIdentifiersRecorded,
       representative,

@@ -12,6 +12,7 @@ import { SessionService } from "./session.service";
 import { UniquenessService } from "./uniqueness.service";
 import type { StartRegistrationDto } from "./dto/registration.dto";
 import { isValidPasswordPolicy, normalizeIranianMobile } from "./validation/iran";
+import { versionsForRegistration } from "./legal/legal-text";
 import { OtpChallengeService, type SentOtp } from "./otp/otp-challenge.service";
 import {
   assertActiveContinuation,
@@ -48,6 +49,7 @@ export class RegistrationService {
    * Password is never collected here.
    */
   async start(body: StartRegistrationDto) {
+    const legalVersions = await versionsForRegistration(body);
     const email = body.email.trim().toLowerCase();
     const isIranian =
       body.category === "individual" && body.individualOrigin === "iranian";
@@ -79,8 +81,7 @@ export class RegistrationService {
       ...pickRegistrationFields(body as unknown as Record<string, unknown>, accountCategory),
       email,
       mobile: mobileE164 ?? body.mobile,
-      termsVersion: body.termsVersion || "mvp-terms-1",
-      privacyVersion: body.privacyVersion || "mvp-privacy-1",
+      ...legalVersions,
     };
 
     const now = new Date();

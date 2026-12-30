@@ -7,6 +7,7 @@ import { query } from "../db";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { ParticipationContextService } from "../participation/participation-context.service";
+import { everyAccountConsents } from "../legal/legal-text.test-helper";
 import { SupportService } from "../support.service";
 import { VerificationStatusService } from "../verification-status.service";
 import { ForeignCompanyService, type ForeignCompanyInput } from "./foreign-company.service";
@@ -72,6 +73,7 @@ const documents = async (user: string) => (await query<{ document_code: string; 
 async function run() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for foreign-company.test.ts");
   await resetIdentitySchemaForTests();
+  await everyAccountConsents();
 
   // Who may take this path.
   assert.equal(await code(service.submit(await account("non_iranian_individual"), INPUT)), "CATEGORY_MISMATCH");

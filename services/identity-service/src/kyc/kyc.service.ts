@@ -24,6 +24,7 @@ import {
 } from "./finnotech-kyc.client";
 import { identityFinnotechServiceReady } from "../finnotech-runtime";
 import { COMPANY_CASE_REJECTED } from "../participation/representative-activation";
+import { requireIdentityConsent } from "../legal/identity-consent";
 import { accessCodeSmsReady, sendAccessCode } from "../sms/access-code-sms";
 import { foreignCompanyStatus } from "./foreign-company.status";
 import { acceptedFile, beginFile, fileLost, fileStored, giveUpStaleFiles, storeFile, type IdentityFile } from "./identity-documents";
@@ -562,6 +563,8 @@ export class KycService {
     }
     this.visualInFlight.add(userAccountId);
     try {
+      // The route asked before it read the video. The text may have been replaced since, and nothing leaves without consent.
+      await requireIdentityConsent(userAccountId, "identity_video");
       let outcome;
       try {
         outcome = await compareLiveVideoWithNationalCard({
@@ -1115,6 +1118,7 @@ export class KycService {
    */
   async submitPassportImage(userAccountId: string, file: IdentityFile) {
     await this.requireCategory(userAccountId, "non_iranian_individual");
+    await requireIdentityConsent(userAccountId, "passport");
     const accepted = await acceptedFile(file);
     const receiving = await withTransaction(async (client) => {
       const target = await this.passportWithoutImage(client, userAccountId, null);

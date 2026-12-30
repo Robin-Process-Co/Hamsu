@@ -379,6 +379,8 @@ Foreign individuals and companies are part of the MVP (D-209, D-210). The passpo
 
 A company submission checks each case with its own service. **Decision D-342 (changes D-140):** one service that is not available does not stop the others and is named to the applicant. Its case stays open, no check is recorded for it, and the same form sent later runs only what is missing. A finished board listing is not asked for again while the CEO case waits only for the person's own steps. If the company ID or the CEO's national code changes, the listing for the earlier one no longer counts: the CEO case goes to review only after a listing for the new one. Eligibility does not change: a case whose check has not run cannot be approved, and a company is not verified until every required check has passed and all three cases are approved (D-290).
 
+**Consent before identity material (Decisions D-339 and D-340):** the video, the passport image and the company files are taken only from an account that accepted the published consent text of that step (`data-models.md` §2.2J). The check runs before the file is read; for the video it runs again right before the provider is asked. A refusal stops only that step. While no text is published the step is closed. **Prerequisite:** the typed details of a passport or a company are not covered by this check. Before any real passport or company data is entered, and before commercial use, the consent text has to cover those details and be asked for before they are sent; until then they are synthetic only.
+
 ### 14.4 Acceptance
 
 Each line needs a real provider answer and explicit live-test authorization. A simulated answer never counts. Owner identity data is used only if the owner enters it.

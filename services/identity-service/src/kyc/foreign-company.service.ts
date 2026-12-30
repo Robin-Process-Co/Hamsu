@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable } from "@nestjs/comm
 import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
 import { withTransaction } from "../db";
+import { requireIdentityConsent } from "../legal/identity-consent";
 import { toLatinDigits } from "../validation/iran";
 import { REGISTRATION_NUMBER_PATTERN } from "../validation/legal-entity";
 import { FOREIGN_COMPANY_FILES, KINDS, isForeign, type ForeignCompanyFile, type Kind } from "./foreign-company.status";
@@ -118,6 +119,7 @@ export class ForeignCompanyService {
 
   /** One file of a kind per submission; a second one only when the scan refused the first. */
   async submitFile(userAccountId: string, name: ForeignCompanyFile, file: IdentityFile) {
+    await requireIdentityConsent(userAccountId, consentForCompanyFile(name));
     const accepted = await acceptedFile(file);
     const { kind, code } = FOREIGN_COMPANY_FILES[name];
     const receiving = await withTransaction(async (client) => {
@@ -147,6 +149,9 @@ export class ForeignCompanyService {
     return { scanStatus: "pending" as const };
   }
 }
+
+/** The passport of the CEO is the document of a person and has the text of a passport. */
+export const consentForCompanyFile = (name: string) => (name === "ceo-passport" ? "passport" : "company_documents");
 
 const submissionRequired = () => conflict("COMPANY_DETAILS_REQUIRED", "Submit the company details first");
 

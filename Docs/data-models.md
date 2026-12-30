@@ -299,6 +299,8 @@ Indexes: `(user_account_id, is_primary)`.
 - `privacy_version` TEXT NOT NULL
 - `accepted_at` TIMESTAMPTZ NOT NULL
 
+Once terms and privacy policy are published (§2.2J) the versions are those in force at the start of the registration, taken by the server. Until then fixed names are recorded; they refer to no published text.
+
 ### 2.1E `auth_method_setting`
 
 - `user_account_id` UUID PK FK → `user_account.user_account_id`
@@ -442,6 +444,14 @@ Identity migrations V14 and V24; append-only: no row is changed or removed. The 
 The evidence names the challenge and never repeats its code or the hash of it. `mobile_e164` is personal data and is shown in no public answer. Only a material change of the terms asks for a new acceptance, once and for new activity; existing obligations keep the terms they began with. A replaced representative or a repeated verification alone asks for nothing (Decision D-301). So an acceptance counts from the last material change up to the version in force.
 
 - `undertaking_due_notice` (V24): (`user_account_id`, `undertaking_version_id`) PK, the oldest version that counts; `trading_party_id`; `due_since`. The account was told once that an acceptance is due (`proposals/trading-party-identity.md` §4.7).
+
+### 2.2J Legal texts and consent before identity material (D-339, D-340)
+
+Identity migration V26; append-only: no row is changed or removed. The migration publishes no text, and no route publishes one yet.
+
+- `legal_text_version`: PK; `kind` (`privacy`, `terms`); `version_number`, UNIQUE per kind; `sections`, the text in Persian and English as titled paragraphs; `valid_from`, the first day in Tehran; `published_by`, `approval_reference`, `published_at`. In force is the highest number whose first day has come.
+- `identity_consent_version`: PK; `kind` (`identity_video`, `passport`, `company_documents`); `version_number`, UNIQUE per kind; text and words beside the box in both languages, and the SHA-256 of both together per language, computed by the database; `privacy_version_id` FK, the privacy policy that the text sends the person to; `effective_at`; publisher as above. In force is the highest number that has taken effect, and only while the privacy policy it names is the one in force. A new privacy policy therefore needs new consent versions with it.
+- `identity_consent_acceptance`: PK; account FK; version FK with its privacy policy; `language`; `shown_sha256`; `accepted_at`. UNIQUE (account, version).
 
 **Confirmation of a competition result (D-291, identity migration V18).** Append-only. `competition-service` owns the window, the set and the result; contract: `proposals/trading-party-identity.md` §4.4.
 
