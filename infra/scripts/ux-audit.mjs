@@ -1222,6 +1222,26 @@ const competitionPausedFirst = (lang) => async (page) => {
   check((await page.locator("#my-offer").innerText()).includes(later), "automatic bidding after the resumption, beside the offer");
   check((await page.locator("#competition-tab-autobid").getAttribute("title"))?.includes(later), "the same reason on the closed tab");
 };
+/** The page of an opportunity says that its competition is paused, and invites nobody to enter it. */
+const opportunityPaused = (lang) => async (page) => {
+  await mainForm(page, lang, `/market/${OPPORTUNITY}`, (pathname) =>
+    pathname === `/api/v1/opportunities/${OPPORTUNITY}` ? listed(1, { opportunityId: OPPORTUNITY })
+      : pathname.endsWith("/documents") ? { items: [] }
+      : pathname === `/api/v1/competitions/${OPPORTUNITY}` ? { ...simulatedCompetition("1"), paused: true } : null);
+  await page.locator("#opportunity-paused").waitFor();
+  const text = await page.locator("main").first().innerText();
+  check(!(lang === "fa" ? /ورود به رقابت|رقابت باز است/ : /Enter the competition|The competition is open/).test(text), "no invitation into a paused competition");
+};
+/** Of two running offers only the one in the paused competition says so. */
+const offersPaused = (lang) => async (page) => {
+  await mainForm(page, lang, "/offers", (pathname) =>
+    pathname === "/api/v1/offers" ? { items: [offered(1, { paused: true }), offered(3)], nextCursor: null, serverTime: at(0) } : null);
+  const cards = page.locator("#group-active article");
+  await cards.nth(1).waitFor();
+  const word = lang === "fa" ? "متوقف موقت" : "Paused";
+  const said = (await cards.allInnerTexts()).map((text) => text.toLowerCase().includes(word.toLowerCase()));
+  check(said.join() === "true,false", `the pause on its own card only, got ${said}`);
+};
 /** The right to see the competition was withdrawn meanwhile: the typed offer goes with it. */
 const offerRevoked = async (page) => {
   const f = await filledOffer(page, "fa");
@@ -1754,6 +1774,7 @@ const SURFACES = {
       .concat(both("confirm-participant-held", (lang) => confirmation(lang, "participant", "held")), both("confirm-organizer-held", (lang) => confirmation(lang, "organizer", "held")), both("confirm-participant-referred", (lang) => confirmation(lang, "participant", "referred")), both("confirm-participant-unsent", (lang) => confirmation(lang, "participant", "unsent")), both("confirm-participant-lost", (lang) => confirmation(lang, "participant", "lost")), both("confirm-organizer-changed", (lang) => confirmation(lang, "organizer", "changed")))
       .map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs), ...both("competition-paused", competitionPaused), ...both("competition-paused-first", competitionPausedFirst),
+    ...both("opportunity-paused", opportunityPaused), ...both("offers-paused", offersPaused),
     ...[
       ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
       ["draft-signed-out", draftSignedOut], ["offer-revoked", offerRevoked], ["offer-rules-changed-fa", offerRulesChanged("fa")], ["offer-rules-changed-en", offerRulesChanged("en")], ["offer-lost", offerLost], ["offer-lost-recorded", offerLostRecorded],

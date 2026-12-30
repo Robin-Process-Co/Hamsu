@@ -681,7 +681,8 @@
       "badge": "Invalidated",
       "note": "Hamsu invalidated this offer."
     },
-    "heldNote": "No deadline is running now. See the current state on the competition page."
+    "heldNote": "No deadline is running now. See the current state on the competition page.",
+    "pausedNote": "The competition is paused. Until it resumes, the offer cannot be revised or withdrawn."
   },
   "position": {
     "title": "My position in this competition",
