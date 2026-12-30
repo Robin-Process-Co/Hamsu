@@ -1,0 +1,47 @@
+.recorder {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.help {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.8;
+}
+
+.help:empty {
+  display: none;
+}
+
+.picture {
+  display: block;
+  inline-size: 100%;
+  max-block-size: 360px;
+  border-radius: var(--radius-control);
+  background: var(--color-brand-navy);
+  object-fit: contain;
+}
+
+/* People expect their own picture as in a mirror. The recording itself is not mirrored. */
+.mirrored {
+  transform: scaleX(-1);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.timer {
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}

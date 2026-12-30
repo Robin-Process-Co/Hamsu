@@ -13,6 +13,7 @@ import {
   type SessionMeResponse,
 } from "@/lib/auth/api";
 import { signInPath, useAsksBeforeLeaving } from "@/lib/auth/sessionHold";
+import { recordableKind } from "@/lib/media/selfieRecording";
 import { useSessionMe } from "@/lib/auth/useSessionMe";
 import { OTP_DIGIT_COUNT } from "@/lib/auth/password";
 import { Alert } from "@/components/ui/Alert";
@@ -27,6 +28,7 @@ import { IconArrowForward, IconCheck, IconRefresh } from "@/components/icons/Mat
 import { buildJourney, formatCount, type Journey, type JourneyStep, type StepId } from "./journeyModel";
 import { EMPTY_FOREIGN_DRAFT, ForeignCompanyPanel, hasDraft, type ForeignCompanyDraft } from "./ForeignCompanyPanel";
 import { EMPTY_PASSPORT, PassportFields, passportErrors, passportSubmission } from "./PassportFields";
+import { SelfieRecorder } from "./SelfieRecorder";
 import { JourneyProgress, JourneyStepper, Preparation, STEP_META, StateBadge } from "./JourneyParts";
 import styles from "./verification.module.css";
 import { toAsciiDigits } from "@/lib/auth/otpInput";
@@ -276,6 +278,11 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
   const [serial, setSerial] = useState("");
   const [video, setVideo] = useState<File | null>(null);
   const [videoError, setVideoError] = useState<string | undefined>(undefined);
+  /** Whether `video` was recorded in the page. The panel appears after the account is read, so the browser can be asked here. */
+  const [recorded, setRecorded] = useState(false);
+  const [canRecord] = useState(() => recordableKind() !== null);
+  /** A new recording takes the place of a chosen file: its input starts empty again. */
+  const [fileRound, setFileRound] = useState(0);
   const [passport, setPassport] = useState(EMPTY_PASSPORT);
   const [passportWrong, setPassportWrong] = useState<Record<string, string>>({});
   const [companyNationalId, setCompanyNationalId] = useState("");
@@ -547,8 +554,10 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
   }
 
   if (step.id === "visual") {
-    const onVideo = (file: File | null) => {
+    const onVideo = (file: File | null, fromCamera = false) => {
       setVideoError(undefined);
+      setRecorded(fromCamera);
+      if (fromCamera) setFileRound((round) => round + 1);
       if (file && file.size > VIDEO_MAX_BYTES) {
         setVideo(null);
         setVideoError(t("verification:visual.videoTooLarge"));
@@ -607,16 +616,20 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
               disabled={disabled}
               error={fieldError?.field === "serialNumber" ? fieldError.text : undefined}
             />
+            {canRecord ? (
+              <SelfieRecorder file={recorded ? video : null} onRecorded={(file) => onVideo(file, true)} locale={router.locale ?? "fa"} disabled={disabled} />
+            ) : null}
             <FileField
+              key={fileRound}
               id="selfie-video"
               accept="video/mp4,video/webm"
               capture="user"
-              label={t("verification:visual.video")}
+              label={t(canRecord ? "verification:camera.file" : "verification:visual.video")}
               labels={fileFieldLabels(t)}
-              file={video}
+              file={recorded ? null : video}
               helpText={t("verification:visual.videoHelp")}
-              onChange={onVideo}
-              required
+              onChange={(file) => onVideo(file)}
+              required={!canRecord}
               disabled={disabled}
               error={videoError}
             />

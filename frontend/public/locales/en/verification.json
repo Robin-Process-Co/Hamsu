@@ -70,6 +70,34 @@
     "verified": "Mobile access is verified.",
     "needsOwnership": "Complete the ownership match first."
   },
+  "camera": {
+    "help": "Record the video here with the front camera: at most {{limit}} seconds, without sound. The video does not leave your device before you submit the form.",
+    "file": "Or choose a video file",
+    "close": "Close the camera",
+    "livePicture": "Live picture of your camera",
+    "recordedPicture": "Your recorded video",
+    "time": "{{passed}} of {{limit}} seconds",
+    "action": {
+      "idle": "Open the camera",
+      "asking": "Waiting for camera permission",
+      "live": "Start recording",
+      "recording": "Stop recording",
+      "done": "Record again"
+    },
+    "state": {
+      "asking": "If the browser asks, allow the use of the camera.",
+      "live": "The camera is on. Keep your face in the middle of the picture and start recording.",
+      "recording": "Recording.",
+      "done": "The recording is finished and the camera is off. Watch the video, and record again if your face is not clearly visible."
+    },
+    "problem": {
+      "denied": "The browser did not allow the use of the camera. Allow it in the browser settings or choose a video file.",
+      "missing": "No camera was found. Choose a video file or continue on a phone.",
+      "inUse": "The camera did not open. Another program may be using it; close that program and try again.",
+      "failed": "The video could not be recorded. Try again or choose a video file.",
+      "interrupted": "The camera was closed and no video was kept. Open the camera again."
+    }
+  },
   "visual": {
     "title": "Step 3: Visual identity verification",
     "body": "Record a short selfie video and enter your national card details. A reviewer checks the provider result; scores alone never approve or reject.",
