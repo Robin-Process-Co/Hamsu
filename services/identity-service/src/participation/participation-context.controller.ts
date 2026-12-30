@@ -194,7 +194,7 @@ export class ParticipationContextController {
       },
     },
   })
-  @ApiBadRequestResponse({ description: "An id is missing or no UUID" })
+  @ApiBadRequestResponse({ description: "An id is missing or no UUID; SAME_PARTY: the asking party is the party itself" })
   @ApiUnauthorizedResponse({ description: "SERVICE_TOKEN_REJECTED" })
   @ApiForbiddenResponse({ description: "SERVICE_CLIENT_REJECTED" })
   @ApiNotFoundResponse({ description: "PARTY_NOT_FOUND" })

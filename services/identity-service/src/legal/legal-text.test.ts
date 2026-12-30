@@ -8,9 +8,10 @@ import { query } from "../db";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { KycService } from "../kyc/kyc.service";
+import { ParticipationContextService } from "../participation/participation-context.service";
 import { IdentityConsentController } from "./legal.controller";
 import { IdentityConsentService, requireIdentityConsent } from "./identity-consent";
-import { legalText, versionsForRegistration } from "./legal-text";
+import { acceptLegalText, dueLegalTexts, legalAcceptances, legalText, legalTextVersions, versionsForRegistration } from "./legal-text";
 import { publishConsent, publishLegalText } from "./legal-text.test-helper";
 
 const consents = new IdentityConsentService();
@@ -36,12 +37,16 @@ async function run() {
   await resetIdentitySchemaForTests();
   const user = await account();
   const other = await account();
-  const fixed = { termsVersion: "mvp-terms-1", privacyVersion: "mvp-privacy-1" };
+  const contexts = new ParticipationContextService();
+  const asked = async (id: string) => (await contexts.forAccount(id)).participant.reasons.includes("LEGAL_TEXT_NOT_ACCEPTED");
 
-  // Nothing is published: registration as before, and no identity material is taken.
+  // Nothing is published: nobody registers, nothing is recorded as accepted, and no identity material is taken.
   assert.deepEqual([await legalText("privacy"), await legalText("terms")], [null, null]);
-  assert.deepEqual(await versionsForRegistration({}), fixed);
-  assert.deepEqual(await versionsForRegistration({ termsVersion: "1", privacyVersion: "1" }), fixed, "an account cannot name a version that does not exist");
+  assert.equal(await code(versionsForRegistration({})), "LEGAL_TEXT_NOT_PUBLISHED");
+  assert.equal(await code(versionsForRegistration({ termsVersion: "1", privacyVersion: "1", legalLanguage: "fa" })), "LEGAL_TEXT_NOT_PUBLISHED");
+  assert.equal(await code(acceptLegalText(user, { kind: "terms", version: "1", language: "fa" })), "LEGAL_TEXT_CHANGED");
+  assert.deepEqual(await legalAcceptances(user), { due: [], accepted: [] });
+  assert.equal(await asked(user), false);
   assert.deepEqual(await consents.current(user, "passport"), { kind: "passport", version: null, acceptedAt: null });
   assert.equal(await code(requireIdentityConsent(user, "passport")), "CONSENT_NOT_AVAILABLE");
   assert.equal(await code(consents.accept(user, { kind: "passport", versionId: uuidv4(), language: "fa" })), "CONSENT_VERSION_CHANGED");
@@ -57,12 +62,39 @@ async function run() {
       en: [{ title: "Synthetic privacy 1 en", paragraphs: ["Synthetic text of privacy 1 en."] }],
     },
   });
-  assert.deepEqual(await versionsForRegistration({}), fixed);
+  assert.equal(await legalText("privacy", "2"), null, "published and not in effect yet");
+  assert.equal(await code(versionsForRegistration({ privacyVersion: "1", legalLanguage: "fa" })), "LEGAL_TEXT_NOT_PUBLISHED");
   await publishLegalText("terms", 1);
   assert.equal(await code(versionsForRegistration({})), "LEGAL_TEXT_CHANGED");
   assert.equal(await code(versionsForRegistration({ termsVersion: "1" })), "LEGAL_TEXT_CHANGED");
   assert.equal(await code(versionsForRegistration({ termsVersion: "1", privacyVersion: "2" })), "LEGAL_TEXT_CHANGED");
-  assert.deepEqual(await versionsForRegistration({ termsVersion: "1", privacyVersion: "1" }), { termsVersion: "1", privacyVersion: "1" });
+  assert.equal(await code(versionsForRegistration({ termsVersion: "1", privacyVersion: "1" })), "VALIDATION");
+  const registration = { termsVersion: "1", privacyVersion: "1", legalLanguage: "en" };
+  assert.deepEqual(await versionsForRegistration(registration), registration);
+
+  // An account from before is asked; each text once, only the one in force, and a correction of wording asks nobody again.
+  assert.deepEqual(await dueLegalTexts(user), [{ kind: "privacy", version: "1" }, { kind: "terms", version: "1" }]);
+  assert.equal(await asked(user), true);
+  const agreed = await Promise.all(["fa", "en"].map((language) => acceptLegalText(user, { kind: "terms", version: "1", language: language as "fa" })));
+  assert.deepEqual(agreed[0], agreed[1]);
+  assert.equal(await asked(user), true);
+  assert.equal(await code(acceptLegalText(user, { kind: "privacy", version: "2", language: "fa" })), "LEGAL_TEXT_CHANGED");
+  await acceptLegalText(user, { kind: "privacy", version: "1", language: "fa" });
+  assert.equal(await asked(user), false);
+  assert.equal(await asked(other), true);
+  await publishLegalText("terms", 2, 0, false);
+  assert.deepEqual(await dueLegalTexts(user), []);
+  assert.deepEqual((await dueLegalTexts(other)).map((due) => due.version), ["1", "2"]);
+  await publishLegalText("terms", 3);
+  assert.deepEqual(await dueLegalTexts(user), [{ kind: "terms", version: "3" }]);
+  assert.equal(await code(acceptLegalText(user, { kind: "terms", version: "1", language: "fa" })), "LEGAL_TEXT_CHANGED");
+  await acceptLegalText(user, { kind: "terms", version: "3", language: "en" });
+  const mine = await legalAcceptances(user);
+  assert.deepEqual([mine.due, mine.accepted.map((row) => `${row.kind} ${row.version}`).sort()], [[], ["privacy 1", "terms 1", "terms 3"]]);
+
+  // What was accepted stays readable.
+  assert.deepEqual((await legalTextVersions("terms")).map((row) => row.version), ["3", "2", "1"]);
+  assert.equal((await legalText("terms", "1"))?.sections.en[0].title, "Synthetic terms 1 en");
 
   // The consent: shown, accepted once, for one account and one kind.
   const first = await publishConsent("passport", 1, privacy);
@@ -83,6 +115,8 @@ async function run() {
   assert.equal(rows.length, 1);
   const text = rows[0].language === "fa" ? `${shown.version?.textFa}\n\n${shown.version?.checkboxFa}` : `${shown.version?.textEn}\n\n${shown.version?.checkboxEn}`;
   assert.deepEqual([rows[0].shown_sha256, rows[0].privacy_version_id], [createHash("sha256").update(text, "utf8").digest("hex"), privacy]);
+  const kept = (await consents.accepted(user)).accepted;
+  assert.deepEqual(kept.map((row) => [row.kind, row.number, `${row.text}\n\n${row.checkbox}`, row.privacyPolicy.version]), [["passport", 1, text, "1"]]);
   assert.equal(await code(requireIdentityConsent(user, "passport")), "ok");
   assert.equal(await code(requireIdentityConsent(other, "passport")), "CONSENT_REQUIRED");
   assert.equal(await code(requireIdentityConsent(user, "company_documents")), "CONSENT_NOT_AVAILABLE");
@@ -103,14 +137,14 @@ async function run() {
   assert.equal(await code(requireIdentityConsent(user, "passport")), "CONSENT_REQUIRED");
 
   // Nothing published or accepted changes, and a consent cannot name terms as its privacy policy.
-  for (const table of ["legal_text_version", "identity_consent_version", "identity_consent_acceptance"]) {
+  for (const table of ["legal_text_version", "legal_text_acceptance", "identity_consent_version", "identity_consent_acceptance"]) {
     await assert.rejects(query(`DELETE FROM ${table}`), /rows are permanent/);
   }
   await assert.rejects(query(`UPDATE legal_text_version SET sections = sections`), /rows are permanent/);
   await assert.rejects(publishLegalText("terms", 9).then((terms) => publishConsent("passport", 9, terms)), /foreign key/);
   for (const sections of ["{}", '{"fa":[],"en":[]}', '{"fa":[{"title":"a","paragraphs":["b"]}],"en":[{"title":1,"paragraphs":["b"]}]}', '{"fa":[{"title":"a","paragraphs":["b"]}],"en":[{"paragraphs":["b"]}]}', '{"fa":[{"title":"a","paragraphs":["b"]}],"en":[{"title":"a","paragraphs":[1]}]}']) {
     await assert.rejects(query(
-      `INSERT INTO legal_text_version (kind, version_number, sections, valid_from, published_by, approval_reference) VALUES ('terms',99,$1,'2026-01-01','x','x')`, [sections]), /check constraint/, sections);
+      `INSERT INTO legal_text_version (kind, version_number, sections, valid_from, requires_acceptance, published_by, approval_reference) VALUES ('terms',99,$1,'2026-01-01',TRUE,'x','x')`, [sections]), /check constraint/, sections);
   }
 
   // The request: only a ticked box, a known step and a known language.

@@ -5,13 +5,20 @@ import type { LegalTextKind } from "./legal-text";
 
 const words = (name: string) => [{ title: `Synthetic ${name}`, paragraphs: [`Synthetic text of ${name}.`] }];
 
-/** `startsIn`: days from today in Tehran. */
-export async function publishLegalText(kind: LegalTextKind, number: number, startsIn = 0): Promise<string> {
+/** `startsIn`: days from today in Tehran. `asksAgain`: earlier acceptances do not count for it. */
+export async function publishLegalText(kind: LegalTextKind, number: number, startsIn = 0, asksAgain = true): Promise<string> {
   const { rows } = await query<{ id: string }>(
-    `INSERT INTO legal_text_version (kind, version_number, sections, valid_from, published_by, approval_reference)
-     VALUES ($1,$2,$3,(NOW() AT TIME ZONE 'Asia/Tehran')::date + $4::int,'synthetic','synthetic') RETURNING legal_text_version_id AS id`,
-    [kind, number, JSON.stringify({ fa: words(`${kind} ${number} fa`), en: words(`${kind} ${number} en`) }), startsIn]);
+    `INSERT INTO legal_text_version (kind, version_number, sections, valid_from, requires_acceptance, published_by, approval_reference)
+     VALUES ($1,$2,$3,(NOW() AT TIME ZONE 'Asia/Tehran')::date + $4::int,$5,'synthetic','synthetic') RETURNING legal_text_version_id AS id`,
+    [kind, number, JSON.stringify({ fa: words(`${kind} ${number} fa`), en: words(`${kind} ${number} en`) }), startsIn, asksAgain]);
   return rows[0].id;
+}
+
+/** Both texts are published; the answer is what the registration page sends with them. */
+export async function publishRegistrationTexts() {
+  await publishLegalText("privacy", 1);
+  await publishLegalText("terms", 1);
+  return { termsVersion: "1", privacyVersion: "1", legalLanguage: "fa" as const };
 }
 
 export async function publishConsent(kind: IdentityConsentKind, number: number, privacyId: string, startsIn = 0): Promise<string> {

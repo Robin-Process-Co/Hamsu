@@ -1,5 +1,6 @@
 -- Published legal texts and the consent before identity material is sent (Decisions D-339 and D-340). Forward-only, additive.
--- No text is published here. Until one is, registration works as before and no identity file or video is taken.
+-- No text is published here. Until one is, nobody registers and no identity file or video is taken. terms_acceptance keeps
+-- its rows as they are; they name versions without a text, count for nothing here and are not converted.
 --
 -- A published version never changes. An acceptance is evidence and is never changed or removed.
 
@@ -15,11 +16,23 @@ CREATE TABLE legal_text_version (
     AND jsonb_path_exists(sections, '$.fa[*].paragraphs[*]') AND jsonb_path_exists(sections, '$.en[*].paragraphs[*]')),
   -- The first day, in Tehran.
   valid_from DATE NOT NULL,
+  -- Whoever accepted an earlier version is asked again. A correction of wording says FALSE.
+  requires_acceptance BOOLEAN NOT NULL,
   published_by TEXT NOT NULL,
   approval_reference TEXT NOT NULL CHECK (btrim(approval_reference) <> ''),
   published_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (kind, version_number),
   UNIQUE (legal_text_version_id, kind)
+);
+
+-- One row for each document that an account accepted.
+CREATE TABLE legal_text_acceptance (
+  legal_text_acceptance_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_account_id UUID NOT NULL REFERENCES user_account (user_account_id),
+  legal_text_version_id UUID NOT NULL REFERENCES legal_text_version (legal_text_version_id),
+  language TEXT NOT NULL CHECK (language IN ('fa', 'en')),
+  accepted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (user_account_id, legal_text_version_id)
 );
 
 CREATE TABLE identity_consent_version (
@@ -62,11 +75,15 @@ CREATE TABLE identity_consent_acceptance (
 
 CREATE TRIGGER legal_text_version_permanent BEFORE UPDATE OR DELETE ON legal_text_version
   FOR EACH ROW EXECUTE FUNCTION undertaking_record_is_permanent();
+CREATE TRIGGER legal_text_acceptance_permanent BEFORE UPDATE OR DELETE ON legal_text_acceptance
+  FOR EACH ROW EXECUTE FUNCTION undertaking_record_is_permanent();
 CREATE TRIGGER identity_consent_version_permanent BEFORE UPDATE OR DELETE ON identity_consent_version
   FOR EACH ROW EXECUTE FUNCTION undertaking_record_is_permanent();
 CREATE TRIGGER identity_consent_acceptance_permanent BEFORE UPDATE OR DELETE ON identity_consent_acceptance
   FOR EACH ROW EXECUTE FUNCTION undertaking_record_is_permanent();
 CREATE TRIGGER legal_text_version_not_emptied BEFORE TRUNCATE ON legal_text_version
+  FOR EACH STATEMENT EXECUTE FUNCTION undertaking_record_is_permanent();
+CREATE TRIGGER legal_text_acceptance_not_emptied BEFORE TRUNCATE ON legal_text_acceptance
   FOR EACH STATEMENT EXECUTE FUNCTION undertaking_record_is_permanent();
 CREATE TRIGGER identity_consent_version_not_emptied BEFORE TRUNCATE ON identity_consent_version
   FOR EACH STATEMENT EXECUTE FUNCTION undertaking_record_is_permanent();

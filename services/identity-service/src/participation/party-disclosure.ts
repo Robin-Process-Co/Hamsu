@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "crypto";
 import { withTransaction } from "../db";
 import { resolveRecordedParty } from "./identity-resolution";
@@ -36,7 +36,7 @@ const PERSON = `
             LIMIT 1),
            NULLIF(btrim(concat_ws(' ', u.first_name, u.last_name)), '')) AS name,
          NULL AS company_name, u.user_account_id AS account_id, ${VERIFIED_MOBILE}
-  FROM user_account u WHERE u.trading_party_id = $1`;
+  FROM user_account u WHERE u.trading_party_id = $1 AND u.status = 'active'`;
 
 /** The same condition as in the participation context: an active, established authority with an active membership. */
 const COMPANY = `
@@ -60,6 +60,9 @@ export class PartyDisclosureService {
   async read(partyId: string, reason: DisclosureReason): Promise<PartyDisclosure> {
     const current = (await resolveRecordedParty(partyId)).partyId;
     if (!current) throw new NotFoundException({ code: "PARTY_NOT_FOUND", message: "Party not found" });
+    if ((await resolveRecordedParty(reason.askingPartyId)).partyId === current) {
+      throw new BadRequestException({ code: "SAME_PARTY", message: "A party is not its own counterparty" });
+    }
     return withTransaction(async (client) => {
       const { rows: [party] } = await client.query<{ party_type: string }>(
         `SELECT party_type FROM trading_party WHERE trading_party_id = $1`, [current]);

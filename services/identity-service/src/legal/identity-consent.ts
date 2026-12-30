@@ -74,6 +74,22 @@ export class IdentityConsentService {
     return { kind: input.kind, acceptedAt: at };
   }
 
+  /** What this account accepted, word for word, newest first. */
+  async accepted(userAccountId: string) {
+    const { rows } = await query<{ kind: IdentityConsentKind; number: number; language: ConsentLanguage; accepted_at: Date; text: string; checkbox: string; privacy_version: string }>(
+      `SELECT c.kind, c.version_number AS number, a.language, a.accepted_at, p.version_number::text AS privacy_version,
+         CASE a.language WHEN 'fa' THEN c.text_fa ELSE c.text_en END AS text,
+         CASE a.language WHEN 'fa' THEN c.checkbox_fa ELSE c.checkbox_en END AS checkbox
+       FROM identity_consent_acceptance a JOIN identity_consent_version c USING (identity_consent_version_id)
+       JOIN legal_text_version p ON p.legal_text_version_id = a.privacy_version_id
+       WHERE a.user_account_id = $1 ORDER BY a.accepted_at DESC, c.kind`, [userAccountId]);
+    return {
+      accepted: rows.map(({ accepted_at, privacy_version, ...row }) => ({
+        ...row, acceptedAt: accepted_at.toISOString(), privacyPolicy: { version: privacy_version },
+      })),
+    };
+  }
+
   require(userAccountId: string, kind: IdentityConsentKind): Promise<void> {
     return requireIdentityConsent(userAccountId, kind);
   }

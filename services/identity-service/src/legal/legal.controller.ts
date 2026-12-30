@@ -1,19 +1,45 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, Post, Query, UnauthorizedException } from "@nestjs/common";
+import { Body, Controller, Get, Header, Headers, HttpCode, NotFoundException, Post, Query, UnauthorizedException } from "@nestjs/common";
 import {
-  ApiBadRequestResponse, ApiConflictResponse, ApiCookieAuth, ApiHeader, ApiOkResponse, ApiOperation, ApiProperty, ApiTags,
+  ApiBadRequestResponse, ApiConflictResponse, ApiCookieAuth, ApiHeader, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
-import { Equals, IsIn, IsUUID } from "class-validator";
+import { Equals, IsIn, IsOptional, IsUUID, Matches } from "class-validator";
 import { IdentityErrorBodyDto } from "../dto/auth.dto";
 import { assertBrowserMutation, browserSessionId } from "../oidc/browser-session";
 import { SessionService } from "../session.service";
 import { IDENTITY_CONSENT_KINDS, IdentityConsentService, type ConsentLanguage, type IdentityConsentKind } from "./identity-consent";
-import { LEGAL_TEXT_KINDS, legalText, type LegalTextKind } from "./legal-text";
+import {
+  LEGAL_TEXT_KINDS, acceptLegalText, legalAcceptances, legalText, legalTextVersions, type LegalLanguage, type LegalTextKind,
+} from "./legal-text";
 
-class LegalTextQueryDto {
+const VERSION = /^[1-9][0-9]{0,8}$/;
+
+class LegalTextKindDto {
   @ApiProperty({ enum: LEGAL_TEXT_KINDS })
   @IsIn(LEGAL_TEXT_KINDS)
   kind!: LegalTextKind;
+}
+
+class LegalTextQueryDto extends LegalTextKindDto {
+  @ApiPropertyOptional({ example: "1", description: "An earlier published version; without it the one in force" })
+  @IsOptional()
+  @Matches(VERSION)
+  version?: string;
+}
+
+class AcceptLegalTextDto extends LegalTextKindDto {
+  @ApiProperty({ example: "1", description: "The version whose text was shown" })
+  @Matches(VERSION)
+  version!: string;
+
+  @ApiProperty({ enum: ["fa", "en"], description: "The language in which it was read" })
+  @IsIn(["fa", "en"])
+  language!: LegalLanguage;
+
+  @ApiProperty({ enum: [true], description: "The person ticked the box" })
+  // Not typed as a boolean: the application's pipe would turn every word into `true`.
+  @Equals(true)
+  accepted!: unknown;
 }
 
 class ConsentQueryDto {
@@ -37,6 +63,12 @@ class AcceptConsentDto extends ConsentQueryDto {
   accepted!: unknown;
 }
 
+async function accountOf(sessions: SessionService, sessionId: string): Promise<string> {
+  const session = await sessions.loadActiveSession(sessionId);
+  if (!session) throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session invalid" });
+  return session.userAccountId;
+}
+
 /** Public: a person reads these texts before there is an account. */
 @ApiTags("legal")
 @Controller("api/v1/auth/legal-text")
@@ -46,8 +78,57 @@ export class LegalTextController {
   @ApiOperation({ summary: "The published privacy policy or terms in force" })
   @ApiOkResponse({ description: "{ kind, version: null | { version, validFrom, sections: { fa: [{ title, paragraphs }], en: […] } } }. null: nothing is published" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
-  async read(@Query() { kind }: LegalTextQueryDto) {
-    return { kind, version: await legalText(kind) };
+  @ApiNotFoundResponse({ type: IdentityErrorBodyDto, description: "LEGAL_TEXT_NOT_FOUND: the version that was asked for is not published or not in effect yet" })
+  async read(@Query() { kind, version }: LegalTextQueryDto) {
+    const text = await legalText(kind, version);
+    if (version && !text) throw new NotFoundException({ code: "LEGAL_TEXT_NOT_FOUND", message: "No such version" });
+    return { kind, version: text };
+  }
+
+  @Get("versions")
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({ summary: "The versions of a text that have come into effect, newest first" })
+  @ApiOkResponse({ description: "{ kind, versions: [{ version, validFrom }] }" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  async versions(@Query() { kind }: LegalTextKindDto) {
+    return { kind, versions: await legalTextVersions(kind) };
+  }
+}
+
+/** Main plane. Terms and privacy policy of a signed-in account. */
+@ApiTags("legal")
+@ApiCookieAuth("__Host-hamsu_session")
+@ApiUnauthorizedResponse({ type: IdentityErrorBodyDto })
+@Controller("api/v1/auth/legal-acceptance")
+export class LegalAcceptanceController {
+  constructor(private readonly sessions: SessionService) {}
+
+  @Get()
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({ summary: "The texts this account accepted, and those it still has to accept" })
+  @ApiOkResponse({ description: "{ due: [{ kind, version }], accepted: [{ id, kind, version, language, acceptedAt }] }. due is empty while nothing is published" })
+  async read(@Headers("cookie") cookieHeader?: string) {
+    return legalAcceptances(await accountOf(this.sessions, browserSessionId(cookieHeader)));
+  }
+
+  @Post()
+  @HttpCode(200)
+  @ApiHeader({ name: "x-hamsu-csrf", required: true })
+  @ApiOperation({
+    summary: "Accept a text in force",
+    description: "Recorded once per account and version, with the language. While a text is due, the participation context refuses new activity with LEGAL_TEXT_NOT_ACCEPTED; sign-in, support and existing obligations stay open.",
+  })
+  @ApiOkResponse({ description: "{ kind, version, acceptedAt }; for a repetition the time of the first acceptance" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiConflictResponse({ type: IdentityErrorBodyDto, description: "LEGAL_TEXT_CHANGED: another version is in force" })
+  async accept(
+    @Body() body: AcceptLegalTextDto,
+    @Headers("cookie") cookieHeader?: string,
+    @Headers("x-hamsu-csrf") csrfHeader?: string,
+    @Headers("origin") origin?: string,
+    @Headers("referer") referer?: string,
+  ) {
+    return acceptLegalText(await accountOf(this.sessions, assertBrowserMutation({ cookieHeader, csrfHeader, origin, referer })), body);
   }
 }
 
@@ -62,19 +143,21 @@ export class IdentityConsentController {
     private readonly sessions: SessionService,
   ) {}
 
-  private async account(sessionId: string): Promise<string> {
-    const session = await this.sessions.loadActiveSession(sessionId);
-    if (!session) throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session invalid" });
-    return session.userAccountId;
-  }
-
   @Get()
   @Header("Cache-Control", "no-store")
   @ApiOperation({ summary: "The consent text of an identity step, and whether this account accepted it" })
   @ApiOkResponse({ description: "{ kind, version: null | { id, number, textFa, textEn, checkboxFa, checkboxEn, privacyPolicy: { version } }, acceptedAt | null }. version null: the step is not open" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
   async current(@Query() { kind }: ConsentQueryDto, @Headers("cookie") cookieHeader?: string) {
-    return this.consents.current(await this.account(browserSessionId(cookieHeader)), kind);
+    return this.consents.current(await accountOf(this.sessions, browserSessionId(cookieHeader)), kind);
+  }
+
+  @Get("accepted")
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({ summary: "The consent texts this account accepted, word for word" })
+  @ApiOkResponse({ description: "{ accepted: [{ kind, number, language, acceptedAt, text, checkbox, privacyPolicy: { version } }] }, newest first" })
+  async accepted(@Headers("cookie") cookieHeader?: string) {
+    return this.consents.accepted(await accountOf(this.sessions, browserSessionId(cookieHeader)));
   }
 
   @Post()
@@ -94,6 +177,6 @@ export class IdentityConsentController {
     @Headers("origin") origin?: string,
     @Headers("referer") referer?: string,
   ) {
-    return this.consents.accept(await this.account(assertBrowserMutation({ cookieHeader, csrfHeader, origin, referer })), body);
+    return this.consents.accept(await accountOf(this.sessions, assertBrowserMutation({ cookieHeader, csrfHeader, origin, referer })), body);
   }
 }

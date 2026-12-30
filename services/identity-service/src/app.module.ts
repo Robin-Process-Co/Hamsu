@@ -29,7 +29,7 @@ import { DocumentScanWorker } from "./kyc/document-scan.worker";
 import { ParticipationContextController } from "./participation/participation-context.controller";
 import { ParticipationContextService } from "./participation/participation-context.service";
 import { IdentityConsentService } from "./legal/identity-consent";
-import { IdentityConsentController, LegalTextController } from "./legal/legal.controller";
+import { IdentityConsentController, LegalAcceptanceController, LegalTextController } from "./legal/legal.controller";
 import { UndertakingController } from "./undertaking/undertaking.controller";
 import { UndertakingService } from "./undertaking/undertaking.service";
 import { UndertakingDueWorker } from "./undertaking/undertaking-due";
@@ -55,6 +55,7 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     ParticipationContextController,
     UndertakingController,
     LegalTextController,
+    LegalAcceptanceController,
     IdentityConsentController,
     ResultConfirmationController,
   ],

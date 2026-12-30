@@ -1,7 +1,7 @@
 /** Name and contact of a party for its counterparty (D-324) on an isolated database. Synthetic records only. */
 import "reflect-metadata";
 import { strict as assert } from "assert";
-import { ConflictException, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import { query, withTransaction } from "../db";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
@@ -79,12 +79,20 @@ async function run() {
     await assert.rejects(query(change), change);
   }
 
+  // Not to the party itself, and not of a disabled account. Neither leaves a record.
+  await assert.rejects(disclosures.read(one.party, { ...reason, askingPartyId: one.party.toUpperCase() }), BadRequestException);
+  await query(`UPDATE user_account SET status = 'disabled' WHERE user_account_id = $1`, [user]);
+  await assert.rejects(read(one.party), ConflictException);
+  await query(`UPDATE user_account SET status = 'active' WHERE user_account_id = $1`, [user]);
+  assert.equal(await records(), "2");
+
   // The name in an approved passport goes before the typed one.
   const traveller = await account("non_iranian_individual", "Typed", "Name");
   const two = await person(traveller, "non_iranian_identity");
   await query(
-    `INSERT INTO passport_document (passport_document_id, user_account_id, country_of_issuance, passport_number, legal_name, is_current, created_at)
-     VALUES ($1,$2,'TR','S0000001','PRINTED NAME',TRUE,NOW())`, [uuidv4(), traveller]);
+    `INSERT INTO passport_document (passport_document_id, user_account_id, country_of_issuance, passport_number, legal_name,
+       nationality_country_codes, birth_date, expires_on, is_current, created_at)
+     VALUES ($1,$2,'TR','S0000001','PRINTED NAME','{TR}','1990-01-01','2090-01-01',TRUE,NOW())`, [uuidv4(), traveller]);
   assert.equal((await read(two.party)).name, "PRINTED NAME");
   await query(`UPDATE verification_case SET status = 'under_review' WHERE verification_case_id = $1`, [two.caseId]);
   assert.equal((await read(two.party)).name, "Typed Name", "a passport that nobody approved yet is not shown");
