@@ -64,7 +64,10 @@ services:
       retries: 20
 
   redis:
-    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    # Official 7.4.12 + Alpine package upgrades (infra/docker/redis; IMAGE_PINS.md).
+    build:
+      context: ./infra/docker/redis
+    image: hamsu/redis:7.4.12
     <<: *service-common
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-dev-redis-change-me}", "--appendonly", "yes"]
     volumes:

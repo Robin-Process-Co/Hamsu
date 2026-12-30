@@ -131,9 +131,9 @@ jobs:
             # The private file store of docker-compose.dev.yml. Strict path: any fixable finding fails.
             build_context: ""
             image_tag: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
-          - name: redis
-            build_context: ""
-            image_tag: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+          - name: redis-hardened
+            build_context: infra/docker/redis
+            image_tag: hamsu/redis:ci
           - name: kong-hardened
             build_context: infra/docker/kong
             image_tag: hamsu/kong:ci
@@ -282,6 +282,8 @@ jobs:
           grep -q 'hamsu/nginx-edge:1.30.9' docker-compose.dev.yml
           grep -q 'nginx:1.30.9-alpine@sha256:' infra/docker/nginx-edge/Dockerfile
           grep -q 'node:26-alpine@sha256:' admin/Dockerfile
+          grep -q 'hamsu/redis:7.4.12' docker-compose.dev.yml
+          grep -q 'redis:7.4.12-alpine@sha256:' infra/docker/redis/Dockerfile
           grep -q 'hamsu/kong:3.9.5' docker-compose.dev.yml
           grep -q 'kong:3.9.5@sha256:' infra/docker/kong/Dockerfile
           grep -q 'ghcr.io/robin-process-co/hamsu-keycloak@sha256:' docker-compose.dev.yml
