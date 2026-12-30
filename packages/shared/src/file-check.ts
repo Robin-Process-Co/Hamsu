@@ -43,7 +43,7 @@ export const FILE_LIMITS = { pixels: 40_000_000, side: 12_000, pages: 200, video
 export const FILE_REFUSALS = {
   DOCUMENT_TYPE_NOT_ALLOWED: "The file type is not accepted here, or the name, the type and the content do not agree",
   DOCUMENT_TOO_LARGE: "The file is larger than the permitted size",
-  DOCUMENT_UNREADABLE: "The file is damaged or incomplete",
+  DOCUMENT_UNREADABLE: "The file cannot be read reliably. If it is a PDF that opens normally, print it to a new PDF and send that",
   DOCUMENT_IMAGE_TOO_LARGE: `The image has more than ${FILE_LIMITS.pixels / 1_000_000} megapixels or a side of more than ${FILE_LIMITS.side} pixels`,
   DOCUMENT_TOO_MANY_PAGES: `The PDF has more than ${FILE_LIMITS.pages} pages`,
   DOCUMENT_PROTECTED: "The PDF is protected with a password or restrictions. Save it without protection and send it again",

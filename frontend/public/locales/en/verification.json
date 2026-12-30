@@ -193,7 +193,7 @@
     "DOCUMENT_STORAGE_UNAVAILABLE": "Sending files is not available now. No file was recorded. Try again later.",
     "DOCUMENT_TOO_LARGE": "The file is larger than 10 MB.",
     "DOCUMENT_TYPE_NOT_ALLOWED": "Only a PDF, JPG or PNG file is accepted.",
-    "DOCUMENT_UNREADABLE": "This file is damaged or incomplete. Choose an intact file.",
+    "DOCUMENT_UNREADABLE": "This file is damaged, incomplete or not in the standard format. If it is a PDF that opens for you, print it to a new PDF and send that.",
     "DOCUMENT_IMAGE_TOO_LARGE": "The image is too large (at most 40 megapixels and 12,000 pixels per side). Send a smaller one.",
     "DOCUMENT_TOO_MANY_PAGES": "The PDF has more than 200 pages.",
     "DOCUMENT_PROTECTED": "The PDF has a password or restrictions. Save it without them and send it again.",
