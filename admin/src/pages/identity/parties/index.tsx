@@ -1,7 +1,7 @@
 import Head from "next/head";
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/router";
+import Router from "next/router";
 import { AdminShell } from "../../../components/AdminShell";
 import { Button } from "../../../components/ui/Button";
 import { SelectInput, TextInput } from "../../../components/ui/Field";
@@ -70,7 +70,6 @@ type PartyTab = "users" | "organizations";
 const PARTY_TAB_LABELS: Record<PartyTab, string> = { users: "کاربران", organizations: "شرکت‌ها" };
 
 export default function PartiesDirectoryPage() {
-  const router = useRouter();
   const [permissions, setPermissions] = useState<string[]>([]);
   const [typed, setTyped] = useState("");
   const [q, setQ] = useState("");
@@ -151,7 +150,7 @@ export default function PartiesDirectoryPage() {
       const body = await res.json().catch(() => ({}));
       if (request.signal.aborted) return;
       if (res.status === 401) {
-        void router.replace("/login");
+        void Router.replace("/login");
         return;
       }
       if (res.status === 403) {
@@ -175,7 +174,7 @@ export default function PartiesDirectoryPage() {
     } finally {
       if (latestRequest.current === request) setLoading(false);
     }
-  }, [tab, canUsers, canOrgs, queryString, router]);
+  }, [tab, canUsers, canOrgs, queryString]);
 
   // A new search or filter starts from the first page.
   useEffect(() => {
@@ -186,12 +185,12 @@ export default function PartiesDirectoryPage() {
     void (async () => {
       const res = await fetch("/api/auth/me");
       if (!res.ok) {
-        void router.replace("/login");
+        void Router.replace("/login");
         return;
       }
       const me = await res.json();
       if (me.state !== "active") {
-        void router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
+        void Router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
         return;
       }
       const perms = Array.isArray(me.permissions) ? (me.permissions as string[]) : [];
@@ -202,7 +201,7 @@ export default function PartiesDirectoryPage() {
         return;
       }
     })();
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     if (!permissions.length) return;

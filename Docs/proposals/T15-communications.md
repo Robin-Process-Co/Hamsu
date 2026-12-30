@@ -592,3 +592,10 @@ here; team recipients are the configured contact groups.
 - Not covered: e-mail (the recipients read returns no address), SMS, and events that do not name the party (a notice for `allocation.released`, `reserve.expired`, cancellation recipients: TD-036), fee and payment notices.
 - Before the switch: the Keycloak client `svc-notification-service` and its secret, the published texts, and an acceptance run.
 
+
+## Operational alerts approved in OD-114 (2026-12-30)
+
+- Severity: warning after 300 s without synchronization, critical after 900 s, recovery at once (measured by the publishing services, D-157). The single 60-minute reminder stays.
+- A critical alert that no operator has acknowledged is sent again with the reminder text 15, 30 and 60 minutes after it became critical, at any hour. No round-the-clock human response is promised. The stage times are technical defaults; the reminder and a stage are never sent within 15 minutes of each other.
+- Acknowledging an incident (Admin, key `communications:delivery_retry`) stops its escalation and is audited.
+- Groups `technical-incidents` (every alert), `restriction-operations` (critical with a confirmed restriction) and `support-escalation` exist empty; members are added by name in Admin.
