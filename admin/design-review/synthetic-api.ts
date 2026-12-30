@@ -465,7 +465,8 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       const kind = typeof req.query.kind === "string" ? req.query.kind : "";
       const status = typeof req.query.status === "string" ? req.query.status : "";
       // The real list starts with the case that was changed longest ago.
-      const items = QUEUE.filter((q) => (!kind || q.caseKind === kind) && (status ? q.status === status : q.status !== "approved")).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+      const items = QUEUE.filter((q) => (!kind || q.caseKind === kind) && (status ? q.status === status : q.status !== "approved")).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
+        .map((q) => ({ ...q, awaitingSecondApproval: q.caseKind === "company_kyb" && q.status === "under_review" }));
       const counts = Object.fromEntries(["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"].map((k) => [k, QUEUE.filter((q) => q.caseKind === k && q.status !== "approved").length]));
       return [200, { items, total: items.length, counts }];
     },

@@ -537,7 +537,14 @@ async function run() {
     assert.equal(plain.body.case.representative, null);
     assert.equal(plain.body.case.firstApproval, null);
     // A first approval waits for another operator until the case changes.
+    const awaiting = async () => {
+      const res = mockRes();
+      await queuesHandler(mockReq({ sessionId: queueSession }), res);
+      return res.body.items.filter((i) => i.awaitingSecondApproval).map((i) => i.verificationCaseId);
+    };
+    assert.deepEqual(await awaiting(), []);
     await addFirstApproval(cases.kyb, opId);
+    assert.deepEqual(await awaiting(), [cases.kyb]);
     const firstApproval = async (sessionId) => {
       const res = mockRes();
       await caseHandler(mockReq({ sessionId, query: { caseId: cases.kyb } }), res);
@@ -546,6 +553,7 @@ async function run() {
     assert.deepEqual([(await firstApproval(opSession)).byViewer, (await firstApproval(saSession)).byViewer, (await firstApproval(saSession)).actorId], [true, false, opId]);
     await setCaseStatus(cases.kyb, "under_review", true);
     assert.equal(await firstApproval(saSession), null);
+    assert.deepEqual(await awaiting(), []);
   }
 
   // Identity conflict is passed through and audited as a failure.

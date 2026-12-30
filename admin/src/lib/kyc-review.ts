@@ -140,6 +140,8 @@ export type KycQueueItem = {
   applicantName: string | null;
   emailMasked: string;
   userAccountId: string | null;
+  /** One reviewer has approved and another one is needed. */
+  awaitingSecondApproval: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -197,12 +199,19 @@ export async function listKycQueue(query: Record<string, unknown>): Promise<KycQ
     first_name: string | null;
     last_name: string | null;
     email: string | null;
+    awaiting_second: boolean;
     created_at: Date;
     updated_at: Date;
   }>(
     `SELECT c.verification_case_id, c.case_kind, c.status, c.user_account_id,
-            u.account_category, u.first_name, u.last_name, u.email, c.created_at, c.updated_at
+            u.account_category, u.first_name, u.last_name, u.email, c.created_at, c.updated_at,
+            COALESCE(a.outcome IN ('first_approval', 'first_activation_approval') AND a.decided_at >= c.updated_at
+              AND NOT ((c.case_kind = 'ceo_kyc' OR a.outcome = 'first_activation_approval') AND EXISTS (
+                SELECT 1 FROM organization_operator op
+                WHERE op.user_account_id = c.user_account_id AND op.ceo_identity_evidence_at > a.decided_at)), FALSE) AS awaiting_second
      FROM verification_case c
+     LEFT JOIN LATERAL (SELECT outcome, decided_at FROM verification_decision_audit
+       WHERE verification_case_id = c.verification_case_id ORDER BY decided_at DESC LIMIT 1) a ON TRUE
      LEFT JOIN user_account u ON u.user_account_id = c.user_account_id
      WHERE ${whereSql}
      ORDER BY c.updated_at ASC, c.verification_case_id ASC
@@ -223,6 +232,7 @@ export async function listKycQueue(query: Record<string, unknown>): Promise<KycQ
       applicantName: displayName(r.first_name, r.last_name),
       emailMasked: maskEmail(r.email),
       userAccountId: r.user_account_id,
+      awaitingSecondApproval: r.awaiting_second,
       createdAt: new Date(r.created_at).toISOString(),
       updatedAt: new Date(r.updated_at).toISOString(),
     })),
