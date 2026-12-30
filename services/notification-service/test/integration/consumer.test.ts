@@ -136,3 +136,29 @@ test("a consumer with its own keys gets those events only", async () => {
     await connection.close();
   }
 });
+
+test("a message that keeps failing is dead-lettered after the delivery limit", async () => {
+  const url = process.env.RABBITMQ_URL;
+  if (!url) throw new Error("RABBITMQ_URL is required");
+  const amqp = require("amqplib");
+  const connection = await amqp.connect(url);
+  const channel = await connection.createConfirmChannel();
+  const queue = `test.alerts.${randomUUID()}`;
+  let calls = 0;
+  const stop = await startAlertConsumer(url, async () => {
+    calls++;
+    throw new Error("database away");
+  }, { queue, keys: ["allocation.created"], onState: () => undefined, retryPauseMs: 10, deliveryLimit: 3 });
+  try {
+    channel.publish("hamsu.domain", "allocation.created", Buffer.from(JSON.stringify({ n: 1 })), { persistent: true });
+    await channel.waitForConfirms();
+    await until(async () => (await channel.checkQueue(`${queue}.dlq`)).messageCount === 1);
+    // The first delivery and the three that the limit allows.
+    assert.equal(calls, 4);
+  } finally {
+    await stop();
+    await channel.deleteQueue(queue);
+    await channel.deleteQueue(`${queue}.dlq`);
+    await connection.close();
+  }
+});
