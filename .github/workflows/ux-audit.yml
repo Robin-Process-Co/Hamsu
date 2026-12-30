@@ -25,8 +25,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ux-audit-${{ inputs.commit_sha || github.event.pull_request.head.sha || github.sha }}
-  cancel-in-progress: false
+  # A new commit of a pull request replaces its older run; scheduled and manual runs are never cancelled.
+  group: ux-audit-${{ github.event.pull_request.number || inputs.commit_sha || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The synthetic reviews must not exist in what production builds and serves.

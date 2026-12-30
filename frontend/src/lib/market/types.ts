@@ -257,6 +257,8 @@ export type CompetitionState = {
   /** Decision D-245: every offer is allocated whole or not at all; no partial terms are asked. */
   fullOfferOnly?: boolean;
   status: CompetitionStatus;
+  /** The platform paused the open competition (Decision D-242); `status` stays "open". Absent means not paused. */
+  paused?: boolean;
   outcomeReason: string | null;
   activeOfferCount: number;
   viewerIsOrganizer: boolean;

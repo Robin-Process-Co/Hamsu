@@ -619,7 +619,7 @@ Convention for each row:
 | **Route** | `/marketplace/competitions` |
 | **Description** | Active competitions with status, start and end, whether offers are taken and how many are active. |
 | **Roles / permissions** | `competition:monitor` (**D-192**), held by the Super Admin without a grant. |
-| **Key rules** | Read only. No participant or organizer identity, alias, price, rank, allocation or invoice; `offer:invalidate` is disabled for everyone. |
+| **Key rules** | Read only. No participant or organizer identity, alias, price, rank, allocation or invoice; `offer:invalidate` is disabled for everyone. A paused competition (**D-242**) is shown as paused and closed for offers, without a cause. |
 | **Status** | **Live**, shown only to a holder of `competition:monitor`. |
 
 ---
@@ -1091,7 +1091,7 @@ Decision D-139 adds **External Services → Finnotech** at `/system/external-ser
 | **Route** | `/audit/search` |
 | **Description** | Search and view immutable, append-only audit records for critical actions, admin interventions, security events, and sensitive access. |
 | **Roles / permissions** | `audit:view` (day-one `super_admin`) (**D-071**). |
-| **Key rules** | Append-only / no MVP hard-delete (**D-101**). MVP coverage is critical actions + identified sensitive reads (**D-072**), not “all reads/writes.” One-year retention clock at record `timestamp` (**D-100**). The page shows the records of the Admin Panel only and says so; what the services record follows as a second source (`audit-log.md` §12.4). Every search is recorded before its result is shown. |
+| **Key rules** | Append-only / no MVP hard-delete (**D-101**). MVP coverage is critical actions + identified sensitive reads (**D-072**), not “all reads/writes.” One-year retention clock at record `timestamp` (**D-100**). The page shows the records of the Admin Panel only and says so; what the services record follows as a second source (`audit-log.md` §12.4). Every search is recorded before its result is shown. Range, kind of work and result stand in the page address; the text searched for never does. |
 | **Status** | **Live**, for a holder of the key |
 
 #### 3.10.2 Audit Log export
