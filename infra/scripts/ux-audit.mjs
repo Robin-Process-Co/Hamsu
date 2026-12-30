@@ -900,6 +900,21 @@ const releasedList = async (page) => {
   const shares = await page.locator("main summary").evaluateAll((rows) => rows.map((row) => row.firstElementChild.getBoundingClientRect().width / row.getBoundingClientRect().width));
   check(shares.length > 0 && shares.every((share) => share >= 0.5), `names of at least half the row, got ${shares.map((share) => share.toFixed(2))}`);
 };
+/** D-337: the items held under the earlier rule are a view with its own address. Each says why it is marked, and nothing on the page is payable. */
+const releasedEarlier = async (page) => {
+  await admin(RELEASED_PAGE)(page);
+  await page.getByRole("tab", { name: "قاعدهٔ پیشین", exact: true }).click();
+  await page.waitForURL(/view=earlier/);
+  await page.reload({ waitUntil: "load" });
+  await page.waitForFunction(() => document.querySelectorAll("main summary").length === 2);
+  const notes = [];
+  for (const row of [0, 1]) {
+    await page.locator("main summary").nth(row).click();
+    notes.push(await page.locator("main details[open]").nth(row).getByText(/طبق قاعدهٔ پیشین/).innerText());
+  }
+  check(notes[0] !== notes[1] && notes.every((note) => /کارمزدی نمی‌پردازد/.test(note)), `two different reasons, both without a fee: ${notes}`);
+  await page.locator("main summary").nth(1).click();
+};
 /** D-281: opens the first released allocation and fills its form. Every answer is SIMULATED. */
 const releaseForm = async (page, cause) => {
   await admin(RELEASED_PAGE)(page);
@@ -2079,7 +2094,7 @@ const SURFACES = {
     ["support-tickets", admin("/support/tickets")],
     ["scanner", admin("/system/malware-scanner")], ["scanner-absent", scannerAbsent], ["scanner-unread", scannerUnread, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
-    ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],
+    ["released-earlier", releasedEarlier], ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],
     ["released-changed", releaseChanged, DEEP_WIDTHS], ["released-disabled", releaseDisabled, DEEP_WIDTHS],
   ],
 };

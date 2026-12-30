@@ -5040,7 +5040,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Approver:** Product owner (second directive of 2026-12-30; answers OD-104)
 - **Decision:**
   1. An invoice is created when the transaction is established, not at selection.
-- **Effect:** Confirms the amendment of D-109 by D-282. Tax and legal invoicing requirements are reviewed separately. Activates no invoice.
+- **Effect:** Confirms the amendment of D-109 by D-282. Tax and legal invoicing requirements are reviewed separately. Built in `competition-service` (`V20`); issuance stays disabled. Activates no invoice.
 
 ### D-327 — Confirmation codes and their evidence
 
@@ -5161,7 +5161,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. D-281 item 2 is superseded.
   3. Disciplinary rules are independent of this decision.
   4. Items held under the earlier rule are listed in a report that is reviewed. No stored record is changed.
-- **Effect:** Approved, not yet implemented. Activates no invoice and no payment.
+- **Effect:** Built in `competition-service` (`V20`) behind the closed switches; the report is the marked list of released allocations (MasterAgent decision). Activates no invoice and no payment.
 
 ### D-338 — Start of an automatic remainder competition
 
