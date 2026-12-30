@@ -23,6 +23,9 @@ function improvement(mode: Params["mode"], price: string, reference: string): st
   return mode === "auction" ? subtractDecimal(price, reference) : subtractDecimal(reference, price);
 }
 
+/** Decision D-242: while it is paused nothing can be submitted, changed or withdrawn. The server decides; this only closes the controls. */
+export const isPaused = (state: Pick<CompetitionState, "status" | "paused">): boolean => state.status === "open" && state.paused === true;
+
 export function offerHints(params: Params, current: Current, price: string, quantity: string): OfferHint[] {
   const hints: OfferHint[] = [];
   if (compareDecimal(quantity, params.quantityCap) > 0) hints.push("QUANTITY_ABOVE_CAP");

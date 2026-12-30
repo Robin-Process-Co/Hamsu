@@ -223,11 +223,12 @@ function opportunityDocuments(opportunityId: string) {
 }
 
 /** Active competitions as the monitoring read answers them: no participant data (D-192). */
-const COMPETITIONS = OPPORTUNITIES.slice(1, 4).map((item, i) => ({
+const COMPETITIONS = OPPORTUNITIES.slice(1, 5).map((item, i) => ({
   opportunityId: item.opportunityId,
   title: item.title && `${item.title} با عنوانی بلند که باید در عرض موبایل بدون بریدگی یا سرریز نمایش داده شود`,
   mode: item.mode, transactionCurrency: "IRR", quantityUnit: "تن", quantityCap: "500",
-  startTime: item.startTime, endTime: item.endTime, status: ["ended", "scheduled", "open"][i], activeOfferCount: [4, 0, 3][i],
+  startTime: i === 3 ? at(-6) : item.startTime, endTime: i === 3 ? at(18) : item.endTime, status: ["ended", "scheduled", "open", "open"][i], activeOfferCount: [4, 0, 3, 2][i],
+  ...(i === 3 ? { paused: true } : {}), // the others leave the field out, as a service without it does
 }));
 
 /** Invented settings, one approved draft and one that waits for approval. */
@@ -558,7 +559,7 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     /^marketplace\/competitions\/([0-9a-f-]+)$/,
     (m) => {
       const item = COMPETITIONS.find((o) => o.opportunityId === m[1]);
-      return item ? [200, { ...item, priceUnit: "IRR", basePrice: "185000000", acceptsOffers: item.status === "open", serverTime: at(0) }] : [404, { code: "NOT_FOUND" }];
+      return item ? [200, { ...item, priceUnit: "IRR", basePrice: "185000000", acceptsOffers: item.status === "open" && !("paused" in item), serverTime: at(0) }] : [404, { code: "NOT_FOUND" }];
     },
   ],
 ];

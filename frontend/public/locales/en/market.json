@@ -186,6 +186,7 @@
     }
   },
   "closure": {
+    "frozen_at_original_end": "The competition was still paused at its end time, so it ended without a winner.",
     "no_valid_offer": "No valid offer was submitted.",
     "minimum_total_not_met": "The offers did not reach the smallest total to allocate.",
     "full_completion_not_met": "The offers did not cover the whole quantity.",
@@ -328,6 +329,7 @@
     "released": "Released"
   },
   "competitionStatus": {
+    "paused": "Paused",
     "scheduled": "Not started",
     "open": "Open for offers",
     "ended": "Ended",
@@ -358,6 +360,8 @@
     "showLess": "Show fewer"
   },
   "workspace": {
+    "pausedTitle": "This competition is paused",
+    "pausedBody": "Hamsu has paused this competition. Until it resumes, no offer, change, withdrawal or automatic bid is recorded. Valid offers already recorded are kept. The end time does not change; if the competition has not resumed by then, it is cancelled without a winner.",
     "stale": "The competition state could not be refreshed and may be out of date. It is retried automatically.",
     "title": "Competition",
     "organizerView": "You organize this opportunity. You see the ranking by participant code and cannot submit offers.",
@@ -406,6 +410,7 @@
     "readRules": "Read the rules of this competition."
   },
   "rejections": {
+    "COMPETITION_FROZEN": "The competition is paused. No offer is recorded until it resumes.",
     "UNKNOWN": "The offer does not meet the competition rules.",
     "WINDOW_NOT_OPEN": "The competition has not started.",
     "WINDOW_CLOSED": "The competition has ended.",
@@ -429,6 +434,8 @@
     "COMPLIANCE_INCOMPLETE": "Participant requirements are not complete."
   },
   "autobid": {
+    "pausedStop": "While the competition is paused, automatic bidding submits nothing. You can stop it now, but you can turn it on again only after the competition resumes.",
+    "pausedOff": "Automatic bidding can be turned on only after the competition resumes.",
     "title": "Automatic bidding",
     "introAuction": "Hamsu raises your price by the smallest amount needed to rank first, never above your limit. Only the price changes.",
     "introTender": "Hamsu lowers your price by the smallest amount needed to rank first, never below your limit. Only the price changes.",
@@ -550,6 +557,7 @@
     "showAll": "Show all {{n}} entries"
   },
   "errors": {
+    "COMPETITION_FROZEN": "The competition is paused. This request was not carried out; it is not possible until the competition resumes.",
     "UNEXPECTED": "Something went wrong on our side. If you had sent a request, check its state before trying again.",
     "UNAUTHORIZED": "This request was not carried out because your session had ended.",
     "SESSION_HELD": "This request was not sent. Check the message at the top of the page first.",

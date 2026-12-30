@@ -618,7 +618,7 @@ Convention for each row:
 | **Route** | `/marketplace/competitions` |
 | **Description** | Active competitions with status, start and end, whether offers are taken and how many are active. |
 | **Roles / permissions** | `competition:monitor` (**D-192**), held by the Super Admin without a grant. |
-| **Key rules** | Read only. No participant or organizer identity, alias, price, rank, allocation or invoice; `offer:invalidate` is disabled for everyone. |
+| **Key rules** | Read only. No participant or organizer identity, alias, price, rank, allocation or invoice; `offer:invalidate` is disabled for everyone. A paused competition (**D-242**) is shown as paused and closed for offers, without a cause. |
 | **Status** | **Live**, shown only to a holder of `competition:monitor`. |
 
 ---
