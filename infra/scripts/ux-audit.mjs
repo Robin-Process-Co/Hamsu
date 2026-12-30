@@ -180,10 +180,24 @@ const smtpSecret = async (page) => {
   await revealSecrets(page, 1);
 };
 
+/** The menu is longer than a low window: the entry of the open page is in view without scrolling by hand. */
+const menuCurrent = async (page) => {
+  await page.setViewportSize({ width: page.viewportSize().width, height: 600 });
+  await admin("/system/configuration")(page);
+  await page.locator("#admin-navigation nav [aria-current='page']").waitFor();
+  const [scrolls, seen] = await page.locator("#admin-navigation nav").evaluate((nav) => {
+    const area = nav.getBoundingClientRect();
+    const entry = nav.querySelector("[aria-current='page']").getBoundingClientRect();
+    return [nav.scrollHeight > nav.clientHeight, entry.top >= area.top - 1 && entry.bottom <= area.bottom + 1];
+  });
+  check(scrolls, "a menu that has to scroll");
+  check(seen, "the entry of the open page in view");
+};
+
 /** A shown secret is hidden, and kept, when another tab is opened. */
 const secretTab = async (page) => {
   await admin("/system/external-services/finnotech?tab=connection")(page);
-  const field = page.getByLabel("گذرواژه برنامه");
+  const field = page.locator("#finnotech-secret");
   await field.fill("synthetic-secret");
   await page.locator(`button[aria-controls="${await field.getAttribute("id")}"]`).click();
   check((await field.getAttribute("type")) === "text", "the secret shown");
@@ -1840,7 +1854,7 @@ const SURFACES = {
     ["market-empty-fa", review("#M02", "fa", "empty")],
   ],
   "admin-review": () => [
-    ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS],
+    ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS], ["menu-current", menuCurrent, new Set([1440])],
     ["dashboard", admin("/")], ["parties", admin("/identity/parties")],
     ["parties-organizations", partyOrganizations],
     ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],
