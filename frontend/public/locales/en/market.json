@@ -156,7 +156,7 @@
     "continueDraft": "Continue draft",
     "viewAndCompete": "View terms and compete",
     "reviseOrWithdraw": "Revise or withdraw offer",
-    "answerAllocation": "Confirm or decline"
+    "answerAllocation": "Go to the result confirmation"
   },
   "marketplace": {
     "title": "Marketplace",
@@ -181,6 +181,7 @@
       "documents": "Documents",
       "documentsUnread": ", the documents could not be read",
       "requirements": "Participant requirements",
+      "requirementsMissing": ", required items are missing",
       "history": "History"
     }
   },

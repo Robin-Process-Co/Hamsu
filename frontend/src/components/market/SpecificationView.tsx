@@ -1,5 +1,5 @@
 import { useRouter } from "next/router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "next-i18next/pages";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
@@ -8,7 +8,7 @@ import { attributeProblems, formatBytes, formatDay, labelOf, productName, specif
 import type { DocumentLimits, MarketDocument, Opportunity, ParticipantCompliance, SpecificationAttribute } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
 import { DocumentManager, DownloadButton } from "./DocumentManager";
-import { ErrorText, FoldSection, Term } from "./MarketParts";
+import { ErrorBlock, ErrorText, FoldSection, LoadingBlock, Term } from "./MarketParts";
 import { SpecificationFields } from "./SpecificationFields";
 import styles from "./market.module.css";
 
@@ -141,7 +141,12 @@ export function PublishedDocuments({ documents }: { documents: MarketDocument[] 
  * accepted only while this is complete; the evidence is visible to this participant and to
  * authorized Admin users only.
  */
-export function ParticipantRequirements({ opportunityId, open }: { opportunityId: string; open: boolean }) {
+export function ParticipantRequirements({ opportunityId, open, onMissing }: {
+  opportunityId: string;
+  open: boolean;
+  /** Told whether something required is still missing, so the tab that holds this can say so. */
+  onMissing: (missing: boolean) => void;
+}) {
   const { t } = useTranslation("market");
   const compliance = useLoad<ParticipantCompliance>(() => marketApi.getCompliance(opportunityId), [opportunityId]);
   const documents = useLoad<{ items: MarketDocument[]; limits?: DocumentLimits }>(() => marketApi.listDocuments(opportunityId), [opportunityId]);
@@ -152,7 +157,12 @@ export function ParticipantRequirements({ opportunityId, open }: { opportunityId
   const [problems, setProblems] = useState<Record<string, string>>({});
 
   const data = compliance.data;
-  if (!data || (data.requirements.length === 0 && data.documentRequirements.length === 0)) return null;
+  const missing = Boolean(open && data?.required && !data.complete);
+  useEffect(() => onMissing(missing), [missing, onMissing]);
+
+  if (!data && compliance.error) return <ErrorBlock error={compliance.error} onRetry={() => void compliance.reload()} />;
+  if (!data) return <LoadingBlock label={t("market:loading")} />;
+  if (data.requirements.length === 0 && data.documentRequirements.length === 0) return null;
   const values = edits ?? data.declared;
   const requirements = data.requirements.map((r) => ({ ...r, applicability: "participant_requirement" as const }));
 

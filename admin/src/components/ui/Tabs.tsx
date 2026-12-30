@@ -32,7 +32,7 @@ export function Tabs<T extends string>(props: {
 }) {
   const listRef = useRef<HTMLDivElement>(null);
 
-  // On narrow screens the tab row scrolls; keep the selected tab fully visible.
+  // On narrow screens the tab row scrolls; keep the selected tab and the first words of its neighbours in view.
   useEffect(() => {
     // Scroll only the tab row, never the page.
     const list = listRef.current;
@@ -40,10 +40,12 @@ export function Tabs<T extends string>(props: {
     if (!list || !selected || list.scrollWidth <= list.clientWidth) return;
     const row = list.getBoundingClientRect();
     const tab = selected.getBoundingClientRect();
-    const margin = 16;
-    if (tab.left < row.left) list.scrollBy({ left: tab.left - row.left - margin });
-    else if (tab.right > row.right) list.scrollBy({ left: tab.right - row.right + margin });
-  }, [props.idBase, props.value]);
+    // Wider than the padding of a tab: with less, only the empty edge of the next tab shows, and the row looks complete.
+    // Beside a wide tab both neighbours get an equal part of what is left.
+    const peek = Math.min(56, Math.max(16, (row.width - tab.width) / 2));
+    if (tab.left - peek < row.left) list.scrollBy({ left: tab.left - row.left - peek });
+    else if (tab.right + peek > row.right) list.scrollBy({ left: tab.right - row.right + peek });
+  }, [props.idBase, props.value, props.items.length]);
 
   // A row that goes on beyond an edge fades there: a cut between two tabs would look like the end.
   useEffect(() => {

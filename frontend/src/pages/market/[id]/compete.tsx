@@ -5,7 +5,7 @@ import { marketCommandIdProps } from "@/lib/market/pageProps";
 export default function CompetitionPage({ opportunityId }: { opportunityId: string }) {
   return (
     <MarketPage titleKey="workspace.title">
-      <CompetitionWorkspace opportunityId={opportunityId} />
+      <CompetitionWorkspace key={opportunityId} opportunityId={opportunityId} />
     </MarketPage>
   );
 }
