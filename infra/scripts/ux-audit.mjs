@@ -648,6 +648,16 @@ const auditSearch = (state) => async (page) => {
   if (state === "refused" || state === "failed") {
     await page.route("**/api/audit/search*", (r) => r.fulfill({ status: state === "refused" ? 403 : 503, contentType: "application/json", body: JSON.stringify({ code: "SYNTHETIC" }) }));
   }
+  /** The first page again: the newest record, and nothing before it. */
+  const newest = async (step) => {
+    await page.getByText("admin.future.synthetic_action_without_a_label").waitFor();
+    check(await page.getByRole("button", { name: "قبلی" }).isDisabled(), `the newest records after ${step}`);
+  };
+  const findNothing = async () => {
+    await page.getByLabel("نام کاربری مدیر یا شناسهٔ کامل").fill("کسی نیست");
+    await page.getByRole("button", { name: "پیدا کردن" }).click();
+    await page.getByText("در این بازه و با این فیلترها").waitFor();
+  };
   await admin("/audit/search")(page);
   if (state === "refused") return page.getByText("مجوز دیدن سوابق ممیزی").waitFor();
   if (state === "failed") return page.getByRole("button", { name: "تلاش دوباره" }).waitFor();
@@ -659,9 +669,15 @@ const auditSearch = (state) => async (page) => {
   await page.getByLabel("نتیجه", { exact: true }).selectOption("denied");
   await page.getByText("ورود به پنل").waitFor();
   check(await page.getByRole("button", { name: "بعدی" }).count() === 0, "one page of refused attempts");
-  await page.getByLabel("نام کاربری مدیر یا شناسهٔ کامل").fill("کسی نیست");
-  await page.getByRole("button", { name: "پیدا کردن" }).click();
-  await page.getByText("در این بازه و با این فیلترها").waitFor();
+  await page.getByLabel("نتیجه", { exact: true }).selectOption("");
+  await newest("a filter is taken back");
+  await page.getByRole("button", { name: "بعدی" }).click();
+  await page.getByText("انتشار پیکربندی").waitFor();
+  await findNothing();
+  await page.getByRole("button", { name: "برگشت به ۷ روز گذشته، بدون فیلتر" }).click();
+  await newest("the way back");
+  await page.getByLabel("نتیجه", { exact: true }).selectOption("denied");
+  await findNothing();
   check(new URL(page.url()).search === "?status=denied", "the filter in the address, and nothing searched for");
   return undefined;
 };

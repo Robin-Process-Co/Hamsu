@@ -106,6 +106,7 @@ export default function AuditSearchPage() {
   }, [load, router.isReady]);
 
   function apply(change: Partial<typeof NO_FILTERS>) {
+    setCursors([]);
     const next = { range, section, status, ...change };
     const query = Object.fromEntries((["range", "section", "status"] as const).filter((name) => next[name] !== NO_FILTERS[name]).map((name) => [name, next[name]]));
     void router.replace({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
