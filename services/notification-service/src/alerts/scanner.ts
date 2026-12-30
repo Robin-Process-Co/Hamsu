@@ -75,16 +75,23 @@ export async function applyScannerAlert(alert: ScannerAlert): Promise<"notified"
        VALUES ($1, 'malware_scan', $2, $3, 0) ON CONFLICT DO NOTHING`,
       [alert.incidentId, alert.affectedService, alert.startedAt],
     );
-    const incident = (await query<{ cause: string | null; recovered_at: Date | null }>(
-      "SELECT cause, recovered_at FROM incident WHERE incident_id = $1 FOR UPDATE", [alert.incidentId], db,
+    const incident = (await query<{ cause: string | null; recovered_at: Date | null; stale_at: Date | null }>(
+      "SELECT cause, recovered_at, stale_at FROM incident WHERE incident_id = $1 FOR UPDATE", [alert.incidentId], db,
     ))[0];
     if (incident.recovered_at) return "superseded";
-    if (!alert.recoveredAt && incident.cause === alert.cause) return "duplicate";
+    if (!alert.recoveredAt && incident.cause === alert.cause) {
+      // Nothing new to tell; the number of waiting files is still the latest.
+      await db.query("UPDATE incident SET pending_files = $2, updated_at = clock_timestamp() WHERE incident_id = $1",
+        [alert.incidentId, alert.pendingFiles]);
+      return "duplicate";
+    }
     await db.query(
       `UPDATE incident SET cause = COALESCE($2, cause), pending_files = $3, recovered_at = $4,
               stale_at = COALESCE(stale_at, $5), updated_at = clock_timestamp() WHERE incident_id = $1`,
       [alert.incidentId, alert.cause, alert.pendingFiles, alert.recoveredAt, alert.observedAt],
     );
+    // A recovery that overtook its disruption: nobody was told of it, and the late event is superseded.
+    if (alert.recoveredAt && !incident.stale_at) return "superseded";
     await createNotifications(db, {
       eventType: alert.eventType,
       templateKey: alert.recoveredAt ? SCANNER_RECOVERED : `${SCANNER_DISRUPTED}.${alert.cause}`,

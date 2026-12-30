@@ -1,13 +1,17 @@
 /** Synthetic scanner events: nothing here proves a real scanner, provider or delivery. */
 import { strict as assert } from "assert";
-import { randomUUID } from "crypto";
-import { readFileSync } from "fs";
+import { randomBytes, randomUUID } from "crypto";
+import { mkdtempSync, readFileSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
 import { join } from "path";
 import { test } from "../harness";
 import { listIncidents } from "../../src/admin/monitoring";
 import { previewTemplate } from "../../src/admin/templates";
 import { escalateUnacknowledged, sendDueReminders } from "../../src/alerts/incidents";
 import { applyScannerAlert, parseScannerAlert, sendScannerReminders } from "../../src/alerts/scanner";
+import * as registry from "../../src/contacts/registry";
+import { dispatchDue } from "../../src/delivery/dispatcher";
+import type { ChannelProvider } from "../../src/delivery/providers";
 import { query } from "../../src/infra/db";
 
 const STARTED = new Date(Date.now() - 2 * 3_600_000).toISOString();
@@ -71,6 +75,42 @@ test("scanner alerts: once per incident and cause, one reminder, one recovery; n
   assert.equal(rows.filter((r) => r.channel === "in_app").length, 4);
   assert.match(rows.filter((r) => r.channel === "in_app")[3].body, /recovered/);
 
+  // A recovery that overtook its disruption tells nobody and records no false failure.
+  const overtaken = randomUUID();
+  const before = (await records()).length;
+  assert.deepEqual([await apply(event("recovered", overtaken)), await apply(event("disrupted", overtaken))], ["superseded", "superseded"]);
+  assert.equal((await records()).length, before);
   await assert.rejects(async () => apply(event("disrupted", randomUUID(), { cause: "other" })));
   await assert.rejects(async () => apply(event("disrupted", randomUUID(), { pending_files: -1 })));
+});
+
+test("scanner alerts: configured recipients, a failed delivery is shown as failed, the recovery reaches them", async () => {
+  await reset();
+  const operator = randomUUID();
+  const keys = join(mkdtempSync(join(tmpdir(), "keys-")), "contact-keys.json");
+  const key = () => randomBytes(32).toString("base64");
+  writeFileSync(keys, JSON.stringify({ active: "v1", keys: { v1: key() }, index: key() }));
+  process.env.CONTACT_KEYS_FILE = keys;
+  process.env.NOTIFICATION_EMAIL_ENABLED = "true";
+  const contactId = await registry.createContact(operator, { label: "on call", email: "oncall@example.com" });
+  const groupId = await registry.createGroup(operator, "scanner-on-call");
+  await registry.setMembership(operator, groupId, contactId, true);
+  await registry.setRoute(operator, { eventType: "identity.malware_scan_disrupted", groupId, channel: "email", enabled: true });
+  const reachable = async () => ((await registry.listRoutes()) as { reachable: boolean }[]).map((r) => r.reachable);
+  assert.deepEqual(await reachable(), [false]);
+  await query("UPDATE operational_contact SET email_verified_at = now()");
+  assert.deepEqual(await reachable(), [true]);
+
+  const refusing: ChannelProvider = { name: "fake", send: async () => ({ outcome: "refused", errorCode: "REFUSED" }) };
+  const incident = randomUUID();
+  await apply(event("disrupted", incident));
+  await dispatchDue({ sms: refusing, email: refusing });
+  const emails = async () => (await records()).filter((r) => r.channel === "email");
+  assert.notEqual((await emails())[0].status, "delivered");
+  assert.notEqual((await emails())[0].status, "accepted");
+  const listed = async () => ((await listIncidents()) as { undelivered: number; pending: number }[])[0];
+  assert.equal((await listed()).undelivered + (await listed()).pending, 2); // the e-mail and the unrouted SMS
+
+  assert.equal(await apply(event("recovered", incident)), "notified");
+  assert.deepEqual((await emails()).map((r) => [r.event_type, r.status]).at(-1), ["identity.malware_scan_recovered", "pending"]);
 });
