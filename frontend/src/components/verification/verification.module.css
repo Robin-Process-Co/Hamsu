@@ -192,6 +192,24 @@
   max-width: 520px;
 }
 
+.passportPairs {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* Two fields in a row where the panel is wide enough: below 900px it has the page to itself, above it shares it with the steps. */
+@media (min-width: 720px) and (max-width: 900px), (min-width: 1280px) {
+  .passportForm {
+    max-width: 760px;
+  }
+
+  .passportPairs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

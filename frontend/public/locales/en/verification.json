@@ -94,7 +94,7 @@
     "legalNameHelp": "As printed in the passport",
     "nationality": "Nationality",
     "secondNationality": "Second nationality",
-    "secondNationalityHelp": "Only if you hold another nationality",
+    "secondNationalityHelp": "Only if the passport holder has another nationality",
     "none": "None",
     "selectCountry": "Select a country",
     "birthDate": "Date of birth",
@@ -223,6 +223,7 @@
     "state": {
       "complete": "Completed",
       "current": "Ready to start",
+      "file_needed": "File needed",
       "locked": "Not yet available",
       "in_progress": "In progress",
       "awaiting_review": "Awaiting review",

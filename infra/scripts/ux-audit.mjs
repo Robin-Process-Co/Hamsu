@@ -1242,8 +1242,8 @@ const representative = (lang, stop) => async (page) => {
 /** A company registered outside Iran (D-209): the details, the passport with them in one request, and a file. Every answer is SIMULATED. */
 const foreignCompany = (lang, stop) => async (page) => {
   const words = lang === "fa"
-    ? { next: "ادامه: گذرنامهٔ مدیرعامل", send: "ارسال شرکت و گذرنامه برای بررسی", back: "رفتن به مشخصات شرکت", view: "مشاهده مرحله بعد", file: "ارسال فایل", none: "یک فایل انتخاب کنید." }
-    : { next: "Continue to the CEO's passport", send: "Submit company and passport for review", back: "Go to the company details", view: "View next step", file: "Send the file", none: "Choose a file." };
+    ? { next: "ادامه: گذرنامهٔ مدیرعامل", send: "ارسال شرکت و گذرنامه برای بررسی", back: "رفتن به مشخصات شرکت", view: "مشاهده مرحله بعد", file: "ارسال فایل", none: "یک فایل انتخاب کنید.", needed: "فایل لازم است" }
+    : { next: "Continue to the CEO's passport", send: "Submit company and passport for review", back: "Go to the company details", view: "View next step", file: "Send the file", none: "Choose a file.", needed: "File needed" };
   const kase = (caseKind) => ({ caseKind, status: "under_review", correctionReason: null, updatedAt: at(-3) });
   const files = { registration: stop === "file" ? "infected" : "missing", "ceo-passport": "scanning", "signing-authority": "clean" };
   const submitted = stop === "file" || stop === "waiting";
@@ -1258,6 +1258,7 @@ const foreignCompany = (lang, stop) => async (page) => {
     return check((await page.locator("form input").count()) === 0, "no form while there is nothing to enter");
   }
   if (stop === "file") {
+    await page.locator("header", { has: page.locator("#panel-title") }).getByText(words.needed, { exact: true }).waitFor();
     await page.getByRole("button", { name: words.file, exact: true }).click();
     return page.getByText(words.none).waitFor();
   }

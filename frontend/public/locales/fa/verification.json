@@ -94,8 +94,8 @@
     "legalNameHelp": "همان‌طور که در گذرنامه چاپ شده است",
     "nationality": "ملیت",
     "secondNationality": "ملیت دوم",
-    "secondNationalityHelp": "فقط اگر ملیت دیگری هم دارید",
-    "none": "ندارم",
+    "secondNationalityHelp": "فقط اگر دارندهٔ گذرنامه ملیت دیگری هم دارد",
+    "none": "بدون ملیت دوم",
     "selectCountry": "کشور را انتخاب کنید",
     "birthDate": "تاریخ تولد",
     "expiresOn": "تاریخ پایان اعتبار",
@@ -223,6 +223,7 @@
     "state": {
       "complete": "انجام شد",
       "current": "آماده شروع",
+      "file_needed": "فایل لازم است",
       "locked": "هنوز فعال نیست",
       "in_progress": "در جریان",
       "awaiting_review": "در انتظار بررسی",
