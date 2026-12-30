@@ -154,6 +154,21 @@ test("D-291 the organizer's confirmation is bound to the exact set: a set confir
   await assert.rejects(query("DELETE FROM result_confirmation_set_member"), /cannot be changed or removed/);
 });
 
+test("D-291 a code sent for a set is refused once that set has changed: the windows ended before the organizer answered", async () => {
+  const c = await ended([["1400", "60"], ["1300", "40"]]);
+  const [a, b] = (await stored(c.opportunityId)).map((r) => r.allocation_id);
+  confirmationDouble.nowMs = END + HOUR;
+  const sent = (await requestOrganizerCode(c.organizer, c.opportunityId, at(END + HOUR))) as { setId: string; setVersion: number; requestId: string; allocationIds: string[] };
+  assert.deepEqual([...sent.allocationIds].sort(), [a, b].sort());
+  // Nobody confirms. At the end of the window both allocations go to the administrator, so the set the code was sent for is no longer open.
+  await expire(c.opportunityId, a, DEADLINE);
+  await expire(c.opportunityId, b, DEADLINE);
+  assert.deepEqual((await stored(c.opportunityId)).map((r) => [r.status, r.confirmation_suspension_reason]), [["provisional", "both_not_confirmed"], ["provisional", "both_not_confirmed"]]);
+  const body = { setId: sent.setId, setVersion: sent.setVersion, requestId: sent.requestId, code: TEST_CODE };
+  assert.equal(await code(confirmAsOrganizer(c.organizer, c.opportunityId, body, at(DEADLINE + HOUR))), "CONFIRMATION_SET_CHANGED");
+  assert.deepEqual([await count("result_confirmation"), await count("fee_debt")], [0, 0]);
+});
+
 test("D-291 timeouts: a silent winner loses the allocation and the reserve is invited; a silent organizer suspends it for the administrator, with or without the winner", async () => {
   const c = await ended([["1400", "60"], ["1300", "40"], ["1200", "40"]]);
   const [a, b] = (await stored(c.opportunityId)).map((r) => r.allocation_id);
