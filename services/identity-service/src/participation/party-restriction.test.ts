@@ -5,9 +5,9 @@ import { query, withTransaction } from "../db";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { ParticipationContextService } from "./participation-context.service";
 import {
-  applyPassportExpiry, PARTY_RESTRICTION_CHANGED, type PartyRestriction, partyRestrictionSnapshot, recordRestriction, type RestrictionCause,
+  applyPassportExpiry, PARTY_RESTRICTION_CHANGED, type PartyRestriction, partyRestrictionSnapshot, passportState, recordRestriction, type RestrictionCause,
 } from "./party-restriction";
-import { publishRestrictions, startPartyRestrictionWorker } from "./party-restriction.worker";
+import { PartyRestrictionWorker, publishRestrictions, startPartyRestrictionWorker } from "./party-restriction.worker";
 import { PartyStandingService } from "./party-standing";
 import { addVerifiedIdentifier, createParty, type VerifiedIdentifier } from "./trading-party";
 
@@ -189,7 +189,7 @@ async function sending(party: string) {
   await channel.bindQueue(queue, "hamsu.domain", PARTY_RESTRICTION_CHANGED);
   const received: { event_id: string; aggregate_id: string; schema_version: number; actor_id: string; payload: PartyRestriction }[] = [];
   await channel.consume(queue, (m: { content: Buffer } | null) => m && received.push(JSON.parse(m.content.toString("utf8"))), { noAck: true });
-  const stop = startPartyRestrictionWorker();
+  const stop = startPartyRestrictionWorker(true);
   try {
     const last = (await record(party, "verification_revoked", false))!;
     const until = Date.now() + 20_000;
@@ -207,6 +207,71 @@ async function sending(party: string) {
   assert.equal(await pending(), 0);
 }
 
+/** The last day ends at midnight in Tehran, 20:30 UTC, also where the UTC day is another one. */
+async function midnight() {
+  const { party } = await holder("2099-01-01");
+  const state = (at: string) => passportState(party, query, new Date(at));
+  assert.equal(await state("2098-12-31T21:00:00Z"), "valid", "its last day has begun in Tehran");
+  assert.equal(await state("2099-01-01T20:29:59.999Z"), "valid");
+  assert.equal(await state("2099-01-01T20:30:00Z"), "expired");
+}
+
+/** One party that cannot be recorded: the others are, and neither the check nor a snapshot passes for complete. */
+async function oneFails() {
+  const yesterday = await day(-1);
+  const [first, second] = [await holder(yesterday), await holder(yesterday)].map((p) => p.party).sort();
+  await query(`CREATE FUNCTION refuse_one() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.trading_party_id = '${first}' THEN RAISE EXCEPTION 'synthetic refusal'; END IF; RETURN NEW; END $$`);
+  await query(`CREATE TRIGGER refuse_one BEFORE INSERT ON party_restriction_revision FOR EACH ROW EXECUTE FUNCTION refuse_one()`);
+  try {
+    await assert.rejects(applyPassportExpiry(), /PASSPORT_CHECK_INCOMPLETE: 1 parties, first: synthetic refusal/);
+    await assert.rejects(partyRestrictionSnapshot(undefined), /PASSPORT_CHECK_INCOMPLETE/);
+    const { rows } = await query<{ id: string }>(`SELECT trading_party_id AS id FROM party_restriction_revision WHERE trading_party_id = ANY($1)`, [[first, second]]);
+    assert.deepEqual(rows.map((r) => r.id), [second]);
+  } finally {
+    await query(`DROP TRIGGER refuse_one ON party_restriction_revision`);
+    await query(`DROP FUNCTION refuse_one()`);
+  }
+  assert.equal((await applyPassportExpiry()).changed, 1);
+}
+
+/** The switch closes the sending only: a renewal ends the restriction, and its event waits. */
+async function eventsOff() {
+  const yesterday = await day(-1);
+  const renewed = await holder(yesterday);
+  assert.equal((await applyPassportExpiry()).changed, 1);
+  await renewed.add({ expiresOn: await day(400), replaces: await passportOf(renewed.party) });
+  const waiting = await pending();
+  delete process.env.PARTY_RESTRICTION_EVENTS_ENABLED;
+  const worker = new PartyRestrictionWorker();
+  worker.onApplicationBootstrap();
+  try {
+    const until = Date.now() + 20_000;
+    while ((await standing(renewed.party)).length > 0) {
+      assert.ok(Date.now() < until, "the renewal was not seen");
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    // Longer than one turn of the sender.
+    await new Promise((r) => setTimeout(r, 1500));
+  } finally {
+    await worker.onModuleDestroy();
+  }
+  assert.equal(await pending(), waiting + 1, "nothing is sent");
+}
+
+/** A record from before the clock stepped back lies ahead of it. The party stays in the snapshot, on every page. */
+async function clockSteppedBack() {
+  const { party } = await holder(await day(400));
+  const ahead = new Date(Date.now() + 3_600_000).toISOString();
+  await query(`INSERT INTO party_restriction_revision (trading_party_id, revision, verification_revoked_since, occurred_at) VALUES ($1,1,$2,$2)`, [party, ahead]);
+  const whole = await partyRestrictionSnapshot(undefined);
+  assert.equal(whole.snapshot_at, ahead);
+  assert.deepEqual(names(whole.parties.find((p) => p.party_id === party)), ["verification_revoked"]);
+  const next = (await record(party, "verification_revoked", false))!;
+  assert.equal(next.occurred_at, ahead, "a later change is never before the earlier one");
+  assert.equal((await listed()).get(party)!.revision, 2);
+}
+
 async function run() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for party-restriction.test.ts");
   await resetIdentitySchemaForTests();
@@ -221,6 +286,10 @@ async function run() {
   await causes(iranian);
   await snapshot(iranian);
   await sending(iranian);
+  await midnight();
+  await oneFails();
+  await eventsOff();
+  await clockSteppedBack();
   await closePool();
   console.log("party-restriction.test.ts: ok");
 }
