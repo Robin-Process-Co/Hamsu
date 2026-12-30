@@ -1796,6 +1796,12 @@ const accountLegal = (lang, stop) => async (page) => {
   await page.locator("#accept-privacy").waitFor();
   check(!(await box.isChecked()) && [...asked].sort().join() === "privacy 2,terms 2", `an empty box beside the version that is due: ${asked}`);
   if (stop === "due") return;
+  if (stop === "partial") {
+    await page.route("**/identity-consent/accepted", (r) => r.fulfill({ status: 503, json: { code: "UNAVAILABLE" } }));
+    await page.reload({ waitUntil: "load" });
+    await page.getByText(lang === "fa" ? "رضایت‌های ثبت‌شده برای احراز هویت خوانده نشد" : "The consents recorded for identity verification").waitFor();
+    return box.waitFor();
+  }
   const sent = [];
   await page.route("**/api/v1/auth/legal-acceptance", (r) => {
     if (r.request().method() !== "POST") return r.fallback();
@@ -2271,7 +2277,7 @@ const SURFACES = {
     ...both("representative-video", (lang) => representative(lang, "video")),
     ...["live", "counting", "done", "dark", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["due", "accepted"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))),
-    ...["banner", "empty", "done", "changed", "lost"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["banner", "empty", "done", "changed", "lost", "partial"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
     ["undertaking-none-fa", undertaking("fa", "none"), DEEP_WIDTHS],
     ...["open", "code"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop)))),
