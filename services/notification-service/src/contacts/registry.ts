@@ -12,6 +12,7 @@ import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, notFound, unavailable } from "../infra/errors";
 import { audit } from "../admin/audit";
 import { SYNC_EVENTS } from "../alerts/contract";
+import { SCANNER_DISRUPTED } from "../alerts/scanner";
 import { contactIndex, ContactKeysUnavailable, sealContact } from "./crypto";
 import { maskEmail, maskPhone, normalizeEmail, normalizePhone } from "./normalize";
 
@@ -151,7 +152,8 @@ export async function setRoute(
   route: { eventType: string; groupId: string; channel: "sms" | "email"; enabled: boolean },
 ): Promise<void> {
   // A recovery goes to those the earlier alerts addressed: it has no route of its own.
-  if (!(SYNC_EVENTS as readonly string[]).includes(route.eventType) || route.eventType === "config.sync_recovered") {
+  const routable: readonly string[] = [...SYNC_EVENTS, SCANNER_DISRUPTED];
+  if (!routable.includes(route.eventType) || route.eventType === "config.sync_recovered") {
     throw badRequest("VALIDATION_FAILED", "eventType has no approved delivery");
   }
   await command(async (db) => {

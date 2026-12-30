@@ -605,3 +605,9 @@ here; team recipients are the configured contact groups.
 - Events from the identity-service outbox, consumed from `notification.identity` while `NOTIFICATION_IDENTITY_NOTICES_ENABLED` is `true` (off by default): `identity.verification_status_changed`, `identity.representative_replaced`, `identity.passport_expiring` (30, 7 and 1 day).
 - In-app only, to the account the event names; no name, reason or document data. The texts (V29, `identity.*`) are drafts before the owner (OD-123).
 - "Approved" is said only when the event says `complete: true` (every case the account needs). "Under review" and "approved" are shown once per account in 24 hours, because a company verification has several cases.
+
+## Malware scanner alerts (OD-120)
+
+- identity-service sends `identity.malware_scan_disrupted` and `identity.malware_scan_recovered`; notification-service consumes them from `notification.malware-scan`. One incident: one notice (one more if the cause changes), one reminder after 60 minutes while it is open, one recovery to those who were addressed.
+- Admin in-app, SMS and e-mail to the groups routed for the disruption (`technical-incidents` by default, members chosen in the Panel). Without a recipient the channel is recorded as failed and the Admin Panel warns.
+- The owner's three texts (V31) are drafts until published by two people; subjects for in-app and e-mail are proposals. SMS and e-mail sending stay behind their switches. The incident log shows the number of waiting files. No file is released by a recovery notice.
