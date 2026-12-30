@@ -4,7 +4,7 @@
  * Synthetic data only. Never prints passwords, tokens, or addresses.
  */
 import { strict as assert } from "assert";
-import { ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
+import { HttpException, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { query } from "./db";
 import { RegistrationService, REGISTRATION_LOGIN_PATH } from "./registration.service";
 import { SessionService } from "./session.service";
@@ -16,6 +16,7 @@ import {
 import type { KeycloakService } from "./keycloak.service";
 import type { OtpChallengeService } from "./otp/otp-challenge.service";
 import type { UniquenessService } from "./uniqueness.service";
+import { publishRegistrationTexts } from "./legal/legal-text.test-helper";
 import { issueRegistrationContinuation } from "./registration-continuation";
 
 const PASSWORD = "Valid1!x";
@@ -56,10 +57,10 @@ function build(keycloak: KeycloakService, sessions: SessionService): Registratio
   );
 }
 
-async function markVerified(registrationRequestId: string): Promise<void> {
+async function markVerified(registrationRequestId: string, texts: object = {}): Promise<void> {
   await query(
-    `UPDATE registration_request SET email_verified_at = NOW() WHERE registration_request_id = $1`,
-    [registrationRequestId],
+    `UPDATE registration_request SET email_verified_at = NOW(), payload = payload || $2::jsonb WHERE registration_request_id = $1`,
+    [registrationRequestId, JSON.stringify(texts)],
   );
 }
 
@@ -91,8 +92,23 @@ async function run() {
   assert.equal(tally.accounts, "0", "request id alone must not create an account");
   assert.equal(tally.sessions, "0");
 
+  // No published text, no acceptance and no account; the same for a request that names a text from before.
+  const early = await seedRegistrationRequest("no-legal-text");
+  await markVerified(early.registrationRequestId);
+  const earlyToken = await issueRegistrationContinuation(early.registrationRequestId);
+  const refused = (code: string) => assert.rejects(
+    build(succeedingKeycloak(), sessions).setPassword({ registrationRequestId: early.registrationRequestId, password: PASSWORD, continuationToken: earlyToken }),
+    (err: unknown) => err instanceof HttpException && (err.getResponse() as { code: string }).code === code,
+  );
+  await refused("LEGAL_TEXT_NOT_PUBLISHED");
+  const texts = await publishRegistrationTexts();
+  await query(`UPDATE registration_request SET payload = '{"termsVersion":"mvp-terms-1","privacyVersion":"mvp-privacy-1"}' WHERE registration_request_id = $1`, [early.registrationRequestId]);
+  await refused("LEGAL_TEXT_CHANGED");
+  assert.equal((await counts()).accounts, "0");
+  assert.equal((await query(`SELECT 1 FROM legal_text_acceptance`)).rowCount, 0);
+
   const failed = await seedRegistrationRequest("session-deferred");
-  await markVerified(failed.registrationRequestId);
+  await markVerified(failed.registrationRequestId, texts);
   const failedToken = await issueRegistrationContinuation(failed.registrationRequestId);
   const deferred = build(failingKeycloak(), sessions);
   const first = await deferred.setPassword({
@@ -147,7 +163,7 @@ async function run() {
   assert.equal(tally.sessions, "1");
 
   const ok = await seedRegistrationRequest("session-issued");
-  await markVerified(ok.registrationRequestId);
+  await markVerified(ok.registrationRequestId, texts);
   const okToken = await issueRegistrationContinuation(ok.registrationRequestId);
   const issued = await build(succeedingKeycloak(), sessions).setPassword({
     registrationRequestId: ok.registrationRequestId,
@@ -161,6 +177,14 @@ async function run() {
   tally = await counts();
   assert.equal(tally.accounts, "2");
   assert.equal(tally.sessions, "2");
+
+  // One acceptance per account and text, in its language and from the moment the form was sent. Nothing in the earlier table.
+  const accepted = await query<{ kind: string; language: string; n: string; at_start: boolean }>(
+    `SELECT v.kind, a.language, COUNT(*)::text AS n, bool_and(a.accepted_at = r.created_at) AS at_start
+     FROM legal_text_acceptance a JOIN legal_text_version v USING (legal_text_version_id)
+     JOIN registration_request r ON r.completed_user_account_id = a.user_account_id GROUP BY 1, 2 ORDER BY 1`);
+  assert.deepEqual(accepted.rows, ["privacy", "terms"].map((kind) => ({ kind, language: "fa", n: "2", at_start: true })));
+  assert.equal((await query(`SELECT 1 FROM terms_acceptance`)).rowCount, 0);
 
   // eslint-disable-next-line no-console
   console.log("identity-service registration session recovery tests passed");

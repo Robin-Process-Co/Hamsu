@@ -449,7 +449,8 @@ The evidence names the challenge and never repeats its code or the hash of it. `
 
 Identity migration V26; append-only: no row is changed or removed. The migration publishes no text, and no route publishes one yet.
 
-- `legal_text_version`: PK; `kind` (`privacy`, `terms`); `version_number`, UNIQUE per kind; `sections`, the text in Persian and English as titled paragraphs; `valid_from`, the first day in Tehran; `published_by`, `approval_reference`, `published_at`. In force is the highest number whose first day has come.
+- `legal_text_version`: PK; `kind` (`privacy`, `terms`); `version_number`, UNIQUE per kind; `sections`, the text in Persian and English as titled paragraphs; `valid_from`, the first day in Tehran; `requires_acceptance`, whether earlier acceptances stop counting; `published_by`, `approval_reference`, `published_at`. In force is the highest number whose first day has come.
+- `legal_text_acceptance`: PK; account FK; version FK; `language`; `accepted_at`, for a registration the time the form was sent. UNIQUE (account, version). `terms_acceptance` is written no more: its rows name versions without a text and count for nothing here.
 - `identity_consent_version`: PK; `kind` (`identity_video`, `passport`, `company_documents`); `version_number`, UNIQUE per kind; text and words beside the box in both languages, and the SHA-256 of both together per language, computed by the database; `privacy_version_id` FK, the privacy policy that the text sends the person to; `effective_at`; publisher as above. In force is the highest number that has taken effect, and only while the privacy policy it names is the one in force. A new privacy policy therefore needs new consent versions with it.
 - `identity_consent_acceptance`: PK; account FK; version FK with its privacy policy; `language`; `shown_sha256`; `accepted_at`. UNIQUE (account, version).
 

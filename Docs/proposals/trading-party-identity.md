@@ -112,6 +112,7 @@ No national identifier, document number, nationality, name or contact is returne
 | `TRADING_PARTY_SUPERSEDED` | The party was joined to another one; access to that one is a separate decision |
 | `FEE_DEBT_OVERDUE` | The party has an overdue platform-fee debt (section 4.3) |
 | `FEE_DEBT_UNKNOWN` | The state of the fee debts is not known now. It never means that a debt is overdue |
+| `LEGAL_TEXT_NOT_ACCEPTED` | The terms or the privacy policy in force are not accepted by this account. Never given while none is published |
 | `ELIGIBILITY_CHECKS_INCOMPLETE` | Always: manual restriction and Under Review have no source in identity yet |
 | `PARTICIPATION_NOT_ACTIVATED` | Always: D-138 is not activated. While it is given, the market services also refuse withdrawing an offer, stopping automatic bidding, declining an allocation, cancelling an opportunity and deleting a document (D-195) |
 
@@ -350,7 +351,7 @@ The standing (section 4.5) and the participation context give the reasons `IDENT
 - A person has `name`, a company has `company_name` and `representative_name`. Nothing else about the party is given.
 - **The representative is the one active at the time of the read**, not the one who confirmed the result (OD-106). Without one now, `representative_name` and `contact_mobile` are null.
 - `contact_mobile` is a verified number. Null with status 200 means that none is verified.
-- `404 PARTY_NOT_FOUND`, `409 PARTY_HOLDER_UNCLEAR`, any other status and no answer mean that nothing is shown.
+- `400 SAME_PARTY` when a party asks about itself. `404 PARTY_NOT_FOUND`, `409 PARTY_HOLDER_UNCLEAR` (also for a person whose account is disabled), any other status and no answer mean that nothing is shown.
 - Every answer leaves one permanent row in `party_disclosure_access`, written in the same transaction: no record, no answer. The row holds neither name nor number.
 - The answer is not stored and not cached, and nothing of it is logged. It is read again each time.
 
