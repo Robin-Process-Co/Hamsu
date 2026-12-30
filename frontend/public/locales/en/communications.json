@@ -15,7 +15,8 @@
     "more": "More notifications",
     "off": "Notifications are not available yet.",
     "moreFailed": "More notifications could not be loaded. Try again.",
-    "unconfirmed": "Marking as read was not confirmed. Check the list again."
+    "unconfirmed": "Marking as read was not confirmed. Check the list again.",
+    "openVerification": "Go to verification"
   },
   "support": {
     "title": "Support",

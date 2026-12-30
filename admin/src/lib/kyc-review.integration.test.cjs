@@ -231,6 +231,16 @@ async function setCaseStatus(caseId, status, changed = false) {
   }
 }
 
+async function setCaseKind(caseId, kind) {
+  const { Pool } = require("pg");
+  const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
+  try {
+    await pool.query("UPDATE verification_case SET case_kind = $2 WHERE verification_case_id = $1", [caseId, kind]);
+  } finally {
+    await pool.end();
+  }
+}
+
 async function recordApprovalMode(approvers) {
   const { Pool } = require("pg");
   const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
@@ -351,7 +361,15 @@ async function run() {
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
     assert.deepEqual(res.body.capabilities, { queueAccess: false, preliminaryReview: false, finalDecision: true });
     assert.equal(res.body.case.checks.length, 2);
-    assert.deepEqual([res.body.case.checks[0].inquiry, res.body.case.checks[1].inquiry], [null, { registryName: "Registry Name", lifeStatus: "alive" }]);
+    const accountName = res.body.case.applicant.name;
+    assert.ok(accountName);
+    assert.deepEqual([res.body.case.checks[0].inquiry, res.body.case.checks[1].inquiry], [null, { registryName: "Registry Name", recordedName: accountName, lifeStatus: "alive" }]);
+    // The same evidence on a CEO case is about the CEO, not about the holder of the account.
+    await setCaseKind(cases.ir, "ceo_kyc");
+    const ceo = mockRes();
+    await caseHandler(mockReq({ sessionId: opSession, query: { caseId: cases.ir } }), ceo);
+    await setCaseKind(cases.ir, "iranian_individual_kyc");
+    assert.equal(ceo.body.case.checks[1].inquiry.recordedName, "Synthetic CEO");
     assert.equal(JSON.stringify(res.body).includes("0011111111") || JSON.stringify(res.body).includes("1371/06/18"), false, "what was asked is not shown");
     assert.equal(res.body.case.checks[0].visual.faceVerification, "0.91");
     assert.equal(res.body.case.checks[0].visual.liveness, "0.88");

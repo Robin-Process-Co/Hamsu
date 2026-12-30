@@ -328,7 +328,7 @@ Convention for each row:
 |---|---|
 | **Title** | «تصمیم احراز صلاحیت» / Eligibility decision |
 | **Route** | `/identity/kyc/cases/:id` |
-| **Description** | Case workspace (no sidebar item; opened from the §3.2.2 queue). Shows case summary, granular checks with typed provider evidence (Visual KYC scores; KYB company, listing, and signatory facts), and decision history. Request missing information, or approve or reject, with a required reason (1–2000 characters). Only a case `under_review` can be acted on. Each corporate case is decided independently. |
+| **Description** | Case workspace (no sidebar item; opened from the §3.2.2 queue). Shows case summary, granular checks with typed provider evidence (Visual KYC scores; KYB company, listing, and signatory facts), and decision history. Request missing information, or approve or reject, with a required reason (1–2000 characters). Only a case `under_review` can be acted on. Each corporate case is decided independently. The case of a person also shows the identification inquiry (**D-344**): the name in the registry beside the name of the account, compared by the reviewer. While the newest inquiry has not matched, approval is closed and a holder of `kyc:decide` can have it asked again, with a reason. |
 | **Roles / permissions** | View: `kyc:queue:view`, `kyc:preliminary:review`, or `kyc:decide`. Request missing information: `kyc:preliminary:review`. Approve/reject: current `kyc:decide` (**D-076**). Both actions use the **D-141** internal command channel (**D-144** amendment). |
 | **Key rules** | Iranian Visual KYC human review routing (**D-119**): scores alone do not auto-approve/reject until thresholds decided. Approval does not unlock participation (D-138 inactive). |
 | **Status** | **Approved and implementable** (**D-144**) |
@@ -780,9 +780,9 @@ Convention for each row:
 |---|---|
 | **Title** | «تخصیص‌های آزادشده» / Released allocations |
 | **Route** | `/finance/released-allocations` |
-| **Description** | Allocations released before invoicing, with both fee obligations, the cause in force and the record of causes. Records the cause of a release (**D-281**). |
+| **Description** | Released allocations with both fee records, the cause in force and the record of causes. Records the cause of a release (**D-281**). The first view lists all of them; a second one lists the items that were held under the rule before **D-337**, for review. |
 | **Roles / permissions** | Singleton Super Admin only, checked by `competition-service` from the operator token. No Permission Catalog key. |
-| **Key rules** | A decided cause needs a reference to its evidence. A cause outside the participant closes the participant's obligation for good and is asked twice. The command names the cause last seen. Issues no invoice. |
+| **Key rules** | A decided cause needs a reference to its evidence. The cause decides no fee: none exists before the mutual disclosure (**D-337**). A cause outside the participant closes the participant's fee record for good and is asked twice. The command names the cause last seen. Issues no invoice. |
 | **Status** | Screen built, not live: no sidebar entry while the finance command client is set up on no host; the Admin backend route answers `503 FINANCIAL_COMMAND_DISABLED` until then. |
 
 ---

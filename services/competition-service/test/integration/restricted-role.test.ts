@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Pool } from "pg";
 import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
-import { confirmAsWinner, confirmSetAsOrganizer } from "./helpers";
+import { confirmAsWinner, confirmSetAsOrganizer, establishAll } from "./helpers";
 import {
   determineTiers, executeHistoricalImport, historyComplete, planHistoricalImport, reconcileLedger, recordConfirmationWithdrawal, recordPaymentConfirmation,
 } from "../../src/competition/volume-ledger";
@@ -90,7 +90,8 @@ test("invoice number D-180: under a restricted runtime role the service issues n
   const owner = new URL(ORIGINAL_URL).username;
   const before = await counterOf(1405);
 
-  // The service's own code, connected as the restricted role: publication, offer, end, allocation, invoices.
+  // The service's own code, connected as the restricted role: publication, offer, end, allocation, both
+  // confirmations and, with the establishment, the invoices (Decision D-326).
   let opportunityId = "";
   await closePool();
   process.env.DATABASE_URL = restrictedUrl();
@@ -99,6 +100,8 @@ test("invoice number D-180: under a restricted runtime role the service issues n
     assert.deepEqual([who.u, who.su], [ROLE, false], "the service really runs as the restricted role");
     opportunityId = await ready(IN_1405);
     await runCompetitionEnd(await lease(END_JOB, opportunityId), "w1", at(IN_1405));
+    assert.equal(await counterOf(1405), before, "nothing is numbered before the establishment");
+    await establishAll(opportunityId, IN_1405);
   } finally {
     await closePool();
     process.env.DATABASE_URL = ORIGINAL_URL;
