@@ -229,7 +229,7 @@ export class SupportService {
     // A company is finished with the approval that makes its representative active; a person with their own case.
     const complete = outcome === "approved" && (activation !== null || !COMPANY_CASE_KINDS.has(c.case_kind));
     await statusChanged(queryOn(client), c.user_account_id, c.case_kind, outcome, complete);
-    if (activation) await representativeChanged(queryOn(client), c.user_account_id, activation.previousAccountId);
+    if (activation) await representativeChanged(queryOn(client), { current: c.user_account_id, previous: activation.previousAccountId });
   }
 
   /**
@@ -291,7 +291,7 @@ export class SupportService {
         await this.writeActivationAudit(client, activation, operatorId, reason);
         // The approvals came earlier and did not finish the verification; this check does.
         await statusChanged(queryOn(client), c.user_account_id!, c.case_kind, "approved", true);
-        await representativeChanged(queryOn(client), c.user_account_id!, activation.previousAccountId);
+        await representativeChanged(queryOn(client), { current: c.user_account_id!, previous: activation.previousAccountId });
       };
       if (!(await this.secondApproval(client, c, operatorId, reason, FIRST_ACTIVATION_APPROVAL, apply))) {
         return { activated: false as const, outcome: "awaiting_second_approval" as const };
@@ -318,6 +318,7 @@ export class SupportService {
         caseId: c.verification_case_id, action: "status_change", outcome: "representative_deactivated", reason, actorId: operatorId,
         permissionKeyUsed: "kyc:decide", caseKind: c.case_kind, previousStatus: "active", newStatus: "superseded",
       });
+      await representativeChanged(queryOn(client), { current: null, previous: c.user_account_id! });
       return { deactivated: true as const };
     });
   }

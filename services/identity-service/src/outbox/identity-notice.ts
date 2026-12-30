@@ -66,12 +66,15 @@ export async function statusChanged(
   });
 }
 
-/** A new representative acts for the company; `previousAccountId` is null for its first one. */
-export async function representativeChanged(on: On, accountId: string, previousAccountId: string | null): Promise<void> {
+/** Who acts for the company now and who did before: `previous` is null for its first one, `current` when nobody follows. */
+export async function representativeChanged(
+  on: On, who: { current: string; previous: string | null } | { current: null; previous: string },
+): Promise<void> {
   if (!enabled()) return;
+  const accountId = who.current ?? who.previous!;
   const { party_id } = await partyOf(on, accountId);
   await record(on, "identity.representative_replaced", party_id ?? accountId, {
-    party_id, new_account_id: accountId, previous_account_id: previousAccountId, ...change(),
+    party_id, new_account_id: who.current, previous_account_id: who.previous, ...change(),
   });
 }
 

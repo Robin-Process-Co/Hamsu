@@ -419,7 +419,7 @@ async function run() {
     assertClosed(c);
   }
   // What is told about it: ids and states, once for each fact. A first approval by one operator tells nobody.
-  type Told = { account_id?: string; status?: string; case_kind?: string; complete?: boolean; party_id?: string | null; party_kind?: string; new_account_id?: string; previous_account_id?: string | null };
+  type Told = { account_id?: string; status?: string; case_kind?: string; complete?: boolean; party_id?: string | null; party_kind?: string; new_account_id?: string | null; previous_account_id?: string | null };
   const told = async (u: string) => (await query<{ event_type: string; payload: Told }>(
     `SELECT event_type, payload FROM outbox_message WHERE payload->>'account_id' = $1 OR payload->>'new_account_id' = $1 ORDER BY created_at`, [u])).rows
     .map(({ event_type, payload }) => [event_type.replace("identity.", ""), ...(payload.status ? [payload.status, payload.complete] : []),
@@ -545,6 +545,9 @@ async function run() {
   assert.deepEqual(await end(unseen), { deactivated: true });
   assert.deepEqual(await active(unseenOrg), []);
   assertClosed(await contexts.forAccount(unseen), "REPRESENTATIVE_NOT_AUTHORIZED");
+  const { payload: ending } = (await query<{ payload: Told }>(
+    `SELECT payload FROM outbox_message WHERE payload->>'previous_account_id' = $1`, [unseen])).rows[0];
+  assert.deepEqual([ending.new_account_id, ending.party_id], [null, await partyOf(unseenOrg)], "the person is told, and nobody follows");
   assert.deepEqual((await activations(unseen)).map((r) => [r.outcome, r.permission]),
     [["representative_activated", "kyc:decide"], ["representative_deactivated", "kyc:decide"]]);
   assert.equal((await query(`SELECT 1 FROM organization_membership WHERE user_account_id = $1 AND status = 'active'`, [unseen])).rowCount, 0);

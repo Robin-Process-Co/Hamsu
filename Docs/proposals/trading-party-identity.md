@@ -364,7 +364,7 @@ The standing (section 4.5) and the participation context give the reasons `IDENT
 | `identity.verification_status_changed` | `account_id`, `party_id` or null, `party_kind`, `case_kind`, `status`, `complete`, `changed_at`, `change_id` | A submission waits for a reviewer (`under_review`), or a reviewer decided (`approved`, `rejected`) or asked for something (`correction_required`) |
 | `identity.recheck_received` | `account_id`, `change_id`, `received_at` | A submission after a reviewer had returned one |
 | `identity.representative_change_received` | `account_id`, `change_id`, `received_at` | A submission for a company that another person represents now |
-| `identity.representative_replaced` | `party_id`, `new_account_id`, `previous_account_id` or null, `changed_at`, `change_id` | A representative became active; null for the first one of a company |
+| `identity.representative_replaced` | `party_id`, `new_account_id` or null, `previous_account_id` or null, `changed_at`, `change_id` | A representative became active, or an authority ended without a successor. `previous_account_id` is null for the first one of a company, `new_account_id` when nobody follows; never both |
 | `identity.passport_expiring` | `account_id`, `party_id` or null, `subject` (`person`, `company_representative`), `days_left`, `step` (30, 7, 1), `expires_on` | Once for each step and last day |
 | `identity.passport_expired` | `account_id`, `party_id` or null, `subject`, `expired_on` | Once, from the day after the last day |
 | `identity.service_disrupted` | `account_id` | The provider gave no usable answer for this account. It is no refusal; the consumer tells it once a day |
