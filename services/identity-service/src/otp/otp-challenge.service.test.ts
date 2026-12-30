@@ -3,6 +3,7 @@
  * Requires DATABASE_URL (provided by CI postgres service).
  * Never prints OTP plaintext or full destination addresses.
  */
+import { publishRegistrationTexts } from "../legal/legal-text.test-helper";
 import { strict as assert } from "assert";
 import { createServer, type Socket } from "net";
 import { HttpException, HttpStatus } from "@nestjs/common";
@@ -421,8 +422,9 @@ async function run() {
 
       // Registrations keep their transaction while they send. As many as the pool has connections finish, each with its record.
       const registration = new RegistrationService({ assertRegistrationIdentifiersAvailable: async () => undefined } as never, {} as never, {} as never, otp);
+      const texts = await publishRegistrationTexts();
       const starts = Array.from({ length: 10 }, (_, i) => settled(registration.start({
-        category: "individual", individualOrigin: "non_iranian", email: `slowstart${i}@example.test`, termsAccepted: true, nationality: "Testland",
+        category: "individual", individualOrigin: "non_iranian", email: `slowstart${i}@example.test`, termsAccepted: true, nationality: "Testland", ...texts,
       })));
       await connected(10);
       hangUp();
@@ -628,6 +630,9 @@ async function run() {
         email,
         termsAccepted: true,
         nationality: "Testland",
+        termsVersion: "1",
+        privacyVersion: "1",
+        legalLanguage: "en",
       });
       const kept = await query<{ c: string }>(
         `SELECT COUNT(*)::text AS c FROM registration_request WHERE email = $1`,
