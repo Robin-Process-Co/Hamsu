@@ -459,7 +459,8 @@ export async function exitOffer(
     aggregateId: competition.opportunityId,
     actorId,
     correlationId,
-    payload: { opportunity_id: competition.opportunityId, offer_id: offerId, reason, exited_at: clock.iso },
+    // The party is named for the notice to that party only (T14 contracts, note 4).
+    payload: { opportunity_id: competition.opportunityId, offer_id: offerId, participant_party_id: partyId, reason, exited_at: clock.iso },
   });
   await bumpLock(db, competition.opportunityId);
 }
