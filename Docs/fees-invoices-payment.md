@@ -421,6 +421,6 @@ The Decision Log is canonical.
 
 - **D-281, released allocation before invoicing:** participant-caused release keeps the participant's fee payable; a release caused by the platform, the organizer or another verified outside circumstance carries no participant fee; an uncertain case goes to an authorized administrator and is neither invoiced nor voided. Nothing is activated.
 - **Technical reading (MasterAgent), not an owner statement:** a decline or an expiry alone does not establish fault.
-- **D-293 (approved, not yet implemented):** a released allocation for which the mutual disclosure of D-291 has not occurred carries no transaction-related platform fee. Whether this also ends the participant's fee of D-281 for a participant-caused release before disclosure is reported to MasterAgent; until settled it is kept, not invoiced and not voided.
+- **D-293 (approved, not yet implemented):** a released allocation for which the mutual disclosure of D-291 has not occurred carries no transaction-related platform fee. Whether this also ends the participant's fee of D-281 for a participant-caused release before disclosure is pending owner decision (OD-116); until settled it is kept, not invoiced and not voided.
 - **D-295 (approved, not yet implemented):** only the Super Admin corrects a wrongly recorded release cause, with evidence and a reason, before an invoice is issued; the earlier record is kept.
 - **Open:** invoice timing, see D-281.
