@@ -16,6 +16,7 @@ export const AUDIT_SECTIONS = {
   config: { label: "پیکربندی عملیاتی", prefixes: ["admin.config."] },
   connections: { label: "ایمیل، پیامک و فین‌تک", prefixes: ["admin.smtp.", "admin.magfa.", "admin.finnotech.", "admin.registration_email_delivery."] },
   audit: { label: "سوابق ممیزی", prefixes: ["admin.audit."] },
+  monitoring: { label: "پایش سامانه", prefixes: ["admin.malware_scanner."] },
 } as const;
 export type AuditSection = keyof typeof AUDIT_SECTIONS;
 
