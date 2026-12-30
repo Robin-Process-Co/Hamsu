@@ -47,17 +47,25 @@ function statusChanged(p: Payload): Notice[] {
   }
 }
 
+/** Either side may be absent, never both: a first representative, or an end without a successor. */
 function representativeReplaced(p: Payload): Notice[] {
-  const added: Notice = { template: "identity.representative_added", account: id(p, "new_account_id") };
-  return p.previous_account_id === null || p.previous_account_id === undefined
-    ? [added] : [added, { template: "identity.representative_removed", account: id(p, "previous_account_id") }];
+  const named = (field: string) => (p[field] === null || p[field] === undefined ? null : id(p, field));
+  const added = named("new_account_id");
+  const removed = named("previous_account_id");
+  if (!added && !removed) fail("new_account_id");
+  return [
+    ...(added ? [{ template: "identity.representative_added", account: added }] : []),
+    ...(removed ? [{ template: "identity.representative_removed", account: removed }] : []),
+  ];
 }
 
+/** `days_left` is the real number of days, which can differ from the reminder step it belongs to. */
 function passportExpiring(p: Payload): Notice[] {
-  if (![30, 7, 1].includes(p.days_left as number)) fail("days_left");
+  const days = p.days_left as number;
+  if (!Number.isInteger(days) || days < 1 || days > 30) fail("days_left");
   return [{
     template: "identity.passport_expiring", account: id(p, "account_id"),
-    variables: { days: new Intl.NumberFormat("fa-IR").format(p.days_left as number) },
+    variables: { days: new Intl.NumberFormat("fa-IR").format(days) },
   }];
 }
 

@@ -85,5 +85,12 @@ test("identity notices: the named account is told once; progress of several case
   assert.equal(await unreadCount(account), 4);
   assert.equal((await query("SELECT 1 FROM notification_record WHERE failure_code = 'TEMPLATE_NOT_APPROVED'")).length, 1);
   await assert.rejects(applyIdentityEvent(envelope(status, { account_id: "x", status: "approved" })));
-  await assert.rejects(applyIdentityEvent(envelope("identity.passport_expiring", { account_id: account, days_left: 8 })));
+  await assert.rejects(applyIdentityEvent(envelope("identity.passport_expiring", { account_id: account, days_left: 31 })));
+  await assert.rejects(applyIdentityEvent(envelope("identity.representative_replaced", { new_account_id: null, previous_account_id: null })));
+  // A late check still says the true number of days; an end without a successor tells the one who left.
+  const leaver = randomUUID();
+  await applyIdentityEvent(envelope("identity.passport_expiring", { account_id: leaver, days_left: 5, step: 7 }));
+  assert.equal((await listInbox(leaver)).items[0].body, "۵");
+  await applyIdentityEvent(envelope("identity.representative_replaced", { new_account_id: null, previous_account_id: leaver }));
+  assert.equal(await unreadCount(leaver), 2);
 });
