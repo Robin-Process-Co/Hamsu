@@ -34,9 +34,11 @@ export async function requirePartiesAccess(
     action: string;
     partyType: string;
     targetResourceId?: string | null;
+    /** POST for a search whose text must not stand in an address. */
+    method?: "GET" | "POST";
   },
 ): Promise<{ actorId: string; permissions: string[] } | null> {
-  if (req.method !== "GET") {
+  if (req.method !== (audit.method ?? "GET")) {
     res.status(405).json({ code: "METHOD_NOT_ALLOWED" });
     return null;
   }

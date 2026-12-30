@@ -11,7 +11,7 @@ export type AuditSearch = {
   range: AuditRange;
   section: AuditSection | null;
   status: string | null;
-  /** An operator (id or user name) or the record the action was about, in full. */
+  /** An operator (id or user name) or the record the action was about, in full or a whole part of `a:b`. */
   text: string | null;
   before: { at: string; id: string } | null;
   limit: number;
@@ -55,18 +55,24 @@ export function auditFilterNames(search: AuditSearch): string[] {
 
 /**
  * Admin Panel records, newest first. Pages continue from the last record shown, because the log grows
- * while it is read. `detail` and the network address are not part of the answer.
+ * while it is read. `detail` and the network address are not part of the answer. A sign-in is shown,
+ * and found, under an account or under "unknown"; any other actor text stays out of the answer.
  */
 export async function searchAudit(search: AuditSearch): Promise<{ items: AuditRecord[]; nextCursor: string | null }> {
   const { rows } = await query<{ id: string; at: string; actor: string; action: string; status: string; target: string | null }>(
     `SELECT a.panel_audit_id AS id, to_char(a."timestamp" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
-            a.admin_actor_id AS actor, a.action, a.status, a.target_resource_id AS target
+            shown.actor, a.action, a.status, a.target_resource_id AS target
        FROM admin_panel_audit a
+      CROSS JOIN LATERAL (SELECT CASE
+          WHEN a.action <> 'admin.login' OR a.admin_actor_id ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+            OR EXISTS (SELECT 1 FROM admin_auth_session s WHERE a.admin_actor_id IN (s.keycloak_user_id, s.username))
+          THEN a.admin_actor_id ELSE 'unknown' END AS actor) shown
       WHERE ($1::int IS NULL OR a."timestamp" >= NOW() - make_interval(days => $1::int))
         AND ($2::text[] IS NULL OR EXISTS (SELECT 1 FROM unnest($2::text[]) p WHERE starts_with(a.action, p)))
         AND ($3::text IS NULL OR a.status = $3)
-        AND ($4::text IS NULL OR a.admin_actor_id = $4 OR a.target_resource_id = $4
-             OR a.admin_actor_id IN (SELECT s.keycloak_user_id FROM admin_auth_session s WHERE s.username = $4))
+        AND ($4::text IS NULL OR shown.actor = $4 OR a.target_resource_id = $4
+             OR starts_with(a.target_resource_id, $4 || ':') OR right(a.target_resource_id, length($4) + 1) = ':' || $4
+             OR shown.actor IN (SELECT s.keycloak_user_id FROM admin_auth_session s WHERE s.username = $4))
         AND ($5::timestamptz IS NULL OR (a."timestamp", a.panel_audit_id) < ($5::timestamptz, $6::uuid))
       ORDER BY a."timestamp" DESC, a.panel_audit_id DESC
       LIMIT $7`,

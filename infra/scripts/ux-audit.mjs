@@ -662,7 +662,7 @@ const auditSearch = (state) => async (page) => {
   await page.getByLabel("نام کاربری مدیر یا شناسهٔ کامل").fill("کسی نیست");
   await page.getByRole("button", { name: "پیدا کردن" }).click();
   await page.getByText("در این بازه و با این فیلترها").waitFor();
-  check(!page.url().includes("?"), "nothing searched for in the address");
+  check(new URL(page.url()).search === "?status=denied", "the filter in the address, and nothing searched for");
   return undefined;
 };
 /** The menu over the page on a narrow screen. */

@@ -368,7 +368,8 @@ Store: `admin_panel_audit`, append-only by privilege and trigger. Refused attemp
 
 | Action | Entry | Record | Missing |
 |---|---|---|---|
-| Sign-in, sign-out, first setup (password, TOTP), Super Admin recovery | `admin.login`, `admin.logout`, `admin.setup.*`, `admin.recovery.reset` | after | |
+| Sign-in, sign-out, first setup (password, TOTP), Super Admin recovery | `admin.login`, `admin.logout`, `admin.setup.*`, `admin.recovery.reset`; an attempt is recorded for the account with that user name, otherwise for `unknown`, never with the text entered | after | |
+| Search in the audit records | `admin.audit.search`, with the names of the filters and the number of results, not the text searched for | before | |
 | Grant and revoke a permission | `admin.permission.grant`, `.revoke`, `.grant_ineffective` | together | |
 | Configuration: draft, edit, validate, approve, publish | `admin.config.*`; also `admin_config_draft_event`, `admin_config_approval` | history of the draft together with its step; `admin.config.*` after; the publication itself in `config-service` (§12.2) | |
 | SMTP, Magfa and Finnotech settings, checks and tokens | `admin.smtp.*`, `admin.magfa.update`, `admin.finnotech.*` | after; the store is Vault | A refused Magfa change |

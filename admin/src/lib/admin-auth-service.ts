@@ -139,9 +139,24 @@ async function establishPrincipal(input: {
   return { kind: "super_admin", state: deriveState(setup.passwordChangedAt, setup.totpVerifiedAt) };
 }
 
+/**
+ * Whom a sign-in that names no confirmed account is recorded for: the account with that user name, or
+ * "unknown". The text itself never becomes part of the record.
+ */
+async function recordedActor(username: string): Promise<string> {
+  const { rows } = await query<{ id: string }>(
+    `SELECT keycloak_user_id AS id FROM admin_super_admin_singleton WHERE lower(username) = lower($1)
+     UNION ALL
+     SELECT keycloak_user_id FROM admin_operator_account WHERE lower(username) = lower($1) AND keycloak_user_id IS NOT NULL
+     LIMIT 1`,
+    [username],
+  );
+  return rows[0]?.id ?? "unknown";
+}
+
 /** The reason is audited. The person learns no more than after a wrong password. */
-async function refuseSignIn(code: string, actor: string, username: string, ipAddress?: string): Promise<LoginAdminResult> {
-  await writeAdminAudit({ adminActorId: actor, action: "admin.login", status: "denied", ipAddress, detail: { code } });
+async function refuseSignIn(code: string, accountId: string | null | undefined, username: string, ipAddress?: string): Promise<LoginAdminResult> {
+  await writeAdminAudit({ adminActorId: accountId || await recordedActor(username), action: "admin.login", status: "denied", ipAddress, detail: { code } });
   if (code === "OPERATOR_NOT_ACTIVE" || code === "UNKNOWN_ADMIN_PRINCIPAL") {
     // Counted like a wrong password: otherwise the missing wait would tell that it was the right one.
     await countFailedSignIn(username, ipAddress);
@@ -330,7 +345,7 @@ async function issueTotpChallenge(input: {
     keycloakUserId: input.keycloakUserId,
   });
   await writeAdminAudit({
-    adminActorId: input.keycloakUserId || input.username,
+    adminActorId: input.keycloakUserId || await recordedActor(input.username),
     action: "admin.login",
     status: "challenge",
     ipAddress: input.ipAddress,
@@ -476,7 +491,7 @@ export async function loginAdmin(input: {
     if (!grant.ok) {
       if (grant.code === "INVALID_CREDENTIALS" || grant.code === "TOTP_REQUIRED") await countFailedSignIn(challenge.username, input.ipAddress);
       await writeAdminAudit({
-        adminActorId: challenge.keycloakUserId || challenge.username,
+        adminActorId: challenge.keycloakUserId || await recordedActor(challenge.username),
         action: "admin.login",
         status: "failure",
         ipAddress: input.ipAddress,
@@ -548,7 +563,7 @@ export async function loginAdmin(input: {
   if (!passwordCheck.ok) {
     if (passwordCheck.code === "INVALID_CREDENTIALS") await countFailedSignIn(username, input.ipAddress);
     await writeAdminAudit({
-      adminActorId: username,
+      adminActorId: await recordedActor(username),
       action: "admin.login",
       status: "failure",
       ipAddress: input.ipAddress,
@@ -573,14 +588,14 @@ export async function loginAdmin(input: {
   const idpUser = await findUserByUsername(username);
   const principal = idpUser?.id ? await findPrincipal(idpUser.id) : null;
   const refusal = await signInRefusal(principal);
-  if (refusal) return refuseSignIn(refusal, idpUser?.id || username, username, input.ipAddress);
+  if (refusal) return refuseSignIn(refusal, idpUser?.id, username, input.ipAddress);
   if (!principal) {
     // Nobody is registered yet. The steps below may change the account at the identity provider, so
     // whoever does not hold the role is refused before them.
     try {
-      if (!idpUser?.id || (await superAdminRoleHolder()) !== idpUser.id) return refuseSignIn("SINGLETON_VIOLATED", idpUser?.id || username, username, input.ipAddress);
+      if (!idpUser?.id || (await superAdminRoleHolder()) !== idpUser.id) return refuseSignIn("SINGLETON_VIOLATED", idpUser?.id, username, input.ipAddress);
     } catch (err) {
-      return refuseSignIn((err as { code?: string }).code || "SINGLETON_VIOLATED", idpUser?.id || username, username, input.ipAddress);
+      return refuseSignIn((err as { code?: string }).code || "SINGLETON_VIOLATED", idpUser?.id, username, input.ipAddress);
     }
   }
   const isOperator = principal?.kind === "operator";
@@ -628,7 +643,7 @@ export async function loginAdmin(input: {
   if (!grant.ok) {
     if (grant.code === "INVALID_CREDENTIALS") await countFailedSignIn(username, input.ipAddress);
     await writeAdminAudit({
-      adminActorId: username,
+      adminActorId: idpUser?.id || await recordedActor(username),
       action: "admin.login",
       status: "failure",
       ipAddress: input.ipAddress,
@@ -656,7 +671,7 @@ export async function loginAdmin(input: {
   try {
     established = await establishPrincipal({ keycloakUserId, username: String(payload.preferred_username || username) });
   } catch (err) {
-    return refuseSignIn((err as { code?: string }).code || "SINGLETON_VIOLATED", keycloakUserId || username, username, input.ipAddress);
+    return refuseSignIn((err as { code?: string }).code || "SINGLETON_VIOLATED", keycloakUserId, username, input.ipAddress);
   }
 
   // Defense in depth: active + password verified + no totp must never create a session here.

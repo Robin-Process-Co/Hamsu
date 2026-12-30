@@ -26,7 +26,7 @@ const { sessionCookieName } = require("./admin-auth-service.ts");
 const { mintOperatorSessionForTests } = require("./test-fixtures/mint-operator-session.cjs");
 const handler = require("../pages/api/audit/search.ts").default;
 
-async function get(sessionId, search = {}, extra = {}) {
+async function ask(sessionId, search = {}, extra = {}) {
   const res = {
     statusCode: 200, body: null,
     status(code) { this.statusCode = code; return this; },
@@ -34,7 +34,7 @@ async function get(sessionId, search = {}, extra = {}) {
     setHeader() {}, getHeader() { return undefined; },
   };
   const cookie = sessionId ? { cookie: `${sessionCookieName()}=${encodeURIComponent(sessionId)}` } : {};
-  await handler({ method: extra.method || "GET", query: search, body: {}, headers: { ...cookie, ...extra.headers }, socket: { remoteAddress: "127.0.0.1" } }, res);
+  await handler({ method: extra.method || "POST", query: {}, body: search, headers: { ...cookie, ...extra.headers }, socket: { remoteAddress: "127.0.0.1" } }, res);
   return res;
 }
 
@@ -66,11 +66,11 @@ async function run() {
   const plainSession = await mintOperatorSessionForTests({ query }, { keycloakUserId: plain, username: "op_audit" });
 
   // Without the key, without a session, with a Main token or another method: no record leaves, and the refusal is recorded.
-  assert.equal((await get(plainSession)).statusCode, 403);
-  assert.equal((await get(null)).statusCode, 401);
+  assert.equal((await ask(plainSession)).statusCode, 403);
+  assert.equal((await ask(null)).statusCode, 401);
   const token = ["{}", JSON.stringify({ iss: "http://kc/realms/hamsu-main", azp: "hamsu-pwa" })].map((p) => Buffer.from(p).toString("base64url")).join(".");
-  assert.equal((await get(rootSession, {}, { headers: { authorization: `Bearer ${token}.x` } })).statusCode, 403);
-  assert.equal((await get(rootSession, {}, { method: "POST" })).statusCode, 405);
+  assert.equal((await ask(rootSession, {}, { headers: { authorization: `Bearer ${token}.x` } })).statusCode, 403);
+  assert.equal((await ask(rootSession, {}, { method: "GET" })).statusCode, 405);
   assert.equal((await reads("denied")).length, 3);
 
   await ownerQuery("DELETE FROM admin_panel_audit");
@@ -84,7 +84,7 @@ async function run() {
   const seen = [];
   let cursor;
   for (let page = 0; page < 3; page += 1) {
-    const res = await get(rootSession, { range: "7", section: "identity", limit: "2", ...(cursor ? { cursor } : {}) });
+    const res = await ask(rootSession, { range: "7", section: "identity", limit: "2", ...(cursor ? { cursor } : {}) });
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
     seen.push(...res.body.items.map((item) => item.id));
     cursor = res.body.nextCursor;
@@ -93,7 +93,7 @@ async function run() {
   assert.deepEqual(seen, [...same].sort().reverse());
 
   const ids = async (search) => {
-    const res = await get(rootSession, { range: "all", ...search });
+    const res = await ask(rootSession, { range: "all", ...search });
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
     return res.body.items.filter((item) => item.action !== "admin.audit.search").map((item) => item.id);
   };
@@ -107,8 +107,21 @@ async function run() {
   assert.equal((await ids({ q: plain })).length, 5, "and by id");
   assert.deepEqual(await ids({ q: "smtp:%" }), [], "the text is not a pattern");
 
+  // A composite record is found by each of its whole parts, not by a piece of one.
+  const granted = await write(root, "admin.permission.grant", "success", `audit:view:${plain}`, 2);
+  assert.deepEqual(await ids({ q: plain, section: "permissions" }), [granted]);
+  assert.deepEqual(await ids({ q: "audit:view" }), [granted]);
+  assert.deepEqual(await ids({ q: "audit:vie" }), []);
+  // A sign-in is shown under an account or as unknown, and other text in its place finds nothing.
+  const typed = await write("Synthetic Text 7", "admin.login", "failure", null, 2);
+  const named = await write("op_audit", "admin.login", "failure", null, 2);
+  assert.deepEqual(await ids({ q: "Synthetic Text 7" }), []);
+  const signIns = await ask(rootSession, { range: "7", status: "failure" });
+  assert.deepEqual(Object.fromEntries(signIns.body.items.map((item) => [item.id, item.actorId])), { [typed]: "unknown", [named]: "op_audit" });
+  assert.deepEqual(await ids({ q: "unknown" }), [typed]);
+
   // What is shown: names of operators, and neither the detail nor the network address.
-  const shown = await get(rootSession, { range: "7", section: "identity" });
+  const shown = await ask(rootSession, { range: "7", section: "identity" });
   assert.equal(shown.body.actors[plain], "op_audit");
   assert.deepEqual(Object.keys(shown.body.items[0]).sort(), ["action", "actorId", "at", "id", "status", "target"]);
   assert.doesNotMatch(JSON.stringify(shown.body), /not shown|192\.0\.2\.10/);
@@ -118,12 +131,13 @@ async function run() {
   assert.ok(recorded.length > 10);
   assert.ok(recorded.some((r) => r.detail.filterNames.includes("text")));
   assert.equal(JSON.stringify(recorded).includes(caseId), false);
-  assert.equal((await get(rootSession, { status: "nonsense" })).statusCode, 400);
+  assert.equal((await ask(rootSession, { status: "nonsense" })).statusCode, 400);
+  assert.equal((await ask(rootSession, "q=x")).statusCode, 400);
 
   // A read that cannot be recorded shows nothing.
   await ownerQuery("ALTER TABLE admin_panel_audit ADD CONSTRAINT refuse_success CHECK (status <> 'success') NOT VALID");
   try {
-    const lost = await get(rootSession, { range: "all" });
+    const lost = await ask(rootSession, { range: "all" });
     assert.equal(lost.statusCode, 503);
     assert.equal(lost.body.items, undefined);
   } finally {
