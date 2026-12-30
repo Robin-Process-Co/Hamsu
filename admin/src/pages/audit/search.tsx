@@ -1,4 +1,5 @@
 import Head from "next/head";
+import { useRouter } from "next/router";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { AdminShell } from "../../components/AdminShell";
 import styles from "../../components/audit/audit.module.css";
@@ -12,6 +13,7 @@ import { StatusBanner } from "../../components/ui/StatusBanner";
 import { leaveForSession } from "../../lib/admin-command";
 import { formatAdminDateTime } from "../../lib/admin-date";
 import { adminLabel } from "../../lib/admin-labels";
+import { parseTabParam } from "../../lib/admin-tabs";
 import {
   AUDIT_NOBODY_LABELS, AUDIT_RANGES, AUDIT_SECTIONS, AUDIT_STATUS_LABELS, AUDIT_STATUS_TONES, AUDIT_TARGET_LABELS, auditActionLabel, type AuditRange,
 } from "../../lib/audit-labels";
@@ -20,14 +22,39 @@ type Item = { id: string; at: string; actorId: string; action: string; status: s
 type Page = { items: Item[]; nextCursor: string | null; actors: Record<string, string> };
 
 const RANGES: readonly AuditRange[] = ["1", "7", "30", "all"];
-const NO_FILTERS = { range: "7" as AuditRange, section: "", status: "", q: "" };
+const SECTIONS: readonly string[] = ["", ...Object.keys(AUDIT_SECTIONS)];
+const STATUSES: readonly string[] = ["", ...Object.keys(AUDIT_STATUS_LABELS)];
+const NO_FILTERS = { range: "7" as AuditRange, section: "", status: "" };
 /** Ten records keep a phone page to a few screens. */
 const PAGE_SIZE = "10";
 
+/** Breaks only between the date and the time. */
+function When({ at }: { at: string }) {
+  const [date, ...time] = formatAdminDateTime(at, { seconds: true }).split(" ساعت ");
+  return (
+    <>
+      <span className={styles.together}>{date}</span>
+      {time.length ? <> <span className={styles.together}>ساعت {time.join(" ")}</span></> : null}
+    </>
+  );
+}
+
 export default function AuditSearchPage() {
-  const [applied, setApplied] = useState(NO_FILTERS);
+  const router = useRouter();
+  // The three choices stand in the address, so a refresh keeps them. The text searched for never does.
+  const range = parseTabParam(router.query.range, RANGES, NO_FILTERS.range);
+  const section = parseTabParam(router.query.section, SECTIONS, NO_FILTERS.section);
+  const status = parseTabParam(router.query.status, STATUSES, NO_FILTERS.status);
+  const [text, setText] = useState("");
   const [typed, setTyped] = useState("");
-  const [cursors, setCursors] = useState<string[]>([]);
+  /** The pages passed so far belong to one search: another one starts from the newest record. */
+  const search = JSON.stringify([range, section, status, text]);
+  const [passed, setPassed] = useState<{ search: string; cursors: string[] }>({ search, cursors: [] });
+  // Also when the address changes by Back or Forward: the pages of the search before are dropped, not kept.
+  if (passed.search !== search) setPassed({ search, cursors: [] });
+  const cursors = passed.search === search ? passed.cursors : [];
+  const cursor = cursors[cursors.length - 1];
+  const setCursors = (next: string[]) => setPassed({ search, cursors: next });
   const [page, setPage] = useState<Page | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -41,12 +68,13 @@ export default function AuditSearchPage() {
     latest.current = request;
     setLoading(true);
     setError(null);
-    const params = new URLSearchParams({ limit: PAGE_SIZE, range: applied.range });
-    for (const name of ["section", "status", "q"] as const) if (applied[name]) params.set(name, applied[name]);
-    const cursor = cursors[cursors.length - 1];
-    if (cursor) params.set("cursor", cursor);
     try {
-      const res = await fetch(`/api/audit/search?${params}`, { signal: request.signal });
+      const res = await fetch("/api/audit/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ limit: PAGE_SIZE, range, section, status, q: text, cursor }),
+        signal: request.signal,
+      });
       const body = await res.json().catch(() => null);
       if (request.signal.aborted) return;
       if (res.status === 401) {
@@ -71,27 +99,36 @@ export default function AuditSearchPage() {
     } finally {
       if (latest.current === request) setLoading(false);
     }
-  }, [applied, cursors]);
+  }, [range, section, status, text, cursor]);
 
   useEffect(() => {
+    if (!router.isReady) return undefined;
     void load();
     return () => latest.current?.abort();
-  }, [load]);
+  }, [load, router.isReady]);
 
-  /** Another filter starts from the newest record. */
   function apply(change: Partial<typeof NO_FILTERS>) {
     setCursors([]);
-    setApplied((current) => ({ ...current, ...change }));
+    const next = { range, section, status, ...change };
+    const query = Object.fromEntries((["range", "section", "status"] as const).filter((name) => next[name] !== NO_FILTERS[name]).map((name) => [name, next[name]]));
+    void router.replace({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
   }
   function onSearch(event: FormEvent) {
     event.preventDefault();
-    apply({ q: typed.trim() });
+    const next = typed.trim();
+    if (next === text && cursors.length === 0) return void load();
+    setCursors([]);
+    setText(next);
+    return undefined;
   }
   function clear() {
     setTyped("");
+    setText("");
     apply(NO_FILTERS);
   }
-  const filtered = Boolean(applied.section || applied.status || applied.q || applied.range !== NO_FILTERS.range);
+  const filtered = Boolean(section || status || text || range !== NO_FILTERS.range);
+  /** Nothing found with a filter: the way back to the usual list is the one action offered. */
+  const emptyByFilter = filtered && !loading && !error && page?.items.length === 0;
 
   return (
     <>
@@ -109,7 +146,7 @@ export default function AuditSearchPage() {
                 <legend className="visually-hidden">بازهٔ زمانی</legend>
                 {RANGES.map((id) => (
                   <label key={id} className={filters.choice}>
-                    <input type="radio" name="audit-range" checked={applied.range === id} onChange={() => apply({ range: id })} />
+                    <input type="radio" name="audit-range" checked={range === id} onChange={() => apply({ range: id })} />
                     <span>{AUDIT_RANGES[id]}</span>
                   </label>
                 ))}
@@ -128,11 +165,11 @@ export default function AuditSearchPage() {
               </form>
             </div>
             <div className={filters.selects}>
-              <SelectInput label="نوع کار" value={applied.section} onChange={(event) => apply({ section: event.target.value })}>
+              <SelectInput label="نوع کار" value={section} onChange={(event) => apply({ section: event.target.value })}>
                 <option value="">همه</option>
-                {Object.entries(AUDIT_SECTIONS).map(([id, section]) => <option key={id} value={id}>{section.label}</option>)}
+                {Object.entries(AUDIT_SECTIONS).map(([id, group]) => <option key={id} value={id}>{group.label}</option>)}
               </SelectInput>
-              <SelectInput label="نتیجه" value={applied.status} onChange={(event) => apply({ status: event.target.value })}>
+              <SelectInput label="نتیجه" value={status} onChange={(event) => apply({ status: event.target.value })}>
                 <option value="">همه</option>
                 {Object.entries(AUDIT_STATUS_LABELS).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
               </SelectInput>
@@ -172,7 +209,7 @@ export default function AuditSearchPage() {
                             <span className={records.phoneLabel}>مورد: </span>
                             {row.target && AUDIT_TARGET_LABELS[row.target] ? AUDIT_TARGET_LABELS[row.target] : row.target ? <bdi dir="ltr" className={styles.code}>{row.target}</bdi> : "—"}
                           </td>
-                          <td role="cell" className={styles.when}><span className={records.phoneLabel}>زمان: </span>{formatAdminDateTime(row.at, { seconds: true })}</td>
+                          <td role="cell" className={styles.when}><span className={records.phoneLabel}>زمان: </span><When at={row.at} /></td>
                         </tr>
                       );
                     })}
@@ -181,16 +218,18 @@ export default function AuditSearchPage() {
               </div>
             ) : null}
             <div className={filters.foot}>
-              <Button variant="secondary" disabled={loading} onClick={() => (cursors.length ? setCursors([]) : void load())}>
-                {error ? "تلاش دوباره" : "تازه‌ترین سوابق"}
-              </Button>
+              {emptyByFilter ? null : (
+                <Button variant="secondary" disabled={loading} onClick={() => (cursors.length ? setCursors([]) : void load())}>
+                  {error ? "تلاش دوباره" : "تازه‌ترین سوابق"}
+                </Button>
+              )}
               {cursors.length > 0 || page?.nextCursor ? (
                 <div className={filters.pages}>
-                  <Button variant="secondary" disabled={cursors.length === 0 || loading} onClick={() => setCursors((all) => all.slice(0, -1))}>قبلی</Button>
+                  <Button variant="secondary" disabled={cursors.length === 0 || loading} onClick={() => setCursors(cursors.slice(0, -1))}>قبلی</Button>
                   <Button
                     variant="secondary"
                     disabled={!page?.nextCursor || loading}
-                    onClick={() => page?.nextCursor && setCursors((all) => [...all, page.nextCursor as string])}
+                    onClick={() => page?.nextCursor && setCursors([...cursors, page.nextCursor])}
                   >
                     بعدی
                   </Button>

@@ -8,12 +8,20 @@ import { PartiesValidationError } from "../../../lib/parties-query";
 const ACTION = "admin.audit.search";
 const SUBJECT = "audit_record";
 
-/** Search in the Admin Panel's own audit records (D-071). The read is recorded before anything is shown (D-117). */
+/** A few filters and a text of at most 200 characters. */
+export const config = { api: { bodyParser: { sizeLimit: "4kb" } } };
+
+/**
+ * Search in the Admin Panel's own audit records (D-071). The read is recorded before anything is shown
+ * (D-117). The search comes in the body, so that what is searched for stands in no address or access log.
+ */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  const access = await requirePartiesAccess(req, res, "audit:view", { action: ACTION, partyType: SUBJECT });
+  const access = await requirePartiesAccess(req, res, "audit:view", { action: ACTION, partyType: SUBJECT, method: "POST" });
   if (!access) return;
   try {
-    const search = parseAuditSearch(req.query);
+    const body: unknown = req.body || {};
+    if (typeof body !== "object" || Array.isArray(body)) throw new PartiesValidationError("A JSON object is expected");
+    const search = parseAuditSearch(body as Record<string, unknown>);
     const page = await searchAudit(search);
     const actors = await actorNames(page.items.map((item) => item.actorId));
     await writePartiesAccessAudit({

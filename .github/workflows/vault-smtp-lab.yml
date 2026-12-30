@@ -23,6 +23,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A new commit of a pull request replaces its older run. Every other run (main, release, manual) has a
+  # group of its own: it is never cancelled and never waits here.
+  group: vault-smtp-lab-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   synthetic-e2e:
     runs-on: ubuntu-latest

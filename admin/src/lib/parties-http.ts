@@ -5,7 +5,7 @@ import {
   IDENTITY_USERS_VIEW,
   resolveAdminPermissions,
 } from "./admin-rbac";
-import { clientIp, requireSession } from "./http";
+import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
 import { rejectMainTokenOnAdmin } from "./token-guard";
 import { PartiesValidationError } from "./parties-query";
 
@@ -34,9 +34,11 @@ export async function requirePartiesAccess(
     action: string;
     partyType: string;
     targetResourceId?: string | null;
+    /** POST for a search whose text must not stand in an address. Like every POST with the session cookie it has to come from the panel itself. */
+    method?: "GET" | "POST";
   },
 ): Promise<{ actorId: string; permissions: string[] } | null> {
-  if (req.method !== "GET") {
+  if (req.method !== (audit.method ?? "GET")) {
     res.status(405).json({ code: "METHOD_NOT_ALLOWED" });
     return null;
   }
@@ -87,6 +89,20 @@ export async function requirePartiesAccess(
       code: "SETUP_INCOMPLETE",
       message: "Complete Admin setup first",
     });
+    return null;
+  }
+
+  if (audit.method === "POST" && !adminMutationOriginAllowed(req)) {
+    await writeUnauthorizedAudit({
+      actorId: session.keycloakUserId,
+      action: audit.action,
+      permission,
+      partyType: audit.partyType,
+      targetResourceId: audit.targetResourceId,
+      ipAddress: clientIp(req),
+      reason: "origin_rejected",
+    });
+    res.status(403).json({ code: "FORBIDDEN", message: "Cross-origin request rejected" });
     return null;
   }
 
