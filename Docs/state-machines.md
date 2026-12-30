@@ -4,7 +4,7 @@ Identity restrictions on signing, published opportunities and active competition
 
 Decision D-236 items 40 to 48 (approved, not yet implemented): planned disruptive Maintenance needs an expected start and end and is blocked while it conflicts with competitions, reservations or commercial deadlines. A paused deadline and the reservation it holds are not a conflict (D-261, TD-031).
 
-Decision D-242 (approved, not yet implemented): during an identity freeze the competition end is not extended, while affected acceptance, reserve response and signature deadlines of unrestricted participants are paused and later resume with their remaining time.
+Decision D-242 (approved, not yet implemented): during an identity freeze the competition end is not extended, while affected acceptance, reserve response deadlines of unrestricted participants are paused (signature deadlines no longer exist, D-288) and later resume with their remaining time.
 
 ## 1. Purpose and Authority
 
@@ -26,7 +26,7 @@ The following documents remain authoritative for their respective executable rul
 - [rbac.md](rbac.md): permissions, authorized actors, and segregation of duties.
 - [kyc-eligibility.md](kyc-eligibility.md): identity verification, representative authority, and participation restrictions.
 - [access-policy-management.md](access-policy-management.md): design ceilings only. It adds no state and no transition. Proposed text in its §10 is not a guard.
-- [commitment-contract-tracking.md](commitment-contract-tracking.md): commitment requirements, signature-provider integration, disclosure prerequisites, and external-contract tracking.
+- [commitment-contract-tracking.md](commitment-contract-tracking.md): commitment requirements, the code confirmations of D-291, disclosure prerequisites, and external-contract tracking.
 - [fees-invoices-payment.md](fees-invoices-payment.md): tariffs, fee obligations, invoicing, payment review, debt, refunds, and financial restrictions.
 - [fx-rate-policy.md](fx-rate-policy.md): rate fixing, rate availability, corrections, and financial-finalization holds.
 - [notifications.md](notifications.md): notification recipients, content, and delivery.
@@ -55,7 +55,7 @@ The following records must maintain independent lifecycle information:
 
 1. The opportunity.
 2. Each allocation and its reservation history.
-3. Each party's commitment approval and signature.
+3. Each party's code-verified confirmation of the result (D-291).
 4. Each invoice.
 5. Fee collection and payment evidence associated with an invoice.
 6. The external goods contract.
@@ -67,8 +67,8 @@ The primary source explicitly requires this separation in `Final v4.9.docx`, pag
 ### 2.1 Consequences of Separation
 
 - Competition end does not prove allocation finalization.
-- Provisional selection does not prove that both parties have signed.
-- One party's signature does not represent the other party's signature.
+- Provisional selection does not prove that both parties have confirmed.
+- One party's confirmation does not represent the other party's confirmation.
 - Invoice creation does not prove payment.
 - Receipt upload does not prove actual collection.
 - Payment confirmation does not prove goods-contract performance.
@@ -115,7 +115,7 @@ The initiating actor must have the permission defined in `rbac.md`, and the tran
 
 ### 3.2 Repeated Events and Integration Results
 
-Repeated delivery of the same event must not duplicate an allocation, invoice, payment confirmation, signature result, or identity disclosure.
+Repeated delivery of the same event must not duplicate an allocation, invoice, payment confirmation, result confirmation, or identity disclosure.
 
 The baseline architecture explicitly requires idempotent event consumers and payment-confirmation endpoints. The technical mechanism is owned by `architecture.md`.
 
@@ -334,7 +334,7 @@ System cancellation (approved, not yet implemented): D-227, D-232, D-238 and D-2
 
 **Effects:** The reason and decision are preserved. For organizer post-publication self-cancel: immediate notifications to all participating actors; negative penalty score for the organizer (**Decision D-050 documented default −1 point**, Admin-overridable); increment of the organizer’s cumulative post-publication self-cancel count; if count reaches threshold **`X`** (Decision D-049 documented default **`X = 3`**, Admin-overridable), the organizer account enters `Under Review` (blocks create/publish until administrator clearance). Admin cancels do not increment that organizer self-cancel count.
 
-Cancellation does not independently determine a refund, signature invalidation, debt write-off, or external-contract cancellation.
+Cancellation does not independently determine a refund, debt write-off, or external-contract cancellation.
 
 The available sources do not establish cancellation from every lifecycle state. No wildcard transition from any state is introduced here.
 
@@ -454,19 +454,19 @@ The source does not supply a complete English allocation-state enum. The lifecyc
 
 **Event:** The allocation process selects a feasible offer under `competition-rules.md`.
 
-**Result:** The selection is provisional, and the relevant quantity is reserved while required confirmations and signatures are resolved.
+**Result:** The selection is provisional, and the relevant quantity is reserved while the required confirmations are resolved.
 
 Provisional selection is not unconditional allocation finalization or permission to disclose identities.
 
 A reserve participant waiting for possible invitation is distinct from the reservation of quantity for a provisionally selected participant.
 
-### 6.3 Confirmation and Signature Resolution
+### 6.3 Confirmation Resolution
 
 > **Superseded by Decision D-288 (2026-12-28).** No transaction-specific signature, certificate, signature provider or commitment signing exists, and no other acceptance step replaces it. A transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation. Text here about commitment signing, signature deadlines and signature providers is kept as history and is not an active rule.
 
 **Decision D-291 (2026-12-29):** after the results are final and announced, the organizer and each selected participant confirm with a one-time code inside 24 hours of the announcement. When both confirmations of an allocation exist, its counterparties are disclosed to each other; that establishes the transaction and records both fee debts at that moment. A participant who does not confirm loses the allocation and the next reserve is considered; an organizer who does not confirm suspends it for the Hamsu administrator. The working reading of D-288 (the selected party's confirmation alone makes the allocation final) no longer applies. Contract: `proposals/result-confirmation.md`. Approved, not yet implemented.
 
-Each required party's confirmation and signature are recorded independently.
+Each required party's confirmation is recorded independently.
 
 Completion of the required process allows the allocation to advance under `commitment-contract-tracking.md` and `competition-rules.md`.
 
@@ -480,7 +480,7 @@ Identity-disclosure prerequisites remain owned by `commitment-contract-tracking.
 
 **Result:** The reservation expires automatically, the affected quantity is released, and next-reserve invitation proceeds under Section 6.5 / Decision D-039 when guards are satisfied. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249). **Exceptions (approved, not yet implemented):** the confirmation deadline pauses while the organizer is identity-restricted, with no reserve meanwhile (D-260); no reserve is invited while an organizer deadline expiry is under review (D-259).
 
-**Documented defaults (Decision D-038):** response **24 hours** from selection notification; signature completion **24 hours** after acceptance/confirmation. Both are Admin-configurable globally or per category and must be disclosed as required by the business rules.
+**Documented defaults (Decision D-038):** response **24 hours** from selection notification, Admin-configurable globally or per category and disclosed as required by the business rules. The signature-completion deadline was removed (D-288, D-314).
 
 Release of a provisional reservation is not cancellation of an already established external goods contract.
 
@@ -503,7 +503,7 @@ Release of a provisional reservation is not cancellation of an already establish
 
 **Result when guards are satisfied:** The next valid reserve is invited for confirmation (Decision D-038 clocks apply to the new invitee).
 
-An invitation is not acceptance, signature, or finalized allocation. No role receives an unrestricted manual “replace winner” permission.
+An invitation is not acceptance or finalized allocation. No role receives an unrestricted manual “replace winner” permission.
 
 ### 6.6 Exhausted or Rejected Reserves
 
@@ -515,7 +515,7 @@ The source does not specify a general rollback rule when the minimum total is lo
 
 **Decisions D-198 and D-203:** the case where the minimum total or full completion is lost after some contracts were concluded is now specified: no reversal and no hold for this reason; the competition closes with its concluded allocations and the remainder follows 4.11A or closes without a winner.
 
-### 6.7 Non-Payment After Signature
+### 6.7 Non-Payment After Establishment
 
 Non-collection after establishment enters the applicable financial review or debt process.
 
@@ -534,25 +534,17 @@ It does not automatically:
 
 ### 7.1 Per-Party Records
 
-The organizer and selected participant each complete and sign the platform commitment.
-
-Each party's approval and electronic signature must be represented independently. A combined display may summarize completion only after the required party-specific results are established.
+The organizer and the selected participant each confirm the result with a one-time code (D-291). Each confirmation is recorded independently. A combined display may summarize completion only after both are recorded.
 
 The platform commitment is distinct from the external goods contract.
 
-### 7.2 Signature Integration
+### 7.2 Signature Integration (removed)
 
-Submission to a signature provider is not a successful signature.
-
-The platform records the authoritative provider result through the approved integration and maps it to the commitment workflow under `commitment-contract-tracking.md`.
-
-The sources do not establish a complete canonical commitment-state enum or provider-status mapping. Provider rejection, expiry, cancellation, and callback outcomes must not acquire assumed platform transitions.
-
-A repeated signature callback must not complete another party's record or create duplicate downstream effects.
+Removed by Decisions D-288 and D-314: no signature provider is integrated. The earlier requirements are in the history of this file and in the Decision Log.
 
 ### 7.3 Completion and Deadlines
 
-Completion requires the approvals and valid signatures specified by the commitment owner.
+Completion requires both code-verified confirmations and the disclosure that follows them (D-291).
 
 Each debt's payment period starts when that transaction is established (Decisions D-283, D-288, D-289; before D-288, at that party’s valid commitment signature under D-033), with a documented default of **3 calendar days (72 hours)**, configurable globally or per category in the Admin Panel. The response deadline remains a separate configurable parameter; the signature deadline no longer exists (D-288). **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 
@@ -770,7 +762,7 @@ A proposed representative does not acquire submission authority before verificat
 
 The eligibility baseline preserves the current representative until the replacement is approved and allows configured administrative restrictions during the change process. Amended by D-201 item 5 and TD-012: on known loss of authority the representative is deactivated at once.
 
-A representative-change request must not silently replace the actor attributed to earlier offers or signatures.
+A representative-change request must not silently replace the actor attributed to earlier offers or confirmations.
 
 ### 12.3 Later Verification or Restriction Changes
 

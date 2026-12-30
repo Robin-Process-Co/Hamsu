@@ -912,7 +912,7 @@ Append-only record of who holds a finalized allocation, built from `allocation.f
 
 ## 4. `PG-competition` (`competition-service`, including billing)
 
-**Decision D-155:** `competition_opportunity` also holds `fee_conditions` JSONB NULL and `fee_config_version_id` UUID NULL, copied from `opportunity.published` and immutable. Allocation terms, reserve replacement and the signature deadline are taken from them; `allocation.deadline_config_version_id` and `invoice.tariff_config_version_id` record that version.
+**Decision D-155:** `competition_opportunity` also holds `fee_conditions` JSONB NULL and `fee_config_version_id` UUID NULL, copied from `opportunity.published` and immutable. Allocation terms and reserve replacement are taken from them (the signature deadline is removed, D-288 and D-314); `allocation.deadline_config_version_id` and `invoice.tariff_config_version_id` record that version.
 
 ### 4.1 `competition_lock`
 
@@ -1054,7 +1054,7 @@ Storage only, as in §3.4.
 
 **Added to `automatic_bid_instruction`:** `next_check_at` TIMESTAMPTZ NULL (one interval after the triggering event, D-004); `stop_reason` TEXT NULL; `configured_by_account_id` UUID NULL; `created_at` TIMESTAMPTZ NOT NULL. The queue-entry number of a pending check (§6.7) is taken from sequence `autobid_queue_entry_seq` and carried in the `scheduled_job.payload` of that check.
 
-**Added to `allocation`:** `reservation_expires_at` TIMESTAMPTZ NULL (D-038 response or signature deadline in force); `is_reserve_invitation` BOOLEAN NOT NULL DEFAULT FALSE (D-039); `confirmed_at`, `finalized_at`, `released_at` TIMESTAMPTZ NULL; `release_reason` TEXT NULL; `deadline_config_version_id` UUID NULL.
+**Added to `allocation`:** `reservation_expires_at` TIMESTAMPTZ NULL (D-038 response deadline in force); `is_reserve_invitation` BOOLEAN NOT NULL DEFAULT FALSE (D-039); `confirmed_at`, `finalized_at`, `released_at` TIMESTAMPTZ NULL; `release_reason` TEXT NULL; `deadline_config_version_id` UUID NULL.
 
 **Added to `invoice`:** `fee_rate_percent` NUMERIC NOT NULL, `tariff_model` TEXT NOT NULL CHECK (`fixed` | `tiered`), `tariff_config_version_id` UUID NOT NULL — the configured tariff applied, frozen on the row (D-042, D-027, D-070).
 
@@ -1546,8 +1546,8 @@ No hard-delete (D-101).
 
 ## 9. Non-PostgreSQL durable stores
 
-- **Redis:** Idempotency SoR (D-062); signature webhook idempotency (D-073); optional SSE fan-out buffers (not ranking SoR—D-106).
-- **MinIO:** Objects for KYC docs, receipts, signature evidence blobs; PG stores keys only (D-086).
+- **Redis:** Idempotency SoR (D-062); optional SSE fan-out buffers (not ranking SoR—D-106).
+- **MinIO:** Objects for KYC docs and receipts; PG stores keys only (D-086).
 - **RabbitMQ:** Transport for outbox-published events.
 - **Main Keycloak / Admin IdP:** Identity provider state; prefer IdP-native persistence (D-116).
 

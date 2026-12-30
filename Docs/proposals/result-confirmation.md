@@ -31,7 +31,7 @@ Owner of the topic: `competition-service` (confirmation, establishment, fee debt
 - **Confirmations of the earlier rule.** A `confirmed_at` written before D-291 has no confirmation record and does not count. That participant confirms again with a code; until then the allocation is as unconfirmed by the participant.
 - **The hold asks about the party (owner amendment of 2026-12-30 to D-291, OD-106).** A confirmation stands when the company's representative is replaced after confirming and before establishment. The establishment therefore reads the standing of each party itself from `identity-service` (`GET /internal/identity/party-standing/{partyId}`, `trading-party-identity.md` §4.5; never cached) and proceeds only when both are `clear`. `held`, an unknown reason, an error and no answer all make it wait. A company with another representative, or with none at that moment, is clear when its cases are approved. A fee debt is no reason here (OD-091 is open).
 - **Referral of a waiting establishment.** A party held for a reason that does not end by itself (`TRADING_PARTY_SUPERSEDED`, `PARTY_HOLDER_UNCLEAR`) is referred to the administrator once (`establishment_referred_at`, `allocation.establishment_referred` with reason `party_held` and identity's reason name). A party that is only not verified waits without a referral. Nothing lapses and nothing is charged; when the party is clear again the establishment completes. What the administrator may do is not decided (OD-101).
-- **Decline.** The participant's decline (unchanged, OD-100) is refused with `CONFIRMATION_NOT_OPEN` for a suspended allocation: it is with the administrator, is not released and gets no reserve.
+- **Decline.** The participant has no decline action and no decline route (D-322). The route that still exists is removed with the implementation of that decision; stored records of an earlier decline are kept.
 
 ## 3. The organizer's confirmation of a set
 
@@ -194,7 +194,7 @@ Message templates of `notification-service`, editable in the Admin Panel, texts 
 | Id | Question | Until answered |
 |---|---|---|
 | OD-091 (answered by D-304) | disclosure while a party is identity-restricted or revoked | suspended and referred for authorized review; the existing hold is the built part |
-| OD-100 | whether the participant's explicit decline stays | the decline route is unchanged |
+| OD-100 | answered by D-322: no decline action and no route | the decline route is removed with its implementation |
 | OD-101 | what the administrator may do with a suspended allocation; how long a confirmed participant is held and what they are told when the organizer does not confirm | referral and reads only; no resolution command |
 | OD-102 | the fields disclosed for a person, an Iranian company and a foreign party | no field read is built |
 | OD-103 | who verifies a disruption and with which permission; permission keys of the admin reads; a disruption verified after a window has ended | only open windows are moved, and only when the verified event exists |

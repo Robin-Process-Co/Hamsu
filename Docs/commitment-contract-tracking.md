@@ -12,7 +12,7 @@ Decisions D-251, D-252 and D-254 (approved, not yet implemented): the winner’s
 - **Canonical baseline:** `Docs v2.0.zip/commitment-contract-tracking.md`, all 70 lines inspected.
 - **Supporting sources:** Relevant canonical documents listed in the evidence section below.
 
-This document owns platform commitment requirements, electronic-signature completion, commitment-related deadlines and expiry, the commitment-and-financial gate for identity disclosure, and the boundaries of external main-contract tracking.
+This document owns platform commitment requirements, the code confirmations of D-291, commitment-related deadlines and expiry, the commitment-and-financial gate for identity disclosure, and the boundaries of external main-contract tracking.
 
 Related documents retain their own authority:
 
@@ -32,7 +32,7 @@ The canonical baseline's assertion that all mechanisms are fully specified and c
 
 The platform commitment and the main purchase/sale contract are distinct records with independent lifecycles.
 
-The winning participant and organizer each complete and sign the platform commitment. This commitment is part of the platform workflow; its execution must not be represented as execution of the main commercial contract.
+The winning participant and the organizer each confirm the result with a one-time code (D-291). This confirmation is part of the platform workflow; it must not be represented as execution of the main commercial contract.
 
 The main contract is concluded directly between buyer and seller outside the platform. The platform provides intermediary infrastructure, is not a party to that contract, and does not guarantee its performance.
 
@@ -40,51 +40,21 @@ The platform may display commitment and main-contract tracking information. Visi
 
 The sources do not supply a complete commitment text or a field-level distinction between commitment obligations and main-contract terms. Centrally managed templates must not be treated as evidence of undocumented obligations.
 
-## 2. Signing parties and verified actors
+## 2. Confirming parties and verified actors
 
-> **Superseded by Decision D-288 (2026-12-28).** No transaction-specific signature, certificate, signature provider or commitment signing exists, and no other acceptance step replaces it. A transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation. Text here about commitment signing, signature deadlines and signature providers is kept as history and is not an active rule.
-
-Record each party's commitment completion and signature independently. One party's signature does not establish completion for the other.
+Each party confirms the result with its own one-time code (Decision D-291). Each confirmation is recorded independently; one party's confirmation does not establish the other's.
 
 **Decision D-111 — Durable cardinality:** Exactly one platform `commitment` aggregate per `allocation_id` in `PG-contract`; each signing party’s completion/evidence is a child track under that aggregate (`data-models.md`). This does not decide separate-document vs shared-artifact UX (still open below).
 
-For legal entities, signing must be associated with the verified company actor and its authorized representative under `kyc-eligibility.md`. The canonical eligibility model supports one authorized representative per company in v1; this document does not introduce an additional representative model.
+For a company, the confirmation is given by its verified representative under `kyc-eligibility.md`. A confirmation stays valid when the representative is replaced before establishment; establishment rechecks the company itself (amendment to D-291).
 
-The sources do not specify:
+The requirements about signing parties, signature artifacts and signing authority that stood here were removed by Decisions D-288 and D-314. They are in the history of this file and in the Decision Log.
 
-- Whether the two parties sign separate documents or a shared artifact containing independent signatures.
-- Whether an organizer signs separately for every allocation or through another expressly defined arrangement.
-- A signature protocol specific to legal entities.
-- How representative replacement affects pending or completed signatures.
-- Delegation, multiple signatories, or transfer of signing authority.
+## 3. Electronic-signature integration (removed)
 
-These details require specification. An account update or representative change must not be interpreted as a documented procedure for replacing an existing signature.
+Removed by Decisions D-288 and D-314. No signature provider, signature template, provider callback or signature evidence rule is an active requirement. The earlier text (Decisions D-045 and D-073) is in the history of this file and in the Decision Log.
 
-## 3. Templates and electronic-signature integration
-
-> **Superseded by Decision D-288 (2026-12-28).** No transaction-specific signature, certificate, signature provider or commitment signing exists, and no other acceptance step replaces it. A transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation. Text here about commitment signing, signature deadlines and signature providers is kept as history and is not an active rule.
-
-**Decision D-045 — Real provider integration in MVP:**
-
-- Electronic signatures are processed through an **Admin Panel–configured real signature provider** integrated via that provider’s API and webhooks/callbacks. The provider **brand/name is not hard-coded** in these documents; it is configuration.
-- Commitment templates, wording, provider connection parameters, and signature timeframes (Decision D-038) are centrally managed through the admin panel. Administrative permissions remain governed by `rbac.md`.
-- **Minimal valid-signature evidence rule (MVP):** A platform commitment for a party is **validly signed** only when the configured provider reports a terminal **completed/signed** (or equivalent success) status for that party’s signing request **and** the platform stores the provider evidence identifier (and related callback payload reference) sufficient for audit. Sending a signature request alone is **not** completion.
-- Manual admin “mark as signed” without provider success evidence is **not** an MVP completion path under this decision.
-
-**Decision D-073 — Callback authentication and idempotency:**
-
-- Provider webhooks/callbacks require a configured **shared secret** (HMAC signature or header token, as supported by the configured provider).
-- Each callback’s **provider event id** (or equivalent unique provider event identifier) is processed **idempotently** under Decision D-062 Redis rules; duplicates return the original result.
-- Transient provider outages are handled by **provider retry** and/or **operator/admin-triggered replay**; the platform does **not** invent a second “mark signed” path beyond Decision D-045’s provider-evidence rule.
-
-Still requiring operational/technical detail (not invented beyond D-045 / D-073):
-
-- Full provider-specific status enumeration mapping beyond completed/signed vs not-complete.
-- Provider refusal, invalid signatures, and abandoned signing sessions (treat as not-complete for D-038 expiry purposes unless a later rule says otherwise).
-- Detailed timeout/retry schedules and reconciliation of conflicting provider responses beyond idempotent single-event handling.
-- Amendment, re-signing, revocation, or invalidation of a completed commitment.
-
-## 4. Response and signature deadlines
+## 4. Response deadline
 
 **Decision D-038 — Deadlines and timeframes:**
 
@@ -96,15 +66,9 @@ Still requiring operational/technical detail (not invented beyond D-045 / D-073)
 - **Fully configurable** by authorized administrators in the Admin Panel **globally or per category** prior to competition launch.
 - **Clock start:** The response clock starts **immediately upon issuing the selection notification**.
 
-### Signature completion deadline
+### Signature completion deadline (removed)
 
-> **Superseded by Decision D-288 (2026-12-28).** No transaction-specific signature, certificate, signature provider or commitment signing exists, and no other acceptance step replaces it. A transaction is established when the platform discloses the counterparties of an allocation to each other after confirmed results and final allocation. Text here about commitment signing, signature deadlines and signature providers is kept as history and is not an active rule.
-
-**D-250 (approved, not yet implemented):** the organizer has the same initial signature deadline as the selected participant, starting at the same moment. **D-247 to D-249:** while the organizer is identity-restricted the winner stays bound, the allocation is preserved, the winner’s deadline is paused, and the winner is released only on an approved request.
-
-- **Documented default:** **24 hours** following the selected party’s **acceptance/confirmation** of the allocation, for completing and submitting the required commitment agreement / contract signature.
-- **Fully configurable** in the Admin Panel (globally or per category) prior to competition launch.
-- The organizer’s signature obligations remain independent under Section 5; this deadline governs the selected participant’s signature-completion window after their acceptance/confirmation unless a later rule defines a separate organizer clock. The organizer clock is now defined by D-250 (approved, not yet implemented).
+Removed by Decisions D-288 and D-314. No signature deadline exists for the participant or for the organizer. The confirmation window of D-291 and the pauses of D-260 are the active rules.
 
 ### Expiration and reserve progression
 
@@ -137,7 +101,7 @@ Before authorized disclosure, applicable interfaces and notifications use `anony
 
 `architecture.md` remains the owner of the technical disclosure check; that check must evaluate the predicate above (D-288), not a signature or a final-collection requirement. Under Decision D-064, `contract-service` owns evaluation and persistence of the disclosure-granted decision in `PG-contract` (read checks to dependencies as needed; no distributed write transaction); subsequent unmasked identity reads authorize against that persisted decision. Under Decision D-112, the persisted row is `disclosure_grant` with surrogate `disclosure_grant_id` and unique `allocation_id` (insert-once / immutable).
 
-## 6. Payment and signature sequencing
+## 6. Confirmation, disclosure and payment sequencing
 
 **Sequence since Decision D-288 (replaces the sign-then-disclose sequence of D-017):**
 
@@ -164,13 +128,13 @@ Nonresponse, failure to confirm within the response deadline, withdrawal, and do
 - **Automated successive selection:** Upon expiration of the response deadline (default under Decision D-038; the signature deadline no longer exists, D-288) without fulfillment by the provisionally selected participant, the reserved allocation is **automatically released**. Exceptions (approved, not yet implemented): a selected participant whose identity verification is revoked is held for legal review (D-237 item 2), while under passport expiry the release proceeds without penalty (D-237 item 1); an unsigned contract of a restricted organizer is referred, not cancelled (D-240); deadlines paused during a freeze do not expire (D-242). While the organizer is identity-restricted during signing, the winner’s deadline is paused and the allocation preserved (D-247 to D-249).
 - **Immediate next-ranked invitation:** The platform **automatically invites** the next eligible, **highest-ranked** backup/reserve participant according to the pre-established ranking criteria, **without** requiring manual intervention and **without** blocking the workflow, ensuring continuous allocation progression.
 
-Invitation remains distinct from reserve acceptance, signature completion, and finalized allocation. Reserve ordering and allocation feasibility remain with `competition-rules.md`. Replacement preserves original competition conditions; FX treatment remains governed by `fx-rate-policy.md`.
+Invitation remains distinct from reserve acceptance and finalized allocation. Reserve ordering and allocation feasibility remain with `competition-rules.md`. Replacement preserves original competition conditions; FX treatment remains governed by `fx-rate-policy.md`.
 
 Lifecycle guards are owned with `state-machines.md` Section 6.5. Admin Panel may expose read-only/operational visibility of this global policy; it must not reintroduce per-opportunity invitation blocking for MVP.
 
-Post-signature fee nonpayment does not, by itself, select or invite a reserve; see Section 8.
+Fee nonpayment after establishment does not, by itself, select or invite a reserve; see Section 8.
 
-## 8. Post-signature failures and independent records
+## 8. Failures after establishment and independent records
 
 Failure to receive a fee after establishment does not, by itself:
 
@@ -186,7 +150,7 @@ The sources do not define whether an expired or replaced allocation's commitment
 
 ## 9. Contract tracking and provider statuses
 
-The canonical baseline requires provider-driven status synchronization through integrated electronic-signature or contract-provider APIs and a dashboard listing commitments and contracts.
+The canonical baseline required provider-driven status synchronization through integrated electronic-signature or contract-provider APIs. No signature provider is integrated (D-288, D-314). The dashboard listing commitments and contracts remains.
 
 Provider statuses are dynamically obtained rather than replaced with an invented fixed business-status list. This does not eliminate the separately maintained records and audit history required by the same baseline.
 
@@ -194,7 +158,7 @@ No machine-readable commitment or main-contract status enumeration is verified. 
 
 The canonical file describes synchronization as real-time, but provides no polling interval, delivery guarantee, latency target, or stale-status procedure. The primary passages inspected do not independently establish the provider API contract.
 
-The scope of provider coverage also remains unclear: signature-provider status must not be assumed to describe performance or completion of an external commercial contract.
+The scope of provider coverage also remains unclear: a provider status must not be assumed to describe performance or completion of an external commercial contract.
 
 Tracking supports visibility and operational monitoring. It does not automatically change fee, opportunity, or other independent workflow states.
 
@@ -214,9 +178,9 @@ Financial confirmation authority is owned by `rbac.md` Section 6.8 and `fees-inv
 
 ## 11. Notifications, audit, and integration
 
-Commitment generation, signing-related milestones, expiry, reserve progression, and contract-status notices use `notifications.md`. Recipient permissions and identity masking apply before disclosure. No additional reminder schedule is specified here.
+Commitment generation, confirmation milestones, expiry, reserve progression, and contract-status notices use `notifications.md`. Recipient permissions and identity masking apply before disclosure. No additional reminder schedule is specified here.
 
-Critical commitment actions, signature events, expiry, withdrawal, administrative interventions, and sensitive identity access require append-only audit records under `audit-log.md`.
+Critical commitment actions, confirmation events, expiry, withdrawal, administrative interventions, and sensitive identity access require append-only audit records under `audit-log.md`.
 
 Existing architecture event names include:
 
@@ -235,9 +199,6 @@ Protected document storage and access controls also remain with that owner. This
 
 Before this module can be considered fully specified, the owners must resolve:
 
-- Commitment artifact structure and allocation-to-signature mapping.
-- Legal-entity signing and representative-change effects.
-- Signature validity tests and full provider status mapping beyond D-045/D-073.
 - Detailed provider failure/retry schedules and conflicting-response reconciliation beyond D-073 idempotent callback handling.
 - Exact deadline triggers and permitted changes.
 - Normal and prepayment sequencing.
