@@ -1,0 +1,60 @@
+name: lockfile-refresh
+
+# Temporary: completes the frontend lockfile on Linux. Removed in the next commit.
+on:
+  push:
+    branches: [fix/frontend-lock-integrity]
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+      - name: Add the registry address and integrity of every package
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          cp package-lock.json /tmp/before.json
+          cat > /tmp/fill.mjs <<'JS'
+          import fs from "node:fs";
+          const file = "package-lock.json";
+          const lock = JSON.parse(fs.readFileSync(file, "utf8"));
+          const todo = Object.entries(lock.packages).filter(([k, v]) => k.includes("node_modules/") && !v.link && !v.integrity);
+          for (const [key, entry] of todo) {
+            const name = entry.name ?? key.slice(key.lastIndexOf("node_modules/") + 13);
+            const res = await fetch(`https://registry.npmjs.org/${name.replace("/", "%2f")}/${entry.version}`);
+            if (!res.ok) throw new Error(`${name}@${entry.version}: ${res.status}`);
+            const { version, dist } = await res.json();
+            if (version !== entry.version || !dist.integrity?.startsWith("sha512-") || !dist.tarball.startsWith("https://registry.npmjs.org/")) throw new Error(`${name}@${entry.version}: unexpected answer`);
+            const { version: v, ...rest } = entry;
+            lock.packages[key] = { version: v, resolved: dist.tarball, integrity: dist.integrity, ...rest };
+          }
+          fs.writeFileSync(file, JSON.stringify(lock, null, 2) + "\n");
+          console.log("filled", todo.length);
+          JS
+          node /tmp/fill.mjs
+          sha256sum package-lock.json
+          cp package-lock.json /tmp/filled.json
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          cmp package-lock.json /tmp/filled.json && echo "npm keeps the file as it is"
+          node -e '
+            const a=require("/tmp/before.json"), b=JSON.parse(require("fs").readFileSync("package-lock.json","utf8"));
+            for (const [k,v] of Object.entries(b.packages)) if (!a.packages[k]?.integrity) { delete v.resolved; delete v.integrity; }
+            require("assert").deepStrictEqual(b,a); console.log("only resolved and integrity were added");'
+          git diff --quiet -- package.json
+          npm ci --ignore-scripts --no-fund
+          npm audit --audit-level=info
+          npm audit signatures
+      - name: Print the change
+        if: always()
+        run: |
+          git diff --stat
+          echo "PATCH-BEGIN"
+          git diff --binary | gzip -9 | base64 -w 4000; echo
+          echo "PATCH-END"
