@@ -5,7 +5,7 @@ ALTER TABLE incident ADD COLUMN acknowledged_by UUID NULL;
 ALTER TABLE incident ADD COLUMN escalation_stage INT NOT NULL DEFAULT 0;
 ALTER TABLE incident ADD COLUMN escalated_at TIMESTAMPTZ NULL;
 -- Incidents already open do not start an escalation on deployment.
-UPDATE incident SET acknowledged_at = clock_timestamp() WHERE blocked_at IS NOT NULL;
+UPDATE incident SET acknowledged_at = clock_timestamp() WHERE blocked_at IS NOT NULL AND recovered_at IS NULL;
 
 -- Membership is added by name in the Admin Panel only: the groups start empty, so nothing is
 -- sent until an operator adds a verified contact.
@@ -22,7 +22,8 @@ SELECT r.event_type, g.group_id, c.channel
  CROSS JOIN (VALUES ('sms'), ('email')) AS c(channel)
 ON CONFLICT DO NOTHING;
 
--- The approved subjects, as new drafts with the text of the current draft.
+-- The approved subjects, as new drafts with the text of the current draft. A draft that an operator
+-- has written is left alone: a copy without its editors could be published by its writer alone.
 CREATE TEMPORARY TABLE approved_subject (template_key TEXT PRIMARY KEY, subject TEXT NOT NULL) ON COMMIT DROP;
 INSERT INTO approved_subject VALUES
     ('config.sync_stale', 'هشدار: همگام‌سازی پیکربندی متوقف شده است'),
@@ -34,7 +35,7 @@ INSERT INTO approved_subject VALUES
 WITH replaced AS (
   UPDATE notification_template t SET status = 'retired'
     FROM approved_subject a
-   WHERE t.template_key = a.template_key AND t.locale = 'fa-IR' AND t.status = 'draft' AND t.channel <> 'sms'
+   WHERE t.template_key = a.template_key AND t.locale = 'fa-IR' AND t.status = 'draft' AND t.channel <> 'sms' AND t.editors = '{}'
   RETURNING t.template_key, t.channel, t.body, a.subject
 )
 INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body)

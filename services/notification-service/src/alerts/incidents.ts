@@ -13,6 +13,8 @@ export const REMINDER_AFTER_MINUTES = 60;
  * first step, so a late consumer never sends several at once.
  */
 export const ESCALATE_AFTER_MINUTES = [15, 30, 60];
+/** The reminder and a stage carry the same text: neither follows the other sooner than this. */
+const SAME_TEXT_GAP_MINUTES = 15;
 
 export type ApplyResult = "notified" | "duplicate" | "superseded";
 
@@ -217,8 +219,9 @@ export async function sendDueReminders(): Promise<number> {
          FROM incident
         WHERE recovered_at IS NULL AND reminder_sent_at IS NULL
           AND COALESCE(stale_at, blocked_at) <= clock_timestamp() - make_interval(mins => $1)
+          AND (escalated_at IS NULL OR escalated_at <= clock_timestamp() - make_interval(mins => $2))
         ORDER BY started_at LIMIT 20 FOR UPDATE SKIP LOCKED`,
-      [REMINDER_AFTER_MINUTES], db,
+      [REMINDER_AFTER_MINUTES, SAME_TEXT_GAP_MINUTES], db,
     );
     for (const incident of due) {
       await db.query("UPDATE incident SET reminder_sent_at = clock_timestamp() WHERE incident_id = $1", [incident.incident_id]);
@@ -255,8 +258,9 @@ export async function escalateUnacknowledged(): Promise<number> {
           AND escalation_stage < cardinality($1::int[])
           AND blocked_at <= clock_timestamp() - make_interval(mins => ($1::int[])[escalation_stage + 1])
           AND (escalated_at IS NULL OR escalated_at <= clock_timestamp() - make_interval(mins => ($1::int[])[1]))
+          AND (reminder_sent_at IS NULL OR reminder_sent_at <= clock_timestamp() - make_interval(mins => $2))
         ORDER BY started_at LIMIT 20 FOR UPDATE SKIP LOCKED`,
-      [ESCALATE_AFTER_MINUTES], db,
+      [ESCALATE_AFTER_MINUTES, SAME_TEXT_GAP_MINUTES], db,
     );
     for (const incident of due) {
       await db.query(

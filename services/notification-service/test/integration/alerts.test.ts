@@ -1,12 +1,12 @@
 /** Synthetic providers and synthetic contacts: nothing here proves real delivery. */
 import { strict as assert } from "assert";
 import { randomBytes, randomUUID } from "crypto";
-import { mkdtempSync, writeFileSync } from "fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { test } from "../harness";
 import { resetTemplates, syncEnvelope } from "../fixtures";
-import { query } from "../../src/infra/db";
+import { query, withTransaction } from "../../src/infra/db";
 import { parseSyncAlert, SYNC_EVENTS } from "../../src/alerts/contract";
 import { applySyncAlert, escalateUnacknowledged } from "../../src/alerts/incidents";
 import { acknowledgeIncident } from "../../src/admin/monitoring";
@@ -247,4 +247,23 @@ test("an unacknowledged critical alert is sent again in stages until acknowledge
   assert.equal(await escalateUnacknowledged(), 0);
   assert.equal((await query("SELECT 1 FROM communication_audit WHERE action = 'incident.acknowledge'")).length, 1);
   await assert.rejects(acknowledgeIncident(operator, "config-sync:none"), /Unknown incident/);
+});
+
+test("the approved subjects replace seeded drafts only; an operator's draft keeps its writer and subject", async () => {
+  await query("TRUNCATE notification_template");
+  await query(
+    `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, editors)
+     VALUES ('config.sync_stale', 'email', 'fa-IR', 1, 'draft', 'seeded', 'text', '{}'),
+            ('config.sync_recovered', 'email', 'fa-IR', 1, 'draft', 'custom', 'text', ARRAY[$1::uuid])`,
+    [operator],
+  );
+  const sql = readFileSync(join(__dirname, "../../flyway/sql/V28__alert_escalation.sql"), "utf8");
+  await withTransaction(async (db) => { await db.query(sql.slice(sql.indexOf("CREATE TEMPORARY TABLE"))); });
+  const drafts = await query<{ template_key: string; version: number; subject: string }>(
+    "SELECT template_key, version, subject FROM notification_template WHERE status = 'draft' ORDER BY template_key",
+  );
+  assert.deepEqual(drafts.map((d) => [d.template_key, d.version, d.subject]), [
+    ["config.sync_recovered", 1, "custom"],
+    ["config.sync_stale", 2, "هشدار: همگام‌سازی پیکربندی متوقف شده است"],
+  ]);
 });
