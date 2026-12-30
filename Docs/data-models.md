@@ -433,13 +433,15 @@ Identity migration V13; append-only; no route writes it.
 
 ### 2.2I Standing platform-fee undertaking (D-198, D-282)
 
-Identity migration V14; append-only: no row is changed or removed. The migration creates no version, `terms_acceptance` (§2.1D) is not converted, and no acceptance opens participation.
+Identity migrations V14 and V24; append-only: no row is changed or removed. The migration creates no version, `terms_acceptance` (§2.1D) is not converted, and no acceptance opens participation.
 
-- `undertaking_version`: PK; `kind` (`platform_fee`); `version_number`, UNIQUE per kind; `text_fa`, `text_en` and the SHA-256 of each, computed by the database; `effective_at`; `published_by`, `approval_reference`, `published_at`. In force is the highest number whose `effective_at` has come. No route publishes a version yet.
+- `undertaking_version`: PK; `kind` (`platform_fee`); `version_number`, UNIQUE per kind; `text_fa`, `text_en` and the SHA-256 of each, computed by the database; `effective_at`; `published_by`, `approval_reference`, `published_at`; `is_material` and `change_reason` (V24): the publisher declares whether the terms change materially, and why. A row without both is refused; an earlier one without them counts as material. In force is the highest number whose `effective_at` has come. No route publishes a version yet.
 - `undertaking_acceptance_request`: PK; version FK; `trading_party_id` FK, the bound party (for a company the company itself); `user_account_id` FK; `representative_authority_id` FK, NULL for a person; `language`; `text_sha256`; `mobile_e164`, the number the code went to; `challenge_id` UNIQUE FK → `auth_challenge`; `requested_at`.
 - `undertaking_acceptance`: request PK and FK; version and party as in the request; `accepted_at`. UNIQUE (party, version). Written in the transaction that uses up the code.
 
-The evidence names the challenge and never repeats its code or the hash of it. `mobile_e164` is personal data and is shown in no public answer. Whether an acceptance of an earlier version still counts is open (OD-082); until it is decided only the version in force counts.
+The evidence names the challenge and never repeats its code or the hash of it. `mobile_e164` is personal data and is shown in no public answer. Only a material change of the terms asks for a new acceptance, once and for new activity; existing obligations keep the terms they began with. A replaced representative or a repeated verification alone asks for nothing (owner's answer of 2026-12-30). So an acceptance counts from the last material change up to the version in force.
+
+- `undertaking_due_notice` (V24): (`user_account_id`, `undertaking_version_id`) PK, the oldest version that counts; `trading_party_id`; `due_since`. The account was told once that an acceptance is due (`proposals/trading-party-identity.md` §4.7).
 
 **Confirmation of a competition result (D-291, identity migration V18).** Append-only. `competition-service` owns the window, the set and the result; contract: `proposals/trading-party-identity.md` §4.4.
 
@@ -1201,12 +1203,9 @@ A copy, not an authority: `identity-service` decides whether a trading party is 
 | | `causes` | The full state of that revision as `[{ cause, since }]`, sorted by cause; empty when the party is clear. `since` is when that cause began and does not move while other causes come and go. A cause name without a rule here is kept and read as a restriction, never as clear. |
 | | `occurred_at`, `recorded_at` | When identity recorded the revision; when this service wrote it. |
 | `party_restriction_sync` | `compared_at`, `last_attempt_at`, `last_error` | One row. When the copy last agreed with a complete, current snapshot of identity. |
-| | `unreadable_event_at` | When an event about a party restriction last could not be read (`V18`). |
 
 - A party without a row was never restricted. No name, no document and no date of a document is stored.
 - The state of every party is **unknown** until the first complete comparison and again when the last one is older than 900 s (comparison every 60 s). While it is unknown no step is taken against a party that cannot be undone and no stored deadline is changed; a step deferred for this reason is recorded with its reason, visible to administrators, and runs under the state known once the comparison is back (MasterAgent, REQ-20261230-76).
-- An event that cannot be read says that something changed and not what. From that moment the state of every party is unknown until a comparison that began afterwards has succeeded, so an earlier "clear" does not go on standing; the event itself is refused and ends in the dead-letter queue.
-- A revision that identity timed before `snapshot_at` but committed after the page was read is in neither that snapshot nor, if its event was lost as well, the copy. The copy is then behind by that revision for at most one comparison interval.
 - A snapshot is applied whole or not at all. One that is older than the read, from the future, leaves out a party known here or gives it a lower revision is refused.
 - A cause that was added and removed entirely between two revisions this service received leaves no trace here; no pause is derived for it. The record of every revision is identity's.
 - Closed unless `PARTY_RESTRICTION_SYNC_ENABLED` is exactly `true`. Queue `competition.party-restrictions`, declared and bound by the consumer; scope `hamsu-party-restriction-read`.
