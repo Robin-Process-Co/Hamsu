@@ -844,6 +844,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Organizer Cancellation Rights, Penalties, and Account Lockout)
 - **Decision:** (1) In `Draft`, organizers may freely edit or cancel with zero negative penalty. (2) In `Published` / `Active`, organizers hold direct self-cancellation authority before or after valid offers; each such cancel requires a recorded reason, incurs a negative penalty score, and immediately notifies all participating actors. (3) When an organizer’s direct post-publication cancellations reach Admin Panel threshold `X`, the account automatically enters `Under Review`, blocking creation and publishing of new opportunities until an administrator clears it. Admin cancels do not increment the organizer self-cancel count. Numeric default for `X` is supplied by Decision D-049; penalty-score magnitude remains separately open.
 - **Amendment (2026-12-25, owner approval of OD-031):** cancellations caused by a verified platform failure carry no organizer penalty and do not count toward cancellation limits; see D-215.
+- **Amendment (2026-12-30, D-297):** when a verified platform failure kept the competition from starting, the organizer's own cancellation of that opportunity carries no penalty and no negative record, uses no quota, and the quota is restored.
 - **Affected documents:** `opportunity-publishing.md`; `admin-panel.md`; `notifications.md`; `audit-log.md`; `rbac.md` Sections 3.2 and 8; `kyc-eligibility.md`; `state-machines.md` Section 4.12; `glossary.md`; `implementation-readiness.md` IR-02; this Decision Log.
 - **Effect:** Replaces the prior open “organizer cancel before first offer” question and supersedes organizer-side admin-exception gating for self-cancel after valid offers. Does not invent refund consequences, penalty score magnitudes, or the numeric value of `X`.
 
@@ -4477,6 +4478,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical reading (MasterAgent):** a decline or an expiry alone does not establish fault. No invoice is issued for a released allocation until its cause is recorded, either by a verified system fact or by an authorized administrator.
 - **Open:** the organizer's own fee for a released allocation is not stated. Until decided it is kept, not invoiced and not voided. Invoices are created at allocation (TD-015), so with issuance on an allocation is already invoiced when it is declined or expires: invoice timing or a rule for an issued invoice must be decided before issuance is switched on. The fee where a participant's own verification lapses without fault (D-237) is not stated and goes to administrator review.
 - **Amendment (2026-12-28, D-282):** invoices are now created at establishment, so "released before its invoice is issued" covers every release of an allocation whose transaction was not established.
+- **Amendment (2026-12-30, D-293, D-295):** the open point about the organizer's fee is answered by D-293: no transaction-related platform fee for a released allocation without mutual disclosure. Whether D-293 also ends the participant's fee of item 2 is pending owner decision (OD-116); until then item 2 stands and such a fee is kept, not invoiced and not voided. A wrongly recorded cause is corrected under D-295.
 - **Affected documents:** `fees-invoices-payment.md`; `admin-panel.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Decides the participant's fee. Issues no invoice and activates no financial operation.
 - **Build state (2026-12-28):** built in `competition-service` for the obligations recorded while invoice issuance is disabled (`V14`): the append-only record of the cause of a release (participant, platform, organizer, outside, undetermined) with reason, evidence reference and operator; a released allocation without a record reads as undetermined; a cause outside the participant closes the participant's obligation without an invoice, finally; the database refuses an invoice for a released allocation's obligation unless the recorded cause is the participant's, and refuses any for the organizer's. Recording is a Super Admin command (`POST /internal/finance/released-allocations/{allocationId}/cause`; it states the cause last seen and is refused when another is in force), with a list of released allocations that shows the cause in force, the whole record of causes and both obligations (`GET /internal/finance/released-allocations`); configured on no host. Not built: the reconciliation that issues the invoice of a payable obligation; a verified system fact as a source of the cause; the Admin Panel screen; any notification. Not covered: an allocation whose invoices were issued when it was created (issuance enabled) is refused as not applicable and its invoices are not touched (OD-069).
@@ -4649,10 +4651,10 @@ This section records explicit product-owner decisions that amend documentation a
 - **Status:** Confirmed
 - **Approver:** Product owner (directive of 2026-12-30; answers OD-068)
 - **Decision:**
-  1. A released allocation for which the mutual disclosure of D-291 has not occurred carries no transaction-related platform fee, for the organizer and for the participant.
+  1. A released allocation for which the mutual disclosure of D-291 has not occurred carries no transaction-related platform fee. The participant's fee that D-281 item 2 keeps for a participant-caused release is not covered by this entry (see "Not decided here").
   2. D-291 applies consistently: no disclosure, no transaction, no fee debt.
 - **Supersedes:** the open point of D-281 about the organizer's fee.
-- **Not decided here:** whether this also ends the participant's fee that D-281 keeps payable for a participant-caused release before disclosure; reported to MasterAgent. Until it is settled such a fee is kept, not invoiced and not voided.
+- **Not decided here:** whether this also ends the participant's fee that D-281 keeps payable for a participant-caused release before disclosure; pending owner decision (OD-116). Until it is settled such a fee is kept, not invoiced and not voided.
 - **Affected documents:** `fees-invoices-payment.md`; this Decision Log.
 - **Effect:** Approved, not yet implemented. Activates no invoice and no payment.
 
@@ -4768,7 +4770,7 @@ This section records explicit product-owner decisions that amend documentation a
   1. The Super Admin may publish operating hours alone, with version history and audit.
   2. The minimum notice before a remainder competition starts is 24 hours.
   3. Remainder timing follows the two code confirmations of D-291; timing for signatures is removed.
-- **Not decided here:** how the 24-hour minimum relates to the published 60-minute remainder start of D-158; reported to MasterAgent.
+- **Not decided here:** how the 24-hour minimum relates to the published 60-minute remainder start of D-158; pending owner decision (OD-117).
 - **Affected documents:** `opportunity-publishing.md`; this Decision Log.
 - **Effect:** Approved, not yet implemented.
 
@@ -4821,8 +4823,9 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:**
   1. The CDN stays in the path of identity sessions only if the confidentiality and data-processing terms with its provider explicitly cover identity data and video. Otherwise those sessions use DNS only.
   2. The consent text reflects the arrangement in force.
+- **Owner statement (2026-12-30):** the agreement covers identity data and video. The CDN stays on during identity sessions and DNS-only mode is not needed. The consent text must name this processing arrangement; its wording awaits the owner.
 - **Affected documents:** this Decision Log. The owning documents are updated by their owner.
-- **Effect:** The owner confirms which case applies before a real identity session.
+- **Effect:** The first case applies. No real identity session starts before the consent text is approved.
 
 ### D-309 — Real identity provider calls on Test/Stage
 
