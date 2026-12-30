@@ -1,5 +1,5 @@
 -- Least-privilege read role for the Admin identity read path (D-058 / D-142 / D-144 amendment).
--- Idempotent. Run against the identity database after the schema bootstrap (V28 or later):
+-- Idempotent. Run against the identity database after the schema bootstrap (V30 or later):
 --   psql -v ON_ERROR_STOP=1 -v read_role=hamsu_identity_read -v read_password=... -d identity -f identity-read-role.sql
 -- Grants SELECT only on the tables the Admin directory, KYC queue, Finnotech readiness and e-mail delivery report read.
 -- No INSERT/UPDATE/DELETE/TRUNCATE, no other table, no schema CREATE. A missing table fails the run.
@@ -25,7 +25,7 @@ BEGIN
   EXECUTE format('GRANT USAGE ON SCHEMA public TO %I', r);
   EXECUTE format('GRANT SELECT ON TABLE %s TO %I', array_to_string(ARRAY[
     'public.user_account', 'public.iranian_national_identity', 'public.passport_document',
-    'public.mobile_contact', 'public.terms_acceptance',
+    'public.mobile_contact', 'public.legal_text_version', 'public.legal_text_acceptance',
     'public.organization', 'public.organization_operator', 'public.organization_membership',
     'public.organization_ceo_link', 'public.representative_authority',
     'public.verification_case', 'public.verification_check', 'public.verification_decision_audit',

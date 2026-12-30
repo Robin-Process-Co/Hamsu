@@ -498,6 +498,37 @@ async function run() {
     assert.equal((await send(saSession, "GET")).statusCode, 200);
   }
 
+  // Legal documents: one permission for each operation, only the known fields, and the list says what the operator may do.
+  {
+    const legalHandler = require("../pages/api/legal-documents/[[...path]]").default;
+    const send = async (sessionId, method, path, { query = {}, ...rest } = {}) => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await legalHandler(mockReq({ sessionId, method, query: { ...query, path }, ...rest }), res);
+      return res;
+    };
+    identityReply = { status: 200, body: { documents: [] } };
+    assert.equal((await send(prelimSession, "GET", undefined)).statusCode, 403);
+    assert.equal((await send(prelimSession, "POST", ["publish"], { body: {} })).statusCode, 403);
+    assert.equal(identityCalls.length, 0);
+    assert.equal(await adminAuditCount("admin.legal.publish.denied", "denied"), 1);
+    for (const [method, path] of [["GET", ["save"]], ["POST", ["drafts", cases.kyb]], ["GET", ["drafts"]], ["GET", ["drafts", "x"]], ["DELETE", undefined], ["GET", ["constructor"]]]) {
+      assert.equal((await send(saSession, method, path)).statusCode, 404, `${method} ${path}`);
+    }
+    assert.deepEqual((await send(saSession, "GET", undefined)).body, { documents: [], mayWrite: true, mayPublish: true, approvesAlone: true });
+    assert.ok(identityCalls[identityCalls.length - 1].url.endsWith("/internal/identity/legal-documents"));
+    await send(saSession, "GET", ["text"], { query: { kind: "terms", version: "1", other: "x" } });
+    assert.ok(identityCalls[identityCalls.length - 1].url.endsWith("/legal-documents/text?kind=terms&version=1"));
+    assert.equal(identityCalls[identityCalls.length - 1].init.headers["x-admin-permission"], "legal_text:view");
+    identityReply = { status: 409, body: { code: "SECOND_PERSON_REQUIRED" } };
+    const own = await send(saSession, "POST", ["publish"], { body: { draftId: cases.kyb, revision: 2, approvalReference: "a", legalReviewReference: "b", operatorId: "forged" } });
+    assert.deepEqual([own.statusCode, own.body.code], [409, "SECOND_PERSON_REQUIRED"]);
+    const sent = identityCalls[identityCalls.length - 1];
+    assert.equal(sent.init.headers["x-admin-permission"], "legal_text:publish");
+    assert.deepEqual(JSON.parse(sent.init.body), { draftId: cases.kyb, revision: 2, approvalReference: "a", legalReviewReference: "b" });
+    assert.equal(await adminAuditCount("admin.legal.publish", "failure"), 1);
+  }
+
   // Checking an approved representative again: kyc:decide only, own internal path.
   {
     const activateHandler = require("../pages/api/identity/kyc/cases/[caseId]/activate-representative").default;
