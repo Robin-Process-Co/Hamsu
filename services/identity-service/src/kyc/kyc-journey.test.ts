@@ -617,16 +617,67 @@ async function run() {
   writeSettings(dir, { companyInfo: true, boardMembers: false, authorizedSignatories: true }, 4);
   assert.deepEqual(await kyc.submitCompanyVerification(alone, aloneForm), {
     companyKybStatus: "under_review", ceoStatus: "in_progress", authorityStatus: "under_review", temporarilyUnavailable: false,
-    servicesNotAvailable: ["boardMembers"],
-  });
+    servicesNotAvailable: [],
+  }, "the board listing is there; the CEO case waits for the person and not for the service");
   assert.deepEqual([kybCalls, await authorityChecks()], [["authorizedSignatories"], 1]);
+  // Everything has been asked: the same form changes nothing and costs nothing.
+  kybCalls.length = 0;
+  assert.deepEqual(await kyc.submitCompanyVerification(alone, aloneForm), {
+    companyKybStatus: "under_review", ceoStatus: "in_progress", authorityStatus: "under_review", temporarilyUnavailable: false, servicesNotAvailable: [],
+  });
+  assert.deepEqual(kybCalls, []);
   // A request for correction stays readable while its service is not available.
   await support.requestMissingInformation("op-prelim", {
     verificationCaseId: (await caseRow(alone, "authority"))[0].verification_case_id, reason: "Signing notice unclear", authorizationBasis: BASIS,
   });
+  await support.requestMissingInformation("op-prelim", {
+    verificationCaseId: (await caseRow(alone, "company_kyb"))[0].verification_case_id, reason: "Registry status unclear", authorizationBasis: BASIS,
+  });
   writeSettings(dir, { companyInfo: true, boardMembers: true, authorizedSignatories: false }, 4);
   assert.equal((await kyc.submitCompanyVerification(alone, aloneForm)).authorityStatus, "correction_required");
+  assert.deepEqual(kybCalls, ["companyInfo"]);
   assert.equal((await caseRow(alone, "authority"))[0].decision_reason, "Signing notice unclear");
+  writeSettings(dir, { companyInfo: true, boardMembers: true, authorizedSignatories: true, membershipMatch: true }, 4);
+
+  // Other identifiers while the board listing cannot be asked: the listing for the earlier ones counts for nothing.
+  const moved = await seedUser("legal_entity_operator", "le-moved");
+  const movedOrg = uuidv4();
+  await query(
+    `INSERT INTO organization (organization_id, legal_name, country_of_incorporation, company_registration_info, created_at, updated_at)
+     VALUES ($1,'Synthetic Moved Co','IR','synthetic',NOW(),NOW())`, [movedOrg]);
+  await query(
+    `INSERT INTO organization_operator (user_account_id, organization_id, ceo_full_name, ceo_identity_info, created_at)
+     VALUES ($1,$2,'Synthetic CEO','synthetic',NOW())`, [moved, movedOrg]);
+  const listed = async () => (await status.forUser(moved))?.representative?.boardListingFinished;
+  const openAll = () => query(`UPDATE verification_case SET status = 'correction_required' WHERE user_account_id = $1`, [moved]);
+  const prove = async (mobile: string) => {
+    shahkarValid = true;
+    await query(`UPDATE auth_challenge SET created_at = created_at - INTERVAL '3 minutes' WHERE user_account_id = $1`, [moved]);
+    await kyc.startOwnershipMatch(moved, mobile);
+    const issued = await kyc.startMobilePossession(moved);
+    if (issued.alreadyVerified) throw new Error("unreachable");
+    await kyc.completeMobilePossession(moved, issued.challengeId, smsSent[smsSent.length - 1].code);
+    return (await kyc.submitVisualKyc(moved, video())).caseStatus;
+  };
+  const firstForm = { companyNationalId: "40404040404", ceoNationalCode: CEO_CODE };
+  await kyc.submitCompanyVerification(moved, firstForm);
+  assert.equal(await listed(), true);
+  await openAll();
+  writeSettings(dir, { companyInfo: true, boardMembers: false, authorizedSignatories: true }, 4);
+  const anotherCeo = { ...firstForm, ceoNationalCode: NATIONAL_ID };
+  assert.deepEqual((await kyc.submitCompanyVerification(moved, anotherCeo)).servicesNotAvailable, ["boardMembers"]);
+  assert.equal(await listed(), false, "another CEO");
+  assert.equal(await prove("09120000011"), "in_progress", "the person's steps alone do not bring the case to review");
+  assert.equal((await caseRow(moved, "ceo_kyc"))[0].status, "in_progress");
+  writeSettings(dir, { companyInfo: true, boardMembers: true, authorizedSignatories: true }, 4);
+  assert.equal((await kyc.submitCompanyVerification(moved, anotherCeo)).ceoStatus, "under_review");
+  assert.equal(await listed(), true);
+  await openAll();
+  await query(`UPDATE organization_operator SET ceo_identity_evidence_at = NULL WHERE user_account_id = $1`, [moved]);
+  writeSettings(dir, { companyInfo: true, boardMembers: false, authorizedSignatories: true }, 4);
+  await kyc.submitCompanyVerification(moved, { ...anotherCeo, companyNationalId: "50505050505" });
+  assert.equal(await listed(), false, "another company");
+  assert.deepEqual(await kyc.submitVisualKyc(moved, video()), { caseStatus: "in_progress" });
   writeSettings(dir, { companyInfo: true, boardMembers: true, authorizedSignatories: true, membershipMatch: true }, 4);
 
   // Board listing outage: only the CEO case stays open for a retry (D-120).

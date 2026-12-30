@@ -143,6 +143,10 @@ function lookupResult(purpose: string, outcome: LookupOutcome<unknown>, ceoNatio
   return people.some((p) => p.nationalId === ceoNationalCode) ? "matched" : "mismatched";
 }
 
+/** Whether the newest `ceo_board_listing` result answers for the identifiers of now. `pending`: they changed since. */
+export const boardListingFinished = (result: string | null | undefined): boolean =>
+  result != null && result !== "technical_failure" && result !== "pending";
+
 const passportRequired = () => new ConflictException({ code: "PASSPORT_REQUIRED", message: "Submit the passport details first" });
 
 export function caseClosedError(status: string): HttpException {
@@ -629,7 +633,34 @@ export class KycService {
        ORDER BY recorded_at DESC LIMIT 1`,
       [caseId],
     );
-    return rows[0] && rows[0].result !== "technical_failure" ? "under_review" : "in_progress";
+    return boardListingFinished(rows[0]?.result) ? "under_review" : "in_progress";
+  }
+
+  /** The board listing of this open CEO case is there and only the person's own steps are missing: nothing to ask the provider. */
+  private async waitsOnlyForPerson(userAccountId: string, ceo: CaseRow | null): Promise<boolean> {
+    if (ceo?.status !== "in_progress") return false;
+    const { rows } = await query<{ proven: boolean; listing: string | null }>(
+      `SELECT ceo_identity_evidence_at IS NOT NULL AS proven,
+              (SELECT result FROM verification_check WHERE verification_case_id = $2 AND check_purpose = 'ceo_board_listing'
+               ORDER BY recorded_at DESC LIMIT 1) AS listing
+       FROM organization_operator WHERE user_account_id = $1`,
+      [userAccountId, ceo.verification_case_id],
+    );
+    return !rows[0]?.proven && boardListingFinished(rows[0]?.listing);
+  }
+
+  /** The checks of the CEO case were made for other identifiers. They stay as a record; a new entry says that each is due again. */
+  private async ceoChecksDueAgain(client: PoolClient, userAccountId: string): Promise<void> {
+    const ceo = await this.latestCase(client, userAccountId, "ceo_kyc");
+    if (!ceo) return;
+    const { rows } = await client.query<{ purpose: string }>(
+      `SELECT DISTINCT check_purpose AS purpose FROM verification_check
+       WHERE verification_case_id = $1 AND check_purpose IN ('ceo_board_listing', 'ceo_member_match')`,
+      [ceo.verification_case_id],
+    );
+    for (const { purpose } of rows) {
+      await this.recordCheck(client, { caseId: ceo.verification_case_id, purpose, operation: null, result: "pending", payloadRef: null });
+    }
   }
 
   private async submitForReview(
@@ -745,6 +776,15 @@ export class KycService {
     if (changing && actionable.size !== kinds.length) {
       throw identifiersLocked();
     }
+    if (!changing && actionable.has("ceo_kyc") && (await this.waitsOnlyForPerson(userAccountId, before[1]))) {
+      actionable.delete("ceo_kyc");
+      if (actionable.size === 0) {
+        return {
+          companyKybStatus: before[0]!.status, ceoStatus: before[1]!.status, authorityStatus: before[2]!.status,
+          temporarilyUnavailable: false, servicesNotAvailable: [],
+        };
+      }
+    }
 
     // Nothing is stored when no open case can be checked now.
     const canCheck = (kind: string) => actionable.has(kind as (typeof kinds)[number]) && ready.has(kind);
@@ -796,6 +836,7 @@ export class KycService {
           const latest = await this.latestCase(client, userAccountId, kind);
           if (latest && !APPLICANT_ACTIONABLE.has(latest.status)) throw identifiersLocked();
         }
+        await this.ceoChecksDueAgain(client, userAccountId);
       }
       await client.query(`UPDATE organization SET company_national_id = $2, updated_at = NOW() WHERE organization_id = $1`, [
         organizationId,

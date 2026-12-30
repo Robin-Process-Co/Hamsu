@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { query } from "./db";
 import { identityFinnotechServiceReady } from "./finnotech-runtime";
 import { foreignCompanyStatus, type ForeignCompanyStatus } from "./kyc/foreign-company.status";
+import { boardListingFinished } from "./kyc/kyc.service";
 import { accessCodeSmsReady } from "./sms/access-code-sms";
 import { NEW_VIDEO_REQUESTED } from "./support.service";
 
@@ -159,7 +160,7 @@ export class VerificationStatusService {
       companyIdentifiersRecorded = Boolean(ids.rows[0]?.recorded);
       const listing = ids.rows[0]?.listing ?? null;
       representative = {
-        boardListingFinished: listing !== null && listing !== "technical_failure",
+        boardListingFinished: boardListingFinished(listing),
         identityEvidenceRecorded: Boolean(ids.rows[0]?.evidence),
       };
     }
