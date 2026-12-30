@@ -383,6 +383,7 @@
         "summary": "Enter the passport of the person named as the CEO at registration.",
         "prep1": "Have the CEO's valid passport ready.",
         "prep2": "Copy the name, nationality, dates, issuing country and number from the passport.",
+        "locked": "This step is closed because one of the company's checks was rejected.",
         "done": "The passport details were submitted for review."
       },
       "foreign_authority": {

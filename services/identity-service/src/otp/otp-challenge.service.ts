@@ -52,7 +52,7 @@ export type IssuedOtp = {
   resendAvailableAt: string;
 };
 
-type StoredOtp = { challengeId: string; code: string; expires: Date };
+type StoredOtp = { challengeId: string; code: string; issuedAt: Date; expires: Date };
 
 /** `recordDelivery` uses a connection of its own, so it runs only after the transaction has given its connection back. */
 export type SentOtp = IssuedOtp & { recordDelivery: () => Promise<void> };
@@ -113,13 +113,12 @@ export class OtpChallengeService {
     scope: IssueScope,
     mailPurposeLabel: string,
   ): Promise<IssuedOtp> {
-    const now = new Date();
     const stored = await withTransaction(async (client) => {
       await this.lockIssueScope(client, scope);
       await this.assertMayIssue(client, scope);
-      return this.storeOpenChallenge(client, scope, now);
+      return this.storeOpenChallenge(client, scope);
     });
-    const { recordDelivery, ...issued } = await this.sendStored(stored, scope, mailPurposeLabel, now);
+    const { recordDelivery, ...issued } = await this.sendStored(stored, scope, mailPurposeLabel);
     await recordDelivery();
     return issued;
   }
@@ -134,12 +133,11 @@ export class OtpChallengeService {
     scope: IssueScope,
     sender: OtpSender,
   ): Promise<Omit<IssuedOtp, "delivered"> & { outcome: OtpSendOutcome; failedAttempts: number }> {
-    const now = new Date();
     const stored = await withTransaction(async (client) => {
       await this.lockIssueScope(client, scope);
       await this.assertMayIssue(client, scope);
       const failedAttempts = scope.subjectId ? await this.replaceOpenOfSubject(client, scope) : 0;
-      const challenge = await this.storeOpenChallenge(client, scope, now, { attemptCount: failedAttempts, restrictedUntil: null });
+      const challenge = await this.storeOpenChallenge(client, scope, { attemptCount: failedAttempts, restrictedUntil: null });
       return { ...challenge, failedAttempts };
     });
     // A sender that fails without an outcome does not say that nothing was sent.
@@ -152,7 +150,7 @@ export class OtpChallengeService {
       outcome,
       failedAttempts: stored.failedAttempts,
       expiresAt: stored.expires.toISOString(),
-      resendAvailableAt: new Date(now.getTime() + OTP_RESEND_MIN_INTERVAL_MS).toISOString(),
+      resendAvailableAt: new Date(stored.issuedAt.getTime() + OTP_RESEND_MIN_INTERVAL_MS).toISOString(),
     };
   }
 
@@ -194,8 +192,7 @@ export class OtpChallengeService {
   ): Promise<SentOtp> {
     await this.lockIssueScope(client, scope);
     await this.assertMayIssue(client, scope);
-    const now = new Date();
-    return this.sendStored(await this.storeOpenChallenge(client, scope, now), scope, mailPurposeLabel, now);
+    return this.sendStored(await this.storeOpenChallenge(client, scope), scope, mailPurposeLabel);
   }
 
   /**
@@ -309,7 +306,7 @@ export class OtpChallengeService {
     try {
       const sendStored = await withTransaction(async (client) => {
         const next = await this.replaceOpenChallenge(client, challengeId);
-        const send = () => this.sendStored(next.stored, next.scope, mailPurposeLabel ?? next.scope.purpose, next.now);
+        const send = () => this.sendStored(next.stored, next.scope, mailPurposeLabel ?? next.scope.purpose);
         if (next.scope.purpose !== "registration_email_otp") return send;
         const delivery = await send();
         sent = delivery;
@@ -333,7 +330,7 @@ export class OtpChallengeService {
   private async replaceOpenChallenge(
     client: PoolClient,
     challengeId: string,
-  ): Promise<{ stored: StoredOtp; scope: IssueScope; now: Date }> {
+  ): Promise<{ stored: StoredOtp; scope: IssueScope }> {
     const prior = await this.lockChallenge(client, challengeId);
     if (!prior) {
       throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
@@ -391,12 +388,11 @@ export class OtpChallengeService {
       throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
     }
 
-    const now = new Date();
-    const stored = await this.storeOpenChallenge(client, scope, now, {
+    const stored = await this.storeOpenChallenge(client, scope, {
       attemptCount: prior.attempt_count,
       restrictedUntil: prior.restricted_until,
     });
-    return { stored, scope, now };
+    return { stored, scope };
   }
 
   async loadById(challengeId: string): Promise<ChallengeRow | null> {
@@ -420,13 +416,13 @@ export class OtpChallengeService {
     return rows[0] ?? null;
   }
 
-  /** Stores an open challenge and returns its code, which only the delivery may see. */
+  /** Stores an open challenge, whose time starts here, behind the lock. Returns its code, which only the delivery may see. */
   private async storeOpenChallenge(
     client: PoolClient,
     scope: IssueScope,
-    now: Date,
     inherit?: { attemptCount: number; restrictedUntil: Date | null },
   ): Promise<StoredOtp> {
+    const now = new Date();
     const code = generateOtpCode();
     const challengeId = uuidv4();
     const expires = challengeExpiresAt(now);
@@ -456,14 +452,13 @@ export class OtpChallengeService {
       ],
     );
 
-    return { challengeId, code, expires };
+    return { challengeId, code, issuedAt: now, expires };
   }
 
   private async sendStored(
-    { challengeId, code, expires }: StoredOtp,
+    { challengeId, code, issuedAt, expires }: StoredOtp,
     scope: IssueScope,
     mailPurposeLabel: string,
-    now: Date,
   ): Promise<SentOtp> {
     const sendResult = await sendOtpEmail(
       scope.deliveryAddress,
@@ -514,7 +509,7 @@ export class OtpChallengeService {
       challengeId,
       delivered: sendResult.delivered,
       expiresAt: expires.toISOString(),
-      resendAvailableAt: new Date(now.getTime() + OTP_RESEND_MIN_INTERVAL_MS).toISOString(),
+      resendAvailableAt: new Date(issuedAt.getTime() + OTP_RESEND_MIN_INTERVAL_MS).toISOString(),
     };
   }
 

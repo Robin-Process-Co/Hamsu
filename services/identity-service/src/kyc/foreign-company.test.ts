@@ -213,6 +213,21 @@ async function run() {
   await setCase(decided, "authority", "rejected");
   assert.equal(await code(service.submit(decided, INPUT)), "CASE_REJECTED");
 
+  // A rejected case of the company closes the CEO's correction; the other case of the company stays open.
+  for (const kind of ["company_kyb", "authority"]) {
+    const refused = await company("DE");
+    await service.submit(refused, INPUT);
+    await setCase(refused, kind, "rejected");
+    await setCase(refused, "ceo_kyc", "correction_required");
+    assert.equal(await code(service.submit(refused, INPUT)), "CASE_REJECTED", kind);
+    assert.equal((await cases(refused)).ceo_kyc.status, "correction_required");
+    const other = kind === "authority" ? "company_kyb" : "authority";
+    await setCase(refused, other, "correction_required");
+    assert.equal(await code(service.submit(refused, { ceoPassport: { ...INPUT.ceoPassport, passportNumber: "OTHER001" } })), "IDENTIFIERS_LOCKED");
+    assert.equal((await service.submit(refused, {})).ceoStatus, "correction_required");
+    assert.equal((await cases(refused))[other].status, "under_review");
+  }
+
   setIdentityDocumentPipeline(undefined);
   await closePool();
   console.log("foreign-company.test.ts: ok");
