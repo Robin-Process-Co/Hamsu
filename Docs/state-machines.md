@@ -4,7 +4,7 @@ Identity restrictions on signing, published opportunities and active competition
 
 Decision D-236 items 40 to 48 (approved, not yet implemented): planned disruptive Maintenance needs an expected start and end and is blocked while it conflicts with competitions, reservations or commercial deadlines. A paused deadline and the reservation it holds are not a conflict (D-261, TD-031).
 
-Decision D-242 (approved, not yet implemented): during an identity freeze the competition end is not extended, while affected acceptance, reserve response deadlines of unrestricted participants are paused (signature deadlines no longer exist, D-288) and later resume with their remaining time.
+Decision D-242 (approved, not yet implemented): during an identity freeze the competition end is not extended, while the affected confirmation deadlines of unrestricted winners and invited reserves are paused and later resume with their remaining time. No signature deadline exists (D-288).
 
 ## 1. Purpose and Authority
 
