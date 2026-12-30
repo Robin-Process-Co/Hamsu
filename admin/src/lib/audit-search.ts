@@ -11,7 +11,7 @@ export type AuditSearch = {
   range: AuditRange;
   section: AuditSection | null;
   status: string | null;
-  /** An operator (id or user name) or the record the action was about, in full or a whole part of `a:b`. */
+  /** An operator (id, or user name in any case) or the record the action was about, in full or a whole part of `a:b`. */
   text: string | null;
   before: { at: string; id: string } | null;
   limit: number;
@@ -72,7 +72,7 @@ export async function searchAudit(search: AuditSearch): Promise<{ items: AuditRe
         AND ($3::text IS NULL OR a.status = $3)
         AND ($4::text IS NULL OR shown.actor = $4 OR a.target_resource_id = $4
              OR starts_with(a.target_resource_id, $4 || ':') OR right(a.target_resource_id, length($4) + 1) = ':' || $4
-             OR shown.actor IN (SELECT s.keycloak_user_id FROM admin_auth_session s WHERE s.username = $4))
+             OR shown.actor IN (SELECT s.keycloak_user_id FROM admin_auth_session s WHERE lower(s.username) = lower($4)))
         AND ($5::timestamptz IS NULL OR (a."timestamp", a.panel_audit_id) < ($5::timestamptz, $6::uuid))
       ORDER BY a."timestamp" DESC, a.panel_audit_id DESC
       LIMIT $7`,

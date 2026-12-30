@@ -3,6 +3,10 @@
   overflow-wrap: anywhere;
 }
 
+.together {
+  white-space: nowrap;
+}
+
 /* A date and its time stay on one line where the table has the room. */
 @media (min-width: 1100px) {
   .when {
