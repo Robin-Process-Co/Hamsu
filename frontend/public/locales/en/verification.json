@@ -121,6 +121,41 @@
     "submit": "Check and submit for review",
     "submitted": "Your company details were checked and sent for review."
   },
+  "foreignCompany": {
+    "registeredName": "Registered company name",
+    "registeredNameHelp": "As printed in the registration document",
+    "registrationNumber": "Registration number",
+    "registrationNumberHelp": "The number printed in the registration document",
+    "registrationAuthority": "Registering authority",
+    "registrationAuthorityHelp": "The office or court that registered the company",
+    "textInvalid": "Write the name with letters.",
+    "registrationNumberInvalid": "Use Latin letters, digits and the separators / - . only.",
+    "fieldRefused": "This value was not accepted. Check it.",
+    "toPassport": "Continue to the CEO's passport",
+    "toCompany": "Go to the company details",
+    "companyFirst": "The company details are not complete yet. Complete them first. What you typed here is kept.",
+    "privacy": "The company details and the passport go to a Hamsu reviewer together. Nothing is approved automatically.",
+    "submit": "Submit company and passport for review",
+    "resendWithOthers": "This step is submitted again together with the other steps you have to correct. After that, send the new document.",
+    "resendAuthority": "Open this step again. After that you can send the new document.",
+    "reopen": "Open the step again",
+    "ceoNotYet": "The identity step for a CEO registered with Iranian nationality is not active yet. You do not need to do anything now. Nothing was rejected.",
+    "file": {
+      "registration": "Company registration document",
+      "ceo-passport": "Image of the CEO's passport",
+      "signing-authority": "Evidence of signing authority"
+    },
+    "fileHelp": "PDF, JPG or PNG, at most 10 MB",
+    "sendFile": "Send the file",
+    "fileSent": "“{{file}}” was received and is now checked for security.",
+    "fileScanning": "“{{file}}” was received and is being checked for security.",
+    "fileClean": "“{{file}}” was received.",
+    "fileRefused": "“{{file}}” did not pass the security check. Send another file.",
+    "fileRequired": "Choose a file.",
+    "fileType": "Only a PDF, JPG or PNG file is accepted.",
+    "fileSize": "The file is larger than 10 MB.",
+    "uploadsClosed": "Sending “{{file}}” is not active yet. Your details are recorded, and you send the file here once it is active."
+  },
   "providerNotReady": "The service for this step is not active yet. There is nothing for you to do now. Nothing was rejected, and your completed steps are kept.",
   "error": {
     "title": "Step not completed",
@@ -150,6 +185,13 @@
     "IDENTITY_DATA_CHANGED": "The national code or the mobile number changed in the meantime. Start this step again.",
     "TOO_MANY_ATTEMPTS": "Several numbers could not be confirmed. Try again tomorrow.",
     "ORGANIZATION_REQUIRED": "No company is recorded for this account. Contact support.",
+    "COMPANY_PATH_MISMATCH": "This form is not for the country your company is registered in. Refresh the page.",
+    "CEO_STEP_NOT_AVAILABLE": "The identity step for a CEO with Iranian nationality is not active yet.",
+    "COMPANY_DETAILS_REQUIRED": "Submit the details of this step first.",
+    "DOCUMENT_STORAGE_UNAVAILABLE": "Sending files is not available now. No file was recorded. Try again later.",
+    "DOCUMENT_TOO_LARGE": "The file is larger than 10 MB.",
+    "DOCUMENT_TYPE_NOT_ALLOWED": "Only a PDF, JPG or PNG file is accepted.",
+    "UPLOAD_BUSY": "Another file is being received. Try again shortly.",
     "default": "The request could not be completed. Try again later."
   },
   "journey": {
@@ -328,6 +370,27 @@
         "prep2": "The 10-digit national code of the registered CEO.",
         "prep3": "The registry must list the company's current signatories.",
         "done": "Signing authority details were submitted for review."
+      },
+      "foreign_company": {
+        "title": "Company details",
+        "summary": "Enter the company details as printed in its registration document. A Hamsu reviewer checks them.",
+        "prep1": "Have the company's registration document or certificate ready.",
+        "prep2": "Copy the name, registration number and registering authority from that document.",
+        "done": "The company details were submitted for review."
+      },
+      "foreign_ceo": {
+        "title": "CEO's passport",
+        "summary": "Enter the passport of the person named as the CEO at registration.",
+        "prep1": "Have the CEO's valid passport ready.",
+        "prep2": "Copy the name, nationality, dates, issuing country and number from the passport.",
+        "done": "The passport details were submitted for review."
+      },
+      "foreign_authority": {
+        "title": "Signing authority",
+        "summary": "A document has to show that the CEO may sign for the company.",
+        "prep1": "Have the evidence of the CEO's signing authority ready.",
+        "locked": "This step opens after the company details and the CEO's passport are submitted.",
+        "done": "The evidence of signing authority was submitted for review."
       }
     }
   }

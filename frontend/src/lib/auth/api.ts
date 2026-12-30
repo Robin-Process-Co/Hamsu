@@ -358,6 +358,14 @@ export async function requestUsernameRecovery(input: {
   return postJson("/api/v1/auth/recovery/username", input);
 }
 
+export type ForeignCompanyFile = "registration" | "ceo-passport" | "signing-authority";
+export type ForeignCompanyView = {
+  ceoStepAvailable: boolean;
+  submitted: boolean;
+  uploadsOpen: boolean;
+  files: Record<ForeignCompanyFile, "missing" | "scanning" | "clean" | "infected">;
+};
+
 export type SessionMeResponse = {
   userAccountId: string;
   email: string;
@@ -392,6 +400,8 @@ export type SessionMeResponse = {
   companyIdentifiersRecorded: boolean;
   /** Company accounts: the board listing and the CEO's own identity evidence. Null for a person. */
   representative?: { boardListingFinished: boolean; identityEvidenceRecorded: boolean } | null;
+  /** Only for a company registered outside Iran. Null or absent for everyone else. */
+  foreignCompany?: ForeignCompanyView | null;
 };
 
 export type BrowserSession = {
@@ -529,7 +539,8 @@ export class VerificationRequestError extends Error {
   }
 }
 
-async function verificationPost<T>(path: string, body: BodyInit | null, json: boolean): Promise<T> {
+/** `tooLarge`: the code for a body that the edge refused before the service saw it. */
+async function verificationPost<T>(path: string, body: BodyInit | null, json: boolean, tooLarge = "VIDEO_TOO_LARGE"): Promise<T> {
   let session: BrowserSession;
   try {
     session = await fetchBrowserSession();
@@ -561,7 +572,7 @@ async function verificationPost<T>(path: string, body: BodyInit | null, json: bo
     throw new VerificationRequestError(
       response.status,
       // A server error without a code comes from the gateway or the CDN; the service may still finish.
-      err.code || (response.status === 413 ? "VIDEO_TOO_LARGE" : response.status >= 500 ? "OUTCOME_UNKNOWN" : "REQUEST_FAILED"),
+      err.code || (response.status === 413 ? tooLarge : response.status >= 500 ? "OUTCOME_UNKNOWN" : "REQUEST_FAILED"),
       err.message || "Request failed",
       err.field,
     );
@@ -625,6 +636,24 @@ export function submitCompanyVerification(input: { companyNationalId: string; ce
   temporarilyUnavailable: boolean;
 }> {
   return verificationPost(`${V}/company/submit`, JSON.stringify(input), true);
+}
+
+/** A company registered outside Iran. What is left out stays as it was submitted before. */
+export type ForeignCompanySubmission = {
+  registeredName?: string;
+  registrationNumber?: string;
+  registrationAuthority?: string;
+  ceoPassport?: PassportSubmission;
+};
+
+export function submitForeignCompany(input: ForeignCompanySubmission): Promise<{ companyKybStatus: string; ceoStatus: string; authorityStatus: string }> {
+  return verificationPost(`${V}/company/foreign/submit`, JSON.stringify(input), true);
+}
+
+export function submitForeignCompanyFile(name: ForeignCompanyFile, file: File): Promise<{ scanStatus: "pending" }> {
+  const form = new FormData();
+  form.append("file", file, "document");
+  return verificationPost(`${V}/company/foreign/files/${name}`, form, false, "DOCUMENT_TOO_LARGE");
 }
 
 /** The standing platform-fee undertaking in force, if any, and when this account's party accepted it. */

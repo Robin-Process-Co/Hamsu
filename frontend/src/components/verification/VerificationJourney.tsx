@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "next-i18next/pages";
 import {
   VerificationRequestError,
@@ -12,24 +12,24 @@ import {
   submitVisualKyc,
   type SessionMeResponse,
 } from "@/lib/auth/api";
-import { signInPath } from "@/lib/auth/sessionHold";
+import { signInPath, useAsksBeforeLeaving } from "@/lib/auth/sessionHold";
 import { useSessionMe } from "@/lib/auth/useSessionMe";
 import { OTP_DIGIT_COUNT } from "@/lib/auth/password";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
-import { SelectField, TextField } from "@/components/ui/TextField";
+import { TextField } from "@/components/ui/TextField";
 import { DateField } from "@/components/ui/DateField";
 import { FileField, fileFieldLabels } from "@/components/ui/FileField";
 import { dateFieldLabels } from "@/components/ui/dateFieldLabels";
-import { countryOptions } from "@/lib/countries";
 import { isoToJalaliText, isoToParts, todayIso } from "@/lib/date/calendar";
 import { IconArrowForward, IconCheck, IconRefresh } from "@/components/icons/MaterialIcon";
 import { buildJourney, formatCount, type Journey, type JourneyStep, type StepId } from "./journeyModel";
+import { EMPTY_FOREIGN_DRAFT, ForeignCompanyPanel, hasDraft, type ForeignCompanyDraft } from "./ForeignCompanyPanel";
+import { EMPTY_PASSPORT, PassportFields, passportErrors, passportSubmission } from "./PassportFields";
 import { JourneyProgress, JourneyStepper, Preparation, STEP_META, StateBadge } from "./JourneyParts";
 import styles from "./verification.module.css";
 import { toAsciiDigits } from "@/lib/auth/otpInput";
-import { toLatinDigits } from "@/lib/validation/iran";
 
 /** D-118 maximum. The server enforces it; this only avoids a doomed upload. */
 const VIDEO_MAX_BYTES = 5 * 1024 * 1024;
@@ -57,6 +57,8 @@ export function VerificationJourney() {
   const [railOpen, setRailOpen] = useState(false);
   /** Confirmation carried to the next step after a successful action. */
   const [flash, setFlash] = useState<string | null>(null);
+  const [foreignDraft, setForeignDraft] = useState(EMPTY_FOREIGN_DRAFT);
+  useAsksBeforeLeaving(hasDraft(foreignDraft));
   const panelHeading = useRef<HTMLHeadingElement>(null);
   const userSelected = useRef(false);
 
@@ -190,7 +192,7 @@ export function VerificationJourney() {
             <Alert tone="success">{flash}</Alert>
           ) : null}
 
-          <StepPanel key={step.id} me={me} step={step} journey={journey} reload={session.reload} onAdvance={advance} onGoTo={(id) => choose(id)} />
+          <StepPanel key={step.id} me={me} step={step} journey={journey} reload={session.reload} onAdvance={advance} onGoTo={(id) => choose(id)} foreignDraft={foreignDraft} onForeignDraft={setForeignDraft} />
 
           <StepNav previous={previous} following={following} onView={(id) => choose(id)} />
         </section>
@@ -249,10 +251,13 @@ type StepPanelProps = {
   reload: () => Promise<SessionMeResponse | null>;
   onAdvance: (next: SessionMeResponse | null, text: string) => void;
   onGoTo: (id: StepId) => void;
+  /** Lives above the steps, so that viewing another step does not lose it. */
+  foreignDraft: ForeignCompanyDraft;
+  onForeignDraft: (draft: ForeignCompanyDraft) => void;
 };
 
 /** Content and the single permitted action for one step. Forms appear only when actionable. */
-function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelProps) {
+function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft, onForeignDraft }: StepPanelProps) {
   const { t } = useTranslation(["verification", "common"]);
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -267,16 +272,8 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
   const [serial, setSerial] = useState("");
   const [video, setVideo] = useState<File | null>(null);
   const [videoError, setVideoError] = useState<string | undefined>(undefined);
-  const [country, setCountry] = useState("");
-  const [passportNumber, setPassportNumber] = useState("");
-  const [legalName, setLegalName] = useState("");
-  const [nationality, setNationality] = useState("");
-  const [secondNationality, setSecondNationality] = useState("");
-  const [passportBirthDate, setPassportBirthDate] = useState("");
-  const [expiresOn, setExpiresOn] = useState("");
-  const [passportErrors, setPassportErrors] = useState<Record<string, string>>({});
-  const allCountries = useMemo(() => countryOptions(router.locale ?? "fa"), [router.locale]);
-  const foreignCountries = useMemo(() => allCountries.filter((option) => option.value !== "IR"), [allCountries]);
+  const [passport, setPassport] = useState(EMPTY_PASSPORT);
+  const [passportWrong, setPassportWrong] = useState<Record<string, string>>({});
   const [companyNationalId, setCompanyNationalId] = useState("");
   const [ceoNationalCode, setCeoNationalCode] = useState("");
   const [ownMobile, setOwnMobile] = useState("");
@@ -326,6 +323,13 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
   }
 
   const disabled = Boolean(busy);
+
+  /** A form that is not complete is not sent: the person is taken to the first field that is wrong. */
+  function showInvalid(form: HTMLFormElement) {
+    setFieldError(null);
+    setMessage({ tone: "error", text: t("verification:error.VALIDATION"), title: t("verification:error.title") });
+    window.requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+  }
 
   const feedback = message ? (
     <div aria-live="polite">
@@ -633,42 +637,16 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
   }
 
   if (step.id === "passport") {
-    const passportError = (field: string) => passportErrors[field] ?? (fieldError?.field === field ? fieldError.text : undefined);
     const onPassport = (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
       if (busy) return;
-      const form = event.currentTarget;
-      const wrong: Record<string, string> = {};
-      for (const [field, value] of Object.entries({ legalName, nationalities: nationality, birthDate: passportBirthDate, countryOfIssuance: country, passportNumber, expiresOn })) {
-        if (!value.trim()) wrong[field] = t("verification:passport.required");
-      }
-      // The date field gives back the person's own text when it is not a date.
-      if (passportBirthDate && !isoToParts(passportBirthDate)) wrong.birthDate = t("verification:passport.dateInvalid");
-      if (expiresOn && !isoToParts(expiresOn)) wrong.expiresOn = t("verification:passport.dateInvalid");
-      setPassportErrors(wrong);
-      if (Object.keys(wrong).length > 0) {
-        setFieldError(null);
-        setMessage({ tone: "error", text: t("verification:error.VALIDATION"), title: t("verification:error.title") });
-        window.requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
-        return;
-      }
+      const wrong = passportErrors(passport, t);
+      setPassportWrong(wrong);
+      if (Object.keys(wrong).length > 0) return showInvalid(event.currentTarget);
       void run("passport", async () => {
-        await submitPassport({
-          countryOfIssuance: country,
-          passportNumber: toLatinDigits(passportNumber).trim(),
-          legalName: legalName.trim(),
-          nationalities: [nationality, secondNationality].filter(Boolean),
-          birthDate: passportBirthDate,
-          expiresOn,
-        });
+        await submitPassport(passportSubmission(passport));
         return { text: t("verification:journey.submittedForReview"), advance: true };
       });
-    };
-    // A passport prints its dates in the Gregorian calendar, whatever the language of the page.
-    const passportDateLabels = {
-      ...dateFieldLabels(t),
-      format: t("verification:passport.dateFormat"),
-      placeholder: t("verification:passport.datePlaceholder"),
     };
     return (
       <div className={styles.panelBody}>
@@ -678,89 +656,11 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
         {feedback}
         {step.actionable ? (
           <form onSubmit={onPassport} className={styles.form} noValidate>
-            <TextField
-              id="passport-name"
-              label={t("verification:passport.legalName")}
-              helpText={t("verification:passport.legalNameHelp")}
-              value={legalName}
-              onChange={(e) => setLegalName(e.target.value)}
-              maxLength={200}
-              autoComplete="name"
-              required
-              isolateLtr
+            <PassportFields
+              values={passport}
+              onChange={(part) => setPassport((current) => ({ ...current, ...part }))}
+              errorOf={(field) => passportWrong[field] ?? (fieldError?.field === field ? fieldError.text : undefined)}
               disabled={disabled}
-              error={passportError("legalName")}
-            />
-            <SelectField
-              id="passport-nationality"
-              label={t("verification:passport.nationality")}
-              value={nationality}
-              onChange={(e) => setNationality(e.target.value)}
-              options={foreignCountries}
-              placeholder={t("verification:passport.selectCountry")}
-              required
-              disabled={disabled}
-              error={passportError("nationalities")}
-            />
-            <SelectField
-              id="passport-second-nationality"
-              label={t("verification:passport.secondNationality")}
-              optionalLabel={t("common:optional")}
-              helpText={t("verification:passport.secondNationalityHelp")}
-              value={secondNationality}
-              onChange={(e) => setSecondNationality(e.target.value)}
-              options={allCountries}
-              placeholder={t("verification:passport.none")}
-              disabled={disabled}
-            />
-            <DateField
-              id="passport-birth-date"
-              label={t("verification:passport.birthDate")}
-              value={passportBirthDate}
-              onChange={setPassportBirthDate}
-              locale={router.locale ?? "fa"}
-              calendar="gregorian"
-              labels={passportDateLabels}
-              max={todayIso()}
-              required
-              disabled={disabled}
-              error={passportError("birthDate")}
-            />
-            <SelectField
-              id="passport-country"
-              label={t("verification:passport.country")}
-              value={country}
-              onChange={(e) => setCountry(e.target.value)}
-              options={foreignCountries}
-              placeholder={t("verification:passport.selectCountry")}
-              required
-              disabled={disabled}
-              error={passportError("countryOfIssuance")}
-            />
-            <TextField
-              id="passport-number"
-              label={t("verification:passport.number")}
-              value={passportNumber}
-              onChange={(e) => setPassportNumber(e.target.value)}
-              maxLength={20}
-              autoComplete="off"
-              required
-              isolateLtr
-              disabled={disabled}
-              error={passportError("passportNumber")}
-            />
-            <DateField
-              id="passport-expiry"
-              label={t("verification:passport.expiresOn")}
-              value={expiresOn}
-              onChange={setExpiresOn}
-              locale={router.locale ?? "fa"}
-              calendar="gregorian"
-              labels={passportDateLabels}
-              min={todayIso()}
-              required
-              disabled={disabled}
-              error={passportError("expiresOn")}
             />
             <div className={styles.actions}>
               <Button type="submit" loading={busy === "passport"} disabled={disabled}>
@@ -770,6 +670,25 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo }: StepPanelPr
           </form>
         ) : null}
       </div>
+    );
+  }
+
+  if (me.foreignCompany && (step.id === "foreign_company" || step.id === "foreign_ceo" || step.id === "foreign_authority")) {
+    return (
+      <ForeignCompanyPanel
+        me={me}
+        view={me.foreignCompany}
+        step={{ ...step, id: step.id }}
+        draft={foreignDraft}
+        onDraft={onForeignDraft}
+        onGoTo={onGoTo}
+        busy={busy}
+        run={run}
+        fieldError={fieldError}
+        onInvalid={showInvalid}
+        notes={<>{correction}{step.state === "correction_required" ? null : stateNote}{prep}</>}
+        feedback={feedback}
+      />
     );
   }
 

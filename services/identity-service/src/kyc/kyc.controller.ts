@@ -30,13 +30,14 @@ import {
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 import { Type } from "class-transformer";
-import { ArrayMaxSize, IsArray, IsDefined, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateNested } from "class-validator";
+import { ArrayMaxSize, IsArray, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateNested } from "class-validator";
 import { SessionService } from "../session.service";
 import { IdentityErrorBodyDto } from "../dto/auth.dto";
 import { assertBrowserMutation, type BrowserMutationInput } from "../oidc/browser-session";
 import { isTrustedSecureChannel } from "../oidc/edge-trust";
 import { SECURE_PASSWORD_CHANNEL_HEADER } from "../secure-password-channel";
-import { FOREIGN_COMPANY_FILES, ForeignCompanyService, type ForeignCompanyFile } from "./foreign-company.service";
+import { ForeignCompanyService } from "./foreign-company.service";
+import { FOREIGN_COMPANY_FILES, type ForeignCompanyFile } from "./foreign-company.status";
 import { KycService } from "./kyc.service";
 import { VISUAL_KYC_VIDEO_MAX_BYTES } from "./finnotech-kyc.client";
 import { IDENTITY_DOCUMENT_TRANSPORT_BYTES } from "./identity-documents";
@@ -108,27 +109,30 @@ class CompanyVerificationDto {
 }
 
 class ForeignCompanyDto {
-  @ApiProperty({ description: "Registered name as printed in the registration document", example: "Synthetic Trading GmbH" })
+  @ApiPropertyOptional({ description: "Registered name as printed in the registration document", example: "Synthetic Trading GmbH" })
+  @IsOptional()
   @IsString()
   @MaxLength(200)
-  registeredName!: string;
+  registeredName?: string;
 
-  @ApiProperty({ description: "Registration number as printed", example: "HRB 12345" })
+  @ApiPropertyOptional({ description: "Registration number as printed", example: "HRB 12345" })
+  @IsOptional()
   @IsString()
   @MaxLength(50)
-  registrationNumber!: string;
+  registrationNumber?: string;
 
-  @ApiProperty({ description: "The register or authority as printed; free text", example: "Amtsgericht Hamburg" })
+  @ApiPropertyOptional({ description: "The register or authority as printed; free text", example: "Amtsgericht Hamburg" })
+  @IsOptional()
   @IsString()
   @MaxLength(200)
-  registrationAuthority!: string;
+  registrationAuthority?: string;
 
-  @ApiProperty({ type: PassportDto, description: "Passport of the person registered as the CEO" })
-  @IsDefined()
+  @ApiPropertyOptional({ type: PassportDto, description: "Passport of the person registered as the CEO" })
+  @IsOptional()
   @IsObject()
   @ValidateNested()
   @Type(() => PassportDto)
-  ceoPassport!: PassportDto;
+  ceoPassport?: PassportDto;
 }
 const FOREIGN_COMPANY_FILE_NAMES = Object.fromEntries(Object.keys(FOREIGN_COMPANY_FILES).map((name) => [name, name]));
 
@@ -373,7 +377,7 @@ export class KycController {
     summary: "Foreign company: what it states, for a person's review",
     description:
       "Legal-entity operators whose company is registered outside Iran. No Iranian identifier and no provider call. Opens the " +
-      "company_kyb, ceo_kyc and authority cases, or sends a returned one again. The files follow on their own route. " +
+      "company_kyb, ceo_kyc and authority cases, or sends a returned one again. Every field is needed the first time; later, a field that is left out stays as submitted. The files follow on their own route. " +
       "COMPANY_PATH_MISMATCH: an Iranian company. CEO_STEP_NOT_AVAILABLE: the step for a CEO with Iranian nationality is not built yet. " +
       "IDENTIFIERS_LOCKED: a value of a case that is closed to the applicant was changed. PASSPORT_EXPIRED (400).",
   })

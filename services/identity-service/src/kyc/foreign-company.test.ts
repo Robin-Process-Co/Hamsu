@@ -8,13 +8,17 @@ import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { ParticipationContextService } from "../participation/participation-context.service";
 import { SupportService } from "../support.service";
-import { ForeignCompanyService, type ForeignCompanyFile, type ForeignCompanyInput } from "./foreign-company.service";
+import { VerificationStatusService } from "../verification-status.service";
+import { ForeignCompanyService, type ForeignCompanyInput } from "./foreign-company.service";
+import type { ForeignCompanyFile } from "./foreign-company.status";
 import { scanNextDocument, setIdentityDocumentPipeline } from "./identity-documents";
 import { KycService } from "./kyc.service";
 
 const service = new ForeignCompanyService();
 const kyc = new KycService(new OtpChallengeService());
 const support = new SupportService();
+const view = async (user: string) => (await new VerificationStatusService().forUser(user))?.foreignCompany;
+const NO_FILES = { registration: "missing", "ceo-passport": "missing", "signing-authority": "missing" };
 const code = async (work: Promise<unknown>): Promise<string> => {
   try {
     await work;
@@ -25,7 +29,7 @@ const code = async (work: Promise<unknown>): Promise<string> => {
   }
 };
 
-const INPUT: ForeignCompanyInput = {
+const INPUT = {
   registeredName: " Synthetic  Trading GmbH ", registrationNumber: "HRB ۱۲۳", registrationAuthority: "Register of Synthetic City",
   ceoPassport: { countryOfIssuance: "de", passportNumber: "c01x00t47", legalName: "Synthetic Holder", nationalities: ["DE"], birthDate: "1980-01-02", expiresOn: "2090-01-31" },
 };
@@ -74,8 +78,15 @@ async function run() {
   assert.equal(await code(service.submit(await company("Germany"), INPUT)), "COMPANY_PATH_MISMATCH", "a country from before the codes");
   assert.equal(await code(service.submit(await company("DE", "IR"), INPUT)), "CEO_STEP_NOT_AVAILABLE");
 
+  assert.deepEqual(await view(await company("DE", "IR")), { ceoStepAvailable: false, submitted: false, uploadsOpen: false, files: NO_FILES });
+  assert.deepEqual([await view(await company("IR")), await view(await company("Germany")), await view(await account("iranian_individual"))], [null, null, null]);
+
   const user = await company("DE");
+  assert.deepEqual(await view(user), { ceoStepAvailable: true, submitted: false, uploadsOpen: false, files: NO_FILES });
+  // The Iranian form is not for this company, before and after a submission.
+  assert.equal(await code(kyc.submitCompanyVerification(user, { companyNationalId: "10101010101", ceoNationalCode: "0087654321" })), "COMPANY_PATH_MISMATCH");
   const wrong: Array<[Partial<ForeignCompanyInput>, string]> = [
+    [{ registeredName: undefined }, "VALIDATION"], [{ registrationAuthority: undefined }, "VALIDATION"], [{ ceoPassport: undefined }, "VALIDATION"],
     [{ registeredName: "123" }, "VALIDATION"], [{ registeredName: "a<b" }, "VALIDATION"], [{ registrationAuthority: " " }, "VALIDATION"],
     [{ registrationNumber: "" }, "VALIDATION"], [{ registrationNumber: "#1" }, "VALIDATION"],
     [{ ceoPassport: { ...INPUT.ceoPassport, countryOfIssuance: "IR" } }, "VALIDATION"],
@@ -143,10 +154,12 @@ async function run() {
     { document_code: "ceo_passport", case_kind: "ceo_kyc", scan_status: "pending", superseded: false },
     { document_code: "signing_authority", case_kind: "authority", scan_status: "pending", superseded: false },
   ]);
+  assert.deepEqual(await view(user), { ceoStepAvailable: true, submitted: true, uploadsOpen: true, files: { registration: "scanning", "ceo-passport": "scanning", "signing-authority": "scanning" } });
   // A refused file may be replaced; a clean one may not.
   clean = false;
   assert.equal(await scanNextDocument(), "infected");
   clean = true;
+  assert.equal((await view(user))?.files.registration, "infected");
   assert.equal(await code(service.submitFile(user, "registration", image)), "ok");
   for (let i = 0; i < 3; i += 1) assert.equal(await scanNextDocument(), "clean");
   assert.equal(await code(service.submitFile(user, "registration", image)), "CASE_UNDER_REVIEW");
@@ -156,9 +169,10 @@ async function run() {
   await setCase(user, "ceo_kyc", "approved");
   assert.equal(await code(service.submitFile(user, "registration", image)), "COMPANY_DETAILS_REQUIRED");
   assert.equal(await code(service.submit(user, { ...INPUT, ceoPassport: { ...INPUT.ceoPassport, passportNumber: "OTHER001" } })), "IDENTIFIERS_LOCKED");
-  assert.deepEqual(await service.submit(user, { ...INPUT, registrationNumber: "HRB 456" }),
+  assert.deepEqual(await service.submit(user, { registrationNumber: "HRB 456" }),
     { companyKybStatus: "under_review", ceoStatus: "approved", authorityStatus: "under_review" });
-  assert.deepEqual(await submissions(user), [stated, { ...stated, registration_number: "HRB 456" }], "the earlier one is kept");
+  assert.deepEqual(await submissions(user), [stated, { ...stated, registration_number: "HRB 456" }], "the earlier one is kept, and what was left out stays");
+  assert.deepEqual((await view(user))?.files, { registration: "missing", "ceo-passport": "clean", "signing-authority": "clean" });
   assert.equal(await code(service.submitFile(user, "registration", image)), "ok");
   assert.equal(await code(service.submitFile(user, "ceo-passport", image)), "CASE_APPROVED");
   assert.deepEqual((await documents(user)).filter((d) => d.document_code === "company_registration").map((d) => [d.scan_status, d.superseded]),
@@ -183,6 +197,13 @@ async function run() {
   assert.equal(await code(service.submitFile(moving, "signing-authority", image)), "CASE_UNDER_REVIEW");
   await query(`UPDATE verification_document SET uploaded_at = NOW() - INTERVAL '6 minutes' WHERE scan_status = 'receiving'`);
   assert.equal(await code(service.submitFile(moving, "signing-authority", image)), "ok");
+
+  // Only the evidence of signing authority was returned: nothing has to be typed again.
+  const evidence = await company("DE");
+  await service.submit(evidence, INPUT);
+  await setCase(evidence, "authority", "correction_required");
+  assert.equal((await service.submit(evidence, {})).authorityStatus, "under_review");
+  assert.deepEqual((await submissions(evidence))[1], stated);
 
   // Rejected cases stay closed.
   const decided = await company("DE");

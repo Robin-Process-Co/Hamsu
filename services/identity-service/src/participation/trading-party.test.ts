@@ -617,8 +617,9 @@ async function run() {
 
   // ---------- Foreign companies follow no Iranian rule ----------
   const foreign = await user();
-  const foreignOrg = await organization(foreign, "AE");
+  const foreignOrg = await organization(foreign);
   await submit(foreign, "60606060606");
+  await query(`UPDATE organization SET country_of_incorporation = 'AE' WHERE organization_id = $1`, [foreignOrg]);
   assert.equal(await code(() => decide(foreign, "company_kyb")), "PARTY_IDENTITY_NOT_VERIFIABLE");
   await authorize(foreign, foreignOrg);
   assertClosed(await contexts.forAccount(foreign), "IDENTITY_NOT_VERIFIED", "TRADING_PARTY_NOT_ESTABLISHED");

@@ -3,39 +3,32 @@ import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
 import { withTransaction } from "../db";
 import { toLatinDigits } from "../validation/iran";
-import { COUNTRY_CODES, REGISTRATION_NUMBER_PATTERN } from "../validation/legal-entity";
+import { REGISTRATION_NUMBER_PATTERN } from "../validation/legal-entity";
+import { FOREIGN_COMPANY_FILES, KINDS, isForeign, type ForeignCompanyFile, type Kind } from "./foreign-company.status";
 import { acceptedFile, beginFile, fileLost, fileStored, storeFile, type IdentityFile } from "./identity-documents";
 import { APPLICANT_ACTIONABLE, caseClosedError, readPassport, type PassportInput } from "./kyc.service";
 
+/** Everything the first time. Later, what is left out stays as it was submitted before. */
 export type ForeignCompanyInput = {
-  registeredName: string;
-  registrationNumber: string;
-  registrationAuthority: string;
+  registeredName?: string;
+  registrationNumber?: string;
+  registrationAuthority?: string;
   /** Of the person registered as the CEO (D-290). */
-  ceoPassport: PassportInput;
+  ceoPassport?: PassportInput;
 };
 
-/** The three cases of a company, in the order in which every writer holds them. */
-const KINDS = ["company_kyb", "ceo_kyc", "authority"] as const;
-type Kind = (typeof KINDS)[number];
 /** What a reviewer has to confirm on each case. */
 const PURPOSE: Record<Kind, string> = { company_kyb: "company_info", ceo_kyc: "ceo_relationship", authority: "signing_authority" };
 
-/** The files, as the route names them, with the case each one belongs to. */
-export const FOREIGN_COMPANY_FILES = {
-  registration: { kind: "company_kyb", code: "company_registration" },
-  "ceo-passport": { kind: "ceo_kyc", code: "ceo_passport" },
-  "signing-authority": { kind: "authority", code: "signing_authority" },
-} as const satisfies Record<string, { kind: Kind; code: string }>;
-export type ForeignCompanyFile = keyof typeof FOREIGN_COMPANY_FILES;
-
 const conflict = (code: string, message: string) => new ConflictException({ code, message });
 
+const invalid = (field: string) => new BadRequestException({ code: "VALIDATION", message: "The value is invalid", field });
+
 /** One line of text as it is printed on a document. */
-function printed(field: string, value: string, maxLength: number): string {
+function printed(field: string, value: string, maxLength = 200): string {
   const text = value.normalize("NFC").trim().replace(/\s+/g, " ");
   if (text.length > maxLength || !/\p{L}/u.test(text) || /[<>]|(?!\u200c)\p{C}/u.test(text)) {
-    throw new BadRequestException({ code: "VALIDATION", message: "The value is invalid", field });
+    throw invalid(field);
   }
   return text;
 }
@@ -48,6 +41,23 @@ type Submission = {
 const COMPANY_FIELDS = ["registered_name", "registration_number", "registration_authority"] as const;
 const PASSPORT_FIELDS = ["ceo_legal_name", "ceo_nationality_country_codes", "ceo_birth_date", "ceo_passport_country", "ceo_passport_number", "ceo_passport_expires_on"] as const;
 
+const REQUIRED: Array<[string, keyof Submission]> = [
+  ["registeredName", "registered_name"], ["registrationNumber", "registration_number"],
+  ["registrationAuthority", "registration_authority"], ["ceoPassport", "ceo_passport_number"],
+];
+
+function passportColumns(input: PassportInput): Omit<Submission, (typeof COMPANY_FIELDS)[number]> {
+  const passport = readPassport(input);
+  return {
+    ceo_legal_name: passport.legalName, ceo_nationality_country_codes: passport.nationalities, ceo_birth_date: passport.birthDate,
+    ceo_passport_country: passport.countryOfIssuance, ceo_passport_number: passport.passportNumber, ceo_passport_expires_on: passport.expiresOn,
+  };
+}
+const passportOf = (s: Submission): PassportInput => ({
+  legalName: s.ceo_legal_name, nationalities: s.ceo_nationality_country_codes, birthDate: s.ceo_birth_date,
+  countryOfIssuance: s.ceo_passport_country, passportNumber: s.ceo_passport_number, expiresOn: s.ceo_passport_expires_on,
+});
+
 /**
  * The company path without Iranian identifiers (D-209 item 3, D-210 item 2). It calls no provider: what the
  * applicant states and the files go to a person's review. That review is not open yet, so nothing here can be
@@ -56,18 +66,14 @@ const PASSPORT_FIELDS = ["ceo_legal_name", "ceo_nationality_country_codes", "ceo
 @Injectable()
 export class ForeignCompanyService {
   async submit(userAccountId: string, input: ForeignCompanyInput) {
-    const registrationNumber = toLatinDigits(input.registrationNumber).trim();
-    if (!REGISTRATION_NUMBER_PATTERN.test(registrationNumber)) {
-      throw new BadRequestException({ code: "VALIDATION", message: "The value is invalid", field: "registrationNumber" });
+    const given: Partial<Submission> = {};
+    if (input.registeredName != null) given.registered_name = printed("registeredName", input.registeredName);
+    if (input.registrationNumber != null) {
+      given.registration_number = toLatinDigits(input.registrationNumber).trim();
+      if (!REGISTRATION_NUMBER_PATTERN.test(given.registration_number)) throw invalid("registrationNumber");
     }
-    const passport = readPassport(input.ceoPassport);
-    const next: Submission = {
-      registered_name: printed("registeredName", input.registeredName, 200),
-      registration_number: registrationNumber,
-      registration_authority: printed("registrationAuthority", input.registrationAuthority, 200),
-      ceo_legal_name: passport.legalName, ceo_nationality_country_codes: passport.nationalities, ceo_birth_date: passport.birthDate,
-      ceo_passport_country: passport.countryOfIssuance, ceo_passport_number: passport.passportNumber, ceo_passport_expires_on: passport.expiresOn,
-    };
+    if (input.registrationAuthority != null) given.registration_authority = printed("registrationAuthority", input.registrationAuthority);
+    if (input.ceoPassport) Object.assign(given, passportColumns(input.ceoPassport));
     return withTransaction(async (client) => {
       const cases = await holdCases(client, userAccountId);
       const company = await foreignCompany(client, userAccountId);
@@ -75,6 +81,11 @@ export class ForeignCompanyService {
       const open = KINDS.filter((kind) => APPLICANT_ACTIONABLE.has(cases[kind]?.status ?? "not_started"));
       const closed = KINDS.filter((kind) => !open.includes(kind));
       if (!open.length || (closed.length && !earlier)) throw caseClosedError(cases[closed[0]]!.status);
+      const complete = { ...earlier, ...given };
+      for (const [field, column] of REQUIRED) if (!complete[column]) throw invalid(field);
+      const next = complete as Submission;
+      // A passport that is submitted once more must still be valid.
+      if (open.includes("ceo_kyc")) passportColumns(passportOf(next));
       // What a case under review or decided was submitted with does not change under it.
       const changed = (fields: readonly (keyof Submission)[]) => fields.some((f) => String(earlier?.[f]) !== String(next[f]));
       if ((closed.includes("company_kyb") && changed(COMPANY_FIELDS)) || (closed.includes("ceo_kyc") && changed(PASSPORT_FIELDS))) {
@@ -166,8 +177,7 @@ async function foreignCompany(client: PoolClient, userAccountId: string): Promis
      WHERE op.user_account_id = $1 AND u.account_category = 'legal_entity_operator'`, [userAccountId]);
   const company = rows[0];
   if (!company) throw new BadRequestException({ code: "CATEGORY_MISMATCH", message: "This verification step does not apply to this account" });
-  // An Iranian company, or one registered before the country was a code.
-  if (company.country === "IR" || !COUNTRY_CODES.has(company.country)) {
+  if (!isForeign(company.country)) {
     throw conflict("COMPANY_PATH_MISMATCH", "This step is for a company registered in another country");
   }
   if (company.ceo_nationality === "IR") {

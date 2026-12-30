@@ -24,6 +24,7 @@ import {
 import { identityFinnotechServiceReady } from "../finnotech-runtime";
 import { COMPANY_CASE_REJECTED } from "../participation/representative-activation";
 import { accessCodeSmsReady, sendAccessCode } from "../sms/access-code-sms";
+import { foreignCompanyStatus } from "./foreign-company.status";
 import { acceptedFile, beginFile, fileLost, fileStored, giveUpStaleFiles, storeFile, type IdentityFile } from "./identity-documents";
 import { normalizeIranianMobile, toLatinDigits } from "../validation/iran";
 import { COUNTRY_CODES, isIsoDate, isPastIsoDate } from "../validation/legal-entity";
@@ -760,7 +761,6 @@ export class KycService {
 
     const result = await withTransaction(async (client) => {
       for (const kind of kinds) await this.lockApplicantCase(client, userAccountId, kind);
-      await this.refuseForeignCompany(userAccountId, client);
       // Another submission may have finished during the provider calls. An identifier that a
       // submitted case was checked against must not be replaced (D-172).
       const locked = await client.query<{ company_national_id: string | null; ceo_national_code: string | null; proven: boolean }>(
@@ -901,11 +901,9 @@ export class KycService {
     };
   }
 
-  /** The cases of a company that went the foreign path (foreign-company.service.ts) hold no Iranian identifier. */
-  private async refuseForeignCompany(userAccountId: string, client?: PoolClient): Promise<void> {
-    const sql = `SELECT 1 FROM foreign_company_submission WHERE user_account_id = $1 LIMIT 1`;
-    const { rowCount } = client ? await client.query(sql, [userAccountId]) : await query(sql, [userAccountId]);
-    if (rowCount) throw new ConflictException({ code: "COMPANY_PATH_MISMATCH", message: "This step is for a company registered in Iran" });
+  /** A company registered outside Iran has its own path without Iranian identifiers (foreign-company.service.ts). */
+  private async refuseForeignCompany(userAccountId: string): Promise<void> {
+    if (await foreignCompanyStatus(userAccountId)) throw new ConflictException({ code: "COMPANY_PATH_MISMATCH", message: "This step is for a company registered in Iran" });
   }
 
   /** Opens a corporate case. The authority case is bound to a pending representative_authority row. */

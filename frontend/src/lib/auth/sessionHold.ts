@@ -19,8 +19,11 @@ const listeners = new Set<() => void>();
 /** Forms with typed text, and whether the form itself asks before the page is left. */
 const typedForms = new Map<symbol, boolean>();
 
+/** Forms whose text goes with the session (identity data), but not without a question before that. */
+const askingForms = new Set<symbol>();
+
 /** True while text would be lost without a question by leaving the page. */
-export const hasUnguardedText = (): boolean => [...typedForms.values()].includes(false);
+export const hasUnguardedText = (): boolean => askingForms.size > 0 || [...typedForms.values()].includes(false);
 
 /** Re-reads one resource of the page. False when no authoritative answer was received. */
 type Refresher = () => Promise<boolean>;
@@ -88,6 +91,19 @@ export function useKeepsTypedText(typed: boolean, asksItself = false): void {
     typedForms.set(form, asksItself);
     return () => void typedForms.delete(form);
   }, [typed, asksItself]);
+}
+
+/**
+ * The shell asks before this form's text is lost by leaving the page. Unlike useKeepsTypedText the text
+ * does not outlive the session, so a form with identity data may use this.
+ */
+export function useAsksBeforeLeaving(typed: boolean): void {
+  useEffect(() => {
+    if (!typed) return;
+    const form = Symbol("asking form");
+    askingForms.add(form);
+    return () => void askingForms.delete(form);
+  }, [typed]);
 }
 
 /** Registers how a component reads its data again before a held page may send commands. */
