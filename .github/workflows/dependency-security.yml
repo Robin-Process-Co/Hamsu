@@ -107,7 +107,7 @@ jobs:
             # The exact image both IdPs deploy: published once by keycloak-image.yml, pulled by digest.
             # Temporary D-132 exception SE-132-KEYCLOAK-26.8.4-OTEL-118259 (one CVE, one jar, this digest).
             build_context: ""
-            image_tag: ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f
+            image_tag: ghcr.io/robin-process-co/hamsu-keycloak@sha256:66b52ec295186bd75da79ceb597365a4a74dc4ec947f067610712ef1793f00e3
             registry: ghcr
             dockerfile: infra/docker/keycloak/Dockerfile
             tag_prefix: 26.8.4-hardened

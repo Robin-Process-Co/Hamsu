@@ -135,7 +135,7 @@ services:
   keycloak:
     # Hardened 26.8.4 (infra/docker/keycloak), built and scanned once by keycloak-image.yml and
     # pulled by digest from private GHCR; never built on the host (IMAGE_PINS.md, D-132).
-    image: ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f
+    image: ghcr.io/robin-process-co/hamsu-keycloak@sha256:66b52ec295186bd75da79ceb597365a4a74dc4ec947f067610712ef1793f00e3
     pull_policy: never
     <<: *service-common
     # token-exchange: identity-service mints user tokens after OTP without re-collecting password (D-126).
@@ -175,7 +175,7 @@ services:
   keycloak-admin:
     # Hardened 26.8.4 (infra/docker/keycloak), built and scanned once by keycloak-image.yml and
     # pulled by digest from private GHCR; never built on the host (IMAGE_PINS.md, D-132).
-    image: ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f
+    image: ghcr.io/robin-process-co/hamsu-keycloak@sha256:66b52ec295186bd75da79ceb597365a4a74dc4ec947f067610712ef1793f00e3
     pull_policy: never
     <<: *service-common
     command:
