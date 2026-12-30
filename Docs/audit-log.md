@@ -403,7 +403,7 @@ Store: `admin_panel_audit`, append-only by privilege and trigger. Refused attemp
 
 ### 12.3 What is missing in general
 
-- **No central record.** `audit-service` has no table, consumer or route. No service produces an `audit.#` event.
+- **No central record in use.** `audit-service` has the table and the consumer (§12.5), switched off; it has no route. No service produces an `audit.#` event.
 - **Forwarding of Admin records (open gap).** `PG-audit` is the audit source of truth (`architecture.md` §7.1) and D-083 asks for an accepted or outboxed record in `audit-service`. The records of the panel stay in `PG-admin` for now. Sending them needs an approved path between the two planes, without a shared database. It is planned after step D, as a step of its own.
 - **Fields of D-107.** No store has all of them. Most lack the role of the actor, the link to a correction, the configuration version and the frozen snapshot.
 - **Search and export.** `/audit/search` shows the records of the Admin Panel to a holder of `audit:view`. The records of the services are visible in parts only: configuration, party detail and catalog history. `audit:export` has no page.
@@ -411,7 +411,30 @@ Store: `admin_panel_audit`, append-only by privilege and trigger. Refused attemp
 
 ### 12.4 Steps
 
-Technical determination (MasterAgent, 2026-12-30). One change each: **A** this map; **B** search page over the Admin records (built); **C** `audit_record` with an idempotent consumer; **D** producers through the outbox of each service; **E** read interface of `audit-service` as second source of the page; **F** export as CSV and JSON. Then the forwarding of the Admin records. PDF and Excel, the archive product, investigation holds and the retention of exported files stay open.
+Technical determination (MasterAgent, 2026-12-30). One change each: **A** this map; **B** search page over the Admin records (built); **C** `audit_record` with an idempotent consumer (built, switched off); **D** producers through the outbox of each service; **E** read interface of `audit-service` as second source of the page; **F** export as CSV and JSON. Then the forwarding of the Admin records. PDF and Excel, the archive product, investigation holds and the retention of exported files stay open.
+
+### 12.5 Event `audit.recorded`
+
+Technical contract (2026-12-30), one event for all services; the owners of the sending services confirm it before step D. A service writes it to its outbox in the transaction of the change (D-083), or before the content is released (D-117). `audit-service` writes one `audit_record` from it (`data-models.md` §8.1). The common envelope applies; `event_id` becomes `audit_id`.
+
+| Payload field | Value |
+|---|---|
+| `occurred_at` | Time of the action, with its offset. Required |
+| `actor_id` | Id of the account or operator, or the system sentinel (D-116). Required; never a name or an entered text |
+| `role` | Role in which the actor acted |
+| `action` | Stable code in lower case with dots, such as `verification.case.decided`. Required |
+| `target_resource_id` | Id of the record concerned |
+| `ip_address` | Only where the service knows it |
+| `status` | Result, such as `success` or `denied`. Required |
+| `justification` | The recorded reason |
+| `correction_of_audit_id` | The record that this one corrects; it has to exist already |
+| `config_version_id`, `correlation_event_id` | As in D-107 |
+| `snapshot` | Object with the facts needed later (D-070): ids, codes, states and version ids, and `service` with the name of the sender. Required. No name, contact, document content, secret or identifier of a person |
+
+- A field without a value is `null` or left out. A field that is not in this table is refused, so nothing is dropped without notice.
+- The same event again changes nothing. The same `event_id` with other facts is refused and never written over.
+- A refused event goes to the dead-letter queue after the delivery limit (`operations-runbooks.md` §3.4).
+- The consumer runs only while `AUDIT_RECORD_CONSUMER_ENABLED` is `true`; the setting is a literal in Compose.
 
 ## Approved requirements pending implementation (reconciled 2026-12-26)
 

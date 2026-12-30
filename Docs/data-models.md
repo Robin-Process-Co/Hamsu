@@ -1527,6 +1527,8 @@ Append-only; corrections are new rows (D-070/D-107/D-116).
 
 Indexes: `(timestamp)`; `(actor_id, timestamp)`; `(action, timestamp)`; `(target_resource_id)`; `(archived, timestamp)` for cold-archive jobs.
 
+Built in `V2` of `audit-service`. `audit_id` is the id of the event that stated the record (`audit-log.md` §12.5), so a repeated delivery adds nothing. The migration refuses UPDATE, DELETE and TRUNCATE for everyone; `archived` and `archived_at` therefore stay as written until the archive (D-101) is built with a migration of its own. A correction names an existing row and never itself.
+
 ### 8.2 `audit_archive_pointer`
 
 - `audit_id` UUID PK FK → `audit_record.audit_id`
