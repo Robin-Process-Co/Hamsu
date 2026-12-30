@@ -214,10 +214,12 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `registration-email-delivery` | destination | «گزارش ارسال ایمیل» | `/communications/registration-email-delivery` |
 | `security` | group (G) | «امنیت و دسترسی» | — |
 | `permission-grants` | destination | «مدیریت مجوزها» | `/security/permissions` |
+| `approval-mode` | destination | «تعداد تأییدکنندگان» | `/security/approvals` |
 | `audit-search` | destination | «سوابق ممیزی» | `/audit/search` |
 | `system` | group (H) | «تنظیمات سامانه» | — |
 | `finnotech` | destination | «سرویس‌های فینوتک»; page title stays «تنظیمات فینوتک» | `/system/external-services/finnotech` |
 | `malware-scanner` | destination | «بررسی بدافزار» | `/system/malware-scanner` |
+| `legal-documents` | destination | «متن‌های حقوقی» | `/system/legal-documents` |
 
 Presentation rules that follow from this amendment:
 - A group with a single live destination shows a plain section heading above that destination, not an expandable toggle. A group with two or more destinations stays expandable. Empty groups are not shown.
@@ -1043,6 +1045,19 @@ Convention for each row:
 
 ---
 
+#### 3.8.5 Number of approvers
+
+| Field | Content |
+|---|---|
+| **Title** | «تعداد تأییدکنندگان» / Number of approvers |
+| **Route** | `/security/approvals` |
+| **Description** | For each process that the service lists: whether a final approval takes the Super Admin alone or two people, with reason and history. |
+| **Roles / permissions** | Singleton Super Admin only (**D-352**). Not a Permission Catalog key; nobody can be granted it. |
+| **Key rules** | A change needs a reason and a second question, and decides no waiting case. "One" means the Super Admin alone; an approval by anybody else still needs a second person. `company_approval` covers the company, CEO and signing-authority cases and the activation or replacement of a representative; rejecting, returning for correction and deactivating always take one person. The service applies the rule; the page only shows and changes it. |
+| **Status** | **Approved and implementable** |
+
+---
+
 ### 3.9 System Configuration — «پیکربندی سامانه»
 
 Decision D-139 adds **External Services → Finnotech** at `/system/external-services/finnotech` under `finnotech:manage`. It is the credential screen only. Service toggles do not override an unverified provider field contract. The screen is implemented. Live navigation shows it only when the signed-in operator currently holds `finnotech:manage`. It does not approve a generic SMS gateway editor.
@@ -1091,6 +1106,19 @@ Decision D-139 adds **External Services → Finnotech** at `/system/external-ser
 | **Description** | Condition of the malware scanner, age of its signatures, and the number of identity files waiting, failed, clean and refused. |
 | **Roles / permissions** | `system_monitoring:view` (**D-206**); held by `super_admin`, granted to nobody automatically. |
 | **Key rules** | Read only. Counts and times, never a file, name, case or account. A file cannot be released or deleted here. Warnings are shown on the page; a message to a recipient needs an approved text and is not included. Marketplace documents and support attachments follow when their services report the same status. |
+| **Status** | **Approved and implementable** |
+
+---
+
+#### 3.9.5 Legal documents
+
+| Field | Content |
+|---|---|
+| **Title** | «متن‌های حقوقی» / Legal documents |
+| **Route** | `/system/legal-documents`; one page for each text at `/system/legal-documents/{kind}` with the tabs text, submission and publication, published versions, history of the draft |
+| **Description** | Terms of use, privacy policy and the three consent texts: writing in Persian and English, submitting, returning, publishing, earlier versions, and counts of acceptances. |
+| **Roles / permissions** | `legal_text:view` opens the pages; `legal_text:manage` writes and submits; `legal_text:publish` publishes and returns (**D-347**). Granted to nobody automatically. |
+| **Key rules** | Publication needs the references to the owner's approval and to the legal review and a second question. An author publishes only as the Super Admin while one approver is set (**D-352**, 3.8.5). Published text never changes. Another operator's newer revision never replaces typed text without a choice. Counts name nobody. The service decides every step again. |
 | **Status** | **Approved and implementable** |
 
 ---

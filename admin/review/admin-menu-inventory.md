@@ -124,6 +124,7 @@
 | 3.8.2 | حساب‌های مدیران پنل | /security/admin-accounts | standalone-menu | **Proposed** (Admin operator scenarios incomplete) | `super_admin` affinity; catalog keys for CRUD **OPEN**. | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.8.3 | ورود و راه‌اندازی امنیتی | /login, /setup/password, /setup/totp | auth-layout | **Approved and implementable** (AuthLayout; not live sidebar) | Singleton Super Admin account (**D-130**). | admin/src/pages/login/index.tsx; admin/src/pages/setup/password.tsx; admin/src/pages/setup/totp.tsx (AuthLayout) | Omitted from the operational sidebar. AuthLayout only. |
 | 3.8.4 | مداخلات اضطراری | /security/emergency (proposed placeholder only if workflows exist) | standalone-menu | **Proposed** (emergency catalog OPEN); exclude from live nav | `super_admin` text only; **no** general bypass key (`rbac.md` §4.1). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
+| 3.8.5 | تعداد تأییدکنندگان | /security/approvals | standalone-menu | **Approved and implementable** | Singleton Super Admin only (**D-352**). | admin/src/pages/security/approvals.tsx | Live for the Super Admin. |
 ### گروه H — پیکربندی سامانه
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |
@@ -132,6 +133,7 @@
 | 3.9.2 | پارامترهای عمومی سامانه | /system/config/parameters | standalone-menu | **Proposed** (config draft/publish) | `admin` / `super_admin` affinity (`rbac.md` §6.9); many field keys OPEN. | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.9.3 | none | — | excluded-action | **Excluded** until owner Decision settles post-lock amendment | — | none | Omitted. Excluded from live navigation. |
 | 3.9.4 | بررسی بدافزار | /system/malware-scanner | standalone-menu | **Approved and implementable** | `system_monitoring:view` (**D-206**). | admin/src/pages/system/malware-scanner.tsx | Live for a holder of the key. |
+| 3.9.5 | متن‌های حقوقی | /system/legal-documents | standalone-menu | **Approved and implementable** | `legal_text:view` (**D-347**). | admin/src/pages/system/legal-documents/index.tsx; admin/src/pages/system/legal-documents/[kind].tsx | Live for a holder of the key. |
 ### گروه G — امنیت، RBAC و ممیزی
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |
