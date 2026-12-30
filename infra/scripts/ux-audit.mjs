@@ -2515,7 +2515,7 @@ async function capture({ name, go, width }) {
     page.on("pageerror", (error) => result.pageErrors.push(String(error.message).split("\n")[0]));
     page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) result.cspViolations.push(m.text().slice(0, 240)); });
     // Registration needs published texts; the home page is seen as it is without them.
-    if (SURFACE === "main-public") await legalTexts(page, name.startsWith("register") ? { terms: "1", privacy: "1" } : {});
+    if (SURFACE === "main-public" || (SURFACE === "main-forms" && name.startsWith("register-"))) await legalTexts(page, name.startsWith("register") ? { terms: "1", privacy: "1" } : {});
     if (SURFACE !== "admin-review") return;
     await page.route("**/*", async (route) => {
       if (route.request().resourceType() !== "document" || elsewhere(new URL(route.request().url()))) return route.fallback();
