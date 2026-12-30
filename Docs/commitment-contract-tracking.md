@@ -254,3 +254,4 @@ This reproduction does not claim cover-to-cover primary-source verification, a n
   3. A confirmation bypasses no organizer identity restriction and restarts no paused commercial deadline.
   4. No new reserve is invited while the organizer remains restricted.
   5. Exact remaining deadline durations, existing participant protections and audit history are preserved.
+- **Amendment (2026-12-30, D-322):** no decline action exists. Under item 2 a winner or an already-invited reserve may voluntarily confirm during the pause; the words “or decline” have no object. The other items stand.
