@@ -25,6 +25,7 @@ import { KycController } from "./kyc/kyc.controller";
 import { KycCommandController } from "./kyc/kyc-command.controller";
 import { ForeignCompanyService } from "./kyc/foreign-company.service";
 import { KycService } from "./kyc/kyc.service";
+import { DocumentScanController } from "./kyc/document-scan.controller";
 import { DocumentScanWorker } from "./kyc/document-scan.worker";
 import { ParticipationContextController } from "./participation/participation-context.controller";
 import { ParticipationContextService } from "./participation/participation-context.service";
@@ -33,6 +34,7 @@ import { UndertakingService } from "./undertaking/undertaking.service";
 import { UndertakingDueWorker } from "./undertaking/undertaking-due";
 import { ResultConfirmationController } from "./result-confirmation/result-confirmation.controller";
 import { ResultConfirmationService } from "./result-confirmation/result-confirmation.service";
+import { AccountContactController } from "./contact/account-contact.controller";
 import { PartyRecipientsService } from "./participation/party-recipients";
 import { PartyStandingService } from "./participation/party-standing";
 import { FeeDebtWorker } from "./participation/fee-debt.worker";
@@ -49,7 +51,9 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     SupportController,
     KycController,
     KycCommandController,
+    DocumentScanController,
     ParticipationContextController,
+    AccountContactController,
     UndertakingController,
     ResultConfirmationController,
   ],

@@ -405,6 +405,26 @@ const configurationTab = (tab, ready) => async (page) => {
   await admin(`/system/configuration?tab=${tab}`)(page);
   await page.getByText(ready).first().waitFor();
 };
+/** The scan page before a scanner exists: no warning of a fault, and no number that reads as a result. */
+const scannerAbsent = async (page) => {
+  await page.route("**/api/system/malware-scanner", (route) => route.fulfill({ json: {
+    checkedAt: at(0), accepting: false, oldestWaitingAt: null,
+    scanner: { condition: "not_configured", engine: null, signatureVersion: null, signaturesAt: null, maxSignatureAgeHours: null },
+    files: { pending: 0, failed: 0, clean: 0, infected: 0 },
+  } }));
+  await admin("/system/malware-scanner")(page);
+  await page.getByText("راه‌اندازی نشده است").waitFor();
+  check((await page.locator("main").innerText()).includes("بسته است"), "no file accepted without a scanner");
+};
+/** A failed reading keeps the last one and says that it is the last one. */
+const scannerUnread = async (page) => {
+  await admin("/system/malware-scanner")(page);
+  await page.getByText("1.5.5").waitFor();
+  await page.route("**/api/system/malware-scanner", (route) => route.fulfill({ status: 503, json: { code: "SCAN_STATUS_UNAVAILABLE" } }));
+  await page.getByRole("button", { name: "خواندن دوباره" }).click();
+  await page.getByText("از خواندن قبلی است").waitFor();
+  check(await page.getByText("1.5.5").isVisible(), "the last reading kept");
+};
 /** A version opens in its line and shows who wrote and approved the change. */
 const configurationVersion = async (page) => {
   await configurationTab("versions", "نسخهٔ ۲")(page);
@@ -1008,6 +1028,48 @@ const blankRegistration = (lang, choices, first) => async (page) => {
   check(invalid >= 3, `messages for the empty fields, got ${invalid}`);
 };
 
+/** A company registers in three steps: each answers for its own fields, what was typed stays, and one request goes out at the end. SIMULATED. */
+const companySteps = (lang, stop) => async (page) => {
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  const sent = [];
+  await page.route("**/api/v1/auth/register/start", (r) => {
+    sent.push(r.request().postDataJSON());
+    return r.fulfill({ json: { registrationRequestId: "00000000-0000-4000-8000-0000000009c1", challengeId: "00000000-0000-4000-8000-0000000009c2" } });
+  });
+  await page.locator('[role="group"][aria-labelledby="reg-question"]').getByRole("button").nth(1).click();
+  const next = page.locator('form button[type="submit"]');
+  const back = page.locator('form button[type="submit"] + button');
+  const titled = (n) => page.waitForFunction((d) => document.activeElement?.id === "reg-part" && document.activeElement.textContent.includes(d), lang === "fa" ? "۰۱۲۳"[n] : String(n));
+  await page.locator("#reg-legal-name").fill("SYNTHETIC COMPANY");
+  await page.locator("#reg-country").selectOption("IR");
+  await page.locator("#reg-company-type").selectOption({ index: 1 });
+  await page.locator("#reg-registration-number").fill("000001");
+  await next.click();
+  await titled(2);
+  if (stop === "ceo") return check((await page.locator('form [aria-invalid="true"]').count()) === 0 && (await page.locator("#reg-email").count()) === 0, "the second step alone and without messages");
+  await next.click();
+  await page.waitForFunction(() => document.activeElement?.id === "reg-ceo-first-name");
+  check((await page.locator('form [aria-invalid="true"]').count()) === 3, "a message for each empty field of this step only");
+  await page.locator("#reg-ceo-first-name").fill("SYNTHETIC");
+  await page.locator("#reg-ceo-last-name").fill("CEO");
+  await page.locator("#reg-ceo-nationality").selectOption("IR");
+  await next.click();
+  await titled(3);
+  await back.click();
+  await titled(2);
+  check((await page.locator("#reg-ceo-last-name").inputValue()) === "CEO", "what was typed kept on the way back");
+  await next.click();
+  await titled(3);
+  await page.locator("#reg-email").fill("synthetic@example.test");
+  check(sent.length === 0, "nothing sent before the last step");
+  if (stop === "contact") return;
+  await page.locator("#reg-terms").check();
+  await next.click();
+  await page.locator("#reg-otp, [id^='reg-otp']").first().waitFor();
+  const [body] = sent;
+  check(sent.length === 1 && body.legalName === "SYNTHETIC COMPANY" && body.ceoLastName === "CEO" && body.registrationNumber === "000001" && body.termsAccepted === true, "one request with all three steps");
+};
+
 /** What follows registration depends on the country of the company; without a country nothing is promised. */
 const companyNote = (lang) => async (page) => {
   await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
@@ -1480,6 +1542,47 @@ const representative = (lang, stop) => async (page) => {
   await page.locator("#own-mobile[aria-invalid='true']").waitFor();
 };
 
+/** The selfie video recorded in the page, with the synthetic camera of the browser. The recording is read by the server's own check. */
+const selfie = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { open: "باز کردن دوربین", start: "شروع ضبط", stop: "پایان ضبط", again: "ضبط دوباره" }
+    : { open: "Open the camera", start: "Start recording", stop: "Stop recording", again: "Record again" };
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.addInitScript((how) => {
+    if (how === "file-only") delete window.MediaRecorder;
+    const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (wanted) => {
+      window.askedFor = wanted;
+      if (how === "denied") throw new DOMException("synthetic", "NotAllowedError");
+      return (window.cameraStream = await ask(wanted));
+    };
+  }, stop);
+  await representative(lang, "video")(page);
+  if (stop === "file-only") return check((await button(words.open).count()) === 0, "no camera button where the browser cannot record");
+  check((await page.evaluate(() => window.askedFor)) === undefined, "the camera is not asked for before the person's own click");
+  await button(words.open).click();
+  if (stop === "denied") return page.getByRole("alert").filter({ hasText: lang === "fa" ? "مرورگر اجازه" : "did not allow" }).waitFor();
+  await button(words.start).waitFor();
+  check((await page.evaluate(() => window.askedFor.audio)) === false, "no microphone");
+  await page.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
+  if (stop === "live") return;
+  await button(words.start).dblclick();
+  await page.waitForFunction(() => /^[2-9۲-۹]/.test(document.querySelector('[role="timer"]')?.textContent ?? ""));
+  await button(words.stop).click();
+  await button(words.again).waitFor();
+  check(await page.evaluate(() => window.cameraStream.getTracks().every((track) => track.readyState === "ended")), "the camera is off after the recording");
+  const recording = Buffer.from(await page.evaluate(async () => {
+    const bytes = new Uint8Array(await (await fetch(document.querySelector("video[controls]").src)).arrayBuffer());
+    let text = "";
+    for (const byte of bytes) text += String.fromCharCode(byte);
+    return btoa(text);
+  }), "base64");
+  const { readVideo } = await import("../../packages/shared/src/video-type.ts");
+  const read = readVideo(recording);
+  console.log(`selfie recording: ${recording.length} bytes, ${JSON.stringify(read)}`);
+  check(read?.codecAllowed && read.durationMs > 1000 && read.durationMs < 60_000, `a recording that the server's check accepts: ${JSON.stringify(read)}`);
+};
+
 /** A company registered outside Iran (D-209): the details, the passport with them in one request, and a file. Every answer is SIMULATED. */
 const foreignCompany = (lang, stop) => async (page) => {
   const words = lang === "fa"
@@ -1875,6 +1978,9 @@ const SURFACES = {
     ...both("register-individual-blank", (lang) => blankRegistration(lang, [0, 0], "reg-first-name")),
     ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
     ...both("register-company-abroad", companyNote),
+    ...both("register-company-ceo", (lang) => companySteps(lang, "ceo")),
+    ...both("register-company-contact", (lang) => companySteps(lang, "contact")),
+    ...both("register-company-sent", (lang) => companySteps(lang, "sent")),
     ...both("draft-held", draftHeld),
     ...both("passport-expired", (lang) => passport(lang, "expired")),
     ...both("passport-empty", (lang) => passport(lang, "empty")),
@@ -1886,6 +1992,7 @@ const SURFACES = {
     ...both("foreign-company-iranian-ceo", (lang) => foreignCompany(lang, "iranian-ceo")),
     ...both("representative-number", (lang) => representative(lang, "number")),
     ...both("representative-video", (lang) => representative(lang, "video")),
+    ...["live", "done", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
     ["undertaking-none-fa", undertaking("fa", "none"), DEEP_WIDTHS],
     ...["open", "code"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop)))),
@@ -1970,6 +2077,7 @@ const SURFACES = {
     ["finnotech", admin("/system/external-services/finnotech")], ["finnotech-check-failed", finnotechCheckFailed],
     ...["tokens", "services", "sms", "history"].map((tab) => [`finnotech-${tab}`, admin(`/system/external-services/finnotech?tab=${tab}`)]),
     ["support-tickets", admin("/support/tickets")],
+    ["scanner", admin("/system/malware-scanner")], ["scanner-absent", scannerAbsent], ["scanner-unread", scannerUnread, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
     ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],
     ["released-changed", releaseChanged, DEEP_WIDTHS], ["released-disabled", releaseDisabled, DEEP_WIDTHS],
@@ -2171,7 +2279,7 @@ async function scrolledTargets() {
 
 mkdirSync(OUT, { recursive: true });
 // No name but the loopback resolves, also for a redirect or a socket that a route handler does not see.
-const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost"] });
+const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 const elsewhere = (url) => /^(https?|wss?):$/.test(url.protocol) && !["127.0.0.1", "localhost"].includes(url.hostname);
 /** The log and the summary of a run are public, like its files: a text that looks like real data is withheld. */
 const publicText = (text) => { const kinds = confidential(text); return kinds.length ? `details withheld, they hold what looks like real data: ${kinds.join(", ")}` : text; };

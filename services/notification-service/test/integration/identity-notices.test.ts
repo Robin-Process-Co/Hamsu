@@ -23,7 +23,7 @@ test("identity notices: each proposed text is a draft the preview accepts; off b
 });
 
 test("identity notices: the owner's eleven texts are drafts the preview accepts, with no link in them", () => {
-  const sql = readFileSync(join(__dirname, "../../flyway/sql/V30__identity_notice_owner_texts.sql"), "utf8");
+  const sql = readFileSync(join(__dirname, "../../flyway/sql/V31__identity_notice_owner_texts.sql"), "utf8");
   const rows = [...sql.matchAll(/\('(identity\.[a-z_]+)', '([^']+)',\s*'([^']+)'\)/g)];
   assert.equal(rows.length, 11);
   for (const [, key, subject, body] of rows) {

@@ -4323,6 +4323,7 @@ This section records explicit product-owner decisions that amend documentation a
   5. Exact remaining deadline durations, existing participant protections and audit history are preserved.
 - **Affected documents:** `competition-rules.md`; `commitment-contract-tracking.md`; `state-machines.md`; `fees-invoices-payment.md`; `admin-panel.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Approves policy. Nothing is implemented or activated.
+- **Amendment (2026-12-30, D-322):** no decline action exists. Under item 2 a winner or an already-invited reserve may voluntarily confirm during the pause; the words “or decline” have no object. The other items stand.
 
 ### D-271 — Role of the Iranian server
 
@@ -4751,7 +4752,7 @@ This section records explicit product-owner decisions that amend documentation a
   2. Existing obligations keep the previous terms.
   3. A new representative or a repeated verification alone requires none.
 - **Affected documents:** `fees-invoices-payment.md`; `data-models.md`; `requirements-traceability.md`; this Decision Log.
-- **Effect:** Approved, not yet implemented. Closes the open point of D-282.
+- **Effect:** Implemented in identity-service: an acceptance counts from the last material change up to the version in force. The acceptance does not yet gate commercial activity (FIN-023). Closes the open point of D-282.
 
 ### D-302 — Activity while a fee debt is overdue
 

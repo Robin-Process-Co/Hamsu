@@ -415,16 +415,18 @@ Technical contract (2026-12-30), one event for all services; the owners of the s
 | `actor_id` | Id of the account or operator, or for automated work the system sentinel (D-116) `00000000-0000-0000-0000-000000000000` with the role `system`. Required; never a name or an entered text |
 | `role` | Role in which the actor acted, as the service itself established it: `organizer`, `participant`, `operator`, `system`. For an operator the permission key that was checked goes into `snapshot`; a role that the caller states is never used |
 | `action` | Stable code in lower case with dots, such as `verification.case.decided`. Required |
-| `target_resource_id` | Id of the record concerned |
+| `target_resource_id` | Id of the record concerned: a UUID, or the code of a thing that has no other id, such as a configuration key |
 | `ip_address` | Only where the service knows it from a source it may trust; otherwise `null` |
-| `status` | Result, such as `success` or `denied`. Required |
-| `justification` | The recorded reason. A free text that may hold personal data stays with the service: the field is then `null` and `snapshot` has `reason_recorded: true`, `reason_table` and `reason_row_id`, under the conditions below |
+| `status` | Result as a code, such as `success` or `denied`. Required |
+| `justification` | The recorded reason as a code from a fixed list of the service. A text that a person wrote stays with the service: the field is then `null` and `snapshot` has `reason_recorded: true`, `reason_table` and `reason_row_id`, under the conditions below |
 | `correction_of_audit_id` | The record that this one corrects; it has to exist already |
 | `config_version_id`, `correlation_event_id` | As in D-107 |
 | `snapshot` | Object with the facts needed later (D-070): ids (an opaque party id included), codes, states, version ids, amounts, rates and quantities as decimal strings with their currency or unit, and instants; and `service` with the name of the sender. Required. No name, contact, document content, secret, or national, passport or similar number of a person; the UUID of an account, operator or contact is allowed |
 
 - **Reference instead of a free-text reason** (technical determination, MasterAgent, 2026-12-30). It is enough only where the source row is itself append-only, protected by a trigger, and not deleted before the central record. The central record names the source table and the row. The page, or the later read interface, resolves the reference under a permission of its own. Otherwise the reference is not enough, and the text is not copied either. These references are not yet complete.
 - `action` has the form area, object, what happened. The consumer takes any code of that form. The owner of a service adds its codes to this section in the change that starts sending them.
+- `snapshot` holds only these names, each in its own form: `service`, `permission`, `state`, `previous_state`, `party_id`, `version_id`, `amount`, `rate`, `quantity`, `currency`, `unit`, `effective_at`, and the three of a reference to a reason. The consumer refuses any other name, a nested object and a value of another form. A service that needs a further fact adds its name and form in the change that first sends it; the same holds for a new sender or role.
+- A code is written in lower case with digits, `_`, `.` and `-`, begins with a letter and has at most 100 characters.
 - A field without a value is `null` or left out. A field that is not in this table is refused, so nothing is dropped without notice.
 - The same event again changes nothing. The same `event_id` with other facts is refused and never written over.
 - A refused event goes to the dead-letter queue after the delivery limit (`operations-runbooks.md` §3.4).
