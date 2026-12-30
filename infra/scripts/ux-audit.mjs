@@ -849,6 +849,31 @@ const representativeStep = (id, button) => async (page) => {
   await start.click();
   await page.getByRole("button", { name: "انصراف" }).waitFor();
 };
+/** The registry did not confirm the person (D-344): no approval, one repeated inquiry, and its answer as it is. Every answer is SIMULATED. */
+const identityInquiry = (stop) => async (page) => {
+  await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000309")(page);
+  const sent = [];
+  await page.route("**/repeat-identity-inquiry", (r) => {
+    sent.push(r.request().postDataJSON());
+    return stop === "off" ? r.fulfill({ status: 503, json: { code: "PROVIDER_NOT_ENABLED", message: "synthetic" } }) : r.fulfill({ json: { result: "matched" } });
+  });
+  await page.getByText("نام نمونهٔ مرجع").waitFor();
+  await page.getByText("تأیید ممکن نیست").waitFor();
+  const repeat = page.getByRole("button", { name: "تکرار استعلام هویت", exact: true });
+  check(await repeat.isDisabled(), "no inquiry without a reason");
+  await page.getByLabel("دلیل").fill("بررسی نمونه");
+  check(await page.getByRole("button", { name: "تأیید نهایی", exact: true }).isDisabled(), "no approval while the inquiry has not matched");
+  check(await page.getByRole("button", { name: "رد نهایی", exact: true }).isEnabled(), "the other decisions stay open");
+  await repeat.click();
+  const go = page.getByRole("button", { name: "ارسال استعلام", exact: true });
+  await go.waitFor();
+  check(sent.length === 0, "nothing sent before the question is answered");
+  if (stop === "question") return;
+  await go.click();
+  await page.getByText(stop === "off" ? "سرویس استعلام هویت فعال نیست" : "استعلام انجام شد: کد ملی و تاریخ تولد مطابق است").waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([{ reason: "بررسی نمونه" }]), "one inquiry with the reason");
+  if (stop === "off") check((await page.getByLabel("دلیل").inputValue()) === "بررسی نمونه" && (await repeat.isEnabled()), "the reason kept and the page not held");
+};
 /** While a case of the company is rejected, no other video can be asked for. */
 const noNewVideo = async (page) => {
   await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000308")(page);
@@ -2286,6 +2311,9 @@ const SURFACES = {
     ["kyc-representative-end", representativeStep("00000000-0000-4000-8000-000000000306", "غیرفعال کردن نماینده")],
     ["kyc-new-video", representativeStep("00000000-0000-4000-8000-000000000307", "درخواست ویدئوی تازه")],
     ["kyc-new-video-closed", noNewVideo, DEEP_WIDTHS],
+    ["kyc-inquiry-question", identityInquiry("question")],
+    ["kyc-inquiry-sent", identityInquiry("sent"), DEEP_WIDTHS],
+    ["kyc-inquiry-off", identityInquiry("off"), DEEP_WIDTHS],
     ["kyc-queues-filtered", queueFiltered], ["kyc-case-help", pageHelp("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
     ["menu-open", menuOpen, new Set([320, 390, 768])], ["menu-compact", menuCompact, new Set([1024, 1440])],
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
