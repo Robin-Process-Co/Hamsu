@@ -169,10 +169,10 @@ async function caseRow(userId: string, kind: string) {
   return rows;
 }
 
-// A WebM container with a description of one picture track and an empty cluster; no picture.
-const WEBM = Buffer.concat([
-  Buffer.from("1a45dfa3874282847765626d1853806701ffffffffffffff1654ae6b85", "hex"), Buffer.from("V_VP8"), Buffer.from("1f43b67580", "hex"),
-]);
+// A WebM container with one VP8 picture track and one empty block after three seconds; no picture.
+const WEBM = Buffer.from(
+  "1a45dfa3874282847765626d" + "1853806701ffffffffffffff" + "1654ae6b8cae8a8381018685565f565038" + "1f43b67501ffffffffffffff" + "e78100" + "a385810bb88000", "hex",
+);
 const video = () => ({ video: WEBM, contentType: "video/webm;codecs=vp8", filename: "synthetic.webm", birthDate: "1371/06/18", serialNumber: "abc123456" });
 
 async function run() {

@@ -107,23 +107,52 @@ test("a PDF that is more than pages to read is refused", async () => {
   assert.equal(await code("identity_document", asPdf(pdf({ extra: ["<< /Length 11 >>\nstream\n/JavaScript\nendstream"] }))), "ok");
 });
 
-test("a video is recognised by its container", async () => {
-  const box = (name, body = Buffer.alloc(0)) => { const b = Buffer.alloc(8); b.writeUInt32BE(8 + body.length); b.write(name, 4, "latin1"); return Buffer.concat([b, body]); };
-  const movie = (brand, track = "vide") => Buffer.concat([box("ftyp", Buffer.from(`${brand}\0\0\0\0`, "latin1")), box("moov", Buffer.from(`hdlr${track}`)), box("mdat", Buffer.alloc(9))]);
-  const webm = (docType, codec) => Buffer.concat([
-    Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x80 | (3 + docType.length), 0x42, 0x82, 0x80 | docType.length]), Buffer.from(docType),
-    Buffer.from("1853806701ffffffffffffff1654ae6b", "hex"), Buffer.from([0x80 | codec.length]), Buffer.from(codec), Buffer.from("1f43b67580", "hex"),
-  ]);
+const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+const box = (name, ...body) => { const b = Buffer.concat(body); return Buffer.concat([u32(8 + b.length), Buffer.from(name, "latin1"), b]); };
+/** An MP4 whose boxes are complete and whose picture data is nothing. */
+const movie = ({ brand = "isom", track = "vide", codec = "avc1", seconds = 4, extra = [] } = {}) => Buffer.concat([
+  box("ftyp", Buffer.from(brand), u32(0)),
+  box("moov",
+    box("mvhd", u32(0), u32(0), u32(0), u32(1000), u32(seconds * 1000), Buffer.alloc(80)),
+    box("trak", box("mdia",
+      box("mdhd", u32(0), u32(0), u32(0), u32(90_000), u32(seconds * 90_000), u32(0)),
+      box("hdlr", u32(0), u32(0), Buffer.from(track), Buffer.alloc(13)),
+      box("minf", box("stbl", box("stsd", u32(0), u32(1), box(codec, Buffer.alloc(78)))))))),
+  box("mdat", Buffer.alloc(9)), ...extra,
+]);
+const el = (id, ...body) => { const b = Buffer.concat(body); assert.ok(b.length < 0x3fff); return Buffer.concat([Buffer.from(id, "hex"), Buffer.from([0x40 | (b.length >> 8), b.length & 0xff]), b]); };
+const OPEN = Buffer.from("01ffffffffffffff", "hex");
+/** A WebM as a browser records it: neither the whole nor its cluster has a written length. */
+const webm = ({ docType = "webm", codec = "V_VP9", kind = 1, seconds = 4, more = [] } = {}) => Buffer.concat([
+  el("1a45dfa3", el("4282", Buffer.from(docType))), Buffer.from("18538067", "hex"), OPEN,
+  el("1549a966", el("2ad7b1", Buffer.from("0f4240", "hex"))),
+  el("1654ae6b", el("ae", el("83", Buffer.from([kind])), el("86", Buffer.from(codec)))), ...more,
+  Buffer.from("1f43b675", "hex"), OPEN, el("e7", u32(seconds * 1000 - 500)), el("a3", Buffer.from("8101f480", "hex"), Buffer.alloc(5)),
+]);
+
+test("a video is read by its container, its codec and its length", async () => {
   const video = (bytes, type, name) => code("verification_video", file(bytes, type, name));
-  assert.equal(await video(movie("isom"), "video/mp4", "a.mp4"), "ok");
-  assert.equal(await video(movie("qt  "), "video/quicktime", "IMG_1.MOV"), "ok");
-  assert.equal(await video(webm("webm", "V_VP9"), "video/webm;codecs=vp9", "a.webm"), "ok");
+  const mp4 = (options) => video(movie(options), "video/mp4", "a.mp4");
+  const web = (options) => video(webm(options), "video/webm", "a.webm");
+  assert.equal(await mp4(), "ok");
+  assert.equal(await video(webm(), "video/webm;codecs=vp9", "a.webm"), "ok");
+  assert.equal(await web({ codec: "V_VP8" }), "ok");
   for (const [bytes, type, name] of [
-    [movie("qt  "), "video/mp4", "a.mp4"], [movie("isom", "soun"), "video/mp4", "a.mp4"], [movie("isom").subarray(0, -1), "video/mp4", "a.mp4"],
-    [Buffer.concat([movie("isom"), Buffer.from("<html>")]), "video/mp4", "a.mp4"], [box("ftyp", Buffer.from("isom")), "video/mp4", "a.mp4"],
-    [webm("matroska", "V_VP9"), "video/webm", "a.webm"], [webm("webm", "A_OPUS"), "video/webm", "a.webm"], [webm("webm", "V_VP9").subarray(0, 20), "video/webm", "a.webm"],
+    [movie({ brand: "qt  " }), "video/quicktime", "IMG_1.MOV"], [movie({ brand: "qt  " }), "video/mp4", "a.mp4"], [movie(), "video/quicktime", "a.mov"],
+    [movie({ track: "soun" }), "video/mp4", "a.mp4"], [movie().subarray(0, -1), "video/mp4", "a.mp4"],
+    [movie({ extra: [Buffer.from("<html>")] }), "video/mp4", "a.mp4"], [box("ftyp", Buffer.from("isom")), "video/mp4", "a.mp4"],
+    [webm({ docType: "matroska" }), "video/webm", "a.webm"], [webm({ kind: 2, codec: "A_OPUS" }), "video/webm", "a.webm"], [webm().subarray(0, -3), "video/webm", "a.webm"],
+    [webm({ more: [el("1941a469", Buffer.from("attached file"))] }), "video/webm", "a.webm"], [Buffer.concat([webm(), Buffer.from("<html>")]), "video/webm", "a.webm"],
     [await canvas().png().toBuffer(), "image/png", "a.png"],
-  ]) assert.equal(await video(bytes, type, name), "DOCUMENT_TYPE_NOT_ALLOWED");
+  ]) assert.equal(await video(bytes, type, name), "DOCUMENT_TYPE_NOT_ALLOWED", `${type} ${name}`);
+  for (const codec of ["hvc1", "av01", "mp4v"]) assert.equal(await mp4({ codec }), "VIDEO_CODEC_NOT_ALLOWED", codec);
+  assert.equal(await web({ codec: "V_AV1" }), "VIDEO_CODEC_NOT_ALLOWED");
+  const limit = FILE_LIMITS.videoSeconds;
+  for (const seconds of [limit, limit + 1]) {
+    const expected = seconds > limit ? "VIDEO_LENGTH_NOT_ALLOWED" : "ok";
+    assert.deepEqual([await mp4({ seconds }), await web({ seconds })], [expected, expected], `${seconds} s`);
+  }
+  assert.equal(await mp4({ seconds: 0 }), "VIDEO_LENGTH_NOT_ALLOWED");
 });
 
 test("two files are read at a time, some wait, and more are turned away", async () => {

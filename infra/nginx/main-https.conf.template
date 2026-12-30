@@ -94,6 +94,9 @@ server {
     location = /api/v1/auth/verification/iranian/visual-kyc {
         if ($main_foreign_origin) { return 403; }
         client_max_body_size 6m;
+        # The video goes through and is never written to a file here (kong.yml does the same).
+        proxy_request_buffering off;
+        proxy_http_version 1.1;
         # Longer than the gateway waits on this route (kong.yml, identity-visual-kyc).
         proxy_read_timeout 90s;
         proxy_pass http://kong_api;

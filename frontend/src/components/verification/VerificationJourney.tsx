@@ -609,7 +609,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
             />
             <FileField
               id="selfie-video"
-              accept="video/mp4,video/quicktime,video/webm"
+              accept="video/mp4,video/webm"
               capture="user"
               label={t("verification:visual.video")}
               labels={fileFieldLabels(t)}

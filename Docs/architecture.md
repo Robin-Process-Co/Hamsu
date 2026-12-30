@@ -455,12 +455,15 @@ Exact upload limits, cryptographic algorithms, key-rotation schedules beyond the
 | Support files | PDF, JPG, PNG | 5,242,880 bytes |
 | Payment receipts | PDF, JPG, PNG | not decided; the caller must name one |
 | Profile and product pictures | JPG, PNG, WebP | not decided; the caller must name one |
-| Identity video | MP4, MOV, WebM | 5 MB |
+| Identity video | MP4 with H.264, WebM with VP8 or VP9 | 5 MB and 60 seconds |
 
 - An image has at most 40 megapixels and 12,000 pixels per side, a PDF at most 200 pages.
 - **A PDF with a password or any restriction is refused**, also one that opens without a password: its content could not be judged reliably. So is a PDF with scripts, launch commands or attached files. The answer tells the person to save or print it to a plain PDF.
 - Profile and product pictures are written anew without metadata such as the place of a photo. Evidence is stored exactly as it was sent.
-- Images (`sharp`) and PDF files (`pdfjs-dist`, structure only, nothing is displayed) are read in a separate short-lived process under Node's permission model: no network, no child process, an empty environment, only its own code readable, limited time and script memory. The container of a video is read in the service; nothing is decoded.
+- Images (`sharp`) and PDF files (`pdfjs-dist`, structure only, nothing is displayed) are read in a separate short-lived process under Node's permission model: no network, no child process, an empty environment, only its own code readable, limited time and script memory. The container of a video is read in the service, with its codec and its length; nothing is decoded.
+- MOV (QuickTime) is not accepted until the identity provider confirms that it reads it (OD-118).
+- **An identity video is stored nowhere.** The service holds it in memory while the provider answers. The edge and the gateway pass it on without a temporary file. It is not scanned and never shown, because no copy of it exists.
+- A service that calls `checkFile` keeps `packages/shared/src` and `node_modules` in its image, because the separate process runs from there, and must be allowed to start a Node process. At most two files are read at a time, each with at most 256 MB of script memory; an image needs memory of its own for its pixels.
 - The check does not replace the virus scan: a file that passes still goes to quarantine.
 
 ### 8.3 Application controls

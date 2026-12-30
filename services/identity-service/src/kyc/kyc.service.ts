@@ -534,7 +534,8 @@ export class KycService {
     ).catch((err) => {
       if (!(err instanceof FileRefused)) throw err;
       if (err.code === "DOCUMENT_TOO_LARGE") throw new BadRequestException({ code: "VIDEO_TOO_LARGE", message: "The video must be at most 5 MB" });
-      throw new BadRequestException({ code: "VIDEO_INVALID", message: "A recorded video in MP4, MOV or WebM is required" });
+      if (err.code === "VIDEO_CODEC_NOT_ALLOWED" || err.code === "VIDEO_LENGTH_NOT_ALLOWED") throw new BadRequestException({ code: err.code, message: err.message });
+      throw new BadRequestException({ code: "VIDEO_INVALID", message: "A recorded video in MP4 or WebM is required" });
     });
 
     const mobile = await this.primaryMobile(userAccountId);
