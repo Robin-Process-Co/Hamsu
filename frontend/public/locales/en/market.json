@@ -186,7 +186,7 @@
     }
   },
   "closure": {
-    "frozen_at_original_end": "The competition was still paused at its end time, so it ended without a winner.",
+    "frozen_at_original_end": "The competition counted as paused at its end time, so it ended without a winner.",
     "no_valid_offer": "No valid offer was submitted.",
     "minimum_total_not_met": "The offers did not reach the smallest total to allocate.",
     "full_completion_not_met": "The offers did not cover the whole quantity.",
