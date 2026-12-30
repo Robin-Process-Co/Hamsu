@@ -358,55 +358,47 @@ The primary document was searched for relevant requirements and selected passage
 
 ## 12. Coverage map (state of `main`, 2026-12-30)
 
-Read from the code, not from a running server. It says where an action of §2 is recorded today and what is missing. A record of a service counts here even where it is a business history; it becomes an entry of `audit_record` (data-models §8.1) only with step C and D of §12.4.
-
-**Record** says how the entry relates to its action: *together* = same transaction; *before* = recorded before the content is released, and refused if that fails; *after* = the Admin Panel records the outcome of a command that another service or system has carried out, and a record that cannot be stored goes to the application log.
+Read from the code, not from a running server. It says where an action of §2 is recorded today. Coverage is not complete; what remains is tracked privately. A record of a service counts here even where it is a business history; it becomes an entry of `audit_record` (data-models §8.1) only with step C and D of §12.4.
 
 ### 12.1 Admin Panel (`PG-admin`)
 
-Store: `admin_panel_audit`, append-only by privilege and trigger. Refused attempts are recorded as `<action>.denied` or with the status `denied`, unless stated otherwise.
+Store: `admin_panel_audit`, append-only by privilege and trigger. A refused attempt has the action `<action>.denied` or the status `denied`.
 
-| Action | Entry | Record | Missing |
-|---|---|---|---|
-| Sign-in, sign-out, first setup (password, TOTP), Super Admin recovery | `admin.login`, `admin.logout`, `admin.setup.*`, `admin.recovery.reset` | after | |
-| Grant and revoke a permission | `admin.permission.grant`, `.revoke`, `.grant_ineffective` | together | |
-| Configuration: draft, edit, validate, approve, publish | `admin.config.*`; also `admin_config_draft_event`, `admin_config_approval` | history of the draft together with its step; `admin.config.*` after; the publication itself in `config-service` (§12.2) | |
-| SMTP, Magfa and Finnotech settings, checks and tokens | `admin.smtp.*`, `admin.magfa.update`, `admin.finnotech.*` | after; the store is Vault | A refused Magfa change |
-| Users and organizations directory | `admin.parties.*` | before | |
-| Verification queue and case | `admin.kyc.queue.list`, `admin.kyc.case.view` | before | |
-| Verification decision, return for correction, representative commands | `admin.kyc.case.*` | after; the service records together (§12.2) | |
-| Marketplace: catalog, opportunity, document, competition | `admin.marketplace.*` | after; the service records together (§12.2) | Reads of an opportunity or a competition; whether they are sensitive reads is not decided |
-| Release cause, withdrawal of a payment confirmation | `admin.finance.*` | after; the service records together | The list of released allocations |
-| Registration e-mail delivery report | refusal only | | The view itself: open (§9) |
-| Communications and customer support | none in the panel; the service records (§12.2) | | Refusals; reads (§12.2) |
-| Support tickets of identity | none in the panel | | Creation and list |
+| Action | Entry |
+|---|---|
+| Sign-in, sign-out, first setup (password, TOTP), Super Admin recovery | `admin.login`, `admin.logout`, `admin.setup.*`, `admin.recovery.reset` |
+| Grant and revoke a permission | `admin.permission.grant`, `.revoke`, `.grant_ineffective` |
+| Configuration: draft, edit, validate, approve, publish | `admin.config.*`; also `admin_config_draft_event`, `admin_config_approval` |
+| SMTP, Magfa and Finnotech settings, checks and tokens | `admin.smtp.*`, `admin.magfa.update`, `admin.finnotech.*` |
+| Users and organizations directory | `admin.parties.*` |
+| Verification queue and case | `admin.kyc.queue.list`, `admin.kyc.case.view` |
+| Verification decision, return for correction, representative commands | `admin.kyc.case.*` |
+| Marketplace: catalog, opportunity, document, competition | `admin.marketplace.*` |
+| Release cause, withdrawal of a payment confirmation | `admin.finance.*` |
 
 ### 12.2 Services
 
-| Owner | Action | Recorded in | Record | Missing |
-|---|---|---|---|---|
-| identity | Decision, return and status change of a verification case | `verification_decision_audit` | together | |
-| identity | Joining two identities | `identity_resolution_proposal`, `identity_resolution_decision` | together | |
-| identity | Undertaking accepted, competition result confirmed | `undertaking_acceptance`, `result_confirmation_evidence` | together | |
-| identity | Registration, sign-in, wrong codes, password reset, end of sessions | domain rows and application log | | An audit entry |
-| identity | Upload, scan and later reading of identity files | `verification_document` (state) | | An entry per operation; no route opens a file yet |
-| opportunity | Every status change with actor and reason; approval; cancellation with its cause and penalty points | `opportunity_state_history`, `opportunity_approval`, `opportunity_cancellation` | together | |
-| opportunity | Catalog changes | `catalog_audit` with value before and after | together | |
-| opportunity | Download of a document | `document_access_log` | before | |
-| opportunity | Publication quota used and given back | `publication_quota_use`, `publication_quota_restoration` | together | |
-| competition | Offers and their versions, refused offers, closure, allocation | `offer_version`, `offer_submission_rejection`, `competition_closure_record`, `allocation` | together | |
-| competition | Invoices, issuance switch, release cause, volume ledger and its corrections, fee debts | `invoice_status_transition`, `invoice_issuance_change`, `allocation_release_cause`, `party_volume_entry`, `volume_correction`, `fee_debt_revision` | together | |
-| contract | Payment confirmed or withdrawn, receipt reviewed, transaction established | `payment_confirmation`, `payment_confirmation_withdrawal`, `payment_receipt_review`, `allocation_transaction` | together | Disclosure to a counterparty as an entry of its own |
-| config | Published versions | `published_config_version` | together | |
-| notification | Contacts, groups, routes, templates, providers, ticket handling, retention holds | `communication_audit`, `customer_ticket_history` | together | Reading a contact address, a ticket or its messages |
+| Owner | Action | Recorded in |
+|---|---|---|
+| identity | Decision, return and status change of a verification case | `verification_decision_audit` |
+| identity | Joining two identities | `identity_resolution_proposal`, `identity_resolution_decision` |
+| identity | Undertaking accepted, competition result confirmed | `undertaking_acceptance`, `result_confirmation_evidence` |
+| opportunity | Every status change with actor and reason; approval; cancellation with its cause and penalty points | `opportunity_state_history`, `opportunity_approval`, `opportunity_cancellation` |
+| opportunity | Catalog changes | `catalog_audit` with value before and after |
+| opportunity | Download of a document | `document_access_log` |
+| opportunity | Publication quota used and given back | `publication_quota_use`, `publication_quota_restoration` |
+| competition | Offers and their versions, refused offers, closure, allocation | `offer_version`, `offer_submission_rejection`, `competition_closure_record`, `allocation` |
+| competition | Invoices, issuance switch, release cause, volume ledger and its corrections, fee debts | `invoice_status_transition`, `invoice_issuance_change`, `allocation_release_cause`, `party_volume_entry`, `volume_correction`, `fee_debt_revision` |
+| contract | Payment confirmed or withdrawn, receipt reviewed, transaction established | `payment_confirmation`, `payment_confirmation_withdrawal`, `payment_receipt_review`, `allocation_transaction` |
+| config | Published versions | `published_config_version` |
+| notification | Contacts, groups, routes, templates, providers, ticket handling, retention holds | `communication_audit`, `customer_ticket_history` |
 
-### 12.3 What is missing in general
+### 12.3 Design points
 
 - **No central record.** `audit-service` has no table, consumer or route. No service produces an `audit.#` event.
-- **Forwarding of Admin records (open gap).** `PG-audit` is the audit source of truth (`architecture.md` §7.1) and D-083 asks for an accepted or outboxed record in `audit-service`. The records of the panel stay in `PG-admin` for now. Sending them needs an approved path between the two planes, without a shared database. It is planned after step D, as a step of its own.
-- **Fields of D-107.** No store has all of them. Most lack the role of the actor, the link to a correction, the configuration version and the frozen snapshot.
+- **Forwarding of Admin records.** `PG-audit` is the audit source of truth (`architecture.md` §7.1) and D-083 asks for an accepted or outboxed record in `audit-service`. The records of the panel stay in `PG-admin` for now. Sending them needs an approved path between the two planes, without a shared database. It is planned after step D, as a step of its own.
+- **Fields of D-107.** The stores have different fields; step C brings one shape for all.
 - **Search and export.** Only parts are visible: configuration, party detail, Finnotech and catalog history. `audit:view` and `audit:export` have no page.
-- **Subjects without an implementation**, therefore without a record: the change of an organizer to Under Review and back (D-024), FX corrections (D-034), revocation of a verification by an operator (D-222), maintenance (D-227), archive after one year (D-101), forwarding to Splunk.
 
 ### 12.4 Steps
 
