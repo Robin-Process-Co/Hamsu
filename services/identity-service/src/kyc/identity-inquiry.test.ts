@@ -114,6 +114,7 @@ async function run() {
   const earlier = await applicant();
   assert.deepEqual([await approve(earlier), await code(repeat(earlier))], ["IDENTITY_NOT_CONFIRMED", "IDENTITY_INQUIRY_NOT_POSSIBLE"]);
   await support.requestMissingInformation("op", { verificationCaseId: earlier.id, reason: "A new video is needed", authorizationBasis: "kyc:preliminary:review" });
+  answer = person();
   await inquireWithVideo(earlier);
   await query(`UPDATE verification_case SET status = 'under_review', updated_at = NOW() WHERE verification_case_id = $1`, [earlier.id]);
   assert.deepEqual([await results(earlier), await approve(earlier)], [["matched"], "ok"]);
