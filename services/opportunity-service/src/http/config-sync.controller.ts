@@ -15,7 +15,7 @@ export const REQUIRED_SETTINGS = [
   "cancellation.self_cancel_penalty_points", "documents.max_file_bytes", "documents.max_total_bytes",
   "documents.max_participant_total_bytes", "documents.download_url_ttl_seconds",
   "policy.min_duration_minutes", "policy.max_duration_minutes", "remainder.start_delay_minutes",
-  "fees.tariff_model", "allocation.response_deadline_hours", "allocation.signature_deadline_hours",
+  "fees.tariff_model", "allocation.response_deadline_hours",
 ] as const;
 
 /**

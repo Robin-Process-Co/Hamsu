@@ -103,6 +103,7 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
   withoutPage("organizer:clear_under_review", "D-079"),
   withoutPage("organizer:reset_self_cancel_count", "D-081"),
   withoutPage("payment:confirm", "D-005"),
+  withoutPage("system_monitoring:view", "D-206"),
 
   // Manual retry waits for an approved retry policy (`rbac.md` §15); there is none yet.
   ...COMMUNICATION_PERMISSIONS.map((key) => key === "communications:delivery_retry"
@@ -113,7 +114,6 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
 
   awaiting("opportunity:approve", "delegable", "D-191"),
   awaiting("opportunity:reject", "delegable", "D-191"),
-  awaiting("system_monitoring:view", "delegable", "D-206"),
   awaiting("system_monitoring:configure", "super_admin", "D-206"),
   awaiting("system:maintenance", "super_admin", "D-204"),
   awaiting("financial:invoice_issuance", "super_admin", "D-205"),

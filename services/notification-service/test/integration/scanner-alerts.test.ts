@@ -40,7 +40,7 @@ async function reset(): Promise<void> {
 }
 
 test("scanner alerts: the owner's texts are accepted by the preview", () => {
-  const sql = readFileSync(join(__dirname, "../../flyway/sql/V31__malware_scan_alerts.sql"), "utf8");
+  const sql = readFileSync(join(__dirname, "../../flyway/sql/V32__malware_scan_alerts.sql"), "utf8");
   const rows = [...sql.matchAll(/\('(identity\.[a-z_.]+)', '([^']+)',\s*'([^']+)'\)/g)];
   assert.equal(rows.length, 3);
   for (const [, key, subject, body] of rows) {
