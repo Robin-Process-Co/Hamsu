@@ -1,4 +1,4 @@
--- Published legal texts and the consent before identity material is sent (Decisions D-339 and D-340). Forward-only, additive.
+-- Published legal texts and the consent before identity material is sent (Decisions D-347 and D-340). Forward-only, additive.
 -- No text is published here. Until one is, nobody registers and no identity file or video is taken. terms_acceptance keeps
 -- its rows as they are; they name versions without a text, count for nothing here and are not converted.
 --

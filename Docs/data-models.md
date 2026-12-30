@@ -447,7 +447,7 @@ The evidence names the challenge and never repeats its code or the hash of it. `
 
 - `passport_notice` (V27): (`user_account_id`, `subject`, `expires_on`, `step`) PK; `recorded_at`. The notices of an expiring passport that were recorded, once each (D-329, `proposals/trading-party-identity.md` §4.9). Append-only; no passport number.
 
-### 2.2J Legal texts and consent before identity material (D-339, D-340)
+### 2.2J Legal texts and consent before identity material (D-347, D-340)
 
 Identity migration V26; append-only: no row is changed or removed. The migration publishes no text, and no route publishes one yet.
 
