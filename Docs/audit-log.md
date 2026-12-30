@@ -366,7 +366,7 @@ Store: `admin_panel_audit`, append-only by privilege and trigger. A refused atte
 
 | Action | Entry |
 |---|---|
-| Sign-in, sign-out, first setup (password, TOTP), Super Admin recovery | `admin.login`, `admin.logout`, `admin.setup.*`, `admin.recovery.reset`; an attempt is recorded for the account with that user name, otherwise for `unknown`, never with the text entered |
+| Sign-in, sign-out, first setup (password, TOTP), Super Admin recovery | `admin.login`, `admin.logout`, `admin.setup.*`, `admin.recovery.reset`; the actor is the account, or `unknown` where there is none |
 | Search in the audit records | `admin.audit.search`, with the names of the filters and the number of results, not the text searched for |
 | Grant and revoke a permission | `admin.permission.grant`, `.revoke`, `.grant_ineffective` |
 | Configuration: draft, edit, validate, approve, publish | `admin.config.*`; also `admin_config_draft_event`, `admin_config_approval` |

@@ -12,6 +12,8 @@ if (!process.env.ADMIN_DB_URL) {
 }
 process.env.HAMSU_ADMIN_SESSION_TEST_FIXTURE = "1";
 process.env.ADMIN_SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || "d133-integration-test-session-secret-32b";
+const ORIGIN = "https://admin.example.test";
+process.env.ADMIN_PANEL_ORIGIN = ORIGIN;
 
 const { register } = require("ts-node");
 register({
@@ -24,7 +26,7 @@ const { query, ensureAdminSchema, getAdminPool } = require("./admin-db.ts");
 const { ownerQuery } = require("./test-fixtures/admin-owner-db.cjs");
 const { sessionCookieName } = require("./admin-auth-service.ts");
 const { mintOperatorSessionForTests } = require("./test-fixtures/mint-operator-session.cjs");
-const handler = require("../pages/api/audit/search.ts").default;
+const { default: handler, config } = require("../pages/api/audit/search.ts");
 
 async function ask(sessionId, search = {}, extra = {}) {
   const res = {
@@ -34,7 +36,7 @@ async function ask(sessionId, search = {}, extra = {}) {
     setHeader() {}, getHeader() { return undefined; },
   };
   const cookie = sessionId ? { cookie: `${sessionCookieName()}=${encodeURIComponent(sessionId)}` } : {};
-  await handler({ method: extra.method || "POST", query: {}, body: search, headers: { ...cookie, ...extra.headers }, socket: { remoteAddress: "127.0.0.1" } }, res);
+  await handler({ method: extra.method || "POST", query: {}, body: search, headers: { origin: ORIGIN, ...cookie, ...extra.headers }, socket: { remoteAddress: "127.0.0.1" } }, res);
   return res;
 }
 
@@ -72,6 +74,15 @@ async function run() {
   assert.equal((await ask(rootSession, {}, { headers: { authorization: `Bearer ${token}.x` } })).statusCode, 403);
   assert.equal((await ask(rootSession, {}, { method: "GET" })).statusCode, 405);
   assert.equal((await reads("denied")).length, 3);
+  // The session cookie alone is not enough: the request has to come from the panel itself.
+  for (const headers of [{ origin: undefined }, { origin: "https://other.example.test" }, { "sec-fetch-site": "cross-site" }]) {
+    const refused = await ask(rootSession, {}, { headers });
+    assert.equal(refused.statusCode, 403, JSON.stringify(headers));
+    assert.equal(refused.body.items, undefined);
+  }
+  assert.equal((await reads("denied")).filter((r) => r.detail.reason === "origin_rejected").length, 3);
+  assert.equal((await reads("success")).length, 0);
+  assert.equal(config.api.bodyParser.sizeLimit, "4kb");
 
   await ownerQuery("DELETE FROM admin_panel_audit");
   // Five records of the same moment: only the id keeps their order, and no page may skip or repeat one.
@@ -113,7 +124,7 @@ async function run() {
   assert.deepEqual(await ids({ q: plain, section: "permissions" }), [granted]);
   assert.deepEqual(await ids({ q: "audit:view" }), [granted]);
   assert.deepEqual(await ids({ q: "audit:vie" }), []);
-  // A sign-in is shown under an account or as unknown, and other text in its place finds nothing.
+  // A sign-in is shown under an account or as unknown.
   const typed = await write("Synthetic Text 7", "admin.login", "failure", null, 2);
   const named = await write("op_audit", "admin.login", "failure", null, 2);
   assert.deepEqual(await ids({ q: "Synthetic Text 7" }), []);

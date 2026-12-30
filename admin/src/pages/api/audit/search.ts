@@ -8,6 +8,9 @@ import { PartiesValidationError } from "../../../lib/parties-query";
 const ACTION = "admin.audit.search";
 const SUBJECT = "audit_record";
 
+/** A few filters and a text of at most 200 characters. */
+export const config = { api: { bodyParser: { sizeLimit: "4kb" } } };
+
 /**
  * Search in the Admin Panel's own audit records (D-071). The read is recorded before anything is shown
  * (D-117). The search comes in the body, so that what is searched for stands in no address or access log.
