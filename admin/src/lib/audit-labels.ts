@@ -60,6 +60,8 @@ const ACTIONS: LabelMap = {
   "admin.permission.grant_ineffective": "مجوز ثبت‌شده بدون اثر",
   "admin.malware_scanner.view": "دیدن وضعیت اسکنر بدافزار",
   "admin.kyc.queue.list": "دیدن صف پرونده‌ها",
+  "admin.kyc.approval_mode.view": "دیدن تنظیم تک‌نفره یا دونفرهٔ تأیید",
+  "admin.kyc.approval_mode.change": "تغییر تنظیم تک‌نفره یا دونفرهٔ تأیید",
   "admin.kyc.case.view": "دیدن پرونده",
   "admin.kyc.case.final_decision": "تصمیم نهایی پرونده",
   "admin.kyc.case.request_missing_information": "درخواست اصلاح از متقاضی",
