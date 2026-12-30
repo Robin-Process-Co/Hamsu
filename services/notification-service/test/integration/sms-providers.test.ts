@@ -8,7 +8,8 @@ import type { ChannelProvider, DeliveryReport } from "../../src/delivery/provide
 
 const operator = randomUUID();
 const reset = () => query(`TRUNCATE in_app_inbox_item, delivery_attempt, notification_record;
-  UPDATE sms_provider SET enabled = FALSE, is_default = (provider_key = 'magfa'), sender = NULL, row_version = 1`);
+  UPDATE sms_provider SET enabled = FALSE, is_default = FALSE, sender = NULL, row_version = 1;
+  UPDATE sms_provider SET is_default = TRUE WHERE provider_key = 'magfa'`);
 const code = (expected: string) => (err: { code?: string }) => err.code === expected;
 
 const adapter = (on: boolean): ChannelProvider => ({

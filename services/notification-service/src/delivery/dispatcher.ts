@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { query, withTransaction } from "../infra/db";
 import { openContact } from "../contacts/crypto";
-import { cancelObsoleteAlerts } from "../alerts/incidents";
+import { cancelObsoleteAlerts, RECOVERY_EVENTS } from "../alerts/incidents";
 import type { Providers, SendResult } from "./providers";
 
 /** Decision D-094: five attempts including the first, within the record's 24-hour TTL. */
@@ -96,7 +96,7 @@ async function revalidate(item: Claimed): Promise<{ code: string; cancel?: boole
                      WHERE r.event_type = $6 AND r.channel = $3 AND m.contact_id = $7) AS routed`,
     [item.incident_id, item.template_key, item.channel, item.locale, item.template_version, item.route_event_type, item.contact_id],
   ))[0];
-  if (now.recovered && item.event_type !== "config.sync_recovered") return { code: "SUPERSEDED_BY_RECOVERY", cancel: true };
+  if (now.recovered && !RECOVERY_EVENTS.includes(item.event_type)) return { code: "SUPERSEDED_BY_RECOVERY", cancel: true };
   if (!now.approved) return { code: "TEMPLATE_NOT_APPROVED" };
   // A newer publication replaced this text; the queued wording is no longer the approved one.
   if (now.superseded) return { code: "TEMPLATE_SUPERSEDED" };

@@ -542,6 +542,16 @@ test("http release cause D-281: Super Admin only through the finance command cli
       [shown.body.items.length, shown.body.items[0].causeInForce.causeId, shown.body.items[0].history.length, shown.body.items[0].obligations.length, shown.body.nextAfter],
       [1, recorded.body.causeId, 1, 2, null],
     );
+    // Decision D-337: neither side owes a fee; the items held under the earlier rule are a filter of the same list.
+    assert.deepEqual(
+      [shown.body.items[0].underEarlierRule, shown.body.items[0].obligations.map((o: { disposition: string }) => o.disposition).sort()],
+      [null, ["closed_without_invoice", "no_fee_before_disclosure"]],
+    );
+    const earlier = await call(`${BASE}?includeSettled=true&earlierRuleOnly=true`, { headers: realm.headers(undefined, SUPER) });
+    assert.deepEqual([earlier.status, earlier.body.items, earlier.body.nextAfter], [200, [], null]);
+    await query("UPDATE fee_rule_start SET in_force_from = $1", [new Date(END + 48 * 3_600_000).toISOString()]);
+    const marked = await call(`${BASE}?earlierRuleOnly=true`, { headers: realm.headers(undefined, SUPER) });
+    assert.deepEqual(marked.body.items.map((i: { allocationId: string; underEarlierRule: string }) => [i.allocationId, i.underEarlierRule]), [[allocationId, "held"]]);
     assert.equal((await post(cause, realm.headers(undefined, SUPER), { ...body, expectedCauseId: recorded.body.causeId })).body.code, "RELEASE_CAUSE_FINAL");
   } finally {
     for (const [name, value] of saved) {

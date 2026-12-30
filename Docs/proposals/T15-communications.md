@@ -44,7 +44,7 @@ Authorized administrators manage contacts, verification, groups (create, enable,
 | Item | Behavior |
 |---|---|
 | Configured in the Panel (`support:manage`) | time zone, working intervals per weekday, holidays, categories, first-response and resolution targets per priority, at-risk share, escalation group |
-| Publication | versioned draft, published by an operator who did not write it; a prepared draft that nobody has saved is saved by one operator first (unchanged is allowed) and published by another; published versions never change. No version ships with code |
+| Publication | versioned draft, published by an operator who did not write it, except by the Super Admin in one-person mode, the default (D-352; only the Super Admin changes the mode, audited); a prepared draft that nobody has saved is saved by one operator first (unchanged is allowed) and published by another; published versions never change. No version ships with code |
 | First-response defaults of a new draft | critical 30, high 120, normal 480, low 1440 working minutes; editable |
 | Resolution targets | empty; none is approved |
 | Outside working hours | every priority, critical included, counts working time only: a critical ticket filed after closing is due 30 working minutes after the next opening. A publisher may set a priority to `elapsed`, which is a round-the-clock promise; nothing does so by default |
@@ -604,6 +604,12 @@ here; team recipients are the configured contact groups.
 
 ## Identity verification notices (2026-12-30)
 
-- Events from the identity-service outbox, consumed from `notification.identity` while `NOTIFICATION_IDENTITY_NOTICES_ENABLED` is `true` (off by default): `identity.verification_status_changed`, `identity.representative_replaced`, `identity.passport_expiring` (30, 7 and 1 day).
-- In-app only, to the account the event names; no name, reason or document data. The texts (V29, `identity.*`) are drafts before the owner (OD-123).
+- Events from the identity-service outbox, consumed from `notification.identity` while `NOTIFICATION_IDENTITY_NOTICES_ENABLED` is `true` (off by default): `identity.verification_status_changed`, `identity.representative_replaced`, `identity.passport_expiring` (reminder steps 30, 7 and 1; the notice says the real number of days left), `identity.passport_expired`, `identity.representative_change_received`, `identity.recheck_received`, `identity.service_disrupted` (only where the affected account is known). identity-service does not emit these events yet. The titles and texts are the owner's (V30, drafts); a notice links to the verification page.
+- In-app only, to the account the event names; no name, reason or document data. The texts (`identity.*`) are the owner's, held as drafts (V31). A V29 draft that an operator has saved stays in place of the owner's text: check each of those seven before publishing.
 - "Approved" is said only when the event says `complete: true` (every case the account needs). "Under review" and "approved" are shown once per account in 24 hours, because a company verification has several cases; a correction or rejection notice in between starts again.
+
+## Malware scanner alerts (OD-120)
+
+- identity-service sends `identity.malware_scan_disrupted` and `identity.malware_scan_recovered`; notification-service consumes them from `notification.malware-scan`. One incident: one notice (one more if the cause changes), one reminder after 60 minutes while it is open, one recovery to those who were addressed.
+- Admin in-app, SMS and e-mail to the groups routed for the disruption (`technical-incidents` by default, members chosen in the Panel). Without a recipient the channel is recorded as failed and the Admin Panel warns.
+- The owner's three texts (V32) are drafts until published (D-352); subjects for in-app and e-mail are proposals. SMS and e-mail sending stay behind their switches. The incident log shows the number of waiting files. No file is released by a recovery notice.

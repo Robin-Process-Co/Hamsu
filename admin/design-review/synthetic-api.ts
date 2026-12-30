@@ -334,18 +334,19 @@ const releasedSide = (n: number, side: "organizer" | "winning_participant", fee:
 const releasedCause = (n: number, cause: string, reason: string, evidenceReference: string | null) => ({
   causeId: `00000000-0000-4000-8000-0000000009e${n}`, cause, reason, evidenceReference, recordedAt: at(-20 + n), recordedBy: "reviewer.synthetic",
 });
-const released = (n: number, releaseReason: string, disposition: string, history: ReturnType<typeof releasedCause>[]) => ({
+const released = (n: number, releaseReason: string, disposition: string, underEarlierRule: string | null, history: ReturnType<typeof releasedCause>[]) => ({
   allocationId: `00000000-0000-4000-8000-0000000009f${n}`, opportunityId: "00000000-0000-4000-8000-000000000503", releasedAt: at(-50 + n), releaseReason,
-  cause: history[history.length - 1]?.cause ?? "undetermined", causeInForce: history[history.length - 1] ?? null, history,
-  obligations: [releasedSide(n, "organizer", "1250000000", "held_organizer_rule_open"), releasedSide(n, "winning_participant", "1250000000", disposition)],
+  cause: history[history.length - 1]?.cause ?? "undetermined", causeInForce: history[history.length - 1] ?? null, history, underEarlierRule,
+  obligations: [releasedSide(n, "organizer", "1250000000", "no_fee_before_disclosure"), releasedSide(n, "winning_participant", "1250000000", disposition)],
 });
 const RELEASED = [
-  released(1, "declined_by_participant", "held_undetermined", []),
-  released(2, "response_deadline_expired", "payable_pending_invoice", [
+  released(1, "response_deadline_expired", "no_fee_before_disclosure", null, []),
+  released(2, "response_deadline_expired", "no_fee_before_disclosure", "kept_payable", [
     releasedCause(1, "undetermined", "گزارش اختلال هنوز بررسی می‌شود (ساختگی).", null),
     releasedCause(2, "participant", "اختلالی در مهلت پاسخ ثبت نشده بود (ساختگی).", "REPORT-SYN-12"),
   ]),
-  released(3, "response_deadline_expired", "closed_without_invoice", [releasedCause(3, "platform", "سامانه در مهلت پاسخ در دسترس نبود (ساختگی).", "INCIDENT-SYN-3")]),
+  released(3, "response_deadline_expired", "closed_without_invoice", null, [releasedCause(3, "platform", "سامانه در مهلت پاسخ در دسترس نبود (ساختگی).", "INCIDENT-SYN-3")]),
+  released(4, "declined_by_participant", "no_fee_before_disclosure", "held", []),
 ];
 
 const configVersion = (versionNo: number, value: number, previous: number | null) => ({
@@ -556,7 +557,10 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       ],
     }],
   ],
-  ["GET", /^finance\/released-allocations$/, (_m, req) => [200, { items: req.query.includeSettled ? RELEASED : RELEASED.slice(0, 2), nextAfter: null }]],
+  ["GET", /^finance\/released-allocations$/, (_m, req) => [200, {
+    items: req.query.earlierRuleOnly ? RELEASED.filter((r) => r.underEarlierRule) : RELEASED,
+    nextAfter: null,
+  }]],
   ["POST", /^finance\/released-allocations\/[0-9a-f-]+\/cause$/, () => [200, {}]],
   // Marketplace pages: this reviewer may look, and may open the cancel form.
   ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true }, "opportunity.approve": { keyApproved: true, granted: true }, "opportunity.reject": { keyApproved: true, granted: true }, "document.review": { keyApproved: true, granted: true }, "competition.view": { keyApproved: true, granted: true }, "catalog.read": { keyApproved: true, granted: true }, "catalog.manage": { keyApproved: true, granted: true } } }]],

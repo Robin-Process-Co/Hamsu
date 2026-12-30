@@ -1,6 +1,7 @@
 /**
  * Released allocations and the cause of a release (Decision D-281): types, words and the checks
  * the form makes before it sends. The owning service decides; it repeats every check.
+ * No transaction fee exists before the mutual disclosure, whoever caused the release (Decision D-337).
  */
 export const RELEASE_CAUSES = ["participant", "platform", "organizer", "outside", "undetermined"] as const;
 export type ReleaseCause = (typeof RELEASE_CAUSES)[number];
@@ -17,6 +18,8 @@ export type ReleasedAllocation = {
   causeInForce: ReleaseCauseEntry | null;
   history: ReleaseCauseEntry[];
   obligations: ReleasedObligation[];
+  /** Set for an item that was still open when the rule of D-337 came into force. For review only. */
+  underEarlierRule: string | null;
 };
 export type ReleasedAllocationPage = { items: ReleasedAllocation[]; nextAfter: string | null };
 
@@ -29,23 +32,27 @@ export const RELEASE_CAUSE_LABELS: Record<string, string> = {
 };
 
 export const DISPOSITION_LABELS: Record<string, string> = {
-  held_undetermined: "در انتظار تعیین علت",
-  payable_pending_invoice: "قابل پرداخت، صورتحساب صادر نشده",
+  no_fee_before_disclosure: "بدون کارمزد",
   closed_without_invoice: "بدون کارمزد بسته شد",
   invoiced: "صورتحساب صادر شده",
-  held_organizer_rule_open: "نگه داشته شده تا تعیین قاعده",
 };
 
-/** What the choice does to the participant's fee, in the words shown before it is sent. */
+/** Why an item is marked for review. Neither kind can be paid or invoiced any more. */
+export const EARLIER_RULE_NOTES: Record<string, string> = {
+  kept_payable: "طبق قاعدهٔ پیشین، چون علت از شرکت‌کننده بود، کارمزد او قابل پرداخت مانده بود. اکنون هیچ‌یک از دو طرف کارمزدی نمی‌پردازد و صورتحسابی صادر نمی‌شود. فقط بازبینی لازم است.",
+  held: "طبق قاعدهٔ پیشین، کارمزد این تخصیص در انتظار تصمیم نگه داشته شده بود. اکنون هیچ‌یک از دو طرف کارمزدی نمی‌پردازد و صورتحسابی صادر نمی‌شود. فقط بازبینی لازم است.",
+};
+
+/** What the choice does, in the words shown before it is sent. It decides no fee. */
 export const RELEASE_CAUSE_EFFECTS: Record<ReleaseCause, string> = {
-  participant: "کارمزد شرکت‌کننده قابل پرداخت می‌ماند. این کار صورتحسابی صادر نمی‌کند.",
-  platform: "شرکت‌کننده برای این تخصیص کارمزدی نمی‌پردازد. این تصمیم قطعی است و بعداً عوض نمی‌شود.",
-  organizer: "شرکت‌کننده برای این تخصیص کارمزدی نمی‌پردازد. این تصمیم قطعی است و بعداً عوض نمی‌شود.",
-  outside: "شرکت‌کننده برای این تخصیص کارمزدی نمی‌پردازد. این تصمیم قطعی است و بعداً عوض نمی‌شود.",
-  undetermined: "بررسی ثبت می‌شود و مورد باز می‌ماند. کارمزدی مطالبه یا بسته نمی‌شود.",
+  participant: "علت در سابقه می‌ماند. برای این تخصیص کارمزدی وجود ندارد و صورتحسابی صادر نمی‌شود.",
+  platform: "ردیف کارمزد شرکت‌کننده بدون صورتحساب بسته می‌شود. این تصمیم قطعی است و بعداً عوض نمی‌شود.",
+  organizer: "ردیف کارمزد شرکت‌کننده بدون صورتحساب بسته می‌شود. این تصمیم قطعی است و بعداً عوض نمی‌شود.",
+  outside: "ردیف کارمزد شرکت‌کننده بدون صورتحساب بسته می‌شود. این تصمیم قطعی است و بعداً عوض نمی‌شود.",
+  undetermined: "بررسی ثبت می‌شود و بعداً می‌توانید علت دیگری ثبت کنید. برای این تخصیص کارمزدی وجود ندارد.",
 };
 
-/** These causes close the participant's obligation for good, so the form asks once more. */
+/** These causes close the participant's fee record for good, so the form asks once more. */
 export const isFinalCause = (cause: string): boolean => cause === "platform" || cause === "organizer" || cause === "outside";
 
 export const participantObligation = (item: ReleasedAllocation): ReleasedObligation | null =>
@@ -53,8 +60,7 @@ export const participantObligation = (item: ReleasedAllocation): ReleasedObligat
 
 /** A cause can be recorded until the participant's obligation is invoiced or closed. */
 export function canRecordCause(item: ReleasedAllocation): boolean {
-  const disposition = participantObligation(item)?.disposition;
-  return disposition === "held_undetermined" || disposition === "payable_pending_invoice";
+  return participantObligation(item)?.disposition === "no_fee_before_disclosure";
 }
 
 export type CauseForm = { cause: string; reason: string; evidenceReference: string };
