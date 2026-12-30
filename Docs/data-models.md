@@ -433,13 +433,15 @@ Identity migration V13; append-only; no route writes it.
 
 ### 2.2I Standing platform-fee undertaking (D-198, D-282)
 
-Identity migration V14; append-only: no row is changed or removed. The migration creates no version, `terms_acceptance` (§2.1D) is not converted, and no acceptance opens participation.
+Identity migrations V14 and V24; append-only: no row is changed or removed. The migration creates no version, `terms_acceptance` (§2.1D) is not converted, and no acceptance opens participation.
 
-- `undertaking_version`: PK; `kind` (`platform_fee`); `version_number`, UNIQUE per kind; `text_fa`, `text_en` and the SHA-256 of each, computed by the database; `effective_at`; `published_by`, `approval_reference`, `published_at`. In force is the highest number whose `effective_at` has come. No route publishes a version yet.
+- `undertaking_version`: PK; `kind` (`platform_fee`); `version_number`, UNIQUE per kind; `text_fa`, `text_en` and the SHA-256 of each, computed by the database; `effective_at`; `published_by`, `approval_reference`, `published_at`; `is_material` and `change_reason` (V24): the publisher declares whether the terms change materially, and why. A row without both is refused; an earlier one without them counts as material. In force is the highest number whose `effective_at` has come. No route publishes a version yet.
 - `undertaking_acceptance_request`: PK; version FK; `trading_party_id` FK, the bound party (for a company the company itself); `user_account_id` FK; `representative_authority_id` FK, NULL for a person; `language`; `text_sha256`; `mobile_e164`, the number the code went to; `challenge_id` UNIQUE FK → `auth_challenge`; `requested_at`.
 - `undertaking_acceptance`: request PK and FK; version and party as in the request; `accepted_at`. UNIQUE (party, version). Written in the transaction that uses up the code.
 
-The evidence names the challenge and never repeats its code or the hash of it. `mobile_e164` is personal data and is shown in no public answer. Decision D-301 (approved, not yet implemented): a new acceptance is required only after a material change of the terms, once, for new activities; existing obligations keep the previous terms; a new representative or a repeated verification alone requires none. Until it is implemented only the version in force counts.
+The evidence names the challenge and never repeats its code or the hash of it. `mobile_e164` is personal data and is shown in no public answer. Only a material change of the terms asks for a new acceptance, once and for new activity; existing obligations keep the terms they began with. A replaced representative or a repeated verification alone asks for nothing (Decision D-301). So an acceptance counts from the last material change up to the version in force.
+
+- `undertaking_due_notice` (V24): (`user_account_id`, `undertaking_version_id`) PK, the oldest version that counts; `trading_party_id`; `due_since`. The account was told once that an acceptance is due (`proposals/trading-party-identity.md` §4.7).
 
 **Confirmation of a competition result (D-291, identity migration V18).** Append-only. `competition-service` owns the window, the set and the result; contract: `proposals/trading-party-identity.md` §4.4.
 
