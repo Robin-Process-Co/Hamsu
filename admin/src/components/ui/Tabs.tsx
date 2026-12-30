@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { nextTabIndex, tabIds } from "../../lib/admin-tabs";
 import styles from "./Tabs.module.css";
 
@@ -128,6 +128,9 @@ export function Tabs<T extends string>(props: {
   );
 }
 
+/** False inside a panel whose tab is not open. A panel stays mounted, so what must not outlast a look reads this. */
+export const TabOpen = createContext(true);
+
 /**
  * Panel for one tab. Panels stay mounted while hidden so edits survive switching and a failing
  * field can be focused even when its tab was not open. `lazy` is for a panel that reads much data:
@@ -146,7 +149,7 @@ export function TabPanel(props: { idBase: string; id: string; active: boolean; l
       tabIndex={0}
       className={[styles.panel, props.className || ""].filter(Boolean).join(" ")}
     >
-      {props.lazy && !opened && !props.active ? null : props.children}
+      <TabOpen.Provider value={props.active}>{props.lazy && !opened && !props.active ? null : props.children}</TabOpen.Provider>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useId,
   useState,
@@ -7,6 +8,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from "react";
+import { TabOpen } from "./Tabs";
 import styles from "./Field.module.css";
 
 /** How a field's necessity is shown next to its label (admin-design-system.md §2.4). */
@@ -111,7 +113,7 @@ function EyeIcon({ crossed }: { crossed: boolean }) {
 /**
  * Field for every password, key and token. Write-only: a stored value is never placed in the input.
  * The text is hidden until its eye button is used, and hidden again when a form is sent, the page is
- * left or the field closes.
+ * left, another tab is opened or the field closes.
  */
 export function SecretInput(
   props: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & {
@@ -124,8 +126,9 @@ export function SecretInput(
   const { label, hint, error, id, className, requirement, ...rest } = props;
   const inputId = useFieldId(id);
   const [shown, setShown] = useState(false);
-  if (shown && rest.disabled) setShown(false);
-  const visible = shown && !rest.disabled;
+  const closed = Boolean(rest.disabled) || !useContext(TabOpen);
+  if (shown && closed) setShown(false);
+  const visible = shown && !closed;
   useEffect(() => {
     if (!shown) return undefined;
     const hide = () => setShown(false);

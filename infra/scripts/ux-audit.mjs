@@ -180,6 +180,22 @@ const smtpSecret = async (page) => {
   await revealSecrets(page, 1);
 };
 
+/** A shown secret is hidden, and kept, when another tab is opened. */
+const secretTab = async (page) => {
+  await admin("/system/external-services/finnotech?tab=connection")(page);
+  const field = page.getByLabel("گذرواژه برنامه");
+  await field.fill("synthetic-secret");
+  await page.locator(`button[aria-controls="${await field.getAttribute("id")}"]`).click();
+  check((await field.getAttribute("type")) === "text", "the secret shown");
+  const own = page.getByRole("tab", { selected: true });
+  const id = await own.getAttribute("id");
+  await own.press("ArrowLeft");
+  await page.locator(`#${id}[aria-selected="false"]`).waitFor();
+  await page.locator(`#${id}`).click();
+  await field.waitFor();
+  check((await field.getAttribute("type")) === "password" && (await field.inputValue()) === "synthetic-secret", "the secret hidden and kept after a tab switch");
+};
+
 /** The status filter by keyboard and by choice: both must change the list and the address. */
 const filteredOpportunities = async (page) => {
   await admin("/marketplace/opportunities?state=all")(page);
@@ -1196,6 +1212,16 @@ const competitionPaused = (lang) => async (page) => {
   await price.waitFor();
   check(f.server.commands.length === 1, "one offer sent");
 };
+/** Paused before the first offer: automatic bidding waits for the resumption too, and the page says so. */
+const competitionPausedFirst = (lang) => async (page) => {
+  await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`, (pathname) =>
+    pathname === `/api/v1/competitions/${OPPORTUNITY}` ? { ...simulatedCompetition("1"), withdrawalDeadline: at(5), paused: true }
+      : pathname.endsWith("/my-offer") ? { offer: null, automaticBidding: null, versions: [], rejections: [] } : null);
+  await page.locator("#competition-paused").waitFor();
+  const later = lang === "fa" ? "پس از ازسرگیری رقابت و ثبت نخستین پیشنهاد" : "after the competition resumes and you submit your first offer";
+  check((await page.locator("#my-offer").innerText()).includes(later), "automatic bidding after the resumption, beside the offer");
+  check((await page.locator("#competition-tab-autobid").getAttribute("title"))?.includes(later), "the same reason on the closed tab");
+};
 /** The right to see the competition was withdrawn meanwhile: the typed offer goes with it. */
 const offerRevoked = async (page) => {
   const f = await filledOffer(page, "fa");
@@ -1727,7 +1753,7 @@ const SURFACES = {
     ...["refused", "recorded", "suspended"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop))))
       .concat(both("confirm-participant-held", (lang) => confirmation(lang, "participant", "held")), both("confirm-organizer-held", (lang) => confirmation(lang, "organizer", "held")), both("confirm-participant-referred", (lang) => confirmation(lang, "participant", "referred")), both("confirm-participant-unsent", (lang) => confirmation(lang, "participant", "unsent")), both("confirm-participant-lost", (lang) => confirmation(lang, "participant", "lost")), both("confirm-organizer-changed", (lang) => confirmation(lang, "organizer", "changed")))
       .map(([name, go]) => [name, go, DEEP_WIDTHS]),
-    ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs), ...both("competition-paused", competitionPaused),
+    ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs), ...both("competition-paused", competitionPaused), ...both("competition-paused-first", competitionPausedFirst),
     ...[
       ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
       ["draft-signed-out", draftSignedOut], ["offer-revoked", offerRevoked], ["offer-rules-changed-fa", offerRulesChanged("fa")], ["offer-rules-changed-en", offerRulesChanged("en")], ["offer-lost", offerLost], ["offer-lost-recorded", offerLostRecorded],
@@ -1748,7 +1774,7 @@ const SURFACES = {
     ["market-empty-fa", review("#M02", "fa", "empty")],
   ],
   "admin-review": () => [
-    ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret],
+    ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS],
     ["dashboard", admin("/")], ["parties", admin("/identity/parties")],
     ["parties-organizations", partyOrganizations],
     ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],

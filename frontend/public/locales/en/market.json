@@ -376,7 +376,8 @@
     },
     "unsent": ", has text that was not sent",
     "undecided": ", at least one allocation is not final yet",
-    "autobidNeedsOffer": "Automatic bidding opens after your first offer."
+    "autobidNeedsOffer": "Automatic bidding opens after your first offer.",
+    "autobidAfterResume": "Automatic bidding opens after the competition resumes and you submit your first offer."
   },
   "offer": {
     "title": "My offer",
