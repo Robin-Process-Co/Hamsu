@@ -1651,13 +1651,18 @@ const videoAnswer = (lang, code) => async (page) => {
 /** The same notice before the mobile match and before the form of an Iranian company: closed, accepted, asked again for a new text, and never sent twice. Every answer is SIMULATED. */
 const consentFirst = (lang, step, stop) => async (page) => {
   const kase = (caseKind, status) => ({ caseKind, status, correctionReason: null, updatedAt: at(-3) });
-  const mobile = step === "mobile";
+  // `person`: an individual, whose number is known from the registration; nothing is typed.
+  const person = step === "person";
+  const mobile = step === "mobile" || person;
   const kind = mobile ? "identity_video" : "company_documents";
-  const typed = mobile ? [["#own-mobile", "09120000000"]] : [["#company-national-id", "00000000000"], ["#ceo-national-code", "0000000000"]];
+  const typed = person ? [] : mobile ? [["#own-mobile", "09120000000"]] : [["#company-national-id", "00000000000"], ["#ceo-national-code", "0000000000"]];
   const send = mobile ? (lang === "fa" ? "بررسی مالکیت" : "Check ownership") : lang === "fa" ? "بررسی و ارسال برای کارشناس" : "Check and submit for review";
   let served = stop === "none" ? { kind, version: null, acceptedAt: null } : consentOf(kind, 1, null);
   const asked = new Set();
-  await mainForm(page, lang, "/verification", () => null, {
+  await mainForm(page, lang, "/verification", () => null, person ? {
+    accountCategory: "iranian_individual", verificationCases: [],
+    mobile: { recorded: true, e164Masked: null, ownershipMatchStatus: "not_checked", accessVerified: false, manuallyVerified: false, smsDeliverySupported: true, usableForRecovery: false },
+  } : {
     accountCategory: "legal_entity_operator", companyIdentifiersRecorded: mobile, representative: { boardListingFinished: mobile, identityEvidenceRecorded: false },
     verificationCases: mobile ? [kase("company_kyb", "under_review"), kase("ceo_kyc", "in_progress"), kase("authority", "under_review")] : [],
   });
@@ -1679,8 +1684,8 @@ const consentFirst = (lang, step, stop) => async (page) => {
   });
   await page.reload({ waitUntil: "load" });
   const box = page.locator(`#consent-${kind}`);
-  const first = page.locator(typed[0][0]);
   const button = page.getByRole("button", { name: send, exact: true });
+  const first = person ? button : page.locator(typed[0][0]);
   if (stop === "none") await page.getByText(lang === "fa" ? "این مرحله هنوز باز نشده است" : "This step is not open yet").first().waitFor();
   else await box.waitFor();
   check([...asked].join() === kind, `the notice of this step only: ${[...asked]}`);
@@ -2320,7 +2325,7 @@ const SURFACES = {
     ...both("foreign-company-iranian-ceo", (lang) => foreignCompany(lang, "iranian-ceo")),
     ...["ask", "accepted"].flatMap((stop) => both(`consent-${stop}`, (lang) => identityConsent(lang, stop))),
     ...["none", "changed", "required"].flatMap((stop) => both(`consent-${stop}`, (lang) => identityConsent(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
-    ...["mobile", "company"].flatMap((step) => ["ask", "none", "required"].flatMap((stop) => both(`consent-${step}-${stop}`, (lang) => consentFirst(lang, step, stop)))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["mobile", "company", "person"].flatMap((step) => ["ask", "none", "required"].flatMap((stop) => both(`consent-${step}-${stop}`, (lang) => consentFirst(lang, step, stop)))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("representative-number", (lang) => representative(lang, "number")),
     ...both("representative-video", (lang) => representative(lang, "video")),
     ...both("video-not-compared", (lang) => videoAnswer(lang, "VISUAL_KYC_NOT_COMPARED")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
