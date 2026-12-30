@@ -1625,7 +1625,10 @@ const selfie = (lang, stop) => async (page) => {
     navigator.mediaDevices.getUserMedia = async (wanted) => {
       window.askedFor = wanted;
       if (how === "denied") throw new DOMException("synthetic", "NotAllowedError");
-      return (window.cameraStream = await ask(wanted));
+      if (how !== "dark") return (window.cameraStream = await ask(wanted));
+      const night = Object.assign(document.createElement("canvas"), { width: 640, height: 480 });
+      setInterval(() => { const pen = night.getContext("2d"); pen.fillStyle = `rgb(${Date.now() % 9}, 4, 4)`; pen.fillRect(0, 0, 640, 480); }, 50);
+      return (window.cameraStream = night.captureStream(15));
     };
   }, stop);
   await representative(lang, "video")(page);
@@ -1638,9 +1641,19 @@ const selfie = (lang, stop) => async (page) => {
   await page.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
   if (stop === "live") return;
   await button(words.start).dblclick();
-  await page.waitForFunction(() => /^[2-9۲-۹]/.test(document.querySelector('[role="timer"]')?.textContent ?? ""));
+  const cancel = button(lang === "fa" ? "لغو شروع" : "Cancel the start");
+  await cancel.waitFor();
+  if (stop === "counting") return;
+  // For its first second the button ignores the second click of a double click.
+  await page.waitForFunction(() => /[2۲]/.test(document.querySelector('[role="timer"]')?.textContent ?? ""));
+  await cancel.click();
+  await button(words.start).click();
+  await page.waitForFunction(() => /^[3-9۳-۹]/.test(document.querySelector('[role="timer"]')?.textContent ?? ""));
   await button(words.stop).click();
   await button(words.again).waitFor();
+  const advice = await page.getByText(lang === "fa" ? "تصویر تاریک به نظر می‌رسد" : "The picture looks dark").count();
+  check(advice === (stop === "dark" ? 1 : 0), "advice for a dark picture only");
+  if (stop === "dark") return;
   check(await page.evaluate(() => window.cameraStream.getTracks().every((track) => track.readyState === "ended")), "the camera is off after the recording");
   const recording = Buffer.from(await page.evaluate(async () => {
     const bytes = new Uint8Array(await (await fetch(document.querySelector("video[controls]").src)).arrayBuffer());
@@ -2216,7 +2229,7 @@ const SURFACES = {
     ...["none", "changed", "required"].flatMap((stop) => both(`consent-${stop}`, (lang) => identityConsent(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("representative-number", (lang) => representative(lang, "number")),
     ...both("representative-video", (lang) => representative(lang, "video")),
-    ...["live", "done", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["live", "counting", "done", "dark", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["due", "accepted"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))),
     ...["banner", "empty", "done", "changed", "lost"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),

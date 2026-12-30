@@ -77,16 +77,24 @@
     "livePicture": "Live picture of your camera",
     "recordedPicture": "Your recorded video",
     "time": "{{passed}} of {{limit}} seconds",
+    "startsIn": "Recording starts in {{left}}",
+    "advice": {
+      "short": "The video is shorter than 3 seconds. Record again if your face is not fully visible.",
+      "dark": "The picture looks dark. It is better to face the light and record again.",
+      "bright": "The picture looks too bright. It is better to move out of direct light and record again."
+    },
     "action": {
       "idle": "Open the camera",
       "asking": "Waiting for camera permission",
       "live": "Start recording",
+      "counting": "Cancel the start",
       "recording": "Stop recording",
       "done": "Record again"
     },
     "state": {
       "asking": "If the browser asks, allow the use of the camera.",
       "live": "The camera is on. Keep your face in the middle of the picture and start recording.",
+      "counting": "Look at the camera. Recording starts after the countdown.",
       "recording": "Recording.",
       "done": "The recording is finished and the camera is off. Watch the video, and record again if your face is not clearly visible."
     },
@@ -95,7 +103,8 @@
       "missing": "No camera was found. Choose a video file or continue on a phone.",
       "inUse": "The camera did not open. Another program may be using it; close that program and try again.",
       "failed": "The video could not be recorded. Try again or choose a video file.",
-      "interrupted": "The camera was closed and no video was kept. Open the camera again."
+      "interrupted": "The camera was closed and no video was kept. Open the camera again.",
+      "tooLarge": "The video became larger than allowed and was not kept. Record a shorter one."
     }
   },
   "visual": {
