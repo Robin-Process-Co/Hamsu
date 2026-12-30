@@ -300,7 +300,7 @@ export default function KycCasePage() {
                   <StatusBanner tone="info">
                     {first.byViewer
                       ? "تأیید نخست را شما ثبت کرده‌اید. تأیید دوم را باید بازبین دیگری بدهد."
-                      : <>تأیید نخست ثبت شده است و تأیید دوم مانده است. بازبین نخست: <bdi dir="ltr" className={styles.id}>{first.actorId}</bdi></>}
+                      : "تأیید نخست ثبت شده است و تأیید بازبین دوم مانده است."}
                   </StatusBanner>
                 ) : null}
                 {step ? (
