@@ -119,7 +119,10 @@
     "ceoNationalCodeHelp": "10 digits, the registered CEO",
     "privacy": "Hamsu checks these identifiers with the company registry service. The results go to a reviewer; nothing is approved automatically.",
     "submit": "Check and submit for review",
-    "submitted": "Your company details were checked and sent for review."
+    "submitted": "Your company details were checked and sent for review.",
+    "submittedPartly": "The company details were saved. These checks have not run yet because their service is not available: {{checks}}. Nothing was rejected; send this form again later.",
+    "checkSeparator": ", ",
+    "check": { "companyInfo": "company registration", "boardMembers": "CEO on the board", "authorizedSignatories": "signing authority" }
   },
   "foreignCompany": {
     "registeredName": "Registered company name",

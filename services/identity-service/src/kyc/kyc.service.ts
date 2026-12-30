@@ -692,6 +692,7 @@ export class KycService {
    * company information on `company_kyb`; board listing and member match on `ceo_kyc`;
    * authorized signatories on `authority`. Each case is reviewed and decided on its own.
    * A provider failure leaves the affected case open for a retry (D-120); nothing is approved.
+   * Each case needs only its own service: one that is not available holds back its case and no other.
    * The CEO case also waits for the personal steps of the person it names (D-282, TD-041).
    */
   async submitCompanyVerification(
@@ -719,9 +720,12 @@ export class KycService {
       throw new BadRequestException({ code: "ORGANIZATION_REQUIRED", message: "No organization is recorded for this account" });
     }
 
-    const services = ["companyInfo", "boardMembers", "authorizedSignatories"] as const;
-    const ready = await Promise.all(services.map((key) => identityFinnotechServiceReady(key)));
-    if (ready.some((value) => !value)) throw providerUnavailable();
+    const serviceOf = { company_kyb: "companyInfo", ceo_kyc: "boardMembers", authority: "authorizedSignatories" } as const;
+    const ready = new Set<string>();
+    await Promise.all(Object.entries(serviceOf).map(async ([kind, key]) => {
+      if (await identityFinnotechServiceReady(key)) ready.add(kind);
+    }));
+    if (ready.size === 0) throw providerUnavailable();
     // Membership matching runs only once its legalId semantics are confirmed and the owner enabled it.
     const memberReady = await identityFinnotechServiceReady("membershipMatch");
 
@@ -742,22 +746,36 @@ export class KycService {
       throw identifiersLocked();
     }
 
+    // Nothing is stored when no open case can be checked now.
+    const canCheck = (kind: string) => actionable.has(kind as (typeof kinds)[number]) && ready.has(kind);
+    if (!kinds.some(canCheck)) throw providerUnavailable();
+    /** Asks for one case. A service that turns out to be switched off or without a grant holds back only that case. */
+    const ask = async <T>(kind: string, lookup: () => Promise<T>): Promise<T | null> => {
+      if (!canCheck(kind)) return null;
+      try {
+        return await lookup();
+      } catch (err) {
+        if (!(err instanceof FinnotechServiceUnavailable)) throw err;
+        ready.delete(kind);
+        return null;
+      }
+    };
+
     let company: Awaited<ReturnType<typeof companyInfo>> | null = null;
     let board: Awaited<ReturnType<typeof boardMembers>> | null = null;
     let member: Awaited<ReturnType<typeof matchLegalIdWithMembers>> | null = null;
     let signatories: Awaited<ReturnType<typeof authorizedSignatories>> | null = null;
-    try {
-      if (actionable.has("company_kyb")) company = await companyInfo(companyNationalId);
-      if (actionable.has("ceo_kyc")) {
-        board = await boardMembers(companyNationalId);
-        // legalId = company national ID is pending provider confirmation (D-140 amendment).
-        if (memberReady) member = await matchLegalIdWithMembers({ nationalCode: ceoNationalCode, legalId: companyNationalId });
-      }
-      if (actionable.has("authority")) signatories = await authorizedSignatories(companyNationalId);
-    } catch (err) {
-      if (err instanceof FinnotechServiceUnavailable) throw providerUnavailable();
-      throw err;
+    company = await ask("company_kyb", () => companyInfo(companyNationalId));
+    board = await ask("ceo_kyc", () => boardMembers(companyNationalId));
+    // legalId = company national ID is pending provider confirmation (D-140 amendment). Without its answer the case goes on.
+    if (memberReady && board) {
+      member = await matchLegalIdWithMembers({ nationalCode: ceoNationalCode, legalId: companyNationalId }).catch((err) => {
+        if (err instanceof FinnotechServiceUnavailable) return null;
+        throw err;
+      });
     }
+    signatories = await ask("authority", () => authorizedSignatories(companyNationalId));
+    if (!company && !board && !signatories) throw providerUnavailable();
 
     const result = await withTransaction(async (client) => {
       for (const kind of kinds) await this.lockApplicantCase(client, userAccountId, kind);
@@ -796,6 +814,7 @@ export class KycService {
       if (refused.rows[0].rejected) actionable.delete("ceo_kyc");
       const statuses: Record<string, string> = {};
       let unavailable = false;
+      const notAvailable: string[] = [];
       for (const kind of kinds) {
         const latest = await this.latestCase(client, userAccountId, kind);
         if (latest && !APPLICANT_ACTIONABLE.has(latest.status)) {
@@ -807,6 +826,12 @@ export class KycService {
           continue;
         }
         const caseId = latest?.verification_case_id ?? (await this.openCorporateCase(client, userAccountId, organizationId, kind));
+        if (!ready.has(kind)) {
+          // Not asked, so there is nothing to record. The case stays open, and a reviewer's request for correction stays visible.
+          statuses[kind] = latest?.status ?? "in_progress";
+          notAvailable.push(serviceOf[kind]);
+          continue;
+        }
         const outcomes: { purpose: string; outcome: LookupOutcome<unknown>; store: (checkId: string) => Promise<void> }[] = [];
         if (kind === "company_kyb" && company) {
           const c = company;
@@ -891,13 +916,14 @@ export class KycService {
         statuses[kind] = next;
         unavailable = unavailable || caseUnavailable;
       }
-      return { statuses, unavailable };
+      return { statuses, unavailable, notAvailable };
     });
     return {
       companyKybStatus: result.statuses.company_kyb,
       ceoStatus: result.statuses.ceo_kyc,
       authorityStatus: result.statuses.authority,
       temporarilyUnavailable: result.unavailable,
+      servicesNotAvailable: result.notAvailable,
     };
   }
 

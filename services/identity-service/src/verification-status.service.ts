@@ -141,7 +141,8 @@ export class VerificationStatusService {
       identityFinnotechServiceReady("authorizedSignatories"),
     ]);
     // Membership matching is optional evidence while its contract is pending (D-140 amendment).
-    const corporateKyb = kybCompany && kybBoard && kybSignatories;
+    // Each company case needs only its own service, so the form is open when one of them can run.
+    const corporateKyb = kybCompany || kybBoard || kybSignatories;
     let companyIdentifiersRecorded = false;
     let representative: AccountVerificationStatus["representative"] = null;
     if (account.account_category === "legal_entity_operator") {
