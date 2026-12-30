@@ -945,7 +945,7 @@ The temporary password is cryptographically random in every environment, develop
    - Trivy image scans for pinned nginx, Node, and Keycloak images (fails on fixable findings; separate informational pass includes unfixed findings).
    - Keycloak (build once, scan once): `keycloak-image.yml` builds `infra/docker/keycloak` once per Dockerfile content. The base is the official vendor rebuild 26.8.4-2 by digest; the build adds only labels. The job then:
      - checks that the image runs as UID 1000 without package managers and reports `kc.tracing-enabled = false`
-     - allows only the finding approved in `SE-132-KEYCLOAK-26.8.4-OTEL-118259` (CVE, package, version and jar path)
+     - allows only the finding approved in `SE-132-KEYCLOAK-26.8.4-2-OTEL-118259` (CVE, package, version and jar path)
      - pushes the image to the private `ghcr.io/robin-process-co/hamsu-keycloak` with the job's own token
 
      The published digest is then pinned in Compose (`pull_policy: never`, no build) and in the exception. `dependency-security.yml` pulls that digest read-only, confirms it is the image published for the current Dockerfile content, and scans it on the exception path. `deploy-vps.yml` pulls the same digest with the job's read-only token in a throwaway Docker config, checks the pulled RepoDigest, and never builds Keycloak on the host.
