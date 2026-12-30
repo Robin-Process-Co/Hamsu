@@ -91,6 +91,7 @@ async function run() {
     [{ registeredName: "123" }, "VALIDATION"], [{ registeredName: "a<b" }, "VALIDATION"], [{ registrationAuthority: " " }, "VALIDATION"],
     [{ registrationNumber: "" }, "VALIDATION"], [{ registrationNumber: "#1" }, "VALIDATION"],
     [{ ceoPassport: { ...INPUT.ceoPassport, countryOfIssuance: "IR" } }, "VALIDATION"],
+    [{ ceoPassport: { ...INPUT.ceoPassport, nationalities: ["DE", "IR"] } }, "IRANIAN_PATH_REQUIRED"],
     [{ ceoPassport: { ...INPUT.ceoPassport, expiresOn: "2020-01-01" } }, "PASSPORT_EXPIRED"],
   ];
   for (const [part, expected] of wrong) assert.equal(await code(service.submit(user, { ...INPUT, ...part })), expected, JSON.stringify(part));

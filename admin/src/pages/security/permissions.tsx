@@ -198,6 +198,7 @@ export default function PermissionsPage() {
                 <SelectInput
                   id="perm-key"
                   label="مجوز"
+                  hint={permissionKey === "kyc:decide" ? "دارندهٔ این مجوز جزئیات پرونده‌ها را می‌بیند، آن‌ها را به‌طور نهایی تأیید یا رد می‌کند، نمایندهٔ شرکت را فعال یا غیرفعال می‌کند و می‌تواند ویدئوی تازه بخواهد. تصمیم ثبت‌شده قابل بازگشت نیست. برای دیدن فهرست پرونده‌ها، مجوز «مشاهدهٔ پرونده‌های احراز هویت» هم لازم است." : undefined}
                   requirement="required"
                   value={permissionKey}
                   onChange={(e) => setPermissionKey(e.target.value)}

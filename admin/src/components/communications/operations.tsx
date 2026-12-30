@@ -9,7 +9,7 @@ import { StatusBanner } from "../ui/StatusBanner";
 import { DataTable, Gate, Tag, num, when, type Can, type Tone } from "./kit";
 import styles from "./comms.module.css";
 
-export type Incident = { incidentId: string; affectedService: string; startedAt: string; blockedAt: string | null; restricted: boolean | null; restrictedOperations: string[] | null; recoveredAt: string | null; reminderSentAt?: string | null; undelivered: number; pending: number };
+export type Incident = { incidentId: string; affectedService: string; startedAt: string; blockedAt: string | null; restricted: boolean | null; restrictedOperations: string[] | null; recoveredAt: string | null; reminderSentAt?: string | null; acknowledgedAt?: string | null; undelivered: number; pending: number };
 export type Delivery = { notificationId: string; eventType: string; channel: "in_app" | "sms" | "email"; status: string; failureCode: string | null; attemptCount: number; createdAt: string; recipientLabel: string | null; recipient: string | null; cancelledAt?: string | null ; deliveryState?: "submitted" | "delivered" | "failed" | "unreported" | null };
 
 const SERVICES: Record<string, string> = { "opportunity-service": "فرصت‌ها", "competition-service": "رقابت‌ها" };
@@ -17,7 +17,7 @@ export const EVENTS: Record<string, string> = {
   "config.sync_stale": "تأخیر همگام‌سازی",
   "config.sync_blocked": "توقف عملیات به‌دلیل همگام‌سازی",
   "config.sync_recovered": "رفع مشکل همگام‌سازی",
-  "config.sync_reminder": "یادآوری ۶۰ دقیقه‌ای",
+  "config.sync_reminder": "یادآوری و ارجاع هشدار",
   "config.sync_blocked.unrestricted": "اختلال پایدار بدون محدودیت (رقابت‌ها)",
   "config.sync_blocked.publication": "توقف انتشار فرصت",
   "config.sync_blocked.activation": "توقف فعال‌سازی رقابت",
@@ -117,7 +117,9 @@ export function Overview({ can, incidents, deliveries }: { can: Can; incidents: 
   );
 }
 
-function IncidentTable({ rows }: { rows: Incident[] }) {
+type Acknowledge = (incidentId: string) => void;
+
+function IncidentTable({ rows, onAcknowledge }: { rows: Incident[]; onAcknowledge?: Acknowledge }) {
   return (
     <DataTable
       label="رخدادهای عملیاتی" rows={rows} rowKey={(i) => i.incidentId} empty="رخدادی ثبت نشده است."
@@ -129,15 +131,22 @@ function IncidentTable({ rows }: { rows: Incident[] }) {
         { label: "آستانهٔ بحرانی", cell: (i) => <>{when(i.blockedAt)}<span className={styles.sub}>یادآوری: {when(i.reminderSentAt ?? null)}</span></> },
         { label: "ارسال‌نشده", cell: (i) => (i.undelivered ? <Tag tone="bad">{num(i.undelivered)}</Tag> : num(0)) },
         { label: "در صف", cell: (i) => num(i.pending) },
+        {
+          label: "رسیدگی",
+          cell: (i) => (i.acknowledgedAt ? <>دیده شد<span className={styles.sub}>{when(i.acknowledgedAt)}</span></>
+            : onAcknowledge && !i.recoveredAt ? <Button variant="secondary" onClick={() => onAcknowledge(i.incidentId)}>دیدم</Button> : "—"),
+        },
       ]}
     />
   );
 }
 
-export function Incidents({ can, incidents }: { can: Can; incidents: Incident[] }) {
+export function Incidents({ can, incidents, onAcknowledge }: { can: Can; incidents: Incident[]; onAcknowledge?: Acknowledge }) {
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
-      <Panel title="رخدادهای ثبت‌شده"><IncidentTable rows={incidents} /></Panel>
+      <Panel title="رخدادهای ثبت‌شده">
+        <IncidentTable rows={incidents} onAcknowledge={can("communications:delivery_retry") ? onAcknowledge : undefined} />
+      </Panel>
     </Gate>
   );
 }

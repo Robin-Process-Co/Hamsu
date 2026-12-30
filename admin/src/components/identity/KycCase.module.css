@@ -7,8 +7,7 @@
 .case {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 23rem;
-  grid-template-areas: "facts facts" "evidence decision" "history decision";
-  grid-template-rows: auto auto 1fr;
+  grid-template-areas: "facts facts" "evidence decision";
   gap: var(--space-7) var(--space-8);
   align-items: start;
 }
@@ -64,19 +63,18 @@ p.when {
   margin: 0;
 }
 
-.evidence,
-.history {
+.evidence {
+  grid-area: evidence;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.section {
+  position: relative;
   display: grid;
   gap: var(--space-3);
   min-width: 0;
-}
-
-.evidence {
-  grid-area: evidence;
-}
-
-.history {
-  grid-area: history;
 }
 
 .checks,
@@ -154,8 +152,7 @@ p.when {
 @container (max-width: 52rem) {
   .case {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "facts" "evidence" "decision" "history";
-    grid-template-rows: none;
+    grid-template-areas: "facts" "evidence" "decision";
   }
 
   .decision {

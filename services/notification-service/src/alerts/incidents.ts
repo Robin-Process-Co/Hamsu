@@ -7,6 +7,15 @@ import type { SyncAlert } from "./contract";
 /** One reminder while the disruption continues (D-178). */
 export const REMINDER_AFTER_MINUTES = 60;
 
+/**
+ * Minutes after the critical observation at which an unacknowledged critical alert is sent again
+ * (OD-114: staged, around the clock; it promises no human answer). One stage per interval of the
+ * first step, so a late consumer never sends several at once.
+ */
+export const ESCALATE_AFTER_MINUTES = [15, 30, 60];
+/** The reminder and a stage carry the same text: neither follows the other sooner than this. */
+const SAME_TEXT_GAP_MINUTES = 15;
+
 export type ApplyResult = "notified" | "duplicate" | "superseded";
 
 /** Delivery TTL (Decision D-094). */
@@ -78,7 +87,9 @@ export async function applySyncAlert(alert: SyncAlert): Promise<ApplyResult> {
     await db.query(
       `UPDATE incident SET ${column} = $2, failure_started_at = COALESCE(failure_started_at, $3), updated_at = clock_timestamp(),
               restricted_operations = COALESCE($4, restricted_operations),
-              restriction_unclear = restriction_unclear OR $5
+              restriction_unclear = restriction_unclear OR $5${
+          // Becoming critical needs an acknowledgement of its own.
+          column === "blocked_at" ? ", acknowledged_at = NULL, acknowledged_by = NULL" : ""}
         WHERE incident_id = $1`,
       [alert.incidentId, alert.recoveredAt ?? alert.observedAt, alert.failureStartedAt,
         alert.eventType === "config.sync_blocked" ? alert.restrictedOperations : null,
@@ -208,8 +219,9 @@ export async function sendDueReminders(): Promise<number> {
          FROM incident
         WHERE recovered_at IS NULL AND reminder_sent_at IS NULL
           AND COALESCE(stale_at, blocked_at) <= clock_timestamp() - make_interval(mins => $1)
+          AND (escalated_at IS NULL OR escalated_at <= clock_timestamp() - make_interval(mins => $2))
         ORDER BY started_at LIMIT 20 FOR UPDATE SKIP LOCKED`,
-      [REMINDER_AFTER_MINUTES], db,
+      [REMINDER_AFTER_MINUTES, SAME_TEXT_GAP_MINUTES], db,
     );
     for (const incident of due) {
       await db.query("UPDATE incident SET reminder_sent_at = clock_timestamp() WHERE incident_id = $1", [incident.incident_id]);
@@ -218,6 +230,48 @@ export async function sendDueReminders(): Promise<number> {
         routeEventType: criticalRoute(incident.restricted_operations, incident.restriction_unclear),
         incidentId: incident.incident_id,
         dedupeKey: `${incident.incident_id}:config.sync_reminder`,
+        messageClass: "critical",
+        affectedService: incident.affected_service,
+        startedAt: incident.since,
+        versionNo: Number(incident.applied_version_no),
+        eventId: null,
+      });
+    }
+    return due.length;
+  });
+}
+
+/**
+ * Sends a critical alert again, with the reminder text, while no operator has acknowledged it
+ * and the incident is open. Stages are stored, so restarts and several instances send each once.
+ */
+export async function escalateUnacknowledged(): Promise<number> {
+  return withTransaction(async (db) => {
+    const due = await query<{
+      incident_id: string; affected_service: string; since: Date; applied_version_no: string;
+      restricted_operations: string[] | null; restriction_unclear: boolean; stage: number;
+    }>(
+      `SELECT incident_id, affected_service, COALESCE(failure_started_at, started_at) AS since, applied_version_no,
+              restricted_operations, restriction_unclear, escalation_stage + 1 AS stage
+         FROM incident
+        WHERE recovered_at IS NULL AND acknowledged_at IS NULL AND blocked_at IS NOT NULL
+          AND escalation_stage < cardinality($1::int[])
+          AND blocked_at <= clock_timestamp() - make_interval(mins => ($1::int[])[escalation_stage + 1])
+          AND (escalated_at IS NULL OR escalated_at <= clock_timestamp() - make_interval(mins => ($1::int[])[1]))
+          AND (reminder_sent_at IS NULL OR reminder_sent_at <= clock_timestamp() - make_interval(mins => $2))
+        ORDER BY started_at LIMIT 20 FOR UPDATE SKIP LOCKED`,
+      [ESCALATE_AFTER_MINUTES, SAME_TEXT_GAP_MINUTES], db,
+    );
+    for (const incident of due) {
+      await db.query(
+        "UPDATE incident SET escalation_stage = $2, escalated_at = clock_timestamp() WHERE incident_id = $1",
+        [incident.incident_id, incident.stage],
+      );
+      await createNotifications(db, {
+        eventType: "config.sync_reminder",
+        routeEventType: criticalRoute(incident.restricted_operations, incident.restriction_unclear),
+        incidentId: incident.incident_id,
+        dedupeKey: `${incident.incident_id}:escalation:${incident.stage}`,
         messageClass: "critical",
         affectedService: incident.affected_service,
         startedAt: incident.since,

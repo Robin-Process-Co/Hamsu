@@ -179,6 +179,7 @@
     "VISUAL_KYC_TEMPORARILY_UNAVAILABLE": "Visual verification is temporarily unavailable. This is not a rejection. Try again later.",
     "SECURE_CHANNEL_REQUIRED": "Open this page over a secure (https) connection.",
     "DUPLICATE_PASSPORT": "This passport cannot be used for this account. Contact support.",
+    "IRANIAN_PATH_REQUIRED": "A person with Iranian nationality is verified through the Iranian path, even with another nationality.",
     "PASSPORT_EXPIRED": "This passport has expired. Enter the details of a valid passport.",
     "VALIDATION": "Check the highlighted information and try again.",
     "KYB_TEMPORARILY_UNAVAILABLE": "Some company checks are temporarily unavailable. This is not a rejection. Try again later.",

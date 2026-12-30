@@ -22,6 +22,7 @@ const write = (permission: string, path: string, sensitive = false) => ["POST", 
 /** One entry per route of the service's `internal/v1/admin` API; anything else is not relayed. */
 const ROUTES = [
   read("communications:view", "incidents"),
+  write("communications:delivery_retry", "incidents/acknowledge"),
   read("communications:delivery_view", "deliveries"),
   write("communications:delivery_retry", `deliveries/${ID}/retry`),
   read("communications:view", "sms-tests"),
