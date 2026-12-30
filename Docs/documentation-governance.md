@@ -4928,9 +4928,12 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Status:** Confirmed
 - **Approver:** Product owner (second directive of 2026-12-30; answers OD-095)
 - **Decision:**
-  1. The request carries the latest relevant Official Gazette evidence of the directors and signatories.
-  2. The reviewer verifies the scope and the term of the authority.
-  3. The earlier representative's access is revoked and the parties are notified.
+  1. The request carries the latest relevant Official Gazette evidence of the directors and signatories, with earlier notices where they are needed.
+  2. Individual and joint signing requirements are checked. An appointment letter or a power of attorney is required where the authority rests on one.
+  3. The reviewer verifies the scope and the term of the authority and records reasons.
+  4. The prior representative and the company's official channel are notified.
+  5. The prior representative's access and sessions are revoked.
+  6. Obligations and history of the company are preserved.
 - **Effect:** Approved, not yet implemented. The document security gates apply.
 
 ### D-318 — Preparing and approving an evidence policy
@@ -4981,7 +4984,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Approver:** Product owner (second directive of 2026-12-30; answers OD-100)
 - **Decision:**
   1. The winning participant has no action to decline a result. The screen has none and the API has none.
-  2. A winner confirms, or the confirmation window ends as D-291 and D-323 state.
+  2. A winner confirms inside the window. A winner who alone stays silent falls under the approved winner-timeout and reallocation rules of D-291; that case does not go to review.
   3. Stored records of an earlier decline are kept as they are.
 - **Effect:** Approved, not yet implemented. Amends every rule that names a decline by the participant.
 
@@ -4991,13 +4994,16 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Status:** Confirmed
 - **Approver:** Product owner (second directive of 2026-12-30; answers OD-101)
 - **Decision:**
-  1. An allocation whose window ended without both confirmations goes to review.
-  2. A reviewer may extend the window once, with a reason, by at most 24 hours. Nobody confirms on behalf of a party.
-  3. The case is resolved at the latest 48 hours after the first notice. Authorized pauses and a verified outage (D-325) do not count toward that limit.
-  4. If it is not resolved by then, the case closes automatically: no confirmation, no disclosure, no fee and no penalty. The winner is released.
-  5. Other allocations of the same competition are independent and are not touched.
-  6. Reporting, validating, reviewing, extending and cancelling are separate permissions of the existing access control. None is granted automatically.
-- **Effect:** Approved, not yet implemented. Keys: `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend`, `result_confirmation:cancel` (`rbac.md`). Replaces the suspension without a time limit of D-291.
+  1. Review is for two cases at the ordinary end of the confirmation window: the organizer alone was silent, or both parties were silent. Silence of the winner alone follows the approved winner-timeout and reallocation rules and does not go to review.
+  2. Inaction of a user is kept apart from a verified failure (D-325) and from an identity hold.
+  3. A reviewer may extend the window once, with a reason, by at most 24 hours.
+  4. A reviewer may cancel the case administratively, documented and without penalty.
+  5. No discretionary release, no forced finalization, no acting or confirming on behalf of a party, no manual debt and no override of an identity hold.
+  6. The case is resolved at the latest 48 hours after the initial notice. A late review never moves that limit: there is no rolling extension. Authorized pauses and a verified outage do not count toward it.
+  7. If it is not resolved by then, the case closes automatically: no confirmation, no disclosure, no fee and no penalty. The winner is released.
+  8. Other allocations of the same competition are independent and are not touched.
+  9. Reporting, validating, reviewing, extending and cancelling are separate permissions of the existing access control. None is granted automatically.
+- **Effect:** Approved, not yet implemented. Keys: `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend`, `result_confirmation:cancel` (`rbac.md`). Sets the time limit that D-291 left open for a suspended allocation.
 
 ### D-324 — Fields disclosed to the counterparty
 
@@ -5005,9 +5011,9 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Status:** Confirmed
 - **Approver:** Product owner (second directive of 2026-12-30; answers OD-102)
 - **Decision:**
-  1. Disclosure shows, only to the two parties of the allocation: for a person the name; for a company the company name and the representative's name; and the verified mobile number.
-  2. No national identifier and no identity document is disclosed.
-  3. Producer and exact location are disclosed only where approved rules require them.
+  1. Disclosure shows, only to the two parties of the allocation: for a person the name; for a company the company name and the representative's name; and the verified mobile number. This applies to foreign parties too.
+  2. Not disclosed: national identifiers, identity documents, passports, birth dates, home addresses, banking data and company identifiers.
+  3. Producer and exact location are disclosed only where approved rules require them and only as far as necessary.
   4. Every disclosure read is audited.
 - **Effect:** Approved, not yet implemented. The disclosing service reads the fields from identity at the time of the read and keeps no copy.
 
@@ -5018,9 +5024,11 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Approver:** Product owner (second directive of 2026-12-30; answers OD-103)
 - **Decision:**
   1. A disruption is reported by one operator and validated by another. The two are different people; with one operator the validation is refused.
-  2. A validated disruption extends a confirmation window by its real overlap with that window. Overlapping disruptions count once.
-  3. The parties are notified of the extension.
-  4. No permission is granted automatically.
+  2. Timestamps, evidence, scope and reason of a disruption are recorded.
+  3. A validated disruption extends a confirmation window by its real overlap with that window. Overlapping disruptions count once, and time already credited by a pause is not credited again.
+  4. No penalty follows from an outage.
+  5. The parties are notified of the extension.
+  6. No permission is granted automatically.
 - **Effect:** Approved, not yet implemented. Keys: `confirmation_disruption:report`, `confirmation_disruption:validate` (`rbac.md`).
 
 ### D-326 — Invoices are created at establishment
@@ -5038,11 +5046,12 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Status:** Confirmed
 - **Approver:** Product owner (second directive of 2026-12-30; answers OD-105)
 - **Decision:**
-  1. A confirmation code is never stored or shown in readable form.
+  1. A confirmation code is never stored or shown in readable form. Its material expires when it is used or when its validity ends.
   2. The evidence kept of a confirmation is minimal.
   3. A verified mobile number is required for a new commitment that is confirmed by code.
   4. An existing obligation of a party without a verified mobile number is suspended for review.
-  5. Keeping the evidence for five years is a proposal pending legal review. No destructive cleanup is run.
+  5. A send limit that the user reached by their own requests does not pause the clock. Resend and abuse controls are kept.
+  6. Keeping the evidence for five years is a proposal pending legal review. The 180-day cleanup of SMS records stays separate. Legal holds are supported. No destructive cleanup is run.
 - **Effect:** Approved, not yet implemented.
 
 ### D-328 — Representative of a foreign company
@@ -5075,6 +5084,8 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   1. A paused deadline continues only after the identity restriction is cleared.
   2. The continuation is given by a holder of the opportunity approval permission, with a reason.
   3. The time that remained at the pause is kept.
+  4. The parties are notified.
+  5. The settled rules of a frozen competition are not reopened.
 - **Effect:** Approved, not yet implemented. Uses `opportunity:approve`; no new key.
 
 ### D-331 — Conditional exception for one finding of the identity provider image
@@ -5085,6 +5096,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Decision:**
   1. One exception is accepted on Test/Stage for the exact finding and the exact image digest, until 2027-04-15 at the latest, reviewed weekly.
   2. It holds only while the advisory, severity, exposure, absence of a fix, version, digest and the disabled feature are all verified. Otherwise work stops and the owner is told.
+  3. No global suppression, no automatic renewal and no carryover to commercial operation. A change of the advisory triggers a review.
 - **Effect:** Recorded by its owner in `security-exceptions.md` (agent.md §9.5). This entry extends no other exception.
 
 ### D-332 — One more recovery set before the secret store upgrade
@@ -5145,7 +5157,8 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Decision:**
   1. No transaction-related platform fee exists before the mutual disclosure of D-291, whoever caused a release.
   2. D-281 item 2 is superseded.
-  3. Items held under the earlier rule are listed in a report that is reviewed. No stored record is changed.
+  3. Disciplinary rules are independent of this decision.
+  4. Items held under the earlier rule are listed in a report that is reviewed. No stored record is changed.
 - **Effect:** Approved, not yet implemented. Activates no invoice and no payment.
 
 ### D-338 — Start of an automatic remainder competition
@@ -5176,9 +5189,10 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Approver:** Product owner (second directive of 2026-12-30; answers OD-119)
 - **Decision:**
   1. The Persian baseline of the consent text and its checkbox text are approved, on conditions.
-  2. Before the text is published or real data is processed, routing, roles, the coverage of the CDN agreement and retention are verified. If they are not, identity sessions use DNS only.
-  3. The route that carries video has a response time limit of at least 90 seconds.
-  4. The providers are named in the privacy policy.
+  2. The checkbox is unchecked by default and the policy is linked. The version of the text and the time of consent are recorded. A refusal blocks only that step.
+  3. Before the text is published or real data is processed, routing, roles, the coverage of the CDN agreement and retention are verified. If they are not, identity sessions use DNS only. No claim about retention or coverage is made that is not verified.
+  4. The route that carries video has a response time limit of at least 90 seconds.
+  5. The providers are named in the privacy policy.
 - **Effect:** Amends D-308: the arrangement is conditional.
 
 ### D-341 — No own or related cases, and two independent approvers
