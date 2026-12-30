@@ -253,8 +253,8 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   {
     id: "finnotech",
     href: "/system/external-services/finnotech",
-    label: "سرویس‌های فین‌تک",
-    description: "اطلاعات اتصال و سرویس‌های فین‌تک.",
+    label: "سرویس‌های فینوتک",
+    description: "اطلاعات اتصال و سرویس‌های فینوتک.",
     icon: "services",
     groupId: "system",
     access: { type: "permission", key: "finnotech:manage" },

@@ -243,6 +243,24 @@ test("party restriction: an event that cannot be read makes the copy unknown unt
   assert.deepEqual(await partyRestrictionState(partyId), { state: "known", restricted: false, causes: [], revision: 3 });
 });
 
+test("party restriction: a comparison that began before an unreadable event and finished after it does not make the copy known", async () => {
+  await reset();
+  const partyId = randomUUID();
+  // The snapshot is read, and while its answer is on the way an event arrives that cannot be read.
+  const outcome = await comparePartyRestrictions(async () => {
+    const snapshot = { snapshotAt: new Date().toISOString(), parties: [state(partyId, 1, [], T0)] };
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await assert.rejects(applyPartyRestrictionEvent({ party_id: partyId }), /PARTY_RESTRICTION_INVALID/);
+    return snapshot;
+  });
+  // The snapshot itself was good and is applied, but it says nothing about what the event meant.
+  assert.deepEqual(outcome, { ok: true, changed: 1 });
+  assert.deepEqual(await partyRestrictionState(partyId), { state: "unknown" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(await comparePartyRestrictions(snapshotOf([state(partyId, 1, [], T0)])), { ok: true, changed: 0 });
+  assert.equal((await partyRestrictionState(partyId)).state, "known");
+});
+
 test("party restriction, real broker: switched on, the worker declares its queue, applies an event from the exchange, compares with the snapshot, and parks an event it cannot read", async () => {
   // A check that cannot run is a failure, not a pass.
   assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
@@ -303,8 +321,8 @@ test("party restriction, real broker: switched on, the worker declares its queue
     await until("the event is applied", async () => (await stored(fromEvent)) !== null);
     assert.deepEqual(await stored(fromEvent), { revision: "1", causes: [expired()] });
     // The loop goes on comparing.
-    const before = comparisons;
-    await until("another comparison", () => comparisons > before + 1);
+    const seen = comparisons;
+    await until("another comparison", () => comparisons > seen + 1);
 
     // An event outside the contract: never applied, parked after the delivery limit, and it made the copy unknown at least once.
     await publisher.publish(envelope({ ...state(unreadable, 1, [expired()]), restricted: false }));
@@ -313,6 +331,14 @@ test("party restriction, real broker: switched on, the worker declares its queue
     assert.equal((await query<{ marked: boolean }>("SELECT unreadable_event_at IS NOT NULL AS marked FROM party_restriction_sync"))[0].marked, true);
     // A comparison that began afterwards makes it known again.
     await until("known again after the unreadable event", async () => (await partyRestrictionState(fromEvent)).state === "known");
+
+    // A message that is not an event at all never reaches the handler: it marks the copy all the same and is parked.
+    const marked = async () => (await query<{ at: string | null }>("SELECT unreadable_event_at::text AS at FROM party_restriction_sync"))[0].at;
+    const before = await marked();
+    admin.publish("hamsu.domain", PARTY_RESTRICTION_CHANGED, Buffer.from("not json"), { persistent: true });
+    await until("the message that is not JSON is parked", async () => (await waiting(`${queue}.dlq`)).messages === 2);
+    assert.notEqual(await marked(), before);
+    await until("known again after the message that is not JSON", async () => (await partyRestrictionState(fromEvent)).state === "known");
   } finally {
     await stop().catch(() => undefined);
     await publisher.close();

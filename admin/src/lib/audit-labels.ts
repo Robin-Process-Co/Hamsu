@@ -14,7 +14,7 @@ export const AUDIT_SECTIONS = {
   market: { label: "بازار و کاتالوگ", prefixes: ["admin.marketplace."] },
   finance: { label: "مالی", prefixes: ["admin.finance."] },
   config: { label: "پیکربندی عملیاتی", prefixes: ["admin.config."] },
-  connections: { label: "ایمیل، پیامک و فین‌تک", prefixes: ["admin.smtp.", "admin.magfa.", "admin.finnotech.", "admin.registration_email_delivery."] },
+  connections: { label: "ایمیل، پیامک و فینوتک", prefixes: ["admin.smtp.", "admin.magfa.", "admin.finnotech.", "admin.registration_email_delivery."] },
   audit: { label: "سوابق ممیزی", prefixes: ["admin.audit."] },
 } as const;
 export type AuditSection = keyof typeof AUDIT_SECTIONS;
@@ -40,7 +40,7 @@ export const AUDIT_TARGET_LABELS: LabelMap = {
   registration_email_delivery: "گزارش ارسال ایمیل",
   "smtp:default": "تنظیمات ایمیل",
   "magfa:default": "تنظیمات مگفا",
-  "finnotech:default": "تنظیمات فین‌تک",
+  "finnotech:default": "تنظیمات فینوتک",
 };
 
 /** Days back from now; `all` has no lower limit. */
@@ -98,16 +98,16 @@ const ACTIONS: LabelMap = {
   "admin.smtp.update": "تغییر تنظیمات ایمیل",
   "admin.smtp.test": "ارسال ایمیل آزمایشی",
   "admin.magfa.update": "تغییر اعتبارنامهٔ پیامک",
-  "admin.finnotech": "دسترسی به تنظیمات فین‌تک",
-  "admin.finnotech.update": "تغییر تنظیمات فین‌تک",
-  "admin.finnotech.replace": "جایگزینی تنظیمات فین‌تک",
-  "admin.finnotech.write": "ذخیرهٔ تنظیمات فین‌تک",
-  "admin.finnotech.rollback": "برگرداندن تنظیمات فین‌تک",
-  "admin.finnotech.credential": "دسترسی به اعتبارنامهٔ فین‌تک",
-  "admin.finnotech.token": "دسترسی به توکن فین‌تک",
-  "admin.finnotech.credential-check": "آزمودن اعتبارنامهٔ فین‌تک",
-  "admin.finnotech.token-validate": "بررسی توکن فین‌تک",
-  "admin.finnotech.token-refresh": "تازه کردن توکن فین‌تک",
+  "admin.finnotech": "دسترسی به تنظیمات فینوتک",
+  "admin.finnotech.update": "تغییر تنظیمات فینوتک",
+  "admin.finnotech.replace": "جایگزینی تنظیمات فینوتک",
+  "admin.finnotech.write": "ذخیرهٔ تنظیمات فینوتک",
+  "admin.finnotech.rollback": "برگرداندن تنظیمات فینوتک",
+  "admin.finnotech.credential": "دسترسی به اعتبارنامهٔ فینوتک",
+  "admin.finnotech.token": "دسترسی به توکن فینوتک",
+  "admin.finnotech.credential-check": "آزمودن اعتبارنامهٔ فینوتک",
+  "admin.finnotech.token-validate": "بررسی توکن فینوتک",
+  "admin.finnotech.token-refresh": "تازه کردن توکن فینوتک",
   "admin.registration_email_delivery": "دسترسی به گزارش ارسال ایمیل",
   "admin.audit.search": "دیدن سوابق ممیزی",
 };
