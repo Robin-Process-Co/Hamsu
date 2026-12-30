@@ -80,6 +80,11 @@ const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8")
 for (const [file, labels] of [
   ["pages/marketplace/opportunities/[id].tsx", ["کالا و تحویل", "شرایط رقابت", "اسناد پیوست", "سوابق و شناسه‌ها"]],
   ["pages/marketplace/catalog/categories/[id].tsx", ["محصولات و گریدها", "قالب منتشرشده", "پیش‌نویس قالب", "مشخصات دسته"]],
+  ["pages/identity/kyc/cases/[caseId].tsx", ["بررسی‌ها", "سابقهٔ تصمیم‌ها"]],
+  ["pages/identity/parties/users/[userAccountId].tsx", ["ثبت‌نام و هویت", "احراز هویت", "شرکت‌ها"]],
+  ["pages/identity/parties/organizations/[organizationId].tsx", ["اطلاعات ثبت", "احراز شرکت", "افراد مرتبط"]],
+  ["pages/communications/recipients.tsx", ["گیرندگان", "گروه‌ها", "مسیر هشدارها"]],
+  ["pages/communications/sms-providers.tsx", ["سرویس‌دهنده", "اعتبارنامه", "پیامک آزمایشی"]],
 ]) {
   const text = read(file);
   assert.ok(/usePageTab(<\w+>)?\(/.test(text) && text.includes("<TabPanel"), `${file} keeps its tab in the address and its panels mounted`);
@@ -89,11 +94,21 @@ for (const [file, labels] of [
 assert.ok(read("components/AdminShell.tsx").includes("useUnsavedChangesGuard(hasTypedText)"));
 assert.ok(read("components/config/ConfigScreen.tsx").includes("useUnsavedChangesGuard(edited || reasonTyped)"));
 
+// Pages whose tabs hold forms of their own mark the edited tab and warn before leaving.
+assert.match(read("lib/use-page-tab.ts"), /useUnsavedChangesGuard\(Object\.values\(edited\)/);
+for (const file of ["pages/communications/recipients.tsx", "pages/communications/sms-providers.tsx"]) assert.ok(read(file).includes("useEditedTabs()"), file);
+
 // Every page or screen with tabs keeps the open one in the address.
 for (const file of [...walk(path.join(__dirname, "../pages")), ...walk(path.join(__dirname, "../components"))]) {
   if (/components[\\/](ui[\\/]Tabs|marketplace[\\/]MarketFilterTabs)\.tsx$/.test(file)) continue; // the component itself, and a filter whose page owns the address
   const text = fs.readFileSync(file, "utf8");
   if (/<Tabs[\s>]/.test(text)) assert.ok(/usePageTab(<[^(]+>)?\(/.test(text), `${file} uses usePageTab`);
+}
+// The router object changes with every tab: a read that depends on it would be sent, and audited, again.
+for (const file of [...walk(path.join(__dirname, "../pages")), ...walk(path.join(__dirname, "../components"))]) {
+  const text = fs.readFileSync(file, "utf8");
+  if (!/usePageTab/.test(text) && !file.endsWith("message-templates.tsx")) continue;
+  assert.doesNotMatch(text, /\}, \[(?:[^\]]*,)?\s*router\s*(?:,[^\]]*)?\]\)/, `${file}: nothing depends on the router`);
 }
 // A full load that the end of a session forces is announced first, so that no page asks to stay.
 for (const file of ["lib/admin-command.ts", "lib/use-admin-access.ts", "pages/identity/kyc/queues.tsx"]) {

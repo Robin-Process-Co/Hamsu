@@ -664,6 +664,43 @@ const pageHelp = (route) => async (page) => {
   await button.click();
   await help.waitFor();
 };
+/** A record opened by a direct link to one of its tabs: the tab stays after a refresh, and the facts stay above it. */
+/** Every tab opened once: nothing is read again, so a look at another tab leaves no further audit entry. */
+const quietTabs = async (page) => {
+  const reads = [];
+  const note = (r) => { if (new URL(r.url()).pathname.startsWith("/api/")) reads.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on("request", note);
+  const tabs = page.getByRole("tab");
+  const start = await page.getByRole("tab", { selected: true }).getAttribute("id");
+  const ids = await tabs.evaluateAll((els) => els.map((el) => el.id));
+  for (const id of [...ids.filter((one) => one !== start), start]) {
+    await page.locator(`#${id}`).click();
+    await page.locator(`#${id}[aria-selected="true"]`).waitFor();
+  }
+  await page.waitForLoadState("networkidle");
+  page.off("request", note);
+  check(ids.length > 1 && reads.length === 0, `no request on a tab switch: ${reads}`);
+};
+const recordTab = (route, tab, name) => async (page) => {
+  await admin(`${route}?tab=${tab}`)(page);
+  const panel = page.getByRole("tabpanel", { name });
+  await panel.waitFor();
+  await page.reload({ waitUntil: "networkidle" });
+  await panel.waitFor();
+  await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
+  await quietTabs(page);
+  check((await page.getByRole("tabpanel").count()) === 1, "one open tab");
+  check(await page.locator("main dl").first().isVisible(), "the facts of the record above the tabs");
+};
+/** The reason stays typed, and the decision open, while the reviewer reads the other tab. */
+const caseHistory = async (page) => {
+  await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000302")(page);
+  await page.getByLabel("دلیل").fill("بررسی نمونه");
+  await page.getByRole("tab", { name: "بررسی‌ها" }).press("ArrowLeft");
+  await page.getByRole("tabpanel", { name: "سابقهٔ تصمیم‌ها" }).waitFor();
+  check((await page.getByLabel("دلیل").inputValue()) === "بررسی نمونه", "the typed reason after a tab switch");
+  check(await page.getByRole("button", { name: "تأیید نهایی", exact: true }).isEnabled(), "the decision beside the open tab");
+};
 /** The companies in the directory. On a phone the filters open on request. */
 const partyOrganizations = async (page) => {
   await admin("/identity/parties")(page);
@@ -1802,6 +1839,10 @@ const SURFACES = {
     ["dashboard", admin("/")], ["parties", admin("/identity/parties")],
     ["parties-organizations", partyOrganizations],
     ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],
+    ["user-record-verification", recordTab("/identity/parties/users/00000000-0000-4000-8000-000000000103", "verification", "احراز هویت")],
+    ["user-record-companies", recordTab("/identity/parties/users/00000000-0000-4000-8000-000000000103", "companies", "شرکت‌ها")],
+    ["organization-record-people", recordTab("/identity/parties/organizations/00000000-0000-4000-8000-000000000201", "people", "افراد مرتبط")],
+    ["kyc-case-history", caseHistory],
     ["organization-record", admin("/identity/parties/organizations/00000000-0000-4000-8000-000000000201")],
     ["kyc-queues", admin("/identity/kyc/queues")],
     ["kyc-case", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],

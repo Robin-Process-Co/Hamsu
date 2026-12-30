@@ -74,6 +74,13 @@
   overflow-wrap: anywhere;
 }
 
+/* The open tab starts close to its row, so both read as one. */
+.tabbed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
 /* A list with the form that adds to it: the form stays in sight while the list is read. */
 .split {
   display: grid;
