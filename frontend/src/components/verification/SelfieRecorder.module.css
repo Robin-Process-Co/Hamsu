@@ -48,7 +48,7 @@
 /* Beside the steps the page is long enough; on a phone an upright picture needs the height. */
 @media (min-width: 900px) {
   .picture {
-    max-block-size: 240px;
+    max-block-size: 200px;
   }
 }
 
