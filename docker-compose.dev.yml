@@ -479,6 +479,9 @@ services:
       ALLOCATION_DISCLOSURE_READ_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
       ALLOCATION_DISCLOSURE_READ_AUDIENCE: hamsu-allocation-disclosure-read
       ALLOCATION_DISCLOSURE_READ_CLIENTS: svc-contract-service
+      # Copy of identity's party restrictions (D-229, D-239). Closed; opened only by a separate, reviewed change, before
+      # PARTY_RESTRICTION_EVENTS_ENABLED of identity-service, because this consumer declares its queue.
+      PARTY_RESTRICTION_SYNC_ENABLED: "false"
       # How long a held allocation waits before it is tried again. A technical pace (D-182), not a deadline of
       # anyone; without it a hold cannot be recorded.
       ALLOCATION_HOLD_RETRY_SECONDS: "300"

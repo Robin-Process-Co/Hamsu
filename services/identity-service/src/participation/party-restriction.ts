@@ -81,7 +81,7 @@ const PASSPORT_STATES = `SELECT i.trading_party_id,
     CASE WHEN bool_and(COALESCE(i.expires_on < t.today, FALSE)) THEN 'expired'
          WHEN bool_and(COALESCE(i.expires_on >= t.today, FALSE)) THEN 'valid'
          ELSE 'undecided' END AS state
-  FROM trading_party_identifier i CROSS JOIN (SELECT (clock_timestamp() AT TIME ZONE 'Asia/Tehran')::date AS today) t
+  FROM trading_party_identifier i CROSS JOIN (SELECT (COALESCE($2::timestamptz, clock_timestamp()) AT TIME ZONE 'Asia/Tehran')::date AS today) t
   WHERE i.identifier_scheme = 'passport' AND ($1::uuid IS NULL OR i.trading_party_id = $1::uuid)
     AND NOT EXISTS (SELECT 1 FROM trading_party_identifier n WHERE n.replaces_identifier_id = i.trading_party_identifier_id AND n.identifier_scheme = 'passport')
     AND NOT EXISTS (SELECT 1 FROM trading_party_identifier n WHERE n.trading_party_id = i.trading_party_id AND n.identifier_scheme = 'ir_person_national_id')
@@ -89,19 +89,25 @@ const PASSPORT_STATES = `SELECT i.trading_party_id,
   GROUP BY i.trading_party_id`;
 
 type PassportState = "expired" | "valid" | "undecided";
-const passportState = async (partyId: string, on: typeof query): Promise<PassportState | null> =>
-  (await on<{ state: PassportState }>(PASSPORT_STATES, [partyId])).rows[0]?.state ?? null;
+/** What the passports of one party say now, or at another moment. Null when it has none that counts. */
+export const passportState = async (partyId: string, on: typeof query = query, at: Date | null = null): Promise<PassportState | null> =>
+  (await on<{ state: PassportState }>(PASSPORT_STATES, [partyId, at])).rows[0]?.state ?? null;
 
-/** Records what the passports say now, for every party whose record says otherwise. Safe to repeat and to run twice at once. */
+/**
+ * Records what the passports say now, for every party whose record says otherwise. Safe to repeat and to run twice at once.
+ * A party that cannot be recorded does not keep the others from it; the check fails afterwards, so nobody takes it for complete.
+ */
 export async function applyPassportExpiry(): Promise<{ changed: number; undecided: number }> {
   const { rows } = await query<{ id: string; state: PassportState; recorded: boolean }>(
     `SELECT p.trading_party_id AS id, p.state, COALESCE(r.passport_expired_since IS NOT NULL, FALSE) AS recorded
      FROM (${PASSPORT_STATES}) p LEFT JOIN LATERAL (
        SELECT passport_expired_since FROM party_restriction_revision x
-       WHERE x.trading_party_id = p.trading_party_id ORDER BY x.revision DESC LIMIT 1) r ON TRUE`,
-    [null],
+       WHERE x.trading_party_id = p.trading_party_id ORDER BY x.revision DESC LIMIT 1) r ON TRUE
+     ORDER BY p.trading_party_id`,
+    [null, null],
   );
   let changed = 0;
+  const failures: unknown[] = [];
   for (const { id, state, recorded } of rows) {
     if (state === "undecided" || (state === "expired") === recorded) continue;
     const written = await withTransaction(async (client) => {
@@ -109,8 +115,14 @@ export async function applyPassportExpiry(): Promise<{ changed: number; undecide
       // Read again behind the lock: a renewal may have been approved meanwhile.
       const now = await passportState(id, queryOn(client));
       return now === "expired" || now === "valid" ? recordRestriction(client, id, "passport_expired", now === "expired") : null;
+    }).catch((err: unknown) => {
+      failures.push(err);
+      return null;
     });
     if (written) changed += 1;
+  }
+  if (failures.length > 0) {
+    throw new Error(`PASSPORT_CHECK_INCOMPLETE: ${failures.length} parties, first: ${String((failures[0] as Error)?.message ?? failures[0])}`);
   }
   return { changed, undecided: rows.filter((r) => r.state === "undecided").length };
 }
@@ -140,13 +152,15 @@ function readCursor(cursor: unknown): { snapshotAt: string; after: string } | nu
 /**
  * One page of every party that was ever restricted, each with the revision it had at `snapshot_at`. The first page
  * checks the passports, so a snapshot is never older than its time says, and fixes `snapshot_at`; the cursor carries it.
+ * It is never before a recorded change: after a backwards step of the clock a restricted party would otherwise be missing.
  * A change whose transaction had not committed when a page was read is missing; a reader that knows it asks again.
  */
 export async function partyRestrictionSnapshot(cursor: unknown, pageSize = SNAPSHOT_PAGE_SIZE): Promise<PartyRestrictionPage> {
   const from = readCursor(cursor);
   if (!from) await applyPassportExpiry();
   const snapshotAt = from?.snapshotAt
-    ?? (await query<{ at: Date }>(`SELECT date_trunc('milliseconds', clock_timestamp()) AS at`)).rows[0].at.toISOString();
+    ?? (await query<{ at: Date }>(
+      `SELECT GREATEST(date_trunc('milliseconds', clock_timestamp()), (SELECT max(occurred_at) FROM party_restriction_revision)) AS at`)).rows[0].at.toISOString();
   const { rows } = await query<Row>(
     `SELECT DISTINCT ON (trading_party_id) ${COLUMNS} FROM party_restriction_revision
      WHERE occurred_at <= $1::timestamptz AND ($2::uuid IS NULL OR trading_party_id > $2::uuid)

@@ -153,6 +153,7 @@ Isolate usernames, email addresses, URLs, technical identifiers, and authenticat
   - Example: on the SMTP page, «میزبان (Host)» stays an RTL label while `smtp.example.com` types from the left edge.
 - Mixed search fields, such as the users and companies directory search, which takes a name or an email, use `dir="auto"`.
 - `SecretInput` reserves space on the side where its visibility toggle actually renders: left in the Persian Admin, right in an LTR container. A secret value never runs under the toggle.
+- Every password, key and token field is a `SecretInput`, on the sign-in and setup pages too. Its text is hidden at first. An eye button, named «نمایش» or «پنهان کردن» and described by the field's label, shows and hides it. The text is hidden again when a form is sent, the page is left or the field is disabled. A stored value is never read back; the hint only says that one is stored.
 - TOTP fields accept Persian and Arabic-Indic digits. They normalize in the page and again in the API route (`admin/src/lib/otp-digits.ts`).
 - Read-only identifiers in tables and detail lists use `className="ltr-isolate" dir="ltr"`.
 - Operator screens use plain Persian labels, never decision identifiers, raw enum values or endpoint names.

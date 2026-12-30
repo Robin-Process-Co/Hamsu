@@ -135,6 +135,51 @@ const admin = (route) => async (page) => {
   await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
 };
 
+/** Every secret field of a page: hidden at first, shown and hidden by its named button with the keyboard. The last one stays shown. */
+const revealSecrets = async (page, count) => {
+  const fields = page.locator("main input[type=password], form input[type=password]");
+  await fields.first().waitFor();
+  const ids = await fields.evaluateAll((els) => els.map((el) => el.id));
+  check(ids.length === count, `${count} hidden fields, got ${ids.length}`);
+  for (const id of ids) {
+    const field = page.locator(`#${id}`);
+    const button = page.locator(`button[aria-controls="${id}"]`);
+    await field.fill("synthetic-secret");
+    await field.press("Tab");
+    check(await button.evaluate((el) => el === document.activeElement), "the show button right after its field");
+    check((await button.innerText()).trim() === "نمایش" && await button.evaluate((el) => Boolean(document.getElementById(el.getAttribute("aria-describedby"))?.textContent.trim())), "a named button that says which field");
+    await button.press("Enter");
+    check((await field.getAttribute("type")) === "text" && (await button.innerText()).trim() === "پنهان کردن", "the text shown");
+    await button.press(" ");
+    check((await field.getAttribute("type")) === "password" && (await field.inputValue()) === "synthetic-secret", "the text hidden again and kept");
+  }
+  const last = ids.at(-1);
+  await page.locator(`button[aria-controls="${last}"]`).click();
+  return page.locator(`#${last}`);
+};
+/** A sent form hides the password before the answer is there, and a refused one leaves it hidden. */
+const loginSecret = async (page) => {
+  await page.route("**/api/auth/login", (r) => r.fulfill({ status: 401, json: { code: "INVALID_CREDENTIALS" } }));
+  await open("/login")(page);
+  await page.getByLabel("نام کاربری").fill("reviewer.synthetic");
+  const field = await revealSecrets(page, 1);
+  check((await field.getAttribute("type")) === "text", "the password shown");
+  await field.press("Enter");
+  await page.getByText("نام کاربری یا رمز عبور نادرست است.").waitFor();
+  check((await field.getAttribute("type")) === "password", "the password hidden after the form was sent");
+  await page.locator("form button[aria-controls]").click();
+};
+const setupSecrets = async (page) => {
+  await page.context().addCookies([{ name: "hamsu_admin_session", value: "synthetic-setup_password", url: BASE }]);
+  await open("/setup/password")(page);
+  await revealSecrets(page, 3);
+};
+const smtpSecret = async (page) => {
+  await admin("/communications/providers/smtp")(page);
+  check((await page.locator("#smtp-password").inputValue()) === "", "a stored password never in the field");
+  await revealSecrets(page, 1);
+};
+
 /** The status filter by keyboard and by choice: both must change the list and the address. */
 const filteredOpportunities = async (page) => {
   await admin("/marketplace/opportunities?state=all")(page);
@@ -1703,7 +1748,7 @@ const SURFACES = {
     ["market-empty-fa", review("#M02", "fa", "empty")],
   ],
   "admin-review": () => [
-    ["login", open("/login")],
+    ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret],
     ["dashboard", admin("/")], ["parties", admin("/identity/parties")],
     ["parties-organizations", partyOrganizations],
     ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],
