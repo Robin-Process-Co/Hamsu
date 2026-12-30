@@ -3,7 +3,7 @@ import { ApiOperation, ApiTags } from "@nestjs/swagger";
 import { adminAuthority, type Permission } from "../admin/authority";
 import { acknowledgeIncident, listDeliveries, listIncidents } from "../admin/monitoring";
 import {
-  listTemplates, previewTemplate, publishDraft, restoreVersion, saveDraft, smsLength, templateHistory,
+  listTemplates, previewTemplate, publicationMode, publishDraft, setPublicationMode, restoreVersion, saveDraft, smsLength, templateHistory,
   type Channel, type TemplateLocale,
 } from "../admin/templates";
 import { createContact, createGroup, setGroupActive, listContacts, listGroups, listRoutes, setContactActive, setMembership, setRoute, updateContactAddress } from "../contacts/registry";
@@ -167,8 +167,15 @@ export class AdminController {
 
   @Get("templates/publication")
   async publication(@Req() req: Request) {
-    await operator(req, "communications:view");
-    return { open: process.env.TEMPLATE_PUBLICATION_ENABLED === "true" };
+    const { superAdmin } = await adminAuthority().authorize(req, "communications:view");
+    return { open: process.env.TEMPLATE_PUBLICATION_ENABLED === "true", superAdmin: superAdmin === true, ...(await publicationMode()) };
+  }
+
+  @Post("templates/publication")
+  @ApiOperation({ summary: "Choose one-person or two-person publication; Super Admin only" })
+  async setPublication(@Req() req: Request, @Body() body: Fields) {
+    const { operatorId, superAdmin } = await adminAuthority().authorize(req, "communications:templates_publish", { sensitive: true });
+    await setPublicationMode(operatorId, superAdmin === true, body?.twoPerson, Number(body?.version));
   }
 
   @Post("templates/:key/:channel/draft")
@@ -213,12 +220,12 @@ export class AdminController {
 
   @Post("templates/:key/:channel/publish")
   async publish(@Req() req: Request, @Param("key") templateKey: string, @Param("channel") channel: Channel, @Body() body: Fields) {
-    const id = await operator(req, "communications:templates_publish", { sensitive: true });
+    const { operatorId, superAdmin } = await adminAuthority().authorize(req, "communications:templates_publish", { sensitive: true });
     // A second switch, so a synthetic or test draft cannot reach recipients by a grant alone.
     if (process.env.TEMPLATE_PUBLICATION_ENABLED !== "true") {
       throw conflict("PUBLICATION_DISABLED", "Template publication is not activated");
     }
-    await publishDraft(id, { templateKey, channel, locale: body?.locale as TemplateLocale | undefined }, Number(body?.version));
+    await publishDraft(operatorId, { templateKey, channel, locale: body?.locale as TemplateLocale | undefined }, Number(body?.version), superAdmin === true);
   }
 
   @Get("support/tickets")

@@ -7,8 +7,9 @@
  *
  * Persian and English texts are managed; only Persian is delivered (D-097).
  */
+import type { PoolClient } from "pg";
 import { query, withTransaction } from "../infra/db";
-import { badRequest, conflict, notFound } from "../infra/errors";
+import { badRequest, conflict, forbidden, notFound } from "../infra/errors";
 import { DELIVERY_LOCALE, substitute } from "../delivery/templates";
 import { audit } from "./audit";
 
@@ -191,8 +192,32 @@ export async function saveDraft(
   });
 }
 
-/** Publication is the approval: of exactly this revision, by someone who wrote none of it. */
-export async function publishDraft(operatorId: string, ref: TemplateRef, version: number): Promise<void> {
+/** Whether the Super Admin also needs a second person (D-352). */
+export async function publicationMode(db?: PoolClient): Promise<{ twoPerson: boolean; version: number }> {
+  return (await query<{ twoPerson: boolean; version: number }>(
+    `SELECT two_person AS "twoPerson", row_version AS version FROM template_publication_setting${db ? " FOR SHARE" : ""}`, [], db,
+  ))[0];
+}
+
+export async function setPublicationMode(operatorId: string, superAdmin: boolean, twoPerson: unknown, expectedVersion: number): Promise<void> {
+  if (!superAdmin) throw forbidden("SUPER_ADMIN_REQUIRED", "Only the Super Admin changes who may publish");
+  if (typeof twoPerson !== "boolean") throw badRequest("VALIDATION_FAILED", "twoPerson must be true or false");
+  const actor = operatorId.toLowerCase();
+  await withTransaction(async (db) => {
+    const changed = await db.query(
+      `UPDATE template_publication_setting SET two_person = $1, row_version = row_version + 1, updated_by = $2,
+              updated_at = clock_timestamp() WHERE row_version = $3`, [twoPerson, actor, expectedVersion],
+    );
+    if (!changed.rowCount) throw conflict("VERSION_CONFLICT", "The setting changed; read it again");
+    await audit(db, actor, "template.publication_mode", "notification_template", "publication-mode", { twoPerson });
+  });
+}
+
+/**
+ * Publication is the approval of exactly this revision. It takes someone who wrote none of it,
+ * except the Super Admin in one-person mode (D-352).
+ */
+export async function publishDraft(operatorId: string, ref: TemplateRef, version: number, superAdmin = false): Promise<void> {
   const actor = operatorId.toLowerCase();
   const locale = localeOf(ref);
   await withTransaction(async (db) => {
@@ -204,9 +229,10 @@ export async function publishDraft(operatorId: string, ref: TemplateRef, version
       [...key, version], db,
     ))[0];
     if (!draft) throw conflict("VERSION_CONFLICT", "This draft no longer exists");
+    const alone = superAdmin && !(await publicationMode(db)).twoPerson;
     // Two people: a prepared text has no writer until an operator saves it.
-    if (draft.editors.length === 0) throw conflict("WRITER_REQUIRED", "Save this draft first; another operator publishes it");
-    if (draft.editors.includes(actor)) {
+    if (!alone && draft.editors.length === 0) throw conflict("WRITER_REQUIRED", "Save this draft first; another operator publishes it");
+    if (!alone && draft.editors.includes(actor)) {
       throw conflict("SELF_PUBLICATION", "A writer of a draft cannot publish it");
     }
     await db.query(
@@ -218,7 +244,9 @@ export async function publishDraft(operatorId: string, ref: TemplateRef, version
         WHERE template_key = $1 AND channel = $2 AND locale = $3 AND version = $4`,
       [...key, version, actor],
     );
-    await audit(db, actor, "template.publish", "notification_template", `${ref.templateKey}/${ref.channel}`, { version, locale });
+    await audit(db, actor, "template.publish", "notification_template", `${ref.templateKey}/${ref.channel}`, {
+      version, locale, ...(alone ? { alone: true } : {}),
+    });
   });
 }
 

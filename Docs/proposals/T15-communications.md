@@ -44,7 +44,7 @@ Authorized administrators manage contacts, verification, groups (create, enable,
 | Item | Behavior |
 |---|---|
 | Configured in the Panel (`support:manage`) | time zone, working intervals per weekday, holidays, categories, first-response and resolution targets per priority, at-risk share, escalation group |
-| Publication | versioned draft, published by an operator who did not write it; a prepared draft that nobody has saved is saved by one operator first (unchanged is allowed) and published by another; published versions never change. No version ships with code |
+| Publication | versioned draft, published by an operator who did not write it, except by the Super Admin in one-person mode, the default (D-352; only the Super Admin changes the mode, audited); a prepared draft that nobody has saved is saved by one operator first (unchanged is allowed) and published by another; published versions never change. No version ships with code |
 | First-response defaults of a new draft | critical 30, high 120, normal 480, low 1440 working minutes; editable |
 | Resolution targets | empty; none is approved |
 | Outside working hours | every priority, critical included, counts working time only: a critical ticket filed after closing is due 30 working minutes after the next opening. A publisher may set a priority to `elapsed`, which is a round-the-clock promise; nothing does so by default |
