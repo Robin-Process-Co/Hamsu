@@ -163,6 +163,17 @@ A party may be joined later, so the final party of an id can change. A consumer 
 - An unknown or unmapped id answers 200 with an empty list. An empty list means that nobody can be told, not that the notice was delivered.
 - `service-identity-provision.sh` creates the client and its scope at each release; the Vault Agent gives its secret to `notification-service` only.
 
+**The address of one account.** `POST /internal/v1/accounts/contact`, for `svc-notification-service` only, with the audience `hamsu-account-contact-read`, at the moment of sending:
+
+```json
+{ "accountId": "11111111-1111-4111-8111-111111111111", "channel": "email", "purpose": "identity.undertaking-due" }
+```
+
+- The answer is `{ "channel", "verified", "address" }`. `address` is null exactly when `verified` is false: an address that is not verified is not given out. There is one account and one channel in each call and no list.
+- `purpose` is the key of the template: lower-case parts joined by dots, at most 100 characters. Its form is checked, not its meaning.
+- An unknown and a closed account get the same answer, `404 ACCOUNT_NOT_AVAILABLE`.
+- The read is recorded with caller, account, channel, purpose and outcome, and without the address. The caller neither stores nor logs the address.
+
 ### 4.3 Fee debts of a party, version 1 (D-289)
 
 `competition-service` holds the fee ledger and publishes the state of each debt. `identity-service` keeps a read model of it and answers from there. Nothing here carries an amount or a name. **The reading side is built and switched off (`FEE_DEBT_SYNC_ENABLED`, a literal `"false"` in Compose). The publishing side is built; it records no debt until the establishment of a transaction is built, and its read answers `svc-identity-service` only.**

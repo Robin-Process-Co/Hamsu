@@ -32,6 +32,7 @@ import { UndertakingController } from "./undertaking/undertaking.controller";
 import { UndertakingService } from "./undertaking/undertaking.service";
 import { ResultConfirmationController } from "./result-confirmation/result-confirmation.controller";
 import { ResultConfirmationService } from "./result-confirmation/result-confirmation.service";
+import { AccountContactController } from "./contact/account-contact.controller";
 import { PartyRecipientsService } from "./participation/party-recipients";
 import { PartyStandingService } from "./participation/party-standing";
 import { FeeDebtWorker } from "./participation/fee-debt.worker";
@@ -49,6 +50,7 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     KycController,
     KycCommandController,
     ParticipationContextController,
+    AccountContactController,
     UndertakingController,
     ResultConfirmationController,
   ],

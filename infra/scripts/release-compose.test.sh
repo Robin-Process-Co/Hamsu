@@ -77,6 +77,7 @@ for name in ("UNDERTAKING_CODE_SMS_ENABLED", "RESULT_CONFIRMATION_SMS_ENABLED", 
     assert identity[name] == "false", name
 assert notification["NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"] == "false", "NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"
 assert (identity["RESULT_CONFIRMATION_AUDIENCE"], identity["RESULT_CONFIRMATION_CLIENTS"]) == ("hamsu-result-confirmation", "svc-competition-service"), "RESULT_CONFIRMATION"
+assert (identity["ACCOUNT_CONTACT_AUDIENCE"], identity["ACCOUNT_CONTACT_CLIENTS"]) == ("hamsu-account-contact-read", "svc-notification-service"), "ACCOUNT_CONTACT"
 assert (identity["PARTY_STANDING_AUDIENCE"], identity["PARTY_STANDING_CLIENTS"]) == ("hamsu-party-standing-read", "svc-competition-service"), "PARTY_STANDING"
 assert (identity["PARTY_RESTRICTION_AUDIENCE"], identity["PARTY_RESTRICTION_CLIENTS"]) == ("hamsu-party-restriction-read", "svc-competition-service,svc-opportunity-service"), "PARTY_RESTRICTION"
 assert services["competition-service"]["environment"]["ALLOCATION_HOLD_RETRY_SECONDS"] == "300", "ALLOCATION_HOLD_RETRY_SECONDS"
