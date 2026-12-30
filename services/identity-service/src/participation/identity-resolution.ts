@@ -117,5 +117,5 @@ export async function resolveRecordedParty(recordedId: string): Promise<PartyRes
   if (steps.length > 0) return answer("mapped", steps[steps.length - 1].partyId);
   // An unknown id answers like an unmapped one, so the read cannot be used to probe ids.
   const party = await query(`SELECT 1 FROM trading_party WHERE trading_party_id = $1`, [recordedId]);
-  return party.rows[0] ? answer("canonical", recordedId) : answer("unmapped", null);
+  return party.rows[0] ? answer("canonical", recordedId.toLowerCase()) : answer("unmapped", null);
 }
