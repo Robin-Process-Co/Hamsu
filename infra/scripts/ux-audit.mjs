@@ -1008,6 +1008,48 @@ const blankRegistration = (lang, choices, first) => async (page) => {
   check(invalid >= 3, `messages for the empty fields, got ${invalid}`);
 };
 
+/** A company registers in three steps: each answers for its own fields, what was typed stays, and one request goes out at the end. SIMULATED. */
+const companySteps = (lang, stop) => async (page) => {
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  const sent = [];
+  await page.route("**/api/v1/auth/register/start", (r) => {
+    sent.push(r.request().postDataJSON());
+    return r.fulfill({ json: { registrationRequestId: "00000000-0000-4000-8000-0000000009c1", challengeId: "00000000-0000-4000-8000-0000000009c2" } });
+  });
+  await page.locator('[role="group"][aria-labelledby="reg-question"]').getByRole("button").nth(1).click();
+  const next = page.locator('form button[type="submit"]');
+  const back = page.locator('form button[type="submit"] + button');
+  const titled = (n) => page.waitForFunction((d) => document.activeElement?.id === "reg-part" && document.activeElement.textContent.includes(d), lang === "fa" ? "۰۱۲۳"[n] : String(n));
+  await page.locator("#reg-legal-name").fill("SYNTHETIC COMPANY");
+  await page.locator("#reg-country").selectOption("IR");
+  await page.locator("#reg-company-type").selectOption({ index: 1 });
+  await page.locator("#reg-registration-number").fill("000001");
+  await next.click();
+  await titled(2);
+  if (stop === "ceo") return check((await page.locator('form [aria-invalid="true"]').count()) === 0 && (await page.locator("#reg-email").count()) === 0, "the second step alone and without messages");
+  await next.click();
+  await page.waitForFunction(() => document.activeElement?.id === "reg-ceo-first-name");
+  check((await page.locator('form [aria-invalid="true"]').count()) === 3, "a message for each empty field of this step only");
+  await page.locator("#reg-ceo-first-name").fill("SYNTHETIC");
+  await page.locator("#reg-ceo-last-name").fill("CEO");
+  await page.locator("#reg-ceo-nationality").selectOption("IR");
+  await next.click();
+  await titled(3);
+  await back.click();
+  await titled(2);
+  check((await page.locator("#reg-ceo-last-name").inputValue()) === "CEO", "what was typed kept on the way back");
+  await next.click();
+  await titled(3);
+  await page.locator("#reg-email").fill("synthetic@example.test");
+  check(sent.length === 0, "nothing sent before the last step");
+  if (stop === "contact") return;
+  await page.locator("#reg-terms").check();
+  await next.click();
+  await page.locator("#reg-otp, [id^='reg-otp']").first().waitFor();
+  const [body] = sent;
+  check(sent.length === 1 && body.legalName === "SYNTHETIC COMPANY" && body.ceoLastName === "CEO" && body.registrationNumber === "000001" && body.termsAccepted === true, "one request with all three steps");
+};
+
 /** What follows registration depends on the country of the company; without a country nothing is promised. */
 const companyNote = (lang) => async (page) => {
   await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
@@ -1916,6 +1958,9 @@ const SURFACES = {
     ...both("register-individual-blank", (lang) => blankRegistration(lang, [0, 0], "reg-first-name")),
     ...both("register-company-blank", (lang) => blankRegistration(lang, [1], "reg-legal-name")),
     ...both("register-company-abroad", companyNote),
+    ...both("register-company-ceo", (lang) => companySteps(lang, "ceo")),
+    ...both("register-company-contact", (lang) => companySteps(lang, "contact")),
+    ...both("register-company-sent", (lang) => companySteps(lang, "sent")),
     ...both("draft-held", draftHeld),
     ...both("passport-expired", (lang) => passport(lang, "expired")),
     ...both("passport-empty", (lang) => passport(lang, "empty")),
