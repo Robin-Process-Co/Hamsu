@@ -3,7 +3,9 @@ import { BadRequestException, ConflictException, HttpException, Injectable, NotF
 import type { PoolClient } from "pg";
 import { query, queryOn, withTransaction } from "../db";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
-import { passportState, recordRestriction } from "../participation/party-restriction";
+import { feeDebtReason } from "../participation/fee-debt";
+import { passportState, recordRestriction, restrictionReasons } from "../participation/party-restriction";
+import { maskE164 } from "../verification-status.service";
 import { normalizeIranianMobile } from "../validation/iran";
 
 /** The two categories of a person. An account of a company is another legal person and is never changed here (D-348 item 4). */
@@ -196,7 +198,9 @@ export class CategoryCorrectionService {
        WHERE r.user_account_id = $1 ORDER BY r.created_at DESC, r.reference LIMIT 1`, [userAccountId]);
     const newest = row && (({ answered_at, ...rest }) => ({ ...shown(rest), answeredAt: answered_at?.toISOString() ?? null }))(row);
     const open = newest && ["received", "in_review"].includes(newest.status);
-    return { category: account.category, ...pathOf(account), openRequest: open ? newest : null, lastAnswered: newest && !open ? newest : null };
+    const now = pathOf(account);
+    const targets = now.path === "none" ? [] : PERSON_CATEGORIES.filter((category) => category !== account.category);
+    return { category: account.category, ...now, targets, openRequest: open ? newest : null, lastAnswered: newest && !open ? newest : null };
   }
 
   /** Confirms again who owns the account: a code to its e-mail address. */
@@ -252,17 +256,28 @@ export async function categoryRequests(open: boolean) {
 
 const notFound = () => new NotFoundException({ code: "CATEGORY_REQUEST_NOT_FOUND", message: "No such request" });
 
+/** The national code is shown by its last four digits, as in the directory: the registry inquiry checks it afterwards, not the operator. */
+const masked = ({ nationalId, mobile, ...rest }: CategoryDetails) => ({
+  ...rest, ...(nationalId ? { nationalIdMasked: `***${nationalId.slice(-4)}` } : {}), ...(mobile ? { mobileMasked: maskE164(mobile) } : {}),
+});
+
 export async function categoryRequest(id: string) {
-  const { rows: [row] } = await query<RequestRow & { reason: string; evidence: string; details: CategoryDetails; userAccountId: string; hasParty: boolean }>(
-    `SELECT ${REQUEST}, r.reason, r.evidence, r.details, r.user_account_id AS "userAccountId", u.trading_party_id IS NOT NULL AS "hasParty"
+  const { rows: [found] } = await query<RequestRow & { reason: string; evidence: string; details: CategoryDetails; userAccountId: string; partyId: string | null }>(
+    `SELECT ${REQUEST}, r.reason, r.evidence, r.details, r.user_account_id AS "userAccountId", u.trading_party_id AS "partyId"
      FROM category_correction_request r JOIN user_account u USING (user_account_id) WHERE r.category_correction_request_id = $1`, [id]);
-  if (!row) throw notFound();
+  if (!found) throw notFound();
+  const { partyId, details, ...row } = found;
+  // Only what identity-service knows. All of it stays with the party, like the commitments that other services hold.
+  const party = partyId ? { restrictions: await restrictionReasons(partyId), feeDebt: await feeDebtReason(partyId) } : null;
+  const { rows: changes } = await query<{ from: string; to: string; byRequest: boolean; at: Date }>(
+    `SELECT from_category AS "from", to_category AS "to", category_correction_request_id IS NOT NULL AS "byRequest", changed_at AS at
+     FROM account_category_change WHERE user_account_id = $1 ORDER BY changed_at`, [row.userAccountId]);
   const { rows: cases } = await query<{ id: string; caseKind: string; status: string }>(
     `SELECT verification_case_id AS id, case_kind AS "caseKind", status FROM verification_case WHERE user_account_id = $1 ORDER BY created_at`, [row.userAccountId]);
   const { rows: events } = await query<{ status: string; operatorId: string; answer: string | null; evidenceCheck: string | null; at: Date }>(
     `SELECT status, operator_id AS "operatorId", answer, evidence_check AS "evidenceCheck", occurred_at AS at
      FROM category_correction_event WHERE category_correction_request_id = $1 ORDER BY occurred_at`, [id]);
-  return { ...shown(row), cases, events: events.map(({ at, ...event }) => ({ ...event, at: at.toISOString() })) };
+  return { ...shown(row), details: masked(details), party, cases, changes: changes.map(({ at, ...change }) => ({ ...change, at: at.toISOString() })), events: events.map(({ at, ...event }) => ({ ...event, at: at.toISOString() })) };
 }
 
 /**

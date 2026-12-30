@@ -80,7 +80,7 @@ async function approved(id: string, target: Parameters<CategoryCorrectionService
 async function alone() {
   const id = await account("iranian_individual", { nationalId: "0012345678", mobile: "+989120000001" });
   const before = await row(id);
-  assert.deepEqual(await service.state(id), { category: "iranian_individual", path: "self", reason: null, openRequest: null, lastAnswered: null });
+  assert.deepEqual(await service.state(id), { category: "iranian_individual", path: "self", reason: null, targets: ["non_iranian_individual"], openRequest: null, lastAnswered: null });
   delete process.env.SMTP_HOST;
   assert.equal(await code(service.sendCode(id)), "EMAIL_DELIVERY_FAILED");
   const foreign = { targetCategory: "non_iranian_individual" as const, nationality: "TR" };
@@ -151,6 +151,7 @@ async function alone() {
   const company = await account("legal_entity_operator");
   assert.deepEqual([(await service.state(company)).path, (await service.state(company)).reason], ["none", "COMPANY_ACCOUNT"]);
   assert.equal(await code(service.request(company, { ...foreign, ...words })), "CATEGORY_CORRECTION_NOT_POSSIBLE", "another legal person is no correction");
+  assert.deepEqual((await service.state(company)).targets, []);
 }
 
 async function byRequest() {
@@ -185,7 +186,10 @@ async function byRequest() {
   const list = await categoryRequests(true);
   assert.deepEqual([list.total, JSON.stringify(list).includes("0499370899")], [1, false]);
   const full = await categoryRequest(requestId);
-  assert.deepEqual([full.reason, full.evidence, full.details.nationalId, full.hasParty, full.cases], ["Chosen by mistake", "A national card", "0499370899", true, [{ id: old, caseKind: "non_iranian_identity", status: "approved" }]]);
+  assert.deepEqual([full.reason, full.evidence, full.details, full.party, full.changes, full.cases], ["Chosen by mistake", "A national card",
+    { firstName: "Synthetic", lastName: "Person", nationalIdMasked: "***0899", mobileMasked: full.details.mobileMasked }, { restrictions, feeDebt: "FEE_DEBT_UNKNOWN" }, [], [{ id: old, caseKind: "non_iranian_identity", status: "approved" }]]);
+
+  assert.equal(/0499370899|9120000009/.test(JSON.stringify(full)), false, "masked for the operator");
 
   // No approval without a review and without what was checked.
   assert.equal(await code(moveCategoryRequest("sa", requestId, approve)), "CATEGORY_REQUEST_CHANGED");
@@ -207,6 +211,7 @@ async function byRequest() {
   const { rows: audit } = await query(`SELECT outcome, previous_status, new_status, decided_by_actor_id AS actor, reason FROM verification_decision_audit WHERE verification_case_id = $1`, [old]);
   assert.deepEqual(audit, [{ outcome: "category_corrected", previous_status: "approved", new_status: "closed", actor: "sa", reason: full.reference }]);
   assert.equal(await statusOf(old), "closed");
+  assert.deepEqual((await categoryRequest(requestId)).changes.map(({ to, byRequest }) => [to, byRequest]), [["iranian_individual", true]]);
   const context = await new ParticipationContextService().forAccount(id);
   assert.deepEqual([context.partyId, context.verified], [party, false], "the same party, not verified any more");
   const status = (await new VerificationStatusService().forUser(id))!;

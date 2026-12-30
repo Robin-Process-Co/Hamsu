@@ -113,7 +113,7 @@ export class CategoryCorrectionController {
   @Get()
   @Header("Cache-Control", "no-store")
   @ApiOperation({ summary: "Which way of correction is open for this account" })
-  @ApiOkResponse({ description: "{ category, path: self | request | none, reason: null | VERIFICATION_STARTED | COMPANY_ACCOUNT | ACCOUNT_NOT_ACTIVE, openRequest | null, lastAnswered | null }; a request is { id, reference, status, currentCategory, targetCategory, createdAt, answer | null, answeredAt | null }" })
+  @ApiOkResponse({ description: "{ category, path: self | request | none, reason: null | VERIFICATION_STARTED | COMPANY_ACCOUNT | ACCOUNT_NOT_ACTIVE, targets[], openRequest | null, lastAnswered | null }; a request is { id, reference, status, currentCategory, targetCategory, createdAt, answer | null, answeredAt | null }" })
   async state(@Headers("cookie") cookieHeader?: string) {
     return this.corrections.state(await accountOf(this.sessions, browserSessionId(cookieHeader)));
   }
@@ -176,7 +176,7 @@ export class CategoryCorrectionCommandController {
   }
 
   @Get(":id")
-  @ApiOperation({ summary: "One request with what the person wrote, the cases of the account and the steps so far" })
+  @ApiOperation({ summary: "One request with what the person wrote, the cases, restrictions and earlier changes of the account and the steps so far" })
   @ApiNotFoundResponse({ description: "CATEGORY_REQUEST_NOT_FOUND" })
   async read(@Req() req: Request, @Param("id", ParseUUIDPipe) id: string) {
     await authorizeSuperAdminCommand(req.headers, "category_correction.read", "read");
