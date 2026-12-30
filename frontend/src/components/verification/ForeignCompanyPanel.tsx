@@ -150,7 +150,7 @@ export function ForeignCompanyPanel({ me, view, step, draft, onDraft, onGoTo, bu
         </div>
       </>
     ) : (
-      <form onSubmit={onPassport} className={styles.form} noValidate>
+      <form onSubmit={onPassport} className={`${styles.form} ${styles.passportForm}`} noValidate>
         <PassportFields
           values={draft.passport}
           onChange={(part) => onDraft({ ...draft, passport: { ...draft.passport, ...part } })}

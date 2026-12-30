@@ -35,6 +35,7 @@ import { ResultConfirmationService } from "./result-confirmation/result-confirma
 import { PartyRecipientsService } from "./participation/party-recipients";
 import { PartyStandingService } from "./participation/party-standing";
 import { FeeDebtWorker } from "./participation/fee-debt.worker";
+import { PartyRestrictionWorker } from "./participation/party-restriction.worker";
 
 @Module({
   imports: [HealthModule.forRoot("identity-service", [() => pingDb()])],
@@ -72,6 +73,7 @@ import { FeeDebtWorker } from "./participation/fee-debt.worker";
     PartyRecipientsService,
     PartyStandingService,
     FeeDebtWorker,
+    PartyRestrictionWorker,
     DocumentScanWorker,
   ],
 })
