@@ -57,6 +57,7 @@ const ACTIONS: LabelMap = {
   "admin.permission.grant": "اعطای مجوز",
   "admin.permission.revoke": "لغو مجوز",
   "admin.permission.grant_ineffective": "مجوز ثبت‌شده بدون اثر",
+  "admin.malware_scanner.view": "دیدن وضعیت اسکنر بدافزار",
   "admin.kyc.queue.list": "دیدن صف پرونده‌ها",
   "admin.kyc.case.view": "دیدن پرونده",
   "admin.kyc.case.final_decision": "تصمیم نهایی پرونده",
