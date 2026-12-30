@@ -70,7 +70,9 @@ export class KycCommandController {
     summary: "Apply a final KYC decision from the Admin backend",
     description:
       "Requires a hamsu-admin-kyc-command client token and an operator token, both for audience hamsu-identity-kyc-command. " +
-      "Admin checks current kyc:decide before calling. Identity does not resolve Admin RBAC.",
+      "Admin checks current kyc:decide before calling. Identity does not resolve Admin RBAC. An approval of company_kyb, ceo_kyc " +
+      "or authority needs two operators: the first answers { decided: false, outcome: awaiting_second_approval } and changes nothing; " +
+      "the same operator again gets 409 SECOND_APPROVER_REQUIRED. A returned or changed case starts again with a first approval.",
   })
   async decide(@Req() req: Request, @Body() body: FinalKycDecisionDto) {
     const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.final_decision", "sensitive");
@@ -87,7 +89,7 @@ export class KycCommandController {
     summary: "Check again whether an approved representative can be activated",
     description:
       "Same caller credential and permission (kyc:decide) as the final decision. Runs only the activation of D-290 with " +
-      "its conditions, on an approved authority case. 409 AUTHORITY_NOT_APPROVED or REPRESENTATIVE_CONDITIONS_MISSING: nothing changed.",
+      "its conditions, on an approved authority case, and needs two operators in the same way ({ activated: false } first). 409 AUTHORITY_NOT_APPROVED or REPRESENTATIVE_CONDITIONS_MISSING: nothing changed.",
   })
   async activateRepresentative(@Req() req: Request, @Body() body: ActivateRepresentativeDto) {
     const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.activate_representative", "sensitive");
