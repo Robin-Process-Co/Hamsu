@@ -141,7 +141,7 @@ function LegalDocumentView(props: { kind: LegalKind }) {
               </div>
             ) : null}
             <DraftEditor
-              kind={kind} base={edit.base} form={edit.form} first={first} submitted={document.draft?.status === "submitted"} blocked={newer !== null || saved === null}
+              kind={kind} draftId={edit.draftId} base={edit.base} form={edit.form} first={first} submitted={document.draft?.status === "submitted"} blocked={newer !== null || saved === null}
               language={language} onLanguage={setLanguage}
               onChange={(form) => setEdit((current) => (current ? { ...current, form } : current))}
               onSaved={() => { setEdit(null); finish("پیش‌نویس ذخیره شد."); }}

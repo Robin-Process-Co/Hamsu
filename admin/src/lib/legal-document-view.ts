@@ -155,15 +155,16 @@ export function saveProblem(form: DraftForm): { field: "changeNote" | "text"; me
   return null;
 }
 
-export const saveBody = (kind: LegalKind, baseRevision: number, form: DraftForm) => ({
-  kind, baseRevision, content: toContent(form.text), validFrom: form.validFrom || null,
+/** `draftId` null: there is no open draft, and the service starts one. */
+export const saveBody = (kind: LegalKind, draftId: string | null, baseRevision: number, form: DraftForm) => ({
+  kind, ...(draftId === null ? {} : { draftId }), baseRevision, content: toContent(form.text), validFrom: form.validFrom || null,
   requiresAcceptance: isConsentKind(kind) || form.requiresAcceptance, changeNote: typed(form.changeNote),
 });
 
 /** Whether the newest revision is exactly what this form would save: after a lost answer it shows that the draft was saved. */
 export function holdsForm(draft: LegalDraft, form: DraftForm): boolean {
   const { shown } = draft;
-  const wanted = saveBody(draft.kind, 0, form);
+  const wanted = saveBody(draft.kind, null, 0, form);
   const plain = (content: LegalContent) => JSON.stringify(toContent(toTextForm(content))).normalize("NFC");
   return shown.revision === draft.revision && draft.revisions[0]?.changeNote.normalize("NFC") === wanted.changeNote.normalize("NFC")
     && plain(shown.content) === plain(wanted.content) && shown.validFrom === wanted.validFrom && shown.requiresAcceptance === wanted.requiresAcceptance;

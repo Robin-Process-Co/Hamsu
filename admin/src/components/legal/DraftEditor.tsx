@@ -82,7 +82,7 @@ function Sections(props: { language: Language; sections: SectionForm[]; onChange
  * why saving is not possible now: the draft on the server is no longer the one that was opened.
  */
 export function DraftEditor(props: {
-  kind: LegalKind; base: number; form: DraftForm; first: boolean; submitted: boolean; blocked: boolean; language: Language;
+  kind: LegalKind; draftId: string | null; base: number; form: DraftForm; first: boolean; submitted: boolean; blocked: boolean; language: Language;
   onLanguage: (language: Language) => void; onChange: (form: DraftForm) => void; onSaved: () => void; onCancel: () => void; onStale: () => void;
 }) {
   const { kind, form, onChange } = props;
@@ -101,7 +101,7 @@ export function DraftEditor(props: {
       if (found.field === "changeNote") document.getElementById("legal-note")?.focus();
       return;
     }
-    if (await send("save", saveBody(kind, props.base, form))) props.onSaved();
+    if (await send("save", saveBody(kind, props.draftId, props.base, form))) props.onSaved();
   }
 
   return (

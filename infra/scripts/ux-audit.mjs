@@ -951,7 +951,7 @@ const legalServer = async (page, { status = "draft", author = false, alone = fal
       if (name === "submit" || name === "return") draft = { ...draft, status: name === "submit" ? "submitted" : "returned" };
       if (name === "save") {
         if (overtaken) { overtaken = false; draft = { ...draft, revision: draft.revision + 1, changeNote: "نوشتهٔ همکار (نمونه)" }; }
-        if (body.baseRevision !== (draft?.revision ?? 0)) return r.fulfill({ status: 409, json: { code: "DRAFT_CHANGED" } });
+        if (body.baseRevision !== (draft?.revision ?? 0) || body.draftId !== (draft ? id : undefined)) return r.fulfill({ status: 409, json: { code: "DRAFT_CHANGED" } });
         draft = { ...body, status: "draft", revision: body.baseRevision + 1 };
         if (lost) return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
       }

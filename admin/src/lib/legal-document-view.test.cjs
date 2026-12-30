@@ -25,8 +25,9 @@ assert.equal(legal.sectionsDiffer({ fa: [...sections.fa, ...sections.fa], en: se
 
 // What is saved.
 const form = { text: legal.toTextForm(sections), validFrom: "", requiresAcceptance: false, changeNote: " یادداشت " };
-assert.deepEqual(legal.saveBody("terms", 3, form), { kind: "terms", baseRevision: 3, content: sections, validFrom: null, requiresAcceptance: false, changeNote: "یادداشت" });
-assert.equal(legal.saveBody("passport", 0, { ...form, text: consent }).requiresAcceptance, true, "a consent text always asks again");
+assert.deepEqual(legal.saveBody("terms", "d1", 3, form), { kind: "terms", draftId: "d1", baseRevision: 3, content: sections, validFrom: null, requiresAcceptance: false, changeNote: "یادداشت" });
+assert.equal("draftId" in legal.saveBody("terms", null, 0, form), false, "a new draft has no identifier yet");
+assert.equal(legal.saveBody("passport", null, 0, { ...form, text: consent }).requiresAcceptance, true, "a consent text always asks again");
 assert.equal(legal.saveProblem(form), null);
 assert.equal(legal.saveProblem({ ...form, changeNote: "  " }).field, "changeNote");
 assert.equal(legal.saveProblem({ ...form, text: { fa: [{ id: 1, title: "x", body: "x".repeat(200_001) }], en: [] } }).field, "text");
