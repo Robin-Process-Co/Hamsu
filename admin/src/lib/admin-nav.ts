@@ -54,6 +54,7 @@ export type AdminDestination = {
     | "home"
     | "parties"
     | "kyc-queues"
+    | "privacy-requests"
     | "registration-email-delivery"
     | "smtp"
     | "permission-grants"
@@ -142,6 +143,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     groupId: "identity",
     access: { type: "permission", key: "kyc:queue:view" },
     activeFor: ["/identity/kyc/cases"],
+  },
+  {
+    // D-350. One page for each request opens from the list.
+    id: "privacy-requests",
+    href: "/identity/privacy-requests",
+    label: "درخواست‌های حریم خصوصی",
+    description: "درخواست‌های کاربران دربارهٔ اطلاعات خودشان.",
+    icon: "review",
+    groupId: "identity",
+    access: { type: "singletonSuperAdmin" },
   },
   {
     // D-191: reading only. Approving and rejecting stay closed.

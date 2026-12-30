@@ -130,13 +130,14 @@ assert.equal(both.includes("/security/permissions"), false);
 assert.equal(both.includes("/system/external-services/finnotech"), false);
 
 const grants = hrefs(ready([], true));
-assert.deepEqual(grants, ["/", "/security/permissions", "/security/approvals"]);
+assert.deepEqual(grants, ["/", "/identity/privacy-requests", "/security/permissions", "/security/approvals"]);
 
 const all = hrefs(
   ready(["registration_email_delivery:view", "smtp:manage", "finnotech:manage"], true),
 );
 assert.deepEqual(all, [
   "/",
+  "/identity/privacy-requests",
   "/communications/registration-email-delivery",
   "/communications/providers/smtp",
   "/security/permissions",
@@ -146,7 +147,7 @@ assert.deepEqual(all, [
 
 // D-149, D-191, D-192: each marketplace screen appears only with the key its own read needs, whoever asks.
 assert.deepEqual(hrefs(ready(["catalog:view"], false)), ["/", "/marketplace/catalog"]);
-assert.deepEqual(hrefs(ready(["catalog:manage", "catalog:publish", "opportunity_document:review"], true)), ["/", "/security/permissions", "/security/approvals"]);
+assert.deepEqual(hrefs(ready(["catalog:manage", "catalog:publish", "opportunity_document:review"], true)), ["/", "/identity/privacy-requests", "/security/permissions", "/security/approvals"]);
 assert.equal(buildNavTree(ready(["catalog:view"], false)).groups.find((group) => group.items.some((item) => item.href === "/marketplace/catalog")).id, "marketplace");
 assert.deepEqual(hrefs(ready(["opportunity:review"], false)), ["/", "/marketplace/opportunities"]);
 assert.deepEqual(hrefs(ready(["competition:monitor"], false)), ["/", "/marketplace/competitions"]);
@@ -154,14 +155,18 @@ assert.deepEqual(hrefs(ready(["opportunity:cancel", "opportunity:approve", "oppo
 
 // D-071: the audit records need their own key, the Super Admin's session included.
 assert.deepEqual(hrefs(ready(["audit:view"], false)), ["/", "/audit/search"]);
-assert.deepEqual(hrefs(ready(["audit:export"], true)), ["/", "/security/permissions", "/security/approvals"]);
-assert.deepEqual(hrefs(ready(["audit:view"], true)), ["/", "/security/permissions", "/security/approvals", "/audit/search"]);
+assert.deepEqual(hrefs(ready(["audit:export"], true)), ["/", "/identity/privacy-requests", "/security/permissions", "/security/approvals"]);
+assert.deepEqual(hrefs(ready(["audit:view"], true)), ["/", "/identity/privacy-requests", "/security/permissions", "/security/approvals", "/audit/search"]);
 // D-206.
 assert.deepEqual(hrefs(ready(["system_monitoring:view"], false)), ["/", "/system/malware-scanner"]);
 // D-347: reading opens the list; writing or publishing alone does not.
 assert.deepEqual(hrefs(ready(["legal_text:view"], false)), ["/", "/system/legal-documents"]);
 assert.deepEqual(hrefs(ready(["legal_text:manage", "legal_text:publish"], false)), ["/"]);
 assert.equal(parentDestination("/system/legal-documents/terms", buildNavTree(ready(["legal_text:view"], false))).href, "/system/legal-documents");
+
+// D-350: the Super Admin only, whatever keys somebody else holds.
+assert.equal(hrefs(ready(["kyc:queue:view", "kyc:decide", "identity:users:view"], false)).includes("/identity/privacy-requests"), false);
+assert.equal(parentDestination("/identity/privacy-requests/synthetic", buildNavTree(ready([], true))).href, "/identity/privacy-requests");
 
 const revoked = hrefs(ready(["smtp:manage"], false));
 assert.equal(revoked.includes("/communications/registration-email-delivery"), false);
@@ -280,7 +285,7 @@ assert.equal(helpFor("/").path, "/");
 assert.equal(helpFor(CASE).path, "/identity/kyc/cases");
 assert.equal(helpFor("/identity/kyc/queues/").path, "/identity/kyc/queues");
 assert.equal(helpFor("/no-such-page"), null);
-for (const id of ["sms-providers", "message-templates", "recipients", "incident-log", "delivery-log", "audit-search", "malware-scanner", "approval-mode", "legal-documents"]) {
+for (const id of ["sms-providers", "message-templates", "recipients", "incident-log", "delivery-log", "audit-search", "malware-scanner", "approval-mode", "legal-documents", "privacy-requests"]) {
   const { href } = ADMIN_DESTINATIONS.find((item) => item.id === id);
   assert.equal(helpFor(href).path, href);
 }

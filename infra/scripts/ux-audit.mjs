@@ -934,6 +934,65 @@ const approvalModeUnread = async (page) => {
  * D-347: the legal documents. A small server in memory; every answer is SIMULATED and every text invented.
  * `lost`: a save is stored and its answer lost. `overtaken`: somebody else saves first.
  */
+const PRIVACY_PAGE = "/identity/privacy-requests";
+const PRIVACY_ID = "00000000-0000-4000-8000-0000000009f1";
+/** One request from its arrival to its answer (D-350): a small server in memory, every answer SIMULATED. */
+const adminPrivacy = (stop) => async (page) => {
+  let status = "received";
+  const sent = [];
+  const event = (state, answer = null, authorityCheck = null) => ({ status: state, operatorId: "synthetic-operator", answer, authorityCheck, at: at(0) });
+  let events = [];
+  await page.route(`**/api/privacy-requests/${PRIVACY_ID}**`, (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { id: PRIVACY_ID, reference: "PR-SYNTHETIC1", type: "deletion", status, createdAt: at(-5), description: TYPED, userAccountId: "synthetic-person", events } });
+    const step = new URL(r.request().url()).pathname.split("/").pop();
+    const body = r.request().postDataJSON();
+    sent.push([step, body]);
+    if (step === "take") { status = "in_review"; events = [event("in_review")]; return r.fulfill({ json: { id: PRIVACY_ID, status } }); }
+    if (stop === "changed") { status = "declined"; events = [...events, event("declined", "پاسخ همکار (نمونه)")]; return r.fulfill({ status: 409, json: { code: "PRIVACY_REQUEST_CHANGED" } }); }
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    status = step === "answer" ? "answered" : "declined";
+    events = [...events, event(status, body.answer, body.authorityCheck ?? null)];
+    return r.fulfill({ json: { id: PRIVACY_ID, status } });
+  });
+  await admin(`${PRIVACY_PAGE}/${PRIVACY_ID}`)(page);
+  const main = page.locator("main");
+  const state = (name) => main.locator(`[data-privacy-status="${name}"]`).waitFor();
+  await state("received");
+  if (stop === "received") return;
+  await main.getByRole("button", { name: "شروع بررسی", exact: true }).dblclick();
+  await state("in_review");
+  await main.getByRole("button", { name: "ثبت پاسخ", exact: true }).click();
+  await main.getByText("نتیجه را انتخاب کنید.").waitFor();
+  const refusal = stop === "declined";
+  await main.locator("select").selectOption(refusal ? "decline" : "answer");
+  const fields = main.locator("textarea");
+  check((await fields.count()) === (refusal ? 1 : 2), "the check of the identity is asked for an answer only");
+  await fields.first().fill(TYPED);
+  if (!refusal) {
+    await main.getByRole("button", { name: "ثبت پاسخ", exact: true }).click();
+    await main.getByText("بنویسید هویت درخواست‌کننده چگونه بررسی شد.").waitFor();
+    await fields.nth(1).fill(TYPED);
+  }
+  await main.getByRole("button", { name: "ثبت پاسخ", exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes("اطلاعاتی را نمی‌فرستد"));
+  check(sent.length === 1, "nothing but the first step before the question");
+  if (stop === "question") return;
+  await main.getByRole("button", { name: "ثبت شود", exact: true }).dblclick();
+  if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+  else await state(stop === "answered" ? "answered" : "declined");
+  if (stop === "unknown") check((await fields.first().inputValue()) === TYPED, "the typed answer kept");
+  if (stop === "answered") await main.getByText("پاسخ ثبت شد").waitFor();
+  if (stop === "changed") await main.getByText(/در این میان عوض شده و چیزی ثبت نشد/).waitFor();
+  const wanted = refusal ? ["decline", { answer: TYPED }] : ["answer", { answer: TYPED, authorityCheck: TYPED }];
+  check(JSON.stringify(sent) === JSON.stringify([["take", {}], wanted]), `each step sent once, got ${JSON.stringify(sent)}`);
+};
+/** Without the authority, and with a state this page does not know, no request is shown. */
+const adminPrivacyUnread = async (page) => {
+  await page.route("**/api/privacy-requests", (r) => r.fulfill({ json: { total: 1, requests: [{ id: PRIVACY_ID, reference: "PR-SYNTHETIC1", type: "deletion", status: "later", createdAt: at(-5) }] } }));
+  await admin(PRIVACY_PAGE)(page);
+  await page.getByText("اطلاعات تازه خوانده نشد.").waitFor();
+  check((await page.locator("main table").count()) === 0, "no list");
+};
 const LEGAL_PAGE = "/system/legal-documents";
 const legalServer = async (page, { status = "draft", author = false, alone = false, lost = false, overtaken = false } = {}) => {
   const id = "00000000-0000-4000-8000-00000000a001";
@@ -2541,6 +2600,10 @@ const SURFACES = {
     ["legal-publish-author", legalPublish("author"), DEEP_WIDTHS], ["legal-refused", legalRefused, DEEP_WIDTHS],
     ["scanner", admin("/system/malware-scanner")], ["scanner-absent", scannerAbsent], ["scanner-unread", scannerUnread, DEEP_WIDTHS],
     ["approval-mode", async (page) => { await admin("/security/approvals")(page); await page.locator("main summary").first().click(); }],
+    ["privacy-list", async (page) => { await admin(PRIVACY_PAGE)(page); await page.locator("main table").waitFor(); }],
+    ["privacy-list-closed", async (page) => { await admin(`${PRIVACY_PAGE}?tab=closed`)(page); await page.locator("main table").waitFor(); }, DEEP_WIDTHS],
+    ["privacy-received", adminPrivacy("received")], ["privacy-question", adminPrivacy("question")],
+    ...["answered", "declined", "changed", "unknown"].map((stop) => [`privacy-${stop}`, adminPrivacy(stop), DEEP_WIDTHS]), ["privacy-unread", adminPrivacyUnread, DEEP_WIDTHS],
     ["approval-mode-question", approvalMode("question")],
     ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],

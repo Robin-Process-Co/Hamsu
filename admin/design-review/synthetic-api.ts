@@ -28,6 +28,28 @@ const PERMISSIONS = [
   "legal_text:view",
 ];
 
+/** Requests about a person's own data: invented, one in each state. */
+const privacyId = (n: number) => `00000000-0000-4000-8000-0000000009f${n}`;
+const PRIVACY_REQUESTS = [
+  { id: privacyId(1), reference: "PR-SYNTHETIC1", type: "deletion", status: "received", createdAt: at(-60) },
+  { id: privacyId(2), reference: "PR-SYNTHETIC2", type: "correction", status: "in_review", createdAt: at(-30) },
+  { id: privacyId(3), reference: "PR-SYNTHETIC3", type: "copy", status: "answered", createdAt: at(-200) },
+  { id: privacyId(4), reference: "PR-SYNTHETIC4", type: "account_closure", status: "declined", createdAt: at(-300) },
+];
+const privacyDetail = (id: string) => {
+  const found = PRIVACY_REQUESTS.find((entry) => entry.id === id);
+  if (!found) return null;
+  const operatorId = "00000000-0000-4000-8000-0000000000a1";
+  const closed = found.status === "answered" || found.status === "declined";
+  return {
+    ...found, userAccountId: "00000000-0000-4000-8000-000000000101", description: found.type === "deletion" ? "" : "توضیح ساختگی کاربر برای دیدن چیدمان صفحه.",
+    events: [
+      ...(found.status === "received" ? [] : [{ status: "in_review", operatorId, answer: null, authorityCheck: null, at: at(-20) }]),
+      ...(closed ? [{ status: found.status, operatorId, answer: "پاسخ ساختگی برای دیدن چیدمان صفحه.", authorityCheck: found.status === "answered" ? "شرح ساختگی بررسی هویت." : null, at: at(-10) }] : []),
+    ],
+  };
+};
+
 /** Legal documents: invented words only, never a proposal for a text. */
 const LEGAL_AUTHOR = "00000000-0000-4000-8000-0000000000a2";
 const LEGAL_DRAFT = "00000000-0000-4000-8000-00000000a001";
@@ -515,6 +537,15 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     { process: "synthetic_process", approvers: 2, isDefault: true, history: [] },
   ] }]],
   ["POST", /^identity\/kyc\/approval-mode$/, (_m, req) => [200, { process: req.body?.process, approvers: req.body?.approvers }]],
+  ["GET", /^privacy-requests$/, (_m, req) => {
+    const closed = req.query.state === "closed";
+    const requests = PRIVACY_REQUESTS.filter((entry) => (entry.status === "answered" || entry.status === "declined") === closed);
+    return [200, { total: requests.length, requests }];
+  }],
+  ["GET", /^privacy-requests\/([0-9a-f-]+)$/, (m) => {
+    const found = privacyDetail(m[1]);
+    return found ? [200, found] : [404, { code: "PRIVACY_REQUEST_NOT_FOUND" }];
+  }],
   ["GET", /^legal-documents$/, () => [200, LEGAL_LIST]],
   ["GET", /^legal-documents\/drafts\/([0-9a-f-]+)$/, (m, req) => [200, legalDraft(m[1], req.query.revision as string | undefined)]],
   ["GET", /^legal-documents\/text$/, (_m, req) => [200, { kind: req.query.kind, version: req.query.version, content: ["terms", "privacy"].includes(String(req.query.kind)) ? LEGAL_SECTIONS : { ...LEGAL_CONSENT, textEn: "Invented text for the layout." } }]],

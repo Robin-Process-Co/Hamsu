@@ -33,6 +33,12 @@
   white-space: pre-line;
 }
 
+/* What somebody wrote, with the line breaks of the writer. */
+.written {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 .stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
