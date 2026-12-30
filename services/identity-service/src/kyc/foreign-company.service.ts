@@ -78,9 +78,13 @@ export class ForeignCompanyService {
       const cases = await holdCases(client, userAccountId);
       const company = await foreignCompany(client, userAccountId);
       const earlier = await newestSubmission(client, userAccountId);
-      const open = KINDS.filter((kind) => APPLICANT_ACTIONABLE.has(cases[kind]?.status ?? "not_started"));
+      // An open CEO case does not move while a case of the company is rejected, as on the Iranian path.
+      const companyRejected = cases.company_kyb?.status === "rejected" || cases.authority?.status === "rejected";
+      const open = KINDS.filter((kind) => APPLICANT_ACTIONABLE.has(cases[kind]?.status ?? "not_started") && !(kind === "ceo_kyc" && companyRejected));
       const closed = KINDS.filter((kind) => !open.includes(kind));
-      if (!open.length || (closed.length && !earlier)) throw caseClosedError(cases[closed[0]]!.status);
+      if (!open.length || (closed.length && !earlier)) {
+        throw caseClosedError(companyRejected ? "rejected" : cases[closed[0]]!.status);
+      }
       const complete = { ...earlier, ...given };
       for (const [field, column] of REQUIRED) if (!complete[column]) throw invalid(field);
       const next = complete as Submission;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SessionMeResponse } from "@/lib/auth/api";
-import { buildJourney, formatCount, stepTone } from "./journeyModel";
+import { buildJourney, foreignDetailsOpen, formatCount, stepTone } from "./journeyModel";
 
 type Case = SessionMeResponse["verificationCases"][number];
 const at = "2026-12-21T08:00:00.000Z";
@@ -275,4 +275,10 @@ test("a foreign company enters its details and the CEO's passport first, without
   assert.deepEqual(returned.steps.slice(1).map((s) => [s.state, s.actionable, s.correctionReason]), [
     ["approved", false, null], ["rejected", false, null], ["correction_required", true, "Unreadable"],
   ]);
+
+  const earlier = buildJourney(company({ uploadsOpen: true, submitted: false }, submitted));
+  assert.ok(earlier.steps.every((s) => !s.actionable), "no file without submitted details");
+  const refused = company({ uploadsOpen: true }, [kase("company_kyb", "rejected"), kase("ceo_kyc", "correction_required", "Unreadable"), kase("authority", "under_review")]);
+  assert.deepEqual(buildJourney(refused).steps[2].state, "locked");
+  assert.equal(foreignDetailsOpen(refused, "foreign_ceo"), false);
 });
