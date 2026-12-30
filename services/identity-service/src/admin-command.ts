@@ -21,6 +21,7 @@ const COMMAND_KEYS = {
   "kyc.deactivate_representative": "kyc:decide",
   "kyc.request_new_video": "kyc:decide",
   "kyc.request_missing_information": "kyc:preliminary:review",
+  "documents.scan_status": "system_monitoring:view",
 } as const;
 export type KeyedCommand = keyof typeof COMMAND_KEYS;
 

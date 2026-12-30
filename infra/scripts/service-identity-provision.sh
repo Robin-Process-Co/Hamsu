@@ -76,6 +76,7 @@ ensure_scope() {
   echo "$scope"
 }
 party_recipients=$(ensure_scope hamsu-party-recipients-read hamsu-party-recipients-read) || fail "scope hamsu-party-recipients-read is not complete"
+account_contact=$(ensure_scope hamsu-account-contact-read hamsu-account-contact-read) || fail "scope hamsu-account-contact-read is not complete"
 config_read=$(ensure_scope hamsu-config-read hamsu-config-read) || fail "scope hamsu-config-read is not complete"
 participation_read=$(ensure_scope hamsu-participation-read hamsu-participation-read) || fail "scope hamsu-participation-read is not complete"
 access_code_sms=$(ensure_scope hamsu-notification-sms hamsu-notification-sms) || fail "scope hamsu-notification-sms is not complete"
@@ -86,7 +87,7 @@ party_restriction=$(ensure_scope hamsu-party-restriction-read hamsu-party-restri
 allocation_disclosure=$(ensure_scope hamsu-allocation-disclosure-read hamsu-allocation-disclosure-read) || fail "scope hamsu-allocation-disclosure-read is not complete"
 scopes_of() {
   case "$1" in
-    notification) echo "$party_recipients" ;;
+    notification) echo "$party_recipients $account_contact" ;;
     opportunity) echo "$config_read $participation_read $party_restriction" ;;
     competition) echo "$config_read $participation_read $result_confirmation $party_standing $party_restriction" ;;
     identity) echo "$access_code_sms $fee_debt_read" ;;

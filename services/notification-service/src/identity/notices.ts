@@ -13,8 +13,12 @@ export const IDENTITY_QUEUE = "notification.identity";
 export const IDENTITY_EVENTS = [
   "identity.verification_status_changed", "identity.representative_replaced", "identity.passport_expiring",
 ];
-/** A company verification has several cases: the same progress notice is shown once a day. */
+/**
+ * A company verification has several cases: the same progress notice is shown once a day, unless a
+ * correction or rejection came in between.
+ */
 export const REPEAT_HOURS = 24;
+const SETBACKS = ["identity.verification_correction", "identity.verification_rejected"];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Payload = Record<string, unknown>;
@@ -93,9 +97,11 @@ async function record(db: PoolClient, eventId: string, eventType: string, notice
     // Serializes two cases of one account that arrive together.
     await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`${notice.template}:${notice.account}`]);
     const recent = await query(
-      `SELECT 1 FROM notification_record WHERE recipient_account_id = $1 AND template_key = $2 AND status = 'delivered'
-          AND created_at > clock_timestamp() - make_interval(hours => $3)`,
-      [notice.account, notice.template, REPEAT_HOURS], db,
+      `SELECT 1 FROM notification_record shown WHERE recipient_account_id = $1 AND template_key = $2 AND status = 'delivered'
+          AND created_at > clock_timestamp() - make_interval(hours => $3)
+          AND NOT EXISTS (SELECT 1 FROM notification_record later WHERE later.recipient_account_id = $1
+                AND later.template_key = ANY($4::text[]) AND later.created_at > shown.created_at)`,
+      [notice.account, notice.template, REPEAT_HOURS, SETBACKS], db,
     );
     if (recent.length) return 0;
   }
