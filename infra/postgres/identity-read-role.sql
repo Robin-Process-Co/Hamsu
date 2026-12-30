@@ -29,9 +29,12 @@ BEGIN
     'public.organization', 'public.organization_operator', 'public.organization_membership',
     'public.organization_ceo_link', 'public.representative_authority',
     'public.verification_case', 'public.verification_check', 'public.verification_decision_audit',
-    'public.visual_kyc_result', 'public.kyb_check_result', 'public.identity_inquiry_result', 'public.approval_mode_change'], ', '), r);
+    'public.visual_kyc_result', 'public.kyb_check_result', 'public.approval_mode_change'], ', '), r);
   -- Registration e-mail delivery report (D-133): the columns it shows, not the request identifiers.
   EXECUTE format('GRANT SELECT (attempt_id, recipient_email, attempted_at, status, error_code, error_detail)
     ON TABLE public.registration_email_delivery_attempt TO %I', r);
+  -- The identification inquiry (D-344): what the registry answered, not the national code and birth date that were asked.
+  EXECUTE format('GRANT SELECT (verification_check_id, registry_first_name, registry_last_name, life_status)
+    ON TABLE public.identity_inquiry_result TO %I', r);
 END $$;
 SELECT set_config('hamsu.read_password', '', false);

@@ -14,6 +14,7 @@ root() { docker exec -i "$P" psql -U root_ci -d identity -v ON_ERROR_STOP=1 -qAt
 grep -oE "'public\.[a-z_]+'" "$SQL" | tr -d "'" | while read -r t; do echo "CREATE TABLE $t (id INT);"; done | root
 root <"$ROOT/services/identity-service/flyway/sql/V5__registration_email_delivery_attempt.sql"
 root -c "CREATE TABLE unlisted (id INT)"
+root -c "CREATE TABLE identity_inquiry_result (verification_check_id INT, national_code TEXT, birth_date TEXT, registry_first_name TEXT, registry_last_name TEXT, life_status TEXT)"
 for _ in 1 2; do root -v read_role=reader_ci -v read_password=reader-ci <"$SQL" >/dev/null; done
 
 FAIL=0
@@ -28,6 +29,9 @@ allowed "the report columns are readable" "SELECT $columns FROM $T"
 allowed "the report can count" "SELECT COUNT(*) FROM $T"
 allowed "a directory table is readable" "SELECT * FROM user_account"
 denied "the request identifiers are not readable" "SELECT challenge_id FROM $T"
+allowed "the answer of the registry is readable" "SELECT verification_check_id, registry_first_name, registry_last_name, life_status FROM identity_inquiry_result"
+denied "the birth date that was asked is not readable" "SELECT birth_date FROM identity_inquiry_result"
+denied "nor the national code" "SELECT national_code FROM identity_inquiry_result"
 denied "an unlisted table is not readable" "SELECT * FROM unlisted"
 denied "no insert" "INSERT INTO $T (attempt_id) VALUES (gen_random_uuid())"
 denied "no update" "UPDATE $T SET status = 'x'"

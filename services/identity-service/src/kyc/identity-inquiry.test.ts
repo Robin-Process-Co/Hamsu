@@ -110,6 +110,14 @@ async function run() {
   await query(`UPDATE iranian_national_identity SET national_id_number = $2 WHERE user_account_id = $1`, [s.userAccountId, s.nationalCode]);
   assert.equal(await approve(s), "ok");
 
+  // A case that was submitted before the inquiry existed: returned to the applicant, whose next video brings the answer.
+  const earlier = await applicant();
+  assert.deepEqual([await approve(earlier), await code(repeat(earlier))], ["IDENTITY_NOT_CONFIRMED", "IDENTITY_INQUIRY_NOT_POSSIBLE"]);
+  await support.requestMissingInformation("op", { verificationCaseId: earlier.id, reason: "A new video is needed", authorizationBasis: "kyc:preliminary:review" });
+  await inquireWithVideo(earlier);
+  await query(`UPDATE verification_case SET status = 'under_review', updated_at = NOW() WHERE verification_case_id = $1`, [earlier.id]);
+  assert.deepEqual([await results(earlier), await approve(earlier)], [["matched"], "ok"]);
+
   // An outage and a refusal are not used again.
   const later = await applicant();
   asked = 0;

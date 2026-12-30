@@ -128,5 +128,5 @@ export async function inquireWithVideo(s: InquirySubject): Promise<void> {
 
 export const inquiryNotPossible = () => new ConflictException({
   code: "IDENTITY_INQUIRY_NOT_POSSIBLE",
-  message: "The inquiry has matched already, or this account gave no birth date for its present national code. Ask the applicant for a new video instead.",
+  message: "The inquiry has matched already, or no birth date is known for the present national code. In that case return the case to the applicant: a new video brings the birth date and the inquiry with it.",
 });
