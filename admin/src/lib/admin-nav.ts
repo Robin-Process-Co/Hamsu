@@ -20,7 +20,7 @@ export const ADMIN_COPY = {
   loadingStatus: "در حال دریافت دسترسی‌ها",
 } as const;
 
-export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties" | "review" | "settings" | "catalog";
+export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties" | "review" | "settings" | "catalog" | "audit";
 
 export type AdminAccessRule =
   | { type: "activeSession" }
@@ -39,6 +39,7 @@ export type AdminAccessRule =
         | "config:view"
         | "communications:view"
         | "communications:delivery_view"
+        | "audit:view"
         | "system_monitoring:view";
     }
   | {
@@ -55,6 +56,7 @@ export type AdminDestination = {
     | "registration-email-delivery"
     | "smtp"
     | "permission-grants"
+    | "audit-search"
     | "finnotech"
     | "market-opportunities"
     | "market-competitions"
@@ -239,6 +241,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: "permissions",
     groupId: "security",
     access: { type: "singletonSuperAdmin" },
+  },
+  {
+    // D-071: reading only. Export has its own key and is not released.
+    id: "audit-search",
+    href: "/audit/search",
+    label: "سوابق ممیزی",
+    description: "جست‌وجوی کارهای ثبت‌شده در پنل مدیریت.",
+    icon: "audit",
+    groupId: "security",
+    access: { type: "permission", key: "audit:view" },
   },
   {
     id: "finnotech",

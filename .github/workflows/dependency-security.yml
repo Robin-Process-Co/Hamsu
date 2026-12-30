@@ -23,7 +23,8 @@ on:
 concurrency:
   # Separate push vs reusable-call so deploy-vps does not cancel the security reusable workflow.
   group: dependency-security-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  # Only a pull request: its newer commit replaces the older run. Main and release runs are never cancelled here.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   npm-audit:

@@ -57,6 +57,7 @@ async function run() {
   const { sessionIsSuperAdminSingleton, resolveAdminPermissions } = require("./admin-rbac.ts");
   const loginRoute = require("../pages/api/auth/login.ts").default;
   await ensureAdminSchema();
+  const started = (await query("SELECT NOW() AS at")).rows[0].at;
   for (const t of ["admin_auth_session", "admin_login_challenge", "admin_login_throttle", "admin_super_admin_singleton"]) await ownerQuery(`DELETE FROM ${t}`);
 
   const post = async (body, ip = "192.0.2.10") => {
@@ -191,6 +192,15 @@ async function run() {
   await fail("one-more", "192.0.2.77");
   assert.equal(await rows(), size);
   assert.equal((await query("SELECT count(*)::int AS n FROM admin_login_throttle WHERE username_sha256 = encode(sha256('one-more'), 'hex')")).rows[0].n, 0);
+
+  // A failed sign-in is recorded for the account with that user name, and otherwise for nobody.
+  const actorOf = async (username) => {
+    await fail(username, `198.51.100.${(actorOf.calls = (actorOf.calls || 0) + 1)}`);
+    return (await query("SELECT admin_actor_id AS id FROM admin_panel_audit WHERE action = 'admin.login' ORDER BY timestamp DESC LIMIT 1")).rows[0].id;
+  };
+  assert.deepEqual([await actorOf("Sign-In-Root"), await actorOf(op), await actorOf("Synthetic Text 9")], [rootId, opId, "unknown"]);
+  const ids = [...users.values()].map((u) => u.id).concat("unknown", "unauthenticated");
+  assert.equal((await query("SELECT count(*)::int AS n FROM admin_panel_audit WHERE action = 'admin.login' AND timestamp >= $1 AND admin_actor_id <> ALL($2::text[])", [started, ids])).rows[0].n, 0);
 
   await ownerQuery("DELETE FROM admin_auth_session");
   await ownerQuery("DELETE FROM admin_super_admin_singleton");

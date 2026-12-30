@@ -663,6 +663,44 @@ const revokeQuestion = async (page) => {
   await question.waitFor();
   check(sent.length === 0, "no revocation before it is confirmed");
 };
+/** The audit records page by page: the next page, back, a filter that starts again, and a search without a result. */
+const auditSearch = (state) => async (page) => {
+  if (state === "refused" || state === "failed") {
+    await page.route("**/api/audit/search*", (r) => r.fulfill({ status: state === "refused" ? 403 : 503, contentType: "application/json", body: JSON.stringify({ code: "SYNTHETIC" }) }));
+  }
+  /** The first page again: the newest record, and nothing before it. */
+  const newest = async (step) => {
+    await page.getByText("admin.future.synthetic_action_without_a_label").waitFor();
+    check(await page.getByRole("button", { name: "قبلی" }).isDisabled(), `the newest records after ${step}`);
+  };
+  const findNothing = async () => {
+    await page.getByLabel("نام کاربری مدیر یا شناسهٔ کامل").fill("کسی نیست");
+    await page.getByRole("button", { name: "پیدا کردن" }).click();
+    await page.getByText("در این بازه و با این فیلترها").waitFor();
+  };
+  await admin("/audit/search")(page);
+  if (state === "refused") return page.getByText("مجوز دیدن سوابق ممیزی").waitFor();
+  if (state === "failed") return page.getByRole("button", { name: "تلاش دوباره" }).waitFor();
+  await page.getByText("admin.future.synthetic_action_without_a_label").waitFor();
+  if (state === "filled") return undefined;
+  await page.getByRole("button", { name: "بعدی" }).click();
+  await page.getByText("انتشار پیکربندی").waitFor();
+  check(await page.getByText("ورود به پنل").count() === 0, "only the second page");
+  await page.getByLabel("نتیجه", { exact: true }).selectOption("denied");
+  await page.getByText("ورود به پنل").waitFor();
+  check(await page.getByRole("button", { name: "بعدی" }).count() === 0, "one page of refused attempts");
+  await page.getByLabel("نتیجه", { exact: true }).selectOption("");
+  await newest("a filter is taken back");
+  await page.getByRole("button", { name: "بعدی" }).click();
+  await page.getByText("انتشار پیکربندی").waitFor();
+  await findNothing();
+  await page.getByRole("button", { name: "برگشت به ۷ روز گذشته، بدون فیلتر" }).click();
+  await newest("the way back");
+  await page.getByLabel("نتیجه", { exact: true }).selectOption("denied");
+  await findNothing();
+  check(new URL(page.url()).search === "?status=denied", "the filter in the address, and nothing searched for");
+  return undefined;
+};
 /** The menu over the page on a narrow screen. */
 const menuOpen = async (page) => {
   await admin("/identity/kyc/queues")(page);
@@ -719,6 +757,16 @@ const competition = async (page) => {
   await admin(COMPETITION)(page);
   await page.getByText("در جریان").waitFor();
   check(!/رتبه‌بندی|تخصیص|صورت‌حساب|ابطال/.test(await page.locator("main").innerText()), "no ranking, allocation, invoice or invalidation");
+};
+/** D-242: a paused competition says so in the list and in its record, takes no offers, and names no cause. */
+const competitionPausedAdmin = async (page) => {
+  await admin("/marketplace/competitions")(page);
+  await page.locator("main table").getByText("متوقف موقت").waitFor();
+  await admin(COMPETITION.replace(/4$/, "5"))(page);
+  await page.getByText("این رقابت موقتاً متوقف است").waitFor();
+  const text = await page.locator("main").innerText();
+  check(text.includes("متوقف موقت") && text.includes("بسته است") && !text.includes("در جریان"), "paused and closed for offers");
+  check(!/برگزارکننده|احراز/.test(text), "no cause of the pause");
 };
 const RELEASED_PAGE = "/finance/released-allocations";
 /** Beside a long state the name keeps at least half of its row, at every width. */
@@ -1126,6 +1174,40 @@ const workspaceTabs = (lang) => async (page) => {
   await page.reload();
   await page.locator("#conditions").waitFor();
   check((await tab("conditions").getAttribute("aria-selected")) === "true" && f.server.commands.length === 0, "the same tab after a refresh, and no command");
+};
+/** D-242: the competition is paused while an offer is typed. The offer is refused, its text stays, every control but the stop of automatic bidding closes, and no cause is named. */
+const competitionPaused = (lang) => async (page) => {
+  const version = {
+    versionId: "00000000-0000-4000-8000-0000000007d1", versionNo: 1, unitPrice: "120", quantity: "100", allOrNothing: false, minAcceptableQuantity: null,
+    submissionTime: at(-0.5), registrationNumber: "SYN-1", automatic: false, effective: true,
+  };
+  const mine = {
+    offer: { offerId: "00000000-0000-4000-8000-0000000007e1", status: "active", alias: "P-1", rank: 1, exitReason: null, exitedAt: null, currentVersionId: version.versionId },
+    automaticBidding: { status: "active", limitPrice: "130", intervalSeconds: 60, nextCheckAt: at(0.02), stopReason: null, holdReason: null }, versions: [version], rejections: [],
+  };
+  let paused = {};
+  const f = await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`, (pathname) =>
+    pathname === `/api/v1/competitions/${OPPORTUNITY}` ? { ...simulatedCompetition("1"), withdrawalDeadline: at(5), activeOfferCount: 1, ...paused }
+      : pathname.endsWith("/my-offer") ? mine : null);
+  const price = page.locator("#offer-price");
+  await price.fill("124");
+  await page.locator("#offer-rules").check();
+  check(await page.locator("#withdraw button").isEnabled(), "a withdrawal possible while the field is absent");
+  f.server.refuse = () => { paused = { paused: true }; return { code: "OFFER_REJECTED", reason: "COMPETITION_FROZEN", serverTime: at(0) }; };
+  await page.locator('#my-offer button[type="submit"]').click();
+  const notice = page.locator("#competition-paused");
+  await notice.waitFor();
+  check(!/برگزارکننده|هویت|organi[sz]er|identity/i.test(await notice.innerText()), "a notice that names no cause");
+  check((await price.inputValue()) === "124" && (await price.isDisabled()), "the typed price kept, in a closed form");
+  check(await page.locator('#my-offer button[type="submit"]').isDisabled() && await page.locator("#withdraw button").isDisabled(), "no offer and no withdrawal");
+  check((await page.locator("[data-bottom-bar]").count()) === 0, "no bar that offers a revision");
+  await page.locator("#competition-tab-autobid").click();
+  await page.locator("#autobid-limit").waitFor();
+  const closed = await page.locator("#autobid input, #autobid button").evaluateAll((els) => els.map((el) => el.matches(":disabled")));
+  check(closed.join() === "true,true,true,false", `automatic bidding can only be stopped, got ${closed}`);
+  await page.locator("#competition-tab-live").click();
+  await price.waitFor();
+  check(f.server.commands.length === 1, "one offer sent");
 };
 /** The right to see the competition was withdrawn meanwhile: the typed offer goes with it. */
 const offerRevoked = async (page) => {
@@ -1658,7 +1740,7 @@ const SURFACES = {
     ...["refused", "recorded", "suspended"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop))))
       .concat(both("confirm-participant-held", (lang) => confirmation(lang, "participant", "held")), both("confirm-organizer-held", (lang) => confirmation(lang, "organizer", "held")), both("confirm-participant-referred", (lang) => confirmation(lang, "participant", "referred")), both("confirm-participant-unsent", (lang) => confirmation(lang, "participant", "unsent")), both("confirm-participant-lost", (lang) => confirmation(lang, "participant", "lost")), both("confirm-organizer-changed", (lang) => confirmation(lang, "organizer", "changed")))
       .map(([name, go]) => [name, go, DEEP_WIDTHS]),
-    ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs),
+    ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs), ...both("competition-paused", competitionPaused),
     ...[
       ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
       ["draft-signed-out", draftSignedOut], ["offer-revoked", offerRevoked], ["offer-rules-changed-fa", offerRulesChanged("fa")], ["offer-rules-changed-en", offerRulesChanged("en")], ["offer-lost", offerLost], ["offer-lost-recorded", offerLostRecorded],
@@ -1697,13 +1779,14 @@ const SURFACES = {
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
     ["market-opportunities-filtered", filteredOpportunities], ["market-opportunities-past-end", pastEndOpportunities],
-    ["competitions", admin("/marketplace/competitions")], ["competition", competition],
+    ["competitions", admin("/marketplace/competitions")], ["competition", competition], ["competition-paused", competitionPausedAdmin],
     ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
     ["market-opportunity-terms", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=terms")], ["market-opportunity-records", opportunityRecords],
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
     ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")], ["catalog-duplicates", catalogDuplicates],
     ["catalog-category", admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")],
     ...["template", "details"].map((tab) => [`catalog-category-${tab}`, admin(`/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601?tab=${tab}`)]),
+    ["audit", auditSearch("filled")], ["audit-empty", auditSearch("empty")], ["audit-refused", auditSearch("refused"), DEEP_WIDTHS], ["audit-failed", auditSearch("failed"), DEEP_WIDTHS],
     ["support-deactivate", admin("/support/deactivate-incomplete")],
     ["kyc-cancel-button", cancelButton],
     ["command-refused-market", refused(MARKET_FORM)], ["command-refused-kyc", refused(KYC_FORM)],

@@ -643,6 +643,8 @@ services:
       NODE_ENV: development
       SERVICE_NAME: audit-service
       PORT: "3006"
+      # The central audit record (audit-log.md §12.5). A literal: it opens before the first service sends audit events.
+      AUDIT_RECORD_CONSUMER_ENABLED: "false"
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/audit
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
     # No host publish. Kong reaches audit-service:3006 on backend-net.
