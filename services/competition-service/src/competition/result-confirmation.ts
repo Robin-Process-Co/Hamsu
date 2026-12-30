@@ -9,6 +9,7 @@ import { partyStandingPort } from "../infra/party-standing-port";
 import { confirmationRetrySeconds, resultConfirmationPort, type IssuedCode, type Verified } from "../infra/result-confirmation-port";
 import { addHours, releaseAllocation, RESERVATION_JOB, settleOutcome } from "./closure";
 import { postEstablishedDebts } from "./fee-debt";
+import { issueEstablishedInvoices } from "./invoice-issuance";
 import { bumpLock, dbClock, loadCompetition, lockCompetition, type Clock, type ClockFn, type Competition } from "./store";
 
 /**
@@ -230,7 +231,9 @@ async function establishOrWait(db: PoolClient, competition: Competition, row: Ro
         db,
       );
       await cancelPendingJobs(db, RESERVATION_JOB, competition.opportunityId, { allocation_id: row.allocation_id });
-      // No disclosure without the debts and no debt without the disclosure: one refuses, both go back.
+      // Decision D-326: the invoices are issued here, at establishment, when issuance is enabled.
+      // No disclosure without the fee records and no fee record without the disclosure (D-337): one refuses, all go back.
+      await issueEstablishedInvoices(db, row.allocation_id, clock);
       await postEstablishedDebts(db, { allocationId: row.allocation_id, establishedAt: clock.iso, sourceEventId: null }, clock);
       await enqueueEvent(db, {
         eventType: "allocation.established",

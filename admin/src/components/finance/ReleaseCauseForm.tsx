@@ -12,7 +12,7 @@ import { StatusBanner } from "../ui/StatusBanner";
 
 const EMPTY: CauseForm = { cause: "", reason: "", evidenceReference: "" };
 
-/** Records why an allocation was released. A cause that closes the fee for good is asked twice. */
+/** Records why an allocation was released. A cause that closes the fee record for good is asked twice. */
 export function ReleaseCauseForm(props: {
   item: ReleasedAllocation;
   onRecorded: (cause: string) => void;
@@ -64,7 +64,7 @@ export function ReleaseCauseForm(props: {
   if (confirming) {
     return (
       <div className={styles.stack}>
-        <h3 ref={question} tabIndex={-1} className={styles.formTitle}>کارمزد شرکت‌کننده برای همیشه بسته شود؟</h3>
+        <h3 ref={question} tabIndex={-1} className={styles.formTitle}>ردیف کارمزد شرکت‌کننده برای همیشه بسته شود؟</h3>
         <StatusBanner tone="warning">
           علت: {RELEASE_CAUSE_LABELS[form.cause]}. {RELEASE_CAUSE_EFFECTS[form.cause as ReleaseCause]}
         </StatusBanner>

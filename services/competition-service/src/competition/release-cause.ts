@@ -4,21 +4,24 @@ import { badRequest, conflict, notFound } from "../infra/errors";
 import { dbClock, type ClockFn } from "./store";
 
 /**
- * Cause of the release of an allocation, and what it means for the participant's fee
- * (Decision D-281). It applies to an allocation released before its invoice is issued, that is
- * to the obligations recorded while invoice issuance was disabled (D-205).
+ * Cause of the release of an allocation (Decisions D-281, D-295), and the fee records of a released
+ * allocation (Decisions D-293, D-337).
  *
- * - No record: undetermined. A decline or an expiry alone establishes no fault.
- * - `participant`: the fee stays payable; the obligation waits for the reconciliation.
- * - `platform`, `organizer`, `outside`: the participant pays nothing; the obligation is closed
- *   without an invoice, in the same transaction, and that is final.
- * - `undetermined`, recorded: the case was looked at and is still open; nothing is invoiced or closed.
+ * No transaction fee exists before the mutual disclosure, whoever caused the release (D-337). A
+ * released allocation was never established, so neither of its obligations is payable and neither
+ * ever takes an invoice; the database refuses one (V20). The amounts stay as recorded at selection.
  *
- * The organizer's obligation of a released allocation is not decided by D-281: it is kept,
- * not invoiced and not closed. The amounts are those recorded at allocation; nothing is recalculated.
+ * The cause is still recorded, by the Super Admin, with a reason and evidence, and its whole history
+ * is kept: disciplinary rules are independent of the fee (D-337 item 3). It no longer decides a fee.
  *
- * An allocation whose invoices were issued when it was created (issuance enabled) is outside
- * this rule: nothing here touches an issued invoice, and no cause is recorded for it (OD-069).
+ * - No record: undetermined. An expiry alone establishes no fault.
+ * - `platform`, `organizer`, `outside`: the participant's obligation is also closed without an
+ *   invoice, in the same transaction, and after that the cause is final (D-281 item 5).
+ * - `participant`, `undetermined`: recorded; nothing is closed and nothing is invoiced.
+ *
+ * Obligations that were still open for an allocation released before the rule of D-337 came into
+ * force on this database were held under the earlier rule. The list marks them for review
+ * (`underEarlierRule`); nothing here changes them (D-337 item 4).
  */
 export const RELEASE_CAUSES = ["participant", "platform", "organizer", "outside", "undetermined"] as const;
 export type ReleaseCause = (typeof RELEASE_CAUSES)[number];
@@ -34,7 +37,7 @@ export type ReleaseCauseActor = { operatorId: string; sessionId?: string | null;
 export type ReleaseCauseInput = { cause: unknown; reason: unknown; evidenceReference?: unknown; expectedCauseId: unknown };
 export type ReleaseCauseRecord = {
   causeId: string; allocationId: string; cause: ReleaseCause; reason: string; evidenceReference: string | null;
-  actorId: string; recordedAt: string; participantObligation: "closed_without_invoice" | "payable_pending_invoice" | "held_undetermined";
+  actorId: string; recordedAt: string; participantObligation: "closed_without_invoice" | "no_fee_before_disclosure";
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,12 +60,12 @@ function clean(input: ReleaseCauseInput): { cause: ReleaseCause; reason: string;
 }
 
 const dispositionOf = (cause: ReleaseCause): ReleaseCauseRecord["participantObligation"] =>
-  NO_FEE_CAUSES.includes(cause) ? "closed_without_invoice" : cause === "participant" ? "payable_pending_invoice" : "held_undetermined";
+  NO_FEE_CAUSES.includes(cause) ? "closed_without_invoice" : "no_fee_before_disclosure";
 
 /**
  * Records the cause of a release. The caller must have established that the actor is the
  * Super Admin. A later record replaces an earlier one until the participant's obligation is
- * invoiced or closed; after that the cause is final.
+ * closed; after that the cause is final. It decides no fee (D-337).
  */
 export async function recordReleaseCause(actor: ReleaseCauseActor, allocationId: string, input: ReleaseCauseInput, clockFn: ClockFn = dbClock): Promise<ReleaseCauseRecord> {
   if (!actor.operatorId || actor.operatorId.length > 200) throw new Error("An actor is required to record a release cause");
@@ -79,7 +82,7 @@ export async function recordReleaseCause(actor: ReleaseCauseActor, allocationId:
       [allocationId], db,
     ))[0];
     if (!obligation) {
-      // Its invoices were issued at allocation, or it has neither: D-281 does not reach it.
+      // An allocation from before obligations were recorded: there is no fee record to look at.
       throw conflict("RELEASE_CAUSE_NOT_APPLICABLE", "This allocation has no pending invoice obligation; nothing was changed");
     }
     if (obligation.invoice_id !== null || obligation.closed) {
@@ -114,8 +117,11 @@ export type ReleaseCauseEntry = {
 };
 export type ReleasedObligation = {
   obligationId: string; liableSide: "organizer" | "winning_participant"; liablePartyId: string; feeAmountIrr: string; recordedAt: string;
-  /** What the reconciliation may do with it. `held_*` and `closed_without_invoice` issue nothing. */
-  disposition: "invoiced" | "closed_without_invoice" | "payable_pending_invoice" | "held_undetermined" | "held_organizer_rule_open";
+  /**
+   * `no_fee_before_disclosure`: open, not payable, never invoiced (D-337). `closed_without_invoice`: closed by a
+   * recorded cause. `invoiced` cannot arise for a release since D-326 and is kept for a row that has one.
+   */
+  disposition: "invoiced" | "closed_without_invoice" | "no_fee_before_disclosure";
 };
 export type ReleasedAllocation = {
   allocationId: string; opportunityId: string; releasedAt: string | null; releaseReason: string | null;
@@ -126,35 +132,47 @@ export type ReleasedAllocation = {
   history: ReleaseCauseEntry[];
   /** Both sides of the allocation, always together. */
   obligations: ReleasedObligation[];
+  /**
+   * Set when the allocation was released before the rule of D-337 came into force here and an obligation is
+   * still open: `kept_payable` when the cause in force was the participant's (the fee was kept payable under
+   * D-281 item 2), `held` otherwise (it waited for a cause or a rule). For review only; null for every other item.
+   */
+  underEarlierRule: "kept_payable" | "held" | null;
 };
 
 export type ReleasedAllocationQuery = {
-  /** Also the allocations with nothing left waiting. Without it only those with an obligation that still waits are listed. */
+  /** Also the allocations with no open obligation. Without it only those with an open obligation are listed. */
   includeSettled?: boolean;
+  /** Only the items held under the rule before D-337 (`underEarlierRule` not null): the report of D-337 item 4. */
+  earlierRuleOnly?: boolean;
   /** The `allocationId` of the last item of the page before. */
   after?: string | null;
   limit?: number;
 };
 
+/** Released before the rule of D-337 came into force on this database (V20). */
+const EARLIER_SQL = "(a.released_at < (SELECT s.in_force_from FROM fee_rule_start s WHERE s.rule = 'no_fee_before_disclosure'))";
 const WAITING_SQL = "(o.invoice_id IS NULL AND NOT EXISTS (SELECT 1 FROM invoice_obligation_closure c WHERE c.obligation_id = o.obligation_id))";
 
 /**
  * Released allocations that have invoice obligations, with the cause in force, the whole record of
  * causes and both obligations, oldest release first, in pages of allocations. By default only those
- * with an obligation still waiting for a cause, a rule or an invoice, so that settled ones never
- * push an undecided one out of sight. `nextAfter` is null when no further page exists. For the Super Admin.
+ * with an open obligation. `earlierRuleOnly` gives the items held under the rule before D-337, which
+ * is the report of D-337 item 4. `nextAfter` is null when no further page exists. For the Super Admin.
+ * Read only: nothing is closed, invoiced or changed by reading.
  */
 export async function listReleasedAllocations(opts: ReleasedAllocationQuery = {}): Promise<{ items: ReleasedAllocation[]; nextAfter: string | null }> {
   const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 50), 1), 200);
-  const allocations = await query<{ allocation_id: string; opportunity_id: string; released_at: Date | null; release_reason: string | null }>(
-    `SELECT a.allocation_id, a.opportunity_id, a.released_at, a.release_reason
+  const allocations = await query<{ allocation_id: string; opportunity_id: string; released_at: Date | null; release_reason: string | null; earlier: boolean }>(
+    `SELECT a.allocation_id, a.opportunity_id, a.released_at, a.release_reason, ${EARLIER_SQL} AS earlier
        FROM allocation a
       WHERE a.status = 'released'
+        AND (NOT $4::boolean OR (${EARLIER_SQL} AND EXISTS (SELECT 1 FROM invoice_obligation o WHERE o.allocation_id = a.allocation_id AND ${WAITING_SQL})))
         AND EXISTS (SELECT 1 FROM invoice_obligation o WHERE o.allocation_id = a.allocation_id AND ($2::boolean OR ${WAITING_SQL}))
         AND ($3::uuid IS NULL OR (a.released_at, a.allocation_id) > (SELECT p.released_at, p.allocation_id FROM allocation p WHERE p.allocation_id = $3::uuid))
       ORDER BY a.released_at, a.allocation_id
       LIMIT $1`,
-    [limit + 1, opts.includeSettled === true, opts.after ?? null],
+    [limit + 1, opts.includeSettled === true, opts.after ?? null, opts.earlierRuleOnly === true],
   );
   const page = allocations.slice(0, limit);
   const ids = page.map((a) => a.allocation_id);
@@ -181,17 +199,17 @@ export async function listReleasedAllocations(opts: ReleasedAllocationQuery = {}
     }));
     const causeInForce = history.length > 0 ? history[history.length - 1] : null;
     const cause: ReleaseCause = causeInForce?.cause ?? "undetermined";
+    const own = obligations.filter((o) => o.allocation_id === a.allocation_id);
+    const anyOpen = own.some((o) => o.invoice_id === null && !o.closed);
     return {
       allocationId: a.allocation_id, opportunityId: a.opportunity_id,
       releasedAt: a.released_at ? a.released_at.toISOString() : null, releaseReason: a.release_reason,
       cause, causeInForce, history,
-      obligations: obligations.filter((o) => o.allocation_id === a.allocation_id).map((o): ReleasedObligation => ({
+      obligations: own.map((o): ReleasedObligation => ({
         obligationId: o.obligation_id, liableSide: o.liable_side, liablePartyId: o.liable_party_id, feeAmountIrr: o.fee, recordedAt: o.recorded_at.toISOString(),
-        disposition: o.invoice_id !== null ? "invoiced"
-          : o.closed ? "closed_without_invoice"
-          : o.liable_side === "organizer" ? "held_organizer_rule_open"
-          : cause === "participant" ? "payable_pending_invoice" : "held_undetermined",
+        disposition: o.invoice_id !== null ? "invoiced" : o.closed ? "closed_without_invoice" : "no_fee_before_disclosure",
       })),
+      underEarlierRule: a.earlier && anyOpen ? (cause === "participant" ? "kept_payable" : "held") : null,
     };
   });
   return { items, nextAfter: allocations.length > limit ? page[page.length - 1].allocation_id : null };

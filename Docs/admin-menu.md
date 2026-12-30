@@ -766,9 +766,9 @@ Convention for each row:
 |---|---|
 | **Title** | «تخصیص‌های آزادشده» / Released allocations |
 | **Route** | `/finance/released-allocations` |
-| **Description** | Allocations released before invoicing, with both fee obligations, the cause in force and the record of causes. Records the cause of a release (**D-281**). |
+| **Description** | Released allocations with both fee records, the cause in force and the record of causes. Records the cause of a release (**D-281**). The first view lists all of them; a second one lists the items that were held under the rule before **D-337**, for review. |
 | **Roles / permissions** | Singleton Super Admin only, checked by `competition-service` from the operator token. No Permission Catalog key. |
-| **Key rules** | A decided cause needs a reference to its evidence. A cause outside the participant closes the participant's obligation for good and is asked twice. The command names the cause last seen. Issues no invoice. |
+| **Key rules** | A decided cause needs a reference to its evidence. The cause decides no fee: none exists before the mutual disclosure (**D-337**). A cause outside the participant closes the participant's fee record for good and is asked twice. The command names the cause last seen. Issues no invoice. |
 | **Status** | Screen built, not live: no sidebar entry while the finance command client is set up on no host; the Admin backend route answers `503 FINANCIAL_COMMAND_DISABLED` until then. |
 
 ---
