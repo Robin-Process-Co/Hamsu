@@ -1184,6 +1184,24 @@ Partial UNIQUE (`payment_confirmation_id`) for rows that are not reversals: one 
 
 ---
 
+### 4.15 `party_restriction` and `party_restriction_sync` (copy of identity's party restrictions)
+
+A copy, not an authority: `identity-service` decides whether a trading party is identity-restricted and announces it with `identity.party_restriction_changed` and a snapshot (`Docs/proposals/trading-party-identity.md`). `competition-service` keeps the latest state of each party to apply the pauses, freezes and holds of Decisions D-229, D-237, D-238, D-242, D-251 and D-260. The copy itself changes no deadline and stops nothing, and the decision at establishment does not read it: that one asks identity for the standing of the party (D-291 amendment). Migration `V17`.
+
+| Table | Column | Meaning |
+|---|---|---|
+| `party_restriction` | `party_id` (PK) | The canonical trading party, as identity names it. |
+| | `revision` | Rises by one at every change of the causes. The highest revision wins; an equal or lower one changes nothing, so an event may be repeated or arrive late and no marker of processed events is kept. |
+| | `causes` | The full state of that revision as `[{ cause, since }]`, sorted by cause; empty when the party is clear. `since` is when that cause began and does not move while other causes come and go. A cause name without a rule here is kept and read as a restriction, never as clear. |
+| | `occurred_at`, `recorded_at` | When identity recorded the revision; when this service wrote it. |
+| `party_restriction_sync` | `compared_at`, `last_attempt_at`, `last_error` | One row. When the copy last agreed with a complete, current snapshot of identity. |
+
+- A party without a row was never restricted. No name, no document and no date of a document is stored.
+- The state of every party is **unknown** until the first complete comparison and again when the last one is older than 900 s (comparison every 60 s). While it is unknown no step is taken against a party that cannot be undone and no stored deadline is changed; a step deferred for this reason is recorded with its reason, visible to administrators, and runs under the state known once the comparison is back (MasterAgent, REQ-20261230-76).
+- A snapshot is applied whole or not at all. One that is older than the read, from the future, leaves out a party known here or gives it a lower revision is refused.
+- A cause that was added and removed entirely between two revisions this service received leaves no trace here; no pause is derived for it. The record of every revision is identity's.
+- Closed unless `PARTY_RESTRICTION_SYNC_ENABLED` is exactly `true`. Queue `competition.party-restrictions`, declared and bound by the consumer; scope `hamsu-party-restriction-read`.
+
 ## 5. `PG-contract` (`contract-service`)
 
 ### 5.1 `commitment`
