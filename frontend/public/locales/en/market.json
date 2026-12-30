@@ -540,7 +540,7 @@
       "CONFIRMER_CHANGED": "The authorized representative of this side has changed. The current representative must ask for a new code.",
       "CONFIRMER_NOT_VERIFIED": "This account cannot confirm the result now. Check your identity verification and mobile number."
     },
-    "noAnswer": "If you do not confirm before the deadline, this allocation is released and no transaction is established. Any questions?",
+    "noAnswer": "If you do not confirm before the deadline, this allocation is released and no transaction is established. If the organizer has not confirmed either, the allocation is put on hold for a review by Hamsu. Any questions?",
     "support": "Contact support"
   },
   "withdraw": {
@@ -597,7 +597,6 @@
     "OFFER_NOT_ACTIVE": "You have no active offer in this competition.",
     "WITHDRAWAL_WINDOW_CLOSED": "The time for withdrawing has passed.",
     "LIMIT_BEHIND_CURRENT_PRICE": "The limit must not be worse than your current price.",
-    "ALLOCATION_NOT_PROVISIONAL": "This allocation can no longer be changed.",
     "STATE_CHANGED": "The status changed in the meantime. Reload the page.",
     "DOCUMENT_TYPE_NOT_ALLOWED": "Only PDF, JPG and PNG files are accepted, and the content must match the file type.",
     "DOCUMENT_TOO_LARGE": "The file is larger than the permitted size.",
