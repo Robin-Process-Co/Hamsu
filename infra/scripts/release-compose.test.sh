@@ -87,7 +87,8 @@ assert notification["NOTIFICATION_ACCESS_CODE_CLIENTS"] == identity["SERVICE_CLI
 assert notification["NOTIFICATION_ACCESS_CODE_AUDIENCE"] == "hamsu-notification-sms", "NOTIFICATION_ACCESS_CODE_AUDIENCE"
 assert identity["NOTIFICATION_INTERNAL_URL"] == "http://notification-service:" + notification["PORT"], "NOTIFICATION_INTERNAL_URL"
 debts = services["competition-service"]["environment"]
-assert debts["RESULT_CONFIRMATION_ENABLED"] == "false", "RESULT_CONFIRMATION_ENABLED"
+for name in ("RESULT_CONFIRMATION_ENABLED", "PARTY_RESTRICTION_SYNC_ENABLED"):
+    assert debts[name] == "false", name
 contract = services["contract-service"]["environment"]
 for name in ("ALLOCATION_RECORD_CONSUMER_ENABLED", "COUNTERPARTY_READ_ENABLED"):
     assert contract[name] == "false", name

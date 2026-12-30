@@ -91,6 +91,10 @@ docker exec "$P-postgres" psql -q -v ON_ERROR_STOP=1 -U hamsu -d competition \
 COMPETITION_TEST_URL=postgres://hamsu:synthetic@127.0.0.1:18432/competition \
   IDENTITY_TEST_URL=postgres://hamsu:synthetic@127.0.0.1:18432/identity \
   node "$ROOT/infra/scripts/fee-debt.pair.test.cjs" || FAIL=$((FAIL + 1))
+# The restrictions of parties: the snapshot and the event of identity-service, the copy of competition-service.
+COMPETITION_TEST_URL=postgres://hamsu:synthetic@127.0.0.1:18432/competition \
+  IDENTITY_TEST_URL=postgres://hamsu:synthetic@127.0.0.1:18432/identity \
+  node "$ROOT/infra/scripts/party-restriction.pair.test.cjs" || FAIL=$((FAIL + 1))
 # The confirmation of a result: the adapter of competition-service and the routes of identity-service.
 IDENTITY_TEST_URL=postgres://hamsu:synthetic@127.0.0.1:18432/identity \
   node "$ROOT/infra/scripts/result-confirmation.pair.test.cjs" || FAIL=$((FAIL + 1))

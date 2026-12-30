@@ -48,7 +48,8 @@ export async function publishRestrictions(publisher: Pick<Publisher, "publish">)
   return sent;
 }
 
-export function startPartyRestrictionWorker(): () => Promise<void> {
+/** Checks the passports every minute, and sends what is recorded only when `events` is true. */
+export function startPartyRestrictionWorker(events: boolean): () => Promise<void> {
   const sender = keepSender<Publisher>(
     () => {
       const url = process.env.RABBITMQ_URL;
@@ -90,7 +91,7 @@ export function startPartyRestrictionWorker(): () => Promise<void> {
       checkedAt = performance.now();
       await attempt("check", check);
     }
-    await attempt("publish", sender.tick);
+    if (events) await attempt("publish", sender.tick);
     if (!stopped) timer = setTimeout(run, POLL_MS);
   };
   const run = () => void (running = pass());
@@ -103,7 +104,10 @@ export function startPartyRestrictionWorker(): () => Promise<void> {
   };
 }
 
-/** Off unless the switch is exactly "true". Changes recorded meanwhile wait in the outbox. */
+/**
+ * The passports are always checked, so a renewal ends a recorded expiry whether or not anybody is told. Sending is off unless
+ * the switch is exactly "true"; changes recorded meanwhile wait in the outbox.
+ */
 @Injectable()
 export class PartyRestrictionWorker implements OnApplicationBootstrap, OnModuleDestroy {
   private stop: (() => Promise<void>) | null = null;
@@ -111,7 +115,7 @@ export class PartyRestrictionWorker implements OnApplicationBootstrap, OnModuleD
   onApplicationBootstrap(): void {
     const enabled = process.env.PARTY_RESTRICTION_EVENTS_ENABLED === "true";
     logInfo(SERVICE, "party_restriction_events", { enabled });
-    if (enabled) this.stop = startPartyRestrictionWorker();
+    this.stop = startPartyRestrictionWorker(enabled);
   }
 
   async onModuleDestroy(): Promise<void> {

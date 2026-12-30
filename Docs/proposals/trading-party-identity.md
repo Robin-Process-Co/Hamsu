@@ -291,7 +291,7 @@ No other source is decided, so none is reported: not a manual restriction, Under
 - **Hard gate (OD-108, open).** Several verified passports of which only some have expired, or one without a recorded last day: no decision says whether the party is restricted. Such a party is counted in the log (`undecided`) and its record is not changed. No code may approve a foreign party while this is open.
 - **Representative of a foreign company.** D-229 applies the same rules to its authorized signing representative. The link from the company to that passport comes with the review of foreign companies, which is not built; it must then feed `passport_expired` of the company.
 - **Revocation** has an internal function only. Who may revoke is the owner's decision; there is no route, button, permission or grant.
-- A party that was joined to another one is not checked. What follows from a join is not decided.
+- **Joining two parties.** A party that was joined to another one is not checked, and its own restrictions are not read for the one that remains. What follows from a join is not decided. Until it is, no join may be approved while either party has a restriction in `party_restriction_revision` that holds.
 
 **Event** `identity.party_restriction_changed`, on the exchange `hamsu.domain`, routing key equal to the event name, `aggregate_id` = `party_id`, in the envelope of `architecture.md` §3.3:
 
@@ -303,7 +303,7 @@ No other source is decided, so none is reported: not a manual restriction, Under
 
 - It carries the whole state, not a difference. `restricted` is true exactly when `causes` is not empty; `causes` is sorted by name.
 - `revision` rises by one with every change of a party. The highest one counts; an equal or lower one changes nothing. Events may therefore repeat, and no marker of processed events is needed.
-- `occurred_at` is the time at which identity recorded the change, in milliseconds. `since` is the `occurred_at` of the revision that added the cause; the other cause coming or going does not move it. For an expired passport it is about a minute after the end of the day at most while the events are on.
+- `occurred_at` is the time at which identity recorded the change, in milliseconds. `since` is the `occurred_at` of the revision that added the cause; the other cause coming or going does not move it. For an expired passport it is about a minute after the end of the day at most.
 - A consumer reads a cause that it does not know as a restriction.
 - No name, number, document or expiry date is in it.
 - `restricted: false` says that the identity is valid again. It is not the authorized continuation of D-238 and D-243: a frozen competition does not resume by itself.
@@ -316,7 +316,8 @@ No other source is decided, so none is reported: not a manual restriction, Under
 
 - It lists every party that was ever restricted, cleared ones included. A party that is not listed was never restricted.
 - Every page has the same `snapshot_at`. `next_cursor` goes into the query parameter `cursor` of the next page; only null ends the snapshot. A part of the pages is never used.
-- The passports are checked when the first page is read, also while the events are off.
+- The passports are checked every minute and when the first page is read, whether or not the events are on. A check that could not record one party records the others and fails; the snapshot then fails too.
+- `snapshot_at` is never before the `occurred_at` of a recorded change, also after the clock of the database stepped back. If it lies too far ahead of the consumer's clock, the consumer refuses the snapshot and its state ages into unknown.
 - It holds the last revision only. A cause that came and went between two revisions a consumer received is not visible there, and the consumer does not reconstruct it. The full history is in `party_restriction_revision`, which is never changed.
 - The consumers compare every 60 seconds and treat the state as unknown from 900 seconds on, as for the fee debts.
 
