@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { AuthLayout } from "../../components/AuthLayout";
 import { Button } from "../../components/ui/Button";
-import { TextInput } from "../../components/ui/Field";
+import { SecretInput, TextInput } from "../../components/ui/Field";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import {
   isCompleteTotpCode,
@@ -325,15 +325,13 @@ export default function AdminLoginPage() {
               ltr
               disabled={busy}
             />
-            <TextInput
+            <SecretInput
               label="رمز عبور"
               name="password"
-              type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
               autoComplete="current-password"
-              ltr
               disabled={busy}
             />
             <Button type="submit" variant="primary" block disabled={busy}>
