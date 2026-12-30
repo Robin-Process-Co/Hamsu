@@ -94,8 +94,20 @@ async function run() {
     assert.deepEqual(await reasons(company), ["IDENTITY_NOT_VERIFIED"]);
     await setCase(id, "approved");
   }
+
+  // An overdue fee debt closes new participation (D-289). It holds nothing that both sides confirmed.
+  await query(`UPDATE fee_debt_sync SET compared_at = NOW()`);
+  for (const [party, side] of [[one.party, "participant"], [company, "organizer"]]) {
+    await query(
+      `INSERT INTO fee_debt (debt_id, party_id, side, revision, due_at, restriction_paused, occurred_at)
+       VALUES ($1,$2,$3,1,NOW() - INTERVAL '60 days',FALSE,NOW())`, [uuidv4(), party, side]);
+  }
+  assert.ok((await contexts.forAccount(one.user)).participant.reasons.includes("FEE_DEBT_OVERDUE"));
+  assert.deepEqual([await reasons(one.party), await reasons(company)], [[], []]);
+
+  // The newest case of the company decides.
   await verificationCase("legal_entity", org, first, "company_kyb", "under_review");
-  assert.deepEqual(await reasons(company), ["IDENTITY_NOT_VERIFIED"], "the newest case decides");
+  assert.deepEqual(await reasons(company), ["IDENTITY_NOT_VERIFIED"]);
 
   // A party that was joined to another one.
   const joined = await person();
