@@ -135,27 +135,6 @@ const admin = (route) => async (page) => {
   await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
 };
 
-/** A record opened by a direct link to one of its tabs: the tab stays after a refresh, and the facts stay above it. */
-const recordTab = (route, tab, name) => async (page) => {
-  await admin(`${route}?tab=${tab}`)(page);
-  const panel = page.getByRole("tabpanel", { name });
-  await panel.waitFor();
-  await page.reload({ waitUntil: "networkidle" });
-  await panel.waitFor();
-  await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
-  check((await page.getByRole("tabpanel").count()) === 1, "one open tab");
-  check(await page.locator("main dl").first().isVisible(), "the facts of the record above the tabs");
-};
-/** The reason stays typed, and the decision open, while the reviewer reads the other tab. */
-const caseHistory = async (page) => {
-  await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000302")(page);
-  await page.getByLabel("دلیل").fill("بررسی نمونه");
-  await page.getByRole("tab", { name: "بررسی‌ها" }).press("ArrowLeft");
-  await page.getByRole("tabpanel", { name: "سابقهٔ تصمیم‌ها" }).waitFor();
-  check((await page.getByLabel("دلیل").inputValue()) === "بررسی نمونه", "the typed reason after a tab switch");
-  check(await page.getByRole("button", { name: "تأیید نهایی", exact: true }).isEnabled(), "the decision beside the open tab");
-};
-
 /** The status filter by keyboard and by choice: both must change the list and the address. */
 const filteredOpportunities = async (page) => {
   await admin("/marketplace/opportunities?state=all")(page);
@@ -639,6 +618,26 @@ const pageHelp = (route) => async (page) => {
   check(await button.evaluate((el) => el === document.activeElement), "the focus back on the help button");
   await button.click();
   await help.waitFor();
+};
+/** A record opened by a direct link to one of its tabs: the tab stays after a refresh, and the facts stay above it. */
+const recordTab = (route, tab, name) => async (page) => {
+  await admin(`${route}?tab=${tab}`)(page);
+  const panel = page.getByRole("tabpanel", { name });
+  await panel.waitFor();
+  await page.reload({ waitUntil: "networkidle" });
+  await panel.waitFor();
+  await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
+  check((await page.getByRole("tabpanel").count()) === 1, "one open tab");
+  check(await page.locator("main dl").first().isVisible(), "the facts of the record above the tabs");
+};
+/** The reason stays typed, and the decision open, while the reviewer reads the other tab. */
+const caseHistory = async (page) => {
+  await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000302")(page);
+  await page.getByLabel("دلیل").fill("بررسی نمونه");
+  await page.getByRole("tab", { name: "بررسی‌ها" }).press("ArrowLeft");
+  await page.getByRole("tabpanel", { name: "سابقهٔ تصمیم‌ها" }).waitFor();
+  check((await page.getByLabel("دلیل").inputValue()) === "بررسی نمونه", "the typed reason after a tab switch");
+  check(await page.getByRole("button", { name: "تأیید نهایی", exact: true }).isEnabled(), "the decision beside the open tab");
 };
 /** The companies in the directory. On a phone the filters open on request. */
 const partyOrganizations = async (page) => {
