@@ -147,6 +147,8 @@ Activation and release order (conditions, not optional):
 3. `RESULT_CONFIRMATION_ENABLED` stays closed until the counterparty disclosure read (sections 6.2 and 6.3) is released. D-291 creates the debt only at successful mutual disclosure, so no allocation may be established while the parties cannot read each other.
 4. While it is closed no window runs (section 2, held window); opening it starts full windows.
 5. Going back to the release before this one is not safe once allocations are held or confirmed under this rule: the earlier code releases every allocation whose stored window end has passed and counts no organizer confirmation. A rollback needs its own plan.
+6. The release of `competition-service` that carries the internal disclosure read (section 6.3) is deployed, with its four caller settings, before `COUNTERPARTY_READ_ENABLED` is opened. `contract-service` reads a 404 of that address as "not disclosed", so against a release without the route every party of an established allocation would be refused as if nothing were established.
+7. `ALLOCATION_RECORD_CONSUMER_ENABLED` is opened and its queue is verified before `RESULT_CONFIRMATION_ENABLED` is opened: the queue `contract.allocations` exists, is bound to `allocation.established`, and has a consumer. The consumer declares and binds the queue itself, so until it has started once there is no queue, and an establishment published then is lost to the record.
 
 ### 6.2 Counterparty
 
