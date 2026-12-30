@@ -4,6 +4,8 @@ import {
   Controller,
   Headers,
   HttpCode,
+  Param,
+  ParseEnumPipe,
   Post,
   UnauthorizedException,
   UploadedFile,
@@ -20,18 +22,21 @@ import {
   ApiHeader,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiProperty,
   ApiPropertyOptional,
   ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
-import { ArrayMaxSize, IsArray, IsOptional, IsString, IsUUID, Matches, MaxLength } from "class-validator";
+import { Type } from "class-transformer";
+import { ArrayMaxSize, IsArray, IsDefined, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateNested } from "class-validator";
 import { SessionService } from "../session.service";
 import { IdentityErrorBodyDto } from "../dto/auth.dto";
 import { assertBrowserMutation, type BrowserMutationInput } from "../oidc/browser-session";
 import { isTrustedSecureChannel } from "../oidc/edge-trust";
 import { SECURE_PASSWORD_CHANNEL_HEADER } from "../secure-password-channel";
+import { FOREIGN_COMPANY_FILES, ForeignCompanyService, type ForeignCompanyFile } from "./foreign-company.service";
 import { KycService } from "./kyc.service";
 import { VISUAL_KYC_VIDEO_MAX_BYTES } from "./finnotech-kyc.client";
 import { IDENTITY_DOCUMENT_TRANSPORT_BYTES } from "./identity-documents";
@@ -102,6 +107,31 @@ class CompanyVerificationDto {
   ceoNationalCode!: string;
 }
 
+class ForeignCompanyDto {
+  @ApiProperty({ description: "Registered name as printed in the registration document", example: "Synthetic Trading GmbH" })
+  @IsString()
+  @MaxLength(200)
+  registeredName!: string;
+
+  @ApiProperty({ description: "Registration number as printed", example: "HRB 12345" })
+  @IsString()
+  @MaxLength(50)
+  registrationNumber!: string;
+
+  @ApiProperty({ description: "The register or authority as printed; free text", example: "Amtsgericht Hamburg" })
+  @IsString()
+  @MaxLength(200)
+  registrationAuthority!: string;
+
+  @ApiProperty({ type: PassportDto, description: "Passport of the person registered as the CEO" })
+  @IsDefined()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => PassportDto)
+  ceoPassport!: PassportDto;
+}
+const FOREIGN_COMPANY_FILE_NAMES = Object.fromEntries(Object.keys(FOREIGN_COMPANY_FILES).map((name) => [name, name]));
+
 class VisualKycFormDto {
   @ApiProperty({ type: "string", format: "binary", description: "Live video, at most 5 MB (D-118)" })
   video!: unknown;
@@ -134,6 +164,7 @@ export class KycController {
   constructor(
     private readonly kyc: KycService,
     private readonly sessions: SessionService,
+    private readonly foreignCompanies: ForeignCompanyService,
   ) {}
 
   private async userFor(input: BrowserMutationInput): Promise<string> {
@@ -333,5 +364,69 @@ export class KycController {
   ) {
     const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
     return this.kyc.submitCompanyVerification(userId, body);
+  }
+
+  @Post("company/foreign/submit")
+  @HttpCode(200)
+  @apply(...MUTATION_HEADERS)
+  @ApiOperation({
+    summary: "Foreign company: what it states, for a person's review",
+    description:
+      "Legal-entity operators whose company is registered outside Iran. No Iranian identifier and no provider call. Opens the " +
+      "company_kyb, ceo_kyc and authority cases, or sends a returned one again. The files follow on their own route. " +
+      "COMPANY_PATH_MISMATCH: an Iranian company. CEO_STEP_NOT_AVAILABLE: the step for a CEO with Iranian nationality is not built yet. " +
+      "IDENTIFIERS_LOCKED: a value of a case that is closed to the applicant was changed. PASSPORT_EXPIRED (400).",
+  })
+  @ApiOkResponse({ description: "{ companyKybStatus, ceoStatus, authorityStatus }" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiConflictResponse({ type: IdentityErrorBodyDto })
+  async foreignCompany(
+    @Body() body: ForeignCompanyDto,
+    @Headers("cookie") cookieHeader?: string,
+    @Headers("x-hamsu-csrf") csrfHeader?: string,
+    @Headers("origin") origin?: string,
+    @Headers("referer") referer?: string,
+  ) {
+    const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
+    return this.foreignCompanies.submit(userId, body);
+  }
+
+  @Post("company/foreign/files/:file")
+  @HttpCode(200)
+  @apply(...MUTATION_HEADERS)
+  @UseGuards(SignedInUploadGuard, IdentityFileSlotGuard)
+  @UseInterceptors(
+    // No storage option: the upload stays in memory, never on disk.
+    FileInterceptor("file", { limits: { fileSize: IDENTITY_DOCUMENT_TRANSPORT_BYTES, files: 1, fields: 0 } }),
+  )
+  @ApiConsumes("multipart/form-data")
+  @ApiParam({ name: "file", enum: Object.keys(FOREIGN_COMPANY_FILES) })
+  @ApiBody({ schema: { type: "object", required: ["file"], properties: { file: { type: "string", format: "binary" } } } })
+  @ApiOperation({
+    summary: "Foreign company: registration document, CEO passport image or evidence of signing authority",
+    description:
+      "The same limits, scan and refusals as the passport image. One file of each kind per submission; a second one only when " +
+      "the scan refused the first. COMPANY_DETAILS_REQUIRED (409): the details come first. No route returns a file.",
+  })
+  @ApiOkResponse({ description: "{ scanStatus: pending }" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiConflictResponse({ type: IdentityErrorBodyDto })
+  @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto })
+  async foreignCompanyFile(
+    @Param("file", new ParseEnumPipe(FOREIGN_COMPANY_FILE_NAMES)) name: ForeignCompanyFile,
+    @UploadedFile() file: { buffer: Buffer; mimetype: string } | undefined,
+    @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel?: string,
+    @Headers("x-hamsu-edge-auth") edgeAuth?: string,
+    @Headers("cookie") cookieHeader?: string,
+    @Headers("x-hamsu-csrf") csrfHeader?: string,
+    @Headers("origin") origin?: string,
+    @Headers("referer") referer?: string,
+  ) {
+    if (!isTrustedSecureChannel(secureChannel, edgeAuth)) {
+      throw new BadRequestException({ code: "SECURE_CHANNEL_REQUIRED", message: "A company file requires a secure connection" });
+    }
+    const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
+    if (!file?.buffer.length) throw new BadRequestException({ code: "VALIDATION", message: "The file is required", field: "file" });
+    return this.foreignCompanies.submitFile(userId, name, { bytes: file.buffer, declaredType: file.mimetype });
   }
 }

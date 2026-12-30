@@ -43,7 +43,7 @@ const tehranToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Teh
 const passportError = (field: keyof PassportInput, message: string, code = "VALIDATION") => new BadRequestException({ code, message, field });
 
 /** The passport as it is stored, or the first field of the form that is wrong. */
-function readPassport(input: PassportInput): PassportInput {
+export function readPassport(input: PassportInput): PassportInput {
   const countryOfIssuance = input.countryOfIssuance.trim().toUpperCase();
   const passportNumber = input.passportNumber.trim().toUpperCase().replace(/\s+/g, "");
   const legalName = input.legalName.normalize("NFC").trim().replace(/\s+/g, " ");
@@ -80,7 +80,7 @@ export type ApplicantCaseKind =
 export const SMS_ACCESS_PURPOSE = "sms_access";
 
 /** Statuses in which the applicant may still act on a case. */
-const APPLICANT_ACTIONABLE = new Set(["not_started", "in_progress", "correction_required"]);
+export const APPLICANT_ACTIONABLE = new Set(["not_started", "in_progress", "correction_required"]);
 
 type CaseRow = {
   verification_case_id: string;
@@ -144,7 +144,7 @@ function lookupResult(purpose: string, outcome: LookupOutcome<unknown>, ceoNatio
 
 const passportRequired = () => new ConflictException({ code: "PASSPORT_REQUIRED", message: "Submit the passport details first" });
 
-function caseClosedError(status: string): HttpException {
+export function caseClosedError(status: string): HttpException {
   if (status === "approved") {
     return new ConflictException({ code: "CASE_APPROVED", message: "This verification is already approved" });
   }
@@ -712,6 +712,7 @@ export class KycService {
        WHERE op.user_account_id = $1`,
       [userAccountId],
     );
+    await this.refuseForeignCompany(userAccountId);
     const organizationId = org.rows[0]?.organization_id;
     if (!organizationId) {
       throw new BadRequestException({ code: "ORGANIZATION_REQUIRED", message: "No organization is recorded for this account" });
@@ -759,6 +760,7 @@ export class KycService {
 
     const result = await withTransaction(async (client) => {
       for (const kind of kinds) await this.lockApplicantCase(client, userAccountId, kind);
+      await this.refuseForeignCompany(userAccountId, client);
       // Another submission may have finished during the provider calls. An identifier that a
       // submitted case was checked against must not be replaced (D-172).
       const locked = await client.query<{ company_national_id: string | null; ceo_national_code: string | null; proven: boolean }>(
@@ -897,6 +899,13 @@ export class KycService {
       authorityStatus: result.statuses.authority,
       temporarilyUnavailable: result.unavailable,
     };
+  }
+
+  /** The cases of a company that went the foreign path (foreign-company.service.ts) hold no Iranian identifier. */
+  private async refuseForeignCompany(userAccountId: string, client?: PoolClient): Promise<void> {
+    const sql = `SELECT 1 FROM foreign_company_submission WHERE user_account_id = $1 LIMIT 1`;
+    const { rowCount } = client ? await client.query(sql, [userAccountId]) : await query(sql, [userAccountId]);
+    if (rowCount) throw new ConflictException({ code: "COMPANY_PATH_MISMATCH", message: "This step is for a company registered in Iran" });
   }
 
   /** Opens a corporate case. The authority case is bound to a pending representative_authority row. */
