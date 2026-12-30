@@ -34,6 +34,11 @@ class RevisionQueryDto {
 }
 
 class SaveDraftDto extends KindDto {
+  @ApiPropertyOptional({ format: "uuid", description: "The draft that was edited; left out only when there is no open draft" })
+  @IsOptional()
+  @IsUUID()
+  draftId?: string;
+
   @ApiProperty({ description: "The revision that was edited; 0 when there is no open draft" })
   @IsInt()
   @Min(0)
@@ -147,14 +152,14 @@ export class LegalDocumentController {
   @HttpCode(200)
   @ApiOperation({
     summary: "Save a new revision of a draft",
-    description: "legal_text:manage. One open draft for each document. A submitted or returned draft becomes a draft again. DRAFT_CHANGED (409): somebody saved another revision.",
+    description: "legal_text:manage. One open draft for each document. A submitted or returned draft becomes a draft again. DRAFT_CHANGED (409): another draft is open, or somebody saved another revision.",
   })
   @ApiOkResponse({ description: "{ draftId, revision, status }" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
   async save(@Req() req: Request, @Body() body: SaveDraftDto) {
     const { operatorId } = await authorizeKeyedCommand(req.headers, "legal_text.write", "sensitive");
-    return saveDraft(operatorId, { ...body, requiresAcceptance: body.requiresAcceptance === true });
+    return saveDraft(operatorId, { ...body, draftId: body.draftId ?? undefined, requiresAcceptance: body.requiresAcceptance === true });
   }
 
   @Post("submit")

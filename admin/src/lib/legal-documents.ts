@@ -24,7 +24,7 @@ const OPERATIONS: Record<string, Operation> = {
   "GET acceptance-report": { action: "admin.legal.report", permission: LEGAL_TEXT_VIEW },
   "GET drafts": { action: "admin.legal.draft", permission: LEGAL_TEXT_VIEW, query: ["revision"] },
   "POST save": {
-    action: "admin.legal.save", permission: LEGAL_TEXT_MANAGE, fields: ["kind", "baseRevision", "content", "validFrom", "requiresAcceptance", "changeNote"],
+    action: "admin.legal.save", permission: LEGAL_TEXT_MANAGE, fields: ["kind", "draftId", "baseRevision", "content", "validFrom", "requiresAcceptance", "changeNote"],
   },
   "POST submit": { action: "admin.legal.submit", permission: LEGAL_TEXT_MANAGE, fields: ["draftId", "revision"] },
   "POST return": { action: "admin.legal.return", permission: LEGAL_TEXT_PUBLISH, fields: ["draftId", "revision", "reason"] },
