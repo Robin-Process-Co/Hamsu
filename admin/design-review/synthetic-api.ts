@@ -374,12 +374,12 @@ const CONFIG_AUDIT = [
 const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) => [number, unknown]]> = [
   ["GET", /^health$/, () => [200, { ok: true }]],
   [
-    "GET",
+    "POST",
     /^audit\/search$/,
     (_m, req) => {
-      const q = String(req.query.q || "");
-      const status = String(req.query.status || "");
-      const from = Number(req.query.cursor || 0);
+      const q = String(req.body?.q || "");
+      const status = String(req.body?.status || "");
+      const from = Number(req.body?.cursor || 0);
       const items = AUDIT.map(([action, result, actor, target], i) => ({
         id: `00000000-0000-4000-8000-0000000009${String(i).padStart(2, "0")}`, at: at(-i * 3), action, status: result, target,
         actorId: actor.length === 2 ? `00000000-0000-4000-8000-0000000000${actor}` : actor,
