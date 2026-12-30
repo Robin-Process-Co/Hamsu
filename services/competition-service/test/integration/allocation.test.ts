@@ -150,7 +150,7 @@ test("no valid offer and minimum total not met close without winner, allocation 
   assert.deepEqual(await outcome(low.opportunityId).then((o) => [o.outcome, o.outcome_reason]), ["closed_no_winner", "minimum_total_not_met"]);
   assert.equal(await count("allocation"), 0);
   assert.equal(await count("invoice"), 0);
-  assert.deepEqual((await events("competition.closed_no_winner")).map((e) => e.reason), ["minimum_total_not_met"]);
+  assert.deepEqual((await events("competition.closed_no_winner")).map((e) => [e.reason, e.organizer_party_id]), [["minimum_total_not_met", low.organizerPartyId]]);
 });
 
 test("indivisible: the whole quantity goes to rank one; tender ranks the lowest price first", async () => {
