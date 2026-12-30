@@ -22,7 +22,7 @@ export class CommandRefused extends Error {
   constructor(readonly code: string) { super(code); }
 }
 
-const NAMES: Record<string, string> = { magfa: "مگفا", finnotech: "فین‌تک" };
+const NAMES: Record<string, string> = { magfa: "مگفا", finnotech: "فینوتک" };
 const REFUSALS: Record<string, string> = {
   VERSION_CONFLICT: "تنظیمات در این فاصله تغییر کرده است. مقدارهای فعلی را بخوانید و دوباره تلاش کنید.",
   SENDER_REQUIRED: "برای فعال‌سازی، شمارهٔ خط فرستنده لازم است.",

@@ -12,6 +12,7 @@ import { recordEscalations } from "./support/escalation";
 import { marketNoticesEnabled, startMarketConsumer } from "./market/consumer";
 import { replayDeferred } from "./market/notices";
 import { httpRecipientsPort } from "./market/recipients";
+import { startIdentityConsumer } from "./identity/consumer";
 
 const DISPATCH_EVERY_MS = 15_000;
 const CLEAN_EVERY_MS = 24 * 3600 * 1000;
@@ -37,6 +38,7 @@ export function startWorkers(): () => Promise<void> {
   );
 
   const stopMarket = startMarketConsumer(url);
+  const stopIdentity = startIdentityConsumer(url);
 
   let cleanedAt = 0;
   let stopped = false;
@@ -86,6 +88,7 @@ export function startWorkers(): () => Promise<void> {
     clearTimeout(reportTimer);
     await stopConsumer();
     await stopMarket();
+    await stopIdentity();
     // A send in progress finishes, so that its outcome is recorded.
     await running;
     await reading;

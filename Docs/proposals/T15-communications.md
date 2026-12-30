@@ -591,3 +591,9 @@ here; team recipients are the configured contact groups.
 - Not covered: e-mail (the recipients read returns no address), SMS, and events that do not name the party (a notice for `allocation.released`, `reserve.expired`, cancellation recipients: TD-036), fee and payment notices.
 - Before the switch: the Keycloak client `svc-notification-service` and its secret, the published texts, and an acceptance run.
 
+
+## Identity verification notices (2026-12-30)
+
+- Events from the identity-service outbox, consumed from `notification.identity` while `NOTIFICATION_IDENTITY_NOTICES_ENABLED` is `true` (off by default): `identity.verification_status_changed`, `identity.representative_replaced`, `identity.passport_expiring` (30, 7 and 1 day).
+- In-app only, to the account the event names; no name, reason or document data. The texts (V29, `identity.*`) are drafts before the owner (OD-123).
+- "Approved" is said only when the event carries a party. "Under review" and "approved" are shown once per account in 24 hours, because a company verification has several cases.
