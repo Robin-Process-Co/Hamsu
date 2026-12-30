@@ -1,29 +1,26 @@
-/** Accepted support files (D-178). These limits belong to support attachments only. */
-import { badRequest } from "../infra/errors";
+/**
+ * Accepted support files (D-178). Type, content and size are decided by the one file check of the
+ * shared package (`support_attachment`: PDF, JPG and PNG up to 5 MiB); the name and count are ours.
+ */
+import { checkFile, FILE_RULES, FileCheckUnavailable, FileRefused } from "@hamsu/shared";
+import { badRequest, unavailable } from "../infra/errors";
 
-export const MAX_FILE_BYTES = 5_242_880;
+export const MAX_FILE_BYTES = FILE_RULES.support_attachment.maxBytes;
 export const MAX_FILES_PER_TICKET = 5;
-
-const KINDS: Record<string, { type: string; magic: number[] }> = {
-  pdf: { type: "application/pdf", magic: [0x25, 0x50, 0x44, 0x46, 0x2d] },
-  jpg: { type: "image/jpeg", magic: [0xff, 0xd8, 0xff] },
-  jpeg: { type: "image/jpeg", magic: [0xff, 0xd8, 0xff] },
-  png: { type: "image/png", magic: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
-};
 
 export type Upload = { fileName: string; contentType: string; bytes: Buffer };
 
-/** The name, the declared type and the first bytes must agree. */
-export function checkFile({ fileName, contentType, bytes }: Upload): { fileName: string; contentType: string } {
+/** Parses the file in a separate process: call it outside a database transaction. */
+export async function checkUpload({ fileName, contentType, bytes }: Upload): Promise<{ fileName: string; contentType: string }> {
   // The name is data for display only; it never becomes part of a storage path.
   const name = String(fileName).replace(/^.*[\\/]/, "").replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").trim();
-  const extension = /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase() ?? "";
-  const kind = Object.prototype.hasOwnProperty.call(KINDS, extension) ? KINDS[extension] : undefined;
-  if (!kind || name.length > 200) throw badRequest("FILE_TYPE_NOT_ALLOWED", "Only PDF, JPG and PNG files are accepted");
-  if (!bytes.length) throw badRequest("FILE_EMPTY", "The file is empty");
-  if (bytes.length > MAX_FILE_BYTES) throw badRequest("FILE_TOO_LARGE", "A file may be at most 5 MiB");
-  if (String(contentType).toLowerCase() !== kind.type || !kind.magic.every((byte, i) => bytes[i] === byte)) {
-    throw badRequest("FILE_CONTENT_MISMATCH", "The file is not what its name says");
+  if (name.length > 200) throw badRequest("FILE_NAME_TOO_LONG", "A file name may be at most 200 characters");
+  try {
+    const checked = await checkFile("support_attachment", { bytes, declaredType: contentType, filename: name });
+    return { fileName: name, contentType: checked.contentType };
+  } catch (err) {
+    if (err instanceof FileRefused) throw badRequest(err.code, err.message);
+    if (err instanceof FileCheckUnavailable) throw unavailable("FILE_CHECK_UNAVAILABLE", "The file could not be checked. Try again later");
+    throw err;
   }
-  return { fileName: name, contentType: kind.type };
 }
