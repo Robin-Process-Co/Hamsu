@@ -64,7 +64,7 @@ services:
       retries: 20
 
   redis:
-    image: redis:7.4.5-alpine@sha256:bb186d083732f669da90be8b0f975a37812b15e913465bb14d845db72a4e3e08
+    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     <<: *service-common
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-dev-redis-change-me}", "--appendonly", "yes"]
     volumes:
@@ -227,7 +227,7 @@ services:
       - keycloak-admin
 
   kong:
-    image: kong:3.9.1@sha256:76c14b93e989f7f4418039f7f9789ca32564016211c86ac1a18022f4788e7b9c
+    image: kong:3.9.5@sha256:f39e2df1b00f104c8c430f423e6753b669a901da7bb420803524dafdf6594683
     restart: unless-stopped
     environment:
       KONG_DATABASE: "off"

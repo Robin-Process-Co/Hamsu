@@ -131,6 +131,12 @@ jobs:
             # The private file store of docker-compose.dev.yml. Strict path: any fixable finding fails.
             build_context: ""
             image_tag: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+          - name: redis
+            build_context: ""
+            image_tag: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+          - name: kong
+            build_context: ""
+            image_tag: kong:3.9.5@sha256:f39e2df1b00f104c8c430f423e6753b669a901da7bb420803524dafdf6594683
     steps:
       - uses: actions/checkout@v4
         with:

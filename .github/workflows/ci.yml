@@ -192,7 +192,7 @@ jobs:
           bash infra/scripts/main-public-tls-dev.test.sh
           # Kong declarative config, plugin schemas included (D-156 upload route), with the deployed image.
           docker run --rm -e KONG_DATABASE=off -e KONG_PLUGINS=bundled,cors,correlation-id \
-            -v "$PWD/infra/kong/kong.yml:/kong/kong.yml:ro" kong:3.9.1@sha256:76c14b93e989f7f4418039f7f9789ca32564016211c86ac1a18022f4788e7b9c kong config parse /kong/kong.yml
+            -v "$PWD/infra/kong/kong.yml:/kong/kong.yml:ro" kong:3.9.5@sha256:f39e2df1b00f104c8c430f423e6753b669a901da7bb420803524dafdf6594683 kong config parse /kong/kong.yml
           bash infra/scripts/certbot-renewal.test.sh
           bash infra/scripts/vault-smtp-dev-preserve.test.sh
           grep -q 'ssl_reject_handshake on' infra/nginx/edge.conf
@@ -303,7 +303,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       redis:
-        image: redis:7.4.5-alpine@sha256:bb186d083732f669da90be8b0f975a37812b15e913465bb14d845db72a4e3e08
+        image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - 6379:6379
         options: >-
