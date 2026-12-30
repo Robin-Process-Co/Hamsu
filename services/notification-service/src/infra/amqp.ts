@@ -26,6 +26,8 @@ export async function startAlertConsumer(
     /** Told whether the consumer is connected; the health of the alert consumer when absent. */
     onState?: (connected: boolean) => void;
     retryPauseMs?: number;
+    /** How often a failed message is handed back before it is dead-lettered. */
+    deliveryLimit?: number;
     onClosed?: () => void;
     /** Shown by the broker for this connection. */
     connectionName?: string;
@@ -72,7 +74,7 @@ export async function startAlertConsumer(
       durable: true,
       arguments: {
         "x-dead-letter-exchange": "", "x-dead-letter-routing-key": dlq,
-        "x-queue-type": "quorum", "x-delivery-limit": DELIVERY_LIMIT,
+        "x-queue-type": "quorum", "x-delivery-limit": options.deliveryLimit ?? DELIVERY_LIMIT,
       },
     });
     for (const key of options.keys ?? SYNC_EVENTS) await channel.bindQueue(queue, EXCHANGE, key);
@@ -99,7 +101,9 @@ export async function startAlertConsumer(
           ...(permanent ? { error: (err as Error).message.slice(0, 200) } : describeUnexpectedError(err)),
         });
         if (!permanent) await new Promise((resolve) => setTimeout(resolve, pause));
-        settle(() => channel.nack(message, false, !permanent));
+        // From RabbitMQ 4.3 a `basic.nack` with requeue no longer counts towards the delivery
+        // limit; `basic.reject` does, so a message that keeps failing still ends in the DLQ.
+        settle(() => (permanent ? channel.nack(message, false, false) : channel.reject(message, true)));
       }
     });
     setState(true);

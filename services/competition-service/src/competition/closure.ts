@@ -270,7 +270,8 @@ async function closeNoWinner(db: PoolClient, competition: Competition, reason: s
     eventType: "competition.closed_no_winner",
     aggregateId: competition.opportunityId,
     actorId: "system",
-    payload: { opportunity_id: competition.opportunityId, reason, decided_at: clock.iso },
+    // The organizer is named for the notice to the organizer; the event stays inside the platform.
+    payload: { opportunity_id: competition.opportunityId, organizer_party_id: competition.organizerPartyId, reason, decided_at: clock.iso },
   });
 }
 

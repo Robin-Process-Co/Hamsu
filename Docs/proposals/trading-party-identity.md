@@ -271,7 +271,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 
 - Only `clear` lets the establishment go on. `held`, a reason that the caller does not know, `404 PARTY_NOT_FOUND`, every other status and no answer hold it. The answer is never cached.
 - A company without a representative at this moment, or with another one, is `clear` if its cases are approved.
-- A fee debt is no reason here: it closes new participation (section 4.3). Its effect on a result that is being confirmed belongs to OD-091.
+- A fee debt is no reason here: it closes new participation (section 4.3). Its effect on activity already begun is decided by D-302.
 - `IDENTITY_EXPIRED` and `IDENTITY_REVOKED` are both given when both hold. What follows from each differs (D-229, D-237).
 - Identity records no manual restriction yet. When it does, a restricted party is `held` with a reason of its own.
 

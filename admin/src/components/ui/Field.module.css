@@ -68,26 +68,33 @@
 /* The input is dir="ltr" while the toggle follows the page direction (left in Persian), so the
    reserved space is set physically on the toggle's side (TASK 13E). */
 .secretControl {
-  padding-left: 6.5rem;
+  padding-left: calc(var(--touch-min) + var(--space-2));
   padding-right: var(--space-3);
 }
 
 .secretWrap:dir(ltr) .secretControl {
   padding-left: var(--space-3);
-  padding-right: 6.5rem;
+  padding-right: calc(var(--touch-min) + var(--space-2));
 }
 
 .secretToggle {
   position: absolute;
   inset-block: 0;
   inset-inline-end: var(--space-1);
-  min-width: var(--touch-min);
-  padding-inline: var(--space-2);
+  display: grid;
+  place-items: center;
+  width: var(--touch-min);
+  padding: 0;
   border: 0;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--action-primary);
-  font: var(--font-caption);
   cursor: pointer;
+}
+
+.secretToggle:disabled {
+  color: var(--text-secondary);
+  cursor: not-allowed;
 }
 
 .secretToggle:focus-visible {

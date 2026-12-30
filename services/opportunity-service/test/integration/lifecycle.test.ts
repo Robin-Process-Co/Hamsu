@@ -88,6 +88,9 @@ test("approval: configured approver count, no self-approval (D-018), publication
   assert.deepEqual(await approveOpportunity(id, "approver-1", null), { state: "Pending approval", approvals: 1, requiredApprovals: 2 });
   assert.equal(await code(approveOpportunity(id, "approver-1", null)), "ALREADY_DECIDED");
   assert.equal((await approveOpportunity(id, "approver-2", null)).state, "Published");
+  // One event per approval; each names the organizer, and only the last one reaches the required number.
+  assert.deepEqual((await events("opportunity.approved", id)).map((e) => [e.organizer_party_id, e.approvals, e.required_approvals]),
+    [[organizer.partyId, 1, 2], [organizer.partyId, 2, 2]]);
   const [event] = await events("opportunity.published", id);
   assert.deepEqual(
     [event.organizer_party_id, event.base_price, event.price_weight, event.rule_version, event.is_remainder],

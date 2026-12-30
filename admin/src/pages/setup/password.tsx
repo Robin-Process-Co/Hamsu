@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import { AuthLayout } from "../../components/AuthLayout";
 import { Button } from "../../components/ui/Button";
-import { TextInput } from "../../components/ui/Field";
+import { SecretInput } from "../../components/ui/Field";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { PASSWORD_OUTCOME_UNKNOWN, panelWriteError } from "../../lib/panel-write";
 
@@ -76,29 +76,23 @@ export default function SetupPasswordPage() {
       setupStep="password"
     >
       <form onSubmit={onSubmit} style={{ display: "grid", gap: "var(--space-4)" }}>
-        <TextInput
+        <SecretInput
           label="رمز عبور فعلی"
-          type="password"
-          ltr
           value={currentPassword}
           onChange={(e) => setCurrentPassword(e.target.value)}
           required
           autoComplete="current-password"
         />
-        <TextInput
+        <SecretInput
           label="رمز عبور جدید"
-          type="password"
-          ltr
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
           required
           minLength={14}
           autoComplete="new-password"
         />
-        <TextInput
+        <SecretInput
           label="تکرار رمز عبور جدید"
-          type="password"
-          ltr
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
           required

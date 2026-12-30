@@ -844,6 +844,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Approver:** Product owner (explicit chat decision: Organizer Cancellation Rights, Penalties, and Account Lockout)
 - **Decision:** (1) In `Draft`, organizers may freely edit or cancel with zero negative penalty. (2) In `Published` / `Active`, organizers hold direct self-cancellation authority before or after valid offers; each such cancel requires a recorded reason, incurs a negative penalty score, and immediately notifies all participating actors. (3) When an organizer’s direct post-publication cancellations reach Admin Panel threshold `X`, the account automatically enters `Under Review`, blocking creation and publishing of new opportunities until an administrator clears it. Admin cancels do not increment the organizer self-cancel count. Numeric default for `X` is supplied by Decision D-049; penalty-score magnitude remains separately open.
 - **Amendment (2026-12-25, owner approval of OD-031):** cancellations caused by a verified platform failure carry no organizer penalty and do not count toward cancellation limits; see D-215.
+- **Amendment (2026-12-30, D-297):** when a verified platform failure kept the competition from starting, the organizer's own cancellation of that opportunity carries no penalty and no negative record, uses no quota, and the quota is restored.
 - **Affected documents:** `opportunity-publishing.md`; `admin-panel.md`; `notifications.md`; `audit-log.md`; `rbac.md` Sections 3.2 and 8; `kyc-eligibility.md`; `state-machines.md` Section 4.12; `glossary.md`; `implementation-readiness.md` IR-02; this Decision Log.
 - **Effect:** Replaces the prior open “organizer cancel before first offer” question and supersedes organizer-side admin-exception gating for self-cancel after valid offers. Does not invent refund consequences, penalty score magnitudes, or the numeric value of `X`.
 
@@ -4477,6 +4478,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Technical reading (MasterAgent):** a decline or an expiry alone does not establish fault. No invoice is issued for a released allocation until its cause is recorded, either by a verified system fact or by an authorized administrator.
 - **Open:** the organizer's own fee for a released allocation is not stated. Until decided it is kept, not invoiced and not voided. Invoices are created at allocation (TD-015), so with issuance on an allocation is already invoiced when it is declined or expires: invoice timing or a rule for an issued invoice must be decided before issuance is switched on. The fee where a participant's own verification lapses without fault (D-237) is not stated and goes to administrator review.
 - **Amendment (2026-12-28, D-282):** invoices are now created at establishment, so "released before its invoice is issued" covers every release of an allocation whose transaction was not established.
+- **Amendment (2026-12-30, D-293, D-295):** the open point about the organizer's fee is answered by D-293: no transaction-related platform fee for a released allocation without mutual disclosure. Whether D-293 also ends the participant's fee of item 2 is pending owner decision (OD-116); until then item 2 stands and such a fee is kept, not invoiced and not voided. A wrongly recorded cause is corrected under D-295.
 - **Affected documents:** `fees-invoices-payment.md`; `admin-panel.md`; `agent-coordination.md`; this Decision Log.
 - **Effect:** Decides the participant's fee. Issues no invoice and activates no financial operation.
 - **Build state (2026-12-28):** built in `competition-service` for the obligations recorded while invoice issuance is disabled (`V14`): the append-only record of the cause of a release (participant, platform, organizer, outside, undetermined) with reason, evidence reference and operator; a released allocation without a record reads as undetermined; a cause outside the participant closes the participant's obligation without an invoice, finally; the database refuses an invoice for a released allocation's obligation unless the recorded cause is the participant's, and refuses any for the organizer's. Recording is a Super Admin command (`POST /internal/finance/released-allocations/{allocationId}/cause`; it states the cause last seen and is refused when another is in force), with a list of released allocations that shows the cause in force, the whole record of causes and both obligations (`GET /internal/finance/released-allocations`); configured on no host. Not built: the reconciliation that issues the invoice of a payable obligation; a verified system fact as a source of the cause; the Admin Panel screen; any notification. Not covered: an allocation whose invoices were issued when it was created (issuance enabled) is refused as not applicable and its invoices are not touched (OD-069).
@@ -4499,7 +4501,7 @@ This section records explicit product-owner decisions that amend documentation a
   10. **Boundaries.** D-032, the cardinality of D-109, D-177 and settled records stand. Nothing here authorizes production use, activation, real invoices or payments, the purchase or selection of a provider, sending real documents to a provider, or a destructive change. Wording stays under legal review (D-277), which is not bypassed.
 - **Technical determinations (MasterAgent):** TD-039: the invoice owner publishes `fee.debt_posted` and `fee.debt_settled`, each with invoice, liable party, side and time, idempotent; a withdrawn confirmation republishes the debt as posted. TD-040: a provisional or unsigned allocation shows nothing as owed; a waiting obligation is kept at allocation and the invoice and the debt are created together at establishment, with the cardinality of D-109 and the fee basis and rate fixed at the end of the competition; while invoice issuance is off (D-205) the debt still posts at establishment from the waiting obligation, bars new activity and allows disclosure, and the invoice reference is added later (TD-043); confirming or signing an allocation from an offer made before the debt completes an existing obligation and stays allowed, while a new offer elsewhere is refused; the standing undertaking is its own kind, outside the per-opportunity binding of D-202.
 - **Decided the same day:** payment period (D-283), signing deadline (D-284), identities on the commitment (D-285), the activity undertaking of D-198 (D-286).
-- **Open (pending owner decision):** revising an existing offer, approval of an earlier submission and the automatic remainder under a debt (OD-087); what a new version of the standing undertaking, a replaced representative or a renewed verification does to a standing acceptance (OD-082).
+- **Answered (2026-12-30):** revising an existing offer, approval of an earlier submission and the automatic remainder under an overdue debt are decided by D-302 (OD-087); what a new version of the standing undertaking, a replaced representative or a renewed verification does to a standing acceptance is decided by D-301 (OD-082).
 - **Amends:** D-006, D-017, D-033, D-038, D-039, D-109 (timing), D-205 (timing), D-281 (reading), D-045, D-073, D-111, D-198, D-250, D-259 (each carries an amendment note).
 - **Amendment (2026-12-28, D-288):** items 3, 4 and 9 (transaction commitment, establishment by verified signatures, unsigned allocations) are superseded: a transaction is established by the platform's disclosure of the counterparties. Item 6 is replaced by D-289 (only an overdue debt bars). Items 1, 2, 5, 7, 8 and 10 stand, with "establishment" read as in D-288. TD-039, TD-040 and TD-043 stand with that reading; OD-082 and OD-087 remain open.
 - **Affected documents:** `fees-invoices-payment.md`; `commitment-contract-tracking.md`; `state-machines.md`; `prd-mvp.md`; `glossary.md`; `kyc-eligibility.md`; `rbac.md`; `architecture.md`; `user-journeys.md`; `notifications.md`; `admin-panel.md`; `admin-menu.md`; `access-policy-management.md`; `implementation-readiness.md`; `data-models.md`; `competition-rules.md`; `agent-coordination.md`; this Decision Log.
@@ -4620,7 +4622,8 @@ This section records explicit product-owner decisions that amend documentation a
   7. The Admin Panel shows: the confirmation status of each party, deadlines and remaining time, the transaction status of each allocation, disclosure timestamps, timeout and failure reasons, provider disruption records, the administrator's review and resolution, the full audit trail, and the editable SMS templates.
   8. Establishment, disclosure authorization and fee creation are consistent, idempotent and safe under concurrency. Implementation, merge, deployment to the Iran stage and verification are authorized. Public commercial activation is not; the switches stay off.
 - **Technical determination (MasterAgent):** both confirmations, the establishment and both debts are one `competition-service` transaction under the competition lock; the row that transaction writes is the disclosure authorization, read from `competition-service` at request time; `contract-service` keeps the transaction record from `allocation.established` and is not the authority for the disclosure or the debt. This replaces TD-049 (disclosure published by `contract-service`, debt recorded from its event). `identity-service` issues and checks the code; `competition-service` never holds a code or a mobile number. The window is `allocation.response_deadline_hours` (D-038, D-155). The hold of TD-049 for an identity-restricted or revoked party stays as it is.
-- **Open (pending owner decision):** OD-091 (disclosure while a party is identity-restricted or revoked); OD-100 (the participant's explicit decline); OD-101 (what the administrator may do with a suspended allocation; how long a confirmed winner is held and what they are told); OD-102 (the disclosed fields); OD-103 (who verifies a disruption, the permission keys, and a disruption verified after a window has already ended); OD-104 (whether invoices wait for establishment); OD-105 (message texts, retention, a party without a verified mobile, the per-account send limit).
+- **Answered (2026-12-30):** OD-091 (disclosure while a party is identity-restricted or revoked) is decided by D-304.
+- **Open (pending owner decision):** OD-100 (the participant's explicit decline); OD-101 (what the administrator may do with a suspended allocation; how long a confirmed winner is held and what they are told); OD-102 (the disclosed fields); OD-103 (who verifies a disruption, the permission keys, and a disruption verified after a window has already ended); OD-104 (whether invoices wait for establishment); OD-105 (message texts, retention, a party without a verified mobile, the per-account send limit).
 - **Supersedes:** the working reading of D-288; TD-049, except its hold for an identity-restricted or revoked party; the unverified confirmation step of D-038 (its 24-hour response deadline stays as the confirmation window). D-288 items 1, 3 and 4 and D-289 stand. OD-090 is answered.
 - **Affected documents:** `proposals/result-confirmation.md` (contract); `state-machines.md`; `competition-rules.md`; `commitment-contract-tracking.md`; `glossary.md`; `opportunity-publishing.md`; `prd-mvp.md`; `user-journeys.md`; `requirements-traceability.md`; this Decision Log. To follow with the implementation: `fees-invoices-payment.md`; `data-models.md`; `notifications.md`; `admin-panel.md`; `architecture.md`; `audit-log.md`.
 - **Effect:** Replaces the single confirmation by two code-verified confirmations before disclosure. Nothing changes in the software until implemented and released; no financial operation is activated.
@@ -4641,3 +4644,244 @@ This section records explicit product-owner decisions that amend documentation a
 - **Reading (MasterAgent, Agent4):** beside a record on a wide screen, the decision form counts as visible with every tab; on a phone it follows the open tab. The public home page is not a management page and stays one page.
 - **Affected documents:** `design-system.md` §11.11; `admin-design-system.md` §2.1 and §2.2; this Decision Log.
 - **Effect:** Presentation only. No route, permission or business rule changes.
+
+### D-293 — No transaction fee for a released allocation without disclosure
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-068)
+- **Decision:**
+  1. A released allocation for which the mutual disclosure of D-291 has not occurred carries no transaction-related platform fee. The participant's fee that D-281 item 2 keeps for a participant-caused release is not covered by this entry (see "Not decided here").
+  2. D-291 applies consistently: no disclosure, no transaction, no fee debt.
+- **Supersedes:** the open point of D-281 about the organizer's fee.
+- **Not decided here:** whether this also ends the participant's fee that D-281 keeps payable for a participant-caused release before disclosure; pending owner decision (OD-116). Until it is settled such a fee is kept, not invoiced and not voided.
+- **Affected documents:** `fees-invoices-payment.md`; this Decision Log.
+- **Effect:** Approved, not yet implemented. Activates no invoice and no payment.
+
+### D-294 — Automatic remainder that would start during Maintenance
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-072)
+- **Decision:**
+  1. A remainder competition that would start during Maintenance is not published and not moved.
+  2. The organizer gets no penalty, is told, and may register a replacement opportunity.
+- **Affected documents:** `opportunity-publishing.md`; this Decision Log.
+- **Effect:** Approved, not yet implemented. Same outcome as an infeasible schedule (D-264).
+
+### D-295 — Correcting a wrongly recorded release cause
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-073)
+- **Decision:**
+  1. Only the Super Admin corrects a wrongly recorded release cause, with evidence and a reason.
+  2. A correction is possible only before an invoice is issued for the allocation.
+  3. The full history is kept: the earlier record is never changed or removed.
+- **Affected documents:** `fees-invoices-payment.md`; this Decision Log.
+- **Effect:** Approved, not yet implemented. No delegable permission is created.
+
+### D-296 — Who confirms a cancellation cause that restores the publication quota
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-074)
+- **Decision:** Only the Super Admin confirms a cancellation cause that restores the publication quota (D-241), with a reason and an audit record.
+- **Affected documents:** `opportunity-publishing.md`; `requirements-traceability.md`; this Decision Log.
+- **Effect:** Approved, not yet implemented. The platform's own recorded evidence keeps its effect.
+
+### D-297 — Verified platform failure to start a competition
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-075)
+- **Decision:** When a verified platform failure kept a competition from starting and the opportunity is cancelled for it, the organizer gets no penalty and no negative record, the publication counts against no quota, and the organizer's quota is restored.
+- **Supersedes:** D-024 for this case only.
+- **Affected documents:** `opportunity-publishing.md`; this Decision Log.
+- **Effect:** Approved, not yet implemented.
+
+### D-298 — Tracking of the outside goods contract
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-076)
+- **Decision:**
+  1. Tracking of the goods contract that the parties make outside the platform is optional.
+  2. Each party reports its own status. Administrators read only.
+  3. It is no prerequisite of establishing a transaction (D-291).
+- **Affected documents:** `commitment-contract-tracking.md`; this Decision Log.
+- **Effect:** Approved, not yet implemented. No provider integration and no signature is involved.
+
+### D-299 — Marketplace commands on the Iranian Test/Stage server
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-079)
+- **Decision:** Marketplace commands may be opened on the Iranian Test/Stage server with synthetic data only, with no real commitment and no financial effect.
+- **Affected documents:** this Decision Log. The switches and their order are in `operations-runbooks.md`.
+- **Effect:** Authorizes acceptance sessions on Test/Stage. Financial and sending switches stay off (D-213). No public commercial activation.
+
+### D-300 — Bank transfer receipts
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-080)
+- **Decision:**
+  1. A receipt is an image or a PDF.
+  2. A repeated payment reference is accepted and flagged to the reviewer.
+  3. Earlier receipts and their history are kept; a new receipt never changes or removes an old one.
+  4. A rejection shows the payer one of the standard reasons. The internal note stays hidden.
+  5. No payment is credited twice.
+- **Affected documents:** `fees-invoices-payment.md`; this Decision Log.
+- **Effect:** Approved, not yet implemented. Files pass the shared server-side validation and scanning. No real payment is activated.
+
+### D-301 — When the standing undertaking is accepted again
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-082)
+- **Decision:**
+  1. A new acceptance is required only after a material change of the terms, once, for new activities.
+  2. Existing obligations keep the previous terms.
+  3. A new representative or a repeated verification alone requires none.
+- **Affected documents:** `fees-invoices-payment.md`; `data-models.md`; `requirements-traceability.md`; this Decision Log.
+- **Effect:** Approved, not yet implemented. Closes the open point of D-282.
+
+### D-302 — Activity while a fee debt is overdue
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-087)
+- **Decision:**
+  1. Once a debt is overdue, the party's existing offers cannot be modified.
+  2. Its pending opportunities are not approved or published.
+  3. No automatic remainder of its opportunities is published.
+  4. Existing commitments stay; settlement and completion continue.
+  5. Eligibility returns when all overdue debts are settled, subject to other restrictions.
+- **Affected documents:** `kyc-eligibility.md`; this Decision Log.
+- **Effect:** Approved, not yet implemented. Closes the open point of D-282; D-289 is unchanged.
+
+### D-303 — Publishing operating hours, and notice for remainder competitions
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-067)
+- **Decision:**
+  1. The Super Admin may publish operating hours alone, with version history and audit.
+  2. The minimum notice before a remainder competition starts is 24 hours.
+  3. Remainder timing follows the two code confirmations of D-291; timing for signatures is removed.
+- **Not decided here:** how the 24-hour minimum relates to the published 60-minute remainder start of D-158; pending owner decision (OD-117).
+- **Affected documents:** `opportunity-publishing.md`; this Decision Log.
+- **Effect:** Approved, not yet implemented.
+
+### D-304 — Identity restriction at the moment of disclosure
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-091)
+- **Decision:**
+  1. While a party of the allocation is identity-restricted or its verification is revoked, the disclosure is suspended and the case is referred for authorized review.
+  2. No automatic penalty, no transaction and no fee debt follow from it.
+- **Affected documents:** `commitment-contract-tracking.md`; `proposals/result-confirmation.md`; `proposals/trading-party-identity.md`; `requirements-traceability.md`; `user-journeys.md`; this Decision Log.
+- **Effect:** Confirms the existing hold as the rule. The review itself is not yet implemented.
+
+### D-305 — Identity acceptance evidence from Test/Stage
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-058)
+- **Decision:** Verified real identity tests on Test/Stage count as acceptance evidence, with one short confirmation before commercial launch.
+- **Affected documents:** this Decision Log. The owning documents are updated by their owner.
+- **Effect:** No activation.
+
+### D-306 — Real test data after acceptance, and a second operator
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-059)
+- **Decision:**
+  1. After acceptance only non-personal test evidence and consent records are kept.
+  2. A reviewed removal procedure for real test data and its backups is prepared. Deletion needs separate authorization.
+  3. A trusted second operator must be designated by the owner.
+- **Affected documents:** this Decision Log. The owning documents are updated by their owner.
+- **Effect:** Authorizes no deletion and grants no permission.
+
+### D-307 — `kyc:decide` on the permission management page
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-063)
+- **Decision:** `kyc:decide` is added to the permission management page. It is granted to nobody automatically.
+- **Affected documents:** this Decision Log. The owning documents are updated by their owner.
+- **Effect:** Enforcement is unchanged.
+
+### D-308 — CDN proxy during identity sessions
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-064)
+- **Decision:**
+  1. The CDN stays in the path of identity sessions only if the confidentiality and data-processing terms with its provider explicitly cover identity data and video. Otherwise those sessions use DNS only.
+  2. The consent text reflects the arrangement in force.
+- **Owner statement (2026-12-30):** the agreement covers identity data and video. The CDN stays on during identity sessions and DNS-only mode is not needed. The consent text must name this processing arrangement; its wording awaits the owner.
+- **Affected documents:** this Decision Log. The owning documents are updated by their owner.
+- **Effect:** The first case applies. The consent texts name the arrangement.
+
+### D-309 — Real identity provider calls on Test/Stage
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-070)
+- **Decision:** Controlled real identity provider calls are authorized on the Iranian Test/Stage server, with the owner's identity only at first, after all security prerequisites.
+- **Supersedes:** D-271 where it allows no live provider call there, for this controlled case only.
+- **Affected documents:** this Decision Log. The owning documents are updated by their owner.
+- **Effect:** No commercial activation.
+
+### D-310 — Two-person rule for the SMS text
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-089)
+- **Decision:** The two-person rule stays: an author cannot publish their own change of an SMS template.
+- **Affected documents:** this Decision Log.
+- **Effect:** No change.
+
+### D-311 — Texts of the marketplace notices
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-077)
+- **Decision:**
+  1. The proposed Persian texts are approved after alignment with D-291: wording about signatures is removed.
+  2. The payment reminder is sent 24 hours before the due date.
+  3. Payment confirmation notices are kept.
+  4. The notice that a transaction is established is sent in the application and by e-mail, not by SMS.
+- **Affected documents:** this Decision Log. `notifications.md` and the templates are updated by their owner.
+- **Effect:** Sends nothing until the templates are released and switched on.
+
+### D-312 — Figures of the management and operational reports
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed (draft requested)
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-078)
+- **Decision:** Reports are prepared for users and verification, opportunities and competitions, offers and allocations, transactions, fees, debts, receipts, and support and operations. Exact KPI definitions are submitted to the owner for review.
+- **Affected documents:** this Decision Log. The definitions follow as a draft.
+- **Effect:** No figure is final before the owner's review.
+
+### D-313 — Alert texts, recipient groups and ticket closing
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed (draft requested)
+- **Approver:** Product owner (directive of 2026-12-30; answers OD-066)
+- **Decision:** Alert templates, recipient groups, severity, escalation and ticket closing rules are prepared for the owner's final review.
+- **Affected documents:** this Decision Log. The draft follows from its owner.
+- **Effect:** Alerts and tickets stay off until reviewed.
+
+### D-314 — D-291 is the authoritative transaction workflow
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30)
+- **Decision:** D-291 is authoritative. Active requirements, tasks, dependencies and tests about an electronic signature that conflict with it are removed. The history of the earlier decisions is kept.
+- **Affected documents:** this Decision Log. Each owning document is cleaned by its owner, with every removal listed.
+- **Effect:** No signature step, provider or deadline remains an active requirement.
