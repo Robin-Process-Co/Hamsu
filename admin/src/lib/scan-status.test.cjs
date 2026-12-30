@@ -28,9 +28,10 @@ assert.equal(signatureAgeHours(good), 27);
 assert.equal(signatureAgeHours(scanner({ signaturesAt: null })), null);
 
 assert.deepEqual(ids(good), []);
+assert.deepEqual(ids(files({ infected: 3 })), [], "a refused file is no fault");
 assert.deepEqual(ids(scanner({ condition: "not_configured" })), ["warning:not_configured"]);
 assert.deepEqual(ids(scanner({ condition: "unreachable" })), ["error:unreachable"]);
-assert.deepEqual(ids({ ...scanner({ condition: "outdated" }), files: { ...good.files, failed: 2, infected: 1 } }), ["error:outdated", "warning:infected", "warning:failed"]);
+assert.deepEqual(ids({ ...scanner({ condition: "outdated" }), files: { ...good.files, failed: 2, infected: 1 } }), ["error:outdated", "warning:failed"]);
 assert.match(scanAlerts(scanner({ condition: "outdated" }))[0].text, /۷۲ ساعت/);
 assert.match(scanAlerts(scanner({ condition: "outdated", signaturesAt: null }))[0].text, /معلوم نیست/);
 console.log("scan-status.test.cjs: ok");

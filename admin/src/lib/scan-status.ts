@@ -55,7 +55,7 @@ export function signatureAgeHours(status: ScanStatus): number | null {
 
 export type ScanAlert = { id: string; tone: "error" | "warning"; text: string };
 
-/** What an operator has to know at once, the most serious first. Empty when nothing needs attention. */
+/** What is wrong now, the most serious first. Refused files are no fault and their number never falls, so they are a count only. */
 export function scanAlerts(status: ScanStatus): ScanAlert[] {
   const { scanner, files } = status;
   const alerts: ScanAlert[] = [];
@@ -73,9 +73,6 @@ export function scanAlerts(status: ScanStatus): ScanAlert[] {
   }
   if (scanner.condition === "not_configured") {
     alerts.push({ id: "not_configured", tone: "warning", text: "اسکنر روی این سرور راه‌اندازی نشده است. تا آن زمان هیچ مدرکی از کاربران پذیرفته نمی‌شود." });
-  }
-  if (files.infected > 0) {
-    alerts.push({ id: "infected", tone: "warning", text: `${fa(files.infected)} فایل رد شده است: اسکنر در آن‌ها بدافزار یافته یا نتوانسته محتوایشان را کامل بخواند. هیچ‌کدام از قرنطینه بیرون نمی‌آیند.` });
   }
   if (files.failed > 0) {
     alerts.push({ id: "failed", tone: "warning", text: `بررسی ${fa(files.failed)} فایل ناموفق بوده است و خودکار دوباره انجام می‌شود.` });
