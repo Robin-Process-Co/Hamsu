@@ -138,6 +138,7 @@ export const PERMISSION_LABELS: LabelMap = {
   "identity:organizations:view": "مشاهدهٔ شرکت‌ها",
   "kyc:queue:view": "مشاهدهٔ پرونده‌های احراز هویت",
   "kyc:preliminary:review": "بررسی اولیهٔ پرونده‌ها",
+  "kyc:decide": "تصمیم نهایی احراز هویت و صلاحیت",
   "catalog:view": "مشاهدهٔ کاتالوگ محصول",
   "catalog:manage": "مدیریت کاتالوگ محصول",
   "catalog:publish": "انتشار قالب مشخصات فنی",

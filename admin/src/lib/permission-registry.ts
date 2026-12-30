@@ -85,6 +85,7 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
   granted(IDENTITY_ORGANIZATIONS_VIEW, "D-142"),
   granted(KYC_QUEUE_VIEW, "D-144"),
   granted(KYC_PRELIMINARY_REVIEW, "D-144"),
+  granted("kyc:decide", "D-076"),
   granted(CATALOG_VIEW, "D-149"),
   granted(CATALOG_MANAGE, "D-149"),
   granted(CATALOG_PUBLISH, "D-149, D-150"),
@@ -94,7 +95,6 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
   granted(CONFIG_APPROVE, "D-154"),
   granted(CONFIG_PUBLISH, "D-154"),
 
-  withoutPage("kyc:decide", "D-076"),
   withoutPage("audit:view", "D-071"),
   withoutPage("audit:export", "D-071"),
   withoutPage("opportunity:cancel", "D-075"),

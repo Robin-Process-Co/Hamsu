@@ -25,7 +25,7 @@ assert.equal(GRANTABLE_PERMISSION_KEYS.includes("identity:users:view"), true);
 assert.equal(GRANTABLE_PERMISSION_KEYS.includes("identity:organizations:view"), true);
 assert.equal(GRANTABLE_PERMISSION_KEYS.includes("kyc:queue:view"), true);
 assert.equal(GRANTABLE_PERMISSION_KEYS.includes("kyc:preliminary:review"), true);
-assert.equal(GRANTABLE_PERMISSION_KEYS.includes("kyc:decide"), false);
+assert.equal(GRANTABLE_PERMISSION_KEYS.includes("kyc:decide"), true);
 assert.equal(SMTP_MANAGE, "smtp:manage");
 assert.equal(REGISTRATION_EMAIL_DELIVERY_VIEW, "registration_email_delivery:view");
 

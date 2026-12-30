@@ -198,6 +198,7 @@ export default function PermissionsPage() {
                 <SelectInput
                   id="perm-key"
                   label="مجوز"
+                  hint={permissionKey === "kyc:decide" ? "دارندهٔ این مجوز پرونده‌ها را تأیید یا رد می‌کند. دیدن فهرست پرونده‌ها مجوز جداگانه می‌خواهد." : undefined}
                   requirement="required"
                   value={permissionKey}
                   onChange={(e) => setPermissionKey(e.target.value)}
