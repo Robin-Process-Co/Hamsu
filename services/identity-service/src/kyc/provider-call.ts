@@ -3,8 +3,14 @@ import { query } from "../db";
 
 export type ProviderStep = "mobile_match" | "company_form" | "identity_video";
 
-/** How often one account may have one step asked within 24 hours. A technical default: each question may be charged. */
-export const PROVIDER_CALLS_PER_DAY = 10;
+/**
+ * How often one account may have one step asked within 24 hours: each question may be charged. `IDENTITY_PROVIDER_CALLS_PER_DAY`,
+ * a whole number from 1 to 100. Anything else is the technical default, so a wrong value never lifts the limit.
+ */
+export function providerCallsPerDay(): number {
+  const set = process.env.IDENTITY_PROVIDER_CALLS_PER_DAY ?? "";
+  return /^([1-9]\d?|100)$/.test(set) ? Number(set) : 10;
+}
 
 /** Longer than the longest step can take with its timeouts. An attempt that is still open then belongs to a process that ended. */
 const ABANDONED_AFTER = "5 minutes";
@@ -32,7 +38,7 @@ export async function withProviderCall<T>(userAccountId: string, step: ProviderS
       `UPDATE provider_call_attempt SET asked_at = clock_timestamp() WHERE provider_call_attempt_id = $1 AND (
          SELECT count(*) FROM provider_call_attempt
          WHERE user_account_id = $2 AND step = $3 AND asked_at > clock_timestamp() - INTERVAL '24 hours') < $4`,
-      [id, userAccountId, step, PROVIDER_CALLS_PER_DAY]);
+      [id, userAccountId, step, providerCallsPerDay()]);
     if (!counted.rowCount) {
       throw new HttpException(
         { code: "TOO_MANY_ATTEMPTS", message: "This step was tried too often today. Try again tomorrow." }, HttpStatus.TOO_MANY_REQUESTS);

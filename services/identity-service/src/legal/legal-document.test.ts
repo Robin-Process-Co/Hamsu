@@ -157,9 +157,9 @@ async function run() {
        VALUES ($1,'non_iranian_individual',$2,NOW(),NOW(),'x','active_restricted','active',TRUE,NOW(),NOW())`, [id, `${id}@example.test`]);
   }
   assert.equal(await code(requireIdentityConsent(accounts[0], "passport")), "CONSENT_REQUIRED");
-  await acceptLegalText(accounts[0], { kind: "terms", version: "1", language: "fa" });
+  await acceptLegalText(accounts[0], { kind: "terms", version: "2", language: "fa" });
   assert.deepEqual(await legalAcceptanceReport(), { texts: [
-    { kind: "privacy", version: "1", accounts: 2, accepted: 0, waiting: 2 }, { kind: "terms", version: "1", accounts: 2, accepted: 1, waiting: 1 },
+    { kind: "privacy", version: "1", accounts: 2, accepted: 0, waiting: 2 }, { kind: "terms", version: "2", accounts: 2, accepted: 1, waiting: 1 },
   ] });
 
   // A correction of wording asks nobody again; a version for a later day waits, and none may start before it.
@@ -171,9 +171,9 @@ async function run() {
   assert.equal(await code(publishNow("terms")), "VALID_FROM_TOO_EARLY");
   const versions = (await legalDocumentVersions("terms")).versions;
   assert.deepEqual(versions.map((row) => [row.version, row.started, row.requiresAcceptance, row.acceptedBy, row.publishedBy]),
-    [["4", false, true, 0, "approver"], ["3", true, false, 0, "approver"], ["2", true, false, 0, "sa"], ["1", true, true, 1, "approver"]]);
+    [["4", false, true, 0, "approver"], ["3", true, false, 0, "approver"], ["2", true, false, 1, "sa"], ["1", true, true, 0, "approver"]]);
   assert.equal(versions[3].draftId, draftId);
-  assert.deepEqual((await legalDocumentText("terms", "1")).content, sections("terms"), "the exact text that was accepted");
+  assert.deepEqual((await legalDocumentText("terms", "1")).content, sections("terms"), "the exact text that was published");
   assert.deepEqual((await legalDocumentText("passport", "1")).content, consent);
   assert.equal((await legalDocumentVersions("passport")).versions[0].privacyVersion, "1");
   assert.equal(await code(legalDocumentText("terms", "9")), "LEGAL_DOCUMENT_NOT_FOUND");
