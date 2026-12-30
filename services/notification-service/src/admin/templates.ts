@@ -32,6 +32,13 @@ const SYNTHETIC: Record<string, Record<string, string>> = {
   "registration.access_code": { code: "۰۰۰۰۰۰" },
   "confirmation.code": { code: "۰۰۰۰۰۰" },
   "config.sync_recovered": { ...BASE, recovered_at: "۱۴۰۵/۱۰/۲۰، ۱۴:۰۵" },
+  "identity.verification_under_review": {},
+  "identity.verification_approved": {},
+  "identity.verification_correction": {},
+  "identity.verification_rejected": {},
+  "identity.representative_added": {},
+  "identity.representative_removed": {},
+  "identity.passport_expiring": { days: "۷" },
   "confirmation.result_organizer": DEADLINE,
   "confirmation.result_winner": DEADLINE,
   "confirmation.awaiting_you": DEADLINE,
@@ -92,6 +99,8 @@ const ENGLISH: Record<string, string> = {
   service_name: "competitions", version_no: "7", code: "000000",
   started_at: "2027-01-10, 13:30", recovered_at: "2027-01-10, 14:05", deadline: "2027-01-11, 13:30", reason: "Sample reason",
 };
+
+ENGLISH.days = "7";
 
 const CHANNELS = ["in_app", "email", "sms"];
 
