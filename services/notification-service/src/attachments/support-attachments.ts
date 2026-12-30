@@ -11,7 +11,7 @@ import { readFileSync } from "fs";
 import { query, withTransaction } from "../infra/db";
 import { conflict, forbidden, notFound, unavailable } from "../infra/errors";
 import { customerTicket } from "../support/tickets";
-import { checkFile, MAX_FILES_PER_TICKET, type Upload } from "./file-policy";
+import { checkUpload, MAX_FILES_PER_TICKET, type Upload } from "./file-policy";
 import { withUploadSlot } from "./upload-slots";
 
 export type ScanResult = {
@@ -67,9 +67,10 @@ async function recordScan(attachmentId: string, result: ScanResult): Promise<"cl
 
 export async function storeAttachment(accountId: string, ticketId: string, upload: Upload): Promise<{ id: string; status: string }> {
   const io = bound();
-  const file = checkFile(upload);
   await customerTicket(undefined, accountId, ticketId);
   return withUploadSlot(accountId, async () => {
+    // Inside the slot, so one account cannot queue many files for parsing.
+    const file = await checkUpload(upload);
     const id = randomUUID();
     const key = `support/quarantine/${id}`;
     // The ticket row is locked, so concurrent uploads cannot both take the fifth place.

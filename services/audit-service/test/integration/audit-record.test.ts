@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
 import { query, withTransaction } from "../../src/infra/db";
 import { AUDIT_RECORDED, recordAudit, type Envelope } from "../../src/record/audit-record";
-import { AUDIT_QUEUE, startAuditRecordConsumer } from "../../src/record/consumer";
+import { AUDIT_QUEUE, failureText, startAuditRecordConsumer } from "../../src/record/consumer";
 import { test } from "../harness";
 
 /** The central audit record with a real PostgreSQL and a real broker. Every person and record is invented. */
 type Payload = Record<string, unknown>;
 const payload = (extra: Payload = {}): Payload => ({
   occurred_at: "2026-12-30T08:00:00.123456Z", actor_id: "00000000-0000-4000-8000-0000000000a1", role: "operator", action: "verification.case.decided",
-  target_resource_id: "00000000-0000-4000-8000-000000000301", ip_address: null, status: "success", justification: "synthetic reason",
+  target_resource_id: "00000000-0000-4000-8000-000000000301", ip_address: null, status: "success", justification: "evidence_unreadable",
   correction_of_audit_id: null, config_version_id: null, correlation_event_id: null, snapshot: { service: "identity-service", state: "approved" }, ...extra,
 });
 const event = (p: Payload = payload(), id: string = randomUUID()): Envelope => ({ event_id: id, event_type: AUDIT_RECORDED, payload: p });
@@ -32,12 +32,12 @@ test("audit record: written once with what the event states; a repeat changes no
   const [row] = await rows();
   assert.deepEqual(
     [row.audit_id, row.at, row.actor_id, row.role, row.action, row.target_resource_id, row.ip_address, row.status, row.justification, row.frozen_snapshot, row.archived, row.archived_at],
-    [first.event_id, "2026-12-30T08:00:00.123456", payload().actor_id, "operator", "verification.case.decided", payload().target_resource_id, null, "success", "synthetic reason",
+    [first.event_id, "2026-12-30T08:00:00.123456", payload().actor_id, "operator", "verification.case.decided", payload().target_resource_id, null, "success", "evidence_unreadable",
       { service: "identity-service", state: "approved" }, false, null],
   );
   for (const other of [
-    { occurred_at: "2026-12-30T08:00:00.123457Z" }, { actor_id: "someone" }, { role: null }, { action: "verification.case.returned" }, { target_resource_id: null },
-    { ip_address: "192.0.2.10" }, { status: "denied" }, { justification: "another" }, { config_version_id: randomUUID() }, { correlation_event_id: randomUUID() }, { snapshot: {} },
+    { occurred_at: "2026-12-30T08:00:00.123457Z" }, { actor_id: randomUUID() }, { role: null }, { action: "verification.case.returned" }, { target_resource_id: null },
+    { ip_address: "192.0.2.10" }, { status: "denied" }, { justification: "another" }, { config_version_id: randomUUID() }, { correlation_event_id: randomUUID() }, { snapshot: { service: "identity-service", state: "rejected" } },
   ]) {
     await assert.rejects(recordAudit(event(payload(other), first.event_id)), /other facts/, JSON.stringify(other));
   }
@@ -50,6 +50,16 @@ test("audit record: what is outside the contract is refused by field, without it
     {}, payload({ occurred_at: "2026-12-30T08:00:00" }), payload({ occurred_at: "2026-13-45T08:00:00Z" }), payload({ occurred_at: 5 }), payload({ actor_id: " " }),
     payload({ action: "canary-value" }), payload({ action: "Canary.Value" }), payload({ status: null }), payload({ role: "" }), payload({ target_resource_id: 7 }),
     payload({ correction_of_audit_id: "canary-value" }), payload({ snapshot: null }), payload({ snapshot: ["canary-value"] }), payload({ "canary-value": "canary-value" }),
+    // Nothing that could be a name, a number or a contact of a person is stored.
+    payload({ actor_id: "canary@example.com" }), payload({ actor_id: "09120000001" }), payload({ role: "canary" }), payload({ status: "Canary value" }),
+    payload({ target_resource_id: "1234567891" }), payload({ target_resource_id: "canary@example.com" }), payload({ ip_address: "canary" }),
+    payload({ justification: "canary value" }), payload({ justification: "\u0645\u062a\u0646" }),
+    ...[
+      {}, { state: "approved" }, { service: "canary" }, { service: "identity-service", name: "canary" }, { service: "identity-service", state: "Canary value" },
+      { service: "identity-service", state: { name: "canary" } }, { service: "identity-service", amount: 5 }, { service: "identity-service", amount: "0012345678" },
+      { service: "identity-service", party_id: "1234567891" }, { service: "identity-service", toString: "canary" },
+      { service: "identity-service", reason_recorded: true }, { service: "identity-service", reason_recorded: true, reason_table: "retention_hold", reason_row_id: randomUUID() },
+    ].map((snapshot) => payload({ snapshot })),
   ]) {
     await assert.rejects(recordAudit(event(bad)), (err: Error) => /^audit\.recorded: /.test(err.message) && !/canary/i.test(err.message), JSON.stringify(bad));
   }
@@ -57,10 +67,32 @@ test("audit record: what is outside the contract is refused by field, without it
   assert.equal((await rows()).length, 0);
 });
 
+test("audit record: every fact of the contract is taken, a reason by its reference", async () => {
+  await fresh();
+  const snapshot = {
+    service: "contract-service", permission: "legal_hold:manage", state: "held", previous_state: "open", party_id: randomUUID(), version_id: randomUUID(),
+    amount: "1250000.50", rate: "0.0125", quantity: "-3", currency: "IRR", unit: "barrel", effective_at: "2026-12-30T08:00:00Z",
+    reason_recorded: true, reason_table: "retention_hold", reason_row_id: randomUUID(),
+  };
+  assert.equal(await recordAudit(event(payload({ snapshot, justification: null, target_resource_id: "fee.policy", ip_address: "2001:db8::1" }))), "recorded");
+  assert.deepEqual((await rows())[0].frozen_snapshot, snapshot);
+});
+
+test("audit consumer: a failure is logged in words that repeat no value", async () => {
+  await fresh();
+  const error = await query("SELECT 'canary-value'::uuid").then(() => null, (err: Error) => err);
+  assert.match(String(error?.message), /canary-value/, "the database repeats it");
+  assert.equal(failureText(error), "not recorded (22P02)");
+  assert.equal(failureText(new Error("canary-value")), "not recorded (no code)");
+  const refused = await recordAudit(event(payload({ status: null }))).then(() => null, (err: Error) => err);
+  assert.equal(failureText(refused), "audit.recorded: status is not a code");
+  assert.equal((await rows()).length, 0);
+});
+
 test("audit record: a correction is a new row that names an existing one", async () => {
   await fresh();
   const original = event();
-  const correction = event(payload({ correction_of_audit_id: original.event_id, justification: "synthetic correction" }));
+  const correction = event(payload({ correction_of_audit_id: original.event_id, justification: "entered_twice" }));
   await assert.rejects(recordAudit(correction), /foreign key/, "nothing to correct yet");
   await recordAudit(original);
   assert.equal(await recordAudit(correction), "recorded");

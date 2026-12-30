@@ -30,6 +30,10 @@ export const requirePartyStandingCaller = (authorization: string | undefined): P
 export const requirePartyRestrictionCaller = (authorization: string | undefined): Promise<string> =>
   requireServiceCaller(authorization, process.env.PARTY_RESTRICTION_AUDIENCE, process.env.PARTY_RESTRICTION_CLIENTS);
 
+/** The verified address of one account, at the moment of sending: notification-service only. */
+export const requireAccountContactCaller = (authorization: string | undefined): Promise<string> =>
+  requireServiceCaller(authorization, process.env.ACCOUNT_CONTACT_AUDIENCE, process.env.ACCOUNT_CONTACT_CLIENTS);
+
 /**
  * Main-plane service caller of an internal identity route (Decisions D-163, D-172): a
  * client-credentials token of the `hamsu-services` realm for this audience only, from a listed

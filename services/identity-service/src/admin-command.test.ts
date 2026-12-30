@@ -9,6 +9,7 @@ import { join } from "path";
 import { PATH_METADATA } from "@nestjs/common/constants";
 import { authorizeKeyedCommand, authorizeSuperAdminCommand } from "./admin-command";
 import { getPool, query } from "./db";
+import { DocumentScanController } from "./kyc/document-scan.controller";
 import { KycCommandController } from "./kyc/kyc-command.controller";
 import { SupportController } from "./support.controller";
 
@@ -37,6 +38,12 @@ async function run() {
   assert.equal(await outcome(authorizeKeyedCommand(realm.headers("kyc:decide"), "kyc.request_missing_information", "sensitive")), "PERMISSION_KEY_NOT_APPROVED");
   assert.equal(await outcome(authorizeKeyedCommand(realm.headers("kyc:preliminary:review"), "kyc.activate_representative", "sensitive")), "PERMISSION_KEY_NOT_APPROVED");
 
+  // A read of the monitoring section needs its own key, and may reuse its token.
+  const monitor = (headers: Record<string, unknown>) => outcome(authorizeKeyedCommand(headers as never, "documents.scan_status", "read"));
+  assert.equal(await monitor(realm.headers("kyc:decide")), "PERMISSION_KEY_NOT_APPROVED");
+  const watching = realm.headers("system_monitoring:view");
+  assert.deepEqual([await monitor(watching), await monitor(watching)], ["operator-7", "operator-7"]);
+
   // Support: only the realm role inside the verified token counts.
   const support = (headers: Record<string, unknown>, kind: "read" | "sensitive" = "read") =>
     outcome(authorizeSuperAdminCommand(headers as never, "support.tickets.list", kind));
@@ -48,7 +55,7 @@ async function run() {
   assert.equal(await support(superAdmin, "sensitive"), "OPERATOR_TOKEN_REPLAYED");
 
   // Every Admin route of this service is internal; every handler authorizes before anything else.
-  for (const controller of [SupportController, KycCommandController]) {
+  for (const controller of [SupportController, KycCommandController, DocumentScanController]) {
     const proto = controller.prototype as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
     const handlers = Object.getOwnPropertyNames(proto).filter((name) => name !== "constructor" && Reflect.hasMetadata(PATH_METADATA, proto[name]));
     assert.ok(handlers.length > 0);
