@@ -8,7 +8,8 @@ import { test } from "../harness";
 import { resetTemplates, syncEnvelope } from "../fixtures";
 import { query } from "../../src/infra/db";
 import { parseSyncAlert, SYNC_EVENTS } from "../../src/alerts/contract";
-import { applySyncAlert } from "../../src/alerts/incidents";
+import { applySyncAlert, escalateUnacknowledged } from "../../src/alerts/incidents";
+import { acknowledgeIncident } from "../../src/admin/monitoring";
 import * as registry from "../../src/contacts/registry";
 import { dispatchDue, MAX_ATTEMPTS } from "../../src/delivery/dispatcher";
 import type { ChannelProvider, OutboundMessage, SendResult } from "../../src/delivery/providers";
@@ -222,4 +223,28 @@ test("registry: no plaintext, masked listing, duplicates refused, audit without 
   await assert.rejects(query("DELETE FROM communication_audit"), /append-only/);
   delete process.env.CONTACT_KEYS_FILE;
   await assert.rejects(registry.createContact(operator, { label: "c", phone: "09120000002" }), /cannot be stored/);
+});
+
+test("an unacknowledged critical alert is sent again in stages until acknowledged or recovered", async () => {
+  await reset();
+  await routedContact();
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const blocked = syncEnvelope("config.sync_blocked", { affected_service: "opportunity-service", observed_at: ago(20) });
+  const incidentId = blocked.payload.incident_id as string;
+  await apply(blocked);
+  const sent = () => records("event_type = 'config.sync_reminder' AND channel = 'sms'");
+
+  assert.equal(await escalateUnacknowledged(), 1);
+  assert.equal((await sent()).length, 1);
+  assert.equal(await escalateUnacknowledged(), 0, "the next stage is not due");
+  await query("UPDATE incident SET blocked_at = $1, escalated_at = $2", [ago(40), ago(20)]);
+  assert.equal(await escalateUnacknowledged(), 1);
+  assert.equal((await sent()).length, 2);
+
+  await acknowledgeIncident(operator, incidentId);
+  await acknowledgeIncident(operator, incidentId);
+  await query("UPDATE incident SET blocked_at = $1, escalated_at = $2", [ago(90), ago(40)]);
+  assert.equal(await escalateUnacknowledged(), 0);
+  assert.equal((await query("SELECT 1 FROM communication_audit WHERE action = 'incident.acknowledge'")).length, 1);
+  await assert.rejects(acknowledgeIncident(operator, "config-sync:none"), /Unknown incident/);
 });
