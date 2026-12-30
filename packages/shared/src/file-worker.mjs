@@ -58,6 +58,10 @@ function inspect(found) {
 
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)$/;
 const DEPTH = 100;
+/** Two numbers before the word "obj": an object and not a chance of three letters in compressed data. */
+const HEADER = /\d[\x00\t\n\f\r ]+\d+[\x00\t\n\f\r ]*obj$/;
+/** What an object can be besides a dictionary. */
+const OTHER = /[[(</]|(?:[+-]?(?:\d+\.?\d*|\.\d+)|true|false|null)(?![^\x00\t\n\f\r ()<>[\]{}/%])/y;
 
 /**
  * The dictionary that starts at `at`, right after the word "obj", and the place of the stream data behind it. `null`
@@ -65,9 +69,19 @@ const DEPTH = 100;
  * other entries than this one. So everything that is not exactly the syntax of the format refuses the file.
  */
 function dictionaryAt(text, at) {
+  const space = /(?:[\x00\t\n\f\r ]+|%[^\r\n]*)*/y;
+  space.lastIndex = at;
+  space.test(text);
+  const start = space.lastIndex;
+  if (!text.startsWith("<<", start)) {
+    OTHER.lastIndex = start;
+    // BI opens a picture inside a page drawing. Some readers take it as a stream here as well, with entries of its own.
+    if (text.startsWith("BI", start) || (HEADER.test(text.slice(Math.max(0, at - 40), at)) && !OTHER.test(text))) throw unreadable();
+    return null;
+  }
   // Space, comment, name, hex string, bracket, word. A string in parentheses is read below, since they may be nested.
   const token = /[\x00\t\n\f\r ]+|%[^\r\n]*|\/[^\x00\t\n\f\r ()<>[\]{}/%]*|<<|>>|<[\x00\t\n\f\r 0-9a-fA-F]*>|[[\](]|[^\x00\t\n\f\r ()<>[\]{}/%]+/y;
-  token.lastIndex = at;
+  token.lastIndex = start;
   const parts = [];
   const next = () => {
     for (;;) {
@@ -116,9 +130,7 @@ function dictionaryAt(text, at) {
     }
     if (!/^[/(<]/.test(word) && !NUMBER.test(word) && !["true", "false", "null"].includes(word)) throw unreadable();
   };
-  const first = next();
-  if (first.text !== "<<") return null;
-  value(first, 0);
+  value(next(), 0);
   const { text: end } = next();
   if (end === "endobj") return { parts, stream: false, body: null };
   if (end !== "stream") throw unreadable();

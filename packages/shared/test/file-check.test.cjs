@@ -140,11 +140,16 @@ test("an object cannot hide in a PDF behind a comment, a string or a stream", as
       assert.equal(await check({ extra: [stream(`${junk} ${type} ${flate}`)] }), "DOCUMENT_UNREADABLE", `${junk} ${type}`);
     }
   }
+  // An object that is no value of the format. The first is a picture of a page drawing, which some readers take for a stream.
+  const inline = `BI /N 1 /First 9 /F /Fl ID ${data} EI`;
+  for (const body of [inline, `% a comment\n${inline}`, `7\nendobj\n5 0 % a comment\nobj ${inline}`, "word", "truex", "R", ">>", "{ }", ""]) {
+    assert.equal(await check({ extra: [body] }), "DOCUMENT_UNREADABLE", JSON.stringify(body.slice(0, 30)));
+  }
   assert.equal(await check({ extra: ["<< /A 1 >> /B"] }), "DOCUMENT_UNREADABLE", "more after the dictionary");
   assert.equal(await check({ extra: [stream(flate).replace("stream\n", "stream\r")] }), "DOCUMENT_UNREADABLE", "where the data begins is not certain");
   // Everything that the format allows in a dictionary.
   const full = "<< /A [1 5 0 R 2 3 -1.5 .5 +3 4. true false null <4A 4b> (a\\(b(c)\\\\) [] <<>>] /B 5 0 R /C#20D /E % a comment >>\n 7 /G <</H/I/J(k)/L[/M/N]>>>>";
-  assert.equal(await check({ extra: [full, `${full}\nstream\n\nendstream`, "[1 2]", "7", "(>>)"] }), "ok");
+  assert.equal(await check({ extra: [full, `${full}\nstream\n\nendstream`, "[1 2]", "7", "-.5", "(>>)", "<4A>", "/A", "true", "null", "5 0 R"] }), "ok");
   // The word that ends a stream, inside its data, does not end it: the data is stored here and not compressed.
   const stored = deflateSync(Buffer.from(`200000 0 (endstream) ${launch}`), { level: 0 }).toString("latin1").replaceAll("Launch", "L\0unch");
   assert.equal(await check({ extra: [stream(`/Type /ObjStm ${flate}`, stored)] }), "DOCUMENT_UNREADABLE", "damaged after that word");
