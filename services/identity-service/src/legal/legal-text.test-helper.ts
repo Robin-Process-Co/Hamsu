@@ -33,6 +33,7 @@ export async function publishConsent(kind: IdentityConsentKind, number: number, 
 /** For tests of other steps: the texts are published, and every account created from now on has accepted them. */
 export async function everyAccountConsents(): Promise<void> {
   const privacyId = await publishLegalText("privacy", 1);
+  await publishLegalText("terms", 1);
   for (const kind of IDENTITY_CONSENT_KINDS) await publishConsent(kind, 1, privacyId);
   await query(`CREATE OR REPLACE FUNCTION synthetic_consent() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN

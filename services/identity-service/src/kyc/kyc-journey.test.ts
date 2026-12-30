@@ -288,8 +288,12 @@ async function run() {
 
   // Visual KYC outage: temporary unavailability, case stays open (D-120).
   providerMode = "down";
+  process.env.IDENTITY_NOTICE_EVENTS_ENABLED = "true";
   await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "VISUAL_KYC_TEMPORARILY_UNAVAILABLE");
+  delete process.env.IDENTITY_NOTICE_EVENTS_ENABLED;
   providerMode = "ok";
+  assert.deepEqual((await query(`SELECT event_type, payload FROM outbox_message WHERE event_type LIKE 'identity.%'`)).rows,
+    [{ event_type: "identity.service_disrupted", payload: { account_id: ir } }], "an outage is told as an outage, not as a refusal");
   let me = await status.forUser(ir);
   assert.equal(me?.visualKyc, "temporarily_unavailable");
   assert.equal((await caseRow(ir, "iranian_individual_kyc"))[0].status, "in_progress");

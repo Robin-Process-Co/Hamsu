@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
-import { withTransaction } from "../db";
+import { queryOn, withTransaction } from "../db";
+import { submissionReceived } from "../outbox/identity-notice";
 import { requireIdentityConsent } from "../legal/identity-consent";
 import { toLatinDigits } from "../validation/iran";
 import { REGISTRATION_NUMBER_PATTERN } from "../validation/legal-entity";
@@ -112,6 +113,7 @@ export class ForeignCompanyService {
           `INSERT INTO verification_check (verification_check_id, verification_case_id, check_purpose, result, recorded_at)
            VALUES ($1,$2,$3,'pending',clock_timestamp())`, [randomUUID(), caseId, PURPOSE[kind]]);
       }
+      await submissionReceived(queryOn(client), userAccountId, open);
       const status = (kind: Kind) => (open.includes(kind) ? "under_review" : cases[kind]!.status);
       return { companyKybStatus: status("company_kyb"), ceoStatus: status("ceo_kyc"), authorityStatus: status("authority") };
     });
