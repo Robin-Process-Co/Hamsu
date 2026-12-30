@@ -235,3 +235,60 @@ test("freeze D-238: a competition activated while its organizer is known to be r
   assert.deepEqual(await history(on.opportunityId), ["frozen:verification_revoked"]);
   assert.deepEqual((await events("competition.frozen", on.opportunityId)).map((e) => e.end_time), [window.end_time]);
 });
+
+const lockVersion = async (opportunityId: string) =>
+  Number((await query<{ v: string }>("SELECT lock_version::text AS v FROM competition_lock WHERE opportunity_id = $1", [opportunityId]))[0].v);
+
+test("freeze: the version of the competition moves with the freeze and with the cancellation at its end, and not when nothing is frozen", async () => {
+  await fresh();
+  const c = await publish();
+  await submitOffer(actor(), offerBody(c.opportunityId, "1300", "100"), at(MID));
+  const start = await lockVersion(c.opportunityId);
+  // An expiry freezes nothing and moves nothing.
+  await applyPartyRestrictionEvent(expired(c.organizerPartyId, 1), at(MID + 1000));
+  assert.equal(await lockVersion(c.opportunityId), start);
+  await applyPartyRestrictionEvent(revoked(c.organizerPartyId, 2), at(MID + 2000));
+  assert.deepEqual([(await row(c.opportunityId)).frozen, await lockVersion(c.opportunityId)], [true, start + 1]);
+  // The same state again freezes nothing again.
+  await applyPartyRestrictionEvent(revoked(c.organizerPartyId, 2), at(MID + 3000));
+  assert.equal(await lockVersion(c.opportunityId), start + 1);
+  await withSync("true", () => endJob(c.opportunityId, END));
+  assert.deepEqual([(await row(c.opportunityId)).phase, await lockVersion(c.opportunityId)], ["cancelled", start + 2]);
+});
+
+test("end of a competition: a wait recorded while the copy was kept is closed on record when the end runs with the copy switched off", async () => {
+  await fresh();
+  const c = await publish();
+  await submitOffer(actor(), offerBody(c.opportunityId, "1300", "100"), at(MID));
+  await withSync("true", () => endJob(c.opportunityId, END));
+  assert.deepEqual([await row(c.opportunityId)].map((r) => [r.phase, r.deferred, r.end_deferral_reason]), [["open", true, "party_restriction_unknown"]]);
+  await withSync(undefined, () => endJob(c.opportunityId, END + 60_000));
+  assert.deepEqual([await row(c.opportunityId)].map((r) => [r.phase, r.outcome, r.deferred, r.end_deferral_reason]), [["closed", "allocating", false, null]]);
+  assert.deepEqual(await history(c.opportunityId), ["end_deferred:party_restriction_unknown", "end_deferral_lifted:party_restriction_unknown"]);
+  assert.equal(await count("allocation"), 1);
+});
+
+test("freeze D-238: an active competition of a revoked organizer that its activation did not freeze is frozen by the next comparison, and cancelled at its end if the end comes first", async () => {
+  await fresh();
+  // The activation reads the real clock, so these competitions lie far ahead of any run.
+  const window = { start_time: "2031-03-01T10:00:00.000Z", end_time: "2031-03-01T11:00:00.000Z" };
+  const startMs = Date.parse(window.start_time);
+  const [byComparison, byEnd] = [await publish(window, false), await publish(window, false)];
+  const snapshot = async () => ({ snapshotAt: new Date().toISOString(), parties: [revoked(byComparison.organizerPartyId), revoked(byEnd.organizerPartyId)] });
+  assert.equal((await comparePartyRestrictions(snapshot)).ok, true);
+  // The state an activation leaves behind when it does not see the revocation (here: it does not
+  // read the copy): active, organizer known to be revoked, not frozen.
+  await withSync(undefined, async () => {
+    await activate(byComparison.opportunityId, startMs);
+    await activate(byEnd.opportunityId, startMs);
+  });
+  assert.deepEqual([(await row(byComparison.opportunityId)).frozen, (await row(byEnd.opportunityId)).frozen], [false, false]);
+
+  // Bound one: the end. The revocation began before it, so no winner is selected.
+  await withSync("true", () => endJob(byEnd.opportunityId, Date.parse(window.end_time)));
+  assert.deepEqual([await row(byEnd.opportunityId)].map((r) => [r.phase, r.outcome, r.outcome_reason]), [["cancelled", null, "frozen_at_original_end"]]);
+  // Bound two: the next comparison freezes, though no state changed since the last one.
+  assert.equal((await comparePartyRestrictions(snapshot)).ok, true);
+  assert.deepEqual([(await row(byComparison.opportunityId)).frozen, await history(byComparison.opportunityId)], [true, ["frozen:verification_revoked"]]);
+  assert.equal(await count("allocation"), 0);
+});
