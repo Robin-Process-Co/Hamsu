@@ -216,11 +216,11 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `permission-grants` | destination | «مدیریت مجوزها» | `/security/permissions` |
 | `audit-search` | destination | «سوابق ممیزی» | `/audit/search` |
 | `system` | group (H) | «تنظیمات سامانه» | — |
-| `finnotech` | destination | «سرویس‌های فین‌تک»; page title stays «تنظیمات فین‌تک» | `/system/external-services/finnotech` |
+| `finnotech` | destination | «سرویس‌های فینوتک»; page title stays «تنظیمات فینوتک» | `/system/external-services/finnotech` |
 
 Presentation rules that follow from this amendment:
 - A group with a single live destination shows a plain section heading above that destination, not an expandable toggle. A group with two or more destinations stays expandable. Empty groups are not shown.
-- The Finnotech breadcrumb is «تنظیمات سامانه › تنظیمات فین‌تک»; the intermediate «سرویس‌های خارجی» crumb is removed because it was not a destination.
+- The Finnotech breadcrumb is «تنظیمات سامانه › تنظیمات فینوتک»; the intermediate «سرویس‌های خارجی» crumb is removed because it was not a destination.
 - The sidebar carries no explanatory or technical text. The former note about the separate Admin identity plane is removed from the UI; the boundary itself is unchanged (§1.4, **D-130**).
 - No Proposed destination becomes live through this amendment, and no permission key is added.
 

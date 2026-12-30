@@ -31,6 +31,11 @@ export type Competition = {
   phase: "open" | "closed" | "cancelled";
   outcome: "allocating" | "closed_allocated" | "closed_no_winner" | null;
   outcomeReason: string | null;
+  /** Set while the competition is frozen for its organizer's revoked identity verification (freeze.ts). */
+  frozenAt: Date | null;
+  /** Since when the end waits because the organizer's restriction is not known; the end time is unchanged. */
+  endDeferredAt: Date | null;
+  endDeferralReason: string | null;
   finalizationHoldReason: string | null;
   remainderRequestedQuantity: Frac | null;
   /** Decision D-155: fee conditions bound at publication; null only for a record without them. */
@@ -184,6 +189,9 @@ export async function loadCompetition(db: Db, opportunityId: string): Promise<Co
     phase: r.phase as Competition["phase"],
     outcome: (r.outcome as Competition["outcome"]) ?? null,
     outcomeReason: (r.outcome_reason as string | null) ?? null,
+    frozenAt: (r.frozen_at as Date | null) ?? null,
+    endDeferredAt: (r.end_deferred_at as Date | null) ?? null,
+    endDeferralReason: (r.end_deferral_reason as string | null) ?? null,
     finalizationHoldReason: (r.finalization_hold_reason as string | null) ?? null,
     remainderRequestedQuantity: optional("remainder_requested_quantity"),
     feeConditions: feeConditionsOf(r.fee_conditions, r.fee_config_version_id),

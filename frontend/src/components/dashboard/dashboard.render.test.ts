@@ -265,7 +265,7 @@ test("an inactive service is named as such: no promise, no action asked, nothing
     const status = j.status.temporarily_unavailable;
     for (const text of [v.providerNotReady, j.unavailableTitle, j.state.provider_unavailable, status.label, status.title, status.body, j.status.correction_required.unavailable]) {
       assert.doesNotMatch(text, later[locale], text);
-      assert.doesNotMatch(text, /finnotech|فین‌تک|شاهکار|shahkar/i, text);
+      assert.doesNotMatch(text, /finnotech|فینوتک|شاهکار|shahkar/i, text);
     }
     for (const text of [v.providerNotReady, status.body]) assert.match(text, nothingToDo[locale]);
     // The user did nothing on this step, so no text speaks about a change.
