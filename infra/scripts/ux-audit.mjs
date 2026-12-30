@@ -1743,7 +1743,8 @@ const accountLegal = (lang, stop) => async (page) => {
   const box = page.locator("#accept-terms");
   await box.waitFor();
   await page.locator("#accept-privacy").waitFor();
-  check(!(await box.isChecked()) && [...asked].sort().join() === "privacy 2,terms 2", `an empty box beside the version that is due: ${asked}`);
+  // The page is opened twice, and the first visit may still ask while the answers are set: what counts is that no other version is read.
+  check(!(await box.isChecked()) && [...new Set(asked)].sort().join() === "privacy 2,terms 2", `an empty box beside the version that is due: ${asked}`);
   if (stop === "due") return;
   const sent = [];
   await page.route("**/api/v1/auth/legal-acceptance", (r) => {
