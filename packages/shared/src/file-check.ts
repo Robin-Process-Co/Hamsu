@@ -125,7 +125,7 @@ function parse(bytes: Buffer, type: FileType, strip: boolean): Promise<Buffer | 
   const args = [
     // Node's permission model: no network, no child process, no thread, and only the code itself can be read.
     "--permission", `--allow-fs-read=${PACKAGE}`, `--allow-fs-read=${join(PACKAGE, "..", "..", "node_modules")}`,
-    // The image library is native code and tells the C library of the system apart by this file.
+    // The image library is native code, which the permission model does not hold back. It tells the C library of the system apart by this file.
     ...(image ? ["--allow-addons", "--allow-fs-read=/usr/bin/ldd"] : []),
     "--max-old-space-size=256", WORKER,
     type, String(FILE_LIMITS.pixels), String(FILE_LIMITS.side), String(FILE_LIMITS.pages), strip ? "strip" : "keep",
@@ -144,8 +144,13 @@ function parse(bytes: Buffer, type: FileType, strip: boolean): Promise<Buffer | 
       const second = all.indexOf("\n", first + 1);
       // Started, then crashed or ran out of time or memory: the file did that.
       if (exit !== 0 || second < 0) return reject(new FileRefused("DOCUMENT_UNREADABLE"));
-      const answer = JSON.parse(all.toString("utf8", first + 1, second)) as { ok?: true; code?: FileRefusal };
-      if (!answer.ok) return reject(new FileRefused(answer.code && answer.code in FILE_REFUSALS ? answer.code : "DOCUMENT_UNREADABLE"));
+      let answer: { ok?: true; code?: FileRefusal } | null = null;
+      try {
+        answer = JSON.parse(all.toString("utf8", first + 1, second));
+      } catch {
+        // An answer that cannot be read accepts nothing.
+      }
+      if (answer?.ok !== true) return reject(new FileRefused(answer?.code && Object.keys(FILE_REFUSALS).includes(answer.code) ? answer.code : "DOCUMENT_UNREADABLE"));
       const rewritten = all.subarray(second + 1);
       if (strip && !rewritten.length) return reject(new FileCheckUnavailable("The file check gave no image back"));
       resolve(strip ? rewritten : null);

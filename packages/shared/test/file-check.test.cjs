@@ -103,8 +103,45 @@ test("a PDF that is more than pages to read is refused", async () => {
     ["DOCUMENT_PROTECTED", pdf({ trailer: "/Encrypt 100000 0 R /ID [<00> <00>]", extra: ["<< /Filter /Standard /V 2 /R 3 /Length 128 /P -4 /O <00> /U <00> >>"] })],
     ["DOCUMENT_UNREADABLE", Buffer.from("%PDF-1.7 no document")],
   ]) assert.equal(await code("identity_document", asPdf(bytes)), expected);
-  // Page drawings are not syntax: a word in them says nothing about the file.
-  assert.equal(await code("identity_document", asPdf(pdf({ extra: ["<< /Length 11 >>\nstream\n/JavaScript\nendstream"] }))), "ok");
+  // A compressed page drawing is not syntax: a word in it says nothing about the file.
+  const drawing = deflateSync(Buffer.from("/JavaScript")).toString("latin1");
+  assert.equal(await code("identity_document", asPdf(pdf({ extra: [`<< /Filter /FlateDecode /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`] }))), "ok");
+});
+
+test("an object cannot hide in a PDF behind a comment, a string or a stream", async () => {
+  const check = (options) => code("identity_document", asPdf(pdf(options)));
+  const launch = "<< /S /Launch /F (calc.exe) >>";
+  const data = deflateSync(Buffer.from(`200000 0 ${launch}`)).toString("latin1");
+  const plain = deflateSync(Buffer.from("200000 0 << /Title (nothing) >>")).toString("latin1");
+  const stream = (dictionary, body = data) => `<< ${dictionary} /Length ${body.length} >>\nstream\n${body}\nendstream`;
+  const flate = "/N 1 /First 9 /Filter /FlateDecode";
+  assert.equal(await check({ extra: [stream(`/Type /ObjStm ${flate}`, plain)] }), "ok");
+  assert.equal(await check({ extra: [stream(`/Type /ObjStm ${flate.replace("/FlateDecode", "[ /FlateDecode ]")}`, plain)] }), "ok");
+  // What comes before the object makes a careless reader take it for the inside of a stream.
+  for (const before of ["<< /A 1 >>\n% >>stream\n", "(>>stream\n)", "<< /A (>> stream\r\n) >>", "<< /Length 9 >>\nstream\n"]) {
+    const after = "<< /A 1 >>\n%endstream";
+    for (const hidden of [launch, "<< /Subtype /FileAttachment >>", "<< /S /JavaScript /JS (app.alert\\(1\\)) >>", stream(`/Type /ObjStm ${flate}`)]) {
+      assert.equal(await check({ extra: [before, hidden, after] }), "DOCUMENT_ACTIVE_CONTENT", JSON.stringify([before, hidden.slice(0, 40)]));
+    }
+  }
+  // The dictionary of an object stream: words in its strings and comments, another order, no type, a spelled name.
+  for (const dictionary of [`/Type /ObjStm /N 1 /First 9 /X (1 0 obj) /Filter /FlateDecode`, `/Type /ObjStm /X (<< \\) >>stream\n) ${flate}`,
+    `/Type /ObjStm % 1 0 obj <<\n ${flate}`, flate, `/Type /Obj#53tm ${flate}`]) {
+    assert.equal(await check({ extra: [stream(dictionary)] }), "DOCUMENT_ACTIVE_CONTENT", dictionary);
+  }
+  // Packed in a way that is not read here, or an object stream that is none: refused and not guessed.
+  for (const dictionary of ["/Type /ObjStm /N 1 /First 9 /Filter [/ASCIIHexDecode /FlateDecode]", "/Type /ObjStm /N 1 /First 9 /Filter 5 0 R /X /FlateDecode",
+    `/Type /ObjStm ${flate} /F /LZWDecode`, `/Type /ObjStm ${flate} /DecodeParms << /Predictor 12 >>`, `/Type /ObjStm ${flate} ] `]) {
+    assert.equal(await check({ extra: [stream(dictionary, plain)] }), "DOCUMENT_UNREADABLE", dictionary);
+  }
+  // The word that ends a stream, inside its data, does not end it: the data is stored here and not compressed.
+  const stored = deflateSync(Buffer.from(`200000 0 (endstream) ${launch}`), { level: 0 }).toString("latin1").replaceAll("Launch", "L\0unch");
+  assert.equal(await check({ extra: [stream(`/Type /ObjStm ${flate}`, stored)] }), "DOCUMENT_UNREADABLE", "damaged after that word");
+  // More than the limit, in the table of the file and in packed objects.
+  const large = deflateSync(Buffer.alloc(65 * 1024 * 1024)).toString("latin1");
+  for (const dictionary of ["/Type /XRef /W [1 2 1] /Size 1 /Filter /FlateDecode", `/Type /ObjStm ${flate}`]) {
+    assert.equal(await check({ extra: [stream(dictionary, large)] }), "DOCUMENT_UNREADABLE", dictionary);
+  }
 });
 
 const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
