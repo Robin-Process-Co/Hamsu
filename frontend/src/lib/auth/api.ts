@@ -720,6 +720,23 @@ export function acceptLegalText(input: { kind: LegalKind; version: string; langu
   return verificationPost("/api/v1/auth/legal-acceptance", JSON.stringify({ ...input, accepted: true }), true);
 }
 
+export const PRIVACY_REQUEST_TYPES = ["access", "copy", "correction", "account_closure", "deletion"] as const;
+export type PrivacyRequestType = (typeof PRIVACY_REQUEST_TYPES)[number];
+
+/** A request about the person's own data (D-350). Its status and answer come from the server only. */
+export type PrivacyRequest = {
+  id: string; reference: string; type: PrivacyRequestType; status: "received" | "in_review" | "answered" | "declined";
+  createdAt: string; description: string; answer: string | null; answeredAt: string | null;
+};
+
+export async function fetchPrivacyRequests(): Promise<PrivacyRequest[]> {
+  return (await getJson<{ requests: PrivacyRequest[] }>("/api/v1/auth/privacy-requests")).requests;
+}
+
+export function sendPrivacyRequest(input: { type: PrivacyRequestType; description: string }): Promise<{ reference: string }> {
+  return verificationPost("/api/v1/auth/privacy-requests", JSON.stringify(input), true);
+}
+
 /** The standing platform-fee undertaking in force, if any, and when this account's party accepted it. */
 export type UndertakingStatus = {
   undertaking: { versionId: string; versionNumber: number; effectiveAt: string; text: { fa: string; en: string } } | null;

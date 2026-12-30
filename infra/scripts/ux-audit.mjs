@@ -1921,6 +1921,51 @@ const accountLegal = (lang, stop) => async (page) => {
   await box.waitFor();
   check(!(await box.isChecked()), "an empty box again");
 };
+/** Requests about one's own data (OD-127): sent once, refused, answered or lost, and never sent again by themselves. Every answer is SIMULATED. */
+const privacyRequests = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { send: "ارسال درخواست", lead: "به معنای پذیرفته شدن آن نیست", none: "هنوز درخواستی ثبت نکرده‌اید", missing: "کدام اطلاعات نادرست است.", sent: "PR-SYNTHETIC2 ثبت شد", refused: "درخواستی از همین نوع باز است", lost: "دوباره نفرستید", show: /دیدن جزئیات/, answer: "پاسخ نمونه", texts: "متن‌ها و پذیرش‌ها", tab: "درخواست‌های شما" }
+    : { send: "Send the request", lead: "does not mean that it is approved", none: "You have not sent a request yet", missing: "Say which data is wrong.", sent: "the reference PR-SYNTHETIC2", refused: "is open already", lost: "Do not send it again", show: /Show details/, answer: "Sample answer", texts: "Texts and acceptances", tab: "Your requests" };
+  const row = (n, type, status, over = {}) => ({ id: `00000000-0000-4000-8000-0000000009f${n}`, reference: `PR-SYNTHETIC${n}`, type, status, createdAt: at(-n), description: lang === "fa" ? "توضیح نمونه" : "Sample description", answer: null, answeredAt: null, ...over });
+  let held = stop === "list" ? [row(1, "copy", "in_review"), row(3, "access", "answered", { answer: words.answer, answeredAt: at(-2) })] : [];
+  await mainForm(page, lang, "/account/legal?tab=requests", (pathname) => {
+    if (pathname === "/api/v1/auth/privacy-requests") return { requests: held };
+    if (pathname === "/api/v1/auth/legal-acceptance") return { due: [], accepted: [] };
+    return pathname.endsWith("/identity-consent/accepted") ? { accepted: [] } : null;
+  });
+  await page.getByText(words.lead).waitFor();
+  const type = page.locator("#privacy-type");
+  if (stop === "list") {
+    check(!(await type.locator("option").evaluateAll((all) => all.map((o) => o.value))).includes("copy"), "no second request of an open type");
+    await page.getByRole("button", { name: words.show }).nth(1).click();
+    return page.getByText(words.answer).waitFor();
+  }
+  await page.getByText(words.none).waitFor();
+  if (stop === "empty") return;
+  const sent = [];
+  await page.route("**/api/v1/auth/privacy-requests", (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    sent.push(r.request().postDataJSON());
+    held = [row(2, "correction", "received")];
+    if (stop === "open") return r.fulfill({ status: 409, json: { code: "PRIVACY_REQUEST_OPEN", message: "synthetic" } });
+    if (stop === "lost") return r.abort();
+    return r.fulfill({ status: 201, json: { id: held[0].id, reference: held[0].reference, type: "correction", status: "received", createdAt: held[0].createdAt } });
+  });
+  const send = page.getByRole("button", { name: words.send, exact: true });
+  const text = page.locator("#privacy-description");
+  await type.selectOption("correction");
+  await send.click();
+  check((await page.locator("#privacy-description-error").textContent()).includes(words.missing), "why nothing was sent");
+  check(sent.length === 0, "no correction without a description");
+  await text.fill("SYNTHETIC TEXT");
+  await page.getByRole("tab", { name: words.texts }).click();
+  await page.getByRole("tab", { name: words.tab }).click();
+  check((await text.inputValue()) === "SYNTHETIC TEXT", "the typed text after a tab switch");
+  await send.dblclick();
+  await page.getByText(stop === "sent" ? words.sent : stop === "open" ? words.refused : words.lost).waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([{ type: "correction", description: "SYNTHETIC TEXT" }]), "one request with what was typed");
+  check((await text.inputValue()) === (stop === "sent" ? "" : "SYNTHETIC TEXT"), "typed text goes only after a recorded request");
+};
 /** The standing undertaking (D-282): its text, the code step, a refused code and the acceptance. Every answer is SIMULATED. */
 const undertaking = (lang, stop) => async (page) => {
   const words = lang === "fa"
@@ -2371,6 +2416,8 @@ const SURFACES = {
     ...both("video-not-compared", (lang) => videoAnswer(lang, "VISUAL_KYC_NOT_COMPARED")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("video-closed-hours", (lang) => videoAnswer(lang, "VISUAL_KYC_CLOSED_HOURS")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["live", "done", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["list", "sent"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))),
+    ...["empty", "open", "lost"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["due", "accepted"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))),
     ...["banner", "empty", "done", "changed", "lost"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
