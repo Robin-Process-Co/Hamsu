@@ -5220,7 +5220,6 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   3. Eligibility is unchanged: a company is not verified until every required check has passed.
 - **Effect:** Amends D-140, which asked for all provider services at once.
 
-<<<<<<< origin/main
 ### D-343 — Alerts of the malware scanner
 
 - **Date:** 2026-12-30
@@ -5335,7 +5334,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. The authenticated account gets a privacy section: view one's information and accepted documents; request a correction, a copy, account closure or deletion; follow the request through secure tickets. The requester's authority is verified before anything is disclosed. A request is not an automatic approval, disclosure or deletion.
 - **Not decided here:** the retention periods and the final policy, which come to the owner and to legal review with the draft texts and the matrix.
 - **Effect:** Approves the technical work; not yet implemented.
-=======
+
 ### D-351 — Finnotech as the second SMS provider
 - **Date:** 2026-12-31
 - **Status:** Confirmed
@@ -5345,4 +5344,3 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. There is no automatic failover and no automatic resend.
   3. No live send before the SMS scope is confirmed active and the existing gates are met. Credentials only through the secure settings, never in the repository or chat.
 - **Effect:** Extends D-171, which keeps both providers.
->>>>>>> origin/feature/15-finnotech-sms
