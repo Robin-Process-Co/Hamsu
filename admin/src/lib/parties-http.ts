@@ -11,7 +11,8 @@ import { PartiesValidationError } from "./parties-query";
 
 export type PartiesPermission =
   | typeof IDENTITY_USERS_VIEW
-  | typeof IDENTITY_ORGANIZATIONS_VIEW;
+  | typeof IDENTITY_ORGANIZATIONS_VIEW
+  | "audit:view";
 
 function bearerClaims(req: NextApiRequest): { iss?: string; azp?: string } | null {
   const auth = req.headers.authorization;

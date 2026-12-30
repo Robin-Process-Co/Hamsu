@@ -1,0 +1,4 @@
+/* Identifiers and codes have no natural break, so they may break anywhere on a narrow screen. */
+.code {
+  overflow-wrap: anywhere;
+}

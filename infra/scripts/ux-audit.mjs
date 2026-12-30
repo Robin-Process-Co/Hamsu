@@ -643,6 +643,28 @@ const revokeQuestion = async (page) => {
   await question.waitFor();
   check(sent.length === 0, "no revocation before it is confirmed");
 };
+/** The audit records page by page: the next page, back, a filter that starts again, and a search without a result. */
+const auditSearch = (state) => async (page) => {
+  if (state === "refused" || state === "failed") {
+    await page.route("**/api/audit/search*", (r) => r.fulfill({ status: state === "refused" ? 403 : 503, contentType: "application/json", body: JSON.stringify({ code: "SYNTHETIC" }) }));
+  }
+  await admin("/audit/search")(page);
+  if (state === "refused") return page.getByText("مجوز دیدن سوابق ممیزی").waitFor();
+  if (state === "failed") return page.getByRole("button", { name: "تلاش دوباره" }).waitFor();
+  await page.getByText("admin.future.synthetic_action_without_a_label").waitFor();
+  if (state === "filled") return undefined;
+  await page.getByRole("button", { name: "بعدی" }).click();
+  await page.getByText("انتشار پیکربندی").waitFor();
+  check(await page.getByText("ورود به پنل").count() === 0, "only the second page");
+  await page.getByLabel("نتیجه", { exact: true }).selectOption("denied");
+  await page.getByText("ورود به پنل").waitFor();
+  check(await page.getByRole("button", { name: "بعدی" }).count() === 0, "one page of refused attempts");
+  await page.getByLabel("نام کاربری مدیر یا شناسهٔ کامل").fill("کسی نیست");
+  await page.getByRole("button", { name: "پیدا کردن" }).click();
+  await page.getByText("در این بازه و با این فیلترها").waitFor();
+  check(!page.url().includes("?"), "nothing searched for in the address");
+  return undefined;
+};
 /** The menu over the page on a narrow screen. */
 const menuOpen = async (page) => {
   await admin("/identity/kyc/queues")(page);
@@ -1683,6 +1705,7 @@ const SURFACES = {
     ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")], ["catalog-duplicates", catalogDuplicates],
     ["catalog-category", admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")],
     ...["template", "details"].map((tab) => [`catalog-category-${tab}`, admin(`/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601?tab=${tab}`)]),
+    ["audit", auditSearch("filled")], ["audit-empty", auditSearch("empty")], ["audit-refused", auditSearch("refused"), DEEP_WIDTHS], ["audit-failed", auditSearch("failed"), DEEP_WIDTHS],
     ["support-deactivate", admin("/support/deactivate-incomplete")],
     ["kyc-cancel-button", cancelButton],
     ["command-refused-market", refused(MARKET_FORM)], ["command-refused-kyc", refused(KYC_FORM)],
