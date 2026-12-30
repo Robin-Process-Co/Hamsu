@@ -50,6 +50,10 @@ test("identity notices: the named account is told once; progress of several case
   await applyIdentityEvent(envelope(status, { account_id: account, party_id: null, status: "rejected" }));
   assert.equal(await unreadCount(account), 4);
   assert.equal((await query("SELECT 1 FROM notification_record WHERE failure_code = 'TEMPLATE_NOT_APPROVED'")).length, 1);
+  // A resubmission after that is a new step: it is told again, once.
+  const resubmitted = () => applyIdentityEvent(envelope(status, { account_id: account, party_id: null, status: "under_review" }));
+  assert.deepEqual([await resubmitted(), await resubmitted()], ["notified", "ignored"]);
+  assert.equal(await unreadCount(account), 5);
   await assert.rejects(applyIdentityEvent(envelope(status, { account_id: "x", status: "approved" })));
   await assert.rejects(applyIdentityEvent(envelope("identity.passport_expiring", { account_id: account, days_left: 8 })));
 });
