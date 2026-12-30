@@ -5,7 +5,8 @@ import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import { AUTOBID_JOB, submitOffer, withdrawOffer } from "../../src/competition/offers";
 import { applyPartyRestrictionEvent, comparePartyRestrictions, type PartyRestriction } from "../../src/competition/party-restriction";
 import { getCompetitionState, listMyOffers, monitorCompetition, monitorCompetitions } from "../../src/competition/queries";
-import { query } from "../../src/infra/db";
+import { lockOrganizers } from "../../src/competition/store";
+import { getPool, query } from "../../src/infra/db";
 import type { DomainError } from "../../src/infra/errors";
 import { test } from "../harness";
 import { activate, actor, at, count, DEFAULT_CONFIG, END, events, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
@@ -39,6 +40,22 @@ async function fresh() {
   await setConfig(DEFAULT_CONFIG);
   await query("TRUNCATE party_restriction");
   await query("UPDATE party_restriction_sync SET compared_at = NULL, last_attempt_at = NULL, last_error = NULL, unreadable_event_at = NULL");
+}
+/** As `withSync("true", ...)`, for work that overlaps other work: the switch is restored only when no such work is left. */
+let held = 0;
+let heldSaved: string | undefined;
+async function withSyncHeld<T>(work: () => Promise<T>): Promise<T> {
+  if (held === 0) heldSaved = process.env.PARTY_RESTRICTION_SYNC_ENABLED;
+  held += 1;
+  process.env.PARTY_RESTRICTION_SYNC_ENABLED = "true";
+  try {
+    return await work();
+  } finally {
+    held -= 1;
+    if (held === 0) {
+      if (heldSaved === undefined) delete process.env.PARTY_RESTRICTION_SYNC_ENABLED; else process.env.PARTY_RESTRICTION_SYNC_ENABLED = heldSaved;
+    }
+  }
 }
 async function withSync<T>(value: string | undefined, work: () => Promise<T>): Promise<T> {
   const saved = process.env.PARTY_RESTRICTION_SYNC_ENABLED;
@@ -291,4 +308,49 @@ test("freeze D-238: an active competition of a revoked organizer that its activa
   assert.equal((await comparePartyRestrictions(snapshot)).ok, true);
   assert.deepEqual([(await row(byComparison.opportunityId)).frozen, await history(byComparison.opportunityId)], [true, ["frozen:verification_revoked"]]);
   assert.equal(await count("allocation"), 0);
+});
+
+test("freeze D-238: an activation and a revocation of the same organizer run one after the other, in either order, and the competition ends up frozen", async () => {
+  await fresh();
+  const window = { start_time: "2031-03-01T10:00:00.000Z", end_time: "2031-03-01T11:00:00.000Z" };
+  const startMs = Date.parse(window.start_time);
+  // The copy is known and empty: nobody is restricted.
+  assert.equal((await comparePartyRestrictions(async () => ({ snapshotAt: new Date().toISOString(), parties: [] }))).ok, true);
+  /** Transactions of this database that wait for an advisory lock right now. */
+  const waiting = async () => count("pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())");
+  const until = async (n: number) => {
+    for (let i = 0; i < 400 && (await waiting()) !== n; i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(await waiting(), n, "both paths wait for the organizer's lock");
+  };
+
+  for (const first of ["revocation", "activation"] as const) {
+    const c = await publish(window, false);
+    // A third transaction holds the organizer's lock, so both paths queue behind it in a chosen order.
+    const gate = await getPool().connect();
+    let done: Promise<unknown>[] = [];
+    try {
+      await gate.query("BEGIN");
+      await lockOrganizers(gate, [c.organizerPartyId]);
+      const revocation = () => applyPartyRestrictionEvent(revoked(c.organizerPartyId));
+      const activation = () => withSyncHeld(() => activate(c.opportunityId, startMs));
+      const [one, two] = first === "revocation" ? [revocation, activation] : [activation, revocation];
+      done = [one()];
+      await until(1);
+      done.push(two());
+      await until(2);
+      // Neither has changed anything while the lock is held.
+      assert.deepEqual([(await row(c.opportunityId)).frozen, await count("party_restriction WHERE party_id = $1", [c.organizerPartyId])], [false, 0]);
+      assert.equal((await query<{ a: Date | null }>("SELECT activated_at AS a FROM competition_opportunity WHERE opportunity_id = $1", [c.opportunityId]))[0].a, null);
+      await gate.query("COMMIT");
+    } catch (err) {
+      await gate.query("ROLLBACK").catch(() => undefined);
+      throw err;
+    } finally {
+      gate.release();
+      await Promise.allSettled(done);
+    }
+    await Promise.all(done);
+    assert.deepEqual([(await row(c.opportunityId)).frozen, await history(c.opportunityId)], [true, ["frozen:verification_revoked"]], first);
+    assert.equal((await events("competition.frozen", c.opportunityId)).length, 1, first);
+  }
 });
