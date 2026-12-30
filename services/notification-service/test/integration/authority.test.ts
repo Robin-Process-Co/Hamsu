@@ -37,6 +37,7 @@ const calls: [Permission, () => Promise<unknown>][] = [
   ["communications:channels_manage", () => api.route(req, {})],
   ["communications:templates_manage", () => api.draft(req, "config.sync_stale", "sms", {})],
   ["communications:templates_publish", () => api.publish(req, "config.sync_stale", "sms", {})],
+  ["communications:templates_publish", () => api.setPublication(req, {})],
   ["support:view", () => api.tickets(req)],
   ["support:view", () => api.seen(req, randomUUID(), {})],
   ["support:view", () => api.ticket(req, randomUUID())],
