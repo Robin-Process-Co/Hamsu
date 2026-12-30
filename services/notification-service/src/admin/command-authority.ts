@@ -28,6 +28,7 @@ export const commandAuthority: AdminAuthority = {
     logInfo("notification-service", "admin_command_authorized", {
       permission, operatorId: caller.operatorId, sessionId: caller.sessionId, clientId: caller.clientId,
     });
-    return { operatorId: caller.operatorId };
+    // The role comes from the verified operator token, never from a header.
+    return { operatorId: caller.operatorId, superAdmin: caller.realmRoles.includes("super_admin") };
   },
 };

@@ -44,6 +44,7 @@ const ROUTES = [
   write("communications:channels_manage", "routes", true),
   read("communications:view", "templates"),
   read("communications:view", "templates/publication"),
+  write("communications:templates_publish", "templates/publication", true),
   write("communications:templates_manage", `templates/${KEY}/(?:sms|email|in_app)/draft`),
   write("communications:templates_manage", `templates/${KEY}/(?:sms|email|in_app)/restore`),
   write("communications:view", `templates/${KEY}/(?:sms|email|in_app)/preview`),

@@ -118,7 +118,9 @@ const serviceCalls = () => calls.filter((c) => !c.url.endsWith("/token"));
   assert.deepEqual(answer, { status: 200, body: { items: [], nextAfter: null } });
   assert.equal(serviceCalls()[0].url, `http://competition.invalid/internal/finance/released-allocations?includeSettled=true&after=${ID}`);
   assert.deepEqual(operatorRequests, [{ audience: "finance-audience", scope: "finance-audience-aud", fresh: false }]);
-  await call(list, {}, { query: { includeSettled: "1" } });
+  await call(list, {}, { query: { earlierRuleOnly: "true" } });
+  assert.equal(serviceCalls()[0].url, "http://competition.invalid/internal/finance/released-allocations?earlierRuleOnly=true");
+  await call(list, {}, { query: { includeSettled: "1", earlierRuleOnly: ["true", "true"] } });
   assert.equal(serviceCalls()[0].url, "http://competition.invalid/internal/finance/released-allocations");
 
   // The command: one request, a new operator token, only the documented fields, no authority stated by the panel.

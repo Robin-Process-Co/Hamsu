@@ -2,7 +2,7 @@ import Head from "next/head";
 import Router from "next/router";
 import { useCallback, useEffect, useState } from "react";
 import { AdminShell } from "../../components/AdminShell";
-import { Templates, type Template, type TemplateVersion } from "../../components/communications/settings";
+import { Templates, type Publication, type Template, type TemplateVersion } from "../../components/communications/settings";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { communicationsService as service } from "../../lib/communications-client";
 import styles from "../../components/communications/comms.module.css";
@@ -12,17 +12,17 @@ const textPath = (t: Pick<Template, "templateKey" | "channel">) => `templates/${
 export default function MessageTemplatesPage() {
   const [permissions, setPermissions] = useState<string[] | null>(null);
   const [templates, setTemplates] = useState<Template[] | null>(null);
-  const [publicationOpen, setPublicationOpen] = useState(false);
+  const [publication, setPublication] = useState<Publication>({ open: false });
   const [failed, setFailed] = useState(false);
   const can = (key: string) => !!permissions?.includes(key);
 
   const load = useCallback(async () => {
-    const [rows, publication] = await Promise.all([
+    const [rows, read] = await Promise.all([
       service<Template[]>("templates"),
-      service<{ open: boolean }>("templates/publication"),
+      service<Publication>("templates/publication"),
     ]);
     setTemplates(rows);
-    setPublicationOpen(publication.open);
+    setPublication(read);
     setFailed(false);
   }, []);
   // A failed re-read is reported apart from the command before it.
@@ -53,7 +53,11 @@ export default function MessageTemplatesPage() {
           {failed ? <StatusBanner tone="error">سرویس ارتباطات پاسخ نداد. متن‌ها خوانده نشد.</StatusBanner> : null}
           {/* A failed read is never shown as an empty list. */}
           {can("communications:view") && templates === null ? (failed ? null : <p role="status">در حال بارگذاری…</p>) : (
-            <Templates can={can} templates={templates ?? []} publicationOpen={publicationOpen} onReload={refresh}
+            <Templates can={can} templates={templates ?? []} publicationOpen={publication.open} publication={publication} onReload={refresh}
+              onPublicationMode={async (twoPerson) => {
+                await service("templates/publication", { twoPerson, version: publication.version });
+                await refresh();
+              }}
               onSaveDraft={async (templateKey, channel, locale, body) => {
                 await service(`${textPath({ templateKey, channel })}/draft`, {
                   locale, body, expectedVersion: draftVersion(templateKey, channel, locale),
