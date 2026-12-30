@@ -4,7 +4,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
-import { query, withTransaction } from "./db";
+import { query, queryOn, withTransaction } from "./db";
 import { hashPassword, verifyPassword } from "./crypto";
 import { logInfo } from "@hamsu/shared";
 import { KeycloakService } from "./keycloak.service";
@@ -12,6 +12,7 @@ import { SessionService } from "./session.service";
 import { UniquenessService } from "./uniqueness.service";
 import type { StartRegistrationDto } from "./dto/registration.dto";
 import { isValidPasswordPolicy, normalizeIranianMobile } from "./validation/iran";
+import { recordRegistrationAcceptance, versionsForRegistration } from "./legal/legal-text";
 import { OtpChallengeService, type SentOtp } from "./otp/otp-challenge.service";
 import {
   assertActiveContinuation,
@@ -48,6 +49,7 @@ export class RegistrationService {
    * Password is never collected here.
    */
   async start(body: StartRegistrationDto) {
+    const legalVersions = await versionsForRegistration(body);
     const email = body.email.trim().toLowerCase();
     const isIranian =
       body.category === "individual" && body.individualOrigin === "iranian";
@@ -79,8 +81,7 @@ export class RegistrationService {
       ...pickRegistrationFields(body as unknown as Record<string, unknown>, accountCategory),
       email,
       mobile: mobileE164 ?? body.mobile,
-      termsVersion: body.termsVersion || "mvp-terms-1",
-      privacyVersion: body.privacyVersion || "mvp-privacy-1",
+      ...legalVersions,
     };
 
     const now = new Date();
@@ -168,13 +169,12 @@ export class RegistrationService {
         companyRegistrationInfo?: string;
         ceoFullName?: string;
         ceoIdentityInfo?: string;
-        termsVersion?: string;
-        privacyVersion?: string;
       };
+      created_at: Date;
       email_verified_at: Date | null;
       completed_user_account_id: string | null;
     }>(
-      `SELECT email, account_category, payload, email_verified_at, completed_user_account_id
+      `SELECT email, account_category, payload, created_at, email_verified_at, completed_user_account_id
        FROM registration_request WHERE registration_request_id = $1`,
       [input.registrationRequestId],
     );
@@ -192,6 +192,8 @@ export class RegistrationService {
       );
     }
 
+    // The texts may have changed since the box was ticked, and a request from before a publication names none.
+    const accepted = await versionsForRegistration(req.payload);
     const passwordHash = await hashPassword(input.password);
     const userAccountId = uuidv4();
     const now = new Date();
@@ -272,18 +274,7 @@ export class RegistrationService {
         );
       }
 
-      await client.query(
-        `INSERT INTO terms_acceptance (
-          terms_acceptance_id, user_account_id, terms_version, privacy_version, accepted_at
-        ) VALUES ($1,$2,$3,$4,$5)`,
-        [
-          uuidv4(),
-          userAccountId,
-          payload.termsVersion || "mvp-terms-1",
-          payload.privacyVersion || "mvp-privacy-1",
-          now.toISOString(),
-        ],
-      );
+      await recordRegistrationAcceptance(queryOn(client), userAccountId, accepted, req.created_at);
       await client.query(
         `INSERT INTO auth_method_setting (user_account_id, active_method, updated_at)
          VALUES ($1,'email',$2)`,

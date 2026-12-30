@@ -119,6 +119,7 @@ test("event repeats without the marker (TD-004): a publication delivered again, 
     offers: await query("SELECT offer_id, status, current_offer_version_id FROM offer WHERE opportunity_id = $1 ORDER BY offer_id", [opportunityId]),
     jobs: await query("SELECT job_type, status, run_at FROM scheduled_job WHERE aggregate_id = $1 ORDER BY job_type, run_at", [opportunityId]),
     allocations: await query("SELECT allocation_id, status FROM allocation WHERE opportunity_id = $1 ORDER BY allocation_id", [opportunityId]),
+    feeRecords: await query("SELECT obligation_id, invoice_id FROM invoice_obligation WHERE opportunity_id = $1 ORDER BY obligation_id", [opportunityId]),
     invoices: await query("SELECT invoice_id, status FROM invoice WHERE opportunity_id = $1 ORDER BY invoice_id", [opportunityId]),
   });
   /** Delivers the same event again, then an event for the same opportunity with other terms and a later end. */
@@ -150,7 +151,7 @@ test("event repeats without the marker (TD-004): a publication delivered again, 
   await deliverAgain(cancelled.opportunityId, cancelled.organizerPartyId, cancelled.first);
   assert.deepEqual([(await readModel(cancelled.opportunityId)).phase, await pendingJobs(cancelled.opportunityId)], ["cancelled", 0]);
 
-  // After the end: the allocation and its invoices stay, and the end does not run a second time.
+  // After the end: the allocation and its fee records stay, and the end does not run a second time.
   const ended = await open();
   await runCompetitionEnd(await lease(END_JOB, ended.opportunityId), "w1", at(END));
   const endJobs = () => query("SELECT status FROM scheduled_job WHERE aggregate_id = $1 AND job_type = $2", [ended.opportunityId, END_JOB]);

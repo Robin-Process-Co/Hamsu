@@ -3,11 +3,11 @@ import { Pool, type PoolClient } from "pg";
 import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import { formatInvoiceNumber, solarHijriYear, takeInvoiceNumber } from "../../src/competition/invoice-number";
 import { submitOffer } from "../../src/competition/offers";
-import type { Clock, ClockFn } from "../../src/competition/store";
+import type { Clock } from "../../src/competition/store";
 import { query, withTransaction } from "../../src/infra/db";
 import type { DomainError } from "../../src/infra/errors";
 import { test } from "../harness";
-import { actor, at, counterOf, DEFAULT_CONFIG, events, lease, offerBody, publish, resetDb, setConfig } from "./helpers";
+import { actor, at, confirmAsWinner, confirmSetAsOrganizer, counterOf, DEFAULT_CONFIG, establishAll, events, lease, offerBody, publish, resetDb, setConfig } from "./helpers";
 
 // Internal invoice number (Decision D-180), against a real PostgreSQL. The counter table is
 // deliberately not emptied between tests (it refuses that), so every expectation is relative
@@ -36,7 +36,22 @@ async function ready(endMs: number, winners = 1): Promise<string> {
   }
   return opportunityId;
 }
-const end = async (opportunityId: string, clock: ClockFn) => runCompetitionEnd(await lease(END_JOB, opportunityId), "w1", clock);
+/** The competition ends; nothing is issued by that (Decision D-326). */
+const endOnly = async (opportunityId: string, ms: number) => runCompetitionEnd(await lease(END_JOB, opportunityId), "w1", at(ms));
+/** The winners confirm one after another; nothing is issued until the organizer confirms too. */
+const winnersConfirm = async (opportunityId: string, ms: number) => {
+  const rows = await query<{ allocation_id: string; participant_party_id: string }>(
+    "SELECT allocation_id, participant_party_id FROM allocation WHERE opportunity_id = $1 ORDER BY rank_at_selection", [opportunityId]);
+  for (const row of rows) await confirmAsWinner(actor(row.participant_party_id), opportunityId, row.allocation_id, ms);
+};
+/**
+ * The competition ends and both sides confirm at `ms`: the organizer's confirmation establishes every
+ * allocation in one transaction, and that transaction issues and numbers their invoices (D-326).
+ */
+const end = async (opportunityId: string, ms: number) => {
+  await endOnly(opportunityId, ms);
+  await establishAll(opportunityId, ms);
+};
 
 type Numbered = { invoice_id: string; allocation_id: string; liable_side: string; year: number; seq: string; text: string; issued_at: Date };
 const numbersOf = (opportunityId?: string) =>
@@ -48,12 +63,15 @@ const numbersOf = (opportunityId?: string) =>
 const range = (after: bigint, n: number) => Array.from({ length: n }, (_, i) => (after + BigInt(i + 1)).toString());
 const code = (promise: Promise<unknown>) => promise.then(() => "ok", (e: DomainError) => e.code ?? String(e));
 
-test("invoice number D-180: every invoice of an allocation is numbered in its issuing transaction, with the year of its own issuance time", async () => {
+test("invoice number D-180, D-326: every invoice of an allocation is numbered in the transaction that establishes it, with the year of its own issuance time", async () => {
   await fresh();
   const before = await counterOf(1405);
   const opportunityId = await ready(IN_1405, 3);
   assert.equal(await counterOf(1405), before, "nothing is numbered before issuance");
-  await end(opportunityId, at(IN_1405));
+  await endOnly(opportunityId, IN_1405);
+  await winnersConfirm(opportunityId, IN_1405);
+  assert.deepEqual([await counterOf(1405), (await numbersOf(opportunityId)).length], [before, 0], "selection and one side's confirmation issue and number nothing");
+  await confirmSetAsOrganizer(opportunityId, IN_1405);
 
   const rows = await numbersOf(opportunityId);
   assert.equal(rows.length, 6); // three allocations, two liable parties each
@@ -99,7 +117,7 @@ test("invoice number D-180: concurrent issuers on independent connection pools n
   // Fixture: thirty allocations whose invoices are removed again, so that sixty invoices can be
   // issued concurrently through the real constraints. The numbers they had stay taken.
   const seed = await ready(IN_1405, 30);
-  await end(seed, at(IN_1405));
+  await end(seed, IN_1405);
   const slots = await query<Slot>("SELECT allocation_id, liable_side FROM invoice ORDER BY number_seq");
   assert.equal(slots.length, 60);
   // Fixture only: an issued invoice cannot be removed (V11), so the test database's superuser sets triggers aside.
@@ -142,12 +160,14 @@ test("invoice number D-180: concurrent issuers on independent connection pools n
     await second.end();
   }
 
-  // The same with the real issuing job: six competitions end at once.
+  // The same with the real issuing transaction: six competitions are established at once.
   const ids: string[] = [];
   for (let i = 0; i < 6; i += 1) ids.push(await ready(IN_1405));
-  const jobs = [];
-  for (const id of ids) jobs.push(await lease(END_JOB, id));
-  await Promise.all(jobs.map((job) => runCompetitionEnd(job, "w1", at(IN_1405))));
+  for (const id of ids) {
+    await endOnly(id, IN_1405);
+    await winnersConfirm(id, IN_1405);
+  }
+  await Promise.all(ids.map((id) => confirmSetAsOrganizer(id, IN_1405)));
   const rows = (await numbersOf()).slice(60);
   assert.equal(rows.length, 12);
   assert.deepEqual(rows.map((r) => r.seq), range(before + 60n, 12));
@@ -191,7 +211,7 @@ test("invoice number D-180: a failed issuance takes no number, and an uncommitte
 
   // After the restart the next issuance simply continues.
   const opportunityId = await ready(IN_1405);
-  await end(opportunityId, at(IN_1405));
+  await end(opportunityId, IN_1405);
   assert.deepEqual((await numbersOf(opportunityId)).map((r) => r.seq), range(before, 2));
 });
 
@@ -199,8 +219,8 @@ test("invoice number D-180: the database refuses to change, duplicate or invent 
   await fresh();
   const a = await ready(IN_1405);
   const b = await ready(IN_1405);
-  await end(a, at(IN_1405));
-  await end(b, at(IN_1405));
+  await end(a, IN_1405);
+  await end(b, IN_1405);
   const [a1] = await numbersOf(a);
   const snapshot = async () => (await numbersOf()).map((r) => [r.invoice_id, r.year, r.seq, r.text]);
   const before = await snapshot();
@@ -288,26 +308,20 @@ test("invoice number D-180: the database refuses to change, duplicate or invent 
   assert.equal((await query<{ n: string }>("SELECT count(*)::text AS n FROM invoice WHERE invoice_number IS NULL"))[0].n, "0");
 });
 
-test("invoice number D-180: the annual sequence restarts at 00:00 Tehran on 1 Farvardin; a transaction keeps the year of its one clock reading", async () => {
+test("invoice number D-180: the annual sequence restarts at 00:00 Tehran on 1 Farvardin; an invoice carries the year of the instant its allocation was established", async () => {
   await fresh();
   const lastOf1405 = await counterOf(1405);
   const lastOf1406 = await counterOf(1406);
   const beforeBoundary = await ready(START_OF_1406 - 1);
   const atBoundary = await ready(START_OF_1406);
 
-  // The clock is read once per issuing transaction. However long the transaction then runs, and
-  // even if it commits after midnight, issued_at and the numbering year come from that reading.
-  let readings = 0;
-  const lastMillisecond: ClockFn = async (db) => {
-    readings += 1;
-    return at(START_OF_1406 - 1)(db);
-  };
-  await end(beforeBoundary, lastMillisecond);
-  assert.equal(readings, 1);
+  // issued_at and the numbering year both come from the one clock reading of the establishing
+  // transaction, here the last millisecond of 1405, whenever that transaction then commits.
+  await end(beforeBoundary, START_OF_1406 - 1);
   const old = await numbersOf(beforeBoundary);
   assert.deepEqual(old.map((r) => [r.year, r.seq, r.issued_at.getTime()]), range(lastOf1405, 2).map((seq) => [1405, seq, START_OF_1406 - 1]));
 
-  await end(atBoundary, at(START_OF_1406));
+  await end(atBoundary, START_OF_1406);
   const fresh1406 = await numbersOf(atBoundary);
   assert.deepEqual(fresh1406.map((r) => [r.year, r.seq]), range(lastOf1406, 2).map((seq) => [1406, seq]));
   if (lastOf1406 === 0n) assert.deepEqual(fresh1406.map((r) => r.text), ["INV-1406-000001", "INV-1406-000002"]);
@@ -320,8 +334,8 @@ test("invoice number D-180: the annual sequence restarts at 00:00 Tehran on 1 Fa
   const startOf1409 = Date.parse("2030-03-20T20:30:00.000Z");
   const inLeap = await ready(leapDay);
   const after = await ready(startOf1409);
-  await end(inLeap, at(leapDay));
-  await end(after, at(startOf1409));
+  await end(inLeap, leapDay);
+  await end(after, startOf1409);
   assert.deepEqual((await numbersOf(inLeap)).map((r) => r.year), [1408, 1408]);
   assert.deepEqual((await numbersOf(after)).map((r) => r.year), [1409, 1409]);
 });
@@ -339,7 +353,7 @@ test("invoice number D-180: beyond 999999 the number is written in full, never c
     await db.query("INSERT INTO invoice_number_counter (solar_year, last_value) VALUES ($1, 999998)", [year]);
   });
   const opportunityId = await ready(endMs, 2);
-  await end(opportunityId, at(endMs));
+  await end(opportunityId, endMs);
   const rows = await numbersOf(opportunityId);
   assert.deepEqual(rows.map((r) => r.text), ["INV-1419-999999", "INV-1419-1000000", "INV-1419-1000001", "INV-1419-1000002"]);
   assert.deepEqual(rows.map((r) => r.seq), ["999999", "1000000", "1000001", "1000002"]);

@@ -189,6 +189,19 @@
     "fileSize": "The file is larger than 10 MB.",
     "uploadsClosed": "Sending “{{file}}” is not active yet. Your details are recorded, and you send the file here once it is active."
   },
+  "consent": {
+    "title": "Read this before you continue",
+    "privacyLink": "Privacy policy (in a new tab)",
+    "unchecked": "Tick the box to continue.",
+    "accept": "I agree, continue",
+    "refusal": "If you do not agree, do not continue with this step. The other steps are not affected.",
+    "given": "Your agreement was recorded on {{date}}.",
+    "noneTitle": "This step is not open yet",
+    "noneBody": "The notice for this step is not published yet. You do not need to do anything now. Nothing was rejected.",
+    "loadFailed": "The notice could not be read. This step stays closed until it is.",
+    "changed": "A new text was published. Read it and tick the box again.",
+    "unknown": "No answer was received, and your agreement does not show as recorded. Try again."
+  },
   "providerNotReady": "The service for this step is not active yet. There is nothing for you to do now. Nothing was rejected, and your completed steps are kept.",
   "error": {
     "title": "Step not completed",
@@ -221,6 +234,8 @@
     "IDENTITY_DATA_CHANGED": "The national code or the mobile number changed in the meantime. Start this step again.",
     "TOO_MANY_ATTEMPTS": "Several numbers could not be confirmed. Try again tomorrow.",
     "ORGANIZATION_REQUIRED": "No company is recorded for this account. Contact support.",
+    "CONSENT_REQUIRED": "Read the notice and agree to it before you send anything. What you typed is still on this page.",
+    "CONSENT_NOT_AVAILABLE": "This step is not open yet. Nothing was rejected.",
     "COMPANY_PATH_MISMATCH": "This form is not for the country your company is registered in. Refresh the page.",
     "CEO_STEP_NOT_AVAILABLE": "The identity step for a CEO with Iranian nationality is not active yet.",
     "COMPANY_DETAILS_REQUIRED": "Submit the details of this step first.",

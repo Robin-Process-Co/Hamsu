@@ -183,7 +183,7 @@ services:
   keycloak:
     # Hardened 26.8.4 (infra/docker/keycloak), built and scanned once by keycloak-image.yml and
     # pulled by digest from private GHCR; never built on the host (IMAGE_PINS.md, D-132).
-    image: ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f
+    image: ghcr.io/robin-process-co/hamsu-keycloak@sha256:66b52ec295186bd75da79ceb597365a4a74dc4ec947f067610712ef1793f00e3
     pull_policy: never
     <<: *service-common
     # token-exchange: identity-service mints user tokens after OTP without re-collecting password (D-126).
@@ -205,7 +205,7 @@ services:
       # D-126 session mapping applied via realm import (15m / 30m idle / 12h absolute)
       KC_HTTP_ENABLED: "true"
       KC_PROXY_HEADERS: xforwarded
-      # D-132 SE-132-KEYCLOAK-26.8.4-OTEL-118259: CVE-2026-118259 is reachable only with tracing on; CI fails if this changes.
+      # D-132 SE-132-KEYCLOAK-26.8.4-2-OTEL-118259: CVE-2026-118259 is reachable only with tracing on; CI fails if this changes.
       KC_TRACING_ENABLED: "false"
       HAMSU_OTP_BASE_URL: http://identity-service:3001
       HAMSU_LOGIN_TRANSACTION_SECRET: ${LOGIN_TRANSACTION_SECRET:-}
@@ -223,7 +223,7 @@ services:
   keycloak-admin:
     # Hardened 26.8.4 (infra/docker/keycloak), built and scanned once by keycloak-image.yml and
     # pulled by digest from private GHCR; never built on the host (IMAGE_PINS.md, D-132).
-    image: ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f
+    image: ghcr.io/robin-process-co/hamsu-keycloak@sha256:66b52ec295186bd75da79ceb597365a4a74dc4ec947f067610712ef1793f00e3
     pull_policy: never
     <<: *service-common
     command:
@@ -241,7 +241,7 @@ services:
       KEYCLOAK_ADMIN: admin
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_ADMIN_PASSWORD:-${KEYCLOAK_ADMIN_PASSWORD:-dev-keycloak-change-me}}
       KC_HTTP_ENABLED: "true"
-      # D-132 SE-132-KEYCLOAK-26.8.4-OTEL-118259: CVE-2026-118259 is reachable only with tracing on; CI fails if this changes.
+      # D-132 SE-132-KEYCLOAK-26.8.4-2-OTEL-118259: CVE-2026-118259 is reachable only with tracing on; CI fails if this changes.
       KC_TRACING_ENABLED: "false"
     volumes:
       - keycloak-admin-data:/opt/keycloak/data
@@ -383,6 +383,8 @@ services:
       RESULT_CONFIRMATION_SMS_ENABLED: "false"
       # The notice that the undertaking is to be accepted (D-282). A literal: turned on once its consumer has its queue.
       UNDERTAKING_DUE_EVENTS_ENABLED: "false"
+      # The identity notices (D-329, owner texts of OD-123). A literal: turned on once notification-service has its queue.
+      IDENTITY_NOTICE_EVENTS_ENABLED: "false"
       NOTIFICATION_INTERNAL_URL: http://notification-service:3005
       # Fee debts of competition-service (D-289), read over the same identity. A literal: it is turned on
       # when that service publishes them. Until then the state is unknown, which closes both roles.

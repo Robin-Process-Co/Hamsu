@@ -13,18 +13,18 @@ export type Envelope = PublishableEvent & {
 export type Publisher = { publish: (envelope: Envelope) => Promise<void>; close: () => Promise<void> };
 
 /**
- * Sends the waiting events of one type. An event counts as sent when the broker confirmed it and some queue holds it.
+ * Sends the waiting events of these types, in the order in which they were recorded. An event counts as sent when the broker confirmed it and some queue holds it.
  * A failure keeps it and the later ones, and is thrown.
  */
-export async function publishPending(eventType: string, publisher: Pick<Publisher, "publish">): Promise<number> {
+export async function publishPending(eventType: string | string[], publisher: Pick<Publisher, "publish">): Promise<number> {
   const { sent, failure } = await withTransaction(async (client) => {
     const { rows } = await client.query<{
       outbox_id: string; event_id: string; event_type: string; aggregate_id: string; schema_version: number; payload: unknown;
       headers: { actor_id?: string } | null; created_at: Date;
     }>(
       `SELECT outbox_id, event_id, event_type, aggregate_id, schema_version, payload, headers, created_at FROM outbox_message
-       WHERE status = 'pending' AND event_type = $1 ORDER BY created_at, outbox_id LIMIT $2 FOR UPDATE SKIP LOCKED`,
-      [eventType, BATCH],
+       WHERE status = 'pending' AND event_type = ANY($1) ORDER BY created_at, outbox_id LIMIT $2 FOR UPDATE SKIP LOCKED`,
+      [[eventType].flat(), BATCH],
     );
     let done = 0;
     for (const row of rows) {
@@ -51,7 +51,7 @@ export async function publishPending(eventType: string, publisher: Pick<Publishe
 
 /** Runs `check` every minute and, when `events` is true, sends the recorded events of `eventType`. A failure that lasts is logged once. */
 export function startEventWorker(input: {
-  eventType: string; events: boolean; check: () => Promise<unknown>; failureEvent: string;
+  eventType: string | string[]; events: boolean; check: () => Promise<unknown>; failureEvent: string;
 }): () => Promise<void> {
   const sender = keepSender<Publisher>(
     () => {
