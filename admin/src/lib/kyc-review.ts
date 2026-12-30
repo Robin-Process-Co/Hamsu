@@ -250,6 +250,8 @@ export type KycCaseDetail = {
   };
   /** CEO and signing-authority cases: where this person stands as the company's representative. */
   representative: { authority: string | null; identityEvidenceAt: string | null; companyRejected: boolean } | null;
+  /** A first approval that still counts and waits for another operator. For display; identity-service decides again. */
+  firstApproval: { actorId: string; decidedAt: string; byViewer: boolean } | null;
   checks: Array<{
     checkPurpose: string;
     providerOperation: string | null;
@@ -285,7 +287,7 @@ export type KycCaseDetail = {
   }>;
 };
 
-export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> {
+export async function getKycCase(caseId: string, viewerId?: string): Promise<KycCaseDetail | null> {
   if (!isUuid(caseId)) throw new PartiesValidationError("Case id must be a UUID");
   const caseRes = await identityReadQuery<{
     verification_case_id: string;
@@ -387,6 +389,15 @@ export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> 
     [caseId],
   );
 
+  const last = history.rows[0];
+  const evidenceAt = representative?.identityEvidenceAt ? Date.parse(representative.identityEvidenceAt) : 0;
+  const waits = last?.outcome === "first_approval" || last?.outcome === "first_activation_approval";
+  const seesEvidence = c.case_kind === "ceo_kyc" || last?.outcome === "first_activation_approval";
+  const given = waits ? new Date(last.decided_at).getTime() : 0;
+  const firstApproval = waits && given >= new Date(c.updated_at).getTime() && !(seesEvidence && evidenceAt > given)
+    ? { actorId: last.decided_by_actor_id, decidedAt: new Date(last.decided_at).toISOString(), byViewer: last.decided_by_actor_id === viewerId }
+    : null;
+
   return {
     verificationCaseId: c.verification_case_id,
     caseKind: c.case_kind,
@@ -403,6 +414,7 @@ export async function getKycCase(caseId: string): Promise<KycCaseDetail | null> 
       emailMasked: maskEmail(c.email),
     },
     representative,
+    firstApproval,
     // The newest 200 are read, and shown oldest first.
     checks: checks.rows.reverse().map((k) => ({
       checkPurpose: k.check_purpose,

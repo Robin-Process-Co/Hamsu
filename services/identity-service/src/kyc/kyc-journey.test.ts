@@ -698,8 +698,21 @@ async function run() {
   assert.equal(resubmitted.companyKybStatus, "under_review");
   assert.deepEqual(kybCalls, ["companyInfo"]);
 
-  // Decisions are independent: signing authority approved, CEO relationship rejected.
-  await support.decideVerificationCase("op-decider", { verificationCaseId: authorityCase, outcome: "approved", reason: "Signatory listing reviewed" });
+  // An approval of a company case takes two people, and the first one counts only for the case that person saw.
+  const AWAITING = { decided: false, outcome: "awaiting_second_approval" };
+  const approve = (operator: string, id: string) => support.decideVerificationCase(operator, { verificationCaseId: id, outcome: "approved", reason: "Listing reviewed" });
+  assert.deepEqual(await approve("op-one", companyCase), AWAITING);
+  await rejectsCode(() => approve("op-one", companyCase), "SECOND_APPROVER_REQUIRED");
+  assert.equal((await caseRow(le, "company_kyb"))[0].status, "under_review");
+  assert.equal((await query(`SELECT 1 FROM organization WHERE organization_id = $1 AND trading_party_id IS NOT NULL`, [org])).rowCount, 0, "a first approval creates nothing");
+  assert.equal((await query(`SELECT 1 FROM verification_check WHERE verification_case_id = $1 AND provider_operation = 'support_final_decision'`, [companyCase])).rowCount, 0);
+  await support.requestMissingInformation("op-prelim", { verificationCaseId: companyCase, reason: "Once more", authorizationBasis: BASIS });
+  await kyc.submitCompanyVerification(le, { companyNationalId: COMPANY_ID, ceoNationalCode: CEO_CODE });
+  assert.deepEqual(await approve("op-two", companyCase), AWAITING, "the earlier approval ended with the return of the case");
+
+  // Decisions are independent: signing authority approved, CEO relationship rejected by one person.
+  assert.deepEqual(await approve("op-one", authorityCase), AWAITING);
+  assert.deepEqual(await approve("op-decider", authorityCase), { decided: true, outcome: "approved" });
   await support.decideVerificationCase("op-decider", { verificationCaseId: ceoCase, outcome: "rejected", reason: "Not the registered CEO" });
   assert.equal((await caseRow(le, "company_kyb"))[0].status, "under_review");
   const authorityRow = await query<{ signing_authority_status: string; is_active_v1: boolean; status: string }>(

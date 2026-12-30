@@ -18,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   });
   if (!access) return;
   try {
-    const detail = await getKycCase(caseId);
+    const detail = await getKycCase(caseId, access.session.keycloakUserId);
     if (!detail) {
       res.status(404).json({ code: "NOT_FOUND", message: "Case not found" });
       return;

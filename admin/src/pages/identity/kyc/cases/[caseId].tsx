@@ -14,6 +14,7 @@ import {
   KYC_KIND_LABELS,
   KYC_RESULT_LABELS,
   KYC_STATUS_LABELS,
+  TWO_APPROVER_KINDS,
   formatAdminTs,
   label,
   providerScore,
@@ -38,6 +39,7 @@ type CaseDetail = {
     emailMasked: string;
   };
   representative: { authority: string | null; identityEvidenceAt: string | null; companyRejected: boolean } | null;
+  firstApproval?: { actorId: string; decidedAt: string; byViewer: boolean } | null;
   checks: Array<{
     checkPurpose: string;
     providerOperation: string | null;
@@ -76,6 +78,7 @@ type Capabilities = { queueAccess: boolean; preliminaryReview: boolean; finalDec
 
 const ERROR_TEXT: Record<string, string> = {
   CASE_ALREADY_DECIDED: "این پرونده قبلاً تصمیم‌گیری شده است.",
+  SECOND_APPROVER_REQUIRED: "تأیید نخست را خود شما داده‌اید. تأیید دوم را باید بازبین دیگری بدهد.",
   REPRESENTATIVE_IDENTITY_MISSING: "مدیرعامل هنوز هویت خودش را در این حساب ثابت نکرده است. پرونده را برای اصلاح برگردانید.",
   REPRESENTATIVE_NOT_ACTIVE: "این پرونده نمایندهٔ فعالی ندارد.",
   NEW_VIDEO_NOT_POSSIBLE: "ویدئوی تازه خواسته نشد. یا ویدئویی ثبت نشده، یا دربارهٔ نماینده پیش‌تر تصمیم گرفته شده است.",
@@ -191,13 +194,16 @@ export default function KycCasePage() {
       await load();
       return;
     }
-    setNotice(success);
+    setNotice(reply.body.outcome === "awaiting_second_approval" ? "تأیید نخست ثبت شد. پرونده منتظر تأیید بازبین دیگری است." : success);
     setReason("");
     await load();
   }
 
   const actionable = detail?.status === "under_review";
   const step = detail && caps?.finalDecision ? representativeStep(detail) : null;
+  // A company is approved by two different reviewers.
+  const first = detail?.firstApproval ?? null;
+  const opensSecond = Boolean(detail && TWO_APPROVER_KINDS.has(detail.caseKind) && !first);
   const reasonOk = reason.trim().length > 0 && reason.trim().length <= 2000;
 
   return (
@@ -290,6 +296,13 @@ export default function KycCasePage() {
             {caps?.finalDecision || caps?.preliminaryReview ? (
               <section className={styles.decision} aria-labelledby="case-decision">
                 <h2 id="case-decision" className={styles.heading}>اقدام بازبین</h2>
+                {first && (actionable || step) ? (
+                  <StatusBanner tone="info">
+                    {first.byViewer
+                      ? "تأیید نخست را شما ثبت کرده‌اید. تأیید دوم را باید بازبین دیگری بدهد."
+                      : <>تأیید نخست ثبت شده است و تأیید دوم مانده است. بازبین نخست: <bdi dir="ltr" className={styles.id}>{first.actorId}</bdi></>}
+                  </StatusBanner>
+                ) : null}
                 {step ? (
                   <>
                     <p className={styles.text}>{step.text}</p>
@@ -302,7 +315,7 @@ export default function KycCasePage() {
                       onChange={(e) => setReason(e.target.value)}
                     />
                     <div className={styles.actions}>
-                      <Button variant={step.variant} disabled={busy || !reasonOk || step.blocked === true} onClick={() => setConfirming("representative")}>
+                      <Button variant={step.variant} disabled={busy || !reasonOk || step.blocked === true || (step.twoApprovers === true && first?.byViewer === true)} onClick={() => setConfirming("representative")}>
                         {step.button}
                       </Button>
                     </div>
@@ -344,10 +357,10 @@ export default function KycCasePage() {
                         <>
                           <Button
                             variant="primary"
-                            disabled={busy || !reasonOk}
+                            disabled={busy || !reasonOk || first?.byViewer === true}
                             onClick={() => setConfirming("approved")}
                           >
-                            تأیید نهایی
+                            {opensSecond ? "ثبت تأیید نخست" : "تأیید نهایی"}
                           </Button>
                           <Button
                             variant="danger"
@@ -379,7 +392,7 @@ export default function KycCasePage() {
                       </StatusBanner>
                     ) : confirming ? (
                       <StatusBanner tone="warning">
-                        {confirming === "approved" ? "تأیید نهایی قابل بازگشت نیست و صلاحیت مشارکت در بازار را فعال نمی‌کند." : "رد نهایی قابل بازگشت نیست."}
+                        {confirming === "approved" && opensSecond ? "این تأیید نخست است و وضعیت پرونده را تغییر نمی‌دهد. تأیید نهایی را باید بازبین دیگری ثبت کند." : confirming === "approved" ? "تأیید نهایی قابل بازگشت نیست و صلاحیت مشارکت در بازار را فعال نمی‌کند." : "رد نهایی قابل بازگشت نیست."}
                         <span className={styles.confirm}>
                           <Button
                             variant={confirming === "approved" ? "primary" : "danger"}
@@ -444,6 +457,8 @@ type RepresentativeStep = {
   confirmButton: string;
   done: string;
   payload?: Record<string, unknown>;
+  /** Needs a second, different operator. */
+  twoApprovers?: boolean;
   /** Shown with its explanation, but nothing can be sent yet. */
   blocked?: boolean;
 };
@@ -473,10 +488,11 @@ function representativeStep(detail: CaseDetail): RepresentativeStep | null {
         ? "اختیار امضا تأیید شده است، اما نماینده هنوز فعال نیست. هر سه تأیید شرکت، مدیرعامل و اختیار امضا و مدرک هویت خود مدیرعامل لازم است."
         : "اختیار امضا تأیید شده است، اما مدیرعامل هنوز مدرک هویت خودش را ثبت نکرده است. فعال‌سازی پس از ثبت آن ممکن می‌شود.",
       blocked: !identityEvidenceAt,
+      twoApprovers: true,
       payload: { identityEvidenceAt },
       reasonHint: kept,
       button: "بررسی دوبارهٔ فعال‌سازی",
-      confirm: "پیش از ادامه، در پروندهٔ «احراز مدیرعامل» امتیازهای احراز هویت تصویری و تاریخ آن‌ها را ببینید؛ امتیازی که پس از تأیید مدیرعامل ثبت شده با این اقدام پذیرفته می‌شود. اگر همهٔ شرط‌ها برقرار باشد، نماینده فعال می‌شود.",
+      confirm: "پیش از ادامه، در پروندهٔ «احراز مدیرعامل» امتیازهای احراز هویت تصویری و تاریخ آن‌ها را ببینید؛ امتیازی که پس از تأیید مدیرعامل ثبت شده با این اقدام پذیرفته می‌شود. اگر همهٔ شرط‌ها برقرار باشد، نماینده با تأیید دو بازبین متفاوت فعال می‌شود.",
       confirmButton: "تأیید و بررسی",
       done: "نماینده فعال شد.",
     };

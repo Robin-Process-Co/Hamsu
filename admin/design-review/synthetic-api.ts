@@ -107,8 +107,8 @@ function caseDetail(id: string) {
       representative: item.caseKind === "authority" || item.caseKind === "ceo_kyc"
         ? { authority: item.verificationCaseId === ACTIVE_CASE ? "active" : "pending", identityEvidenceAt: at(-7), companyRejected: item.verificationCaseId === REJECTED_COMPANY_CASE }
         : null,
-      // Decision history holds reviewer decisions only (verification_decision_audit); a case that
-      // is still under review has none.
+      firstApproval: corporate && item.status === "under_review" ? { actorId: "00000000-0000-4000-8000-000000000901", decidedAt: item.updatedAt, byViewer: false } : null,
+      // Decision history holds reviewer decisions only (verification_decision_audit).
       history:
         item.status === "correction_required"
           ? [{ action: "request_missing_info", outcome: null, reason: "تصویر پشت کارت ملی خوانا نیست (نمونهٔ ساختگی).", actorId: "00000000-0000-4000-8000-000000000901", previousStatus: "under_review", newStatus: "correction_required", decidedAt: item.updatedAt }]
@@ -119,7 +119,7 @@ function caseDetail(id: string) {
                   ? [{ action: "status_change", outcome: "representative_activated", reason: "مدارک بررسی شد (نمونهٔ ساختگی).", actorId: "00000000-0000-4000-8000-000000000901", previousStatus: "pending", newStatus: "active", decidedAt: item.updatedAt }]
                   : []),
               ]
-            : [],
+            : corporate && item.status === "under_review" ? [{ action: "approve", outcome: "first_approval", reason: "اطلاعات ثبتی بررسی شد (نمونهٔ ساختگی).", actorId: "00000000-0000-4000-8000-000000000901", previousStatus: "under_review", newStatus: "under_review", decidedAt: item.updatedAt }] : [],
     },
     capabilities: { queueAccess: true, preliminaryReview: true, finalDecision: true },
   };
