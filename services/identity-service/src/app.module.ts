@@ -30,6 +30,7 @@ import { ParticipationContextController } from "./participation/participation-co
 import { ParticipationContextService } from "./participation/participation-context.service";
 import { UndertakingController } from "./undertaking/undertaking.controller";
 import { UndertakingService } from "./undertaking/undertaking.service";
+import { UndertakingDueWorker } from "./undertaking/undertaking-due";
 import { ResultConfirmationController } from "./result-confirmation/result-confirmation.controller";
 import { ResultConfirmationService } from "./result-confirmation/result-confirmation.service";
 import { PartyRecipientsService } from "./participation/party-recipients";
@@ -69,6 +70,7 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     ForeignCompanyService,
     ParticipationContextService,
     UndertakingService,
+    UndertakingDueWorker,
     ResultConfirmationService,
     PartyRecipientsService,
     PartyStandingService,

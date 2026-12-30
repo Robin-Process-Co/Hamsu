@@ -73,13 +73,15 @@ test("real broker: a connection closed while an alert is being handled ends no p
   const held = new Promise<void>((resolve) => { release = resolve; });
   let starts = 0;
   let closed = 0;
+  let ready = false;
   const stop = keepConsumer(
     (onClosed) => {
       starts++;
       return startAlertConsumer(url, async () => {
         if (entered++ === 0) await held;
         handled++;
-      }, { queue, retryPauseMs: 50, connectionName: name, onClosed: () => { closed++; onClosed(); } });
+      }, { queue, retryPauseMs: 50, connectionName: name,
+        onState: (connected) => { ready = connected; }, onClosed: () => { closed++; onClosed(); } });
     },
     () => undefined,
     100,
@@ -90,6 +92,8 @@ test("real broker: a connection closed while an alert is being handled ends no p
     // The management listing is refreshed every few seconds.
     let connections: { name: string }[] = [];
     await until(async () => (connections = await listed()).length === 1, 300);
+    // The connection is listed before the queue is bound, and an unroutable alert is confirmed and dropped.
+    await until(() => ready);
     publish();
     await channel.waitForConfirms();
     await until(() => entered === 1);

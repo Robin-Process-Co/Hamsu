@@ -7,6 +7,7 @@ import { OtpChallengeService, UNDERTAKING_PURPOSE, type OtpSendOutcome } from ".
 import { ParticipationContextService } from "../participation/participation-context.service";
 import { holdSigner, partySigner } from "../participation/party-signer";
 import { sendUndertakingCode, undertakingCodeSmsReady } from "../sms/access-code-sms";
+import { standingAcceptance, versionInForce } from "./undertaking-version";
 
 export type UndertakingLanguage = "fa" | "en";
 
@@ -25,10 +26,6 @@ export function setUndertakingCodeSender(sender: UndertakingCodeSender | null): 
   codeSender = sender;
 }
 
-type Version = {
-  undertaking_version_id: string; version_number: number; effective_at: Date;
-  text_fa: string; text_en: string; text_fa_sha256: string; text_en_sha256: string;
-};
 type Acceptance = { undertaking_acceptance_request_id: string; accepted_at: Date };
 
 const versionChanged = () => new ConflictException({
@@ -42,7 +39,7 @@ const invalid = () => new BadRequestException({ code: "VALIDATION", message: "Ac
 /**
  * The standing platform-fee undertaking (D-282): accepted once by the verified party, with a code of
  * its own to the verified mobile number (D-198). A company is bound itself; its one authorized
- * representative acts for it (D-201). Accepting opens no participation.
+ * representative acts for it (D-201). Only a material change of the terms asks for it again. Accepting opens no participation.
  */
 @Injectable()
 export class UndertakingService {
@@ -53,7 +50,7 @@ export class UndertakingService {
 
   async current(userAccountId: string) {
     const [version, context] = await Promise.all([versionInForce(query), this.contexts.forAccount(userAccountId)]);
-    const accepted = version && context.partyId ? await acceptanceOf(query, context.partyId, version.undertaking_version_id) : null;
+    const accepted = version && context.partyId ? await standingAcceptance(query, context.partyId, version) : null;
     return {
       undertaking: version && {
         versionId: version.undertaking_version_id,
@@ -61,7 +58,7 @@ export class UndertakingService {
         effectiveAt: version.effective_at.toISOString(),
         text: { fa: version.text_fa, en: version.text_en },
       },
-      acceptedAt: accepted?.accepted_at.toISOString() ?? null,
+      acceptedAt: accepted?.toISOString() ?? null,
     };
   }
 
@@ -70,8 +67,8 @@ export class UndertakingService {
     const version = await versionInForce(query);
     if (version?.undertaking_version_id !== input.versionId.toLowerCase()) throw versionChanged();
     const signer = await partySigner(this.contexts, query, userAccountId);
-    const standing = await acceptanceOf(query, signer.partyId, version.undertaking_version_id);
-    if (standing) return { alreadyAccepted: true as const, acceptedAt: standing.accepted_at.toISOString() };
+    const standing = await standingAcceptance(query, signer.partyId, version);
+    if (standing) return { alreadyAccepted: true as const, acceptedAt: standing.toISOString() };
 
     const send = codeSender ?? (undertakingCodeSmsReady() ? sendUndertakingCode : null);
     if (!send) {
@@ -154,15 +151,7 @@ export class UndertakingService {
   }
 }
 
-/** The newest version whose effective date has come. An older acceptance does not count for it (OD-082 is open). */
-async function versionInForce(on: typeof query): Promise<Version | null> {
-  const { rows } = await on<Version>(
-    `SELECT undertaking_version_id, version_number, effective_at, text_fa, text_en, text_fa_sha256, text_en_sha256
-     FROM undertaking_version WHERE kind = 'platform_fee' AND effective_at <= NOW() ORDER BY version_number DESC LIMIT 1`,
-  );
-  return rows[0] ?? null;
-}
-
+/** The acceptance of exactly this version, whether or not it still counts. */
 async function acceptanceOf(on: typeof query, partyId: string, versionId: string): Promise<Acceptance | null> {
   const { rows } = await on<Acceptance>(
     `SELECT undertaking_acceptance_request_id, accepted_at FROM undertaking_acceptance

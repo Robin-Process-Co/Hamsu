@@ -169,7 +169,11 @@ async function caseRow(userId: string, kind: string) {
   return rows;
 }
 
-const video = () => ({ video: Buffer.from("synthetic-video-bytes"), contentType: "video/webm", birthDate: "1371/06/18", serialNumber: "abc123456" });
+// A WebM container with one VP8 picture track and one empty block after three seconds; no picture.
+const WEBM = Buffer.from(
+  "1a45dfa3874282847765626d" + "1853806701ffffffffffffff" + "1654ae6b8cae8a8381018685565f565038" + "1f43b67501ffffffffffffff" + "e78100" + "a385810bb88000", "hex",
+);
+const video = () => ({ video: WEBM, contentType: "video/webm;codecs=vp8", filename: "synthetic.webm", birthDate: "1371/06/18", serialNumber: "abc123456" });
 
 async function run() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for kyc-journey.test.ts");
@@ -289,6 +293,9 @@ async function run() {
   assert.equal((await caseRow(ir, "iranian_individual_kyc"))[0].status, "in_progress");
 
   await rejectsCode(() => kyc.submitVisualKyc(ir, { ...video(), video: Buffer.alloc(5 * 1024 * 1024 + 1) }), "VIDEO_TOO_LARGE");
+  for (const wrong of [{ video: Buffer.from("synthetic") }, { contentType: "video/mp4" }, { filename: "synthetic.exe" }]) {
+    await rejectsCode(() => kyc.submitVisualKyc(ir, { ...video(), ...wrong }), "VIDEO_INVALID");
+  }
   await rejectsCode(() => kyc.submitVisualKyc(ir, { ...video(), birthDate: "1990-01-01" }), "VALIDATION");
 
   // Concurrent duplicate submissions: one is processed, the other is refused or sees review.
@@ -428,8 +435,8 @@ async function run() {
   );
 
   // ---------- Passport image (D-209 item 3, D-086) ----------
-  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("synthetic")]);
-  const image = { bytes: png, declaredType: "image/png" };
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const image = { bytes: png, declaredType: "image/png", filename: "synthetic.png" };
   const images = async (user: string) =>
     (await query<{ object_key: string; scan_status: string; scan_attempts: number; is_current: boolean; document_code: string; size_bytes: string }>(
       `SELECT d.object_key, d.scan_status, d.scan_attempts, d.document_code, d.size_bytes, p.is_current
@@ -454,10 +461,12 @@ async function run() {
   await rejectsCode(() => kyc.submitPassportImage(ir, image), "CATEGORY_MISMATCH");
   await rejectsCode(() => kyc.submitPassportImage(ni2, image), "PASSPORT_REQUIRED");
   for (const wrong of [
-    { bytes: Buffer.from("<svg/>"), declaredType: "image/png" },
-    { bytes: png, declaredType: "image/jpeg" },
-    { bytes: Buffer.from("GIF89a synthetic"), declaredType: "image/gif" },
+    { ...image, bytes: Buffer.from("<svg/>") },
+    { ...image, declaredType: "image/jpeg" },
+    { ...image, filename: "synthetic.png.exe" },
+    { bytes: Buffer.from("GIF89a synthetic"), declaredType: "image/gif", filename: "synthetic.gif" },
   ]) await rejectsCode(() => kyc.submitPassportImage(ni, wrong), "DOCUMENT_TYPE_NOT_ALLOWED");
+  await rejectsCode(() => kyc.submitPassportImage(ni, { ...image, bytes: png.subarray(0, 50) }), "DOCUMENT_UNREADABLE");
   const largest = Buffer.concat([png, Buffer.alloc(IDENTITY_DOCUMENT_LIMITS.maxBytes - png.length)]);
   await rejectsCode(() => kyc.submitPassportImage(ni, { ...image, bytes: Buffer.concat([largest, Buffer.alloc(1)]) }), "DOCUMENT_TOO_LARGE");
   storeDown = true;
@@ -517,7 +526,7 @@ async function run() {
   assert.deepEqual(uploads.map((r) => (r.status === "fulfilled" ? r.value.scanStatus : code(r.reason))).sort(), ["CASE_UNDER_REVIEW", "pending"]);
   const [kept] = await images(ni);
   assert.deepEqual([(await images(ni)).length, files.size, kept.scan_status, kept.document_code], [1, 1, "pending", "passport_image"]);
-  assert.match(kept.object_key, /^identity\/[0-9a-f]{48}$/, "the key says nothing about the person or the file");
+  assert.match(kept.object_key, /^identity\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, "the key says nothing about the person or the file");
   await assert.rejects(query(`UPDATE verification_document SET scan_status = 'clean'`), { constraint: "verification_document_scan_check" });
 
   // Without a verdict the file stays in quarantine and is tried again later, not at once.
