@@ -237,6 +237,8 @@ const FOREIGN_CASE_OF: Record<ForeignStepId, string> = { foreign_company: "compa
 /** The steps of a foreign company whose details the applicant enters: the first time, or when a reviewer returned them. */
 export function foreignDetailsOpen(me: SessionMeResponse, id: "foreign_company" | "foreign_ceo"): boolean {
   const kase = caseOf(me, FOREIGN_CASE_OF[id]);
+  // A rejected case of the company closes an open CEO case, as on the Iranian path.
+  if (id === "foreign_ceo" && hasRejection(me)) return false;
   return !kase || APPLICANT_ACTIONABLE.has(kase.status);
 }
 
@@ -249,9 +251,11 @@ function foreignCompanySteps(me: SessionMeResponse, view: ForeignCompanyView): J
     const kase = caseOf(me, FOREIGN_CASE_OF[id]);
     if (kase && !APPLICANT_ACTIONABLE.has(kase.status)) {
       const file = view.files[FOREIGN_FILE_OF[id]];
-      const fileNeeded = kase.status === "under_review" && view.uploadsOpen && (file === "missing" || file === "infected");
+      // A file belongs to submitted details; a case from the Iranian form has none.
+      const fileNeeded = view.submitted && kase.status === "under_review" && view.uploadsOpen && (file === "missing" || file === "infected");
       return fileNeeded ? step(id, "current", true) : step(id, reviewState(kase));
     }
+    if (id === "foreign_ceo" && hasRejection(me)) return step(id, "locked");
     if (!view.ceoStepAvailable) return step(id, "provider_unavailable");
     if (kase?.status === "correction_required") return step(id, "correction_required", true, kase.correctionReason);
     return id === "foreign_authority" ? step(id, "locked") : step(id, "current", true);

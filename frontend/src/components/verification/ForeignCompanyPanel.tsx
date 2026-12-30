@@ -178,7 +178,7 @@ export function ForeignCompanyPanel({ me, view, step, draft, onDraft, onGoTo, bu
         </div>
       </>
     );
-  } else if (step.state === "current" || step.state === "awaiting_review") {
+  } else if (view.submitted && (step.state === "current" || step.state === "awaiting_review")) {
     body = (
       <>
         {step.state === "current" && step.id !== "foreign_authority" ? (

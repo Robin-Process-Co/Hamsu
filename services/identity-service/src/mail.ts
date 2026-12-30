@@ -75,11 +75,18 @@ export function resolveSmtpTransportConfig(): SmtpResolved {
   };
 }
 
+/**
+ * How long the mail server may stay silent. Someone waits for the answer, and a registration holds a
+ * database connection meanwhile; without limits of its own the library waits for minutes.
+ */
+const SMTP_TIMEOUTS = { dnsTimeout: 10_000, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 };
+
 function createTransport(cfg: SmtpResolved) {
   return nodemailer.createTransport({
     host: cfg.host,
     port: cfg.port,
     secure: false,
+    ...SMTP_TIMEOUTS,
     auth: cfg.user
       ? {
           user: cfg.user,

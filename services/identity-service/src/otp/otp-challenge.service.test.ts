@@ -440,6 +440,21 @@ async function run() {
       assert.equal((await otp.loadById(earlier.challengeId))?.status, "open");
       const recorded = await query(`SELECT 1 FROM registration_email_delivery_attempt WHERE recipient_email = 'slowresend@example.test'`);
       assert.equal(recorded.rowCount, 1);
+
+      // The time of a code starts when its turn comes, and a silent mail server is given up on.
+      const { userAccountId: patient } = await seedUserAccount("silentmail");
+      let released = 0;
+      let unanswered: Promise<{ delivered: boolean; expiresAt: string }> | undefined;
+      await withTransaction(async (client) => {
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [SIGN_IN, patient]);
+        unanswered = otp.issueNewChallenge({ purpose: SIGN_IN, userAccountId: patient, deliveryAddress: "silentmail@example.test" }, "test");
+        await new Promise((r) => setTimeout(r, 300));
+        released = Date.now();
+      });
+      const given = await unanswered!;
+      assert.equal(given.delivered, false);
+      assert.ok(Date.now() - released < 15_000, "the silent mail server was given up on");
+      assert.ok(Date.parse(given.expiresAt) - OTP_TTL_MS >= released, "the wait took nothing from the code");
     } finally {
       for (const [name, value] of [["SMTP_HOST", kept.host], ["SMTP_PORT", kept.port], ["SMTP_SETTINGS_PATH", kept.settings]] as const) {
         if (value === undefined) delete process.env[name];
