@@ -513,6 +513,36 @@ async function run() {
     assert.equal((await send(saSession, "GET")).statusCode, 200);
   }
 
+  // Privacy requests: the Super Admin only, only the known steps and fields, and nothing written goes into the audit record.
+  {
+    const privacyHandler = require("../pages/api/privacy-requests/[[...path]]").default;
+    const send = async (sessionId, method, path, { query = {}, ...rest } = {}) => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await privacyHandler(mockReq({ sessionId, method, query: { ...query, path }, ...rest }), res);
+      return res;
+    };
+    const id = cases.kyb;
+    identityReply = { status: 200, body: { total: 0, requests: [] } };
+    assert.deepEqual([(await send(undefined, "GET")).statusCode, (await send(opSession, "GET")).statusCode, identityCalls.length], [401, 403, 0]);
+    assert.equal((await send(opSession, "POST", [id, "answer"], { body: {} })).body.code, "SUPER_ADMIN_ONLY");
+    assert.equal((await send(saSession, "POST", [id, "take"], { origin: false })).statusCode, 403);
+    for (const [method, path] of [["POST", undefined], ["POST", [id]], ["GET", [id, "take"]], ["GET", ["x"]], ["POST", [id, "constructor"]], ["POST", [id, "take", "x"]], ["DELETE", [id]]]) {
+      assert.equal((await send(saSession, method, path)).statusCode, 404, `${method} ${path}`);
+    }
+    assert.equal(identityCalls.length, 0);
+    assert.equal((await send(saSession, "GET", undefined, { query: { state: "closed" } })).statusCode, 200);
+    assert.ok(identityCalls.at(-1).url.endsWith("/internal/identity/privacy-requests?state=closed"));
+    await send(saSession, "GET", [id]);
+    assert.ok(identityCalls.at(-1).url.endsWith(`/privacy-requests/${id}`));
+    const words = { answer: "Private answer", authorityCheck: "Private check" };
+    assert.equal((await send(saSession, "POST", [id, "answer"], { body: { ...words, operatorId: "forged" } })).statusCode, 200);
+    assert.ok(identityCalls.at(-1).url.endsWith(`/privacy-requests/${id}/answer`));
+    assert.deepEqual(JSON.parse(identityCalls.at(-1).init.body), words);
+    assert.equal(await adminAuditCount("admin.privacy.answer", "success"), 1);
+    assert.equal(await adminAuditCount("admin.privacy.answer.denied", "denied"), 1);
+  }
+
   // Legal documents: one permission for each operation, only the known fields, and the list says what the operator may do.
   {
     const legalHandler = require("../pages/api/legal-documents/[[...path]]").default;
