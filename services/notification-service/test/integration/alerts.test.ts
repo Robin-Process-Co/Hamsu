@@ -183,7 +183,7 @@ test("a send interrupted by a restart becomes unknown; an expired record is not 
   await routedContact();
   await apply(syncEnvelope("config.sync_stale"));
   await query(`UPDATE notification_record SET status = 'sending', attempt_count = 1,
-    claimed_at = now() - interval '1 hour' WHERE channel = 'sms'`);
+    claimed_at = now() - interval '1 hour', claimed_provider = 'finnotech' WHERE channel = 'sms'`);
   await query("UPDATE notification_record SET expires_at = now() WHERE channel = 'email'");
   const any = fake(accepted);
   await dispatchDue({ sms: any.provider, email: any.provider });
@@ -192,6 +192,11 @@ test("a send interrupted by a restart becomes unknown; an expired record is not 
     (await records("channel <> 'in_app'")).map((r) => [r.channel, r.status]).sort(),
     [["email", "expired"], ["sms", "unknown"]],
   );
+  assert.deepEqual(await query("SELECT provider FROM delivery_attempt WHERE error_code = 'INTERRUPTED'"), [{ provider: "finnotech" }]);
+  // A claim names the provider it was made for.
+  await query("UPDATE notification_record SET status = 'pending', expires_at = now() + interval '1 hour' WHERE channel = 'email'");
+  await dispatchDue({ sms: any.provider, email: any.provider });
+  assert.deepEqual(await query("SELECT claimed_provider AS provider FROM notification_record WHERE channel = 'email'"), [{ provider: "fake" }]);
 });
 
 test("unverified, deactivated and international contacts are not sent to", async () => {

@@ -75,6 +75,8 @@ for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFIC
     assert owner[name] == sys.argv[2], name
 for name in ("UNDERTAKING_CODE_SMS_ENABLED", "RESULT_CONFIRMATION_SMS_ENABLED", "FEE_DEBT_SYNC_ENABLED", "PARTY_RESTRICTION_EVENTS_ENABLED", "UNDERTAKING_DUE_EVENTS_ENABLED"):
     assert identity[name] == "false", name
+# The second SMS provider (D-351) is off everywhere until its live gates are met.
+assert notification["FINNOTECH_SMS_ENABLED"] == "false", "FINNOTECH_SMS_ENABLED"
 assert notification["NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"] == "false", "NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"
 assert (identity["RESULT_CONFIRMATION_AUDIENCE"], identity["RESULT_CONFIRMATION_CLIENTS"]) == ("hamsu-result-confirmation", "svc-competition-service"), "RESULT_CONFIRMATION"
 assert (identity["ACCOUNT_CONTACT_AUDIENCE"], identity["ACCOUNT_CONTACT_CLIENTS"]) == ("hamsu-account-contact-read", "svc-notification-service"), "ACCOUNT_CONTACT"

@@ -1,7 +1,7 @@
 import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, notFound, unavailable } from "../infra/errors";
 import { audit } from "../admin/audit";
-import { finnotechSms, type FinnotechAdapter } from "./finnotech";
+import { finnotechSms } from "./finnotech";
 import { magfaSms, type MagfaAdapter } from "./magfa";
 import type { ChannelProvider } from "./providers";
 
@@ -10,6 +10,8 @@ const PROVIDERS: Record<string, { available: boolean }> = {
   magfa: { available: true },
   finnotech: { available: true },
 };
+type SmsAdapter = ChannelProvider & { hasCredentials(): boolean };
+const SMS_ADAPTERS: Record<string, SmsAdapter> = { magfa: magfaSms, finnotech: finnotechSms };
 const SENDER = /^\+?\d{4,20}$/;
 /** The guide answers delivery statuses for 24 hours after sending. */
 const REPORT_WINDOW_SECONDS = 24 * 3600;
@@ -36,9 +38,7 @@ export async function selectedSms(
   return adapter && adapter.enabled?.() !== false ? adapter : off;
 }
 
-export async function listProviders(
-  adapters: Record<string, ChannelProvider & { hasCredentials(): boolean }> = { magfa: magfaSms, finnotech: finnotechSms as FinnotechAdapter },
-) {
+export async function listProviders(adapters: Record<string, SmsAdapter> = SMS_ADAPTERS) {
   const rows = await query<{ key: string; enabled: boolean; isDefault: boolean; sender: string | null; version: number; updatedAt: Date }>(
     `SELECT provider_key AS key, enabled, is_default AS "isDefault", sender, row_version AS version, updated_at AS "updatedAt"
        FROM sms_provider ORDER BY provider_key DESC`,
@@ -55,6 +55,7 @@ export async function listProviders(
 
 export async function updateProvider(
   operatorId: string, key: string, input: { enabled?: unknown; isDefault?: unknown; sender?: unknown; version?: unknown },
+  adapters: Record<string, SmsAdapter> = SMS_ADAPTERS,
 ): Promise<void> {
   const provider = PROVIDERS[key];
   if (!provider) throw notFound("Unknown provider");
@@ -76,6 +77,16 @@ export async function updateProvider(
     ))[0];
     if (!current || current.version !== Number(input.version)) throw conflict("VERSION_CONFLICT", "The settings changed; read them again");
     if (current.isDefault && !isDefault) throw conflict("DEFAULT_REQUIRED", "Make another provider the default instead");
+    // A new default that cannot send, in place of one that can, would stop all notification SMS.
+    if (isDefault && !current.isDefault) {
+      const previous = (await query<{ key: string; enabled: boolean }>(
+        "SELECT provider_key AS key, enabled FROM sms_provider WHERE is_default", [], db,
+      ))[0];
+      const sends = (k: string) => adapters[k]?.enabled?.() === true && adapters[k].hasCredentials();
+      if (previous?.enabled && sends(previous.key) && !(enabled && sends(key))) {
+        throw conflict("PROVIDER_CANNOT_SEND", "This provider cannot send; making it the default would stop notification SMS");
+      }
+    }
     if (isDefault) await db.query("UPDATE sms_provider SET is_default = FALSE, row_version = row_version + 1 WHERE is_default AND provider_key <> $1", [key]);
     await db.query(
       `UPDATE sms_provider SET enabled = $2, is_default = $3, sender = $4, row_version = row_version + 1,

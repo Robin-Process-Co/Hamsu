@@ -74,6 +74,17 @@ test("sms providers: Finnotech is used only once it is the enabled default, with
   await reset();
 });
 
+test("sms providers: a default that cannot send does not replace one that can", async () => {
+  await reset();
+  const able = (on: boolean) => ({ ...adapter(on), hasCredentials: () => true });
+  const input = { enabled: true, isDefault: true, sender: "200000", version: 1 };
+  await updateProvider(operator, "magfa", { ...input, sender: "3000000000" }, { magfa: able(true), finnotech: able(false) });
+  await assert.rejects(updateProvider(operator, "finnotech", input, { magfa: able(true), finnotech: able(false) }), code("PROVIDER_CANNOT_SEND"));
+  await assert.rejects(updateProvider(operator, "finnotech", { ...input, enabled: false }, { magfa: able(true), finnotech: able(true) }), code("PROVIDER_CANNOT_SEND"));
+  await updateProvider(operator, "finnotech", input, { magfa: able(true), finnotech: able(true) });
+  await reset();
+});
+
 test("sms reconciliation: statuses are recorded, an unknown is resolved only when found, nothing is sent", async () => {
   await reset();
   const delivered = await smsRecord("accepted", "1");
