@@ -57,10 +57,11 @@ const c=new(require("pg").Client)({connectionString:url,connectionTimeoutMillis:
 c.connect().then(()=>c.query("SELECT count(*) FROM admin_panel_audit")).then(()=>process.exit(0),()=>process.exit(1))'
 admin_uses_runtime_login() { $COMPOSE exec -T admin-panel node -e "$ADMIN_DATABASE"; }
 
-# Every read of the market services asks identity who the account acts for (D-172). With its own token and an
+# Every read of these services asks identity who the account acts for (D-172). With its own token and an
 # account that cannot exist the only right answer is ACCOUNT_NOT_FOUND; a wrong scope, audience or address differs.
-PARTY_READ='const e=process.env,c=require("crypto");
-require(process.cwd()+"/dist/infra/service-token.js").serviceToken("hamsu-participation-read")
+PARTY_READ='const e=process.env,c=require("crypto"),s="hamsu-participation-read";
+const m=require(process.cwd()+"/dist/infra/service-token.js");
+(m.serviceToken?m.serviceToken(s):m.serviceTokens.get(s))
 .then(t=>fetch(e.IDENTITY_INTERNAL_URL+"/internal/identity/participation-context/"+c.randomUUID(),{headers:{authorization:"Bearer "+t},signal:AbortSignal.timeout(5000)}))
 .then(async r=>process.exit(r.status===404&&(await r.json()).code==="ACCOUNT_NOT_FOUND"?0:1)).catch(()=>process.exit(1))'
 reads_participation() { $COMPOSE exec -T "$1" node -e "$PARTY_READ"; }
@@ -80,7 +81,7 @@ done
 for service in identity-service opportunity-service competition-service config-service notification-service; do
   check "$service signing keys" $COMPOSE exec -T "$service" test -s /run/admin-signing-keys/signing-keys.json
 done
-for service in opportunity-service competition-service identity-service notification-service; do
+for service in opportunity-service competition-service contract-service identity-service notification-service; do
   check "$service own identity" $COMPOSE exec -T "$service" test -s /run/service-identity/client_secret
 done
 for database in identity opportunity competition; do check "$database operator tokens" has_table "$database" operator_token_use; done
@@ -92,7 +93,7 @@ check "competition-service ready" ready competition-service 3003
 check "config-service ready" ready config-service 3007
 for database in opportunity competition; do check "$database configuration synchronization" config_synced "$database"; done
 for database in opportunity competition config; do check "$database events leave the outbox" events_leave "$database"; done
-for service in opportunity-service competition-service; do check "$service reads the participation context" reads_participation "$service"; done
+for service in opportunity-service competition-service contract-service; do check "$service reads the participation context" reads_participation "$service"; done
 if HAMSU_ROOT="$ROOT" COMPOSE="$COMPOSE" python3 "$ROOT/infra/scripts/runtime-secrets.py" --verify </dev/null; then echo "postdeploy: OK runtime settings"; else echo "postdeploy: FAIL runtime settings"; failed=1; fi
 check "Admin identity login reads only" identity_reader_reads_only
 check "admin-panel uses that login and no other" admin_uses_identity_reader
