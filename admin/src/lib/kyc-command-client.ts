@@ -101,8 +101,8 @@ async function commandAccessToken(): Promise<string> {
   return payload.access_token;
 }
 
-/** Commands about the representative of a company, all under `kyc:decide`. */
-export type RepresentativeCommand = "activate-representative" | "deactivate-representative" | "request-new-video";
+/** Commands about the person or the representative of a case, all under `kyc:decide`. */
+export type RepresentativeCommand = "activate-representative" | "deactivate-representative" | "request-new-video" | "repeat-identity-inquiry";
 type CommandName = "final-decision" | "request-missing-information" | RepresentativeCommand;
 
 /**
@@ -126,7 +126,7 @@ function commandUrl(name: CommandName = "final-decision"): string {
 export async function sendIdentityCommand(
   session: AdminSession,
   url: string,
-  input: { method?: "GET" | "POST"; permission?: string; body?: unknown; sensitive: boolean },
+  input: { method?: "GET" | "POST"; permission?: string; body?: unknown; sensitive: boolean; timeoutMs?: number },
 ): Promise<{ status: number; body: unknown }> {
   const audience = process.env.KYC_COMMAND_AUDIENCE?.trim();
   if (!audience) throw new KycCommandUnavailable("Identity command audience is not configured");
@@ -149,7 +149,7 @@ export async function sendIdentityCommand(
         ...(input.body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: input.body === undefined ? undefined : JSON.stringify(input.body),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(input.timeoutMs ?? 15_000),
     });
   } catch (err) {
     if ((input.method ?? "POST") !== "GET" && !neverSent(err)) throw new CommandOutcomeUnknown("Identity did not answer the command");
@@ -179,7 +179,11 @@ export async function dispatchRepresentativeCommand(
   name: RepresentativeCommand,
   command: { verificationCaseId: string; reason: string; identityEvidenceAt?: string },
 ): Promise<{ status: number; body: unknown }> {
-  return sendIdentityCommand(session, commandUrl(name), { permission: "kyc:decide", body: command, sensitive: true });
+  return sendIdentityCommand(session, commandUrl(name), {
+    permission: "kyc:decide", body: command, sensitive: true,
+    // This one waits for the identity provider: a token and the answer, 15 seconds each.
+    ...(name === "repeat-identity-inquiry" ? { timeoutMs: 40_000 } : {}),
+  });
 }
 
 /**

@@ -14,6 +14,7 @@ import { query, withTransaction } from "../db";
 import { putFinnotechBundle, startFakeVault } from "../finnotech-fake-vault.test-helper";
 import { clearIdentityFinnotechTokenCache } from "../finnotech-runtime";
 import { setFinnotechKycFetch } from "../kyc/finnotech-kyc.client";
+import { representativesAreConfirmed } from "../kyc/identity-inquiry.test-helper";
 import { KycService } from "../kyc/kyc.service";
 import { everyAccountConsents } from "../legal/legal-text.test-helper";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
@@ -331,6 +332,7 @@ async function run() {
 
   await resetIdentitySchemaForTests();
   await everyAccountConsents();
+  await representativesAreConfirmed();
   // No fee debt is known and the state is current; fee-debt.test.ts covers the rest.
   await query(`UPDATE fee_debt_sync SET compared_at = NOW()`);
   const vault = await startFakeVault();
@@ -497,6 +499,13 @@ async function run() {
     await assert.rejects(again(u), /missing/);
     assert.deepEqual([await active(id), await activations(u)], [[], []]);
     await query(repair, [u]);
+    // Evidence that the registry does not confirm activates nobody either (D-344).
+    const answers = (result: string) => query(
+      `UPDATE verification_check k SET result = $2 FROM verification_case c
+       WHERE c.verification_case_id = k.verification_case_id AND c.user_account_id = $1 AND k.check_purpose = 'national_identity'`, [u, result]);
+    await answers("mismatched");
+    await assert.rejects(again(u), /missing/);
+    await answers("matched");
     assert.deepEqual(await again(u), { activated: true });
     assert.deepEqual(await active(id), [{ u, member: "active" }]);
     assert.deepEqual(await activations(u), [{ outcome: "representative_activated", permission: "kyc:decide", actor: "op2" }]);

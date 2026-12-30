@@ -37,7 +37,7 @@ function files(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : [path.join(dir, e.name)]));
 }
 const codes = new Set(MARKET_COMMANDS.map((command) => `admin.marketplace.${command}`));
-for (const name of ["activate_representative", "deactivate_representative", "request_new_video"]) codes.add(`admin.kyc.case.${name}`);
+for (const name of ["activate_representative", "deactivate_representative", "request_new_video", "repeat_identity_inquiry"]) codes.add(`admin.kyc.case.${name}`);
 for (const dir of ["lib", "pages/api"]) {
   for (const file of files(path.join(__dirname, "..", dir)).filter((f) => f.endsWith(".ts") && !f.endsWith("audit-labels.ts"))) {
     const text = fs.readFileSync(file, "utf8");

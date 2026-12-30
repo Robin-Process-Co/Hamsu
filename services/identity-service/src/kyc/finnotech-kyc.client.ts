@@ -652,7 +652,7 @@ export async function matchLegalIdWithMembers(input: {
   });
 }
 
-/** Identification inquiry (`kycIdentificationInquiry`). Prepared; no applicant journey requires it. */
+/** Identification inquiry (`kycIdentificationInquiry`). Goes along with the video (identity-inquiry.ts). */
 export async function identificationInquiry(input: {
   nationalCode: string;
   birthDate: string;

@@ -1,5 +1,5 @@
 -- Least-privilege read role for the Admin identity read path (D-058 / D-142 / D-144 amendment).
--- Idempotent. Run against the identity database after the schema bootstrap (V30 or later):
+-- Idempotent. Run against the identity database after the schema bootstrap (V32 or later):
 --   psql -v ON_ERROR_STOP=1 -v read_role=hamsu_identity_read -v read_password=... -d identity -f identity-read-role.sql
 -- Grants SELECT only on the tables the Admin directory, KYC queue, Finnotech readiness and e-mail delivery report read.
 -- No INSERT/UPDATE/DELETE/TRUNCATE, no other table, no schema CREATE. A missing table fails the run.
@@ -29,7 +29,7 @@ BEGIN
     'public.organization', 'public.organization_operator', 'public.organization_membership',
     'public.organization_ceo_link', 'public.representative_authority',
     'public.verification_case', 'public.verification_check', 'public.verification_decision_audit',
-    'public.visual_kyc_result', 'public.kyb_check_result', 'public.approval_mode_change'], ', '), r);
+    'public.visual_kyc_result', 'public.kyb_check_result', 'public.identity_inquiry_result', 'public.approval_mode_change'], ', '), r);
   -- Registration e-mail delivery report (D-133): the columns it shows, not the request identifiers.
   EXECUTE format('GRANT SELECT (attempt_id, recipient_email, attempted_at, status, error_code, error_detail)
     ON TABLE public.registration_email_delivery_attempt TO %I', r);

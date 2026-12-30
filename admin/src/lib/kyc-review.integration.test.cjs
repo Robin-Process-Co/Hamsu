@@ -130,6 +130,7 @@ async function seedIdentity() {
       "verification_decision_audit",
       "visual_kyc_result",
       "kyb_check_result",
+      "identity_inquiry_result",
       "verification_check",
       "verification_case",
       "representative_authority",
@@ -170,6 +171,18 @@ async function seedIdentity() {
          print_liveness, replay_liveness, registry_tracking_code, recorded_at)
        VALUES ($1, 0.91, 0.88, NULL, '<script>x</script>', NULL, 'TRK', NOW())`,
       [visualCheck],
+    );
+    const inquiryCheck = randomUUID();
+    await pool.query(
+      `INSERT INTO verification_check (verification_check_id, verification_case_id, check_purpose, provider_operation,
+         result, provider_payload_ref, recorded_at)
+       VALUES ($1,$2,'national_identity','identification_inquiry','matched',$3,NOW() + INTERVAL '1 second')`,
+      [inquiryCheck, cases.ir, randomUUID()],
+    );
+    await pool.query(
+      `INSERT INTO identity_inquiry_result (verification_check_id, national_code, birth_date, registry_first_name, registry_last_name, life_status)
+       VALUES ($1,'0011111111','1371/06/18','Registry','Name','alive')`,
+      [inquiryCheck],
     );
     const kybCheck = randomUUID();
     await pool.query(
@@ -337,7 +350,9 @@ async function run() {
     await caseHandler(mockReq({ sessionId: opSession, query: { caseId: cases.ir } }), res);
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
     assert.deepEqual(res.body.capabilities, { queueAccess: false, preliminaryReview: false, finalDecision: true });
-    assert.equal(res.body.case.checks.length, 1);
+    assert.equal(res.body.case.checks.length, 2);
+    assert.deepEqual([res.body.case.checks[0].inquiry, res.body.case.checks[1].inquiry], [null, { registryName: "Registry Name", lifeStatus: "alive" }]);
+    assert.equal(JSON.stringify(res.body).includes("0011111111") || JSON.stringify(res.body).includes("1371/06/18"), false, "what was asked is not shown");
     assert.equal(res.body.case.checks[0].visual.faceVerification, "0.91");
     assert.equal(res.body.case.checks[0].visual.liveness, "0.88");
     assert.equal(res.body.case.checks[0].visual.speechSimilarity, null);
@@ -553,8 +568,8 @@ async function run() {
     assert.equal(await adminAuditCount("admin.kyc.case.activate_representative", "success"), 1);
   }
 
-  // The other two commands about a representative: same permission, each with its own path and audit action.
-  for (const name of ["deactivate-representative", "request-new-video"]) {
+  // The other commands of this kind: same permission, each with its own path and audit action.
+  for (const name of ["deactivate-representative", "request-new-video", "repeat-identity-inquiry"]) {
     const handler = require(`../pages/api/identity/kyc/cases/[caseId]/${name}.ts`).default;
     const send = async (sessionId, method = "POST", origin = undefined) => {
       identityCalls.length = 0;

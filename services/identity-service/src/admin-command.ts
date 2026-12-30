@@ -20,6 +20,7 @@ const COMMAND_KEYS = {
   "kyc.activate_representative": "kyc:decide",
   "kyc.deactivate_representative": "kyc:decide",
   "kyc.request_new_video": "kyc:decide",
+  "kyc.repeat_identity_inquiry": "kyc:decide",
   "kyc.request_missing_information": "kyc:preliminary:review",
   "documents.scan_status": "system_monitoring:view",
   "legal_text.read": "legal_text:view",

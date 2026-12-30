@@ -125,6 +125,20 @@ export class KycCommandController {
     return this.support.requestNewVideo(operatorId, { verificationCaseId: body.verificationCaseId, reason: body.reason });
   }
 
+  @Post("internal/identity/kyc/repeat-identity-inquiry")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Ask the registry again about the person of a case",
+    description:
+      "Same caller credential and permission (kyc:decide) as the final decision (D-344). For an iranian_individual_kyc or ceo_kyc case whose inquiry is " +
+      "missing, unclear or a mismatch; uses the birth date given with the video. { result: matched | mismatched | indeterminate | technical_failure }. " +
+      "409 IDENTITY_INQUIRY_NOT_POSSIBLE or SUBMISSION_IN_PROGRESS, 429 TOO_MANY_ATTEMPTS, 503 PROVIDER_NOT_ENABLED: nothing was asked.",
+  })
+  async repeatIdentityInquiry(@Req() req: Request, @Body() body: RepresentativeCommandDto) {
+    const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.repeat_identity_inquiry", "sensitive");
+    return this.support.repeatIdentityInquiry(operatorId, { verificationCaseId: body.verificationCaseId, reason: body.reason });
+  }
+
   @Post("internal/identity/kyc/request-missing-information")
   @HttpCode(200)
   @ApiOperation({
