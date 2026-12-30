@@ -13,7 +13,7 @@ import { leaveForSession } from "../../lib/admin-command";
 import { formatAdminDateTime } from "../../lib/admin-date";
 import { adminLabel } from "../../lib/admin-labels";
 import {
-  AUDIT_NOBODY_LABELS, AUDIT_RANGES, AUDIT_SECTIONS, AUDIT_STATUS_LABELS, AUDIT_STATUS_TONES, auditActionLabel, type AuditRange,
+  AUDIT_NOBODY_LABELS, AUDIT_RANGES, AUDIT_SECTIONS, AUDIT_STATUS_LABELS, AUDIT_STATUS_TONES, AUDIT_TARGET_LABELS, auditActionLabel, type AuditRange,
 } from "../../lib/audit-labels";
 
 type Item = { id: string; at: string; actorId: string; action: string; status: string; target: string | null };
@@ -170,9 +170,9 @@ export default function AuditSearchPage() {
                           </td>
                           <td role="cell">
                             <span className={records.phoneLabel}>مورد: </span>
-                            {row.target ? <bdi dir="ltr" className={styles.code}>{row.target}</bdi> : "—"}
+                            {row.target && AUDIT_TARGET_LABELS[row.target] ? AUDIT_TARGET_LABELS[row.target] : row.target ? <bdi dir="ltr" className={styles.code}>{row.target}</bdi> : "—"}
                           </td>
-                          <td role="cell"><span className={records.phoneLabel}>زمان: </span>{formatAdminDateTime(row.at, { seconds: true })}</td>
+                          <td role="cell" className={styles.when}><span className={records.phoneLabel}>زمان: </span>{formatAdminDateTime(row.at, { seconds: true })}</td>
                         </tr>
                       );
                     })}

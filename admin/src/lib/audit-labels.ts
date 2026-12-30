@@ -28,6 +28,21 @@ export const AUDIT_STATUS_LABELS: LabelMap = {
 };
 export const AUDIT_STATUS_TONES: Record<string, StatusTone> = { success: "good", denied: "bad", failure: "bad", incomplete: "unsure", challenge: "wait" };
 
+/** Entries about an area instead of one record. Anything else is an identifier and is shown as stored. */
+export const AUDIT_TARGET_LABELS: LabelMap = {
+  audit_record: "سوابق ممیزی",
+  user_account: "فهرست کاربران",
+  organization: "فهرست شرکت‌ها",
+  verification_case: "پرونده‌ها",
+  config: "پیکربندی عملیاتی",
+  marketplace: "بازار",
+  finance: "امور مالی",
+  registration_email_delivery: "گزارش ارسال ایمیل",
+  "smtp:default": "تنظیمات ایمیل",
+  "magfa:default": "تنظیمات مگفا",
+  "finnotech:default": "تنظیمات فین‌تک",
+};
+
 /** Days back from now; `all` has no lower limit. */
 export const AUDIT_RANGES = { "1": "۲۴ ساعت", "7": "۷ روز", "30": "۳۰ روز", all: "همه" } as const;
 export type AuditRange = keyof typeof AUDIT_RANGES;
