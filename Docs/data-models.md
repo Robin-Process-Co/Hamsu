@@ -457,6 +457,7 @@ The evidence names the challenge and never repeats its code or the hash of it. `
 **Identity restrictions (D-221, D-222, D-229, D-239, identity migration V22).** Append-only. Contract: `proposals/trading-party-identity.md` §4.6.
 
 - `party_restriction_revision`: PK (`trading_party_id` FK, `revision`); `passport_expired_since` and `verification_revoked_since`, NULL while the cause does not hold; `occurred_at`. Every row is the whole state; the highest revision counts. No document date and no reason. Its events leave through `outbox_message`.
+- `party_disclosure_access` (V25): `access_id` PK; `trading_party_id` FK, `asking_party_id`, `opportunity_id`, `allocation_id`, `caller`; `contact_account_id` NULL FK, `mobile_given`; `read_at`. One row for each answer of the disclosure read (`proposals/trading-party-identity.md` §4.8). It holds no name and no number, and is never changed or removed (trigger).
 
 ### 2.2A `organization_ceo_link`
 

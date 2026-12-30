@@ -339,6 +339,21 @@ The standing (section 4.5) and the participation context give the reasons `IDENT
 - The party may accept before the notice is delivered. The notice therefore leads to the page and claims nothing about the present state.
 - No name, number or address is in it.
 
+### 4.8 Name and contact of a party for its counterparty, version 1 (D-324)
+
+`GET /internal/identity/party-disclosure/{partyId}?opportunity_id=…&allocation_id=…&asking_party_id=…`, for `svc-competition-service` only, with the audience of section 4.5. The caller decides before the call that the disclosure is allowed; this service does not know the competition. The three ids are required and are the reason that is recorded.
+
+```json
+{ "party_id": "22222222-2222-4222-8222-222222222222", "party_kind": "company", "name": null, "company_name": "Synthetic Co", "representative_name": "Synthetic Person", "contact_mobile": "+989120000000" }
+```
+
+- A person has `name`, a company has `company_name` and `representative_name`. Nothing else about the party is given.
+- **The representative is the one active at the time of the read**, not the one who confirmed the result (OD-106). Without one now, `representative_name` and `contact_mobile` are null.
+- `contact_mobile` is a verified number. Null with status 200 means that none is verified.
+- `404 PARTY_NOT_FOUND`, `409 PARTY_HOLDER_UNCLEAR`, any other status and no answer mean that nothing is shown.
+- Every answer leaves one permanent row in `party_disclosure_access`, written in the same transaction: no record, no answer. The row holds neither name nor number.
+- The answer is not stored and not cached, and nothing of it is logged. It is read again each time.
+
 ## 5. Lifecycle and revocation
 
 | Change | `partyId` | Permission |

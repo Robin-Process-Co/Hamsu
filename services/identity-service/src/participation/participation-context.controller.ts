@@ -1,10 +1,11 @@
 import { Controller, Get, Header, Param, ParseUUIDPipe, Query, Req } from "@nestjs/common";
-import { ApiBadRequestResponse, ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiServiceUnavailableResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
+import { ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiServiceUnavailableResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import type { Request } from "express";
 import { logInfo } from "@hamsu/shared";
 import { resolveRecordedParty } from "./identity-resolution";
 import { ParticipationContextService } from "./participation-context.service";
 import { PartyRecipientsService } from "./party-recipients";
+import { PartyDisclosureService } from "./party-disclosure";
 import { partyRestrictionSnapshot } from "./party-restriction";
 import { PartyStandingService } from "./party-standing";
 import { requireParticipationCaller, requirePartyRecipientsCaller, requirePartyRestrictionCaller, requirePartyStandingCaller } from "./service-caller";
@@ -20,7 +21,7 @@ const role = {
 @Controller()
 export class ParticipationContextController {
   constructor(private readonly contexts: ParticipationContextService, private readonly recipients: PartyRecipientsService,
-    private readonly standings: PartyStandingService) {}
+    private readonly standings: PartyStandingService, private readonly disclosures: PartyDisclosureService) {}
 
   @Get("internal/identity/participation-context/:userAccountId")
   @Header("Cache-Control", "no-store")
@@ -164,6 +165,48 @@ export class ParticipationContextController {
     const caller = await requirePartyStandingCaller(req.headers.authorization);
     const answer = await this.standings.forParty(partyId);
     logInfo("identity-service", "party_standing_read", { caller, standing: answer.standing, reasons: answer.reasons });
+    return answer;
+  }
+
+  @Get("internal/identity/party-disclosure/:partyId")
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({
+    summary: "Name and verified contact of a party for the other side of an established transaction",
+    description:
+      "For competition-service only, which decides before the call that the disclosure is allowed. Every answer leaves a permanent record " +
+      "of who asked, for which allocation and about whom. The representative is the one active at the time of the read. A null contact_mobile " +
+      "means that no number is verified. Read it each time and never store it.",
+  })
+  @ApiQuery({ name: "opportunity_id", format: "uuid" })
+  @ApiQuery({ name: "allocation_id", format: "uuid" })
+  @ApiQuery({ name: "asking_party_id", format: "uuid", description: "The party that will see the answer" })
+  @ApiOkResponse({
+    schema: {
+      type: "object",
+      required: ["party_id", "party_kind", "name", "company_name", "representative_name", "contact_mobile"],
+      properties: {
+        party_id: { type: "string", format: "uuid", description: "The id that was asked for" },
+        party_kind: { type: "string", enum: ["person", "company"] },
+        name: { type: "string", nullable: true, description: "Of a person; null for a company" },
+        company_name: { type: "string", nullable: true, description: "Null for a person" },
+        representative_name: { type: "string", nullable: true, description: "Null for a person and for a company without a representative now" },
+        contact_mobile: { type: "string", nullable: true, description: "E.164" },
+      },
+    },
+  })
+  @ApiBadRequestResponse({ description: "An id is missing or no UUID" })
+  @ApiUnauthorizedResponse({ description: "SERVICE_TOKEN_REJECTED" })
+  @ApiForbiddenResponse({ description: "SERVICE_CLIENT_REJECTED" })
+  @ApiNotFoundResponse({ description: "PARTY_NOT_FOUND" })
+  @ApiConflictResponse({ description: "PARTY_HOLDER_UNCLEAR" })
+  @ApiServiceUnavailableResponse({ description: "PARTICIPATION_CALLER_UNCONFIGURED, SERVICE_KEYS_UNAVAILABLE" })
+  async disclosure(
+    @Req() req: Request, @Param("partyId", ParseUUIDPipe) partyId: string, @Query("opportunity_id", ParseUUIDPipe) opportunityId: string,
+    @Query("allocation_id", ParseUUIDPipe) allocationId: string, @Query("asking_party_id", ParseUUIDPipe) askingPartyId: string,
+  ) {
+    const caller = await requirePartyStandingCaller(req.headers.authorization);
+    const answer = await this.disclosures.read(partyId, { caller, askingPartyId, opportunityId, allocationId });
+    logInfo("identity-service", "party_disclosure_read", { caller, kind: answer.party_kind });
     return answer;
   }
 

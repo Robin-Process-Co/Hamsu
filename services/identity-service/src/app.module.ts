@@ -34,6 +34,7 @@ import { UndertakingDueWorker } from "./undertaking/undertaking-due";
 import { ResultConfirmationController } from "./result-confirmation/result-confirmation.controller";
 import { ResultConfirmationService } from "./result-confirmation/result-confirmation.service";
 import { PartyRecipientsService } from "./participation/party-recipients";
+import { PartyDisclosureService } from "./participation/party-disclosure";
 import { PartyStandingService } from "./participation/party-standing";
 import { FeeDebtWorker } from "./participation/fee-debt.worker";
 import { PartyRestrictionWorker } from "./participation/party-restriction.worker";
@@ -74,6 +75,7 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     ResultConfirmationService,
     PartyRecipientsService,
     PartyStandingService,
+    PartyDisclosureService,
     FeeDebtWorker,
     PartyRestrictionWorker,
     DocumentScanWorker,
