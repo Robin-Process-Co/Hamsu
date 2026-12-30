@@ -231,10 +231,10 @@ Use tabs only to switch between peer views of one page or one collection: for ex
 - Semantics: `tablist`, `tab` and `tabpanel`, with `aria-controls` and `aria-labelledby` in both directions.
 - Overflow: the row scrolls horizontally on narrow widths; it never wraps into a second row.
 - URL state: the selected tab id may be kept in a validated `?tab=` value so refresh and back/forward keep the view. Unknown values fall back to the default tab. Every page with tabs uses `usePageTab`, so a tab can be linked to directly and stays after a refresh and after a successful command. Form values, credentials and identifiers never enter the URL.
-- Unsaved edits: panels stay mounted while hidden, so switching tabs keeps edits. A tab with unsaved edits shows a marker. Leaving the page with unsaved edits asks for confirmation: the shell does this for every form that keeps typed text, and other forms call `useUnsavedChangesGuard`. Leaving because the session ended, the operator signed out in another tab or another operator signed in never asks: code that forces such a way out calls `leaveForSession` first, and typed text goes with the page (Decision D-181, item 6).
+- Unsaved edits: panels stay mounted while hidden, so switching tabs keeps edits. A tab with unsaved edits shows a marker. Leaving the page with unsaved edits asks for confirmation: the shell does this for every form that keeps typed text, and other forms call `useUnsavedChangesGuard`. A page whose tabs hold separate forms uses `useEditedTabs`, which marks the tab and asks before leaving. Leaving because the session ended, the operator signed out in another tab or another operator signed in never asks: code that forces such a way out calls `leaveForSession` first, and typed text goes with the page (Decision D-181, item 6).
 - Heavy content: a tab that reads much data is `lazy`; it is built when first opened and stays mounted.
 - Validation: a tab that holds a failing field shows an error marker. On submit, the page opens that tab and focuses the first failing field. A required error is never left only in a hidden tab.
-- When only one view is available to the account, show no tab row.
+- When only one view is available to the account, show no tab row. A link to a tab the account may not open shows the first one.
 
 ### 2.2 Page composition
 

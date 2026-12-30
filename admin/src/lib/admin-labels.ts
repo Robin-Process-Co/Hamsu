@@ -133,11 +133,12 @@ export function auditHistoryNotice(audit: AuditHistorySection): string {
 export const PERMISSION_LABELS: LabelMap = {
   "smtp:manage": "مدیریت تنظیمات ایمیل",
   "registration_email_delivery:view": "مشاهدهٔ گزارش ارسال ایمیل",
-  "finnotech:manage": "مدیریت تنظیمات فین‌تک",
+  "finnotech:manage": "مدیریت تنظیمات فینوتک",
   "identity:users:view": "مشاهدهٔ کاربران",
   "identity:organizations:view": "مشاهدهٔ شرکت‌ها",
   "kyc:queue:view": "مشاهدهٔ پرونده‌های احراز هویت",
   "kyc:preliminary:review": "بررسی اولیهٔ پرونده‌ها",
+  "kyc:decide": "تصمیم نهایی پرونده‌های احراز هویت",
   "catalog:view": "مشاهدهٔ کاتالوگ محصول",
   "catalog:manage": "مدیریت کاتالوگ محصول",
   "catalog:publish": "انتشار قالب مشخصات فنی",

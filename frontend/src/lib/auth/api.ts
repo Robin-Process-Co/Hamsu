@@ -72,6 +72,9 @@ export type RegistrationDraft = {
   ceoLastName?: string;
   ceoNationality?: string;
   termsAccepted: boolean;
+  /** The versions the person could read, once the texts are published (`lib/legal/documents.ts`). */
+  termsVersion?: string;
+  privacyVersion?: string;
 };
 
 export type LoginCredentials = {
@@ -634,6 +637,8 @@ export function submitCompanyVerification(input: { companyNationalId: string; ce
   ceoStatus: string;
   authorityStatus: string;
   temporarilyUnavailable: boolean;
+  /** Checks that did not run because their service is not available. The other cases went on. */
+  servicesNotAvailable?: Array<"companyInfo" | "boardMembers" | "authorizedSignatories">;
 }> {
   return verificationPost(`${V}/company/submit`, JSON.stringify(input), true);
 }

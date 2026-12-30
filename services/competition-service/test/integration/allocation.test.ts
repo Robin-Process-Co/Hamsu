@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import {
-  ALLOCATION_RESUME_JOB, declineAllocation, END_JOB, RESERVATION_JOB,
+  ALLOCATION_RESUME_JOB, END_JOB, RESERVATION_JOB,
   runAllocationResume, runCompetitionEnd,
 } from "../../src/competition/closure";
 import { runReservationExpiry } from "../../src/competition/result-confirmation";
-import { confirmAsWinner, confirmSetAsOrganizer } from "./helpers";
+import { confirmAsWinner, confirmSetAsOrganizer, lapseUnconfirmed } from "./helpers";
 import { configureAutoBid, runAutoBidCheck } from "../../src/competition/autobid";
 import { onOpportunityCancelled } from "../../src/competition/events";
 import { AUTOBID_JOB, submitOffer } from "../../src/competition/offers";
@@ -194,7 +194,7 @@ test("indivisible: automatic bidding changes the price only and a reserve is inv
   await end(c.opportunityId);
   let rows = await allocations(c.opportunityId);
   assert.deepEqual(rows.map((r) => [r.participant_party_id, r.accepted_quantity]), [[c.bidders[0].partyId, "100"]]);
-  await declineAllocation(c.bidders[0], c.opportunityId, rows[0].allocation_id, at(END + HOUR));
+  await lapseUnconfirmed(c.opportunityId, rows[0].allocation_id, END + HOUR);
   rows = await allocations(c.opportunityId);
   assert.deepEqual(
     rows.map((r) => [r.participant_party_id, r.accepted_quantity, r.status, r.is_reserve_invitation]),
@@ -323,7 +323,7 @@ test("result confirmation: one confirmation creates nothing; the second establis
   assert.equal(await count("scheduled_job WHERE job_type = $1 AND status = 'pending'", [RESERVATION_JOB]), 0);
 });
 
-test("reserves D-039: expiry and decline release the quantity to the next rank, one after another", async () => {
+test("reserves D-039: expiry releases the quantity to the next rank, one after another; nobody declines (D-322)", async () => {
   const c = await competition({}, [["1400", "100"], ["1300", "100"], ["1200", "100"]]);
   await end(c.opportunityId);
   let rows = await allocations(c.opportunityId);
@@ -349,21 +349,21 @@ test("reserves D-039: expiry and decline release the quantity to the next rank, 
   assert.equal(await count("invoice"), 4); // the released allocation's invoices are not voided or recreated
   assert.equal(await count("invoice WHERE status <> 'issued'"), 0);
 
-  // Rank 2 declines: rank 3 is invited.
-  await declineAllocation(c.bidders[1], c.opportunityId, rows[1].allocation_id, at(END + 25 * HOUR));
+  // Rank 2 stays silent too, in its own window of 24 hours from the invitation: rank 3 is invited.
+  await lapseUnconfirmed(c.opportunityId, rows[1].allocation_id, END + 25 * HOUR);
   rows = await allocations(c.opportunityId);
   assert.deepEqual(rows.map((r) => [r.rank_at_selection, r.status]), [[1, "released"], [2, "released"], [3, "provisional"]]);
 
   // Rank 3 expires too: reserves are exhausted and nothing was finalized.
-  await confirmSetAsOrganizer(c.opportunityId, END + 26 * HOUR);
-  await runReservationExpiry(await lease(RESERVATION_JOB, c.opportunityId, "w1", { allocation_id: rows[2].allocation_id }), "w1", at(END + 49 * HOUR));
+  await confirmSetAsOrganizer(c.opportunityId, END + 49 * HOUR);
+  await runReservationExpiry(await lease(RESERVATION_JOB, c.opportunityId, "w1", { allocation_id: rows[2].allocation_id }), "w1", at(END + 72 * HOUR));
   assert.deepEqual(await outcome(c.opportunityId).then((o) => [o.outcome, o.outcome_reason]), ["closed_no_winner", "reserves_exhausted"]);
-  assert.equal((await events("reserve.expired")).length, 1);
+  assert.equal((await events("reserve.expired")).length, 2);
   // TD-036: both events of a release name the two parties of that allocation.
   const named = (list: Array<Record<string, unknown>>) => list.map((e) => [e.allocation_id, e.participant_party_id, e.organizer_party_id]).sort();
   assert.deepEqual(named(await events("allocation.released")), rows.map((r) => [r.allocation_id, r.participant_party_id, c.organizerPartyId]).sort());
   assert.equal(new Set(rows.map((r) => r.participant_party_id)).size, 3);
-  assert.deepEqual(named(await events("reserve.expired")), [[rows[2].allocation_id, rows[2].participant_party_id, c.organizerPartyId]]);
+  assert.deepEqual(named(await events("reserve.expired")), rows.slice(1).map((r) => [r.allocation_id, r.participant_party_id, c.organizerPartyId]).sort());
   const view = await listAllocations(c.opportunityId, c.bidders[0].partyId);
   assert.deepEqual(view.items.map((i) => [i.status, i.mine]), [["released", true]]);
 });
@@ -373,7 +373,7 @@ test("reserves never take quantity from a live allocation and respect the releas
   await end(c.opportunityId);
   let rows = await allocations(c.opportunityId);
   assert.deepEqual(rows.map((r) => r.accepted_quantity), ["60", "40"]);
-  await declineAllocation(c.bidders[1], c.opportunityId, rows[1].allocation_id, at(END + HOUR));
+  await lapseUnconfirmed(c.opportunityId, rows[1].allocation_id, END + HOUR);
   rows = await allocations(c.opportunityId);
   // 40 is free: the all-or-nothing 50 cannot be met and is passed over; rank 4 takes 30.
   assert.deepEqual(rows.map((r) => [r.rank_at_selection, r.accepted_quantity, r.status]), [[1, "60", "provisional"], [2, "40", "released"], [4, "30", "provisional"]]);
@@ -404,7 +404,8 @@ test("minimum total lost after reserves are exhausted is held, not silently clos
   const rows = await allocations(c.opportunityId);
   await confirmAsWinner(c.bidders[0], c.opportunityId, rows[0].allocation_id, END + HOUR);
   await confirmSetAsOrganizer(c.opportunityId, END + 2 * HOUR);
-  await declineAllocation(c.bidders[1], c.opportunityId, rows[1].allocation_id, at(END + 3 * HOUR));
+  // The organizer has confirmed; the second winner stays silent and its window ends.
+  await lapseUnconfirmed(c.opportunityId, rows[1].allocation_id);
   const state = await outcome(c.opportunityId);
   assert.deepEqual([state.outcome, state.finalization_hold_reason], ["allocating", "minimum_total_not_met_after_reserves"]);
   assert.equal((await allocations(c.opportunityId))[0].status, "finalized");

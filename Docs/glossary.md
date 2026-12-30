@@ -850,7 +850,7 @@ Related documents: [opportunity-publishing.md](opportunity-publishing.md), [comp
 
 ### Domain Event
 
-A recorded occurrence in a business process, such as an offer submission, allocation creation, commitment signature, or payment confirmation.
+A recorded occurrence in a business process, such as an offer submission, allocation creation, result confirmation, or payment confirmation.
 
 A domain event is distinct from its notification and from its audit record.
 

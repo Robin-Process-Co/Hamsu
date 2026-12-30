@@ -12,7 +12,7 @@ This document owns fee liability, the fee-calculation basis, invoice issuance, t
 Related documents retain their own authority:
 
 - `fx-rate-policy.md`: currency conversion, rate fixing and reuse, fallback, correction, and financial rounding configuration.
-- `commitment-contract-tracking.md`: commitment signing, signature validity, expiry, and the identity-disclosure workflow.
+- `commitment-contract-tracking.md`: the code confirmations of D-291, expiry, and the identity-disclosure workflow.
 - `opportunity-publishing.md`: publication and advance disclosure of opportunity conditions.
 - `kyc-eligibility.md`: eligibility enforcement and behavioral restrictions, including consumption of the outstanding-debt restriction defined here.
 - `rbac.md`: permissions and separation of duties.
@@ -27,7 +27,7 @@ No numeric fee, tariff threshold, deadline, discount, tax treatment, or monetary
 
 The online payment gateway is disabled by feature flag in MVP.
 
-Payment is made by bank transfer to the official account. The payer uploads a receipt image and transaction ID. Commitment signing is a separate required workflow; submitting a receipt does not establish that a valid commitment exists.
+Payment is made by bank transfer to the official account. The payer uploads a receipt image and transaction ID. Submitting a receipt does not establish that a transaction exists; establishment follows the code confirmations and the disclosure (D-291).
 
 Receipt upload alone is not proof of payment. Financial confirmation requires reconciliation against actual receipt of funds in the official account.
 
@@ -172,7 +172,6 @@ Invoices are issued automatically upon successful allocation, as specified in `p
 **Decision D-033 — Fee payment deadline (clock start replaced by D-283 and D-289):**
 
 - Each debt has its own payment period, which starts when that transaction is established, as recorded by Hamsu (Decisions D-283, D-288, D-289). Before D-288 the clock started upon that party’s valid commitment signing. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
-- When parties sign at different times, **each party’s clock starts independently** at their own valid signature event.
 - **Documented default:** **3 calendar days (72 hours)** after the debt is recorded at establishment. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 - The duration is **fully configurable** in the Admin Panel **globally or per category** by authorized administrators. The configured value (or confirmation of the documented default) must be set **before go-live**.
 - The deadline drives **reminders**, **overdue status display**, and **operational follow-ups**. It does **not** by itself clear debt, waive obligations (Decision D-032), or restore eligibility; Decision D-017 bars remain until full settlement. (Exception: D-268 and D-273, a fee whose deadline is paused.)
@@ -244,7 +243,7 @@ Earlier Markdown passages that assigned exclusive confirmation to only `admin`, 
 
 Final collection (Decision D-005) remains a separate financial event after disclosure. A receipt upload or payment-processing attempt is not disclosure authority and is not debt clearance.
 
-`commitment-contract-tracking.md` owns the disclosure predicate and signature validity. This document owns debt posting, fee invoices, collection, and debt-based eligibility enforcement.
+`commitment-contract-tracking.md` owns the disclosure predicate. This document owns debt posting, fee invoices, collection, and debt-based eligibility enforcement.
 
 The main contract is concluded directly between buyer and seller outside the platform. Platform fee tracking does not constitute a platform guarantee of that contract.
 
@@ -260,7 +259,7 @@ The primary source distinguishes justified or timely withdrawal, system outage, 
 
 The rolling 90-day restriction proposal is not an adopted payment grace period or a default restriction configuration. It requires final administrative approval.
 
-The sources do not define what happens to a failed participant's existing invoice, signed commitment, or paid amount when a reserve replaces that participant. Do not automatically void, transfer, refund, or recreate those records.
+The sources do not define what happens to a failed participant's existing invoice or paid amount when a reserve replaces that participant. Do not automatically void, transfer, refund, or recreate those records.
 
 ## 10. Outstanding fees and participation / organizer restriction
 
@@ -346,12 +345,11 @@ Before implementation is complete, the rule owners must resolve:
 
 - Tariff inputs, arithmetic, aggregation, version applicability, and rounding stage.
 - Invoice schema, lifecycle, numbering, and adjustment behavior.
-- Exact signature-to-deadline mapping for each party.
 - Remaining reconciliation-dispute and debt-waiver details (partial payment settled by D-030; refunds/overpayments out of platform MVP under D-031; prepayment out of MVP under D-026).
 - Effects of reserve replacement on prior financial and commitment records.
 - Debt posting, disputes, settlement, and eligibility restoration.
 - Financial consequences of an approved FX correction.
-- Cross-document payment, signature, and disclosure sequencing.
+- Cross-document payment, confirmation, and disclosure sequencing.
 
 ## Evidence and verification limits
 

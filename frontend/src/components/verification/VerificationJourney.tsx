@@ -710,6 +710,11 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
       if (result.temporarilyUnavailable) {
         throw new VerificationRequestError(503, "KYB_TEMPORARILY_UNAVAILABLE", "KYB temporarily unavailable");
       }
+      const waiting = result.servicesNotAvailable ?? [];
+      if (waiting.length > 0) {
+        const checks = waiting.map((key) => t(`verification:company.check.${key}`));
+        return { text: t("verification:company.submittedPartly", { checks: checks.join(t("verification:company.checkSeparator")) }), advance: false, uncertain: true };
+      }
       return { text: t("verification:company.submitted"), advance: true };
     });
   };
