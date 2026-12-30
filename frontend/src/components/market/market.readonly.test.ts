@@ -43,7 +43,6 @@ test("no command leaves the page, not even the session read that would precede i
       confirmAllocation: () => marketApi.confirmAllocation(ID, ID, { requestId: "r", code: "111111" }),
       requestResultCode: () => marketApi.requestResultCode(ID),
       confirmResult: () => marketApi.confirmResult(ID, { setId: ID, setVersion: 1, requestId: "r", code: "111111" }),
-      declineAllocation: () => marketApi.declineAllocation(ID, ID),
       submitOffer: () => marketApi.submitOffer({} as OfferInput, "k"),
       withdrawOffer: () => marketApi.withdrawOffer(ID, "k"),
       configureAutoBid: () => marketApi.configureAutoBid({ opportunityId: ID, limitPrice: "1" }),

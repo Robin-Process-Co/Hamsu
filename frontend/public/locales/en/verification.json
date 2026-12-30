@@ -94,7 +94,7 @@
     "legalNameHelp": "As printed in the passport",
     "nationality": "Nationality",
     "secondNationality": "Second nationality",
-    "secondNationalityHelp": "Only if the passport holder has another nationality",
+    "secondNationalityHelp": "Only if the passport holder has another nationality. Anyone with Iranian nationality is verified through the Iranian path.",
     "none": "None",
     "selectCountry": "Select a country",
     "birthDate": "Date of birth",

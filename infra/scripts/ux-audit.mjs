@@ -1346,7 +1346,7 @@ const passport = (lang, stop) => async (page) => {
   await page.locator("#passport-second-nationality").selectOption("TR");
   await page.locator("#passport-birth-date").fill("1990/05/20");
   await page.locator("#passport-country").selectOption("DE");
-  check((await page.locator('#passport-country option[value="IR"], #passport-nationality option[value="IR"]').count()) === 0, "neither an Iranian passport nor Iran as the first nationality");
+  check((await page.locator('#passport-country option[value="IR"], #passport-nationality option[value="IR"], #passport-second-nationality option[value="IR"]').count()) === 0, "neither an Iranian passport nor Iran as a nationality");
   await page.locator("#passport-number").fill("SYNTHETIC1");
   await page.locator("#passport-expiry").fill("2031/01/31");
   await submit.dblclick();
@@ -1489,8 +1489,8 @@ const undertaking = (lang, stop) => async (page) => {
 const ALLOCATION = ["00000000-0000-4000-8000-0000000009b1", "00000000-0000-4000-8000-0000000009b2"];
 const confirmation = (lang, side, stop) => async (page) => {
   const words = lang === "fa"
-    ? { ask: "دریافت کد تأیید", submit: "تأیید نتیجه", refused: "کد درست نیست یا مهلت آن تمام شده است.", unsent: "اگر کدی رسید، اینجا قابل استفاده نیست", lost: "معلوم نیست تأیید شما ثبت شده باشد.", changed: "نتیجه تغییر کرده است", wait: "در انتظار تأیید طرف مقابل", established: "معامله برقرار شد", suspended: "برای بررسی به همسو ارجاع شده است", recorded: "تأیید شما ثبت شد.", held: "تأیید نتیجه هنوز باز نشده است.", referred: "موضوع برای بررسی به همسو ارجاع شده است", decline: "رد تخصیص" }
-    : { ask: "Get a confirmation code", submit: "Confirm the result", refused: "The code is wrong or has expired.", unsent: "If a code arrives, it cannot be used here", lost: "We could not confirm that your confirmation was recorded.", changed: "The result has changed", wait: "Awaiting the other side", established: "Transaction established", suspended: "referred to Hamsu for review", recorded: "Your confirmation is recorded.", held: "Confirmation of the result is not open yet.", referred: "was referred to Hamsu for review", decline: "Decline the allocation" };
+    ? { ask: "دریافت کد تأیید", submit: "تأیید نتیجه", refused: "کد درست نیست یا مهلت آن تمام شده است.", unsent: "اگر کدی رسید، اینجا قابل استفاده نیست", lost: "معلوم نیست تأیید شما ثبت شده باشد.", changed: "نتیجه تغییر کرده است", wait: "در انتظار تأیید طرف مقابل", established: "معامله برقرار شد", suspended: "برای بررسی به همسو ارجاع شده است", recorded: "تأیید شما ثبت شد.", held: "تأیید نتیجه هنوز باز نشده است.", referred: "موضوع برای بررسی به همسو ارجاع شده است" }
+    : { ask: "Get a confirmation code", submit: "Confirm the result", refused: "The code is wrong or has expired.", unsent: "If a code arrives, it cannot be used here", lost: "We could not confirm that your confirmation was recorded.", changed: "The result has changed", wait: "Awaiting the other side", established: "Transaction established", suspended: "referred to Hamsu for review", recorded: "Your confirmation is recorded.", held: "Confirmation of the result is not open yet.", referred: "was referred to Hamsu for review" };
   const organizer = side === "organizer";
   const deadline = at(stop === "suspended" ? -1 : 20);
   const view = (n, over = {}) => ({ allocationId: ALLOCATION[n], state: "announced", ownConfirmedAt: null, otherSidePending: true, confirmDeadline: deadline, windowHeld: false, referredAt: null, serverTime: at(0), establishedAt: null, endReason: null, ...over });
@@ -1543,11 +1543,12 @@ const confirmation = (lang, side, stop) => async (page) => {
   if (stop === "held" || stop === "referred") {
     await panel.getByText(words[stop], { exact: false }).first().waitFor();
     const may = await panel.getByRole("button").allTextContents();
-    return check(may.join() === (stop === "held" && !organizer ? words.decline : ""), `only what the service still accepts to be offered: ${may}`);
+    return check(may.join() === "", `only what the service still accepts to be offered: ${may}`);
   }
   const ask = panel.getByRole("button", { name: words.ask, exact: true });
   await ask.waitFor();
   await panel.scrollIntoViewIfNeeded();
+  check((await panel.getByRole("button").count()) === 1, "nothing but the code request offered: a result is confirmed or lapses");
   if (stop === "open") return check(sent.length === 0, "no code asked for by itself");
   await ask.dblclick();
   if (stop === "unsent") {

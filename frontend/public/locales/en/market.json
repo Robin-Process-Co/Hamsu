@@ -151,8 +151,6 @@
     "enableAutoBid": "Turn on automatic bidding",
     "updateAutoBid": "Update automatic bidding",
     "stopAutoBid": "Stop automatic bidding",
-    "declineAllocation": "Decline the allocation",
-    "confirmDecline": "Yes, decline it",
     "continueDraft": "Continue draft",
     "viewAndCompete": "View terms and compete",
     "reviseOrWithdraw": "Revise or withdraw offer",
@@ -470,8 +468,7 @@
     "onHold": "Allocation is on hold while Hamsu completes a required check. Nothing is final yet.",
     "noneOrganizer": "No allocation has been made yet.",
     "noneParticipant": "No quantity has been allocated to you.",
-    "reserve": "Reserve invitation",
-    "declineWarning": "If you decline, the quantity is offered to the next participant. This cannot be undone."
+    "reserve": "Reserve invitation"
   },
   "confirmation": {
     "organizerTitle": "Confirm the result",
@@ -543,7 +540,8 @@
       "CONFIRMER_CHANGED": "The authorized representative of this side has changed. The current representative must ask for a new code.",
       "CONFIRMER_NOT_VERIFIED": "This account cannot confirm the result now. Check your identity verification and mobile number."
     },
-    "declineClosed": "This allocation cannot be declined now."
+    "noAnswer": "If you do not confirm before the deadline, this allocation is released and no transaction is established. Any questions?",
+    "support": "Contact support"
   },
   "withdraw": {
     "title": "Withdraw",
@@ -645,7 +643,7 @@
     "invalidDay": "Enter the complete date as year/month/day."
   },
   "offerGroup": {
-    "answerNote": "Confirm the result with an SMS code, or decline it, before the deadline.",
+    "answerNote": "Confirm the result with an SMS code before the deadline.",
     "reserve": {
       "title": "Reserve invitations",
       "badge": "Reserve invitation",

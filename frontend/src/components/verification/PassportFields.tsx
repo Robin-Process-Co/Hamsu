@@ -58,8 +58,8 @@ export function PassportFields({ values, onChange, errorOf, disabled, autoComple
 }) {
   const { t } = useTranslation(["verification", "common"]);
   const locale = useRouter().locale ?? "fa";
-  const allCountries = useMemo(() => countryOptions(locale), [locale]);
-  const foreignCountries = useMemo(() => allCountries.filter((option) => option.value !== "IR"), [allCountries]);
+  // Iran is no choice in any of the lists: whoever has Iranian nationality is verified through the Iranian path (OD-099).
+  const foreignCountries = useMemo(() => countryOptions(locale).filter((option) => option.value !== "IR"), [locale]);
   // A passport prints its dates in the Gregorian calendar, whatever the language of the page.
   const dateLabels = {
     ...dateFieldLabels(t),
@@ -100,7 +100,7 @@ export function PassportFields({ values, onChange, errorOf, disabled, autoComple
           helpText={t("verification:passport.secondNationalityHelp")}
           value={values.secondNationality}
           onChange={(e) => onChange({ secondNationality: e.target.value })}
-          options={allCountries}
+          options={foreignCountries}
           placeholder={t("verification:passport.none")}
           disabled={disabled}
         />
