@@ -673,6 +673,8 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
     );
   }
 
+  // Once the details are sent, only a file is missing: the list for the details is no longer of use.
+  const foreignPrep = step.id === "foreign_authority" || !me.foreignCompany?.submitted || step.state === "correction_required" ? prep : null;
   if (me.foreignCompany && (step.id === "foreign_company" || step.id === "foreign_ceo" || step.id === "foreign_authority")) {
     return (
       <ForeignCompanyPanel
@@ -686,7 +688,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         run={run}
         fieldError={fieldError}
         onInvalid={showInvalid}
-        notes={<>{correction}{step.state === "correction_required" ? null : stateNote}{prep}</>}
+        notes={<>{correction}{step.state === "correction_required" ? null : stateNote}{foreignPrep}</>}
         feedback={feedback}
       />
     );

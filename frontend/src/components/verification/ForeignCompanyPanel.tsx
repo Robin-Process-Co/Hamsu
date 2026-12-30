@@ -179,7 +179,14 @@ export function ForeignCompanyPanel({ me, view, step, draft, onDraft, onGoTo, bu
       </>
     );
   } else if (step.state === "current" || step.state === "awaiting_review") {
-    body = <StepFile view={view} id={step.id} busy={busy} run={run} />;
+    body = (
+      <>
+        {step.state === "current" && step.id !== "foreign_authority" ? (
+          <p className={styles.done}><IconCheck decorative />{t(`verification:journey.step.${step.id}.done`)}</p>
+        ) : null}
+        <StepFile view={view} id={step.id} busy={busy} run={run} />
+      </>
+    );
   }
 
   return (
