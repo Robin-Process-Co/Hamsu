@@ -4,7 +4,7 @@ import { HttpException } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import { query } from "../db";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
-import { inClosedHours, PROVIDER_CALLS_PER_DAY, withProviderCall, type ProviderStep } from "./provider-call";
+import { inClosedHours, providerCallsPerDay, withProviderCall, type ProviderStep } from "./provider-call";
 
 const code = (work: Promise<unknown>) => work.then(() => "ok", (err) => (err instanceof HttpException ? (err.getResponse() as { code: string }).code : String(err)));
 
@@ -14,6 +14,12 @@ async function run() {
   for (const [utc, closed] of [["19:29", false], ["19:30", true], ["21:00", true], ["03:29", true], ["03:30", false]] as const) {
     assert.equal(inClosedHours(new Date(`2026-12-31T${utc}:00Z`)), closed, utc);
   }
+
+  for (const [set, limit] of [[undefined, 10], ["", 10], ["3", 3], ["100", 100], ["0", 10], ["101", 10], ["-1", 10], ["2.5", 10], ["many", 10]] as const) {
+    if (set === undefined) delete process.env.IDENTITY_PROVIDER_CALLS_PER_DAY; else process.env.IDENTITY_PROVIDER_CALLS_PER_DAY = set;
+    assert.equal(providerCallsPerDay(), limit, String(set));
+  }
+  process.env.IDENTITY_PROVIDER_CALLS_PER_DAY = "4";
 
   await resetIdentitySchemaForTests();
   const account = async () => {
@@ -48,11 +54,11 @@ async function run() {
   assert.deepEqual(await attempts(quiet), []);
 
   // A failure after the question counts: the provider may have charged it. The step is free again.
-  for (let i = 0; i < PROVIDER_CALLS_PER_DAY; i += 1) assert.equal(await code(ask(quiet, "company_form", async () => { throw new Error("lost"); })), "Error: lost");
+  for (let i = 0; i < providerCallsPerDay(); i += 1) assert.equal(await code(ask(quiet, "company_form", async () => { throw new Error("lost"); })), "Error: lost");
   let reached = false;
   assert.equal(await code(ask(quiet, "company_form", async () => { reached = true; })), "TOO_MANY_ATTEMPTS");
   assert.equal(reached, false, "nothing is asked over the limit");
-  assert.equal((await attempts(quiet)).length, PROVIDER_CALLS_PER_DAY);
+  assert.equal((await attempts(quiet)).length, providerCallsPerDay());
   assert.equal(await code(ask(quiet, "identity_video")), "ok", "each step has its own limit");
   await query(`UPDATE provider_call_attempt SET asked_at = asked_at - INTERVAL '25 hours' WHERE user_account_id = $1`, [quiet]);
   assert.equal(await code(ask(quiet, "company_form")), "ok");
