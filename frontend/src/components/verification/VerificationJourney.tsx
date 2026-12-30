@@ -37,7 +37,7 @@ import { toAsciiDigits } from "@/lib/auth/otpInput";
 /** D-118 maximum. The server enforces it; this only avoids a doomed upload. */
 const VIDEO_MAX_BYTES = 5 * 1024 * 1024;
 /** Provider-side unavailability is a warning, never a rejection (D-120). */
-const UNAVAILABLE_CODES = new Set(["VISUAL_KYC_TEMPORARILY_UNAVAILABLE", "KYB_TEMPORARILY_UNAVAILABLE", "PROVIDER_NOT_ENABLED", "OUTCOME_UNKNOWN", "CONSENT_REQUIRED", "CONSENT_NOT_AVAILABLE"]);
+const UNAVAILABLE_CODES = new Set(["VISUAL_KYC_TEMPORARILY_UNAVAILABLE", "VISUAL_KYC_CLOSED_HOURS", "VISUAL_KYC_NOT_COMPARED", "SUBMISSION_IN_PROGRESS", "KYB_TEMPORARILY_UNAVAILABLE", "PROVIDER_NOT_ENABLED", "OUTCOME_UNKNOWN", "CONSENT_REQUIRED", "CONSENT_NOT_AVAILABLE"]);
 
 type Message = { tone: "error" | "warning" | "success"; text: string; title?: string };
 /** `uncertain`: an answer that stays on the step without a success; shown neither as success nor under the error title. */
@@ -339,6 +339,8 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
   }
 
   const disabled = Boolean(busy);
+  /** What the provider refused to compare. Kept in memory only. */
+  const refused = useRef<{ video: File; birthDate: string; serial: string } | null>(null);
 
   /** A form that is not complete is not sent: the person is taken to the first field that is wrong. */
   function showInvalid(form: HTMLFormElement) {
@@ -460,31 +462,33 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         {stateNote}
         {givesNumber ? null : prep}
         {feedback}
-        {step.actionable && givesNumber ? (
-          <div className={styles.form}>
-            <TextField
-              id="own-mobile"
-              label={t("verification:ownership.companyMobile")}
-              helpText={t("verification:ownership.companyMobileHelp")}
-              value={ownMobile}
-              onChange={(e) => setOwnMobile(toAsciiDigits(e.target.value, 11))}
-              inputMode="numeric"
-              maxLength={11}
-              autoComplete="tel-national"
-              required
-              isolateLtr
-              disabled={disabled}
-              error={fieldError?.field === "mobile" ? fieldError.text : undefined}
-            />
-          </div>
-        ) : null}
         {step.actionable ? (
-          <div className={styles.actions}>
-            <Button loading={busy === "ownership"} disabled={disabled} onClick={onOwnership}>
-              {step.state === "technical_failure" ? <IconRefresh decorative /> : null}
-              {step.state === "technical_failure" ? t("verification:journey.action.retry") : t("verification:ownership.start")}
-            </Button>
-          </div>
+          <ConsentGate kind="identity_video" round={consentRound}>
+            {givesNumber ? (
+              <div className={styles.form}>
+                <TextField
+                  id="own-mobile"
+                  label={t("verification:ownership.companyMobile")}
+                  helpText={t("verification:ownership.companyMobileHelp")}
+                  value={ownMobile}
+                  onChange={(e) => setOwnMobile(toAsciiDigits(e.target.value, 11))}
+                  inputMode="numeric"
+                  maxLength={11}
+                  autoComplete="tel-national"
+                  required
+                  isolateLtr
+                  disabled={disabled}
+                  error={fieldError?.field === "mobile" ? fieldError.text : undefined}
+                />
+              </div>
+            ) : null}
+            <div className={styles.actions}>
+              <Button loading={busy === "ownership"} disabled={disabled} onClick={onOwnership}>
+                {step.state === "technical_failure" ? <IconRefresh decorative /> : null}
+                {step.state === "technical_failure" ? t("verification:journey.action.retry") : t("verification:ownership.start")}
+              </Button>
+            </div>
+          </ConsentGate>
         ) : null}
       </div>
     );
@@ -580,10 +584,18 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         setFieldError({ field: "birthDate", text: t("verification:visual.birthDateInvalid") });
         return;
       }
+      // Each question may be charged, and the provider already refused exactly these details.
+      if (refused.current && refused.current.video === video && refused.current.birthDate === birthDate && refused.current.serial === serial.trim()) {
+        setMessage({ tone: "warning", text: t("verification:error.VISUAL_KYC_NOT_COMPARED"), title: t("verification:error.title") });
+        return;
+      }
       void run("visual", async () => {
         // Finnotech and the national card use the Jalali yyyy/mm/dd form.
         // The field holds an ISO date in either calendar; the provider contract takes Jalali yyyy/mm/dd.
-        await submitVisualKyc({ video, birthDate: isoToJalaliText(birthDate), serialNumber: serial.trim() });
+        await submitVisualKyc({ video, birthDate: isoToJalaliText(birthDate), serialNumber: serial.trim() }).catch((err: unknown) => {
+          if (err instanceof VerificationRequestError && err.code === "VISUAL_KYC_NOT_COMPARED") refused.current = { video, birthDate, serial: serial.trim() };
+          throw err;
+        });
         setVideo(null);
         return { text: t("verification:journey.submittedForReview"), advance: true };
       });
@@ -748,42 +760,44 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
       {step.actionable ? <Alert tone="info">{t("verification:journey.corporateTogether")}</Alert> : null}
       {feedback}
       {step.actionable ? (
-        <form onSubmit={onCompany} className={styles.form} noValidate>
-          <TextField
-            id="company-national-id"
-            label={t("verification:company.nationalId")}
-            helpText={t("verification:company.nationalIdHelp")}
-            value={companyNationalId}
-            onChange={(e) => setCompanyNationalId(toAsciiDigits(e.target.value, 11))}
-            inputMode="numeric"
-            maxLength={11}
-            autoComplete="off"
-            required
-            isolateLtr
-            disabled={disabled}
-            error={fieldError?.field === "companyNationalId" ? fieldError.text : undefined}
-          />
-          <TextField
-            id="ceo-national-code"
-            label={t("verification:company.ceoNationalCode")}
-            helpText={t("verification:company.ceoNationalCodeHelp")}
-            value={ceoNationalCode}
-            onChange={(e) => setCeoNationalCode(toAsciiDigits(e.target.value, 10))}
-            inputMode="numeric"
-            maxLength={10}
-            autoComplete="off"
-            required
-            isolateLtr
-            disabled={disabled}
-            error={fieldError?.field === "ceoNationalCode" ? fieldError.text : undefined}
-          />
-          <p className={styles.privacy}>{t("verification:company.privacy")}</p>
-          <div className={styles.actions}>
-            <Button type="submit" loading={busy === "company"} disabled={disabled}>
-              {step.state === "correction_required" ? t("verification:journey.resubmit") : t("verification:company.submit")}
-            </Button>
-          </div>
-        </form>
+        <ConsentGate kind="company_documents" round={consentRound}>
+          <form onSubmit={onCompany} className={styles.form} noValidate>
+            <TextField
+              id="company-national-id"
+              label={t("verification:company.nationalId")}
+              helpText={t("verification:company.nationalIdHelp")}
+              value={companyNationalId}
+              onChange={(e) => setCompanyNationalId(toAsciiDigits(e.target.value, 11))}
+              inputMode="numeric"
+              maxLength={11}
+              autoComplete="off"
+              required
+              isolateLtr
+              disabled={disabled}
+              error={fieldError?.field === "companyNationalId" ? fieldError.text : undefined}
+            />
+            <TextField
+              id="ceo-national-code"
+              label={t("verification:company.ceoNationalCode")}
+              helpText={t("verification:company.ceoNationalCodeHelp")}
+              value={ceoNationalCode}
+              onChange={(e) => setCeoNationalCode(toAsciiDigits(e.target.value, 10))}
+              inputMode="numeric"
+              maxLength={10}
+              autoComplete="off"
+              required
+              isolateLtr
+              disabled={disabled}
+              error={fieldError?.field === "ceoNationalCode" ? fieldError.text : undefined}
+            />
+            <p className={styles.privacy}>{t("verification:company.privacy")}</p>
+            <div className={styles.actions}>
+              <Button type="submit" loading={busy === "company"} disabled={disabled}>
+                {step.state === "correction_required" ? t("verification:journey.resubmit") : t("verification:company.submit")}
+              </Button>
+            </div>
+          </form>
+        </ConsentGate>
       ) : null}
     </div>
   );
