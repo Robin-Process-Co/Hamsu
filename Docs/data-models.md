@@ -447,6 +447,8 @@ The evidence names the challenge and never repeats its code or the hash of it. `
 
 - `passport_notice` (V27): (`user_account_id`, `subject`, `expires_on`, `step`) PK; `recorded_at`. The notices of an expiring passport that were recorded, once each (D-329, `proposals/trading-party-identity.md` §4.9). Append-only; no passport number.
 
+- `provider_call_attempt` (V31): `provider_call_attempt_id` PK; `user_account_id`; `step` (`mobile_match`, `company_form`, `identity_video`); `started_at`; `asked_at`, set right before the provider is asked; `finished_at`. One open row per account and step; rows with `asked_at` count for the limit of a day (D-344, `kyc-eligibility.md` §14.3). No identity data.
+
 ### 2.2J Legal texts and consent before identity material (D-347, D-340)
 
 Identity migrations V26 and V30; published texts, acceptances, saved revisions and events are append-only: no row is changed or removed. The migrations publish no text.

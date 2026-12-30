@@ -659,7 +659,12 @@ async function run() {
   // ---------- An identifier cannot be replaced behind a finished check ----------
   const racer = await user();
   const racerOrg = await organization(racer);
-  beforeAnswer = async () => { await submit(racer, "40404040404"); };
+  beforeAnswer = async () => {
+    assert.equal(await code(() => submit(racer, "40404040404")), "SUBMISSION_IN_PROGRESS");
+    // As if this process had been given up as ended: the check while the cases are held is still there.
+    await query(`UPDATE provider_call_attempt SET finished_at = NOW() WHERE user_account_id = $1 AND finished_at IS NULL`, [racer]);
+    await submit(racer, "40404040404");
+  };
   assert.equal(await code(() => submit(racer, "50505050505")), "IDENTIFIERS_LOCKED");
   const kept = await query<{ id: string }>(`SELECT company_national_id AS id FROM organization WHERE organization_id = $1`, [racerOrg]);
   assert.equal(kept.rows[0].id, "40404040404");

@@ -52,6 +52,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 let providerMode: "ok" | "down" = "ok";
+let videoRefused = false;
 let shahkarValid: boolean | "throw" = true;
 /** What the stand-in of notification-service answers to the next access code, and what it was sent. */
 let smsOutcome = "accepted";
@@ -106,6 +107,7 @@ function installFakeProvider() {
       return json({ status: "DONE", result: { isValid: shahkarValid } });
     }
     if (path.endsWith("/compareLiveVideoWithNationalCard")) {
+      if (videoRefused) return json({ status: "FAILED", error: { code: "SYNTHETIC" } }, 400);
       return json({ status: "DONE", result: { faceVerification: 0.93, liveness: 0.9, trackingCode: "TRK" } });
     }
     const kyb = /\/kyb\/v2\/clients\/[^/]+\/(\w+)$/.exec(path)?.[1];
@@ -202,6 +204,9 @@ async function run() {
 
   const otp = new OtpChallengeService();
   const kyc = new KycService(otp);
+  /** 12:00 in Tehran, whatever the time of the run. */
+  const noon = () => new Date("2026-12-31T08:30:00Z");
+  kyc.now = noon;
   const support = new SupportService();
   const status = new VerificationStatusService();
 
@@ -290,10 +295,24 @@ async function run() {
   providerMode = "down";
   process.env.IDENTITY_NOTICE_EVENTS_ENABLED = "true";
   await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "VISUAL_KYC_TEMPORARILY_UNAVAILABLE");
+  // The same failure in the provider's closed hours, and a refusal of the details, are no outage: nobody is told of one.
+  kyc.now = () => new Date("2026-12-31T21:00:00Z");
+  await query(`DELETE FROM outbox_message WHERE event_type = 'identity.service_disrupted'`);
+  await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "VISUAL_KYC_CLOSED_HOURS");
+  kyc.now = noon;
+  providerMode = "ok";
+  videoRefused = true;
+  await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "VISUAL_KYC_NOT_COMPARED");
+  videoRefused = false;
+  assert.equal((await status.forUser(ir))?.visualKyc, "not_submitted", "nothing was compared");
+  assert.equal((await query(`SELECT 1 FROM outbox_message WHERE event_type LIKE 'identity.%'`)).rowCount, 0);
+  providerMode = "down";
+  await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "VISUAL_KYC_TEMPORARILY_UNAVAILABLE");
+  await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "VISUAL_KYC_TEMPORARILY_UNAVAILABLE");
   delete process.env.IDENTITY_NOTICE_EVENTS_ENABLED;
   providerMode = "ok";
   assert.deepEqual((await query(`SELECT event_type, payload FROM outbox_message WHERE event_type LIKE 'identity.%'`)).rows,
-    [{ event_type: "identity.service_disrupted", payload: { account_id: ir } }], "an outage is told as an outage, not as a refusal");
+    [{ event_type: "identity.service_disrupted", payload: { account_id: ir } }], "an outage is told as an outage, not as a refusal, and once a day");
   let me = await status.forUser(ir);
   assert.equal(me?.visualKyc, "temporarily_unavailable");
   assert.equal((await caseRow(ir, "iranian_individual_kyc"))[0].status, "in_progress");
@@ -939,6 +958,22 @@ async function run() {
   assert.deepEqual(await kyc.submitVisualKyc(le2, video()), { caseStatus: "under_review" });
   await setCase("ceo_kyc", "in_progress");
   assert.equal((await kyc.submitCompanyVerification(le2, form2)).ceoStatus, "under_review");
+
+  // Without the consent of the step nothing is asked, stored or counted: the mobile match and the Iranian company form.
+  await query(`ALTER TABLE user_account DISABLE TRIGGER synthetic_consent`);
+  const silent = await seedUser("iranian_individual", "silent");
+  await query(`INSERT INTO iranian_national_identity (user_account_id, national_id_number, created_at) VALUES ($1,'0011111111',NOW())`, [silent]);
+  await seedMobile(silent, "+989121111111");
+  const silentCompany = await seedUser("legal_entity_operator", "silent-company");
+  await query(`ALTER TABLE user_account ENABLE TRIGGER synthetic_consent`);
+  providerCalls = 0;
+  await rejectsCode(() => kyc.startOwnershipMatch(silent), "CONSENT_REQUIRED");
+  await rejectsCode(() => kyc.submitCompanyVerification(silentCompany, { companyNationalId: "70707070707", ceoNationalCode: CEO_CODE }), "CONSENT_REQUIRED");
+  assert.equal(providerCalls, 0);
+  assert.equal((await query(`SELECT 1 FROM verification_case WHERE user_account_id = ANY($1)`, [[silent, silentCompany]])).rowCount, 0);
+  assert.equal((await query(`SELECT 1 FROM provider_call_attempt WHERE user_account_id = ANY($1)`, [[silent, silentCompany]])).rowCount, 0);
+  await query(`UPDATE mobile_contact SET ownership_match_status = 'matched' WHERE user_account_id = $1`, [silent]);
+  assert.equal((await kyc.startOwnershipMatch(silent)).alreadyMatched, true, "a finished match is not asked for again");
 
   // ---------- Redaction ----------
   process.stdout.write = origOut;

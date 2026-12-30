@@ -378,7 +378,7 @@ The standing (section 4.5) and the participation context give the reasons `IDENT
 | `identity.representative_replaced` | `party_id`, `new_account_id` or null, `previous_account_id` or null, `changed_at`, `change_id` | A representative became active, or an authority ended without a successor. `previous_account_id` is null for the first one of a company, `new_account_id` when nobody follows; never both |
 | `identity.passport_expiring` | `account_id`, `party_id` or null, `subject` (`person`, `company_representative`), `days_left`, `step` (30, 7, 1), `expires_on` | Once for each step and last day |
 | `identity.passport_expired` | `account_id`, `party_id` or null, `subject`, `expired_on` | Once, from the day after the last day |
-| `identity.service_disrupted` | `account_id` | The provider gave no usable answer for this account. It is no refusal; the consumer tells it once a day |
+| `identity.service_disrupted` | `account_id` | The provider gave no usable answer for this account. It is no refusal. Recorded at most once within 24 hours, and not in the documented closed hours of the video service |
 
 - One submission is one event, whatever number of cases it moves.
 - `complete` is true only with the approval that finishes the verification: for a company the one that makes its representative active. The first of two approvals (D-341) tells nobody.
