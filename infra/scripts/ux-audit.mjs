@@ -892,6 +892,44 @@ const competitionPausedAdmin = async (page) => {
   check(text.includes("متوقف موقت") && text.includes("بسته است") && !text.includes("در جریان"), "paused and closed for offers");
   check(!/برگزارکننده|احراز/.test(text), "no cause of the pause");
 };
+/** D-352: the Super Admin sets one or two approvers. Every answer is SIMULATED. */
+const APPROVAL_MODE = "**/api/identity/kyc/approval-mode";
+const approvalMode = (stop) => async (page) => {
+  let approvers = 1;
+  let refused = false;
+  const sent = [];
+  await page.route(APPROVAL_MODE, (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { modes: [{ process: "company_approval", approvers, isDefault: approvers === 1, history: approvers === 1 ? [] : [{ approvers, reason: TYPED, changedBy: "synthetic-operator", changedAt: at(0) }] }] } });
+    sent.push(r.request().postDataJSON());
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    approvers = 2;
+    if (stop === "unchanged") { refused = true; return r.fulfill({ status: 409, json: { code: "APPROVAL_MODE_UNCHANGED" } }); }
+    return r.fulfill({ json: { process: "company_approval", approvers } });
+  });
+  await admin("/security/approvals")(page);
+  const main = page.locator("main");
+  await main.locator('[data-approvers="1"]').waitFor();
+  await main.getByRole("button", { name: "تغییر به «دو نفر»" }).click();
+  await main.getByText("دلیل تغییر را بنویسید.").waitFor();
+  await main.getByLabel("دلیل تغییر").fill(TYPED);
+  await main.getByRole("button", { name: "تغییر به «دو نفر»" }).click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes("هیچ مورد منتظری را تأیید یا رد نمی‌کند"));
+  check(sent.length === 0, "nothing sent before the question");
+  if (stop === "question") return;
+  await main.getByRole("button", { name: "تغییر داده شود" }).dblclick();
+  if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+  else await main.locator('[data-approvers="2"]').waitFor();
+  if (refused) await main.getByText(/همین مقدار از پیش ثبت شده است/).waitFor();
+  check((await main.getByLabel("دلیل تغییر").inputValue()) === (stop === "sent" ? "" : TYPED), "the typed reason kept unless the change was recorded");
+  check(JSON.stringify(sent) === JSON.stringify([{ process: "company_approval", approvers: 2, reason: TYPED }]), `one command, got ${JSON.stringify(sent)}`);
+};
+/** An answer that cannot be read for certain never shows a number of approvers. */
+const approvalModeUnread = async (page) => {
+  await page.route(APPROVAL_MODE, (r) => r.fulfill({ json: { modes: [{ process: "company_approval", approvers: 3, isDefault: false, history: [] }] } }));
+  await admin("/security/approvals")(page);
+  await page.getByText("وضعیت تازه خوانده نشد.").waitFor();
+  check((await page.locator("[data-approvers]").count()) === 0, "no number of approvers");
+};
 const RELEASED_PAGE = "/finance/released-allocations";
 /** Beside a long state the name keeps at least half of its row, at every width. */
 const releasedList = async (page) => {
@@ -2325,6 +2363,9 @@ const SURFACES = {
     ...["tokens", "services", "sms", "history"].map((tab) => [`finnotech-${tab}`, admin(`/system/external-services/finnotech?tab=${tab}`)]),
     ["support-tickets", admin("/support/tickets")],
     ["scanner", admin("/system/malware-scanner")], ["scanner-absent", scannerAbsent], ["scanner-unread", scannerUnread, DEEP_WIDTHS],
+    ["approval-mode", async (page) => { await admin("/security/approvals")(page); await page.locator("main summary").first().click(); }],
+    ["approval-mode-question", approvalMode("question")],
+    ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
     ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],
     ["released-changed", releaseChanged, DEEP_WIDTHS], ["released-disabled", releaseDisabled, DEEP_WIDTHS],
