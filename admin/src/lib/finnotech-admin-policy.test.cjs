@@ -57,7 +57,7 @@ const page = fs.readFileSync(
   path.join(__dirname, "../pages/system/external-services/finnotech.tsx"),
   "utf8",
 );
-assert.equal(page.includes("تنظیمات فین‌تک"), true);
+assert.equal(page.includes("تنظیمات فینوتک"), true);
 // Prepared adapters are shown as optional services, never as an applicant requirement.
 assert.equal(page.includes("identificationInquiry"), true);
 assert.equal(page.includes("kyc:ocr-verification:post"), true);
@@ -92,3 +92,9 @@ assert.equal(
 );
 
 console.log("finnotech-admin-policy.test.cjs: ok");
+
+// The provider's Persian name is «فینوتک»: no text of the panel may break it into two words.
+for (const entry of fs.readdirSync(path.join(__dirname, ".."), { recursive: true })) {
+  if (!/\.tsx?$/.test(entry)) continue;
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "..", entry), "utf8"), /فین[\s\u200c]*تک/, `wrong provider name in ${entry}`);
+}

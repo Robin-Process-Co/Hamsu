@@ -50,7 +50,7 @@ export async function guardFinnotechRequest(
     if (!httpsRequest(req)) {
       res.status(400).json({
         code: "SECURE_CHANNEL_REQUIRED",
-        message: "مدیریت اعتبارنامه فین‌تک فقط روی HTTPS انجام می‌شود.",
+        message: "مدیریت اعتبارنامه فینوتک فقط روی HTTPS انجام می‌شود.",
       });
       return null;
     }
