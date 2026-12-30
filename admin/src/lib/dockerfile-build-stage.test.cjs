@@ -30,7 +30,7 @@ for (const service of services) {
     false,
     `${service} build stage must keep npm until compilation finishes`,
   );
-  assert.equal(/npm install/.test(build), true, `${service} build stage must run npm install`);
+  assert.equal(/npm ci /.test(build) && !/npm install/.test(build), true, `${service} build stage must install the versions of the lockfile`);
   assert.equal(
     /rm -rf \/usr\/local\/lib\/node_modules\/npm/.test(runtime),
     true,
