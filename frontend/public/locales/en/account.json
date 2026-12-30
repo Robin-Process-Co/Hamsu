@@ -42,7 +42,7 @@
       "stays": "Your account, e-mail address, debts, commitments and restrictions stay as they are. An earlier approval no longer counts.",
       "citizen": "Whoever holds Iranian citizenship, also together with another one, needs the account of an Iranian person."
     },
-    "nameHelp": "Write the name as it is on the national ID card.",
+    "nameHelp": "Write the first and last name as they are on the national ID card.",
     "mobileHelp": "A number that is registered to you.",
     "reason": "Why is the account type wrong?",
     "reasonHelp": "Do not write a password, an SMS code or a card number.",
@@ -84,6 +84,7 @@
       "ACCOUNT_NOT_ACTIVE": "Your account is not active, so its type cannot be corrected now."
     },
     "error": {
+      "entries": "This was not done. Check what you entered.",
       "default": "This was not done. What you typed is still on this page. Try again later.",
       "RATE_LIMITED": "Wait a little before you ask for a new code.",
       "CHALLENGE_RESTRICTED": "The code was entered wrongly several times and is no longer accepted. Get a new one a little later.",
