@@ -5206,6 +5206,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. The final approval of a company and the replacement of a representative need two independent approvers.
   3. Validation of an upload by its purpose is mandatory now.
 - **Effect:** Supersedes the behaviour of D-290 that conflicts with it. It is delivered in separate changes.
+- **Amendment (2026-12-31, D-352):** item 2 holds while the Super Admin sets two approvers. The default is one: the Super Admin alone.
 
 ### D-342 — Each provider service of the company check runs on its own
 
@@ -5217,3 +5218,17 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. A service that is not available is named for that case and does not stop the others.
   3. Eligibility is unchanged: a company is not verified until every required check has passed.
 - **Effect:** Amends D-140, which asked for all provider services at once.
+
+### D-352 — One or two approvers is a setting of the Super Admin
+
+- **Date:** 2026-12-31
+- **Status:** Confirmed
+- **Approver:** Product owner (statement of 2026-12-31, extended the same day)
+- **Decision:**
+  1. A second operator is not required. For the final approval of a company, the replacement of a representative, and the publication of legal texts and of notification texts, SMS included, the approval of the Super Admin alone is enough.
+  2. The Super Admin decides for each process whether it takes one or two people. The default is one.
+  3. Only the Super Admin may approve alone. An approval by anybody else always needs a second, different operator.
+  4. Only the Super Admin changes the setting. Each change keeps its reason, author and time, and the server enforces it.
+  5. A change of the setting decides nothing: decided cases stay, and an approval that waits is completed by a person.
+  6. Unchanged: the policy for evidence of foreign persons (D-318), the confirmation of a disruption, and every other rule for two people. Legal review and the owner's approval of a text are still required before it is published.
+- **Effect:** Amends D-341 item 2, D-345 item 4 (two accounts for the two stages) and, in D-347 item 4, the independent approval: they hold while two people are set, and for everybody but the Super Admin. Texts of notifications are delivered by `notification-service` in their own change, legal texts with their publication.

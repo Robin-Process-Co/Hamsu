@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
+import { approvesAlone } from "./approval-mode";
 import { query, withTransaction } from "./db";
 import { activateRepresentative, dropIdentityEvidence, endRepresentative, type Activation } from "./participation/representative-activation";
 import { establishTradingParty } from "./participation/trading-party";
@@ -39,7 +40,7 @@ export const KYC_PRELIMINARY_REVIEW = "kyc:preliminary:review";
 /** Audit outcome of a request for another video; the applicant is shown its reason. */
 export const NEW_VIDEO_REQUESTED = "new_video_requested";
 
-/** A company is verified by the work of two people: each of its approvals needs a second, different operator. */
+/** Each approval of a company takes two different operators, or the Super Admin alone while that is the setting (D-352). */
 const COMPANY_CASE_KINDS: ReadonlySet<string> = new Set(["company_kyb", "ceo_kyc", "authority"]);
 /** Audit outcomes of a first approval. It changes nothing but this record. */
 export const FIRST_APPROVAL = "first_approval";
@@ -147,11 +148,12 @@ export class SupportService {
    * Final KYC/KYB decision (D-141). Reached only through the internal command endpoint
    * after Admin checked current `kyc:decide`. Only a submitted case (under_review) is decided.
    * The operator id is audit context; identity does not resolve Admin RBAC.
-   * An approval of a company case takes two operators; one is enough to reject.
+   * An approval of a company case takes two operators, or the Super Admin alone (D-352); one is enough to reject.
    */
   async decideVerificationCase(
     operatorId: string,
     input: { verificationCaseId: string; outcome: "approved" | "rejected"; reason: string },
+    superAdmin = false,
   ) {
     const reason = input.reason.trim();
     if (!reason) {
@@ -179,6 +181,7 @@ export class SupportService {
       }
       const apply = () => this.applyDecision(client, c, operatorId, input.outcome, reason);
       if (input.outcome === "approved" && COMPANY_CASE_KINDS.has(c.case_kind)
+        && !(await approvesAlone(client, "company_approval", superAdmin))
         && !(await this.secondApproval(client, c, operatorId, reason, FIRST_APPROVAL, apply))) {
         return { decided: false as const, outcome: "awaiting_second_approval" as const };
       }
@@ -264,9 +267,9 @@ export class SupportService {
    * Runs the activation of D-290 once more for an approved authority case, when a condition was missing at
    * the last approval. No approval is given or changed. The operator also accepts the identity
    * evidence they saw, even after the CEO approval; newer evidence is refused. Reached only through the internal
-   * command after Admin checked current `kyc:decide`. Takes two operators, like an approval.
+   * command after Admin checked current `kyc:decide`. Takes as many operators as an approval.
    */
-  async activateApprovedRepresentative(operatorId: string, input: { verificationCaseId: string; reason: string; identityEvidenceAt: Date }) {
+  async activateApprovedRepresentative(operatorId: string, input: { verificationCaseId: string; reason: string; identityEvidenceAt: Date }, superAdmin = false) {
     const reason = boundedReason(input.reason);
     return withTransaction(async (client) => {
       const c = await this.lockCase(client, input.verificationCaseId);
@@ -284,7 +287,8 @@ export class SupportService {
         }
         await this.writeActivationAudit(client, activation, operatorId, reason);
       };
-      if (!(await this.secondApproval(client, c, operatorId, reason, FIRST_ACTIVATION_APPROVAL, apply))) {
+      if (!(await approvesAlone(client, "company_approval", superAdmin))
+        && !(await this.secondApproval(client, c, operatorId, reason, FIRST_ACTIVATION_APPROVAL, apply))) {
         return { activated: false as const, outcome: "awaiting_second_approval" as const };
       }
       await apply();

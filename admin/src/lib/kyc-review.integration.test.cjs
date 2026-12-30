@@ -218,6 +218,16 @@ async function setCaseStatus(caseId, status, changed = false) {
   }
 }
 
+async function recordApprovalMode(approvers) {
+  const { Pool } = require("pg");
+  const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
+  try {
+    await pool.query("INSERT INTO approval_mode_change (process, approvers, reason, changed_by) VALUES ('company_approval',$1,'Synthetic','sa')", [approvers]);
+  } finally {
+    await pool.end();
+  }
+}
+
 async function addFirstApproval(caseId, actorId) {
   const { Pool } = require("pg");
   const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
@@ -462,6 +472,30 @@ async function run() {
     assert.equal(await adminAuditCount("admin.kyc.case.request_missing_information", "success"), 1);
   }
 
+  // One or two people for an approval: the Super Admin only, and only the known fields.
+  {
+    const modeHandler = require("../pages/api/identity/kyc/approval-mode").default;
+    const send = async (sessionId, method, rest = {}) => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await modeHandler(mockReq({ sessionId, method, ...rest }), res);
+      return res;
+    };
+    const change = { process: "company_approval", approvers: 2, reason: "Synthetic" };
+    assert.deepEqual([(await send(undefined, "GET")).statusCode, (await send(opSession, "GET")).statusCode], [401, 403]);
+    const refused = await send(opSession, "POST", { body: change });
+    assert.deepEqual([refused.statusCode, refused.body.code, identityCalls.length], [403, "SUPER_ADMIN_ONLY", 0]);
+    assert.equal((await send(saSession, "POST", { body: change, origin: false })).statusCode, 403);
+    assert.equal(await adminAuditCount("admin.kyc.approval_mode.change.denied", "denied"), 2);
+    identityReply = { status: 200, body: { process: "company_approval", approvers: 2 } };
+    assert.equal((await send(saSession, "POST", { body: { ...change, operatorId: "forged" } })).statusCode, 200);
+    const sent = identityCalls[identityCalls.length - 1];
+    assert.ok(sent.url.endsWith("/internal/identity/approval-modes"));
+    assert.deepEqual(JSON.parse(sent.init.body), change);
+    assert.equal(await adminAuditCount("admin.kyc.approval_mode.change", "success"), 1);
+    assert.equal((await send(saSession, "GET")).statusCode, 200);
+  }
+
   // Checking an approved representative again: kyc:decide only, own internal path.
   {
     const activateHandler = require("../pages/api/identity/kyc/cases/[caseId]/activate-representative").default;
@@ -552,6 +586,17 @@ async function run() {
       return res.body.case.firstApproval;
     };
     assert.deepEqual([(await firstApproval(opSession)).byViewer, (await firstApproval(saSession)).byViewer, (await firstApproval(saSession)).actorId], [true, false, opId]);
+    // One person is enough for the Super Admin only, until the setting says two.
+    const alone = async (sessionId) => {
+      const res = mockRes();
+      await caseHandler(mockReq({ sessionId, query: { caseId: cases.kyb } }), res);
+      return res.body.case.approvesAlone;
+    };
+    assert.deepEqual([await alone(opSession), await alone(saSession)], [false, true]);
+    await recordApprovalMode(2);
+    assert.equal(await alone(saSession), false);
+    await recordApprovalMode(1);
+    assert.equal(await alone(saSession), true);
     await setCaseStatus(cases.kyb, "under_review", true);
     assert.equal(await firstApproval(saSession), null);
     assert.deepEqual(await awaiting(), []);
