@@ -20,9 +20,10 @@ import { test } from "../harness";
  * and the real identity route are NOT TESTED here. Nothing in this file pauses or freezes anything:
  * the copy has no consequence yet.
  */
-const T0 = "2026-12-30T08:00:00.000Z";
-const T1 = "2026-12-30T09:30:00.250Z";
-const T2 = "2026-12-30T10:00:00.000Z";
+// Fixed instants well before any run: a revision made after a snapshot is rightly not expected in it.
+const T0 = "2026-11-30T08:00:00.000Z";
+const T1 = "2026-11-30T09:30:00.250Z";
+const T2 = "2026-11-30T10:00:00.000Z";
 const expired = (since = T0) => ({ cause: "passport_expired", since });
 const revoked = (since = T1) => ({ cause: "verification_revoked", since });
 const state = (partyId: string, revision: number, causes: Array<{ cause: string; since: string }>, occurredAt = T2): PartyRestriction =>
@@ -47,12 +48,12 @@ test("party restriction: only a state of the contract is read; a state that is r
   const refused: Array<[string, unknown]> = [
     ["party_id", { ...good, party_id: "x" }], ["party_id", { ...good, party_id: undefined }],
     ["revision", { ...good, revision: 0 }], ["revision", { ...good, revision: "2" }], ["revision", { ...good, revision: 1.5 }],
-    ["occurred_at", { ...good, occurred_at: "2026-12-30 10:00:00" }], ["occurred_at", { ...good, occurred_at: "2026-12-30T10:00:00+03:30" }],
+    ["occurred_at", { ...good, occurred_at: "2026-11-30 10:00:00" }], ["occurred_at", { ...good, occurred_at: "2026-11-30T10:00:00+03:30" }],
     ["causes", { ...good, causes: "passport_expired" }], ["causes", { ...good, causes: undefined }],
     // Not sorted, or a cause twice: one state has one form.
     ["causes", { ...good, causes: [revoked(), expired()] }], ["causes", { ...good, causes: [expired(), expired(T1)] }],
     ["causes.cause", { ...good, causes: ["passport_expired"] }], ["causes.cause", { ...good, causes: [{ cause: "Passport Expired", since: T0 }] }],
-    ["causes.since", { ...good, causes: [{ cause: "passport_expired" }] }], ["causes.since", { ...good, causes: [{ cause: "passport_expired", since: "2026-12-31T00:00:00.000Z" }] }],
+    ["causes.since", { ...good, causes: [{ cause: "passport_expired" }] }], ["causes.since", { ...good, causes: [{ cause: "passport_expired", since: "2026-12-01T00:00:00.000Z" }] }],
     // The flag and the causes contradict each other, either way.
     ["restricted", { ...good, restricted: false }], ["restricted", { ...state(partyId, 3, []), restricted: true }], ["restricted", { ...good, restricted: "true" }],
     ["party_id", null],
