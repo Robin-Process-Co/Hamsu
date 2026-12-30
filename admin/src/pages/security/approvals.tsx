@@ -8,7 +8,7 @@ import { StatusBanner } from "../../components/ui/StatusBanner";
 import { readUnauthenticated, refreshHeldPage, sendAdminCommand, useCommandHold, useHoldRefresh, useKeepsTypedText } from "../../lib/admin-command";
 import { formatAdminDateTime } from "../../lib/admin-date";
 import {
-  APPROVAL_PROCESS_LABELS, APPROVERS_EFFECTS, APPROVERS_LABELS, REASON_LIMIT, WAITING_NOTE,
+  APPROVAL_PROCESS_LABELS, APPROVAL_PROCESS_SCOPES, APPROVERS_EFFECTS, APPROVERS_LABELS, REASON_LIMIT, WAITING_NOTE,
   approvalModeError, otherChoice, parseApprovalModes, reasonProblem, type ApprovalMode,
 } from "../../lib/approval-mode";
 import { useAdminAccess } from "../../lib/use-admin-access";
@@ -52,7 +52,7 @@ function Mode(props: { mode: ApprovalMode; onChanged: (text: string) => void; on
   const name = APPROVAL_PROCESS_LABELS[mode.process];
   const last = mode.history[0];
   return (
-    <RecordSection title={name ?? `فرایند ${mode.process}`}>
+    <RecordSection title={name ?? `فرایند ${mode.process}`} note={APPROVAL_PROCESS_SCOPES[mode.process]}>
       <Facts>
         <Fact label="اکنون"><strong data-approvers={mode.approvers}>{APPROVERS_LABELS[mode.approvers]}</strong></Fact>
         <Fact label="آخرین تغییر">{mode.isDefault || !last ? "ثبت نشده؛ مقدار پیش‌فرض" : formatAdminDateTime(last.changedAt)}</Fact>

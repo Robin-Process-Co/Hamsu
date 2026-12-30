@@ -1052,7 +1052,7 @@ Convention for each row:
 | **Route** | `/security/approvals` |
 | **Description** | For each process that the service lists: whether a final approval takes the Super Admin alone or two people, with reason and history. |
 | **Roles / permissions** | Singleton Super Admin only (**D-352**). Not a Permission Catalog key; nobody can be granted it. |
-| **Key rules** | A change needs a reason and a second question, and decides no waiting case. "One" means the Super Admin alone; an approval by anybody else still needs a second person. The service applies the rule; the page only shows and changes it. |
+| **Key rules** | A change needs a reason and a second question, and decides no waiting case. "One" means the Super Admin alone; an approval by anybody else still needs a second person. `company_approval` covers the company, CEO and signing-authority cases and the activation or replacement of a representative; rejecting, returning for correction and deactivating always take one person. The service applies the rule; the page only shows and changes it. |
 | **Status** | **Approved and implementable** |
 
 ---

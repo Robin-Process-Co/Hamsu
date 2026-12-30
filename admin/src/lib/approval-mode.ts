@@ -7,8 +7,12 @@ export type ApprovalModeChange = { approvers: Approvers; reason: string; changed
 export type ApprovalMode = { process: string; approvers: Approvers; isDefault: boolean; history: ApprovalModeChange[] };
 
 export const APPROVAL_PROCESS_LABELS: Record<string, string> = {
-  company_approval: "تأیید نهایی شرکت",
+  company_approval: "تأیید نهایی شرکت و نمایندهٔ آن",
   legal_text: "انتشار متن‌های حقوقی",
+};
+/** What the setting covers, and what it leaves as it is. */
+export const APPROVAL_PROCESS_SCOPES: Record<string, string> = {
+  company_approval: "پرونده‌های شرکت، مدیرعامل و حق امضا، فعال‌سازی و جایگزینی نماینده را در بر می‌گیرد. رد، بازگشت برای اصلاح و غیرفعال کردن نماینده همیشه یک نفر می‌خواهد.",
 };
 export const APPROVERS_LABELS: Record<Approvers, string> = { 1: "مدیر ارشد به‌تنهایی", 2: "دو نفر" };
 /** What each choice means, in the words shown before it is sent. */
