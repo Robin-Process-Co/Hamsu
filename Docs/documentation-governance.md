@@ -4833,7 +4833,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Owner statement (2026-12-30):** the agreement covers identity data and video. The CDN stays on during identity sessions and DNS-only mode is not needed. The consent text must name this processing arrangement; its wording awaits the owner.
 - **Affected documents:** this Decision Log. The owning documents are updated by their owner.
 - **Effect:** The first case applies. The consent texts name the arrangement.
-- **Amendment (2026-12-30, second directive, D-340):** the arrangement is conditional. Routing, roles, the coverage of the provider agreement and retention are verified before the consent text is published or real data is processed; if they are not, identity sessions use DNS only. The owner statement above is the owner's report and does not replace that verification. The providers are named in the privacy policy.
+- **Amendment (2026-12-30, second directive, D-340):** the arrangement is verified before the consent text is published or real data is processed; otherwise item 1 applies. The providers are named in the privacy policy.
 
 ### D-309 — Real identity provider calls on Test/Stage
 
@@ -4906,8 +4906,8 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Status:** Confirmed
 - **Approver:** Product owner (second directive of 2026-12-30; answers OD-093)
 - **Decision:**
-  1. Signatures of the malware scanner are obtained only through the official channels of their publisher. No refusal is circumvented and no file is sent to a public scanning service.
-  2. A file that is not found clean stays closed.
+  1. Signatures of the malware scanner are obtained only through the official channels of their publisher. No other route is used, and no file is sent to a public scanning service.
+  2. A file stays closed unless a healthy scanner with current signatures finds it clean.
   3. If the official channel stays unavailable, internal alternatives are proposed to the owner with their cost before anything is bought.
 - **Effect:** Approved, not yet implemented. Authenticity and freshness of the signatures are verified before a file is released.
 
@@ -5094,20 +5094,20 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Status:** Confirmed
 - **Approver:** Product owner (second directive of 2026-12-30; answers OD-110)
 - **Decision:**
-  1. One exception is accepted on Test/Stage for the exact finding and the exact image digest, until 2027-04-15 at the latest, reviewed weekly.
+  1. One exception may be recorded on Test/Stage for the exact finding and the exact image digest, until 2027-04-15 at the latest, reviewed weekly. It is not renewed automatically and does not carry over to commercial use.
   2. It holds only while the advisory, severity, exposure, absence of a fix, version, digest and the disabled feature are all verified. Otherwise work stops and the owner is told.
-  3. No global suppression, no automatic renewal and no carryover to commercial operation. A change of the advisory triggers a review.
-- **Effect:** Recorded by its owner in `security-exceptions.md` (agent.md §9.5). This entry extends no other exception.
+  3. No global suppression. A change of the advisory triggers a review.
+- **Effect:** The exception counts only once it is recorded in `security-exceptions.md` (agent.md §9.5). This entry extends no other exception.
 
-### D-332 — One more recovery set before the secret store upgrade
+### D-332 — Recovery point before the secret store upgrade
 
 - **Date:** 2026-12-30
 - **Status:** Confirmed
 - **Approver:** Product owner (second directive of 2026-12-30; answers OD-111)
 - **Decision:**
-  1. One more encrypted recovery set of the secret store is made on the Iran server just before its upgrade.
-  2. Integrity, an isolated restore and the way back are verified. The earlier set is kept.
-  3. The owner's private-key test is recorded separately.
+  1. Before the secret store is upgraded, a recovery point is made.
+  2. Its integrity, an isolated restore and the way back are verified.
+  3. Earlier recovery points are kept.
 - **Effect:** Approved, not yet implemented.
 
 ### D-333 — Object storage
@@ -5179,8 +5179,8 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Decision:**
   1. MP4 and WebM are accepted, with validation.
   2. MOV is accepted only where compatibility with the provider is verified.
-  3. No video is retained.
-- **Effect:** Formats, codecs, duration and the 5 MB limit are confirmed with the provider.
+  3. The identity video must not be retained.
+- **Effect:** Technical defaults until the provider confirms them: MP4 with H.264, WebM with VP8 or VP9, at most 60 seconds and 5 MB. MOV stays closed until then.
 
 ### D-340 — Consent text and the CDN arrangement
 
@@ -5189,8 +5189,8 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Approver:** Product owner (second directive of 2026-12-30; answers OD-119)
 - **Decision:**
   1. The Persian baseline of the consent text and its checkbox text are approved, on conditions.
-  2. The checkbox is unchecked by default and the policy is linked. The version of the text and the time of consent are recorded. A refusal blocks only that step.
-  3. Before the text is published or real data is processed, routing, roles, the coverage of the CDN agreement and retention are verified. If they are not, identity sessions use DNS only. No claim about retention or coverage is made that is not verified.
+  2. The checkbox is not ticked in advance and links to the privacy policy; the version and the time of the consent are recorded; a refusal closes only that step.
+  3. Before the text is published or real data is processed, the processing arrangement of D-308 is verified. If it cannot be verified, D-308 item 1 applies. No claim about retention or coverage is made that is not verified.
   4. The route that carries video has a response time limit of at least 90 seconds.
   5. The providers are named in the privacy policy.
 - **Effect:** Amends D-308: the arrangement is conditional.
@@ -5204,7 +5204,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   1. Nobody decides a case that is their own, related to them or in conflict with their interests. The server enforces it.
   2. The final approval of a company and the replacement of a representative need two independent approvers.
   3. Validation of an upload by its purpose is mandatory now.
-- **Effect:** Supersedes the behaviour of D-290 that conflicts with it. Approved, not yet implemented.
+- **Effect:** Supersedes the behaviour of D-290 that conflicts with it. It is delivered in separate changes.
 
 ### D-342 — Each provider service of the company check runs on its own
 
