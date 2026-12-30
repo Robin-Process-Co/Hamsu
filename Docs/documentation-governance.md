@@ -5307,7 +5307,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. Debts, invoices, transactions, commitments, competition records, violations, restrictions and audit history are preserved. A reclassification transfers no obligation and lifts no restriction.
   6. Ambiguous cases are escalated; ownership is never changed automatically.
   7. Tests cover concurrent requests, attempts to bypass the review and accounts with existing commitments.
-- **Effect:** Approved, not yet implemented.
+- **Effect:** Implemented in identity-service for a person who is registered as Iranian instead of not Iranian, or the reverse (V34). A person whom the registry confirmed as Iranian stays on the Iranian path (D-321). Open: the screens, the notice to the account holder, files as evidence (the file scan is closed), a wrong country of a company, and who lifts an expiry restriction of a person who is identified by a national code since.
 
 ### D-349 — Earlier acceptance records
 

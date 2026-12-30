@@ -559,6 +559,23 @@ async function run() {
     assert.deepEqual(JSON.parse(identityCalls.at(-1).init.body), words);
     assert.equal(await adminAuditCount("admin.privacy.answer", "success"), 1);
     assert.equal(await adminAuditCount("admin.privacy.answer.denied", "denied"), 1);
+
+    // The corrections of a category follow the same rules, with their own steps.
+    const categoryHandler = require("../pages/api/category-corrections/[[...path]]").default;
+    const correct = async (sessionId, method, path, body) => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await categoryHandler(mockReq({ sessionId, method, query: { path }, body }), res);
+      return res;
+    };
+    const decision = { answer: "Private answer", evidenceCheck: "Private check" };
+    assert.deepEqual([(await correct(undefined, "GET")).statusCode, (await correct(opSession, "POST", [id, "approve"], decision)).body.code, identityCalls.length],
+      [401, "SUPER_ADMIN_ONLY", 0]);
+    assert.equal((await correct(saSession, "POST", [id, "answer"], decision)).statusCode, 404, "a step of the other requests");
+    assert.equal((await correct(saSession, "POST", [id, "approve"], { ...decision, operatorId: "forged" })).statusCode, 200);
+    assert.ok(identityCalls.at(-1).url.endsWith(`/internal/identity/category-corrections/${id}/approve`));
+    assert.deepEqual(JSON.parse(identityCalls.at(-1).init.body), decision);
+    assert.equal(await adminAuditCount("admin.category.approve", "success"), 1);
   }
 
   // Legal documents: one permission for each operation, only the known fields, and the list says what the operator may do.

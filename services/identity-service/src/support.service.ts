@@ -129,7 +129,7 @@ export class SupportService {
     const existing = await query<{ verification_case_id: string }>(
       `SELECT verification_case_id FROM verification_case
        WHERE user_account_id = $1 AND case_kind = 'non_iranian_identity'
-         AND status NOT IN ('approved', 'rejected')
+         AND status NOT IN ('approved', 'rejected', 'closed')
        LIMIT 1`,
       [userAccountId],
     );

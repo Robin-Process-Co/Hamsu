@@ -192,7 +192,7 @@ async function run() {
   const upgrade = await applyIdentitySchemaBootstrap(SQL_DIR);
   // Historical filenames are already recorded; only forward migrations newer than the shared
   // fixture apply (V9 typed provider evidence, D-144 amendment; V10 structured legal-entity
-  // registration, D-123 amendment; V11 single-use operator tokens, D-161; V12 trading party and V13 identity resolution, D-172; V14 undertaking and V15 representative identity, D-282; V16 fee debt, D-289; V17 passport details, D-209; V18 result confirmation, D-291; V19 and V20 identity documents and V21 foreign company, D-209; V22 party restriction, D-229; V23 append-only decision history; V24 changes of the undertaking, D-282; V25 record of disclosures, D-324; V26 legal texts and identity consent, D-347 and D-340; V27 passport notices, D-329; V28 approval mode and V29 approvals by one person, D-352; V30 drafts of legal texts, D-347; V31 questions to the provider and V32 identification inquiry, D-344; V33 privacy requests, D-350), in numeric order.
+  // registration, D-123 amendment; V11 single-use operator tokens, D-161; V12 trading party and V13 identity resolution, D-172; V14 undertaking and V15 representative identity, D-282; V16 fee debt, D-289; V17 passport details, D-209; V18 result confirmation, D-291; V19 and V20 identity documents and V21 foreign company, D-209; V22 party restriction, D-229; V23 append-only decision history; V24 changes of the undertaking, D-282; V25 record of disclosures, D-324; V26 legal texts and identity consent, D-347 and D-340; V27 passport notices, D-329; V28 approval mode and V29 approvals by one person, D-352; V30 drafts of legal texts, D-347; V31 questions to the provider and V32 identification inquiry, D-344; V33 privacy requests, D-350; V34 correction of the category, D-348), in numeric order.
   assert.deepEqual(
     upgrade.applied,
     ["V9__kyc_kyb_provider_evidence.sql", "V10__structured_legal_entity_registration.sql",
@@ -204,7 +204,8 @@ async function run() {
       "V25__party_disclosure.sql",
       "V26__legal_text_and_identity_consent.sql", "V27__passport_notice.sql",
       "V28__approval_mode.sql", "V29__sole_approval.sql",
-      "V30__legal_document_draft.sql", "V31__provider_call_attempt.sql", "V32__identity_inquiry.sql", "V33__privacy_request.sql"],
+      "V30__legal_document_draft.sql", "V31__provider_call_attempt.sql", "V32__identity_inquiry.sql", "V33__privacy_request.sql",
+      "V34__category_correction.sql"],
     "only newer forward migrations apply",
   );
   const after = await survivingCounts();
