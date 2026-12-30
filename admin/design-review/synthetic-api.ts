@@ -37,7 +37,7 @@ const AUDIT: Array<[action: string, status: string, actor: string, target: strin
   ["admin.kyc.case.view", "success", "a2", "00000000-0000-4000-8000-000000000301"],
   ["admin.permission.grant.denied", "denied", "a2", "00000000-0000-4000-8000-0000000000a2:kyc:queue:view"],
   ["admin.marketplace.opportunity.cancel", "incomplete", "a1", "00000000-0000-4000-8000-000000000503"],
-  ["admin.future.synthetic_action_without_a_label", "success", "a3", "synthetic-record-with-a-very-long-identifier-0123456789-0123456789-0123456789"],
+  ["admin.future.synthetic_action_without_a_label", "success", "a3", "synthetic-record-with-a-very-long-identifier-abcdefghij-abcdefghij-abcdefghij"],
   ["admin.login", "success", "a1", null],
   ["admin.login", "challenge", "a1", null],
   ["admin.login", "denied", "unknown", null],
