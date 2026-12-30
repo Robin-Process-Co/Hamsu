@@ -1567,6 +1567,17 @@ const notFound = (lang) => async (page) => {
   check((await home.evaluate((el) => window.textContrast(el))) >= 4.5, "a readable link under the pointer");
 };
 
+/** The legal texts wait for the owner: their addresses answer as pages that do not exist, and nothing points to them. */
+const legalClosed = (lang) => async (page) => {
+  const prefix = lang === "en" ? "/en" : "";
+  for (const kind of ["privacy", "terms"]) {
+    const answer = await page.request.get(`${BASE}${prefix}/${kind}`);
+    check(answer.status() === 404, `/${kind} closed until its text is approved, got ${answer.status()}`);
+  }
+  await page.goto(`${BASE}${prefix || "/"}`, { waitUntil: "networkidle" });
+  check((await page.locator('a[href$="/privacy"], a[href$="/terms"]').count()) === 0, "no link to a text that is not there");
+};
+
 // ---- The read-only marketplace of an ordinary build (Decision D-195). Every answer is SIMULATED. ----
 const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
 const listed = (n, over) => ({
@@ -1683,7 +1694,7 @@ const SURFACES = {
     ["home", "/"], ["register", "/auth/register"], ["recover-password", "/auth/recover/password"],
     ["recover-username", "/auth/recover/username"], ["access-support", "/auth/support"],
   ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))).concat(
-    both("not-found", notFound), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
+    both("not-found", notFound), both("legal-closed", legalClosed).map(([name, go]) => [name, go, new Set([390])]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
     ...[["market-list", "/market"], ["market-detail", `/market/${LISTED[0].opportunityId}`], ["market-my-opportunities", "/opportunities"], ["market-my-offers", "/offers"]]
       .map(([name, route]) => both(name, (lang) => readOnlyMarket(lang, route))),
     [
@@ -1739,6 +1750,7 @@ const SURFACES = {
     ["finance-detail-en", financeDetail("en", /INV-1405-1000000/, "INV-1405-1000000", "Invoice number")],
     ["finance-unnumbered-fa", financeDetail("fa", /بدون شماره/, "00000000-0000-4000-8000-000000000a01", "شناسه صورتحساب")],
     ["market-empty-fa", review("#M02", "fa", "empty")],
+    ...both("legal-text", (lang) => review("#legal", lang)),
   ],
   "admin-review": () => [
     ["login", open("/login")],
