@@ -1,0 +1,36 @@
+name: lockfile-refresh
+
+# Temporary: produces the frontend lockfile on Linux. Removed in the next commit.
+on:
+  push:
+    branches: [fix/minimatch-advisory]
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+      - name: Refresh minimatch only
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          npm update minimatch --package-lock-only --ignore-scripts --no-audit --no-fund
+          git diff --stat
+          git diff --quiet -- package.json
+          sha256sum package-lock.json
+          npm ci --ignore-scripts --no-fund
+          npm ls minimatch brace-expansion balanced-match @isaacs/nonrecursive-glob-match
+          npm audit --audit-level=info
+          npm audit signatures
+      - name: Print the change
+        if: always()
+        run: |
+          echo "PATCH-BEGIN"
+          git diff --binary | base64 -w 0; echo
+          echo "PATCH-END"
