@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import {
   ALLOCATION_RESUME_JOB, END_JOB, runAllocationResume, runCompetitionEnd,
 } from "../../src/competition/closure";
-import { confirmAsWinner, confirmSetAsOrganizer } from "./helpers";
+import { confirmAsWinner, confirmSetAsOrganizer, establishAll } from "./helpers";
 import { getMyInvoice, listMyInvoices } from "../../src/competition/invoice-reads";
 import { eventHandlers, heldPaymentEvents, PAYMENT_EVENT_KEYS } from "../../src/competition/events";
 import { reconcilePaymentRecords, setPaymentRecordSource } from "../../src/competition/payment-reconciliation";
@@ -53,13 +53,13 @@ type InvoiceRow = {
   invoice_id: string; liable_side: string; liable_party_id: string; rate: string; fee: string; basis: string;
   tariff_model: string; tier_determination_id: string | null; status: string; allocation_id: string;
 };
-/** Organizer's invoice first, then the winning participant's. */
-const invoicesOf = (opportunityId: string) =>
+/** Organizer's invoice first, then the winning participant's; of one allocation when it is named. */
+const invoicesOf = (opportunityId: string, allocationId: string | null = null) =>
   query<InvoiceRow>(
     `SELECT invoice_id, liable_side, liable_party_id, fee_rate_percent::text AS rate, fee_amount_irr::text AS fee,
             fee_basis_amount::text AS basis, tariff_model, tier_determination_id, status, allocation_id
-       FROM invoice WHERE opportunity_id = $1 ORDER BY liable_side`,
-    [opportunityId],
+       FROM invoice WHERE opportunity_id = $1 AND ($2::uuid IS NULL OR allocation_id = $2) ORDER BY liable_side`,
+    [opportunityId, allocationId],
   );
 const holdOf = async (opportunityId: string) =>
   (await query<{ h: string | null }>("SELECT finalization_hold_reason AS h FROM competition_opportunity WHERE opportunity_id = $1", [opportunityId]))[0].h;
@@ -102,7 +102,37 @@ async function runToEnd(o: { organizer: string; bidder: Actor; amount: number; e
 const allocationOf = async (opportunityId: string) =>
   (await query<{ allocation_id: string }>("SELECT allocation_id FROM allocation WHERE opportunity_id = $1", [opportunityId]))[0].allocation_id;
 
-/** Confirms the reservation and finalizes it at `closeMs`: the competition becomes `Closed, allocated` then. */
+/**
+ * Decision D-326: an invoice exists only from the establishment of its allocation, and a competition with one
+ * allocation is `Closed, allocated` at that same instant. For an issued invoice in a competition that is still
+ * open, a second winner takes part who has not confirmed yet: the allocation of `bidder` is established and
+ * invoiced at `establishedMs`, and `finish` has the other winner confirm, which closes the competition.
+ */
+async function establishedWhileOpen(o: { organizer: string; bidder: Actor; amount: number; endMs: number; establishedMs: number }) {
+  const start = o.endMs - HOUR;
+  const second = actor();
+  const { opportunityId } = await publish({
+    organizer_party_id: o.organizer, base_price: "1", price_step: "1", qcap: "100000000", qmin: "1", quantity_step: "1",
+    start_time: iso(start), end_time: iso(o.endMs), fee_conditions: feeConditions(),
+  });
+  for (const [who, quantity, ms] of [[o.bidder, o.amount / 2, start + 60_000], [second, 1, start + 120_000]] as const) {
+    const offer = await submitOffer(who, offerBody(opportunityId, "2", String(quantity)), at(ms));
+    assert.equal((offer.body as { status?: string }).status, "accepted", JSON.stringify(offer.body));
+  }
+  await runCompetitionEnd(await lease(END_JOB, opportunityId), "w1", at(o.endMs));
+  const rows = await query<{ allocation_id: string; participant_party_id: string }>("SELECT allocation_id, participant_party_id FROM allocation WHERE opportunity_id = $1", [opportunityId]);
+  assert.equal(rows.length, 2);
+  const allocationId = rows.find((r) => r.participant_party_id === o.bidder.partyId)!.allocation_id;
+  const waiting = rows.find((r) => r.participant_party_id === second.partyId)!.allocation_id;
+  await confirmAsWinner(o.bidder, opportunityId, allocationId, o.establishedMs - 1000);
+  await confirmSetAsOrganizer(opportunityId, o.establishedMs);
+  const invoices = await invoicesOf(opportunityId);
+  assert.deepEqual(invoices.map((i) => i.allocation_id), [allocationId, allocationId]);
+  const finish = async (ms: number): Promise<void> => { await confirmAsWinner(second, opportunityId, waiting, ms); };
+  return { opportunityId, allocationId, invoices, finish };
+}
+
+/** Both sides confirm the one allocation: it is established and invoiced at `closeMs` (D-326), and the competition becomes `Closed, allocated` then. */
 async function close(opportunityId: string, bidder: Actor, closeMs: number): Promise<void> {
   const allocationId = await allocationOf(opportunityId);
   await confirmAsWinner(bidder, opportunityId, allocationId, closeMs - 1000);
@@ -123,9 +153,14 @@ async function settledDeal(organizer: string, bidder: Actor, amount: number, whe
   return { opportunityId, organizerInvoice: invoices[0], participantInvoice: invoices[1] };
 }
 
-/** A competition bound to the Tiered model that ends, and therefore allocates, at `endMs`. */
+/**
+ * A competition bound to the Tiered model that ends, and therefore allocates, at `endMs`. The tier is
+ * determined at the allocation; the invoices that carry it are issued when both sides confirm, which
+ * they do at once here (D-326). A held competition has no allocation and no invoice.
+ */
 async function tieredAllocation(organizer: string, bidder: Actor, endMs: number, fee: Record<string, unknown> = tiered(), extra: Record<string, unknown> = {}) {
   const opportunityId = await runToEnd({ organizer, bidder, amount: 1000, endMs, fee, extra });
+  if ((await count("allocation WHERE opportunity_id = $1", [opportunityId])) > 0) await establishAll(opportunityId, endMs);
   const [organizerInvoice, participantInvoice] = await invoicesOf(opportunityId);
   return { opportunityId, hold: await holdOf(opportunityId), organizerInvoice, participantInvoice };
 }
@@ -190,10 +225,11 @@ test("ledger D-167: a party is credited only when the competition is Closed, all
   const organizer = randomUUID();
   const bidder = actor();
   const end = tehran("2027-03-05", "10:00:00.000");
-  const opportunityId = await runToEnd({ organizer, bidder, amount: 60_000, endMs: end });
-  const [organizerInvoice, participantInvoice] = await invoicesOf(opportunityId);
+  const open = await establishedWhileOpen({ organizer, bidder, amount: 60_000, endMs: end, establishedMs: end + HOUR / 2 });
+  const opportunityId = open.opportunityId;
+  const [organizerInvoice, participantInvoice] = open.invoices;
 
-  // Settlement before final allocation: recorded, but it is not volume yet.
+  // Settlement before the competition is Closed, allocated: recorded, but it is not volume yet.
   assert.equal((await settle(participantInvoice.invoice_id, end + HOUR)).outcome, "recorded");
   assert.equal(await count("party_volume_entry"), 0);
   // A partial payment is not a settlement: nothing is recorded for it at all.
@@ -202,8 +238,8 @@ test("ledger D-167: a party is credited only when the competition is Closed, all
   assert.equal(await count("invoice_settlement"), 1);
   assert.equal((await invoicesOf(opportunityId))[0].status, "issued");
 
-  // Final allocation: the participant qualifies at the closing instant, the later of the two.
-  await close(opportunityId, bidder, end + 3 * HOUR);
+  // Closed, allocated: the participant qualifies at the closing instant, the later of the two.
+  await open.finish(end + 3 * HOUR);
   let ledger = await entries();
   assert.equal(ledger.length, 1);
   assert.deepEqual(
@@ -220,7 +256,7 @@ test("ledger D-167: a party is credited only when the competition is Closed, all
     [ledger.length, ledger[0].side, ledger[0].amount, iso(ledger[0].qualified_at.getTime())],
     [1, "organizer", "60000", iso(end + 5 * HOUR)],
   );
-  assert.deepEqual((await invoicesOf(opportunityId)).map((i) => i.status), ["settled", "settled"]);
+  assert.deepEqual((await invoicesOf(opportunityId, open.allocationId)).map((i) => i.status), ["settled", "settled"]);
   assert.equal((await events("fee.volume_credited")).length, 2);
   // Evidence links the row to its sources.
   assert.equal(ledger[0].source.paymentConfirmationId, `pc-${organizerInvoice.invoice_id}`);
@@ -279,12 +315,11 @@ test("ledger: concurrent settlement events, and a settlement racing the closing 
   assert.equal(await count("party_volume_entry"), 2);
 
   // Both invoices are confirmed while the competition is being closed.
-  const second = await runToEnd({ organizer: randomUUID(), bidder, amount: 40_000, endMs: when + HOUR });
-  const allocationId = await allocationOf(second);
-  await confirmAsWinner(bidder, second, allocationId, when + 2 * HOUR);
-  const invoices = await invoicesOf(second);
+  const racing = await establishedWhileOpen({ organizer: randomUUID(), bidder, amount: 40_000, endMs: when + HOUR, establishedMs: when + 2 * HOUR });
+  const second = racing.opportunityId;
+  const invoices = racing.invoices;
   const results = await Promise.all([
-    confirmSetAsOrganizer(second, when + 3 * HOUR).then(() => true),
+    racing.finish(when + 3 * HOUR).then(() => true),
     settle(invoices[0].invoice_id, when + 3 * HOUR),
     settle(invoices[1].invoice_id, when + 3 * HOUR),
   ]);
@@ -537,13 +572,13 @@ test("withdrawal D-175: outside the current window, and before any credit, past 
 
   // A confirmation withdrawn before the competition closed produced no credit and never produces one.
   const pending = actor();
-  const opportunityId = await runToEnd({ organizer: randomUUID(), bidder: pending, amount: 80_000, endMs: tehran("2027-03-12", "10:00:00.000") });
-  const invoice = (await invoicesOf(opportunityId))[1];
+  const open = await establishedWhileOpen({ organizer: randomUUID(), bidder: pending, amount: 80_000, endMs: tehran("2027-03-12", "10:00:00.000"), establishedMs: tehran("2027-03-12", "10:30:00.000") });
+  const invoice = open.invoices[1];
   assert.equal((await settle(invoice.invoice_id, tehran("2027-03-12", "11:00:00.000"))).outcome, "recorded");
   const early = await withdraw(`pc-${invoice.invoice_id}`, invoice.invoice_id, tehran("2027-03-12", "12:00:00.000"));
   assert.deepEqual([early.outcome, early.reversalEntryId], ["withdrawn", null]);
   assert.deepEqual(await settledAt(invoice.invoice_id), ["issued", null]);
-  await close(opportunityId, pending, tehran("2027-03-12", "13:00:00.000"));
+  await open.finish(tehran("2027-03-12", "13:00:00.000"));
   assert.equal((await entries(pending.partyId)).length, 0);
 });
 
@@ -618,8 +653,8 @@ test("invoice D-177: the settlement status is recomputed from the confirmations 
   assert.equal(await count("invoice WHERE opportunity_id = $1", [deal.opportunityId]), 2);
 
   // A partial-payment label is not written by any code and is not settlement: a withdrawal for such an invoice leaves it as it is.
-  const other = await runToEnd({ organizer: randomUUID(), bidder: party, amount: 50_000, endMs: when + 10 * HOUR });
-  const labelled = (await invoicesOf(other))[1].invoice_id;
+  const other = await establishedWhileOpen({ organizer: randomUUID(), bidder: party, amount: 50_000, endMs: when + 10 * HOUR, establishedMs: when + 11 * HOUR });
+  const labelled = other.invoices[1].invoice_id;
   await query("UPDATE invoice SET status = 'partially_paid' WHERE invoice_id = $1", [labelled]);
   assert.equal((await withdraw("pc-never-seen", labelled, when + 12 * HOUR)).outcome, "recorded_before_confirmation");
   assert.deepEqual(await settledAt(labelled), ["partially_paid", null]);
@@ -671,11 +706,11 @@ test("event order D-177 (I8): a withdrawal that arrives before its confirmation 
 
   // The same order before the competition is closed: closing later credits nothing for the withdrawn confirmation.
   const second = actor();
-  const open = await runToEnd({ organizer: randomUUID(), bidder: second, amount: 40_000, endMs: when + 30 * HOUR });
-  const openInvoice = (await invoicesOf(open))[1].invoice_id;
+  const open = await establishedWhileOpen({ organizer: randomUUID(), bidder: second, amount: 40_000, endMs: when + 30 * HOUR, establishedMs: when + 30 * HOUR + HOUR / 2 });
+  const openInvoice = open.invoices[1].invoice_id;
   assert.equal((await withdraw("pc-open", openInvoice, when + 31 * HOUR)).outcome, "recorded_before_confirmation");
   assert.equal((await settle(openInvoice, when + 31 * HOUR, when + 32 * HOUR, "pc-open")).outcome, "withdrawn_before_arrival");
-  await close(open, second, when + 33 * HOUR);
+  await open.finish(when + 33 * HOUR);
   assert.deepEqual([(await entries(second.partyId)).length, await settledAt(openInvoice)], [0, ["issued", null]]);
 });
 
@@ -758,7 +793,7 @@ test("reconciliation D-177: differences between invoices, confirmations, withdra
   );
 
   // Faults written directly, as a defect or a manual change would leave them. No service code can produce them.
-  const unpaid = (await invoicesOf(await runToEnd({ organizer: randomUUID(), bidder: party, amount: 10_000, endMs: when + 20 * HOUR })))[1].invoice_id;
+  const unpaid = (await establishedWhileOpen({ organizer: randomUUID(), bidder: party, amount: 10_000, endMs: when + 20 * HOUR, establishedMs: when + 21 * HOUR })).invoices[1].invoice_id;
   await query("UPDATE invoice SET status = 'settled', settled_at = $2 WHERE invoice_id = $1", [unpaid, iso(when)]);
   await query("UPDATE invoice SET status = 'issued', settled_at = NULL WHERE invoice_id = $1", [a.organizerInvoice.invoice_id]);
   await query(
@@ -860,6 +895,7 @@ test("history D-169: without an approved import the ledger is incomplete, never 
 
   // The held opportunity now allocates from the imported volume: 300,000 is the second tier.
   await runAllocationResume(await lease(ALLOCATION_RESUME_JOB, held.opportunityId), "w1", at(tehran("2027-03-03", "09:00:00.000")));
+  await establishAll(held.opportunityId, tehran("2027-03-03", "09:00:00.000"));
   const resumed = await invoicesOf(held.opportunityId);
   assert.deepEqual([await holdOf(held.opportunityId), resumed[1].tariff_model, resumed[1].rate, resumed[1].fee, resumed[0].rate], [null, "tiered", "0.8", "8", "1"]);
   assert.equal((await determinationOf(resumed[1].tier_determination_id)).volume, "300000");
@@ -941,7 +977,12 @@ test("prerequisite D-167: while the trading-party identity is unconfirmed no tie
   assert.deepEqual([report.historyComplete, report.tradingPartyIdentityConfirmed], [true, false]);
   // The Fixed model is independent: it allocates at its own rate, with no determination.
   const fixed = await runToEnd({ organizer, bidder, amount: 1000, endMs: tehran("2027-03-10", "12:00:00.000") });
-  assert.deepEqual((await invoicesOf(fixed)).map((i) => [i.tariff_model, i.rate, i.tier_determination_id]), [["fixed", "1", null], ["fixed", "1", null]]);
+  assert.deepEqual(
+    (await query<{ tariff_model: string; rate: string; tier_determination_id: string | null }>(
+      "SELECT tariff_model, fee_rate_percent::text AS rate, tier_determination_id FROM invoice_obligation WHERE opportunity_id = $1 ORDER BY liable_side", [fixed],
+    )).map((i) => [i.tariff_model, i.rate, i.tier_determination_id]),
+    [["fixed", "1", null], ["fixed", "1", null]],
+  );
   // The retry of the held allocation stays held: time alone never opens Tiered.
   await runAllocationResume(await lease(ALLOCATION_RESUME_JOB, held.opportunityId), "w1", at(tehran("2027-03-11", "10:00:00.000")));
   assert.equal(await holdOf(held.opportunityId), "tiered_trading_party_identity_unconfirmed");
@@ -1315,6 +1356,9 @@ test("invoice read D-179: a payer reads only its own invoices, with number, titl
   const titled = await runToEnd({ organizer, bidder: payer, amount: 200_000, endMs: when - 2 * HOUR, extra: { title: "Bitumen 60/70, 500 t" } });
   const untitled = await runToEnd({ organizer, bidder: payer, amount: 100_000, endMs: when - 3 * HOUR });
   const foreign = await runToEnd({ organizer, bidder: other, amount: 300_000, endMs: when - 4 * HOUR });
+  // Issued at establishment (D-326), the oldest first so that the list order below is the order of issuance.
+  await close(foreign, other, when - 3 * HOUR);
+  await close(untitled, payer, when - 2 * HOUR);
   await close(titled, payer, when - HOUR);
   const own = (await invoicesOf(titled))[1];
   const others = (await invoicesOf(foreign))[1];
@@ -1428,11 +1472,11 @@ test("reconfirmation out of order D-177: a new confirmation that overtakes the w
 
   // Before the competition closes: two confirmations in force give one credit at closing, by the earliest.
   const other = actor();
-  const open = await runToEnd({ organizer: randomUUID(), bidder: other, amount: 40_000, endMs: when - 2 * HOUR });
-  const unpaid = (await invoicesOf(open))[1];
+  const open = await establishedWhileOpen({ organizer: randomUUID(), bidder: other, amount: 40_000, endMs: when - 2 * HOUR, establishedMs: when - HOUR });
+  const unpaid = open.invoices[1];
   assert.equal((await settle(unpaid.invoice_id, when)).outcome, "recorded");
   assert.equal((await settle(unpaid.invoice_id, when + HOUR, when + HOUR, "pc-other-second")).outcome, "kept_second_confirmation");
-  await close(open, other, when + 5 * HOUR);
+  await open.finish(when + 5 * HOUR);
   assert.deepEqual((await entries(other.partyId)).map((e) => [e.entry_type, e.payment_confirmation_id]), [["credit", `pc-${unpaid.invoice_id}`]]);
 });
 
