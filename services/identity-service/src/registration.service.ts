@@ -12,7 +12,7 @@ import { SessionService } from "./session.service";
 import { UniquenessService } from "./uniqueness.service";
 import type { StartRegistrationDto } from "./dto/registration.dto";
 import { isValidPasswordPolicy, normalizeIranianMobile } from "./validation/iran";
-import { OtpChallengeService } from "./otp/otp-challenge.service";
+import { OtpChallengeService, type SentOtp } from "./otp/otp-challenge.service";
 import {
   assertActiveContinuation,
   issueRegistrationContinuation,
@@ -84,15 +84,15 @@ export class RegistrationService {
     };
 
     const now = new Date();
-    let challengeId = "";
-    await withTransaction(async (client) => {
+    let sent: SentOtp | undefined;
+    const challengeId = await withTransaction(async (client) => {
       await client.query(
         `INSERT INTO registration_request (
           registration_request_id, account_category, payload, email, created_at, updated_at
         ) VALUES ($1,$2,$3::jsonb,$4,$5,$5)`,
         [registrationRequestId, accountCategory, JSON.stringify(payload), email, now.toISOString()],
       );
-      const issued = await this.otp.insertChallengeInTransaction(
+      sent = await this.otp.insertChallengeInTransaction(
         client,
         {
           purpose: PURPOSE_REGISTRATION_EMAIL,
@@ -101,15 +101,15 @@ export class RegistrationService {
         },
         "registration email verification",
       );
-      if (!issued.delivered) {
+      if (!sent.delivered) {
         throw new ServiceUnavailableException({
           code: "EMAIL_DELIVERY_FAILED",
           message: "The verification email could not be sent.",
           supportPath: "/auth/support",
         });
       }
-      challengeId = issued.challengeId;
-    });
+      return sent.challengeId;
+    }).finally(() => sent?.recordDelivery());
 
     return { registrationRequestId, challengeId };
   }

@@ -325,16 +325,17 @@ test("a party that is not in order is held, with the reason of identity", async 
 });
 
 test("no clear answer without the right party, caller and settings", async () => {
+  const unreadable = { message: "The standing of the party cannot be read" };
   const { partyId } = await person();
-  await assert.rejects(standing(randomUUID()), "an unknown party");
+  await assert.rejects(standing(randomUUID()), unreadable, "an unknown party");
   losing = true;
-  await assert.rejects(standing(partyId), "a lost answer");
+  await assert.rejects(standing(partyId), unreadable, "a lost answer");
   losing = false;
   for (const [name, value] of [["PARTY_STANDING_CLIENTS", "svc-contract-service"], ["PARTY_STANDING_CLIENTS", ""], ["PARTY_STANDING_AUDIENCE", "hamsu-participation-read"]]) {
     const kept = process.env[name];
     process.env[name] = value;
     try {
-      await assert.rejects(standing(partyId), `${name}=${value}`);
+      await assert.rejects(standing(partyId), unreadable, `${name}=${value}`);
     } finally {
       process.env[name] = kept;
     }

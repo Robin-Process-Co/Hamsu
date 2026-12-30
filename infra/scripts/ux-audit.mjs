@@ -1204,6 +1204,7 @@ const passport = (lang, stop) => async (page) => {
   await page.locator("#passport-expiry").fill("2031/01/31");
   await submit.dblclick();
   await page.locator("#passport-expiry[aria-invalid='true']").waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === "passport-expiry");
   check(JSON.stringify(sent) === JSON.stringify([{
     countryOfIssuance: "DE", passportNumber: "SYNTHETIC1", legalName: "SYNTHETIC HOLDER", nationalities: ["DE", "TR"], birthDate: "1990-05-20", expiresOn: "2031-01-31",
   }]), "one request with what the passport says");
