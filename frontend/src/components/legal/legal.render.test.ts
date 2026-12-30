@@ -3,7 +3,8 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HomePage } from "@/components/home/HomePage";
-import { acceptedVersions, LEGAL_DOCUMENTS, publishedDocuments, type LegalDocument } from "@/lib/legal/documents";
+import { acceptedVersions, NO_LEGAL_DOCUMENTS, publishedDocuments, type LegalDocument } from "@/lib/legal/documents";
+import { NotFoundNotice } from "@/components/shell/NotFoundNotice";
 import { LegalLinks } from "./LegalLinks";
 import { LegalText } from "./LegalText";
 
@@ -13,25 +14,25 @@ const sample: LegalDocument = {
   sections: { fa: ["a", "b", "c", "d"].map(section), en: ["one", "two"].map(section) },
 };
 
-test("a text that is not published is neither linked nor named in an acceptance", () => {
-  const none = { privacy: null, terms: null };
-  assert.deepEqual(publishedDocuments(none), []);
-  assert.deepEqual(acceptedVersions(none), {});
-  assert.equal(renderToStaticMarkup(createElement(LegalLinks, { documents: none })), "");
-  assert.deepEqual(acceptedVersions({ privacy: sample, terms: null }), { privacyVersion: "sample-1" });
+test("while one of the two texts is missing, neither is linked nor named in an acceptance", () => {
+  for (const documents of [NO_LEGAL_DOCUMENTS, { privacy: sample, terms: null }, { privacy: null, terms: sample }]) {
+    assert.deepEqual(publishedDocuments(documents), []);
+    assert.deepEqual(acceptedVersions(documents), {});
+    assert.equal(renderToStaticMarkup(createElement(LegalLinks, { documents })), "");
+  }
+  const both = { privacy: { ...sample, version: "2" }, terms: sample };
+  assert.deepEqual(publishedDocuments(both), ["terms", "privacy"]);
+  assert.deepEqual(acceptedVersions(both), { termsVersion: "sample-1", privacyVersion: "2" });
 });
 
-test("every published text is complete in both languages and linked from the home page", () => {
-  const home = renderToStaticMarkup(createElement(HomePage));
-  for (const kind of ["privacy", "terms"] as const) {
-    const document = LEGAL_DOCUMENTS[kind];
-    assert.equal(home.includes(`href="/${kind}"`), document !== null, kind);
-    if (!document) continue;
-    assert.match(document.validFrom, /^\d{4}-\d{2}-\d{2}$/);
-    assert.ok(document.version.length > 0 && document.version.length <= 64);
-    assert.ok(document.sections.fa.length > 0);
-    assert.equal(document.sections.fa.length, document.sections.en.length, `${kind}: both languages`);
-  }
+test("the home page links to no text before the server has given both", () => {
+  assert.doesNotMatch(renderToStaticMarkup(createElement(HomePage)), /href="\/(privacy|terms)"/);
+});
+
+test("an address without a page has one heading and a way back", () => {
+  const html = renderToStaticMarkup(createElement(NotFoundNotice));
+  assert.equal(html.match(/<h1/g)?.length, 1);
+  assert.ok(html.includes('href="/"'));
 });
 
 test("links beside a form open in a new tab", () => {

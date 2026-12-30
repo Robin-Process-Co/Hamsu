@@ -9,7 +9,7 @@ import {
 import { checkFile, FileRefused } from "@hamsu/shared";
 import type { PoolClient } from "pg";
 import { randomUUID } from "crypto";
-import { query, withTransaction } from "../db";
+import { query, queryOn, withTransaction } from "../db";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import {
   FinnotechServiceUnavailable,
@@ -24,6 +24,8 @@ import {
 } from "./finnotech-kyc.client";
 import { identityFinnotechServiceReady } from "../finnotech-runtime";
 import { COMPANY_CASE_REJECTED } from "../participation/representative-activation";
+import { serviceDisrupted, submissionReceived } from "../outbox/identity-notice";
+import { requireIdentityConsent } from "../legal/identity-consent";
 import { accessCodeSmsReady, sendAccessCode } from "../sms/access-code-sms";
 import { foreignCompanyStatus } from "./foreign-company.status";
 import { acceptedFile, beginFile, fileLost, fileStored, giveUpStaleFiles, storeFile, type IdentityFile } from "./identity-documents";
@@ -562,6 +564,8 @@ export class KycService {
     }
     this.visualInFlight.add(userAccountId);
     try {
+      // The route asked before it read the video. The text may have been replaced since, and nothing leaves without consent.
+      await requireIdentityConsent(userAccountId, "identity_video");
       let outcome;
       try {
         outcome = await compareLiveVideoWithNationalCard({
@@ -590,6 +594,7 @@ export class KycService {
             result: "technical_failure",
             payloadRef: outcome.trackId,
           });
+          await serviceDisrupted(queryOn(client), userAccountId);
           return { kind: "unavailable" as const };
         }
         // provider_payload_ref keeps the provider track reference; scores go to the typed
@@ -611,6 +616,7 @@ export class KycService {
         );
         const next = kind === "ceo_kyc" ? await this.representativeEvidenceStored(client, userAccountId, caseId) : "under_review";
         await client.query(`UPDATE verification_case SET status = $2, updated_at = NOW() WHERE verification_case_id = $1`, [caseId, next]);
+        if (next === "under_review") await submissionReceived(queryOn(client), userAccountId, [kind]);
         return { kind: "stored" as const, caseStatus: next };
       }).then((result) => {
         if (result.kind === "unavailable") {
@@ -860,6 +866,7 @@ export class KycService {
       const refused = await client.query<{ rejected: boolean }>(`SELECT ${COMPANY_CASE_REJECTED} AS rejected`, [userAccountId]);
       if (refused.rows[0].rejected) actionable.delete("ceo_kyc");
       const statuses: Record<string, string> = {};
+      const submitted: string[] = [];
       let unavailable = false;
       const notAvailable: string[] = [];
       for (const kind of kinds) {
@@ -961,8 +968,11 @@ export class KycService {
           [caseId, next],
         );
         statuses[kind] = next;
+        if (next === "under_review") submitted.push(kind);
         unavailable = unavailable || caseUnavailable;
       }
+      await submissionReceived(queryOn(client), userAccountId, submitted);
+      if (unavailable) await serviceDisrupted(queryOn(client), userAccountId);
       return { statuses, unavailable, notAvailable };
     });
     return {
@@ -1049,6 +1059,7 @@ export class KycService {
    */
   async submitPassport(userAccountId: string, input: PassportInput) {
     await this.requireCategory(userAccountId, "non_iranian_individual");
+    await requireIdentityConsent(userAccountId, "passport");
     const passport = readPassport(input);
     const { countryOfIssuance: country, passportNumber: number } = passport;
     try {
@@ -1098,6 +1109,7 @@ export class KycService {
             purpose: "support_mobile_review",
           });
         }
+        await submissionReceived(queryOn(client), userAccountId, ["non_iranian_identity"]);
         return { identityStatus, mobileStatus };
       });
     } catch (err) {
@@ -1115,6 +1127,7 @@ export class KycService {
    */
   async submitPassportImage(userAccountId: string, file: IdentityFile) {
     await this.requireCategory(userAccountId, "non_iranian_individual");
+    await requireIdentityConsent(userAccountId, "passport");
     const accepted = await acceptedFile(file);
     const receiving = await withTransaction(async (client) => {
       const target = await this.passportWithoutImage(client, userAccountId, null);

@@ -15,6 +15,7 @@ import { TextField } from "@/components/ui/TextField";
 import { IconCheck } from "@/components/icons/MaterialIcon";
 import { toLatinDigits } from "@/lib/validation/iran";
 import { FOREIGN_FILE_OF, foreignDetailsOpen, type ForeignStepId, type JourneyStep, type StepId } from "./journeyModel";
+import { ConsentGate } from "./ConsentGate";
 import { EMPTY_PASSPORT, PassportFields, passportErrors, passportSubmission, type PassportValues } from "./PassportFields";
 import styles from "./verification.module.css";
 
@@ -59,6 +60,7 @@ type Props = {
   busy: string | null;
   run: (key: string, action: () => Promise<{ text: string; advance: boolean }>) => Promise<void>;
   fieldError: { field: string; text: string } | null;
+  consentRound: number;
   onInvalid: (form: HTMLFormElement) => void;
   /** Correction request, state and result of the last request, as on every other step. */
   notes: ReactNode;
@@ -66,7 +68,7 @@ type Props = {
 };
 
 /** The three steps of a company registered outside Iran: details, passport of the CEO, and one file for each step. */
-export function ForeignCompanyPanel({ me, view, step, draft, onDraft, onGoTo, busy, run, fieldError, onInvalid, notes, feedback }: Props) {
+export function ForeignCompanyPanel({ me, view, step, draft, onDraft, onGoTo, busy, run, fieldError, consentRound, onInvalid, notes, feedback }: Props) {
   const { t } = useTranslation(["verification", "common"]);
   const [passportWrong, setPassportWrong] = useState<Record<string, string>>({});
   const disabled = Boolean(busy);
@@ -115,29 +117,31 @@ export function ForeignCompanyPanel({ me, view, step, draft, onDraft, onGoTo, bu
   let body: ReactNode = null;
   if (step.actionable && step.id === "foreign_company" && companyOpen) {
     body = (
-      <form onSubmit={onCompany} className={styles.form} noValidate>
-        {COMPANY_FIELDS.map((field) => (
-          <TextField
-            key={field}
-            id={`foreign-${field}`}
-            label={t(`verification:foreignCompany.${field}`)}
-            helpText={t(`verification:foreignCompany.${field}Help`)}
-            value={draft.company[field]}
-            onChange={(e) => onDraft({ ...draft, company: { ...draft.company, [field]: e.target.value } })}
-            maxLength={field === "registrationNumber" ? 50 : 200}
-            autoComplete="off"
-            required
-            isolateLtr
-            disabled={disabled}
-            error={draft.companyErrors[field]}
-          />
-        ))}
-        <div className={styles.actions}>
-          <Button type="submit" loading={busy === "foreign"} disabled={disabled}>
-            {ceoOpen ? t("verification:foreignCompany.toPassport") : t("verification:journey.resubmit")}
-          </Button>
-        </div>
-      </form>
+      <ConsentGate kind="company_documents" round={consentRound}>
+        <form onSubmit={onCompany} className={styles.form} noValidate>
+          {COMPANY_FIELDS.map((field) => (
+            <TextField
+              key={field}
+              id={`foreign-${field}`}
+              label={t(`verification:foreignCompany.${field}`)}
+              helpText={t(`verification:foreignCompany.${field}Help`)}
+              value={draft.company[field]}
+              onChange={(e) => onDraft({ ...draft, company: { ...draft.company, [field]: e.target.value } })}
+              maxLength={field === "registrationNumber" ? 50 : 200}
+              autoComplete="off"
+              required
+              isolateLtr
+              disabled={disabled}
+              error={draft.companyErrors[field]}
+            />
+          ))}
+          <div className={styles.actions}>
+            <Button type="submit" loading={busy === "foreign"} disabled={disabled}>
+              {ceoOpen ? t("verification:foreignCompany.toPassport") : t("verification:journey.resubmit")}
+            </Button>
+          </div>
+        </form>
+      </ConsentGate>
     );
   } else if (step.actionable && step.id === "foreign_ceo" && ceoOpen) {
     // The company details are sent with the passport, so they have to be there first.
@@ -150,21 +154,23 @@ export function ForeignCompanyPanel({ me, view, step, draft, onDraft, onGoTo, bu
         </div>
       </>
     ) : (
-      <form onSubmit={onPassport} className={`${styles.form} ${styles.passportForm}`} noValidate>
-        <PassportFields
-          values={draft.passport}
-          onChange={(part) => onDraft({ ...draft, passport: { ...draft.passport, ...part } })}
-          errorOf={(field) => passportWrong[field] ?? (fieldError?.field === field ? fieldError.text : undefined)}
-          disabled={disabled}
-          ceo
-        />
-        <p className={styles.privacy}>{t("verification:foreignCompany.privacy")}</p>
-        <div className={styles.actions}>
-          <Button type="submit" loading={busy === "foreign"} disabled={disabled}>
-            {t(step.state === "correction_required" ? "verification:journey.resubmit" : "verification:foreignCompany.submit")}
-          </Button>
-        </div>
-      </form>
+      <ConsentGate kind="passport" round={consentRound}>
+        <form onSubmit={onPassport} className={`${styles.form} ${styles.passportForm}`} noValidate>
+          <PassportFields
+            values={draft.passport}
+            onChange={(part) => onDraft({ ...draft, passport: { ...draft.passport, ...part } })}
+            errorOf={(field) => passportWrong[field] ?? (fieldError?.field === field ? fieldError.text : undefined)}
+            disabled={disabled}
+            ceo
+          />
+          <p className={styles.privacy}>{t("verification:foreignCompany.privacy")}</p>
+          <div className={styles.actions}>
+            <Button type="submit" loading={busy === "foreign"} disabled={disabled}>
+              {t(step.state === "correction_required" ? "verification:journey.resubmit" : "verification:foreignCompany.submit")}
+            </Button>
+          </div>
+        </form>
+      </ConsentGate>
     );
   } else if (step.id === "foreign_authority" && step.state === "correction_required") {
     const first = companyOpen ? "foreign_company" : ceoOpen ? "foreign_ceo" : null;
@@ -184,7 +190,7 @@ export function ForeignCompanyPanel({ me, view, step, draft, onDraft, onGoTo, bu
         {step.state === "current" && step.id !== "foreign_authority" ? (
           <p className={styles.done}><IconCheck decorative />{t(`verification:journey.step.${step.id}.done`)}</p>
         ) : null}
-        <StepFile view={view} id={step.id} busy={busy} run={run} />
+        <StepFile view={view} id={step.id} busy={busy} run={run} consentRound={consentRound} />
       </>
     );
   }
@@ -199,7 +205,7 @@ export function ForeignCompanyPanel({ me, view, step, draft, onDraft, onGoTo, bu
 }
 
 /** The one file of a submitted step. No page shows a file again; only its state is known here. */
-function StepFile({ view, id, busy, run }: Pick<Props, "view" | "busy" | "run"> & { id: ForeignStepId }) {
+function StepFile({ view, id, busy, run, consentRound }: Pick<Props, "view" | "busy" | "run" | "consentRound"> & { id: ForeignStepId }) {
   const { t } = useTranslation(["verification", "common"]);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -222,7 +228,7 @@ function StepFile({ view, id, busy, run }: Pick<Props, "view" | "busy" | "run"> 
       return { text: t("verification:foreignCompany.fileSent", { file: label }), advance: true };
     });
   };
-  return (
+  const form = (
     <form onSubmit={onSubmit} className={styles.form} noValidate>
       {state === "infected" ? <Alert tone="error">{t("verification:foreignCompany.fileRefused", { file: label })}</Alert> : null}
       <FileField
@@ -242,4 +248,5 @@ function StepFile({ view, id, busy, run }: Pick<Props, "view" | "busy" | "run"> 
       </div>
     </form>
   );
+  return <ConsentGate kind={name === "ceo-passport" ? "passport" : "company_documents"} round={consentRound}>{form}</ConsentGate>;
 }

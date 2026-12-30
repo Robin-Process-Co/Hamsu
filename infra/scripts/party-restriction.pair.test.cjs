@@ -37,6 +37,7 @@ const { ParticipationContextController } = require(path.join(identity, "dist/par
 const { ParticipationContextService } = require(path.join(identity, "dist/participation/participation-context.service.js"));
 const { PartyRecipientsService } = require(path.join(identity, "dist/participation/party-recipients.js"));
 const { PartyStandingService } = require(path.join(identity, "dist/participation/party-standing.js"));
+const { PartyDisclosureService } = require(path.join(identity, "dist/participation/party-disclosure.js"));
 const competitionDb = require(path.join(competition, "dist/infra/db.js"));
 const copy = require(path.join(competition, "dist/competition/party-restriction.js"));
 const { fetchPartyRestrictionSnapshot } = require(path.join(competition, "dist/infra/party-restriction-source.js"));
@@ -54,7 +55,7 @@ before(async () => {
   class Routes {}
   Module({
     controllers: [ParticipationContextController],
-    providers: [ParticipationContextService, PartyStandingService, { provide: PartyRecipientsService, useValue: {} }],
+    providers: [ParticipationContextService, PartyStandingService, { provide: PartyRecipientsService, useValue: {} }, { provide: PartyDisclosureService, useValue: {} }],
   })(Routes);
   app = await NestFactory.create(Routes, { logger: ["error", "warn"] });
   await app.listen(0, "127.0.0.1");

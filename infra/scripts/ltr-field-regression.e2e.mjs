@@ -195,6 +195,8 @@ async function main() {
     await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: MAIN });
     const page = await ctx.newPage();
 
+    // Registration opens only with published legal texts; these are samples.
+    await page.route("**/api/v1/auth/legal-text*", (r) => r.fulfill({ json: { kind: "terms", version: { version: "1", validFrom: "2026-12-21", sections: { fa: [], en: [] } } } }));
     // Main registration (Persian, mobile width): Iranian individual identifiers and email.
     await page.goto(`${MAIN}/auth/register`, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: CATEGORY_INDIVIDUAL, exact: true }).click();
