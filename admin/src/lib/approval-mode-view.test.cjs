@@ -5,7 +5,7 @@ require("ts-node").register({
   compilerOptions: { module: "commonjs", moduleResolution: "node", esModuleInterop: true, skipLibCheck: true },
   project: path.join(__dirname, "../../tsconfig.json"),
 });
-const mode = require("./approval-mode.ts");
+const mode = require("./approval-mode-view.ts");
 
 const change = { approvers: 2, reason: "synthetic", changedBy: "operator", changedAt: "2026-12-31T08:00:00.000Z" };
 const entry = { process: "company_approval", approvers: 1, isDefault: true, history: [] };
@@ -25,4 +25,4 @@ assert.ok(mode.reasonProblem("x".repeat(mode.REASON_LIMIT + 1)));
 assert.match(mode.APPROVERS_EFFECTS[1], /مدیر ارشد به‌تنهایی.*نفر دوم همچنان لازم/);
 for (const code of ["SUPER_ADMIN_ONLY", "APPROVAL_MODE_UNCHANGED", "VALIDATION"]) assert.notEqual(mode.approvalModeError(code, 409), mode.approvalModeError(null, 409), code);
 assert.match(mode.approvalModeError(null, 503), /چیزی عوض نشد/);
-console.log("approval-mode.test.cjs: ok");
+console.log("approval-mode-view.test.cjs: ok");

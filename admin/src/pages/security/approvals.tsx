@@ -10,7 +10,7 @@ import { formatAdminDateTime } from "../../lib/admin-date";
 import {
   APPROVAL_PROCESS_LABELS, APPROVAL_PROCESS_SCOPES, APPROVERS_EFFECTS, APPROVERS_LABELS, REASON_LIMIT, WAITING_NOTE,
   approvalModeError, otherChoice, parseApprovalModes, reasonProblem, type ApprovalMode,
-} from "../../lib/approval-mode";
+} from "../../lib/approval-mode-view";
 import { useAdminAccess } from "../../lib/use-admin-access";
 import records from "../../components/ui/Records.module.css";
 
