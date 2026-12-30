@@ -214,12 +214,13 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `registration-email-delivery` | destination | «گزارش ارسال ایمیل» | `/communications/registration-email-delivery` |
 | `security` | group (G) | «امنیت و دسترسی» | — |
 | `permission-grants` | destination | «مدیریت مجوزها» | `/security/permissions` |
+| `audit-search` | destination | «سوابق ممیزی» | `/audit/search` |
 | `system` | group (H) | «تنظیمات سامانه» | — |
-| `finnotech` | destination | «سرویس‌های فین‌تک»; page title stays «تنظیمات فین‌تک» | `/system/external-services/finnotech` |
+| `finnotech` | destination | «سرویس‌های فینوتک»; page title stays «تنظیمات فینوتک» | `/system/external-services/finnotech` |
 
 Presentation rules that follow from this amendment:
 - A group with a single live destination shows a plain section heading above that destination, not an expandable toggle. A group with two or more destinations stays expandable. Empty groups are not shown.
-- The Finnotech breadcrumb is «تنظیمات سامانه › تنظیمات فین‌تک»; the intermediate «سرویس‌های خارجی» crumb is removed because it was not a destination.
+- The Finnotech breadcrumb is «تنظیمات سامانه › تنظیمات فینوتک»; the intermediate «سرویس‌های خارجی» crumb is removed because it was not a destination.
 - The sidebar carries no explanatory or technical text. The former note about the separate Admin identity plane is removed from the UI; the boundary itself is unchanged (§1.4, **D-130**).
 - No Proposed destination becomes live through this amendment, and no permission key is added.
 
@@ -618,7 +619,7 @@ Convention for each row:
 | **Route** | `/marketplace/competitions` |
 | **Description** | Active competitions with status, start and end, whether offers are taken and how many are active. |
 | **Roles / permissions** | `competition:monitor` (**D-192**), held by the Super Admin without a grant. |
-| **Key rules** | Read only. No participant or organizer identity, alias, price, rank, allocation or invoice; `offer:invalidate` is disabled for everyone. |
+| **Key rules** | Read only. No participant or organizer identity, alias, price, rank, allocation or invoice; `offer:invalidate` is disabled for everyone. A paused competition (**D-242**) is shown as paused and closed for offers, without a cause. |
 | **Status** | **Live**, shown only to a holder of `competition:monitor`. |
 
 ---
@@ -1090,8 +1091,8 @@ Decision D-139 adds **External Services → Finnotech** at `/system/external-ser
 | **Route** | `/audit/search` |
 | **Description** | Search and view immutable, append-only audit records for critical actions, admin interventions, security events, and sensitive access. |
 | **Roles / permissions** | `audit:view` (day-one `super_admin`) (**D-071**). |
-| **Key rules** | Append-only / no MVP hard-delete (**D-101**). MVP coverage is critical actions + identified sensitive reads (**D-072**), not “all reads/writes.” One-year retention clock at record `timestamp` (**D-100**). |
-| **Status** | **Proposed** |
+| **Key rules** | Append-only / no MVP hard-delete (**D-101**). MVP coverage is critical actions + identified sensitive reads (**D-072**), not “all reads/writes.” One-year retention clock at record `timestamp` (**D-100**). The page shows the records of the Admin Panel only and says so; what the services record follows as a second source (`audit-log.md` §12.4). Every search is recorded before its result is shown. Range, kind of work and result stand in the page address; the text searched for never does. |
+| **Status** | **Live**, for a holder of the key |
 
 #### 3.10.2 Audit Log export
 

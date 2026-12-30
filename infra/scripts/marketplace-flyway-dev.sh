@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Development Flyway migrations for opportunity-, competition-, config-, contract- and notification-service (D-084).
+# Development Flyway migrations for opportunity-, competition-, config-, contract-, notification- and audit-service (D-084).
 # Authorized Linux host only; deploy-vps runs it after identity is ready and before the two
 # services are recreated. Idempotent: a database already at the latest version is validated only.
 #
@@ -27,7 +27,7 @@ NETWORK="${HAMSU_BACKEND_NETWORK:-hamsu-dev_backend-net}"
 PASSWORD_FILE="${PASSWORD_FILE:-$ROOT/infra/secrets/postgres_password}"
 ENV_FILE="${ENV_FILE:-$ROOT/.env}"
 PG_USER="hamsu"
-SERVICES=(opportunity competition config contract notification)
+SERVICES=(opportunity competition config contract notification audit)
 
 log() { echo "marketplace_flyway: $*"; }
 fail() { echo "marketplace_flyway: FAIL — $*" >&2; exit 1; }

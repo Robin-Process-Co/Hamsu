@@ -9,7 +9,7 @@ import { Button } from "../../../components/ui/Button";
 import records from "../../../components/ui/Records.module.css";
 import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
-import { COMPETITION_STATUS_LABELS, COMPETITION_STATUS_TONES, MODE_LABELS, labelOf, marketNumber, marketTs, shortId } from "../../../lib/market-admin-labels";
+import { MODE_LABELS, competitionStatus, labelOf, marketNumber, marketTs, shortId } from "../../../lib/market-admin-labels";
 import { useMarketCapabilities, useMarketLoad } from "../../../lib/use-market-admin";
 
 type Item = {
@@ -22,6 +22,7 @@ type Item = {
   startTime: string;
   endTime: string;
   status: string;
+  paused?: boolean;
   activeOfferCount: number;
 };
 
@@ -64,7 +65,7 @@ function CompetitionTable() {
                     </span>
                   </td>
                   <td role="cell">
-                    <Status tone={COMPETITION_STATUS_TONES[item.status] ?? "unsure"}>{labelOf(COMPETITION_STATUS_LABELS, item.status)}</Status>
+                    <Status tone={competitionStatus(item).tone}>{competitionStatus(item).label}</Status>
                   </td>
                   <td role="cell"><span className={records.phoneLabel}>پیشنهاد فعال: </span>{marketNumber(item.activeOfferCount)}</td>
                   <td role="cell">

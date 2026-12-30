@@ -76,6 +76,7 @@ export async function configureAutoBid(actor: Actor, input: AutoBidInput, clockF
     if (competition.phase !== "open" || clock.ms >= competition.endMs) {
       throw conflict("WINDOW_CLOSED", "The competition no longer accepts offers");
     }
+    if (competition.frozenAt) throw conflict("COMPETITION_FROZEN", "The competition is paused; automatic bidding cannot be changed now");
 
     let interval: number;
     if (input.intervalSeconds === undefined || input.intervalSeconds === null) {
@@ -269,6 +270,14 @@ export async function runAutoBidCheck(
     // Decision D-155: a competition without bound fee conditions takes no offer, automatic or not.
     if (!competition.feeConditions) {
       await stop("stopped", "fee_conditions_not_bound", false);
+      await finishJob(db, job, workerId);
+      return;
+    }
+
+    // Decision D-242 item 2: while the competition is frozen a check submits nothing and keeps its
+    // place in the schedule; a check that was held is never made up for later.
+    if (competition.phase === "open" && competition.frozenAt && clock.ms < competition.endMs) {
+      await scheduleAutoCheck(db, opportunityId, instructionId, instruction.interval_seconds, clock);
       await finishJob(db, job, workerId);
       return;
     }

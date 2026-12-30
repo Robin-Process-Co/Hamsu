@@ -8,6 +8,8 @@ import type { EventHandler } from "../infra/amqp";
 import { enqueueEvent, type Envelope } from "../infra/outbox";
 import { AUTOBID_JOB, stopInstructions } from "./offers";
 import { END_JOB } from "./closure";
+import { freezeCompetitionsOf } from "./freeze";
+import { partyRestrictionState, partyRestrictionSyncEnabled } from "./party-restriction";
 import { bumpLock, lockCompetition } from "./store";
 import { onPaymentConfirmationWithdrawn, onPaymentConfirmed } from "./volume-ledger";
 
@@ -151,6 +153,15 @@ export const onOpportunityActivated: EventHandler = async (envelope) => {
       "SELECT 1 FROM scheduled_job WHERE job_type = $1 AND aggregate_id = $2 AND status IN ('pending', 'leased') LIMIT 1", [END_JOB, opportunityId], db,
     );
     if (pending.length === 0) await scheduleJob(db, { jobType: END_JOB, aggregateId: opportunityId, runAt: activated[0].end_time });
+    // A competition that becomes active while its organizer is known to be revoked is frozen from its
+    // first moment (D-238 item 3). While the copy is unknown nothing is frozen on an old record: the
+    // comparison that makes it known freezes what has to be frozen.
+    if (partyRestrictionSyncEnabled()) {
+      const organizer = (await query<{ organizer_party_id: string }>(
+        "SELECT organizer_party_id FROM competition_opportunity WHERE opportunity_id = $1", [opportunityId], db,
+      ))[0].organizer_party_id;
+      if ((await partyRestrictionState(organizer, db)).state === "known") await freezeCompetitionsOf(db, [organizer]);
+    }
   });
 };
 

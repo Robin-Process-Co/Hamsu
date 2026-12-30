@@ -75,7 +75,7 @@ export async function approveOpportunity(id: string, operatorId: string, correla
       aggregateId: id,
       actorId: `admin:${operatorId}`,
       correlationId,
-      payload: { opportunity_id: id, approvals, required_approvals: required.value },
+      payload: { opportunity_id: id, organizer_party_id: row.organizer_party_id, approvals, required_approvals: required.value },
     });
     if (approvals < required.value) {
       return { state: row.state, approvals, requiredApprovals: required.value };

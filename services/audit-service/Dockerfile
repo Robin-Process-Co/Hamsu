@@ -1,14 +1,15 @@
 FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 RUN apk upgrade --no-cache
 WORKDIR /app
-COPY package.json ./
+COPY package.json package-lock.json ./
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/shared/tsconfig.json ./packages/shared/
 COPY packages/shared/src ./packages/shared/src
 COPY services/audit-service/package.json ./services/audit-service/
 COPY services/audit-service/tsconfig.json ./services/audit-service/
 COPY services/audit-service/src ./services/audit-service/src
-RUN npm install -w @hamsu/shared -w @hamsu/audit-service
+# The versions of package-lock.json, which CI tests and scans; a file that does not match it fails the build.
+RUN npm ci -w @hamsu/shared -w @hamsu/audit-service
 RUN npm run build -w @hamsu/shared && npm run build -w @hamsu/audit-service
 
 FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33

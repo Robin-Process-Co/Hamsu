@@ -258,7 +258,13 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
           </span>
         </Alert>
       ) : null}
-      {item.state === "Cancelled" ? <Alert tone="warning">{t("market:detail.cancelled")}</Alert> : null}
+      {item.state === "Cancelled" ? (
+        <Alert tone="warning">
+          {t("market:detail.cancelled")}
+          {/* The only reason that is a code here: another one may be a text for its own readers. */}
+          {item.closureReason === "frozen_at_original_end" ? ` ${t("market:closure.frozen_at_original_end")}` : ""}
+        </Alert>
+      ) : null}
       {item.state === "Closed, no winner" ? (
         <Alert tone="info">
           {t("market:detail.noWinner")}

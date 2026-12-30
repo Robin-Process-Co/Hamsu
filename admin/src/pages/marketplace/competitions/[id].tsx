@@ -9,7 +9,7 @@ import { Fact, Facts } from "../../../components/ui/Record";
 import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { useCommandHold } from "../../../lib/admin-command";
-import { COMPETITION_STATUS_LABELS, COMPETITION_STATUS_TONES, MODE_LABELS, labelOf, marketNumber, marketTs } from "../../../lib/market-admin-labels";
+import { MODE_LABELS, competitionStatus, labelOf, marketNumber, marketTs } from "../../../lib/market-admin-labels";
 import { useMarketCapabilities, useMarketLoad } from "../../../lib/use-market-admin";
 
 type Detail = {
@@ -24,6 +24,7 @@ type Detail = {
   startTime: string;
   endTime: string;
   status: string;
+  paused?: boolean;
   acceptsOffers: boolean;
   activeOfferCount: number;
   serverTime: string;
@@ -39,13 +40,19 @@ function DetailView(props: { id: string; onTitle: (title: string | null) => void
   if (error) return <StatusBanner tone="error">{error}</StatusBanner>;
   if (loading && !data) return <p className={styles.muted} role="status">در حال بارگذاری…</p>;
   if (!data || signedOut) return null;
+  const status = competitionStatus(data);
   return (
     <div className={styles.stack}>
+      {status.paused ? (
+        <StatusBanner tone="warning">
+          این رقابت موقتاً متوقف است و تا ازسرگیری، پیشنهادی ثبت نمی‌شود. زمان پایان تغییر نمی‌کند. اگر رقابت تا آن زمان از سر گرفته نشود، بدون برنده لغو می‌شود.
+        </StatusBanner>
+      ) : null}
       <Facts summary>
         <Fact label="وضعیت">
-          <Status tone={COMPETITION_STATUS_TONES[data.status] ?? "unsure"}>{labelOf(COMPETITION_STATUS_LABELS, data.status)}</Status>
+          <Status tone={status.tone}>{status.label}</Status>
         </Fact>
-        <Fact label="ثبت پیشنهاد">{data.acceptsOffers ? "ممکن است" : "بسته است"}</Fact>
+        <Fact label="ثبت پیشنهاد">{data.acceptsOffers && !status.paused ? "ممکن است" : "بسته است"}</Fact>
         <Fact label="پیشنهادهای فعال">{marketNumber(data.activeOfferCount)}</Fact>
         <Fact label="نوع">{labelOf(MODE_LABELS, data.mode)}</Fact>
         <Fact label="مقدار کل">{marketNumber(data.quantityCap)}{data.quantityUnit ? ` ${data.quantityUnit}` : ""}</Fact>

@@ -1,4 +1,6 @@
 import { getPool, query, withTransaction, type Db } from "../infra/db";
+import { freezeCompetitionsOf, FREEZING_CAUSE } from "./freeze";
+import { dbClock, type ClockFn } from "./store";
 
 /**
  * What this service knows of the identity restrictions of trading parties (identity-service is the
@@ -9,6 +11,12 @@ import { getPool, query, withTransaction, type Db } from "../infra/db";
  * decision at establishment does not read it either; that one asks identity for the standing.
  */
 export const PARTY_RESTRICTION_CHANGED = "identity.party_restriction_changed";
+
+/**
+ * Closed unless exactly "true": then nothing is consumed, no comparison runs, the state of every
+ * party stays unknown, and nothing in this service reads the copy, so nothing waits for it.
+ */
+export const partyRestrictionSyncEnabled = (): boolean => process.env.PARTY_RESTRICTION_SYNC_ENABLED === "true";
 
 /** The numbers of the contract, as for the fee debts. A longer limit would let an unnoticed outage hide a restriction. */
 export const PARTY_RESTRICTION_POLICY = {
@@ -97,6 +105,35 @@ export async function recordPartyRestrictions(parties: PartyRestriction[], db: D
   return rows.length;
 }
 
+/**
+ * Applies one `identity.party_restriction_changed` event. An event that cannot be read says that
+ * something changed and not what, so an earlier "clear" must not go on standing: the copy counts as
+ * unknown from that moment until a comparison that began afterwards has succeeded. The event is
+ * still refused, so it is delivered again and ends in the dead-letter queue as evidence.
+ */
+export async function applyPartyRestrictionEvent(payload: unknown, clockFn: ClockFn = dbClock): Promise<void> {
+  let state: PartyRestriction;
+  try {
+    state = readPartyRestriction(payload);
+  } catch (err) {
+    await markUnreadableEvent();
+    throw err;
+  }
+  // The state and what follows from it at once are committed together.
+  await withTransaction(async (db) => {
+    await recordPartyRestrictions([state], db);
+    await freezeCompetitionsOf(db, revoked([state]), clockFn);
+  });
+}
+
+/** An event about a restriction arrived and could not be read, for whatever reason: see `applyPartyRestrictionEvent`. */
+export async function markUnreadableEvent(): Promise<void> {
+  await query(`UPDATE party_restriction_sync SET unreadable_event_at = clock_timestamp()`);
+}
+
+const revoked = (parties: PartyRestriction[]): string[] =>
+  parties.filter((party) => party.causes.some((item) => item.cause === FREEZING_CAUSE)).map((party) => party.party_id);
+
 const failed = (code: string) => Object.assign(new Error(code), { partyRestrictionCode: code });
 
 /**
@@ -107,9 +144,14 @@ const failed = (code: string) => Object.assign(new Error(code), { partyRestricti
  * here that it leaves out, or gives with a lower revision, means it is not identity's whole state;
  * then nothing is applied. A failure leaves the time of the last comparison as it is, so the state
  * ages into unknown.
+ *
+ * Known limit: a revision that identity timed before `snapshot_at` but committed after the page was
+ * read is in neither the snapshot nor, if its event was lost too, the copy. The copy is then behind
+ * by that revision until the next comparison, one interval later, finds it.
  */
 export async function comparePartyRestrictions(
   fetchSnapshot: () => Promise<PartyRestrictionSnapshot>,
+  clockFn: ClockFn = dbClock,
 ): Promise<{ ok: true; changed: number } | { ok: false; code: string }> {
   try {
     const begun = (await query<{ at: string }>(`SELECT clock_timestamp()::text AS at`))[0].at;
@@ -127,6 +169,9 @@ export async function comparePartyRestrictions(
            AND NOT EXISTS (SELECT 1 FROM ${ROWS} WHERE x.party_id = r.party_id AND x.revision >= r.revision) LIMIT 1`,
         [JSON.stringify(snapshot.parties), snapshot.snapshotAt], db);
       if (missing.length > 0) throw failed("PARTY_RESTRICTION_SNAPSHOT_INCOMPLETE");
+      // Every revoked organizer of the snapshot, not only the changed ones: a competition that became
+      // active while the copy was unknown is frozen by the comparison that makes it known.
+      await freezeCompetitionsOf(db, revoked(snapshot.parties), clockFn);
       await query(
         `UPDATE party_restriction_sync SET compared_at = GREATEST(compared_at, LEAST($1::timestamptz, $2::timestamptz)), last_attempt_at = clock_timestamp(), last_error = NULL`,
         [begun, snapshot.snapshotAt], db);
@@ -142,7 +187,8 @@ export async function comparePartyRestrictions(
 }
 
 /**
- * The state of one party in the copy. `unknown` while no complete comparison is recent enough: then
+ * The state of one party in the copy. `unknown` while no complete comparison is recent enough, or
+ * none has begun since an event that could not be read: then
  * a restriction on record may have been cleared and a clear party may have been restricted, so the
  * caller takes no step it cannot undo and changes no stored deadline. A party without a row was
  * never restricted.
@@ -151,7 +197,9 @@ export type RestrictionState = { state: "unknown" } | { state: "known"; restrict
 
 export async function partyRestrictionState(partyId: string, db: Db = getPool()): Promise<RestrictionState> {
   const rows = await query<{ known: boolean; causes: RestrictionCause[] | null; revision: string | null }>(
-    `SELECT COALESCE((SELECT s.compared_at > clock_timestamp() - make_interval(secs => $2::float8) FROM party_restriction_sync s), FALSE) AS known,
+    `SELECT COALESCE((SELECT s.compared_at > clock_timestamp() - make_interval(secs => $2::float8)
+                             AND (s.unreadable_event_at IS NULL OR s.compared_at > s.unreadable_event_at)
+                        FROM party_restriction_sync s), FALSE) AS known,
             (SELECT r.causes FROM party_restriction r WHERE r.party_id = $1) AS causes,
             (SELECT r.revision FROM party_restriction r WHERE r.party_id = $1) AS revision`,
     [partyId, PARTY_RESTRICTION_POLICY.unknownAfterSeconds], db);
