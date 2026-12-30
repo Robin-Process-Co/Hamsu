@@ -56,6 +56,60 @@ function boxDuration(bytes: Buffer, box: Box | null): number {
   return scale ? (Number(long ? bytes.readBigUInt64BE(at + 4) : bytes.readUInt32BE(at + 4)) * 1000) / scale : 0;
 }
 
+/** The number in `width` bytes at `at`; `null` when the box ends before it. */
+function field(bytes: Buffer, box: Box, at: number, width: 4 | 8 = 4): number | null {
+  if (at + width > box.end) return null;
+  return width === 8 ? Number(bytes.readBigUInt64BE(at)) : bytes.readUInt32BE(at);
+}
+
+/**
+ * Length in milliseconds of a recording in fragments, as a browser writes it: the header names no length, so the
+ * samples themselves tell it. `scales` holds the time scale of each track. `null` when a fragment is damaged.
+ */
+function fragmentsDuration(bytes: Buffer, top: Box[], movie: Box[], scales: Map<number, number>): number | null {
+  const usual = new Map<number, number>();
+  const extended = movie.find((b) => b.name === "mvex");
+  for (const box of extended ? boxes(bytes, extended.start, extended.end) ?? [] : []) {
+    if (box.name === "trex") usual.set(field(bytes, box, box.start + 4) ?? 0, field(bytes, box, box.start + 12) ?? 0);
+  }
+  const tracks = new Map<number, { first: number; end: number; sum: number }>();
+  for (const fragment of top.filter((b) => b.name === "moof")) {
+    const parts = boxes(bytes, fragment.start, fragment.end);
+    if (!parts) return null;
+    for (const part of parts.filter((b) => b.name === "traf")) {
+      const inner = boxes(bytes, part.start, part.end);
+      const header = inner?.find((b) => b.name === "tfhd");
+      const id = header ? field(bytes, header, header.start + 4) : null;
+      if (!inner || !header || id === null || !scales.has(id)) return null;
+      const flags = bytes.readUInt32BE(header.start) & 0xffffff;
+      const each = flags & 0x8
+        ? field(bytes, header, header.start + 8 + (flags & 0x1 ? 8 : 0) + (flags & 0x2 ? 4 : 0))
+        : usual.get(id) ?? 0;
+      if (each === null) return null;
+      let length = 0;
+      for (const run of inner.filter((b) => b.name === "trun")) {
+        const has = field(bytes, run, run.start);
+        const count = field(bytes, run, run.start + 4);
+        if (has === null || count === null) return null;
+        const own = [0x100, 0x200, 0x400, 0x800].filter((bit) => has & bit).length * 4;
+        const from = run.start + 8 + (has & 0x1 ? 4 : 0) + (has & 0x4 ? 4 : 0);
+        if (from + count * own > run.end) return null;
+        if (!(has & 0x100)) length += count * each;
+        else for (let i = 0; i < count; i += 1) length += bytes.readUInt32BE(from + i * own);
+      }
+      const known = tracks.get(id);
+      const time = inner.find((b) => b.name === "tfdt");
+      const start = time ? field(bytes, time, time.start + 4, bytes[time.start] === 1 ? 8 : 4) : known?.end ?? 0;
+      if (start === null) return null;
+      tracks.set(id, {
+        first: Math.min(known?.first ?? start, start), end: Math.max(known?.end ?? 0, start + length), sum: (known?.sum ?? 0) + length,
+      });
+    }
+  }
+  // The sum as well: start times that repeat do not make a recording shorter.
+  return Math.max(0, ...[...tracks].map(([id, t]) => (Math.max(t.end - t.first, t.sum) * 1000) / scales.get(id)!));
+}
+
 function readMp4(bytes: Buffer): Video | null {
   const top = boxes(bytes, 0, bytes.length);
   if (!top || bytes.toString("latin1", 8, 12) === "qt  ") return null;
@@ -65,18 +119,27 @@ function readMp4(bytes: Buffer): Video | null {
   if (!parts) return null;
   let durationMs = boxDuration(bytes, parts.find((b) => b.name === "mvhd") ?? null);
   const codecs: string[] = [];
+  const scales = new Map<number, number>();
   for (const track of parts.filter((b) => b.name === "trak")) {
     const handler = inside(bytes, track, "mdia", "hdlr");
     if (!handler || handler.end - handler.start < 12) return null;
+    const head = inside(bytes, track, "tkhd");
+    const id = head ? field(bytes, head, head.start + (bytes[head.start] === 1 ? 20 : 12)) : null;
+    const media = inside(bytes, track, "mdia", "mdhd");
+    const scale = media ? field(bytes, media, media.start + (bytes[media.start] === 1 ? 20 : 12)) : null;
+    if (id && scale) scales.set(id, scale);
     if (bytes.toString("latin1", handler.start + 8, handler.start + 12) !== "vide") continue;
     const described = inside(bytes, track, "mdia", "minf", "stbl", "stsd");
     // Four bytes of version and four with the number of descriptions come first.
     const kinds = described && described.end - described.start > 8 ? boxes(bytes, described.start + 8, described.end) : null;
     if (!kinds?.length) return null;
     codecs.push(...kinds.map((b) => b.name));
-    durationMs = Math.max(durationMs, boxDuration(bytes, inside(bytes, track, "mdia", "mdhd")));
+    durationMs = Math.max(durationMs, boxDuration(bytes, media));
   }
-  return codecs.length ? { type: "video/mp4", codecAllowed: codecs.every((c) => MP4_PICTURE.includes(c)), durationMs } : null;
+  if (!codecs.length) return null;
+  const fragments = fragmentsDuration(bytes, top, parts, scales);
+  if (fragments === null) return null;
+  return { type: "video/mp4", codecAllowed: codecs.every((c) => MP4_PICTURE.includes(c)), durationMs: Math.max(durationMs, fragments) };
 }
 
 type Element = { id: number; start: number; end: number; /** The length is not written, as in a live recording. */ open: boolean };

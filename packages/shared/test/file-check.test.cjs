@@ -120,6 +120,30 @@ const movie = ({ brand = "isom", track = "vide", codec = "avc1", seconds = 4, ex
       box("minf", box("stbl", box("stsd", u32(0), u32(1), box(codec, Buffer.alloc(78)))))))),
   box("mdat", Buffer.alloc(9)), ...extra,
 ]);
+/**
+ * An MP4 as a browser records it: no length in the header, one second in each fragment. `own`: each sample names its
+ * length. Otherwise the fragment does, or the header does for all of them.
+ */
+const recording = ({ seconds = 4, codec = "avc1", own = true, usual = false, start = 0, time = (s) => s, track = 1, count = 30 } = {}) => Buffer.concat([
+  box("ftyp", Buffer.from("iso5"), u32(0)),
+  box("moov",
+    box("mvhd", u32(0), u32(0), u32(0), u32(1000), u32(0), Buffer.alloc(80)),
+    box("trak",
+      box("tkhd", u32(7), u32(0), u32(0), u32(1), Buffer.alloc(68)),
+      box("mdia",
+        box("mdhd", u32(0), u32(0), u32(0), u32(30_000), u32(0), u32(0)),
+        box("hdlr", u32(0), u32(0), Buffer.from("vide"), Buffer.alloc(13)),
+        box("minf", box("stbl", box("stsd", u32(0), u32(1), box(codec, Buffer.alloc(78))))))),
+    box("mvex", box("trex", u32(0), u32(1), u32(1), u32(usual ? 1000 : 0), u32(0), u32(0)))),
+  ...Array.from({ length: seconds }, (_, s) => [
+    box("moof", box("mfhd", u32(0), u32(s + 1)), box("traf",
+      own || usual ? box("tfhd", u32(0x020000), u32(track)) : box("tfhd", u32(0x020008), u32(track), u32(1000)),
+      box("tfdt", u32(0x01000000), u32(0), u32(start + time(s) * 30_000)),
+      own ? box("trun", u32(0x000301), u32(count), u32(0), ...Array.from({ length: 30 }, () => Buffer.concat([u32(1000), u32(9)])))
+        : box("trun", u32(0x000001), u32(count), u32(0)))),
+    box("mdat", Buffer.alloc(9)),
+  ]).flat(),
+]);
 const el = (id, ...body) => { const b = Buffer.concat(body); assert.ok(b.length < 0x3fff); return Buffer.concat([Buffer.from(id, "hex"), Buffer.from([0x40 | (b.length >> 8), b.length & 0xff]), b]); };
 const OPEN = Buffer.from("01ffffffffffffff", "hex");
 /** A WebM as a browser records it: neither the whole nor its cluster has a written length. */
@@ -153,6 +177,17 @@ test("a video is read by its container, its codec and its length", async () => {
     assert.deepEqual([await mp4({ seconds }), await web({ seconds })], [expected, expected], `${seconds} s`);
   }
   assert.equal(await mp4({ seconds: 0 }), "VIDEO_LENGTH_NOT_ALLOWED");
+  // A browser writes MP4 in fragments and names no length: the samples tell it, whatever the start times say.
+  const live = (options) => video(recording(options), "video/mp4;codecs=avc1.42E01E", "a.mp4");
+  for (const way of [{}, { own: false }, { own: false, usual: true }, { start: 90_000_000 }]) {
+    assert.deepEqual([await live(way), await live({ ...way, seconds: limit }), await live({ ...way, seconds: limit + 1 })],
+      ["ok", "ok", "VIDEO_LENGTH_NOT_ALLOWED"], JSON.stringify(way));
+  }
+  assert.equal(await live({ seconds: limit + 1, time: () => 0 }), "VIDEO_LENGTH_NOT_ALLOWED", "every fragment claims to start at zero");
+  assert.equal(await live({ time: (s) => s * 40 }), "VIDEO_LENGTH_NOT_ALLOWED", "a gap counts");
+  assert.equal(await live({ seconds: 0 }), "DOCUMENT_TYPE_NOT_ALLOWED", "a header without pictures");
+  assert.equal(await live({ codec: "hvc1" }), "VIDEO_CODEC_NOT_ALLOWED");
+  for (const damaged of [{ track: 2 }, { count: 4_000_000 }]) assert.equal(await live(damaged), "DOCUMENT_TYPE_NOT_ALLOWED", JSON.stringify(damaged));
 });
 
 test("two files are read at a time, some wait, and more are turned away", async () => {
