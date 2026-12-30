@@ -89,6 +89,30 @@ function sideConfirmed(payload: Payload): Notice[] {
   return asking("confirmation.awaiting_you", payload, "confirm_deadline", payload.side === "participant" ? "organizer" : "participant");
 }
 
+/** One notice to the party named by `field`. An event that does not carry the field yet says nothing. */
+const toParty = (template: string, payload: Payload, field: string, variables?: Record<string, string>): Notice[] =>
+  (payload[field] === undefined ? [] : [{ template, party: partyOf(payload, field), variables }]);
+
+/** The reason of a rejection is always shown to the organizer (D-019). */
+function rejected(payload: Payload): Notice[] {
+  if (typeof payload.reason !== "string") throw new ContractViolation("Invalid marketplace event: reason");
+  return toParty("market.opportunity_rejected", payload, "organizer_party_id", { reason: payload.reason });
+}
+
+/** One page of the participants of a cancelled competition (TD-036). */
+function cancelledFor(payload: Payload): Notice[] {
+  const parties = payload.participant_party_ids;
+  if (!Array.isArray(parties)) throw new ContractViolation("Invalid marketplace event: participant_party_ids");
+  return parties.map((party) => ({ template: "market.opportunity_cancelled", party: partyOf({ party }, "party") }));
+}
+
+/** An unanswered confirmation has its own text; a winner who declined is told nothing. */
+function released(payload: Payload): Notice[] {
+  if (payload.reason === "declined_by_participant") return [];
+  const template = payload.reason === "response_deadline_expired" ? "confirmation.lapsed" : "market.allocation_released";
+  return toParty(template, payload, "participant_party_id");
+}
+
 const bothParties = (template: string, payload: Payload): Notice[] =>
   ["participant_party_id", "organizer_party_id"].map((field) => ({ template, party: partyOf(payload, field) }));
 
@@ -101,11 +125,19 @@ const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
   "allocation.confirmation_deadline_extended": extended,
   "allocation.established": (p) => bothParties("confirmation.established", p),
   "allocation.confirmation_suspended": (p) => [{ template: "confirmation.suspended", party: partyOf(p, "organizer_party_id") }],
-  // Only a winner who did not answer in time is told; every release closes the reservation.
-  "allocation.released": (p) => (p.reason === "response_deadline_expired"
-    ? [{ template: "confirmation.lapsed", party: partyOf(p, "participant_party_id") }] : []),
+  // Every release closes the reservation.
+  "allocation.released": released,
+  // Told once, when the last required approval is given.
+  "opportunity.approved": (p) => (Number(p.approvals) >= Number(p.required_approvals)
+    ? toParty("market.opportunity_approved", p, "organizer_party_id") : []),
+  "opportunity.rejected": rejected,
+  "competition.closed_no_winner": (p) => toParty("market.competition_no_winner", p, "organizer_party_id"),
+  "competition.cancellation_recipients": cancelledFor,
+  "offer.invalidated": (p) => toParty("market.offer_invalidated", p, "participant_party_id"),
+  "offer.autobid_suspended": (p) => toParty("market.autobid_suspended", p, "participant_party_id"),
+  "offer.autobid_resumed": (p) => toParty("market.autobid_resumed", p, "participant_party_id"),
   "offer.autobid_stopped": (p) => [{ template: "market.autobid_stopped", party: partyOf(p, "participant_party_id") }],
-  // An organizer who cancels needs no notice of it. Participants wait for the event that names them (TD-036).
+  // An organizer who cancels needs no notice of it. Participants are named by the recipients event (TD-036).
   "opportunity.cancelled": (p) => (p.cancelled_by === "admin"
     ? [{ template: "market.opportunity_cancelled", party: partyOf(p, "organizer_party_id") }] : []),
   "opportunity.remainder_not_published": (p) => [{ template: "market.remainder_not_published", party: partyOf(p, "organizer_party_id") }],

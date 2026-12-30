@@ -125,7 +125,7 @@ The payment period of each fee debt begins when the transaction is established (
 2. The organizer and the selected participant have each confirmed with a one-time code inside the confirmation window (Decision D-291; the working reading of D-288, that the selected party's confirmation alone makes the allocation final, is superseded).
 3. Nothing else: no signature, certificate, fee acceptance or payment. The disclosure is itself the event that establishes the transaction: a controlled, audited system event per allocation, independent of anyone opening a page, addressed only to that allocation's parties, and idempotent. Each party's fee is recorded as debt after it, automatically (`fees-invoices-payment.md`). Before D-288 the conditions were both parties' commitment signatures and the posted fee debt.
 
-While a party of the allocation is identity-restricted or its identity verification is revoked, the disclosure and the establishment are held, no fee is recorded, and the case goes to the existing review; the final rule is pending owner decision (OD-091). OD-090 is answered by Decision D-291. A minimum total or full completion that fails after some transactions are established is already decided: established transactions and obligations stand, reserves first, then the remainder policy (D-198 item 6, D-203 item 1). The organizer's step between the end of the competition and establishment is the confirmation of D-291.
+While a party of the allocation is identity-restricted or its identity verification is revoked, the disclosure and the establishment are held, no fee is recorded, and the case is referred for authorized review, with no automatic penalty, transaction or fee debt (Decision D-304, which answers OD-091). OD-090 is answered by Decision D-291. A minimum total or full completion that fails after some transactions are established is already decided: established transactions and obligations stand, reserves first, then the remainder policy (D-198 item 6, D-203 item 1). The organizer's step between the end of the competition and establishment is the confirmation of D-291.
 
 **Not required for disclosure:**
 
@@ -207,6 +207,8 @@ The actor permitted to submit or validate an update, supporting evidence, confli
 Disputes concerning the main contract are handled outside the platform through applicable legal or arbitration channels. The module reflects permitted tracking information; it does not adjudicate those disputes or guarantee enforcement.
 
 Administrative override and cancellation references in shared audit or RBAC documents do not define a complete commitment-specific procedure. Missing procedures include cancellation authority, required grounds, signature-provider effects, participant notification, and interaction with existing financial records.
+
+Decision D-298 (approved, not yet implemented): tracking of the goods contract that the parties make outside the platform is optional; each party reports its own status and administrators read only; it is no prerequisite of establishing a transaction.
 
 Financial confirmation authority is owned by `rbac.md` Section 6.8 and `fees-invoices-payment.md` Section 7 under Decision D-005. This module does not grant confirmation permissions.
 
