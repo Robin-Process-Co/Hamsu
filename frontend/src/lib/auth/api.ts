@@ -4,6 +4,7 @@
  */
 
 import { resolveBrowserApiBase } from "@/lib/auth/api-base";
+import type { LegalDocument, LegalKind } from "@/lib/legal/documents";
 
 export type AuthIntegrationErrorCode =
   | "AUTH_SERVICE_UNAVAILABLE"
@@ -20,7 +21,8 @@ export type AuthIntegrationErrorCode =
   | "EMAIL_DELIVERY_FAILED"
   | "CONTINUATION_REQUIRED"
   | "CONTINUATION_EXPIRED"
-  | "SECURE_CHANNEL_REQUIRED";
+  | "SECURE_CHANNEL_REQUIRED"
+  | "LEGAL_TEXT_CHANGED";
 
 export class AuthIntegrationError extends Error {
   readonly code: AuthIntegrationErrorCode;
@@ -72,7 +74,7 @@ export type RegistrationDraft = {
   ceoLastName?: string;
   ceoNationality?: string;
   termsAccepted: boolean;
-  /** The versions the person could read, once the texts are published (`lib/legal/documents.ts`). */
+  /** The versions that were on the page when the box was ticked, once both texts are published. The server compares them. */
   termsVersion?: string;
   privacyVersion?: string;
 };
@@ -165,6 +167,9 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
   const err = unwrapErrorBody(payload);
 
   if (!response.ok) {
+    if (err.code === "LEGAL_TEXT_CHANGED") {
+      throw new AuthIntegrationError("LEGAL_TEXT_CHANGED", err.message || "The legal texts have changed");
+    }
     if (response.status === 409 || err.code === "DUPLICATE_IDENTIFIER") {
       throw new AuthIntegrationError(
         "DUPLICATE_IDENTIFIER",
@@ -262,6 +267,13 @@ async function getJson<T>(path: string, headers?: Record<string, string>): Promi
     );
   }
   return payload as T;
+}
+
+/** Public. `null`: no text of this kind is published. */
+export async function fetchLegalText(kind: LegalKind): Promise<LegalDocument | null> {
+  const answer = await getJson<{ version?: LegalDocument | null }>(`/api/v1/auth/legal-text?kind=${kind}`);
+  if (answer.version === undefined) throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "The legal text could not be read");
+  return answer.version;
 }
 
 export async function startRegistration(
@@ -659,6 +671,27 @@ export function submitForeignCompanyFile(name: ForeignCompanyFile, file: File): 
   const form = new FormData();
   form.append("file", file, "document");
   return verificationPost(`${V}/company/foreign/files/${name}`, form, false, "DOCUMENT_TOO_LARGE");
+}
+
+/** What a notice is about. Each kind has its own text, versions and acceptances (OD-119). */
+export type ConsentKind = "identity_video" | "passport" | "company_documents";
+export type IdentityConsent = {
+  kind: ConsentKind;
+  /** `null`: no text is published, and the step stays closed. */
+  version: {
+    id: string; number: number; textFa: string; textEn: string; checkboxFa: string; checkboxEn: string; privacyPolicy: { version: string };
+  } | null;
+  /** Of the current version only. */
+  acceptedAt: string | null;
+};
+
+export function fetchIdentityConsent(kind: ConsentKind): Promise<IdentityConsent> {
+  return getJson(`${V}/identity-consent?kind=${kind}`);
+}
+
+/** `versionId` and `language` name the text the person read. The server refuses any other version. */
+export function acceptIdentityConsent(input: { kind: ConsentKind; versionId: string; language: "fa" | "en" }): Promise<{ acceptedAt: string }> {
+  return verificationPost(`${V}/identity-consent`, JSON.stringify({ ...input, accepted: true }), true);
 }
 
 /** The standing platform-fee undertaking in force, if any, and when this account's party accepted it. */

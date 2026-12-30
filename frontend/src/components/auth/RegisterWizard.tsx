@@ -35,7 +35,8 @@ import { dateFieldLabels } from "@/components/ui/dateFieldLabels";
 import { todayIso } from "@/lib/date/calendar";
 import { formatInteger } from "@/lib/market/decimal";
 import { COMPANY_TYPES, countryOptions, type CompanyType } from "@/lib/countries";
-import { acceptedVersions } from "@/lib/legal/documents";
+import { acceptedVersions, publishedDocuments } from "@/lib/legal/documents";
+import { useLegalDocuments } from "@/lib/legal/useLegalDocuments";
 import { companyVerificationNoteKey, legalEntityFieldErrors } from "@/lib/validation/legalEntity";
 import fieldStyles from "@/components/ui/Field.module.css";
 
@@ -83,6 +84,9 @@ export function RegisterWizard() {
   const [ceoLastName, setCeoLastName] = useState("");
   const [ceoNationality, setCeoNationality] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const { documents, state: legalState, reload: reloadLegal } = useLegalDocuments();
+  /** What was linked beside the box when it was ticked. A text that appears later was not accepted. */
+  const [shownVersions, setShownVersions] = useState<ReturnType<typeof acceptedVersions>>({});
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -173,7 +177,7 @@ export function RegisterWizard() {
   /** Only the selected category's fields are sent; abandoned category input stays local. */
   const draft: RegistrationDraft | null = useMemo(() => {
     if (!category || !email) return null;
-    const common = { category, email: email.trim(), termsAccepted, ...acceptedVersions() };
+    const common = { category, email: email.trim(), termsAccepted, ...shownVersions };
     if (category === "legal_entity") {
       return {
         ...common,
@@ -224,6 +228,7 @@ export function RegisterWizard() {
     ceoLastName,
     ceoNationality,
     termsAccepted,
+    shownVersions,
   ]);
 
   function clearErrors() {
@@ -340,6 +345,10 @@ export function RegisterWizard() {
             usernameRecoveryPath: error.recovery.usernameRecoveryPath,
           });
         }
+      } else if (isAuthIntegrationError(error) && error.code === "LEGAL_TEXT_CHANGED") {
+        reloadLegal();
+        setTermsAccepted(false);
+        setFieldErrors({ terms: t("auth:legalTextChanged") });
       } else if (isAuthIntegrationError(error) && error.code === "EMAIL_DELIVERY_FAILED") {
         setEmailDeliveryFailed(true);
       } else {
@@ -485,6 +494,10 @@ export function RegisterWizard() {
     }
   }
 
+  // Nobody is asked to accept a text that cannot be read (OD-124). A registration that has begun goes on.
+  const asksForTerms = step === "category" || step === "origin" || step === "details";
+  const held = asksForTerms && !resolvingContinuation && !publishedDocuments(documents).length;
+
   return (
     <div ref={form} className={fieldStyles.stack}>
       {formError ? (
@@ -531,7 +544,18 @@ export function RegisterWizard() {
         </p>
       ) : null}
 
-      {step === "category" && !resolvingContinuation ? (
+      {held && legalState === "loading" ? <p className={fieldStyles.help} role="status">{t("common:loading")}</p> : null}
+      {held && legalState === "failed" ? (
+        <Alert tone="error">
+          {t("common:legal.failed")}{" "}
+          <Button type="button" variant="tertiary" onClick={reloadLegal}>{t("common:tryAgain")}</Button>
+        </Alert>
+      ) : null}
+      {held && legalState === "ready" ? (
+        <Alert tone="info" title={t("auth:registrationClosedTitle")}>{t("auth:registrationClosedBody")}</Alert>
+      ) : null}
+
+      {step === "category" && !resolvingContinuation && !held ? (
         <div className={fieldStyles.stack} role="group" aria-labelledby="reg-question">
           <p id="reg-question" className={fieldStyles.question}>
             {t("auth:categoryTitle")}
@@ -564,7 +588,7 @@ export function RegisterWizard() {
         </div>
       ) : null}
 
-      {step === "origin" ? (
+      {step === "origin" && !held ? (
         <div className={fieldStyles.stack} role="group" aria-labelledby="reg-question">
           <p id="reg-question" className={fieldStyles.question}>
             {t("auth:individualOriginTitle")}
@@ -597,7 +621,7 @@ export function RegisterWizard() {
         </div>
       ) : null}
 
-      {step === "details" ? (
+      {step === "details" && !held ? (
         <form onSubmit={onSubmitDetails} noValidate>
           <div className={fieldStyles.stack}>
             {category === "individual" && origin === "iranian" ? (
@@ -801,11 +825,11 @@ export function RegisterWizard() {
               id="reg-terms"
               label={t("auth:termsLabel")}
               checked={termsAccepted}
-              onChange={setTermsAccepted}
+              onChange={(on) => { setTermsAccepted(on); setShownVersions(acceptedVersions(documents)); }}
               required
               error={fieldErrors.terms}
             />
-            <LegalLinks />
+            <LegalLinks documents={documents} />
 
             <Alert tone="info">{t("auth:limitedAccessNote")}</Alert>
             </> : null}

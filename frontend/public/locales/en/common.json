@@ -36,6 +36,7 @@
   },
   "leavePrompt": "What you typed was not sent and is lost when you leave. Leave this page?",
   "legal": {
+    "failed": "The text could not be read. Try again.",
     "privacy": "Privacy policy",
     "terms": "Terms of use",
     "version": "Version",
