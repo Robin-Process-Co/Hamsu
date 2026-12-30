@@ -12,6 +12,8 @@ import { query, withTransaction } from "../infra/db";
 export const IDENTITY_QUEUE = "notification.identity";
 export const IDENTITY_EVENTS = [
   "identity.verification_status_changed", "identity.representative_replaced", "identity.passport_expiring",
+  "identity.passport_expired", "identity.representative_change_received", "identity.recheck_received",
+  "identity.service_disrupted",
 ];
 /** A company verification has several cases: the same progress notice is shown once a day. */
 export const REPEAT_HOURS = 24;
@@ -59,10 +61,18 @@ function passportExpiring(p: Payload): Notice[] {
   }];
 }
 
+/** Events that name one account and have one text of the same name. */
+const toAccount = (template: string) => (p: Payload): Notice[] => [{ template, account: id(p, "account_id") }];
+
 const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
   "identity.verification_status_changed": statusChanged,
   "identity.representative_replaced": representativeReplaced,
   "identity.passport_expiring": passportExpiring,
+  "identity.passport_expired": toAccount("identity.passport_expired"),
+  "identity.representative_change_received": toAccount("identity.representative_change_received"),
+  "identity.recheck_received": toAccount("identity.recheck_received"),
+  // Sent only where identity-service knows whom an outage stopped; a day of failures is one notice.
+  "identity.service_disrupted": (p) => [{ template: "identity.service_disrupted", account: id(p, "account_id"), oncePerDay: true }],
 };
 
 export type IdentityResult = "notified" | "duplicate" | "ignored";
@@ -73,7 +83,10 @@ export async function applyIdentityEvent(envelope: unknown): Promise<IdentityRes
   if (!IDENTITY_EVENTS.includes(eventType)) fail("event_type");
   if (e.schema_version !== 1) fail("schema_version");
   const eventId = id(e, "event_id");
-  const notices = NOTICES[eventType]((e.payload ?? {}) as Payload);
+  const payload = (e.payload ?? {}) as Payload;
+  const notices = NOTICES[eventType](payload);
+  // A change that identity-service names is told once, however often an event of it is made.
+  const change = typeof payload.change_id === "string" && payload.change_id ? payload.change_id.slice(0, 100) : eventId;
   if (!notices.length) return "ignored";
   return withTransaction(async (db) => {
     const fresh = await query(
@@ -82,13 +95,15 @@ export async function applyIdentityEvent(envelope: unknown): Promise<IdentityRes
     );
     if (!fresh.length) return "duplicate";
     let shown = 0;
-    for (const notice of notices) shown += await record(db, eventId, eventType, notice);
+    for (const notice of notices) shown += await record(db, eventId, change, eventType, notice);
     return shown ? "notified" : "ignored";
   });
 }
 
 /** Without an approved text nothing is shown, and the record says why. */
-async function record(db: PoolClient, eventId: string, eventType: string, notice: Notice): Promise<number> {
+async function record(db: PoolClient, eventId: string, change: string, eventType: string, notice: Notice): Promise<number> {
+  const dedupeKey = `identity:${change}:${notice.template}:${notice.account}`;
+  if ((await query("SELECT 1 FROM notification_record WHERE dedupe_key = $1", [dedupeKey], db)).length) return 0;
   if (notice.oncePerDay) {
     // Serializes two cases of one account that arrive together.
     await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`${notice.template}:${notice.account}`]);
@@ -107,7 +122,7 @@ async function record(db: PoolClient, eventId: string, eventType: string, notice
         locale, template_version, subject, body, status, failure_code, expires_at, correlation_event_id, template_key)
      VALUES ($1, 'critical', $2, $3, 'account', $4, 'in_app', $5, $6, $7, $8, $9, $10,
              clock_timestamp() + make_interval(hours => $11), $12, $13)`,
-    [notificationId, eventType, `identity:${eventId}:${notice.template}:${notice.account}`, notice.account,
+    [notificationId, eventType, dedupeKey, notice.account,
       message?.locale ?? DELIVERY_LOCALE, message?.version ?? 0, message?.subject ?? null, message?.body ?? "",
       message ? "delivered" : "failed", message ? null : "TEMPLATE_NOT_APPROVED", DELIVERY_TTL_HOURS, eventId, notice.template],
   );

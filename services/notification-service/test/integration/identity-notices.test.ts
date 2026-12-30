@@ -22,6 +22,40 @@ test("identity notices: each proposed text is a draft the preview accepts; off b
   assert.equal(identityNoticesEnabled(), false);
 });
 
+test("identity notices: the owner's eleven texts are drafts the preview accepts, with no link in them", () => {
+  const sql = readFileSync(join(__dirname, "../../flyway/sql/V30__identity_notice_owner_texts.sql"), "utf8");
+  const rows = [...sql.matchAll(/\('(identity\.[a-z_]+)', '([^']+)',\s*'([^']+)'\)/g)];
+  assert.equal(rows.length, 11);
+  for (const [, key, subject, body] of rows) {
+    const shown = previewTemplate(key, subject, body);
+    assert.doesNotMatch(`${shown.subject} ${shown.body}`, /\{|\}|https?:|www\./);
+  }
+  assert.match(previewTemplate("identity.passport_expiring", rows[6][2], rows[6][3]).body, /تنها ۷ روز/);
+});
+
+test("identity notices: each further event tells the named account once", async () => {
+  const keys = ["passport_expired", "representative_change_received", "recheck_received", "service_disrupted"].map((k) => `identity.${k}`);
+  await query("TRUNCATE in_app_inbox_item, delivery_attempt, notification_record, event_inbox, notification_template");
+  await query(
+    `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, published_at)
+     SELECT k, 'in_app', 'fa-IR', 1, 'active', k, 'text', now() FROM unnest($1::text[]) AS k`, [keys],
+  );
+  const account = randomUUID();
+  for (const key of keys) {
+    const event = envelope(key, { account_id: account });
+    assert.deepEqual([await applyIdentityEvent(event), await applyIdentityEvent(event)], ["notified", "duplicate"]);
+    await assert.rejects(applyIdentityEvent(envelope(key, { account_id: "x" })));
+  }
+  assert.equal(await applyIdentityEvent(envelope("identity.service_disrupted", { account_id: account })), "ignored");
+  assert.equal(await unreadCount(account), 4);
+
+  // The same change sent again as a new event is the same notice.
+  const change = { account_id: account, change_id: randomUUID() };
+  assert.equal(await applyIdentityEvent(envelope("identity.recheck_received", change)), "notified");
+  assert.equal(await applyIdentityEvent(envelope("identity.recheck_received", change)), "ignored");
+  assert.equal(await unreadCount(account), 5);
+});
+
 test("identity notices: the named account is told once; progress of several cases does not repeat", async () => {
   await query("TRUNCATE in_app_inbox_item, delivery_attempt, notification_record, event_inbox, notification_template");
   await query(

@@ -1,6 +1,7 @@
 import Head from "next/head";
 import type { GetStaticProps } from "next";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next/pages";
 import { serverSideTranslations } from "next-i18next/pages/serverSideTranslations";
 import { AuthenticatedAppShell } from "@/components/shell/AuthenticatedAppShell";
@@ -19,6 +20,7 @@ import styles from "@/components/communications/comms.module.css";
  */
 export default function NotificationsPage() {
   const { t } = useTranslation(["communications", "common"]);
+  const router = useRouter();
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [items, setItems] = useState<InboxItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -128,6 +130,10 @@ export default function NotificationsPage() {
                 items={items.map((i) => ({
                   id: i.id, title: i.subject ?? t("communications:notifications.title"), body: i.body,
                   createdAt: i.createdAt, read: i.readAt !== null,
+                  // Identity notices carry no details: they are shown on the verification page.
+                  ...(i.eventType?.startsWith("identity.")
+                    ? { action: { label: t("communications:notifications.openVerification"), open: () => void router.push("/verification") } }
+                    : {}),
                 }))}
                 busy={busy}
                 state={state} unreadCount={unread} filter={filter} onFilter={setFilter}
