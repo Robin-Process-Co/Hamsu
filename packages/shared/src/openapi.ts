@@ -21,6 +21,45 @@ export function isOpenApiDocsEnabled(): boolean {
   return process.env.SWAGGER_DOCS_ENABLED === "true";
 }
 
+/** The browser session cookie of the Main plane (architecture.md, Decisions D-134 and D-136). */
+const SESSION_COOKIE = "__Host-hamsu_session";
+/**
+ * The names under which controllers refer to the session cookie: `@ApiCookieAuth()` says `cookie`,
+ * identity-service names the cookie itself. Both are one scheme, so every reference in a generated
+ * document resolves.
+ */
+const SESSION_SCHEMES = ["cookie", SESSION_COOKIE];
+
+/** The document head every service shares: title, version and the security schemes controllers refer to. */
+export function openApiConfig(options: OpenApiSetupOptions) {
+  const builder = new DocumentBuilder()
+    .setTitle(`Hamsu — ${options.serviceName}`)
+    .setDescription(options.description)
+    .setVersion(options.version ?? "0.1.0")
+    .addBearerAuth(
+      {
+        type: "http",
+        scheme: "bearer",
+        bearerFormat: "JWT",
+        description:
+          "Kong-verified JWT for authenticated main-plane routes (architecture.md). Public registration/login start endpoints do not require a bearer token.",
+      },
+      "bearer",
+    );
+  for (const name of SESSION_SCHEMES) {
+    builder.addCookieAuth(
+      SESSION_COOKIE,
+      {
+        type: "apiKey",
+        description:
+          "Opaque browser session of the Main plane, set by identity-service after sign-in (Secure, HttpOnly). The session authority is identity-service; a service asks it and trusts nothing else the caller states.",
+      },
+      name,
+    );
+  }
+  return builder.build();
+}
+
 /**
  * Mounts OpenAPI 3 + Swagger UI at `/docs` per architecture.md §10.
  * Production requires `SWAGGER_DOCS_ENABLED=true` and matching `SWAGGER_DOCS_TOKEN`
@@ -66,23 +105,7 @@ export function setupOpenApi(
     expressApp.use("/docs-json", gate);
   }
 
-  const config = new DocumentBuilder()
-    .setTitle(`Hamsu — ${options.serviceName}`)
-    .setDescription(options.description)
-    .setVersion(options.version ?? "0.1.0")
-    .addBearerAuth(
-      {
-        type: "http",
-        scheme: "bearer",
-        bearerFormat: "JWT",
-        description:
-          "Kong-verified JWT for authenticated main-plane routes (architecture.md). Public registration/login start endpoints do not require a bearer token.",
-      },
-      "bearer",
-    )
-    .build();
-
-  const document = SwaggerModule.createDocument(app, config);
+  const document = SwaggerModule.createDocument(app, openApiConfig(options));
   SwaggerModule.setup("docs", app, document, {
     swaggerOptions: {
       persistAuthorization: true,
