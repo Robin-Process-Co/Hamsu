@@ -10,14 +10,15 @@ import { RegistrationService, REGISTRATION_LOGIN_PATH } from "./registration.ser
 import { SessionService } from "./session.service";
 import {
   closePool,
+  insertOpenChallengeFixture,
   resetIdentitySchemaForTests,
   seedRegistrationRequest,
 } from "./otp/otp-test-harness";
 import type { KeycloakService } from "./keycloak.service";
 import type { OtpChallengeService } from "./otp/otp-challenge.service";
-import type { UniquenessService } from "./uniqueness.service";
+import { UniquenessService } from "./uniqueness.service";
 import { publishRegistrationTexts } from "./legal/legal-text.test-helper";
-import { issueRegistrationContinuation } from "./registration-continuation";
+import { issueRegistrationContinuation, resolveRegistrationContinuation } from "./registration-continuation";
 
 const PASSWORD = "Valid1!x";
 
@@ -106,6 +107,23 @@ async function run() {
   await refused("LEGAL_TEXT_CHANGED");
   assert.equal((await counts()).accounts, "0");
   assert.equal((await query(`SELECT 1 FROM legal_text_acceptance`)).rowCount, 0);
+
+  // The person begins again with the same e-mail. The cookie of the first request neither hides the new one nor opens its password step.
+  const { rows: [{ email }] } = await query<{ email: string }>(`SELECT email FROM registration_request WHERE registration_request_id = $1`, [early.registrationRequestId]);
+  const mailbox = new RegistrationService(new UniquenessService(), succeedingKeycloak(), sessions, {
+    insertChallengeInTransaction: async () => ({ challengeId: "00000000-0000-4000-8000-000000000001", delivered: true, recordDelivery: async () => undefined }),
+  } as never);
+  const { registrationRequestId: begunAgain } = await mailbox.start({
+    category: "individual", individualOrigin: "non_iranian", email, termsAccepted: true, nationality: "DE", ...texts,
+  } as never);
+  assert.notEqual(begunAgain, early.registrationRequestId);
+  const step = (token: string | null) => resolveRegistrationContinuation({ token, requestId: begunAgain });
+  await insertOpenChallengeFixture({ purpose: "registration_email_otp", registrationRequestId: begunAgain, plaintextCode: "123456" });
+  assert.deepEqual(await step(earlyToken), { step: "email_otp", registrationRequestId: begunAgain });
+  await markVerified(begunAgain);
+  assert.deepEqual(await step(earlyToken), { step: "continuation_required" });
+  await assert.rejects(build(succeedingKeycloak(), sessions).setPassword({ registrationRequestId: begunAgain, password: PASSWORD, continuationToken: earlyToken }), UnauthorizedException);
+  assert.deepEqual(await step(await issueRegistrationContinuation(begunAgain)), { step: "password", registrationRequestId: begunAgain });
 
   const failed = await seedRegistrationRequest("session-deferred");
   await markVerified(failed.registrationRequestId, texts);

@@ -8,9 +8,11 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { PATH_METADATA } from "@nestjs/common/constants";
 import { authorizeKeyedCommand, authorizeSuperAdminCommand } from "./admin-command";
+import { ApprovalModeController } from "./approval-mode.controller";
 import { getPool, query } from "./db";
 import { DocumentScanController } from "./kyc/document-scan.controller";
 import { KycCommandController } from "./kyc/kyc-command.controller";
+import { LegalDocumentController } from "./legal/legal-document.controller";
 import { SupportController } from "./support.controller";
 
 const { adminRealm } = require("../../../packages/shared/test/admin-tokens.cjs");
@@ -44,18 +46,27 @@ async function run() {
   const watching = realm.headers("system_monitoring:view");
   assert.deepEqual([await monitor(watching), await monitor(watching)], ["operator-7", "operator-7"]);
 
-  // Support: only the realm role inside the verified token counts.
+  // Support: the realm role inside the verified token and the statement of the Admin backend, both.
   const support = (headers: Record<string, unknown>, kind: "read" | "sensitive" = "read") =>
     outcome(authorizeSuperAdminCommand(headers as never, "support.tickets.list", kind));
   assert.equal(await support(realm.headers("super_admin")), "PERMISSION_KEY_NOT_APPROVED");
-  const superAdmin = realm.headers(undefined, { realm_access: { roles: ["super_admin"] } });
+  const role = { realm_access: { roles: ["super_admin"] } };
+  const stated = { "x-admin-super-admin": "true" };
+  for (const half of [realm.headers(undefined, role), { ...realm.headers(undefined, role), "x-admin-super-admin": "1" }, { ...realm.headers("super_admin"), ...stated }]) {
+    assert.equal(await support(half), "PERMISSION_KEY_NOT_APPROVED");
+  }
+  const superAdmin = { ...realm.headers(undefined, role), ...stated };
+  const keyed = async (headers: Record<string, unknown>) => (await authorizeKeyedCommand(headers as never, "kyc.final_decision", "sensitive")).superAdmin;
+  assert.deepEqual([
+    await keyed(realm.headers("kyc:decide", role)), await keyed({ ...realm.headers("kyc:decide"), ...stated }), await keyed({ ...realm.headers("kyc:decide", role), ...stated }),
+  ], [false, false, true]);
   assert.equal(await support(superAdmin), "operator-7");
   assert.equal(await support(superAdmin), "operator-7", "a read may reuse its token");
   assert.equal(await support(superAdmin, "sensitive"), "operator-7");
   assert.equal(await support(superAdmin, "sensitive"), "OPERATOR_TOKEN_REPLAYED");
 
   // Every Admin route of this service is internal; every handler authorizes before anything else.
-  for (const controller of [SupportController, KycCommandController, DocumentScanController]) {
+  for (const controller of [SupportController, KycCommandController, DocumentScanController, ApprovalModeController, LegalDocumentController]) {
     const proto = controller.prototype as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
     const handlers = Object.getOwnPropertyNames(proto).filter((name) => name !== "constructor" && Reflect.hasMetadata(PATH_METADATA, proto[name]));
     assert.ok(handlers.length > 0);

@@ -55,6 +55,7 @@ class EnsureCaseDto {
 @ApiTags("identity-support")
 @ApiBearerAuth("kycCommand")
 @ApiHeader({ name: "x-admin-operator-token", required: true, description: "Operator token from the Admin backend (D-161)" })
+@ApiHeader({ name: "x-admin-super-admin", required: true, description: "'true' from the Admin backend when the session is its recorded Super Admin; counts only with the realm role in the operator token (D-352)" })
 @Controller("internal/identity/support")
 export class SupportController {
   constructor(private readonly support: SupportService) {}

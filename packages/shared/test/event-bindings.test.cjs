@@ -17,6 +17,11 @@ const INDIRECT = {
   "CONFIG_PUBLISHED": ["config.published"],
   "PARTY_RESTRICTION_CHANGED": ["identity.party_restriction_changed"],
   "UNDERTAKING_DUE": ["identity.undertaking_due"],
+  // Handed over as a list; the consumer that turns them into notices declares its own queue as well.
+  "[...IDENTITY_NOTICE_EVENTS]": [
+    "identity.verification_status_changed", "identity.representative_replaced", "identity.passport_expiring", "identity.passport_expired",
+    "identity.representative_change_received", "identity.recheck_received", "identity.service_disrupted",
+  ],
   "PAYMENT_CONFIRMED": ["payment.confirmed"],
   "PAYMENT_CONFIRMATION_WITHDRAWN": ["payment.confirmation_withdrawn"],
   "envelope.event_type": [],                   // a sender reporting an event it could not route, not an emission

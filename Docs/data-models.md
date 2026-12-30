@@ -445,13 +445,20 @@ The evidence names the challenge and never repeats its code or the hash of it. `
 
 - `undertaking_due_notice` (V24): (`user_account_id`, `undertaking_version_id`) PK, the oldest version that counts; `trading_party_id`; `due_since`. The account was told once that an acceptance is due (`proposals/trading-party-identity.md` §4.7).
 
-### 2.2J Legal texts and consent before identity material (D-339, D-340)
+- `passport_notice` (V27): (`user_account_id`, `subject`, `expires_on`, `step`) PK; `recorded_at`. The notices of an expiring passport that were recorded, once each (D-329, `proposals/trading-party-identity.md` §4.9). Append-only; no passport number.
 
-Identity migration V26; append-only: no row is changed or removed. The migration publishes no text, and no route publishes one yet.
+- `provider_call_attempt` (V31): `provider_call_attempt_id` PK; `user_account_id`; `step` (`mobile_match`, `company_form`, `identity_video`); `started_at`; `asked_at`, set right before the provider is asked; `finished_at`. One open row per account and step; rows with `asked_at` count for the limit of a day (D-344, `kyc-eligibility.md` §14.3). No identity data.
 
-- `legal_text_version`: PK; `kind` (`privacy`, `terms`); `version_number`, UNIQUE per kind; `sections`, the text in Persian and English as titled paragraphs; `valid_from`, the first day in Tehran; `requires_acceptance`, whether earlier acceptances stop counting; `published_by`, `approval_reference`, `published_at`. In force is the highest number whose first day has come.
+### 2.2J Legal texts and consent before identity material (D-347, D-340)
+
+Identity migrations V26 and V30; published texts, acceptances, saved revisions and events are append-only: no row is changed or removed. The migrations publish no text.
+
+- `legal_text_version`: PK; `kind` (`privacy`, `terms`); `version_number`, UNIQUE per kind; `sections`, the text in Persian and English as titled paragraphs; `valid_from`, the first day in Tehran; `requires_acceptance`, whether earlier acceptances stop counting; `published_by`, `approval_reference`, `published_at`. In force is the highest number whose first day has come. The two kinds are asked for only together: while one is missing, no account is asked for the other and no consent counts.
 - `legal_text_acceptance`: PK; account FK; version FK; `language`; `accepted_at`, for a registration the time the form was sent. UNIQUE (account, version). `terms_acceptance` is written no more: its rows name versions without a text and count for nothing here.
 - `identity_consent_version`: PK; `kind` (`identity_video`, `passport`, `company_documents`); `version_number`, UNIQUE per kind; text and words beside the box in both languages, and the SHA-256 of both together per language, computed by the database; `privacy_version_id` FK, the privacy policy that the text sends the person to; `effective_at`; publisher as above. In force is the highest number that has taken effect, and only while the privacy policy it names is the one in force. A new privacy policy therefore needs new consent versions with it.
+- `legal_document_draft` (V30): PK; `kind`, the five kinds above; `status` (`draft`, `submitted`, `returned`, `published`); `revision`. One open draft for each kind. This row alone changes.
+- `legal_document_revision`: PK (draft, revision); `content`; `valid_from`, NULL while undecided; `requires_acceptance`; `change_note`; `written_by`, `written_at`.
+- `legal_document_event`: PK; draft and revision FK; `action` (`submitted`, `returned`, `published`); `operator_id`; `reason` of a return; for a publication the references to the owner's approval and to the legal review, and the version number. The database refuses the publication of a revision that was not submitted, and by anybody who wrote or submitted the draft, unless `sole_approval` is set and the approval mode of `legal_text` is one (D-352).
 - `identity_consent_acceptance`: PK; account FK; version FK with its privacy policy; `language`; `shown_sha256`; `accepted_at`. UNIQUE (account, version).
 
 **Confirmation of a competition result (D-291, identity migration V18).** Append-only. `competition-service` owns the window, the set and the result; contract: `proposals/trading-party-identity.md` §4.4.
@@ -534,7 +541,9 @@ Case container for review/decision; **not** a substitute for granular `verificat
 
 Indexes: `(party_type, party_id)`; `(user_account_id, case_kind)`; `(status, updated_at)`.
 
-Every decision, return and status change is one row of `verification_decision_audit`. Its rows are never changed or removed (V23, trigger).
+Whether an approval takes one or two people is the newest row of `approval_mode_change` for its process (V28, D-352): `process` (`company_approval`, `legal_text`), `approvers` (1 or 2), `reason`, `changed_by`, `changed_at`. Without a row it is one. Rows are never changed or removed.
+
+Every decision, return and status change is one row of `verification_decision_audit`. Its rows are never changed or removed (V23, trigger). `sole_approval` (V29) says whether one person completed the approval alone; if another person's first approval still stands, it is false. It is empty for entries that the setting of D-352 does not cover and for earlier rows.
 
 Display labels in the specification §13 are proposed UX labels; mapping to authoritative state machines remains a reconciliation dependency—do not invent new executable states solely from those labels.
 

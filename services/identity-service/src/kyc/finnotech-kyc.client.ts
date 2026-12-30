@@ -54,7 +54,8 @@ export class FinnotechServiceUnavailable extends Error {
  * Parsed provider envelope. `done` means HTTP 2xx with `status=DONE` and an object `result`.
  * `failed` is a well-formed provider refusal (`status=FAILED` or a 4xx body with `error`).
  * `malformed` is any other body. `transport` is a network error, timeout, 5xx or a 401 (our
- * credential was not accepted: an integration fault, never evidence about the applicant).
+ * credential was not accepted: an integration fault, never evidence about the applicant). The same holds for 402, 403 and
+ * 429: credit, permission or rate of our own account.
  */
 type Envelope =
   | { kind: "done"; result: Record<string, unknown> }
@@ -81,6 +82,8 @@ export type VisualKycEvidence = {
 
 export type VisualKycOutcome =
   | { outcome: "result_stored"; trackId: string; evidence: VisualKycEvidence }
+  /** A well-formed refusal: nothing was compared. */
+  | { outcome: "refused"; trackId: string }
   | { outcome: "temporarily_unavailable"; trackId: string };
 
 /**
@@ -379,7 +382,7 @@ export function kybRequestPath(
 }
 
 async function readEnvelope(response: Response): Promise<Envelope> {
-  if (response.status >= 500) return { kind: "transport" };
+  if (response.status >= 500 || [402, 403, 429].includes(response.status)) return { kind: "transport" };
   const body = record(await response.json().catch(() => null));
   if (!body) return { kind: "malformed" };
   const result = record(body.result);
@@ -510,6 +513,7 @@ export async function compareLiveVideoWithNationalCard(input: {
     clientPath(config, "/kyc/v2/clients/{clientId}/compareLiveVideoWithNationalCard", { trackId }),
     { method: "POST", body: form, timeoutMs: UPLOAD_TIMEOUT_MS },
   );
+  if (env.kind === "failed") return { outcome: "refused", trackId };
   if (env.kind !== "done") return { outcome: "temporarily_unavailable", trackId };
   const r = env.result;
   const evidence: VisualKycEvidence = {

@@ -231,10 +231,12 @@ async function seedIdentity(pool) {
     [randomUUID(), iranianId, now],
   );
   await pool.query(
-    `INSERT INTO terms_acceptance (
-       terms_acceptance_id, user_account_id, terms_version, privacy_version, accepted_at
-     ) VALUES ($1,$2,'t1','p1',$3)`,
-    [randomUUID(), iranianId, now],
+    `WITH text AS (
+       INSERT INTO legal_text_version (kind, version_number, sections, valid_from, requires_acceptance, published_by, approval_reference)
+       SELECT kind, number, '{"fa":[{"title":"x","paragraphs":["x"]}],"en":[{"title":"x","paragraphs":["x"]}]}', '2026-01-01', TRUE, 'synthetic', 'synthetic'
+       FROM (VALUES ('terms', 1), ('terms', 2), ('privacy', 1)) v (kind, number) RETURNING legal_text_version_id)
+     INSERT INTO legal_text_acceptance (user_account_id, legal_text_version_id, language, accepted_at) SELECT $1, legal_text_version_id, 'fa', $2 FROM text`,
+    [iranianId, now],
   );
   await pool.query(
     `INSERT INTO organization (
@@ -441,6 +443,7 @@ async function run() {
     assert.equal(res.body.email, "iranian.user@example.test");
     assert.equal(res.body.nationalIdMasked, "***5678");
     assert.equal(res.body.mobile.e164Masked, "+989***67");
+    assert.deepEqual(res.body.termsAcceptance, { termsVersion: "2", privacyVersion: "1", acceptedAt: "2026-01-02T00:00:00.000Z" });
     assert.equal(res.body.participationEligibility.available, false);
     assert.equal(res.body.mainAccessPolicy.activated, false);
     assert.equal(res.body.verificationDecisionHistory.available, false);

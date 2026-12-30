@@ -50,6 +50,12 @@ export const CONFIG_MANAGE = "config:manage";
 export const CONFIG_APPROVE = "config:approve";
 /** Publish approved configuration drafts as a new version. */
 export const CONFIG_PUBLISH = "config:publish";
+/** View the terms, the privacy policy, the consent texts, their drafts and the counts of acceptances. */
+export const LEGAL_TEXT_VIEW = "legal_text:view";
+/** Write and submit drafts of these texts. */
+export const LEGAL_TEXT_MANAGE = "legal_text:manage";
+/** Publish or return a submitted draft that others wrote. */
+export const LEGAL_TEXT_PUBLISH = "legal_text:publish";
 
 /**
  * TASK 15 communications and support keys (D-173). The permissions page grants them only where
@@ -94,6 +100,9 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
   granted(CONFIG_MANAGE, "D-154"),
   granted(CONFIG_APPROVE, "D-154"),
   granted(CONFIG_PUBLISH, "D-154"),
+  granted(LEGAL_TEXT_VIEW, "D-347"),
+  granted(LEGAL_TEXT_MANAGE, "D-347"),
+  granted(LEGAL_TEXT_PUBLISH, "D-347"),
 
   withoutPage("audit:view", "D-071"),
   withoutPage("audit:export", "D-071"),

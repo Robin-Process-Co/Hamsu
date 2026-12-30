@@ -1,0 +1,63 @@
+import { ConflictException, HttpException, HttpStatus } from "@nestjs/common";
+import { query } from "../db";
+
+export type ProviderStep = "mobile_match" | "company_form" | "identity_video";
+
+/** How often one account may have one step asked within 24 hours. A technical default: each question may be charged. */
+export const PROVIDER_CALLS_PER_DAY = 10;
+
+/** Longer than the longest step can take with its timeouts. An attempt that is still open then belongs to a process that ended. */
+const ABANDONED_AFTER = "5 minutes";
+
+/**
+ * Runs one step that asks the identity provider, once at a time for each account, across processes. `work` calls `asks`
+ * right before the first question: that is what counts for the limit, also when the answer never arrives. An attempt that
+ * asked nothing leaves no trace. `work` has to read the state it depends on itself, because an earlier attempt may just have ended.
+ */
+export async function withProviderCall<T>(userAccountId: string, step: ProviderStep, work: (asks: () => Promise<void>) => Promise<T>): Promise<T> {
+  await query(
+    `UPDATE provider_call_attempt SET finished_at = clock_timestamp()
+     WHERE user_account_id = $1 AND step = $2 AND finished_at IS NULL AND started_at < clock_timestamp() - INTERVAL '${ABANDONED_AFTER}'`,
+    [userAccountId, step]);
+  const { rows } = await query<{ id: string }>(
+    `INSERT INTO provider_call_attempt (user_account_id, step) VALUES ($1, $2)
+     ON CONFLICT (user_account_id, step) WHERE finished_at IS NULL DO NOTHING RETURNING provider_call_attempt_id AS id`,
+    [userAccountId, step]);
+  if (!rows[0]) throw new ConflictException({ code: "SUBMISSION_IN_PROGRESS", message: "This step is already being processed" });
+  const { id } = rows[0];
+
+  let asked = false;
+  const asks = async () => {
+    const counted = await query(
+      `UPDATE provider_call_attempt SET asked_at = clock_timestamp() WHERE provider_call_attempt_id = $1 AND (
+         SELECT count(*) FROM provider_call_attempt
+         WHERE user_account_id = $2 AND step = $3 AND asked_at > clock_timestamp() - INTERVAL '24 hours') < $4`,
+      [id, userAccountId, step, PROVIDER_CALLS_PER_DAY]);
+    if (!counted.rowCount) {
+      throw new HttpException(
+        { code: "TOO_MANY_ATTEMPTS", message: "This step was tried too often today. Try again tomorrow." }, HttpStatus.TOO_MANY_REQUESTS);
+    }
+    asked = true;
+  };
+  try {
+    return await work(asks);
+  } catch (err) {
+    // The service is switched off or has no grant: nothing was sent to it.
+    if (err instanceof HttpException && (err.getResponse() as { code?: string }).code === "PROVIDER_NOT_ENABLED") asked = false;
+    throw err;
+  } finally {
+    // The step is done either way. An attempt that could not be closed here is closed as abandoned.
+    await query(
+      asked ? `UPDATE provider_call_attempt SET finished_at = clock_timestamp() WHERE provider_call_attempt_id = $1`
+        : `DELETE FROM provider_call_attempt WHERE provider_call_attempt_id = $1`, [id]).catch(() => undefined);
+  }
+}
+
+/**
+ * The hours in which the provider's own page says that the video comparison is closed (D-120): 23 to 7. Read as Tehran time,
+ * which the provider has not confirmed, so it only names the likely reason of a failure and never holds back a question.
+ */
+export function inClosedHours(now: Date): boolean {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tehran", hour: "2-digit", hourCycle: "h23" }).format(now));
+  return hour >= 23 || hour < 7;
+}
