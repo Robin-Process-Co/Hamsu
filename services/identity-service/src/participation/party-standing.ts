@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { query } from "../db";
 import { COMPANY_STANDING, ParticipationContextService, verifiedParty, type CompanyStanding } from "./participation-context.service";
+import { restrictionReasons } from "./party-restriction";
 
 /** Whether a transaction of this party may be established now, version 1 (D-291). No account, name or number. */
 export type PartyStanding = {
@@ -29,7 +30,7 @@ export class PartyStandingService {
     if (!rows[0]) throw new NotFoundException({ code: "PARTY_NOT_FOUND", message: "Party not found" });
     const reasons = rows[0].superseded
       ? ["TRADING_PARTY_SUPERSEDED"]
-      : rows[0].party_type === "legal_entity" ? await this.company(partyId) : await this.person(partyId);
+      : [...(rows[0].party_type === "legal_entity" ? await this.company(partyId) : await this.person(partyId)), ...(await restrictionReasons(partyId))];
     return { contractVersion: 1, partyId: partyId.toLowerCase(), standing: reasons.length === 0 ? "clear" : "held", reasons };
   }
 

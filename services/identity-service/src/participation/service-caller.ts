@@ -26,6 +26,10 @@ export const requireResultConfirmationCaller = (authorization: string | undefine
 export const requirePartyStandingCaller = (authorization: string | undefined): Promise<string> =>
   requireServiceCaller(authorization, process.env.PARTY_STANDING_AUDIENCE, process.env.PARTY_STANDING_CLIENTS);
 
+/** The identity restrictions of every party (D-229): the two services that stop or pause something for them. */
+export const requirePartyRestrictionCaller = (authorization: string | undefined): Promise<string> =>
+  requireServiceCaller(authorization, process.env.PARTY_RESTRICTION_AUDIENCE, process.env.PARTY_RESTRICTION_CLIENTS);
+
 /**
  * Main-plane service caller of an internal identity route (Decisions D-163, D-172): a
  * client-credentials token of the `hamsu-services` realm for this audience only, from a listed
