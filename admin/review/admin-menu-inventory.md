@@ -135,7 +135,7 @@
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |
 |---|---|---|---|---|---|---|---|
-| 3.10.1 | جستجوی سجل ممیزی | /audit/search | standalone-menu | **Proposed** | `audit:view` (day-one `super_admin`) (**D-071**). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
+| 3.10.1 | جستجوی سجل ممیزی | /audit/search | standalone-menu | **Live** | `audit:view` (day-one `super_admin`) (**D-071**). | admin/src/pages/audit/search.tsx | Included for a holder of the key. |
 | 3.10.2 | خروجی سجل ممیزی | /audit/export | standalone-menu | **Proposed** | `audit:export` (day-one `super_admin`) (**D-071**). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.10.3 | بازیابی بایگانی ممیزی | /audit/archive | standalone-menu | **Proposed** | `audit:view` / `audit:export`. | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 

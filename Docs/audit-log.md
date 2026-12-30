@@ -398,11 +398,11 @@ Store: `admin_panel_audit`, append-only by privilege and trigger. A refused atte
 - **No central record.** `audit-service` has no table, consumer or route. No service produces an `audit.#` event.
 - **Forwarding of Admin records.** `PG-audit` is the audit source of truth (`architecture.md` §7.1) and D-083 asks for an accepted or outboxed record in `audit-service`. The records of the panel stay in `PG-admin` for now. Sending them needs an approved path between the two planes, without a shared database. It is planned after step D, as a step of its own.
 - **Fields of D-107.** The stores have different fields; step C brings one shape for all.
-- **Search and export.** Only parts are visible: configuration, party detail, Finnotech and catalog history. `audit:view` and `audit:export` have no page.
+- **Search and export.** `/audit/search` shows the records of the Admin Panel to a holder of `audit:view`. The records of the services are visible in parts only: configuration, party detail and catalog history. `audit:export` has no page.
 
 ### 12.4 Steps
 
-Technical determination (MasterAgent, 2026-12-30). One change each: **A** this map; **B** search page over the Admin records; **C** `audit_record` with an idempotent consumer; **D** producers through the outbox of each service; **E** read interface of `audit-service` as second source of the page; **F** export as CSV and JSON. Then the forwarding of the Admin records. PDF and Excel, the archive product, investigation holds and the retention of exported files stay open.
+Technical determination (MasterAgent, 2026-12-30). One change each: **A** this map; **B** search page over the Admin records (built); **C** `audit_record` with an idempotent consumer; **D** producers through the outbox of each service; **E** read interface of `audit-service` as second source of the page; **F** export as CSV and JSON. Then the forwarding of the Admin records. PDF and Excel, the archive product, investigation holds and the retention of exported files stay open.
 
 ## Approved requirements pending implementation (reconciled 2026-12-26)
 
