@@ -12,6 +12,9 @@ on:
       - docker-compose.vault.yml
       - infra/scripts/notification-vault-provision.sh
       - infra/scripts/file-store-provision.sh
+      - infra/scripts/audit-database-provision.sh
+      - infra/postgres/audit-runtime-role*.sql
+      - services/audit-service/flyway/**
       - infra/nginx/private-files.conf
       - services/identity-service/src/mail.ts
       - admin/src/lib/vault-smtp.ts
@@ -71,3 +74,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Provision the private file store and check who reaches it (synthetic)
         run: bash infra/vault/lab/file-store.integration.sh
+
+  # Real overlay, provisioning script, policy, Agent and migrations for the login of audit-service.
+  audit-database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Provision the login and check what it may do (synthetic)
+        run: bash infra/vault/lab/audit-database.integration.sh
