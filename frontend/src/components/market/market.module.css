@@ -390,6 +390,14 @@
   display: none;
 }
 
+/* Groups controls so that they can be closed together; it looks like nothing. */
+.controls {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .fieldset {
   display: flex;
   flex-direction: column;
