@@ -232,13 +232,13 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 
 ### Settled by decisions after D-193, not registered
 
-Each is approved with its decision and registered with its function. None is available to anyone today.
+Each is approved with its decision and registered with its function. None is available to anyone today, except `system_monitoring:view`, which the Super Admin holds since its first page.
 
 | Key | Operation | Who may hold it | Origin |
 |---|---|---|---|
 | `system:maintenance` | Turn Maintenance Mode on and off | Super Admin only, never assignable | D-204, TD-014 |
 | `financial:invoice_issuance` | Turn the issuance of invoices on and off; start the reconciliation | Super Admin only, never assignable | D-205, TD-015 |
-| `system_monitoring:view` | Read the monitoring section | delegable | D-206, TD-016 |
+| `system_monitoring:view` | Read the monitoring section; released with its first page, the malware scan | delegable | D-206, TD-016 |
 | `system_monitoring:configure` | Change alerts and technical recipients | Super Admin only | D-206, TD-016 |
 | `undertaking:view` | Read undertakings and their versions | delegable | D-198, TD-009 |
 | `undertaking:manage` | Write drafts of undertakings | delegable | D-198, TD-009 |
