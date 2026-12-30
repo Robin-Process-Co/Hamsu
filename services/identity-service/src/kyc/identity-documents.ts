@@ -79,6 +79,23 @@ export async function acceptedFile(file: IdentityFile): Promise<{ pipeline: Pipe
   }
 }
 
+/** What the applicant is told about a file. `scanning`: it arrived, or is arriving, and has no verdict yet. */
+export type FileState = "missing" | "scanning" | "clean" | "infected";
+export const fileState = (scanStatus: string | undefined): FileState =>
+  !scanStatus ? "missing" : scanStatus === "clean" || scanStatus === "infected" ? scanStatus : "scanning";
+/** SQL condition on `verification_document d`: the file counts. One that never arrived is as good as none. */
+export const FILE_COUNTS = `d.superseded_at IS NULL AND d.scan_status <> 'lost'
+  AND (d.scan_status <> 'receiving' OR d.uploaded_at > NOW() - INTERVAL '5 minutes')`;
+
+/** The newest image of the current passport. */
+export async function passportImageState(userAccountId: string): Promise<FileState> {
+  const { rows } = await query<{ scan_status: string }>(
+    `SELECT d.scan_status FROM verification_document d JOIN passport_document p USING (passport_document_id)
+     WHERE p.user_account_id = $1 AND p.is_current AND d.document_code = 'passport_image' AND ${FILE_COUNTS}
+     ORDER BY d.uploaded_at DESC LIMIT 1`, [userAccountId]);
+  return fileState(rows[0]?.scan_status);
+}
+
 export type ReceivingFile = { documentId: string; key: string };
 
 /** The record of a file that is about to go to the store, so that the store never holds one nobody knows of. */

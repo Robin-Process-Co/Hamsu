@@ -1,6 +1,6 @@
 import { query } from "../db";
 import { COUNTRY_CODES } from "../validation/legal-entity";
-import { identityDocumentPipeline } from "./identity-documents";
+import { FILE_COUNTS, fileState, identityDocumentPipeline, type FileState } from "./identity-documents";
 
 /** The three cases of a company, in the order in which every writer holds them. */
 export const KINDS = ["company_kyb", "ceo_kyc", "authority"] as const;
@@ -21,7 +21,7 @@ export type ForeignCompanyStatus = {
   submitted: boolean;
   /** False while no virus scanner is configured. */
   uploadsOpen: boolean;
-  files: Record<ForeignCompanyFile, "missing" | "scanning" | "clean" | "infected">;
+  files: Record<ForeignCompanyFile, FileState>;
 };
 
 /** Null for a company of the Iranian path and for every other account. */
@@ -32,18 +32,14 @@ export async function foreignCompanyStatus(userAccountId: string): Promise<Forei
      FROM organization_operator op JOIN organization o USING (organization_id) WHERE op.user_account_id = $1`, [userAccountId]);
   const company = rows[0];
   if (!company || !isForeign(company.country)) return null;
-  // The newest file that counts; one that never arrived is as good as none.
+  // The newest file that counts.
   const files = await query<{ document_code: string; scan_status: string }>(
     `SELECT DISTINCT ON (d.document_code) d.document_code, d.scan_status
      FROM verification_document d JOIN verification_case c USING (verification_case_id)
-     WHERE c.user_account_id = $1 AND d.document_code = ANY($2) AND d.superseded_at IS NULL AND d.scan_status <> 'lost'
-       AND (d.scan_status <> 'receiving' OR d.uploaded_at > NOW() - INTERVAL '5 minutes')
+     WHERE c.user_account_id = $1 AND d.document_code = ANY($2) AND ${FILE_COUNTS}
      ORDER BY d.document_code, c.created_at DESC, d.uploaded_at DESC`,
     [userAccountId, Object.values(FOREIGN_COMPANY_FILES).map((file) => file.code)]);
-  const stateOf = (name: ForeignCompanyFile) => {
-    const status = files.rows.find((row) => row.document_code === FOREIGN_COMPANY_FILES[name].code)?.scan_status;
-    return !status ? "missing" : status === "clean" || status === "infected" ? status : "scanning";
-  };
+  const stateOf = (name: ForeignCompanyFile) => fileState(files.rows.find((row) => row.document_code === FOREIGN_COMPANY_FILES[name].code)?.scan_status);
   return {
     ceoStepAvailable: company.ceo_nationality !== "IR",
     submitted: company.submitted,

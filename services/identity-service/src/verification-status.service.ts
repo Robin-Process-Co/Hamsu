@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { query } from "./db";
 import { identityFinnotechServiceReady } from "./finnotech-runtime";
-import { identityDocumentPipeline } from "./kyc/identity-documents";
+import { identityDocumentPipeline, passportImageState, type FileState } from "./kyc/identity-documents";
 import { foreignCompanyStatus, type ForeignCompanyStatus } from "./kyc/foreign-company.status";
 import { boardListingFinished } from "./kyc/kyc.service";
 import { accessCodeSmsReady } from "./sms/access-code-sms";
@@ -38,6 +38,8 @@ export type AccountVerificationStatus = {
   /** Latest Visual KYC attempt: none, awaiting human review, or provider unavailable (D-120). */
   visualKyc: "not_submitted" | "submitted" | "temporarily_unavailable";
   passportRecorded: boolean;
+  /** The image of the current passport. Null for every account that has no passport step of its own. */
+  passportImage: FileState | null;
   /** Company national ID and CEO national code were entered; the values are never returned. */
   companyIdentifiersRecorded: boolean;
   /** Company accounts: the two halves of the CEO case. Null for a person. */
@@ -214,6 +216,7 @@ export class VerificationStatusService {
           ? "temporarily_unavailable"
           : "submitted",
       passportRecorded: Boolean(passport.rows[0]),
+      passportImage: account.account_category === "non_iranian_individual" ? await passportImageState(userAccountId) : null,
       uploadsOpen: identityDocumentPipeline() !== null,
       nextSteps,
       companyIdentifiersRecorded,

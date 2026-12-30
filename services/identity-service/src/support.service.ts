@@ -7,7 +7,8 @@ import {
 } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
-import { query, withTransaction } from "./db";
+import { query, queryOn, withTransaction } from "./db";
+import { representativeChanged, statusChanged } from "./outbox/identity-notice";
 import { activateRepresentative, dropIdentityEvidence, endRepresentative, type Activation } from "./participation/representative-activation";
 import { establishTradingParty } from "./participation/trading-party";
 
@@ -224,6 +225,11 @@ export class SupportService {
     });
     const activation = outcome === "approved" ? await activateRepresentative(client, c) : null;
     if (activation) await this.writeActivationAudit(client, activation, operatorId, reason);
+    if (!c.user_account_id) return;
+    // A company is finished with the approval that makes its representative active; a person with their own case.
+    const complete = outcome === "approved" && (activation !== null || !COMPANY_CASE_KINDS.has(c.case_kind));
+    await statusChanged(queryOn(client), c.user_account_id, c.case_kind, outcome, complete);
+    if (activation) await representativeChanged(queryOn(client), { current: c.user_account_id, previous: activation.previousAccountId });
   }
 
   /**
@@ -283,6 +289,9 @@ export class SupportService {
           });
         }
         await this.writeActivationAudit(client, activation, operatorId, reason);
+        // The approvals came earlier and did not finish the verification; this check does.
+        await statusChanged(queryOn(client), c.user_account_id!, c.case_kind, "approved", true);
+        await representativeChanged(queryOn(client), { current: c.user_account_id!, previous: activation.previousAccountId });
       };
       if (!(await this.secondApproval(client, c, operatorId, reason, FIRST_ACTIVATION_APPROVAL, apply))) {
         return { activated: false as const, outcome: "awaiting_second_approval" as const };
@@ -309,6 +318,7 @@ export class SupportService {
         caseId: c.verification_case_id, action: "status_change", outcome: "representative_deactivated", reason, actorId: operatorId,
         permissionKeyUsed: "kyc:decide", caseKind: c.case_kind, previousStatus: "active", newStatus: "superseded",
       });
+      await representativeChanged(queryOn(client), { current: null, previous: c.user_account_id! });
       return { deactivated: true as const };
     });
   }
@@ -333,6 +343,8 @@ export class SupportService {
         caseId: c.verification_case_id, action: "request_missing_info", outcome: NEW_VIDEO_REQUESTED, reason, actorId: operatorId,
         permissionKeyUsed: "kyc:decide", caseKind: c.case_kind, previousStatus: c.status, newStatus: c.status,
       });
+      // The approval stays, but the person has to act again.
+      await statusChanged(queryOn(client), c.user_account_id!, c.case_kind, "correction_required", false);
       return { requested: true as const };
     });
   }
@@ -379,6 +391,7 @@ export class SupportService {
         previousStatus: c.status,
         newStatus: "correction_required",
       });
+      if (c.user_account_id) await statusChanged(queryOn(client), c.user_account_id, c.case_kind, "correction_required", false);
       return { status: "correction_required" as const };
     });
   }

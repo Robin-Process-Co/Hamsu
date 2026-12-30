@@ -9,9 +9,14 @@ export type LegalText = { version: string; validFrom: string; sections: { fa: Se
 
 const TODAY = "(NOW() AT TIME ZONE 'Asia/Tehran')::date";
 
-/** The newest version of each kind whose first day has come in Tehran. */
+/**
+ * The terms and the privacy policy that are asked for: the newest version of each whose first day has come in Tehran. They
+ * count only together (D-339); while one of them is missing this is empty, so nothing is asked, accepted or built on the other.
+ */
 export const LEGAL_TEXT_IN_FORCE = `SELECT DISTINCT ON (kind) legal_text_version_id, kind, version_number, valid_from, sections
-  FROM legal_text_version WHERE valid_from <= ${TODAY} ORDER BY kind, version_number DESC`;
+  FROM legal_text_version WHERE valid_from <= ${TODAY}
+    AND (SELECT count(DISTINCT b.kind) FROM legal_text_version b WHERE b.valid_from <= ${TODAY}) = ${LEGAL_TEXT_KINDS.length}
+  ORDER BY kind, version_number DESC`;
 
 /** A published version whose first day has come: the one in force, or number `version`. Null if there is none. */
 export async function legalText(kind: LegalTextKind, version?: string): Promise<LegalText | null> {
@@ -72,7 +77,7 @@ export async function recordRegistrationAcceptance(on: typeof query, userAccount
 
 /**
  * The texts in force that this account still has to accept. An acceptance
- * counts from the last version that asks everybody again. Nothing is due while nothing is published.
+ * counts from the last version that asks everybody again. Nothing is due until both texts are published.
  */
 export async function dueLegalTexts(userAccountId: string, on: typeof query = query): Promise<{ kind: LegalTextKind; version: string }[]> {
   const { rows } = await on<{ kind: LegalTextKind; version: string }>(

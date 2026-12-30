@@ -355,6 +355,25 @@ The standing (section 4.5) and the participation context give the reasons `IDENT
 - Every answer leaves one permanent row in `party_disclosure_access`, written in the same transaction: no record, no answer. The row holds neither name nor number.
 - The answer is not stored and not cached, and nothing of it is logged. It is read again each time.
 
+### 4.9 Notices about the verification of an account, version 1 (D-329)
+
+`identity-service` tells `notification-service` what happened; that service holds the texts. **Built and switched off: `IDENTITY_NOTICE_EVENTS_ENABLED` is a literal `"false"` in Compose until the consumer has its queue.** While it is off nothing is recorded, so nobody is told later about something old. Exchange `hamsu.domain`, routing key equal to the event name. Each event is written in the transaction of the fact itself. It carries ids, states and dates: no name, no number of a document, and no reason of a reviewer.
+
+| Event | Payload | When |
+|---|---|---|
+| `identity.verification_status_changed` | `account_id`, `party_id` or null, `party_kind`, `case_kind`, `status`, `complete`, `changed_at`, `change_id` | A submission waits for a reviewer (`under_review`), or a reviewer decided (`approved`, `rejected`) or asked for something (`correction_required`) |
+| `identity.recheck_received` | `account_id`, `change_id`, `received_at` | A submission after a reviewer had returned one |
+| `identity.representative_change_received` | `account_id`, `change_id`, `received_at` | A submission for a company that another person represents now |
+| `identity.representative_replaced` | `party_id`, `new_account_id` or null, `previous_account_id` or null, `changed_at`, `change_id` | A representative became active, or an authority ended without a successor. `previous_account_id` is null for the first one of a company, `new_account_id` when nobody follows; never both |
+| `identity.passport_expiring` | `account_id`, `party_id` or null, `subject` (`person`, `company_representative`), `days_left`, `step` (30, 7, 1), `expires_on` | Once for each step and last day |
+| `identity.passport_expired` | `account_id`, `party_id` or null, `subject`, `expired_on` | Once, from the day after the last day |
+| `identity.service_disrupted` | `account_id` | The provider gave no usable answer for this account. It is no refusal; the consumer tells it once a day |
+
+- One submission is one event, whatever number of cases it moves.
+- `complete` is true only with the approval that finishes the verification: for a company the one that makes its representative active. The first of two approvals (D-341) tells nobody.
+- `days_left` is the real number on the day of the notice. It differs from `step` when the check could not run on the day itself; only the step that is due now is told.
+- A day is a day in Tehran, and the last day of a passport is still valid (D-229).
+
 ## 5. Lifecycle and revocation
 
 | Change | `partyId` | Permission |

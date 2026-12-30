@@ -15,6 +15,7 @@ import { putFinnotechBundle, startFakeVault } from "../finnotech-fake-vault.test
 import { clearIdentityFinnotechTokenCache } from "../finnotech-runtime";
 import { setFinnotechKycFetch } from "../kyc/finnotech-kyc.client";
 import { KycService } from "../kyc/kyc.service";
+import { everyAccountConsents } from "../legal/legal-text.test-helper";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { applyIdentitySchemaBootstrap, listIdentityFlywaySqlFiles } from "../schema-bootstrap";
@@ -329,6 +330,7 @@ async function run() {
   await migrationKeepsHistory();
 
   await resetIdentitySchemaForTests();
+  await everyAccountConsents();
   // No fee debt is known and the state is current; fee-debt.test.ts covers the rest.
   await query(`UPDATE fee_debt_sync SET compared_at = NOW()`);
   const vault = await startFakeVault();
@@ -418,6 +420,14 @@ async function run() {
     assert.deepEqual([c.organizationId, c.representative.authorized, c.verified], [id, true, true]);
     assertClosed(c);
   }
+  // What is told about it: ids and states, once for each fact. A first approval by one operator tells nobody.
+  type Told = { account_id?: string; status?: string; case_kind?: string; complete?: boolean; party_id?: string | null; party_kind?: string; new_account_id?: string | null; previous_account_id?: string | null };
+  const told = async (u: string) => (await query<{ event_type: string; payload: Told }>(
+    `SELECT event_type, payload FROM outbox_message WHERE payload->>'account_id' = $1 OR payload->>'new_account_id' = $1 ORDER BY created_at`, [u])).rows
+    .map(({ event_type, payload }) => [event_type.replace("identity.", ""), ...(payload.status ? [payload.status, payload.complete] : []),
+      ...(payload.new_account_id ? [payload.previous_account_id] : [])].join(" "));
+  assert.deepEqual((await query(`SELECT 1 FROM outbox_message WHERE event_type <> 'identity.party_restriction_changed'`)).rows, [], "the switch is closed");
+  process.env.IDENTITY_NOTICE_EVENTS_ENABLED = "true";
   // Two reviewers decide the last two cases at the same moment: exactly one activation.
   const fast = await user();
   const fastOrg = await organization(fast);
@@ -427,6 +437,8 @@ async function run() {
   await Promise.all([decide(fast, "ceo_kyc"), decide(fast, "authority")]);
   assert.deepEqual(await active(fastOrg), [{ u: fast, member: "active" }]);
   assert.equal((await activations(fast)).length, 1);
+  assert.deepEqual((await told(fast)).sort(), ["representative_replaced ", "verification_status_changed approved false", "verification_status_changed approved false",
+    "verification_status_changed approved true", "verification_status_changed under_review false"]);
   // A replacement: another account of the same company, with approvals and proof of its own.
   const heir = await user();
   await query(
@@ -441,6 +453,12 @@ async function run() {
   assert.deepEqual(await active(fastOrg), [{ u: heir, member: "active" }]);
   assert.equal((await contexts.forAccount(fast)).partyId, null);
   assert.deepEqual((await activations(fast)).map((r) => r.outcome), ["representative_activated", "representative_superseded"]);
+  assert.deepEqual(await told(heir), ["representative_change_received", "verification_status_changed approved false", "verification_status_changed approved false",
+    "verification_status_changed approved true", `representative_replaced ${fast}`]);
+  const { payload: whole } = (await query<{ payload: Told }>(
+    `SELECT payload FROM outbox_message WHERE payload->>'account_id' = $1 AND payload->>'complete' = 'true'`, [heir])).rows[0];
+  assert.deepEqual(Object.keys(whole).sort(), ["account_id", "case_kind", "change_id", "changed_at", "complete", "party_id", "party_kind", "status"]);
+  assert.deepEqual([whole.party_id, whole.party_kind, whole.case_kind], [await partyOf(fastOrg), "legal_entity", "company_kyb"]);
   // A rejection activates nobody, and a number that is no longer confirmed does not count.
   for (const spoil of ["reject", "number"] as const) {
     const u = await user();
@@ -452,6 +470,7 @@ async function run() {
     if (spoil === "number") await query(`UPDATE mobile_contact SET access_verified_at = NULL WHERE user_account_id = $1`, [u]);
     await decide(u, "authority", spoil === "reject" ? "rejected" : "approved");
     assert.deepEqual(await active(id), []);
+    assert.equal((await told(u)).slice(-1)[0], `verification_status_changed ${spoil === "reject" ? "rejected" : "approved"} false`, "not finished without a representative");
   }
 
   // Checking again activates only when the missing condition is there, once, and never after a replacement.
@@ -528,6 +547,9 @@ async function run() {
   assert.deepEqual(await end(unseen), { deactivated: true });
   assert.deepEqual(await active(unseenOrg), []);
   assertClosed(await contexts.forAccount(unseen), "REPRESENTATIVE_NOT_AUTHORIZED");
+  const { payload: ending } = (await query<{ payload: Told }>(
+    `SELECT payload FROM outbox_message WHERE payload->>'previous_account_id' = $1`, [unseen])).rows[0];
+  assert.deepEqual([ending.new_account_id, ending.party_id], [null, await partyOf(unseenOrg)], "the person is told, and nobody follows");
   assert.deepEqual((await activations(unseen)).map((r) => [r.outcome, r.permission]),
     [["representative_activated", "kyc:decide"], ["representative_deactivated", "kyc:decide"]]);
   assert.equal((await query(`SELECT 1 FROM organization_membership WHERE user_account_id = $1 AND status = 'active'`, [unseen])).rowCount, 0);
@@ -570,6 +592,7 @@ async function run() {
   await prove(back);
   const backCeo = await caseId(back, "ceo_kyc");
   await support.requestMissingInformation("op", { verificationCaseId: backCeo, reason: "Dark video", authorizationBasis: "kyc:preliminary:review" });
+  assert.equal((await told(back)).slice(-1)[0], "verification_status_changed correction_required false");
   await decide(back, "company_kyb");
   await decide(back, "authority");
   await assert.rejects(again(back), /missing/);
@@ -578,6 +601,9 @@ async function run() {
   await query(`UPDATE verification_case SET status = 'under_review' WHERE verification_case_id = $1`, [backCeo]);
   await decide(back, "ceo_kyc");
   assert.deepEqual(await active(backOrg), [{ u: back, member: "active" }]);
+
+  assert.deepEqual((await told(retake)).slice(-2), ["verification_status_changed approved true", "representative_replaced "], "finished by the check, not by an approval");
+  delete process.env.IDENTITY_NOTICE_EVENTS_ENABLED;
 
   // ---------- An authorized representative ----------
   await authorize(rep, org);

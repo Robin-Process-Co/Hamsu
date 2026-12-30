@@ -288,8 +288,12 @@ async function run() {
 
   // Visual KYC outage: temporary unavailability, case stays open (D-120).
   providerMode = "down";
+  process.env.IDENTITY_NOTICE_EVENTS_ENABLED = "true";
   await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "VISUAL_KYC_TEMPORARILY_UNAVAILABLE");
+  delete process.env.IDENTITY_NOTICE_EVENTS_ENABLED;
   providerMode = "ok";
+  assert.deepEqual((await query(`SELECT event_type, payload FROM outbox_message WHERE event_type LIKE 'identity.%'`)).rows,
+    [{ event_type: "identity.service_disrupted", payload: { account_id: ir } }], "an outage is told as an outage, not as a refusal");
   let me = await status.forUser(ir);
   assert.equal(me?.visualKyc, "temporarily_unavailable");
   assert.equal((await caseRow(ir, "iranian_individual_kyc"))[0].status, "in_progress");
@@ -553,18 +557,24 @@ async function run() {
   await rejectsCode(() => kyc.submitPassportImage(ni, image), "CASE_UNDER_REVIEW");
 
   // An infected file is final and stays on record; the person may send another one.
+  const shownImage = async (user: string) => (await status.forUser(user))?.passportImage;
+  assert.deepEqual([await shownImage(ir), await shownImage(lastDay), await shownImage(ni)], [null, "missing", "clean"]);
   verdict = "infected";
   await kyc.submitPassportImage(lastDay, image);
+  assert.equal(await shownImage(lastDay), "scanning");
   assert.equal(await scanNextDocument(), "infected");
+  assert.equal(await shownImage(lastDay), "infected");
   verdict = "clean";
   await kyc.submitPassportImage(lastDay, image);
   assert.equal(await scanNextDocument(), "clean");
+  assert.equal(await shownImage(lastDay), "clean");
   assert.deepEqual((await images(lastDay)).map((d) => d.scan_status), ["infected", "clean"]);
 
   // A corrected passport needs its own image; the file of the earlier one is kept (D-221 item 5).
   await query(`UPDATE verification_case SET status = 'correction_required' WHERE user_account_id = $1 AND case_kind = 'non_iranian_identity'`, [lastDay]);
   await rejectsCode(() => kyc.submitPassportImage(lastDay, image), "PASSPORT_REQUIRED");
   await kyc.submitPassport(lastDay, { ...passport, passportNumber: "LASTDAY2" });
+  assert.equal(await shownImage(lastDay), "missing", "the image of the earlier passport is not one of this");
   await kyc.submitPassportImage(lastDay, image);
   assert.deepEqual((await images(lastDay)).map((d) => d.is_current), [false, false, true]);
   assert.equal(files.size, 4, "no file is removed");

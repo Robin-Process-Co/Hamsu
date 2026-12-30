@@ -32,6 +32,7 @@ import { IdentityConsentService } from "./legal/identity-consent";
 import { IdentityConsentController, LegalAcceptanceController, LegalTextController } from "./legal/legal.controller";
 import { UndertakingController } from "./undertaking/undertaking.controller";
 import { UndertakingService } from "./undertaking/undertaking.service";
+import { IdentityNoticeWorker } from "./outbox/identity-notice";
 import { UndertakingDueWorker } from "./undertaking/undertaking-due";
 import { ResultConfirmationController } from "./result-confirmation/result-confirmation.controller";
 import { ResultConfirmationService } from "./result-confirmation/result-confirmation.service";
@@ -78,6 +79,7 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     UndertakingService,
     IdentityConsentService,
     UndertakingDueWorker,
+    IdentityNoticeWorker,
     ResultConfirmationService,
     PartyRecipientsService,
     PartyStandingService,
