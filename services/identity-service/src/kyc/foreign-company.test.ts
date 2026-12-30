@@ -106,11 +106,11 @@ async function run() {
   // Nobody can decide, return or activate such a case yet, and it opens no participation.
   for (const { id } of Object.values(await cases(user))) {
     for (const work of [
-      support.decideVerificationCase("reviewer", { verificationCaseId: id, outcome: "approved", reason: "Reviewed" }),
-      support.decideVerificationCase("reviewer", { verificationCaseId: id, outcome: "rejected", reason: "Reviewed" }),
-      support.requestMissingInformation("reviewer", { verificationCaseId: id, reason: "Reviewed", authorizationBasis: "kyc:preliminary:review" }),
-      support.activateApprovedRepresentative("reviewer", { verificationCaseId: id, reason: "Reviewed", identityEvidenceAt: new Date() }),
-    ]) assert.equal(await code(work), "CASE_KIND_NOT_REVIEWABLE");
+      () => support.decideVerificationCase("reviewer", { verificationCaseId: id, outcome: "approved", reason: "Reviewed" }),
+      () => support.decideVerificationCase("reviewer", { verificationCaseId: id, outcome: "rejected", reason: "Reviewed" }),
+      () => support.requestMissingInformation("reviewer", { verificationCaseId: id, reason: "Reviewed", authorizationBasis: "kyc:preliminary:review" }),
+      () => support.activateApprovedRepresentative("reviewer", { verificationCaseId: id, reason: "Reviewed", identityEvidenceAt: new Date() }),
+    ]) assert.equal(await code(work()), "CASE_KIND_NOT_REVIEWABLE");
   }
   assert.deepEqual([...new Set(Object.values(await cases(user)).map((c) => c.status))], ["under_review"]);
   const context = await new ParticipationContextService().forAccount(user);
