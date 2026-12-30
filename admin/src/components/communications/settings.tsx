@@ -14,7 +14,7 @@ import styles from "./comms.module.css";
 
 export type Contact = { contactId: string; label: string; phone: string | null; email: string | null; phoneVerified: boolean; emailVerified: boolean; active: boolean; version: number };
 export type Group = { groupId: string; name: string; members: string[]; active?: boolean };
-export type Route = { eventType: string; groupId: string; channel: "sms" | "email" };
+export type Route = { eventType: string; groupId: string; channel: "sms" | "email"; reachable?: boolean };
 export type Template = { templateKey: string; channel: "in_app" | "sms" | "email"; locale: "fa-IR" | "en-US"; version: number; status: "draft" | "active"; subject: string | null; body: string; ownDraft?: boolean; needsWriter?: boolean };
 
 const LOCALES = { "fa-IR": { label: "فارسی", lang: "fa", dir: "rtl" }, "en-US": { label: "انگلیسی", lang: "en", dir: "ltr" } } as const;
@@ -351,8 +351,11 @@ export function Routing({ can, groups, routes, onToggle }: { can: Can; groups: G
         <h2 className={styles.heading}>مسیر هشدارها</h2>
         <p className={styles.muted}>اعلان درون پنل همیشه ثبت می‌شود. پیامک و ایمیل به گروه‌های انتخاب‌شده می‌رود؛ نبود گیرنده به‌صورت ارسال ناموفق نمایش داده می‌شود.</p>
         <CommandState busy={command.busy} unknown={command.unknown} refused={command.refused} />
+        {((["sms", "email"] as const).filter((channel) => !routes.some((r) => r.eventType === "identity.malware_scan_disrupted" && r.channel === channel && r.reachable))).map((channel) => (
+          <StatusBanner key={channel} tone="error">هشدار اسکنر بدافزار با {CHANNELS[channel]} گیرندهٔ تأییدشده و فعالی ندارد. عضو تأییدشده‌ای به گروهِ مسیر اضافه کنید.</StatusBanner>
+        ))}
         {/* A recovery goes to those the incident addressed. A reminder goes to the recipients of the alert it repeats, so it has no route of its own. */}
-        {Object.entries(EVENTS).filter(([eventType]) => eventType.startsWith("config.") && eventType !== "config.sync_reminder" && eventType !== "config.sync_recovered" && !eventType.startsWith("config.sync_blocked.")).map(([eventType, label]) => (
+        {Object.entries(EVENTS).filter(([eventType]) => (eventType.startsWith("config.") || eventType === "identity.malware_scan_disrupted") && eventType !== "config.sync_reminder" && eventType !== "config.sync_recovered" && !eventType.startsWith("config.sync_blocked.")).map(([eventType, label]) => (
           <Panel key={eventType} title={label}>
             {(["sms", "email"] as const).map((channel) => (
               <fieldset key={channel} className={styles.channel}>

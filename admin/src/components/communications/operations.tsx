@@ -9,15 +9,21 @@ import { StatusBanner } from "../ui/StatusBanner";
 import { DataTable, Gate, Tag, num, when, type Can, type Tone } from "./kit";
 import styles from "./comms.module.css";
 
-export type Incident = { incidentId: string; affectedService: string; startedAt: string; blockedAt: string | null; restricted: boolean | null; restrictedOperations: string[] | null; recoveredAt: string | null; reminderSentAt?: string | null; acknowledgedAt?: string | null; undelivered: number; pending: number };
+export type Incident = { kind?: string; cause?: string | null; pendingFiles?: number | null; incidentId: string; affectedService: string; startedAt: string; blockedAt: string | null; restricted: boolean | null; restrictedOperations: string[] | null; recoveredAt: string | null; reminderSentAt?: string | null; acknowledgedAt?: string | null; undelivered: number; pending: number };
 export type Delivery = { notificationId: string; eventType: string; channel: "in_app" | "sms" | "email"; status: string; failureCode: string | null; attemptCount: number; createdAt: string; recipientLabel: string | null; recipient: string | null; cancelledAt?: string | null ; deliveryState?: "submitted" | "delivered" | "failed" | "unreported" | null };
 
-const SERVICES: Record<string, string> = { "opportunity-service": "فرصت‌ها", "competition-service": "رقابت‌ها" };
+const SERVICES: Record<string, string> = { "opportunity-service": "فرصت‌ها", "competition-service": "رقابت‌ها", "identity-service": "هویت" };
+const SCAN_CAUSES: Record<string, string> = { unreachable: "اسکنر پاسخ نمی‌دهد", outdated: "بانک اطلاعاتی اسکنر قدیمی است" };
 export const EVENTS: Record<string, string> = {
   "config.sync_stale": "تأخیر همگام‌سازی",
   "config.sync_blocked": "توقف عملیات به‌دلیل همگام‌سازی",
   "config.sync_recovered": "رفع مشکل همگام‌سازی",
   "config.sync_reminder": "یادآوری و ارجاع هشدار",
+  "identity.malware_scan_disrupted": "اختلال اسکنر بدافزار",
+  "identity.malware_scan_recovered": "رفع اختلال اسکنر بدافزار",
+  "identity.malware_scan_reminder": "یادآوری اختلال اسکنر",
+  "identity.malware_scan_disrupted.unreachable": "متن: اسکنر پاسخ نمی‌دهد",
+  "identity.malware_scan_disrupted.outdated": "متن: بانک اطلاعاتی اسکنر قدیمی",
   "config.sync_blocked.unrestricted": "اختلال پایدار بدون محدودیت (رقابت‌ها)",
   "config.sync_blocked.publication": "توقف انتشار فرصت",
   "config.sync_blocked.activation": "توقف فعال‌سازی رقابت",
@@ -103,10 +109,10 @@ const FAILURES: Record<string, string> = {
 const OPERATIONS: Record<string, string> = { "opportunity.publication": "انتشار فرصت", "competition.activation": "فعال‌سازی رقابت" };
 const UNKNOWN_RESTRICTION = "وضعیت محدودیت عملیاتی نامشخص است";
 const stopped = (i: Incident) =>
-  i.restricted === null ? UNKNOWN_RESTRICTION : !i.restricted ? "هیچ" : (i.restrictedOperations ?? []).map((o) => OPERATIONS[o] ?? o).join("، ");
+  i.kind === "malware_scan" ? `فایل در انتظار بررسی: ${num(i.pendingFiles ?? 0)}` : i.restricted === null ? UNKNOWN_RESTRICTION : !i.restricted ? "هیچ" : (i.restrictedOperations ?? []).map((o) => OPERATIONS[o] ?? o).join("، ");
 
 const state = (i: Incident) =>
-  i.recoveredAt ? <Tag tone="good">رفع شده</Tag> : i.restricted === null ? <Tag tone="unsure">{UNKNOWN_RESTRICTION}</Tag> : i.restricted ? <Tag tone="bad">عملیات متوقف</Tag> : i.blockedAt ? <Tag tone="bad">اختلال پایدار، بدون محدودیت</Tag> : <Tag tone="warn">باز</Tag>;
+  i.recoveredAt ? <Tag tone="good">رفع شده</Tag> : i.kind === "malware_scan" ? <Tag tone="bad">{SCAN_CAUSES[i.cause ?? ""] ?? "اختلال اسکنر"}</Tag> : i.restricted === null ? <Tag tone="unsure">{UNKNOWN_RESTRICTION}</Tag> : i.restricted ? <Tag tone="bad">عملیات متوقف</Tag> : i.blockedAt ? <Tag tone="bad">اختلال پایدار، بدون محدودیت</Tag> : <Tag tone="warn">باز</Tag>;
 
 export function Overview({ can, incidents, deliveries }: { can: Can; incidents: Incident[]; deliveries: Delivery[] }) {
   const open = incidents.filter((i) => !i.recoveredAt);
