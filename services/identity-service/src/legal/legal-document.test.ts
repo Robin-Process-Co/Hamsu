@@ -10,7 +10,7 @@ import { query } from "../db";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { requireIdentityConsent } from "./identity-consent";
 import {
-  legalAcceptanceReport, legalDocuments, legalDocumentText, legalDocumentVersions, legalDraft, publishDraft, returnDraft, saveDraft, submitDraft,
+  legalAcceptanceReport, legalDocuments, legalDocumentText, legalDocumentVersions, legalDraft, publishDraft, readContent, returnDraft, saveDraft, submitDraft,
   type DraftInput, type LegalDocumentKind,
 } from "./legal-document";
 import { LegalDocumentController } from "./legal-document.controller";
@@ -72,18 +72,21 @@ async function run() {
   assert.equal(await code(saveDraft("writer", draft("terms", 1))), "DRAFT_CHANGED");
   assert.deepEqual((await Promise.all(["writer", "writer"].map((who) => code(saveDraft(who, draft("terms", 0, { content: { fa: [], en: [] }, validFrom: null })))))).sort(), ["DRAFT_CHANGED", "ok"]);
   const { draftId } = (await of("writer", "terms")).draft!;
+  assert.equal(await code(saveDraft("writer", draft("terms", 0, { draftId }))), "DRAFT_CHANGED");
   assert.deepEqual([(await of("writer", "terms")).draft!.isAuthor, (await of("approver", "terms")).draft!.isAuthor], [true, false]);
+
+  for (const other of [undefined, uuidv4()]) assert.equal(await code(saveDraft("writer", draft("terms", 1, { draftId: other }))), "DRAFT_CHANGED", "not over another draft with the same number");
 
   // Submitting: complete, in both languages, for a day that can still come.
   assert.equal(await code(submitDraft("writer", { draftId, revision: 1 })), "DRAFT_INCOMPLETE");
   assert.equal(await code(submitDraft("writer", { draftId, revision: 2 })), "DRAFT_CHANGED");
   assert.equal(await code(submitDraft("writer", { draftId: uuidv4(), revision: 1 })), "LEGAL_DOCUMENT_NOT_FOUND");
   assert.equal(await code(publishDraft("approver", { draftId, revision: 1, ...references })), "DRAFT_NOT_SUBMITTED");
-  await saveDraft("second writer", draft("terms", 1, { validFrom: yesterday }));
+  await saveDraft("second writer", draft("terms", 1, { draftId, validFrom: yesterday }));
   assert.equal(await code(submitDraft("writer", { draftId, revision: 2 })), "VALID_FROM_PASSED");
-  await saveDraft("writer", draft("terms", 2, { requiresAcceptance: false }));
+  await saveDraft("writer", draft("terms", 2, { draftId, requiresAcceptance: false }));
   assert.equal(await code(submitDraft("writer", { draftId, revision: 3 })), "FIRST_VERSION_ASKS_EVERYBODY");
-  await saveDraft("writer", draft("terms", 3));
+  await saveDraft("writer", draft("terms", 3, { draftId }));
   await submitDraft("submitter", { draftId, revision: 4 });
   assert.equal(await code(submitDraft("writer", { draftId, revision: 4 })), "DRAFT_NOT_OPEN");
 
@@ -99,14 +102,15 @@ async function run() {
   assert.equal(await code(returnDraft("approver", { draftId, revision: 4, reason: " " })), "VALIDATION");
   await returnDraft("approver", { draftId, revision: 4, reason: "Say it in plain words" });
   assert.equal(await code(submitDraft("writer", { draftId, revision: 4 })), "DRAFT_NOT_OPEN", "a returned draft is changed first");
-  await saveDraft("writer", draft("terms", 4));
+  await saveDraft("writer", draft("terms", 4, { draftId }));
   await submitDraft("writer", { draftId, revision: 5 });
   // Changed after it was submitted: the approver has not read this revision.
-  await saveDraft("writer", draft("terms", 5));
+  await saveDraft("writer", draft("terms", 5, { draftId }));
   assert.equal(await code(publishDraft("approver", { draftId, revision: 5, ...references })), "DRAFT_CHANGED");
   assert.equal(await code(publishDraft("approver", { draftId, revision: 6, ...references })), "DRAFT_NOT_SUBMITTED");
   await submitDraft("writer", { draftId, revision: 6 });
   assert.equal(await legalText("terms"), null, "nothing of a draft is public");
+  assert.deepEqual((readContent("passport", { ...consent, textEn: "A\tpasted\r\ntext" }) as typeof consent).textEn, "A pasted\ntext");
   const twice = await Promise.all(["approver", "approver"].map((who) => code(publishDraft(who, { draftId, revision: 6, ...references }))));
   assert.deepEqual(twice.sort(), ["DRAFT_NOT_SUBMITTED", "ok"]);
   assert.deepEqual((await legalText("terms"))?.sections, sections("terms"));
@@ -203,7 +207,7 @@ async function run() {
     assert.equal((await send("/acceptance-report", "legal_text:view")).body.texts.length, 2);
     const long = draft("company_documents", 0, { content: { ...consent, textFa: "الف ".repeat(45_000) } });
     assert.equal((await send("/save", "legal_text:view", long)).status, 403);
-    for (const wrong of [{ requiresAcceptance: "false" }, { requiresAcceptance: undefined }, { baseRevision: -1 }, { validFrom: "today" }, { content: "x" }, { extra: 1 }]) {
+    for (const wrong of [{ requiresAcceptance: "false" }, { requiresAcceptance: undefined }, { baseRevision: -1 }, { draftId: "x" }, { validFrom: "today" }, { content: "x" }, { extra: 1 }]) {
       assert.equal((await send("/save", "legal_text:manage", { ...long, ...wrong })).status, 400, JSON.stringify(wrong));
     }
     const saved = await send("/save", "legal_text:manage", long);

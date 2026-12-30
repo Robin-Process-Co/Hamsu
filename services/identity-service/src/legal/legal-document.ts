@@ -16,6 +16,8 @@ type ConsentText = { textFa: string; textEn: string; checkboxFa: string; checkbo
 export type LegalDocumentContent = LegalText["sections"] | ConsentText;
 export type DraftInput = {
   kind: LegalDocumentKind;
+  /** The draft that was edited; absent when there is no open draft. Revision numbers start again with each draft. */
+  draftId?: string;
   /** The revision that was edited; 0 when there is no open draft. */
   baseRevision: number;
   content: unknown;
@@ -42,8 +44,8 @@ const changed = () => conflict("DRAFT_CHANGED", "The draft has changed. Load it 
 
 function words(value: unknown, field: string): string {
   if (typeof value !== "string") throw invalid(field);
-  const text = value.normalize("NFC").replace(/\r\n?/g, "\n").trim();
-  // Line breaks only; no other control characters.
+  const text = value.normalize("NFC").replace(/\r\n?/g, "\n").replace(/\t/g, " ").trim();
+  // Line breaks only; a tab of a pasted text is a space, and other control characters are refused.
   if (/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(text)) throw invalid(field);
   return text;
 }
@@ -122,7 +124,7 @@ export async function saveDraft(operatorId: string, input: DraftInput): Promise<
     await client.query(`SELECT pg_advisory_xact_lock(hashtext('legal_document_draft'), hashtext($1))`, [input.kind]);
     const { rows: [open] } = await client.query<DraftRow>(
       `SELECT draft_id, kind, status, revision FROM legal_document_draft WHERE kind = $1 AND status <> 'published' FOR UPDATE`, [input.kind]);
-    if ((open?.revision ?? 0) !== input.baseRevision) throw changed();
+    if ((open?.revision ?? 0) !== input.baseRevision || open?.draft_id !== input.draftId) throw changed();
     const revision = input.baseRevision + 1;
     const { rows: [draft] } = open
       ? await client.query<{ draft_id: string }>(
