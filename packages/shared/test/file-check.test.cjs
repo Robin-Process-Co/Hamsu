@@ -134,6 +134,17 @@ test("an object cannot hide in a PDF behind a comment, a string or a stream", as
     `/Type /ObjStm ${flate} /F /LZWDecode`, `/Type /ObjStm ${flate} /DecodeParms << /Predictor 12 >>`, `/Type /ObjStm ${flate} ] `]) {
     assert.equal(await check({ extra: [stream(dictionary, plain)] }), "DOCUMENT_UNREADABLE", dictionary);
   }
+  // Readers pass over what does not belong in a dictionary. Here it refuses the file, with or without a type.
+  for (const junk of ["]", ">", ")", "}", "<zz>", "1", "/A >>", "/A 1 >>", "/A ]", "/A [ >>", "/A word", "/A 1.2.3", "/A 1 0 R 5", "/A (open", "/A <41"]) {
+    for (const type of ["", "/Type /ObjStm"]) {
+      assert.equal(await check({ extra: [stream(`${junk} ${type} ${flate}`)] }), "DOCUMENT_UNREADABLE", `${junk} ${type}`);
+    }
+  }
+  assert.equal(await check({ extra: ["<< /A 1 >> /B"] }), "DOCUMENT_UNREADABLE", "more after the dictionary");
+  assert.equal(await check({ extra: [stream(flate).replace("stream\n", "stream\r")] }), "DOCUMENT_UNREADABLE", "where the data begins is not certain");
+  // Everything that the format allows in a dictionary.
+  const full = "<< /A [1 5 0 R 2 3 -1.5 .5 +3 4. true false null <4A 4b> (a\\(b(c)\\\\) [] <<>>] /B 5 0 R /C#20D /E % a comment >>\n 7 /G <</H/I/J(k)/L[/M/N]>>>>";
+  assert.equal(await check({ extra: [full, `${full}\nstream\n\nendstream`, "[1 2]", "7", "(>>)"] }), "ok");
   // The word that ends a stream, inside its data, does not end it: the data is stored here and not compressed.
   const stored = deflateSync(Buffer.from(`200000 0 (endstream) ${launch}`), { level: 0 }).toString("latin1").replaceAll("Launch", "L\0unch");
   assert.equal(await check({ extra: [stream(`/Type /ObjStm ${flate}`, stored)] }), "DOCUMENT_UNREADABLE", "damaged after that word");

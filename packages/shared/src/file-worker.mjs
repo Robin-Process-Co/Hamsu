@@ -56,41 +56,75 @@ function inspect(found) {
   }
 }
 
+const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+const DEPTH = 100;
+
 /**
- * The stream object that a reader finds when it starts at `at`, right after the word "obj": the parts of its dictionary
- * and the place where its data begins. `null` when there is something else.
+ * The dictionary that starts at `at`, right after the word "obj", and the place of the stream data behind it. `null`
+ * when the object is no dictionary. Readers pass over what does not belong there, each in its own way, and then see
+ * other entries than this one. So everything that is not exactly the syntax of the format refuses the file.
  */
-function streamAt(text, at) {
+function dictionaryAt(text, at) {
   // Space, comment, name, hex string, bracket, word. A string in parentheses is read below, since they may be nested.
-  const token = /[\x00\t\n\f\r ]+|%[^\r\n]*|\/[^\x00\t\n\f\r ()<>[\]{}/%]*|<<|>>|<[^<>]*>|[[\]{}(]|[^\x00\t\n\f\r ()<>[\]{}/%]+/y;
+  const token = /[\x00\t\n\f\r ]+|%[^\r\n]*|\/[^\x00\t\n\f\r ()<>[\]{}/%]*|<<|>>|<[\x00\t\n\f\r 0-9a-fA-F]*>|[[\](]|[^\x00\t\n\f\r ()<>[\]{}/%]+/y;
+  token.lastIndex = at;
   const parts = [];
-  const open = [];
-  for (token.lastIndex = at; ; ) {
-    const start = token.lastIndex;
-    const found = token.exec(text)?.[0];
-    if (found === undefined) return null;
-    if (/^[\x00\t\n\f\r %]/.test(found)) continue;
-    if (!open.length && parts.length) {
-      if (found !== "stream") return null;
-      const line = /\r\n|\r|\n/g;
-      line.lastIndex = token.lastIndex;
-      return line.exec(text) && { parts, body: line.lastIndex };
-    }
-    if (!open.length && found !== "<<") return null;
-    if (found === "(") {
-      let depth = 1;
-      let next = token.lastIndex;
-      for (; depth > 0; next += 1) {
-        if (next >= text.length) return null;
-        if (text[next] === "\\") next += 1;
-        else if (text[next] === "(") depth += 1;
-        else if (text[next] === ")") depth -= 1;
+  const next = () => {
+    for (;;) {
+      const start = token.lastIndex;
+      const found = token.exec(text)?.[0];
+      if (found === undefined) return { at: start, text: "" };
+      if (/^[\x00\t\n\f\r %]/.test(found)) continue;
+      if (found === "(") {
+        let depth = 1;
+        let end = token.lastIndex;
+        for (; depth > 0; end += 1) {
+          if (end >= text.length) throw unreadable();
+          if (text[end] === "\\") end += 1;
+          else if (text[end] === "(") depth += 1;
+          else if (text[end] === ")") depth -= 1;
+        }
+        token.lastIndex = end;
       }
-      token.lastIndex = next;
-    } else if (found === "<<" || found === "[") open.push(found);
-    else if ((found === ">>" || found === "]") && open.pop() !== (found === "]" ? "[" : "<<")) return null;
-    parts.push({ at: start, text: found[0] === "/" ? `/${spelled(found.slice(1))}` : found });
-  }
+      return { at: start, text: found[0] === "/" ? `/${spelled(found.slice(1))}` : found };
+    }
+  };
+  const value = (part, depth) => {
+    parts.push(part);
+    const { text: word } = part;
+    if (depth > DEPTH) throw unreadable();
+    if (word === "<<") {
+      for (let key = next(); ; key = next()) {
+        parts.push(key);
+        if (key.text === ">>") return;
+        if (key.text[0] !== "/") throw unreadable();
+        value(next(), depth + 1);
+      }
+    }
+    if (word === "[") {
+      for (let item = next(); ; item = next()) {
+        if (item.text === "]") return void parts.push(item);
+        value(item, depth + 1);
+      }
+    }
+    if (/^\d+$/.test(word)) {
+      // A reference has three parts: 5 0 R.
+      const after = token.lastIndex;
+      if (!/^\d+$/.test(next().text) || next().text !== "R") token.lastIndex = after;
+      else parts.push({ at: part.at, text: "R" });
+      return;
+    }
+    if (!/^[/(<]/.test(word) && !NUMBER.test(word) && !["true", "false", "null"].includes(word)) throw unreadable();
+  };
+  const first = next();
+  if (first.text !== "<<") return null;
+  value(first, 0);
+  const { text: end } = next();
+  if (end === "endobj") return { parts, stream: false, body: null };
+  if (end !== "stream") throw unreadable();
+  const line = / *\r?\n/y;
+  line.lastIndex = token.lastIndex;
+  return { parts, stream: true, body: line.test(text) ? line.lastIndex : null };
 }
 
 /** Whether the data is compressed: `true` for one FlateDecode, `false` for none. Everything else is not read here. */
@@ -116,14 +150,15 @@ function inspectSyntax(bytes) {
   const packed = new Set();
   let inflated = 0;
   for (const { index } of text.matchAll(/obj/g)) {
-    const stream = streamAt(text, index + 3);
-    if (!stream) continue;
+    const stream = dictionaryAt(text, index + 3);
+    if (!stream?.stream) continue;
     const has = (...wanted) => wanted.every((name) => stream.parts.some((p) => p.text === `/${name}`));
     // An object stream is one by its use; its type may be missing.
     const objects = has("ObjStm") || has("N", "First");
     // The library reads these two as well, and has no limit of its own.
     if (!objects && !has("XRef") && !has("W", "Size") && !has("Metadata", "XML")) continue;
     const compressed = deflated(stream.parts);
+    if (stream.body === null) throw unreadable();
     if (objects && (has("DecodeParms") || has("DP"))) throw unreadable();
     for (const p of stream.parts) if (p.text === "/ObjStm") packed.add(p.at);
     // The same data can be reached from several places, each time with another dictionary.
@@ -139,7 +174,7 @@ function inspectSyntax(bytes) {
     if ((inflated += data.length) > INFLATED_LIMIT) throw unreadable();
     inspect(names(data.toString("latin1")));
   }
-  // An object stream that was not found as an object is not guessed at.
+  // Nothing may be left over: an object stream that was not found as an object is not guessed at.
   if (all.some(({ at, name }) => name === "ObjStm" && !packed.has(at))) throw unreadable();
 }
 
