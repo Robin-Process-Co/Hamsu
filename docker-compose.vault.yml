@@ -283,7 +283,7 @@ services:
   # The database login of audit-service, provisioned by infra/scripts/audit-database-provision.sh. It adds and
   # reads audit records and can do nothing else.
   vault-agent-audit:
-    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    image: hashicorp/vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820
     user: "0:0"
     restart: unless-stopped
     depends_on:

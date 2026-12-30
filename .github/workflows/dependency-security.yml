@@ -238,18 +238,6 @@ jobs:
             infra/security/keycloak-trivy-exception.json \
             "${{ matrix.image_tag }}"
 
-      - name: Enforce D-132 Vault exception allowlist
-        if: matrix.d132_exception == 'vault'
-        run: |
-          set -euo pipefail
-          test -f infra/security/vault-trivy-exception.json
-          test -f infra/security/enforce-vault-trivy-exception.mjs
-          test -f /tmp/trivy-vault-fixable.json
-          node infra/security/enforce-vault-trivy-exception.mjs \
-            /tmp/trivy-vault-fixable.json \
-            infra/security/vault-trivy-exception.json \
-            "${{ matrix.image_tag }}"
-
       - name: Trivy image report (including unfixed — informational, non-blocking)
         if: always()
         uses: aquasecurity/trivy-action@v0.36.0
@@ -273,8 +261,6 @@ jobs:
           test -f Docs/security-exceptions.md
           test -f infra/security/keycloak-trivy-exception.json
           test -f infra/security/enforce-keycloak-trivy-exception.mjs
-          test -f infra/security/vault-trivy-exception.json
-          test -f infra/security/enforce-vault-trivy-exception.mjs
           test -f infra/docker/nginx-edge/Dockerfile
           test -f infra/docker/node26-runtime/Dockerfile
           grep -q 'hamsu/nginx-edge:1.30.9' docker-compose.dev.yml
@@ -285,7 +271,6 @@ jobs:
           grep -q '^x-hamsu-postgres-image: ghcr.io/robin-process-co/hamsu-postgres@sha256:' docker-compose.dev.yml
           grep -q 'postgres:16.16-alpine@sha256:' infra/docker/postgres/Dockerfile
           grep -q '"exception_id": "SE-132-KEYCLOAK-26.8.4-OTEL-118259"' infra/security/keycloak-trivy-exception.json
-          grep -q 'sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4' infra/security/vault-trivy-exception.json
           grep -q 'vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820' docker-compose.vault.yml
           ! grep -E 'image:.*:latest($|[^@])' docker-compose.dev.yml
           ! grep -E 'image:.*:latest($|[^@])' docker-compose.vault.yml
