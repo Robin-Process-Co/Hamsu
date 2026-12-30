@@ -346,6 +346,14 @@ export class SupportService {
         message: "No approved review procedure exists for this case kind",
       });
     }
+    // Asked after the case is held, so a submission that just finished is seen. The review of a foreign
+    // company needs its files, which no route shows yet.
+    if (["company_kyb", "ceo_kyc", "authority"].includes(rows[0].case_kind)) {
+      const foreign = await client.query(`SELECT 1 FROM foreign_company_submission WHERE user_account_id = $1 LIMIT 1`, [rows[0].user_account_id]);
+      if (foreign.rowCount) {
+        throw new ConflictException({ code: "CASE_KIND_NOT_REVIEWABLE", message: "The review of a foreign company is not open yet" });
+      }
+    }
     return rows[0];
   }
 

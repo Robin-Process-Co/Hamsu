@@ -869,11 +869,11 @@ else
   fail "video route limits: provider ${provider_ms:-none} ms, gateway ${gateway_ms:-none} ms, edge ${edge_s:-none} s"
 fi
 
-# D-156: only the two document upload routes are raised; nothing raises the limit globally.
+# D-156: only the two document upload locations are raised; nothing raises the limit globally.
 tmpl="$ROOT_DIR/infra/nginx/main-https.conf.template"
 if [[ "$(grep -c 'client_max_body_size' "$tmpl")" -eq 3 ]] \
   && [[ "$(grep -c 'client_max_body_size 12m;' "$tmpl")" -eq 2 ]] \
-  && awk '/location = \/api\/v1\/auth\/verification\/non-iranian\/passport\/image \{/{f=1} f&&/client_max_body_size 12m;/{ok=1} f&&/^    }/{f=0} END{exit !ok}' "$tmpl" \
+  && awk 'index($0, "location ~ ^/api/v1/auth/verification/(non-iranian/passport/image|company/foreign/files/[a-z-]+)$ {"){f=1} f&&/client_max_body_size 12m;/{ok=1} f&&/^    }/{f=0} END{exit !ok}' "$tmpl" \
   && awk 'index($0, "location ~ \"^/api/v1/opportunities/[0-9a-fA-F-]{36}/documents$\" {"){f=1} f&&/client_max_body_size 12m;/{ok=1} f&&/^    }/{f=0} END{exit !ok}' "$tmpl" \
   && awk '/location \/api\/ \{/{f=1} f&&/client_max_body_size/{bad=1} f&&/^    }/{f=0} END{exit bad}' "$tmpl" \
   && ! grep -rq 'client_max_body_size' "$ROOT_DIR/infra/nginx/edge.conf" "$ROOT_DIR/infra/nginx/main-http.conf.template"; then

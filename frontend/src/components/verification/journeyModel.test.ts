@@ -251,3 +251,28 @@ test("counts use Persian digits in Persian and Latin digits in English", () => {
   assert.equal(formatCount(3, "fa"), "۳");
   assert.equal(formatCount(3, "en"), "3");
 });
+
+test("a foreign company enters its details and the CEO's passport first, without any provider", () => {
+  const files = { registration: "missing", "ceo-passport": "missing", "signing-authority": "missing" } as const;
+  const company = (view: object, cases: Case[] = []) => me({
+    accountCategory: "legal_entity_operator", verificationCases: cases,
+    providers: { shahkar: false, smsOtp: false, visualKyc: false, corporateKyb: false },
+    foreignCompany: { ceoStepAvailable: true, submitted: cases.length > 0, uploadsOpen: false, files, ...view },
+  });
+  const journey = buildJourney(company({}));
+  assert.deepEqual(journey.steps.map((s) => [s.id, s.state, s.actionable]), [
+    ["registration", "complete", false], ["foreign_company", "current", true], ["foreign_ceo", "current", true], ["foreign_authority", "locked", false],
+  ]);
+  assert.equal(buildJourney(company({ ceoStepAvailable: false })).status, "temporarily_unavailable");
+
+  const submitted = ["company_kyb", "ceo_kyc", "authority"].map((k) => kase(k, "under_review"));
+  assert.equal(buildJourney(company({}, submitted)).status, "awaiting_review", "nothing to do while files are not accepted");
+  const uploads = buildJourney(company({ uploadsOpen: true, files: { registration: "clean", "ceo-passport": "infected", "signing-authority": "scanning" } }, submitted));
+  assert.deepEqual(uploads.steps.map((s) => s.state), ["complete", "awaiting_review", "current", "awaiting_review"]);
+  assert.equal(uploads.currentStepId, "foreign_ceo");
+
+  const returned = buildJourney(company({ uploadsOpen: true }, [kase("company_kyb", "approved"), kase("ceo_kyc", "rejected"), kase("authority", "correction_required", "Unreadable")]));
+  assert.deepEqual(returned.steps.slice(1).map((s) => [s.state, s.actionable, s.correctionReason]), [
+    ["approved", false, null], ["rejected", false, null], ["correction_required", true, "Unreadable"],
+  ]);
+});

@@ -51,6 +51,7 @@ export async function resetIdentitySchemaForTests(): Promise<void> {
     DROP TABLE IF EXISTS organization_ceo_link CASCADE;
     DROP TABLE IF EXISTS organization_membership CASCADE;
     DROP TABLE IF EXISTS passport_document CASCADE;
+    DROP TABLE IF EXISTS foreign_company_submission CASCADE;
     DROP TABLE IF EXISTS incomplete_registration_deactivation CASCADE;
     DROP TABLE IF EXISTS support_decision CASCADE;
     DROP TABLE IF EXISTS verification_case CASCADE;

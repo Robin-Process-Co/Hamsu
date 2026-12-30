@@ -1226,6 +1226,59 @@ const representative = (lang, stop) => async (page) => {
   await page.locator("#own-mobile[aria-invalid='true']").waitFor();
 };
 
+/** A company registered outside Iran (D-209): the details, the passport with them in one request, and a file. Every answer is SIMULATED. */
+const foreignCompany = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { next: "ادامه: گذرنامهٔ مدیرعامل", send: "ارسال شرکت و گذرنامه برای بررسی", back: "رفتن به مشخصات شرکت", view: "مشاهده مرحله بعد", file: "ارسال فایل", none: "یک فایل انتخاب کنید." }
+    : { next: "Continue to the CEO's passport", send: "Submit company and passport for review", back: "Go to the company details", view: "View next step", file: "Send the file", none: "Choose a file." };
+  const kase = (caseKind) => ({ caseKind, status: "under_review", correctionReason: null, updatedAt: at(-3) });
+  const files = { registration: stop === "file" ? "infected" : "missing", "ceo-passport": "scanning", "signing-authority": "clean" };
+  const submitted = stop === "file" || stop === "waiting";
+  await mainForm(page, lang, "/verification", () => null, {
+    accountCategory: "legal_entity_operator", representative: { boardListingFinished: false, identityEvidenceRecorded: false },
+    providers: { shahkar: false, smsOtp: false, visualKyc: false, corporateKyb: false },
+    verificationCases: submitted ? ["company_kyb", "ceo_kyc", "authority"].map(kase) : [],
+    foreignCompany: { ceoStepAvailable: stop !== "iranian-ceo", submitted, uploadsOpen: stop === "file", files },
+  });
+  if (stop === "waiting" || stop === "iranian-ceo") {
+    await page.locator("#panel-title").waitFor();
+    return check((await page.locator("form input").count()) === 0, "no form while there is nothing to enter");
+  }
+  if (stop === "file") {
+    await page.getByRole("button", { name: words.file, exact: true }).click();
+    return page.getByText(words.none).waitFor();
+  }
+  const sent = [];
+  await page.route("**/verification/company/foreign/submit", (r) => {
+    sent.push(r.request().postDataJSON());
+    return r.fulfill({ status: 400, json: { code: "PASSPORT_EXPIRED", message: "synthetic", field: "expiresOn" } });
+  });
+  const next = page.getByRole("button", { name: words.next, exact: true });
+  await next.click();
+  await page.waitForFunction(() => document.activeElement?.id === "foreign-registeredName");
+  if (stop === "company") return check(sent.length === 0, "no request from an incomplete form");
+  // The passport step first shows the way back.
+  await page.getByRole("button", { name: words.view }).click();
+  await page.getByRole("button", { name: words.back, exact: true }).click();
+  await page.locator("#foreign-registeredName").fill("SYNTHETIC TRADING GMBH");
+  await page.locator("#foreign-registrationNumber").fill("HRB 123");
+  await page.locator("#foreign-registrationAuthority").fill("SYNTHETIC REGISTER");
+  await next.click();
+  await page.locator("#passport-name").fill("SYNTHETIC HOLDER");
+  await page.locator("#passport-nationality").selectOption("DE");
+  await page.locator("#passport-birth-date").fill("1990/05/20");
+  await page.locator("#passport-country").selectOption("DE");
+  await page.locator("#passport-number").fill("SYNTHETIC1");
+  await page.locator("#passport-expiry").fill("2031/01/31");
+  await page.getByRole("button", { name: words.send, exact: true }).dblclick();
+  await page.locator("#passport-expiry[aria-invalid='true']").waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([{
+    registeredName: "SYNTHETIC TRADING GMBH", registrationNumber: "HRB 123", registrationAuthority: "SYNTHETIC REGISTER",
+    ceoPassport: { countryOfIssuance: "DE", passportNumber: "SYNTHETIC1", legalName: "SYNTHETIC HOLDER", nationalities: ["DE"], birthDate: "1990-05-20", expiresOn: "2031-01-31" },
+  }]), "one request with the company and the passport");
+  check((await page.locator("#passport-number").inputValue()) === "SYNTHETIC1", "a refused form keeps what was typed");
+};
+
 /** The standing undertaking (D-282): its text, the code step, a refused code and the acceptance. Every answer is SIMULATED. */
 const undertaking = (lang, stop) => async (page) => {
   const words = lang === "fa"
@@ -1558,6 +1611,11 @@ const SURFACES = {
     ...both("draft-held", draftHeld),
     ...both("passport-expired", (lang) => passport(lang, "expired")),
     ...both("passport-empty", (lang) => passport(lang, "empty")),
+    ...both("foreign-company-empty", (lang) => foreignCompany(lang, "company")),
+    ...both("foreign-company-passport", (lang) => foreignCompany(lang, "passport")),
+    ...both("foreign-company-file", (lang) => foreignCompany(lang, "file")),
+    ...both("foreign-company-waiting", (lang) => foreignCompany(lang, "waiting")),
+    ...both("foreign-company-iranian-ceo", (lang) => foreignCompany(lang, "iranian-ceo")),
     ...both("representative-number", (lang) => representative(lang, "number")),
     ...both("representative-video", (lang) => representative(lang, "video")),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),

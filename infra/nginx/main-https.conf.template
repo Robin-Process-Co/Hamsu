@@ -124,8 +124,8 @@ server {
         include /etc/nginx/hamsu/edge-auth-header.conf;
     }
 
-    # D-209 passport image: one file (10,485,760 bytes at most) plus multipart overhead.
-    location = /api/v1/auth/verification/non-iranian/passport/image {
+    # D-209 passport image and files of a foreign company: one file (10,485,760 bytes at most) plus multipart overhead.
+    location ~ ^/api/v1/auth/verification/(non-iranian/passport/image|company/foreign/files/[a-z-]+)$ {
         if ($main_foreign_origin) { return 403; }
         client_max_body_size 12m;
         proxy_pass http://kong_api;

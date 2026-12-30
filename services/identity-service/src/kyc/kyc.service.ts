@@ -24,6 +24,7 @@ import {
 import { identityFinnotechServiceReady } from "../finnotech-runtime";
 import { COMPANY_CASE_REJECTED } from "../participation/representative-activation";
 import { accessCodeSmsReady, sendAccessCode } from "../sms/access-code-sms";
+import { foreignCompanyStatus } from "./foreign-company.status";
 import { acceptedFile, beginFile, fileLost, fileStored, giveUpStaleFiles, storeFile, type IdentityFile } from "./identity-documents";
 import { normalizeIranianMobile, toLatinDigits } from "../validation/iran";
 import { COUNTRY_CODES, isIsoDate, isPastIsoDate } from "../validation/legal-entity";
@@ -43,7 +44,7 @@ const tehranToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Teh
 const passportError = (field: keyof PassportInput, message: string, code = "VALIDATION") => new BadRequestException({ code, message, field });
 
 /** The passport as it is stored, or the first field of the form that is wrong. */
-function readPassport(input: PassportInput): PassportInput {
+export function readPassport(input: PassportInput): PassportInput {
   const countryOfIssuance = input.countryOfIssuance.trim().toUpperCase();
   const passportNumber = input.passportNumber.trim().toUpperCase().replace(/\s+/g, "");
   const legalName = input.legalName.normalize("NFC").trim().replace(/\s+/g, " ");
@@ -80,7 +81,7 @@ export type ApplicantCaseKind =
 export const SMS_ACCESS_PURPOSE = "sms_access";
 
 /** Statuses in which the applicant may still act on a case. */
-const APPLICANT_ACTIONABLE = new Set(["not_started", "in_progress", "correction_required"]);
+export const APPLICANT_ACTIONABLE = new Set(["not_started", "in_progress", "correction_required"]);
 
 type CaseRow = {
   verification_case_id: string;
@@ -144,7 +145,7 @@ function lookupResult(purpose: string, outcome: LookupOutcome<unknown>, ceoNatio
 
 const passportRequired = () => new ConflictException({ code: "PASSPORT_REQUIRED", message: "Submit the passport details first" });
 
-function caseClosedError(status: string): HttpException {
+export function caseClosedError(status: string): HttpException {
   if (status === "approved") {
     return new ConflictException({ code: "CASE_APPROVED", message: "This verification is already approved" });
   }
@@ -712,6 +713,7 @@ export class KycService {
        WHERE op.user_account_id = $1`,
       [userAccountId],
     );
+    await this.refuseForeignCompany(userAccountId);
     const organizationId = org.rows[0]?.organization_id;
     if (!organizationId) {
       throw new BadRequestException({ code: "ORGANIZATION_REQUIRED", message: "No organization is recorded for this account" });
@@ -897,6 +899,11 @@ export class KycService {
       authorityStatus: result.statuses.authority,
       temporarilyUnavailable: result.unavailable,
     };
+  }
+
+  /** A company registered outside Iran has its own path without Iranian identifiers (foreign-company.service.ts). */
+  private async refuseForeignCompany(userAccountId: string): Promise<void> {
+    if (await foreignCompanyStatus(userAccountId)) throw new ConflictException({ code: "COMPANY_PATH_MISMATCH", message: "This step is for a company registered in Iran" });
   }
 
   /** Opens a corporate case. The authority case is bound to a pending representative_authority row. */

@@ -32,6 +32,9 @@ export const STEP_META: Record<StepId, { icon: IconComponent; prepCount: number 
   company: { icon: IconBusiness, prepCount: 3 },
   ceo: { icon: IconBusiness, prepCount: 3 },
   authority: { icon: IconBusiness, prepCount: 3 },
+  foreign_company: { icon: IconBusiness, prepCount: 2 },
+  foreign_ceo: { icon: IconDocument, prepCount: 2 },
+  foreign_authority: { icon: IconVerified, prepCount: 1 },
 };
 
 const TONE_CLASS = {
