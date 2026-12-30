@@ -375,7 +375,7 @@ Foreign individuals and companies are part of the MVP (D-209, D-210). The passpo
 2. A server from which the Iranian providers can be reached (`implementation-readiness.md` §6.5).
 3. Verified provider access and the acceptance of §14.4.
 
-A company submission checks each case with its own service. **Owner instruction of 2026-12-30, reported by MasterAgent:** one service that is not available does not stop the others and is named to the applicant. Its case stays open, no check is recorded for it, and the same form sent later runs only what is missing. All three approvals are still needed before the company is verified (D-290).
+A company submission checks each case with its own service. **Owner instruction of 2026-12-30, reported by MasterAgent:** one service that is not available does not stop the others and is named to the applicant. Its case stays open, no check is recorded for it, and the same form sent later runs only what is missing. Eligibility does not change: a case whose check has not run cannot be approved, and a company is not verified until every required check has passed and all three cases are approved (D-290).
 
 ### 14.4 Acceptance
 
