@@ -1960,13 +1960,30 @@ const legalChanged = (lang, stop) => async (page) => {
   await page.waitForFunction(() => document.activeElement?.id === "reg-terms");
   await again;
   check(!(await box.isChecked()) && (await page.locator("#reg-email").inputValue()) === "synthetic@example.test", "an empty box and the typed values kept");
-  check(sent.length === 1 && sent[0].termsVersion === "1" && sent[0].privacyVersion === "1", "the versions that were shown");
+  check(sent.length === 1 && sent[0].termsVersion === "1" && sent[0].privacyVersion === "1" && sent[0].legalLanguage === lang, "the versions and the language that were shown");
   await page.locator("#reg-terms-error").waitFor();
   if (stop === "message") return;
   await box.check();
   await next.click();
   await page.locator("[id^='reg-otp']").first().waitFor();
   check(sent.length === 2 && sent[1].termsVersion === "2", "the new version with the next request");
+};
+
+/** The texts change before the password is set: no account, an explanation, and the start of the registration. SIMULATED. */
+const legalRestart = (lang) => async (page) => {
+  await page.route("**/api/v1/auth/register/continuation*", (r) => r.fulfill({ json: { step: "password", registrationRequestId: "00000000-0000-4000-8000-0000000009c1" } }));
+  let sent = 0;
+  await page.route("**/api/v1/auth/register/set-password", (r) => {
+    sent += 1;
+    return r.fulfill({ status: 409, json: { code: "LEGAL_TEXT_CHANGED", message: "synthetic" } });
+  });
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  await page.locator("#reg-password").fill("Synthetic-Pass-1");
+  await page.locator("#reg-password-confirm").fill("Synthetic-Pass-1");
+  await page.locator('form button[type="submit"]').click();
+  await page.getByText(lang === "fa" ? "ثبت‌نام را از ابتدا انجام دهید" : "register again from the start").waitFor();
+  await page.locator("#reg-question").waitFor();
+  check(sent === 1 && (await page.locator("#reg-password").count()) === 0, "one request, and no way back to the password step");
 };
 
 /** Without the texts nobody is asked to accept them: no choice, no form, no request (OD-124). SIMULATED. */
@@ -2099,7 +2116,7 @@ const SURFACES = {
     ["home", "/"], ["register", "/auth/register"], ["recover-password", "/auth/recover/password"],
     ["recover-username", "/auth/recover/username"], ["access-support", "/auth/support"],
   ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))).concat(
-    both("not-found", notFound), ["closed", "open", "failed"].flatMap((stop) => both(`legal-${stop}`, (lang) => legalPage(lang, stop))).map(([name, go]) => [name, go, new Set([390])]), ["message", "sent"].flatMap((stop) => both(`register-legal-${stop}`, (lang) => legalChanged(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["closed", "failed"].flatMap((stop) => both(`register-${stop}`, (lang) => registrationClosed(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
+    both("not-found", notFound), ["closed", "open", "failed"].flatMap((stop) => both(`legal-${stop}`, (lang) => legalPage(lang, stop))).map(([name, go]) => [name, go, new Set([390])]), ["message", "sent"].flatMap((stop) => both(`register-legal-${stop}`, (lang) => legalChanged(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("register-legal-restart", legalRestart).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["closed", "failed"].flatMap((stop) => both(`register-${stop}`, (lang) => registrationClosed(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
     ...[["market-list", "/market"], ["market-detail", `/market/${LISTED[0].opportunityId}`], ["market-my-opportunities", "/opportunities"], ["market-my-offers", "/offers"]]
       .map(([name, route]) => both(name, (lang) => readOnlyMarket(lang, route))),
     [

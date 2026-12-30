@@ -86,7 +86,10 @@ export function RegisterWizard() {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const { documents, state: legalState, reload: reloadLegal } = useLegalDocuments();
   /** What was linked beside the box when it was ticked. A text that appears later was not accepted. */
-  const [shownVersions, setShownVersions] = useState<ReturnType<typeof acceptedVersions>>({});
+  const [shownVersions, setShownVersions] = useState<ReturnType<typeof acceptedVersions> & { legalLanguage?: "fa" | "en" }>({});
+  /** The texts changed after the first step: the person begins again, and the continuation must not lead back to the password. */
+  const restarted = useRef(false);
+  const [legalNotice, setLegalNotice] = useState(false);
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -123,7 +126,7 @@ export function RegisterWizard() {
   }, [resendSeconds]);
 
   useEffect(() => {
-    if (!router.isReady || step !== "category") return;
+    if (!router.isReady || step !== "category" || restarted.current) return;
     const raw = router.query.request;
     const requestId = typeof raw === "string" ? raw.trim() : "";
     let cancelled = false;
@@ -231,7 +234,14 @@ export function RegisterWizard() {
     shownVersions,
   ]);
 
+  /** The server records an acceptance only of the texts in force, so the box is empty again. */
+  function readTextsAgain() {
+    reloadLegal();
+    setTermsAccepted(false);
+  }
+
   function clearErrors() {
+    setLegalNotice(false);
     setFieldErrors({});
     setFormError(null);
     setDuplicateConflict(false);
@@ -346,9 +356,10 @@ export function RegisterWizard() {
           });
         }
       } else if (isAuthIntegrationError(error) && error.code === "LEGAL_TEXT_CHANGED") {
-        reloadLegal();
-        setTermsAccepted(false);
+        readTextsAgain();
         setFieldErrors({ terms: t("auth:legalTextChanged") });
+      } else if (isAuthIntegrationError(error) && error.code === "LEGAL_TEXT_NOT_PUBLISHED") {
+        readTextsAgain();
       } else if (isAuthIntegrationError(error) && error.code === "EMAIL_DELIVERY_FAILED") {
         setEmailDeliveryFailed(true);
       } else {
@@ -453,7 +464,15 @@ export function RegisterWizard() {
       }
       await router.push("/dashboard");
     } catch (error) {
-      if (
+      if (isAuthIntegrationError(error) && (error.code === "LEGAL_TEXT_CHANGED" || error.code === "LEGAL_TEXT_NOT_PUBLISHED")) {
+        restarted.current = true;
+        setPassword("");
+        setConfirmPassword("");
+        setOtp("");
+        readTextsAgain();
+        setLegalNotice(true);
+        setStep("category");
+      } else if (
         isAuthIntegrationError(error) &&
         error.code === "VALIDATION" &&
         (error.message || "").toLowerCase().includes("password")
@@ -494,7 +513,7 @@ export function RegisterWizard() {
     }
   }
 
-  // Nobody is asked to accept a text that cannot be read (OD-124). A registration that has begun goes on.
+  // Nobody is asked to accept a text that cannot be read (OD-124). For a registration that has begun, the server decides at its last step.
   const asksForTerms = step === "category" || step === "origin" || step === "details";
   const held = asksForTerms && !resolvingContinuation && !publishedDocuments(documents).length;
 
@@ -544,6 +563,7 @@ export function RegisterWizard() {
         </p>
       ) : null}
 
+      {legalNotice && !held ? <Alert tone="warning">{t("auth:legalTextRestart")}</Alert> : null}
       {held && legalState === "loading" ? <p className={fieldStyles.help} role="status">{t("common:loading")}</p> : null}
       {held && legalState === "failed" ? (
         <Alert tone="error">
@@ -825,7 +845,7 @@ export function RegisterWizard() {
               id="reg-terms"
               label={t("auth:termsLabel")}
               checked={termsAccepted}
-              onChange={(on) => { setTermsAccepted(on); setShownVersions(acceptedVersions(documents)); }}
+              onChange={(on) => { setTermsAccepted(on); setShownVersions({ ...acceptedVersions(documents), legalLanguage: clockLocale }); }}
               required
               error={fieldErrors.terms}
             />

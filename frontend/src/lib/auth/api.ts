@@ -22,7 +22,8 @@ export type AuthIntegrationErrorCode =
   | "CONTINUATION_REQUIRED"
   | "CONTINUATION_EXPIRED"
   | "SECURE_CHANNEL_REQUIRED"
-  | "LEGAL_TEXT_CHANGED";
+  | "LEGAL_TEXT_CHANGED"
+  | "LEGAL_TEXT_NOT_PUBLISHED";
 
 export class AuthIntegrationError extends Error {
   readonly code: AuthIntegrationErrorCode;
@@ -77,6 +78,8 @@ export type RegistrationDraft = {
   /** The versions that were on the page when the box was ticked, once both texts are published. The server compares them. */
   termsVersion?: string;
   privacyVersion?: string;
+  /** The language in which both were shown. */
+  legalLanguage?: "fa" | "en";
 };
 
 export type LoginCredentials = {
@@ -167,8 +170,8 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
   const err = unwrapErrorBody(payload);
 
   if (!response.ok) {
-    if (err.code === "LEGAL_TEXT_CHANGED") {
-      throw new AuthIntegrationError("LEGAL_TEXT_CHANGED", err.message || "The legal texts have changed");
+    if (err.code === "LEGAL_TEXT_CHANGED" || err.code === "LEGAL_TEXT_NOT_PUBLISHED") {
+      throw new AuthIntegrationError(err.code, err.message || "The legal texts have changed or are not published");
     }
     if (response.status === 409 || err.code === "DUPLICATE_IDENTIFIER") {
       throw new AuthIntegrationError(
