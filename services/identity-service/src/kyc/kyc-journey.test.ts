@@ -360,6 +360,11 @@ async function run() {
       ["approve", "kyc:decide", "op-decider", "approved"],
     ],
   );
+  for (const change of [
+    `UPDATE verification_decision_audit SET reason = 'other'`, `DELETE FROM verification_decision_audit`, `TRUNCATE verification_decision_audit`,
+  ]) {
+    await assert.rejects(query(change), /verification_decision_audit rows are permanent/, change);
+  }
   const checks = await query<{ check_purpose: string; result: string }>(
     `SELECT check_purpose, result FROM verification_check WHERE verification_case_id = $1 ORDER BY recorded_at ASC`,
     [caseId],

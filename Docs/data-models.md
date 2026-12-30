@@ -520,6 +520,8 @@ Case container for review/decision; **not** a substitute for granular `verificat
 
 Indexes: `(party_type, party_id)`; `(user_account_id, case_kind)`; `(status, updated_at)`.
 
+Every decision, return and status change is one row of `verification_decision_audit`. Its rows are never changed or removed (V23, trigger).
+
 Display labels in the specification §13 are proposed UX labels; mapping to authoritative state machines remains a reconciliation dependency—do not invent new executable states solely from those labels.
 
 ### 2.5A `verification_check`
