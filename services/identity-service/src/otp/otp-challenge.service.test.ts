@@ -4,6 +4,7 @@
  * Never prints OTP plaintext or full destination addresses.
  */
 import { strict as assert } from "assert";
+import { createServer, type Socket } from "net";
 import { HttpException, HttpStatus } from "@nestjs/common";
 import { query, withTransaction } from "../db";
 import { OtpChallengeService } from "./otp-challenge.service";
@@ -366,6 +367,87 @@ async function run() {
     }
     const { rows } = await query<{ c: string }>(`SELECT COUNT(*)::text AS c FROM auth_challenge WHERE user_account_id = $1`, [userAccountId]);
     assert.equal(Number(rows[0].c), 1);
+  }
+
+  // --- The mail server is slow: no check waits for it, and no connection is needed twice ---
+  {
+    const held = new Set<Socket>();
+    const server = createServer((socket) => {
+      held.add(socket);
+      socket.on("error", () => undefined).on("close", () => held.delete(socket));
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const kept = { host: process.env.SMTP_HOST, port: process.env.SMTP_PORT, settings: process.env.SMTP_SETTINGS_PATH };
+    delete process.env.SMTP_SETTINGS_PATH;
+    process.env.SMTP_HOST = "127.0.0.1";
+    process.env.SMTP_PORT = String((server.address() as { port: number }).port);
+    const connected = async (n: number) => {
+      for (let i = 0; i < 200 && held.size < n; i += 1) await new Promise((r) => setTimeout(r, 25));
+      assert.ok(held.size >= n, `${n} messages under way`);
+    };
+    const hangUp = () => {
+      held.forEach((socket) => socket.destroy());
+      held.clear();
+    };
+    const inTime = <T>(work: Promise<T>, what: string): Promise<T> => {
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} waited`)), 5_000); });
+      return Promise.race([work, late]).finally(() => clearTimeout(timer));
+    };
+    const settled = (work: Promise<unknown>) => work.then(() => null, (err: unknown) => err);
+    try {
+      const { userAccountId } = await seedUserAccount("slowmail");
+      const { challengeId } = await insertOpenChallengeFixture({
+        purpose: SIGN_IN, userAccountId, plaintextCode: "777777", issuedAt: new Date(Date.now() - 61_000),
+      });
+      const scope = { purpose: SIGN_IN, userAccountId, deliveryAddress: "slowmail@example.test" };
+      const issuing = otp.issueNewChallenge(scope, "test");
+      await connected(1);
+      await inTime(otp.verifyOpenChallenge({ challengeId, expectedPurpose: SIGN_IN, code: "777777" }), "the check");
+      assert.ok(isHttp(await inTime(settled(otp.issueNewChallenge(scope, "test")), "the second request"), 429, "RATE_LIMITED"));
+      hangUp();
+      const issued = await inTime(issuing, "the first request");
+      assert.equal(issued.delivered, false);
+      assert.equal("recordDelivery" in issued, false);
+
+      // A sign-in code sent again does not hold the lock either.
+      await query(`UPDATE auth_challenge SET created_at = created_at - INTERVAL '61 seconds' WHERE user_account_id = $1`, [userAccountId]);
+      const renewing = otp.resend(issued.challengeId, "test");
+      await connected(1);
+      const replaced = await inTime(settled(otp.verifyOpenChallenge({ challengeId: issued.challengeId, expectedPurpose: SIGN_IN, code: "000000" })), "the check of the replaced code");
+      assert.ok(isHttp(replaced, 400, "VALIDATION"));
+      hangUp();
+      assert.equal((await inTime(renewing, "the code sent again")).delivered, false);
+
+      // Registrations keep their transaction while they send. As many as the pool has connections finish, each with its record.
+      const registration = new RegistrationService({ assertRegistrationIdentifiersAvailable: async () => undefined } as never, {} as never, {} as never, otp);
+      const starts = Array.from({ length: 10 }, (_, i) => settled(registration.start({
+        category: "individual", individualOrigin: "non_iranian", email: `slowstart${i}@example.test`, termsAccepted: true, nationality: "Testland",
+      })));
+      await connected(10);
+      hangUp();
+      for (const outcome of await inTime(Promise.all(starts), "a registration")) assert.ok(isHttp(outcome, 503, "EMAIL_DELIVERY_FAILED"));
+      const attempts = await query<{ status: string }>(`SELECT status FROM registration_email_delivery_attempt WHERE recipient_email LIKE 'slowstart%'`);
+      assert.deepEqual(attempts.rows.map((r) => r.status), Array(10).fill("smtp_send_failed"));
+
+      // A registration code that could not be sent again leaves the earlier one valid, and the failure is on record.
+      const { registrationRequestId } = await seedRegistrationRequest("slowresend");
+      const earlier = await insertOpenChallengeFixture({ purpose: PURPOSE, registrationRequestId, plaintextCode: "666666", issuedAt: new Date(Date.now() - 61_000) });
+      const again = settled(otp.resend(earlier.challengeId));
+      await connected(1);
+      hangUp();
+      assert.ok(isHttp(await inTime(again, "the registration code"), 503, "EMAIL_DELIVERY_FAILED"));
+      assert.equal((await otp.loadById(earlier.challengeId))?.status, "open");
+      const recorded = await query(`SELECT 1 FROM registration_email_delivery_attempt WHERE recipient_email = 'slowresend@example.test'`);
+      assert.equal(recorded.rowCount, 1);
+    } finally {
+      for (const [name, value] of [["SMTP_HOST", kept.host], ["SMTP_PORT", kept.port], ["SMTP_SETTINGS_PATH", kept.settings]] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      hangUp();
+      await new Promise((r) => server.close(r));
+    }
   }
 
   // --- Concurrent issuance: cannot exceed cooldown (second blocked) ---

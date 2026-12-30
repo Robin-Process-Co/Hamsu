@@ -6,10 +6,11 @@ import type { AddressInfo } from "net";
 import { ValidationPipe, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "../../src/app.module";
-import { declineAllocation, END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { declineAllocation, END_JOB, RESERVATION_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import { setInvoiceIssuance } from "../../src/competition/invoice-issuance";
 import { submitOffer } from "../../src/competition/offers";
 import { rankingHub } from "../../src/competition/ranking-hub";
+import { runReservationExpiry } from "../../src/competition/result-confirmation";
 import { query } from "../../src/infra/db";
 import { setIdentityPort, type IdentityPort, type ParticipationContext } from "../../src/infra/identity";
 import { test } from "../harness";
@@ -666,13 +667,14 @@ test("http fee debt snapshot D-289: a service read for the one listed client of 
 
 test("http allocation disclosure D-291: a service read for the one listed client of its audience; only an established allocation is answered, and no session or operator opens it", async () => {
   await start();
-  // Two winners; only the first allocation becomes established (both of its sides confirm).
+  // Two winners and a reserve; only the first allocation becomes established (both of its sides confirm).
   await resetDb();
   await setConfig(DEFAULT_CONFIG);
   const published = await publish();
-  const bidders = [actor(), actor()];
+  const bidders = [actor(), actor(), actor()];
   await submitOffer(bidders[0], offerBody(published.opportunityId, "1400", "60"), at(START + 60_000));
   await submitOffer(bidders[1], offerBody(published.opportunityId, "1300", "40"), at(START + 60_001));
+  await submitOffer(bidders[2], offerBody(published.opportunityId, "1200", "40"), at(START + 60_002));
   await runCompetitionEnd(await lease(END_JOB, published.opportunityId), "w1", at(END));
   const rows = await query<{ allocation_id: string; participant_party_id: string; organizer_party_id: string }>(
     `SELECT a.allocation_id, a.participant_party_id, c.organizer_party_id FROM allocation a JOIN competition_opportunity c ON c.opportunity_id = a.opportunity_id
@@ -746,6 +748,34 @@ test("http allocation disclosure D-291: a service read for the one listed client
       assert.equal(res.body?.participant_party_id, undefined);
     }
     // A read only: nothing was announced by it.
+    assert.equal(await count("outbox_message WHERE event_type = 'allocation.established'"), 1);
+
+    // Released and suspended (D-291): the second winner stays silent and loses the allocation at the
+    // window end; the invited reserve confirms and the organizer does not, so that one is suspended.
+    // Neither is established, and the read answers both as it answers an unknown allocation.
+    const DEADLINE = END + 24 * 3_600_000;
+    const expire = async (allocationId: string, ms: number) =>
+      runReservationExpiry(await lease(RESERVATION_JOB, published.opportunityId, "w1", { allocation_id: allocationId }), "w1", at(ms));
+    const states = () =>
+      query<{ allocation_id: string; status: string; reason: string | null; established: boolean }>(
+        `SELECT allocation_id, status, COALESCE(release_reason, confirmation_suspension_reason) AS reason, established_at IS NOT NULL AS established
+           FROM allocation WHERE opportunity_id = $1 ORDER BY created_at, rank_at_selection`, [published.opportunityId]);
+    await expire(waiting.allocation_id, DEADLINE);
+    const reserve = (await states())[2]?.allocation_id;
+    assert.ok(reserve, "the reserve was invited");
+    await confirmAsWinner(bidders[2], published.opportunityId, reserve, DEADLINE + 3_600_000);
+    await expire(reserve, DEADLINE + 24 * 3_600_000);
+    assert.deepEqual((await states()).map((r) => [r.allocation_id, r.status, r.reason, r.established]), [
+      [established.allocation_id, "finalized", null, true],
+      [waiting.allocation_id, "released", "response_deadline_expired", false],
+      [reserve, "provisional", "organizer_not_confirmed", false],
+    ]);
+    for (const id of [waiting.allocation_id, reserve]) {
+      const res = await call(PATH(id), { headers: bearer() });
+      assert.deepEqual([res.status, res.body?.code, res.body?.participant_party_id, res.body?.organizer_party_id], [404, "NOT_FOUND", undefined, undefined], id);
+    }
+    const still = await call(PATH(established.allocation_id), { headers: bearer() });
+    assert.deepEqual([still.status, still.body?.allocation_id], [200, established.allocation_id]);
     assert.equal(await count("outbox_message WHERE event_type = 'allocation.established'"), 1);
   } finally {
     await new Promise((resolve) => keys.close(resolve));

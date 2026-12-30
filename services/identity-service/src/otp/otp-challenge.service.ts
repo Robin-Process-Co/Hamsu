@@ -52,6 +52,11 @@ export type IssuedOtp = {
   resendAvailableAt: string;
 };
 
+type StoredOtp = { challengeId: string; code: string; expires: Date };
+
+/** `recordDelivery` uses a connection of its own, so it runs only after the transaction has given its connection back. */
+export type SentOtp = IssuedOtp & { recordDelivery: () => Promise<void> };
+
 /** 429 with stable client error codes (Nest typings omit TooManyRequestsException here). */
 function tooManyRequests(body: { code: string; message: string; resendAvailableAt?: string }): HttpException {
   return new HttpException(body, HttpStatus.TOO_MANY_REQUESTS);
@@ -100,18 +105,23 @@ export type IssueScope = {
 @Injectable()
 export class OtpChallengeService {
   /**
-   * Creates an open challenge after throttle + restriction checks; emails the code.
+   * Creates an open challenge after throttle + restriction checks; emails the code after the commit, so
+   * that no lock and no connection waits for the mail server.
    * Returns challenge id only (never the code).
    */
   async issueNewChallenge(
     scope: IssueScope,
     mailPurposeLabel: string,
   ): Promise<IssuedOtp> {
-    return withTransaction(async (client) => {
+    const now = new Date();
+    const stored = await withTransaction(async (client) => {
       await this.lockIssueScope(client, scope);
       await this.assertMayIssue(client, scope);
-      return this.insertOpenChallenge(client, scope, mailPurposeLabel, new Date());
+      return this.storeOpenChallenge(client, scope, now);
     });
+    const { recordDelivery, ...issued } = await this.sendStored(stored, scope, mailPurposeLabel, now);
+    await recordDelivery();
+    return issued;
   }
 
   /**
@@ -175,15 +185,17 @@ export class OtpChallengeService {
   /**
    * Issues a challenge inside an existing transaction (e.g. registration start).
    * Acquires the same scope advisory lock so concurrent starts cannot bypass caps.
+   * The caller runs `recordDelivery` after the transaction, also when it was rolled back.
    */
   async insertChallengeInTransaction(
     client: PoolClient,
     scope: IssueScope,
     mailPurposeLabel: string,
-  ): Promise<IssuedOtp> {
+  ): Promise<SentOtp> {
     await this.lockIssueScope(client, scope);
     await this.assertMayIssue(client, scope);
-    return this.insertOpenChallenge(client, scope, mailPurposeLabel, new Date());
+    const now = new Date();
+    return this.sendStored(await this.storeOpenChallenge(client, scope, now), scope, mailPurposeLabel, now);
   }
 
   /**
@@ -289,85 +301,102 @@ export class OtpChallengeService {
    * Replacement send for the same purpose (§5.2).
    * Invalidates prior open challenge; preserves attempt_count and restricted_until.
    * Delivery address is resolved from account / registration_request — not destination_hint.
+   * A registration code is sent inside the transaction: when the message is not sent, the earlier code
+   * stays valid. Any other code is sent after the commit.
    */
   async resend(challengeId: string, mailPurposeLabel?: string): Promise<IssuedOtp> {
-    return withTransaction(async (client) => {
-      const prior = await this.lockChallenge(client, challengeId);
-      if (!prior) {
-        throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
-      }
-      if (prior.status === "closed_max_attempts" || isRestricted(prior.restricted_until)) {
-        throw tooManyRequests({
-          code: "CHALLENGE_RESTRICTED",
-          message: "Verification temporarily restricted. Try again later.",
-        });
-      }
-      if (prior.status !== "open" || prior.consumed_at) {
-        throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
-      }
-      // Sender-delivered challenges (SMS possession) are never re-sent by email:
-      // that would let email access stand in for mobile possession.
-      if (SENDER_ONLY_PURPOSES.has(prior.purpose)) {
-        throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
-      }
-
-      const deliveryAddress = await this.resolveDeliveryAddress(client, prior);
-      if (!deliveryAddress) {
-        throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
-      }
-
-      const scope: IssueScope = {
-        purpose: prior.purpose,
-        userAccountId: prior.user_account_id,
-        registrationRequestId: prior.registration_request_id,
-        deliveryAddress,
-      };
-      await this.assertMayIssue(client, scope, {
-        ignoreCooldownFromChallengeId: prior.challenge_id,
+    let sent: SentOtp | undefined;
+    try {
+      const sendStored = await withTransaction(async (client) => {
+        const next = await this.replaceOpenChallenge(client, challengeId);
+        const send = () => this.sendStored(next.stored, next.scope, mailPurposeLabel ?? next.scope.purpose, next.now);
+        if (next.scope.purpose !== "registration_email_otp") return send;
+        const delivery = await send();
+        sent = delivery;
+        if (!delivery.delivered) {
+          throw new ServiceUnavailableException({
+            code: "EMAIL_DELIVERY_FAILED",
+            message: "The verification email could not be sent.",
+            supportPath: "/auth/support",
+          });
+        }
+        return async () => delivery;
       });
+      sent = await sendStored();
+      return { challengeId: sent.challengeId, delivered: sent.delivered, expiresAt: sent.expiresAt, resendAvailableAt: sent.resendAvailableAt };
+    } finally {
+      await sent?.recordDelivery();
+    }
+  }
 
-      const cooldown = evaluateSendLimits({
-        lastSentAt: new Date(prior.created_at),
-        sendsLastHour: 0,
-        sendsLastDay: 0,
+  /** Closes the open challenge and stores the one that replaces it, with the same attempts and restriction. */
+  private async replaceOpenChallenge(
+    client: PoolClient,
+    challengeId: string,
+  ): Promise<{ stored: StoredOtp; scope: IssueScope; now: Date }> {
+    const prior = await this.lockChallenge(client, challengeId);
+    if (!prior) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
+    }
+    if (prior.status === "closed_max_attempts" || isRestricted(prior.restricted_until)) {
+      throw tooManyRequests({
+        code: "CHALLENGE_RESTRICTED",
+        message: "Verification temporarily restricted. Try again later.",
       });
-      if (!cooldown.allowed && cooldown.reason === "cooldown") {
-        throw tooManyRequests({
-          code: "RATE_LIMITED",
-          message: "Please wait before requesting another code.",
-        });
-      }
+    }
+    if (prior.status !== "open" || prior.consumed_at) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
+    }
+    // Sender-delivered challenges (SMS possession) are never re-sent by email:
+    // that would let email access stand in for mobile possession.
+    if (SENDER_ONLY_PURPOSES.has(prior.purpose)) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
+    }
 
-      const superseded = await client.query(
-        `UPDATE auth_challenge
-         SET status = 'superseded', consumed_at = COALESCE(consumed_at, NOW())
-         WHERE challenge_id = $1 AND status = 'open'
-         RETURNING challenge_id`,
-        [prior.challenge_id],
-      );
-      if ((superseded.rowCount ?? 0) !== 1) {
-        throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
-      }
+    const deliveryAddress = await this.resolveDeliveryAddress(client, prior);
+    if (!deliveryAddress) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
+    }
 
-      const inserted = await this.insertOpenChallenge(
-        client,
-        scope,
-        mailPurposeLabel ?? prior.purpose,
-        new Date(),
-        {
-          attemptCount: prior.attempt_count,
-          restrictedUntil: prior.restricted_until,
-        },
-      );
-      if (scope.purpose === "registration_email_otp" && !inserted.delivered) {
-        throw new ServiceUnavailableException({
-          code: "EMAIL_DELIVERY_FAILED",
-          message: "The verification email could not be sent.",
-          supportPath: "/auth/support",
-        });
-      }
-      return inserted;
+    const scope: IssueScope = {
+      purpose: prior.purpose,
+      userAccountId: prior.user_account_id,
+      registrationRequestId: prior.registration_request_id,
+      deliveryAddress,
+    };
+    await this.assertMayIssue(client, scope, {
+      ignoreCooldownFromChallengeId: prior.challenge_id,
     });
+
+    const cooldown = evaluateSendLimits({
+      lastSentAt: new Date(prior.created_at),
+      sendsLastHour: 0,
+      sendsLastDay: 0,
+    });
+    if (!cooldown.allowed && cooldown.reason === "cooldown") {
+      throw tooManyRequests({
+        code: "RATE_LIMITED",
+        message: "Please wait before requesting another code.",
+      });
+    }
+
+    const superseded = await client.query(
+      `UPDATE auth_challenge
+       SET status = 'superseded', consumed_at = COALESCE(consumed_at, NOW())
+       WHERE challenge_id = $1 AND status = 'open'
+       RETURNING challenge_id`,
+      [prior.challenge_id],
+    );
+    if ((superseded.rowCount ?? 0) !== 1) {
+      throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
+    }
+
+    const now = new Date();
+    const stored = await this.storeOpenChallenge(client, scope, now, {
+      attemptCount: prior.attempt_count,
+      restrictedUntil: prior.restricted_until,
+    });
+    return { stored, scope, now };
   }
 
   async loadById(challengeId: string): Promise<ChallengeRow | null> {
@@ -397,7 +426,7 @@ export class OtpChallengeService {
     scope: IssueScope,
     now: Date,
     inherit?: { attemptCount: number; restrictedUntil: Date | null },
-  ): Promise<{ challengeId: string; code: string; expires: Date }> {
+  ): Promise<StoredOtp> {
     const code = generateOtpCode();
     const challengeId = uuidv4();
     const expires = challengeExpiresAt(now);
@@ -430,15 +459,12 @@ export class OtpChallengeService {
     return { challengeId, code, expires };
   }
 
-  private async insertOpenChallenge(
-    client: PoolClient,
+  private async sendStored(
+    { challengeId, code, expires }: StoredOtp,
     scope: IssueScope,
     mailPurposeLabel: string,
     now: Date,
-    inherit?: { attemptCount: number; restrictedUntil: Date | null },
-  ): Promise<IssuedOtp> {
-    const { challengeId, code, expires } = await this.storeOpenChallenge(client, scope, now, inherit);
-
+  ): Promise<SentOtp> {
     const sendResult = await sendOtpEmail(
       scope.deliveryAddress,
       mailPurposeLabel,
@@ -448,8 +474,9 @@ export class OtpChallengeService {
     // D-133: record registration verification-email attempts only.
     // Recording failure must not fail challenge issuance (see recordRegistrationEmailDeliveryAttempt).
     // attempted_at is the post-send outcome time (immutable thereafter; retention clock).
-    if (scope.purpose === "registration_email_otp") {
-      const attemptedAt = new Date();
+    const attemptedAt = new Date();
+    const recordDelivery = async (): Promise<void> => {
+      if (scope.purpose !== "registration_email_otp") return;
       if (sendResult.delivered) {
         await recordRegistrationEmailDeliveryAttempt({
           challengeId,
@@ -480,9 +507,10 @@ export class OtpChallengeService {
           attemptedAt,
         });
       }
-    }
+    };
 
     return {
+      recordDelivery,
       challengeId,
       delivered: sendResult.delivered,
       expiresAt: expires.toISOString(),
