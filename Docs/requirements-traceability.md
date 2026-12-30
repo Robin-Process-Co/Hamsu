@@ -121,12 +121,8 @@ Some security items are tracked outside this public document.
 | IDN-090 | Super Admin identity verification before commercial activation | D-276 | none | NOT STARTED | NOT TESTED | - |
 | IDN-097 | One or two approvers for a company and its representative, set by the Super Admin; default one, the Super Admin alone | D-352 | S/approval-mode.ts, admin-command.ts; V28, V29; approval-mode.test.ts, admin-command.test.ts; admin/src/lib/approval-mode.ts, kyc-review.integration.test.cjs | IN PROGRESS | SIMULATED | The Admin control is open |
 | IDN-098 | One question to the identity provider at a time per account and step, a daily limit, and a refusal told apart from an outage | D-344, D-120 | S/kyc/provider-call.ts, kyc.service.ts, finnotech-kyc.client.ts; V31; provider-call.test.ts, kyc-journey.test.ts | IN PROGRESS | SIMULATED | Whether refused questions are charged is not documented |
-<<<<<<< 4a891a59e216092fa1e0bf9f5dc656c73dc87e50
-| IDN-099 | National code and birth date confirmed by the registry before a person's case is approved or a representative activated; asked once, rejects nobody | D-344 | S/kyc/identity-inquiry.ts, support.service.ts, representative-activation.ts; V32; identity-inquiry.test.ts, trading-party.test.ts | IN PROGRESS | SIMULATED | The screen for the result and the repetition is open; no documented operation proves the card serial |
-| IDN-100 | A signed-in person asks for access, a copy, a correction, closure or deletion and follows the answer; a request carries out nothing | D-350 | S/privacy/privacy-request.ts; V33; privacy-request.test.ts; admin/src/lib/privacy-requests.ts, kyc-review.integration.test.cjs | IN PROGRESS | SIMULATED | The screens, the retention periods and the time for an answer are open |
-=======
 | IDN-099 | National code and birth date confirmed by the registry before a person's case is approved or a representative activated; asked once, rejects nobody | D-344 | S/kyc/identity-inquiry.ts, support.service.ts, representative-activation.ts; V32; identity-inquiry.test.ts, trading-party.test.ts | IN PROGRESS | SIMULATED | The screen is `identity/kyc/cases/[caseId].tsx` (ux-audit `kyc-inquiry-*`); no documented operation proves the card serial |
->>>>>>> 1cd600cbb97f1b83f2b90ccd8717fcb5c4ee5bc4
+| IDN-100 | A signed-in person asks for access, a copy, a correction, closure or deletion and follows the answer; a request carries out nothing | D-350 | S/privacy/privacy-request.ts; V33; privacy-request.test.ts; admin/src/lib/privacy-requests.ts, kyc-review.integration.test.cjs | IN PROGRESS | SIMULATED | The screens, the retention periods and the time for an answer are open |
 
 ## Marketplace
 
