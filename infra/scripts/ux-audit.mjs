@@ -726,6 +726,18 @@ const auditSearch = (state) => async (page) => {
   check(new URL(page.url()).search === "?status=denied", "the filter in the address, and nothing searched for");
   return undefined;
 };
+/** The final decision says what it allows while it is chosen, and only then. Nothing is granted by choosing. */
+const decisionGrant = async (page) => {
+  const sent = [];
+  page.on("request", (r) => { if (r.method() === "POST") sent.push(r.url()); });
+  await admin("/security/permissions")(page);
+  const hint = page.getByText("تصمیم ثبت‌شده قابل بازگشت نیست");
+  check(await hint.count() === 0, "no hint before the choice");
+  await page.locator("#perm-key").selectOption({ label: "تصمیم نهایی پرونده‌های احراز هویت" });
+  await hint.waitFor();
+  await hint.scrollIntoViewIfNeeded();
+  check(sent.length === 0, "no grant sent by choosing");
+};
 /** The menu over the page on a narrow screen. */
 const menuOpen = async (page) => {
   await admin("/identity/kyc/queues")(page);
@@ -1831,7 +1843,7 @@ const SURFACES = {
     ["idle-lost-right", idleLostRight, DEEP_WIDTHS], ["idle-without-text", idleWithoutText, DEEP_WIDTHS],
     ["signed-out-elsewhere", signedOutElsewhere, DEEP_WIDTHS],
     ["command-switched-account", switchedAccount, DEEP_WIDTHS], ["command-signed-out", signedOut, DEEP_WIDTHS], ["sign-out-unconfirmed", signOutUnconfirmed, DEEP_WIDTHS],
-    ["permissions", admin("/security/permissions")], ["permissions-revoke", revokeQuestion], ["smtp", admin("/communications/providers/smtp")],
+    ["permissions", admin("/security/permissions")], ["permissions-revoke", revokeQuestion], ["permissions-decide", decisionGrant], ["smtp", admin("/communications/providers/smtp")],
     ["email-delivery", admin("/communications/registration-email-delivery")],
     ["setup-password", setupStep("password")], ["setup-totp", setupStep("totp")],
     ["finnotech", admin("/system/external-services/finnotech")], ["finnotech-check-failed", finnotechCheckFailed],
