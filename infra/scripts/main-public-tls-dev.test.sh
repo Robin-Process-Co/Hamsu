@@ -869,7 +869,7 @@ else
   fail "video route limits: provider ${provider_ms:-none} ms, gateway ${gateway_ms:-none} ms, edge ${edge_s:-none} s"
 fi
 
-# The video is stored nowhere, not even in a temporary file of the edge or the gateway.
+# The edge and the gateway write no temporary file for the video.
 if awk '/location = \/api\/v1\/auth\/verification\/iranian\/visual-kyc \{/{f=1} f&&/^        proxy_request_buffering off;/{ok=1} f&&/^    }/{f=0} END{exit !ok}' "$ROOT_DIR/infra/nginx/main-https.conf.template" \
   && awk '/^      - name: /{f=($3=="identity-visual-kyc")} f&&/^        request_buffering: false$/{ok=1} END{exit !ok}' "$ROOT_DIR/infra/kong/kong.yml"; then
   pass "the edge and the gateway pass the video on without a temporary file"

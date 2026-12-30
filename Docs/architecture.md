@@ -462,7 +462,7 @@ Exact upload limits, cryptographic algorithms, key-rotation schedules beyond the
 - Profile and product pictures are written anew without metadata such as the place of a photo. Evidence is stored exactly as it was sent.
 - Images (`sharp`) and PDF files (`pdfjs-dist`, structure only, nothing is displayed) are read in a separate short-lived process under Node's permission model: no network, no child process, an empty environment, only its own code readable, limited time and script memory. The container of a video is read in the service, with its codec and its length; nothing is decoded.
 - MOV (QuickTime) is not accepted until the identity provider confirms that it reads it (OD-118).
-- **An identity video is stored nowhere.** The service holds it in memory while the provider answers. The edge and the gateway pass it on without a temporary file. It is not scanned and never shown, because no copy of it exists.
+- **An identity video is not kept by this code.** The service holds it in memory while the provider answers. The edge and the gateway are configured to pass it on without a temporary file. It goes to no object store, so the virus scanner does not see it and no page shows it. No public text says that the video is not stored until the running system, its logs and its backups have been checked (OD-118, OD-119).
 - A service that calls `checkFile` keeps `packages/shared/src` and `node_modules` in its image, because the separate process runs from there, and must be allowed to start a Node process. At most two files are read at a time, each with at most 256 MB of script memory; an image needs memory of its own for its pixels.
 - The check does not replace the virus scan: a file that passes still goes to quarantine.
 

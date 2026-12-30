@@ -255,7 +255,7 @@ export class KycController {
     summary: "Iranian KYC step 3: Visual KYC live video (D-118)",
     description:
       "HTTPS edge only. Provider scores are stored as evidence and the case goes to human review (D-119). " +
-      "Provider failure is temporary unavailability, not rejection (D-120). The video is not stored.",
+      "Provider failure is temporary unavailability, not rejection (D-120).",
   })
   @ApiOkResponse({ description: "{ caseStatus: under_review | in_progress }. in_progress: a company account whose board listing did not finish yet" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
