@@ -35,7 +35,7 @@ server {
     http2 on;
     server_name __MAIN_PUBLIC_HOST__;
 
-    # Behind a CDN: no answer to a request that did not come through it.
+    # Behind a CDN: no answer to a request that did not come through it, or during an identity session that did.
     include /etc/nginx/hamsu/cdn-only*.conf;
 
     ssl_certificate     /etc/letsencrypt/live/__MAIN_PUBLIC_HOST__/fullchain.pem;

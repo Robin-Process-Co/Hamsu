@@ -8,6 +8,8 @@
 # ensure: nothing if the approved name has its certificate, server and settings; otherwise issue.
 # settings: write the origin settings of the approved name to .env, nothing else (first start).
 # refresh: re-render the HTTP and HTTPS servers from the templates, for the canonical name only.
+# identity-session on|off|status: behind a CDN only, for both planes at once. While it is on the edge serves
+# direct connections, and whoever comes through the CDN gets no page (OD-064).
 # No other public name is ever rendered: retired and unknown names are refused by edge.conf.
 # A profile never touches the other plane's hostname, certificate, or containers.
 # Does not print environment values or private keys.
@@ -66,6 +68,8 @@ tls_init() {
   local compose_files
   compose_files="$(HAMSU_ROOT="$ROOT" bash "$here/compose-files.sh")" || return 2
   read -ra COMPOSE <<<"$compose_files"
+  # Outside the directory that a rollback puts back.
+  SESSION_FILE="$ROOT/var/nginx/identity-session"
   CERT_LIVE="$ROOT/var/certbot/conf/live/${MAIN_HOST}"
   HTTPS_CONF="$ROOT/var/nginx/hamsu/${plane}-https.conf"
   HTTP_CONF="$ROOT/var/nginx/hamsu/${plane}-http.conf"
@@ -565,13 +569,20 @@ restore_nginx() {
 
 # edge.conf and the server templates include these two files if they exist. Written with every rendering,
 # so that no public server of a host behind a CDN is ever rendered without them.
+# "direct" while identity sessions run without the CDN, otherwise "cdn". Anything else in the file is an error.
+session_mode() {
+  [[ -e "$SESSION_FILE" ]] || { echo cdn; return 0; }
+  [[ "$(cat "$SESSION_FILE")" == direct ]] && echo direct
+}
+
 render_source() {
-  local dir="$ROOT/var/nginx/hamsu" networks
+  local dir="$ROOT/var/nginx/hamsu" networks mode
   if [[ -z "$CDN" ]]; then
     rm -f "$dir/cdn-source.conf" "$dir/cdn-only.conf"
     return 0
   fi
   networks="$(cdn_networks)" || return 1
+  mode="$(session_mode)" || { echo "BLOCKER: ${SESSION_FILE} is not readable as a mode"; return 1; }
   {
     echo "# Rendered from infra/nginx/cdn-${CDN}.txt by main-public-tls-dev.sh."
     echo '# The CDN replaces X-Real-IP, also if the client sends one or several (measured 2026-12-27); it only'
@@ -598,9 +609,21 @@ render_source() {
     echo '    "~^/(favicon[^/]*|robots\.txt)$" 0;'
     echo '    "~\.[^/]*$" 1;'
     echo '}'
+    if [[ "$mode" == direct ]]; then
+      echo '# Identity session: nothing but the test file of a certificate goes through the CDN.'
+      echo 'map "$outside_cdn $uri" $through_cdn {'
+      echo '    default 1;'
+      echo '    "~^1 " 0;'
+      echo '    "~^0 /\.well-known/acme-challenge/" 0;'
+      echo '}'
+    fi
   } > "$dir/cdn-source.conf" || return 1
   {
-    echo 'if ($outside_cdn) { return 444; }'
+    if [[ "$mode" == direct ]]; then
+      echo 'if ($through_cdn) { return 503; }'
+    else
+      echo 'if ($outside_cdn) { return 444; }'
+    fi
     echo 'if ($not_a_public_file) { return 404; }'
     echo 'proxy_hide_header Cache-Control;'
     echo 'add_header Cache-Control $edge_cache_control always;'
@@ -961,7 +984,7 @@ refresh_https() {
     return 1
   fi
   backup_tree
-  render_http
+  render_http || return 1
   if ! activate_https; then
     if [[ -f "$BACKUP_DIR/hamsu/${HTTP_CONF##*/}" ]]; then
       cp -a "$BACKUP_DIR/hamsu/${HTTP_CONF##*/}" "$HTTP_CONF"
@@ -971,6 +994,31 @@ refresh_https() {
     return 1
   fi
   echo "${PLANE}_tls_refresh: PASS ${MAIN_HOST}"
+  if [[ -n "$CDN" ]]; then echo "${PLANE}_tls_refresh: mode=$(session_mode)"; fi
+}
+
+# The rules of the CDN are one file for both planes, so one run changes both. A failure puts the earlier mode back.
+identity_session() {
+  tls_init
+  if [[ -z "$CDN" ]]; then
+    echo "BLOCKER: this host is not behind a CDN"
+    return 1
+  fi
+  local before
+  before="$(session_mode)" || { echo "BLOCKER: ${SESSION_FILE} is not readable as a mode"; return 1; }
+  case "${1:-status}" in
+    status) echo "identity_session: mode=${before}"; return 0 ;;
+    on) acquire_lock || return 1; echo direct > "$SESSION_FILE" ;;
+    off) acquire_lock || return 1; rm -f "$SESSION_FILE" ;;
+    *) echo "usage: identity-session {on|off|status}" >&2; return 1 ;;
+  esac
+  if ! refresh_https; then
+    if [[ "$before" == direct ]]; then echo direct > "$SESSION_FILE"; else rm -f "$SESSION_FILE"; fi
+    if ! render_source; then echo "FAIL: the rules of mode=${before} were not written again"; fi
+    echo "FAIL: the mode was not changed; mode=${before}"
+    return 1
+  fi
+  echo "identity_session: PASS mode=$(session_mode)"
 }
 
 main() {
@@ -982,8 +1030,9 @@ main() {
     ensure) ensure_https ;;
     settings) tls_init && write_env_values && echo "${PLANE}_tls_settings: PASS ${ORIGIN}" ;;
     refresh) refresh_https ;;
+    identity-session) identity_session "${2:-status}" ;;
     *)
-      echo "usage: $0 {check|prepare|issue|ensure|settings|refresh}" >&2
+      echo "usage: $0 {check|prepare|issue|ensure|settings|refresh|identity-session on|off|status}" >&2
       return 1
       ;;
   esac

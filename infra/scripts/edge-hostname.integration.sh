@@ -194,7 +194,7 @@ behind_cdn() { # networks of the CDN
       nginx_test() { docker exec "$P-edge" nginx -t; }
       nginx_reload() { docker exec "$P-edge" nginx -s reload; }
       # The names lead nowhere in this test; only the rendering and the reload are run.
-      refresh_https
+      ${EDGE_STEP:-refresh_https}
     )
   done
   sleep 2
@@ -240,6 +240,27 @@ for h in "$MAIN" "$ADMIN"; do
   check "HTTPS $h outside the CDN gets no answer" refused "$([[ "$(code reqs --http1.1 -H 'X-Real-IP: 198.51.100.5' "https://$h/")" == curl* ]] && echo refused)"
   check "HTTP $h outside the CDN gets no answer" curl52 "$(code req -H 'X-Real-IP: 198.51.100.5' "http://$h/")"
 done
+
+echo "== identity session: direct connections only"
+EDGE_STEP="identity_session on" behind_cdn 198.51.100.0/24
+check "Main answers directly" MAIN-APP "$(body reqs "https://$MAIN/")"
+check "the API answers directly" IDENTITY "$(body reqs "https://$MAIN/api/v1/auth/session")"
+check "Admin answers directly" ADMIN-APP "$(body reqs "https://$ADMIN/login")"
+for url in "https://$MAIN/seen-address" "https://$ADMIN/seen-address"; do
+  check "an address that a direct client states is not believed: $url" "$gateway" "$(body reqs -H 'X-Real-IP: 203.0.113.7' "$url")"
+done
+# A release in between keeps the mode.
+behind_cdn "$gateway/32"
+for url in "https://$MAIN/" "https://$MAIN/api/v1/auth/session" "https://$MAIN/realms/hamsu-main/account" "https://$ADMIN/login" "https://$ADMIN/api/auth/me"; do
+  check "nothing is served through the CDN: $url" 503 "$(code reqs "$url")"
+  check "and nothing of it is stored: $url" "private, no-store" "$(header cache-control reqs "$url")"
+done
+check "HTTP through the CDN is refused too" 503 "$(code req "http://$MAIN/")"
+check "HTTP-01 still answers through the CDN" acme-ok "$(body req "http://$MAIN/.well-known/acme-challenge/probe")"
+EDGE_STEP="identity_session off" behind_cdn "$gateway/32"
+check "afterwards Main answers through the CDN again" MAIN-APP "$(body reqs "https://$MAIN/")"
+EDGE_STEP="identity_session off" behind_cdn 198.51.100.0/24
+check "and a direct connection gets no answer again" refused "$([[ "$(code reqs --http1.1 "https://$MAIN/")" == curl* ]] && echo refused)"
 
 echo "== published ports"
 check "the break-glass listener is not on the container interface" 1 "$(docker exec "$P-apps" curl -s -m 3 "http://$P-edge:3100/" >/dev/null || echo 1)"

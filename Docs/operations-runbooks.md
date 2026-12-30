@@ -307,6 +307,19 @@ The live realms keep any redirect URI that an earlier import created. Compare th
 - For the first certificate the CDN must pass `http://<name>/.well-known/acme-challenge/` on as HTTP. If its panel redirects HTTP to HTTPS, switch that off until the certificate exists: nothing listens on 443 before.
 - When the CDN announces a new network, add it to the file and release before the CDN uses it. Until then requests from it get no answer.
 
+**Identity sessions without the CDN (D-272; owner's answer of 2026-12-30).** Unless the agreement with the CDN covers identity data and video, both names are DNS only while real identities are entered or reviewed. Built, not yet run on a server; the mode is `cdn` until somebody changes it on the host.
+
+1. `main-public-tls-dev.sh identity-session on` on the host, once for Main and Admin. The edge then serves direct connections and answers `503` to everything that comes through the CDN, except the test file of a certificate. From here to step 3 the site is not reachable for visitors.
+2. The owner switches both names to DNS only in the panel of the CDN.
+3. Ask every authoritative nameserver of both zones: each answer is the address of the server. Wait for the lifetime of the old record. Then open both names from outside: they answer, and the certificate is the usual one.
+4. The session. Participants and reviewers open a new browser window after step 3.
+5. The owner switches the proxy on again; wait for the lifetime of the record; then `identity-session off`, and check that a direct connection gets no answer.
+
+- `status` shows the mode. A release keeps it and prints it, but its DNS check stops the release while the names are DNS only.
+- Before the first session check the open ports of the host and the sign-in rules of its administration access: the address of the server is public from step 2 and stays in the history of the DNS.
+- Limit: a request that a browser still sends to the CDN is refused here, but the CDN has read it. Hence the new window and the waiting time.
+- During the session the protection of the CDN and its limits do not apply.
+
 **First certificate of a host.** The edge cannot start before the applications exist, so `issue` lets certbot answer on port 80 itself when the host has no edge container. It then writes the server files, the settings and the schedule. The edge tests the files when it starts; `refresh`, later in the release, tests and loads them again. Renewal uses the running edge and is first tried by the schedule. `settings` writes only the origin settings to `.env`; the first start (§1.1b) uses it.
 
 The nameservers are those of the zone that holds the name: an empty NS answer goes one level up, and a failed lookup or a name that does not exist stops the check.

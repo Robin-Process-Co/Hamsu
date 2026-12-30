@@ -842,6 +842,32 @@ if grep -qx 'KEYCLOAK_ISSUER=https://app-hamsu.com/realms/hamsu-main' "$WORK/.en
 else
   fail "settings writes the origin settings and nothing else"
 fi
+# Identity session: only behind a CDN, and a failed change leaves the earlier mode.
+cdn_tree
+mkdir -p "$WORK/var/certbot/conf/live/app-hamsu.com"
+for f in fullchain privkey; do printf 'x\n' > "$WORK/var/certbot/conf/live/app-hamsu.com/$f.pem"; done
+printf 'server_name app-hamsu.com; ssl_certificate x;\n' > "$nginx_dir/main-https.conf"
+nginx_test() { return 0; }
+nginx_reload() { return 0; }
+before="$(identity_session status)"
+identity_session on > "$WORK/session.out" 2>&1 || true
+if [[ "$before" == "identity_session: mode=cdn" ]] && grep -qx 'identity_session: PASS mode=direct' "$WORK/session.out" \
+  && grep -qF 'if ($through_cdn) { return 503; }' "$nginx_dir/cdn-only.conf" && ! grep -q 444 "$nginx_dir/cdn-only.conf"; then
+  pass "an identity session opens the direct way and closes the CDN"
+else
+  fail "an identity session opens the direct way and closes the CDN"; cat "$WORK/session.out"
+fi
+nginx_test() { return 1; }
+if (identity_session off) >/dev/null 2>&1; then rc=0; else rc=1; fi
+if [[ "$rc" -eq 1 && "$(identity_session status)" == "identity_session: mode=direct" ]] && grep -q 'through_cdn' "$nginx_dir/cdn-only.conf"; then
+  pass "a mode that nginx refuses is not kept"
+else
+  fail "a mode that nginx refuses is not kept"
+fi
+printf 'other\n' > "$WORK/var/nginx/identity-session"
+if (identity_session status) >/dev/null 2>&1 || (refresh_https) >/dev/null 2>&1; then fail "an unknown mode stops"; else pass "an unknown mode stops"; fi
+rm -f "$WORK/var/nginx/identity-session"
+
 # A development host never keeps rules of a CDN.
 refresh_tree
 printf 'x\n' > "$WORK/var/nginx/hamsu/cdn-source.conf"; printf 'x\n' > "$WORK/var/nginx/hamsu/cdn-only.conf"
