@@ -195,6 +195,8 @@ export async function publishDraft(operatorId: string, ref: TemplateRef, version
       [...key, version], db,
     ))[0];
     if (!draft) throw conflict("VERSION_CONFLICT", "This draft no longer exists");
+    // Two people: a prepared text has no writer until an operator saves it.
+    if (draft.editors.length === 0) throw conflict("WRITER_REQUIRED", "Save this draft first; another operator publishes it");
     if (draft.editors.includes(actor)) {
       throw conflict("SELF_PUBLICATION", "A writer of a draft cannot publish it");
     }
@@ -211,11 +213,15 @@ export async function publishDraft(operatorId: string, ref: TemplateRef, version
   });
 }
 
-/** `ownDraft`: this operator is one of the writers, so another one has to publish it. */
+/**
+ * `ownDraft`: this operator is one of the writers, so another one has to publish it.
+ * `needsWriter`: a prepared draft that nobody has saved yet, so it cannot be published.
+ */
 export async function listTemplates(operatorId: string) {
   return query(
     `SELECT template_key AS "templateKey", channel, locale, version, status, subject, body,
-            status = 'draft' AND $1::uuid = ANY(editors) AS "ownDraft"
+            status = 'draft' AND $1::uuid = ANY(editors) AS "ownDraft",
+            status = 'draft' AND cardinality(editors) = 0 AS "needsWriter"
        FROM notification_template WHERE status <> 'retired' ORDER BY template_key, channel, version`,
     [operatorId.toLowerCase()],
   );

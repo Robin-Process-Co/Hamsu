@@ -15,7 +15,7 @@ import styles from "./comms.module.css";
 export type Contact = { contactId: string; label: string; phone: string | null; email: string | null; phoneVerified: boolean; emailVerified: boolean; active: boolean; version: number };
 export type Group = { groupId: string; name: string; members: string[]; active?: boolean };
 export type Route = { eventType: string; groupId: string; channel: "sms" | "email" };
-export type Template = { templateKey: string; channel: "in_app" | "sms" | "email"; locale: "fa-IR" | "en-US"; version: number; status: "draft" | "active"; subject: string | null; body: string; ownDraft?: boolean };
+export type Template = { templateKey: string; channel: "in_app" | "sms" | "email"; locale: "fa-IR" | "en-US"; version: number; status: "draft" | "active"; subject: string | null; body: string; ownDraft?: boolean; needsWriter?: boolean };
 
 const LOCALES = { "fa-IR": { label: "فارسی", lang: "fa", dir: "rtl" }, "en-US": { label: "انگلیسی", lang: "en", dir: "ltr" } } as const;
 // Each language has its own versions, so both are part of a text's identity.
@@ -193,6 +193,7 @@ const REFUSALS: Record<string, string> = {
   TEMPLATE_TOO_LONG: "متن از دو بخش پیامک بلندتر است.",
   TEMPLATE_VARIABLE_NOT_ALLOWED: "متن متغیری دارد که این قالب ندارد.",
   VERSION_CONFLICT: "پیش‌نویس در این فاصله تغییر کرده است. فهرست دوباره خوانده شد؛ متن شما مانده است.",
+  WRITER_REQUIRED: "این متن آماده هنوز نویسنده‌ای ندارد. نخست آن را ذخیره کنید؛ سپس شخص دیگری منتشر می‌کند.",
   SELF_PUBLICATION: "نویسندهٔ پیش‌نویس نمی‌تواند آن را منتشر کند.",
   PUBLICATION_DISABLED: "انتشار هنوز فعال نشده است.",
 };
@@ -289,9 +290,9 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
                     <div className={styles.row}>
                       {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => leave(() => { setHistory(null); setEditing({ text: textOf(t), status: t.status, body: t.body, saved: t.body }); })}>ویرایش در پیش‌نویس</Button> : null}
                       {t.status === "draft" && can("communications:templates_publish") ? (
-                        <Button disabled={command.busy || !publicationOpen || t.ownDraft} onClick={() => setPublishing(textKey(t))}>انتشار</Button>
+                        <Button disabled={command.busy || !publicationOpen || t.ownDraft || t.needsWriter} onClick={() => setPublishing(textKey(t))}>انتشار</Button>
                       ) : null}
-                      {t.status === "draft" && can("communications:templates_publish") && (t.ownDraft || !publicationOpen) ? <p className={styles.muted}>{t.ownDraft ? "این پیش‌نویس را خودتان نوشته‌اید." : "انتشار هنوز فعال نشده است."}</p> : null}
+                      {t.status === "draft" && can("communications:templates_publish") && (t.ownDraft || t.needsWriter || !publicationOpen) ? <p className={styles.muted}>{t.ownDraft ? "این پیش‌نویس را خودتان نوشته‌اید." : t.needsWriter ? "متن آماده است: یک نفر آن را ذخیره می‌کند و شخص دیگری منتشر می‌کند." : "انتشار هنوز فعال نشده است."}</p> : null}
                       {onHistory && editing?.text !== textOf(t) ? <Button variant="ghost" onClick={() => void openHistory(t)}>تاریخچه</Button> : null}
                     </div>
                   )}
