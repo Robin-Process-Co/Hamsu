@@ -450,7 +450,8 @@ export async function startEventConsumer<E extends PublishableEvent>(
       // A stop does not wait for an outage to end: the event stays unanswered and is delivered again.
       if (retriedInPlace && draining) return;
       if (!retriedInPlace) {
-        settle(() => channel.nack(message, false, true));
+        // reject, not nack: from RabbitMQ 4.3 only a rejected delivery counts towards the queue's delivery limit.
+        settle(() => channel.reject(message, true));
         return;
       }
     }
