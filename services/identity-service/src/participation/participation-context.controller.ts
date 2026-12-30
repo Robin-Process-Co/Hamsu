@@ -1,12 +1,13 @@
-import { Controller, Get, Header, Param, ParseUUIDPipe, Req } from "@nestjs/common";
-import { ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiServiceUnavailableResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
+import { Controller, Get, Header, Param, ParseUUIDPipe, Query, Req } from "@nestjs/common";
+import { ApiBadRequestResponse, ApiBearerAuth, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiServiceUnavailableResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import type { Request } from "express";
 import { logInfo } from "@hamsu/shared";
 import { resolveRecordedParty } from "./identity-resolution";
 import { ParticipationContextService } from "./participation-context.service";
 import { PartyRecipientsService } from "./party-recipients";
+import { partyRestrictionSnapshot } from "./party-restriction";
 import { PartyStandingService } from "./party-standing";
-import { requireParticipationCaller, requirePartyRecipientsCaller, requirePartyStandingCaller } from "./service-caller";
+import { requireParticipationCaller, requirePartyRecipientsCaller, requirePartyRestrictionCaller, requirePartyStandingCaller } from "./service-caller";
 
 const role = {
   type: "object", required: ["allowed", "reasons"],
@@ -164,5 +165,57 @@ export class ParticipationContextController {
     const answer = await this.standings.forParty(partyId);
     logInfo("identity-service", "party_standing_read", { caller, standing: answer.standing, reasons: answer.reasons });
     return answer;
+  }
+
+  @Get("internal/identity/party-restrictions/snapshot")
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({
+    summary: "Every party that was ever restricted, with its current revision",
+    description:
+      "For competition-service and opportunity-service only. Cleared parties are included; a party that is not listed was never restricted. " +
+      "Every page of one snapshot has the same snapshot_at; next_cursor goes into cursor, and only null ends the snapshot. A part of the pages is no snapshot.",
+  })
+  @ApiQuery({ name: "cursor", required: false, description: "next_cursor of the page before." })
+  @ApiOkResponse({
+    schema: {
+      type: "object",
+      required: ["snapshot_at", "parties", "next_cursor"],
+      properties: {
+        snapshot_at: { type: "string", format: "date-time" },
+        parties: {
+          type: "array",
+          items: {
+            type: "object", required: ["party_id", "restricted", "causes", "revision", "occurred_at"],
+            properties: {
+              party_id: { type: "string", format: "uuid" },
+              restricted: { type: "boolean", description: "True exactly when causes is not empty" },
+              causes: {
+                type: "array",
+                items: {
+                  type: "object", required: ["cause", "since"],
+                  properties: {
+                    cause: { type: "string", enum: ["passport_expired", "verification_revoked"] },
+                    since: { type: "string", format: "date-time" },
+                  },
+                },
+              },
+              revision: { type: "integer", minimum: 1 },
+              occurred_at: { type: "string", format: "date-time" },
+            },
+          },
+        },
+        next_cursor: { type: "string", nullable: true },
+      },
+    },
+  })
+  @ApiBadRequestResponse({ description: "CURSOR_INVALID" })
+  @ApiUnauthorizedResponse({ description: "SERVICE_TOKEN_REJECTED" })
+  @ApiForbiddenResponse({ description: "SERVICE_CLIENT_REJECTED" })
+  @ApiServiceUnavailableResponse({ description: "PARTICIPATION_CALLER_UNCONFIGURED, SERVICE_KEYS_UNAVAILABLE" })
+  async restrictions(@Req() req: Request, @Query("cursor") cursor?: unknown) {
+    const caller = await requirePartyRestrictionCaller(req.headers.authorization);
+    const page = await partyRestrictionSnapshot(cursor);
+    logInfo("identity-service", "party_restrictions_read", { caller, parties: page.parties.length });
+    return page;
   }
 }

@@ -27,8 +27,10 @@ Object.assign(process.env, {
   RESULT_CONFIRMATION_CLIENTS: "svc-competition-service",
   PARTY_STANDING_AUDIENCE: "hamsu-party-standing-read",
   PARTY_STANDING_CLIENTS: "svc-competition-service",
+  PARTY_RESTRICTION_AUDIENCE: "hamsu-party-restriction-read",
+  PARTY_RESTRICTION_CLIENTS: "svc-competition-service,svc-opportunity-service",
 });
-const { requireParticipationCaller, requirePartyRecipientsCaller, requirePartyStandingCaller, requireResultConfirmationCaller } = require(path.join(root, "services/identity-service/dist/participation/service-caller.js"));
+const { requireParticipationCaller, requirePartyRecipientsCaller, requirePartyRestrictionCaller, requirePartyStandingCaller, requireResultConfirmationCaller } = require(path.join(root, "services/identity-service/dist/participation/service-caller.js"));
 const { tokenReaderAuth } = require(path.join(root, "services/config-service/dist/infra/auth.js"));
 
 const token = async (url, form) => {
@@ -164,6 +166,16 @@ test("competition-service: identity accepts it for the standing of a party, with
   await assert.rejects(requirePartyStandingCaller(reading), (err) => err.getStatus() === 401);
 });
 
+test("competition-service and opportunity-service: identity accepts them for the restrictions of parties, with that token only", async () => {
+  for (const service of ["competition", "opportunity"]) {
+    const bearer = `Bearer ${(await own(service, { scope: "hamsu-party-restriction-read" })).token}`;
+    assert.equal(await requirePartyRestrictionCaller(bearer), `svc-${service}-service`);
+    await assert.rejects(requireParticipationCaller(bearer), (err) => err.getStatus() === 401);
+    const reading = `Bearer ${(await own(service, { scope: "hamsu-participation-read" })).token}`;
+    await assert.rejects(requirePartyRestrictionCaller(reading), (err) => err.getStatus() === 401);
+  }
+});
+
 test("contract-service: identity accepts it for the participation context, and the disclosure read has a token of its own", async () => {
   const reading = (await own("contract", { scope: "hamsu-participation-read" })).token;
   assert.equal(await requireParticipationCaller(`Bearer ${reading}`), "svc-contract-service");
@@ -184,6 +196,7 @@ test("no service gets the scope of an API that it does not call", async () => {
     ["opportunity", "hamsu-allocation-disclosure-read"], ["competition", "hamsu-allocation-disclosure-read"],
     ["notification", "hamsu-allocation-disclosure-read"], ["identity", "hamsu-allocation-disclosure-read"],
     ["contract", "hamsu-party-standing-read"], ["contract", "hamsu-party-recipients-read"], ["contract", "hamsu-result-confirmation"],
+    ["contract", "hamsu-party-restriction-read"], ["notification", "hamsu-party-restriction-read"], ["identity", "hamsu-party-restriction-read"],
     ["contract", "hamsu-fee-debt-read"], ["contract", "hamsu-notification-sms"], ["contract", "hamsu-config-read"],
   ]) {
     const answer = await own(service, { scope });

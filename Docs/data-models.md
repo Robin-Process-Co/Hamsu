@@ -452,6 +452,10 @@ The evidence names the challenge and never repeats its code or the hash of it. `
 - `fee_debt`: `debt_id` PK; `party_id` FK to `trading_party`; `side` (`organizer`, `participant`; NULL only when nothing but the closing is known); `revision`; `due_at`; `restriction_paused`; `closed_as` (`settled`, `cancelled`) and `closed_at`, both or neither; `occurred_at`; `recorded_at`. Holds the highest revision only. No amount, and no stored "overdue".
 - `fee_debt_sync`: one row; `compared_at`, the time at which the model was last known to be complete: the beginning of the last complete comparison, or the `snapshot_at` of its snapshot if that is earlier; it never moves back; `last_attempt_at`; `last_error`, a code.
 
+**Identity restrictions (D-221, D-222, D-229, D-239, identity migration V22).** Append-only. Contract: `proposals/trading-party-identity.md` §4.6.
+
+- `party_restriction_revision`: PK (`trading_party_id` FK, `revision`); `passport_expired_since` and `verification_revoked_since`, NULL while the cause does not hold; `occurred_at`. Every row is the whole state; the highest revision counts. No document date and no reason. Its events leave through `outbox_message`.
+
 ### 2.2A `organization_ceo_link`
 
 CEO identity subject vs account operator are distinct (spec §11.3).
@@ -685,7 +689,7 @@ UNIQUE (`principal_type`, `principal_id`, `permission_key`).
 
 Indexes: `(party_id, active)`.
 
-Includes registration-stage restrictions (e.g. verification-incomplete blocks offers/commitments) distinct from fee-debt bars.
+An expired passport and a revoked verification are in `party_restriction_revision` (V22), not here. Includes registration-stage restrictions (e.g. verification-incomplete blocks offers/commitments) distinct from fee-debt bars.
 
 ### 2.10 `organizer_self_cancel_counter`
 
