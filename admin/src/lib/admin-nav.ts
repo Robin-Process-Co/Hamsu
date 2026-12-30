@@ -55,6 +55,7 @@ export type AdminDestination = {
     | "parties"
     | "kyc-queues"
     | "privacy-requests"
+    | "category-corrections"
     | "registration-email-delivery"
     | "smtp"
     | "permission-grants"
@@ -150,6 +151,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     href: "/identity/privacy-requests",
     label: "درخواست‌های حریم خصوصی",
     description: "درخواست‌های کاربران دربارهٔ اطلاعات خودشان.",
+    icon: "review",
+    groupId: "identity",
+    access: { type: "singletonSuperAdmin" },
+  },
+  {
+    // D-348 item 2: the Super Admin decides. One page for each request opens from the list.
+    id: "category-corrections",
+    href: "/identity/category-corrections",
+    label: "اصلاح نوع حساب",
+    description: "درخواست‌های اصلاح ایرانی یا غیرایرانی بودن حساب.",
     icon: "review",
     groupId: "identity",
     access: { type: "singletonSuperAdmin" },

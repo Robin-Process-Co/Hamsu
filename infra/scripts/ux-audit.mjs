@@ -1018,6 +1018,69 @@ const adminPrivacyUnread = async (page) => {
   await page.getByText("اطلاعات تازه خوانده نشد.").waitFor();
   check((await page.locator("main table").count()) === 0, "no list");
 };
+const CATEGORY_PAGE = "/identity/category-corrections";
+const CATEGORY_ID = "00000000-0000-4000-8000-0000000009c1";
+/** One request to correct the account type (D-348): a small server in memory, every answer SIMULATED. */
+const adminCategory = (stop) => async (page) => {
+  const sent = [];
+  let status = "received";
+  const event = (state, answer = null, evidenceCheck = null) => ({ status: state, operatorId: "synthetic-operator", answer, evidenceCheck, at: at(0) });
+  let events = [];
+  await page.route(`**/api/category-corrections/${CATEGORY_ID}**`, (r) => {
+    if (r.request().method() === "GET") {
+      return r.fulfill({ json: {
+        id: CATEGORY_ID, reference: "CC-SYNTHETIC1", status, currentCategory: "iranian_individual", targetCategory: "non_iranian_individual", createdAt: at(-5), userAccountId: "synthetic-person",
+        reason: TYPED, evidence: TYPED, details: { nationality: "DE" }, party: { restrictions: ["IDENTITY_REVOKED"], feeDebt: "FEE_DEBT_UNKNOWN" },
+        cases: [{ id: "synthetic-case", caseKind: "iranian_individual_kyc", status: status === "approved" ? "closed" : "under_review" }], changes: [], events,
+      } });
+    }
+    const step = new URL(r.request().url()).pathname.split("/").pop();
+    const body = r.request().postDataJSON();
+    sent.push([step, body]);
+    if (step === "take") { status = "in_review"; events = [event("in_review")]; return r.fulfill({ json: { id: CATEGORY_ID, status } }); }
+    if (stop === "iranian") return r.fulfill({ status: 409, json: { code: "IRANIAN_PATH_REQUIRED" } });
+    if (stop === "changed") { status = "declined"; events = [...events, event("declined", "پاسخ همکار (نمونه)")]; return r.fulfill({ status: 409, json: { code: "CATEGORY_REQUEST_CHANGED" } }); }
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    status = step === "approve" ? "approved" : "declined";
+    events = [...events, event(status, body.answer, body.evidenceCheck ?? null)];
+    return r.fulfill({ json: { id: CATEGORY_ID, status } });
+  });
+  await admin(`${CATEGORY_PAGE}/${CATEGORY_ID}`)(page);
+  const main = page.locator("main");
+  const state = (name) => main.locator(`[data-category-status="${name}"]`).waitFor();
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  await state("received");
+  await main.getByText("وضعیت کارمزد خوانده نشد").waitFor();
+  if (stop === "received") return;
+  await button("شروع بررسی").dblclick();
+  await state("in_review");
+  await button("ثبت تصمیم").click();
+  await main.getByText("نتیجه را انتخاب کنید.").waitFor();
+  const refusal = stop === "declined";
+  await main.locator("select").selectOption(refusal ? "decline" : "approve");
+  const fields = main.locator("textarea");
+  check((await fields.count()) === (refusal ? 1 : 2), "the check of the evidence is asked for an approval only");
+  await fields.first().fill(TYPED);
+  if (!refusal) {
+    await button("ثبت تصمیم").click();
+    await main.getByText("بنویسید کدام مدرک و چگونه بررسی شد.").waitFor();
+    await fields.nth(1).fill(TYPED);
+  }
+  await button("ثبت تصمیم").click();
+  const asked = refusal ? "نوع حساب عوض نمی‌شود" : "احراز هویت از ابتدا شروع می‌شود";
+  await page.waitForFunction((text) => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes(text), asked);
+  check(sent.length === 1, "nothing but the first step before the question");
+  if (stop === "question") return;
+  await button(refusal ? "پذیرفته نشود" : "نوع حساب عوض شود").dblclick();
+  if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+  else if (stop === "iranian") await main.getByText(/حساب او ایرانی می‌ماند/).waitFor();
+  else await state(stop === "approved" ? "approved" : "declined");
+  if (stop === "unknown" || stop === "iranian") check((await fields.first().inputValue()) === TYPED, "the typed answer kept");
+  if (stop === "approved") await main.getByText("نوع حساب عوض شد.").waitFor();
+  if (stop === "changed") await main.getByText(/در این میان عوض شده و چیزی ثبت نشد/).waitFor();
+  const wanted = refusal ? ["decline", { answer: TYPED }] : ["approve", { answer: TYPED, evidenceCheck: TYPED }];
+  check(JSON.stringify(sent) === JSON.stringify([["take", {}], wanted]), `each step sent once, got ${JSON.stringify(sent)}`);
+};
 const LEGAL_PAGE = "/system/legal-documents";
 const legalServer = async (page, { status = "draft", author = false, alone = false, lost = false, overtaken = false } = {}) => {
   const id = "00000000-0000-4000-8000-00000000a001";
@@ -2820,6 +2883,10 @@ const SURFACES = {
     ["privacy-list-closed", async (page) => { await admin(`${PRIVACY_PAGE}?tab=closed`)(page); await page.locator("main table").waitFor(); }, DEEP_WIDTHS],
     ["privacy-received", adminPrivacy("received")], ["privacy-question", adminPrivacy("question")],
     ...["answered", "declined", "changed", "unknown"].map((stop) => [`privacy-${stop}`, adminPrivacy(stop), DEEP_WIDTHS]), ["privacy-unread", adminPrivacyUnread, DEEP_WIDTHS],
+    ["category-list", async (page) => { await admin(CATEGORY_PAGE)(page); await page.locator("main table").waitFor(); }],
+    ["category-list-closed", async (page) => { await admin(`${CATEGORY_PAGE}?tab=closed`)(page); await page.locator("main table").waitFor(); }, DEEP_WIDTHS],
+    ["category-received", adminCategory("received")], ["category-question", adminCategory("question")],
+    ...["approved", "declined", "changed", "iranian", "unknown"].map((stop) => [`category-${stop}`, adminCategory(stop), DEEP_WIDTHS]),
     ["approval-mode-question", approvalMode("question")],
     ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
