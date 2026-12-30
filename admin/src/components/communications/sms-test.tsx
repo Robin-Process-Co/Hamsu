@@ -2,7 +2,7 @@
  * Magfa credentials (write only) and the controlled test send. Data and commands arrive as
  * props. No credential value is ever read back, and a typed password leaves the form on submit.
  */
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { toLatinDigits } from "../../lib/support-policy-form";
 import { formatAdminDateTime } from "../../lib/admin-date";
 import { Button } from "../ui/Button";
@@ -28,10 +28,16 @@ const SAVE_REFUSALS: Record<string, string> = {
   IDENTITY_UNAVAILABLE: "سامانهٔ هویت پاسخ نداد.",
 };
 
-export function MagfaCredentials({ onSave }: { onSave: (input: MagfaCredentialsInput) => Promise<unknown> }) {
+export function MagfaCredentials({ onSave, onEdited }: {
+  onSave: (input: MagfaCredentialsInput) => Promise<unknown>;
+  /** Says only whether something typed was not sent yet. Must be stable between renders. */
+  onEdited?: (edited: boolean) => void;
+}) {
   const [domain, setDomain] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const edited = domain.trim() !== "" || username.trim() !== "" || password !== "";
+  useEffect(() => onEdited?.(edited), [onEdited, edited]);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>(null);
 
@@ -91,12 +97,16 @@ const REFUSALS: Record<string, string> = {
   SMS_PROVIDER_NOT_CONFIGURED: "اعتبارنامه یا خط فرستنده ثبت نشده است؛ چیزی فرستاده نشد.",
 };
 
-export function SmsTestPanel({ ready, tests, onSend, onCheck }: {
+export function SmsTestPanel({ ready, tests, onSend, onCheck, onEdited }: {
   ready: boolean; tests: SmsTest[];
   onSend: (recipient: string) => Promise<unknown>;
   onCheck: (testId: string) => Promise<{ answered: boolean }>;
+  /** Says only whether a number was typed and not sent yet. Must be stable between renders. */
+  onEdited?: (edited: boolean) => void;
 }) {
   const [recipient, setRecipient] = useState("");
+  const edited = recipient.trim() !== "";
+  useEffect(() => onEdited?.(edited), [onEdited, edited]);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [confirming, setConfirming] = useState<string | null>(null);

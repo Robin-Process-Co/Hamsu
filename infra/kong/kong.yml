@@ -51,6 +51,8 @@ services:
         paths:
           - /api/v1/auth/verification/iranian/visual-kyc
         strip_path: false
+        # The video goes through and is never written to a file here.
+        request_buffering: false
 
   - name: opportunity-service
     url: http://opportunity-service:3002

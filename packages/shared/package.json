@@ -7,15 +7,17 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "lint": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test test/admin-command.test.cjs test/keep-consumer.test.cjs test/event-sender.test.cjs test/event-bindings.test.cjs test/shutdown.test.cjs test/operating-hours.test.cjs test/openapi-config.test.cjs"
+    "test": "node --test test/admin-command.test.cjs test/keep-consumer.test.cjs test/event-sender.test.cjs test/event-bindings.test.cjs test/shutdown.test.cjs test/operating-hours.test.cjs test/openapi-config.test.cjs test/file-check.test.cjs test/antivirus.test.cjs"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
     "@nestjs/platform-express": "12.6.3",
     "@nestjs/swagger": "12.2.0",
+    "pdfjs-dist": "6.5.438",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",

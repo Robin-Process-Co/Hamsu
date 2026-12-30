@@ -17,4 +17,5 @@ export * from "./competition-rules";
 export * from "./object-storage";
 export * from "./antivirus";
 export * from "./file-type";
+export * from "./file-check";
 export * from "./operating-hours";

@@ -156,7 +156,7 @@ export function ForeignCompanyPanel({ me, view, step, draft, onDraft, onGoTo, bu
           onChange={(part) => onDraft({ ...draft, passport: { ...draft.passport, ...part } })}
           errorOf={(field) => passportWrong[field] ?? (fieldError?.field === field ? fieldError.text : undefined)}
           disabled={disabled}
-          autoComplete="off"
+          ceo
         />
         <p className={styles.privacy}>{t("verification:foreignCompany.privacy")}</p>
         <div className={styles.actions}>

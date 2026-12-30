@@ -15,7 +15,7 @@
 | گزارش تحویل ایمیل ثبت‌نام | `/communications/registration-email-delivery` | `registration_email_delivery:view` |
 | پیکربندی SMTP | `/communications/providers/smtp` | `smtp:manage` |
 | تنظیمات مجوزها | `/security/permissions` | پرچم `isSuperAdmin` که فقط از `sessionIsSuperAdminSingleton` می‌آید؛ معادل `/security/rbac` نیست |
-| تنظیمات فین‌تک | `/system/external-services/finnotech` | `finnotech:manage` |
+| تنظیمات فینوتک | `/system/external-services/finnotech` | `finnotech:manage` |
 | کاربران و شرکت‌ها | `/identity/parties` | `identity:users:view` یا `identity:organizations:view` |
 | فرصت‌ها | `/marketplace/opportunities` | `opportunity:review` |
 | رقابت‌ها | `/marketplace/competitions` | `competition:monitor` |
@@ -131,11 +131,12 @@
 | 3.9.1 | پیش‌نویس و انتشار پیکربندی | /system/config/publish | standalone-menu | **Proposed** (config draft/publish) | `super_admin` / authorized config publishers (**OPEN keys**). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.9.2 | پارامترهای عمومی سامانه | /system/config/parameters | standalone-menu | **Proposed** (config draft/publish) | `admin` / `super_admin` affinity (`rbac.md` §6.9); many field keys OPEN. | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.9.3 | none | — | excluded-action | **Excluded** until owner Decision settles post-lock amendment | — | none | Omitted. Excluded from live navigation. |
+| 3.9.4 | بررسی بدافزار | /system/malware-scanner | standalone-menu | **Approved and implementable** | `system_monitoring:view` (**D-206**). | admin/src/pages/system/malware-scanner.tsx | Live for a holder of the key. |
 ### گروه G — امنیت، RBAC و ممیزی
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |
 |---|---|---|---|---|---|---|---|
-| 3.10.1 | جستجوی سجل ممیزی | /audit/search | standalone-menu | **Proposed** | `audit:view` (day-one `super_admin`) (**D-071**). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
+| 3.10.1 | جستجوی سجل ممیزی | /audit/search | standalone-menu | **Live** | `audit:view` (day-one `super_admin`) (**D-071**). | admin/src/pages/audit/search.tsx | Included for a holder of the key. |
 | 3.10.2 | خروجی سجل ممیزی | /audit/export | standalone-menu | **Proposed** | `audit:export` (day-one `super_admin`) (**D-071**). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.10.3 | بازیابی بایگانی ممیزی | /audit/archive | standalone-menu | **Proposed** | `audit:view` / `audit:export`. | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 

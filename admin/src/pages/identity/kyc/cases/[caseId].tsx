@@ -6,6 +6,7 @@ import { Button } from "../../../../components/ui/Button";
 import { TextArea } from "../../../../components/ui/Field";
 import { Status, type StatusTone } from "../../../../components/ui/Status";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
+import { TabPanel, Tabs } from "../../../../components/ui/Tabs";
 import { AUTHORITY_STATUS_LABELS } from "../../../../lib/admin-labels";
 import {
   KYC_ACTION_LABELS,
@@ -14,6 +15,7 @@ import {
   KYC_KIND_LABELS,
   KYC_RESULT_LABELS,
   KYC_STATUS_LABELS,
+  TWO_APPROVER_KINDS,
   formatAdminTs,
   label,
   providerScore,
@@ -22,7 +24,10 @@ import {
 import { currentHold, readUnauthenticated, refreshHeldPage, sendAdminCommand, useCommandHold, useHoldRefresh, useKeepsTypedText } from "../../../../lib/admin-command";
 import { refusalMessage } from "../../../../lib/command-outcome";
 import { formatSince } from "../../../../lib/admin-date";
+import { usePageTab } from "../../../../lib/use-page-tab";
 import styles from "../../../../components/identity/KycCase.module.css";
+
+const TAB_IDS = ["checks", "history"] as const;
 
 type CaseDetail = {
   verificationCaseId: string;
@@ -38,6 +43,7 @@ type CaseDetail = {
     emailMasked: string;
   };
   representative: { authority: string | null; identityEvidenceAt: string | null; companyRejected: boolean } | null;
+  firstApproval?: { actorId: string; decidedAt: string; byViewer: boolean } | null;
   checks: Array<{
     checkPurpose: string;
     providerOperation: string | null;
@@ -76,6 +82,7 @@ type Capabilities = { queueAccess: boolean; preliminaryReview: boolean; finalDec
 
 const ERROR_TEXT: Record<string, string> = {
   CASE_ALREADY_DECIDED: "این پرونده قبلاً تصمیم‌گیری شده است.",
+  SECOND_APPROVER_REQUIRED: "تأیید نخست را خود شما داده‌اید. تأیید دوم را باید بازبین دیگری بدهد.",
   REPRESENTATIVE_IDENTITY_MISSING: "مدیرعامل هنوز هویت خودش را در این حساب ثابت نکرده است. پرونده را برای اصلاح برگردانید.",
   REPRESENTATIVE_NOT_ACTIVE: "این پرونده نمایندهٔ فعالی ندارد.",
   NEW_VIDEO_NOT_POSSIBLE: "ویدئوی تازه خواسته نشد. یا ویدئویی ثبت نشده، یا دربارهٔ نماینده پیش‌تر تصمیم گرفته شده است.",
@@ -110,6 +117,7 @@ export default function KycCasePage() {
   const [notFound, setNotFound] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = usePageTab(TAB_IDS, "checks");
   const [confirming, setConfirming] = useState<"approved" | "rejected" | "correction" | "representative" | null>(null);
 
   // Applicant evidence is not shown without a session; the typed reason stays.
@@ -191,13 +199,16 @@ export default function KycCasePage() {
       await load();
       return;
     }
-    setNotice(success);
+    setNotice(reply.body.outcome === "awaiting_second_approval" ? "تأیید نخست ثبت شد. پرونده منتظر تأیید بازبین دیگری است." : success);
     setReason("");
     await load();
   }
 
   const actionable = detail?.status === "under_review";
   const step = detail && caps?.finalDecision ? representativeStep(detail) : null;
+  // A company is approved by two different reviewers.
+  const first = detail?.firstApproval ?? null;
+  const opensSecond = Boolean(detail && TWO_APPROVER_KINDS.has(detail.caseKind) && !first);
   const reasonOk = reason.trim().length > 0 && reason.trim().length <= 2000;
 
   return (
@@ -264,32 +275,78 @@ export default function KycCasePage() {
                   ) : null}
                 </dl>
 
-                <section className={styles.evidence} aria-labelledby="case-checks">
-                  <h2 id="case-checks" className={styles.heading}>بررسی‌های انجام‌شده</h2>
-                  {detail.checks.length === 0 ? (
-                    <p className={styles.text}>بررسی ثبت‌شده‌ای وجود ندارد.</p>
-                  ) : (
-                    <>
-                      <p className={styles.text}>{resultSummary(detail.checks)}</p>
-                      <ul className={styles.checks}>
-                        {detail.checks.map((check, i) => (
-                          <li key={`${check.checkPurpose}-${i}`} className={styles.check}>
-                            <h3 className={styles.checkName}>{label(KYC_CHECK_LABELS, check.checkPurpose)}</h3>
-                            <Status tone={RESULT_TONES[check.result] ?? "unsure"}>{label(KYC_RESULT_LABELS, check.result)}</Status>
-                            <span className={styles.when}>{formatAdminTs(check.recordedAt)}</span>
-                            <Evidence check={check} />
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                </section>
+                <div className={styles.evidence}>
+                  <Tabs
+                    items={[
+                      { id: "checks", label: "بررسی‌ها", count: detail.checks.length },
+                      { id: "history", label: "سابقهٔ تصمیم‌ها", count: detail.history.length },
+                    ]}
+                    value={tab}
+                    onChange={setTab}
+                    label="مدارک پرونده"
+                    idBase="case"
+                  />
+                  <TabPanel idBase="case" id="checks" active={tab === "checks"}>
+                    <div className={styles.section}>
+                      <h2 className="visually-hidden">بررسی‌های انجام‌شده</h2>
+                      {detail.checks.length === 0 ? (
+                        <p className={styles.text}>بررسی ثبت‌شده‌ای وجود ندارد.</p>
+                      ) : (
+                        <>
+                          <p className={styles.text}>{resultSummary(detail.checks)}</p>
+                          <ul className={styles.checks}>
+                            {detail.checks.map((check, i) => (
+                              <li key={`${check.checkPurpose}-${i}`} className={styles.check}>
+                                <h3 className={styles.checkName}>{label(KYC_CHECK_LABELS, check.checkPurpose)}</h3>
+                                <Status tone={RESULT_TONES[check.result] ?? "unsure"}>{label(KYC_RESULT_LABELS, check.result)}</Status>
+                                <span className={styles.when}>{formatAdminTs(check.recordedAt)}</span>
+                                <Evidence check={check} />
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                    </div>
+                  </TabPanel>
+                  <TabPanel idBase="case" id="history" active={tab === "history"}>
+                    <div className={styles.section}>
+                      <h2 className="visually-hidden">سابقهٔ تصمیم‌ها</h2>
+                      {detail.history.length === 0 ? (
+                        <p className={styles.text}>هنوز اقدامی برای این پرونده ثبت نشده است.</p>
+                      ) : (
+                        <ol className={styles.decisions}>
+                          {detail.history.map((h, i) => (
+                            <li key={i}>
+                              <strong>{(h.outcome && KYC_EVENT_LABELS[h.outcome]) || label(KYC_ACTION_LABELS, h.action)}</strong>
+                              <span className={styles.when}>{formatAdminTs(h.decidedAt)}</span>
+                              <p className={styles.text}>{h.reason}</p>
+                              <span className={styles.when}>
+                                {h.outcome && KYC_EVENT_LABELS[h.outcome]
+                                  ? null
+                                  : `از «${label(KYC_STATUS_LABELS, h.previousStatus)}» به «${label(KYC_STATUS_LABELS, h.newStatus)}»، `}
+                                شناسهٔ بازبین{" "}
+                                <bdi dir="ltr" className={styles.id}>{h.actorId}</bdi>
+                              </span>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </div>
+                  </TabPanel>
+                </div>
               </>
             )}
 
             {caps?.finalDecision || caps?.preliminaryReview ? (
               <section className={styles.decision} aria-labelledby="case-decision">
                 <h2 id="case-decision" className={styles.heading}>اقدام بازبین</h2>
+                {first && (actionable || step) ? (
+                  <StatusBanner tone="info">
+                    {first.byViewer
+                      ? "تأیید نخست را شما ثبت کرده‌اید. تأیید دوم را باید بازبین دیگری بدهد."
+                      : "تأیید نخست ثبت شده است و تأیید بازبین دوم مانده است."}
+                  </StatusBanner>
+                ) : null}
                 {step ? (
                   <>
                     <p className={styles.text}>{step.text}</p>
@@ -302,7 +359,7 @@ export default function KycCasePage() {
                       onChange={(e) => setReason(e.target.value)}
                     />
                     <div className={styles.actions}>
-                      <Button variant={step.variant} disabled={busy || !reasonOk || step.blocked === true} onClick={() => setConfirming("representative")}>
+                      <Button variant={step.variant} disabled={busy || !reasonOk || step.blocked === true || (step.twoApprovers === true && first?.byViewer === true)} onClick={() => setConfirming("representative")}>
                         {step.button}
                       </Button>
                     </div>
@@ -344,10 +401,10 @@ export default function KycCasePage() {
                         <>
                           <Button
                             variant="primary"
-                            disabled={busy || !reasonOk}
+                            disabled={busy || !reasonOk || first?.byViewer === true}
                             onClick={() => setConfirming("approved")}
                           >
-                            تأیید نهایی
+                            {opensSecond ? "ثبت تأیید نخست" : "تأیید نهایی"}
                           </Button>
                           <Button
                             variant="danger"
@@ -379,7 +436,7 @@ export default function KycCasePage() {
                       </StatusBanner>
                     ) : confirming ? (
                       <StatusBanner tone="warning">
-                        {confirming === "approved" ? "تأیید نهایی قابل بازگشت نیست و صلاحیت مشارکت در بازار را فعال نمی‌کند." : "رد نهایی قابل بازگشت نیست."}
+                        {confirming === "approved" && opensSecond ? "این تأیید نخست است و وضعیت پرونده را تغییر نمی‌دهد. تأیید نهایی را باید بازبین دیگری ثبت کند." : confirming === "approved" ? "تأیید نهایی قابل بازگشت نیست و صلاحیت مشارکت در بازار را فعال نمی‌کند." : "رد نهایی قابل بازگشت نیست."}
                         <span className={styles.confirm}>
                           <Button
                             variant={confirming === "approved" ? "primary" : "danger"}
@@ -401,31 +458,6 @@ export default function KycCasePage() {
               </section>
             ) : null}
 
-            {signedOut ? null : (
-              <section className={styles.history} aria-labelledby="case-history">
-                <h2 id="case-history" className={styles.heading}>سابقهٔ تصمیم‌ها</h2>
-                {detail.history.length === 0 ? (
-                  <p className={styles.text}>هنوز اقدامی برای این پرونده ثبت نشده است.</p>
-                ) : (
-                  <ol className={styles.decisions}>
-                    {detail.history.map((h, i) => (
-                      <li key={i}>
-                        <strong>{(h.outcome && KYC_EVENT_LABELS[h.outcome]) || label(KYC_ACTION_LABELS, h.action)}</strong>
-                        <span className={styles.when}>{formatAdminTs(h.decidedAt)}</span>
-                        <p className={styles.text}>{h.reason}</p>
-                        <span className={styles.when}>
-                          {h.outcome && KYC_EVENT_LABELS[h.outcome]
-                            ? null
-                            : `از «${label(KYC_STATUS_LABELS, h.previousStatus)}» به «${label(KYC_STATUS_LABELS, h.newStatus)}»، `}
-                          شناسهٔ بازبین{" "}
-                          <bdi dir="ltr" className={styles.id}>{h.actorId}</bdi>
-                        </span>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </section>
-            )}
           </div>
           </div>
         ) : null}
@@ -444,6 +476,8 @@ type RepresentativeStep = {
   confirmButton: string;
   done: string;
   payload?: Record<string, unknown>;
+  /** Needs a second, different operator. */
+  twoApprovers?: boolean;
   /** Shown with its explanation, but nothing can be sent yet. */
   blocked?: boolean;
 };
@@ -473,10 +507,11 @@ function representativeStep(detail: CaseDetail): RepresentativeStep | null {
         ? "اختیار امضا تأیید شده است، اما نماینده هنوز فعال نیست. هر سه تأیید شرکت، مدیرعامل و اختیار امضا و مدرک هویت خود مدیرعامل لازم است."
         : "اختیار امضا تأیید شده است، اما مدیرعامل هنوز مدرک هویت خودش را ثبت نکرده است. فعال‌سازی پس از ثبت آن ممکن می‌شود.",
       blocked: !identityEvidenceAt,
+      twoApprovers: true,
       payload: { identityEvidenceAt },
       reasonHint: kept,
       button: "بررسی دوبارهٔ فعال‌سازی",
-      confirm: "پیش از ادامه، در پروندهٔ «احراز مدیرعامل» امتیازهای احراز هویت تصویری و تاریخ آن‌ها را ببینید؛ امتیازی که پس از تأیید مدیرعامل ثبت شده با این اقدام پذیرفته می‌شود. اگر همهٔ شرط‌ها برقرار باشد، نماینده فعال می‌شود.",
+      confirm: "پیش از ادامه، در پروندهٔ «احراز مدیرعامل» امتیازهای احراز هویت تصویری و تاریخ آن‌ها را ببینید؛ امتیازی که پس از تأیید مدیرعامل ثبت شده با این اقدام پذیرفته می‌شود. اگر همهٔ شرط‌ها برقرار باشد، نماینده با تأیید دو بازبین متفاوت فعال می‌شود.",
       confirmButton: "تأیید و بررسی",
       done: "نماینده فعال شد.",
     };

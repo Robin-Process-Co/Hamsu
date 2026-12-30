@@ -890,9 +890,9 @@ Every identifier falls into exactly one category:
 
 | Category | Keys | Effective |
 |---|---|---|
-| Delegable | `catalog:view`, `catalog:manage`, `catalog:publish`, `opportunity_document:review` (D-149), `config:view`, `config:manage`, `config:approve`, `config:publish` (D-154), `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review` (grant interface available); `kyc:decide` (D-076), `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `opportunity:review` (D-191), `competition:monitor` (D-192), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005) (no grant interface yet); 11 of the 12 `communications:*` and `support:*` keys (D-173; `communications:delivery_retry` is awaiting; grant interface only where `COMMUNICATION_GRANTS_ENABLED=true`) | For `super_admin`, or through an active explicit grant |
+| Delegable | `catalog:view`, `catalog:manage`, `catalog:publish`, `opportunity_document:review` (D-149), `config:view`, `config:manage`, `config:approve`, `config:publish` (D-154), `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review`, `kyc:decide` (D-076) (grant interface available); `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `opportunity:review` (D-191), `competition:monitor` (D-192), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005), `system_monitoring:view` (D-206; the malware scan page) (no grant interface yet); 11 of the 12 `communications:*` and `support:*` keys (D-173; `communications:delivery_retry` is awaiting; grant interface only where `COMMUNICATION_GRANTS_ENABLED=true`) | For `super_admin`, or through an active explicit grant |
 | Restricted | `fx:resolve_hold`: the singleton `super_admin` only (D-078) | For the singleton only; never through a grant |
-| Awaiting | Approved names whose function is not released: `communications:delivery_retry` (D-173, no approved retry policy), `opportunity:approve`, `opportunity:reject` (D-191), `system_monitoring:view` (D-206); for `super_admin` only, never delegable: `system_monitoring:configure` (D-206), `system:maintenance` (D-204), `financial:invoice_issuance` (D-205) | Never, until the function is released |
+| Awaiting | Approved names whose function is not released: `communications:delivery_retry` (D-173, no approved retry policy), `opportunity:approve`, `opportunity:reject` (D-191); for `super_admin` only, never delegable: `system_monitoring:configure` (D-206), `system:maintenance` (D-204), `financial:invoice_issuance` (D-205) | Never, until the function is released |
 | Disabled | `offer:invalidate` (D-192) | Never, `super_admin` included |
 | Proposed | None on this revision | Never |
 | Reserved | Role titles (`super_admin`, `admin`) and wildcard forms | Never |
@@ -907,7 +907,7 @@ Every identifier falls into exactly one category:
 - The grant service accepts a change only from the Admin Panel's own origin, and grants only to an account that the Admin identity provider confirms and reports as enabled. An account holds at most one active grant of a key; revoking it ends every active row of that key for the account. A refused change by an operator who has completed setup is recorded with status `denied` and its reason.
 - The singleton restriction, explicit audited grants, no self-grant, and Super-Admin-only grant administration are unchanged. For anyone but the Super Admin (D-189), no key becomes effective without a grant.
 - **Open grant workflows (owner input needed, not settled here):**
-  - The grant and revoke interface for `kyc:decide`, `audit:view`, `audit:export`, `opportunity:cancel`, `organizer:clear_under_review`, `organizer:reset_self_cancel_count` and `payment:confirm`.
+  - The grant and revoke interface for `audit:view`, `audit:export`, `opportunity:cancel`, `organizer:clear_under_review`, `organizer:reset_self_cancel_count`, `payment:confirm` and `system_monitoring:view`.
   - The `finance` day-one default of `payment:confirm`; the Admin plane has no `finance` role model and no payment surface yet.
 - A test checks that every registered key is named in this section. This is supplementary consistency evidence, not the authorization source.
 
@@ -963,7 +963,7 @@ Ticket and organization access is checked on every request, independently of the
 ### `kyc:decide`
 
 - **Description:** Final KYC/eligibility approve or reject (including representative-change and foreign-path finals).
-- **Day-one default:** `super_admin`. **Grantable** (Decision D-076). Publication `approver` is not included by title.
+- **Day-one default:** `super_admin`. **Grantable** (Decision D-076), on the permissions page since the owner's answer of 2026-12-30; granted to nobody automatically. Publication `approver` is not included by title.
 - **Prerequisites:** Required verification evidence present; prepare/queue without this permission is non-final.
 - **Audit:** Decide outcome + reason; grant/revoke audited.
 
@@ -1150,6 +1150,21 @@ No configuration value can make them usable (TASK 14N removed the environment lo
 ### Backup and recovery management (Decisions D-187, D-191; not registered)
 
 D-187 lets the Super Admin manage backup and recovery under safety controls. No key is registered yet, so the function is available to nobody. The names are `backup:view`, `backup:run`, `backup:plan_manage`, `backup:destination_manage` and `backup:restore`; the last two belong to the Super Admin only. `backup:view` shows state, history and sanitized failures and never a key, a password or an infrastructure setting (D-194). No permission lets anyone read a recovery key, change it from the Admin Panel or turn on an active restore there (`proposals/backup-restore-design.md` §6, §8).
+
+### Result confirmation review and disruptions (Decisions D-323, D-325, D-330; not registered)
+
+Six keys are approved by name and registered nowhere yet. No route checks them, nobody holds them, and none is granted automatically; the Super Admin holds them by D-189 once they are registered.
+
+| Key | Allows |
+|---|---|
+| `result_confirmation:view` | Read the confirmation status, deadlines, remaining time, disclosure times and the timeout or failure reasons of each allocation |
+| `result_confirmation:review` | Take a silent or suspended allocation into review and record the outcome note |
+| `result_confirmation:extend` | Extend a confirmation window once, with a reason, by at most 24 hours |
+| `result_confirmation:cancel` | Close a case in review without confirmation, disclosure, fee or penalty, and release the winner |
+| `confirmation_disruption:report` | Record a platform or SMS-provider disruption with its interval and evidence |
+| `confirmation_disruption:validate` | Validate a reported disruption. The validator is a different operator from the reporter; with one operator the validation is refused |
+
+No key lets an operator confirm for a party, select a winner or change an amount. `opportunity:approve` also covers the continuation of a paused deadline after identity clearance (D-330) and the resumption of a frozen competition (D-255), when those commands exist. `competition_hold:view` keeps its meaning.
 
 ## Approved requirements pending implementation (reconciled 2026-12-26)
 

@@ -568,6 +568,8 @@ Upload components must show applicable file types, maximum size, progress, and r
 
 Support keyboard-accessible file selection; drag and drop is optional.
 
+A page that needs a short recording of the person offers it in the page where the browser can record in an accepted format, and always keeps the file field beside it. The camera opens only on the person's own click, without the microphone when sound is not needed, and goes off when the recording ends, the page is hidden, the step is left or the form is sent. The person sees the recording before sending it. The recording stays in memory. Component: `SelfieRecorder` in the Main PWA.
+
 Derive limits from the specific workflow. The documented 5 MB video limit applies to the relevant visual-verification integration and must not become a universal upload limit.
 
 Distinguish upload receipt, processing, security checks where applicable, and final acceptance. Do not display acceptance while required checks remain pending.

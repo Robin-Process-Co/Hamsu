@@ -18,4 +18,15 @@ for (const name of ["admin-setup-flow-e2e", "admin-setup-flow-browser-probe", "a
   for (const label of labels) assert.ok(pages.includes(`label="${label}"`), `${name}: no page has the field «${label}»`);
   for (const button of buttons) assert.ok(pages.includes(`"${button}"}`), `${name}: no page has the button «${button}»`);
 }
+// Every password, key and token field is the shared one, which has the show button and hides the text again.
+const sources = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+  const file = path.join(dir, entry.name);
+  return entry.isDirectory() ? sources(file) : file.endsWith(".tsx") ? [file] : [];
+});
+for (const file of sources(path.join(root, "admin/src"))) {
+  if (file.endsWith(path.join("ui", "Field.tsx"))) continue;
+  const text = fs.readFileSync(file, "utf8");
+  assert.equal(/type=(?:"password"|\{[^}]*"password")/.test(text), false, `${file}: use SecretInput for a secret`);
+  for (const [tag] of text.matchAll(/<(?:TextInput|input)\b(?:=>|[^>])*?autoComplete="(?:current|new)-password"/g)) assert.fail(`${file}: use SecretInput: ${tag}`);
+}
 console.log("admin-setup-scripts tests passed");

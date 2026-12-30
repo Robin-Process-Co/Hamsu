@@ -118,7 +118,7 @@ export class ForeignCompanyService {
 
   /** One file of a kind per submission; a second one only when the scan refused the first. */
   async submitFile(userAccountId: string, name: ForeignCompanyFile, file: IdentityFile) {
-    const accepted = acceptedFile(file);
+    const accepted = await acceptedFile(file);
     const { kind, code } = FOREIGN_COMPANY_FILES[name];
     const receiving = await withTransaction(async (client) => {
       const caseId = await caseForFile(client, userAccountId, kind);

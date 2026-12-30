@@ -132,6 +132,54 @@ services:
       - backend-net
       - files-net
 
+  # Malware scanner (architecture.md §8.2). Neither service starts with a release: each needs its profile, and no
+  # service names the scanner (CLAMAV_HOST), so no file is accepted. Opening it: operations-runbooks.md §1.2.6.
+  malware-scanner:
+    profiles: ["malware-scan"]
+    build:
+      context: ./infra/docker/clamav
+    image: hamsu/clamav:1.5.5
+    restart: unless-stopped
+    # Without signatures it does not start. It reads them and has no way out.
+    volumes:
+      - clamav-signatures:/var/lib/clamav:ro
+    networks:
+      - scan-net
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 4g
+    healthcheck:
+      test: ["CMD-SHELL", "printf 'zPING\\0' | nc -w 5 127.0.0.1 3310 | grep -q PONG"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+
+  # Fetches the official signatures, and is the only one of the two that can reach the internet. It sees no uploaded file.
+  malware-signatures:
+    profiles: ["malware-signatures"]
+    build:
+      context: ./infra/docker/clamav
+    image: hamsu/clamav:1.5.5
+    # A provider that refuses is not asked again and again.
+    restart: "no"
+    command: ["freshclam", "--daemon", "--foreground", "--stdout", "--config-file=/etc/hamsu/freshclam.conf"]
+    volumes:
+      - clamav-signatures:/var/lib/clamav
+    networks:
+      - signatures-net
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 2g
+
   keycloak:
     # Hardened 26.8.4 (infra/docker/keycloak), built and scanned once by keycloak-image.yml and
     # pulled by digest from private GHCR; never built on the host (IMAGE_PINS.md, D-132).
@@ -333,6 +381,8 @@ services:
       UNDERTAKING_CODE_SMS_ENABLED: "false"
       # The code that confirms a competition result (D-291): off until its own message text is approved.
       RESULT_CONFIRMATION_SMS_ENABLED: "false"
+      # The notice that the undertaking is to be accepted (D-282). A literal: turned on once its consumer has its queue.
+      UNDERTAKING_DUE_EVENTS_ENABLED: "false"
       NOTIFICATION_INTERNAL_URL: http://notification-service:3005
       # Fee debts of competition-service (D-289), read over the same identity. A literal: it is turned on
       # when that service publishes them. Until then the state is unknown, which closes both roles.
@@ -343,6 +393,9 @@ services:
       # TD-034: who is told what concerns a party. Same realm, own audience, this one client only.
       PARTY_RECIPIENTS_AUDIENCE: hamsu-party-recipients-read
       PARTY_RECIPIENTS_CLIENTS: svc-notification-service
+      # The verified address of one account, read when a notice is sent. Own audience, this one client only.
+      ACCOUNT_CONTACT_AUDIENCE: hamsu-account-contact-read
+      ACCOUNT_CONTACT_CLIENTS: svc-notification-service
       # Private file store (D-086, D-209). The secret comes from Vault as a file. No CLAMAV_HOST: without a
       # virus scanner no file is accepted.
       DOCUMENT_S3_ENDPOINT: http://files:9000
@@ -479,6 +532,9 @@ services:
       ALLOCATION_DISCLOSURE_READ_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
       ALLOCATION_DISCLOSURE_READ_AUDIENCE: hamsu-allocation-disclosure-read
       ALLOCATION_DISCLOSURE_READ_CLIENTS: svc-contract-service
+      # Copy of identity's party restrictions (D-229, D-239). Closed; opened only by a separate, reviewed change, before
+      # PARTY_RESTRICTION_EVENTS_ENABLED of identity-service, because this consumer declares its queue.
+      PARTY_RESTRICTION_SYNC_ENABLED: "false"
       # How long a held allocation waits before it is tried again. A technical pace (D-182), not a deadline of
       # anyone; without it a hold cannot be recorded.
       ALLOCATION_HOLD_RETRY_SECONDS: "300"
@@ -592,6 +648,8 @@ services:
       NODE_ENV: development
       SERVICE_NAME: audit-service
       PORT: "3006"
+      # The central audit record (audit-log.md §12.5). A literal: it opens before the first service sends audit events.
+      AUDIT_RECORD_CONSUMER_ENABLED: "false"
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/audit
       RABBITMQ_URL: amqp://hamsu:${RABBITMQ_PASSWORD:-dev-rabbit-change-me}@rabbitmq:5672
     # No host publish. Kong reaches audit-service:3006 on backend-net.
@@ -742,6 +800,12 @@ networks:
   files-net:
     driver: bridge
     internal: true
+  # The malware scanner and the services that ask it; no way out.
+  scan-net:
+    driver: bridge
+    internal: true
+  signatures-net:
+    driver: bridge
 
 volumes:
   pg-identity-data:
@@ -755,6 +819,7 @@ volumes:
   rabbitmq-data:
   minio-data:
   hamsu-files-store:
+  clamav-signatures:
   keycloak-data:
   keycloak-admin-data:
 
