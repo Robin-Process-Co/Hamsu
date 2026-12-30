@@ -10,6 +10,9 @@ import { unavailable } from "../infra/errors";
  * every later fee step use this copy, so a later configuration version changes only
  * opportunities published after it. Decimals stay text; nothing here is a default.
  *
+ * No commitment is signed (Decisions D-288, D-314), so no signature deadline is read or bound.
+ * Conditions bound before that keep the field they were stored with; nothing reads it.
+ *
  * This binds the tariff policy and the deadlines. It does not fix an FX rate: the fee FX
  * rate is fixed at competition end under fx-rate-policy.md (Decision D-016).
  */
@@ -19,7 +22,6 @@ export type FeeConditions = {
   tieredWindowDays: number | null;
   tieredSchedule: Array<{ upTo: string | null; percent: string }> | null;
   responseDeadlineHours: string;
-  signatureDeadlineHours: string;
   /**
    * Payment period of a fee debt, counted from the establishment of the transaction (D-033, D-283,
    * D-289). Null when the setting was not published: then nothing was announced, and no period is
@@ -60,7 +62,6 @@ export async function currentFeeConditions(db: PoolClient, now: Date): Promise<F
     throw unavailable("CONFIGURATION_INVALID", `Published configuration "${CONFIG_KEYS.tariffModel}" is not valid`);
   }
   const response = await requireConfig<unknown>(CONFIG_KEYS.responseDeadlineHours, db);
-  const signature = await requireConfig<unknown>(CONFIG_KEYS.signatureDeadlineHours, db);
   const payment = await readConfig<unknown>(CONFIG_KEYS.paymentDeadlineHours, db);
   const conditions: FeeConditions = {
     tariffModel: model.value,
@@ -68,7 +69,6 @@ export async function currentFeeConditions(db: PoolClient, now: Date): Promise<F
     tieredWindowDays: null,
     tieredSchedule: null,
     responseDeadlineHours: positiveDecimal(response.value, CONFIG_KEYS.responseDeadlineHours),
-    signatureDeadlineHours: positiveDecimal(signature.value, CONFIG_KEYS.signatureDeadlineHours),
     paymentDeadlineHours: payment ? positiveDecimal(payment.value, CONFIG_KEYS.paymentDeadlineHours) : null,
     // One snapshot is applied whole, so every row of the read model names the same version.
     configVersionId: model.configVersionId,

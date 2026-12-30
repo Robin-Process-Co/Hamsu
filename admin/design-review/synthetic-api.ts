@@ -24,6 +24,7 @@ const PERMISSIONS = [
   "opportunity:review",
   "competition:monitor",
   "audit:view",
+  "system_monitoring:view",
 ];
 
 /** Twelve invented records: two pages, one long identifier, one code without a label, one result of each kind. */
@@ -474,6 +475,15 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
   ["GET", /^identity\/kyc\/cases\/([^/]+)$/, (m) => [200, caseDetail(m[1])]],
   ["POST", /^identity\/kyc\/cases\/([^/]+)\/[a-z-]+$/, (m) => [200, caseDetail(m[1])]],
   ["GET", /^system\/finnotech$/, () => [200, finnotech()]],
+  [
+    "GET",
+    /^system\/malware-scanner$/,
+    () => [200, {
+      checkedAt: at(0), accepting: true, oldestWaitingAt: at(-3),
+      scanner: { condition: "outdated", engine: "1.5.5", signatureVersion: 27800, signaturesAt: at(-80), maxSignatureAgeHours: 72 },
+      files: { pending: 3, failed: 2, clean: 184, infected: 1 },
+    }],
+  ],
   [
     "GET",
     /^system\/finnotech\/history$/,
