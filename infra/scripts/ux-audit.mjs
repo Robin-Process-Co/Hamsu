@@ -1480,6 +1480,47 @@ const representative = (lang, stop) => async (page) => {
   await page.locator("#own-mobile[aria-invalid='true']").waitFor();
 };
 
+/** The selfie video recorded in the page, with the synthetic camera of the browser. The recording is read by the server's own check. */
+const selfie = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { open: "باز کردن دوربین", start: "شروع ضبط", stop: "پایان ضبط", again: "ضبط دوباره" }
+    : { open: "Open the camera", start: "Start recording", stop: "Stop recording", again: "Record again" };
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.addInitScript((how) => {
+    if (how === "file-only") delete window.MediaRecorder;
+    const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (wanted) => {
+      window.askedFor = wanted;
+      if (how === "denied") throw new DOMException("synthetic", "NotAllowedError");
+      return (window.cameraStream = await ask(wanted));
+    };
+  }, stop);
+  await representative(lang, "video")(page);
+  if (stop === "file-only") return check((await button(words.open).count()) === 0, "no camera button where the browser cannot record");
+  check((await page.evaluate(() => window.askedFor)) === undefined, "the camera is not asked for before the person's own click");
+  await button(words.open).click();
+  if (stop === "denied") return page.getByRole("alert").filter({ hasText: lang === "fa" ? "مرورگر اجازه" : "did not allow" }).waitFor();
+  await button(words.start).waitFor();
+  check((await page.evaluate(() => window.askedFor.audio)) === false, "no microphone");
+  await page.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
+  if (stop === "live") return;
+  await button(words.start).dblclick();
+  await page.waitForFunction(() => /^[2-9۲-۹]/.test(document.querySelector('[role="timer"]')?.textContent ?? ""));
+  await button(words.stop).click();
+  await button(words.again).waitFor();
+  check(await page.evaluate(() => window.cameraStream.getTracks().every((track) => track.readyState === "ended")), "the camera is off after the recording");
+  const recording = Buffer.from(await page.evaluate(async () => {
+    const bytes = new Uint8Array(await (await fetch(document.querySelector("video[controls]").src)).arrayBuffer());
+    let text = "";
+    for (const byte of bytes) text += String.fromCharCode(byte);
+    return btoa(text);
+  }), "base64");
+  const { readVideo } = await import("../../packages/shared/src/video-type.ts");
+  const read = readVideo(recording);
+  console.log(`selfie recording: ${recording.length} bytes, ${JSON.stringify(read)}`);
+  check(read?.codecAllowed && read.durationMs > 1000 && read.durationMs < 60_000, `a recording that the server's check accepts: ${JSON.stringify(read)}`);
+};
+
 /** A company registered outside Iran (D-209): the details, the passport with them in one request, and a file. Every answer is SIMULATED. */
 const foreignCompany = (lang, stop) => async (page) => {
   const words = lang === "fa"
@@ -1886,6 +1927,7 @@ const SURFACES = {
     ...both("foreign-company-iranian-ceo", (lang) => foreignCompany(lang, "iranian-ceo")),
     ...both("representative-number", (lang) => representative(lang, "number")),
     ...both("representative-video", (lang) => representative(lang, "video")),
+    ...["live", "done", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
     ["undertaking-none-fa", undertaking("fa", "none"), DEEP_WIDTHS],
     ...["open", "code"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop)))),
@@ -2171,7 +2213,7 @@ async function scrolledTargets() {
 
 mkdirSync(OUT, { recursive: true });
 // No name but the loopback resolves, also for a redirect or a socket that a route handler does not see.
-const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost"] });
+const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 const elsewhere = (url) => /^(https?|wss?):$/.test(url.protocol) && !["127.0.0.1", "localhost"].includes(url.hostname);
 /** The log and the summary of a run are public, like its files: a text that looks like real data is withheld. */
 const publicText = (text) => { const kinds = confidential(text); return kinds.length ? `details withheld, they hold what looks like real data: ${kinds.join(", ")}` : text; };
