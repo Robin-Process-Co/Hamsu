@@ -94,6 +94,7 @@ contract = services["contract-service"]["environment"]
 for name in ("ALLOCATION_RECORD_CONSUMER_ENABLED", "COUNTERPARTY_READ_ENABLED"):
     assert contract[name] == "false", name
 assert services["audit-service"]["environment"]["AUDIT_RECORD_CONSUMER_ENABLED"] == "false", "AUDIT_RECORD_CONSUMER_ENABLED"
+assert services["audit-service"]["environment"]["DATABASE_URL"] == "", "DATABASE_URL of audit-service"
 assert (debts["ALLOCATION_DISCLOSURE_READ_AUDIENCE"], debts["ALLOCATION_DISCLOSURE_READ_CLIENTS"]) == ("hamsu-allocation-disclosure-read", contract["SERVICE_CLIENT_ID"]), "ALLOCATION_DISCLOSURE_READ"
 assert (debts["ALLOCATION_DISCLOSURE_READ_OIDC_ISSUER"], debts["ALLOCATION_DISCLOSURE_READ_JWKS_URL"]) == (identity["PARTICIPATION_OIDC_ISSUER"], identity["PARTICIPATION_JWKS_URL"]), "ALLOCATION_DISCLOSURE_READ issuer"
 assert contract["SERVICE_CLIENT_ID"] in identity["PARTICIPATION_CLIENTS"].split(","), "PARTICIPATION_CLIENTS"
