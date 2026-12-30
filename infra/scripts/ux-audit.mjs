@@ -405,6 +405,26 @@ const configurationTab = (tab, ready) => async (page) => {
   await admin(`/system/configuration?tab=${tab}`)(page);
   await page.getByText(ready).first().waitFor();
 };
+/** The scan page before a scanner exists: no warning of a fault, and no number that reads as a result. */
+const scannerAbsent = async (page) => {
+  await page.route("**/api/system/malware-scanner", (route) => route.fulfill({ json: {
+    checkedAt: at(0), accepting: false, oldestWaitingAt: null,
+    scanner: { condition: "not_configured", engine: null, signatureVersion: null, signaturesAt: null, maxSignatureAgeHours: null },
+    files: { pending: 0, failed: 0, clean: 0, infected: 0 },
+  } }));
+  await admin("/system/malware-scanner")(page);
+  await page.getByText("راه‌اندازی نشده است").waitFor();
+  check((await page.locator("main").innerText()).includes("بسته است"), "no file accepted without a scanner");
+};
+/** A failed reading keeps the last one and says that it is the last one. */
+const scannerUnread = async (page) => {
+  await admin("/system/malware-scanner")(page);
+  await page.getByText("1.5.5").waitFor();
+  await page.route("**/api/system/malware-scanner", (route) => route.fulfill({ status: 503, json: { code: "SCAN_STATUS_UNAVAILABLE" } }));
+  await page.getByRole("button", { name: "خواندن دوباره" }).click();
+  await page.getByText("از خواندن قبلی است").waitFor();
+  check(await page.getByText("1.5.5").isVisible(), "the last reading kept");
+};
 /** A version opens in its line and shows who wrote and approved the change. */
 const configurationVersion = async (page) => {
   await configurationTab("versions", "نسخهٔ ۲")(page);
@@ -2057,6 +2077,7 @@ const SURFACES = {
     ["finnotech", admin("/system/external-services/finnotech")], ["finnotech-check-failed", finnotechCheckFailed],
     ...["tokens", "services", "sms", "history"].map((tab) => [`finnotech-${tab}`, admin(`/system/external-services/finnotech?tab=${tab}`)]),
     ["support-tickets", admin("/support/tickets")],
+    ["scanner", admin("/system/malware-scanner")], ["scanner-absent", scannerAbsent], ["scanner-unread", scannerUnread, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
     ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],
     ["released-changed", releaseChanged, DEEP_WIDTHS], ["released-disabled", releaseDisabled, DEEP_WIDTHS],

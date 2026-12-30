@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "crypto";
 import { readFileSync } from "fs";
 import { ServiceUnavailableException, UnprocessableEntityException } from "@nestjs/common";
 import {
-  checkFile, clamdScanner, FileCheckUnavailable, FILE_RULES, FileRefused, s3Storage,
+  checkFile, clamdScanner, FileCheckUnavailable, FILE_RULES, FileRefused, s3Storage, scannerReport, scannerSettings,
   type AntivirusScanner, type FileType, type ObjectStorage, type SentFile,
 } from "@hamsu/shared";
 import type { PoolClient } from "pg";
@@ -44,14 +44,13 @@ function secretKey(): string {
 export function identityDocumentPipeline(): Pipeline | null {
   if (override !== undefined) return override;
   const env = (name: string) => process.env[name]?.trim() ?? "";
-  const host = env("CLAMAV_HOST");
-  const port = Number(env("CLAMAV_PORT") || 3310);
+  const scanner = scannerSettings();
   const settings = {
     endpoint: env("DOCUMENT_S3_ENDPOINT"), bucket: env("DOCUMENT_S3_BUCKET"), accessKey: env("DOCUMENT_S3_ACCESS_KEY"),
     secretKey: secretKey(), region: env("DOCUMENT_S3_REGION") || "us-east-1",
   };
-  if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || !Object.values(settings).every(Boolean)) return null;
-  return { storage: s3Storage(settings), scanner: clamdScanner(host, port) };
+  if (!scanner || !Object.values(settings).every(Boolean)) return null;
+  return { storage: s3Storage(settings), scanner: clamdScanner(scanner.host, scanner.port, undefined, scanner.maxSignatureAgeHours) };
 }
 
 const unavailable = () =>
@@ -166,4 +165,24 @@ export async function scanNextDocument(): Promise<"none" | "clean" | "infected" 
     );
     return result;
   });
+}
+
+/** What an operator sees of the scan: the scanner's condition, and how many files are in each state. Counts and times only. */
+export async function documentScanStatus() {
+  const [scanner, { rows }] = await Promise.all([
+    scannerReport(scannerSettings()),
+    // A row without a digest is the record of evidence that is not a file of this store.
+    query<{ scan_status: string; files: number; oldest: Date }>(
+      `SELECT scan_status, COUNT(*)::int AS files, MIN(uploaded_at) AS oldest FROM verification_document WHERE sha256 IS NOT NULL GROUP BY scan_status`,
+    ),
+  ]);
+  const files = (state: string) => rows.find((row) => row.scan_status === state)?.files ?? 0;
+  const waiting = rows.filter((row) => ["pending", "failed"].includes(row.scan_status)).map((row) => row.oldest.getTime());
+  return {
+    checkedAt: new Date().toISOString(),
+    accepting: identityDocumentPipeline() !== null,
+    scanner: { ...scanner, signaturesAt: scanner.signaturesAt?.toISOString() ?? null },
+    files: { pending: files("pending"), failed: files("failed"), clean: files("clean"), infected: files("infected") },
+    oldestWaitingAt: waiting.length ? new Date(Math.min(...waiting)).toISOString() : null,
+  };
 }
