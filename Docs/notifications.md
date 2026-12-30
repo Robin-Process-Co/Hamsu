@@ -158,7 +158,7 @@ An issued invoice, uploaded receipt, completed reconciliation, and confirmed pay
 
 Send applicable notices for required verification documents and readiness of commitments or contracts.
 
-Under Decision D-045, signature validity requires provider completed/signed success plus stored evidence id; the commitment owner maps that evidence. A notification does not establish signature validity, execution of the main contract, or platform responsibility for contract performance.
+No commitment signing exists (Decisions D-288, D-314), so the signature-validity rule of Decision D-045 is not an active requirement and no notice asks for a signature. A notification does not establish a confirmation, a transaction, execution of the main contract, or platform responsibility for contract performance.
 
 ### Behavioral review and appeals
 

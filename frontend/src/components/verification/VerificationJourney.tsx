@@ -27,7 +27,7 @@ import { isoToJalaliText, isoToParts, todayIso } from "@/lib/date/calendar";
 import { IconArrowForward, IconCheck, IconRefresh } from "@/components/icons/MaterialIcon";
 import { buildJourney, formatCount, type Journey, type JourneyStep, type StepId } from "./journeyModel";
 import { EMPTY_FOREIGN_DRAFT, ForeignCompanyPanel, hasDraft, type ForeignCompanyDraft } from "./ForeignCompanyPanel";
-import { EMPTY_PASSPORT, PassportFields, passportErrors, passportSubmission } from "./PassportFields";
+import { EMPTY_PASSPORT, iranianNoteKey, PassportFields, passportErrors, passportSubmission } from "./PassportFields";
 import { SelfieRecorder } from "./SelfieRecorder";
 import { JourneyProgress, JourneyStepper, Preparation, STEP_META, StateBadge } from "./JourneyParts";
 import styles from "./verification.module.css";
@@ -305,6 +305,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
   function errorText(err: unknown): string {
     if (err instanceof VerificationRequestError) {
       if (err.status === 401 || err.code === "UNAUTHORIZED") void router.replace(signInPath());
+      if (err.code === "IRANIAN_PATH_REQUIRED") return t(iranianNoteKey(step.id !== "passport"));
       return t(`verification:error.${err.code}`, { defaultValue: t("verification:error.default") });
     }
     return t("verification:error.default");
@@ -721,6 +722,11 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
       });
       if (result.temporarilyUnavailable) {
         throw new VerificationRequestError(503, "KYB_TEMPORARILY_UNAVAILABLE", "KYB temporarily unavailable");
+      }
+      const waiting = result.servicesNotAvailable ?? [];
+      if (waiting.length > 0) {
+        const checks = waiting.map((key) => t(`verification:company.check.${key}`));
+        return { text: t("verification:company.submittedPartly", { checks: checks.join(t("verification:company.checkSeparator")) }), advance: false, uncertain: true };
       }
       return { text: t("verification:company.submitted"), advance: true };
     });

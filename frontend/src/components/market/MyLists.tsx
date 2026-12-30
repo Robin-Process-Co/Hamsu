@@ -132,11 +132,13 @@ export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }
   const answer = needsAnswer(row);
   // Selected and not confirmed, but no window runs now: the page of the competition says why.
   const closed = !answer && row.allocation?.status === "provisional" && !row.allocation.confirmedAt;
+  const paused = group === "active" && row.paused === true;
   const target = group === "active" ? "my-offer" : row.allocation ? "allocation" : "ranking";
   // The competition workspace is closed while the marketplace is read-only; the terms stay readable.
   const href = MARKET_COMMANDS_ENABLED ? `/market/${row.opportunityId}/compete#${target}` : `/market/${row.opportunityId}`;
   const action =
     !MARKET_COMMANDS_ENABLED ? "market:actions.viewTerms"
+    : paused ? "market:actions.watchCompetition"
     : group === "active" ? "market:actions.reviseOrWithdraw"
     : answer ? "market:actions.answerAllocation"
     : "market:actions.viewResult";
@@ -146,6 +148,7 @@ export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }
         <div className={styles.badges}>
           <ModeBadge mode={row.mode} />
           <span className={`${styles.badge} ${styles[`tone_${GROUP_TONE[group]}`]}`}>{t(`market:offerGroup.${group}.badge`)}</span>
+          {paused ? <span className={`${styles.badge} ${styles.tone_warning}`}>{t("market:competitionStatus.paused")}</span> : null}
           {group === "unsuccessful" && row.competitionPhase === "cancelled" ? (
             <span className={`${styles.badge} ${styles.tone_error}`}>{t("market:competitionStatus.cancelled")}</span>
           ) : null}
@@ -180,8 +183,8 @@ export function OfferCard({ row, group }: { row: MyOfferRow; group: OfferGroup }
         {group === "active" ? <TimeLeft targetIso={row.endTime} label={t("market:timeLeft.toEnd")} /> : null}
         {/* No time left to confirm here: the list has no server clock. The deadline is listed above. */}
         {/* These two notes invite an action that is closed while the marketplace is read-only. */}
-        {MARKET_COMMANDS_ENABLED || !(answer || group === "active") ? (
-          <span>{t(answer ? "market:offerGroup.answerNote" : closed ? "market:offerGroup.heldNote" : `market:offerGroup.${group}.note`)}</span>
+        {MARKET_COMMANDS_ENABLED || paused || !(answer || group === "active") ? (
+          <span>{t(answer ? "market:offerGroup.answerNote" : closed ? "market:offerGroup.heldNote" : paused ? "market:offerGroup.pausedNote" : `market:offerGroup.${group}.note`)}</span>
         ) : null}
       </div>
       <Link className={styles.cardAction} href={href} aria-hidden="true" tabIndex={-1}>{t(action)}</Link>

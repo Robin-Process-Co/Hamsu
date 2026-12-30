@@ -6,7 +6,7 @@ import type { AddressInfo } from "net";
 import { ValidationPipe, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "../../src/app.module";
-import { declineAllocation, END_JOB, RESERVATION_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { END_JOB, RESERVATION_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import { setInvoiceIssuance } from "../../src/competition/invoice-issuance";
 import { submitOffer } from "../../src/competition/offers";
 import { rankingHub } from "../../src/competition/ranking-hub";
@@ -14,7 +14,7 @@ import { runReservationExpiry } from "../../src/competition/result-confirmation"
 import { query } from "../../src/infra/db";
 import { setIdentityPort, type IdentityPort, type ParticipationContext } from "../../src/infra/identity";
 import { test } from "../harness";
-import { actor, at, confirmAsWinner, confirmSetAsOrganizer, count, DEFAULT_CONFIG, END, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
+import { actor, at, confirmAsWinner, confirmSetAsOrganizer, count, DEFAULT_CONFIG, END, lapseUnconfirmed, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
 /** Identity test double: cookie `s=<name>` is a session; contexts are set per test. */
 const accounts = new Map<string, { accountId: string; context: ParticipationContext }>();
@@ -155,7 +155,7 @@ test("http: an account without a trading party looks at a competition and can do
   const commands: Array<[string, string, unknown]> = [
     ["POST", "/api/v1/offers", offer(id, "1200")], ["POST", "/api/v1/offers/withdraw", { opportunityId: id }],
     ["PUT", "/api/v1/offers/automatic-bidding", { opportunityId: id, limitPrice: "2000" }], ["DELETE", `/api/v1/offers/automatic-bidding/${id}`, undefined],
-    ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/confirmation`, undefined], ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/decline`, undefined],
+    ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/confirmation`, undefined],
     ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/confirmation/code`, undefined],
     ["POST", `/api/v1/competitions/${id}/result-confirmation`, undefined], ["POST", `/api/v1/competitions/${id}/result-confirmation/code`, undefined],
   ];
@@ -164,6 +164,11 @@ test("http: an account without a trading party looks at a competition and can do
     assert.deepEqual([answer.status, answer.body.code], [403, "TRADING_PARTY_NOT_ESTABLISHED"], `${method} ${path}`);
   }
   assert.equal((await query("SELECT 1 FROM offer_version")).length, 1);
+  // Decision D-322: a selected participant cannot decline. The route does not exist, for a party or for anybody else.
+  for (const session of ["visitor", "alice"]) {
+    const gone = await call(`/api/v1/competitions/${id}/allocations/${randomUUID()}/decline`, { method: "POST", session });
+    assert.equal(gone.status, 404, session);
+  }
 });
 
 test("http: while participation is closed a party cannot leave either; its own restriction does not stop it (D-195)", async () => {
@@ -173,7 +178,6 @@ test("http: while participation is closed a party cannot leave either; its own r
   assert.equal((await call("/api/v1/offers", { method: "POST", session: "alice", body: offer(id) })).status, 201);
   const leaving: Array<[string, string, unknown]> = [
     ["POST", "/api/v1/offers/withdraw", { opportunityId: id }], ["DELETE", `/api/v1/offers/automatic-bidding/${id}`, undefined],
-    ["POST", `/api/v1/competitions/${id}/allocations/${randomUUID()}/decline`, undefined],
   ];
   const others: Array<[string, string, unknown]> = [
     ["POST", "/api/v1/offers", offer(id, "1200")], ["PUT", "/api/v1/offers/automatic-bidding", { opportunityId: id, limitPrice: "2000" }],
@@ -514,7 +518,7 @@ test("http release cause D-281: Super Admin only through the finance command cli
     await submitOffer(bidder, offerBody(competition.opportunityId, "1300", "100"), at(START + 60_000));
     await runCompetitionEnd(await lease(END_JOB, competition.opportunityId), "w1", at(END));
     const allocationId = (await query<{ allocation_id: string }>("SELECT allocation_id FROM allocation WHERE opportunity_id = $1", [competition.opportunityId]))[0].allocation_id;
-    await declineAllocation(bidder, competition.opportunityId, allocationId, at(END + 3_600_000));
+    await lapseUnconfirmed(competition.opportunityId, allocationId, END + 3_600_000);
     const cause = `${BASE}/${allocationId}/cause`;
     const faults: Array<[Record<string, unknown>, string]> = [
       [{}, "EXPECTED_CAUSE_REQUIRED"], [{ ...body, cause: "fault" }, "RELEASE_CAUSE_INVALID"], [{ ...body, reason: "x" }, "REASON_REQUIRED"],

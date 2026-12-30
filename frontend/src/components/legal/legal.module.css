@@ -1,0 +1,115 @@
+.page {
+  min-height: 100dvh;
+  background: var(--color-surface-default);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.home,
+.languages a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  border-radius: var(--radius-control);
+  color: var(--color-brand-navy);
+  text-decoration: none;
+}
+
+.home:hover,
+.languages a:hover {
+  background: var(--color-surface-subtle);
+}
+
+.languages {
+  display: flex;
+  gap: var(--space-2);
+  font-size: 0.875rem;
+}
+
+.languages a {
+  padding-inline: var(--space-2);
+}
+
+.languages a[aria-current="true"] {
+  font-weight: 600;
+  color: var(--color-action-primary);
+  background: var(--color-surface-selected);
+}
+
+.text {
+  width: min(44rem, 100%);
+  margin-inline: auto;
+  padding: var(--space-6) var(--space-4) var(--space-7);
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+
+.text h1 {
+  margin: 0 0 var(--space-2);
+  color: var(--color-brand-navy);
+  font-size: clamp(1.5rem, 3vw, 1.875rem);
+  line-height: 1.5;
+}
+
+.text h2 {
+  margin: var(--space-6) 0 var(--space-2);
+  color: var(--color-brand-navy);
+  font-size: 1.125rem;
+  line-height: 1.6;
+  scroll-margin-block-start: var(--space-4);
+}
+
+.text p {
+  margin: 0 0 var(--space-3);
+}
+
+.text .meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.contents ul {
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+  columns: 2 14rem;
+}
+
+.contents li {
+  break-inside: avoid;
+}
+
+.contents a {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  color: var(--color-action-primary);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  color: var(--color-action-primary);
+}

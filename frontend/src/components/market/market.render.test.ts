@@ -119,6 +119,12 @@ test("an offer card names the opportunity and never repeats a generic title", ()
   assert.match(html, /market:offerGroup\.active\.badge/);
   assert.match(html, /compete#my-offer/);
   assert.match(html, /IRR\/kg/);
+  assert.equal(/competitionStatus\.paused|pausedNote/.test(html), false);
+  const paused = renderToStaticMarkup(createElement(OfferCard, { row: { ...row, paused: true }, group: "active" }));
+  assert.match(paused, /competitionStatus\.paused/);
+  assert.match(paused, /offerGroup\.pausedNote/);
+  assert.match(paused, /actions\.watchCompetition/);
+  assert.equal(/reviseOrWithdraw|offerGroup\.active\.note/.test(paused), false);
   const untitled = renderToStaticMarkup(createElement(OfferCard, { row: { ...row, title: null }, group: "pending" }));
   assert.match(untitled, /market:untitled/);
 });
