@@ -356,6 +356,54 @@ The primary document was searched for relevant requirements and selected passage
 
 `Final v4.9.pdf` and `Appex1 v4.9.docx` were not inspected for this reproduction. No rule is attributed to their uninspected content. `Downloads.zip` and loose numbered aliases were not used as canonical sources.
 
+## 12. Coverage map (state of `main`, 2026-12-30)
+
+Read from the code, not from a running server. It says where an action of §2 is recorded today. Coverage is not complete; what remains is tracked privately. A record of a service counts here even where it is a business history; it becomes an entry of `audit_record` (data-models §8.1) only with step C and D of §12.4.
+
+### 12.1 Admin Panel (`PG-admin`)
+
+Store: `admin_panel_audit`, append-only by privilege and trigger. A refused attempt has the action `<action>.denied` or the status `denied`.
+
+| Action | Entry |
+|---|---|
+| Sign-in, sign-out, first setup (password, TOTP), Super Admin recovery | `admin.login`, `admin.logout`, `admin.setup.*`, `admin.recovery.reset` |
+| Grant and revoke a permission | `admin.permission.grant`, `.revoke`, `.grant_ineffective` |
+| Configuration: draft, edit, validate, approve, publish | `admin.config.*`; also `admin_config_draft_event`, `admin_config_approval` |
+| SMTP, Magfa and Finnotech settings, checks and tokens | `admin.smtp.*`, `admin.magfa.update`, `admin.finnotech.*` |
+| Users and organizations directory | `admin.parties.*` |
+| Verification queue and case | `admin.kyc.queue.list`, `admin.kyc.case.view` |
+| Verification decision, return for correction, representative commands | `admin.kyc.case.*` |
+| Marketplace: catalog, opportunity, document, competition | `admin.marketplace.*` |
+| Release cause, withdrawal of a payment confirmation | `admin.finance.*` |
+
+### 12.2 Services
+
+| Owner | Action | Recorded in |
+|---|---|---|
+| identity | Decision, return and status change of a verification case | `verification_decision_audit` |
+| identity | Joining two identities | `identity_resolution_proposal`, `identity_resolution_decision` |
+| identity | Undertaking accepted, competition result confirmed | `undertaking_acceptance`, `result_confirmation_evidence` |
+| opportunity | Every status change with actor and reason; approval; cancellation with its cause and penalty points | `opportunity_state_history`, `opportunity_approval`, `opportunity_cancellation` |
+| opportunity | Catalog changes | `catalog_audit` with value before and after |
+| opportunity | Download of a document | `document_access_log` |
+| opportunity | Publication quota used and given back | `publication_quota_use`, `publication_quota_restoration` |
+| competition | Offers and their versions, refused offers, closure, allocation | `offer_version`, `offer_submission_rejection`, `competition_closure_record`, `allocation` |
+| competition | Invoices, issuance switch, release cause, volume ledger and its corrections, fee debts | `invoice_status_transition`, `invoice_issuance_change`, `allocation_release_cause`, `party_volume_entry`, `volume_correction`, `fee_debt_revision` |
+| contract | Payment confirmed or withdrawn, receipt reviewed, transaction established | `payment_confirmation`, `payment_confirmation_withdrawal`, `payment_receipt_review`, `allocation_transaction` |
+| config | Published versions | `published_config_version` |
+| notification | Contacts, groups, routes, templates, providers, ticket handling, retention holds | `communication_audit`, `customer_ticket_history` |
+
+### 12.3 Design points
+
+- **No central record.** `audit-service` has no table, consumer or route. No service produces an `audit.#` event.
+- **Forwarding of Admin records.** `PG-audit` is the audit source of truth (`architecture.md` §7.1) and D-083 asks for an accepted or outboxed record in `audit-service`. The records of the panel stay in `PG-admin` for now. Sending them needs an approved path between the two planes, without a shared database. It is planned after step D, as a step of its own.
+- **Fields of D-107.** The stores have different fields; step C brings one shape for all.
+- **Search and export.** Only parts are visible: configuration, party detail, Finnotech and catalog history. `audit:view` and `audit:export` have no page.
+
+### 12.4 Steps
+
+Technical determination (MasterAgent, 2026-12-30). One change each: **A** this map; **B** search page over the Admin records; **C** `audit_record` with an idempotent consumer; **D** producers through the outbox of each service; **E** read interface of `audit-service` as second source of the page; **F** export as CSV and JSON. Then the forwarding of the Admin records. PDF and Excel, the archive product, investigation holds and the retention of exported files stay open.
+
 ## Approved requirements pending implementation (reconciled 2026-12-26)
 
 Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
