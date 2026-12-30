@@ -8,6 +8,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { CounterpartyController } from "../../src/http/counterparty.controller";
 import { query, withTransaction } from "../../src/infra/db";
 import { httpDisclosurePort, setDisclosurePort, type Disclosure } from "../../src/infra/disclosure-port";
@@ -223,6 +224,14 @@ test("http D-291 counterparty read: the route needs a session, is never cached, 
       const down = await call(allocationId, "org");
       assert.deepEqual([down.status, down.body.code], [503, "DISCLOSURE_UNAVAILABLE"]);
     });
+    // OpenAPI (agent.md §7): the route is documented with its answer and its three refusals, as the contract states them.
+    const document = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    const operation = document.paths["/api/v1/contracts/allocations/{allocationId}/counterparty"]?.get;
+    assert.ok(operation, "the route is in the document");
+    assert.deepEqual([operation.operationId, Object.keys(operation.responses).sort()], ["readCounterparty", ["200", "401", "409", "503"]]);
+    const view = document.components?.schemas?.CounterpartyViewDto as { properties: Record<string, unknown>; required?: string[] };
+    assert.deepEqual(Object.keys(view.properties).sort(), ["allocationId", "counterparty", "establishedAt", "side"]);
+    assert.deepEqual(Object.keys(document.paths), ["/api/v1/contracts/allocations/{allocationId}/counterparty"]);
   } finally {
     await app.close();
   }
