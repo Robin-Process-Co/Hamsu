@@ -177,6 +177,8 @@ export function CategoryCorrection({ locale }: { locale: Locale }) {
         setCode("");
         await load();
       }
+      // The service refuses a malformed field without a code or a name of the field.
+      if (refusal?.status === 400 && reason === "REQUEST_FAILED") return tell({ tone: "error", text: t("account:category.error.entries") });
       tell({ tone: reason === "OUTCOME_UNKNOWN" ? "warning" : "error", text: t([`account:category.error.${reason}`, "account:category.error.default"]) });
     } finally {
       lock.current = false;
