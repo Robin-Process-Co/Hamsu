@@ -460,31 +460,33 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         {stateNote}
         {givesNumber ? null : prep}
         {feedback}
-        {step.actionable && givesNumber ? (
-          <div className={styles.form}>
-            <TextField
-              id="own-mobile"
-              label={t("verification:ownership.companyMobile")}
-              helpText={t("verification:ownership.companyMobileHelp")}
-              value={ownMobile}
-              onChange={(e) => setOwnMobile(toAsciiDigits(e.target.value, 11))}
-              inputMode="numeric"
-              maxLength={11}
-              autoComplete="tel-national"
-              required
-              isolateLtr
-              disabled={disabled}
-              error={fieldError?.field === "mobile" ? fieldError.text : undefined}
-            />
-          </div>
-        ) : null}
         {step.actionable ? (
-          <div className={styles.actions}>
-            <Button loading={busy === "ownership"} disabled={disabled} onClick={onOwnership}>
-              {step.state === "technical_failure" ? <IconRefresh decorative /> : null}
-              {step.state === "technical_failure" ? t("verification:journey.action.retry") : t("verification:ownership.start")}
-            </Button>
-          </div>
+          <ConsentGate kind="identity_video" round={consentRound}>
+            {givesNumber ? (
+              <div className={styles.form}>
+                <TextField
+                  id="own-mobile"
+                  label={t("verification:ownership.companyMobile")}
+                  helpText={t("verification:ownership.companyMobileHelp")}
+                  value={ownMobile}
+                  onChange={(e) => setOwnMobile(toAsciiDigits(e.target.value, 11))}
+                  inputMode="numeric"
+                  maxLength={11}
+                  autoComplete="tel-national"
+                  required
+                  isolateLtr
+                  disabled={disabled}
+                  error={fieldError?.field === "mobile" ? fieldError.text : undefined}
+                />
+              </div>
+            ) : null}
+            <div className={styles.actions}>
+              <Button loading={busy === "ownership"} disabled={disabled} onClick={onOwnership}>
+                {step.state === "technical_failure" ? <IconRefresh decorative /> : null}
+                {step.state === "technical_failure" ? t("verification:journey.action.retry") : t("verification:ownership.start")}
+              </Button>
+            </div>
+          </ConsentGate>
         ) : null}
       </div>
     );
@@ -748,42 +750,44 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
       {step.actionable ? <Alert tone="info">{t("verification:journey.corporateTogether")}</Alert> : null}
       {feedback}
       {step.actionable ? (
-        <form onSubmit={onCompany} className={styles.form} noValidate>
-          <TextField
-            id="company-national-id"
-            label={t("verification:company.nationalId")}
-            helpText={t("verification:company.nationalIdHelp")}
-            value={companyNationalId}
-            onChange={(e) => setCompanyNationalId(toAsciiDigits(e.target.value, 11))}
-            inputMode="numeric"
-            maxLength={11}
-            autoComplete="off"
-            required
-            isolateLtr
-            disabled={disabled}
-            error={fieldError?.field === "companyNationalId" ? fieldError.text : undefined}
-          />
-          <TextField
-            id="ceo-national-code"
-            label={t("verification:company.ceoNationalCode")}
-            helpText={t("verification:company.ceoNationalCodeHelp")}
-            value={ceoNationalCode}
-            onChange={(e) => setCeoNationalCode(toAsciiDigits(e.target.value, 10))}
-            inputMode="numeric"
-            maxLength={10}
-            autoComplete="off"
-            required
-            isolateLtr
-            disabled={disabled}
-            error={fieldError?.field === "ceoNationalCode" ? fieldError.text : undefined}
-          />
-          <p className={styles.privacy}>{t("verification:company.privacy")}</p>
-          <div className={styles.actions}>
-            <Button type="submit" loading={busy === "company"} disabled={disabled}>
-              {step.state === "correction_required" ? t("verification:journey.resubmit") : t("verification:company.submit")}
-            </Button>
-          </div>
-        </form>
+        <ConsentGate kind="company_documents" round={consentRound}>
+          <form onSubmit={onCompany} className={styles.form} noValidate>
+            <TextField
+              id="company-national-id"
+              label={t("verification:company.nationalId")}
+              helpText={t("verification:company.nationalIdHelp")}
+              value={companyNationalId}
+              onChange={(e) => setCompanyNationalId(toAsciiDigits(e.target.value, 11))}
+              inputMode="numeric"
+              maxLength={11}
+              autoComplete="off"
+              required
+              isolateLtr
+              disabled={disabled}
+              error={fieldError?.field === "companyNationalId" ? fieldError.text : undefined}
+            />
+            <TextField
+              id="ceo-national-code"
+              label={t("verification:company.ceoNationalCode")}
+              helpText={t("verification:company.ceoNationalCodeHelp")}
+              value={ceoNationalCode}
+              onChange={(e) => setCeoNationalCode(toAsciiDigits(e.target.value, 10))}
+              inputMode="numeric"
+              maxLength={10}
+              autoComplete="off"
+              required
+              isolateLtr
+              disabled={disabled}
+              error={fieldError?.field === "ceoNationalCode" ? fieldError.text : undefined}
+            />
+            <p className={styles.privacy}>{t("verification:company.privacy")}</p>
+            <div className={styles.actions}>
+              <Button type="submit" loading={busy === "company"} disabled={disabled}>
+                {step.state === "correction_required" ? t("verification:journey.resubmit") : t("verification:company.submit")}
+              </Button>
+            </div>
+          </form>
+        </ConsentGate>
       ) : null}
     </div>
   );

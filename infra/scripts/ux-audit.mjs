@@ -1596,6 +1596,59 @@ const identityConsent = (lang, stop) => async (page) => {
   check(JSON.stringify(sent) === JSON.stringify([{ kind: "identity_video", versionId: "00000000-0000-4000-8000-0000000009c1", language: lang, accepted: true }]), "one acceptance of the text that was shown");
 };
 
+/** The same notice before the mobile match and before the form of an Iranian company: closed, accepted, asked again for a new text, and never sent twice. Every answer is SIMULATED. */
+const consentFirst = (lang, step, stop) => async (page) => {
+  const kase = (caseKind, status) => ({ caseKind, status, correctionReason: null, updatedAt: at(-3) });
+  const mobile = step === "mobile";
+  const kind = mobile ? "identity_video" : "company_documents";
+  const typed = mobile ? [["#own-mobile", "09120000000"]] : [["#company-national-id", "00000000000"], ["#ceo-national-code", "0000000000"]];
+  const send = mobile ? (lang === "fa" ? "بررسی مالکیت" : "Check ownership") : lang === "fa" ? "بررسی و ارسال برای کارشناس" : "Check and submit for review";
+  let served = stop === "none" ? { kind, version: null, acceptedAt: null } : consentOf(kind, 1, null);
+  const asked = new Set();
+  await mainForm(page, lang, "/verification", () => null, {
+    accountCategory: "legal_entity_operator", companyIdentifiersRecorded: mobile, representative: { boardListingFinished: mobile, identityEvidenceRecorded: false },
+    verificationCases: mobile ? [kase("company_kyb", "under_review"), kase("ceo_kyc", "in_progress"), kase("authority", "under_review")] : [],
+  });
+  const accepted = [];
+  await page.route(`**${CONSENT_PATH}*`, (r) => {
+    if (r.request().method() === "GET") {
+      asked.add(new URL(r.request().url()).searchParams.get("kind"));
+      return r.fulfill({ json: served });
+    }
+    accepted.push(r.request().postDataJSON());
+    served = consentOf(kind, served.version.number, at(0));
+    return r.fulfill({ json: { kind, acceptedAt: served.acceptedAt } });
+  });
+  const bodies = [];
+  await page.route(mobile ? "**/verification/mobile-ownership/start" : "**/verification/company/submit", (r) => {
+    bodies.push(r.request().postDataJSON());
+    served = consentOf(kind, 2, null);
+    return r.fulfill({ status: 409, json: { code: "CONSENT_REQUIRED", message: "synthetic" } });
+  });
+  await page.reload({ waitUntil: "load" });
+  const box = page.locator(`#consent-${kind}`);
+  const first = page.locator(typed[0][0]);
+  const button = page.getByRole("button", { name: send, exact: true });
+  if (stop === "none") await page.getByText(lang === "fa" ? "این مرحله هنوز باز نشده است" : "This step is not open yet").first().waitFor();
+  else await box.waitFor();
+  check([...asked].join() === kind, `the notice of this step only: ${[...asked]}`);
+  check((await first.count()) === 0 && (await button.count()) === 0, "nothing to fill or send before the acceptance");
+  if (stop !== "required") return;
+  const go = page.getByRole("button", { name: lang === "fa" ? "موافقم، ادامه" : "I agree, continue", exact: true });
+  await box.check();
+  await go.click();
+  for (const [field, value] of typed) await page.locator(field).fill(value);
+  await button.click();
+  await box.waitFor();
+  check(bodies.length === 1 && !(await box.isChecked()) && (await first.count()) === 0, "closed again with an empty box after the refusal");
+  await box.check();
+  await go.click();
+  await first.waitFor();
+  for (const [field, value] of typed) check((await page.locator(field).inputValue()) === value, `${field} kept`);
+  check(bodies.length === 1, "nothing sent again by itself");
+  check(accepted.map((body) => `${body.kind} ${body.versionId.slice(-1)} ${body.language}`).join() === `${kind} 1 ${lang},${kind} 2 ${lang}`, "one acceptance for each text");
+};
+
 /** A company account after the company checks: the person named as CEO proves their identity (D-282). Every answer is SIMULATED. */
 const representative = (lang, stop) => async (page) => {
   const kase = (caseKind, status) => ({ caseKind, status, correctionReason: null, updatedAt: at(-3) });
@@ -2215,6 +2268,7 @@ const SURFACES = {
     ...both("foreign-company-iranian-ceo", (lang) => foreignCompany(lang, "iranian-ceo")),
     ...["ask", "accepted"].flatMap((stop) => both(`consent-${stop}`, (lang) => identityConsent(lang, stop))),
     ...["none", "changed", "required"].flatMap((stop) => both(`consent-${stop}`, (lang) => identityConsent(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["mobile", "company"].flatMap((step) => ["ask", "none", "required"].flatMap((stop) => both(`consent-${step}-${stop}`, (lang) => consentFirst(lang, step, stop)))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("representative-number", (lang) => representative(lang, "number")),
     ...both("representative-video", (lang) => representative(lang, "video")),
     ...["live", "done", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
