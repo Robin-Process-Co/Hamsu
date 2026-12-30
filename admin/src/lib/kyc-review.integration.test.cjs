@@ -42,6 +42,7 @@ const caseHandler = require("../pages/api/identity/kyc/cases/[caseId].ts").defau
 const decisionHandler = require("../pages/api/identity/kyc/cases/[caseId]/decision.ts").default;
 const prelimHandler = require("../pages/api/identity/kyc/cases/[caseId]/request-missing-information.ts").default;
 const supportProxy = require("../pages/api/support/[...path].ts").default;
+const scannerHandler = require("../pages/api/system/malware-scanner.ts").default;
 
 const COMMAND_SECRET = "synthetic-command-client-secret-88";
 
@@ -659,6 +660,39 @@ async function run() {
     );
     const forwarded = identityCalls.slice(before).map((c) => c.init?.headers?.Authorization);
     assert.ok(!forwarded.includes("Bearer pasted-synthetic-token"), "a pasted bearer must never be forwarded");
+  }
+
+  // D-206: the scan status needs its own key, is asked with the operator's token, and an answer that is none shows nothing.
+  {
+    const watcher = `op-${randomUUID()}`;
+    const watcherSession = await mintOperatorSessionForTests({ query }, { keycloakUserId: watcher, username: "op_watch", accessTokenCiphertext: sessionToken(watcher) });
+    const ask = async (sessionId) => { const res = mockRes(); await scannerHandler(mockReq({ sessionId }), res); return res; };
+    identityCalls.length = 0;
+    assert.equal((await ask(undefined)).statusCode, 401);
+    assert.equal((await ask(watcherSession)).statusCode, 403);
+    assert.equal(identityCalls.length, 0, "nothing is asked without the key");
+    assert.equal(await adminAuditCount("admin.malware_scanner.view", "denied"), 1);
+    await ownerQuery(
+      `INSERT INTO admin_permission_grant (grant_id, grantee_keycloak_user_id, permission_key, granted_by_keycloak_user_id, granted_at)
+       VALUES ($1,$2,'system_monitoring:view',$3,NOW())`,
+      [randomUUID(), watcher, saId]);
+    const status = {
+      checkedAt: "2026-12-30T12:00:00.000Z", accepting: false, oldestWaitingAt: null,
+      scanner: { condition: "not_configured", engine: null, signatureVersion: null, signaturesAt: null, maxSignatureAgeHours: null },
+      files: { pending: 0, failed: 0, clean: 0, infected: 0 },
+    };
+    identityReply = { status: 200, body: { ...status, unexpected: "x" } };
+    const seen = await ask(watcherSession);
+    assert.deepEqual([seen.statusCode, seen.body], [200, status]);
+    const call = identityCalls.at(-1);
+    assert.ok(call.url.endsWith("/internal/identity/document-scan/status"));
+    assert.equal(call.init.method, "GET");
+    assert.equal(call.init.headers["x-admin-permission"], "system_monitoring:view");
+    assert.match(call.init.headers["x-admin-operator-token"], /^synthetic-operator-token-/);
+    for (const reply of [{ status: 200, body: {} }, { status: 500, body: status }]) {
+      identityReply = reply;
+      assert.deepEqual([(await ask(watcherSession)).statusCode], [503]);
+    }
   }
 
   globalThis.fetch = realFetch;

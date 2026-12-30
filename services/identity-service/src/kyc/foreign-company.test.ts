@@ -11,7 +11,7 @@ import { SupportService } from "../support.service";
 import { VerificationStatusService } from "../verification-status.service";
 import { ForeignCompanyService, type ForeignCompanyInput } from "./foreign-company.service";
 import type { ForeignCompanyFile } from "./foreign-company.status";
-import { scanNextDocument, setIdentityDocumentPipeline } from "./identity-documents";
+import { documentScanStatus, scanNextDocument, setIdentityDocumentPipeline } from "./identity-documents";
 import { KycService } from "./kyc.service";
 
 const service = new ForeignCompanyService();
@@ -135,6 +135,13 @@ async function run() {
   assert.equal(await code(kyc.submitPassport(await account("non_iranian_individual"), INPUT.ceoPassport)), "DUPLICATE_PASSPORT", "personal accounts stay unique");
   assert.equal((await query(`SELECT 1 FROM passport_document`)).rowCount, 1);
 
+  // What an operator sees of the scan: no scanner, no file. A scanner that is named but silent is told apart.
+  const scan = async () => { const { accepting, scanner, files, oldestWaitingAt } = await documentScanStatus(); return [accepting, scanner.condition, files, oldestWaitingAt !== null]; };
+  assert.deepEqual(await scan(), [false, "not_configured", { pending: 0, failed: 0, clean: 0, infected: 0 }, false]);
+  Object.assign(process.env, { CLAMAV_HOST: "127.0.0.1", CLAMAV_PORT: "1", CLAMAV_MAX_SIGNATURE_AGE_HOURS: "72" });
+  assert.deepEqual((await scan()).slice(0, 2), [false, "unreachable"]);
+  for (const name of ["CLAMAV_HOST", "CLAMAV_PORT", "CLAMAV_MAX_SIGNATURE_AGE_HOURS"]) delete process.env[name];
+
   // Files: closed without a scanner, as on every host.
   assert.equal(await code(service.submitFile(user, "registration", image)), "DOCUMENT_STORAGE_UNAVAILABLE");
   let clean = true;
@@ -156,6 +163,7 @@ async function run() {
     { document_code: "signing_authority", case_kind: "authority", scan_status: "pending", superseded: false },
   ]);
   assert.deepEqual(await view(user), { ceoStepAvailable: true, submitted: true, uploadsOpen: true, files: { registration: "scanning", "ceo-passport": "scanning", "signing-authority": "scanning" } });
+  assert.deepEqual((await scan()).slice(2), [{ pending: 3, failed: 0, clean: 0, infected: 0 }, true]);
   // A refused file may be replaced; a clean one may not.
   clean = false;
   assert.equal(await scanNextDocument(), "infected");
@@ -163,6 +171,7 @@ async function run() {
   assert.equal((await view(user))?.files.registration, "infected");
   assert.equal(await code(service.submitFile(user, "registration", image)), "ok");
   for (let i = 0; i < 3; i += 1) assert.equal(await scanNextDocument(), "clean");
+  assert.deepEqual((await scan()).slice(2), [{ pending: 0, failed: 0, clean: 3, infected: 1 }, false]);
   assert.equal(await code(service.submitFile(user, "registration", image)), "CASE_UNDER_REVIEW");
 
   // Returned: only the open case takes new values, and it needs its file again. The other ones stay as they are.

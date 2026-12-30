@@ -150,6 +150,9 @@ assert.deepEqual(hrefs(ready(["opportunity:review"], false)), ["/", "/marketplac
 assert.deepEqual(hrefs(ready(["competition:monitor"], false)), ["/", "/marketplace/competitions"]);
 assert.deepEqual(hrefs(ready(["opportunity:cancel", "opportunity:approve", "opportunity:reject", "competition:view", "offer:invalidate"], false)), ["/"]);
 
+// D-206.
+assert.deepEqual(hrefs(ready(["system_monitoring:view"], false)), ["/", "/system/malware-scanner"]);
+
 const revoked = hrefs(ready(["smtp:manage"], false));
 assert.equal(revoked.includes("/communications/registration-email-delivery"), false);
 
@@ -267,7 +270,7 @@ assert.equal(helpFor("/").path, "/");
 assert.equal(helpFor(CASE).path, "/identity/kyc/cases");
 assert.equal(helpFor("/identity/kyc/queues/").path, "/identity/kyc/queues");
 assert.equal(helpFor("/no-such-page"), null);
-for (const id of ["sms-providers", "message-templates", "recipients", "incident-log", "delivery-log"]) {
+for (const id of ["sms-providers", "message-templates", "recipients", "incident-log", "delivery-log", "malware-scanner"]) {
   const { href } = ADMIN_DESTINATIONS.find((item) => item.id === id);
   assert.equal(helpFor(href).path, href);
 }

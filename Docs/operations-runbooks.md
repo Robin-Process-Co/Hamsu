@@ -190,10 +190,11 @@ The financial services stay stopped until a complete release (§1.15). A passwor
 | Isolation | The scanner is on `scan-net`, which has no way out. It runs without root and without capabilities, on a read-only file system, and publishes no port |
 | Signatures | Only `malware-signatures` reaches the internet, at the official address. It sees no file. A refusal by the provider is final: no mirror and no other source without an owner decision |
 | Verdict | `clean` only on clamd's plain OK. Found, or not readable within the limits: `infected`. No answer, or signatures older than `CLAMAV_MAX_SIGNATURE_AGE_HOURS`: no verdict, the file stays in quarantine and is tried again |
-| Settings of a service | `CLAMAV_HOST=malware-scanner`, `CLAMAV_PORT` (3310 when unset), `CLAMAV_MAX_SIGNATURE_AGE_HOURS`. Without all of them `identity-service` accepts no file; the age has no default |
+| Settings of a service | `CLAMAV_HOST=malware-scanner`, `CLAMAV_PORT` (3310 when unset), `CLAMAV_MAX_SIGNATURE_AGE_HOURS`. Without all of them `identity-service` accepts no file; the age has no default. Decided value: 72 hours (technical determination of 2026-12-30) |
+| What an operator sees | Admin Panel, `/system/malware-scanner` (`system_monitoring:view`): condition of the scanner, age of the signatures, identity files per state |
 | Memory | Limit 4 GB for the scanner and 2 GB for the signatures. Loading new signatures blocks scans for a moment instead of doubling the memory |
 
-**Opening uploads** is a change of its own, after an owner decision for the host: 1. a decided signature age; 2. `malware-signatures` has fetched the signatures on that host; 3. the scanner is healthy; 4. a limit per sender at the edge; 5. the services join `scan-net` and get the settings; 6. a test file is found and a plain file passes.
+**Opening uploads** is a change of its own, after an owner decision for the host: 1. the signature age set to the decided 72 hours; 2. `malware-signatures` has fetched the signatures on that host; 3. the scanner is healthy; 4. a limit per sender at the edge; 5. the services join `scan-net` and get the settings; 6. a test file is found and a plain file passes.
 
 ### 1.3 Service ordering and health
 

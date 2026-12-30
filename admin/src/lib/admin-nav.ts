@@ -38,7 +38,8 @@ export type AdminAccessRule =
         | "competition:monitor"
         | "config:view"
         | "communications:view"
-        | "communications:delivery_view";
+        | "communications:delivery_view"
+        | "system_monitoring:view";
     }
   | {
       type: "anyPermission";
@@ -63,7 +64,8 @@ export type AdminDestination = {
     | "message-templates"
     | "recipients"
     | "incident-log"
-    | "delivery-log";
+    | "delivery-log"
+    | "malware-scanner";
   href: string;
   label: string;
   description: string;
@@ -256,6 +258,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: "settings",
     groupId: "system",
     access: { type: "permission", key: "config:view" },
+  },
+  {
+    // D-206.
+    id: "malware-scanner",
+    href: "/system/malware-scanner",
+    label: "بررسی بدافزار",
+    description: "وضعیت اسکنر و فایل‌های در انتظار بررسی.",
+    icon: "review",
+    groupId: "system",
+    access: { type: "permission", key: "system_monitoring:view" },
   },
 ];
 

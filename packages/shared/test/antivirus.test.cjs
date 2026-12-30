@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const { createServer } = require("node:net");
 const { test } = require("node:test");
-const { clamdHealth, clamdScanner } = require("../dist/index.js");
+const { clamdHealth, clamdScanner, scannerReport, scannerSettings } = require("../dist/index.js");
 
 async function clamd(answers, work) {
   const asked = [];
@@ -50,6 +50,24 @@ test("a verdict counts only while the signatures are fresh", async () => {
       assert.match(got, new RegExp(expected));
       assert.equal(asked().includes("zINSTREAM"), expected === "clean", "no file is sent to a scanner that cannot judge it");
     });
+  }
+});
+
+test("the report follows the rule of the verdict, and settings are complete or absent", async () => {
+  const none = { engine: null, signatureVersion: null, signaturesAt: null };
+  assert.deepEqual(await scannerReport(null), { condition: "not_configured", ...none, maxSignatureAgeHours: null });
+  for (const [answer, condition] of [[version(hoursAgo(5)), "ready"], [version(hoursAgo(73)), "outdated"], ["ClamAV 1.5.5", "outdated"], ["", "unreachable"], [undefined, "unreachable"]]) {
+    await clamd({ zVERSION: answer }, async (port) => {
+      const report = await scannerReport({ host: "127.0.0.1", port, maxSignatureAgeHours: 72 }, 300);
+      assert.equal(report.condition, condition, String(answer));
+      assert.equal(report.maxSignatureAgeHours, 72);
+      assert.equal(report.engine, condition === "unreachable" ? null : "1.5.5");
+    });
+  }
+  const env = { CLAMAV_HOST: "malware-scanner", CLAMAV_MAX_SIGNATURE_AGE_HOURS: "72" };
+  assert.deepEqual(scannerSettings(env), { host: "malware-scanner", port: 3310, maxSignatureAgeHours: 72 });
+  for (const part of [{ CLAMAV_HOST: " " }, { CLAMAV_PORT: "0" }, { CLAMAV_PORT: "x" }, { CLAMAV_MAX_SIGNATURE_AGE_HOURS: undefined }, { CLAMAV_MAX_SIGNATURE_AGE_HOURS: "0" }]) {
+    assert.equal(scannerSettings({ ...env, ...part }), null, JSON.stringify(part));
   }
 });
 

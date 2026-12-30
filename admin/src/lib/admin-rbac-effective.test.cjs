@@ -121,7 +121,7 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
       "identity:users:view", "kyc:decide", "kyc:preliminary:review", "kyc:queue:view", "opportunity:cancel", "opportunity:review",
       "opportunity_document:review", "organizer:clear_under_review", "organizer:reset_self_cancel_count", "payment:confirm",
       "registration_email_delivery:view", "smtp:manage", "support:assign", "support:handle", "support:manage",
-      "support:reports_view", "support:view",
+      "support:reports_view", "support:view", "system_monitoring:view",
     ], "exactly the active registered keys");
     // Everybody else starts with nothing, whatever the registry holds.
     assert.deepStrictEqual(rbac.effectivePermissions({ isSuperAdminSingleton: false, grants: [] }).permissions, []);

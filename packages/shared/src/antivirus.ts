@@ -40,6 +40,38 @@ export async function clamdHealth(host: string, port: number, timeoutMs = 5000):
   return { engine: match[1], signatureVersion: dated ? Number(match[2]) : null, signaturesAt: dated ? at : null };
 }
 
+export type ScannerSettings = { host: string; port: number; maxSignatureAgeHours: number };
+
+/** The scanner a service is told to use, or `null`. The signature age has no default: without a decided age there is no scanner. */
+export function scannerSettings(env: NodeJS.ProcessEnv = process.env): ScannerSettings | null {
+  const host = env.CLAMAV_HOST?.trim() ?? "";
+  const port = Number(env.CLAMAV_PORT?.trim() || 3310);
+  const maxSignatureAgeHours = Number(env.CLAMAV_MAX_SIGNATURE_AGE_HOURS?.trim() || 0);
+  return host && Number.isInteger(port) && port > 0 && port < 65536 && maxSignatureAgeHours > 0 ? { host, port, maxSignatureAgeHours } : null;
+}
+
+const outOfDate = (signaturesAt: Date | null, maxHours: number) => !signaturesAt || Date.now() - signaturesAt.getTime() > maxHours * 3_600_000;
+
+export type ScannerReport = {
+  condition: "not_configured" | "unreachable" | "outdated" | "ready";
+  engine: string | null;
+  signatureVersion: number | null;
+  signaturesAt: Date | null;
+  maxSignatureAgeHours: number | null;
+};
+
+/** The condition of the scanner for an operator, by the same rule that decides whether it may judge a file. */
+export async function scannerReport(settings: ScannerSettings | null, timeoutMs = 5000): Promise<ScannerReport> {
+  const unknown = { engine: null, signatureVersion: null, signaturesAt: null, maxSignatureAgeHours: settings?.maxSignatureAgeHours ?? null };
+  if (!settings) return { condition: "not_configured", ...unknown };
+  try {
+    const health = await clamdHealth(settings.host, settings.port, timeoutMs);
+    return { condition: outOfDate(health.signaturesAt, settings.maxSignatureAgeHours) ? "outdated" : "ready", ...unknown, ...health };
+  } catch {
+    return { condition: "unreachable", ...unknown };
+  }
+}
+
 /**
  * clamd `INSTREAM` over TCP: length-prefixed chunks, closed by a zero-length chunk. With `maxSignatureAgeHours`
  * a scanner whose signatures are older, or have no date, gives no verdict: it would call new malware clean.
@@ -49,7 +81,7 @@ export function clamdScanner(host: string, port: number, timeoutMs = 60000, maxS
     async scan(bytes) {
       if (maxSignatureAgeHours !== undefined) {
         const { signaturesAt } = await clamdHealth(host, port, timeoutMs);
-        if (!signaturesAt || Date.now() - signaturesAt.getTime() > maxSignatureAgeHours * 3_600_000) throw new Error("Antivirus signatures are out of date");
+        if (outOfDate(signaturesAt, maxSignatureAgeHours)) throw new Error("Antivirus signatures are out of date");
       }
       const answer = await ask(host, port, timeoutMs, (socket) => {
         socket.write("zINSTREAM\0");
