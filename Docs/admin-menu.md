@@ -217,6 +217,7 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `audit-search` | destination | «سوابق ممیزی» | `/audit/search` |
 | `system` | group (H) | «تنظیمات سامانه» | — |
 | `finnotech` | destination | «سرویس‌های فینوتک»; page title stays «تنظیمات فینوتک» | `/system/external-services/finnotech` |
+| `malware-scanner` | destination | «بررسی بدافزار» | `/system/malware-scanner` |
 
 Presentation rules that follow from this amendment:
 - A group with a single live destination shows a plain section heading above that destination, not an expandable toggle. A group with two or more destinations stays expandable. Empty groups are not shown.
@@ -1078,6 +1079,19 @@ Decision D-139 adds **External Services → Finnotech** at `/system/external-ser
 | **Roles / permissions** | — |
 | **Key rules** | Do not create a post-lock editing workflow from unresolved wording (`admin-panel.md` §5 / §10). |
 | **Status** | **Excluded** until owner Decision settles post-lock amendment |
+
+---
+
+#### 3.9.4 Malware scan of uploaded files
+
+| Field | Content |
+|---|---|
+| **Title** | «بررسی بدافزار» / Malware scan |
+| **Route** | `/system/malware-scanner` |
+| **Description** | Condition of the malware scanner, age of its signatures, and the number of identity files waiting, failed, clean and refused. |
+| **Roles / permissions** | `system_monitoring:view` (**D-206**); held by `super_admin`, granted to nobody automatically. |
+| **Key rules** | Read only. Counts and times, never a file, name, case or account. A file cannot be released or deleted here. Warnings are shown on the page; a message to a recipient needs an approved text and is not included. Marketplace documents and support attachments follow when their services report the same status. |
+| **Status** | **Approved and implementable** |
 
 ---
 

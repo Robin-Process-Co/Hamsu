@@ -263,6 +263,22 @@ jobs:
             })().catch((err) => { console.error(err); process.exit(1); });
           '
 
+  # The real scanner with the real signatures, as Compose starts it.
+  malware-scanner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+      - run: npm ci
+      - run: npm run build:shared
+      - run: bash infra/scripts/malware-scanner.integration.sh
+
   edge-hostnames:
     runs-on: ubuntu-latest
     steps:
