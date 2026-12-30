@@ -132,6 +132,54 @@ services:
       - backend-net
       - files-net
 
+  # Malware scanner (architecture.md §8.2). Neither service starts with a release: each needs its profile, and no
+  # service names the scanner (CLAMAV_HOST), so no file is accepted. Opening it: operations-runbooks.md §1.2.6.
+  malware-scanner:
+    profiles: ["malware-scan"]
+    build:
+      context: ./infra/docker/clamav
+    image: hamsu/clamav:1.5.5
+    restart: unless-stopped
+    # Without signatures it does not start. It reads them and has no way out.
+    volumes:
+      - clamav-signatures:/var/lib/clamav:ro
+    networks:
+      - scan-net
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 4g
+    healthcheck:
+      test: ["CMD-SHELL", "printf 'zPING\\0' | nc -w 5 127.0.0.1 3310 | grep -q PONG"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+
+  # Fetches the official signatures, and is the only one of the two that can reach the internet. It sees no uploaded file.
+  malware-signatures:
+    profiles: ["malware-signatures"]
+    build:
+      context: ./infra/docker/clamav
+    image: hamsu/clamav:1.5.5
+    # A provider that refuses is not asked again and again.
+    restart: "no"
+    command: ["freshclam", "--daemon", "--foreground", "--stdout", "--config-file=/etc/hamsu/freshclam.conf"]
+    volumes:
+      - clamav-signatures:/var/lib/clamav
+    networks:
+      - signatures-net
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 2g
+
   keycloak:
     # Hardened 26.8.4 (infra/docker/keycloak), built and scanned once by keycloak-image.yml and
     # pulled by digest from private GHCR; never built on the host (IMAGE_PINS.md, D-132).
@@ -745,6 +793,12 @@ networks:
   files-net:
     driver: bridge
     internal: true
+  # The malware scanner and the services that ask it; no way out.
+  scan-net:
+    driver: bridge
+    internal: true
+  signatures-net:
+    driver: bridge
 
 volumes:
   pg-identity-data:
@@ -758,6 +812,7 @@ volumes:
   rabbitmq-data:
   minio-data:
   hamsu-files-store:
+  clamav-signatures:
   keycloak-data:
   keycloak-admin-data:
 

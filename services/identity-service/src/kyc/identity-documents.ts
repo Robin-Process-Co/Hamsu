@@ -46,12 +46,14 @@ export function identityDocumentPipeline(): Pipeline | null {
   const env = (name: string) => process.env[name]?.trim() ?? "";
   const host = env("CLAMAV_HOST");
   const port = Number(env("CLAMAV_PORT") || 3310);
+  // No default: without a decided age the scanner counts as not configured.
+  const maxAge = Number(env("CLAMAV_MAX_SIGNATURE_AGE_HOURS"));
   const settings = {
     endpoint: env("DOCUMENT_S3_ENDPOINT"), bucket: env("DOCUMENT_S3_BUCKET"), accessKey: env("DOCUMENT_S3_ACCESS_KEY"),
     secretKey: secretKey(), region: env("DOCUMENT_S3_REGION") || "us-east-1",
   };
-  if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || !Object.values(settings).every(Boolean)) return null;
-  return { storage: s3Storage(settings), scanner: clamdScanner(host, port) };
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || !(maxAge > 0) || !Object.values(settings).every(Boolean)) return null;
+  return { storage: s3Storage(settings), scanner: clamdScanner(host, port, undefined, maxAge) };
 }
 
 const unavailable = () =>

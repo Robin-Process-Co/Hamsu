@@ -181,6 +181,20 @@ The financial services stay stopped until a complete release (§1.15). A passwor
 | Partial failure | `FILE_STORE=FAILED` fails the job after the release is complete: every service runs the new revision, and nothing depends on the store while uploads are closed. The line `file_store: FAIL` before it names the step. Remove the cause and run the script again; it continues where it stopped, creates the credentials only if there are none, and keeps the files. If the credentials are reported as unreadable or empty, restore that Vault entry; do not create a new one, because issued links and the store depend on it. |
 | Roll-back | Stop and remove the three containers `files`, `minio` and `vault-agent-files` (`docker compose … rm -sf files minio vault-agent-files`). Keep the volumes `minio-data`, `hamsu-files-store`, `hamsu-files-market` and `hamsu-files-identity` and the Vault entries. If the release is rolled back to a revision without this section, check afterwards that no `minio` container runs: the older definition starts the store without identities and must not be used on this volume. Going forward again is a normal release. An `identity-service` from before `V20` takes a `verification_document` with `scan_status` `receiving` or `lost` for an image: it asks that person for no other file and scans none. It does no harm while uploads are closed; before they are open under such a revision, list these rows and go forward again instead of changing them. |
 
+#### 1.2.6 Malware scanner of uploaded files
+
+**State: built, not started.** `malware-scanner` (ClamAV `clamd`) and `malware-signatures` (`freshclam`) are in `docker-compose.dev.yml`, each behind its own profile, so no release starts them. No service names the scanner, so every upload is refused.
+
+| Point | Rule |
+|---|---|
+| Isolation | The scanner is on `scan-net`, which has no way out. It runs without root and without capabilities, on a read-only file system, and publishes no port |
+| Signatures | Only `malware-signatures` reaches the internet, at the official address. It sees no file. A refusal by the provider is final: no mirror and no other source without an owner decision |
+| Verdict | `clean` only on clamd's plain OK. Found, or not readable within the limits: `infected`. No answer, or signatures older than `CLAMAV_MAX_SIGNATURE_AGE_HOURS`: no verdict, the file stays in quarantine and is tried again |
+| Settings of a service | `CLAMAV_HOST=malware-scanner`, `CLAMAV_PORT` (3310 when unset), `CLAMAV_MAX_SIGNATURE_AGE_HOURS`. Without all of them `identity-service` accepts no file; the age has no default |
+| Memory | Limit 4 GB for the scanner and 2 GB for the signatures. Loading new signatures blocks scans for a moment instead of doubling the memory |
+
+**Opening uploads** is a change of its own, after an owner decision for the host: 1. a decided signature age; 2. `malware-signatures` has fetched the signatures on that host; 3. the scanner is healthy; 4. a limit per sender at the edge; 5. the services join `scan-net` and get the settings; 6. a test file is found and a plain file passes.
+
 ### 1.3 Service ordering and health
 
 1. Bring up infrastructure dependencies first (PostgreSQL, Redis, RabbitMQ, MinIO, Keycloak), then application services, Kong, and frontend.
