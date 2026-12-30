@@ -23,7 +23,8 @@ on:
 concurrency:
   # Separate push vs reusable-call so deploy-vps does not cancel the security reusable workflow.
   group: dependency-security-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  # Only a pull request: its newer commit replaces the older run. Main and release runs are never cancelled here.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   npm-audit:
@@ -103,6 +104,10 @@ jobs:
             # Development marketplace migrations (infra/scripts/marketplace-flyway-dev.sh). Strict path.
             build_context: infra/docker/flyway
             image_tag: hamsu/flyway:ci
+          - name: clamav-hardened
+            # The malware scanner. Strict path: any fixable finding fails.
+            build_context: infra/docker/clamav
+            image_tag: hamsu/clamav:ci
           - name: keycloak-hardened
             # The exact image both IdPs deploy: published once by keycloak-image.yml, pulled by digest.
             # Temporary D-132 exception SE-132-KEYCLOAK-26.8.4-OTEL-118259 (one CVE, one jar, this digest).

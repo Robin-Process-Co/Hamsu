@@ -16,7 +16,7 @@ import {
 } from "./confirmation.ts";
 import { marketErrorCode } from "./error-code.ts";
 import { offerGroup } from "./offers.ts";
-import { nextPrice, offerHints } from "./rules.ts";
+import { isPaused, nextPrice, offerHints } from "./rules.ts";
 import { OPERATING_HOURS_REASONS, scheduleRefusalDetail, WEEKDAYS } from "./schedule-refusal.ts";
 import { latestRead } from "./useLoad.ts";
 import type { AllocationConfirmation, Catalog, MarketDocument, MyOfferRow, SpecificationAttribute } from "./types.ts";
@@ -140,6 +140,34 @@ test("refusals that need their own text have their own text in both languages", 
   for (const locale of ["fa", "en"]) {
     const { errors } = JSON.parse(readFileSync(join(root, `public/locales/${locale}/market.json`), "utf8"));
     for (const code of ["TRADING_PARTY_NOT_ESTABLISHED", "PARTICIPATION_CONTEXT_UNAVAILABLE", "MARKET_READ_ONLY", "FEE_CONDITIONS_NOT_BOUND", "OUTSIDE_OPERATING_HOURS", "COMPETITION_ENDS_AFTER_DELIVERY_START"]) assert.ok(errors[code], `${locale} ${code}`);
+  }
+});
+
+test("a paused competition is closed only when the server says so, and its texts name nobody (D-242)", () => {
+  assert.equal(isPaused({ status: "open", paused: true }), true);
+  for (const state of [{ status: "open" }, { status: "open", paused: false }, { status: "cancelled", paused: true }, { status: "ended", paused: true }] as const) {
+    assert.equal(isPaused(state), false, JSON.stringify(state));
+  }
+  for (const locale of ["fa", "en"]) {
+    const texts = JSON.parse(readFileSync(join(root, `public/locales/${locale}/market.json`), "utf8"));
+    const said = [
+      texts.rejections.COMPETITION_FROZEN, texts.errors.COMPETITION_FROZEN, texts.closure.frozen_at_original_end,
+      texts.competitionStatus.paused, texts.workspace.pausedTitle, texts.workspace.pausedBody, texts.autobid.pausedStop, texts.autobid.pausedOff,
+    ];
+    for (const text of said) {
+      assert.ok(text, locale);
+      assert.equal(/برگزارکننده|هویت|احراز|گذرنامه|organi[sz]er|identity|verification|passport/i.test(text), false, text);
+    }
+  }
+});
+
+test("every refusal of the shared file check has its own text", () => {
+  for (const locale of ["fa", "en"]) {
+    const { errors } = JSON.parse(readFileSync(join(root, `public/locales/${locale}/market.json`), "utf8"));
+    const codes = ["TYPE_NOT_ALLOWED", "TOO_LARGE", "UNREADABLE", "IMAGE_TOO_LARGE", "TOO_MANY_PAGES", "PROTECTED", "ACTIVE_CONTENT"];
+    const texts = codes.map((code) => errors[`DOCUMENT_${code}`]);
+    assert.ok(texts.every(Boolean), locale);
+    assert.equal(new Set(texts).size, codes.length, locale);
   }
 });
 

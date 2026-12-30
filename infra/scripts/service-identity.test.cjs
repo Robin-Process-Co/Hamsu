@@ -23,6 +23,8 @@ Object.assign(process.env, {
   PARTICIPATION_CLIENTS: "svc-opportunity-service,svc-competition-service,svc-contract-service",
   PARTY_RECIPIENTS_AUDIENCE: "hamsu-party-recipients-read",
   PARTY_RECIPIENTS_CLIENTS: "svc-notification-service",
+  ACCOUNT_CONTACT_AUDIENCE: "hamsu-account-contact-read",
+  ACCOUNT_CONTACT_CLIENTS: "svc-notification-service",
   RESULT_CONFIRMATION_AUDIENCE: "hamsu-result-confirmation",
   RESULT_CONFIRMATION_CLIENTS: "svc-competition-service",
   PARTY_STANDING_AUDIENCE: "hamsu-party-standing-read",
@@ -30,7 +32,7 @@ Object.assign(process.env, {
   PARTY_RESTRICTION_AUDIENCE: "hamsu-party-restriction-read",
   PARTY_RESTRICTION_CLIENTS: "svc-competition-service,svc-opportunity-service",
 });
-const { requireParticipationCaller, requirePartyRecipientsCaller, requirePartyRestrictionCaller, requirePartyStandingCaller, requireResultConfirmationCaller } = require(path.join(root, "services/identity-service/dist/participation/service-caller.js"));
+const { requireAccountContactCaller, requireParticipationCaller, requirePartyRecipientsCaller, requirePartyRestrictionCaller, requirePartyStandingCaller, requireResultConfirmationCaller } = require(path.join(root, "services/identity-service/dist/participation/service-caller.js"));
 const { tokenReaderAuth } = require(path.join(root, "services/config-service/dist/infra/auth.js"));
 
 const token = async (url, form) => {
@@ -108,6 +110,17 @@ test("notification-service: identity accepts it for the recipients of a party an
     ["notification", "hamsu-participation-read"], ["notification", "hamsu-config-read"], ["notification", "hamsu-notification-sms"],
   ]) {
     assert.equal((await own(service, { scope })).status, 400, `${service} asked for ${scope}`);
+  }
+});
+
+test("notification-service: identity accepts it for the contact of an account, with that token only", async () => {
+  const bearer = `Bearer ${(await own("notification", { scope: "hamsu-account-contact-read" })).token}`;
+  assert.equal(await requireAccountContactCaller(bearer), "svc-notification-service");
+  await assert.rejects(requirePartyRecipientsCaller(bearer), (err) => err.getStatus() === 401);
+  const recipients = `Bearer ${(await own("notification", { scope: "hamsu-party-recipients-read" })).token}`;
+  await assert.rejects(requireAccountContactCaller(recipients), (err) => err.getStatus() === 401);
+  for (const service of ["opportunity", "competition", "identity", "contract"]) {
+    assert.equal((await own(service, { scope: "hamsu-account-contact-read" })).status, 400, service);
   }
 });
 

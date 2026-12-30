@@ -163,6 +163,17 @@ A party may be joined later, so the final party of an id can change. A consumer 
 - An unknown or unmapped id answers 200 with an empty list. An empty list means that nobody can be told, not that the notice was delivered.
 - `service-identity-provision.sh` creates the client and its scope at each release; the Vault Agent gives its secret to `notification-service` only.
 
+**The address of one account.** `POST /internal/v1/accounts/contact`, for `svc-notification-service` only, with the audience `hamsu-account-contact-read`, at the moment of sending:
+
+```json
+{ "accountId": "11111111-1111-4111-8111-111111111111", "channel": "email", "purpose": "identity.undertaking-due" }
+```
+
+- The answer is `{ "channel", "verified", "address" }`. `address` is null exactly when `verified` is false: an address that is not verified is not given out. There is one account and one channel in each call and no list.
+- `purpose` is the key of the template: lower-case parts joined by dots, at most 100 characters. Its form is checked, not its meaning.
+- An unknown and a closed account get the same answer, `404 ACCOUNT_NOT_AVAILABLE`.
+- The read is recorded with caller, account, channel, purpose and outcome, and without the address. The caller neither stores nor logs the address.
+
 ### 4.3 Fee debts of a party, version 1 (D-289)
 
 `competition-service` holds the fee ledger and publishes the state of each debt. `identity-service` keeps a read model of it and answers from there. Nothing here carries an amount or a name. **The reading side is built and switched off (`FEE_DEBT_SYNC_ENABLED`, a literal `"false"` in Compose). The publishing side is built; it records no debt until the establishment of a transaction is built, and its read answers `svc-identity-service` only.**
@@ -271,7 +282,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 
 - Only `clear` lets the establishment go on. `held`, a reason that the caller does not know, `404 PARTY_NOT_FOUND`, every other status and no answer hold it. The answer is never cached.
 - A company without a representative at this moment, or with another one, is `clear` if its cases are approved.
-- A fee debt is no reason here: it closes new participation (section 4.3). Its effect on a result that is being confirmed belongs to OD-091.
+- A fee debt is no reason here: it closes new participation (section 4.3). Its effect on activity already begun is decided by D-302.
 - `IDENTITY_EXPIRED` and `IDENTITY_REVOKED` are both given when both hold. What follows from each differs (D-229, D-237).
 - Identity records no manual restriction yet. When it does, a restricted party is `held` with a reason of its own.
 
@@ -291,7 +302,7 @@ No other source is decided, so none is reported: not a manual restriction, Under
 - **Hard gate (OD-108, open).** Several verified passports of which only some have expired, or one without a recorded last day: no decision says whether the party is restricted. Such a party is counted in the log (`undecided`) and its record is not changed. No code may approve a foreign party while this is open.
 - **Representative of a foreign company.** D-229 applies the same rules to its authorized signing representative. The link from the company to that passport comes with the review of foreign companies, which is not built; it must then feed `passport_expired` of the company.
 - **Revocation** has an internal function only. Who may revoke is the owner's decision; there is no route, button, permission or grant.
-- A party that was joined to another one is not checked. What follows from a join is not decided.
+- **Joining two parties.** A party that was joined to another one is not checked, and its own restrictions are not read for the one that remains. What follows from a join is not decided. Until it is, no join may be approved while either party has a restriction in `party_restriction_revision` that holds.
 
 **Event** `identity.party_restriction_changed`, on the exchange `hamsu.domain`, routing key equal to the event name, `aggregate_id` = `party_id`, in the envelope of `architecture.md` §3.3:
 
@@ -303,7 +314,7 @@ No other source is decided, so none is reported: not a manual restriction, Under
 
 - It carries the whole state, not a difference. `restricted` is true exactly when `causes` is not empty; `causes` is sorted by name.
 - `revision` rises by one with every change of a party. The highest one counts; an equal or lower one changes nothing. Events may therefore repeat, and no marker of processed events is needed.
-- `occurred_at` is the time at which identity recorded the change, in milliseconds. `since` is the `occurred_at` of the revision that added the cause; the other cause coming or going does not move it. For an expired passport it is about a minute after the end of the day at most while the events are on.
+- `occurred_at` is the time at which identity recorded the change, in milliseconds. `since` is the `occurred_at` of the revision that added the cause; the other cause coming or going does not move it. For an expired passport it is about a minute after the end of the day at most.
 - A consumer reads a cause that it does not know as a restriction.
 - No name, number, document or expiry date is in it.
 - `restricted: false` says that the identity is valid again. It is not the authorized continuation of D-238 and D-243: a frozen competition does not resume by itself.
@@ -316,11 +327,28 @@ No other source is decided, so none is reported: not a manual restriction, Under
 
 - It lists every party that was ever restricted, cleared ones included. A party that is not listed was never restricted.
 - Every page has the same `snapshot_at`. `next_cursor` goes into the query parameter `cursor` of the next page; only null ends the snapshot. A part of the pages is never used.
-- The passports are checked when the first page is read, also while the events are off.
+- The passports are checked every minute and when the first page is read, whether or not the events are on. A check that could not record one party records the others and fails; the snapshot then fails too.
+- `snapshot_at` is never before the `occurred_at` of a recorded change, also after the clock of the database stepped back. If it lies too far ahead of the consumer's clock, the consumer refuses the snapshot and its state ages into unknown.
 - It holds the last revision only. A cause that came and went between two revisions a consumer received is not visible there, and the consumer does not reconstruct it. The full history is in `party_restriction_revision`, which is never changed.
 - The consumers compare every 60 seconds and treat the state as unknown from 900 seconds on, as for the fee debts.
 
 The standing (section 4.5) and the participation context give the reasons `IDENTITY_EXPIRED` and `IDENTITY_REVOKED` at each reading and do not wait for the check. `verified` in the context keeps its meaning: the required cases are approved.
+
+### 4.7 An acceptance of the undertaking is due, version 1 (D-282)
+
+`identity-service` tells an account once that the standing undertaking is to be accepted. **Built and switched off: `UNDERTAKING_DUE_EVENTS_ENABLED` is a literal `"false"` in Compose until the consumer has its queue.** While it is off nothing is recorded, so nobody is told later about something that is no longer due.
+
+**Event** `identity.undertaking_due`, on the exchange `hamsu.domain`, routing key equal to the event name, `aggregate_id` = `account_id`:
+
+```json
+{ "account_id": "11111111-1111-4111-8111-111111111111", "party_id": "44444444-4444-4444-8444-444444444444",
+  "party_kind": "legal_entity", "undertaking_version": 1, "due_since": "2026-12-31T20:30:12.345Z" }
+```
+
+- It is sent to the account that could accept now: it acts for a verified party, for a company as its active representative, and its mobile number is verified. The check runs every minute; `due_since` is the time at which it saw this.
+- Once for each account and each material change. A later version that changes nothing material sends nothing. `undertaking_version` is the number in force at that time.
+- The party may accept before the notice is delivered. The notice therefore leads to the page and claims nothing about the present state.
+- No name, number or address is in it.
 
 ## 5. Lifecycle and revocation
 

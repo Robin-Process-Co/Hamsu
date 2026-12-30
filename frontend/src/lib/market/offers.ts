@@ -27,7 +27,7 @@ export function offerGroup(row: MyOfferRow, nowMs: number): OfferGroup {
 }
 
 /**
- * True while the participant still has to confirm or decline a provisional allocation or reserve
+ * True while the participant still has to confirm a provisional allocation or reserve
  * invitation. The list has no server clock and the device clock may be wrong, so an ended window
  * is not judged here: the card names the deadline, and the competition page has the service's answer.
  */

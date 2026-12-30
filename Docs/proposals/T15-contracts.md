@@ -90,7 +90,7 @@ Template `registration.access_code` (D-287, SMS, fa-IR): the text of the mobile 
 
 ## 5. Attachments (no endpoint)
 
-Functions only, no upload or download route: PDF/JPG/JPEG/PNG, 5 per ticket, 5 MiB each, 2 concurrent uploads per account, quarantine until a clean scan, rescan after 30 days, 300-second signed download re-checked on use. Storage and scanner are unbound (`ATTACHMENTS_NOT_CONFIGURED`). SIMULATED. Errors: `FILE_TYPE_NOT_ALLOWED`, `FILE_EMPTY`, `FILE_TOO_LARGE`, `FILE_CONTENT_MISMATCH`, `FILE_COUNT_LIMIT`, `UPLOAD_LIMIT_REACHED`, `ATTACHMENT_STORAGE_UNAVAILABLE`, `RESCAN_PENDING`, `DOWNLOAD_LINK_INVALID`, `DOWNLOAD_LINK_EXPIRED`.
+Functions only, no upload or download route: PDF/JPG/JPEG/PNG, 5 per ticket, 5 MiB each, 2 concurrent uploads per account, quarantine until a clean scan, rescan after 30 days, 300-second signed download re-checked on use. Type, content and size are decided by the shared file check (`support_attachment`), which also refuses a PDF with active content or protection. Storage and scanner are unbound (`ATTACHMENTS_NOT_CONFIGURED`). SIMULATED. Errors: the `DOCUMENT_*` refusals of the shared check, `FILE_CHECK_UNAVAILABLE`, `FILE_NAME_TOO_LONG`, `FILE_COUNT_LIMIT`, `UPLOAD_LIMIT_REACHED`, `ATTACHMENT_STORAGE_UNAVAILABLE`, `RESCAN_PENDING`, `DOWNLOAD_LINK_INVALID`, `DOWNLOAD_LINK_EXPIRED`.
 
 ## 6. Events
 

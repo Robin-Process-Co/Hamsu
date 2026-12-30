@@ -70,6 +70,34 @@
     "verified": "Mobile access is verified.",
     "needsOwnership": "Complete the ownership match first."
   },
+  "camera": {
+    "help": "Record the video here with the front camera: at most {{limit}} seconds, without sound. The video does not leave your device before you submit the form.",
+    "file": "Or choose a video file",
+    "close": "Close the camera",
+    "livePicture": "Live picture of your camera",
+    "recordedPicture": "Your recorded video",
+    "time": "{{passed}} of {{limit}} seconds",
+    "action": {
+      "idle": "Open the camera",
+      "asking": "Waiting for camera permission",
+      "live": "Start recording",
+      "recording": "Stop recording",
+      "done": "Record again"
+    },
+    "state": {
+      "asking": "If the browser asks, allow the use of the camera.",
+      "live": "The camera is on. Keep your face in the middle of the picture and start recording.",
+      "recording": "Recording.",
+      "done": "The recording is finished and the camera is off. Watch the video, and record again if your face is not clearly visible."
+    },
+    "problem": {
+      "denied": "The browser did not allow the use of the camera. Allow it in the browser settings or choose a video file.",
+      "missing": "No camera was found. Choose a video file or continue on a phone.",
+      "inUse": "The camera did not open. Another program may be using it; close that program and try again.",
+      "failed": "The video could not be recorded. Try again or choose a video file.",
+      "interrupted": "The camera was closed and no video was kept. Open the camera again."
+    }
+  },
   "visual": {
     "title": "Step 3: Visual identity verification",
     "body": "Record a short selfie video and enter your national card details. A reviewer checks the provider result; scores alone never approve or reject.",
@@ -80,11 +108,11 @@
     "serial": "National card serial number",
     "serialHelp": "Printed on the back of your smart national card.",
     "video": "Selfie video",
-    "videoHelp": "Record a video of a few seconds with the front camera. Maximum size 5 MB.",
+    "videoHelp": "Record a video of a few seconds with the front camera, in MP4 or WebM, at most 5 MB and 60 seconds. MOV, which iPhone cameras usually record, is not accepted at the moment.",
     "videoTooLarge": "The video is larger than 5 MB. Record a shorter video or lower the recording quality of your phone camera (for example 720p).",
     "submit": "Submit for review",
     "temporarilyUnavailable": "Visual verification is temporarily unavailable. This is not a rejection. Try again later.",
-    "privacy": "The video is sent to the verification provider and is not stored by Hamsu."
+    "privacy": "The video is sent to the verification provider to check your identity."
   },
   "passport": {
     "title": "Passport details",
@@ -94,7 +122,8 @@
     "legalNameHelp": "As printed in the passport",
     "nationality": "Nationality",
     "secondNationality": "Second nationality",
-    "secondNationalityHelp": "Only if the passport holder has another nationality",
+    "secondNationalityHelp": "Only if the passport holder has another nationality.",
+    "iranianPath": "Iranian citizens are verified through the Iranian path. This account was registered as non-Iranian, and its type cannot be changed online at the moment.",
     "none": "None",
     "selectCountry": "Select a country",
     "birthDate": "Date of birth",
@@ -119,7 +148,10 @@
     "ceoNationalCodeHelp": "10 digits, the registered CEO",
     "privacy": "Hamsu checks these identifiers with the company registry service. The results go to a reviewer; nothing is approved automatically.",
     "submit": "Check and submit for review",
-    "submitted": "Your company details were checked and sent for review."
+    "submitted": "Your company details were checked and sent for review.",
+    "submittedPartly": "The company details were saved. These checks have not run yet because their service is not available: {{checks}}. Nothing was rejected; send the form again later from the step of that check.",
+    "checkSeparator": ", ",
+    "check": { "companyInfo": "company registration", "boardMembers": "CEO on the board", "authorizedSignatories": "signing authority" }
   },
   "foreignCompany": {
     "registeredName": "Registered company name",
@@ -139,6 +171,7 @@
     "resendWithOthers": "This step is submitted again together with the other steps you have to correct. After that, send the new document.",
     "resendAuthority": "Open this step again. After that you can send the new document.",
     "reopen": "Open the step again",
+    "iranianCeo": "Verification of a CEO with Iranian nationality cannot be completed online yet.",
     "ceoNotYet": "The identity step for a CEO registered with Iranian nationality is not active yet. You do not need to do anything now. Nothing was rejected.",
     "file": {
       "registration": "Company registration document",
@@ -173,10 +206,13 @@
     "CASE_REJECTED": "This verification was rejected.",
     "SUBMISSION_IN_PROGRESS": "A video is already being processed. Wait a moment.",
     "VIDEO_TOO_LARGE": "The video is larger than 5 MB.",
-    "VIDEO_INVALID": "Record a video to continue.",
+    "VIDEO_INVALID": "Record a video in MP4 or WebM to continue. MOV is not accepted.",
+    "VIDEO_CODEC_NOT_ALLOWED": "The encoding of this video is not accepted. Choose the most compatible format (H.264) in your camera settings and record again.",
+    "VIDEO_LENGTH_NOT_ALLOWED": "The video can be at most 60 seconds long. Record a shorter one.",
     "VISUAL_KYC_TEMPORARILY_UNAVAILABLE": "Visual verification is temporarily unavailable. This is not a rejection. Try again later.",
     "SECURE_CHANNEL_REQUIRED": "Open this page over a secure (https) connection.",
     "DUPLICATE_PASSPORT": "This passport cannot be used for this account. Contact support.",
+    "IRANIAN_PATH_REQUIRED": "A person with Iranian nationality is verified through the Iranian path, even with another nationality.",
     "PASSPORT_EXPIRED": "This passport has expired. Enter the details of a valid passport.",
     "VALIDATION": "Check the highlighted information and try again.",
     "KYB_TEMPORARILY_UNAVAILABLE": "Some company checks are temporarily unavailable. This is not a rejection. Try again later.",
@@ -191,6 +227,11 @@
     "DOCUMENT_STORAGE_UNAVAILABLE": "Sending files is not available now. No file was recorded. Try again later.",
     "DOCUMENT_TOO_LARGE": "The file is larger than 10 MB.",
     "DOCUMENT_TYPE_NOT_ALLOWED": "Only a PDF, JPG or PNG file is accepted.",
+    "DOCUMENT_UNREADABLE": "This file is damaged, incomplete or not in the standard format. If it is a PDF that opens for you, print it to a new PDF and send that.",
+    "DOCUMENT_IMAGE_TOO_LARGE": "The image is too large (at most 40 megapixels and 12,000 pixels per side). Send a smaller one.",
+    "DOCUMENT_TOO_MANY_PAGES": "The PDF has more than 200 pages.",
+    "DOCUMENT_PROTECTED": "The PDF has a password or restrictions. Save it without them and send it again.",
+    "DOCUMENT_ACTIVE_CONTENT": "This PDF contains scripts, commands or attached files. Print it to a new PDF and send that.",
     "UPLOAD_BUSY": "Another file is being received. Try again shortly.",
     "default": "The request could not be completed. Try again later."
   },

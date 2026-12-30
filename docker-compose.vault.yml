@@ -280,6 +280,40 @@ services:
       - ./var/vault/approle-services/notification:/vault/approle:ro
       - hamsu-notification-client:/run/secrets
 
+  # The database login of audit-service, provisioned by infra/scripts/audit-database-provision.sh. It adds and
+  # reads audit records and can do nothing else.
+  vault-agent-audit:
+    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    user: "0:0"
+    restart: unless-stopped
+    depends_on:
+      - vault
+    environment:
+      VAULT_ADDR: http://vault:8200
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        if [ ! -s /vault/approle/role_id ] || [ ! -s /vault/approle/secret_id ]; then
+          echo "vault-agent-audit: waiting for AppRole files from audit-database-provision"
+          sleep infinity
+        fi
+        exec vault agent -config=/vault/agent/agent-audit.hcl
+    volumes:
+      - ./infra/vault/agent:/vault/agent:ro
+      - ./var/vault/approle-audit:/vault/approle:ro
+      - hamsu-audit-database:/run/secrets
+    networks:
+      - backend-net
+
+  audit-service:
+    environment:
+      # Empty on purpose: the service takes the delivered login or none.
+      DATABASE_URL: ""
+      DATABASE_URL_FILE: /run/vault-secrets/database_url
+    volumes:
+      - hamsu-audit-database:/run/vault-secrets:ro
+
   config-service:
     volumes:
       - hamsu-admin-signing-keys:/run/admin-signing-keys:ro
@@ -345,6 +379,7 @@ volumes:
   hamsu-admin-signing-keys:
   hamsu-files-market:
   hamsu-files-identity:
+  hamsu-audit-database:
   hamsu-opportunity-identity:
   hamsu-competition-identity:
   hamsu-identity-client:

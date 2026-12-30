@@ -73,13 +73,15 @@ test("real broker: a connection closed while an alert is being handled ends no p
   const held = new Promise<void>((resolve) => { release = resolve; });
   let starts = 0;
   let closed = 0;
+  let ready = false;
   const stop = keepConsumer(
     (onClosed) => {
       starts++;
       return startAlertConsumer(url, async () => {
         if (entered++ === 0) await held;
         handled++;
-      }, { queue, retryPauseMs: 50, connectionName: name, onClosed: () => { closed++; onClosed(); } });
+      }, { queue, retryPauseMs: 50, connectionName: name,
+        onState: (connected) => { ready = connected; }, onClosed: () => { closed++; onClosed(); } });
     },
     () => undefined,
     100,
@@ -90,6 +92,8 @@ test("real broker: a connection closed while an alert is being handled ends no p
     // The management listing is refreshed every few seconds.
     let connections: { name: string }[] = [];
     await until(async () => (connections = await listed()).length === 1, 300);
+    // The connection is listed before the queue is bound, and an unroutable alert is confirmed and dropped.
+    await until(() => ready);
     publish();
     await channel.waitForConfirms();
     await until(() => entered === 1);
@@ -129,6 +133,32 @@ test("a consumer with its own keys gets those events only", async () => {
     await channel.waitForConfirms();
     await until(() => seen.length === 1);
     assert.deepEqual(seen, [{ n: 2 }]);
+  } finally {
+    await stop();
+    await channel.deleteQueue(queue);
+    await channel.deleteQueue(`${queue}.dlq`);
+    await connection.close();
+  }
+});
+
+test("a message that keeps failing is dead-lettered after the delivery limit", async () => {
+  const url = process.env.RABBITMQ_URL;
+  if (!url) throw new Error("RABBITMQ_URL is required");
+  const amqp = require("amqplib");
+  const connection = await amqp.connect(url);
+  const channel = await connection.createConfirmChannel();
+  const queue = `test.alerts.${randomUUID()}`;
+  let calls = 0;
+  const stop = await startAlertConsumer(url, async () => {
+    calls++;
+    throw new Error("database away");
+  }, { queue, keys: ["allocation.created"], onState: () => undefined, retryPauseMs: 10, deliveryLimit: 3 });
+  try {
+    channel.publish("hamsu.domain", "allocation.created", Buffer.from(JSON.stringify({ n: 1 })), { persistent: true });
+    await channel.waitForConfirms();
+    await until(async () => (await channel.checkQueue(`${queue}.dlq`)).messageCount === 1);
+    // The first delivery and the three that the limit allows.
+    assert.equal(calls, 4);
   } finally {
     await stop();
     await channel.deleteQueue(queue);

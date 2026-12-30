@@ -85,6 +85,7 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
   granted(IDENTITY_ORGANIZATIONS_VIEW, "D-142"),
   granted(KYC_QUEUE_VIEW, "D-144"),
   granted(KYC_PRELIMINARY_REVIEW, "D-144"),
+  granted("kyc:decide", "D-076"),
   granted(CATALOG_VIEW, "D-149"),
   granted(CATALOG_MANAGE, "D-149"),
   granted(CATALOG_PUBLISH, "D-149, D-150"),
@@ -94,7 +95,6 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
   granted(CONFIG_APPROVE, "D-154"),
   granted(CONFIG_PUBLISH, "D-154"),
 
-  withoutPage("kyc:decide", "D-076"),
   withoutPage("audit:view", "D-071"),
   withoutPage("audit:export", "D-071"),
   withoutPage("opportunity:cancel", "D-075"),
@@ -103,6 +103,7 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
   withoutPage("organizer:clear_under_review", "D-079"),
   withoutPage("organizer:reset_self_cancel_count", "D-081"),
   withoutPage("payment:confirm", "D-005"),
+  withoutPage("system_monitoring:view", "D-206"),
 
   // Manual retry waits for an approved retry policy (`rbac.md` §15); there is none yet.
   ...COMMUNICATION_PERMISSIONS.map((key) => key === "communications:delivery_retry"
@@ -113,7 +114,6 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
 
   awaiting("opportunity:approve", "delegable", "D-191"),
   awaiting("opportunity:reject", "delegable", "D-191"),
-  awaiting("system_monitoring:view", "delegable", "D-206"),
   awaiting("system_monitoring:configure", "super_admin", "D-206"),
   awaiting("system:maintenance", "super_admin", "D-204"),
   awaiting("financial:invoice_issuance", "super_admin", "D-205"),

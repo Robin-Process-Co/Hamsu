@@ -88,6 +88,9 @@ test("approval: configured approver count, no self-approval (D-018), publication
   assert.deepEqual(await approveOpportunity(id, "approver-1", null), { state: "Pending approval", approvals: 1, requiredApprovals: 2 });
   assert.equal(await code(approveOpportunity(id, "approver-1", null)), "ALREADY_DECIDED");
   assert.equal((await approveOpportunity(id, "approver-2", null)).state, "Published");
+  // One event per approval; each names the organizer, and only the last one reaches the required number.
+  assert.deepEqual((await events("opportunity.approved", id)).map((e) => [e.organizer_party_id, e.approvals, e.required_approvals]),
+    [[organizer.partyId, 1, 2], [organizer.partyId, 2, 2]]);
   const [event] = await events("opportunity.published", id);
   assert.deepEqual(
     [event.organizer_party_id, event.base_price, event.price_weight, event.rule_version, event.is_remainder],
@@ -557,15 +560,18 @@ test("fee conditions D-155: bound at publication, announced in the event, unchan
   await approveOpportunity(id, "approver-1", null);
   const bound = await feeOf(id);
   assert.deepEqual(
-    [bound.fee_conditions!.tariffModel, bound.fee_conditions!.fixedPercent, bound.fee_conditions!.responseDeadlineHours, bound.fee_conditions!.signatureDeadlineHours, bound.fee_config_version_id],
-    ["fixed", "1.5", "12", "24", boundVersion],
+    [bound.fee_conditions!.tariffModel, bound.fee_conditions!.fixedPercent, bound.fee_conditions!.responseDeadlineHours, bound.fee_config_version_id],
+    ["fixed", "1.5", "12", boundVersion],
   );
+  // No commitment is signed (D-288, D-314): publication needs no signature deadline and binds none.
+  assert.equal("signatureDeadlineHours" in (bound.fee_conditions as object), false);
   const [event] = await events("opportunity.published", id);
   assert.deepEqual(event.fee_conditions, bound.fee_conditions);
   // D-033: the payment period of the fee debt is announced with the other conditions.
   assert.equal((bound.fee_conditions as { paymentDeadlineHours?: unknown }).paymentDeadlineHours, "72");
 
-  // After publication: a later version changes nothing for this opportunity.
+  // After publication: a later version changes nothing for this opportunity. A value still published
+  // for the retired signature setting is accepted and has no effect.
   await setConfig({ "fees.tariff_model": "fixed", "fees.fixed_percent": "3", "allocation.response_deadline_hours": "1", "allocation.signature_deadline_hours": "1", "fees.payment_deadline_hours": "1" });
   assert.deepEqual(await feeOf(id), bound);
   // During the Active competition (D-069 lock for the other parameters) and after it ends.

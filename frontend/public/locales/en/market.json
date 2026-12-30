@@ -151,8 +151,6 @@
     "enableAutoBid": "Turn on automatic bidding",
     "updateAutoBid": "Update automatic bidding",
     "stopAutoBid": "Stop automatic bidding",
-    "declineAllocation": "Decline the allocation",
-    "confirmDecline": "Yes, decline it",
     "continueDraft": "Continue draft",
     "viewAndCompete": "View terms and compete",
     "reviseOrWithdraw": "Revise or withdraw offer",
@@ -186,6 +184,7 @@
     }
   },
   "closure": {
+    "frozen_at_original_end": "The competition counted as paused at its end time, so it ended without a winner.",
     "no_valid_offer": "No valid offer was submitted.",
     "minimum_total_not_met": "The offers did not reach the smallest total to allocate.",
     "full_completion_not_met": "The offers did not cover the whole quantity.",
@@ -328,6 +327,7 @@
     "released": "Released"
   },
   "competitionStatus": {
+    "paused": "Paused",
     "scheduled": "Not started",
     "open": "Open for offers",
     "ended": "Ended",
@@ -358,6 +358,8 @@
     "showLess": "Show fewer"
   },
   "workspace": {
+    "pausedTitle": "This competition is paused",
+    "pausedBody": "Hamsu has paused this competition. Until it resumes, no offer, change, withdrawal or automatic bid is recorded. Valid offers already recorded are kept. The end time does not change; if the competition has not resumed by then, it is cancelled without a winner.",
     "stale": "The competition state could not be refreshed and may be out of date. It is retried automatically.",
     "title": "Competition",
     "organizerView": "You organize this opportunity. You see the ranking by participant code and cannot submit offers.",
@@ -372,7 +374,8 @@
     },
     "unsent": ", has text that was not sent",
     "undecided": ", at least one allocation is not final yet",
-    "autobidNeedsOffer": "Automatic bidding opens after your first offer."
+    "autobidNeedsOffer": "Automatic bidding opens after your first offer.",
+    "autobidAfterResume": "Automatic bidding opens after the competition resumes and you submit your first offer."
   },
   "offer": {
     "title": "My offer",
@@ -406,6 +409,7 @@
     "readRules": "Read the rules of this competition."
   },
   "rejections": {
+    "COMPETITION_FROZEN": "The competition is paused. No offer is recorded until it resumes.",
     "UNKNOWN": "The offer does not meet the competition rules.",
     "WINDOW_NOT_OPEN": "The competition has not started.",
     "WINDOW_CLOSED": "The competition has ended.",
@@ -429,6 +433,8 @@
     "COMPLIANCE_INCOMPLETE": "Participant requirements are not complete."
   },
   "autobid": {
+    "pausedStop": "While the competition is paused, automatic bidding submits nothing. You can stop it now, but you can turn it on again only after the competition resumes.",
+    "pausedOff": "Automatic bidding can be turned on only after the competition resumes.",
     "title": "Automatic bidding",
     "introAuction": "Hamsu raises your price by the smallest amount needed to rank first, never above your limit. Only the price changes.",
     "introTender": "Hamsu lowers your price by the smallest amount needed to rank first, never below your limit. Only the price changes.",
@@ -462,8 +468,7 @@
     "onHold": "Allocation is on hold while Hamsu completes a required check. Nothing is final yet.",
     "noneOrganizer": "No allocation has been made yet.",
     "noneParticipant": "No quantity has been allocated to you.",
-    "reserve": "Reserve invitation",
-    "declineWarning": "If you decline, the quantity is offered to the next participant. This cannot be undone."
+    "reserve": "Reserve invitation"
   },
   "confirmation": {
     "organizerTitle": "Confirm the result",
@@ -535,7 +540,8 @@
       "CONFIRMER_CHANGED": "The authorized representative of this side has changed. The current representative must ask for a new code.",
       "CONFIRMER_NOT_VERIFIED": "This account cannot confirm the result now. Check your identity verification and mobile number."
     },
-    "declineClosed": "This allocation cannot be declined now."
+    "noAnswer": "If you do not confirm before the deadline, this allocation is released and no transaction is established. If the organizer has not confirmed either, the allocation is put on hold for a review by Hamsu. Any questions?",
+    "support": "Contact support"
   },
   "withdraw": {
     "title": "Withdraw",
@@ -550,6 +556,7 @@
     "showAll": "Show all {{n}} entries"
   },
   "errors": {
+    "COMPETITION_FROZEN": "The competition is paused. This request was not carried out; it is not possible until the competition resumes.",
     "UNEXPECTED": "Something went wrong on our side. If you had sent a request, check its state before trying again.",
     "UNAUTHORIZED": "This request was not carried out because your session had ended.",
     "SESSION_HELD": "This request was not sent. Check the message at the top of the page first.",
@@ -590,10 +597,14 @@
     "OFFER_NOT_ACTIVE": "You have no active offer in this competition.",
     "WITHDRAWAL_WINDOW_CLOSED": "The time for withdrawing has passed.",
     "LIMIT_BEHIND_CURRENT_PRICE": "The limit must not be worse than your current price.",
-    "ALLOCATION_NOT_PROVISIONAL": "This allocation can no longer be changed.",
     "STATE_CHANGED": "The status changed in the meantime. Reload the page.",
     "DOCUMENT_TYPE_NOT_ALLOWED": "Only PDF, JPG and PNG files are accepted, and the content must match the file type.",
     "DOCUMENT_TOO_LARGE": "The file is larger than the permitted size.",
+    "DOCUMENT_UNREADABLE": "This file is damaged, incomplete or not in the standard format. If it is a PDF that opens for you, print it to a new PDF and send that.",
+    "DOCUMENT_IMAGE_TOO_LARGE": "The image is too large (at most 40 megapixels and 12,000 pixels per side). Send a smaller one.",
+    "DOCUMENT_TOO_MANY_PAGES": "The PDF has more than 200 pages.",
+    "DOCUMENT_PROTECTED": "The PDF has a password or restrictions. Save it without them and send it again.",
+    "DOCUMENT_ACTIVE_CONTENT": "This PDF contains scripts, commands or attached files. Print it to a new PDF and send that.",
     "DOCUMENT_TOTAL_TOO_LARGE": "The documents would exceed the permitted total size.",
     "DOCUMENT_NOT_REQUESTED": "This document is not requested for this opportunity.",
     "DOCUMENT_QUARANTINED": "The document cannot be downloaded until its safety check ends.",
@@ -631,7 +642,7 @@
     "invalidDay": "Enter the complete date as year/month/day."
   },
   "offerGroup": {
-    "answerNote": "Confirm the result with an SMS code, or decline it, before the deadline.",
+    "answerNote": "Confirm the result with an SMS code before the deadline.",
     "reserve": {
       "title": "Reserve invitations",
       "badge": "Reserve invitation",
@@ -672,7 +683,8 @@
       "badge": "Invalidated",
       "note": "Hamsu invalidated this offer."
     },
-    "heldNote": "No deadline is running now. See the current state on the competition page."
+    "heldNote": "No deadline is running now. See the current state on the competition page.",
+    "pausedNote": "The competition is paused. Until it resumes, the offer cannot be revised or withdrawn."
   },
   "position": {
     "title": "My position in this competition",

@@ -10,10 +10,12 @@ import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "reac
 import { useTranslation } from "next-i18next/pages";
 import { MainShellView } from "@/components/shell/MainShellView";
 import { DashboardView } from "@/components/dashboard/DashboardView";
+import { LegalText } from "@/components/legal/LegalText";
 import { formatWorkspaceDate } from "@/components/dashboard/dashboardModel";
 import { filterNavigation, flattenNavigation } from "@/lib/navigation/registry";
 import { ModuleView, isReviewPage, reviewHref } from "./modules/ModuleView";
 import { SCENARIOS, SCENARIO_ORDER, buildReview, defaultSwitches, type DataState, type Lang, type ScenarioId, type Switches } from "./scenarios";
+import { SAMPLE_LEGAL } from "./modules/legal";
 import styles from "./design-review.module.css";
 
 const COPY = {
@@ -31,6 +33,7 @@ const COPY = {
     mobile: "موبایل",
     language: "زبان",
     reset: "بازنشانی",
+    legal: "متن حقوقی (نمونه)",
     dataStates: { ready: "کامل", loading: "در حال بارگذاری", empty: "خالی", partial: "خطای بخشی" },
     blocked: "در بازبینی مصنوعی پیوندها باز نمی‌شوند:",
   },
@@ -48,6 +51,7 @@ const COPY = {
     mobile: "Mobile",
     language: "Language",
     reset: "Reset",
+    legal: "Legal text (sample)",
     dataStates: { ready: "Complete", loading: "Loading", empty: "Empty", partial: "Partial failure" },
     blocked: "Links do not open in the synthetic review:",
   },
@@ -90,7 +94,7 @@ export function DesignReviewApp() {
   /** Review pages open in place; anything else only names its destination. */
   const go = useCallback((raw: string) => {
     const href = reviewHref(raw);
-    if (href === "/dashboard" || isReviewPage(href)) {
+    if (href === "/dashboard" || href === "#legal" || isReviewPage(href)) {
       setPage(href);
       setNotice(null);
       document.getElementById("main-content")?.focus();
@@ -115,7 +119,8 @@ export function DesignReviewApp() {
   const target = page === "/dashboard" || current ? page : "/dashboard";
   const title = target === "/dashboard" ? t("dashboard:title") : t(`navigation:${current?.labelKey ?? "item.dashboard"}`);
 
-  const shell = (
+  // A public page: it has no shell and no navigation entry.
+  const shell = page === "#legal" ? <LegalText kind="privacy" document={SAMPLE_LEGAL} locale={lang} /> : (
     <MainShellView
       title={title}
       pathname={target}
@@ -194,6 +199,7 @@ export function DesignReviewApp() {
             ))}
           </div>
           <button type="button" className={styles.reset} onClick={reset}>{c.reset}</button>
+          <a className={styles.link} href="#legal" onClick={(e) => { e.preventDefault(); go("#legal"); }}>{c.legal}</a>
         </div>
         {notice ? <p className={styles.notice} role="status">{c.blocked} <bdi dir="ltr">{notice}</bdi></p> : null}
       </section>

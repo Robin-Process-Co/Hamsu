@@ -39,6 +39,14 @@ export const KYC_PRELIMINARY_REVIEW = "kyc:preliminary:review";
 /** Audit outcome of a request for another video; the applicant is shown its reason. */
 export const NEW_VIDEO_REQUESTED = "new_video_requested";
 
+/** A company is verified by the work of two people: each of its approvals needs a second, different operator. */
+const COMPANY_CASE_KINDS: ReadonlySet<string> = new Set(["company_kyb", "ceo_kyc", "authority"]);
+/** Audit outcomes of a first approval. It changes nothing but this record. */
+export const FIRST_APPROVAL = "first_approval";
+export const FIRST_ACTIVATION_APPROVAL = "first_activation_approval";
+
+type LockedCase = { verification_case_id: string; case_kind: string; status: string; party_id: string; user_account_id: string | null };
+
 function boundedReason(input: string): string {
   const reason = input.trim();
   if (!reason || reason.length > 2000) {
@@ -139,6 +147,7 @@ export class SupportService {
    * Final KYC/KYB decision (D-141). Reached only through the internal command endpoint
    * after Admin checked current `kyc:decide`. Only a submitted case (under_review) is decided.
    * The operator id is audit context; identity does not resolve Admin RBAC.
+   * An approval of a company case takes two operators; one is enough to reject.
    */
   async decideVerificationCase(
     operatorId: string,
@@ -168,51 +177,94 @@ export class SupportService {
           });
         }
       }
-      await client.query(
-        `UPDATE verification_case
-         SET status = $2, decided_by_actor_id = $3, decision_reason = $4, updated_at = NOW()
-         WHERE verification_case_id = $1`,
-        [c.verification_case_id, input.outcome, operatorId, reason],
-      );
-      await client.query(
-        `INSERT INTO verification_check (
-           verification_check_id, verification_case_id, check_purpose, provider_operation,
-           result, provider_payload_ref, recorded_at
-         ) VALUES ($1,$2,$3,'support_final_decision',$4,NULL,NOW())`,
-        [uuidv4(), c.verification_case_id, REVIEW_CHECK_PURPOSE[c.case_kind] ?? "support_identity_review", input.outcome],
-      );
-      if (input.outcome === "approved") await establishTradingParty(client, c);
-      if (c.case_kind === "authority") {
-        // The reviewed signing-authority outcome. Activation follows below, with the last approval.
-        await client.query(
-          `UPDATE representative_authority
-           SET signing_authority_status = $2, decided_by_actor_id = $3, decided_at = NOW(), updated_at = NOW()
-           WHERE representative_authority_id = $1`,
-          [c.party_id, input.outcome === "approved" ? "established" : "rejected", operatorId],
-        );
+      const apply = () => this.applyDecision(client, c, operatorId, input.outcome, reason);
+      if (input.outcome === "approved" && COMPANY_CASE_KINDS.has(c.case_kind)
+        && !(await this.secondApproval(client, c, operatorId, reason, FIRST_APPROVAL, apply))) {
+        return { decided: false as const, outcome: "awaiting_second_approval" as const };
       }
-      await this.writeDecisionAudit(client, {
-        caseId: c.verification_case_id,
-        action: input.outcome === "approved" ? "approve" : "reject",
-        outcome: input.outcome,
-        reason,
-        actorId: operatorId,
-        permissionKeyUsed: "kyc:decide",
-        caseKind: c.case_kind,
-        previousStatus: c.status,
-        newStatus: input.outcome,
-      });
-      const activation = input.outcome === "approved" ? await activateRepresentative(client, c) : null;
-      if (activation) await this.writeActivationAudit(client, activation, operatorId, reason);
+      await apply();
       return { decided: true as const, outcome: input.outcome };
     });
+  }
+
+  private async applyDecision(client: PoolClient, c: LockedCase, operatorId: string, outcome: "approved" | "rejected", reason: string): Promise<void> {
+    await client.query(
+      `UPDATE verification_case
+       SET status = $2, decided_by_actor_id = $3, decision_reason = $4, updated_at = NOW()
+       WHERE verification_case_id = $1`,
+      [c.verification_case_id, outcome, operatorId, reason],
+    );
+    await client.query(
+      `INSERT INTO verification_check (
+         verification_check_id, verification_case_id, check_purpose, provider_operation,
+         result, provider_payload_ref, recorded_at
+       ) VALUES ($1,$2,$3,'support_final_decision',$4,NULL,NOW())`,
+      [uuidv4(), c.verification_case_id, REVIEW_CHECK_PURPOSE[c.case_kind] ?? "support_identity_review", outcome],
+    );
+    if (outcome === "approved") await establishTradingParty(client, c);
+    if (c.case_kind === "authority") {
+      // The reviewed signing-authority outcome. Activation follows below, with the last approval.
+      await client.query(
+        `UPDATE representative_authority
+         SET signing_authority_status = $2, decided_by_actor_id = $3, decided_at = NOW(), updated_at = NOW()
+         WHERE representative_authority_id = $1`,
+        [c.party_id, outcome === "approved" ? "established" : "rejected", operatorId],
+      );
+    }
+    await this.writeDecisionAudit(client, {
+      caseId: c.verification_case_id,
+      action: outcome === "approved" ? "approve" : "reject",
+      outcome,
+      reason,
+      actorId: operatorId,
+      permissionKeyUsed: "kyc:decide",
+      caseKind: c.case_kind,
+      previousStatus: c.status,
+      newStatus: outcome,
+    });
+    const activation = outcome === "approved" ? await activateRepresentative(client, c) : null;
+    if (activation) await this.writeActivationAudit(client, activation, operatorId, reason);
+  }
+
+  /**
+   * True when another operator already gave the first approval and the case is still as that person saw it.
+   * Otherwise records this one as the first. A first approval passes the same checks as the last: `apply`
+   * runs and is undone, and a refusal in it is the answer.
+   */
+  private async secondApproval(
+    client: PoolClient, c: LockedCase, operatorId: string, reason: string,
+    step: typeof FIRST_APPROVAL | typeof FIRST_ACTIVATION_APPROVAL, apply: () => Promise<void>,
+  ): Promise<boolean> {
+    // Any later entry, a change of the case or newer identity evidence ends a first approval.
+    const { rows } = await client.query<{ actor: string }>(
+      `SELECT a.decided_by_actor_id AS actor
+       FROM (SELECT * FROM verification_decision_audit WHERE verification_case_id = $1 ORDER BY decided_at DESC LIMIT 1) a
+       JOIN verification_case c USING (verification_case_id)
+       WHERE a.outcome = $2 AND a.decided_at >= c.updated_at
+         AND NOT ((c.case_kind = 'ceo_kyc' OR a.outcome = '${FIRST_ACTIVATION_APPROVAL}') AND EXISTS (
+           SELECT 1 FROM organization_operator op
+           WHERE op.user_account_id = c.user_account_id AND op.ceo_identity_evidence_at > a.decided_at))`,
+      [c.verification_case_id, step],
+    );
+    if (rows[0]?.actor === operatorId) {
+      throw new ConflictException({ code: "SECOND_APPROVER_REQUIRED", message: "Another operator has to give the second approval" });
+    }
+    if (rows[0]) return true;
+    await client.query("SAVEPOINT first_approval");
+    await apply();
+    await client.query("ROLLBACK TO SAVEPOINT first_approval");
+    await this.writeDecisionAudit(client, {
+      caseId: c.verification_case_id, action: "approve", outcome: step, reason, actorId: operatorId,
+      permissionKeyUsed: "kyc:decide", caseKind: c.case_kind, previousStatus: c.status, newStatus: c.status,
+    });
+    return false;
   }
 
   /**
    * Runs the activation of D-290 once more for an approved authority case, when a condition was missing at
    * the last approval. No approval is given or changed. The operator also accepts the identity
    * evidence they saw, even after the CEO approval; newer evidence is refused. Reached only through the internal
-   * command after Admin checked current `kyc:decide`.
+   * command after Admin checked current `kyc:decide`. Takes two operators, like an approval.
    */
   async activateApprovedRepresentative(operatorId: string, input: { verificationCaseId: string; reason: string; identityEvidenceAt: Date }) {
     const reason = boundedReason(input.reason);
@@ -221,15 +273,21 @@ export class SupportService {
       if (c.case_kind !== "authority" || c.status !== "approved") {
         throw new ConflictException({ code: "AUTHORITY_NOT_APPROVED", message: "Only an approved signing-authority case can be checked again" });
       }
-      const activation = await activateRepresentative(client, c, input.identityEvidenceAt);
-      // Another case than the one the operator looked at is refused, and the transaction undone.
-      if (activation?.authorityCaseId !== c.verification_case_id) {
-        throw new ConflictException({
-          code: "REPRESENTATIVE_CONDITIONS_MISSING",
-          message: "The representative is already decided, or an approval or the person's own identity evidence is missing or not the one reviewed",
-        });
+      const apply = async () => {
+        const activation = await activateRepresentative(client, c, input.identityEvidenceAt);
+        // Another case than the one the operator looked at is refused, and the transaction undone.
+        if (activation?.authorityCaseId !== c.verification_case_id) {
+          throw new ConflictException({
+            code: "REPRESENTATIVE_CONDITIONS_MISSING",
+            message: "The representative is already decided, or an approval or the person's own identity evidence is missing or not the one reviewed",
+          });
+        }
+        await this.writeActivationAudit(client, activation, operatorId, reason);
+      };
+      if (!(await this.secondApproval(client, c, operatorId, reason, FIRST_ACTIVATION_APPROVAL, apply))) {
+        return { activated: false as const, outcome: "awaiting_second_approval" as const };
       }
-      await this.writeActivationAudit(client, activation, operatorId, reason);
+      await apply();
       return { activated: true as const };
     });
   }
@@ -325,14 +383,8 @@ export class SupportService {
     });
   }
 
-  private async lockCase(client: PoolClient, caseId: string) {
-    const { rows } = await client.query<{
-      verification_case_id: string;
-      case_kind: string;
-      status: string;
-      party_id: string;
-      user_account_id: string | null;
-    }>(
+  private async lockCase(client: PoolClient, caseId: string): Promise<LockedCase> {
+    const { rows } = await client.query<LockedCase>(
       `SELECT verification_case_id, case_kind, status, party_id, user_account_id
        FROM verification_case WHERE verification_case_id = $1 FOR UPDATE`,
       [caseId],
@@ -348,7 +400,7 @@ export class SupportService {
     }
     // Asked after the case is held, so a submission that just finished is seen. The review of a foreign
     // company needs its files, which no route shows yet.
-    if (["company_kyb", "ceo_kyc", "authority"].includes(rows[0].case_kind)) {
+    if (COMPANY_CASE_KINDS.has(rows[0].case_kind)) {
       const foreign = await client.query(`SELECT 1 FROM foreign_company_submission WHERE user_account_id = $1 LIMIT 1`, [rows[0].user_account_id]);
       if (foreign.rowCount) {
         throw new ConflictException({ code: "CASE_KIND_NOT_REVIEWABLE", message: "The review of a foreign company is not open yet" });
