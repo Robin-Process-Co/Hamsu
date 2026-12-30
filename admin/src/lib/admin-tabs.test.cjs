@@ -104,6 +104,12 @@ for (const file of [...walk(path.join(__dirname, "../pages")), ...walk(path.join
   const text = fs.readFileSync(file, "utf8");
   if (/<Tabs[\s>]/.test(text)) assert.ok(/usePageTab(<[^(]+>)?\(/.test(text), `${file} uses usePageTab`);
 }
+// The router object changes with every tab: a read that depends on it would be sent, and audited, again.
+for (const file of [...walk(path.join(__dirname, "../pages")), ...walk(path.join(__dirname, "../components"))]) {
+  const text = fs.readFileSync(file, "utf8");
+  if (!/usePageTab/.test(text) && !file.endsWith("message-templates.tsx")) continue;
+  assert.doesNotMatch(text, /\}, \[(?:[^\]]*,)?\s*router\s*(?:,[^\]]*)?\]\)/, `${file}: nothing depends on the router`);
+}
 // A full load that the end of a session forces is announced first, so that no page asks to stay.
 for (const file of ["lib/admin-command.ts", "lib/use-admin-access.ts", "pages/identity/kyc/queues.tsx"]) {
   const parts = read(file).split(/window\.location\.(?:assign|replace)\(/);

@@ -1,5 +1,5 @@
 import Head from "next/head";
-import { useRouter } from "next/router";
+import Router from "next/router";
 import { useCallback, useEffect, useState } from "react";
 import { AdminShell } from "../../components/AdminShell";
 import { SendingState, SmsProviders, type ProviderInput, type SmsProvider } from "../../components/communications/sms-providers";
@@ -13,7 +13,6 @@ import { useEditedTabs, usePageTab } from "../../lib/use-page-tab";
 const TAB_IDS = ["provider", "credentials", "test"] as const;
 
 export default function SmsProvidersPage() {
-  const router = useRouter();
   const [permissions, setPermissions] = useState<string[] | null>(null);
   const [providers, setProviders] = useState<SmsProvider[]>([]);
   const [tests, setTests] = useState<SmsTest[]>([]);
@@ -24,6 +23,7 @@ export default function SmsProvidersPage() {
   const [edited, mark] = useEditedTabs();
   const providerEdited = useCallback((on: boolean) => mark("provider", on), [mark]);
   const credentialsEdited = useCallback((on: boolean) => mark("credentials", on), [mark]);
+  const testEdited = useCallback((on: boolean) => mark("test", on), [mark]);
 
   const load = useCallback(async () => {
     const [p, t] = await Promise.all([
@@ -42,24 +42,24 @@ export default function SmsProvidersPage() {
   useEffect(() => {
     void (async () => {
       const res = await fetch("/api/auth/me");
-      if (!res.ok) return void router.replace("/login");
+      if (!res.ok) return void Router.replace("/login");
       const me = await res.json();
       if (me.state !== "active") {
-        return void router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
+        return void Router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
       }
       const granted = Array.isArray(me.permissions) ? (me.permissions as string[]) : [];
       setSuperAdmin(me.isSuperAdmin === true);
       setPermissions(granted);
       if (granted.includes("communications:view")) await refresh();
     })();
-  }, [router, refresh]);
+  }, [refresh]);
 
   const manage = can("communications:channels_manage");
   const magfa = providers.find((p) => p.key === "magfa");
   const tabs = [
     { id: "provider" as const, label: "سرویس‌دهنده", edited: edited.provider },
     ...(manage && isSuperAdmin ? [{ id: "credentials" as const, label: "اعتبارنامه", edited: edited.credentials }] : []),
-    ...(manage ? [{ id: "test" as const, label: "پیامک آزمایشی" }] : []),
+    ...(manage ? [{ id: "test" as const, label: "پیامک آزمایشی", edited: edited.test }] : []),
   ];
   // A link to a tab this account does not have opens the first one.
   const tab = tabs.some((item) => item.id === chosen) ? chosen : "provider";
@@ -96,6 +96,7 @@ export default function SmsProvidersPage() {
               <SmsTestPanel
                 ready={!!magfa && magfa.sendingSwitch && magfa.credentialsDelivered && !!magfa.sender}
                 tests={tests}
+                onEdited={testEdited}
                 onSend={async (recipient) => {
                   try {
                     await service("sms-tests", { recipient });

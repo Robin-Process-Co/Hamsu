@@ -1,5 +1,5 @@
 import Head from "next/head";
-import { useRouter } from "next/router";
+import Router, { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import { AdminShell } from "../../../../components/AdminShell";
 import { Entries, Fact, Facts, Record as RecordView, RecordSection, TabbedRecord } from "../../../../components/ui/Record";
@@ -34,7 +34,7 @@ export default function UserPartyDetailPage() {
       const body = await res.json().catch(() => ({}));
       setLoading(false);
       if (res.status === 401) {
-        void router.replace("/login");
+        void Router.replace("/login");
         return;
       }
       if (res.status === 403) {
@@ -47,7 +47,8 @@ export default function UserPartyDetailPage() {
       }
       setDetail(body as Record<string, unknown>);
     })();
-  }, [router, userAccountId]);
+    // Not `router`: it changes with every tab, and the record would be read and audited again.
+  }, [userAccountId]);
 
   const cases = Array.isArray(detail?.verificationCases)
     ? (detail?.verificationCases as Array<Record<string, unknown>>)

@@ -620,6 +620,22 @@ const pageHelp = (route) => async (page) => {
   await help.waitFor();
 };
 /** A record opened by a direct link to one of its tabs: the tab stays after a refresh, and the facts stay above it. */
+/** Every tab opened once: nothing is read again, so a look at another tab leaves no further audit entry. */
+const quietTabs = async (page) => {
+  const reads = [];
+  const note = (r) => { if (new URL(r.url()).pathname.startsWith("/api/")) reads.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on("request", note);
+  const tabs = page.getByRole("tab");
+  const start = await page.getByRole("tab", { selected: true }).getAttribute("id");
+  const ids = await tabs.evaluateAll((els) => els.map((el) => el.id));
+  for (const id of [...ids.filter((one) => one !== start), start]) {
+    await page.locator(`#${id}`).click();
+    await page.locator(`#${id}[aria-selected="true"]`).waitFor();
+  }
+  await page.waitForLoadState("networkidle");
+  page.off("request", note);
+  check(ids.length > 1 && reads.length === 0, `no request on a tab switch: ${reads}`);
+};
 const recordTab = (route, tab, name) => async (page) => {
   await admin(`${route}?tab=${tab}`)(page);
   const panel = page.getByRole("tabpanel", { name });
@@ -627,6 +643,7 @@ const recordTab = (route, tab, name) => async (page) => {
   await page.reload({ waitUntil: "networkidle" });
   await panel.waitFor();
   await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
+  await quietTabs(page);
   check((await page.getByRole("tabpanel").count()) === 1, "one open tab");
   check(await page.locator("main dl").first().isVisible(), "the facts of the record above the tabs");
 };

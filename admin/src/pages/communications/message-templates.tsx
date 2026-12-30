@@ -1,5 +1,5 @@
 import Head from "next/head";
-import { useRouter } from "next/router";
+import Router from "next/router";
 import { useCallback, useEffect, useState } from "react";
 import { AdminShell } from "../../components/AdminShell";
 import { Templates, type Template, type TemplateVersion } from "../../components/communications/settings";
@@ -10,7 +10,6 @@ import styles from "../../components/communications/comms.module.css";
 const textPath = (t: Pick<Template, "templateKey" | "channel">) => `templates/${t.templateKey}/${t.channel}`;
 
 export default function MessageTemplatesPage() {
-  const router = useRouter();
   const [permissions, setPermissions] = useState<string[] | null>(null);
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [publicationOpen, setPublicationOpen] = useState(false);
@@ -32,16 +31,16 @@ export default function MessageTemplatesPage() {
   useEffect(() => {
     void (async () => {
       const res = await fetch("/api/auth/me");
-      if (!res.ok) return void router.replace("/login");
+      if (!res.ok) return void Router.replace("/login");
       const me = await res.json();
       if (me.state !== "active") {
-        return void router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
+        return void Router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
       }
       const granted = Array.isArray(me.permissions) ? (me.permissions as string[]) : [];
       setPermissions(granted);
       if (granted.includes("communications:view")) await refresh();
     })();
-  }, [router, refresh]);
+  }, [refresh]);
 
   const draftVersion = (templateKey: string, channel: Template["channel"], locale: Template["locale"]) =>
     templates?.find((t) => t.templateKey === templateKey && t.channel === channel && t.locale === locale && t.status === "draft")?.version ?? 0;

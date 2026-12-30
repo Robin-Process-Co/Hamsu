@@ -97,12 +97,16 @@ const REFUSALS: Record<string, string> = {
   SMS_PROVIDER_NOT_CONFIGURED: "اعتبارنامه یا خط فرستنده ثبت نشده است؛ چیزی فرستاده نشد.",
 };
 
-export function SmsTestPanel({ ready, tests, onSend, onCheck }: {
+export function SmsTestPanel({ ready, tests, onSend, onCheck, onEdited }: {
   ready: boolean; tests: SmsTest[];
   onSend: (recipient: string) => Promise<unknown>;
   onCheck: (testId: string) => Promise<{ answered: boolean }>;
+  /** Says only whether a number was typed and not sent yet. Must be stable between renders. */
+  onEdited?: (edited: boolean) => void;
 }) {
   const [recipient, setRecipient] = useState("");
+  const edited = recipient.trim() !== "";
+  useEffect(() => onEdited?.(edited), [onEdited, edited]);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
