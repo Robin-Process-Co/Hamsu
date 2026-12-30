@@ -2,14 +2,14 @@ import { CONSUMER_DRAIN_MS, keepConsumer, startEventConsumer } from "@hamsu/shar
 import type { Envelope } from "../infra/outbox";
 import { fetchPartyRestrictionSnapshot } from "../infra/party-restriction-source";
 import {
-  applyPartyRestrictionEvent, comparePartyRestrictions, PARTY_RESTRICTION_CHANGED, PARTY_RESTRICTION_POLICY, type PartyRestrictionSnapshot,
+  applyPartyRestrictionEvent, comparePartyRestrictions, markUnreadableEvent, PARTY_RESTRICTION_CHANGED, PARTY_RESTRICTION_POLICY,
+  partyRestrictionSyncEnabled, type PartyRestrictionSnapshot,
 } from "./party-restriction";
+
+export { partyRestrictionSyncEnabled };
 
 /** Its own queue, declared and bound by this consumer: a state it cannot read never holds the service's inbox. */
 export const PARTY_RESTRICTION_QUEUE = "competition.party-restrictions";
-
-/** Closed unless exactly "true": then nothing is consumed, no comparison runs and the state of every party stays unknown. */
-export const partyRestrictionSyncEnabled = (): boolean => process.env.PARTY_RESTRICTION_SYNC_ENABLED === "true";
 
 function log(event: string, extra: Record<string, unknown> = {}): void {
   console.log(JSON.stringify({ service: "competition-service", event, ...extra }));
@@ -48,10 +48,24 @@ export function startPartyRestrictionWorkers(
           handlers: {
             [PARTY_RESTRICTION_CHANGED]: (event) => applyPartyRestrictionEvent(event.payload),
           },
+          // An envelope of another type on this queue is acknowledged by the consumer, not refused. What
+          // it meant to say is not known either.
+          onUnhandled: (message) => {
+            log("party_restriction_event_without_handler", message as Record<string, unknown>);
+            void markUnreadableEvent().catch((err: Error) => log("party_restriction_mark_failed", { error: String(err.message).slice(0, 200) }));
+          },
           maxDeliveries: opts.maxDeliveries ?? Number(process.env.EVENT_MAX_DELIVERIES || 10),
           signal,
           onClosed,
-          onFailure: (failure) => log("party_restriction_delivery_failed", failure as Record<string, unknown>),
+          // A message that is not JSON, or an envelope the consumer cannot take, never reaches the handler.
+          // It is an event about a restriction that could not be read all the same, so the copy is
+          // unknown from here on. An outage (retried in place) is not such a message.
+          onFailure: (failure) => {
+            log("party_restriction_delivery_failed", failure as Record<string, unknown>);
+            if (!failure.retriedInPlace) {
+              void markUnreadableEvent().catch((err: Error) => log("party_restriction_mark_failed", { error: String(err.message).slice(0, 200) }));
+            }
+          },
           drainMs: CONSUMER_DRAIN_MS,
           onDrainTimeout: (state) => log("party_restriction_drain_timeout", state as Record<string, unknown>),
         },
