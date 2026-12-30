@@ -7,6 +7,7 @@ import {
 import { ESTABLISHMENT_JOB, runEstablishment, runReservationExpiry } from "./competition/result-confirmation";
 import { eventHandlers, heldPaymentEvents, PAYMENT_EVENT_KEYS } from "./competition/events";
 import { AUTOBID_JOB } from "./competition/offers";
+import { startPartyRestrictionWorkers } from "./competition/party-restriction-worker";
 import { outboxSender, startConsumer } from "./infra/amqp";
 import { runDueJobs, type JobHandler } from "./infra/jobs";
 import { CONFIG_PUBLISHED, CONSUMER_SERVICE, evaluateStaleness, onConfigPublished, reconcileSeconds, SYNC_ALERT_SCHEMA_VERSION, syncAlertPayload, synchronizeConfig } from "./infra/config-sync";
@@ -128,6 +129,10 @@ export async function startWorkers(): Promise<() => Promise<void>> {
   };
   await syncTick().catch((err) => log("worker_error", { worker: "config-sync", error: String(err.message).slice(0, 300) }));
   stops.push(loop("config-sync", everySeconds * 1000, syncTick));
+
+  // The copy of identity's party restrictions: its own queue and its own comparison, closed unless
+  // PARTY_RESTRICTION_SYNC_ENABLED is "true". It has no consequence by itself.
+  stops.push(startPartyRestrictionWorkers());
 
   log("workers_started", { workerId });
   return async () => {

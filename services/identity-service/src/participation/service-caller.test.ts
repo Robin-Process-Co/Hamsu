@@ -4,7 +4,7 @@ import { generateKeyPairSync, sign, type KeyObject } from "crypto";
 import { createServer } from "http";
 import type { AddressInfo } from "net";
 import { HttpException } from "@nestjs/common";
-import { requireParticipationCaller, requirePartyRecipientsCaller, requirePartyStandingCaller, requireResultConfirmationCaller } from "./service-caller";
+import { requireParticipationCaller, requirePartyRecipientsCaller, requirePartyRestrictionCaller, requirePartyStandingCaller, requireResultConfirmationCaller } from "./service-caller";
 
 const a = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const b = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -93,6 +93,16 @@ async function run() {
   for (const aud of [AUD, "hamsu-result-confirmation"]) assert.equal(await standing({ aud }), refused, aud);
   for (const azp of ["svc-contract-service", "svc-opportunity-service"]) assert.equal(await standing({ azp }), "403 SERVICE_CLIENT_REJECTED");
   assert.equal(await confirming({ aud: "hamsu-party-standing-read" }), refused, "its token at the code route");
+
+  // The restrictions of every party (D-229): two callers, an audience of its own.
+  const restricting = (claims: Record<string, unknown> = {}) =>
+    outcome(token({ aud: "hamsu-party-restriction-read", azp: "svc-competition-service", ...claims }), requirePartyRestrictionCaller);
+  assert.equal(await restricting(), "503 PARTICIPATION_CALLER_UNCONFIGURED", "its own settings are missing");
+  Object.assign(process.env, { PARTY_RESTRICTION_AUDIENCE: "hamsu-party-restriction-read", PARTY_RESTRICTION_CLIENTS: "svc-competition-service,svc-opportunity-service" });
+  for (const azp of ["svc-competition-service", "svc-opportunity-service"]) assert.equal(await restricting({ azp }), azp);
+  for (const aud of [AUD, "hamsu-party-standing-read"]) assert.equal(await restricting({ aud }), refused, aud);
+  for (const azp of ["svc-contract-service", "svc-notification-service"]) assert.equal(await restricting({ azp }), "403 SERVICE_CLIENT_REJECTED");
+  assert.equal(await standing({ aud: "hamsu-party-restriction-read" }), refused, "its token at the standing");
 
   await new Promise((r) => server.close(r));
   process.env.PARTICIPATION_JWKS_URL = jwks.replace("/certs", "/gone");

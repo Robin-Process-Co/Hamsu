@@ -64,12 +64,12 @@ function StateIcon({ state }: { state: StepState }) {
 }
 
 /** Text plus icon, so status never depends on colour alone. */
-export function StateBadge({ state }: { state: StepState }) {
+export function StateBadge({ state, fileNeeded = false }: { state: StepState; fileNeeded?: boolean }) {
   const { t } = useTranslation(["verification"]);
   return (
     <span className={`${styles.badge} ${TONE_CLASS[stepTone(state)]}`}>
       <StateIcon state={state} />
-      <span>{t(`verification:journey.state.${state}`)}</span>
+      <span>{t(`verification:journey.state.${fileNeeded ? "file_needed" : state}`)}</span>
     </span>
   );
 }
@@ -127,7 +127,7 @@ export function JourneyStepper({ steps, currentId, selectedId, onSelect, showPre
             <span className={styles.stepBody}>
               <span className={styles.stepIndex}>{t("verification:journey.stepNumber", { n: formatCount(index + 1, locale) })}</span>
               <span className={styles.stepTitle}>{t(`verification:journey.step.${s.id}.title`)}</span>
-              <StateBadge state={s.state} />
+              <StateBadge state={s.state} fileNeeded={s.fileNeeded} />
             </span>
           </>
         );
@@ -144,7 +144,7 @@ export function JourneyStepper({ steps, currentId, selectedId, onSelect, showPre
             ) : (
               <div className={styles.stepRow}>{content}</div>
             )}
-            {showPreparation && isCurrent && s.actionable ? <Preparation id={s.id} compact /> : null}
+            {showPreparation && isCurrent && s.actionable && !s.fileNeeded ? <Preparation id={s.id} compact /> : null}
           </li>
         );
       })}

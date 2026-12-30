@@ -120,6 +120,8 @@ export function VerificationJourney() {
   const index = journey.steps.indexOf(step);
   const previous = journey.steps[index - 1] ?? null;
   const following = journey.steps[index + 1] ?? null;
+  // The summary of these two steps asks for details, so it is left out when there are none to enter.
+  const noDetailsToEnter = (step.id === "foreign_company" || step.id === "foreign_ceo") && (!step.actionable || step.fileNeeded);
 
   return (
     <div className={styles.page}>
@@ -181,13 +183,15 @@ export function VerificationJourney() {
                 {t(`verification:journey.step.${step.id}.title`)}
               </h2>
             </div>
-            <StateBadge state={step.state} />
+            <StateBadge state={step.state} fileNeeded={step.fileNeeded} />
           </header>
-          <p className={styles.panelSummary}>
-            {t(`verification:journey.step.${step.id}.${me.accountCategory === "legal_entity_operator" ? "companySummary" : "summary"}`, {
-              defaultValue: t(`verification:journey.step.${step.id}.summary`),
-            })}
-          </p>
+          {noDetailsToEnter ? null : (
+            <p className={styles.panelSummary}>
+              {t(`verification:journey.step.${step.id}.${me.accountCategory === "legal_entity_operator" ? "companySummary" : "summary"}`, {
+                defaultValue: t(`verification:journey.step.${step.id}.summary`),
+              })}
+            </p>
+          )}
           {flash ? (
             <Alert tone="success">{flash}</Alert>
           ) : null}
@@ -655,7 +659,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         {prep}
         {feedback}
         {step.actionable ? (
-          <form onSubmit={onPassport} className={styles.form} noValidate>
+          <form onSubmit={onPassport} className={`${styles.form} ${styles.passportForm}`} noValidate>
             <PassportFields
               values={passport}
               onChange={(part) => setPassport((current) => ({ ...current, ...part }))}

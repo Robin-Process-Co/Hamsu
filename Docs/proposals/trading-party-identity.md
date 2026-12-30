@@ -266,11 +266,61 @@ A party may be joined later, so the final party of an id can change. A consumer 
 | `ACCOUNT_NOT_ACTIVE` | The account of a person is not active |
 | `TRADING_PARTY_SUPERSEDED` | The party was joined to another one. What follows is not decided |
 | `PARTY_HOLDER_UNCLEAR` | Not exactly one person or company holds the party |
+| `IDENTITY_EXPIRED` | Every verified passport of the party has expired (section 4.6) |
+| `IDENTITY_REVOKED` | The verification of the party was revoked (section 4.6) |
 
 - Only `clear` lets the establishment go on. `held`, a reason that the caller does not know, `404 PARTY_NOT_FOUND`, every other status and no answer hold it. The answer is never cached.
 - A company without a representative at this moment, or with another one, is `clear` if its cases are approved.
 - A fee debt is no reason here: it closes new participation (section 4.3). Its effect on a result that is being confirmed belongs to OD-091.
+- `IDENTITY_EXPIRED` and `IDENTITY_REVOKED` are both given when both hold. What follows from each differs (D-229, D-237).
 - Identity records no manual restriction yet. When it does, a restricted party is `held` with a reason of its own.
+
+### 4.6 Identity restrictions of a party, version 1 (D-221, D-222, D-229, D-239)
+
+`identity-service` records when the identity of a verified party stops being valid and when it is valid again, and tells the services that must stop or pause something. **Built; the events are switched off (`PARTY_RESTRICTION_EVENTS_ENABLED`, a literal `"false"` in Compose) until both consumers have their queues. Neither cause can occur today: no foreign person or company can be approved, and no command revokes a verification. The list is therefore empty on every server, and all evidence is synthetic.**
+
+| Cause | It holds when | It ends when |
+|---|---|---|
+| `passport_expired` | Every current verified passport of the party has expired. The last day, a day in Tehran, still counts as valid (D-229). A renewed passport takes the place of the one it replaces | Every current verified passport is valid |
+| `verification_revoked` | An authorized person revoked the verification (D-222) | The party was verified again |
+
+No other source is decided, so none is reported: not a manual restriction, Under Review or screening. A fee debt has its own contract (section 4.3).
+
+**Limits, to be settled before any foreign party is approved:**
+
+- **Hard gate (OD-108, open).** Several verified passports of which only some have expired, or one without a recorded last day: no decision says whether the party is restricted. Such a party is counted in the log (`undecided`) and its record is not changed. No code may approve a foreign party while this is open.
+- **Representative of a foreign company.** D-229 applies the same rules to its authorized signing representative. The link from the company to that passport comes with the review of foreign companies, which is not built; it must then feed `passport_expired` of the company.
+- **Revocation** has an internal function only. Who may revoke is the owner's decision; there is no route, button, permission or grant.
+- A party that was joined to another one is not checked. What follows from a join is not decided.
+
+**Event** `identity.party_restriction_changed`, on the exchange `hamsu.domain`, routing key equal to the event name, `aggregate_id` = `party_id`, in the envelope of `architecture.md` §3.3:
+
+```json
+{ "party_id": "44444444-4444-4444-8444-444444444444", "restricted": true,
+  "causes": [ { "cause": "passport_expired", "since": "2026-12-31T20:30:12.345Z" } ],
+  "revision": 1, "occurred_at": "2026-12-31T20:30:12.345Z" }
+```
+
+- It carries the whole state, not a difference. `restricted` is true exactly when `causes` is not empty; `causes` is sorted by name.
+- `revision` rises by one with every change of a party. The highest one counts; an equal or lower one changes nothing. Events may therefore repeat, and no marker of processed events is needed.
+- `occurred_at` is the time at which identity recorded the change, in milliseconds. `since` is the `occurred_at` of the revision that added the cause; the other cause coming or going does not move it. For an expired passport it is about a minute after the end of the day at most while the events are on.
+- A consumer reads a cause that it does not know as a restriction.
+- No name, number, document or expiry date is in it.
+- `restricted: false` says that the identity is valid again. It is not the authorized continuation of D-238 and D-243: a frozen competition does not resume by itself.
+
+**Snapshot.** `GET /internal/identity/party-restrictions/snapshot`, for `svc-competition-service` and `svc-opportunity-service` only, audience `hamsu-party-restriction-read`. Kong does not route it.
+
+```json
+{ "snapshot_at": "2027-01-01T00:00:00.000Z", "parties": [ { "…": "the five fields of the event" } ], "next_cursor": null }
+```
+
+- It lists every party that was ever restricted, cleared ones included. A party that is not listed was never restricted.
+- Every page has the same `snapshot_at`. `next_cursor` goes into the query parameter `cursor` of the next page; only null ends the snapshot. A part of the pages is never used.
+- The passports are checked when the first page is read, also while the events are off.
+- It holds the last revision only. A cause that came and went between two revisions a consumer received is not visible there, and the consumer does not reconstruct it. The full history is in `party_restriction_revision`, which is never changed.
+- The consumers compare every 60 seconds and treat the state as unknown from 900 seconds on, as for the fee debts.
+
+The standing (section 4.5) and the participation context give the reasons `IDENTITY_EXPIRED` and `IDENTITY_REVOKED` at each reading and do not wait for the check. `verified` in the context keeps its meaning: the required cases are approved.
 
 ## 5. Lifecycle and revocation
 
@@ -282,7 +332,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 | Person changes name, contact, nationality or passport | Unchanged | Decided by the current cases |
 | A required case is no longer approved | Unchanged | Refused |
 
-Identity publishes no event for these changes; the answer is read each time.
+Identity publishes no event for these changes; the answer is read each time. An expired passport and a revoked verification are announced (section 4.6).
 
 ## 6. Existing records — assessment only, migration NOT authorized
 
@@ -325,7 +375,7 @@ Migration V12 changes no existing record. A company or person approved before it
 
 ## 7. Foreign parties — policy approved, verification not built
 
-Foreign individuals and companies are part of the MVP: passport or registration documents, manual review in the Admin Panel, an Iranian mobile number with SMS verification (D-209, D-210). The identity rule and its storage are the same for everyone. The evidence policy is empty and no foreign case can be decided yet, so no foreign party exists. Procedure, results and the open items (passport expiry, sanctions and country screening) are in `international-identity.md` §3, §4 and §10.
+Foreign individuals and companies are part of the MVP: passport or registration documents, manual review in the Admin Panel, an Iranian mobile number with SMS verification (D-209, D-210). The identity rule and its storage are the same for everyone. The evidence policy is empty and no foreign case can be decided yet, so no foreign party exists. Before the first approval, OD-108 (some passports expired, some not) has to be decided (section 4.6). Procedure, results and the open items (passport expiry, sanctions and country screening) are in `international-identity.md` §3, §4 and §10.
 
 ## 8. Migration order and dependencies
 

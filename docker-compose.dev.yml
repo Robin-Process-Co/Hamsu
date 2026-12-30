@@ -355,6 +355,11 @@ services:
       # D-291: whether a party is verified and not held, before its transaction is established.
       PARTY_STANDING_AUDIENCE: hamsu-party-standing-read
       PARTY_STANDING_CLIENTS: svc-competition-service
+      # D-229: the parties whose passport expired or whose verification was revoked. Own audience, two clients.
+      # The events are a literal: turned on once both consumers have their queues.
+      PARTY_RESTRICTION_AUDIENCE: hamsu-party-restriction-read
+      PARTY_RESTRICTION_CLIENTS: svc-competition-service,svc-opportunity-service
+      PARTY_RESTRICTION_EVENTS_ENABLED: "false"
       CORS_ORIGINS: ${PWA_ORIGIN:-http://localhost:3000}
     # No host publish. Kong reaches identity-service:3001 on backend-net.
     # architecture.md §9.3: Compose healthchecks gate the service.
