@@ -42,17 +42,20 @@ export class RecordReleaseCauseDto {
 @Controller("internal/finance/released-allocations")
 export class InternalReleaseCauseController {
   @Get()
-  @ApiOperation({ operationId: "listReleasedAllocations", summary: "Released allocations with their invoice obligations, cause in force and record of causes (Super Admin only)", description: "Oldest release first, in pages of allocations (`after` = the last `allocationId`; `nextAfter` is null when no further page exists). Only allocations with an obligation still waiting unless `includeSettled=true`. Audience: internal (hamsu-competition-finance-command). 503 FINANCIAL_COMMAND_DISABLED while the command client is not configured." })
-  async list(@Headers() headers: HeaderBag, @Query("includeSettled") includeSettled?: string, @Query("after") after?: string) {
+  @ApiOperation({ operationId: "listReleasedAllocations", summary: "Released allocations with their invoice obligations, cause in force and record of causes (Super Admin only)", description: "Oldest release first, in pages of allocations (`after` = the last `allocationId`; `nextAfter` is null when no further page exists). Only allocations with an open obligation unless `includeSettled=true`. No obligation of a released allocation is payable or invoiced (D-337): an open one reads `no_fee_before_disclosure`. `earlierRuleOnly=true` lists the items held under the earlier rule (`underEarlierRule`), for review; reading changes nothing. Audience: internal (hamsu-competition-finance-command). 503 FINANCIAL_COMMAND_DISABLED while the command client is not configured." })
+  async list(
+    @Headers() headers: HeaderBag, @Query("includeSettled") includeSettled?: string, @Query("after") after?: string,
+    @Query("earlierRuleOnly") earlierRuleOnly?: string,
+  ) {
     const from = after === undefined || after === "" ? null : requireUuid(after, "after");
     await authorizeFinanceSuperAdmin(headers, "release_cause.list", "read");
-    // Waiting ones only unless asked: a settled allocation must never push an undecided one off the page.
-    return listReleasedAllocations({ includeSettled: includeSettled === "true", after: from });
+    // `earlierRuleOnly=true` is the report of D-337 item 4: the items held under the rule before it.
+    return listReleasedAllocations({ includeSettled: includeSettled === "true", after: from, earlierRuleOnly: earlierRuleOnly === "true" });
   }
 
   @Post(":allocationId/cause")
   @HttpCode(200)
-  @ApiOperation({ operationId: "recordReleaseCause", summary: "Record the cause of a release (Super Admin only)", description: "Audience: internal (hamsu-competition-finance-command). Needs a new operator token, used once. A cause outside the participant closes the participant's obligation without an invoice; that is final." })
+  @ApiOperation({ operationId: "recordReleaseCause", summary: "Record the cause of a release (Super Admin only)", description: "Audience: internal (hamsu-competition-finance-command). Needs a new operator token, used once. The cause decides no fee (D-337). A cause outside the participant also closes the participant's obligation without an invoice; that is final." })
   async record(@Headers() headers: HeaderBag, @Param("allocationId") allocationId: string, @Body() body: RecordReleaseCauseDto) {
     const id = requireUuid(allocationId, "allocationId");
     const caller = await authorizeFinanceSuperAdmin(headers, "release_cause.record", "sensitive");
