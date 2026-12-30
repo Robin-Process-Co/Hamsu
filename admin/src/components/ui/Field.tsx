@@ -126,7 +126,8 @@ export function SecretInput(
   const { label, hint, error, id, className, requirement, ...rest } = props;
   const inputId = useFieldId(id);
   const [shown, setShown] = useState(false);
-  const closed = Boolean(rest.disabled) || !useContext(TabOpen);
+  const tabOpen = useContext(TabOpen);
+  const closed = Boolean(rest.disabled) || !tabOpen;
   if (shown && closed) setShown(false);
   const visible = shown && !closed;
   useEffect(() => {
