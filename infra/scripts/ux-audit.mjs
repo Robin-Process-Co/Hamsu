@@ -1708,6 +1708,68 @@ const foreignCompany = (lang, stop) => async (page) => {
   check((await page.locator("#passport-number").inputValue()) === "SYNTHETIC1", "a refused form keeps what was typed");
 };
 
+/** The texts to accept after a sign-in and those accepted before (OD-126). Every answer is SIMULATED. */
+const accountLegal = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { go: "ثبت پذیرش", unchecked: "برای ثبت پذیرش، کادر را علامت بزنید.", done: "ثبت شد", changed: "متن تازه‌ای منتشر شده است", unknown: "ثبت‌شده دیده نمی‌شود", none: "هنوز پذیرشی", due: "متن‌های حقوقی منتظر پذیرش شماست", link: "خواندن و پذیرش", show: "دیدن متن" }
+    : { go: "Record my acceptance", unchecked: "Tick the box to record your acceptance.", done: "was recorded.", changed: "A new text was published", unknown: "does not show as recorded", none: "No acceptance of a published text", due: "Legal texts are waiting for your acceptance", link: "Read and accept", show: "Show the text" };
+  const row = (kind, version) => ({ id: `00000000-0000-4000-8000-0000000009e${version}`, kind, version, language: "fa", acceptedAt: at(-24) });
+  let due = stop === "empty" || stop === "accepted" ? [] : [{ kind: "privacy", version: "2" }, { kind: "terms", version: "2" }];
+  let accepted = stop === "empty" ? [] : [row("privacy", "1")];
+  await mainForm(page, lang, stop === "banner" ? "/dashboard" : "/account/legal", (pathname) => {
+    if (pathname === "/api/v1/auth/legal-acceptance") return { due, accepted };
+    if (pathname.endsWith("/identity-consent/accepted")) return { accepted: stop === "empty" ? [] : [{ kind: "passport", number: 1, language: "fa", acceptedAt: at(-12), text: "متن نمونهٔ رضایت.", checkbox: "متن نمونه را خوانده‌ام.", privacyPolicy: { version: "1" } }] };
+    return null;
+  });
+  if (stop === "banner") {
+    await page.getByText(words.due).waitFor();
+    return check((await page.getByRole("link", { name: words.link }).getAttribute("href")).endsWith("/account/legal"), "a way to the page of the texts");
+  }
+  if (stop === "empty") return page.getByText(words.none).waitFor();
+  const asked = [];
+  await page.route("**/api/v1/auth/legal-text*", (r) => {
+    const { searchParams } = new URL(r.request().url());
+    asked.push(`${searchParams.get("kind")} ${searchParams.get("version")}`);
+    const section = (n, words) => ({ title: `${words} ${n}`, paragraphs: [`${words} ${n}. `.repeat(12)] });
+    const all = (words) => [1, 2, 3, 4].map((n) => section(n, words));
+    return r.fulfill({ json: { kind: searchParams.get("kind"), version: { version: searchParams.get("version"), validFrom: "2026-12-21", sections: { fa: all("متن نمونهٔ بخش"), en: all("Sample text of section") } } } });
+  });
+  if (stop === "accepted") {
+    await page.getByRole("button", { name: words.show }).nth(1).click();
+    await page.getByRole("heading", { level: 3 }).first().waitFor();
+    return check(asked.join() === "privacy 1", `the version that was accepted: ${asked}`);
+  }
+  await page.reload({ waitUntil: "load" });
+  const box = page.locator("#accept-terms");
+  await box.waitFor();
+  await page.locator("#accept-privacy").waitFor();
+  check(!(await box.isChecked()) && [...asked].sort().join() === "privacy 2,terms 2", `an empty box beside the version that is due: ${asked}`);
+  if (stop === "due") return;
+  const sent = [];
+  await page.route("**/api/v1/auth/legal-acceptance", (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    sent.push(r.request().postDataJSON());
+    if (stop === "changed") {
+      due = [due[0], { kind: "terms", version: "3" }];
+      return r.fulfill({ status: 409, json: { code: "LEGAL_TEXT_CHANGED", message: "synthetic" } });
+    }
+    if (stop === "lost") return r.abort();
+    due = [due[0]];
+    accepted = [row("terms", "2"), ...accepted];
+    return r.fulfill({ json: { kind: "terms", version: "2", acceptedAt: at(0) } });
+  });
+  const go = page.locator("form", { has: box }).getByRole("button", { name: words.go });
+  await go.click();
+  await page.getByText(words.unchecked).waitFor();
+  check(sent.length === 0, "no request without the tick");
+  await box.check();
+  await go.dblclick();
+  await page.getByText(words[stop === "lost" ? "unknown" : stop === "changed" ? "changed" : "done"]).first().waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([{ kind: "terms", version: "2", language: lang, accepted: true }]), "one request for the version and the language that were read");
+  if (stop === "done") return check((await box.count()) === 0 && (await page.locator("#accept-privacy").count()) === 1, "only the other text left to accept");
+  await box.waitFor();
+  check(!(await box.isChecked()), "an empty box again");
+};
 /** The standing undertaking (D-282): its text, the code step, a refused code and the acceptance. Every answer is SIMULATED. */
 const undertaking = (lang, stop) => async (page) => {
   const words = lang === "fa"
@@ -2155,6 +2217,8 @@ const SURFACES = {
     ...both("representative-number", (lang) => representative(lang, "number")),
     ...both("representative-video", (lang) => representative(lang, "video")),
     ...["live", "done", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["due", "accepted"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))),
+    ...["banner", "empty", "done", "changed", "lost"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
     ["undertaking-none-fa", undertaking("fa", "none"), DEEP_WIDTHS],
     ...["open", "code"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop)))),

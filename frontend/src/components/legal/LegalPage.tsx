@@ -5,16 +5,16 @@ import { AuthLayout } from "@/components/auth/AuthLayout";
 import { NotFoundNotice } from "@/components/shell/NotFoundNotice";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { publishedDocuments, type LegalKind } from "@/lib/legal/documents";
+import type { LegalKind } from "@/lib/legal/documents";
 import { useLegalDocuments } from "@/lib/legal/useLegalDocuments";
 import { LegalText } from "./LegalText";
 
-/** The published text, or the notice of a page that does not exist while there is none. */
+/** The published text, or the notice of a page that does not exist while there is none. A consent text may name the privacy policy before the terms are published. */
 export function LegalPage({ kind }: { kind: LegalKind }) {
   const { t } = useTranslation("common");
   const { locale } = useRouter();
   const { documents, state, reload } = useLegalDocuments();
-  const document = publishedDocuments(documents).length ? documents[kind] : null;
+  const document = documents[kind];
   if (document) return <LegalText kind={kind} document={document} locale={locale === "en" ? "en" : "fa"} />;
   return (
     <>

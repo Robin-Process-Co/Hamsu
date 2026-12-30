@@ -273,8 +273,9 @@ async function getJson<T>(path: string, headers?: Record<string, string>): Promi
 }
 
 /** Public. `null`: no text of this kind is published. */
-export async function fetchLegalText(kind: LegalKind): Promise<LegalDocument | null> {
-  const answer = await getJson<{ version?: LegalDocument | null }>(`/api/v1/auth/legal-text?kind=${kind}`);
+export async function fetchLegalText(kind: LegalKind, version?: string): Promise<LegalDocument | null> {
+  const earlier = version ? `&version=${encodeURIComponent(version)}` : "";
+  const answer = await getJson<{ version?: LegalDocument | null }>(`/api/v1/auth/legal-text?kind=${kind}${earlier}`);
   if (answer.version === undefined) throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "The legal text could not be read");
   return answer.version;
 }
@@ -695,6 +696,28 @@ export function fetchIdentityConsent(kind: ConsentKind): Promise<IdentityConsent
 /** `versionId` and `language` name the text the person read. The server refuses any other version. */
 export function acceptIdentityConsent(input: { kind: ConsentKind; versionId: string; language: "fa" | "en" }): Promise<{ acceptedAt: string }> {
   return verificationPost(`${V}/identity-consent`, JSON.stringify({ ...input, accepted: true }), true);
+}
+
+export type AcceptedConsent = { kind: ConsentKind; number: number; language: "fa" | "en"; acceptedAt: string; text: string; checkbox: string };
+
+/** The consent texts of the identity steps that this account accepted, word for word. */
+export async function fetchAcceptedConsents(): Promise<AcceptedConsent[]> {
+  return (await getJson<{ accepted: AcceptedConsent[] }>(`${V}/identity-consent/accepted`)).accepted;
+}
+
+export type LegalAcceptance = {
+  /** Empty while nothing is published. */
+  due: { kind: LegalKind; version: string }[];
+  accepted: { id: string; kind: LegalKind; version: string; language: "fa" | "en"; acceptedAt: string }[];
+};
+
+export function fetchLegalAcceptance(): Promise<LegalAcceptance> {
+  return getJson("/api/v1/auth/legal-acceptance");
+}
+
+/** `version` and `language` name the text the person read. The server refuses any version but the one in force. */
+export function acceptLegalText(input: { kind: LegalKind; version: string; language: "fa" | "en" }): Promise<{ acceptedAt: string }> {
+  return verificationPost("/api/v1/auth/legal-acceptance", JSON.stringify({ ...input, accepted: true }), true);
 }
 
 /** The standing platform-fee undertaking in force, if any, and when this account's party accepted it. */
