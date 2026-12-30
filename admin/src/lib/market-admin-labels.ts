@@ -26,6 +26,12 @@ export const COMPETITION_STATUS_LABELS: Record<string, string> = {
 };
 export const COMPETITION_STATUS_TONES: Record<string, "good" | "wait"> = { scheduled: "wait", open: "good", ended: "wait" };
 
+/** Status as shown. `paused` (D-242) comes with the status "open"; absent means not paused. */
+export function competitionStatus(item: { status: string; paused?: boolean }): { label: string; tone: "good" | "wait" | "unsure"; paused: boolean } {
+  if (item.status === "open" && item.paused === true) return { label: "متوقف موقت", tone: "wait", paused: true };
+  return { label: labelOf(COMPETITION_STATUS_LABELS, item.status), tone: COMPETITION_STATUS_TONES[item.status] ?? "unsure", paused: false };
+}
+
 export const MODE_LABELS: Record<string, string> = { auction: "مزایده", tender: "مناقصه" };
 
 export const ALLOCATION_STATUS_LABELS: Record<string, string> = {
@@ -97,6 +103,7 @@ const ERROR_LABELS: Record<string, string> = {
   RELEASE_CAUSE_NOT_APPLICABLE: "این تخصیص کارمزد معلقی ندارد. علتی ثبت نشد.",
   RELEASE_CAUSE_FINAL: "کارمزد شرکت‌کننده برای این تخصیص پیش‌تر صورتحساب شده یا بسته شده است. علتی ثبت نشد.",
   RELEASE_CAUSE_CHANGED: "هم‌زمان علت دیگری برای این تخصیص ثبت شده است و درخواست شما ثبت نشد. سابقهٔ تازه را ببینید و دوباره تصمیم بگیرید.",
+  COMPETITION_FROZEN: "رقابت موقتاً متوقف است. این درخواست انجام نشد.",
   COMPETITION_NOT_OPEN: "رقابت باز نیست؛ ابطال پس از پایان از این مسیر ممکن نیست.",
 };
 
@@ -143,6 +150,7 @@ export const MARKET_REASON_LABELS: Record<string, string> = {
   deadline_expired: "پایان مهلت",
   reserves_exhausted: "ذخیره‌ای باقی نمانده",
   no_winner: "بدون برنده",
+  frozen_at_original_end: "رقابت تا زمان پایان همچنان متوقف بود",
   minimum_total_not_met_after_reserves: "حداقل مجموع تخصیص پس از ذخیره‌ها تأمین نشد",
   tariff_configuration_unavailable: "پیکربندی تعرفه در دسترس نیست",
   tariff_configuration_invalid: "پیکربندی تعرفه نامعتبر است",

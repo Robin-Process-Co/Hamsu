@@ -6,10 +6,12 @@ import type { AddressInfo } from "net";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
-  comparePartyRestrictions, partyRestrictionState, readPartyRestriction, recordPartyRestrictions, type PartyRestriction, type PartyRestrictionSnapshot,
+  applyPartyRestrictionEvent, comparePartyRestrictions, PARTY_RESTRICTION_CHANGED, partyRestrictionState, readPartyRestriction, recordPartyRestrictions, type PartyRestriction, type PartyRestrictionSnapshot,
 } from "../../src/competition/party-restriction";
 import { startPartyRestrictionWorkers } from "../../src/competition/party-restriction-worker";
+import { createPublisher } from "../../src/infra/amqp";
 import { query } from "../../src/infra/db";
+import type { Envelope } from "../../src/infra/outbox";
 import { fetchPartyRestrictionSnapshot } from "../../src/infra/party-restriction-source";
 import { forgetServiceToken } from "../../src/infra/service-token";
 import { test } from "../harness";
@@ -34,7 +36,7 @@ const stored = (partyId: string) =>
 const sync = () => query<{ compared: boolean; last_error: string | null }>("SELECT compared_at IS NOT NULL AS compared, last_error FROM party_restriction_sync").then((rows) => rows[0]);
 async function reset(): Promise<void> {
   await query("TRUNCATE party_restriction");
-  await query("UPDATE party_restriction_sync SET compared_at = NULL, last_attempt_at = NULL, last_error = NULL");
+  await query("UPDATE party_restriction_sync SET compared_at = NULL, last_attempt_at = NULL, last_error = NULL, unreadable_event_at = NULL");
 }
 
 test("party restriction: only a state of the contract is read; a state that is refused is never read as clear", async () => {
@@ -212,5 +214,110 @@ test("party restriction: closed unless switched on. Nothing is consumed and noth
     for (const [name, value] of [["PARTY_RESTRICTION_SYNC_ENABLED", saved[0]], ["RABBITMQ_URL", saved[1]]] as const) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
+  }
+});
+
+test("party restriction: an event that cannot be read makes the copy unknown until a comparison that began afterwards, so an earlier clear does not go on standing", async () => {
+  await reset();
+  const partyId = randomUUID();
+  const clear = state(partyId, 1, [], T0);
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(await comparePartyRestrictions(snapshotOf([clear])), { ok: true, changed: 1 });
+  assert.deepEqual(await partyRestrictionState(partyId), { state: "known", restricted: false, causes: [], revision: 1 });
+
+  // A readable event is applied; the copy stays known.
+  await applyPartyRestrictionEvent(state(partyId, 2, [expired()], T1));
+  assert.deepEqual(await partyRestrictionState(partyId), { state: "known", restricted: true, causes: [expired()], revision: 2 });
+
+  // Revision 3 arrives in a form outside the contract: refused, nothing written, and nothing is known any more.
+  await pause();
+  await assert.rejects(applyPartyRestrictionEvent({ ...state(partyId, 3, []), restricted: true }), /PARTY_RESTRICTION_INVALID: restricted/);
+  assert.deepEqual(await stored(partyId), { revision: "2", causes: [expired()] });
+  assert.deepEqual([await partyRestrictionState(partyId), await partyRestrictionState(randomUUID())], [{ state: "unknown" }, { state: "unknown" }]);
+  // A comparison that fails does not bring the state back.
+  assert.equal((await comparePartyRestrictions(async () => { throw new Error("down"); })).ok, false);
+  assert.equal((await partyRestrictionState(partyId)).state, "unknown");
+  // One that began afterwards and succeeded does, with what identity says now.
+  await pause();
+  assert.deepEqual(await comparePartyRestrictions(snapshotOf([state(partyId, 3, [])])), { ok: true, changed: 1 });
+  assert.deepEqual(await partyRestrictionState(partyId), { state: "known", restricted: false, causes: [], revision: 3 });
+});
+
+test("party restriction, real broker: switched on, the worker declares its queue, applies an event from the exchange, compares with the snapshot, and parks an event it cannot read", async () => {
+  // A check that cannot run is a failure, not a pass.
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  await reset();
+  const run = randomUUID();
+  const queue = `competition.party-restrictions.test-${run}`;
+  const [fromSnapshot, fromEvent, unreadable] = [randomUUID(), randomUUID(), randomUUID()];
+  const saved = process.env.PARTY_RESTRICTION_SYNC_ENABLED;
+  process.env.PARTY_RESTRICTION_SYNC_ENABLED = "true";
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
+  connection.on("error", () => undefined);
+  const admin = await connection.createChannel();
+  admin.on("error", () => undefined);
+  const until = async (what: string, check: () => Promise<boolean> | boolean, tries = 300) => {
+    for (let i = 0; i < tries; i++) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail(`timed out waiting for: ${what}`);
+  };
+  const waiting = async (name: string): Promise<{ messages: number; consumers: number }> => {
+    const look = await connection.createChannel();
+    look.on("error", () => undefined);
+    try {
+      const found = await look.checkQueue(name);
+      await look.close().catch(() => undefined);
+      return { messages: found.messageCount as number, consumers: found.consumerCount as number };
+    } catch (err) {
+      if ((err as { code?: number }).code === 404) return { messages: 0, consumers: 0 };
+      throw err;
+    }
+  };
+  const envelope = (payload: Record<string, unknown>): Envelope => ({
+    event_id: randomUUID(), event_type: PARTY_RESTRICTION_CHANGED, timestamp: new Date().toISOString(), aggregate_id: String(payload.party_id),
+    actor_id: "system", anonymous_alias: null, correlation_id: null, schema_version: 1, payload,
+  });
+  // Identity's snapshot: what the test says it is at that moment, always complete.
+  let listed: PartyRestriction[] = [state(fromSnapshot, 5, [revoked()])];
+  let comparisons = 0;
+  const stop = startPartyRestrictionWorkers({
+    queue, compareMs: 200, maxDeliveries: 2,
+    fetchSnapshot: async () => {
+      comparisons += 1;
+      return { snapshotAt: new Date().toISOString(), parties: listed };
+    },
+  });
+  const publisher = await createPublisher();
+  try {
+    await until("the consumer is on its queue", async () => (await waiting(queue)).consumers === 1);
+    await until("the first comparison", async () => (await partyRestrictionState(fromSnapshot)).state === "known");
+    assert.deepEqual(await partyRestrictionState(fromSnapshot), { state: "known", restricted: true, causes: [revoked()], revision: 5 });
+
+    // An event from the exchange is applied without waiting for a comparison to bring it.
+    const restricted = state(fromEvent, 1, [expired()], T1);
+    listed = [...listed, restricted];
+    await publisher.publish(envelope(restricted));
+    await until("the event is applied", async () => (await stored(fromEvent)) !== null);
+    assert.deepEqual(await stored(fromEvent), { revision: "1", causes: [expired()] });
+    // The loop goes on comparing.
+    const before = comparisons;
+    await until("another comparison", () => comparisons > before + 1);
+
+    // An event outside the contract: never applied, parked after the delivery limit, and it made the copy unknown at least once.
+    await publisher.publish(envelope({ ...state(unreadable, 1, [expired()]), restricted: false }));
+    await until("the unreadable event is parked", async () => (await waiting(`${queue}.dlq`)).messages === 1);
+    assert.equal(await stored(unreadable), null);
+    assert.equal((await query<{ marked: boolean }>("SELECT unreadable_event_at IS NOT NULL AS marked FROM party_restriction_sync"))[0].marked, true);
+    // A comparison that began afterwards makes it known again.
+    await until("known again after the unreadable event", async () => (await partyRestrictionState(fromEvent)).state === "known");
+  } finally {
+    await stop().catch(() => undefined);
+    await publisher.close();
+    for (const name of [queue, `${queue}.dlq`]) await admin.deleteQueue(name).catch(() => undefined);
+    await connection.close().catch(() => undefined);
+    if (saved === undefined) delete process.env.PARTY_RESTRICTION_SYNC_ENABLED; else process.env.PARTY_RESTRICTION_SYNC_ENABLED = saved;
   }
 });

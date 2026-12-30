@@ -10,7 +10,7 @@ import { usePageTab } from "@/lib/ui/usePageTab";
 import { useKeepsTypedText } from "@/lib/auth/sessionHold";
 import { isMarketApiError, marketApi, newIdempotencyKey } from "@/lib/market/api";
 import { compareDecimal, formatDecimal, formatInteger, formatScore, multiplyDecimal, parseDecimal } from "@/lib/market/decimal";
-import { nextPrice, offerHints } from "@/lib/market/rules";
+import { isPaused, nextPrice, offerHints } from "@/lib/market/rules";
 import { formatInstant, serverOffsetMs } from "@/lib/market/time";
 import type { AllocationList, CompetitionState, MyOffer, OfferAck, RankingEntry } from "@/lib/market/types";
 import { isOutcomeUnknown, isRefusal, useLoad } from "@/lib/market/useLoad";
@@ -147,6 +147,8 @@ function useEditedMark(edited: boolean, onEdited: (edited: boolean) => void): vo
 
 /** The competition is read again, so that the new rules are shown and can be accepted. */
 const rulesChanged = (err: unknown) => isMarketApiError(err) && err.code === "RULES_NOT_ACCEPTED";
+/** Paused meanwhile: the competition is read again, so that the page says so and closes its controls. */
+const pausedMeanwhile = (err: unknown) => isMarketApiError(err) && err.code === "COMPETITION_FROZEN";
 
 function OfferForm({ competition, mine, onChanged, ack, onAck: setAck, onEdited }: OfferFormProps) {
   const { t } = useTranslation("market");
@@ -328,6 +330,7 @@ function AutoBidPanel({ competition, mine, onChanged, onEdited }: Omit<OfferForm
   useEditedMark(edited, onEdited);
   const parsedLimit = limit ? parseDecimal(limit) : null;
   const parsedInterval = interval ? parseDecimal(interval) : null;
+  const paused = isPaused(competition);
   const minInterval = competition.automaticBidPolicy?.minIntervalSeconds ?? null;
   const defaultInterval = competition.automaticBidPolicy?.defaultIntervalSeconds ?? null;
   const intervalWhole = interval === "" || (parsedInterval !== null && /^[1-9]\d{0,8}$/.test(parsedInterval));
@@ -349,7 +352,7 @@ function AutoBidPanel({ competition, mine, onChanged, onEdited }: Omit<OfferForm
       await onChanged();
     } catch (err) {
       setError(err);
-      if (isOutcomeUnknown(err)) await onChanged();
+      if (isOutcomeUnknown(err) || pausedMeanwhile(err)) await onChanged();
     } finally {
       setBusy(false);
     }
@@ -363,7 +366,7 @@ function AutoBidPanel({ competition, mine, onChanged, onEdited }: Omit<OfferForm
           <Term label={t("market:autobid.status")}>{t(`market:autobid.state.${instruction.status}`)}</Term>
           <Term label={t("market:autobid.limit")}><Amount value={instruction.limitPrice} unit={competition.transactionCurrency} /></Term>
           <Term label={t("market:autobid.interval")}><Amount value={String(instruction.intervalSeconds)} /> {t("market:autobid.seconds")}</Term>
-          {instruction.status === "active" && instruction.nextCheckAt ? (
+          {instruction.status === "active" && instruction.nextCheckAt && !paused ? (
             <Term label={t("market:autobid.nextCheck")}><Instant iso={instruction.nextCheckAt} /></Term>
           ) : null}
         </dl>
@@ -383,7 +386,7 @@ function AutoBidPanel({ competition, mine, onChanged, onEdited }: Omit<OfferForm
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (!parsedLimit || !intervalValid) return;
+          if (paused || !parsedLimit || !intervalValid) return;
           void run(() =>
             marketApi.configureAutoBid({
               opportunityId: competition.opportunityId,
@@ -393,7 +396,7 @@ function AutoBidPanel({ competition, mine, onChanged, onEdited }: Omit<OfferForm
           );
         }}
       >
-        <div className={styles.fieldGrid}>
+        <fieldset className={`${styles.controls} ${styles.fieldGrid}`} disabled={paused} aria-describedby={paused ? "competition-paused" : undefined}>
           <TextField
             id="autobid-limit"
             label={t(competition.mode === "auction" ? "market:autobid.limitAuction" : "market:autobid.limitTender")}
@@ -417,9 +420,10 @@ function AutoBidPanel({ competition, mine, onChanged, onEdited }: Omit<OfferForm
             error={intervalError}
             onChange={(event) => setIntervalText(event.target.value)}
           />
-        </div>
+        </fieldset>
+        {paused ? <p className={styles.note}>{t(instruction?.status === "active" ? "market:autobid.pausedStop" : "market:autobid.pausedOff")}</p> : null}
         <div className={styles.actions}>
-          <Button type="submit" loading={busy} disabled={!parsedLimit || !intervalValid}>
+          <Button type="submit" loading={busy} disabled={paused || !parsedLimit || !intervalValid}>
             {t(instruction?.status === "active" ? "market:actions.updateAutoBid" : "market:actions.enableAutoBid")}
           </Button>
           {instruction?.status === "active" ? (
@@ -519,7 +523,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
       await refreshAll();
     } catch (err) {
       setWithdrawError(err);
-      if (isOutcomeUnknown(err)) await refreshAll();
+      if (isOutcomeUnknown(err) || pausedMeanwhile(err)) await refreshAll();
     } finally {
       setWithdrawing(false);
     }
@@ -528,7 +532,8 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
   // Opportunity-specific eligibility: the organizer never competes, and identity may hold the account back.
   const blocked = participant && !state.viewerCanParticipate && (state.status === "open" || state.status === "scheduled");
   const autobid = mine.data?.automaticBidding ?? null;
-  const suggestion = mine.data && state.status === "open" && !exited ? nextPrice(state, current) : null;
+  const paused = isPaused(state);
+  const suggestion = mine.data && state.status === "open" && !paused && !exited ? nextPrice(state, current) : null;
   const priceUnit = state.priceUnit ?? state.transactionCurrency;
   const showAutobid = Boolean(mine.data && state.status === "open" && offerActive);
   const showHistory = recorded > 0;
@@ -551,7 +556,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
   ];
 
   return (
-    <div className={`${styles.stack} ${offersOpen ? styles.withMobileBar : ""}`}>
+    <div className={`${styles.stack} ${offersOpen && !paused ? styles.withMobileBar : ""}`}>
       <header className={styles.workspaceHeader}>
         <div className={styles.workspaceIntro}>
           <h2 className={styles.pageTitle}><bdi>{state.title || t("market:untitled")}</bdi></h2>
@@ -562,8 +567,8 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
         </div>
         <div className={styles.badges}>
           <ModeBadge mode={state.mode} />
-          <span className={`${styles.badge} ${styles[`tone_${state.status === "open" ? "success" : state.status === "cancelled" ? "error" : "neutral"}`]}`}>
-            {t(`market:competitionStatus.${state.status}`)}
+          <span className={`${styles.badge} ${styles[`tone_${paused ? "warning" : state.status === "open" ? "success" : state.status === "cancelled" ? "error" : "neutral"}`]}`}>
+            {t(`market:competitionStatus.${paused ? "paused" : state.status}`)}
           </span>
           {state.status === "open" || state.status === "scheduled" ? (
             <span className={`${styles.badge} ${styles[stream.live ? "tone_success" : "tone_warning"]}`} role="status">
@@ -609,7 +614,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
             </Term>
             <Term label={t("market:position.next")}>
               {suggestion ? <Amount value={suggestion} unit={priceUnit} />
-                : t(state.status === "open" && !exited ? "market:offer.noLowerPrice" : "market:position.closed")}
+                : t(state.status === "open" && !paused && !exited ? "market:offer.noLowerPrice" : "market:position.closed")}
             </Term>
             <Term label={t("market:autobid.title")}>
               {autobid ? t(`market:autobid.state.${autobid.status}`) : t("market:autobid.state.stopped")}
@@ -622,7 +627,17 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
       ) : null}
 
       {competition.error ? <Alert tone="warning">{t("market:workspace.stale")}</Alert> : null}
-      {state.status === "cancelled" ? <Alert tone="warning">{t("market:detail.cancelled")}</Alert> : null}
+      {paused ? (
+        <div id="competition-paused">
+          <Alert tone="warning" title={t("market:workspace.pausedTitle")}>{t("market:workspace.pausedBody")}</Alert>
+        </div>
+      ) : null}
+      {state.status === "cancelled" ? (
+        <Alert tone="warning">
+          {t("market:detail.cancelled")}
+          {state.outcomeReason ? ` ${t(`market:closure.${state.outcomeReason}`, { defaultValue: "" })}` : ""}
+        </Alert>
+      ) : null}
       {state.status === "closed_no_winner" ? (
         <Alert tone="info">
           {t("market:detail.noWinner")}
@@ -681,7 +696,9 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
                     {exited ? <Alert tone="warning">{t(`market:offer.exited.${mine.data.offer!.status}`)}</Alert> : null}
                     {state.status === "scheduled" ? <Alert tone="info">{t("market:offer.notOpenYet")}</Alert> : null}
                     {state.status === "open" && !exited && !blocked ? (
-                      <OfferForm key={current?.versionId ?? "first"} competition={state} mine={mine.data} onChanged={refreshAll} ack={offerAck} onAck={setOfferAck} onEdited={setOfferEdited} />
+                      <fieldset className={styles.controls} disabled={paused} aria-describedby={paused ? "competition-paused" : undefined}>
+                        <OfferForm key={current?.versionId ?? "first"} competition={state} mine={mine.data} onChanged={refreshAll} ack={offerAck} onAck={setOfferAck} onEdited={setOfferEdited} />
+                      </fieldset>
                     ) : null}
                     {state.status !== "open" && state.status !== "scheduled" && !current ? <p className={styles.note}>{t("market:offer.noneAfterEnd")}</p> : null}
                   </div>
@@ -692,7 +709,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
                   <div className={styles.stack}>
                     <p className={styles.note}>{t("market:withdraw.body")} <Instant iso={state.withdrawalDeadline} /></p>
                     {withdrawError ? <Alert tone="error"><ErrorText error={withdrawError} /></Alert> : null}
-                    <div><Button variant="secondary" loading={withdrawing} onClick={() => void withdraw()}>{t("market:actions.withdrawOffer")}</Button></div>
+                    <div><Button variant="secondary" loading={withdrawing} disabled={paused} aria-describedby={paused ? "competition-paused" : undefined} onClick={() => void withdraw()}>{t("market:actions.withdrawOffer")}</Button></div>
                   </div>
                 </Panel>
               ) : null}
@@ -746,7 +763,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
         </Panel>
       </TabPanel>
 
-      {offersOpen ? (
+      {offersOpen && !paused ? (
         <div className={styles.mobileBar} data-bottom-bar>
           <span>
             {current && mine.data?.offer?.rank
