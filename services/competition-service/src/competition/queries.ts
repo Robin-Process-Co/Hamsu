@@ -83,6 +83,8 @@ export async function getCompetitionState(opportunityId: string, viewerPartyId: 
   return {
     ...publicParameters(competition),
     status,
+    // Decision D-242: the platform has paused the competition. Why is not said here (D-017).
+    paused: competition.phase === "open" && competition.frozenAt !== null,
     outcomeReason: competition.outcomeReason,
     activeOfferCount: Number(counts[0].n),
     viewerIsOrganizer: competition.organizerPartyId === viewerPartyId,
@@ -278,6 +280,7 @@ export async function listMyOffers(partyId: string | null, opts: { limit: unknow
     end_time: Date;
     phase: string;
     outcome: string | null;
+    paused: boolean;
     allocation_status: string | null;
     allocated_quantity: string | null;
     allocation_id: string | null;
@@ -292,6 +295,7 @@ export async function listMyOffers(partyId: string | null, opts: { limit: unknow
     `SELECT o.offer_id, o.opportunity_id, o.status, o.updated_at, v.unit_price::text, v.quantity::text, v.version_no,
             r.rank_position, co.competition_mode, co.transaction_currency, co.start_time, co.end_time, co.phase, co.outcome,
             co.title, co.price_unit, co.quantity_unit, co.withdrawal_deadline,
+            (co.phase = 'open' AND co.frozen_at IS NOT NULL) AS paused,
             al.status AS allocation_status, al.accepted_quantity::text AS allocated_quantity, al.allocation_id,
             -- No deadline is stated while the window is held (the code cannot be asked for), and only a
             -- recorded confirmation counts (Decision D-291).
@@ -317,6 +321,8 @@ export async function listMyOffers(partyId: string | null, opts: { limit: unknow
     items: page.map((r) => ({
       offerId: r.offer_id,
       opportunityId: r.opportunity_id,
+      // The competition is paused: this offer cannot be revised or withdrawn now (data-models.md §4.16).
+      paused: r.paused,
       title: r.title,
       priceUnit: r.price_unit,
       quantityUnit: r.quantity_unit,
@@ -437,6 +443,7 @@ export async function monitorCompetitions(opts: { limit: unknown; cursor: unknow
     start_time: Date;
     end_time: Date;
     status: string;
+    paused: boolean;
     offers: string;
   }>(
     `SELECT co.opportunity_id, co.title, co.quantity_unit, co.qcap::text, co.competition_mode, co.transaction_currency,
@@ -444,6 +451,7 @@ export async function monitorCompetitions(opts: { limit: unknown; cursor: unknow
             CASE WHEN clock_timestamp() >= co.end_time THEN 'ended'
                  WHEN clock_timestamp() < co.start_time OR co.activated_at IS NULL THEN 'scheduled'
                  ELSE 'open' END AS status,
+            co.frozen_at IS NOT NULL AS paused,
             (SELECT count(*) FROM offer o WHERE o.opportunity_id = co.opportunity_id AND o.status = 'active'
                AND o.current_offer_version_id IS NOT NULL)::text AS offers
        FROM competition_opportunity co
@@ -465,6 +473,8 @@ export async function monitorCompetitions(opts: { limit: unknown; cursor: unknow
       startTime: r.start_time.toISOString(),
       endTime: r.end_time.toISOString(),
       status: r.status,
+      // Frozen for its organizer's revoked verification (data-models.md §4.16). The reason is in the freeze record, not here.
+      paused: r.paused,
       activeOfferCount: Number(r.offers),
     })),
     nextCursor: rows.length > limit && last ? encodeCursor(last.end_time, last.opportunity_id) : null,
@@ -487,7 +497,8 @@ export async function monitorCompetition(opportunityId: string) {
     startTime: state.startTime,
     endTime: state.endTime,
     status: state.status,
-    acceptsOffers: state.status === "open",
+    paused: state.paused,
+    acceptsOffers: state.status === "open" && !state.paused,
     activeOfferCount: state.activeOfferCount,
     serverTime: state.serverTime,
   };
