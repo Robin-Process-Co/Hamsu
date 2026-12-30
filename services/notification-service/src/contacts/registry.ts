@@ -12,6 +12,7 @@ import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, notFound, unavailable } from "../infra/errors";
 import { audit } from "../admin/audit";
 import { SYNC_EVENTS } from "../alerts/contract";
+import { SCANNER_DISRUPTED } from "../alerts/scanner";
 import { contactIndex, ContactKeysUnavailable, sealContact } from "./crypto";
 import { maskEmail, maskPhone, normalizeEmail, normalizePhone } from "./normalize";
 
@@ -151,7 +152,8 @@ export async function setRoute(
   route: { eventType: string; groupId: string; channel: "sms" | "email"; enabled: boolean },
 ): Promise<void> {
   // A recovery goes to those the earlier alerts addressed: it has no route of its own.
-  if (!(SYNC_EVENTS as readonly string[]).includes(route.eventType) || route.eventType === "config.sync_recovered") {
+  const routable: readonly string[] = [...SYNC_EVENTS, SCANNER_DISRUPTED];
+  if (!routable.includes(route.eventType) || route.eventType === "config.sync_recovered") {
     throw badRequest("VALIDATION_FAILED", "eventType has no approved delivery");
   }
   await command(async (db) => {
@@ -179,6 +181,14 @@ export async function listGroups() {
 
 export async function listRoutes() {
   return query(
-    `SELECT event_type AS "eventType", group_id AS "groupId", channel FROM alert_route ORDER BY event_type, channel, group_id`,
+    // `reachable`: an active group of this route has an active contact verified on its channel.
+    `SELECT r.event_type AS "eventType", r.group_id AS "groupId", r.channel,
+            EXISTS (SELECT 1 FROM recipient_group g
+                      JOIN recipient_group_member m ON m.group_id = g.group_id
+                      JOIN operational_contact c ON c.contact_id = m.contact_id AND c.active
+                     WHERE g.group_id = r.group_id AND g.active
+                       AND CASE r.channel WHEN 'sms' THEN c.phone_verified_at ELSE c.email_verified_at END IS NOT NULL
+            ) AS reachable
+       FROM alert_route r ORDER BY r.event_type, r.channel, r.group_id`,
   );
 }

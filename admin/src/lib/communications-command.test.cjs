@@ -15,7 +15,7 @@ const id = "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f";
 
 // Every route of the service has the same key and sensitivity here: the two lists cannot drift.
 const controller = fs.readFileSync(path.join(__dirname, "../../../services/notification-service/src/http/admin.controller.ts"), "utf8");
-const found = [...controller.matchAll(/@(Get|Post)\("([^"]+)"\)[\s\S]*?operator\(req, "([a-z_]+:[a-z_]+)"(, \{ sensitive: true \})?\)/g)];
+const found = [...controller.matchAll(/@(Get|Post)\("([^"]+)"\)[\s\S]*?(?:operator|caller)\(req, "([a-z_]+:[a-z_]+)"(, \{ sensitive: true \})?\)/g)];
 assert.ok(found.length >= 29, `only ${found.length} routes read`);
 for (const [, verb, route, permission, sensitive] of found) {
   const sample = route.replace(/:key/, "config.sync_stale").replace(/:channel/, "sms").replace(/:\w+/g, id);

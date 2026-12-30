@@ -20,7 +20,14 @@ for (const value of causes) {
   assert.ok(cause.RELEASE_CAUSE_LABELS[value] && cause.RELEASE_CAUSE_EFFECTS[value], value);
   assert.equal(/قطعی است/.test(cause.RELEASE_CAUSE_EFFECTS[value]), closing.includes(value), value);
 }
-for (const [, value] of service.matchAll(/"(held_\w+|closed_without_invoice|payable_pending_invoice|invoiced)"/g)) assert.ok(cause.DISPOSITION_LABELS[value], value);
+// Exactly the states the service produces: a new one needs a label here, and one that is gone may not stay.
+const unionOf = (field) => [...new RegExp(`${field}: ((?:"\\w+"(?: \\| )?)+)`).exec(service)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]).sort();
+const states = unionOf("disposition");
+assert.ok(states.length > 1);
+assert.deepEqual(Object.keys(cause.DISPOSITION_LABELS).sort(), states);
+assert.deepEqual(Object.keys(cause.EARLIER_RULE_NOTES).sort(), unionOf("underEarlierRule"));
+// Decision D-337: no text of a choice says that a fee is, stays or may become payable.
+for (const text of Object.values(cause.RELEASE_CAUSE_EFFECTS)) assert.doesNotMatch(text, /قابل پرداخت|می‌پردازد|مطالبه/);
 for (const [, code] of service.matchAll(/(?:conflict|badRequest)\("([A-Z_]+)"/g)) {
   assert.notEqual(marketErrorLabel(code, 409), marketErrorLabel("NO_SUCH_CODE", 409), `${code} has a text of its own`);
 }
@@ -41,12 +48,11 @@ assert.deepEqual(Object.keys(cause.causeProblems(form({ evidenceReference: "x".r
 assert.deepEqual(cause.causeProblems(form({ cause: "undetermined", evidenceReference: "" })), {});
 
 // The command names the cause that was on the screen, and null when none was.
-const item = (disposition, causeInForce = null) => ({ causeInForce, obligations: [{ liableSide: "organizer", disposition: "held_organizer_rule_open" }, { liableSide: "winning_participant", disposition }] });
-assert.deepEqual(cause.causeBody(form({ reason: " abc ", evidenceReference: "  " }), item("held_undetermined")), { cause: "participant", reason: "abc", evidenceReference: null, expectedCauseId: null });
-assert.equal(cause.causeBody(form(), item("payable_pending_invoice", { causeId: "c-1" })).expectedCauseId, "c-1");
-assert.equal(cause.canRecordCause(item("held_undetermined")), true);
-assert.equal(cause.canRecordCause(item("payable_pending_invoice")), true);
-for (const settled of ["closed_without_invoice", "invoiced"]) assert.equal(cause.canRecordCause(item(settled)), false);
+const item = (disposition, causeInForce = null) => ({ causeInForce, obligations: [{ liableSide: "organizer", disposition: "no_fee_before_disclosure" }, { liableSide: "winning_participant", disposition }] });
+assert.deepEqual(cause.causeBody(form({ reason: " abc ", evidenceReference: "  " }), item("no_fee_before_disclosure")), { cause: "participant", reason: "abc", evidenceReference: null, expectedCauseId: null });
+assert.equal(cause.causeBody(form(), item("no_fee_before_disclosure", { causeId: "c-1" })).expectedCauseId, "c-1");
+// The service refuses a cause only once the participant's obligation is invoiced or closed.
+for (const state of states) assert.equal(cause.canRecordCause(item(state)), !["closed_without_invoice", "invoiced"].includes(state), state);
 assert.equal(cause.canRecordCause({ causeInForce: null, obligations: [] }), false);
 
 console.log("release-cause.test.cjs: ok");

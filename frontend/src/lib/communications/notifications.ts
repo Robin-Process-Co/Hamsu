@@ -6,7 +6,7 @@ import { fetchBrowserSession } from "@/lib/auth/api";
 import { isHeld, sessionEnded } from "@/lib/auth/sessionHold";
 import { marketApiBase } from "@/lib/market/api";
 
-export type InboxItem = { id: string; subject: string | null; body: string; createdAt: string; readAt: string | null };
+export type InboxItem = { id: string; subject: string | null; body: string; eventType?: string; createdAt: string; readAt: string | null };
 export type InboxPage = { items: InboxItem[]; nextCursor: string | null };
 export type Failure = "off" | "signedOut" | "failed";
 

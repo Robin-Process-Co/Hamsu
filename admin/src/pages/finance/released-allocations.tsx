@@ -7,37 +7,37 @@ import { MarketFilterTabs, marketTabPanel } from "../../components/marketplace/M
 import styles from "../../components/marketplace/marketplace.module.css";
 import { Button } from "../../components/ui/Button";
 import { Entries, Fact, Facts, Openable, RecordSection } from "../../components/ui/Record";
-import { Status, type StatusTone } from "../../components/ui/Status";
+import { Status } from "../../components/ui/Status";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { LIABLE_SIDE_LABELS, MARKET_REASON_LABELS, labelOf, marketNumber, marketTs, shortId } from "../../lib/market-admin-labels";
 import {
-  DISPOSITION_LABELS, RELEASE_CAUSE_EFFECTS, RELEASE_CAUSE_LABELS, canRecordCause, participantObligation,
+  DISPOSITION_LABELS, EARLIER_RULE_NOTES, RELEASE_CAUSE_EFFECTS, RELEASE_CAUSE_LABELS, canRecordCause,
   type ReleaseCause, type ReleasedAllocation, type ReleasedAllocationPage,
 } from "../../lib/release-cause";
 import { useAdminAccess } from "../../lib/use-admin-access";
 import { useMarketLoad } from "../../lib/use-market-admin";
 
-const VIEWS = [{ value: "waiting", label: "در انتظار" }, { value: "", label: "همه" }];
-const TONES: Record<string, StatusTone> = {
-  held_undetermined: "unsure", payable_pending_invoice: "wait", held_organizer_rule_open: "wait", closed_without_invoice: "good", invoiced: "good",
-};
+const VIEWS = [{ value: "", label: "همه" }, { value: "earlier", label: "قاعدهٔ پیشین" }];
 
 function Allocation(props: { item: ReleasedAllocation; onRecorded: (cause: string) => void; onChanged: () => void }) {
   const { item } = props;
-  const own = participantObligation(item);
+  const decided = item.causeInForce && item.cause !== "undetermined";
   return (
     <Openable
       name={<>آزادشده در {marketTs(item.releasedAt)}</>}
-      sub={<>{labelOf(MARKET_REASON_LABELS, item.releaseReason)}، تخصیص <bdi dir="ltr" title={item.allocationId}>{shortId(item.allocationId)}</bdi></>}
-      state={own ? <Status tone={TONES[own.disposition] ?? "unsure"}>{labelOf(DISPOSITION_LABELS, own.disposition)}</Status> : undefined}
+      sub={<>{labelOf(MARKET_REASON_LABELS, item.releaseReason)}، تخصیص <bdi dir="ltr" title={item.allocationId}>{shortId(item.allocationId)}</bdi>{item.underEarlierRule ? "، قاعدهٔ پیشین" : null}</>}
+      state={<Status tone={decided ? "good" : "wait"}>{item.causeInForce ? labelOf(RELEASE_CAUSE_LABELS, item.cause) : "علت ثبت نشده"}</Status>}
     >
       <div className={styles.sections}>
+        {item.underEarlierRule ? (
+          <StatusBanner tone="warning">{EARLIER_RULE_NOTES[item.underEarlierRule] ?? "این مورد از قاعدهٔ پیشین مانده است و باید بازبینی شود."}</StatusBanner>
+        ) : null}
         <Facts>
           <Fact label="علت ثبت‌شده">{item.causeInForce ? labelOf(RELEASE_CAUSE_LABELS, item.causeInForce.cause) : "ثبت نشده"}</Fact>
           <Fact label="شناسهٔ تخصیص" code="long">{item.allocationId}</Fact>
           <Fact label="شناسهٔ فرصت" code="long">{item.opportunityId}</Fact>
         </Facts>
-        <RecordSection title="کارمزد دو طرف" note="مبلغ‌ها همان است که هنگام تخصیص ثبت شده است.">
+        <RecordSection title="کارمزد دو طرف" note="این مبلغ‌ها هنگام تخصیص ثبت شده‌اند. تا اطلاعات دو طرف افشا نشده باشد، کارمزدی قابل پرداخت نیست.">
           <Entries
             empty="کارمزدی ثبت نشده است."
             items={item.obligations.map((o) => ({
@@ -75,12 +75,13 @@ function Allocation(props: { item: ReleasedAllocation; onRecorded: (cause: strin
 function ReleasedAllocations() {
   const router = useRouter();
   // The view lives in the address, so a reload or the back button keeps it.
-  const view = router.query.view === "all" ? "" : "waiting";
+  const view = router.query.view === "earlier" ? "earlier" : "";
   const [pages, setPages] = useState<string[]>([]);
   const [recorded, setRecorded] = useState<string | null>(null);
   const after = pages[pages.length - 1];
   const params = new URLSearchParams();
   if (view === "") params.set("includeSettled", "true");
+  if (view === "earlier") params.set("earlierRuleOnly", "true");
   if (after) params.set("after", after);
   const query = params.toString();
   const { data, loading, error, reload } = useMarketLoad<ReleasedAllocationPage>(`/api/finance/released-allocations${query ? `?${query}` : ""}`);
@@ -88,7 +89,7 @@ function ReleasedAllocations() {
   function choose(next: string) {
     setPages([]);
     setRecorded(null);
-    void router.replace({ pathname: router.pathname, query: next === "" ? { view: "all" } : {} }, undefined, { shallow: true });
+    void router.replace({ pathname: router.pathname, query: next ? { view: next } : {} }, undefined, { shallow: true });
   }
   function turn(next: string[]) {
     setRecorded(null);
@@ -105,7 +106,7 @@ function ReleasedAllocations() {
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {loading && !data ? <p className={styles.muted} role="status">در حال بارگذاری…</p> : null}
         {!error && data?.items.length === 0 ? (
-          <p className={styles.muted}>{view === "" ? "تخصیص آزادشده‌ای با کارمزد ثبت‌شده وجود ندارد." : "تخصیصی در انتظار نیست."}</p>
+          <p className={styles.muted}>{view === "" ? "تخصیص آزادشده‌ای با کارمزد ثبت‌شده وجود ندارد." : "موردی از قاعدهٔ پیشین برای بازبینی نمانده است."}</p>
         ) : null}
         {data && data.items.length > 0 ? (
           <div>
@@ -141,7 +142,7 @@ export default function ReleasedAllocationsPage() {
       <Head>
         <title>تخصیص‌های آزادشده · همسو ادمین</title>
       </Head>
-      <AdminShell title="تخصیص‌های آزادشده" support="علت آزادشدن هر تخصیص را ثبت کنید تا وضعیت کارمزد شرکت‌کننده روشن شود.">
+      <AdminShell title="تخصیص‌های آزادشده" support="علت آزادشدن هر تخصیص را ثبت کنید. تا اطلاعات دو طرف افشا نشده باشد، کارمزدی وجود ندارد.">
         {access.phase === "ready" && !access.isSingletonSuperAdmin ? <StatusBanner tone="error">این بخش فقط برای مدیر ارشد است.</StatusBanner> : null}
         {access.phase === "ready" && access.isSingletonSuperAdmin ? <ReleasedAllocations /> : null}
       </AdminShell>
