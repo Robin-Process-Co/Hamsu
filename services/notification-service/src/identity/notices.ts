@@ -1,5 +1,5 @@
 /**
- * In-app notices of identity events (identity-service outbox). Each event names the accounts to
+ * In-app notices of identity events (sent by identity-service). Each event names the accounts to
  * tell; no name, reason, document or contact data is read or shown.
  */
 import { randomUUID } from "crypto";
