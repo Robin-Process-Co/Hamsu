@@ -439,7 +439,7 @@ Identity migration V14; append-only: no row is changed or removed. The migration
 - `undertaking_acceptance_request`: PK; version FK; `trading_party_id` FK, the bound party (for a company the company itself); `user_account_id` FK; `representative_authority_id` FK, NULL for a person; `language`; `text_sha256`; `mobile_e164`, the number the code went to; `challenge_id` UNIQUE FK → `auth_challenge`; `requested_at`.
 - `undertaking_acceptance`: request PK and FK; version and party as in the request; `accepted_at`. UNIQUE (party, version). Written in the transaction that uses up the code.
 
-The evidence names the challenge and never repeats its code or the hash of it. `mobile_e164` is personal data and is shown in no public answer. Whether an acceptance of an earlier version still counts is open (OD-082); until it is decided only the version in force counts.
+The evidence names the challenge and never repeats its code or the hash of it. `mobile_e164` is personal data and is shown in no public answer. Decision D-301 (approved, not yet implemented): a new acceptance is required only after a material change of the terms, once, for new activities; existing obligations keep the previous terms; a new representative or a repeated verification alone requires none. Until it is implemented only the version in force counts.
 
 **Confirmation of a competition result (D-291, identity migration V18).** Append-only. `competition-service` owns the window, the set and the result; contract: `proposals/trading-party-identity.md` §4.4.
 
