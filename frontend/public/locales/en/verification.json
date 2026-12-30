@@ -84,7 +84,7 @@
     "videoTooLarge": "The video is larger than 5 MB. Record a shorter video or lower the recording quality of your phone camera (for example 720p).",
     "submit": "Submit for review",
     "temporarilyUnavailable": "Visual verification is temporarily unavailable. This is not a rejection. Try again later.",
-    "privacy": "The video is sent to the verification provider and is not stored by Hamsu."
+    "privacy": "The video is sent to the verification provider to check your identity."
   },
   "passport": {
     "title": "Passport details",
