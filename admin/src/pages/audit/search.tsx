@@ -28,6 +28,17 @@ const NO_FILTERS = { range: "7" as AuditRange, section: "", status: "" };
 /** Ten records keep a phone page to a few screens. */
 const PAGE_SIZE = "10";
 
+/** Breaks only between the date and the time. */
+function When({ at }: { at: string }) {
+  const [date, ...time] = formatAdminDateTime(at, { seconds: true }).split(" ساعت ");
+  return (
+    <>
+      <span className={styles.together}>{date}</span>
+      {time.length ? <> <span className={styles.together}>ساعت {time.join(" ")}</span></> : null}
+    </>
+  );
+}
+
 export default function AuditSearchPage() {
   const router = useRouter();
   // The three choices stand in the address, so a refresh keeps them. The text searched for never does.
@@ -195,7 +206,7 @@ export default function AuditSearchPage() {
                             <span className={records.phoneLabel}>مورد: </span>
                             {row.target && AUDIT_TARGET_LABELS[row.target] ? AUDIT_TARGET_LABELS[row.target] : row.target ? <bdi dir="ltr" className={styles.code}>{row.target}</bdi> : "—"}
                           </td>
-                          <td role="cell" className={styles.when}><span className={records.phoneLabel}>زمان: </span>{formatAdminDateTime(row.at, { seconds: true })}</td>
+                          <td role="cell" className={styles.when}><span className={records.phoneLabel}>زمان: </span><When at={row.at} /></td>
                         </tr>
                       );
                     })}

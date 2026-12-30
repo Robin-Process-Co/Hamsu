@@ -104,6 +104,7 @@ async function run() {
   assert.deepEqual(await ids({ q: "smtp:default" }), [oldest]);
   assert.equal((await ids({ q: caseId })).length, 5);
   assert.equal((await ids({ q: "op_audit" })).length, 5, "an operator by user name");
+  assert.equal((await ids({ q: "OP_Audit" })).length, 5, "in any case");
   assert.equal((await ids({ q: plain })).length, 5, "and by id");
   assert.deepEqual(await ids({ q: "smtp:%" }), [], "the text is not a pattern");
 
