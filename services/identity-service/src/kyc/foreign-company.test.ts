@@ -34,7 +34,8 @@ const INPUT = {
   ceoPassport: { countryOfIssuance: "de", passportNumber: "c01x00t47", legalName: "Synthetic Holder", nationalities: ["DE"], birthDate: "1980-01-02", expiresOn: "2090-01-31" },
 };
 const FILES: ForeignCompanyFile[] = ["registration", "ceo-passport", "signing-authority"];
-const image = { bytes: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("synthetic")]), declaredType: "image/png" };
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const image = { bytes: PNG, declaredType: "image/png", filename: "synthetic.png" };
 
 let seq = 0;
 async function account(category: string): Promise<string> {
