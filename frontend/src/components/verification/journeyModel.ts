@@ -49,6 +49,8 @@ export type JourneyStep = {
   actionable: boolean;
   /** Reviewer text for a correction request, exactly as the server returned it. */
   correctionReason: string | null;
+  /** The details are submitted and only the file of the step is missing. Changes the wording, not the state. */
+  fileNeeded?: true;
 };
 
 /** Overall account verification situation, in priority order of what the user should see. */
@@ -253,7 +255,7 @@ function foreignCompanySteps(me: SessionMeResponse, view: ForeignCompanyView): J
       const file = view.files[FOREIGN_FILE_OF[id]];
       // A file belongs to submitted details; a case from the Iranian form has none.
       const fileNeeded = view.submitted && kase.status === "under_review" && view.uploadsOpen && (file === "missing" || file === "infected");
-      return fileNeeded ? step(id, "current", true) : step(id, reviewState(kase));
+      return fileNeeded ? { ...step(id, "current", true), fileNeeded } : step(id, reviewState(kase));
     }
     if (id === "foreign_ceo" && hasRejection(me)) return step(id, "locked");
     if (!view.ceoStepAvailable) return step(id, "provider_unavailable");

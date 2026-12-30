@@ -270,6 +270,9 @@ test("a foreign company enters its details and the CEO's passport first, without
   const uploads = buildJourney(company({ uploadsOpen: true, files: { registration: "clean", "ceo-passport": "infected", "signing-authority": "scanning" } }, submitted));
   assert.deepEqual(uploads.steps.map((s) => s.state), ["complete", "awaiting_review", "current", "awaiting_review"]);
   assert.equal(uploads.currentStepId, "foreign_ceo");
+  assert.deepEqual(uploads.steps.map((s) => Boolean(s.fileNeeded)), [false, false, true, false], "only a submitted step without a usable file asks for one");
+  assert.equal(uploads.steps[2].actionable, true);
+  for (const other of [journey, buildJourney(company({}, submitted))]) assert.ok(other.steps.every((s) => !s.fileNeeded));
 
   const returned = buildJourney(company({ uploadsOpen: true }, [kase("company_kyb", "approved"), kase("ceo_kyc", "rejected"), kase("authority", "correction_required", "Unreadable")]));
   assert.deepEqual(returned.steps.slice(1).map((s) => [s.state, s.actionable, s.correctionReason]), [

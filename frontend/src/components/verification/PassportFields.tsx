@@ -8,6 +8,7 @@ import type { PassportSubmission } from "@/lib/auth/api";
 import { countryOptions } from "@/lib/countries";
 import { isoToParts, todayIso } from "@/lib/date/calendar";
 import { toLatinDigits } from "@/lib/validation/iran";
+import styles from "./verification.module.css";
 
 export type PassportValues = {
   legalName: string;
@@ -80,77 +81,79 @@ export function PassportFields({ values, onChange, errorOf, disabled, autoComple
         disabled={disabled}
         error={errorOf("legalName")}
       />
-      <SelectField
-        id="passport-nationality"
-        label={t("verification:passport.nationality")}
-        value={values.nationality}
-        onChange={(e) => onChange({ nationality: e.target.value })}
-        options={foreignCountries}
-        placeholder={t("verification:passport.selectCountry")}
-        required
-        disabled={disabled}
-        error={errorOf("nationalities")}
-      />
-      <SelectField
-        id="passport-second-nationality"
-        label={t("verification:passport.secondNationality")}
-        optionalLabel={t("common:optional")}
-        helpText={t("verification:passport.secondNationalityHelp")}
-        value={values.secondNationality}
-        onChange={(e) => onChange({ secondNationality: e.target.value })}
-        options={allCountries}
-        placeholder={t("verification:passport.none")}
-        disabled={disabled}
-      />
-      <DateField
-        id="passport-birth-date"
-        label={t("verification:passport.birthDate")}
-        value={values.birthDate}
-        onChange={(birthDate) => onChange({ birthDate })}
-        locale={locale}
-        calendar="gregorian"
-        labels={dateLabels}
-        max={todayIso()}
-        required
-        disabled={disabled}
-        error={errorOf("birthDate")}
-      />
-      <SelectField
-        id="passport-country"
-        label={t("verification:passport.country")}
-        value={values.country}
-        onChange={(e) => onChange({ country: e.target.value })}
-        options={foreignCountries}
-        placeholder={t("verification:passport.selectCountry")}
-        required
-        disabled={disabled}
-        error={errorOf("countryOfIssuance")}
-      />
-      <TextField
-        id="passport-number"
-        label={t("verification:passport.number")}
-        value={values.number}
-        onChange={(e) => onChange({ number: e.target.value })}
-        maxLength={20}
-        autoComplete="off"
-        required
-        isolateLtr
-        disabled={disabled}
-        error={errorOf("passportNumber")}
-      />
-      <DateField
-        id="passport-expiry"
-        label={t("verification:passport.expiresOn")}
-        value={values.expiresOn}
-        onChange={(expiresOn) => onChange({ expiresOn })}
-        locale={locale}
-        calendar="gregorian"
-        labels={dateLabels}
-        min={todayIso()}
-        required
-        disabled={disabled}
-        error={errorOf("expiresOn")}
-      />
+      <div className={styles.passportPairs}>
+        <SelectField
+          id="passport-nationality"
+          label={t("verification:passport.nationality")}
+          value={values.nationality}
+          onChange={(e) => onChange({ nationality: e.target.value })}
+          options={foreignCountries}
+          placeholder={t("verification:passport.selectCountry")}
+          required
+          disabled={disabled}
+          error={errorOf("nationalities")}
+        />
+        <SelectField
+          id="passport-second-nationality"
+          label={t("verification:passport.secondNationality")}
+          optionalLabel={t("common:optional")}
+          helpText={t("verification:passport.secondNationalityHelp")}
+          value={values.secondNationality}
+          onChange={(e) => onChange({ secondNationality: e.target.value })}
+          options={allCountries}
+          placeholder={t("verification:passport.none")}
+          disabled={disabled}
+        />
+        <DateField
+          id="passport-birth-date"
+          label={t("verification:passport.birthDate")}
+          value={values.birthDate}
+          onChange={(birthDate) => onChange({ birthDate })}
+          locale={locale}
+          calendar="gregorian"
+          labels={dateLabels}
+          max={todayIso()}
+          required
+          disabled={disabled}
+          error={errorOf("birthDate")}
+        />
+        <SelectField
+          id="passport-country"
+          label={t("verification:passport.country")}
+          value={values.country}
+          onChange={(e) => onChange({ country: e.target.value })}
+          options={foreignCountries}
+          placeholder={t("verification:passport.selectCountry")}
+          required
+          disabled={disabled}
+          error={errorOf("countryOfIssuance")}
+        />
+        <TextField
+          id="passport-number"
+          label={t("verification:passport.number")}
+          value={values.number}
+          onChange={(e) => onChange({ number: e.target.value })}
+          maxLength={20}
+          autoComplete="off"
+          required
+          isolateLtr
+          disabled={disabled}
+          error={errorOf("passportNumber")}
+        />
+        <DateField
+          id="passport-expiry"
+          label={t("verification:passport.expiresOn")}
+          value={values.expiresOn}
+          onChange={(expiresOn) => onChange({ expiresOn })}
+          locale={locale}
+          calendar="gregorian"
+          labels={dateLabels}
+          min={todayIso()}
+          required
+          disabled={disabled}
+          error={errorOf("expiresOn")}
+        />
+      </div>
     </>
   );
 }
