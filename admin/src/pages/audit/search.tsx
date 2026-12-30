@@ -113,6 +113,8 @@ export default function AuditSearchPage() {
     apply(NO_FILTERS);
   }
   const filtered = Boolean(section || status || text || range !== NO_FILTERS.range);
+  /** Nothing found with a filter: the way back to the usual list is the one action offered. */
+  const emptyByFilter = filtered && !loading && !error && page?.items.length === 0;
 
   return (
     <>
@@ -202,9 +204,11 @@ export default function AuditSearchPage() {
               </div>
             ) : null}
             <div className={filters.foot}>
-              <Button variant="secondary" disabled={loading} onClick={() => (cursors.length ? setCursors([]) : void load())}>
-                {error ? "تلاش دوباره" : "تازه‌ترین سوابق"}
-              </Button>
+              {emptyByFilter ? null : (
+                <Button variant="secondary" disabled={loading} onClick={() => (cursors.length ? setCursors([]) : void load())}>
+                  {error ? "تلاش دوباره" : "تازه‌ترین سوابق"}
+                </Button>
+              )}
               {cursors.length > 0 || page?.nextCursor ? (
                 <div className={filters.pages}>
                   <Button variant="secondary" disabled={cursors.length === 0 || loading} onClick={() => setCursors(cursors.slice(0, -1))}>قبلی</Button>
