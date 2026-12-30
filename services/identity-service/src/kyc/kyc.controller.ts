@@ -78,7 +78,7 @@ class PassportDto {
   @MaxLength(200)
   legalName!: string;
 
-  @ApiProperty({ type: [String], description: "Every nationality, ISO 3166-1 alpha-2, one to five; the first is not IR", example: ["DE"] })
+  @ApiProperty({ type: [String], description: "Every nationality, ISO 3166-1 alpha-2, one to five, none of them IR (400 IRANIAN_PATH_REQUIRED)", example: ["DE"] })
   @IsArray()
   @ArrayMaxSize(5)
   @IsString({ each: true })
@@ -379,7 +379,7 @@ export class KycController {
       "Legal-entity operators whose company is registered outside Iran. No Iranian identifier and no provider call. Opens the " +
       "company_kyb, ceo_kyc and authority cases, or sends a returned one again. Every field is needed the first time; later, a field that is left out stays as submitted. The files follow on their own route. " +
       "COMPANY_PATH_MISMATCH: an Iranian company. CEO_STEP_NOT_AVAILABLE: the step for a CEO with Iranian nationality is not built yet. " +
-      "IDENTIFIERS_LOCKED: a value of a case that is closed to the applicant was changed. PASSPORT_EXPIRED (400).",
+      "IDENTIFIERS_LOCKED: a value of a case that is closed to the applicant was changed. PASSPORT_EXPIRED, IRANIAN_PATH_REQUIRED (400).",
   })
   @ApiOkResponse({ description: "{ companyKybStatus, ceoStatus, authorityStatus }" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
