@@ -377,7 +377,7 @@ Foreign individuals and companies are part of the MVP (D-209, D-210). The passpo
 2. A server from which the Iranian providers can be reached (`implementation-readiness.md` §6.5).
 3. Verified provider access and the acceptance of §14.4.
 
-A company submission requires all three company services at once. Splitting it, so that company information and board members run while signatories wait, would change D-140 and needs an owner decision.
+A company submission checks each case with its own service. **Decision D-342 (changes D-140):** one service that is not available does not stop the others and is named to the applicant. Its case stays open, no check is recorded for it, and the same form sent later runs only what is missing. A finished board listing is not asked for again while the CEO case waits only for the person's own steps. If the company ID or the CEO's national code changes, the listing for the earlier one no longer counts: the CEO case goes to review only after a listing for the new one. Eligibility does not change: a case whose check has not run cannot be approved, and a company is not verified until every required check has passed and all three cases are approved (D-290).
 
 ### 14.4 Acceptance
 
