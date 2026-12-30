@@ -85,5 +85,9 @@ reads "a refused token" 1 401/ACCOUNT_NOT_FOUND
 reads "not configured" 1 503/ACCOUNT_NOT_FOUND
 reads "an answer for nobody" 1 200/ACCOUNT_NOT_FOUND
 reads "no token" 1 404/ACCOUNT_NOT_FOUND NO_TOKEN=1
+# contract-service holds its tokens in one object.
+echo 'exports.serviceTokens={value:s=>s,async get(s){if(process.env.NO_TOKEN)throw new Error("refused");return this.value(s)}}' >"$app/dist/infra/service-token.js"
+reads "an unknown account, asked by contract-service" 0 404/ACCOUNT_NOT_FOUND
+reads "no token of contract-service" 1 404/ACCOUNT_NOT_FOUND NO_TOKEN=1
 kill "$server"; rm -rf "$app"
 exit "$FAIL"
