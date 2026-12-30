@@ -6,6 +6,7 @@ import { foreignCompanyStatus, type ForeignCompanyStatus } from "./kyc/foreign-c
 import { boardListingFinished } from "./kyc/kyc.service";
 import { accessCodeSmsReady } from "./sms/access-code-sms";
 import { NEW_VIDEO_REQUESTED } from "./support.service";
+import { maskE164 } from "./validation/iran";
 
 export type MobileVerificationStatus = {
   recorded: boolean;
@@ -226,9 +227,4 @@ export class VerificationStatusService {
       providers: { shahkar, smsOtp: accessCodeSmsReady(), visualKyc, corporateKyb },
     };
   }
-}
-
-function maskE164(e164: string): string {
-  if (e164.length < 6) return "***";
-  return `${e164.slice(0, 4)}***${e164.slice(-2)}`;
 }

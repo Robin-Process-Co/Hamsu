@@ -5,8 +5,7 @@ import { query, queryOn, withTransaction } from "../db";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { feeDebtReason } from "../participation/fee-debt";
 import { passportState, recordRestriction, restrictionReasons } from "../participation/party-restriction";
-import { maskE164 } from "../verification-status.service";
-import { normalizeIranianMobile } from "../validation/iran";
+import { maskE164, normalizeIranianMobile } from "../validation/iran";
 
 /** The two categories of a person. An account of a company is another legal person and is never changed here (D-348 item 4). */
 export const PERSON_CATEGORIES = ["iranian_individual", "non_iranian_individual"] as const;
