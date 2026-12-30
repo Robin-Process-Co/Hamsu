@@ -16,8 +16,10 @@ import { publishPolicy, readPolicy, savePolicyDraft } from "../support/policy";
 import * as support from "../support/tickets";
 import type { Request } from "./session";
 
+const caller = (req: Request, permission: Permission, options?: { sensitive?: boolean }) =>
+  adminAuthority().authorize(req, permission, options);
 const operator = async (req: Request, permission: Permission, options?: { sensitive?: boolean }) =>
-  (await adminAuthority().authorize(req, permission, options)).operatorId;
+  (await caller(req, permission, options)).operatorId;
 
 type Fields = Record<string, any>;
 const paging = (q: Fields) => ({ limit: q.limit === undefined ? undefined : Number(q.limit), before: q.before });
@@ -167,14 +169,14 @@ export class AdminController {
 
   @Get("templates/publication")
   async publication(@Req() req: Request) {
-    const { superAdmin } = await adminAuthority().authorize(req, "communications:view");
+    const { superAdmin } = await caller(req, "communications:view");
     return { open: process.env.TEMPLATE_PUBLICATION_ENABLED === "true", superAdmin: superAdmin === true, ...(await publicationMode()) };
   }
 
   @Post("templates/publication")
   @ApiOperation({ summary: "Choose one-person or two-person publication; Super Admin only" })
   async setPublication(@Req() req: Request, @Body() body: Fields) {
-    const { operatorId, superAdmin } = await adminAuthority().authorize(req, "communications:templates_publish", { sensitive: true });
+    const { operatorId, superAdmin } = await caller(req, "communications:templates_publish", { sensitive: true });
     await setPublicationMode(operatorId, superAdmin === true, body?.twoPerson, Number(body?.version));
   }
 
@@ -220,7 +222,7 @@ export class AdminController {
 
   @Post("templates/:key/:channel/publish")
   async publish(@Req() req: Request, @Param("key") templateKey: string, @Param("channel") channel: Channel, @Body() body: Fields) {
-    const { operatorId, superAdmin } = await adminAuthority().authorize(req, "communications:templates_publish", { sensitive: true });
+    const { operatorId, superAdmin } = await caller(req, "communications:templates_publish", { sensitive: true });
     // A second switch, so a synthetic or test draft cannot reach recipients by a grant alone.
     if (process.env.TEMPLATE_PUBLICATION_ENABLED !== "true") {
       throw conflict("PUBLICATION_DISABLED", "Template publication is not activated");
