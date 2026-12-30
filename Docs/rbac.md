@@ -1151,6 +1151,21 @@ No configuration value can make them usable (TASK 14N removed the environment lo
 
 D-187 lets the Super Admin manage backup and recovery under safety controls. No key is registered yet, so the function is available to nobody. The names are `backup:view`, `backup:run`, `backup:plan_manage`, `backup:destination_manage` and `backup:restore`; the last two belong to the Super Admin only. `backup:view` shows state, history and sanitized failures and never a key, a password or an infrastructure setting (D-194). No permission lets anyone read a recovery key, change it from the Admin Panel or turn on an active restore there (`proposals/backup-restore-design.md` §6, §8).
 
+### Result confirmation review and disruptions (Decisions D-323, D-325, D-330; not registered)
+
+Six keys are approved by name and registered nowhere yet. No route checks them, nobody holds them, and none is granted automatically; the Super Admin holds them by D-189 once they are registered.
+
+| Key | Allows |
+|---|---|
+| `result_confirmation:view` | Read the confirmation status, deadlines, remaining time, disclosure times and the timeout or failure reasons of each allocation |
+| `result_confirmation:review` | Take a silent or suspended allocation into review and record the outcome note |
+| `result_confirmation:extend` | Extend a confirmation window once, with a reason, by at most 24 hours |
+| `result_confirmation:cancel` | Close a case in review without confirmation, disclosure, fee or penalty, and release the winner |
+| `confirmation_disruption:report` | Record a platform or SMS-provider disruption with its interval and evidence |
+| `confirmation_disruption:validate` | Validate a reported disruption. The validator is a different operator from the reporter; with one operator the validation is refused |
+
+No key lets an operator confirm for a party, select a winner or change an amount. `opportunity:approve` also covers the continuation of a paused deadline after identity clearance (D-330) and the resumption of a frozen competition (D-255), when those commands exist. `competition_hold:view` keeps its meaning.
+
 ## Approved requirements pending implementation (reconciled 2026-12-26)
 
 Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.
