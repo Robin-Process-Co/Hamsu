@@ -588,6 +588,7 @@ here; team recipients are the configured contact groups.
 - A selection or reserve invitation is not shown once `allocation.confirmed`, `allocation.finalized`, `allocation.released` (now bound, no notice of its own) or `opportunity.cancelled` has closed its reservation or opportunity (`market_closed_subject`, V24, ids only, kept). Two copies applying both at the same instant can still show it.
 - `/internal/v1/ops/status` reports `marketConsumerConnected` (null while off) and `deferredMarketEvents`; the monitor reports a disconnected consumer.
 - The texts (template keys `market.*`, V22) are proposed **drafts**. Without a published text the record says `TEMPLATE_NOT_APPROVED` and nothing is shown.
+- V27 adds the wording approved in OD-077 as new drafts, and notices for approval, rejection (with its reason, D-019), closing without a winner, participants of a cancellation, an invalidated offer, suspended and resumed automatic bidding and another release. `opportunity.approved` and `competition.closed_no_winner` notify only once they carry `organizer_party_id`, and `offer.invalidated` once it carries `participant_party_id`; until then they are ignored.
 - Not covered: e-mail (the recipients read returns no address), SMS, and events that do not name the party (a notice for `allocation.released`, `reserve.expired`, cancellation recipients: TD-036), fee and payment notices.
 - Before the switch: the Keycloak client `svc-notification-service` and its secret, the published texts, and an acceptance run.
 
