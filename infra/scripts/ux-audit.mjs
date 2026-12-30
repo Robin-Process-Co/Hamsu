@@ -1695,7 +1695,7 @@ const consentFirst = (lang, step, stop) => async (page) => {
   const person = step === "person";
   const mobile = step === "mobile" || person;
   const kind = mobile ? "identity_video" : "company_documents";
-  const typed = person ? [] : mobile ? [["#own-mobile", "09120000000"]] : [["#company-national-id", "00000000000"], ["#ceo-national-code", "0000000000"]];
+  const typed = person ? [] : mobile ? [["#own-mobile", "09121234567"]] : [["#company-national-id", "00000000000"], ["#ceo-national-code", "0000000000"]];
   const send = mobile ? (lang === "fa" ? "بررسی مالکیت" : "Check ownership") : lang === "fa" ? "بررسی و ارسال برای کارشناس" : "Check and submit for review";
   let served = stop === "none" ? { kind, version: null, acceptedAt: null } : consentOf(kind, 1, null);
   const asked = new Set();
