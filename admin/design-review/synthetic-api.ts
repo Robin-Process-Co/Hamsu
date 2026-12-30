@@ -472,6 +472,15 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       return [200, { items, total: items.length, counts }];
     },
   ],
+  // One known process with its history, and one that this version of the panel has no name for.
+  ["GET", /^identity\/kyc\/approval-mode$/, () => [200, { modes: [
+    { process: "company_approval", approvers: 1, isDefault: false, history: [
+      { approvers: 1, reason: "بازگشت به تأیید تک‌نفره پس از پایان بررسی نمونه", changedBy: "00000000-0000-4000-8000-0000000000a1", changedAt: at(-2) },
+      { approvers: 2, reason: "بررسی نمونه", changedBy: "00000000-0000-4000-8000-0000000000a1", changedAt: at(-90) },
+    ] },
+    { process: "synthetic_process", approvers: 2, isDefault: true, history: [] },
+  ] }]],
+  ["POST", /^identity\/kyc\/approval-mode$/, (_m, req) => [200, { process: req.body?.process, approvers: req.body?.approvers }]],
   ["GET", /^identity\/kyc\/cases\/([^/]+)$/, (m) => [200, caseDetail(m[1])]],
   ["POST", /^identity\/kyc\/cases\/([^/]+)\/[a-z-]+$/, (m) => [200, caseDetail(m[1])]],
   ["GET", /^system\/finnotech$/, () => [200, finnotech()]],

@@ -56,6 +56,7 @@ export type AdminDestination = {
     | "registration-email-delivery"
     | "smtp"
     | "permission-grants"
+    | "approval-mode"
     | "audit-search"
     | "finnotech"
     | "market-opportunities"
@@ -239,6 +240,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     label: "مدیریت مجوزها",
     description: "اعطا و لغو مجوزهای حساب‌های ادمین.",
     icon: "permissions",
+    groupId: "security",
+    access: { type: "singletonSuperAdmin" },
+  },
+  {
+    // D-352.
+    id: "approval-mode",
+    href: "/security/approvals",
+    label: "تعداد تأییدکنندگان",
+    description: "یک یا دو نفر برای هر تأیید نهایی.",
+    icon: "settings",
     groupId: "security",
     access: { type: "singletonSuperAdmin" },
   },
