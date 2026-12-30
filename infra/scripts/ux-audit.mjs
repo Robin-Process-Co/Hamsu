@@ -1330,7 +1330,7 @@ const passport = (lang, stop) => async (page) => {
   const sent = [];
   await page.route("**/verification/non-iranian/passport", (r) => {
     sent.push(r.request().postDataJSON());
-    return r.fulfill({ status: 400, json: { code: "PASSPORT_EXPIRED", message: "synthetic", field: "expiresOn" } });
+    return r.fulfill({ status: 400, json: stop === "iranian" ? { code: "IRANIAN_PATH_REQUIRED", message: "synthetic", field: "nationalities" } : { code: "PASSPORT_EXPIRED", message: "synthetic", field: "expiresOn" } });
   });
   const submit = page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true });
   if (stop === "empty") {
@@ -1350,6 +1350,11 @@ const passport = (lang, stop) => async (page) => {
   await page.locator("#passport-number").fill("SYNTHETIC1");
   await page.locator("#passport-expiry").fill("2031/01/31");
   await submit.dblclick();
+  if (stop === "iranian") {
+    await page.locator("#passport-nationality[aria-invalid='true']").waitFor();
+    const said = lang === "fa" ? "نوع آن فعلاً به‌صورت برخط تغییر نمی‌کند" : "its type cannot be changed online at the moment";
+    return check((await page.getByText(said).count()) === 3, "the reason in the message, at the field and in its help");
+  }
   await page.locator("#passport-expiry[aria-invalid='true']").waitFor();
   await page.waitForFunction(() => document.activeElement?.id === "passport-expiry");
   check(JSON.stringify(sent) === JSON.stringify([{
@@ -1761,6 +1766,7 @@ const SURFACES = {
     ...both("draft-held", draftHeld),
     ...both("passport-expired", (lang) => passport(lang, "expired")),
     ...both("passport-empty", (lang) => passport(lang, "empty")),
+    ...both("passport-iranian", (lang) => passport(lang, "iranian")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("foreign-company-empty", (lang) => foreignCompany(lang, "company")),
     ...both("foreign-company-passport", (lang) => foreignCompany(lang, "passport")),
     ...both("foreign-company-file", (lang) => foreignCompany(lang, "file")),

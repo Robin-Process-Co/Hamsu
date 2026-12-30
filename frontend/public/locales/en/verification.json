@@ -94,7 +94,8 @@
     "legalNameHelp": "As printed in the passport",
     "nationality": "Nationality",
     "secondNationality": "Second nationality",
-    "secondNationalityHelp": "Only if the passport holder has another nationality. Anyone with Iranian nationality is verified through the Iranian path.",
+    "secondNationalityHelp": "Only if the passport holder has another nationality.",
+    "iranianPath": "Iranian citizens are verified through the Iranian path. This account was registered as non-Iranian, and its type cannot be changed online at the moment.",
     "none": "None",
     "selectCountry": "Select a country",
     "birthDate": "Date of birth",
@@ -139,6 +140,7 @@
     "resendWithOthers": "This step is submitted again together with the other steps you have to correct. After that, send the new document.",
     "resendAuthority": "Open this step again. After that you can send the new document.",
     "reopen": "Open the step again",
+    "iranianCeo": "Verification of a CEO with Iranian nationality cannot be completed online yet.",
     "ceoNotYet": "The identity step for a CEO registered with Iranian nationality is not active yet. You do not need to do anything now. Nothing was rejected.",
     "file": {
       "registration": "Company registration document",
