@@ -191,8 +191,9 @@ jobs:
           docker compose -f docker-compose.dev.yml config >/dev/null
           bash infra/scripts/main-public-tls-dev.test.sh
           # Kong declarative config, plugin schemas included (D-156 upload route), with the deployed image.
+          docker build -q -t hamsu/kong:3.9.5 infra/docker/kong
           docker run --rm -e KONG_DATABASE=off -e KONG_PLUGINS=bundled,cors,correlation-id \
-            -v "$PWD/infra/kong/kong.yml:/kong/kong.yml:ro" kong:3.9.5@sha256:f39e2df1b00f104c8c430f423e6753b669a901da7bb420803524dafdf6594683 kong config parse /kong/kong.yml
+            -v "$PWD/infra/kong/kong.yml:/kong/kong.yml:ro" hamsu/kong:3.9.5 kong config parse /kong/kong.yml
           bash infra/scripts/certbot-renewal.test.sh
           bash infra/scripts/vault-smtp-dev-preserve.test.sh
           grep -q 'ssl_reject_handshake on' infra/nginx/edge.conf
