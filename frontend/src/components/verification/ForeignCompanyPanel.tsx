@@ -10,20 +10,17 @@ import {
 } from "@/lib/auth/api";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { FileField, fileFieldLabels } from "@/components/ui/FileField";
 import { TextField } from "@/components/ui/TextField";
 import { IconCheck } from "@/components/icons/MaterialIcon";
 import { toLatinDigits } from "@/lib/validation/iran";
 import { FOREIGN_FILE_OF, foreignDetailsOpen, type ForeignStepId, type JourneyStep, type StepId } from "./journeyModel";
 import { ConsentGate } from "./ConsentGate";
+import { EvidenceFile } from "./EvidenceFile";
 import { EMPTY_PASSPORT, PassportFields, passportErrors, passportSubmission, type PassportValues } from "./PassportFields";
 import styles from "./verification.module.css";
 
 const COMPANY_FIELDS = ["registeredName", "registrationNumber", "registrationAuthority"] as const;
 type CompanyField = (typeof COMPANY_FIELDS)[number];
-const FILE_TYPES = ["application/pdf", "image/jpeg", "image/png"];
-/** The server enforces it; this only avoids a doomed upload. */
-const FILE_MAX_BYTES = 10_485_760;
 
 /** What was typed, kept while the applicant moves between the steps. In memory only: it is identity data. */
 export type ForeignCompanyDraft = {
@@ -204,49 +201,21 @@ export function ForeignCompanyPanel({ me, view, step, draft, onDraft, onGoTo, bu
   );
 }
 
-/** The one file of a submitted step. No page shows a file again; only its state is known here. */
+/** The one file of a submitted step. */
 function StepFile({ view, id, busy, run, consentRound }: Pick<Props, "view" | "busy" | "run" | "consentRound"> & { id: ForeignStepId }) {
-  const { t } = useTranslation(["verification", "common"]);
-  const [file, setFile] = useState<File | null>(null);
-  const [error, setError] = useState<string | undefined>(undefined);
+  const { t } = useTranslation(["verification"]);
   const name = FOREIGN_FILE_OF[id];
-  const state = view.files[name];
-  const label = t(`verification:foreignCompany.file.${name}`);
-
-  if (state === "clean") return <p className={styles.done}><IconCheck decorative />{t("verification:foreignCompany.fileClean", { file: label })}</p>;
-  if (state === "scanning") return <Alert tone="info">{t("verification:foreignCompany.fileScanning", { file: label })}</Alert>;
-  if (!view.uploadsOpen) return <Alert tone="info">{t("verification:foreignCompany.uploadsClosed", { file: label })}</Alert>;
-
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (busy) return;
-    const wrong = !file ? "fileRequired" : !FILE_TYPES.includes(file.type) ? "fileType" : file.size > FILE_MAX_BYTES ? "fileSize" : null;
-    setError(wrong ? t(`verification:foreignCompany.${wrong}`) : undefined);
-    if (wrong || !file) return;
-    void run("file", async () => {
-      await submitForeignCompanyFile(name, file);
-      return { text: t("verification:foreignCompany.fileSent", { file: label }), advance: true };
-    });
-  };
-  const form = (
-    <form onSubmit={onSubmit} className={styles.form} noValidate>
-      {state === "infected" ? <Alert tone="error">{t("verification:foreignCompany.fileRefused", { file: label })}</Alert> : null}
-      <FileField
-        id={`file-${name}`}
-        label={label}
-        labels={fileFieldLabels(t)}
-        file={file}
-        onChange={(chosen) => { setFile(chosen); setError(undefined); }}
-        accept={FILE_TYPES.join(",")}
-        required
-        helpText={t("verification:foreignCompany.fileHelp")}
-        error={error}
-        disabled={Boolean(busy)}
-      />
-      <div className={styles.actions}>
-        <Button type="submit" loading={busy === "file"} disabled={Boolean(busy)}>{t("verification:foreignCompany.sendFile")}</Button>
-      </div>
-    </form>
+  return (
+    <EvidenceFile
+      id={`file-${name}`}
+      label={t(`verification:foreignCompany.file.${name}`)}
+      state={view.files[name]}
+      uploadsOpen={view.uploadsOpen}
+      consent={name === "ceo-passport" ? "passport" : "company_documents"}
+      send={(file) => submitForeignCompanyFile(name, file)}
+      busy={busy}
+      run={run}
+      consentRound={consentRound}
+    />
   );
-  return <ConsentGate kind={name === "ceo-passport" ? "passport" : "company_documents"} round={consentRound}>{form}</ConsentGate>;
 }

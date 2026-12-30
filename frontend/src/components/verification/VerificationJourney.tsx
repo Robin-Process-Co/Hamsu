@@ -9,6 +9,7 @@ import {
   startMobilePossession,
   submitCompanyVerification,
   submitPassport,
+  submitPassportImage,
   submitVisualKyc,
   type SessionMeResponse,
 } from "@/lib/auth/api";
@@ -28,6 +29,7 @@ import { IconArrowForward, IconCheck, IconRefresh } from "@/components/icons/Mat
 import { buildJourney, formatCount, type Journey, type JourneyStep, type StepId } from "./journeyModel";
 import { ConsentGate } from "./ConsentGate";
 import { EMPTY_FOREIGN_DRAFT, ForeignCompanyPanel, hasDraft, type ForeignCompanyDraft } from "./ForeignCompanyPanel";
+import { EvidenceFile } from "./EvidenceFile";
 import { EMPTY_PASSPORT, iranianNoteKey, PassportFields, passportErrors, passportSubmission } from "./PassportFields";
 import { SelfieRecorder } from "./SelfieRecorder";
 import { JourneyProgress, JourneyStepper, Preparation, STEP_META, StateBadge } from "./JourneyParts";
@@ -124,7 +126,7 @@ export function VerificationJourney() {
   const previous = journey.steps[index - 1] ?? null;
   const following = journey.steps[index + 1] ?? null;
   // The summary of these two steps asks for details, so it is left out when there are none to enter.
-  const noDetailsToEnter = (step.id === "foreign_company" || step.id === "foreign_ceo") && (!step.actionable || step.fileNeeded);
+  const noDetailsToEnter = step.fileNeeded || ((step.id === "foreign_company" || step.id === "foreign_ceo") && !step.actionable);
 
   return (
     <div className={styles.page}>
@@ -672,6 +674,26 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         return { text: t("verification:journey.submittedForReview"), advance: true };
       });
     };
+    const underReview = me.passportRecorded && me.verificationCases.some((c) => c.caseKind === "non_iranian_identity" && c.status === "under_review");
+    if (underReview && me.passportImage) {
+      return (
+        <div className={styles.panelBody}>
+          <p className={styles.done}><IconCheck decorative />{t("verification:journey.step.passport.done")}</p>
+          {feedback}
+          <EvidenceFile
+            id="file-passport"
+            label={t("verification:passport.image")}
+            state={me.passportImage}
+            uploadsOpen={Boolean(me.uploadsOpen)}
+            consent="passport"
+            send={submitPassportImage}
+            busy={busy}
+            run={run}
+            consentRound={consentRound}
+          />
+        </div>
+      );
+    }
     return (
       <div className={styles.panelBody}>
         {correction}

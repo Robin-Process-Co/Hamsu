@@ -378,11 +378,13 @@ export async function requestUsernameRecovery(input: {
 }
 
 export type ForeignCompanyFile = "registration" | "ceo-passport" | "signing-authority";
+/** `scanning`: it arrived and has no verdict yet. A lost file counts as missing. */
+export type EvidenceFileState = "missing" | "scanning" | "clean" | "infected";
 export type ForeignCompanyView = {
   ceoStepAvailable: boolean;
   submitted: boolean;
   uploadsOpen: boolean;
-  files: Record<ForeignCompanyFile, "missing" | "scanning" | "clean" | "infected">;
+  files: Record<ForeignCompanyFile, EvidenceFileState>;
 };
 
 export type SessionMeResponse = {
@@ -412,6 +414,10 @@ export type SessionMeResponse = {
   }>;
   visualKyc: "not_submitted" | "submitted" | "temporarily_unavailable";
   passportRecorded: boolean;
+  /** Whether identity files can be received now. */
+  uploadsOpen?: boolean;
+  /** The image of the current passport. Null or absent for everyone but a non-Iranian individual. */
+  passportImage?: EvidenceFileState | null;
   nextSteps: string[];
   /** Server-side service readiness only. Never an approval or eligibility signal. */
   providers: { shahkar: boolean; smsOtp: boolean; visualKyc: boolean; corporateKyb: boolean };
@@ -645,6 +651,13 @@ export function submitPassport(input: PassportSubmission): Promise<{
   mobileStatus: string | null;
 }> {
   return verificationPost(`${V}/non-iranian/passport`, JSON.stringify(input), true);
+}
+
+/** After the passport details, and again only when the scanner refused the image before. */
+export function submitPassportImage(file: File): Promise<{ scanStatus: "pending" }> {
+  const form = new FormData();
+  form.append("image", file, "document");
+  return verificationPost(`${V}/non-iranian/passport/image`, form, false, "DOCUMENT_TOO_LARGE");
 }
 
 /** Corporate verification: provider-backed lookups for human review (D-140 §4). */

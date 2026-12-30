@@ -124,6 +124,7 @@
     "privacy": "The video is sent to the verification provider to check your identity."
   },
   "passport": {
+    "image": "Image of your passport",
     "title": "Passport details",
     "body": "Enter the passport you registered with. Support reviews your identity and mobile separately.",
     "country": "Country of issuance",
@@ -224,6 +225,7 @@
     "OWNERSHIP_REQUIRED": "Complete the ownership match first.",
     "PREREQUISITES_INCOMPLETE": "Complete the earlier steps first.",
     "CASE_UNDER_REVIEW": "This verification is already under review.",
+    "PASSPORT_REQUIRED": "Submit the passport details first, then send its image.",
     "CASE_APPROVED": "This verification is already approved.",
     "CASE_REJECTED": "This verification was rejected.",
     "SUBMISSION_IN_PROGRESS": "A video is already being processed. Wait a moment.",
