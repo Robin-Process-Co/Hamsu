@@ -27,7 +27,7 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | Key | Persian name | English name | Operation | Resource scope | Sensitivity |
 |---|---|---|---|---|---|
 | `smtp:manage` | مدیریت تنظیمات ایمیل | Manage e-mail settings | Connection settings of e-mail; replace the password, write-only; test message | one platform setting; password never shown | secret, write-only |
-| `finnotech:manage` | مدیریت تنظیمات فین‌تک | Manage Finnotech settings | Settings and credentials of Finnotech, write-only | one platform setting; credentials never shown | secret, write-only |
+| `finnotech:manage` | مدیریت تنظیمات فینوتک | Manage Finnotech settings | Settings and credentials of Finnotech, write-only | one platform setting; credentials never shown | secret, write-only |
 | `registration_email_delivery:view` | مشاهدهٔ گزارش ارسال ایمیل | View e-mail delivery report | Read the delivery report of registration e-mails | all attempts of 180 days, with recipient address | personal |
 
 | Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |

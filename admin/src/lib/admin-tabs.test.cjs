@@ -57,7 +57,7 @@ for (const label of ["اتصال", "توکن‌ها", "سرویس‌ها", "پی
 }
 assert.equal(finnotech.includes("اسکوپ بررسی اتصال"), false);
 assert.ok(finnotech.includes("سرویس مورد بررسی"));
-assert.ok(finnotech.includes('support="مدیریت اطلاعات اتصال و سرویس‌های فین‌تک"'));
+assert.ok(finnotech.includes('support="مدیریت اطلاعات اتصال و سرویس‌های فینوتک"'));
 // Audit rows never fall back to the raw action or reason code.
 assert.equal(finnotech.includes("?? row.action"), false);
 assert.equal(finnotech.includes("?? row.reason"), false);
