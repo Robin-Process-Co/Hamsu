@@ -3,6 +3,7 @@ import { strict as assert } from "assert";
 import { v4 as uuidv4 } from "uuid";
 import { query, withTransaction } from "../db";
 import { KycService } from "../kyc/kyc.service";
+import { everyAccountConsents } from "../legal/legal-text.test-helper";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { publishPending } from "./event-worker";
@@ -34,6 +35,7 @@ const told = async (user: string) => (await query<Row>(
 
 async function run() {
   await resetIdentitySchemaForTests();
+  await everyAccountConsents();
 
   // The switch is closed: no notice is recorded, neither by a submission nor by the worker.
   delete process.env.IDENTITY_NOTICE_EVENTS_ENABLED;

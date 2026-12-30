@@ -1059,6 +1059,7 @@ export class KycService {
    */
   async submitPassport(userAccountId: string, input: PassportInput) {
     await this.requireCategory(userAccountId, "non_iranian_individual");
+    await requireIdentityConsent(userAccountId, "passport");
     const passport = readPassport(input);
     const { countryOfIssuance: country, passportNumber: number } = passport;
     try {

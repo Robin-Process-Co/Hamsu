@@ -15,6 +15,7 @@ import { putFinnotechBundle, startFakeVault } from "../finnotech-fake-vault.test
 import { clearIdentityFinnotechTokenCache } from "../finnotech-runtime";
 import { setFinnotechKycFetch } from "../kyc/finnotech-kyc.client";
 import { KycService } from "../kyc/kyc.service";
+import { everyAccountConsents } from "../legal/legal-text.test-helper";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { applyIdentitySchemaBootstrap, listIdentityFlywaySqlFiles } from "../schema-bootstrap";
@@ -329,6 +330,7 @@ async function run() {
   await migrationKeepsHistory();
 
   await resetIdentitySchemaForTests();
+  await everyAccountConsents();
   // No fee debt is known and the state is current; fee-debt.test.ts covers the rest.
   await query(`UPDATE fee_debt_sync SET compared_at = NOW()`);
   const vault = await startFakeVault();

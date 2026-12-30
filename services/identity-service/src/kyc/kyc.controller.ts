@@ -293,7 +293,7 @@ export class KycController {
   @apply(...MUTATION_HEADERS)
   @ApiOperation({
     summary: "Non-Iranian identity: record passport and request support review",
-    description: "Country + passport number must be unique among current passports. An expired passport is refused (400 PASSPORT_EXPIRED). The image follows on its own route. Review is manual.",
+    description: "Country + passport number must be unique among current passports. An expired passport is refused (400 PASSPORT_EXPIRED). CONSENT_REQUIRED (409), CONSENT_NOT_AVAILABLE (503): the consent text of the passport step comes first. The image follows on its own route. Review is manual.",
   })
   @ApiOkResponse({ description: "{ identityStatus, mobileStatus }" })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
@@ -383,7 +383,8 @@ export class KycController {
       "Legal-entity operators whose company is registered outside Iran. No Iranian identifier and no provider call. Opens the " +
       "company_kyb, ceo_kyc and authority cases, or sends a returned one again. Every field is needed the first time; later, a field that is left out stays as submitted. The files follow on their own route. " +
       "COMPANY_PATH_MISMATCH: an Iranian company. CEO_STEP_NOT_AVAILABLE: the step for a CEO with Iranian nationality is not built yet. " +
-      "IDENTIFIERS_LOCKED: a value of a case that is closed to the applicant was changed. PASSPORT_EXPIRED, IRANIAN_PATH_REQUIRED (400).",
+      "IDENTIFIERS_LOCKED: a value of a case that is closed to the applicant was changed. PASSPORT_EXPIRED, IRANIAN_PATH_REQUIRED (400). " +
+      "CONSENT_REQUIRED (409), CONSENT_NOT_AVAILABLE (503): the company's details need the consent of the company files, the CEO's passport that of the passport step.",
   })
   @ApiOkResponse({ description: "{ companyKybStatus, ceoStatus, authorityStatus }" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })

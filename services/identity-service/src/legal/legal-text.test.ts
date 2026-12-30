@@ -7,6 +7,7 @@ import { v4 as uuidv4 } from "uuid";
 import { query } from "../db";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
+import { ForeignCompanyService } from "../kyc/foreign-company.service";
 import { KycService } from "../kyc/kyc.service";
 import { ParticipationContextService } from "../participation/participation-context.service";
 import { IdentityConsentController } from "./legal.controller";
@@ -131,7 +132,16 @@ async function run() {
 
   // The step asks again itself, so an account without consent gets nowhere without the route in front of it.
   const image = { bytes: Buffer.from("x"), declaredType: "image/png", filename: "a.png" };
-  assert.equal(await code(new KycService(new OtpChallengeService()).submitPassportImage(other, image)), "CONSENT_REQUIRED");
+  const kyc = new KycService(new OtpChallengeService());
+  assert.equal(await code(kyc.submitPassportImage(other, image)), "CONSENT_REQUIRED");
+  // So do the forms: what is typed is identity material as well.
+  const typed = { countryOfIssuance: "DE", passportNumber: "C01X00T47", legalName: "Synthetic Holder", nationalities: ["DE"], birthDate: "1990-05-20", expiresOn: "2090-01-31" };
+  const companies = new ForeignCompanyService();
+  assert.equal(await code(kyc.submitPassport(other, typed)), "CONSENT_REQUIRED");
+  assert.equal(await code(companies.submit(other, { ceoPassport: typed })), "CONSENT_REQUIRED");
+  assert.equal(await code(companies.submit(user, { registeredName: "Synthetic Co" })), "CONSENT_REQUIRED", "the consent of another step does not count");
+  assert.equal((await query(`SELECT 1 FROM passport_document`)).rowCount, 0);
+  assert.equal(await code(kyc.submitPassport(user, typed)), "ok");
 
   // A new text asks again, and so does a new privacy policy: until a text names it, nothing is taken.
   const third = await publishConsent("passport", 3, privacy);

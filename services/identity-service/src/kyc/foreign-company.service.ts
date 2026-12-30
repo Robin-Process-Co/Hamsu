@@ -68,6 +68,11 @@ const passportOf = (s: Submission): PassportInput => ({
 @Injectable()
 export class ForeignCompanyService {
   async submit(userAccountId: string, input: ForeignCompanyInput) {
+    // What is typed needs the same consent as the files that prove it.
+    if (input.registeredName != null || input.registrationNumber != null || input.registrationAuthority != null) {
+      await requireIdentityConsent(userAccountId, "company_documents");
+    }
+    if (input.ceoPassport) await requireIdentityConsent(userAccountId, "passport");
     const given: Partial<Submission> = {};
     if (input.registeredName != null) given.registered_name = printed("registeredName", input.registeredName);
     if (input.registrationNumber != null) {
