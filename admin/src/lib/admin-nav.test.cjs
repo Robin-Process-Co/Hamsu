@@ -49,7 +49,8 @@ const forbiddenLive = [
   "/communications/templates",
   "/communications/providers/sms",
   "/identity/config/providers",
-  "/audit/search",
+  "/audit/export",
+  "/audit/archive",
   "/security/rbac",
   "/login",
   "/setup/password",
@@ -150,6 +151,11 @@ assert.deepEqual(hrefs(ready(["opportunity:review"], false)), ["/", "/marketplac
 assert.deepEqual(hrefs(ready(["competition:monitor"], false)), ["/", "/marketplace/competitions"]);
 assert.deepEqual(hrefs(ready(["opportunity:cancel", "opportunity:approve", "opportunity:reject", "competition:view", "offer:invalidate"], false)), ["/"]);
 
+// D-071: the audit records need their own key, the Super Admin's session included.
+assert.deepEqual(hrefs(ready(["audit:view"], false)), ["/", "/audit/search"]);
+assert.deepEqual(hrefs(ready(["audit:export"], true)), ["/", "/security/permissions"]);
+assert.deepEqual(hrefs(ready(["audit:view"], true)), ["/", "/security/permissions", "/audit/search"]);
+
 const revoked = hrefs(ready(["smtp:manage"], false));
 assert.equal(revoked.includes("/communications/registration-email-delivery"), false);
 
@@ -243,7 +249,7 @@ assert.equal(displayLabels["kyc-queues"], "بررسی پرونده‌ها");
 assert.equal(displayLabels.smtp, "تنظیمات ایمیل");
 assert.equal(displayLabels["registration-email-delivery"], "گزارش ارسال ایمیل");
 assert.equal(displayLabels["permission-grants"], "مدیریت مجوزها");
-assert.equal(displayLabels.finnotech, "سرویس‌های فین‌تک");
+assert.equal(displayLabels.finnotech, "سرویس‌های فینوتک");
 const groupLabels = Object.fromEntries(ADMIN_GROUPS.map((group) => [group.id, group.label]));
 assert.equal(groupLabels.identity, "کاربران و احراز هویت");
 assert.equal(groupLabels.communications, "ارتباطات");
@@ -267,7 +273,7 @@ assert.equal(helpFor("/").path, "/");
 assert.equal(helpFor(CASE).path, "/identity/kyc/cases");
 assert.equal(helpFor("/identity/kyc/queues/").path, "/identity/kyc/queues");
 assert.equal(helpFor("/no-such-page"), null);
-for (const id of ["sms-providers", "message-templates", "recipients", "incident-log", "delivery-log"]) {
+for (const id of ["sms-providers", "message-templates", "recipients", "incident-log", "delivery-log", "audit-search"]) {
   const { href } = ADMIN_DESTINATIONS.find((item) => item.id === id);
   assert.equal(helpFor(href).path, href);
 }

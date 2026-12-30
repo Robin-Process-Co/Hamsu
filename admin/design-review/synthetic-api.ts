@@ -23,6 +23,27 @@ const PERMISSIONS = [
   "config:view",
   "opportunity:review",
   "competition:monitor",
+  "audit:view",
+];
+
+/** Twelve invented records: two pages, one long identifier, one code without a label, one result of each kind. */
+const AUDIT_ACTORS: Record<string, string> = {
+  "00000000-0000-4000-8000-0000000000a1": "reviewer.synthetic",
+  "00000000-0000-4000-8000-0000000000a2": "second.operator.with.a.long.synthetic.name@example.test",
+};
+const AUDIT: Array<[action: string, status: string, actor: string, target: string | null]> = [
+  ["admin.audit.search", "success", "a1", "audit_record"],
+  ["admin.kyc.case.final_decision", "success", "a1", "00000000-0000-4000-8000-000000000305"],
+  ["admin.kyc.case.view", "success", "a2", "00000000-0000-4000-8000-000000000301"],
+  ["admin.permission.grant.denied", "denied", "a2", "00000000-0000-4000-8000-0000000000a2:kyc:queue:view"],
+  ["admin.marketplace.opportunity.cancel", "incomplete", "a1", "00000000-0000-4000-8000-000000000503"],
+  ["admin.future.synthetic_action_without_a_label", "success", "a3", "synthetic-record-with-a-very-long-identifier-abcdefghij-abcdefghij-abcdefghij"],
+  ["admin.login", "success", "a1", null],
+  ["admin.login", "challenge", "a1", null],
+  ["admin.login", "denied", "unknown", null],
+  ["admin.smtp.test", "failure", "a1", "smtp:default"],
+  ["admin.config.publish", "success", "a1", "config"],
+  ["admin.parties.users.list.denied", "denied", "unauthenticated", "user_account"],
 ];
 
 const USERS = [
@@ -86,8 +107,8 @@ function caseDetail(id: string) {
       representative: item.caseKind === "authority" || item.caseKind === "ceo_kyc"
         ? { authority: item.verificationCaseId === ACTIVE_CASE ? "active" : "pending", identityEvidenceAt: at(-7), companyRejected: item.verificationCaseId === REJECTED_COMPANY_CASE }
         : null,
-      // Decision history holds reviewer decisions only (verification_decision_audit); a case that
-      // is still under review has none.
+      firstApproval: corporate && item.status === "under_review" ? { actorId: "00000000-0000-4000-8000-000000000901", decidedAt: item.updatedAt, byViewer: false } : null,
+      // Decision history holds reviewer decisions only (verification_decision_audit).
       history:
         item.status === "correction_required"
           ? [{ action: "request_missing_info", outcome: null, reason: "تصویر پشت کارت ملی خوانا نیست (نمونهٔ ساختگی).", actorId: "00000000-0000-4000-8000-000000000901", previousStatus: "under_review", newStatus: "correction_required", decidedAt: item.updatedAt }]
@@ -98,7 +119,7 @@ function caseDetail(id: string) {
                   ? [{ action: "status_change", outcome: "representative_activated", reason: "مدارک بررسی شد (نمونهٔ ساختگی).", actorId: "00000000-0000-4000-8000-000000000901", previousStatus: "pending", newStatus: "active", decidedAt: item.updatedAt }]
                   : []),
               ]
-            : [],
+            : corporate && item.status === "under_review" ? [{ action: "approve", outcome: "first_approval", reason: "اطلاعات ثبتی بررسی شد (نمونهٔ ساختگی).", actorId: "00000000-0000-4000-8000-000000000901", previousStatus: "under_review", newStatus: "under_review", decidedAt: item.updatedAt }] : [],
     },
     capabilities: { queueAccess: true, preliminaryReview: true, finalDecision: true },
   };
@@ -353,6 +374,20 @@ const CONFIG_AUDIT = [
 
 const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) => [number, unknown]]> = [
   ["GET", /^health$/, () => [200, { ok: true }]],
+  [
+    "POST",
+    /^audit\/search$/,
+    (_m, req) => {
+      const q = String(req.body?.q || "");
+      const status = String(req.body?.status || "");
+      const from = Number(req.body?.cursor || 0);
+      const items = AUDIT.map(([action, result, actor, target], i) => ({
+        id: `00000000-0000-4000-8000-0000000009${String(i).padStart(2, "0")}`, at: at(-i * 3), action, status: result, target,
+        actorId: actor.length === 2 ? `00000000-0000-4000-8000-0000000000${actor}` : actor,
+      })).filter((r) => (!status || r.status === status) && (!q || [r.target, r.actorId, AUDIT_ACTORS[r.actorId]].includes(q)));
+      return [200, { items: items.slice(from, from + 10), nextCursor: items.length > from + 10 ? String(from + 10) : null, actors: AUDIT_ACTORS }];
+    },
+  ],
   ["GET", /^config\/overview$/, () => [200, configuration()]],
   ["GET", /^config\/versions$/, () => [200, { items: CONFIG_VERSIONS, actors: CONFIG_ACTORS }]],
   [
@@ -430,7 +465,8 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       const kind = typeof req.query.kind === "string" ? req.query.kind : "";
       const status = typeof req.query.status === "string" ? req.query.status : "";
       // The real list starts with the case that was changed longest ago.
-      const items = QUEUE.filter((q) => (!kind || q.caseKind === kind) && (status ? q.status === status : q.status !== "approved")).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+      const items = QUEUE.filter((q) => (!kind || q.caseKind === kind) && (status ? q.status === status : q.status !== "approved")).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
+        .map((q) => ({ ...q, awaitingSecondApproval: q.caseKind === "company_kyb" && q.status === "under_review" }));
       const counts = Object.fromEntries(["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"].map((k) => [k, QUEUE.filter((q) => q.caseKind === k && q.status !== "approved").length]));
       return [200, { items, total: items.length, counts }];
     },
@@ -460,7 +496,7 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     // The company information service is the one that fails here, so that both banners can be seen.
     (_m, req) =>
       req.body?.scope === "kyb:company-info:get"
-        ? [200, { credentialCheck: "failed", scopeEntitled: "unknown", scopes: [], proves: null, message: "فین‌تک درخواست توکن را نپذیرفت (مصنوعی). وضعیت HTTP: 400. کد خطای فین‌تک: SYNTHETIC_CODE", recorded: true }]
+        ? [200, { credentialCheck: "failed", scopeEntitled: "unknown", scopes: [], proves: null, message: "فینوتک درخواست توکن را نپذیرفت (مصنوعی). وضعیت HTTP: 400. کد خطای فینوتک: SYNTHETIC_CODE", recorded: true }]
         : [200, { credentialCheck: "succeeded", scopeEntitled: true, proves: "نقطهٔ توکن با وضعیت DONE پاسخ داد (مصنوعی).", message: null }],
   ],
   ["POST", /^system\/finnotech\/token$/, () => [200, { present: true, source: "rotated", expiresAt: at(20), expired: false, scopes: ["facility:shahkar:get"], message: "توکن نمونه معتبر است (مصنوعی)." }]],

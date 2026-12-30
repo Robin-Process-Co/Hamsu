@@ -12,7 +12,7 @@ This document owns fee liability, the fee-calculation basis, invoice issuance, t
 Related documents retain their own authority:
 
 - `fx-rate-policy.md`: currency conversion, rate fixing and reuse, fallback, correction, and financial rounding configuration.
-- `commitment-contract-tracking.md`: commitment signing, signature validity, expiry, and the identity-disclosure workflow.
+- `commitment-contract-tracking.md`: the code confirmations of D-291, expiry, and the identity-disclosure workflow.
 - `opportunity-publishing.md`: publication and advance disclosure of opportunity conditions.
 - `kyc-eligibility.md`: eligibility enforcement and behavioral restrictions, including consumption of the outstanding-debt restriction defined here.
 - `rbac.md`: permissions and separation of duties.
@@ -27,7 +27,7 @@ No numeric fee, tariff threshold, deadline, discount, tax treatment, or monetary
 
 The online payment gateway is disabled by feature flag in MVP.
 
-Payment is made by bank transfer to the official account. The payer uploads a receipt image and transaction ID. Commitment signing is a separate required workflow; submitting a receipt does not establish that a valid commitment exists.
+Payment is made by bank transfer to the official account. The payer uploads a receipt image and transaction ID. Submitting a receipt does not establish that a transaction exists; establishment follows the code confirmations and the disclosure (D-291).
 
 Receipt upload alone is not proof of payment. Financial confirmation requires reconciliation against actual receipt of funds in the official account.
 
@@ -172,7 +172,6 @@ Invoices are issued automatically upon successful allocation, as specified in `p
 **Decision D-033 — Fee payment deadline (clock start replaced by D-283 and D-289):**
 
 - Each debt has its own payment period, which starts when that transaction is established, as recorded by Hamsu (Decisions D-283, D-288, D-289). Before D-288 the clock started upon that party’s valid commitment signing. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
-- When parties sign at different times, **each party’s clock starts independently** at their own valid signature event.
 - **Documented default:** **3 calendar days (72 hours)** after the debt is recorded at establishment. **Exception (D-251, approved, not yet implemented):** while the organizer is identity-restricted, a winner’s fee deadline is paused or does not start, and reminders and overdue status stop with it.
 - The duration is **fully configurable** in the Admin Panel **globally or per category** by authorized administrators. The configured value (or confirmation of the documented default) must be set **before go-live**.
 - The deadline drives **reminders**, **overdue status display**, and **operational follow-ups**. It does **not** by itself clear debt, waive obligations (Decision D-032), or restore eligibility; Decision D-017 bars remain until full settlement. (Exception: D-268 and D-273, a fee whose deadline is paused.)
@@ -211,7 +210,9 @@ Receipt upload permissions and verification permissions are separate under `rbac
 
 Receipt-file validation, malware scanning, protected storage, and expiring signed access are governed by `architecture.md`. Notification content remains subject to `notifications.md`; payment communication must not bypass identity masking.
 
-The inspected sources do not define handling for duplicate transaction IDs, unmatched transfers, receipt replacement, bank reversals, or reconciliation mismatches. No automatic acceptance rule is introduced for these cases.
+Decision D-300 (approved, not yet implemented): a receipt is an image or a PDF; a repeated payment reference is accepted and flagged to the reviewer; a new receipt never changes or removes an earlier one, and the history is kept; a rejection shows the payer one of the standard reasons while the internal note stays hidden; no payment is credited twice.
+
+The inspected sources do not define handling for unmatched transfers, bank reversals, or reconciliation mismatches. No automatic acceptance rule is introduced for these cases.
 
 ## 7. Confirmation authority
 
@@ -242,7 +243,7 @@ Earlier Markdown passages that assigned exclusive confirmation to only `admin`, 
 
 Final collection (Decision D-005) remains a separate financial event after disclosure. A receipt upload or payment-processing attempt is not disclosure authority and is not debt clearance.
 
-`commitment-contract-tracking.md` owns the disclosure predicate and signature validity. This document owns debt posting, fee invoices, collection, and debt-based eligibility enforcement.
+`commitment-contract-tracking.md` owns the disclosure predicate. This document owns debt posting, fee invoices, collection, and debt-based eligibility enforcement.
 
 The main contract is concluded directly between buyer and seller outside the platform. Platform fee tracking does not constitute a platform guarantee of that contract.
 
@@ -258,13 +259,13 @@ The primary source distinguishes justified or timely withdrawal, system outage, 
 
 The rolling 90-day restriction proposal is not an adopted payment grace period or a default restriction configuration. It requires final administrative approval.
 
-The sources do not define what happens to a failed participant's existing invoice, signed commitment, or paid amount when a reserve replaces that participant. Do not automatically void, transfer, refund, or recreate those records.
+The sources do not define what happens to a failed participant's existing invoice or paid amount when a reserve replaces that participant. Do not automatically void, transfer, refund, or recreate those records.
 
 ## 10. Outstanding fees and participation / organizer restriction
 
 **Decision D-017 — debt posting and enforcement:**
 
-- **Standing platform undertaking (Decision D-282):** every organizer and participant, in auctions and tenders, accepts one standing platform undertaking, which includes paying platform fees, and confirms it with a one-time code after successful identity verification. It covers future fees and is never repeated per opportunity, allocation or transaction. For a legal entity it binds the entity through its authorized representative. The per-activity risk undertaking of D-198 stays beside it and repeats no fee undertaking (D-286). What a new version of the undertaking, a replaced representative or a renewed verification does to a standing acceptance is pending owner decision (OD-082). The wording stays under legal review (D-277).
+- **Standing platform undertaking (Decision D-282):** every organizer and participant, in auctions and tenders, accepts one standing platform undertaking, which includes paying platform fees, and confirms it with a one-time code after successful identity verification. It covers future fees and is never repeated per opportunity, allocation or transaction. For a legal entity it binds the entity through its authorized representative. The per-activity risk undertaking of D-198 stays beside it and repeats no fee undertaking (D-286). A new acceptance is required only after a material change of the terms, once, for new activities; existing obligations keep the previous terms; a new representative or a repeated verification alone requires none (Decision D-301, approved, not yet implemented). The wording stays under legal review (D-277).
 - **No transaction-level step (Decisions D-282, D-288):** no fee undertaking, signature, certificate, signature provider, one-time code, acceptance, click or confirmation exists per transaction, nor an equivalent under another name.
 - **Establishment and debt (Decision D-288):** the fee of each liable party is calculated and recorded as **platform-fee debt** on the actor's account automatically when the transaction is established, that is, when the platform discloses the counterparties of that allocation to each other after confirmed results and final allocation (Decision D-288). The disclosure is a controlled, audited system event per allocation, independent of anyone opening a page, addressed only to that allocation's parties, and idempotent: a repeat never duplicates a fee. A provisional or conditional selection is not an established transaction. Since Decision D-291 the disclosure follows the code-verified confirmations of the organizer and of the selected participant inside the confirmation window; a confirmation alone records nothing, and without a disclosure there is no transaction and no debt. (The earlier reading, that the selected party's confirmation inside the response deadline makes the allocation final, is superseded by D-291.) Before D-282 the posting followed a formal acceptance in connection with commitment signing.
 - **Outstanding and overdue (Decision D-289):** A debt inside its 72-hour payment period is outstanding but not overdue and bars nothing; a debt unpaid after that period is overdue and bars new activity as organizer and as participant until every overdue debt of that actor is settled, even if debts not yet due remain (Decision D-289). Paying, viewing debts, invoices, receipts and records, support and the completion of existing obligations stay available. A submitted receipt is not settlement. The pauses of D-251, D-268 and D-273 stand.
@@ -344,12 +345,11 @@ Before implementation is complete, the rule owners must resolve:
 
 - Tariff inputs, arithmetic, aggregation, version applicability, and rounding stage.
 - Invoice schema, lifecycle, numbering, and adjustment behavior.
-- Exact signature-to-deadline mapping for each party.
 - Remaining reconciliation-dispute and debt-waiver details (partial payment settled by D-030; refunds/overpayments out of platform MVP under D-031; prepayment out of MVP under D-026).
 - Effects of reserve replacement on prior financial and commitment records.
 - Debt posting, disputes, settlement, and eligibility restoration.
 - Financial consequences of an approved FX correction.
-- Cross-document payment, signature, and disclosure sequencing.
+- Cross-document payment, confirmation, and disclosure sequencing.
 
 ## Evidence and verification limits
 
@@ -419,4 +419,6 @@ The Decision Log is canonical.
 
 - **D-281, released allocation before invoicing:** participant-caused release keeps the participant's fee payable; a release caused by the platform, the organizer or another verified outside circumstance carries no participant fee; an uncertain case goes to an authorized administrator and is neither invoiced nor voided. Nothing is activated.
 - **Technical reading (MasterAgent), not an owner statement:** a decline or an expiry alone does not establish fault.
-- **Open:** the organizer's own fee for a released allocation (until decided: kept, not invoiced, not voided); and invoice timing, see D-281.
+- **D-293 (approved, not yet implemented):** a released allocation for which the mutual disclosure of D-291 has not occurred carries no transaction-related platform fee. Whether this also ends the participant's fee of D-281 for a participant-caused release before disclosure is pending owner decision (OD-116); until settled it is kept, not invoiced and not voided.
+- **D-295 (approved, not yet implemented):** only the Super Admin corrects a wrongly recorded release cause, with evidence and a reason, before an invoice is issued; the earlier record is kept.
+- **Open:** invoice timing, see D-281.

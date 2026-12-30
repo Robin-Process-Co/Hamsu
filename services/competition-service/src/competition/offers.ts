@@ -281,6 +281,8 @@ export async function submitOffer(
     // TD-014: the scheduled activation in opportunity-service is the only commencement. Inside the
     // window by this service's clock, but not activated, the competition has not begun.
     if (!competition.activatedAt) return rejectWith("WINDOW_NOT_OPEN");
+    // Decisions D-238 item 3 and D-242 item 2: a frozen competition takes no offer and no revision.
+    if (competition.frozenAt) return rejectWith("COMPETITION_FROZEN");
     if (head && head.status !== "active") return rejectWith("OFFER_NOT_ACTIVE");
     // Decision D-148: required participant declarations and clean documents come first.
     if (!(await complianceSatisfied(db, competition, actor.partyId))) return rejectWith("COMPLIANCE_INCOMPLETE");
@@ -423,6 +425,8 @@ export async function withdrawOffer(actor: Actor, opportunityId: string, clockFn
     const head = await loadOfferHead(db, opportunityId, actor.partyId);
     if (!head || head.status !== "active" || !head.current) throw notFound("No active offer");
     const clock = await clockFn(db);
+    // A withdrawal changes the ranking, which a freeze preserves as it was (D-238 item 4).
+    if (competition.frozenAt) throw conflict("COMPETITION_FROZEN", "The competition is paused; offers cannot be changed now");
     if (
       competition.phase !== "open" || competition.withdrawalDeadlineMs === null ||
       clock.ms >= competition.withdrawalDeadlineMs
@@ -459,7 +463,8 @@ export async function exitOffer(
     aggregateId: competition.opportunityId,
     actorId,
     correlationId,
-    payload: { opportunity_id: competition.opportunityId, offer_id: offerId, reason, exited_at: clock.iso },
+    // The party is named for the notice to that party only (T14 contracts, note 4).
+    payload: { opportunity_id: competition.opportunityId, offer_id: offerId, participant_party_id: partyId, reason, exited_at: clock.iso },
   });
   await bumpLock(db, competition.opportunityId);
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
-import { declineAllocation, END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import { feeDebtSnapshot, postEstablishedDebts, type EstablishmentInput, type SnapshotDebt } from "../../src/competition/fee-debt";
 import { setInvoiceIssuance } from "../../src/competition/invoice-issuance";
 import { submitOffer } from "../../src/competition/offers";
@@ -9,7 +9,7 @@ import { getPool, query, withTransaction } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import type { Actor } from "../../src/infra/identity";
 import { test } from "../harness";
-import { actor, at, count, DEFAULT_CONFIG, END, events, feeConditions, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
+import { actor, at, count, DEFAULT_CONFIG, END, events, feeConditions, lapseUnconfirmed, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
 /**
  * Fee debts (Decisions D-282, D-288, D-289). Every debt below belongs to a real allocation of a real
@@ -82,7 +82,7 @@ test("fee debt D-289: recorded once per liable party at establishment, from the 
   assert.equal(await refusal(establish(c.allocationId, ESTABLISHED, { establishedAt: "soon" })), "FEE_DEBT_TIMES_INVALID");
   assert.equal(await refusal(establish(randomUUID(), ESTABLISHED)), "error: Allocation is not known yet");
   const released = await allocated();
-  await declineAllocation(released.bidder, released.opportunityId, released.allocationId, at(END + HOUR));
+  await lapseUnconfirmed(released.opportunityId, released.allocationId, END + HOUR);
   assert.equal(await refusal(establish(released.allocationId, ESTABLISHED)), "ALLOCATION_NOT_ESTABLISHABLE");
   // D-033: the period is the one the opportunity announced. None announced, or an unusable one: no debt, and no 72 hours in its place.
   for (const conditions of [{ paymentDeadlineHours: null }, { paymentDeadlineHours: "0" }, { paymentDeadlineHours: "three days" }, { paymentDeadlineHours: 72 }, { paymentDeadlineHours: "999999999999999" }]) {

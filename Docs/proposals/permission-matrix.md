@@ -27,7 +27,7 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | Key | Persian name | English name | Operation | Resource scope | Sensitivity |
 |---|---|---|---|---|---|
 | `smtp:manage` | مدیریت تنظیمات ایمیل | Manage e-mail settings | Connection settings of e-mail; replace the password, write-only; test message | one platform setting; password never shown | secret, write-only |
-| `finnotech:manage` | مدیریت تنظیمات فین‌تک | Manage Finnotech settings | Settings and credentials of Finnotech, write-only | one platform setting; credentials never shown | secret, write-only |
+| `finnotech:manage` | مدیریت تنظیمات فینوتک | Manage Finnotech settings | Settings and credentials of Finnotech, write-only | one platform setting; credentials never shown | secret, write-only |
 | `registration_email_delivery:view` | مشاهدهٔ گزارش ارسال ایمیل | View e-mail delivery report | Read the delivery report of registration e-mails | all attempts of 180 days, with recipient address | personal |
 
 | Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
@@ -160,6 +160,12 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | `payment_correction:export` | خروجی اصلاح پرداخت‌ها | Export payment corrections | Export corrections | as `payment_correction:view` | financial |
 | `competition_hold:view` | مشاهدهٔ رقابت‌های متوقف | View held competitions | Read held competitions | held competitions | confidential |
 | `competition:monitor` | نظارت بر رقابت‌ها | Monitor competitions | Watch active competitions: state, time left, permitted activity | active competitions, without identities or confidential data | internal |
+| `result_confirmation:view` | مشاهدهٔ وضعیت تأیید نتیجه | View result confirmations | Read status, deadlines, remaining time and reasons | all allocations in confirmation | confidential |
+| `result_confirmation:review` | بررسی تأیید نتیجهٔ معلق | Review a suspended result confirmation | Take a case into review and record the outcome note | allocations referred for review | confidential |
+| `result_confirmation:extend` | تمدید مهلت تأیید نتیجه | Extend a result confirmation deadline | One extension with a reason | allocations in review | confidential |
+| `result_confirmation:cancel` | بستن پروندهٔ تأیید نتیجه | Close a result confirmation case | Close a case without confirmation, disclosure, fee or penalty | allocations in review | confidential |
+| `confirmation_disruption:report` | ثبت اختلال تأیید نتیجه | Report a confirmation disruption | Record a disruption with interval and evidence | platform and SMS disruptions | internal |
+| `confirmation_disruption:validate` | تأیید اختلال ثبت‌شده | Validate a reported disruption | Validate a reported disruption | reported disruptions | internal |
 
 | Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -169,6 +175,12 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | `payment_correction:export` | `payment_correction:view` | delegable; suggested: Finance officer | no | mandatory date range; at most 10,000 rows; one export at a time per operator; time limit; formulas made harmless; no public storage; full audit record | no | none | no | no | no | no | no | earlier decision; D-192 |
 | `competition_hold:view` | none | delegable; suggested: Marketplace officer | no | no release or override | no | planned: competition | no | no | no | no | no | earlier decision; D-179, D-185 |
 | `competition:monitor` | none | delegable; suggested: Marketplace supervisor | yes | read only, no intervention; D-056 | no | exact key | yes | yes | yes, without participant data | no | key, refusals, fields of the answer | earlier decision; D-192 |
+| `result_confirmation:view` | none | delegable; no holder suggested | no | read only | no | planned: competition | no | no | no | no | no | second owner directive of 2026-12-30; D-323 |
+| `result_confirmation:review` | none | delegable; no holder suggested | no | never confirms for a party | no | planned: competition | no | no | no | no | no | second owner directive of 2026-12-30; D-323 |
+| `result_confirmation:extend` | none | delegable; no holder suggested | no | once; at most 24 hours; inside the 48-hour limit | no | planned: competition | no | no | no | no | no | second owner directive of 2026-12-30; D-323 |
+| `result_confirmation:cancel` | none | delegable; no holder suggested | no | releases the winner; other allocations untouched | no | planned: competition | no | no | no | no | no | second owner directive of 2026-12-30; D-323 |
+| `confirmation_disruption:report` | none | delegable; no holder suggested | no | extends nothing by itself | no | planned: competition | no | no | no | no | no | second owner directive of 2026-12-30; D-325 |
+| `confirmation_disruption:validate` | none | delegable; no holder suggested | no | extension is the real overlap, counted once | yes: not the reporter | planned: competition | no | no | no | no | no | second owner directive of 2026-12-30; D-325 |
 
 ### Publication of opportunities
 

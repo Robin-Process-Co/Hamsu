@@ -180,10 +180,24 @@ const smtpSecret = async (page) => {
   await revealSecrets(page, 1);
 };
 
+/** The menu is longer than a low window: the entry of the open page is in view without scrolling by hand. */
+const menuCurrent = async (page) => {
+  await page.setViewportSize({ width: page.viewportSize().width, height: 600 });
+  await admin("/system/configuration")(page);
+  await page.locator("#admin-navigation nav [aria-current='page']").waitFor();
+  const [scrolls, seen] = await page.locator("#admin-navigation nav").evaluate((nav) => {
+    const area = nav.getBoundingClientRect();
+    const entry = nav.querySelector("[aria-current='page']").getBoundingClientRect();
+    return [nav.scrollHeight > nav.clientHeight, entry.top >= area.top - 1 && entry.bottom <= area.bottom + 1];
+  });
+  check(scrolls, "a menu that has to scroll");
+  check(seen, "the entry of the open page in view");
+};
+
 /** A shown secret is hidden, and kept, when another tab is opened. */
 const secretTab = async (page) => {
   await admin("/system/external-services/finnotech?tab=connection")(page);
-  const field = page.getByLabel("گذرواژه برنامه");
+  const field = page.locator("#finnotech-secret");
   await field.fill("synthetic-secret");
   await page.locator(`button[aria-controls="${await field.getAttribute("id")}"]`).click();
   check((await field.getAttribute("type")) === "text", "the secret shown");
@@ -680,6 +694,43 @@ const pageHelp = (route) => async (page) => {
   await button.click();
   await help.waitFor();
 };
+/** A record opened by a direct link to one of its tabs: the tab stays after a refresh, and the facts stay above it. */
+/** Every tab opened once: nothing is read again, so a look at another tab leaves no further audit entry. */
+const quietTabs = async (page) => {
+  const reads = [];
+  const note = (r) => { if (new URL(r.url()).pathname.startsWith("/api/")) reads.push(`${r.method()} ${new URL(r.url()).pathname}`); };
+  page.on("request", note);
+  const tabs = page.getByRole("tab");
+  const start = await page.getByRole("tab", { selected: true }).getAttribute("id");
+  const ids = await tabs.evaluateAll((els) => els.map((el) => el.id));
+  for (const id of [...ids.filter((one) => one !== start), start]) {
+    await page.locator(`#${id}`).click();
+    await page.locator(`#${id}[aria-selected="true"]`).waitFor();
+  }
+  await page.waitForLoadState("networkidle");
+  page.off("request", note);
+  check(ids.length > 1 && reads.length === 0, `no request on a tab switch: ${reads}`);
+};
+const recordTab = (route, tab, name) => async (page) => {
+  await admin(`${route}?tab=${tab}`)(page);
+  const panel = page.getByRole("tabpanel", { name });
+  await panel.waitFor();
+  await page.reload({ waitUntil: "networkidle" });
+  await panel.waitFor();
+  await page.locator('p[role="note"]').evaluateAll((els) => els.forEach((el) => { el.style.display = "none"; }));
+  await quietTabs(page);
+  check((await page.getByRole("tabpanel").count()) === 1, "one open tab");
+  check(await page.locator("main dl").first().isVisible(), "the facts of the record above the tabs");
+};
+/** The reason stays typed, and the decision open, while the reviewer reads the other tab. */
+const caseHistory = async (page) => {
+  await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000302")(page);
+  await page.getByLabel("دلیل").fill("بررسی نمونه");
+  await page.getByRole("tab", { name: "بررسی‌ها" }).press("ArrowLeft");
+  await page.getByRole("tabpanel", { name: "سابقهٔ تصمیم‌ها" }).waitFor();
+  check((await page.getByLabel("دلیل").inputValue()) === "بررسی نمونه", "the typed reason after a tab switch");
+  check(await page.getByRole("button", { name: "تأیید نهایی", exact: true }).isEnabled(), "the decision beside the open tab");
+};
 /** The companies in the directory. On a phone the filters open on request. */
 const partyOrganizations = async (page) => {
   await admin("/identity/parties")(page);
@@ -703,6 +754,56 @@ const revokeQuestion = async (page) => {
   await start.click();
   await question.waitFor();
   check(sent.length === 0, "no revocation before it is confirmed");
+};
+/** The audit records page by page: the next page, back, a filter that starts again, and a search without a result. */
+const auditSearch = (state) => async (page) => {
+  if (state === "refused" || state === "failed") {
+    await page.route("**/api/audit/search*", (r) => r.fulfill({ status: state === "refused" ? 403 : 503, contentType: "application/json", body: JSON.stringify({ code: "SYNTHETIC" }) }));
+  }
+  /** The first page again: the newest record, and nothing before it. */
+  const newest = async (step) => {
+    await page.getByText("admin.future.synthetic_action_without_a_label").waitFor();
+    check(await page.getByRole("button", { name: "قبلی" }).isDisabled(), `the newest records after ${step}`);
+  };
+  const findNothing = async () => {
+    await page.getByLabel("نام کاربری مدیر یا شناسهٔ کامل").fill("کسی نیست");
+    await page.getByRole("button", { name: "پیدا کردن" }).click();
+    await page.getByText("در این بازه و با این فیلترها").waitFor();
+  };
+  await admin("/audit/search")(page);
+  if (state === "refused") return page.getByText("مجوز دیدن سوابق ممیزی").waitFor();
+  if (state === "failed") return page.getByRole("button", { name: "تلاش دوباره" }).waitFor();
+  await page.getByText("admin.future.synthetic_action_without_a_label").waitFor();
+  if (state === "filled") return undefined;
+  await page.getByRole("button", { name: "بعدی" }).click();
+  await page.getByText("انتشار پیکربندی").waitFor();
+  check(await page.getByText("ورود به پنل").count() === 0, "only the second page");
+  await page.getByLabel("نتیجه", { exact: true }).selectOption("denied");
+  await page.getByText("ورود به پنل").waitFor();
+  check(await page.getByRole("button", { name: "بعدی" }).count() === 0, "one page of refused attempts");
+  await page.getByLabel("نتیجه", { exact: true }).selectOption("");
+  await newest("a filter is taken back");
+  await page.getByRole("button", { name: "بعدی" }).click();
+  await page.getByText("انتشار پیکربندی").waitFor();
+  await findNothing();
+  await page.getByRole("button", { name: "برگشت به ۷ روز گذشته، بدون فیلتر" }).click();
+  await newest("the way back");
+  await page.getByLabel("نتیجه", { exact: true }).selectOption("denied");
+  await findNothing();
+  check(new URL(page.url()).search === "?status=denied", "the filter in the address, and nothing searched for");
+  return undefined;
+};
+/** The final decision says what it allows while it is chosen, and only then. Nothing is granted by choosing. */
+const decisionGrant = async (page) => {
+  const sent = [];
+  page.on("request", (r) => { if (r.method() === "POST") sent.push(r.url()); });
+  await admin("/security/permissions")(page);
+  const hint = page.getByText("تصمیم ثبت‌شده قابل بازگشت نیست");
+  check(await hint.count() === 0, "no hint before the choice");
+  await page.locator("#perm-key").selectOption({ label: "تصمیم نهایی پرونده‌های احراز هویت" });
+  await hint.waitFor();
+  await hint.scrollIntoViewIfNeeded();
+  check(sent.length === 0, "no grant sent by choosing");
 };
 /** The menu over the page on a narrow screen. */
 const menuOpen = async (page) => {
@@ -1372,7 +1473,7 @@ const passport = (lang, stop) => async (page) => {
   const sent = [];
   await page.route("**/verification/non-iranian/passport", (r) => {
     sent.push(r.request().postDataJSON());
-    return r.fulfill({ status: 400, json: { code: "PASSPORT_EXPIRED", message: "synthetic", field: "expiresOn" } });
+    return r.fulfill({ status: 400, json: stop === "iranian" ? { code: "IRANIAN_PATH_REQUIRED", message: "synthetic", field: "nationalities" } : { code: "PASSPORT_EXPIRED", message: "synthetic", field: "expiresOn" } });
   });
   const submit = page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true });
   if (stop === "empty") {
@@ -1392,6 +1493,11 @@ const passport = (lang, stop) => async (page) => {
   await page.locator("#passport-number").fill("SYNTHETIC1");
   await page.locator("#passport-expiry").fill("2031/01/31");
   await submit.dblclick();
+  if (stop === "iranian") {
+    await page.locator("#passport-nationality[aria-invalid='true']").waitFor();
+    const said = lang === "fa" ? "نوع آن فعلاً به‌صورت برخط تغییر نمی‌کند" : "its type cannot be changed online at the moment";
+    return check((await page.getByText(said).count()) === 3, "the reason in the message, at the field and in its help");
+  }
   await page.locator("#passport-expiry[aria-invalid='true']").waitFor();
   await page.waitForFunction(() => document.activeElement?.id === "passport-expiry");
   check(JSON.stringify(sent) === JSON.stringify([{
@@ -1663,6 +1769,17 @@ const notFound = (lang) => async (page) => {
   check((await home.evaluate((el) => window.textContrast(el))) >= 4.5, "a readable link under the pointer");
 };
 
+/** The legal texts wait for the owner: their addresses answer as pages that do not exist, and nothing points to them. */
+const legalClosed = (lang) => async (page) => {
+  const prefix = lang === "en" ? "/en" : "";
+  for (const kind of ["privacy", "terms"]) {
+    const answer = await page.request.get(`${BASE}${prefix}/${kind}`);
+    check(answer.status() === 404, `/${kind} closed until its text is approved, got ${answer.status()}`);
+  }
+  await page.goto(`${BASE}${prefix || "/"}`, { waitUntil: "networkidle" });
+  check((await page.locator('a[href$="/privacy"], a[href$="/terms"]').count()) === 0, "no link to a text that is not there");
+};
+
 // ---- The read-only marketplace of an ordinary build (Decision D-195). Every answer is SIMULATED. ----
 const at = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
 const listed = (n, over) => ({
@@ -1779,7 +1896,7 @@ const SURFACES = {
     ["home", "/"], ["register", "/auth/register"], ["recover-password", "/auth/recover/password"],
     ["recover-username", "/auth/recover/username"], ["access-support", "/auth/support"],
   ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))).concat(
-    both("not-found", notFound), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
+    both("not-found", notFound), both("legal-closed", legalClosed).map(([name, go]) => [name, go, new Set([390])]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
     ...[["market-list", "/market"], ["market-detail", `/market/${LISTED[0].opportunityId}`], ["market-my-opportunities", "/opportunities"], ["market-my-offers", "/offers"]]
       .map(([name, route]) => both(name, (lang) => readOnlyMarket(lang, route))),
     [
@@ -1806,6 +1923,7 @@ const SURFACES = {
     ...both("draft-held", draftHeld),
     ...both("passport-expired", (lang) => passport(lang, "expired")),
     ...both("passport-empty", (lang) => passport(lang, "empty")),
+    ...both("passport-iranian", (lang) => passport(lang, "iranian")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("foreign-company-empty", (lang) => foreignCompany(lang, "company")),
     ...both("foreign-company-passport", (lang) => foreignCompany(lang, "passport")),
     ...both("foreign-company-file", (lang) => foreignCompany(lang, "file")),
@@ -1839,12 +1957,17 @@ const SURFACES = {
     ["finance-detail-en", financeDetail("en", /INV-1405-1000000/, "INV-1405-1000000", "Invoice number")],
     ["finance-unnumbered-fa", financeDetail("fa", /بدون شماره/, "00000000-0000-4000-8000-000000000a01", "شناسه صورتحساب")],
     ["market-empty-fa", review("#M02", "fa", "empty")],
+    ...both("legal-text", (lang) => review("#legal", lang)),
   ],
   "admin-review": () => [
-    ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS],
+    ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS], ["menu-current", menuCurrent, new Set([1440])],
     ["dashboard", admin("/")], ["parties", admin("/identity/parties")],
     ["parties-organizations", partyOrganizations],
     ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],
+    ["user-record-verification", recordTab("/identity/parties/users/00000000-0000-4000-8000-000000000103", "verification", "احراز هویت")],
+    ["user-record-companies", recordTab("/identity/parties/users/00000000-0000-4000-8000-000000000103", "companies", "شرکت‌ها")],
+    ["organization-record-people", recordTab("/identity/parties/organizations/00000000-0000-4000-8000-000000000201", "people", "افراد مرتبط")],
+    ["kyc-case-history", caseHistory],
     ["organization-record", admin("/identity/parties/organizations/00000000-0000-4000-8000-000000000201")],
     ["kyc-queues", admin("/identity/kyc/queues")],
     ["kyc-case", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
@@ -1866,6 +1989,7 @@ const SURFACES = {
     ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")], ["catalog-duplicates", catalogDuplicates],
     ["catalog-category", admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")],
     ...["template", "details"].map((tab) => [`catalog-category-${tab}`, admin(`/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601?tab=${tab}`)]),
+    ["audit", auditSearch("filled")], ["audit-empty", auditSearch("empty")], ["audit-refused", auditSearch("refused"), DEEP_WIDTHS], ["audit-failed", auditSearch("failed"), DEEP_WIDTHS],
     ["support-deactivate", admin("/support/deactivate-incomplete")],
     ["kyc-cancel-button", cancelButton],
     ["command-refused-market", refused(MARKET_FORM)], ["command-refused-kyc", refused(KYC_FORM)],
@@ -1885,7 +2009,7 @@ const SURFACES = {
     ["idle-lost-right", idleLostRight, DEEP_WIDTHS], ["idle-without-text", idleWithoutText, DEEP_WIDTHS],
     ["signed-out-elsewhere", signedOutElsewhere, DEEP_WIDTHS],
     ["command-switched-account", switchedAccount, DEEP_WIDTHS], ["command-signed-out", signedOut, DEEP_WIDTHS], ["sign-out-unconfirmed", signOutUnconfirmed, DEEP_WIDTHS],
-    ["permissions", admin("/security/permissions")], ["permissions-revoke", revokeQuestion], ["smtp", admin("/communications/providers/smtp")],
+    ["permissions", admin("/security/permissions")], ["permissions-revoke", revokeQuestion], ["permissions-decide", decisionGrant], ["smtp", admin("/communications/providers/smtp")],
     ["email-delivery", admin("/communications/registration-email-delivery")],
     ["setup-password", setupStep("password")], ["setup-totp", setupStep("totp")],
     ["finnotech", admin("/system/external-services/finnotech")], ["finnotech-check-failed", finnotechCheckFailed],

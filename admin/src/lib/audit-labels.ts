@@ -1,0 +1,122 @@
+/**
+ * Words and groups for the records of `admin_panel_audit` (Decision D-071), shared by the search page
+ * and its API. A code without a label stays visible as it was stored (audit-search.test.cjs requires
+ * a label for every fixed code the panel writes).
+ */
+import type { LabelMap } from "./admin-labels";
+import type { StatusTone } from "../components/ui/Status";
+
+/** Groups of the filter, by the beginning of the action code. */
+export const AUDIT_SECTIONS = {
+  access: { label: "ورود و راه‌اندازی حساب", prefixes: ["admin.login", "admin.logout", "admin.setup.", "admin.recovery."] },
+  permissions: { label: "مجوزها", prefixes: ["admin.permission."] },
+  identity: { label: "کاربران و پرونده‌ها", prefixes: ["admin.kyc.", "admin.parties."] },
+  market: { label: "بازار و کاتالوگ", prefixes: ["admin.marketplace."] },
+  finance: { label: "مالی", prefixes: ["admin.finance."] },
+  config: { label: "پیکربندی عملیاتی", prefixes: ["admin.config."] },
+  connections: { label: "ایمیل، پیامک و فینوتک", prefixes: ["admin.smtp.", "admin.magfa.", "admin.finnotech.", "admin.registration_email_delivery."] },
+  audit: { label: "سوابق ممیزی", prefixes: ["admin.audit."] },
+} as const;
+export type AuditSection = keyof typeof AUDIT_SECTIONS;
+
+export const AUDIT_STATUS_LABELS: LabelMap = {
+  success: "انجام شد",
+  denied: "پذیرفته نشد",
+  failure: "ناموفق",
+  incomplete: "نتیجه نامشخص",
+  challenge: "در انتظار کد",
+};
+export const AUDIT_STATUS_TONES: Record<string, StatusTone> = { success: "good", denied: "bad", failure: "bad", incomplete: "unsure", challenge: "wait" };
+
+/** Entries about an area instead of one record. Anything else is an identifier and is shown as stored. */
+export const AUDIT_TARGET_LABELS: LabelMap = {
+  audit_record: "سوابق ممیزی",
+  user_account: "فهرست کاربران",
+  organization: "فهرست شرکت‌ها",
+  verification_case: "پرونده‌ها",
+  config: "پیکربندی عملیاتی",
+  marketplace: "بازار",
+  finance: "امور مالی",
+  registration_email_delivery: "گزارش ارسال ایمیل",
+  "smtp:default": "تنظیمات ایمیل",
+  "magfa:default": "تنظیمات مگفا",
+  "finnotech:default": "تنظیمات فینوتک",
+};
+
+/** Days back from now; `all` has no lower limit. */
+export const AUDIT_RANGES = { "1": "۲۴ ساعت", "7": "۷ روز", "30": "۳۰ روز", all: "همه" } as const;
+export type AuditRange = keyof typeof AUDIT_RANGES;
+
+const ACTIONS: LabelMap = {
+  "admin.login": "ورود به پنل",
+  "admin.logout": "خروج از پنل",
+  "admin.setup.password_change": "تعیین گذرواژهٔ مدیر",
+  "admin.setup.totp_start": "شروع ثبت برنامهٔ کد ورود",
+  "admin.setup.totp_verify": "تأیید برنامهٔ کد ورود",
+  "admin.recovery.reset": "بازیابی حساب مدیر ارشد",
+  "admin.permission.grant": "اعطای مجوز",
+  "admin.permission.revoke": "لغو مجوز",
+  "admin.permission.grant_ineffective": "مجوز ثبت‌شده بدون اثر",
+  "admin.kyc.queue.list": "دیدن صف پرونده‌ها",
+  "admin.kyc.case.view": "دیدن پرونده",
+  "admin.kyc.case.final_decision": "تصمیم نهایی پرونده",
+  "admin.kyc.case.request_missing_information": "درخواست اصلاح از متقاضی",
+  "admin.kyc.case.activate_representative": "بررسی دوبارهٔ فعال‌سازی نماینده",
+  "admin.kyc.case.deactivate_representative": "غیرفعال کردن نماینده",
+  "admin.kyc.case.request_new_video": "درخواست ویدئوی تازه",
+  "admin.parties.users.list": "دیدن فهرست کاربران",
+  "admin.parties.users.detail": "دیدن اطلاعات کاربر",
+  "admin.parties.organizations.list": "دیدن فهرست شرکت‌ها",
+  "admin.parties.organizations.detail": "دیدن اطلاعات شرکت",
+  "admin.marketplace.opportunity.review": "بررسی فرصت",
+  "admin.marketplace.opportunity.approve": "تأیید فرصت",
+  "admin.marketplace.opportunity.reject": "رد فرصت",
+  "admin.marketplace.opportunity.cancel": "لغو مدیریتی فرصت",
+  "admin.marketplace.competition.view": "دیدن رقابت",
+  "admin.marketplace.offer.invalidate": "بی‌اعتبار کردن پیشنهاد",
+  "admin.marketplace.catalog.read": "دیدن کاتالوگ",
+  "admin.marketplace.catalog.manage": "تغییر کاتالوگ",
+  "admin.marketplace.catalog.publish_template": "انتشار قالب مشخصات فنی",
+  "admin.marketplace.document.review": "بررسی سند فرصت",
+  "admin.marketplace.document.review.download": "دریافت سند فرصت",
+  "admin.finance.release_cause.record": "ثبت علت آزادسازی تخصیص",
+  "admin.finance.released_allocations.list": "دیدن تخصیص‌های آزادشده",
+  "admin.finance.payment_confirmation.withdraw": "پس گرفتن تأیید پرداخت",
+  "admin.config.audit.read": "دیدن سوابق پیکربندی",
+  "admin.config.overview": "دیدن پیکربندی",
+  "admin.config.draft.list": "دیدن پیش‌نویس‌های پیکربندی",
+  "admin.config.draft.create": "ایجاد پیش‌نویس پیکربندی",
+  "admin.config.draft.edit": "ویرایش پیش‌نویس پیکربندی",
+  "admin.config.draft.submit": "ارسال پیش‌نویس برای تأیید",
+  "admin.config.draft.withdraw": "پس گرفتن پیش‌نویس پیکربندی",
+  "admin.config.draft.approve": "تأیید پیش‌نویس پیکربندی",
+  "admin.config.draft.reject": "رد پیش‌نویس پیکربندی",
+  "admin.config.publish": "انتشار پیکربندی",
+  "admin.config.version.list": "دیدن نسخه‌های پیکربندی",
+  "admin.config.version.read": "دیدن نسخهٔ پیکربندی",
+  "admin.smtp": "دسترسی به تنظیمات ایمیل",
+  "admin.smtp.update": "تغییر تنظیمات ایمیل",
+  "admin.smtp.test": "ارسال ایمیل آزمایشی",
+  "admin.magfa.update": "تغییر اعتبارنامهٔ پیامک",
+  "admin.finnotech": "دسترسی به تنظیمات فینوتک",
+  "admin.finnotech.update": "تغییر تنظیمات فینوتک",
+  "admin.finnotech.replace": "جایگزینی تنظیمات فینوتک",
+  "admin.finnotech.write": "ذخیرهٔ تنظیمات فینوتک",
+  "admin.finnotech.rollback": "برگرداندن تنظیمات فینوتک",
+  "admin.finnotech.credential": "دسترسی به اعتبارنامهٔ فینوتک",
+  "admin.finnotech.token": "دسترسی به توکن فینوتک",
+  "admin.finnotech.credential-check": "آزمودن اعتبارنامهٔ فینوتک",
+  "admin.finnotech.token-validate": "بررسی توکن فینوتک",
+  "admin.finnotech.token-refresh": "تازه کردن توکن فینوتک",
+  "admin.registration_email_delivery": "دسترسی به گزارش ارسال ایمیل",
+  "admin.audit.search": "دیدن سوابق ممیزی",
+};
+
+/** The label of a stored action code, or null. A refused attempt is stored as `<action>.denied`; its result says so. */
+export function auditActionLabel(action: string): string | null {
+  const base = action.replace(/\.denied$/, "");
+  return Object.prototype.hasOwnProperty.call(ACTIONS, base) ? ACTIONS[base] : null;
+}
+
+/** Stored in place of an account when nobody was signed in. */
+export const AUDIT_NOBODY_LABELS: LabelMap = { unauthenticated: "بدون ورود", unknown: "نامشخص" };

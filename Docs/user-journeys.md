@@ -45,7 +45,7 @@ RA12. Duplicate-identifier conflict at registration (national ID / email / mobil
 1. Organizer publishes an opportunity through approval to Active competition.
 2. Participant submits / amends offers during Active competition.
 3. Competition ends → allocation → invoices → platform commitments.
-4. Signatures, disclosure, and identity reveal.
+4. Code confirmations, disclosure, and identity reveal.
 5. Fee payment confirmation (bank transfer) and settlement effects.
 6. Reserve progression after commitment failure/expiry.
 7. Organizer cancellation / Under Review administrative clearance.
@@ -292,7 +292,7 @@ Offer durability: `offer` head + `offer_version` rows (D-105).
 3. Enter allocation per state machine; multi-winner/remainder per D-006 / D-008 / D-009 as applicable. Exception (approved, not yet implemented): a competition frozen for identity reasons whose end has passed is cancelled without winners (D-243 item 3).
 4. In one `PG-competition` transaction: persist `allocation` rows (D-108) and create **separate invoices per liable party** on that allocation—uniqueness `(allocation_id, liable_party_id)` (D-109; **not** one invoice total per allocation; organizer + winner separately per fees §2). Exception (D-205, approved): while issuance control disables invoices, a pending obligation is recorded instead of an invoice. Under Decisions D-282 and D-288 (TD-040) a provisional allocation shows nothing as owed: a waiting obligation is written in the allocation transaction, and the invoice and the debt are created together when the transaction is established. The cardinality of D-109 and the fee basis and rate fixed at the end of the competition are unchanged.
 5. Opportunity progresses to `Closed, allocated` or `Closed, no winner` per guards—do not mislabel remainder handling (D-006 notes).
-6. `contract-service` creates **one** platform `commitment` per opaque `allocation_id` (D-111) with per-party signature tracks; emits/consumes events as defined—**no** cross-DB write transaction spanning competition and contract.
+6. `contract-service` creates **one** platform `commitment` per opaque `allocation_id` (D-111); emits/consumes events as defined—**no** cross-DB write transaction spanning competition and contract.
 7. Volume ledger effects wait for closed-allocated **and** full fee settlement (D-028)—not at invoice creation alone.
 
 **Edge cases:**
@@ -309,7 +309,7 @@ Offer durability: `offer` head + `offer_version` rows (D-105).
 **Happy path:**
 
 1. The results are announced to the organizer and to each selected participant by SMS and on the dashboard. Each of them confirms with a one-time code inside the confirmation window (default 24h, Admin-configurable, D-038 and D-291). No commitment or signature invitation is sent (D-288).
-2. The organizer and the selected participant have each confirmed with a one-time code inside the confirmation window (D-291; the working reading of D-288 is superseded). While a party is identity-restricted or revoked the next step is held (TD-049; OD-091).
+2. The organizer and the selected participant have each confirmed with a one-time code inside the confirmation window (D-291; the working reading of D-288 is superseded). While a party is identity-restricted or revoked the disclosure is suspended and the case is referred for authorized review (TD-049; D-304).
 3. Disclosure predicate (D-288, replacing D-017's): confirmed results and final allocation; no signature, fee posting or collection. The disclosure establishes the transaction and the fee debt is recorded after it, automatically.
 4. `contract-service` evaluates predicate (read checks to dependencies as needed), persists immutable `disclosure_grant` (`disclosure_grant_id` + unique `allocation_id`, D-112) in `PG-contract`, emits disclosure event (D-064).
 5. Only after grant may identity disclosure proceed to authorized consumers; notifications must respect masking rules.

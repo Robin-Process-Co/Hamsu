@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { declineAllocation, END_JOB, RESERVATION_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { END_JOB, RESERVATION_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import { submitOffer } from "../../src/competition/offers";
 import {
   confirmAsOrganizer, confirmAsParticipant, ESTABLISHMENT_JOB, getOrganizerConfirmation, getParticipantConfirmation,
@@ -112,7 +112,7 @@ test("D-291 success with two winners: each allocation is established by its own 
   assert.equal(outbox.includes(TEST_CODE) || outbox.includes(issued.requestId), false);
 });
 
-test("D-291 the organizer's confirmation is bound to the exact set: a changed set needs a new code, and a reserve is not covered by the earlier confirmation", async () => {
+test("D-291 the organizer's confirmation is bound to the exact set: a set confirmed once takes no other request, and a reserve is not covered by the earlier confirmation", async () => {
   const c = await ended([["1400", "60"], ["1300", "40"], ["1200", "40"]]);
   const [a, b] = (await stored(c.opportunityId)).map((r) => r.allocation_id);
   confirmationDouble.nowMs = END + HOUR;
@@ -124,22 +124,31 @@ test("D-291 the organizer's confirmation is bound to the exact set: a changed se
   // Another party cannot ask or confirm for this competition.
   assert.equal(await code(requestOrganizerCode(c.bidders[0], c.opportunityId, at(END + HOUR))), "NOT_FOUND");
 
-  // The second winner declines; the next reserve is selected. The set the code was sent for no longer exists.
-  await declineAllocation(c.bidders[1], c.opportunityId, b, at(END + 2 * HOUR));
-  const reserve = (await stored(c.opportunityId))[2].allocation_id;
+  // A set that was never made is refused, and nothing is recorded.
   const body = { setId: first.setId, setVersion: first.setVersion, requestId: repeat.requestId, code: TEST_CODE };
-  assert.equal(await code(confirmAsOrganizer(c.organizer, c.opportunityId, body, at(END + 2 * HOUR))), "CONFIRMATION_SET_CHANGED");
   assert.equal(await code(confirmAsOrganizer(c.organizer, c.opportunityId, { ...body, setVersion: 7 }, at(END + 2 * HOUR))), "CONFIRMATION_SET_CHANGED");
   assert.equal(await count("result_confirmation"), 0);
+  // The organizer confirms the set the code was sent for. Nobody declines (D-322): the second winner stays
+  // silent, lapses at the end of the window, and the next reserve is selected.
+  confirmationDouble.nowMs = END + 2 * HOUR;
+  await confirmAsOrganizer(c.organizer, c.opportunityId, body, at(END + 2 * HOUR));
+  await expire(c.opportunityId, b, DEADLINE);
+  const after = await stored(c.opportunityId);
+  assert.deepEqual(after.map((r) => r.status), ["provisional", "released", "provisional"]);
+  const reserve = after[2].allocation_id;
+  // The confirmed set takes no other request, and it does not cover the reserve.
+  assert.equal(await code(confirmAsOrganizer(c.organizer, c.opportunityId, { ...body, requestId: "another-request" }, at(DEADLINE + HOUR))), "CONFIRMATION_ALREADY_RECORDED");
+  const open = (await getOrganizerConfirmation(c.organizer.partyId, c.opportunityId, at(DEADLINE + HOUR))) as { openSet: { allocationIds: string[] } | null };
+  assert.deepEqual(open.openSet?.allocationIds, [reserve]);
 
-  // A new code for the new set (the first winner and the reserve) confirms exactly those.
-  const confirmed = await confirmSetAsOrganizer(c.opportunityId, END + 3 * HOUR);
+  // A new code for the new set (the reserve alone) confirms exactly that.
+  const confirmed = await confirmSetAsOrganizer(c.opportunityId, DEADLINE + HOUR);
   assert.equal(confirmed.openSet, null);
   const sets = await query<{ set_version: number; members: string }>(
     `SELECT s.set_version, (SELECT count(*)::text FROM result_confirmation_set_member m WHERE m.set_id = s.set_id) AS members
        FROM result_confirmation_set s ORDER BY s.set_version`);
-  assert.deepEqual(sets.map((s) => [s.set_version, s.members]), [[1, "2"], [2, "2"]]);
-  assert.deepEqual((await query<{ allocation_id: string }>("SELECT allocation_id FROM result_confirmation WHERE side = 'organizer' ORDER BY allocation_id")).map((r) => r.allocation_id), [a, reserve].sort());
+  assert.deepEqual(sets.map((s) => [s.set_version, s.members]), [[1, "2"], [2, "1"]]);
+  assert.deepEqual((await query<{ allocation_id: string }>("SELECT allocation_id FROM result_confirmation WHERE side = 'organizer' ORDER BY allocation_id")).map((r) => r.allocation_id), [a, b, reserve].sort());
   // The evidence cannot be rewritten.
   await assert.rejects(query("UPDATE result_confirmation SET verified_at = clock_timestamp()"), /cannot be changed or removed/);
   await assert.rejects(query("DELETE FROM result_confirmation_set_member"), /cannot be changed or removed/);
@@ -353,13 +362,12 @@ async function closedAtSelection() {
   assert.equal(next[0].run_at.toISOString(), iso(END + 3 * HOUR + 300_000));
 }
 
-test("D-291 a suspended allocation is with the administrator: the participant's decline is refused, nothing is released and no reserve is invited", async () => {
+test("D-291 a suspended allocation is with the administrator: nothing is released and no reserve is invited", async () => {
   const c = await ended([["1300", "100"], ["1200", "100"]]);
   const [a] = (await stored(c.opportunityId)).map((r) => r.allocation_id);
   await confirmAsWinner(c.bidders[0], c.opportunityId, a, END + HOUR);
   await expire(c.opportunityId, a, DEADLINE);
   assert.equal((await stored(c.opportunityId))[0].confirmation_suspension_reason, "organizer_not_confirmed");
-  assert.equal(await code(declineAllocation(c.bidders[0], c.opportunityId, a, at(DEADLINE + HOUR))), "CONFIRMATION_NOT_OPEN");
   const rows = await stored(c.opportunityId);
   assert.deepEqual([rows.length, rows[0].status, (await events("allocation.released")).length, (await events("reserve.invited")).length], [1, "provisional", 0, 0]);
 });

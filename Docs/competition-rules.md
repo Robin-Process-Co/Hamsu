@@ -47,7 +47,7 @@ This document does not grant administrative permissions or independently redefin
 
 Identity restrictions on signing, published opportunities and active competitions are decided by D-229, D-237 and D-238 (approved, not yet implemented).
 
-Decision D-242 (approved, not yet implemented): during an identity freeze the competition end is not extended, while affected acceptance, reserve response and signature deadlines of unrestricted participants are paused and later resume with their remaining time.
+Decision D-242 (approved, not yet implemented): during an identity freeze the competition end is not extended, while the affected acceptance and reserve response deadlines of unrestricted participants are paused and later resume with their remaining time. Signature deadlines no longer exist (D-288).
 
 ## 2. Opportunity Structure and Competition Direction
 
@@ -149,7 +149,7 @@ Current lock boundaries that must not be collapsed into one undifferentiated eve
 
 **Historical (superseded as the general mutable-parameter trigger):** “first valid offer” locking for those general parameters. Do not treat a first-valid-offer trigger as current requirements for D-069-scoped parameters.
 
-**Decision D-155 — fee conditions:** the announced fee conditions (tariff model and rate or schedule, response and signature deadlines) lock earlier, at `Published`, and are used unchanged by allocation and reserve replacement (`opportunity-publishing.md`). D-069 above is unchanged for the parameters it names.
+**Decision D-155 — fee conditions:** the announced fee conditions (tariff model and rate or schedule, response deadline; the signature deadline no longer exists, D-288) lock earlier, at `Published`, and are used unchanged by allocation and reserve replacement (`opportunity-publishing.md`). D-069 above is unchanged for the parameters it names.
 
 Changing a locked condition is not ordinary opportunity editing. Any exceptional action must follow its authorized process, preserve history, and record its calculation impact. Rollback of global configuration, concurrent publish races, and post-lock exceptional amendment catalogs are **not** settled solely by D-069 and remain with their governing owners where still open.
 
@@ -1519,6 +1519,7 @@ Amended by D-245: the participant minimum acceptable quantity is obsolete for ne
   3. A confirmation bypasses no organizer identity restriction and restarts no paused commercial deadline.
   4. No new reserve is invited while the organizer remains restricted.
   5. Exact remaining deadline durations, existing participant protections and audit history are preserved.
+- **Amendment (2026-12-30, D-322):** no decline action exists. Under item 2 a winner or an already-invited reserve may voluntarily confirm during the pause; the words “or decline” have no object. The other items stand.
 
 #### TD-033 (with D-267)
 

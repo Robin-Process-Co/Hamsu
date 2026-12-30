@@ -24,6 +24,7 @@ import {
 } from "@/lib/validation/authSchemas";
 import { normalizeIranianMobile, toLatinDigits } from "@/lib/validation/iran";
 import { browserIsSecurePasswordContext, SecurePasswordGate } from "@/components/auth/SecurePasswordGate";
+import { LegalLinks } from "@/components/legal/LegalLinks";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
@@ -34,6 +35,7 @@ import { dateFieldLabels } from "@/components/ui/dateFieldLabels";
 import { todayIso } from "@/lib/date/calendar";
 import { formatInteger } from "@/lib/market/decimal";
 import { COMPANY_TYPES, countryOptions, type CompanyType } from "@/lib/countries";
+import { acceptedVersions } from "@/lib/legal/documents";
 import { companyVerificationNoteKey, legalEntityFieldErrors } from "@/lib/validation/legalEntity";
 import fieldStyles from "@/components/ui/Field.module.css";
 
@@ -171,7 +173,7 @@ export function RegisterWizard() {
   /** Only the selected category's fields are sent; abandoned category input stays local. */
   const draft: RegistrationDraft | null = useMemo(() => {
     if (!category || !email) return null;
-    const common = { category, email: email.trim(), termsAccepted };
+    const common = { category, email: email.trim(), termsAccepted, ...acceptedVersions() };
     if (category === "legal_entity") {
       return {
         ...common,
@@ -803,6 +805,7 @@ export function RegisterWizard() {
               required
               error={fieldErrors.terms}
             />
+            <LegalLinks />
 
             <Alert tone="info">{t("auth:limitedAccessNote")}</Alert>
             </> : null}

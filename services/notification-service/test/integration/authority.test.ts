@@ -26,6 +26,7 @@ const calls: [Permission, () => Promise<unknown>][] = [
   ["communications:view", () => api.templates(req)],
   ["communications:delivery_view", () => api.deliveries(req, {})],
   ["communications:delivery_retry", () => api.retry(req)],
+  ["communications:delivery_retry", () => api.acknowledge(req, {})],
   ["communications:recipients_manage", () => api.addContact(req, {})],
   ["communications:recipients_manage", () => api.address(req, randomUUID(), {})],
   ["communications:recipients_manage", () => api.verification(req, randomUUID(), {})],

@@ -439,7 +439,7 @@ Identity migration V14; append-only: no row is changed or removed. The migration
 - `undertaking_acceptance_request`: PK; version FK; `trading_party_id` FK, the bound party (for a company the company itself); `user_account_id` FK; `representative_authority_id` FK, NULL for a person; `language`; `text_sha256`; `mobile_e164`, the number the code went to; `challenge_id` UNIQUE FK → `auth_challenge`; `requested_at`.
 - `undertaking_acceptance`: request PK and FK; version and party as in the request; `accepted_at`. UNIQUE (party, version). Written in the transaction that uses up the code.
 
-The evidence names the challenge and never repeats its code or the hash of it. `mobile_e164` is personal data and is shown in no public answer. Whether an acceptance of an earlier version still counts is open (OD-082); until it is decided only the version in force counts.
+The evidence names the challenge and never repeats its code or the hash of it. `mobile_e164` is personal data and is shown in no public answer. Decision D-301 (approved, not yet implemented): a new acceptance is required only after a material change of the terms, once, for new activities; existing obligations keep the previous terms; a new representative or a repeated verification alone requires none. Until it is implemented only the version in force counts.
 
 **Confirmation of a competition result (D-291, identity migration V18).** Append-only. `competition-service` owns the window, the set and the result; contract: `proposals/trading-party-identity.md` §4.4.
 
@@ -912,7 +912,7 @@ Append-only record of who holds a finalized allocation, built from `allocation.f
 
 ## 4. `PG-competition` (`competition-service`, including billing)
 
-**Decision D-155:** `competition_opportunity` also holds `fee_conditions` JSONB NULL and `fee_config_version_id` UUID NULL, copied from `opportunity.published` and immutable. Allocation terms, reserve replacement and the signature deadline are taken from them; `allocation.deadline_config_version_id` and `invoice.tariff_config_version_id` record that version.
+**Decision D-155:** `competition_opportunity` also holds `fee_conditions` JSONB NULL and `fee_config_version_id` UUID NULL, copied from `opportunity.published` and immutable. Allocation terms and reserve replacement are taken from them (the signature deadline is removed, D-288 and D-314); `allocation.deadline_config_version_id` and `invoice.tariff_config_version_id` record that version.
 
 ### 4.1 `competition_lock`
 
@@ -1054,7 +1054,7 @@ Storage only, as in §3.4.
 
 **Added to `automatic_bid_instruction`:** `next_check_at` TIMESTAMPTZ NULL (one interval after the triggering event, D-004); `stop_reason` TEXT NULL; `configured_by_account_id` UUID NULL; `created_at` TIMESTAMPTZ NOT NULL. The queue-entry number of a pending check (§6.7) is taken from sequence `autobid_queue_entry_seq` and carried in the `scheduled_job.payload` of that check.
 
-**Added to `allocation`:** `reservation_expires_at` TIMESTAMPTZ NULL (D-038 response or signature deadline in force); `is_reserve_invitation` BOOLEAN NOT NULL DEFAULT FALSE (D-039); `confirmed_at`, `finalized_at`, `released_at` TIMESTAMPTZ NULL; `release_reason` TEXT NULL; `deadline_config_version_id` UUID NULL.
+**Added to `allocation`:** `reservation_expires_at` TIMESTAMPTZ NULL (D-038 response deadline in force); `is_reserve_invitation` BOOLEAN NOT NULL DEFAULT FALSE (D-039); `confirmed_at`, `finalized_at`, `released_at` TIMESTAMPTZ NULL; `release_reason` TEXT NULL; `deadline_config_version_id` UUID NULL.
 
 **Added to `invoice`:** `fee_rate_percent` NUMERIC NOT NULL, `tariff_model` TEXT NOT NULL CHECK (`fixed` | `tiered`), `tariff_config_version_id` UUID NOT NULL — the configured tariff applied, frozen on the row (D-042, D-027, D-070).
 
@@ -1201,12 +1201,29 @@ A copy, not an authority: `identity-service` decides whether a trading party is 
 | | `causes` | The full state of that revision as `[{ cause, since }]`, sorted by cause; empty when the party is clear. `since` is when that cause began and does not move while other causes come and go. A cause name without a rule here is kept and read as a restriction, never as clear. |
 | | `occurred_at`, `recorded_at` | When identity recorded the revision; when this service wrote it. |
 | `party_restriction_sync` | `compared_at`, `last_attempt_at`, `last_error` | One row. When the copy last agreed with a complete, current snapshot of identity. |
+| | `unreadable_event_at` | When an event about a party restriction last could not be read (`V18`). |
 
 - A party without a row was never restricted. No name, no document and no date of a document is stored.
 - The state of every party is **unknown** until the first complete comparison and again when the last one is older than 900 s (comparison every 60 s). While it is unknown no step is taken against a party that cannot be undone and no stored deadline is changed; a step deferred for this reason is recorded with its reason, visible to administrators, and runs under the state known once the comparison is back (MasterAgent, REQ-20261230-76).
+- A message on the queue that is not JSON, or an envelope of another event type, never reaches the handler; it marks the copy unknown in the same way.
+- An event that cannot be read says that something changed and not what. From that moment the state of every party is unknown until a comparison that began afterwards has succeeded, so an earlier "clear" does not go on standing; the event itself is refused and ends in the dead-letter queue.
+- A revision that identity timed before `snapshot_at` but committed after the page was read is in neither that snapshot nor, if its event was lost as well, the copy. The copy is then behind by that revision for at most one comparison interval.
 - A snapshot is applied whole or not at all. One that is older than the read, from the future, leaves out a party known here or gives it a lower revision is refused.
 - A cause that was added and removed entirely between two revisions this service received leaves no trace here; no pause is derived for it. The record of every revision is identity's.
 - Closed unless `PARTY_RESTRICTION_SYNC_ENABLED` is exactly `true`. Queue `competition.party-restrictions`, declared and bound by the consumer; scope `hamsu-party-restriction-read`.
+
+### 4.16 Freeze of a competition (`V19`; D-238, D-242, D-243, D-254, D-256)
+
+Technical determination of MasterAgent (REQ-20261230-76, 2026-12-30), within those decisions. Four points below are such determinations and not owner decisions: the refusal of a withdrawal and of a change of automatic bidding during a freeze; the wait instead of a freeze for a cause without a rule; the cancellation at the end for a revocation that began before the end and was learned too late; the interval of the wait at the end.
+
+`competition_opportunity` gains `frozen_at` with `freeze_cause`, and `end_deferred_at` with `end_deferral_reason`. `competition_freeze_record` is the append-only history: `kind` (`frozen`, `cancelled_at_end`, `end_deferred`, `end_deferral_lifted`), `reason`, the `organizer_revision` of the copy the step rests on, `cause_since`, `occurred_at`. No name and no identity detail.
+
+- **Freeze.** An active competition (open, activated, end not reached) whose organizer has the cause `verification_revoked` in the copy (§4.15) is frozen in the transaction that records that state, under the competition lock. An expired passport alone does not freeze (D-229). A competition that becomes active while its organizer is known to be revoked is frozen from its first moment. Event `competition.frozen` `{ opportunity_id, frozen_at, end_time }`: it names neither the organizer nor the reason (D-017).
+- **While frozen.** A new offer or a revision is refused and recorded as `COMPETITION_FROZEN`; a withdrawal and a change of automatic bidding answer 409 `COMPETITION_FROZEN`; an automatic check submits nothing and keeps its place. Offers, rankings, prices, quantities and the end time stay as they were. The public state carries `paused: true`; the rows of a participant's own offers and the monitoring reads of `competition:monitor` carry `paused` too, and `acceptsOffers` is false while it is true. Stopping one's own automatic bidding stays possible: it changes no offer.
+- **No automatic end of a freeze.** A clearance of the organizer changes nothing here. Only the authorized resumption of D-255 ends a freeze; it is built separately.
+- **At the original end.** A frozen competition is cancelled without winners, whatever is known of the organizer then: `phase = cancelled`, `outcome_reason = frozen_at_original_end`, no allocation, no closure ranking; event `competition.cancelled_while_frozen`. The same holds when the copy shows at the end that the revocation began before the end although no freeze was applied in time.
+- **Unknown at the end.** While the copy is kept (`PARTY_RESTRICTION_SYNC_ENABLED`) and the organizer's state is unknown, or it carries a cause this service has no rule for, winners are not selected: the end job waits (`PARTY_RESTRICTION_DEFER_SECONDS`, 60 when unset) and asks again. The end time and every stored deadline stay unchanged, no offer is admitted meanwhile, and the wait is on record with its reason (`end_deferred`, then `end_deferral_lifted`). The end then runs under the state that is known. With the switch closed nothing reads the copy and the end runs as before.
+- **Not in this step:** the resumption (D-255), the pauses of confirmation and fee deadlines (D-260, D-251), the closure of paused deadlines at a cancellation (D-254: there is no paused deadline before the pauses exist), the bidder's side of D-229, the notices to participants and the audit record. `opportunity-service` does not consume `competition.cancelled_while_frozen` yet; quota and organizer consequences (D-241) land there.
 
 ## 5. `PG-contract` (`contract-service`)
 
@@ -1529,6 +1546,8 @@ Append-only; corrections are new rows (D-070/D-107/D-116).
 
 Indexes: `(timestamp)`; `(actor_id, timestamp)`; `(action, timestamp)`; `(target_resource_id)`; `(archived, timestamp)` for cold-archive jobs.
 
+Built in `V2` of `audit-service`. `audit_id` is the id of the event that stated the record (`audit-log.md` §12.5), so a repeated delivery adds nothing. The migration refuses UPDATE, DELETE and TRUNCATE for everyone; `archived` and `archived_at` therefore stay as written until the archive (D-101) is built with a migration of its own. A correction names an existing row and never itself.
+
 ### 8.2 `audit_archive_pointer`
 
 - `audit_id` UUID PK FK → `audit_record.audit_id`
@@ -1541,8 +1560,8 @@ No hard-delete (D-101).
 
 ## 9. Non-PostgreSQL durable stores
 
-- **Redis:** Idempotency SoR (D-062); signature webhook idempotency (D-073); optional SSE fan-out buffers (not ranking SoR—D-106).
-- **MinIO:** Objects for KYC docs, receipts, signature evidence blobs; PG stores keys only (D-086).
+- **Redis:** Idempotency SoR (D-062); optional SSE fan-out buffers (not ranking SoR—D-106).
+- **MinIO:** Objects for KYC docs and receipts; PG stores keys only (D-086).
 - **RabbitMQ:** Transport for outbox-published events.
 - **Main Keycloak / Admin IdP:** Identity provider state; prefer IdP-native persistence (D-116).
 

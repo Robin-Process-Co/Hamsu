@@ -20,7 +20,7 @@ export const ADMIN_COPY = {
   loadingStatus: "در حال دریافت دسترسی‌ها",
 } as const;
 
-export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties" | "review" | "settings" | "catalog";
+export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties" | "review" | "settings" | "catalog" | "audit";
 
 export type AdminAccessRule =
   | { type: "activeSession" }
@@ -38,7 +38,8 @@ export type AdminAccessRule =
         | "competition:monitor"
         | "config:view"
         | "communications:view"
-        | "communications:delivery_view";
+        | "communications:delivery_view"
+        | "audit:view";
     }
   | {
       type: "anyPermission";
@@ -54,6 +55,7 @@ export type AdminDestination = {
     | "registration-email-delivery"
     | "smtp"
     | "permission-grants"
+    | "audit-search"
     | "finnotech"
     | "market-opportunities"
     | "market-competitions"
@@ -239,10 +241,20 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     access: { type: "singletonSuperAdmin" },
   },
   {
+    // D-071: reading only. Export has its own key and is not released.
+    id: "audit-search",
+    href: "/audit/search",
+    label: "سوابق ممیزی",
+    description: "جست‌وجوی کارهای ثبت‌شده در پنل مدیریت.",
+    icon: "audit",
+    groupId: "security",
+    access: { type: "permission", key: "audit:view" },
+  },
+  {
     id: "finnotech",
     href: "/system/external-services/finnotech",
-    label: "سرویس‌های فین‌تک",
-    description: "اطلاعات اتصال و سرویس‌های فین‌تک.",
+    label: "سرویس‌های فینوتک",
+    description: "اطلاعات اتصال و سرویس‌های فینوتک.",
     icon: "services",
     groupId: "system",
     access: { type: "permission", key: "finnotech:manage" },

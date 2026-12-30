@@ -48,13 +48,17 @@ export function passportSubmission(values: PassportValues): PassportSubmission {
   };
 }
 
+/** What a person with Iranian nationality is told here (OD-099): the two forms have different ways on, and neither can be finished online. */
+export const iranianNoteKey = (ceo: boolean): string => (ceo ? "verification:foreignCompany.iranianCeo" : "verification:passport.iranianPath");
+
 /** The passport of an applicant, or of the CEO of a foreign company. */
-export function PassportFields({ values, onChange, errorOf, disabled, autoComplete = "name" }: {
+export function PassportFields({ values, onChange, errorOf, disabled, ceo = false }: {
   values: PassportValues;
   onChange: (part: Partial<PassportValues>) => void;
   errorOf: (field: string) => string | undefined;
   disabled: boolean;
-  autoComplete?: string;
+  /** The passport is of the CEO of a foreign company, not of the person at the screen. */
+  ceo?: boolean;
 }) {
   const { t } = useTranslation(["verification", "common"]);
   const locale = useRouter().locale ?? "fa";
@@ -75,7 +79,7 @@ export function PassportFields({ values, onChange, errorOf, disabled, autoComple
         value={values.legalName}
         onChange={(e) => onChange({ legalName: e.target.value })}
         maxLength={200}
-        autoComplete={autoComplete}
+        autoComplete={ceo ? "off" : "name"}
         required
         isolateLtr
         disabled={disabled}
@@ -97,7 +101,7 @@ export function PassportFields({ values, onChange, errorOf, disabled, autoComple
           id="passport-second-nationality"
           label={t("verification:passport.secondNationality")}
           optionalLabel={t("common:optional")}
-          helpText={t("verification:passport.secondNationalityHelp")}
+          helpText={`${t("verification:passport.secondNationalityHelp")} ${t(iranianNoteKey(ceo))}`}
           value={values.secondNationality}
           onChange={(e) => onChange({ secondNationality: e.target.value })}
           options={foreignCountries}

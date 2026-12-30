@@ -46,6 +46,13 @@ const SYNTHETIC: Record<string, Record<string, string>> = {
   "market.autobid_stopped": {},
   "market.opportunity_cancelled": {},
   "market.remainder_not_published": {},
+  "market.opportunity_approved": {},
+  "market.opportunity_rejected": { reason: "دلیل نمونه" },
+  "market.offer_invalidated": {},
+  "market.autobid_suspended": {},
+  "market.autobid_resumed": {},
+  "market.allocation_released": {},
+  "market.competition_no_winner": {},
 };
 
 /** A part of a Persian SMS holds 67 characters: two parts at most, with the longest code. */
@@ -83,7 +90,7 @@ function text(value: string, max: number, field: string): string {
 /** The same variables with English values, for previews of an English text. */
 const ENGLISH: Record<string, string> = {
   service_name: "competitions", version_no: "7", code: "000000",
-  started_at: "2027-01-10, 13:30", recovered_at: "2027-01-10, 14:05", deadline: "2027-01-11, 13:30",
+  started_at: "2027-01-10, 13:30", recovered_at: "2027-01-10, 14:05", deadline: "2027-01-11, 13:30", reason: "Sample reason",
 };
 
 const CHANNELS = ["in_app", "email", "sms"];

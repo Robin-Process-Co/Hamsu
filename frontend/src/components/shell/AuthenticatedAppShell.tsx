@@ -32,6 +32,8 @@ export function AuthenticatedAppShell({ title, children }: ShellProps) {
   const sessionMe = useSessionMeState(true);
   const [session, setSession] = useState<BrowserSession | null>(null);
 
+  // `router` is meant here: it changes with every tab, filter and link the user opens, and this read counts
+  // as their activity. Without it a session would end after 30 minutes of reading on one page.
   useEffect(() => {
     let cancelled = false;
     (async () => {

@@ -10,6 +10,11 @@ export function Record(props: { children: ReactNode }) {
   );
 }
 
+/** A record whose sections are tabs: the summary, the row of tabs and the open section under each other. */
+export function TabbedRecord(props: { children: ReactNode }) {
+  return <div className={styles.tabbed}>{props.children}</div>;
+}
+
 /** A list and, beside it where there is room, the form that adds to it. */
 export function Split(props: { children: ReactNode; form: ReactNode; formTitle: string }) {
   const id = useId();
