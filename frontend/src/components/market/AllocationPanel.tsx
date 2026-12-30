@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { useRouter } from "next/router";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "next-i18next/pages";
@@ -305,9 +306,6 @@ function AllocationCard({ competition, row, organizerView, onChanged }: {
   const reads = side === "participant" && row.mine && row.status === "provisional";
   const own = useConfirmation<AllocationConfirmation>(
     reads ? () => marketApi.getAllocationConfirmation(id, row.allocationId) : null, [id, row.allocationId, reads], (view) => isWaiting(view.state));
-  const [declining, setDeclining] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
   const note = useRef<HTMLDivElement>(null);
 
   const view = reads ? own.data?.value ?? null : organizerView;
@@ -315,23 +313,8 @@ function AllocationCard({ competition, row, organizerView, onChanged }: {
   const state = stateOfRow(row) ?? view?.state ?? null;
   const variant = view !== null && view.state === state ? noteVariant(view) : null;
   const open = reads && view !== null && canConfirm(view);
-  // A held window can still be declined; it only cannot be confirmed yet.
-  const mayDecline = open || (reads && variant === "held");
   const deadline = view?.confirmDeadline ?? null;
   const reload = () => Promise.all([own.reload(), onChanged()]);
-
-  async function decline() {
-    setBusy(true);
-    setError(null);
-    try {
-      await marketApi.declineAllocation(id, row.allocationId);
-      setDeclining(false);
-    } catch (err) {
-      setError(err);
-    }
-    await reload();
-    setBusy(false);
-  }
 
   return (
     <li className={styles.card}>
@@ -353,44 +336,28 @@ function AllocationCard({ competition, row, organizerView, onChanged }: {
       {reads && own.error && !own.data ? <ErrorBlock error={own.error} onRetry={() => void own.reload()} /> : null}
       {reads && own.loading && !own.data ? <LoadingBlock label={t("market:loading")} /> : null}
       {state && !open ? <StateNote side={side} state={state} variant={variant} at={view?.establishedAt ?? row.finalizedAt} noteRef={note} /> : null}
-      {error ? (
-        <Alert tone="error">
-          {isMarketApiError(error) && error.code === "CONFIRMATION_NOT_OPEN" ? t("market:confirmation.declineClosed") : <ErrorText error={error} />}
-        </Alert>
-      ) : null}
-      {mayDecline && own.data ? (
-        <>
-          {declining ? <div className={styles.inlineForm}>
-            <Alert tone="warning">{t("market:allocation.declineWarning")}</Alert>
-            <div className={styles.actions}>
-              <Button loading={busy} onClick={() => void decline()}>{t("market:actions.confirmDecline")}</Button>
-              <Button variant="tertiary" disabled={busy} onClick={() => setDeclining(false)}>{t("market:actions.keep")}</Button>
-            </div>
-          </div> : null}
-          {/* Hidden, not removed: whoever keeps the allocation still has the code request and its waiting time. */}
-          <div className={styles.inlineForm} hidden={declining}>
-            {open ? (
-              <>
-                <p className={styles.note}>{t(`market:confirmation.lead.${state === "awaiting_you" ? "awaiting_you" : "announced"}`)}</p>
-                {deadline ? <Deadline iso={deadline} offsetMs={own.data.offsetMs} /> : null}
-                <CodeConfirm
-                  id={row.allocationId}
-                  offsetMs={own.data.offsetMs}
-                  covers={row.allocationId}
-                  requestCode={() => marketApi.requestAllocationCode(id, row.allocationId)}
-                  confirm={(request, code) => marketApi.confirmAllocation(id, row.allocationId, { requestId: request.id, code })}
-                  onRead={reload}
-                  onConfirmed={async () => {
-                    await reload();
-                    window.requestAnimationFrame(() => note.current?.focus());
-                  }}
-                />
-                <p className={styles.note}>{t("market:confirmation.effect")}</p>
-              </>
-            ) : null}
-            <div><Button variant="tertiary" onClick={() => setDeclining(true)}>{t("market:actions.declineAllocation")}</Button></div>
-          </div>
-        </>
+      {open && own.data ? (
+        <div className={styles.inlineForm}>
+          <p className={styles.note}>{t(`market:confirmation.lead.${state === "awaiting_you" ? "awaiting_you" : "announced"}`)}</p>
+          {deadline ? <Deadline iso={deadline} offsetMs={own.data.offsetMs} /> : null}
+          <CodeConfirm
+            id={row.allocationId}
+            offsetMs={own.data.offsetMs}
+            covers={row.allocationId}
+            requestCode={() => marketApi.requestAllocationCode(id, row.allocationId)}
+            confirm={(request, code) => marketApi.confirmAllocation(id, row.allocationId, { requestId: request.id, code })}
+            onRead={reload}
+            onConfirmed={async () => {
+              await reload();
+              window.requestAnimationFrame(() => note.current?.focus());
+            }}
+          />
+          <p className={styles.note}>{t("market:confirmation.effect")}</p>
+          {/* No way to decline: the winner confirms, or the allocation lapses at the deadline (OD-100). */}
+          <p className={styles.note}>
+            {t("market:confirmation.noAnswer")} <Link href="/auth/support">{t("market:confirmation.support")}</Link>
+          </p>
+        </div>
       ) : null}
     </li>
   );

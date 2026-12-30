@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { declineAllocation, END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import { setInvoiceIssuance } from "../../src/competition/invoice-issuance";
 import { submitOffer } from "../../src/competition/offers";
 import { listReleasedAllocations, recordReleaseCause } from "../../src/competition/release-cause";
@@ -7,22 +7,22 @@ import { query } from "../../src/infra/db";
 import type { DomainError } from "../../src/infra/errors";
 import type { Actor } from "../../src/infra/identity";
 import { test } from "../harness";
-import { actor, at, count, DEFAULT_CONFIG, END, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
+import { actor, at, count, DEFAULT_CONFIG, END, lapseUnconfirmed, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
 const MID = START + 60_000;
 const HOUR = 3_600_000;
 const ADMIN = { operatorId: "super-admin-1", sessionId: "session-1", clientId: "hamsu-admin-competition-finance-command", tokenId: "token-1" };
 const EVIDENCE = "CASE-2027-0001";
 
-/** One competition with one offer, ended: one provisional allocation. Declined when `decline` is set. */
-async function allocation(decline: boolean): Promise<{ opportunityId: string; allocationId: string; bidder: Actor }> {
+/** One competition with one offer, ended: one provisional allocation. Released by the end of its window when `released` is set (D-322: nobody declines). */
+async function allocation(released: boolean): Promise<{ opportunityId: string; allocationId: string; bidder: Actor }> {
   const published = await publish();
   const bidder = actor();
   const result = await submitOffer(bidder, offerBody(published.opportunityId, "1300", "100"), at(MID));
   assert.equal((result.body as { status?: string }).status, "accepted", JSON.stringify(result.body));
   await runCompetitionEnd(await lease(END_JOB, published.opportunityId), "w1", at(END));
   const allocationId = (await query<{ allocation_id: string }>("SELECT allocation_id FROM allocation WHERE opportunity_id = $1", [published.opportunityId]))[0].allocation_id;
-  if (decline) await declineAllocation(bidder, published.opportunityId, allocationId, at(END + HOUR));
+  if (released) await lapseUnconfirmed(published.opportunityId, allocationId, END + HOUR);
   return { opportunityId: published.opportunityId, allocationId, bidder };
 }
 const code = (work: Promise<unknown>) => work.then(() => "accepted", (e: DomainError) => e.code);
@@ -41,7 +41,7 @@ test("release cause D-281: a released allocation starts undetermined; the cause 
   const live = await allocation(false);
   const a = await allocation(true);
 
-  // A decline alone proves no fault: nothing is recorded, both obligations are held.
+  // An expiry alone proves no fault: nothing is recorded, both obligations are held.
   assert.equal(await count("allocation_release_cause"), 0);
   assert.deepEqual(await dispositions(a.allocationId), {
     organizer: ["undetermined", "held_organizer_rule_open"], winning_participant: ["undetermined", "held_undetermined"],

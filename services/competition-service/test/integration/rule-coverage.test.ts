@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { configureAutoBid, runAutoBidCheck } from "../../src/competition/autobid";
-import { declineAllocation, END_JOB, runCompetitionEnd } from "../../src/competition/closure";
-import { confirmAsWinner } from "./helpers";
+import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { confirmAsWinner, lapseUnconfirmed } from "./helpers";
 import { AUTOBID_JOB, submitOffer } from "../../src/competition/offers";
 import { query } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
@@ -70,9 +70,8 @@ test("confirmation window D-038, D-291: a confirmation at the window end and aft
   const d = await competition({}, [["1300", "100"], ["1200", "100"]]);
   await end(d.opportunityId);
   const [first] = await allocations(d.opportunityId);
-  assert.equal(await code(declineAllocation(d.bidders[0], d.opportunityId, first.allocation_id, at(END + HOUR))), "ok");
+  await lapseUnconfirmed(d.opportunityId, first.allocation_id, END + HOUR);
   assert.equal(await code(confirmAsWinner(d.bidders[0], d.opportunityId, first.allocation_id, END + HOUR + 1)), "CONFIRMATION_NOT_OPEN");
-  assert.equal(await code(declineAllocation(d.bidders[0], d.opportunityId, first.allocation_id, at(END + HOUR + 1))), "ALLOCATION_NOT_PROVISIONAL");
   assert.equal((await events("allocation.released")).length, 1);
   assert.deepEqual((await allocations(d.opportunityId)).map((a) => [a.participant_party_id, a.status]), [
     [d.bidders[0].partyId, "released"], [d.bidders[1].partyId, "provisional"],

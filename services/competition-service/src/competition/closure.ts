@@ -5,8 +5,6 @@ import { allocateByRank, nextReserve, type Grant } from "../domain/allocation";
 import { Frac, mustNumeric, parseDecimal } from "../domain/decimal";
 import { evaluate } from "../domain/scoring";
 import { query, withTransaction } from "../infra/db";
-import { conflict, notFound } from "../infra/errors";
-import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, deferJob, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
 import { confirmationRetrySeconds, resultConfirmationPort } from "../infra/result-confirmation-port";
@@ -671,33 +669,4 @@ export async function releaseAllocation(
   }
   await fillFreeQuantity(db, competition, clock);
   await bumpLock(db, competition.opportunityId);
-}
-
-async function ownProvisional(
-  db: PoolClient,
-  actor: Actor,
-  opportunityId: string,
-  allocationId: string,
-): Promise<{ competition: Competition; allocation: AllocationRow }> {
-  if (!(await lockCompetition(db, opportunityId))) throw notFound("Allocation not found");
-  const competition = (await loadCompetition(db, opportunityId))!;
-  const allocation = (await loadAllocations(db, opportunityId)).find((a) => a.allocation_id === allocationId);
-  // The same answer for "absent" and "someone else's" keeps other parties' results private.
-  if (!allocation || allocation.participant_party_id !== actor.partyId) throw notFound("Allocation not found");
-  if (allocation.status !== "provisional") throw conflict("ALLOCATION_NOT_PROVISIONAL", "The reservation is no longer open");
-  return { competition, allocation };
-}
-
-/** The selected participant declines; the quantity is released to the next reserve. */
-export async function declineAllocation(actor: Actor, opportunityId: string, allocationId: string, clockFn: ClockFn = dbClock) {
-  return withTransaction(async (db) => {
-    const { competition, allocation } = await ownProvisional(db, actor, opportunityId, allocationId);
-    const clock = await clockFn(db);
-    // A suspended allocation is with the administrator (D-291): the system releases it for nobody,
-    // and no reserve is invited for it.
-    const suspended = await query("SELECT 1 FROM allocation WHERE allocation_id = $1 AND confirmation_suspended_at IS NOT NULL", [allocationId], db);
-    if (suspended.length > 0) throw conflict("CONFIRMATION_NOT_OPEN", "This result is no longer open");
-    await releaseAllocation(db, competition, allocation, "declined_by_participant", clock, actor.accountId);
-    return { status: "released", allocationId, serverTime: clock.iso };
-  });
 }

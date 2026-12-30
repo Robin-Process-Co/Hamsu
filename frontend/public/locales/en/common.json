@@ -34,5 +34,13 @@
     "change": "Change file",
     "empty": "No file selected"
   },
-  "leavePrompt": "What you typed was not sent and is lost when you leave. Leave this page?"
+  "leavePrompt": "What you typed was not sent and is lost when you leave. Leave this page?",
+  "legal": {
+    "privacy": "Privacy policy",
+    "terms": "Terms of use",
+    "version": "Version",
+    "validFrom": "In force from",
+    "contents": "Sections",
+    "read": "Full text in a new tab:"
+  }
 }

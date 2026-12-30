@@ -108,6 +108,13 @@
   border-radius: 8px;
 }
 
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+}
+
 .toolbar :focus-visible {
   outline: 2px solid #ffd772;
   outline-offset: 2px;

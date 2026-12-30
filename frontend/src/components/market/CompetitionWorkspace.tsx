@@ -538,6 +538,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
   const showAutobid = Boolean(mine.data && state.status === "open" && offerActive);
   const showHistory = recorded > 0;
   const offersOpen = participant && state.status === "open" && !exited && !blocked;
+  const autobidLater = t(paused ? "market:workspace.autobidAfterResume" : "market:workspace.autobidNeedsOffer");
   const unsent = t("market:workspace.unsent");
   const undecided = allocations.data?.items.some((row) => row.status === "provisional") ?? false;
   const tabs: TabItem<WorkspaceTab>[] = [
@@ -549,7 +550,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
     { id: "live", label: t(participant ? "market:workspace.section.live" : "market:workspace.section.ranking"), editedLabel: offerEdited ? unsent : null },
     ...(showAutobid || offersOpen ? [{
       id: "autobid" as const, label: t("market:workspace.section.autobid"), editedLabel: autobidEdited ? unsent : null,
-      disabledReason: showAutobid ? null : t("market:workspace.autobidNeedsOffer"),
+      disabledReason: showAutobid ? null : autobidLater,
     }] : []),
     ...(showHistory ? [{ id: "history" as const, label: t("market:workspace.section.history"), count: formatInteger(recorded, locale) }] : []),
     { id: "conditions", label: t("market:workspace.section.conditions") },
@@ -691,7 +692,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
                         <Term label={t("market:fields.alias")}><span className="ltr-isolate">{mine.data.offer?.alias ?? "—"}</span></Term>
                       </dl>
                     ) : state.status === "open" ? (
-                      <p className={styles.note}>{t("market:offer.none")}{offersOpen && !showAutobid ? ` ${t("market:workspace.autobidNeedsOffer")}` : ""}</p>
+                      <p className={styles.note}>{t("market:offer.none")}{offersOpen && !showAutobid ? ` ${autobidLater}` : ""}</p>
                     ) : null}
                     {exited ? <Alert tone="warning">{t(`market:offer.exited.${mine.data.offer!.status}`)}</Alert> : null}
                     {state.status === "scheduled" ? <Alert tone="info">{t("market:offer.notOpenYet")}</Alert> : null}

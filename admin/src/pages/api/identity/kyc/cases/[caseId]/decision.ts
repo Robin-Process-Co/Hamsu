@@ -56,7 +56,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       status: result.status < 300 ? "success" : "failure",
       caseId,
       ipAddress: clientIp(req),
-      detail: { outcome: command.outcome, identityStatus: result.status },
+      // A first approval of a company case is not the decision.
+      detail: { outcome: command.outcome, identityStatus: result.status, ...((result.body as { outcome?: unknown } | null)?.outcome === "awaiting_second_approval" ? { step: "first_approval" } : {}) },
     }).catch(reportLostAudit("admin.kyc.case.final_decision", caseId, `answered ${result.status}`));
     res.status(result.status).json(result.body);
   } catch (err) {

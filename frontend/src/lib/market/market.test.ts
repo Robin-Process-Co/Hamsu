@@ -161,6 +161,16 @@ test("a paused competition is closed only when the server says so, and its texts
   }
 });
 
+test("every refusal of the shared file check has its own text", () => {
+  for (const locale of ["fa", "en"]) {
+    const { errors } = JSON.parse(readFileSync(join(root, `public/locales/${locale}/market.json`), "utf8"));
+    const codes = ["TYPE_NOT_ALLOWED", "TOO_LARGE", "UNREADABLE", "IMAGE_TOO_LARGE", "TOO_MANY_PAGES", "PROTECTED", "ACTIVE_CONTENT"];
+    const texts = codes.map((code) => errors[`DOCUMENT_${code}`]);
+    assert.ok(texts.every(Boolean), locale);
+    assert.equal(new Set(texts).size, codes.length, locale);
+  }
+});
+
 test("result confirmation: every state, refusal and side has its own text in both languages (D-291)", () => {
   for (const locale of ["fa", "en"]) {
     const { confirmation } = JSON.parse(readFileSync(join(root, `public/locales/${locale}/market.json`), "utf8"));
