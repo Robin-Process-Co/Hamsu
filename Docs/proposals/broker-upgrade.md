@@ -2,6 +2,7 @@
 
 **Status:** PROPOSED, 2026-12-30. Text only: no code, image or host is changed by it.
 **Owner of the work:** Agent1. **Rules that apply:** D-132, D-208, TD-004, `architecture.md`, `operations-runbooks.md`.
+**Limit set by the owner, 2026-12-30 (OD-113):** 3.13 stays on Test/Stage only, until **2027-02-28** at the latest. The work on this upgrade starts now.
 
 ## 1. Proposal
 
@@ -48,6 +49,17 @@ Each step is its own pull request and its own release, on Test/Stage first.
 3. **Broker 4.2.9.** The release first checks the flags, the free disk space and alarms, records the message count of each queue, stops the broker and copies its volume. After the start it compares the counts, then switches on the stable flags and Khepri.
 4. **Broker 4.4.2**, at the earliest after one ordinary release on 4.2.9, with the same checks and copy.
 5. **Afterwards:** pin record, runbook, CI brokers on the new version.
+
+**Target dates.** They depend on review, CI and the release order, and leave three weeks before the limit:
+
+| Step | Target |
+|---|---|
+| 1. Consumers | 2027-01-08 |
+| 2. Upgrade test in CI | 2027-01-15 |
+| 3. Broker 4.2.9 on Test/Stage | 2027-01-29 |
+| 4. Broker 4.4.2 on Test/Stage | 2027-02-05 |
+
+If step 2 finds a loss or a changed event, steps 3 and 4 wait and the owner is told at once, because the limit does not move by itself.
 
 Steps 3 and 4 need an addition to `broker-provision.sh`: today it knows no version change.
 
