@@ -262,7 +262,7 @@ export class KycController {
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
   @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto })
   async visualKyc(
-    @UploadedFile() video: { buffer: Buffer; mimetype: string; size: number } | undefined,
+    @UploadedFile() video: { buffer: Buffer; mimetype: string; originalname: string } | undefined,
     @Body() body: { birthDate?: unknown; serialNumber?: unknown },
     @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel?: string,
     @Headers("x-hamsu-edge-auth") edgeAuth?: string,
@@ -281,6 +281,7 @@ export class KycController {
     return this.kyc.submitVisualKyc(userId, {
       video: video.buffer,
       contentType: video.mimetype,
+      filename: video.originalname,
       birthDate: body.birthDate.trim(),
       serialNumber: body.serialNumber,
     });
@@ -319,9 +320,10 @@ export class KycController {
   @ApiOperation({
     summary: "Non-Iranian identity: the image of the submitted passport",
     description:
-      "HTTPS edge only. PDF, JPG or PNG, at most 10,485,760 bytes; content and declared type must agree. The file is kept " +
+      "HTTPS edge only. PDF, JPG or PNG, at most 10,485,760 bytes; name, declared type and content must agree. The file is kept " +
       "privately and stays in quarantine until it is scanned. No route returns it. PASSPORT_REQUIRED (409): the passport details " +
-      "come first. DOCUMENT_TYPE_NOT_ALLOWED, DOCUMENT_TOO_LARGE (422). DOCUMENT_STORAGE_UNAVAILABLE (503): no file is taken " +
+      "come first. DOCUMENT_TYPE_NOT_ALLOWED, DOCUMENT_TOO_LARGE, DOCUMENT_UNREADABLE, DOCUMENT_IMAGE_TOO_LARGE, " +
+      "DOCUMENT_TOO_MANY_PAGES, DOCUMENT_PROTECTED, DOCUMENT_ACTIVE_CONTENT (422). DOCUMENT_STORAGE_UNAVAILABLE (503): no file is taken " +
       "while the store or the virus scanner is not configured. UPLOAD_BUSY (503): one file per account and a few in all at once.",
   })
   @ApiOkResponse({ description: "{ scanStatus: pending }" })
@@ -329,7 +331,7 @@ export class KycController {
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
   @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto })
   async passportImage(
-    @UploadedFile() image: { buffer: Buffer; mimetype: string } | undefined,
+    @UploadedFile() image: { buffer: Buffer; mimetype: string; originalname: string } | undefined,
     @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel?: string,
     @Headers("x-hamsu-edge-auth") edgeAuth?: string,
     @Headers("cookie") cookieHeader?: string,
@@ -342,7 +344,7 @@ export class KycController {
     }
     const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
     if (!image?.buffer.length) throw new BadRequestException({ code: "VALIDATION", message: "The image is required", field: "image" });
-    return this.kyc.submitPassportImage(userId, { bytes: image.buffer, declaredType: image.mimetype });
+    return this.kyc.submitPassportImage(userId, { bytes: image.buffer, declaredType: image.mimetype, filename: image.originalname });
   }
 
   @Post("company/submit")
@@ -418,7 +420,7 @@ export class KycController {
   @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto })
   async foreignCompanyFile(
     @Param("file", new ParseEnumPipe(FOREIGN_COMPANY_FILE_NAMES)) name: ForeignCompanyFile,
-    @UploadedFile() file: { buffer: Buffer; mimetype: string } | undefined,
+    @UploadedFile() file: { buffer: Buffer; mimetype: string; originalname: string } | undefined,
     @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel?: string,
     @Headers("x-hamsu-edge-auth") edgeAuth?: string,
     @Headers("cookie") cookieHeader?: string,
@@ -431,6 +433,6 @@ export class KycController {
     }
     const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
     if (!file?.buffer.length) throw new BadRequestException({ code: "VALIDATION", message: "The file is required", field: "file" });
-    return this.foreignCompanies.submitFile(userId, name, { bytes: file.buffer, declaredType: file.mimetype });
+    return this.foreignCompanies.submitFile(userId, name, { bytes: file.buffer, declaredType: file.mimetype, filename: file.originalname });
   }
 }

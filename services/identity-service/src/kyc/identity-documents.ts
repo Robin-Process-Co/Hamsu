@@ -1,7 +1,10 @@
-import { createHash, randomBytes, randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { readFileSync } from "fs";
 import { ServiceUnavailableException, UnprocessableEntityException } from "@nestjs/common";
-import { attachmentType, clamdScanner, s3Storage, type AntivirusScanner, type AttachmentType, type ObjectStorage } from "@hamsu/shared";
+import {
+  checkFile, clamdScanner, FileCheckUnavailable, FILE_RULES, FileRefused, s3Storage,
+  type AntivirusScanner, type FileType, type ObjectStorage, type SentFile,
+} from "@hamsu/shared";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "../db";
 
@@ -12,14 +15,11 @@ import { query, withTransaction } from "../db";
  */
 
 /** Technical determination of 2026-12-29 (D-182), equal to the marketplace limits; the owner can change it. */
-export const IDENTITY_DOCUMENT_LIMITS = {
-  types: ["application/pdf", "image/jpeg", "image/png"] as readonly AttachmentType[],
-  maxBytes: 10_485_760,
-};
+export const IDENTITY_DOCUMENT_LIMITS = FILE_RULES.identity_document;
 /** Transport ceiling of the upload route, the same as at the edge and at the gateway. It only bounds memory. */
 export const IDENTITY_DOCUMENT_TRANSPORT_BYTES = 12 * 1024 * 1024;
 
-export type IdentityFile = { bytes: Buffer; declaredType: string };
+export type IdentityFile = SentFile;
 type Pipeline = { storage: ObjectStorage; scanner: AntivirusScanner };
 
 let override: Pipeline | null | undefined;
@@ -66,14 +66,17 @@ export function requireIdentityDocumentPipeline(): Pipeline {
 }
 
 /** Refuses a file that could never leave quarantine, and one whose content is not what its sender says. */
-export function acceptedFile(file: IdentityFile): { pipeline: Pipeline; contentType: AttachmentType } {
+export async function acceptedFile(file: IdentityFile): Promise<{ pipeline: Pipeline; contentType: FileType }> {
   const pipeline = requireIdentityDocumentPipeline();
-  if (file.bytes.length > IDENTITY_DOCUMENT_LIMITS.maxBytes) throw refused("DOCUMENT_TOO_LARGE", "The file is larger than the permitted size");
-  const contentType = attachmentType(file.bytes);
-  if (!contentType || !IDENTITY_DOCUMENT_LIMITS.types.includes(contentType) || contentType !== file.declaredType.split(";")[0].trim().toLowerCase()) {
-    throw refused("DOCUMENT_TYPE_NOT_ALLOWED", "Only PDF, JPG and PNG files whose content matches their type are accepted");
+  try {
+    // Evidence is stored exactly as it was sent, so only the type of the answer is needed.
+    const { contentType } = await checkFile("identity_document", file);
+    return { pipeline, contentType };
+  } catch (err) {
+    if (err instanceof FileRefused) throw refused(err.code, err.message);
+    if (err instanceof FileCheckUnavailable) throw unavailable();
+    throw err;
   }
-  return { pipeline, contentType };
 }
 
 export type ReceivingFile = { documentId: string; key: string };
@@ -82,10 +85,10 @@ export type ReceivingFile = { documentId: string; key: string };
 export async function beginFile(
   client: PoolClient,
   file: IdentityFile,
-  contentType: AttachmentType,
+  contentType: FileType,
   target: { caseId: string; documentCode: string; passportId: string | null },
 ): Promise<ReceivingFile> {
-  const receiving = { documentId: randomUUID(), key: `identity/${randomBytes(24).toString("hex")}` };
+  const receiving = { documentId: randomUUID(), key: `identity/${randomUUID()}` };
   await client.query(
     `INSERT INTO verification_document (
        verification_document_id, verification_case_id, passport_document_id, document_code, object_key, content_type, size_bytes, sha256, uploaded_at, scan_status
@@ -96,7 +99,7 @@ export async function beginFile(
 }
 
 /** Outside every transaction: a store that hangs must hold neither a lock nor a connection of the database. */
-export async function storeFile(file: IdentityFile, { pipeline, contentType }: ReturnType<typeof acceptedFile>, { key }: ReceivingFile): Promise<void> {
+export async function storeFile(file: IdentityFile, { pipeline, contentType }: Awaited<ReturnType<typeof acceptedFile>>, { key }: ReceivingFile): Promise<void> {
   await pipeline.storage.put(key, file.bytes, contentType).catch(() => {
     throw unavailable();
   });

@@ -214,6 +214,31 @@ jobs:
           bash -n infra/docker/postgres/verify-image.sh
           ! grep -E 'image:[^#]*:latest($|[^@])' docker-compose.dev.yml
 
+  # The libraries of the file check are native and picked per system: they have to work inside the image as well.
+  file-check-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Check an image and a PDF inside the identity-service image
+        run: |
+          set -euo pipefail
+          docker build -q -f services/identity-service/Dockerfile -t hamsu/identity-service:ci-file-check . >/dev/null
+          docker run --rm --network none --read-only --memory 512m hamsu/identity-service:ci-file-check node -e '
+            const { checkFile } = require("@hamsu/shared");
+            const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+            const pdf = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>\nendobj\ntrailer\n<< /Root 1 0 R /Size 4 >>\n%%EOF\n");
+            (async () => {
+              for (const [bytes, declaredType, filename] of [[png, "image/png", "a.png"], [pdf, "application/pdf", "a.pdf"]]) {
+                console.log("accepted", (await checkFile("identity_document", { bytes, declaredType, filename })).contentType);
+              }
+              const picture = await checkFile("profile_image", { bytes: png, declaredType: "image/png", filename: "a.png" }, 1000);
+              console.log("rewritten", picture.bytes.length > 0);
+            })().catch((err) => { console.error(err); process.exit(1); });
+          '
+
   edge-hostnames:
     runs-on: ubuntu-latest
     steps:

@@ -6,6 +6,7 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from "@nestjs/common";
+import { checkFile, FileRefused } from "@hamsu/shared";
 import type { PoolClient } from "pg";
 import { randomUUID } from "crypto";
 import { query, withTransaction } from "../db";
@@ -518,7 +519,7 @@ export class KycService {
    */
   async submitVisualKyc(
     userAccountId: string,
-    input: { video: Buffer; contentType: string; birthDate: string; serialNumber: string },
+    input: { video: Buffer; contentType: string; filename: string; birthDate: string; serialNumber: string },
   ) {
     const { kind, nationalCode } = await this.subject(userAccountId);
     if (!/^\d{4}\/\d{2}\/\d{2}$/.test(input.birthDate)) {
@@ -528,12 +529,13 @@ export class KycService {
     if (!/^[A-Z0-9]{6,16}$/.test(serialNumber)) {
       throw new BadRequestException({ code: "VALIDATION", message: "National card serial is invalid", field: "serialNumber" });
     }
-    if (!input.video.length || !/^video\//.test(input.contentType)) {
-      throw new BadRequestException({ code: "VIDEO_INVALID", message: "A recorded video is required" });
-    }
-    if (input.video.length > VISUAL_KYC_VIDEO_MAX_BYTES) {
-      throw new BadRequestException({ code: "VIDEO_TOO_LARGE", message: "The video must be at most 5 MB" });
-    }
+    const { contentType } = await checkFile(
+      "verification_video", { bytes: input.video, declaredType: input.contentType, filename: input.filename }, VISUAL_KYC_VIDEO_MAX_BYTES,
+    ).catch((err) => {
+      if (!(err instanceof FileRefused)) throw err;
+      if (err.code === "DOCUMENT_TOO_LARGE") throw new BadRequestException({ code: "VIDEO_TOO_LARGE", message: "The video must be at most 5 MB" });
+      throw new BadRequestException({ code: "VIDEO_INVALID", message: "A recorded video in MP4, MOV or WebM is required" });
+    });
 
     const mobile = await this.primaryMobile(userAccountId);
     if (!mobile || mobile.ownership_match_status !== "matched" || !mobile.access_verified_at) {
@@ -556,7 +558,7 @@ export class KycService {
       try {
         outcome = await compareLiveVideoWithNationalCard({
           video: input.video,
-          contentType: input.contentType,
+          contentType,
           nationalCode,
           birthDate: input.birthDate,
           serialNumber,
@@ -1042,7 +1044,7 @@ export class KycService {
    */
   async submitPassportImage(userAccountId: string, file: IdentityFile) {
     await this.requireCategory(userAccountId, "non_iranian_individual");
-    const accepted = acceptedFile(file);
+    const accepted = await acceptedFile(file);
     const receiving = await withTransaction(async (client) => {
       const target = await this.passportWithoutImage(client, userAccountId, null);
       return { ...target, ...(await beginFile(client, file, accepted.contentType, { ...target, documentCode: "passport_image" })) };

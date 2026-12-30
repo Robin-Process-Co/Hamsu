@@ -446,6 +446,23 @@ Exact upload limits, cryptographic algorithms, key-rotation schedules beyond the
 
 **Opportunity and offer attachments (Decision D-148):** PDF, JPG/JPEG and PNG; 10 MB per file, 50 MB of organizer attachments per opportunity and 50 MB of evidence per participant per opportunity; five-minute signed download URLs. **Decision D-156:** these are 10,485,760 and 52,428,800 bytes (1 MB = 1,048,576 bytes) and 300 seconds. The upload is a raw request body, not multipart; a transport limit of 12,582,912 bytes on the upload route only (edge nginx, Kong and the service body parser; `operations-runbooks.md` §1.13) bounds the request and never raises the file limit, which is checked on the received bytes. No other route's request limit is raised. The upload form checks a file against the published limits before sending it. The limits are published configuration values. Without a virus scanner no file is accepted. The store is reached only through its door, with one identity and one bucket per consumer (`operations-runbooks.md` §1.2.5). `opportunity-service` stores files through the S3 API under random keys, checks content type, extension and file signature, quarantines every file until an antivirus scan (clamd `INSTREAM` port) reports it clean, serves downloads itself as attachments after re-authorization, and logs every authorized request. No storage URL reaches a browser. Without storage (`DOCUMENT_S3_*`), a scanner (`CLAMAV_HOST`) or the URL signing key (`DOCUMENT_URL_SIGNING_KEY`) the feature refuses uploads and downloads. The production antivirus image and its D-132 evaluation, and the upload size limit at the public edge, are open deployment items.
 
+**One file check.** `checkFile` in `packages/shared/src/file-check.ts` is the check for a file that comes from outside; each caller names its purpose. File name, declared type, first bytes and structure must agree with each other and with what the purpose allows; nothing is corrected. `identity-service` uses it; the other services move to it with their own changes.
+
+| Purpose | Types | Largest file |
+|---|---|---|
+| Identity documents | PDF, JPG, PNG | 10,485,760 bytes |
+| Opportunity and offer documents | PDF, JPG, PNG | 10,485,760 bytes, or the published value |
+| Support files | PDF, JPG, PNG | 5,242,880 bytes |
+| Payment receipts | PDF, JPG, PNG | not decided; the caller must name one |
+| Profile and product pictures | JPG, PNG, WebP | not decided; the caller must name one |
+| Identity video | MP4, MOV, WebM | 5 MB |
+
+- An image has at most 40 megapixels and 12,000 pixels per side, a PDF at most 200 pages.
+- **A PDF with a password or any restriction is refused**, also one that opens without a password: its content could not be judged reliably. So is a PDF with scripts, launch commands or attached files. The answer tells the person to save or print it to a plain PDF.
+- Profile and product pictures are written anew without metadata such as the place of a photo. Evidence is stored exactly as it was sent.
+- Images (`sharp`) and PDF files (`pdfjs-dist`, structure only, nothing is displayed) are read in a separate short-lived process under Node's permission model: no network, no child process, an empty environment, only its own code readable, limited time and script memory. The container of a video is read in the service; nothing is decoded.
+- The check does not replace the virus scan: a file that passes still goes to quarantine.
+
 ### 8.3 Application controls
 
 Validate input at every endpoint and use parameterized queries.
