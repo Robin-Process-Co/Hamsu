@@ -216,12 +216,12 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `permission-grants` | destination | «مدیریت مجوزها» | `/security/permissions` |
 | `audit-search` | destination | «سوابق ممیزی» | `/audit/search` |
 | `system` | group (H) | «تنظیمات سامانه» | — |
-| `finnotech` | destination | «سرویس‌های فین‌تک»; page title stays «تنظیمات فین‌تک» | `/system/external-services/finnotech` |
+| `finnotech` | destination | «سرویس‌های فینوتک»; page title stays «تنظیمات فینوتک» | `/system/external-services/finnotech` |
 | `malware-scanner` | destination | «بررسی بدافزار» | `/system/malware-scanner` |
 
 Presentation rules that follow from this amendment:
 - A group with a single live destination shows a plain section heading above that destination, not an expandable toggle. A group with two or more destinations stays expandable. Empty groups are not shown.
-- The Finnotech breadcrumb is «تنظیمات سامانه › تنظیمات فین‌تک»; the intermediate «سرویس‌های خارجی» crumb is removed because it was not a destination.
+- The Finnotech breadcrumb is «تنظیمات سامانه › تنظیمات فینوتک»; the intermediate «سرویس‌های خارجی» crumb is removed because it was not a destination.
 - The sidebar carries no explanatory or technical text. The former note about the separate Admin identity plane is removed from the UI; the boundary itself is unchanged (§1.4, **D-130**).
 - No Proposed destination becomes live through this amendment, and no permission key is added.
 
@@ -657,7 +657,7 @@ Convention for each row:
 | **Route** | `/finance/invoices` |
 | **Description** | Display invoices, fee records, and settlement statuses without collapsing independent lifecycles. |
 | **Roles / permissions** | `finance` / authorized finance readers (**OPEN keys** for non-confirm actions). |
-| **Key rules** | Opportunity, allocation, signature, invoice, fee-ledger states remain independent (`admin-panel.md` §9). Pre-confirmation invoice calculation error correction allowed with reason + audit (**D-032**); not a post-confirmation waiver. |
+| **Key rules** | Opportunity, allocation, result-confirmation (**D-291**), invoice, fee-ledger states remain independent (`admin-panel.md` §9). Pre-confirmation invoice calculation error correction allowed with reason + audit (**D-032**); not a post-confirmation waiver. |
 | **Status** | **Proposed** |
 
 #### 3.4.4 Tariff model (Fixed / Tiered)
@@ -781,7 +781,7 @@ Convention for each row:
 |---|---|
 | **Title** | «نظارت بر تعهدات و انتخاب» / Commitment & selection oversight |
 | **Route** | `/commitments` |
-| **Description** | Operational visibility into selection, reservation, acceptance, and signature progress without collapsing independent states. |
+| **Description** | Operational visibility into selection, reservation, and result-confirmation progress (**D-291**) without collapsing independent states. |
 | **Roles / permissions** | Authorized ops/admin (**OPEN keys**). |
 | **Key rules** | Disclosure gate owned by commitment/privacy docs; admin messaging must not become alternate disclosure (`admin-panel.md` §9). |
 | **Status** | **Proposed** (partial spec) |
@@ -814,9 +814,9 @@ Convention for each row:
 |---|---|
 | **Title** | «یکپارچه‌سازی امضای الکترونیکی» / E-signature provider integration |
 | **Route** | `/commitments/providers/esign` |
-| **Description** | Configure live MVP signature-provider integration (API/webhooks, credentials, brand parameters). |
+| **Description** | None. The entry was planned for a signature provider under D-045, which **D-288** ended. |
 | **Roles / permissions** | Finance capability description includes integration admin (`admin-panel.md` §2); secrets under architecture store. Exact keys OPEN. |
-| **Key rules** | **D-045:** valid completion requires provider completed/signed success + stored evidence id. **No** MVP path to mark signed without provider evidence. Provider brand is configuration, not hard-coded. Outage/rotation contracts OPEN. |
+| **Key rules** | None in force. Each side confirms the result with a one-time code, which is not a signature (**D-291**). |
 | **Status** | **Withdrawn by D-288 (2026-12-28)** — not to be built; no signature provider is used for a transaction. Kept as history (was: Proposed, integration contract OPEN). |
 
 #### 3.5.5 External main-contract tracking
@@ -1144,7 +1144,7 @@ Decision D-139 adds **External Services → Finnotech** at `/system/external-ser
 | Debt waiver / write-off | **D-032** |
 | Online payment gateway enablement (MVP) | `admin-panel.md` §6 |
 | Fee min/max caps, discounts, exemptions, tax, late charges (MVP) | **D-044** |
-| Manual mark-signed without provider evidence | **D-045** |
+| Any signature step, signature status or "mark signed" action for a transaction | **D-288**, **D-291** |
 | Speculative disabled menu placeholders | `admin-design-system.md` §1.6 |
 | Hard-delete of core business/audit records | `admin-panel.md` §9 |
 | Incomplete-registration deactivation as executable without D-124 key + integrations | **D-124** / `user-registration-authentication.md` §10 |
@@ -1179,7 +1179,7 @@ Do **not** treat the following as settled by this proposal. Prioritized for the 
 12. **Approver reminder** clock-start, repetition, reassignment (**D-021**).
 13. **KYC SLA** numeric defaults and escalation recipients.
 14. **Foreign-document operational procedures** (queue exists; depth OPEN).
-15. **E-signature** integration contract, rotation, outage/replay UX.
+15. **E-signature** integration: closed, withdrawn by **D-288**.
 16. **Dispute / exception** authority and concrete workflows.
 17. **BI KPI catalog**, refresh, drill-down, report-level keys.
 18. **Administrative account CRUD** beyond singleton Super Admin (`user-stories/super-admin.md` §3 reserved).

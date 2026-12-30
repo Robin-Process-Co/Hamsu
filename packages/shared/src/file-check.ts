@@ -1,18 +1,18 @@
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { attachmentType } from "./file-type";
-import { videoType } from "./video-type";
+import { readVideo } from "./video-type";
 
 /**
  * The one check of a file that comes from outside. The name, the type the sender gives, the first bytes and the
  * structure must agree with each other and with what the purpose allows. Everything else is refused, and nothing is
  * corrected. A file that passes is still untrusted: it goes to quarantine and is scanned before anyone sees it.
  */
-export type FileType = "application/pdf" | "image/jpeg" | "image/png" | "image/webp" | "video/mp4" | "video/quicktime" | "video/webm";
+export type FileType = "application/pdf" | "image/jpeg" | "image/png" | "image/webp" | "video/mp4" | "video/webm";
 
 const EXTENSIONS: Record<FileType, readonly string[]> = {
   "application/pdf": ["pdf"], "image/jpeg": ["jpg", "jpeg"], "image/png": ["png"], "image/webp": ["webp"],
-  "video/mp4": ["mp4"], "video/quicktime": ["mov"], "video/webm": ["webm"],
+  "video/mp4": ["mp4"], "video/webm": ["webm"],
 };
 
 type Rule = {
@@ -32,22 +32,24 @@ export const FILE_RULES = {
   receipt: { types: EVIDENCE, maxBytes: null, strip: false },
   competition_document: { types: EVIDENCE, maxBytes: 10_485_760, strip: false },
   support_attachment: { types: EVIDENCE, maxBytes: 5_242_880, strip: false },
-  verification_video: { types: ["video/mp4", "video/quicktime", "video/webm"], maxBytes: 5 * 1024 * 1024, strip: false },
+  verification_video: { types: ["video/mp4", "video/webm"], maxBytes: 5 * 1024 * 1024, strip: false },
 } satisfies Record<string, Rule>;
 export type FilePurpose = keyof typeof FILE_RULES;
 
-/** Technical limits of one image and one PDF. */
-export const FILE_LIMITS = { pixels: 40_000_000, side: 12_000, pages: 200 } as const;
+/** Technical limits of one image, one PDF and one video. */
+export const FILE_LIMITS = { pixels: 40_000_000, side: 12_000, pages: 200, videoSeconds: 60 } as const;
 
 /** Every reason a file is refused for, with the text for an API answer. */
 export const FILE_REFUSALS = {
   DOCUMENT_TYPE_NOT_ALLOWED: "The file type is not accepted here, or the name, the type and the content do not agree",
   DOCUMENT_TOO_LARGE: "The file is larger than the permitted size",
-  DOCUMENT_UNREADABLE: "The file is damaged or incomplete",
+  DOCUMENT_UNREADABLE: "The file cannot be read reliably. If it is a PDF that opens normally, print it to a new PDF and send that",
   DOCUMENT_IMAGE_TOO_LARGE: `The image has more than ${FILE_LIMITS.pixels / 1_000_000} megapixels or a side of more than ${FILE_LIMITS.side} pixels`,
   DOCUMENT_TOO_MANY_PAGES: `The PDF has more than ${FILE_LIMITS.pages} pages`,
   DOCUMENT_PROTECTED: "The PDF is protected with a password or restrictions. Save it without protection and send it again",
   DOCUMENT_ACTIVE_CONTENT: "The PDF contains scripts, attached files or commands. Print it to a new PDF and send that",
+  VIDEO_CODEC_NOT_ALLOWED: "The video must be recorded as H.264 (MP4) or as VP8 or VP9 (WebM)",
+  VIDEO_LENGTH_NOT_ALLOWED: `The video has no readable length or is longer than ${FILE_LIMITS.videoSeconds} seconds`,
 } as const;
 export type FileRefusal = keyof typeof FILE_REFUSALS;
 
@@ -73,14 +75,20 @@ export async function checkFile(purpose: FilePurpose, file: SentFile, maxBytes?:
   if (!file.bytes.length) throw new FileRefused("DOCUMENT_UNREADABLE");
   if (file.bytes.length > limit) throw new FileRefused("DOCUMENT_TOO_LARGE");
 
-  const contentType: FileType | null = attachmentType(file.bytes) ?? (isWebp(file.bytes) ? "image/webp" : videoType(file.bytes));
+  const known: FileType | null = attachmentType(file.bytes) ?? (isWebp(file.bytes) ? "image/webp" : null);
+  const video = known ? null : readVideo(file.bytes);
+  const contentType = known ?? video?.type ?? null;
   const declared = String(file.declaredType).split(";")[0].trim().toLowerCase();
   const extension = /\.([a-z0-9]+)$/i.exec(String(file.filename))?.[1].toLowerCase() ?? "";
   if (!contentType || !rule.types.includes(contentType) || declared !== contentType || !EXTENSIONS[contentType].includes(extension)) {
     throw new FileRefused("DOCUMENT_TYPE_NOT_ALLOWED");
   }
   // The structure of a video is read above; there is no picture decoder for it here.
-  if (contentType.startsWith("video/")) return { bytes: file.bytes, contentType };
+  if (video) {
+    if (!video.codecAllowed) throw new FileRefused("VIDEO_CODEC_NOT_ALLOWED");
+    if (!(video.durationMs > 0 && video.durationMs <= FILE_LIMITS.videoSeconds * 1000)) throw new FileRefused("VIDEO_LENGTH_NOT_ALLOWED");
+    return { bytes: file.bytes, contentType };
+  }
   return { bytes: (await parseApart(file.bytes, contentType, rule.strip)) ?? file.bytes, contentType };
 }
 
@@ -117,7 +125,7 @@ function parse(bytes: Buffer, type: FileType, strip: boolean): Promise<Buffer | 
   const args = [
     // Node's permission model: no network, no child process, no thread, and only the code itself can be read.
     "--permission", `--allow-fs-read=${PACKAGE}`, `--allow-fs-read=${join(PACKAGE, "..", "..", "node_modules")}`,
-    // The image library is native code and tells the C library of the system apart by this file.
+    // The image library is native code, which the permission model does not hold back. It tells the C library of the system apart by this file.
     ...(image ? ["--allow-addons", "--allow-fs-read=/usr/bin/ldd"] : []),
     "--max-old-space-size=256", WORKER,
     type, String(FILE_LIMITS.pixels), String(FILE_LIMITS.side), String(FILE_LIMITS.pages), strip ? "strip" : "keep",
@@ -136,8 +144,13 @@ function parse(bytes: Buffer, type: FileType, strip: boolean): Promise<Buffer | 
       const second = all.indexOf("\n", first + 1);
       // Started, then crashed or ran out of time or memory: the file did that.
       if (exit !== 0 || second < 0) return reject(new FileRefused("DOCUMENT_UNREADABLE"));
-      const answer = JSON.parse(all.toString("utf8", first + 1, second)) as { ok?: true; code?: FileRefusal };
-      if (!answer.ok) return reject(new FileRefused(answer.code && answer.code in FILE_REFUSALS ? answer.code : "DOCUMENT_UNREADABLE"));
+      let answer: { ok?: true; code?: FileRefusal } | null = null;
+      try {
+        answer = JSON.parse(all.toString("utf8", first + 1, second));
+      } catch {
+        // An answer that cannot be read accepts nothing.
+      }
+      if (answer?.ok !== true) return reject(new FileRefused(answer?.code && Object.keys(FILE_REFUSALS).includes(answer.code) ? answer.code : "DOCUMENT_UNREADABLE"));
       const rewritten = all.subarray(second + 1);
       if (strip && !rewritten.length) return reject(new FileCheckUnavailable("The file check gave no image back"));
       resolve(strip ? rewritten : null);

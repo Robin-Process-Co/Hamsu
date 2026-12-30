@@ -12,6 +12,8 @@ import { OtpChallengeService, UNDERTAKING_PURPOSE, type OtpSendOutcome } from ".
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { ParticipationContextService } from "../participation/participation-context.service";
 import { createParty } from "../participation/trading-party";
+import { publishPending } from "../outbox/event-worker";
+import { recordUndertakingsDue, UNDERTAKING_DUE, UndertakingDueWorker } from "./undertaking-due";
 import { setUndertakingCodeSender, UndertakingService, type UndertakingCodeSender } from "./undertaking.service";
 
 const otp = new OtpChallengeService();
@@ -77,14 +79,74 @@ async function company(user: string): Promise<{ org: string; party: string }> {
   return { org, party };
 }
 /** Stands in for the publication from the Admin Panel, which is not built. */
-async function publish(number: number, textFa: string, effective = "NOW()"): Promise<string> {
+async function publish(number: number, textFa: string, effective = "NOW()", material = true): Promise<string> {
   return (await query<{ id: string }>(
-    `INSERT INTO undertaking_version (kind, version_number, text_fa, text_en, effective_at, published_by, approval_reference)
-     VALUES ('platform_fee',$1,$2,'Synthetic text',${effective},'operator-1','approval-1') RETURNING undertaking_version_id AS id`, [number, textFa])).rows[0].id;
+    `INSERT INTO undertaking_version (kind, version_number, text_fa, text_en, effective_at, published_by, approval_reference, is_material, change_reason)
+     VALUES ('platform_fee',$1,$2,'Synthetic text',${effective},'operator-1','approval-1',$3,'Synthetic change') RETURNING undertaking_version_id AS id`, [number, textFa, material])).rows[0].id;
 }
 const count = async (table: string) => Number((await query<{ n: string }>(`SELECT count(*) AS n FROM ${table}`)).rows[0].n);
 /** The limits between two codes have their own tests. */
 const passCooldown = () => query(`UPDATE auth_challenge SET created_at = created_at - INTERVAL '2 hours'`);
+
+/** What a later version asks for (D-282), and who is told that an acceptance is due. */
+async function changes(accepted: string) {
+  // Without the declaration, or without its reason, nothing is published.
+  for (const [material, reason] of [[null, "Synthetic"], [false, null], [true, " "]]) {
+    await assert.rejects(() => query(
+      `INSERT INTO undertaking_version (kind, version_number, text_fa, text_en, effective_at, published_by, approval_reference, is_material, change_reason)
+       VALUES ('platform_fee',90,'x','x',NOW(),'operator-1','approval-1',$1,$2)`, [material, reason]), /undertaking_version_declared_check/);
+  }
+
+  const contexts = new ParticipationContextService();
+  type Told = { account_id: string; party_id: string; party_kind: string; undertaking_version: number; due_since: string };
+  const told = async () => (await query<{ payload: Told }>(
+    `SELECT payload FROM outbox_message WHERE event_type = $1 ORDER BY created_at, outbox_id`, [UNDERTAKING_DUE])).rows.map((r) => r.payload);
+  const off = new UndertakingDueWorker(contexts);
+  off.onApplicationBootstrap();
+  await off.onModuleDestroy();
+  assert.deepEqual([await told(), await count("undertaking_due_notice")], [[], 0], "the switch is closed");
+
+  const { user: waiting, party: waitingParty } = await person("0099887766");
+  const unproven = await account("iranian_individual");
+  const { user: silent } = await person("0099887755");
+  await query(`UPDATE mobile_contact SET access_verified_at = NULL WHERE user_account_id = $1`, [silent]);
+  const first = await recordUndertakingsDue(contexts);
+  const events = await told();
+  assert.ok(first > 0 && events.length === first);
+  const mine = events.find((e) => e.account_id === waiting)!;
+  assert.deepEqual({ ...mine, due_since: "" }, { account_id: waiting, party_id: waitingParty, party_kind: "natural_person", undertaking_version: 3, due_since: "" });
+  assert.equal(new Date(mine.due_since).toISOString(), mine.due_since);
+  for (const id of [accepted, unproven, silent]) assert.ok(!events.some((e) => e.account_id === id), "has accepted, or cannot accept yet");
+  assert.equal(await recordUndertakingsDue(contexts), 0, "told once");
+
+  // A change that is not material: the acceptance stands and nobody is told again.
+  const wording = await publish(4, "متن تازه با یک اصلاح نگارشی", "NOW()", false);
+  const shown = await service.current(accepted);
+  assert.equal(shown.undertaking?.versionId, wording);
+  assert.ok(shown.acceptedAt);
+  assert.deepEqual(await service.start(accepted, { versionId: wording, language: "fa" }), { alreadyAccepted: true, acceptedAt: shown.acceptedAt });
+  assert.equal((await service.current(waiting)).acceptedAt, null);
+  assert.equal(await recordUndertakingsDue(contexts), 0);
+
+  // The number is verified later: the notice follows then, with the version in force.
+  await query(`UPDATE mobile_contact SET access_verified_at = NOW() WHERE user_account_id = $1`, [silent]);
+  assert.equal(await recordUndertakingsDue(contexts), 1);
+  assert.deepEqual((await told()).filter((e) => e.account_id === silent).map((e) => e.undertaking_version), [4]);
+
+  // A material change that was published for later counts from the version in force that contains it.
+  await publish(5, "تغییر اساسی", "NOW() + INTERVAL '1 day'");
+  assert.ok((await service.current(accepted)).acceptedAt, "not in force yet");
+  await publish(6, "تغییر اساسی با اصلاح نگارشی", "NOW()", false);
+  assert.equal((await service.current(accepted)).acceptedAt, null);
+  assert.ok(await recordUndertakingsDue(contexts) > 0);
+  assert.deepEqual((await told()).filter((e) => e.account_id === accepted).map((e) => e.undertaking_version), [6]);
+
+  // The sender takes its own events only.
+  const sentTypes: string[] = [];
+  await publishPending(UNDERTAKING_DUE, { publish: async (e) => void sentTypes.push(e.event_type) });
+  assert.deepEqual([...new Set(sentTypes)], [UNDERTAKING_DUE]);
+  await assert.rejects(() => query(`DELETE FROM undertaking_due_notice`), /permanent/);
+}
 
 async function run() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for undertaking.test.ts");
@@ -215,6 +277,7 @@ async function run() {
   const kept = await count("undertaking_acceptance");
   await service.complete(user, await begin(user, second));
   assert.equal(await count("undertaking_acceptance"), kept + 1);
+  await changes(user);
 
   // The database keeps every record as it was written.
   for (const table of ["undertaking_version", "undertaking_acceptance_request", "undertaking_acceptance"]) {

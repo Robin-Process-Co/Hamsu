@@ -55,7 +55,7 @@ jobs:
         with:
           node-version: "26.15.1"
           cache: npm
-      - run: npm install
+      - run: npm ci
       - run: npm run build:shared
       - name: Admin command contract — tokens, key delivery, publisher
         run: npm test -w @hamsu/shared
@@ -219,6 +219,24 @@ jobs:
           python3 -m py_compile infra/scripts/postgres-upgrade-gate.py
           bash -n infra/docker/postgres/verify-image.sh
           ! grep -E 'image:[^#]*:latest($|[^@])' docker-compose.dev.yml
+
+  # Every image that no other job builds, from the lockfile: a release must not be the first to try it.
+  application-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Build the images and load what they installed
+        run: |
+          set -euo pipefail
+          for name in audit config contract notification opportunity; do
+            docker build -q -f "services/$name-service/Dockerfile" -t "hamsu/$name-service:ci-image" . >/dev/null
+            docker run --rm "hamsu/$name-service:ci-image" node -e 'require("@hamsu/shared"); console.log("installed", require("./package.json").name)'
+          done
+          docker build -q -f admin/Dockerfile -t hamsu/admin-panel:ci-image . >/dev/null
+          echo "built admin-panel"
 
   # The libraries of the file check are native and picked per system: they have to work inside the image as well.
   file-check-image:
@@ -493,7 +511,7 @@ jobs:
             fly validate
             docker exec "$pg" psql -U hamsu -d "$db" -At -c "SELECT 'integrated sequence ${service}: ' || string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success AND version IS NOT NULL"
           done
-          docker exec "$pg" psql -U hamsu -d competition_baseline -At -c "SELECT string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success" | grep -qx "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18"
+          docker exec "$pg" psql -U hamsu -d competition_baseline -At -c "SELECT string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success" | grep -qx "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19"
           docker exec -i "$pg" psql -U hamsu -d competition_baseline -v ON_ERROR_STOP=1 -At < services/competition-service/test/integration/v10-verify.sql | grep -q "v10 verified"
       - name: The competition-service image has a usable Solar Hijri calendar (D-180)
         run: |
@@ -509,7 +527,7 @@ jobs:
             console.log("image calendar verified: node " + process.version + ", icu " + process.versions.icu + ", tz " + process.versions.tz
               + ", years " + n.KNOWN_YEAR_STARTS.map((y) => y[0]).join(","));
           '
-      - run: npm install
+      - run: npm ci
       - run: npm run build:shared
       - run: npm run lint -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/config-service -w @hamsu/contract-service -w @hamsu/audit-service
       - run: npm test -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/config-service
@@ -609,7 +627,7 @@ jobs:
         run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
         env:
           REGISTRY_TOKEN: ${{ github.token }}
-      - run: npm install
+      - run: npm ci
       - run: npm run build:shared
       - run: npm run build -w @hamsu/config-service -w @hamsu/opportunity-service -w @hamsu/competition-service -w @hamsu/identity-service -w @hamsu/notification-service
       - name: Service identities with real Keycloak and Vault
@@ -693,7 +711,7 @@ jobs:
           docker exec -i "${{ job.services.postgres.id }}" psql -U hamsu -d admin -v ON_ERROR_STOP=1 -q <infra/postgres/admin-schema.sql
           { echo "\\set runtime_password 'test'"; cat infra/postgres/admin-runtime-role.sql; } \
             | docker exec -i "${{ job.services.postgres.id }}" psql -U hamsu -d admin -v ON_ERROR_STOP=1 -q -v runtime_role=hamsu_admin_runtime
-      - run: npm install
+      - run: npm ci
       - run: npm run build:shared
       - run: npm run build -w @hamsu/identity-service
       - run: npm ci

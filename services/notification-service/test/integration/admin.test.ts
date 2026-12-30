@@ -72,6 +72,27 @@ test("templates: a preview uses synthetic values and counts SMS parts as operato
   assert.deepEqual(smsLength("س".repeat(135)), { characters: 135, encoding: "UCS-2", segments: 3 });
 });
 
+test("templates: a prepared draft needs one operator to save it and another to publish it", async () => {
+  await reset();
+  const [writer, approver] = [randomUUID(), randomUUID()];
+  const draft = async (operator: string) => (await listTemplates(operator))
+    .find((t) => t.templateKey === ref.templateKey && t.channel === ref.channel && t.status === "draft")!;
+  // As a migration prepares a text: a draft without writers. The fixtures hold active texts only.
+  await query(`INSERT INTO notification_template (template_key, channel, locale, version, status, body)
+    VALUES ($1, $2, 'fa-IR', 2, 'draft', 'prepared {{version_no}}')`, [ref.templateKey, ref.channel]);
+  const prepared = await draft(writer);
+  assert.equal(prepared.needsWriter, true);
+  for (const operator of [writer, approver]) {
+    await assert.rejects(publishDraft(operator, ref, prepared.version), (e: { code?: string }) => e.code === "WRITER_REQUIRED");
+  }
+  // Saving the text unchanged is enough to become its writer.
+  const version = await saveDraft(writer, { ...ref, body: prepared.body, expectedVersion: prepared.version });
+  assert.equal((await draft(writer)).needsWriter, false);
+  await assert.rejects(publishDraft(writer, ref, version), (e: { code?: string }) => e.code === "SELF_PUBLICATION");
+  await publishDraft(approver, ref, version);
+  await resetTemplates();
+});
+
 test("templates: the access-code text takes one code, no link and two parts, and the send uses it", async () => {
   const [writer, approver] = [randomUUID(), randomUUID()];
   const ref = { templateKey: "registration.access_code", channel: "sms" as const };

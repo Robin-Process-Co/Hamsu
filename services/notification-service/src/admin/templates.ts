@@ -32,6 +32,13 @@ const SYNTHETIC: Record<string, Record<string, string>> = {
   "registration.access_code": { code: "۰۰۰۰۰۰" },
   "confirmation.code": { code: "۰۰۰۰۰۰" },
   "config.sync_recovered": { ...BASE, recovered_at: "۱۴۰۵/۱۰/۲۰، ۱۴:۰۵" },
+  "identity.verification_under_review": {},
+  "identity.verification_approved": {},
+  "identity.verification_correction": {},
+  "identity.verification_rejected": {},
+  "identity.representative_added": {},
+  "identity.representative_removed": {},
+  "identity.passport_expiring": { days: "۷" },
   "confirmation.result_organizer": DEADLINE,
   "confirmation.result_winner": DEADLINE,
   "confirmation.awaiting_you": DEADLINE,
@@ -46,6 +53,13 @@ const SYNTHETIC: Record<string, Record<string, string>> = {
   "market.autobid_stopped": {},
   "market.opportunity_cancelled": {},
   "market.remainder_not_published": {},
+  "market.opportunity_approved": {},
+  "market.opportunity_rejected": { reason: "دلیل نمونه" },
+  "market.offer_invalidated": {},
+  "market.autobid_suspended": {},
+  "market.autobid_resumed": {},
+  "market.allocation_released": {},
+  "market.competition_no_winner": {},
 };
 
 /** A part of a Persian SMS holds 67 characters: two parts at most, with the longest code. */
@@ -83,8 +97,10 @@ function text(value: string, max: number, field: string): string {
 /** The same variables with English values, for previews of an English text. */
 const ENGLISH: Record<string, string> = {
   service_name: "competitions", version_no: "7", code: "000000",
-  started_at: "2027-01-10, 13:30", recovered_at: "2027-01-10, 14:05", deadline: "2027-01-11, 13:30",
+  started_at: "2027-01-10, 13:30", recovered_at: "2027-01-10, 14:05", deadline: "2027-01-11, 13:30", reason: "Sample reason",
 };
+
+ENGLISH.days = "7";
 
 const CHANNELS = ["in_app", "email", "sms"];
 
@@ -188,6 +204,8 @@ export async function publishDraft(operatorId: string, ref: TemplateRef, version
       [...key, version], db,
     ))[0];
     if (!draft) throw conflict("VERSION_CONFLICT", "This draft no longer exists");
+    // Two people: a prepared text has no writer until an operator saves it.
+    if (draft.editors.length === 0) throw conflict("WRITER_REQUIRED", "Save this draft first; another operator publishes it");
     if (draft.editors.includes(actor)) {
       throw conflict("SELF_PUBLICATION", "A writer of a draft cannot publish it");
     }
@@ -204,11 +222,15 @@ export async function publishDraft(operatorId: string, ref: TemplateRef, version
   });
 }
 
-/** `ownDraft`: this operator is one of the writers, so another one has to publish it. */
+/**
+ * `ownDraft`: this operator is one of the writers, so another one has to publish it.
+ * `needsWriter`: a prepared draft that nobody has saved yet, so it cannot be published.
+ */
 export async function listTemplates(operatorId: string) {
   return query(
     `SELECT template_key AS "templateKey", channel, locale, version, status, subject, body,
-            status = 'draft' AND $1::uuid = ANY(editors) AS "ownDraft"
+            status = 'draft' AND $1::uuid = ANY(editors) AS "ownDraft",
+            status = 'draft' AND cardinality(editors) = 0 AS "needsWriter"
        FROM notification_template WHERE status <> 'retired' ORDER BY template_key, channel, version`,
     [operatorId.toLowerCase()],
   );

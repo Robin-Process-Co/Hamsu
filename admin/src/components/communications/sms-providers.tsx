@@ -2,7 +2,7 @@
  * SMS provider settings. Credentials are only ever shown as delivered or not; no value
  * reaches this component. Whether a message can leave is stated before anything else.
  */
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { toLatinDigits } from "../../lib/support-policy-form";
 import { Button } from "../ui/Button";
 import { TextInput } from "../ui/Field";
@@ -22,7 +22,7 @@ export class CommandRefused extends Error {
   constructor(readonly code: string) { super(code); }
 }
 
-const NAMES: Record<string, string> = { magfa: "مگفا", finnotech: "فین‌تک" };
+const NAMES: Record<string, string> = { magfa: "مگفا", finnotech: "فینوتک" };
 const REFUSALS: Record<string, string> = {
   VERSION_CONFLICT: "تنظیمات در این فاصله تغییر کرده است. مقدارهای فعلی را بخوانید و دوباره تلاش کنید.",
   SENDER_REQUIRED: "برای فعال‌سازی، شمارهٔ خط فرستنده لازم است.",
@@ -47,11 +47,12 @@ const balanceFailure = (err: unknown): string => {
   return refused ? `سرویس‌دهنده درخواست را رد کرد (کد ${refused[1]}).` : REFUSALS[err.code] ?? "";
 };
 
-function Provider({ provider, manage, onSave, onBalance, onReload }: {
+function Provider({ provider, manage, onSave, onBalance, onReload, onEdited }: {
   provider: SmsProvider; manage: boolean;
   onSave: (key: string, input: ProviderInput) => Promise<unknown>;
   onBalance: (key: string) => Promise<{ balance: string }>;
   onReload: () => Promise<unknown>;
+  onEdited?: (edited: boolean) => void;
 }) {
   const [sender, setSender] = useState(provider.sender ?? "");
   const [enabled, setEnabled] = useState(provider.enabled);
@@ -142,6 +143,11 @@ function Provider({ provider, manage, onSave, onBalance, onReload }: {
   // While a confirmation is open, the form is what will be saved: it cannot be changed.
   const locked = confirming !== undefined;
   const typed = sender !== (provider.sender ?? "") || enabled !== provider.enabled;
+  // A provider without a form has nothing to send.
+  const edited = provider.available ? typed : undefined;
+  useEffect(() => {
+    if (edited !== undefined) onEdited?.(edited);
+  }, [onEdited, edited]);
   return (
     <Panel title={name}>
       <div className={styles.stack}>
@@ -194,7 +200,18 @@ function Provider({ provider, manage, onSave, onBalance, onReload }: {
   );
 }
 
-export function SmsProviders({ can, providers, onSave, onBalance, onReload }: {
+/** Whether a message can leave at all. It is said before anything else. */
+export function SendingState({ providers }: { providers: SmsProvider[] }) {
+  return providers.some((p) => p.available && !blockers(p).length) ? null : (
+    <StatusBanner tone="warning">ارسال پیامک اعلان‌ها خاموش است. هیچ پیامک اعلانی فرستاده نمی‌شود و به سرویس‌دهندهٔ دیگری هم منتقل نمی‌شود.</StatusBanner>
+  );
+}
+
+export function SmsProviders({ can, providers, onSave, onBalance, onReload, onEdited, state = true }: {
+  /** Off where the page shows `SendingState` above its tabs. */
+  state?: boolean;
+  /** Says whether typed settings were not sent yet. Must be stable between renders. */
+  onEdited?: (edited: boolean) => void;
   can: Can; providers: SmsProvider[];
   onSave: (key: string, input: ProviderInput) => Promise<unknown>;
   onBalance: (key: string) => Promise<{ balance: string }>;
@@ -203,11 +220,9 @@ export function SmsProviders({ can, providers, onSave, onBalance, onReload }: {
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
       <div className={styles.stack}>
-        {providers.some((p) => p.available && !blockers(p).length) ? null : (
-          <StatusBanner tone="warning">ارسال پیامک اعلان‌ها خاموش است. هیچ پیامک اعلانی فرستاده نمی‌شود و به سرویس‌دهندهٔ دیگری هم منتقل نمی‌شود.</StatusBanner>
-        )}
+        {state ? <SendingState providers={providers} /> : null}
         {providers.map((p) => (
-          <Provider key={p.key} provider={p} manage={can("communications:channels_manage")} onSave={onSave} onBalance={onBalance} onReload={onReload} />
+          <Provider key={p.key} provider={p} manage={can("communications:channels_manage")} onSave={onSave} onBalance={onBalance} onReload={onReload} onEdited={onEdited} />
         ))}
       </div>
     </Gate>

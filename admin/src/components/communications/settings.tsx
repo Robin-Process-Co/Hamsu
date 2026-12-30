@@ -1,5 +1,5 @@
 /** Organizational contacts, templates with two-person publication, and channel routes. */
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { normalizeOtpInput } from "../../lib/otp-digits";
 import { usePageTab, useUnsavedChangesGuard } from "../../lib/use-page-tab";
 import { Button } from "../ui/Button";
@@ -15,7 +15,7 @@ import styles from "./comms.module.css";
 export type Contact = { contactId: string; label: string; phone: string | null; email: string | null; phoneVerified: boolean; emailVerified: boolean; active: boolean; version: number };
 export type Group = { groupId: string; name: string; members: string[]; active?: boolean };
 export type Route = { eventType: string; groupId: string; channel: "sms" | "email" };
-export type Template = { templateKey: string; channel: "in_app" | "sms" | "email"; locale: "fa-IR" | "en-US"; version: number; status: "draft" | "active"; subject: string | null; body: string; ownDraft?: boolean };
+export type Template = { templateKey: string; channel: "in_app" | "sms" | "email"; locale: "fa-IR" | "en-US"; version: number; status: "draft" | "active"; subject: string | null; body: string; ownDraft?: boolean; needsWriter?: boolean };
 
 const LOCALES = { "fa-IR": { label: "فارسی", lang: "fa", dir: "rtl" }, "en-US": { label: "انگلیسی", lang: "en", dir: "ltr" } } as const;
 // Each language has its own versions, so both are part of a text's identity.
@@ -24,13 +24,17 @@ const textKey = (t: Template) => `${t.templateKey}-${t.locale}-${t.version}`;
 const reach = (value: string | null, verified: boolean) =>
   value ? <><bdi dir="ltr">{value}</bdi> <Tag tone={verified ? "good" : "warn"}>{verified ? "تأیید شده" : "تأیید نشده"}</Tag></> : "—";
 
-export function Groups({ can, contacts, groups, onAddGroup, onGroupActive, onMember }: {
+export function Groups({ can, contacts, groups, onAddGroup, onGroupActive, onMember, onEdited }: {
   can: Can; contacts: Contact[]; groups: Group[];
   onAddGroup: (name: string) => Promise<unknown>; onGroupActive: (groupId: string, active: boolean) => Promise<unknown>;
   onMember: (groupId: string, contactId: string, member: boolean) => Promise<unknown>;
+  /** Says whether a typed name was not sent yet. Must be stable between renders. */
+  onEdited?: (edited: boolean) => void;
 }) {
   const [name, setName] = useState("");
   const [disabling, setDisabling] = useState<Group | null>(null);
+  const edited = name.trim() !== "";
+  useEffect(() => onEdited?.(edited), [onEdited, edited]);
   const command = useCommand();
   const manage = can("communications:recipients_manage");
   if (!can("communications:view")) return null;
@@ -73,13 +77,15 @@ export function Groups({ can, contacts, groups, onAddGroup, onGroupActive, onMem
   );
 }
 
-export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, onConfirm, groupSummary = true }: {
+export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, onConfirm, onEdited, groupSummary = true }: {
   /** Off where the groups themselves are listed beside the contacts. */
   groupSummary?: boolean;
   can: Can; contacts: Contact[]; groups: Group[];
   onSendCode: (contactId: string, channel: "sms" | "email") => Promise<unknown>;
   onConfirm: (contactId: string, channel: "sms" | "email", code: string) => boolean | Promise<boolean>;
   onAdd: (input: { label: string; phone: string; email: string }) => Promise<unknown>; onToggle: (contactId: string) => Promise<unknown>;
+  /** Says whether typed values were not sent yet. Must be stable between renders. */
+  onEdited?: (edited: boolean) => void;
 }) {
   const [form, setForm] = useState({ label: "", phone: "", email: "" });
   const command = useCommand();
@@ -87,6 +93,8 @@ export function Contacts({ can, contacts, groups, onAdd, onToggle, onSendCode, o
   const manage = can("communications:recipients_manage");
   const [deactivating, setDeactivating] = useState<Contact | null>(null);
   const [pending, setPending] = useState<{ id: string; channel: "sms" | "email"; code: string; wrong: boolean } | null>(null);
+  const edited = [form.label, form.phone, form.email].some((value) => value.trim() !== "") || pending !== null;
+  useEffect(() => onEdited?.(edited), [onEdited, edited]);
   const verify = (c: Contact) => ([["sms", c.phone, c.phoneVerified], ["email", c.email, c.emailVerified]] as const)
     .filter(([, value, verified]) => value && !verified && c.active)
     .map(([channel]) => (
@@ -185,6 +193,7 @@ const REFUSALS: Record<string, string> = {
   TEMPLATE_TOO_LONG: "متن از دو بخش پیامک بلندتر است.",
   TEMPLATE_VARIABLE_NOT_ALLOWED: "متن متغیری دارد که این قالب ندارد.",
   VERSION_CONFLICT: "پیش‌نویس در این فاصله تغییر کرده است. فهرست دوباره خوانده شد؛ متن شما مانده است.",
+  WRITER_REQUIRED: "این متن آماده هنوز نویسنده‌ای ندارد. نخست آن را ذخیره کنید؛ سپس شخص دیگری منتشر می‌کند.",
   SELF_PUBLICATION: "نویسندهٔ پیش‌نویس نمی‌تواند آن را منتشر کند.",
   PUBLICATION_DISABLED: "انتشار هنوز فعال نشده است.",
 };
@@ -281,9 +290,9 @@ export function Templates({ can, templates, publicationOpen, onSaveDraft, onPubl
                     <div className={styles.row}>
                       {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => leave(() => { setHistory(null); setEditing({ text: textOf(t), status: t.status, body: t.body, saved: t.body }); })}>ویرایش در پیش‌نویس</Button> : null}
                       {t.status === "draft" && can("communications:templates_publish") ? (
-                        <Button disabled={command.busy || !publicationOpen || t.ownDraft} onClick={() => setPublishing(textKey(t))}>انتشار</Button>
+                        <Button disabled={command.busy || !publicationOpen || t.ownDraft || t.needsWriter} onClick={() => setPublishing(textKey(t))}>انتشار</Button>
                       ) : null}
-                      {t.status === "draft" && can("communications:templates_publish") && (t.ownDraft || !publicationOpen) ? <p className={styles.muted}>{t.ownDraft ? "این پیش‌نویس را خودتان نوشته‌اید." : "انتشار هنوز فعال نشده است."}</p> : null}
+                      {t.status === "draft" && can("communications:templates_publish") && (t.ownDraft || t.needsWriter || !publicationOpen) ? <p className={styles.muted}>{t.ownDraft ? "این پیش‌نویس را خودتان نوشته‌اید." : t.needsWriter ? "متن آماده است: یک نفر آن را ذخیره می‌کند و شخص دیگری منتشر می‌کند." : "انتشار هنوز فعال نشده است."}</p> : null}
                       {onHistory && editing?.text !== textOf(t) ? <Button variant="ghost" onClick={() => void openHistory(t)}>تاریخچه</Button> : null}
                     </div>
                   )}

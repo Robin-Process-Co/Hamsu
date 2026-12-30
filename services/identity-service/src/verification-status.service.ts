@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { query } from "./db";
 import { identityFinnotechServiceReady } from "./finnotech-runtime";
 import { foreignCompanyStatus, type ForeignCompanyStatus } from "./kyc/foreign-company.status";
+import { boardListingFinished } from "./kyc/kyc.service";
 import { accessCodeSmsReady } from "./sms/access-code-sms";
 import { NEW_VIDEO_REQUESTED } from "./support.service";
 
@@ -141,7 +142,8 @@ export class VerificationStatusService {
       identityFinnotechServiceReady("authorizedSignatories"),
     ]);
     // Membership matching is optional evidence while its contract is pending (D-140 amendment).
-    const corporateKyb = kybCompany && kybBoard && kybSignatories;
+    // Each company case needs only its own service, so the form is open when one of them can run.
+    const corporateKyb = kybCompany || kybBoard || kybSignatories;
     let companyIdentifiersRecorded = false;
     let representative: AccountVerificationStatus["representative"] = null;
     if (account.account_category === "legal_entity_operator") {
@@ -158,7 +160,7 @@ export class VerificationStatusService {
       companyIdentifiersRecorded = Boolean(ids.rows[0]?.recorded);
       const listing = ids.rows[0]?.listing ?? null;
       representative = {
-        boardListingFinished: listing !== null && listing !== "technical_failure",
+        boardListingFinished: boardListingFinished(listing),
         identityEvidenceRecorded: Boolean(ids.rows[0]?.evidence),
       };
     }

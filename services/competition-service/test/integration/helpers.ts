@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
+import { RESERVATION_JOB } from "../../src/competition/closure";
 import { onOpportunityActivated, onOpportunityPublished } from "../../src/competition/events";
-import { confirmAsOrganizer, confirmAsParticipant, requestOrganizerCode, requestParticipantCode } from "../../src/competition/result-confirmation";
+import { confirmAsOrganizer, confirmAsParticipant, requestOrganizerCode, requestParticipantCode, runReservationExpiry } from "../../src/competition/result-confirmation";
 import type { Clock, ClockFn } from "../../src/competition/store";
 import { query, withTransaction, type Db } from "../../src/infra/db";
 import { badRequest, unavailable } from "../../src/infra/errors";
@@ -251,6 +252,16 @@ export async function publish(overrides: Record<string, unknown> = {}, activated
 export const offerBody = (opportunityId: string, unitPrice: string, quantity: string, extra: Record<string, unknown> = {}) => ({
   opportunityId, unitPrice, quantity, acceptedRuleVersion: "competition-v1", ...extra,
 });
+
+/**
+ * The selected participant stays silent; there is no decline (Decision D-322). The organizer confirms
+ * the open set at `organizerMs` when given, the allocation's own window ends and it is released.
+ */
+export async function lapseUnconfirmed(opportunityId: string, allocationId: string, organizerMs?: number): Promise<void> {
+  if (organizerMs !== undefined) await confirmSetAsOrganizer(opportunityId, organizerMs);
+  const job = await lease(RESERVATION_JOB, opportunityId, "w1", { allocation_id: allocationId });
+  await runReservationExpiry(job, "w1", at(Date.parse(String(job.payload.expires_at))));
+}
 
 /** Claims one pending job for `workerId` regardless of its due time and returns it. */
 export async function lease(jobType: string, aggregateId: string, workerId = "w1", match: Record<string, unknown> = {}): Promise<Job> {

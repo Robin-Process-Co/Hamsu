@@ -50,7 +50,7 @@ export function representativeCommandRoute(name: RepresentativeCommand) {
         status: result.status < 300 ? "success" : "failure",
         caseId,
         ipAddress: clientIp(req),
-        detail: { identityStatus: result.status },
+        detail: { identityStatus: result.status, ...((result.body as { outcome?: unknown } | null)?.outcome === "awaiting_second_approval" ? { step: "first_approval" } : {}) },
       }).catch(reportLostAudit(action, caseId, `answered ${result.status}`));
       res.status(result.status).json(result.body);
     } catch (err) {

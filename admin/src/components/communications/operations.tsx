@@ -9,7 +9,7 @@ import { StatusBanner } from "../ui/StatusBanner";
 import { DataTable, Gate, Tag, num, when, type Can, type Tone } from "./kit";
 import styles from "./comms.module.css";
 
-export type Incident = { incidentId: string; affectedService: string; startedAt: string; blockedAt: string | null; restricted: boolean | null; restrictedOperations: string[] | null; recoveredAt: string | null; reminderSentAt?: string | null; undelivered: number; pending: number };
+export type Incident = { incidentId: string; affectedService: string; startedAt: string; blockedAt: string | null; restricted: boolean | null; restrictedOperations: string[] | null; recoveredAt: string | null; reminderSentAt?: string | null; acknowledgedAt?: string | null; undelivered: number; pending: number };
 export type Delivery = { notificationId: string; eventType: string; channel: "in_app" | "sms" | "email"; status: string; failureCode: string | null; attemptCount: number; createdAt: string; recipientLabel: string | null; recipient: string | null; cancelledAt?: string | null ; deliveryState?: "submitted" | "delivered" | "failed" | "unreported" | null };
 
 const SERVICES: Record<string, string> = { "opportunity-service": "فرصت‌ها", "competition-service": "رقابت‌ها" };
@@ -17,7 +17,7 @@ export const EVENTS: Record<string, string> = {
   "config.sync_stale": "تأخیر همگام‌سازی",
   "config.sync_blocked": "توقف عملیات به‌دلیل همگام‌سازی",
   "config.sync_recovered": "رفع مشکل همگام‌سازی",
-  "config.sync_reminder": "یادآوری ۶۰ دقیقه‌ای",
+  "config.sync_reminder": "یادآوری و ارجاع هشدار",
   "config.sync_blocked.unrestricted": "اختلال پایدار بدون محدودیت (رقابت‌ها)",
   "config.sync_blocked.publication": "توقف انتشار فرصت",
   "config.sync_blocked.activation": "توقف فعال‌سازی رقابت",
@@ -25,6 +25,15 @@ export const EVENTS: Record<string, string> = {
   "contact.verification": "کد تأیید تماس سازمانی",
   "registration.access_code": "کد تأیید شماره موبایل",
   "confirmation.code": "کد تأیید نتیجه",
+  "identity.verification_under_review": "متن: مدارک در حال بررسی",
+  "identity.verification_approved": "متن: تأیید احراز هویت",
+  "identity.verification_correction": "متن: نیاز به اصلاح احراز هویت",
+  "identity.verification_rejected": "متن: رد احراز هویت",
+  "identity.representative_added": "متن: ثبت نمایندگی",
+  "identity.representative_removed": "متن: پایان نمایندگی",
+  "identity.passport_expiring": "متن: یادآوری اعتبار گذرنامه",
+  "identity.verification_status_changed": "تغییر وضعیت احراز هویت",
+  "identity.representative_replaced": "تغییر نماینده",
   "confirmation.result_organizer": "اعلام نتیجه به برگزارکننده",
   "confirmation.result_winner": "اعلام نتیجه به برنده",
   "confirmation.awaiting_you": "در انتظار تأیید طرف دیگر",
@@ -32,6 +41,27 @@ export const EVENTS: Record<string, string> = {
   "confirmation.lapsed": "پایان مهلت تأیید",
   "confirmation.suspended": "ارجاع تأیید به مدیریت",
   "confirmation.deadline_extended": "تمدید مهلت تأیید",
+  "market.allocation_selected": "متن: انتخاب مشروط",
+  "market.reserve_invited": "متن: دعوت ذخیره",
+  "market.allocation_confirmed": "متن: پذیرش برنده",
+  "market.allocation_finalized": "متن: نهایی‌شدن تخصیص",
+  "market.allocation_released": "متن: آزادشدن تخصیص",
+  "market.autobid_stopped": "متن: توقف پیشنهاددهی خودکار",
+  "market.autobid_suspended": "متن: توقف موقت پیشنهاددهی خودکار",
+  "market.autobid_resumed": "متن: ازسرگیری پیشنهاددهی خودکار",
+  "market.opportunity_approved": "متن: تأیید فرصت",
+  "market.opportunity_rejected": "متن: رد فرصت",
+  "market.opportunity_cancelled": "متن: لغو فرصت",
+  "market.offer_invalidated": "متن: ابطال پیشنهاد",
+  "market.competition_no_winner": "متن: رقابت بدون برنده",
+  "market.remainder_not_published": "متن: منتشرنشدن باقی‌مانده",
+  "opportunity.approved": "تأیید فرصت",
+  "opportunity.rejected": "رد فرصت",
+  "competition.closed_no_winner": "بسته‌شدن بدون برنده",
+  "competition.cancellation_recipients": "لغو رقابت (مشارکت‌کنندگان)",
+  "offer.invalidated": "ابطال پیشنهاد",
+  "offer.autobid_suspended": "توقف موقت پیشنهاددهی خودکار",
+  "offer.autobid_resumed": "ازسرگیری پیشنهاددهی خودکار",
   "allocation.created": "انتخاب برای تخصیص",
   "reserve.invited": "دعوت فهرست ذخیره",
   "allocation.confirmed": "تأیید تخصیص",
@@ -96,7 +126,9 @@ export function Overview({ can, incidents, deliveries }: { can: Can; incidents: 
   );
 }
 
-function IncidentTable({ rows }: { rows: Incident[] }) {
+type Acknowledge = (incidentId: string) => void;
+
+function IncidentTable({ rows, onAcknowledge }: { rows: Incident[]; onAcknowledge?: Acknowledge }) {
   return (
     <DataTable
       label="رخدادهای عملیاتی" rows={rows} rowKey={(i) => i.incidentId} empty="رخدادی ثبت نشده است."
@@ -108,15 +140,22 @@ function IncidentTable({ rows }: { rows: Incident[] }) {
         { label: "آستانهٔ بحرانی", cell: (i) => <>{when(i.blockedAt)}<span className={styles.sub}>یادآوری: {when(i.reminderSentAt ?? null)}</span></> },
         { label: "ارسال‌نشده", cell: (i) => (i.undelivered ? <Tag tone="bad">{num(i.undelivered)}</Tag> : num(0)) },
         { label: "در صف", cell: (i) => num(i.pending) },
+        {
+          label: "رسیدگی",
+          cell: (i) => (i.acknowledgedAt ? <>دیده شد<span className={styles.sub}>{when(i.acknowledgedAt)}</span></>
+            : onAcknowledge && !i.recoveredAt ? <Button variant="secondary" onClick={() => onAcknowledge(i.incidentId)}>دیدم</Button> : "—"),
+        },
       ]}
     />
   );
 }
 
-export function Incidents({ can, incidents }: { can: Can; incidents: Incident[] }) {
+export function Incidents({ can, incidents, onAcknowledge }: { can: Can; incidents: Incident[]; onAcknowledge?: Acknowledge }) {
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
-      <Panel title="رخدادهای ثبت‌شده"><IncidentTable rows={incidents} /></Panel>
+      <Panel title="رخدادهای ثبت‌شده">
+        <IncidentTable rows={incidents} onAcknowledge={can("communications:delivery_retry") ? onAcknowledge : undefined} />
+      </Panel>
     </Gate>
   );
 }

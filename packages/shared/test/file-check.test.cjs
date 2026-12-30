@@ -103,27 +103,144 @@ test("a PDF that is more than pages to read is refused", async () => {
     ["DOCUMENT_PROTECTED", pdf({ trailer: "/Encrypt 100000 0 R /ID [<00> <00>]", extra: ["<< /Filter /Standard /V 2 /R 3 /Length 128 /P -4 /O <00> /U <00> >>"] })],
     ["DOCUMENT_UNREADABLE", Buffer.from("%PDF-1.7 no document")],
   ]) assert.equal(await code("identity_document", asPdf(bytes)), expected);
-  // Page drawings are not syntax: a word in them says nothing about the file.
-  assert.equal(await code("identity_document", asPdf(pdf({ extra: ["<< /Length 11 >>\nstream\n/JavaScript\nendstream"] }))), "ok");
+  // A compressed page drawing is not syntax: a word in it says nothing about the file.
+  const drawing = deflateSync(Buffer.from("/JavaScript")).toString("latin1");
+  assert.equal(await code("identity_document", asPdf(pdf({ extra: [`<< /Filter /FlateDecode /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`] }))), "ok");
 });
 
-test("a video is recognised by its container", async () => {
-  const box = (name, body = Buffer.alloc(0)) => { const b = Buffer.alloc(8); b.writeUInt32BE(8 + body.length); b.write(name, 4, "latin1"); return Buffer.concat([b, body]); };
-  const movie = (brand, track = "vide") => Buffer.concat([box("ftyp", Buffer.from(`${brand}\0\0\0\0`, "latin1")), box("moov", Buffer.from(`hdlr${track}`)), box("mdat", Buffer.alloc(9))]);
-  const webm = (docType, codec) => Buffer.concat([
-    Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x80 | (3 + docType.length), 0x42, 0x82, 0x80 | docType.length]), Buffer.from(docType),
-    Buffer.from("1853806701ffffffffffffff1654ae6b", "hex"), Buffer.from([0x80 | codec.length]), Buffer.from(codec), Buffer.from("1f43b67580", "hex"),
-  ]);
+test("an object cannot hide in a PDF behind a comment, a string or a stream", async () => {
+  const check = (options) => code("identity_document", asPdf(pdf(options)));
+  const launch = "<< /S /Launch /F (calc.exe) >>";
+  const data = deflateSync(Buffer.from(`200000 0 ${launch}`)).toString("latin1");
+  const plain = deflateSync(Buffer.from("200000 0 << /Title (nothing) >>")).toString("latin1");
+  const stream = (dictionary, body = data) => `<< ${dictionary} /Length ${body.length} >>\nstream\n${body}\nendstream`;
+  const flate = "/N 1 /First 9 /Filter /FlateDecode";
+  assert.equal(await check({ extra: [stream(`/Type /ObjStm ${flate}`, plain)] }), "ok");
+  assert.equal(await check({ extra: [stream(`/Type /ObjStm ${flate.replace("/FlateDecode", "[ /FlateDecode ]")}`, plain)] }), "ok");
+  // What comes before the object makes a careless reader take it for the inside of a stream.
+  for (const before of ["<< /A 1 >>\n% >>stream\n", "(>>stream\n)", "<< /A (>> stream\r\n) >>", "<< /Length 9 >>\nstream\n"]) {
+    const after = "<< /A 1 >>\n%endstream";
+    for (const hidden of [launch, "<< /Subtype /FileAttachment >>", "<< /S /JavaScript /JS (app.alert\\(1\\)) >>", stream(`/Type /ObjStm ${flate}`)]) {
+      assert.equal(await check({ extra: [before, hidden, after] }), "DOCUMENT_ACTIVE_CONTENT", JSON.stringify([before, hidden.slice(0, 40)]));
+    }
+  }
+  // The dictionary of an object stream: words in its strings and comments, another order, no type, a spelled name.
+  for (const dictionary of [`/Type /ObjStm /N 1 /First 9 /X (1 0 obj) /Filter /FlateDecode`, `/Type /ObjStm /X (<< \\) >>stream\n) ${flate}`,
+    `/Type /ObjStm % 1 0 obj <<\n ${flate}`, flate, `/Type /Obj#53tm ${flate}`]) {
+    assert.equal(await check({ extra: [stream(dictionary)] }), "DOCUMENT_ACTIVE_CONTENT", dictionary);
+  }
+  // Packed in a way that is not read here, or an object stream that is none: refused and not guessed.
+  for (const dictionary of ["/Type /ObjStm /N 1 /First 9 /Filter [/ASCIIHexDecode /FlateDecode]", "/Type /ObjStm /N 1 /First 9 /Filter 5 0 R /X /FlateDecode",
+    `/Type /ObjStm ${flate} /F /LZWDecode`, `/Type /ObjStm ${flate} /DecodeParms << /Predictor 12 >>`, `/Type /ObjStm ${flate} ] `]) {
+    assert.equal(await check({ extra: [stream(dictionary, plain)] }), "DOCUMENT_UNREADABLE", dictionary);
+  }
+  // Readers pass over what does not belong in a dictionary. Here it refuses the file, with or without a type.
+  for (const junk of ["]", ">", ")", "}", "<zz>", "1", "/A >>", "/A 1 >>", "/A ]", "/A [ >>", "/A word", "/A 1.2.3", "/A 1 0 R 5", "/A (open", "/A <41"]) {
+    for (const type of ["", "/Type /ObjStm"]) {
+      assert.equal(await check({ extra: [stream(`${junk} ${type} ${flate}`)] }), "DOCUMENT_UNREADABLE", `${junk} ${type}`);
+    }
+  }
+  // An object that is no value of the format. The first is a picture of a page drawing, which some readers take for a stream.
+  const inline = `BI /N 1 /First 9 /F /Fl ID ${data} EI`;
+  for (const body of [inline, `% a comment\n${inline}`, `7\nendobj\n5 0 % a comment\nobj ${inline}`, "word", "truex", "R", ">>", "{ }", ""]) {
+    assert.equal(await check({ extra: [body] }), "DOCUMENT_UNREADABLE", JSON.stringify(body.slice(0, 30)));
+  }
+  assert.equal(await check({ extra: ["<< /A 1 >> /B"] }), "DOCUMENT_UNREADABLE", "more after the dictionary");
+  assert.equal(await check({ extra: [stream(flate).replace("stream\n", "stream\r")] }), "DOCUMENT_UNREADABLE", "where the data begins is not certain");
+  // Everything that the format allows in a dictionary.
+  const full = "<< /A [1 5 0 R 2 3 -1.5 .5 +3 4. true false null <4A 4b> (a\\(b(c)\\\\) [] <<>>] /B 5 0 R /C#20D /E /K % a comment >>\n 7 /G <</H/I/J(k)/L[/M/N]>>>>";
+  assert.equal(await check({ extra: [full, `${full}\nstream\n\nendstream`, "[1 2]", "7", "-.5", "(>>)", "<4A>", "/A", "true", "null", "5 0 R"] }), "ok");
+  // The word that ends a stream, inside its data, does not end it: the data is stored here and not compressed.
+  const stored = deflateSync(Buffer.from(`200000 0 (endstream) ${launch}`), { level: 0 }).toString("latin1").replaceAll("Launch", "L\0unch");
+  assert.equal(await check({ extra: [stream(`/Type /ObjStm ${flate}`, stored)] }), "DOCUMENT_UNREADABLE", "damaged after that word");
+  // More than the limit, in the table of the file and in packed objects.
+  const large = deflateSync(Buffer.alloc(65 * 1024 * 1024)).toString("latin1");
+  for (const dictionary of ["/Type /XRef /W [1 2 1] /Size 1 /Filter /FlateDecode", `/Type /ObjStm ${flate}`]) {
+    assert.equal(await check({ extra: [stream(dictionary, large)] }), "DOCUMENT_UNREADABLE", dictionary);
+  }
+});
+
+const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+const box = (name, ...body) => { const b = Buffer.concat(body); return Buffer.concat([u32(8 + b.length), Buffer.from(name, "latin1"), b]); };
+/** An MP4 whose boxes are complete and whose picture data is nothing. */
+const movie = ({ brand = "isom", track = "vide", codec = "avc1", seconds = 4, extra = [] } = {}) => Buffer.concat([
+  box("ftyp", Buffer.from(brand), u32(0)),
+  box("moov",
+    box("mvhd", u32(0), u32(0), u32(0), u32(1000), u32(seconds * 1000), Buffer.alloc(80)),
+    box("trak", box("mdia",
+      box("mdhd", u32(0), u32(0), u32(0), u32(90_000), u32(seconds * 90_000), u32(0)),
+      box("hdlr", u32(0), u32(0), Buffer.from(track), Buffer.alloc(13)),
+      box("minf", box("stbl", box("stsd", u32(0), u32(1), box(codec, Buffer.alloc(78)))))))),
+  box("mdat", Buffer.alloc(9)), ...extra,
+]);
+/**
+ * An MP4 as a browser records it: no length in the header, one second in each fragment. `own`: each sample names its
+ * length. Otherwise the fragment does, or the header does for all of them.
+ */
+const recording = ({ seconds = 4, codec = "avc1", own = true, usual = false, start = 0, time = (s) => s, track = 1, count = 30 } = {}) => Buffer.concat([
+  box("ftyp", Buffer.from("iso5"), u32(0)),
+  box("moov",
+    box("mvhd", u32(0), u32(0), u32(0), u32(1000), u32(0), Buffer.alloc(80)),
+    box("trak",
+      box("tkhd", u32(7), u32(0), u32(0), u32(1), Buffer.alloc(68)),
+      box("mdia",
+        box("mdhd", u32(0), u32(0), u32(0), u32(30_000), u32(0), u32(0)),
+        box("hdlr", u32(0), u32(0), Buffer.from("vide"), Buffer.alloc(13)),
+        box("minf", box("stbl", box("stsd", u32(0), u32(1), box(codec, Buffer.alloc(78))))))),
+    box("mvex", box("trex", u32(0), u32(1), u32(1), u32(usual ? 1000 : 0), u32(0), u32(0)))),
+  ...Array.from({ length: seconds }, (_, s) => [
+    box("moof", box("mfhd", u32(0), u32(s + 1)), box("traf",
+      own || usual ? box("tfhd", u32(0x020000), u32(track)) : box("tfhd", u32(0x020008), u32(track), u32(1000)),
+      box("tfdt", u32(0x01000000), u32(0), u32(start + time(s) * 30_000)),
+      own ? box("trun", u32(0x000301), u32(count), u32(0), ...Array.from({ length: 30 }, () => Buffer.concat([u32(1000), u32(9)])))
+        : box("trun", u32(0x000001), u32(count), u32(0)))),
+    box("mdat", Buffer.alloc(9)),
+  ]).flat(),
+]);
+const el = (id, ...body) => { const b = Buffer.concat(body); assert.ok(b.length < 0x3fff); return Buffer.concat([Buffer.from(id, "hex"), Buffer.from([0x40 | (b.length >> 8), b.length & 0xff]), b]); };
+const OPEN = Buffer.from("01ffffffffffffff", "hex");
+/** A WebM as a browser records it: neither the whole nor its cluster has a written length. */
+const webm = ({ docType = "webm", codec = "V_VP9", kind = 1, seconds = 4, more = [] } = {}) => Buffer.concat([
+  el("1a45dfa3", el("4282", Buffer.from(docType))), Buffer.from("18538067", "hex"), OPEN,
+  el("1549a966", el("2ad7b1", Buffer.from("0f4240", "hex"))),
+  el("1654ae6b", el("ae", el("83", Buffer.from([kind])), el("86", Buffer.from(codec)))), ...more,
+  Buffer.from("1f43b675", "hex"), OPEN, el("e7", u32(seconds * 1000 - 500)), el("a3", Buffer.from("8101f480", "hex"), Buffer.alloc(5)),
+]);
+
+test("a video is read by its container, its codec and its length", async () => {
   const video = (bytes, type, name) => code("verification_video", file(bytes, type, name));
-  assert.equal(await video(movie("isom"), "video/mp4", "a.mp4"), "ok");
-  assert.equal(await video(movie("qt  "), "video/quicktime", "IMG_1.MOV"), "ok");
-  assert.equal(await video(webm("webm", "V_VP9"), "video/webm;codecs=vp9", "a.webm"), "ok");
+  const mp4 = (options) => video(movie(options), "video/mp4", "a.mp4");
+  const web = (options) => video(webm(options), "video/webm", "a.webm");
+  assert.equal(await mp4(), "ok");
+  assert.equal(await video(webm(), "video/webm;codecs=vp9", "a.webm"), "ok");
+  assert.equal(await web({ codec: "V_VP8" }), "ok");
   for (const [bytes, type, name] of [
-    [movie("qt  "), "video/mp4", "a.mp4"], [movie("isom", "soun"), "video/mp4", "a.mp4"], [movie("isom").subarray(0, -1), "video/mp4", "a.mp4"],
-    [Buffer.concat([movie("isom"), Buffer.from("<html>")]), "video/mp4", "a.mp4"], [box("ftyp", Buffer.from("isom")), "video/mp4", "a.mp4"],
-    [webm("matroska", "V_VP9"), "video/webm", "a.webm"], [webm("webm", "A_OPUS"), "video/webm", "a.webm"], [webm("webm", "V_VP9").subarray(0, 20), "video/webm", "a.webm"],
+    [movie({ brand: "qt  " }), "video/quicktime", "IMG_1.MOV"], [movie({ brand: "qt  " }), "video/mp4", "a.mp4"], [movie(), "video/quicktime", "a.mov"],
+    [movie({ track: "soun" }), "video/mp4", "a.mp4"], [movie().subarray(0, -1), "video/mp4", "a.mp4"],
+    [movie({ extra: [Buffer.from("<html>")] }), "video/mp4", "a.mp4"], [box("ftyp", Buffer.from("isom")), "video/mp4", "a.mp4"],
+    [webm({ docType: "matroska" }), "video/webm", "a.webm"], [webm({ kind: 2, codec: "A_OPUS" }), "video/webm", "a.webm"], [webm().subarray(0, -3), "video/webm", "a.webm"],
+    [webm({ more: [el("1941a469", Buffer.from("attached file"))] }), "video/webm", "a.webm"], [Buffer.concat([webm(), Buffer.from("<html>")]), "video/webm", "a.webm"],
     [await canvas().png().toBuffer(), "image/png", "a.png"],
-  ]) assert.equal(await video(bytes, type, name), "DOCUMENT_TYPE_NOT_ALLOWED");
+  ]) assert.equal(await video(bytes, type, name), "DOCUMENT_TYPE_NOT_ALLOWED", `${type} ${name}`);
+  for (const codec of ["hvc1", "av01", "mp4v"]) assert.equal(await mp4({ codec }), "VIDEO_CODEC_NOT_ALLOWED", codec);
+  assert.equal(await web({ codec: "V_AV1" }), "VIDEO_CODEC_NOT_ALLOWED");
+  const limit = FILE_LIMITS.videoSeconds;
+  for (const seconds of [limit, limit + 1]) {
+    const expected = seconds > limit ? "VIDEO_LENGTH_NOT_ALLOWED" : "ok";
+    assert.deepEqual([await mp4({ seconds }), await web({ seconds })], [expected, expected], `${seconds} s`);
+  }
+  assert.equal(await mp4({ seconds: 0 }), "VIDEO_LENGTH_NOT_ALLOWED");
+  // A browser writes MP4 in fragments and names no length: the samples tell it, whatever the start times say.
+  const live = (options) => video(recording(options), "video/mp4;codecs=avc1.42E01E", "a.mp4");
+  for (const way of [{}, { own: false }, { own: false, usual: true }, { start: 90_000_000 }]) {
+    assert.deepEqual([await live(way), await live({ ...way, seconds: limit }), await live({ ...way, seconds: limit + 1 })],
+      ["ok", "ok", "VIDEO_LENGTH_NOT_ALLOWED"], JSON.stringify(way));
+  }
+  assert.equal(await live({ seconds: limit + 1, time: () => 0 }), "VIDEO_LENGTH_NOT_ALLOWED", "every fragment claims to start at zero");
+  assert.equal(await live({ time: (s) => s * 40 }), "VIDEO_LENGTH_NOT_ALLOWED", "a gap counts");
+  assert.equal(await live({ seconds: 0 }), "DOCUMENT_TYPE_NOT_ALLOWED", "a header without pictures");
+  assert.equal(await live({ codec: "hvc1" }), "VIDEO_CODEC_NOT_ALLOWED");
+  for (const damaged of [{ track: 2 }, { count: 4_000_000 }]) assert.equal(await live(damaged), "DOCUMENT_TYPE_NOT_ALLOWED", JSON.stringify(damaged));
 });
 
 test("two files are read at a time, some wait, and more are turned away", async () => {

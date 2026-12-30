@@ -271,7 +271,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 
 - Only `clear` lets the establishment go on. `held`, a reason that the caller does not know, `404 PARTY_NOT_FOUND`, every other status and no answer hold it. The answer is never cached.
 - A company without a representative at this moment, or with another one, is `clear` if its cases are approved.
-- A fee debt is no reason here: it closes new participation (section 4.3). Its effect on a result that is being confirmed belongs to OD-091.
+- A fee debt is no reason here: it closes new participation (section 4.3). Its effect on activity already begun is decided by D-302.
 - `IDENTITY_EXPIRED` and `IDENTITY_REVOKED` are both given when both hold. What follows from each differs (D-229, D-237).
 - Identity records no manual restriction yet. When it does, a restricted party is `held` with a reason of its own.
 
@@ -322,6 +322,22 @@ No other source is decided, so none is reported: not a manual restriction, Under
 - The consumers compare every 60 seconds and treat the state as unknown from 900 seconds on, as for the fee debts.
 
 The standing (section 4.5) and the participation context give the reasons `IDENTITY_EXPIRED` and `IDENTITY_REVOKED` at each reading and do not wait for the check. `verified` in the context keeps its meaning: the required cases are approved.
+
+### 4.7 An acceptance of the undertaking is due, version 1 (D-282)
+
+`identity-service` tells an account once that the standing undertaking is to be accepted. **Built and switched off: `UNDERTAKING_DUE_EVENTS_ENABLED` is a literal `"false"` in Compose until the consumer has its queue.** While it is off nothing is recorded, so nobody is told later about something that is no longer due.
+
+**Event** `identity.undertaking_due`, on the exchange `hamsu.domain`, routing key equal to the event name, `aggregate_id` = `account_id`:
+
+```json
+{ "account_id": "11111111-1111-4111-8111-111111111111", "party_id": "44444444-4444-4444-8444-444444444444",
+  "party_kind": "legal_entity", "undertaking_version": 1, "due_since": "2026-12-31T20:30:12.345Z" }
+```
+
+- It is sent to the account that could accept now: it acts for a verified party, for a company as its active representative, and its mobile number is verified. The check runs every minute; `due_since` is the time at which it saw this.
+- Once for each account and each material change. A later version that changes nothing material sends nothing. `undertaking_version` is the number in force at that time.
+- The party may accept before the notice is delivered. The notice therefore leads to the page and claims nothing about the present state.
+- No name, number or address is in it.
 
 ## 5. Lifecycle and revocation
 

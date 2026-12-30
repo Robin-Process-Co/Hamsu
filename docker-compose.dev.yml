@@ -381,6 +381,8 @@ services:
       UNDERTAKING_CODE_SMS_ENABLED: "false"
       # The code that confirms a competition result (D-291): off until its own message text is approved.
       RESULT_CONFIRMATION_SMS_ENABLED: "false"
+      # The notice that the undertaking is to be accepted (D-282). A literal: turned on once its consumer has its queue.
+      UNDERTAKING_DUE_EVENTS_ENABLED: "false"
       NOTIFICATION_INTERNAL_URL: http://notification-service:3005
       # Fee debts of competition-service (D-289), read over the same identity. A literal: it is turned on
       # when that service publishes them. Until then the state is unknown, which closes both roles.

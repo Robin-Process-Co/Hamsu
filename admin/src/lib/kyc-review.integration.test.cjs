@@ -208,11 +208,25 @@ async function seedIdentity() {
 }
 
 /** The review reads identity with a login that cannot write, so a changed case needs the owner's. */
-async function setCaseStatus(caseId, status) {
+async function setCaseStatus(caseId, status, changed = false) {
   const { Pool } = require("pg");
   const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
   try {
-    await pool.query("UPDATE verification_case SET status = $2 WHERE verification_case_id = $1", [caseId, status]);
+    await pool.query("UPDATE verification_case SET status = $2, updated_at = CASE WHEN $3 THEN NOW() ELSE updated_at END WHERE verification_case_id = $1", [caseId, status, changed]);
+  } finally {
+    await pool.end();
+  }
+}
+
+async function addFirstApproval(caseId, actorId) {
+  const { Pool } = require("pg");
+  const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
+  try {
+    await pool.query(
+      `INSERT INTO verification_decision_audit (verification_decision_audit_id, verification_case_id, action, outcome, reason,
+         decided_by_actor_id, permission_key_used, case_kind, previous_status, new_status, decided_at)
+       VALUES ($1,$2,'approve','first_approval','Synthetic reason',$3,'kyc:decide','company_kyb','under_review','under_review',NOW())`,
+      [randomUUID(), caseId, actorId]);
   } finally {
     await pool.end();
   }
@@ -522,6 +536,25 @@ async function run() {
     const plain = mockRes();
     await caseHandler(mockReq({ sessionId: opSession, query: { caseId: cases.kyb } }), plain);
     assert.equal(plain.body.case.representative, null);
+    assert.equal(plain.body.case.firstApproval, null);
+    // A first approval waits for another operator until the case changes.
+    const awaiting = async () => {
+      const res = mockRes();
+      await queuesHandler(mockReq({ sessionId: queueSession }), res);
+      return res.body.items.filter((i) => i.awaitingSecondApproval).map((i) => i.verificationCaseId);
+    };
+    assert.deepEqual(await awaiting(), []);
+    await addFirstApproval(cases.kyb, opId);
+    assert.deepEqual(await awaiting(), [cases.kyb]);
+    const firstApproval = async (sessionId) => {
+      const res = mockRes();
+      await caseHandler(mockReq({ sessionId, query: { caseId: cases.kyb } }), res);
+      return res.body.case.firstApproval;
+    };
+    assert.deepEqual([(await firstApproval(opSession)).byViewer, (await firstApproval(saSession)).byViewer, (await firstApproval(saSession)).actorId], [true, false, opId]);
+    await setCaseStatus(cases.kyb, "under_review", true);
+    assert.equal(await firstApproval(saSession), null);
+    assert.deepEqual(await awaiting(), []);
   }
 
   // Identity conflict is passed through and audited as a failure.
