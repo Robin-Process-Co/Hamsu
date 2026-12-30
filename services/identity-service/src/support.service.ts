@@ -373,22 +373,24 @@ export class SupportService {
 
   /**
    * Asks the registry again for a person whose inquiry is missing, unclear or a mismatch. Decides nothing. The request is
-   * recorded before it is sent, and it ends a first approval that was given earlier.
+   * recorded right before it is sent, and then ends a first approval that was given earlier; a refusal records nothing.
    */
   async repeatIdentityInquiry(operatorId: string, input: { verificationCaseId: string; reason: string }) {
     const reason = boundedReason(input.reason);
-    const { userAccountId, caseKind, nationalCode, birthDate } = await withTransaction(async (client) => {
+    const subject = (record: boolean) => withTransaction(async (client) => {
       const c = await this.lockCase(client, input.verificationCaseId);
       const open = PERSON_CASE_KINDS.has(c.case_kind) && (c.status === "under_review" || c.status === "approved") && c.user_account_id;
       const newest = open ? await newestInquiry(queryOn(client), c.user_account_id!) : null;
       if (!newest || newest.result === "matched") throw inquiryNotPossible();
-      await this.writeDecisionAudit(client, {
-        caseId: c.verification_case_id, action: "status_change", outcome: "identity_inquiry_repeated", reason, actorId: operatorId,
-        permissionKeyUsed: "kyc:decide", caseKind: c.case_kind, previousStatus: c.status, newStatus: c.status,
-      });
+      if (record) {
+        await this.writeDecisionAudit(client, {
+          caseId: c.verification_case_id, action: "status_change", outcome: "identity_inquiry_repeated", reason, actorId: operatorId,
+          permissionKeyUsed: "kyc:decide", caseKind: c.case_kind, previousStatus: c.status, newStatus: c.status,
+        });
+      }
       return newest;
     });
-    return { result: await inquireIdentity({ userAccountId, caseKind, nationalCode, birthDate }, true) };
+    return { result: await inquireIdentity(await subject(false), async () => { await subject(true); }) };
   }
 
   /**

@@ -27,6 +27,7 @@ const NOT_EXECUTED = new Set([
   "PUBLICATION_LOCK_UNAVAILABLE",
   "CONFIG_COMMAND_UNAVAILABLE",
   "CONFIG_COMMAND_UNCONFIGURED",
+  "PROVIDER_NOT_ENABLED", // identity: the service is switched off, so nothing was asked
   "IDENTITY_READ_UNAVAILABLE",
   "IDENTITY_UNAVAILABLE", // the operator was not confirmed, so the panel wrote nothing
   // Communications: the panel found no service to ask, or the service refused before it stored or sent.
