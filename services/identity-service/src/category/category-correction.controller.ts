@@ -22,13 +22,13 @@ class TargetDto {
   @IsIn(PERSON_CATEGORIES)
   targetCategory!: PersonCategory;
 
-  @ApiPropertyOptional({ maxLength: 100, description: "For iranian_individual, when the account has no first name" })
+  @ApiPropertyOptional({ maxLength: 100, description: "For iranian_individual, as on the national card. Required when the account has no first name" })
   @IsOptional()
   @IsString()
   @MaxLength(100)
   firstName?: string;
 
-  @ApiPropertyOptional({ maxLength: 100, description: "For iranian_individual, when the account has no last name" })
+  @ApiPropertyOptional({ maxLength: 100, description: "For iranian_individual, as on the national card. Required when the account has no last name" })
   @IsOptional()
   @IsString()
   @MaxLength(100)

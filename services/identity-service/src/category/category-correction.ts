@@ -71,7 +71,7 @@ function requirePath(account: Account, path: "self" | "request"): void {
     : conflict("CATEGORY_REQUEST_NOT_NEEDED", "The verification has not begun. The category can be corrected directly");
 }
 
-/** Only what the new category needs, as the registration asks for it. A name that the account has already is kept. */
+/** Only what the new category needs, as the registration asks for it. A name that is not sent stays as the account has it. */
 function detailsFor(input: Input, account: Account): CategoryDetails {
   if (input.targetCategory === account.category) throw invalid("targetCategory");
   if (input.targetCategory === "non_iranian_individual") {
