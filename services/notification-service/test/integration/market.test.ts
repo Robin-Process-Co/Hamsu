@@ -239,3 +239,41 @@ test("marketplace notices: a held window announces nothing until it starts; only
   assert.deepEqual(await counts(), [winner, ++organizerSide]);
   assert.equal(await newest(), "extended");
 });
+
+test("marketplace notices: each approved text is one draft the preview accepts", async () => {
+  const sql = readFileSync(join(__dirname, "../../flyway/sql/V27__approved_market_texts.sql"), "utf8");
+  const rows = [...sql.matchAll(/\('((?:market|confirmation)\.[a-z_]+)', '([^']+)',\s*'([^']+)'\)/g)];
+  assert.equal(rows.length, 14);
+  for (const [, key, subject, body] of rows) previewTemplate(key, subject, body);
+});
+
+test("marketplace notices: review, closing, cancellation and automatic bidding reach the named party only", async () => {
+  await query(
+    `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, published_at)
+     SELECT k, 'in_app', 'fa-IR', 100, 'active', k, CASE WHEN k = 'market.opportunity_rejected' THEN '{{reason}}' ELSE 'text' END, now()
+       FROM unnest($1::text[]) AS k`,
+    [["opportunity_approved", "opportunity_rejected", "competition_no_winner", "opportunity_cancelled", "offer_invalidated",
+      "autobid_suspended", "autobid_resumed", "allocation_released"].map((k) => `market.${k}`)],
+  );
+  const counts = async () => [await unreadCount(account), await unreadCount(owner)];
+  let [bidder, organizerSide] = await counts();
+  const apply = (type: string, p: Record<string, unknown>) => applyMarketEvent(envelope(type, p), recipients);
+
+  assert.equal(await apply("opportunity.approved", { ...payload, approvals: 1, required_approvals: 2 }), "ignored");
+  assert.equal(await apply("opportunity.approved", { approvals: 2, required_approvals: 2 }), "ignored", "no organizer named");
+  await apply("opportunity.approved", { ...payload, approvals: 2, required_approvals: 2 });
+  await apply("competition.closed_no_winner", payload);
+  await apply("opportunity.rejected", { ...payload, reason: "{{deadline}} نمونه" });
+  organizerSide += 3;
+  assert.deepEqual(await counts(), [bidder, organizerSide]);
+  assert.equal((await listInbox(owner)).items[0].body, "{{deadline}} نمونه", "a reason is never expanded");
+
+  await apply("competition.cancellation_recipients", { participant_party_ids: [participant] });
+  await apply("offer.invalidated", payload);
+  await apply("offer.autobid_suspended", payload);
+  await apply("offer.autobid_resumed", payload);
+  await apply("allocation.released", { ...payload, reason: "another" });
+  bidder += 5;
+  assert.deepEqual(await counts(), [bidder, organizerSide]);
+  await assert.rejects(apply("competition.cancellation_recipients", { participant_party_ids: ["x"] }));
+});

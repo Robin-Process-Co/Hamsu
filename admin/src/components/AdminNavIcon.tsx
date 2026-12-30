@@ -85,6 +85,16 @@ function paths(name: AdminIconId) {
       </>
     );
   }
+  if (name === "audit") {
+    return (
+      <>
+        <path {...common} d="M15.5 8.5V6l-3-3H5.7a1.2 1.2 0 0 0-1.2 1.2v11.6A1.2 1.2 0 0 0 5.7 17h2.8" />
+        <path {...common} d="M7.5 7h4M7.5 10h2" />
+        <circle {...common} cx="13" cy="13" r="2.8" />
+        <path {...common} d="m15.1 15.1 2.1 2.1" />
+      </>
+    );
+  }
   if (name === "services") {
     return (
       <>

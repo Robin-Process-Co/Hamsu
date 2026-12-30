@@ -97,6 +97,23 @@ export async function recordPartyRestrictions(parties: PartyRestriction[], db: D
   return rows.length;
 }
 
+/**
+ * Applies one `identity.party_restriction_changed` event. An event that cannot be read says that
+ * something changed and not what, so an earlier "clear" must not go on standing: the copy counts as
+ * unknown from that moment until a comparison that began afterwards has succeeded. The event is
+ * still refused, so it is delivered again and ends in the dead-letter queue as evidence.
+ */
+export async function applyPartyRestrictionEvent(payload: unknown): Promise<void> {
+  let state: PartyRestriction;
+  try {
+    state = readPartyRestriction(payload);
+  } catch (err) {
+    await query(`UPDATE party_restriction_sync SET unreadable_event_at = clock_timestamp()`);
+    throw err;
+  }
+  await recordPartyRestrictions([state]);
+}
+
 const failed = (code: string) => Object.assign(new Error(code), { partyRestrictionCode: code });
 
 /**
@@ -107,6 +124,10 @@ const failed = (code: string) => Object.assign(new Error(code), { partyRestricti
  * here that it leaves out, or gives with a lower revision, means it is not identity's whole state;
  * then nothing is applied. A failure leaves the time of the last comparison as it is, so the state
  * ages into unknown.
+ *
+ * Known limit: a revision that identity timed before `snapshot_at` but committed after the page was
+ * read is in neither the snapshot nor, if its event was lost too, the copy. The copy is then behind
+ * by that revision until the next comparison, one interval later, finds it.
  */
 export async function comparePartyRestrictions(
   fetchSnapshot: () => Promise<PartyRestrictionSnapshot>,
@@ -142,7 +163,8 @@ export async function comparePartyRestrictions(
 }
 
 /**
- * The state of one party in the copy. `unknown` while no complete comparison is recent enough: then
+ * The state of one party in the copy. `unknown` while no complete comparison is recent enough, or
+ * none has begun since an event that could not be read: then
  * a restriction on record may have been cleared and a clear party may have been restricted, so the
  * caller takes no step it cannot undo and changes no stored deadline. A party without a row was
  * never restricted.
@@ -151,7 +173,9 @@ export type RestrictionState = { state: "unknown" } | { state: "known"; restrict
 
 export async function partyRestrictionState(partyId: string, db: Db = getPool()): Promise<RestrictionState> {
   const rows = await query<{ known: boolean; causes: RestrictionCause[] | null; revision: string | null }>(
-    `SELECT COALESCE((SELECT s.compared_at > clock_timestamp() - make_interval(secs => $2::float8) FROM party_restriction_sync s), FALSE) AS known,
+    `SELECT COALESCE((SELECT s.compared_at > clock_timestamp() - make_interval(secs => $2::float8)
+                             AND (s.unreadable_event_at IS NULL OR s.compared_at > s.unreadable_event_at)
+                        FROM party_restriction_sync s), FALSE) AS known,
             (SELECT r.causes FROM party_restriction r WHERE r.party_id = $1) AS causes,
             (SELECT r.revision FROM party_restriction r WHERE r.party_id = $1) AS revision`,
     [partyId, PARTY_RESTRICTION_POLICY.unknownAfterSeconds], db);

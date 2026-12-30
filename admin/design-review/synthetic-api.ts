@@ -23,6 +23,27 @@ const PERMISSIONS = [
   "config:view",
   "opportunity:review",
   "competition:monitor",
+  "audit:view",
+];
+
+/** Twelve invented records: two pages, one long identifier, one code without a label, one result of each kind. */
+const AUDIT_ACTORS: Record<string, string> = {
+  "00000000-0000-4000-8000-0000000000a1": "reviewer.synthetic",
+  "00000000-0000-4000-8000-0000000000a2": "second.operator.with.a.long.synthetic.name@example.test",
+};
+const AUDIT: Array<[action: string, status: string, actor: string, target: string | null]> = [
+  ["admin.audit.search", "success", "a1", "audit_record"],
+  ["admin.kyc.case.final_decision", "success", "a1", "00000000-0000-4000-8000-000000000305"],
+  ["admin.kyc.case.view", "success", "a2", "00000000-0000-4000-8000-000000000301"],
+  ["admin.permission.grant.denied", "denied", "a2", "00000000-0000-4000-8000-0000000000a2:kyc:queue:view"],
+  ["admin.marketplace.opportunity.cancel", "incomplete", "a1", "00000000-0000-4000-8000-000000000503"],
+  ["admin.future.synthetic_action_without_a_label", "success", "a3", "synthetic-record-with-a-very-long-identifier-abcdefghij-abcdefghij-abcdefghij"],
+  ["admin.login", "success", "a1", null],
+  ["admin.login", "challenge", "a1", null],
+  ["admin.login", "denied", "unknown", null],
+  ["admin.smtp.test", "failure", "a1", "smtp:default"],
+  ["admin.config.publish", "success", "a1", "config"],
+  ["admin.parties.users.list.denied", "denied", "unauthenticated", "user_account"],
 ];
 
 const USERS = [
@@ -353,6 +374,20 @@ const CONFIG_AUDIT = [
 
 const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) => [number, unknown]]> = [
   ["GET", /^health$/, () => [200, { ok: true }]],
+  [
+    "POST",
+    /^audit\/search$/,
+    (_m, req) => {
+      const q = String(req.body?.q || "");
+      const status = String(req.body?.status || "");
+      const from = Number(req.body?.cursor || 0);
+      const items = AUDIT.map(([action, result, actor, target], i) => ({
+        id: `00000000-0000-4000-8000-0000000009${String(i).padStart(2, "0")}`, at: at(-i * 3), action, status: result, target,
+        actorId: actor.length === 2 ? `00000000-0000-4000-8000-0000000000${actor}` : actor,
+      })).filter((r) => (!status || r.status === status) && (!q || [r.target, r.actorId, AUDIT_ACTORS[r.actorId]].includes(q)));
+      return [200, { items: items.slice(from, from + 10), nextCursor: items.length > from + 10 ? String(from + 10) : null, actors: AUDIT_ACTORS }];
+    },
+  ],
   ["GET", /^config\/overview$/, () => [200, configuration()]],
   ["GET", /^config\/versions$/, () => [200, { items: CONFIG_VERSIONS, actors: CONFIG_ACTORS }]],
   [
