@@ -918,6 +918,10 @@
   margin-block-end: var(--space-5);
 }
 
+.dueNotice {
+  margin-block-end: var(--space-5);
+}
+
 .holdActions {
   display: flex;
   flex-wrap: wrap;

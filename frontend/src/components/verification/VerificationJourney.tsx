@@ -623,7 +623,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
                 error={fieldError?.field === "serialNumber" ? fieldError.text : undefined}
               />
               {canRecord ? (
-                <SelfieRecorder file={recorded ? video : null} onRecorded={(file) => onVideo(file, true)} locale={router.locale ?? "fa"} disabled={disabled} />
+                <SelfieRecorder file={recorded ? video : null} onRecorded={(file) => onVideo(file, true)} locale={router.locale ?? "fa"} disabled={disabled} chosen={recorded ? null : video} />
               ) : null}
               <FileField
                 key={fileRound}

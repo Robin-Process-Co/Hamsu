@@ -17,6 +17,8 @@ type SelfieRecorderProps = {
   locale: string;
   /** While the form is sent the camera is closed. */
   disabled: boolean;
+  /** A file chosen instead of a recording. A new choice closes the camera; the file stays until a recording takes its place. */
+  chosen: File | null;
 };
 
 /** The mean brightness of what the camera shows now, or null before its first picture. */
@@ -34,7 +36,7 @@ function sample(element: HTMLVideoElement | null, canvas: HTMLCanvasElement): nu
  * recording ends, and it goes off when the page is hidden, the step is left or the form is sent. One button keeps its
  * place through all phases, so keyboard focus is never lost.
  */
-export function SelfieRecorder({ file, onRecorded, locale, disabled }: SelfieRecorderProps) {
+export function SelfieRecorder({ file, onRecorded, locale, disabled, chosen }: SelfieRecorderProps) {
   const { t } = useTranslation(["verification"]);
   const [phase, setPhase] = useState<Phase>("idle");
   const [seconds, setSeconds] = useState(0);
@@ -76,10 +78,10 @@ export function SelfieRecorder({ file, onRecorded, locale, disabled }: SelfieRec
   useEffect(() => close, [close]);
 
   useEffect(() => {
-    if (!disabled) return;
+    if (!disabled && !chosen) return;
     close();
     setPhase("idle");
-  }, [disabled, close]);
+  }, [disabled, chosen, close]);
 
   const on = phase === "live" || phase === "counting" || phase === "recording";
 
@@ -147,6 +149,8 @@ export function SelfieRecorder({ file, onRecorded, locale, disabled }: SelfieRec
       opened.getTracks().forEach((track) => {
         track.onended = () => giveUp("interrupted");
       });
+      // The page may have been hidden while the browser asked: the camera does not run where nobody sees it.
+      if (document.visibilityState === "hidden") return giveUp("interrupted");
       setPhase("live");
     } catch (error) {
       if (mine === visit.current) giveUp(selfieProblem(error));
@@ -204,29 +208,33 @@ export function SelfieRecorder({ file, onRecorded, locale, disabled }: SelfieRec
     <div className={styles.recorder} role="group" aria-labelledby="selfie-recorder-title" aria-describedby="selfie-recorder-help">
       <p id="selfie-recorder-title" className={styles.title}>{t("verification:visual.video")}</p>
       <p id="selfie-recorder-help" className={styles.help}>{t("verification:camera.help", { limit: count(SELFIE_SECONDS) })}</p>
-      {on ? (
-        <div className={styles.frame}>
-          <video ref={picture} className={`${styles.picture} ${styles.mirrored}`} muted playsInline aria-label={t("verification:camera.livePicture")} />
-          {phase === "counting" ? <span className={styles.countdown} aria-hidden="true">{count(left)}</span> : null}
+      <div className={on || (step === "done" && url) ? styles.stage : undefined}>
+        {on ? (
+          <div className={styles.frame}>
+            <video ref={picture} className={`${styles.picture} ${styles.mirrored}`} muted playsInline aria-label={t("verification:camera.livePicture")} />
+            {phase === "counting" ? <span className={styles.countdown} aria-hidden="true">{count(left)}</span> : null}
+          </div>
+        ) : step === "done" && url ? (
+          <video className={styles.picture} src={url} controls muted playsInline aria-label={t("verification:camera.recordedPicture")} />
+        ) : null}
+        <div className={styles.side}>
+          <div className={styles.controls}>
+            <Button variant="secondary" onClick={onMain} disabled={disabled} aria-busy={phase === "asking" || undefined}>
+              {t(`verification:camera.action.${step}`)}
+            </Button>
+            {phase === "live" ? (
+              <Button variant="tertiary" onClick={() => { close(); setPhase("idle"); }}>{t("verification:camera.close")}</Button>
+            ) : null}
+            {phase === "counting" ? <span role="timer" className={styles.timer}>{t("verification:camera.startsIn", { left: count(left) })}</span> : null}
+            {phase === "recording" ? (
+              <span role="timer" className={styles.timer}>{t("verification:camera.time", { passed: count(seconds), limit: count(SELFIE_SECONDS) })}</span>
+            ) : null}
+          </div>
+          <p role="status" className={styles.help}>{step === "idle" ? "" : t(`verification:camera.state.${step}`)}</p>
+          {step === "done" && advice ? <Alert tone="warning">{t(`verification:camera.advice.${advice}`)}</Alert> : null}
+          {problem ? <Alert tone="error">{t(`verification:camera.problem.${problem}`)}</Alert> : null}
         </div>
-      ) : step === "done" && url ? (
-        <video className={styles.picture} src={url} controls muted playsInline aria-label={t("verification:camera.recordedPicture")} />
-      ) : null}
-      <div className={styles.controls}>
-        <Button variant="secondary" onClick={onMain} disabled={disabled} aria-busy={phase === "asking" || undefined}>
-          {t(`verification:camera.action.${step}`)}
-        </Button>
-        {phase === "live" ? (
-          <Button variant="tertiary" onClick={() => { close(); setPhase("idle"); }}>{t("verification:camera.close")}</Button>
-        ) : null}
-        {phase === "counting" ? <span role="timer" className={styles.timer}>{t("verification:camera.startsIn", { left: count(left) })}</span> : null}
-        {phase === "recording" ? (
-          <span role="timer" className={styles.timer}>{t("verification:camera.time", { passed: count(seconds), limit: count(SELFIE_SECONDS) })}</span>
-        ) : null}
       </div>
-      <p role="status" className={styles.help}>{step === "idle" ? "" : t(`verification:camera.state.${step}`)}</p>
-      {step === "done" && advice ? <Alert tone="warning">{t(`verification:camera.advice.${advice}`)}</Alert> : null}
-      {problem ? <Alert tone="error">{t(`verification:camera.problem.${problem}`)}</Alert> : null}
     </div>
   );
 }
