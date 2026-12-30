@@ -4825,7 +4825,7 @@ This section records explicit product-owner decisions that amend documentation a
   2. The consent text reflects the arrangement in force.
 - **Owner statement (2026-12-30):** the agreement covers identity data and video. The CDN stays on during identity sessions and DNS-only mode is not needed. The consent text must name this processing arrangement; its wording awaits the owner.
 - **Affected documents:** this Decision Log. The owning documents are updated by their owner.
-- **Effect:** The first case applies. No real identity session starts before the consent text is approved.
+- **Effect:** The first case applies. The consent texts name the arrangement.
 
 ### D-309 — Real identity provider calls on Test/Stage
 
