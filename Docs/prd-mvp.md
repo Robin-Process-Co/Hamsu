@@ -35,7 +35,7 @@ Detailed executable rules have the following authoritative owners:
 - `kyc-eligibility.md`: verification, representative authority, participation eligibility, restrictions, and behavioral-policy administration.
 - `fx-rate-policy.md`: currency treatment, FX collection, validity, fixation, fallback, rounding, and corrections.
 - `fees-invoices-payment.md`: tariffs, invoices, receipt reconciliation, payment confirmation, debt, and other financial paths.
-- `commitment-contract-tracking.md`: platform commitments, signatures, disclosure prerequisites, response/signature expiry, and external-contract tracking.
+- `commitment-contract-tracking.md`: platform commitments, code confirmations, disclosure prerequisites, response expiry, and external-contract tracking.
 - `notifications.md`: notification categories, recipients, channels, templates, and dispatch policy.
 - `audit-log.md`: audit schema, integrity, retention, access, corrections, and exports.
 - `rbac.md`: permissions and separation of duties.
@@ -59,7 +59,7 @@ The MVP includes:
 - Manual and automated bidding for eligible users.
 - Versioned offers, exact-decimal evaluation, anonymous rankings, allocation, and reserves.
 - Fee calculation, independent invoices, bank-transfer receipt submission, and financial reconciliation.
-- Platform commitment signing, configurable deadlines, controlled identity disclosure, and external-contract status tracking.
+- Code-verified result confirmation (D-291), configurable deadlines, controlled identity disclosure, and external-contract status tracking.
 - Administrative configuration, provider management, operational supervision, and authorized exception handling.
 - In-app, email, and SMS notifications.
 - User histories and operational records for opportunities, offers, documents, invoices, commitments, and contracts.
@@ -251,13 +251,13 @@ If the required minimum cannot be met, the opportunity closes without a binding 
 
 ### 8.3 Conditional selection and reserves
 
-Initial selection is conditional, with capacity reserved while the required response and signature steps are completed.
+Initial selection is conditional, with capacity reserved while the required confirmation steps are completed.
 
-The commitment owner governs response/signature expiry and release. The next eligible reserve is invited automatically (D-039, with the limits of D-248, D-259, D-260 and D-270). Replacement does not alter competition conditions or the fixed opportunity FX rate.
+The commitment owner governs response expiry and release. The next eligible reserve is invited automatically (D-039, with the limits of D-248, D-259, D-260 and D-270). Replacement does not alter competition conditions or the fixed opportunity FX rate.
 
 If reserves are exhausted, remaining independent allocations may continue only where the aggregate and other locked conditions still hold. Otherwise the affected amount closes without a winner.
 
-A missed pre-finalization response/signature deadline and debt arising after signing are different cases. Payment failure does not create a universal automatic reserve-selection rule.
+A missed pre-finalization response deadline and debt arising after establishment are different cases. Payment failure does not create a universal automatic reserve-selection rule.
 
 ## 9. Fees, commitments, and identity disclosure
 
@@ -297,7 +297,7 @@ Under Decision D-288 (replacing the conditions of D-017), identity remains hidde
 
 The workflow must distinguish confirmation of the allocation, disclosure, debt recording with invoice creation, and payment confirmation; none is a substitute for the others.
 
-Post-signing nonpayment does not automatically cancel the external goods contract or select a reserve. Debt, restrictions, and any responsible-actor assessment follow their documented processes.
+Nonpayment after establishment does not automatically cancel the external goods contract or select a reserve. Debt, restrictions, and any responsible-actor assessment follow their documented processes.
 
 The baseline's automatic-penalty wording is narrower in the primary source: documented responsibility, applicable exceptions, notice, and objection must be respected. Proposed pilot restriction tiers and thresholds are not treated as an approved automatic sanction engine.
 
@@ -313,7 +313,7 @@ The panel provides authorized interfaces for:
 - Competition settings within approved policy.
 - FX sources and policies.
 - Tariff versions, invoices, and receipt reconciliation.
-- Signature and communication providers.
+- Communication providers.
 - Templates, notification settings, reports, and audit oversight.
 
 Administrative configuration is versioned where required. Configurability does not waive mandatory controls or permit ordinary editing of locked terms.
@@ -342,7 +342,7 @@ Maintain separate lifecycles for:
 
 - Opportunity.
 - Offer and allocation/reservation.
-- Platform commitment and signatures.
+- Platform commitment and code confirmations.
 - Invoice and fee collection/payment.
 - External goods contract.
 
