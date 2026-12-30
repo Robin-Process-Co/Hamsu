@@ -150,7 +150,7 @@ export const MARKET_REASON_LABELS: Record<string, string> = {
   deadline_expired: "پایان مهلت",
   reserves_exhausted: "ذخیره‌ای باقی نمانده",
   no_winner: "بدون برنده",
-  frozen_at_original_end: "رقابت تا زمان پایان همچنان متوقف بود",
+  frozen_at_original_end: "رقابت در زمان پایان متوقف به شمار می‌آمد",
   minimum_total_not_met_after_reserves: "حداقل مجموع تخصیص پس از ذخیره‌ها تأمین نشد",
   tariff_configuration_unavailable: "پیکربندی تعرفه در دسترس نیست",
   tariff_configuration_invalid: "پیکربندی تعرفه نامعتبر است",

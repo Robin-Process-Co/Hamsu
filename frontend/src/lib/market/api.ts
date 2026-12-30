@@ -188,8 +188,6 @@ export const marketApi = {
     ),
   confirmResult: (id: string, input: { setId: string; setVersion: number; requestId: string; code: string }) =>
     request<ResultConfirmation>(`/api/v1/competitions/${id}/result-confirmation`, { method: "POST", body: input }),
-  declineAllocation: (id: string, allocationId: string) =>
-    request<{ status: string }>(`/api/v1/competitions/${id}/allocations/${allocationId}/decline`, { method: "POST" }),
 
   listMyOffers: (query: { status?: string; cursor?: string | null; limit?: number }) =>
     request<Page<MyOfferRow>>(`/api/v1/offers${queryString(query)}`),

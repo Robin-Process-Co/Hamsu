@@ -129,6 +129,8 @@ export function AdminShellView(props: {
   const path = normalizePath(props.pathname);
   const tree = buildNavTree(accessContextFromSnapshot(access));
   const parent = parentDestination(path, tree);
+  /** The entries appear only after the permissions are read, so the open page is looked for again then. */
+  const entries = tree.groups.reduce((sum, group) => sum + group.items.length, 0);
   const help = helpFor(path);
   useEffect(() => leaveHeldPage, []);
   useUnsavedChangesGuard(hasTypedText);
@@ -242,7 +244,7 @@ export function AdminShellView(props: {
   useEffect(() => {
     const current = navRef.current?.querySelector<HTMLElement>("[aria-current='page']");
     current?.scrollIntoView({ block: "nearest" });
-  }, [path, collapsed]);
+  }, [path, collapsed, entries]);
 
   useEffect(() => {
     const close = () => setNavOpen(false);

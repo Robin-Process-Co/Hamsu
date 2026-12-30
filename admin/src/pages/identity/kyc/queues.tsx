@@ -28,6 +28,8 @@ type QueueItem = {
   emailMasked: string;
   createdAt: string;
   updatedAt: string;
+  /** One reviewer has approved; the case waits for a different one. */
+  awaitingSecondApproval?: boolean;
 };
 
 const KINDS = ["iranian_individual_kyc", "company_kyb", "ceo_kyc", "authority"] as const;
@@ -197,6 +199,7 @@ export default function KycQueuesPage() {
                             <Status tone={row.status === "approved" ? "good" : row.status === "correction_required" ? "unsure" : "wait"}>
                               {label(KYC_STATUS_LABELS, row.status)}
                             </Status>
+                            {row.awaitingSecondApproval ? <span className={records.sub}>منتظر تأیید بازبین دوم</span> : null}
                           </td>
                           <td role="cell">
                             {formatSince(row.updatedAt)}

@@ -414,6 +414,8 @@ export type MyOfferRow = {
   startTime: string;
   endTime: string;
   competitionPhase: string;
+  /** The platform paused the open competition (Decision D-242). Absent means not paused. */
+  paused?: boolean;
   competitionOutcome: string | null;
   allocation: {
     allocationId: string;

@@ -180,6 +180,36 @@ const smtpSecret = async (page) => {
   await revealSecrets(page, 1);
 };
 
+/** The menu is longer than a low window: the entry of the open page is in view without scrolling by hand. */
+const menuCurrent = async (page) => {
+  await page.setViewportSize({ width: page.viewportSize().width, height: 600 });
+  await admin("/system/configuration")(page);
+  await page.locator("#admin-navigation nav [aria-current='page']").waitFor();
+  const [scrolls, seen] = await page.locator("#admin-navigation nav").evaluate((nav) => {
+    const area = nav.getBoundingClientRect();
+    const entry = nav.querySelector("[aria-current='page']").getBoundingClientRect();
+    return [nav.scrollHeight > nav.clientHeight, entry.top >= area.top - 1 && entry.bottom <= area.bottom + 1];
+  });
+  check(scrolls, "a menu that has to scroll");
+  check(seen, "the entry of the open page in view");
+};
+
+/** A shown secret is hidden, and kept, when another tab is opened. */
+const secretTab = async (page) => {
+  await admin("/system/external-services/finnotech?tab=connection")(page);
+  const field = page.locator("#finnotech-secret");
+  await field.fill("synthetic-secret");
+  await page.locator(`button[aria-controls="${await field.getAttribute("id")}"]`).click();
+  check((await field.getAttribute("type")) === "text", "the secret shown");
+  const own = page.getByRole("tab", { selected: true });
+  const id = await own.getAttribute("id");
+  await own.press("ArrowLeft");
+  await page.locator(`#${id}[aria-selected="false"]`).waitFor();
+  await page.locator(`#${id}`).click();
+  await field.waitFor();
+  check((await field.getAttribute("type")) === "password" && (await field.inputValue()) === "synthetic-secret", "the secret hidden and kept after a tab switch");
+};
+
 /** The status filter by keyboard and by choice: both must change the list and the address. */
 const filteredOpportunities = async (page) => {
   await admin("/marketplace/opportunities?state=all")(page);
@@ -1283,6 +1313,36 @@ const competitionPaused = (lang) => async (page) => {
   await price.waitFor();
   check(f.server.commands.length === 1, "one offer sent");
 };
+/** Paused before the first offer: automatic bidding waits for the resumption too, and the page says so. */
+const competitionPausedFirst = (lang) => async (page) => {
+  await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`, (pathname) =>
+    pathname === `/api/v1/competitions/${OPPORTUNITY}` ? { ...simulatedCompetition("1"), withdrawalDeadline: at(5), paused: true }
+      : pathname.endsWith("/my-offer") ? { offer: null, automaticBidding: null, versions: [], rejections: [] } : null);
+  await page.locator("#competition-paused").waitFor();
+  const later = lang === "fa" ? "پس از ازسرگیری رقابت و ثبت نخستین پیشنهاد" : "after the competition resumes and you submit your first offer";
+  check((await page.locator("#my-offer").innerText()).includes(later), "automatic bidding after the resumption, beside the offer");
+  check((await page.locator("#competition-tab-autobid").getAttribute("title"))?.includes(later), "the same reason on the closed tab");
+};
+/** The page of an opportunity says that its competition is paused, and invites nobody to enter it. */
+const opportunityPaused = (lang) => async (page) => {
+  await mainForm(page, lang, `/market/${OPPORTUNITY}`, (pathname) =>
+    pathname === `/api/v1/opportunities/${OPPORTUNITY}` ? listed(1, { opportunityId: OPPORTUNITY })
+      : pathname.endsWith("/documents") ? { items: [] }
+      : pathname === `/api/v1/competitions/${OPPORTUNITY}` ? { ...simulatedCompetition("1"), paused: true } : null);
+  await page.locator("#opportunity-paused").waitFor();
+  const text = await page.locator("main").first().innerText();
+  check(!(lang === "fa" ? /ورود به رقابت|رقابت باز است/ : /Enter the competition|The competition is open/).test(text), "no invitation into a paused competition");
+};
+/** Of two running offers only the one in the paused competition says so. */
+const offersPaused = (lang) => async (page) => {
+  await mainForm(page, lang, "/offers", (pathname) =>
+    pathname === "/api/v1/offers" ? { items: [offered(1, { paused: true }), offered(3)], nextCursor: null, serverTime: at(0) } : null);
+  const cards = page.locator("#group-active article");
+  await cards.nth(1).waitFor();
+  const word = lang === "fa" ? "متوقف موقت" : "Paused";
+  const said = (await cards.allInnerTexts()).map((text) => text.toLowerCase().includes(word.toLowerCase()));
+  check(said.join() === "true,false", `the pause on its own card only, got ${said}`);
+};
 /** The right to see the competition was withdrawn meanwhile: the typed offer goes with it. */
 const offerRevoked = async (page) => {
   const f = await filledOffer(page, "fa");
@@ -1371,7 +1431,7 @@ const passport = (lang, stop) => async (page) => {
   const sent = [];
   await page.route("**/verification/non-iranian/passport", (r) => {
     sent.push(r.request().postDataJSON());
-    return r.fulfill({ status: 400, json: { code: "PASSPORT_EXPIRED", message: "synthetic", field: "expiresOn" } });
+    return r.fulfill({ status: 400, json: stop === "iranian" ? { code: "IRANIAN_PATH_REQUIRED", message: "synthetic", field: "nationalities" } : { code: "PASSPORT_EXPIRED", message: "synthetic", field: "expiresOn" } });
   });
   const submit = page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true });
   if (stop === "empty") {
@@ -1387,10 +1447,15 @@ const passport = (lang, stop) => async (page) => {
   await page.locator("#passport-second-nationality").selectOption("TR");
   await page.locator("#passport-birth-date").fill("1990/05/20");
   await page.locator("#passport-country").selectOption("DE");
-  check((await page.locator('#passport-country option[value="IR"], #passport-nationality option[value="IR"]').count()) === 0, "neither an Iranian passport nor Iran as the first nationality");
+  check((await page.locator('#passport-country option[value="IR"], #passport-nationality option[value="IR"], #passport-second-nationality option[value="IR"]').count()) === 0, "neither an Iranian passport nor Iran as a nationality");
   await page.locator("#passport-number").fill("SYNTHETIC1");
   await page.locator("#passport-expiry").fill("2031/01/31");
   await submit.dblclick();
+  if (stop === "iranian") {
+    await page.locator("#passport-nationality[aria-invalid='true']").waitFor();
+    const said = lang === "fa" ? "نوع آن فعلاً به‌صورت برخط تغییر نمی‌کند" : "its type cannot be changed online at the moment";
+    return check((await page.getByText(said).count()) === 3, "the reason in the message, at the field and in its help");
+  }
   await page.locator("#passport-expiry[aria-invalid='true']").waitFor();
   await page.waitForFunction(() => document.activeElement?.id === "passport-expiry");
   check(JSON.stringify(sent) === JSON.stringify([{
@@ -1530,8 +1595,8 @@ const undertaking = (lang, stop) => async (page) => {
 const ALLOCATION = ["00000000-0000-4000-8000-0000000009b1", "00000000-0000-4000-8000-0000000009b2"];
 const confirmation = (lang, side, stop) => async (page) => {
   const words = lang === "fa"
-    ? { ask: "دریافت کد تأیید", submit: "تأیید نتیجه", refused: "کد درست نیست یا مهلت آن تمام شده است.", unsent: "اگر کدی رسید، اینجا قابل استفاده نیست", lost: "معلوم نیست تأیید شما ثبت شده باشد.", changed: "نتیجه تغییر کرده است", wait: "در انتظار تأیید طرف مقابل", established: "معامله برقرار شد", suspended: "برای بررسی به همسو ارجاع شده است", recorded: "تأیید شما ثبت شد.", held: "تأیید نتیجه هنوز باز نشده است.", referred: "موضوع برای بررسی به همسو ارجاع شده است", decline: "رد تخصیص" }
-    : { ask: "Get a confirmation code", submit: "Confirm the result", refused: "The code is wrong or has expired.", unsent: "If a code arrives, it cannot be used here", lost: "We could not confirm that your confirmation was recorded.", changed: "The result has changed", wait: "Awaiting the other side", established: "Transaction established", suspended: "referred to Hamsu for review", recorded: "Your confirmation is recorded.", held: "Confirmation of the result is not open yet.", referred: "was referred to Hamsu for review", decline: "Decline the allocation" };
+    ? { ask: "دریافت کد تأیید", submit: "تأیید نتیجه", refused: "کد درست نیست یا مهلت آن تمام شده است.", unsent: "اگر کدی رسید، اینجا قابل استفاده نیست", lost: "معلوم نیست تأیید شما ثبت شده باشد.", changed: "نتیجه تغییر کرده است", wait: "در انتظار تأیید طرف مقابل", established: "معامله برقرار شد", suspended: "برای بررسی به همسو ارجاع شده است", recorded: "تأیید شما ثبت شد.", held: "تأیید نتیجه هنوز باز نشده است.", referred: "موضوع برای بررسی به همسو ارجاع شده است" }
+    : { ask: "Get a confirmation code", submit: "Confirm the result", refused: "The code is wrong or has expired.", unsent: "If a code arrives, it cannot be used here", lost: "We could not confirm that your confirmation was recorded.", changed: "The result has changed", wait: "Awaiting the other side", established: "Transaction established", suspended: "referred to Hamsu for review", recorded: "Your confirmation is recorded.", held: "Confirmation of the result is not open yet.", referred: "was referred to Hamsu for review" };
   const organizer = side === "organizer";
   const deadline = at(stop === "suspended" ? -1 : 20);
   const view = (n, over = {}) => ({ allocationId: ALLOCATION[n], state: "announced", ownConfirmedAt: null, otherSidePending: true, confirmDeadline: deadline, windowHeld: false, referredAt: null, serverTime: at(0), establishedAt: null, endReason: null, ...over });
@@ -1584,11 +1649,12 @@ const confirmation = (lang, side, stop) => async (page) => {
   if (stop === "held" || stop === "referred") {
     await panel.getByText(words[stop], { exact: false }).first().waitFor();
     const may = await panel.getByRole("button").allTextContents();
-    return check(may.join() === (stop === "held" && !organizer ? words.decline : ""), `only what the service still accepts to be offered: ${may}`);
+    return check(may.join() === "", `only what the service still accepts to be offered: ${may}`);
   }
   const ask = panel.getByRole("button", { name: words.ask, exact: true });
   await ask.waitFor();
   await panel.scrollIntoViewIfNeeded();
+  check((await panel.getByRole("button").count()) === 1, "nothing but the code request offered: a result is confirmed or lapses");
   if (stop === "open") return check(sent.length === 0, "no code asked for by itself");
   await ask.dblclick();
   if (stop === "unsent") {
@@ -1812,6 +1878,7 @@ const SURFACES = {
     ...both("draft-held", draftHeld),
     ...both("passport-expired", (lang) => passport(lang, "expired")),
     ...both("passport-empty", (lang) => passport(lang, "empty")),
+    ...both("passport-iranian", (lang) => passport(lang, "iranian")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("foreign-company-empty", (lang) => foreignCompany(lang, "company")),
     ...both("foreign-company-passport", (lang) => foreignCompany(lang, "passport")),
     ...both("foreign-company-file", (lang) => foreignCompany(lang, "file")),
@@ -1825,7 +1892,8 @@ const SURFACES = {
     ...["refused", "recorded", "suspended"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop))))
       .concat(both("confirm-participant-held", (lang) => confirmation(lang, "participant", "held")), both("confirm-organizer-held", (lang) => confirmation(lang, "organizer", "held")), both("confirm-participant-referred", (lang) => confirmation(lang, "participant", "referred")), both("confirm-participant-unsent", (lang) => confirmation(lang, "participant", "unsent")), both("confirm-participant-lost", (lang) => confirmation(lang, "participant", "lost")), both("confirm-organizer-changed", (lang) => confirmation(lang, "organizer", "changed")))
       .map(([name, go]) => [name, go, DEEP_WIDTHS]),
-    ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs), ...both("competition-paused", competitionPaused),
+    ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs), ...both("competition-paused", competitionPaused), ...both("competition-paused-first", competitionPausedFirst),
+    ...both("opportunity-paused", opportunityPaused), ...both("offers-paused", offersPaused),
     ...[
       ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
       ["draft-signed-out", draftSignedOut], ["offer-revoked", offerRevoked], ["offer-rules-changed-fa", offerRulesChanged("fa")], ["offer-rules-changed-en", offerRulesChanged("en")], ["offer-lost", offerLost], ["offer-lost-recorded", offerLostRecorded],
@@ -1847,7 +1915,7 @@ const SURFACES = {
     ...both("legal-text", (lang) => review("#legal", lang)),
   ],
   "admin-review": () => [
-    ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret],
+    ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS], ["menu-current", menuCurrent, new Set([1440])],
     ["dashboard", admin("/")], ["parties", admin("/identity/parties")],
     ["parties-organizations", partyOrganizations],
     ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],
