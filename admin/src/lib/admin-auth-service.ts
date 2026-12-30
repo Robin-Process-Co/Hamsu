@@ -139,10 +139,7 @@ async function establishPrincipal(input: {
   return { kind: "super_admin", state: deriveState(setup.passwordChangedAt, setup.totpVerifiedAt) };
 }
 
-/**
- * Whom a sign-in that names no confirmed account is recorded for: the account with that user name, or
- * "unknown". The text itself never becomes part of the record.
- */
+/** The actor of a sign-in by user name: the id of the account, or "unknown" where there is none. */
 async function recordedActor(username: string): Promise<string> {
   const { rows } = await query<{ id: string }>(
     `SELECT keycloak_user_id AS id FROM admin_super_admin_singleton WHERE lower(username) = lower($1)

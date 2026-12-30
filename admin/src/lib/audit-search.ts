@@ -55,8 +55,8 @@ export function auditFilterNames(search: AuditSearch): string[] {
 
 /**
  * Admin Panel records, newest first. Pages continue from the last record shown, because the log grows
- * while it is read. `detail` and the network address are not part of the answer. A sign-in is shown,
- * and found, under an account or under "unknown"; any other actor text stays out of the answer.
+ * while it is read. `detail` and the network address are not part of the answer. A sign-in is shown
+ * and found under an account or under "unknown".
  */
 export async function searchAudit(search: AuditSearch): Promise<{ items: AuditRecord[]; nextCursor: string | null }> {
   const { rows } = await query<{ id: string; at: string; actor: string; action: string; status: string; target: string | null }>(

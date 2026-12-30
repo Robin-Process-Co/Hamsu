@@ -50,6 +50,8 @@ export default function AuditSearchPage() {
   /** The pages passed so far belong to one search: another one starts from the newest record. */
   const search = JSON.stringify([range, section, status, text]);
   const [passed, setPassed] = useState<{ search: string; cursors: string[] }>({ search, cursors: [] });
+  // Also when the address changes by Back or Forward: the pages of the search before are dropped, not kept.
+  if (passed.search !== search) setPassed({ search, cursors: [] });
   const cursors = passed.search === search ? passed.cursors : [];
   const cursor = cursors[cursors.length - 1];
   const setCursors = (next: string[]) => setPassed({ search, cursors: next });
