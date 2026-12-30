@@ -103,6 +103,9 @@ async function run() {
        VALUES ($1,$2,$3,1,NOW() - INTERVAL '60 days',FALSE,NOW())`, [uuidv4(), party, side]);
   }
   assert.ok((await contexts.forAccount(one.user)).participant.reasons.includes("FEE_DEBT_OVERDUE"));
+  const acting = await account("legal_entity_operator");
+  await represent(acting, org);
+  assert.ok((await contexts.forAccount(acting)).organizer.reasons.includes("FEE_DEBT_OVERDUE"));
   assert.deepEqual([await reasons(one.party), await reasons(company)], [[], []]);
 
   // The newest case of the company decides.
