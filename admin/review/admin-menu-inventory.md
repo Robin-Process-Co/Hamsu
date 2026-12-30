@@ -133,6 +133,7 @@
 | 3.9.2 | پارامترهای عمومی سامانه | /system/config/parameters | standalone-menu | **Proposed** (config draft/publish) | `admin` / `super_admin` affinity (`rbac.md` §6.9); many field keys OPEN. | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.9.3 | none | — | excluded-action | **Excluded** until owner Decision settles post-lock amendment | — | none | Omitted. Excluded from live navigation. |
 | 3.9.4 | بررسی بدافزار | /system/malware-scanner | standalone-menu | **Approved and implementable** | `system_monitoring:view` (**D-206**). | admin/src/pages/system/malware-scanner.tsx | Live for a holder of the key. |
+| 3.9.5 | متن‌های حقوقی | /system/legal-documents | standalone-menu | **Approved and implementable** | `legal_text:view` (**D-347**). | admin/src/pages/system/legal-documents/index.tsx; admin/src/pages/system/legal-documents/[kind].tsx | Live for a holder of the key. |
 ### گروه G — امنیت، RBAC و ممیزی
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |

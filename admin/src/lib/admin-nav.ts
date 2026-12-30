@@ -40,7 +40,8 @@ export type AdminAccessRule =
         | "communications:view"
         | "communications:delivery_view"
         | "audit:view"
-        | "system_monitoring:view";
+        | "system_monitoring:view"
+        | "legal_text:view";
     }
   | {
       type: "anyPermission";
@@ -68,7 +69,8 @@ export type AdminDestination = {
     | "recipients"
     | "incident-log"
     | "delivery-log"
-    | "malware-scanner";
+    | "malware-scanner"
+    | "legal-documents";
   href: string;
   label: string;
   description: string;
@@ -291,6 +293,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: "review",
     groupId: "system",
     access: { type: "permission", key: "system_monitoring:view" },
+  },
+  {
+    // D-347. One page for each text opens from the list.
+    id: "legal-documents",
+    href: "/system/legal-documents",
+    label: "متن‌های حقوقی",
+    description: "شرایط استفاده، حریم خصوصی و متن‌های رضایت.",
+    icon: "catalog",
+    groupId: "system",
+    access: { type: "permission", key: "legal_text:view" },
   },
 ];
 

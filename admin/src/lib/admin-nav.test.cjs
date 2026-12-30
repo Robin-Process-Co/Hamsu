@@ -158,6 +158,10 @@ assert.deepEqual(hrefs(ready(["audit:export"], true)), ["/", "/security/permissi
 assert.deepEqual(hrefs(ready(["audit:view"], true)), ["/", "/security/permissions", "/security/approvals", "/audit/search"]);
 // D-206.
 assert.deepEqual(hrefs(ready(["system_monitoring:view"], false)), ["/", "/system/malware-scanner"]);
+// D-347: reading opens the list; writing or publishing alone does not.
+assert.deepEqual(hrefs(ready(["legal_text:view"], false)), ["/", "/system/legal-documents"]);
+assert.deepEqual(hrefs(ready(["legal_text:manage", "legal_text:publish"], false)), ["/"]);
+assert.equal(parentDestination("/system/legal-documents/terms", buildNavTree(ready(["legal_text:view"], false))).href, "/system/legal-documents");
 
 const revoked = hrefs(ready(["smtp:manage"], false));
 assert.equal(revoked.includes("/communications/registration-email-delivery"), false);
@@ -276,7 +280,7 @@ assert.equal(helpFor("/").path, "/");
 assert.equal(helpFor(CASE).path, "/identity/kyc/cases");
 assert.equal(helpFor("/identity/kyc/queues/").path, "/identity/kyc/queues");
 assert.equal(helpFor("/no-such-page"), null);
-for (const id of ["sms-providers", "message-templates", "recipients", "incident-log", "delivery-log", "audit-search", "malware-scanner", "approval-mode"]) {
+for (const id of ["sms-providers", "message-templates", "recipients", "incident-log", "delivery-log", "audit-search", "malware-scanner", "approval-mode", "legal-documents"]) {
   const { href } = ADMIN_DESTINATIONS.find((item) => item.id === id);
   assert.equal(helpFor(href).path, href);
 }

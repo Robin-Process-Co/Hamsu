@@ -25,7 +25,41 @@ const PERMISSIONS = [
   "competition:monitor",
   "audit:view",
   "system_monitoring:view",
+  "legal_text:view",
 ];
+
+/** Legal documents: invented words only, never a proposal for a text. */
+const LEGAL_AUTHOR = "00000000-0000-4000-8000-0000000000a2";
+const LEGAL_DRAFT = "00000000-0000-4000-8000-00000000a001";
+const LEGAL_RETURNED = "00000000-0000-4000-8000-00000000a002";
+const LEGAL_SECTIONS = {
+  fa: Array.from({ length: 8 }, (_, i) => ({ title: `عنوان نمونهٔ ${(i + 1).toLocaleString("fa-IR")}`, paragraphs: ["این بند ساختگی است و فقط برای دیدن چیدمان صفحه نوشته شده است. هیچ شرط یا تعهدی را بیان نمی‌کند.", "بند ساختگی دوم."] })),
+  en: Array.from({ length: 8 }, (_, i) => ({ title: `Sample heading ${i + 1}`, paragraphs: ["This invented paragraph only shows the layout of the page. It states no term and no promise.", "A second invented paragraph."] })),
+};
+const LEGAL_CONSENT = { textFa: "متن ساختگی برای دیدن چیدمان صفحه.", textEn: "", checkboxFa: "جملهٔ نمونه", checkboxEn: "Sample sentence" };
+const legalDraft = (id: string, revision?: string) => {
+  const returned = id === LEGAL_RETURNED;
+  const event = { reason: null, approvalReference: null, legalReviewReference: null, version: null, soleApproval: null };
+  return {
+    draftId: id, kind: returned ? "passport" : "terms", status: returned ? "returned" : "submitted", revision: 3, isAuthor: false,
+    shown: { revision: Number(revision ?? 3), content: returned ? LEGAL_CONSENT : LEGAL_SECTIONS, validFrom: returned ? null : "2027-01-10", requiresAcceptance: true, complete: !returned },
+    revisions: [3, 2, 1].map((n) => ({ revision: n, changeNote: n === 1 ? "نخستین نوشته (نمونه)" : "اصلاح نگارش نمونه", writtenBy: LEGAL_AUTHOR, writtenAt: at(-10 * (4 - n)) })),
+    events: [
+      ...(returned ? [{ ...event, revision: 3, action: "returned", operatorId: "00000000-0000-4000-8000-0000000000a1", reason: "متن انگلیسی کامل نیست (نمونه)", at: at(-4) }] : []),
+      { ...event, revision: 3, action: "submitted", operatorId: LEGAL_AUTHOR, at: at(-6) },
+    ],
+  };
+};
+const LEGAL_LIST = {
+  documents: [
+    { kind: "privacy", current: { version: "2", validFrom: "2026-12-01" }, next: { version: "3", validFrom: "2027-01-10" }, inEffect: true, draft: null },
+    { kind: "terms", current: { version: "1", validFrom: "2026-11-01" }, next: null, inEffect: true, draft: { draftId: LEGAL_DRAFT, status: "submitted", revision: 3, updatedAt: at(-6), isAuthor: false } },
+    { kind: "identity_video", current: { version: "1", validFrom: "2026-11-01" }, next: null, inEffect: false, draft: null },
+    { kind: "passport", current: null, next: null, inEffect: false, draft: { draftId: LEGAL_RETURNED, status: "returned", revision: 3, updatedAt: at(-4), isAuthor: false } },
+    { kind: "company_documents", current: null, next: null, inEffect: false, draft: null },
+  ],
+  mayWrite: true, mayPublish: true, approvesAlone: true,
+};
 
 /** Twelve invented records: two pages, one long identifier, one code without a label, one result of each kind. */
 const AUDIT_ACTORS: Record<string, string> = {
@@ -481,6 +515,20 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     { process: "synthetic_process", approvers: 2, isDefault: true, history: [] },
   ] }]],
   ["POST", /^identity\/kyc\/approval-mode$/, (_m, req) => [200, { process: req.body?.process, approvers: req.body?.approvers }]],
+  ["GET", /^legal-documents$/, () => [200, LEGAL_LIST]],
+  ["GET", /^legal-documents\/drafts\/([0-9a-f-]+)$/, (m, req) => [200, legalDraft(m[1], req.query.revision as string | undefined)]],
+  ["GET", /^legal-documents\/text$/, (_m, req) => [200, { kind: req.query.kind, version: req.query.version, content: ["terms", "privacy"].includes(String(req.query.kind)) ? LEGAL_SECTIONS : { ...LEGAL_CONSENT, textEn: "Invented text for the layout." } }]],
+  ["GET", /^legal-documents\/versions$/, (_m, req) => {
+    const found = LEGAL_LIST.documents.find((entry) => entry.kind === req.query.kind);
+    const newest = Number((found?.next ?? found?.current)?.version ?? 0);
+    return [200, { kind: req.query.kind, versions: Array.from({ length: newest }, (_, i) => newest - i).map((n) => ({
+      version: String(n), validFrom: found?.next?.version === String(n) ? found.next.validFrom : n === 1 ? "2026-11-01" : "2026-12-01", started: found?.next?.version !== String(n),
+      requiresAcceptance: n !== 2, publishedBy: "00000000-0000-4000-8000-0000000000a1", publishedAt: at(-24 * 30 * (newest - n) - 48), privacyVersion: null, acceptedBy: n === 1 ? 1204 : 0, draftId: null,
+    })) }];
+  }],
+  ["GET", /^legal-documents\/acceptance-report$/, () => [200, { texts: [
+    { kind: "privacy", version: "2", accounts: 1310, accepted: 1204, waiting: 106 }, { kind: "terms", version: "1", accounts: 1310, accepted: 1290, waiting: 20 },
+  ] }]],
   ["GET", /^identity\/kyc\/cases\/([^/]+)$/, (m) => [200, caseDetail(m[1])]],
   ["POST", /^identity\/kyc\/cases\/([^/]+)\/[a-z-]+$/, (m) => [200, caseDetail(m[1])]],
   ["GET", /^system\/finnotech$/, () => [200, finnotech()]],

@@ -1,0 +1,56 @@
+/* A legal text is long by nature: it scrolls in its own frame, and the page around it stays short. */
+.reader {
+  max-block-size: 60vh;
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-page);
+  font: var(--font-body);
+}
+
+.reader:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
+
+.reader > * {
+  max-inline-size: 72ch;
+}
+
+.reader h2 {
+  margin-block: var(--space-5) var(--space-2);
+  font: var(--font-section-title);
+}
+
+.reader h2:first-child {
+  margin-block-start: 0;
+}
+
+.reader p {
+  margin-block: 0 var(--space-3);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.list {
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.question:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
