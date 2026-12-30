@@ -72,6 +72,9 @@ export type RegistrationDraft = {
   ceoLastName?: string;
   ceoNationality?: string;
   termsAccepted: boolean;
+  /** The versions the person could read, once the texts are published (`lib/legal/documents.ts`). */
+  termsVersion?: string;
+  privacyVersion?: string;
 };
 
 export type LoginCredentials = {
