@@ -5,7 +5,6 @@ import { ApiCookieAuth, ApiHeader, ApiOperation, ApiResponse, ApiTags } from "@n
 import type { Response } from "express";
 import { Observable } from "rxjs";
 import { configureAutoBid, stopAutoBid } from "../competition/autobid";
-import { declineAllocation } from "../competition/closure";
 import {
   confirmAsOrganizer, confirmAsParticipant, getOrganizerConfirmation, getParticipantConfirmation, requestOrganizerCode, requestParticipantCode,
 } from "../competition/result-confirmation";
@@ -273,14 +272,6 @@ export class CompetitionsController {
   ) {
     const { actor } = await requireParty(headers);
     return confirmAsParticipant(actor, requireUuid(id, "id"), requireUuid(allocationId, "allocationId"), body);
-  }
-
-  @Post(":id/allocations/:allocationId/decline")
-  @HttpCode(200)
-  @ApiOperation({ summary: "Decline a provisional selection; the quantity goes to the next reserve (D-039)" })
-  async decline(@Headers() headers: HeaderBag, @Param("id") id: string, @Param("allocationId") allocationId: string) {
-    const actor = await requireLeaving(headers);
-    return declineAllocation(actor, requireUuid(id, "id"), requireUuid(allocationId, "allocationId"));
   }
 }
 
