@@ -31,6 +31,7 @@ if profile == "dev":
         "vault-agent-notification",
         "vault-agent-files",
         "audit-service",
+        "vault-agent-audit",
         "config-service",
         "vault-agent-identity",
         "vault-agent-signing-keys",

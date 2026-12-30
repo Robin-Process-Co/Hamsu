@@ -362,7 +362,24 @@ test("organization tickets: explicit access only, checked on every request, ende
   assert.deepEqual(await support.listOwnTickets(creator), []);
 });
 
-const PDF = Buffer.from("%PDF-1.7\n");
+/** A readable PDF of one empty page; `padding` adds a comment of that length. */
+function pdf(padding = 0): Buffer {
+  const parts = ["%PDF-1.7\n", padding ? `%${"x".repeat(padding)}\n` : ""];
+  const offsets: number[] = [];
+  [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+  ].forEach((body, i) => {
+    offsets.push(parts.join("").length);
+    parts.push(`${i + 1} 0 obj\n${body}\nendobj\n`);
+  });
+  const start = parts.join("").length;
+  const rows = offsets.map((at) => `${String(at).padStart(10, "0")} 00000 n \n`).join("");
+  parts.push(`xref\n0 4\n0000000000 65535 f \n${rows}trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`);
+  return Buffer.from(parts.join(""), "latin1");
+}
+const PDF = pdf();
 const file = (bytes: Buffer = PDF, fileName = "a.pdf", contentType = "application/pdf") => ({ fileName, contentType, bytes });
 
 function storage() {
@@ -401,11 +418,15 @@ test("attachments: closed without storage; type, content and size are checked; f
   await assert.rejects(storeAttachment(customer, id, file()), /not available/);
   storage();
   await assert.rejects(storeAttachment(randomUUID(), id, file()), /Not found/);
-  await assert.rejects(storeAttachment(customer, id, file(PDF, "a.exe")), /Only PDF/);
-  await assert.rejects(storeAttachment(customer, id, file(Buffer.from("MZ\x90\x00"))), /not what its name says/);
-  await assert.rejects(storeAttachment(customer, id, file(PDF, "a.png", "image/png")), /not what its name says/);
-  const sized = (n: number) => file(Buffer.concat([PDF, Buffer.alloc(n - PDF.length)]));
-  await assert.rejects(storeAttachment(customer, id, sized(MAX_FILE_BYTES + 1)), /5 MiB/);
+  await assert.rejects(storeAttachment(customer, id, file(PDF, "a.exe")), /do not agree/);
+  await assert.rejects(storeAttachment(customer, id, file(Buffer.from("MZ\x90\x00"))), /do not agree/);
+  await assert.rejects(storeAttachment(customer, id, file(PDF, "a.png", "image/png")), /do not agree/);
+  await assert.rejects(storeAttachment(customer, id, file(Buffer.from("%PDF-1.7 no document"))), /cannot be read/);
+  await assert.rejects(storeAttachment(customer, id, file(PDF, `${"a".repeat(200)}.pdf`)), /200 characters/);
+  // The offset written into the file grows with it, so the padding is corrected once.
+  const sized = (n: number) => file(pdf(2 * n - 1000 - pdf(n - 1000).length));
+  assert.equal(sized(MAX_FILE_BYTES).bytes.length, MAX_FILE_BYTES);
+  await assert.rejects(storeAttachment(customer, id, sized(MAX_FILE_BYTES + 1)), /larger than the permitted size/);
   assert.equal((await storeAttachment(customer, id, sized(MAX_FILE_BYTES))).status, "clean");
   for (let i = 0; i < 3; i++) await storeAttachment(customer, id, file());
   const last = await Promise.allSettled([storeAttachment(customer, id, file()), storeAttachment(customer, id, file())]);

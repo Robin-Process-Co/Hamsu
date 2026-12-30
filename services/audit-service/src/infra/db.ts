@@ -1,3 +1,4 @@
+import { readFileSync } from "fs";
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
 
 let pool: Pool | null = null;
@@ -6,8 +7,10 @@ export type Db = Pool | PoolClient;
 
 export function getPool(): Pool {
   if (!pool) {
-    const url = process.env.DATABASE_URL;
-    if (!url) throw new Error("DATABASE_URL is required");
+    // A deployment delivers the login of this service as a file; then no other address counts.
+    const file = process.env.DATABASE_URL_FILE;
+    const url = file ? readFileSync(file, "utf8").trim() : process.env.DATABASE_URL;
+    if (!url) throw new Error("DATABASE_URL_FILE or DATABASE_URL is required");
     pool = new Pool({ connectionString: url, max: Number(process.env.DB_POOL_MAX || 10) });
     // A connection that is in use reports the loss of its server on itself: the pool takes its own
     // listener off while a client is checked out. Without this one, a command that still holds its

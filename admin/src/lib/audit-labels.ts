@@ -16,6 +16,7 @@ export const AUDIT_SECTIONS = {
   config: { label: "پیکربندی عملیاتی", prefixes: ["admin.config."] },
   connections: { label: "ایمیل، پیامک و فینوتک", prefixes: ["admin.smtp.", "admin.magfa.", "admin.finnotech.", "admin.registration_email_delivery."] },
   audit: { label: "سوابق ممیزی", prefixes: ["admin.audit."] },
+  monitoring: { label: "پایش سامانه", prefixes: ["admin.malware_scanner."] },
 } as const;
 export type AuditSection = keyof typeof AUDIT_SECTIONS;
 
@@ -57,6 +58,7 @@ const ACTIONS: LabelMap = {
   "admin.permission.grant": "اعطای مجوز",
   "admin.permission.revoke": "لغو مجوز",
   "admin.permission.grant_ineffective": "مجوز ثبت‌شده بدون اثر",
+  "admin.malware_scanner.view": "دیدن وضعیت اسکنر بدافزار",
   "admin.kyc.queue.list": "دیدن صف پرونده‌ها",
   "admin.kyc.case.view": "دیدن پرونده",
   "admin.kyc.case.final_decision": "تصمیم نهایی پرونده",
