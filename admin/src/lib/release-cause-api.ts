@@ -96,13 +96,14 @@ async function forward(req: NextApiRequest, res: NextApiResponse, session: Admin
 export async function handleReleasedAllocations(req: NextApiRequest, res: NextApiResponse): Promise<void> {
   const session = await requireSuperAdmin(req, res, LIST, "GET", "released-allocations");
   if (!session) return;
-  const { after, includeSettled } = req.query;
+  const { after, includeSettled, earlierRuleOnly } = req.query;
   if (after !== undefined && !isMarketUuid(after)) {
     res.status(400).json({ code: "VALIDATION", message: "after must be a UUID" });
     return;
   }
   const params = new URLSearchParams();
   if (includeSettled === "true") params.set("includeSettled", "true");
+  if (earlierRuleOnly === "true") params.set("earlierRuleOnly", "true");
   if (after) params.set("after", after);
   const query = params.toString();
   await forward(req, res, session, { method: "GET", path: `/released-allocations${query ? `?${query}` : ""}`, target: "released-allocations" });

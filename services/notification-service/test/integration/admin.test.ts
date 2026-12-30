@@ -7,7 +7,7 @@ import { resetTemplates, syncEnvelope } from "../fixtures";
 import { getPool, query } from "../../src/infra/db";
 import { parseSyncAlert } from "../../src/alerts/contract";
 import { applySyncAlert } from "../../src/alerts/incidents";
-import { listTemplates, previewTemplate, publishDraft, restoreVersion, saveDraft, smsLength, templateHistory } from "../../src/admin/templates";
+import { listTemplates, previewTemplate, publicationMode, publishDraft, setPublicationMode, restoreVersion, saveDraft, smsLength, templateHistory } from "../../src/admin/templates";
 import { renderTemplate } from "../../src/delivery/templates";
 import { listDeliveries, listIncidents } from "../../src/admin/monitoring";
 
@@ -90,6 +90,32 @@ test("templates: a prepared draft needs one operator to save it and another to p
   assert.equal((await draft(writer)).needsWriter, false);
   await assert.rejects(publishDraft(writer, ref, version), (e: { code?: string }) => e.code === "SELF_PUBLICATION");
   await publishDraft(approver, ref, version);
+  await resetTemplates();
+});
+
+test("templates: the Super Admin publishes alone until two-person publication is chosen; others never do", async () => {
+  await reset();
+  const [superAdmin, other] = [randomUUID(), randomUUID()];
+  await query("UPDATE template_publication_setting SET two_person = FALSE");
+  const save = (operator: string, expectedVersion: number) => saveDraft(operator, { ...ref, body: "تازه {{version_no}}", expectedVersion });
+
+  const own = await save(superAdmin, 0);
+  await assert.rejects(publishDraft(superAdmin, ref, own), /writer/);
+  await publishDraft(superAdmin, ref, own, true);
+  const theirs = await save(other, 0);
+  await assert.rejects(publishDraft(other, ref, theirs), /writer/);
+
+  const mode = await publicationMode();
+  await assert.rejects(setPublicationMode(other, false, true, mode.version), /Only the Super Admin/);
+  await assert.rejects(setPublicationMode(superAdmin, true, "yes", mode.version), /true or false/);
+  await setPublicationMode(superAdmin, true, true, mode.version);
+  await assert.rejects(setPublicationMode(superAdmin, true, false, mode.version), /read it again/);
+  await publishDraft(superAdmin, ref, theirs, true);
+  const again = await save(superAdmin, 0);
+  await assert.rejects(publishDraft(superAdmin, ref, again, true), /writer/);
+  await publishDraft(other, ref, again);
+  await setPublicationMode(superAdmin, true, false, (await publicationMode()).version);
+  assert.equal((await query("SELECT 1 FROM communication_audit WHERE action = 'template.publication_mode'")).length, 2);
   await resetTemplates();
 });
 

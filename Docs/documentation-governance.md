@@ -4611,6 +4611,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Affected documents:** `kyc-eligibility.md`; `data-models.md`; this Decision Log.
 - **Effect:** A verified company can act through its verified representative as soon as participation is opened by its own decision.
 - **Amendment (2026-12-30, second directive, D-328, D-341):** the representative of a foreign company need not be its CEO (D-328). Nobody decides a case that is their own, related to them or in conflict with their interests, and the final approval of a company and the replacement of a representative need two independent approvers (D-341); where this entry allows less, D-341 governs.
+- **Amendment (2026-12-30, D-345):** the sentence on own, related or conflicting cases is superseded by D-345; the two approvers stand.
 
 ### D-291 — Dual one-time-code confirmation and establishment of the transaction
 
@@ -5039,7 +5040,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Approver:** Product owner (second directive of 2026-12-30; answers OD-104)
 - **Decision:**
   1. An invoice is created when the transaction is established, not at selection.
-- **Effect:** Confirms the amendment of D-109 by D-282. Tax and legal invoicing requirements are reviewed separately. Activates no invoice.
+- **Effect:** Confirms the amendment of D-109 by D-282. Tax and legal invoicing requirements are reviewed separately. Built in `competition-service` (`V20`); issuance stays disabled. Activates no invoice.
 
 ### D-327 — Confirmation codes and their evidence
 
@@ -5160,7 +5161,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. D-281 item 2 is superseded.
   3. Disciplinary rules are independent of this decision.
   4. Items held under the earlier rule are listed in a report that is reviewed. No stored record is changed.
-- **Effect:** Approved, not yet implemented. Activates no invoice and no payment.
+- **Effect:** Built in `competition-service` (`V20`) behind the closed switches; the report is the marked list of released allocations (MasterAgent decision). Activates no invoice and no payment.
 
 ### D-338 — Start of an automatic remainder competition
 
@@ -5206,6 +5207,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. The final approval of a company and the replacement of a representative need two independent approvers.
   3. Validation of an upload by its purpose is mandatory now.
 - **Effect:** Supersedes the behaviour of D-290 that conflicts with it. It is delivered in separate changes.
+- **Amendment (2026-12-30, D-345):** item 1 is superseded. Neutrality is a duty of management and of contract, not a server check. Items 2 and 3 stand: the two approvals come from two distinct authorized accounts, which is not claimed to prove distinct natural persons.
 
 ### D-342 — Each provider service of the company check runs on its own
 
@@ -5217,3 +5219,118 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. A service that is not available is named for that case and does not stop the others.
   3. Eligibility is unchanged: a company is not verified until every required check has passed.
 - **Effect:** Amends D-140, which asked for all provider services at once.
+
+### D-343 — Alerts of the malware scanner
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30 on OD-120 to OD-127; answers OD-120)
+- **Decision:**
+  1. An incident alert is sent at once through the Admin Panel, SMS and e-mail to the designated operational recipients. Authorized administrators set the recipients.
+  2. While no recipient is set, a clear configuration warning is shown. An alert that was not delivered is never reported as delivered.
+  3. The number of pending files is shown. Times are Tehran time with Solar Hijri dates.
+  4. Alerts are deduplicated by incident. A reminder is sent after 60 minutes only while the incident is unresolved. One recovery message is sent, and only after scanner health, signature freshness and the actual resumption of queue processing are checked.
+  5. Recovery releases no file: each file passes its own scan. A file with no scan, a pending or failed scan, or a scan on stale signatures stays inaccessible, with no manual override. Only authorized signature sources are used.
+  6. The three Persian texts (disruption, stale signatures, recovery) are approved as given by the owner.
+  7. Tests cover an outage, stale signatures, overlapping incidents, failed delivery and recovery.
+- **Effect:** Approved, not yet implemented. Adds to D-335. Texts are kept by their owner. No recipient is set by this text.
+
+### D-344 — The separate national ID and birth-date inquiry
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed (conditional)
+- **Approver:** Product owner (directive of 2026-12-30 on OD-120 to OD-127; answers OD-121)
+- **Decision:**
+  1. The separate identification inquiry is not a universal extra step of registration.
+  2. Each mandatory identity check is first mapped to the documented behaviour of the provider and to the response fields the application actually receives. Sending a national ID, a birth date and a card serial is not proof that they were validated.
+  3. As applicable, these are verified: validity of the national ID, birth-date match, card data, face match and liveness. For each, the result that proves it is identified, and what happens on a mismatch, an ambiguous answer, a timeout or missing evidence.
+  4. A redundant inquiry is omitted only where equivalent coverage is demonstrated. Otherwise an authorized complementary service covers the missing check, or the decision for that check stays pending and the gap is reported.
+  5. No identity is approved unverified. The mobile code and the Shahkar ownership check stay where they are required.
+  6. Complementary services are configurable within approved policy; a mandatory check cannot be disabled. No paid call is duplicated, including on a retry.
+  7. Tests cover the covered path and the missing-coverage path.
+- **Effect:** Approved, not yet implemented.
+
+### D-345 — Neutrality is a duty of management, not a software check
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30 on OD-120 to OD-127; OD-122, reaffirming an existing owner decision)
+- **Decision:**
+  1. Automated linkage of an administrator's identity and detection of personal conflicts are not software requirements.
+  2. For this purpose no administrator identity document is collected or hashed, no operator is linked to a personal account, no relationship is investigated, and no personal identity verification is required to review cases.
+  3. Management enforces neutrality, non-participation of Hamsu and of privileged staff, and confidentiality, through contracts and supervision. The draft terms carry these commitments. Legitimate service fees and administration are not participation in a transaction.
+  4. Kept: multi-factor authentication, permissions, audit trails, logging of sensitive reads, and distinct authorized accounts for the two stages of approving a company and a representative. One account cannot perform both stages.
+  5. Separate accounts are not claimed to prove distinct natural persons.
+- **Effect:** Supersedes item 1 of D-341 and any earlier instruction in conflict with it. Items 2 and 3 of D-341 stand. D-056 and D-165 are unchanged.
+
+### D-346 — Identity notices inside the application
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30 on OD-120 to OD-127; answers OD-123)
+- **Decision:**
+  1. The eleven Persian titles and messages I1 to I11 are approved as given by the owner.
+  2. Each is sent only on its own confirmed event, and once.
+  3. A notice shows no identity detail, no document content and no rejection reason. Authorized details and next steps are shown only in the authenticated account.
+  4. The notices stay inside the application. SMS or e-mail needs a separate channel approval.
+  5. Passport reminders are sent 30, 7 and 1 days before expiry.
+  6. A provider failure is not a rejection. Nobody is asked to submit again while an earlier request is still being processed.
+  7. Tests cover right-to-left rendering, links and variable substitution.
+- **Effect:** Approved, not yet implemented. Texts are kept by their owner.
+
+### D-347 — Legal documents and consent: technical work
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed for the technical work; final text and publication are open
+- **Approver:** Product owner (directive of 2026-12-30 on OD-120 to OD-127; OD-124)
+- **Decision:**
+  1. No acceptance is recorded for a document that is missing, empty, unpublished or unavailable. Required consent is not bypassed to keep registration moving: the step stays closed and says why.
+  2. Persian and English drafts cover terms, privacy, identity consent, competitions, transaction confirmation and disclosure, fees and debts, company representation, neutrality, processing and retention. Sections of one document may be used; not every section needs its own acceptance.
+  3. Terms, privacy and legal documents get public routes that need no login once approved. Drafts stay private.
+  4. The system supports editing in both languages, preview, independent approval, publication and effective dates, immutable published versions, change history, archived versions, configurable re-acceptance, acceptance reporting, and each user's access to the exact text they accepted.
+  5. An acceptance is bound to the user, the document, the immutable version, the language and the time. Accepted text is never changed silently.
+  6. Tests cover unavailable documents, a version change during acceptance, unauthorized publication and retrieval of earlier versions.
+- **Not decided here:** the final legal text and its publication, which need owner approval and legal review. Before identity consent is published or real identity data is processed, D-340 also applies. No fact is promised that is not verified.
+- **Effect:** Approves the technical work; not yet implemented. Nothing is published by this decision.
+
+### D-348 — Correcting an account category
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30 on OD-120 to OD-127; answers OD-125)
+- **Decision:**
+  1. Before identity verification, the account holder may correct the category after account ownership is confirmed again, only if no document was submitted, no inquiry was made and there is no activity, obligation or conflicting record. The server checks this at the time of the change.
+  2. In every other case: a formal request with a reason and suitable evidence, an authorized review, and final approval by the Super Admin.
+  3. The change is audited and the account holder is notified. Earlier verification cases are closed for future reliance without erasing evidence, incompatible verification privileges are invalidated, and verification restarts on the correct path.
+  4. The account id and e-mail are kept where ownership is established and the legal person is the same. D-321 applies. A company's nationality is not inferred from its representative. A change of legal person, including from a person to a company, is not a simple correction.
+  5. Debts, invoices, transactions, commitments, competition records, violations, restrictions and audit history are preserved. A reclassification transfers no obligation and lifts no restriction.
+  6. Ambiguous cases are escalated; ownership is never changed automatically.
+  7. Tests cover concurrent requests, attempts to bypass the review and accounts with existing commitments.
+- **Effect:** Approved, not yet implemented.
+
+### D-349 — Earlier acceptance records
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2026-12-30 on OD-120 to OD-127; answers OD-126)
+- **Decision:**
+  1. The records of `mvp-terms-1` and `mvp-privacy-1` are kept as historical evidence only. A record without the underlying text does not establish informed acceptance. They are never backdated or turned into valid consent.
+  2. Once approved documents are published and in effect, affected users are asked at their next login. New commercial activity requires explicit acceptance, with the full readable documents and controls that are not ticked in advance. The server enforces it.
+  3. Access to support, to one's own information and to handling existing obligations is kept. The separate identity consent gates are unchanged.
+  4. Each required acceptance is recorded once per applicable version. A material change requires a new acceptance where policy or law requires it; a minor editorial correction alone does not.
+  5. Tests cover refusal, later acceptance, repeated login, direct API access and material updates.
+- **Effect:** Approved, not yet implemented. Consistent with D-301.
+
+### D-350 — Privacy and retention: technical work
+
+- **Date:** 2026-12-30
+- **Status:** Confirmed for the technical work; the final policy is open
+- **Approver:** Product owner (directive of 2026-12-30 on OD-120 to OD-127; OD-127)
+- **Decision:**
+  1. No statement of indefinite retention is published as final policy.
+  2. A retention matrix is prepared for identity video, temporary processing files, document images, inquiry results and references, account data, financial and transaction records, code confirmation evidence, security logs, quarantine and backups. For each it names the purpose, location, recipients, retention trigger, proposed period, legal basis for review, holds and disposal process.
+  3. Collection is kept to the minimum. Hamsu retains no identity video. The behaviour of the identity provider, the CDN and intermediaries is verified separately. Five years for confirmation evidence stays a proposal (D-327). No readable code is retained.
+  4. Policy controls are configurable and previews change nothing. No destructive cleanup is enabled and no real data is deleted. No new real data is collected where safe handling and retention cannot be assured.
+  5. The authenticated account gets a privacy section: view one's information and accepted documents; request a correction, a copy, account closure or deletion; follow the request through secure tickets. The requester's authority is verified before anything is disclosed. A request is not an automatic approval, disclosure or deletion.
+- **Not decided here:** the retention periods and the final policy, which come to the owner and to legal review with the draft texts and the matrix.
+- **Effect:** Approves the technical work; not yet implemented.
