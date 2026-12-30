@@ -338,7 +338,9 @@ for (const width of WIDTHS) {
         username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
         permissions: ["communications:view", "communications:channels_manage"] }) }));
       await page.goto(`${admin}/communications/sms-providers`, { waitUntil: "networkidle" });
+      await page.getByRole("tab", { name: "اعتبارنامه" }).click();
       await must(page.getByText("اعتبارنامهٔ مگفا", { exact: true }));
+      await page.getByRole("tab", { name: "پیامک آزمایشی" }).click();
       const send = page.getByRole("button", { name: "ارسال آزمایشی" });
       if (state === "off") {
         if (!(await send.isDisabled())) throw new Error("test send open while sending is off");
@@ -403,6 +405,9 @@ for (const width of WIDTHS) {
 for (const width of WIDTHS) {
   for (const [name, path, expected] of [
     ["admin-live-recipients", "recipients", "کشیک نمونه"],
+    // A direct link opens its tab.
+    ["admin-live-recipients-groups", "recipients?tab=groups", "گروه‌های گیرنده"],
+    ["admin-live-recipients-routes", "recipients?tab=routes", "مسیر هشدارها"],
     ["admin-live-incidents", "incident-log", "رقابت‌ها"],
     ["admin-live-deliveries", "delivery-log", "کشیک نمونه"],
   ]) {
@@ -424,7 +429,20 @@ for (const width of WIDTHS) {
         username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
         permissions: ["communications:view", "communications:recipients_manage", "communications:channels_manage", "communications:delivery_view"] }) }));
       await page.goto(`${admin}/communications/${path}`, { waitUntil: "networkidle" });
-      await must(page.getByText(expected).first());
+      if (name === "admin-live-recipients-routes") {
+        const routes = page.getByRole("tabpanel", { name: expected });
+        await must(routes);
+        // The open tab stays after a refresh. Typed values stay while another tab is open, and their tab says so.
+        await page.reload({ waitUntil: "networkidle" });
+        await must(routes);
+        await page.getByRole("tab", { name: "گیرندگان" }).click();
+        await page.getByLabel("نام یا سمت").fill("گیرندهٔ نمونه");
+        await page.getByRole("tab", { name: expected }).click();
+        await must(page.getByRole("tab", { name: /گیرندگان.*تغییر ذخیره‌نشده/ }));
+        if ((await page.getByLabel("نام یا سمت").inputValue()) !== "گیرندهٔ نمونه") throw new Error("typed values lost on a tab switch");
+        return;
+      }
+      await must(page.getByRole("main").getByText(expected).first());
     });
   }
 }
@@ -463,6 +481,7 @@ for (const scenario of ["refused", "unknown", "replayed", "lost-confirm", "faile
     if (scenario === "failed-read") return must(page.getByText("سرویس ارتباطات پاسخ نداد", { exact: false }));
     if (scenario === "empty") return must(page.getByText("هنوز گیرنده‌ای ثبت نشده", { exact: false }));
     if (scenario === "unknown" || scenario === "replayed") {
+      await page.getByRole("tab", { name: "گروه‌ها" }).click();
       await page.getByLabel("نام گروه تازه").fill("گروه نمونه");
       await page.getByRole("button", { name: "ساخت گروه" }).click();
       return must(page.getByText("نتیجهٔ ثبت مشخص نیست", { exact: false }));

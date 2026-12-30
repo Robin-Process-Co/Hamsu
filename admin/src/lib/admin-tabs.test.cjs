@@ -80,6 +80,11 @@ const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8")
 for (const [file, labels] of [
   ["pages/marketplace/opportunities/[id].tsx", ["کالا و تحویل", "شرایط رقابت", "اسناد پیوست", "سوابق و شناسه‌ها"]],
   ["pages/marketplace/catalog/categories/[id].tsx", ["محصولات و گریدها", "قالب منتشرشده", "پیش‌نویس قالب", "مشخصات دسته"]],
+  ["pages/identity/kyc/cases/[caseId].tsx", ["بررسی‌ها", "سابقهٔ تصمیم‌ها"]],
+  ["pages/identity/parties/users/[userAccountId].tsx", ["ثبت‌نام و هویت", "احراز هویت", "شرکت‌ها"]],
+  ["pages/identity/parties/organizations/[organizationId].tsx", ["اطلاعات ثبت", "احراز شرکت", "افراد مرتبط"]],
+  ["pages/communications/recipients.tsx", ["گیرندگان", "گروه‌ها", "مسیر هشدارها"]],
+  ["pages/communications/sms-providers.tsx", ["سرویس‌دهنده", "اعتبارنامه", "پیامک آزمایشی"]],
 ]) {
   const text = read(file);
   assert.ok(/usePageTab(<\w+>)?\(/.test(text) && text.includes("<TabPanel"), `${file} keeps its tab in the address and its panels mounted`);
@@ -88,6 +93,10 @@ for (const [file, labels] of [
 // Leaving any page with typed text warns first; a settings value that is being edited does too.
 assert.ok(read("components/AdminShell.tsx").includes("useUnsavedChangesGuard(hasTypedText)"));
 assert.ok(read("components/config/ConfigScreen.tsx").includes("useUnsavedChangesGuard(edited || reasonTyped)"));
+
+// Pages whose tabs hold forms of their own mark the edited tab and warn before leaving.
+assert.match(read("lib/use-page-tab.ts"), /useUnsavedChangesGuard\(Object\.values\(edited\)/);
+for (const file of ["pages/communications/recipients.tsx", "pages/communications/sms-providers.tsx"]) assert.ok(read(file).includes("useEditedTabs()"), file);
 
 // Every page or screen with tabs keeps the open one in the address.
 for (const file of [...walk(path.join(__dirname, "../pages")), ...walk(path.join(__dirname, "../components"))]) {
