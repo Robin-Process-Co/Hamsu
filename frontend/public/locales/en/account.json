@@ -25,6 +25,55 @@
       "company_documents": "Consent for company details and documents"
     }
   },
+  "requests": {
+    "tabs": {
+      "label": "Parts of terms and privacy",
+      "texts": "Texts and acceptances",
+      "requests": "Your requests"
+    },
+    "newTitle": "New request about your data",
+    "lead": "Sending a request does not mean that it is approved. Sending it closes no account and deletes, corrects or discloses no data. Our staff review it, and you read the answer on this page.",
+    "typeLabel": "Type of request",
+    "typePlaceholder": "Choose",
+    "typeMissing": "Choose the type of request.",
+    "typeHelp": "A type with an open request is not in this list until that request is answered.",
+    "allOpen": "You have an open request of every type. After an answer you can send a new request of that type.",
+    "type": {
+      "access": "See the data you hold about me",
+      "copy": "Receive a copy of my data",
+      "correction": "Correct wrong data",
+      "account_closure": "Close my account",
+      "deletion": "Delete my data"
+    },
+    "descriptionLabel": "Description",
+    "descriptionHelp": "Say what the request is about; for a correction, name the data that is wrong. Do not write a password, an SMS code, a national ID or a card number. At most 2,000 characters.",
+    "descriptionMissing": "Say which data is wrong.",
+    "send": "Send the request",
+    "sent": "Your request was recorded with the reference {{reference}}.",
+    "refused": "The request was not recorded. Your text is still on this page. Try again later.",
+    "alreadyOpen": "A request of this type is open already and no new one was recorded. Its answer will show in the list below.",
+    "unknown": "No answer was received, and it is not known whether the request was recorded. Refresh the list before you send it again.",
+    "unknownHeld": "No answer was received, but your request is recorded in the list below. Do not send it again.",
+    "unknownNot": "No answer was received, and the request is not in the list. Wait a little, refresh the page and send it again if it is still missing.",
+    "loadFailed": "The list of requests could not be read.",
+    "listTitle": "Recorded requests",
+    "none": "You have not sent a request yet.",
+    "status": {
+      "received": "Recorded",
+      "in_review": "Under review",
+      "answered": "Answered",
+      "declined": "Declined"
+    },
+    "reference": "Reference",
+    "sentOn": ", recorded on {{date}}",
+    "show": "Show details",
+    "hide": "Hide details",
+    "yourText": "Your description",
+    "noText": "No description was written.",
+    "answer": "Answer",
+    "answerOn": "Answer on {{date}}",
+    "noAnswer": "No answer is recorded yet."
+  },
   "security": {
     "title": "Security and sign-in"
   },
