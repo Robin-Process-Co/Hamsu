@@ -1128,6 +1128,15 @@ const simulatedAccount = (id) => ({
   providers: { shahkar: true, smsOtp: true, visualKyc: true, corporateKyb: true }, companyIdentifiersRecorded: false,
 });
 
+const CONSENT_PATH = "/api/v1/auth/verification/identity-consent";
+/** A notice as identity-service will serve it. The words are samples; the real ones come from the owner. */
+const consentOf = (kind, number, acceptedAt) => ({ kind, acceptedAt, version: {
+  id: `00000000-0000-4000-8000-0000000009c${number}`, number, privacyPolicy: { version: "sample-1" },
+  textFa: `متن نمونهٔ اطلاع‌رسانی، نسخهٔ ${number}. این متن فقط چیدمان صفحه را نشان می‌دهد.\n\nبند دوم نمونه: داده‌های این مرحله ساختگی‌اند و جایی فرستاده نمی‌شوند.`,
+  textEn: `Sample notice, version ${number}. This text only shows the layout of the page.\n\nSecond sample paragraph: the data of this step is synthetic and is sent nowhere.`,
+  checkboxFa: "متن نمونه را خوانده‌ام و با آن موافقم.", checkboxEn: "I have read the sample text and agree to it.",
+} });
+
 async function mainForm(page, lang, route, reads = () => null, me = {}) {
   const server = { signedIn: true, account: "account-one", failReads: false, denied: false, answer: "accept", ruleVersion: "1", offer: null, commands: [] };
   await page.route("**/api/v1/**", async (r) => {
@@ -1157,6 +1166,7 @@ async function mainForm(page, lang, route, reads = () => null, me = {}) {
     const read = reads(pathname);
     if (read === 404) return json(404, { code: "NOT_FOUND" });
     if (read) return json(200, read);
+    if (pathname === CONSENT_PATH) return json(200, consentOf(new URL(r.request().url()).searchParams.get("kind"), 1, at(-1)));
     if (pathname === "/api/v1/opportunities/catalog") return json(200, { categories: [], products: [], units: [], packaging: [], deliveryBases: [] });
     if (pathname.endsWith("/ranking")) return json(200, { opportunityId: OPPORTUNITY, version: "1", serverTime: new Date().toISOString(), entries: [] });
     if (pathname.endsWith("/my-offer")) {
@@ -1502,6 +1512,21 @@ const identityNotKept = async (page) => {
   await page.waitForURL(/\/auth\/login\?expired=1/);
 };
 
+/** The notice also comes before typed passport details (kyc-eligibility.md §14.3). Every answer is SIMULATED. */
+const typedConsent = (lang, stop) => async (page) => {
+  const asked = [];
+  await mainForm(page, lang, "/verification");
+  await page.route(`**${CONSENT_PATH}*`, (r) => {
+    const kind = new URL(r.request().url()).searchParams.get("kind");
+    asked.push(kind);
+    return r.fulfill({ json: stop === "none" ? { kind, version: null, acceptedAt: null } : consentOf(kind, 1, null) });
+  });
+  await page.reload({ waitUntil: "load" });
+  if (stop === "none") await page.getByText(lang === "fa" ? "این مرحله هنوز باز نشده است" : "This step is not open yet").first().waitFor();
+  else await page.locator("#consent-passport").waitFor();
+  check(asked.length > 0 && asked.every((kind) => kind === "passport"), `the notice of the passport: ${asked}`);
+  check((await page.locator("#passport-number").count()) === 0, "no passport field before the acceptance");
+};
 /** The passport step (D-209): dates in the calendar of the passport on both pages, one request, an expired passport, and an empty form. Every answer is SIMULATED. */
 const passport = (lang, stop) => async (page) => {
   await mainForm(page, lang, "/verification");
@@ -1538,6 +1563,72 @@ const passport = (lang, stop) => async (page) => {
   check(JSON.stringify(sent) === JSON.stringify([{
     countryOfIssuance: "DE", passportNumber: "SYNTHETIC1", legalName: "SYNTHETIC HOLDER", nationalities: ["DE", "TR"], birthDate: "1990-05-20", expiresOn: "2031-01-31",
   }]), "one request with what the passport says");
+};
+
+/** The notice before the identity video (OD-119): nothing to send before the acceptance is recorded, and typed values outlive a new version. Every answer is SIMULATED. */
+const identityConsent = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { go: "موافقم، ادامه", unchecked: "برای ادامه، کادر را علامت بزنید.", changed: "متن تازه‌ای منتشر شده است.", none: "این مرحله هنوز باز نشده است", given: "موافقت شما در", send: "ارسال برای بررسی" }
+    : { go: "I agree, continue", unchecked: "Tick the box to continue.", changed: "A new text was published.", none: "This step is not open yet", given: "Your agreement was recorded on", send: "Submit for review" };
+  let served = stop === "none" ? { kind: "identity_video", version: null, acceptedAt: null } : consentOf("identity_video", 1, stop === "required" ? at(-1) : null);
+  const kase = (caseKind, status) => ({ caseKind, status, correctionReason: null, updatedAt: at(-3) });
+  await mainForm(page, lang, "/verification", (pathname) => (pathname === CONSENT_PATH ? served : null), {
+    accountCategory: "legal_entity_operator", companyIdentifiersRecorded: true, representative: { boardListingFinished: true, identityEvidenceRecorded: false },
+    mobile: { recorded: true, e164Masked: null, ownershipMatchStatus: "matched", accessVerified: true, manuallyVerified: false, smsDeliverySupported: true, usableForRecovery: false },
+    verificationCases: [kase("company_kyb", "under_review"), kase("ceo_kyc", "in_progress"), kase("authority", "under_review")],
+  });
+  const video = page.locator("#selfie-video");
+  const box = page.locator("#consent-identity_video");
+  const go = page.getByRole("button", { name: words.go, exact: true });
+  if (stop === "none") {
+    await page.getByText(words.none).first().waitFor();
+    return check((await video.count()) === 0 && (await box.count()) === 0, "nothing to agree to and nothing to send");
+  }
+  const sent = [];
+  await page.route(`**${CONSENT_PATH}`, (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    sent.push(r.request().postDataJSON());
+    if (stop === "changed") {
+      served = consentOf("identity_video", 2, null);
+      return r.fulfill({ status: 409, json: { code: "CONSENT_VERSION_CHANGED", message: "synthetic" } });
+    }
+    served = consentOf("identity_video", served.version.number, at(0));
+    return r.fulfill({ status: 200, json: { kind: "identity_video", acceptedAt: served.acceptedAt } });
+  });
+  if (stop === "required") {
+    let videos = 0;
+    await page.route("**/verification/iranian/visual-kyc", (r) => {
+      videos += 1;
+      served = consentOf("identity_video", 2, null);
+      return r.fulfill({ status: 409, json: { code: "CONSENT_REQUIRED", message: "synthetic" } });
+    });
+    await page.locator("#birth-date").fill(lang === "fa" ? "1370/01/15" : "1991/04/04");
+    await page.locator("#card-serial").fill("SYNTHETIC9");
+    await video.setInputFiles({ name: "sample.mp4", mimeType: "video/mp4", buffer: Buffer.from("synthetic") });
+    await page.getByRole("button", { name: words.send, exact: true }).click();
+    await box.waitFor();
+    check(videos === 1 && (await video.count()) === 0 && !(await box.isChecked()), "the form closed and an empty box after the refusal");
+    await box.check();
+    await go.click();
+    await video.waitFor({ state: "attached" });
+    return check((await page.locator("#card-serial").inputValue()) === "SYNTHETIC9" && videos === 1, "the typed values kept, and nothing sent again by itself");
+  }
+  await box.waitFor();
+  check(!(await box.isChecked()) && (await video.count()) === 0, "an empty box and no form before the acceptance");
+  await go.click();
+  await page.getByText(words.unchecked).waitFor();
+  check(sent.length === 0, "no request without the tick");
+  if (stop === "ask") return;
+  await box.check();
+  await go.dblclick();
+  if (stop === "changed") {
+    await page.getByText(words.changed).waitFor();
+    check(!(await box.isChecked()) && (await video.count()) === 0, "the new text with an empty box");
+  } else {
+    await page.getByText(words.given).waitFor();
+    check(await video.count() === 1, "the form after the acceptance");
+  }
+  check(JSON.stringify(sent) === JSON.stringify([{ kind: "identity_video", versionId: "00000000-0000-4000-8000-0000000009c1", language: lang, accepted: true }]), "one acceptance of the text that was shown");
 };
 
 /** A company account after the company checks: the person named as CEO proves their identity (D-282). Every answer is SIMULATED. */
@@ -1652,6 +1743,69 @@ const foreignCompany = (lang, stop) => async (page) => {
   check((await page.locator("#passport-number").inputValue()) === "SYNTHETIC1", "a refused form keeps what was typed");
 };
 
+/** The texts to accept after a sign-in and those accepted before (OD-126). Every answer is SIMULATED. */
+const accountLegal = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { go: "ثبت پذیرش", unchecked: "برای ثبت پذیرش، کادر را علامت بزنید.", done: "ثبت شد", changed: "متن تازه‌ای منتشر شده است", unknown: "ثبت‌شده دیده نمی‌شود", none: "هنوز پذیرشی", due: "متن‌های حقوقی منتظر پذیرش شماست", link: "خواندن و پذیرش", show: "دیدن متن" }
+    : { go: "Record my acceptance", unchecked: "Tick the box to record your acceptance.", done: "was recorded.", changed: "A new text was published", unknown: "does not show as recorded", none: "No acceptance of a published text", due: "Legal texts are waiting for your acceptance", link: "Read and accept", show: "Show the text" };
+  const row = (kind, version) => ({ id: `00000000-0000-4000-8000-0000000009e${version}`, kind, version, language: "fa", acceptedAt: at(-24) });
+  let due = stop === "empty" || stop === "accepted" ? [] : [{ kind: "privacy", version: "2" }, { kind: "terms", version: "2" }];
+  let accepted = stop === "empty" ? [] : [row("privacy", "1")];
+  await mainForm(page, lang, stop === "banner" ? "/dashboard" : "/account/legal", (pathname) => {
+    if (pathname === "/api/v1/auth/legal-acceptance") return { due, accepted };
+    if (pathname.endsWith("/identity-consent/accepted")) return { accepted: stop === "empty" ? [] : [{ kind: "passport", number: 1, language: "fa", acceptedAt: at(-12), text: "متن نمونهٔ رضایت.", checkbox: "متن نمونه را خوانده‌ام.", privacyPolicy: { version: "1" } }] };
+    return null;
+  });
+  if (stop === "banner") {
+    await page.getByText(words.due).waitFor();
+    return check((await page.getByRole("link", { name: words.link }).getAttribute("href")).endsWith("/account/legal"), "a way to the page of the texts");
+  }
+  if (stop === "empty") return page.getByText(words.none).waitFor();
+  const asked = [];
+  await page.route("**/api/v1/auth/legal-text*", (r) => {
+    const { searchParams } = new URL(r.request().url());
+    asked.push(`${searchParams.get("kind")} ${searchParams.get("version")}`);
+    const section = (n, words) => ({ title: `${words} ${n}`, paragraphs: [`${words} ${n}. `.repeat(12)] });
+    const all = (words) => [1, 2, 3, 4].map((n) => section(n, words));
+    return r.fulfill({ json: { kind: searchParams.get("kind"), version: { version: searchParams.get("version"), validFrom: "2026-12-21", sections: { fa: all("متن نمونهٔ بخش"), en: all("Sample text of section") } } } });
+  });
+  if (stop === "accepted") {
+    await page.getByRole("button", { name: words.show }).nth(1).click();
+    await page.getByRole("heading", { level: 3 }).first().waitFor();
+    return check(asked.join() === "privacy 1", `the version that was accepted: ${asked}`);
+  }
+  await page.reload({ waitUntil: "load" });
+  const box = page.locator("#accept-terms");
+  await box.waitFor();
+  await page.locator("#accept-privacy").waitFor();
+  // The page is opened twice, and the first visit may still ask while the answers are set: what counts is that no other version is read.
+  check(!(await box.isChecked()) && [...new Set(asked)].sort().join() === "privacy 2,terms 2", `an empty box beside the version that is due: ${asked}`);
+  if (stop === "due") return;
+  const sent = [];
+  await page.route("**/api/v1/auth/legal-acceptance", (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    sent.push(r.request().postDataJSON());
+    if (stop === "changed") {
+      due = [due[0], { kind: "terms", version: "3" }];
+      return r.fulfill({ status: 409, json: { code: "LEGAL_TEXT_CHANGED", message: "synthetic" } });
+    }
+    if (stop === "lost") return r.abort();
+    due = [due[0]];
+    accepted = [row("terms", "2"), ...accepted];
+    return r.fulfill({ json: { kind: "terms", version: "2", acceptedAt: at(0) } });
+  });
+  const go = page.locator("form", { has: box }).getByRole("button", { name: words.go });
+  await go.click();
+  await page.getByText(words.unchecked).waitFor();
+  check(sent.length === 0, "no request without the tick");
+  await box.check();
+  await go.dblclick();
+  await page.getByText(words[stop === "lost" ? "unknown" : stop === "changed" ? "changed" : "done"]).first().waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([{ kind: "terms", version: "2", language: lang, accepted: true }]), "one request for the version and the language that were read");
+  if (stop === "done") return check((await box.count()) === 0 && (await page.locator("#accept-privacy").count()) === 1, "only the other text left to accept");
+  await box.waitFor();
+  check(!(await box.isChecked()), "an empty box again");
+};
 /** The standing undertaking (D-282): its text, the code step, a refused code and the acceptance. Every answer is SIMULATED. */
 const undertaking = (lang, stop) => async (page) => {
   const words = lang === "fa"
@@ -1845,15 +1999,103 @@ const notFound = (lang) => async (page) => {
   check((await home.evaluate((el) => window.textContrast(el))) >= 4.5, "a readable link under the pointer");
 };
 
-/** The legal texts wait for the owner: their addresses answer as pages that do not exist, and nothing points to them. */
-const legalClosed = (lang) => async (page) => {
+/** The legal texts come from identity-service. Links and registration wait for both; the words here are samples (SIMULATED). */
+const legalTexts = (page, versions) => page.route("**/api/v1/auth/legal-text*", (r) => {
+  const kind = new URL(r.request().url()).searchParams.get("kind");
+  if (versions === null) return r.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
+  const section = (words) => [{ title: words, paragraphs: [words] }];
+  const version = versions[kind] ? { version: versions[kind], validFrom: "2026-12-21", sections: { fa: section("متن نمونه"), en: section("Sample text") } } : null;
+  return r.fulfill({ json: { kind, version } });
+});
+const legalPage = (lang, stop) => async (page) => {
   const prefix = lang === "en" ? "/en" : "";
-  for (const kind of ["privacy", "terms"]) {
-    const answer = await page.request.get(`${BASE}${prefix}/${kind}`);
-    check(answer.status() === 404, `/${kind} closed until its text is approved, got ${answer.status()}`);
+  const links = page.locator('a[href$="/privacy"], a[href$="/terms"]');
+  const read = () => page.waitForResponse((r) => r.url().includes("legal-text?kind=terms"));
+  const home = async (versions) => {
+    await page.unroute("**/api/v1/auth/legal-text*");
+    await legalTexts(page, versions);
+    await Promise.all([read(), page.goto(`${BASE}${prefix || "/"}`, { waitUntil: "networkidle" })]);
+    return links.count();
+  };
+  if (stop === "closed") {
+    check((await home({})) === 0, "no link to a text that is not there");
+    check((await home({ terms: "1" })) === 0, "no link while one of the two texts is missing");
   }
-  await page.goto(`${BASE}${prefix || "/"}`, { waitUntil: "networkidle" });
-  check((await page.locator('a[href$="/privacy"], a[href$="/terms"]').count()) === 0, "no link to a text that is not there");
+  if (stop === "open") {
+    check((await home({ terms: "1", privacy: "2" })) === 2, "both texts linked from the home page");
+    await links.first().waitFor();
+  }
+  await page.unroute("**/api/v1/auth/legal-text*");
+  await legalTexts(page, stop === "failed" ? null : stop === "open" ? { terms: "1", privacy: "2" } : {});
+  await page.goto(`${BASE}${prefix}/privacy`, { waitUntil: "networkidle" });
+  if (stop === "failed") return page.getByRole("button", { name: lang === "fa" ? "تلاش دوباره" : "Try again" }).waitFor();
+  const title = stop === "open" ? (lang === "fa" ? "سیاست حریم خصوصی" : "Privacy policy") : (lang === "fa" ? "این صفحه پیدا نشد" : "Page not found");
+  await page.getByRole("heading", { level: 1, name: title }).waitFor();
+  check((await page.locator('meta[name="robots"][content="noindex"]').count()) === (stop === "open" ? 0 : 1), "a closed page asks not to be listed");
+};
+
+/** The texts change between the tick and the request: an empty box, a message, the typed values kept, and the new versions with the next request. SIMULATED. */
+const legalChanged = (lang, stop) => async (page) => {
+  await legalTexts(page, { terms: "1", privacy: "1" });
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  const sent = [];
+  await page.route("**/api/v1/auth/register/start", async (r) => {
+    sent.push(r.request().postDataJSON());
+    if (sent.length > 1) return r.fulfill({ json: { registrationRequestId: "00000000-0000-4000-8000-0000000009c1", challengeId: "00000000-0000-4000-8000-0000000009c2" } });
+    await page.unroute("**/api/v1/auth/legal-text*");
+    await legalTexts(page, { terms: "2", privacy: "1" });
+    return r.fulfill({ status: 409, json: { code: "LEGAL_TEXT_CHANGED", message: "synthetic" } });
+  });
+  for (const choice of [0, 1]) await page.locator('[role="group"][aria-labelledby="reg-question"]').getByRole("button").nth(choice).click();
+  await page.locator("#reg-nationality").selectOption("DE");
+  await page.locator("#reg-email").fill("synthetic@example.test");
+  await page.locator('a[href$="/terms"][target="_blank"]').waitFor();
+  const box = page.locator("#reg-terms");
+  const next = page.locator('form button[type="submit"]');
+  await box.check();
+  const again = page.waitForResponse((r) => r.url().includes("legal-text?kind=terms"));
+  await next.click();
+  await page.waitForFunction(() => document.activeElement?.id === "reg-terms");
+  await again;
+  check(!(await box.isChecked()) && (await page.locator("#reg-email").inputValue()) === "synthetic@example.test", "an empty box and the typed values kept");
+  check(sent.length === 1 && sent[0].termsVersion === "1" && sent[0].privacyVersion === "1" && sent[0].legalLanguage === lang, "the versions and the language that were shown");
+  await page.locator("#reg-terms-error").waitFor();
+  if (stop === "message") return;
+  await box.check();
+  await next.click();
+  await page.locator("[id^='reg-otp']").first().waitFor();
+  check(sent.length === 2 && sent[1].termsVersion === "2", "the new version with the next request");
+};
+
+/** The texts change before the password is set: no account, an explanation, and the start of the registration. SIMULATED. */
+const legalRestart = (lang) => async (page) => {
+  await page.route("**/api/v1/auth/register/continuation*", (r) => r.fulfill({ json: { step: "password", registrationRequestId: "00000000-0000-4000-8000-0000000009c1" } }));
+  let sent = 0;
+  await page.route("**/api/v1/auth/register/set-password", (r) => {
+    sent += 1;
+    return r.fulfill({ status: 409, json: { code: "LEGAL_TEXT_CHANGED", message: "synthetic" } });
+  });
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  await page.locator("#reg-password").fill("Synthetic-Pass-1");
+  await page.locator("#reg-password-confirm").fill("Synthetic-Pass-1");
+  await page.locator('form button[type="submit"]').click();
+  await page.getByText(lang === "fa" ? "ثبت‌نام را از ابتدا انجام دهید" : "register again from the start").waitFor();
+  await page.locator("#reg-question").waitFor();
+  check(sent === 1 && (await page.locator("#reg-password").count()) === 0, "one request, and no way back to the password step");
+};
+
+/** Without the texts nobody is asked to accept them: no choice, no form, no request (OD-124). SIMULATED. */
+const registrationClosed = (lang, stop) => async (page) => {
+  await legalTexts(page, stop === "closed" ? { terms: "1" } : null);
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  if (stop === "closed") await page.getByText(lang === "fa" ? "ثبت‌نام هنوز باز نیست" : "Registration is not open yet").waitFor();
+  else await page.getByRole("button", { name: lang === "fa" ? "تلاش دوباره" : "Try again" }).waitFor();
+  check((await page.locator('form, [role="group"][aria-labelledby="reg-question"]').count()) === 0, "nothing to choose or fill in");
+  if (stop === "closed") return;
+  await page.unroute("**/api/v1/auth/legal-text*");
+  await legalTexts(page, { terms: "1", privacy: "1" });
+  await page.getByRole("button", { name: lang === "fa" ? "تلاش دوباره" : "Try again" }).click();
+  await page.locator("#reg-question").waitFor();
 };
 
 // ---- The read-only marketplace of an ordinary build (Decision D-195). Every answer is SIMULATED. ----
@@ -1972,7 +2214,7 @@ const SURFACES = {
     ["home", "/"], ["register", "/auth/register"], ["recover-password", "/auth/recover/password"],
     ["recover-username", "/auth/recover/username"], ["access-support", "/auth/support"],
   ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))).concat(
-    both("not-found", notFound), both("legal-closed", legalClosed).map(([name, go]) => [name, go, new Set([390])]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
+    both("not-found", notFound), ["closed", "open", "failed"].flatMap((stop) => both(`legal-${stop}`, (lang) => legalPage(lang, stop))).map(([name, go]) => [name, go, new Set([390])]), ["message", "sent"].flatMap((stop) => both(`register-legal-${stop}`, (lang) => legalChanged(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("register-legal-restart", legalRestart).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["closed", "failed"].flatMap((stop) => both(`register-${stop}`, (lang) => registrationClosed(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
     ...[["market-list", "/market"], ["market-detail", `/market/${LISTED[0].opportunityId}`], ["market-my-opportunities", "/opportunities"], ["market-my-offers", "/offers"]]
       .map(([name, route]) => both(name, (lang) => readOnlyMarket(lang, route))),
     [
@@ -1998,6 +2240,7 @@ const SURFACES = {
     ...both("register-company-sent", (lang) => companySteps(lang, "sent")),
     ...both("draft-held", draftHeld),
     ...both("passport-expired", (lang) => passport(lang, "expired")),
+    ...["ask", "none"].flatMap((stop) => both(`consent-passport-${stop}`, (lang) => typedConsent(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("passport-empty", (lang) => passport(lang, "empty")),
     ...both("passport-iranian", (lang) => passport(lang, "iranian")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("foreign-company-empty", (lang) => foreignCompany(lang, "company")),
@@ -2005,9 +2248,13 @@ const SURFACES = {
     ...both("foreign-company-file", (lang) => foreignCompany(lang, "file")),
     ...both("foreign-company-waiting", (lang) => foreignCompany(lang, "waiting")),
     ...both("foreign-company-iranian-ceo", (lang) => foreignCompany(lang, "iranian-ceo")),
+    ...["ask", "accepted"].flatMap((stop) => both(`consent-${stop}`, (lang) => identityConsent(lang, stop))),
+    ...["none", "changed", "required"].flatMap((stop) => both(`consent-${stop}`, (lang) => identityConsent(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("representative-number", (lang) => representative(lang, "number")),
     ...both("representative-video", (lang) => representative(lang, "video")),
     ...["live", "done", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["due", "accepted"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))),
+    ...["banner", "empty", "done", "changed", "lost"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
     ["undertaking-none-fa", undertaking("fa", "none"), DEEP_WIDTHS],
     ...["open", "code"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop)))),
@@ -2368,6 +2615,8 @@ async function capture({ name, go, width }) {
     trail = follow(page);
     page.on("pageerror", (error) => result.pageErrors.push(String(error.message).split("\n")[0]));
     page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) result.cspViolations.push(m.text().slice(0, 240)); });
+    // Registration needs published texts; the home page is seen as it is without them.
+    if (SURFACE === "main-public" || (SURFACE === "main-forms" && name.startsWith("register-"))) await legalTexts(page, name.startsWith("register") ? { terms: "1", privacy: "1" } : {});
     if (SURFACE !== "admin-review") return;
     await page.route("**/*", async (route) => {
       if (route.request().resourceType() !== "document" || elsewhere(new URL(route.request().url()))) return route.fallback();

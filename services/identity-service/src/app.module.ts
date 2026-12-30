@@ -29,13 +29,17 @@ import { DocumentScanController } from "./kyc/document-scan.controller";
 import { DocumentScanWorker } from "./kyc/document-scan.worker";
 import { ParticipationContextController } from "./participation/participation-context.controller";
 import { ParticipationContextService } from "./participation/participation-context.service";
+import { IdentityConsentService } from "./legal/identity-consent";
+import { IdentityConsentController, LegalAcceptanceController, LegalTextController } from "./legal/legal.controller";
 import { UndertakingController } from "./undertaking/undertaking.controller";
 import { UndertakingService } from "./undertaking/undertaking.service";
+import { IdentityNoticeWorker } from "./outbox/identity-notice";
 import { UndertakingDueWorker } from "./undertaking/undertaking-due";
 import { ResultConfirmationController } from "./result-confirmation/result-confirmation.controller";
 import { ResultConfirmationService } from "./result-confirmation/result-confirmation.service";
 import { AccountContactController } from "./contact/account-contact.controller";
 import { PartyRecipientsService } from "./participation/party-recipients";
+import { PartyDisclosureService } from "./participation/party-disclosure";
 import { PartyStandingService } from "./participation/party-standing";
 import { FeeDebtWorker } from "./participation/fee-debt.worker";
 import { PartyRestrictionWorker } from "./participation/party-restriction.worker";
@@ -55,6 +59,9 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     ParticipationContextController,
     AccountContactController,
     UndertakingController,
+    LegalTextController,
+    LegalAcceptanceController,
+    IdentityConsentController,
     ResultConfirmationController,
   ],
   providers: [
@@ -74,10 +81,13 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     ForeignCompanyService,
     ParticipationContextService,
     UndertakingService,
+    IdentityConsentService,
     UndertakingDueWorker,
+    IdentityNoticeWorker,
     ResultConfirmationService,
     PartyRecipientsService,
     PartyStandingService,
+    PartyDisclosureService,
     FeeDebtWorker,
     PartyRestrictionWorker,
     DocumentScanWorker,

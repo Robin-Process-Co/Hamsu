@@ -42,7 +42,7 @@ export class RegisterController {
   @ApiOperation({
     summary: "Start registration",
     description:
-      "Category + initial fields + terms; uniqueness §3 (duplicate → recovery paths); email OTP §4.1. Public endpoint.",
+      "Category + initial fields + terms; uniqueness §3 (duplicate → recovery paths); email OTP §4.1. Public endpoint. LEGAL_TEXT_NOT_PUBLISHED (503): the terms or the privacy policy is not published, so nobody registers. LEGAL_TEXT_CHANGED (409): the shown versions are not the ones in force. The password step checks both again.",
   })
   @ApiOkResponse({ type: StartRegistrationResponseDto })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })

@@ -299,6 +299,8 @@ Indexes: `(user_account_id, is_primary)`.
 - `privacy_version` TEXT NOT NULL
 - `accepted_at` TIMESTAMPTZ NOT NULL
 
+Once terms and privacy policy are published (§2.2J) the versions are those in force at the start of the registration, taken by the server. Until then fixed names are recorded; they refer to no published text.
+
 ### 2.1E `auth_method_setting`
 
 - `user_account_id` UUID PK FK → `user_account.user_account_id`
@@ -443,6 +445,17 @@ The evidence names the challenge and never repeats its code or the hash of it. `
 
 - `undertaking_due_notice` (V24): (`user_account_id`, `undertaking_version_id`) PK, the oldest version that counts; `trading_party_id`; `due_since`. The account was told once that an acceptance is due (`proposals/trading-party-identity.md` §4.7).
 
+- `passport_notice` (V27): (`user_account_id`, `subject`, `expires_on`, `step`) PK; `recorded_at`. The notices of an expiring passport that were recorded, once each (D-329, `proposals/trading-party-identity.md` §4.9). Append-only; no passport number.
+
+### 2.2J Legal texts and consent before identity material (D-347, D-340)
+
+Identity migration V26; append-only: no row is changed or removed. The migration publishes no text, and no route publishes one yet.
+
+- `legal_text_version`: PK; `kind` (`privacy`, `terms`); `version_number`, UNIQUE per kind; `sections`, the text in Persian and English as titled paragraphs; `valid_from`, the first day in Tehran; `requires_acceptance`, whether earlier acceptances stop counting; `published_by`, `approval_reference`, `published_at`. In force is the highest number whose first day has come. The two kinds are asked for only together: while one is missing, no account is asked for the other and no consent counts.
+- `legal_text_acceptance`: PK; account FK; version FK; `language`; `accepted_at`, for a registration the time the form was sent. UNIQUE (account, version). `terms_acceptance` is written no more: its rows name versions without a text and count for nothing here.
+- `identity_consent_version`: PK; `kind` (`identity_video`, `passport`, `company_documents`); `version_number`, UNIQUE per kind; text and words beside the box in both languages, and the SHA-256 of both together per language, computed by the database; `privacy_version_id` FK, the privacy policy that the text sends the person to; `effective_at`; publisher as above. In force is the highest number that has taken effect, and only while the privacy policy it names is the one in force. A new privacy policy therefore needs new consent versions with it.
+- `identity_consent_acceptance`: PK; account FK; version FK with its privacy policy; `language`; `shown_sha256`; `accepted_at`. UNIQUE (account, version).
+
 **Confirmation of a competition result (D-291, identity migration V18).** Append-only. `competition-service` owns the window, the set and the result; contract: `proposals/trading-party-identity.md` §4.4.
 
 - `result_confirmation`: `confirmation_id` PK, given by `competition-service`; `role` (`organizer`, `winner`); `trading_party_id` FK; `created_at`. The first request fixes role and party.
@@ -457,6 +470,7 @@ The evidence names the challenge and never repeats its code or the hash of it. `
 **Identity restrictions (D-221, D-222, D-229, D-239, identity migration V22).** Append-only. Contract: `proposals/trading-party-identity.md` §4.6.
 
 - `party_restriction_revision`: PK (`trading_party_id` FK, `revision`); `passport_expired_since` and `verification_revoked_since`, NULL while the cause does not hold; `occurred_at`. Every row is the whole state; the highest revision counts. No document date and no reason. Its events leave through `outbox_message`.
+- `party_disclosure_access` (V25): `access_id` PK; `trading_party_id` FK, `asking_party_id`, `opportunity_id`, `allocation_id`, `caller`; `contact_account_id` NULL FK, `mobile_given`; `read_at`. One row for each answer of the disclosure read (`proposals/trading-party-identity.md` §4.8). It holds no name and no number, and is never changed or removed (trigger).
 
 ### 2.2A `organization_ceo_link`
 
