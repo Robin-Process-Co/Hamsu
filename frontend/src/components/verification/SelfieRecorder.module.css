@@ -23,10 +23,17 @@
 .picture {
   display: block;
   inline-size: 100%;
-  max-block-size: 360px;
+  max-block-size: 320px;
   border-radius: var(--radius-control);
   background: var(--color-brand-navy);
   object-fit: contain;
+}
+
+/* Beside the steps the page is long enough; on a phone an upright picture needs the height. */
+@media (min-width: 900px) {
+  .picture {
+    max-block-size: 240px;
+  }
 }
 
 /* People expect their own picture as in a mirror. The recording itself is not mirrored. */

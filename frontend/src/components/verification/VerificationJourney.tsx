@@ -634,7 +634,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
               disabled={disabled}
               error={videoError}
             />
-            {video ? (
+            {video && !recorded ? (
               <p className={styles.fileChosen} role="status">
                 <IconCheck decorative />
                 {t("verification:journey.videoReady", {
