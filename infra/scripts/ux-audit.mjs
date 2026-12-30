@@ -64,6 +64,17 @@ const dashboardTab = (id) => (lang) => async (page) => {
   await page.locator(`#dashboard-tab-${id}`).click();
   await page.locator(`#dashboard-panel-${id}`).waitFor();
   check((await page.locator('[role="tabpanel"]:visible').count()) === 1, "one panel shown");
+  // On a narrow screen the row goes on beyond the edge: some of the words or the count of the tabs beside the open one must show.
+  const beside = await page.locator(`#dashboard-tab-${id}`).evaluate((tab) => {
+    const row = tab.parentElement.getBoundingClientRect();
+    return [tab.previousElementSibling, tab.nextElementSibling].filter(Boolean).map((el) => {
+      const parts = [...el.children].filter((part) => !part.classList.contains("visually-hidden")).map((part) => part.getBoundingClientRect());
+      const left = Math.min(...parts.map((part) => part.left));
+      const right = Math.max(...parts.map((part) => part.right));
+      return Math.round(Math.min(right, row.right) - Math.max(left, row.left));
+    });
+  });
+  check(beside.every((px) => px >= 16), `the tabs beside the open one in sight, got ${beside} px`);
 };
 
 /** Invoice numbers read left to right in both languages, also beyond six digits. */
@@ -1079,6 +1090,7 @@ const workspaceTabs = (lang) => async (page) => {
   check((await page.evaluate(() => document.activeElement?.id)) === "competition-tab-conditions", "the focus on the opened tab");
   check((await tab("live").innerText()).includes(lang === "fa" ? "ارسال‌نشده" : "not sent"), "the tab with the typed offer to say so");
   check((await tab("autobid").getAttribute("aria-disabled")) === "true", "no automatic bidding before an offer");
+  check((await page.locator("#my-offer").textContent()).includes(lang === "fa" ? "پس از ثبت نخستین پیشنهاد باز می‌شود" : "opens after your first offer"), "the reason for the closed tab in plain sight");
   await tab("autobid").click({ force: true });
   check((await tab("conditions").getAttribute("aria-selected")) === "true", "a closed tab not to open");
   let asked = 0;
@@ -1224,6 +1236,59 @@ const representative = (lang, stop) => async (page) => {
   await field.fill("0912");
   await page.getByRole("button", { name: lang === "fa" ? "بررسی مالکیت" : "Check ownership", exact: true }).click();
   await page.locator("#own-mobile[aria-invalid='true']").waitFor();
+};
+
+/** A company registered outside Iran (D-209): the details, the passport with them in one request, and a file. Every answer is SIMULATED. */
+const foreignCompany = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { next: "ادامه: گذرنامهٔ مدیرعامل", send: "ارسال شرکت و گذرنامه برای بررسی", back: "رفتن به مشخصات شرکت", view: "مشاهده مرحله بعد", file: "ارسال فایل", none: "یک فایل انتخاب کنید." }
+    : { next: "Continue to the CEO's passport", send: "Submit company and passport for review", back: "Go to the company details", view: "View next step", file: "Send the file", none: "Choose a file." };
+  const kase = (caseKind) => ({ caseKind, status: "under_review", correctionReason: null, updatedAt: at(-3) });
+  const files = { registration: stop === "file" ? "infected" : "missing", "ceo-passport": "scanning", "signing-authority": "clean" };
+  const submitted = stop === "file" || stop === "waiting";
+  await mainForm(page, lang, "/verification", () => null, {
+    accountCategory: "legal_entity_operator", representative: { boardListingFinished: false, identityEvidenceRecorded: false },
+    providers: { shahkar: false, smsOtp: false, visualKyc: false, corporateKyb: false },
+    verificationCases: submitted ? ["company_kyb", "ceo_kyc", "authority"].map(kase) : [],
+    foreignCompany: { ceoStepAvailable: stop !== "iranian-ceo", submitted, uploadsOpen: stop === "file", files },
+  });
+  if (stop === "waiting" || stop === "iranian-ceo") {
+    await page.locator("#panel-title").waitFor();
+    return check((await page.locator("form input").count()) === 0, "no form while there is nothing to enter");
+  }
+  if (stop === "file") {
+    await page.getByRole("button", { name: words.file, exact: true }).click();
+    return page.getByText(words.none).waitFor();
+  }
+  const sent = [];
+  await page.route("**/verification/company/foreign/submit", (r) => {
+    sent.push(r.request().postDataJSON());
+    return r.fulfill({ status: 400, json: { code: "PASSPORT_EXPIRED", message: "synthetic", field: "expiresOn" } });
+  });
+  const next = page.getByRole("button", { name: words.next, exact: true });
+  await next.click();
+  await page.waitForFunction(() => document.activeElement?.id === "foreign-registeredName");
+  if (stop === "company") return check(sent.length === 0, "no request from an incomplete form");
+  // The passport step first shows the way back.
+  await page.getByRole("button", { name: words.view }).click();
+  await page.getByRole("button", { name: words.back, exact: true }).click();
+  await page.locator("#foreign-registeredName").fill("SYNTHETIC TRADING GMBH");
+  await page.locator("#foreign-registrationNumber").fill("HRB 123");
+  await page.locator("#foreign-registrationAuthority").fill("SYNTHETIC REGISTER");
+  await next.click();
+  await page.locator("#passport-name").fill("SYNTHETIC HOLDER");
+  await page.locator("#passport-nationality").selectOption("DE");
+  await page.locator("#passport-birth-date").fill("1990/05/20");
+  await page.locator("#passport-country").selectOption("DE");
+  await page.locator("#passport-number").fill("SYNTHETIC1");
+  await page.locator("#passport-expiry").fill("2031/01/31");
+  await page.getByRole("button", { name: words.send, exact: true }).dblclick();
+  await page.locator("#passport-expiry[aria-invalid='true']").waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([{
+    registeredName: "SYNTHETIC TRADING GMBH", registrationNumber: "HRB 123", registrationAuthority: "SYNTHETIC REGISTER",
+    ceoPassport: { countryOfIssuance: "DE", passportNumber: "SYNTHETIC1", legalName: "SYNTHETIC HOLDER", nationalities: ["DE"], birthDate: "1990-05-20", expiresOn: "2031-01-31" },
+  }]), "one request with the company and the passport");
+  check((await page.locator("#passport-number").inputValue()) === "SYNTHETIC1", "a refused form keeps what was typed");
 };
 
 /** The standing undertaking (D-282): its text, the code step, a refused code and the acceptance. Every answer is SIMULATED. */
@@ -1460,7 +1525,7 @@ const readOnlyMarket = (lang, route, empty = false, failed = "") => async (page)
   check(!links.some((href) => /compete|opportunities\/new|edit=/.test(href)), `no link to a closed page, got ${links}`);
   check((await page.locator("#f-title, #offer-price, #cancel-reason").count()) === 0, "no form of a command");
   const text = await page.locator("main").first().innerText();
-  const action = lang === "fa" ? /فرصت جدید|ادامهٔ پیش‌نویس|لغو این فرصت|ارسال برای تأیید|ورود به رقابت|تأیید یا رد تخصیص/ : /New opportunity|Continue draft|Cancel this|Send for approval|Enter the competition|Confirm or decline/;
+  const action = lang === "fa" ? /فرصت جدید|ادامهٔ پیش‌نویس|لغو این فرصت|ارسال برای تأیید|ورود به رقابت|رفتن به صفحهٔ تأیید نتیجه/ : /New opportunity|Continue draft|Cancel this|Send for approval|Enter the competition|Go to the result confirmation/;
   check(!action.test(text), "no invitation to an action");
   for (const closed of ["/opportunities/new", `/market/${LISTED[0].opportunityId}/compete`]) {
     const answer = await page.request.get(`${BASE}${lang === "en" ? "/en" : ""}${closed}`);
@@ -1558,6 +1623,11 @@ const SURFACES = {
     ...both("draft-held", draftHeld),
     ...both("passport-expired", (lang) => passport(lang, "expired")),
     ...both("passport-empty", (lang) => passport(lang, "empty")),
+    ...both("foreign-company-empty", (lang) => foreignCompany(lang, "company")),
+    ...both("foreign-company-passport", (lang) => foreignCompany(lang, "passport")),
+    ...both("foreign-company-file", (lang) => foreignCompany(lang, "file")),
+    ...both("foreign-company-waiting", (lang) => foreignCompany(lang, "waiting")),
+    ...both("foreign-company-iranian-ceo", (lang) => foreignCompany(lang, "iranian-ceo")),
     ...both("representative-number", (lang) => representative(lang, "number")),
     ...both("representative-video", (lang) => representative(lang, "video")),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),

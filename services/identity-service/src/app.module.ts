@@ -23,6 +23,7 @@ import { LoginTransactionService } from "./oidc/login-transaction.service";
 import { publicAppUrl, redirectUri } from "./oidc/origins";
 import { KycController } from "./kyc/kyc.controller";
 import { KycCommandController } from "./kyc/kyc-command.controller";
+import { ForeignCompanyService } from "./kyc/foreign-company.service";
 import { KycService } from "./kyc/kyc.service";
 import { DocumentScanWorker } from "./kyc/document-scan.worker";
 import { ParticipationContextController } from "./participation/participation-context.controller";
@@ -64,6 +65,7 @@ import { FeeDebtWorker } from "./participation/fee-debt.worker";
     LoginTransactionService,
     RegistrationEmailDeliveryCleanupService,
     KycService,
+    ForeignCompanyService,
     ParticipationContextService,
     UndertakingService,
     ResultConfirmationService,

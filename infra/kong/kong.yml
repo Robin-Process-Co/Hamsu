@@ -23,12 +23,14 @@ services:
           - /api/v1/auth
           - /api/v1/registration
         strip_path: false
-      # Passport image (D-209): the only route here that carries a file of this size. The same ceiling as at the edge.
-      - name: identity-passport-image
+      # Passport image and the files of a foreign company (D-209): the only routes here that carry a file of this
+      # size. The same ceiling as at the edge.
+      - name: identity-document-files
         methods:
           - POST
         paths:
           - "~/api/v1/auth/verification/non-iranian/passport/image$"
+          - "~/api/v1/auth/verification/company/foreign/files/[a-z-]+$"
         strip_path: false
         plugins:
           - name: request-size-limiting

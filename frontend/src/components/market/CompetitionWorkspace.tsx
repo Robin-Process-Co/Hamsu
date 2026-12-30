@@ -491,7 +491,11 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
   ];
   // A link such as …/compete#my-offer arrives before the panels exist: it is followed once they do.
   const ready = Boolean(state) && (!participant || !mine.loading || Boolean(mine.data));
-  const [tab, setTab] = usePageTab<WorkspaceTab>(openTabs, afterEnd ? "allocation" : "live", TAB_BASE, ANCHORS, ready);
+  // The end of the competition adds a tab; it does not take a reader away from the one that is open.
+  const firstTab: WorkspaceTab = afterEnd ? "allocation" : "live";
+  const [arrivedAt, setArrivedAt] = useState<WorkspaceTab | null>(null);
+  if (state && arrivedAt === null) setArrivedAt(firstTab);
+  const [tab, setTab] = usePageTab<WorkspaceTab>(openTabs, arrivedAt ?? firstTab, TAB_BASE, ANCHORS, ready);
 
   if (competition.loading && !state) return <LoadingBlock label={t("market:loading")} />;
   // A refresh that merely failed keeps the page and what was typed in it; a refusal does not.
@@ -672,7 +676,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
                         <Term label={t("market:fields.alias")}><span className="ltr-isolate">{mine.data.offer?.alias ?? "—"}</span></Term>
                       </dl>
                     ) : state.status === "open" ? (
-                      <p className={styles.note}>{t("market:offer.none")}</p>
+                      <p className={styles.note}>{t("market:offer.none")}{offersOpen && !showAutobid ? ` ${t("market:workspace.autobidNeedsOffer")}` : ""}</p>
                     ) : null}
                     {exited ? <Alert tone="warning">{t(`market:offer.exited.${mine.data.offer!.status}`)}</Alert> : null}
                     {state.status === "scheduled" ? <Alert tone="info">{t("market:offer.notOpenYet")}</Alert> : null}

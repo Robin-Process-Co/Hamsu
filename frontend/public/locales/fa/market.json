@@ -156,7 +156,7 @@
     "continueDraft": "ادامهٔ پیش‌نویس",
     "viewAndCompete": "مشاهدهٔ شرایط و شرکت",
     "reviseOrWithdraw": "اصلاح یا پس‌گرفتن پیشنهاد",
-    "answerAllocation": "تأیید یا رد تخصیص"
+    "answerAllocation": "رفتن به صفحهٔ تأیید نتیجه"
   },
   "marketplace": {
     "title": "بازار",
@@ -181,6 +181,7 @@
       "documents": "مدارک",
       "documentsUnread": "، مدارک خوانده نشد",
       "requirements": "الزامات شرکت‌کننده",
+      "requirementsMissing": "، موارد الزامی کامل نشده است",
       "history": "تاریخچه"
     }
   },

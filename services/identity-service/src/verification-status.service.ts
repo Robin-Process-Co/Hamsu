@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { query } from "./db";
 import { identityFinnotechServiceReady } from "./finnotech-runtime";
+import { foreignCompanyStatus, type ForeignCompanyStatus } from "./kyc/foreign-company.status";
 import { accessCodeSmsReady } from "./sms/access-code-sms";
 import { NEW_VIDEO_REQUESTED } from "./support.service";
 
@@ -39,6 +40,8 @@ export type AccountVerificationStatus = {
   companyIdentifiersRecorded: boolean;
   /** Company accounts: the two halves of the CEO case. Null for a person. */
   representative: { boardListingFinished: boolean; identityEvidenceRecorded: boolean } | null;
+  /** Only for a company registered outside Iran, which has its own path (D-209). */
+  foreignCompany: ForeignCompanyStatus | null;
   nextSteps: string[];
   /** Admin-managed Finnotech service readiness (D-139). Not an approval or eligibility signal. */
   providers: {
@@ -209,6 +212,7 @@ export class VerificationStatusService {
       nextSteps,
       companyIdentifiersRecorded,
       representative,
+      foreignCompany: account.account_category === "legal_entity_operator" ? await foreignCompanyStatus(userAccountId) : null,
       providers: { shahkar, smsOtp: accessCodeSmsReady(), visualKyc, corporateKyb },
     };
   }

@@ -137,6 +137,7 @@ test("an offer card asks for a confirmation while a window runs, whatever the de
   // The device clock is far past this deadline or before it: the card says the same, and names the deadline.
   assert.match(card(), /offerGroup\.answerNote/);
   assert.match(card(), /fields\.confirmDeadline/);
+  assert.equal(/timeLeft\.toConfirm/.test(card()), false);
   const held = renderToStaticMarkup(createElement(OfferCard, {
     row: { ...row, allocation: { ...row.allocation!, reservationExpiresAt: null } }, group: "provisional",
   }));

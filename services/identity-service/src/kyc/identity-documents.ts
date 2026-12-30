@@ -106,7 +106,7 @@ export async function storeFile(file: IdentityFile, { pipeline, contentType }: R
 export async function fileStored(client: PoolClient, { documentId }: ReceivingFile): Promise<boolean> {
   const { rowCount } = await client.query(
     `UPDATE verification_document SET scan_status = 'pending', scan_after = NOW()
-      WHERE verification_document_id = $1 AND scan_status = 'receiving'`,
+      WHERE verification_document_id = $1 AND scan_status = 'receiving' AND superseded_at IS NULL`,
     [documentId],
   );
   return rowCount === 1;

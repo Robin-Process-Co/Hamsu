@@ -575,6 +575,7 @@ KYB identifiers entered by the operator: `organization.company_national_id` TEXT
 - `content_type` TEXT NULL
 - `uploaded_at` TIMESTAMPTZ NOT NULL
 - `passport_document_id` UUID NULL FK → `passport_document`; set for `document_code` `passport_image` (`V19`)
+- `superseded_at` TIMESTAMPTZ NULL (`V21`): the case was returned and submitted again; the file is kept and no longer counts
 - `size_bytes` BIGINT NULL, `sha256` TEXT NULL: both or none
 - `scan_status` (`receiving`, `pending`, `failed`, `clean`, `infected`, `lost`): `receiving` until the store has confirmed the file; `pending` and `failed` are quarantine; `clean`, `infected` and `lost` are final. `lost` (`V20`): the store did not confirm it in time, or the case was decided meanwhile, and the store may hold something under the key; `scan_attempts` INT; `scan_after`, not scanned again before; `scanned_at` TIMESTAMPTZ NULL
 
@@ -582,7 +583,20 @@ KYB identifiers entered by the operator: `organization.company_national_id` TEXT
 
 Accepted files: PDF, JPG and PNG, at most 10,485,760 bytes each. This is a technical determination of MasterAgent (2026-12-29, D-182), equal to the marketplace limits; the product owner can change it. No file is accepted while no virus scanner is configured, and no route returns a file.
 
-Indexes: `(verification_case_id)`, `(passport_document_id)`, `(scan_after)` for files in quarantine.
+Indexes: `(verification_case_id)`, `(passport_document_id)`, `(scan_after)` for files in quarantine. Unique `(verification_case_id, document_code)` for `company_registration`, `ceo_passport` and `signing_authority` while the file counts and is neither `infected` nor `lost` (`V21`).
+
+### 2.6B `foreign_company_submission` (`V21`, Decisions D-209, D-210, D-290)
+
+What a company registered outside Iran states about itself and its CEO. Rows are immutable; the newest one of an account counts.
+
+- `foreign_company_submission_id` UUID PK
+- `organization_id` UUID NOT NULL FK → `organization`, `user_account_id` UUID NOT NULL FK → `user_account`
+- `registered_name`, `registration_number`, `registration_authority` TEXT NOT NULL, as printed in the registration document; the authority is free text
+- `country_of_incorporation` TEXT NOT NULL: ISO 3166-1 alpha-2, not `IR`; copied from the registration
+- `ceo_legal_name`, `ceo_passport_country`, `ceo_passport_number` TEXT NOT NULL, `ceo_nationality_country_codes` TEXT[] (1 to 5), `ceo_birth_date`, `ceo_passport_expires_on` DATE NOT NULL. The passport is not unique and is not compared with `passport_document`
+- `submitted_at` TIMESTAMPTZ NOT NULL
+
+No case of a company with a submission can be decided, returned or activated yet.
 
 ### 2.6A `support_ticket`
 

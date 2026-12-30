@@ -10,6 +10,7 @@ import { CSRF_COOKIE, SESSION_COOKIE } from "../oidc/cookies";
 import { signSessionCsrf } from "../oidc/csrf";
 import { SessionService } from "../session.service";
 import { setIdentityDocumentPipeline } from "./identity-documents";
+import { ForeignCompanyService } from "./foreign-company.service";
 import { KycController } from "./kyc.controller";
 import { KycService } from "./kyc.service";
 import { IDENTITY_UPLOADS_AT_ONCE } from "./upload.guard";
@@ -37,6 +38,9 @@ const lookupsAnswered = new Promise<void>((done) => { answerLookups = done; });
     { provide: KycService, useValue: {
       submitPassportImage: async (user: string) => { received.push(user); await hold; return { scanStatus: "pending" }; },
       submitVisualKyc: async (user: string) => { received.push(user); return {}; },
+    } },
+    { provide: ForeignCompanyService, useValue: {
+      submitFile: async (user: string, name: string) => { received.push(`${user}:${name}`); return { scanStatus: "pending" }; },
     } },
   ],
 })
@@ -66,6 +70,7 @@ async function run() {
   await app.listen(0, "127.0.0.1");
   const port = (app.getHttpServer().address() as AddressInfo).port;
   const route = "/api/v1/auth/verification/non-iranian/passport/image";
+  const companyFiles = "/api/v1/auth/verification/company/foreign/files/";
   const send = async (headers: Record<string, string>, path = route, name = "image") => {
     const form = new FormData();
     form.append(name, new Blob([Buffer.from("synthetic")], { type: "image/png" }), "x.png");
@@ -74,7 +79,7 @@ async function run() {
   };
   try {
     // A file under a wrong name is refused by the reader of the file, with 400. Without a session it does not get that far.
-    for (const path of [route, "/api/v1/auth/verification/iranian/visual-kyc"]) {
+    for (const path of [route, `${companyFiles}registration`, "/api/v1/auth/verification/iranian/visual-kyc"]) {
       const good = headersOf("a");
       for (const [headers, status] of [
         [{ ...good, cookie: "" }, 401], [{ ...good, "x-hamsu-csrf": "x" }, 401], [{ ...good, origin: "https://other.example.test" }, 401],
@@ -84,7 +89,10 @@ async function run() {
       const known = await send(good, path, "wrong");
       assert.deepEqual([known.status, known.code], [400, undefined], "with a session the file is read");
     }
+    assert.equal((await send(headersOf("a"), `${companyFiles}other`, "file")).status, 400, "an unknown kind of file");
     assert.deepEqual(received, [], "nothing refused reaches the service");
+    for (const name of ["registration", "ceo-passport", "signing-authority"]) assert.equal((await send(headersOf("a"), companyFiles + name, "file")).status, 200);
+    assert.deepEqual(received.splice(0), ["a:registration", "a:ceo-passport", "a:signing-authority"]);
 
     // One file per account, and a few in all.
     let release = () => {};

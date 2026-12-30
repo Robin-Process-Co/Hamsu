@@ -34,6 +34,9 @@ const ANCHORS: Readonly<Record<string, DetailTab>> = {
 function DetailTabs({ sections }: { sections: Array<TabItem<DetailTab> & { content: ReactNode }> }) {
   const { t } = useTranslation("market");
   const [tab, setTab] = usePageTab<DetailTab>(sections.map((s) => s.id), "terms", TAB_BASE, ANCHORS);
+  const [only, ...others] = sections;
+  // One section has nothing to switch to: it stands on the page without a tab row.
+  if (only && others.length === 0) return <div className={styles.stack}>{only.content}</div>;
   return (
     <div className={styles.stack}>
       <Tabs items={sections} value={tab} onChange={setTab} label={t("market:detail.sections")} idBase={TAB_BASE} />
@@ -60,6 +63,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
   const [problems, setProblems] = useState<Array<{ field: string; code: string }>>([]);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState("");
+  const [requirementsMissing, setRequirementsMissing] = useState(false);
 
   if (loading && !data) return <LoadingBlock label={t("market:loading")} />;
   if (error || !data) return <ErrorBlock error={error} onRetry={() => void reload()} />;
@@ -180,6 +184,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
     sections.push({
       id: "requirements",
       label: t("market:detail.tab.requirements"),
+      attention: requirementsMissing ? t("market:detail.tab.requirementsMissing") : null,
       content: (
         <Panel id="requirements" title={t("market:compliance.title")}>
           {item.viewerIsOrganizer || !MARKET_COMMANDS_ENABLED ? (
@@ -190,7 +195,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
               ))}
             </ul>
           ) : (
-            <ParticipantRequirements opportunityId={item.opportunityId} open={item.state === "Published" || item.state === "Active"} />
+            <ParticipantRequirements opportunityId={item.opportunityId} open={item.state === "Published" || item.state === "Active"} onMissing={setRequirementsMissing} />
           )}
         </Panel>
       ),

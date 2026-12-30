@@ -19,12 +19,11 @@ export function usePageTab<T extends string>(
 
   const go = useCallback(
     (next: T, how: "push" | "replace") => {
-      const query = { ...router.query };
-      if (next === fallback) delete query.tab;
-      else query.tab = next;
+      // The first tab is named too: a page may open on another one later, as a competition does after its end.
+      const query = { ...router.query, tab: next };
       void router[how]({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
     },
-    [fallback, router],
+    [router],
   );
   const select = useCallback((next: T) => {
     if (next !== current) go(next, "push");

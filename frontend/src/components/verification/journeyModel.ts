@@ -1,4 +1,4 @@
-import type { SessionMeResponse } from "@/lib/auth/api";
+import type { ForeignCompanyFile, ForeignCompanyView, SessionMeResponse } from "@/lib/auth/api";
 
 /**
  * Verification journey read model for the Main PWA (RA1–RA3, RA9; D-137 §§4–5).
@@ -35,7 +35,12 @@ export type StepId =
   | "mobile_review"
   | "company"
   | "ceo"
-  | "authority";
+  | "authority"
+  | "foreign_company"
+  | "foreign_ceo"
+  | "foreign_authority";
+
+export type ForeignStepId = Extract<StepId, `foreign_${string}`>;
 
 export type JourneyStep = {
   id: StepId;
@@ -223,6 +228,37 @@ function legalEntitySteps(me: SessionMeResponse): JourneyStep[] {
   return [registrationStep(me), ...steps, ...personal];
 }
 
+/** Which file belongs to which step of a foreign company. */
+export const FOREIGN_FILE_OF: Record<ForeignStepId, ForeignCompanyFile> = {
+  foreign_company: "registration", foreign_ceo: "ceo-passport", foreign_authority: "signing-authority",
+};
+const FOREIGN_CASE_OF: Record<ForeignStepId, string> = { foreign_company: "company_kyb", foreign_ceo: "ceo_kyc", foreign_authority: "authority" };
+
+/** The steps of a foreign company whose details the applicant enters: the first time, or when a reviewer returned them. */
+export function foreignDetailsOpen(me: SessionMeResponse, id: "foreign_company" | "foreign_ceo"): boolean {
+  const kase = caseOf(me, FOREIGN_CASE_OF[id]);
+  return !kase || APPLICANT_ACTIONABLE.has(kase.status);
+}
+
+/**
+ * A company registered outside Iran (D-209): its details and the CEO's passport go together to a person's
+ * review, then one file per step. No provider takes part. Evidence of signing authority comes after the details.
+ */
+function foreignCompanySteps(me: SessionMeResponse, view: ForeignCompanyView): JourneyStep[] {
+  const steps = (["foreign_company", "foreign_ceo", "foreign_authority"] as const).map((id) => {
+    const kase = caseOf(me, FOREIGN_CASE_OF[id]);
+    if (kase && !APPLICANT_ACTIONABLE.has(kase.status)) {
+      const file = view.files[FOREIGN_FILE_OF[id]];
+      const fileNeeded = kase.status === "under_review" && view.uploadsOpen && (file === "missing" || file === "infected");
+      return fileNeeded ? step(id, "current", true) : step(id, reviewState(kase));
+    }
+    if (!view.ceoStepAvailable) return step(id, "provider_unavailable");
+    if (kase?.status === "correction_required") return step(id, "correction_required", true, kase.correctionReason);
+    return id === "foreign_authority" ? step(id, "locked") : step(id, "current", true);
+  });
+  return [registrationStep(me), ...steps];
+}
+
 function statusOf(steps: JourneyStep[]): JourneyStatus {
   const has = (state: StepState) => steps.some((s) => s.state === state);
   // A correction outranks everything: it is the reviewer's request to this applicant.
@@ -266,7 +302,7 @@ export function buildJourney(me: SessionMeResponse): Journey {
       steps = nonIranianSteps(me);
       break;
     case "legal_entity_operator":
-      steps = legalEntitySteps(me);
+      steps = me.foreignCompany ? foreignCompanySteps(me, me.foreignCompany) : legalEntitySteps(me);
       break;
     default:
       steps = [registrationStep(me)];
