@@ -2,11 +2,11 @@
 
 **Status:** DRAFT for the owner's review (Decision D-312, OD-078). No figure here is final, and no report, export or dashboard is built from this document until it is approved.
 
-**Owner of this document:** the marketplace and financial sections (2 to 7) are drafted by the owner of `opportunity-service`, `competition-service` and `contract-service`. Sections 1 and 8 name the figures the owner asked for and are completed by the owners of identity and of support.
+**Owner of this document:** the marketplace and financial sections (2 to 7) are drafted by the owner of `opportunity-service`, `competition-service` and `contract-service`. Section 8 is written by the owner of `notification-service`. Section 1 names the figures the owner asked for and is completed by the owner of identity.
 
 ## 0. Rules for every figure
 
-1. **Source.** A figure is counted from the primary records of the service that owns them, never from a notification, a log line or a screen.
+1. **Source.** A figure is counted from the primary records of the service that owns them, never from a notification, a log line or a screen. Notification records are the source only for figures about the messages themselves (P-04, P-05).
 2. **Period.** Every figure has a period with a start and an end. A day is the calendar day in `Asia/Tehran`. The time a record is counted by is named in its definition.
 3. **Money.** Amounts are exact decimals and are never summed across currencies: one line per currency. Fees are in IRR.
 4. **Quantities.** A quantity is summed only within one unit; a report over several units shows one line per unit.
@@ -118,17 +118,18 @@ Counted from `payment_receipt` and `payment_receipt_review` (`contract-service`)
 
 ## 8. Support and operations
 
-To be completed by the owners of support and of the platform. Figures asked for:
+Written by the owner of `notification-service`. Counted from `customer_ticket`, `customer_ticket_message`, `customer_ticket_history`, `support_escalation`, `notification_record`, `delivery_attempt` and `sms_access_code_send` (`notification-service`).
 
-| Id | Name | Definition (draft) |
-|---|---|---|
-| P-01 | Tickets opened and closed | In the period, by priority and category |
-| P-02 | Response in time | Share of tickets answered inside their response deadline |
-| P-03 | Tickets waiting | Open tickets at the end of the period, by age |
-| P-04 | Messages sent and failed | SMS, e-mail and in-app, by template, with the failure rate |
-| P-05 | Confirmation codes | Codes sent, confirmed, expired and refused for attempts, without any code value |
-| P-06 | Maintenance and disruptions | Maintenance windows and validated disruptions in the period, with their minutes |
-| P-07 | Events waiting or refused | Outbox messages not published and messages in dead-letter queues at the end of the period |
+| Id | Name | Definition | Counted by |
+|---|---|---|---|
+| P-01 | Tickets opened and closed | Tickets created, and tickets closed, in the period, by priority and category; a reopening is counted separately | creation time, closing time |
+| P-02 | Response in time | Share of tickets whose first operator reply came no later than their first-response deadline, of tickets whose deadline fell in the period; a ticket without a deadline (no published policy) is left out and counted apart | first-response deadline |
+| P-03 | Tickets waiting | Tickets not closed at the end of the period, by status, priority and age since creation: up to 1 day, 2 to 7, more than 7. *To confirm: the bands.* | — |
+| P-04 | Messages sent and failed | Notification records of the period by channel and template: delivered, accepted by the provider without a delivery report, failed, unknown, cancelled. Failure rate = failed / (all except cancelled). "Accepted" is never counted as delivered | creation time of the record |
+| P-05 | Verification code messages | SMS code sends by outcome: accepted, refused, unavailable, unknown. No code value and no number | send time |
+| P-05b | Code results | Codes confirmed, expired and refused for attempts: counted by the service that verifies the code (identity, competition), not by the sender; its owner completes this | check time |
+| P-06 | Maintenance and disruptions | Maintenance windows and validated disruptions with their minutes: owned by the platform and by `competition-service`; not recorded in `notification-service` | start time |
+| P-07 | Events waiting or refused | Outbox messages unpublished and dead-letter messages at the end of the period, per service and queue: owned by the platform | — |
 
 ## 9. Questions for the owner
 
