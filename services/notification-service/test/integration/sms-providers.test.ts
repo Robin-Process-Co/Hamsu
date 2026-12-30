@@ -21,7 +21,7 @@ test("sms providers: Magfa is the default, nothing is enabled, and both switches
   await reset();
   const rows = await listProviders();
   assert.deepEqual(rows.map((r) => [r.key, r.isDefault, r.enabled, r.available]),
-    [["magfa", true, false, true], ["finnotech", false, false, false]]);
+    [["magfa", true, false, true], ["finnotech", false, false, true]]);
   assert.equal((await selectedSms({ magfa: adapter(true) })).name, "sms-off");
   await updateProvider(operator, "magfa", { enabled: true, isDefault: true, sender: "3000000000", version: 1 });
   assert.equal((await selectedSms({ magfa: adapter(true) })).name, "magfa");
@@ -34,7 +34,7 @@ test("sms providers: refusals, one default, version check and an audit without t
   // Its own operator: the audit of the other test is not counted.
   const other = randomUUID();
   const on = { enabled: true, isDefault: true, sender: "3000000000" };
-  await assert.rejects(updateProvider(other, "finnotech", { ...on, version: 1 }), code("PROVIDER_NOT_AVAILABLE"));
+  await assert.rejects(updateProvider(other, "unknown", { ...on, version: 1 }), code("NOT_FOUND"));
   await assert.rejects(updateProvider(other, "magfa", { ...on, sender: null, version: 1 }), code("SENDER_REQUIRED"));
   await assert.rejects(updateProvider(other, "magfa", { ...on, sender: "abc", version: 1 }), code("VALIDATION_FAILED"));
   await assert.rejects(updateProvider(other, "magfa", { ...on, isDefault: false, version: 1 }), code("DEFAULT_REQUIRED"));
@@ -62,6 +62,16 @@ async function smsRecord(status: "accepted" | "unknown", providerMessageId: stri
 }
 const state = async (id: string) =>
   (await query<{ status: string; delivery: string | null }>("SELECT status, delivery_state AS delivery FROM notification_record WHERE notification_id = $1", [id]))[0];
+
+test("sms providers: Finnotech is used only once it is the enabled default, with no fallback", async () => {
+  await reset();
+  const fake = (name: string): ChannelProvider => ({ ...adapter(true), name });
+  const both = { magfa: fake("magfa"), finnotech: fake("finnotech") };
+  await updateProvider(operator, "finnotech", { enabled: true, isDefault: true, sender: "200000", version: 1 });
+  assert.equal((await selectedSms(both)).name, "finnotech");
+  assert.equal((await selectedSms({ magfa: both.magfa, finnotech: { ...both.finnotech, enabled: () => false } })).name, "sms-off");
+  await reset();
+});
 
 test("sms reconciliation: statuses are recorded, an unknown is resolved only when found, nothing is sent", async () => {
   await reset();

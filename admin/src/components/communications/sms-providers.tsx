@@ -56,6 +56,7 @@ function Provider({ provider, manage, onSave, onBalance, onReload, onEdited }: {
 }) {
   const [sender, setSender] = useState(provider.sender ?? "");
   const [enabled, setEnabled] = useState(provider.enabled);
+  const [asDefault, setAsDefault] = useState(false);
   const [busy, setBusy] = useState(false);
   const [senderError, setSenderError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<{ tone: "success" | "error"; text: string } | null>(null);
@@ -85,7 +86,7 @@ function Provider({ provider, manage, onSave, onBalance, onReload, onEdited }: {
     setOutcome(null);
     if (wrong) return;
     // Enabling while the server switch is on starts real sending: it is asked first.
-    if (enabled && !provider.enabled && provider.sendingSwitch) setConfirming(line || null);
+    if (enabled && (!provider.enabled || asDefault) && provider.sendingSwitch) setConfirming(line || null);
     else void save(line || null);
   }
 
@@ -93,7 +94,8 @@ function Provider({ provider, manage, onSave, onBalance, onReload, onEdited }: {
     setConfirming(undefined);
     setBusy(true);
     try {
-      await onSave(provider.key, { enabled, isDefault: provider.isDefault, sender: line, version: provider.version });
+      await onSave(provider.key, { enabled, isDefault: provider.isDefault || asDefault, sender: line, version: provider.version });
+      setAsDefault(false);
       setSender(line ?? "");
       setReread(false);
       setOutcome({ tone: "success", text: "ثبت شد." });
@@ -142,7 +144,7 @@ function Provider({ provider, manage, onSave, onBalance, onReload, onEdited }: {
   const reasons = blockers(provider);
   // While a confirmation is open, the form is what will be saved: it cannot be changed.
   const locked = confirming !== undefined;
-  const typed = sender !== (provider.sender ?? "") || enabled !== provider.enabled;
+  const typed = sender !== (provider.sender ?? "") || enabled !== provider.enabled || asDefault;
   // A provider without a form has nothing to send.
   const edited = provider.available ? typed : undefined;
   useEffect(() => {
@@ -174,6 +176,12 @@ function Provider({ provider, manage, onSave, onBalance, onReload, onEdited }: {
                 <input type="checkbox" checked={enabled} disabled={!manage || busy || locked} onChange={(e) => setEnabled(e.target.checked)} />
                 فعال در پنل
               </label>
+              {!provider.isDefault ? (
+                <label className={styles.check}>
+                  <input type="checkbox" checked={asDefault} disabled={!manage || busy || locked} onChange={(e) => setAsDefault(e.target.checked)} />
+                  پیش‌فرض شود
+                </label>
+              ) : null}
               {outcome ? <StatusBanner tone={outcome.tone}>{outcome.text}</StatusBanner> : null}
               {reread ? (
                 <p role="status" className={styles.muted}>
@@ -188,7 +196,7 @@ function Provider({ provider, manage, onSave, onBalance, onReload, onEdited }: {
               {manage ? (
                 <div className={styles.row}>
                   <Button type="submit" disabled={busy || stale || locked}>ثبت تنظیمات</Button>
-                  <Button type="button" variant="secondary" disabled={busy || !provider.credentialsDelivered} onClick={() => void ask()}>استعلام موجودی</Button>
+                  {provider.key === "magfa" ? <Button type="button" variant="secondary" disabled={busy || !provider.credentialsDelivered} onClick={() => void ask()}>استعلام موجودی</Button> : null}
                 </div>
               ) : <p className={styles.muted}>برای تغییر، مجوز «مدیریت مسیر کانال‌ها» لازم است.</p>}
               {balance !== null ? <p role="status">موجودی اعلامی سرویس‌دهنده: <bdi dir="ltr">{balance}</bdi></p> : null}
