@@ -64,6 +64,15 @@ const dashboardTab = (id) => (lang) => async (page) => {
   await page.locator(`#dashboard-tab-${id}`).click();
   await page.locator(`#dashboard-panel-${id}`).waitFor();
   check((await page.locator('[role="tabpanel"]:visible').count()) === 1, "one panel shown");
+  // On a narrow screen the row goes on beyond the edge: some words of the tabs beside the open one must show.
+  const beside = await page.locator(`#dashboard-tab-${id}`).evaluate((tab) => {
+    const row = tab.parentElement.getBoundingClientRect();
+    return [tab.previousElementSibling, tab.nextElementSibling].filter(Boolean).map((el) => {
+      const words = el.firstElementChild.getBoundingClientRect();
+      return Math.round(Math.min(words.right, row.right) - Math.max(words.left, row.left));
+    });
+  });
+  check(beside.every((px) => px >= 16), `words of the tabs beside the open one, got ${beside} px`);
 };
 
 /** Invoice numbers read left to right in both languages, also beyond six digits. */

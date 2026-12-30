@@ -34,6 +34,9 @@ const ANCHORS: Readonly<Record<string, DetailTab>> = {
 function DetailTabs({ sections }: { sections: Array<TabItem<DetailTab> & { content: ReactNode }> }) {
   const { t } = useTranslation("market");
   const [tab, setTab] = usePageTab<DetailTab>(sections.map((s) => s.id), "terms", TAB_BASE, ANCHORS);
+  const [only, ...others] = sections;
+  // One section has nothing to switch to: it stands on the page without a tab row.
+  if (only && others.length === 0) return <div className={styles.stack}>{only.content}</div>;
   return (
     <div className={styles.stack}>
       <Tabs items={sections} value={tab} onChange={setTab} label={t("market:detail.sections")} idBase={TAB_BASE} />
