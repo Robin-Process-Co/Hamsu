@@ -538,7 +538,7 @@ Indexes: `(party_type, party_id)`; `(user_account_id, case_kind)`; `(status, upd
 
 Whether an approval takes one or two people is the newest row of `approval_mode_change` for its process (V28, D-352): `process`, `approvers` (1 or 2), `reason`, `changed_by`, `changed_at`. Without a row it is one. Rows are never changed or removed.
 
-Every decision, return and status change is one row of `verification_decision_audit`. Its rows are never changed or removed (V23, trigger).
+Every decision, return and status change is one row of `verification_decision_audit`. Its rows are never changed or removed (V23, trigger). `sole_approval` (V29) says whether one person completed the approval alone; if another person's first approval still stands, it is false. It is empty for entries that the setting of D-352 does not cover and for earlier rows.
 
 Display labels in the specification §13 are proposed UX labels; mapping to authoritative state machines remains a reconciliation dependency—do not invent new executable states solely from those labels.
 
