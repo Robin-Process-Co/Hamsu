@@ -233,6 +233,7 @@ Some security items are tracked outside this public document.
 | MKT-105 | Admin supervision screens: approval queue, competitions, documents | admin-panel; J1 | admin/src/pages/marketplace/* | IN PROGRESS | BLOCKED | Queue/detail reads refused (opportunity:review, competition:monitor unwired) |
 | MKT-106 | Main create/bid/confirm UI usable by users | J1-J3; D-195 | frontend components/market/*; lib/market/flag.ts | IMPLEMENTED | BLOCKED | Deliberately read-only; activation is an owner step |
 | MKT-107 | End-to-end acceptance on a deployed server (opportunity to allocation to disclosure) | PRD §13; coordination 5.3 step 9 | none recorded | NOT STARTED | BLOCKED | Signed-in behaviour NOT TESTED in every release |
+| MKT-108 | The other side's details in an established allocation, read only when asked for and kept nowhere | D-324 | frontend components/market/Counterparty.tsx; market.render.test.ts; ux-audit `counterparty-*` | IMPLEMENTED | NOT TESTED | Needs the read of MKT-086, which is closed |
 
 ## Finance
 
