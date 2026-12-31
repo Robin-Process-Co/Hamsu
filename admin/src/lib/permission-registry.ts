@@ -56,6 +56,10 @@ export const LEGAL_TEXT_VIEW = "legal_text:view";
 export const LEGAL_TEXT_MANAGE = "legal_text:manage";
 /** Publish or return a submitted draft that others wrote. */
 export const LEGAL_TEXT_PUBLISH = "legal_text:publish";
+/** Prepare versions of the evidence policy for foreign persons and companies, and read them. */
+export const EVIDENCE_POLICY_PREPARE = "kyc:evidence-policy:prepare";
+/** Approve or end such a version, and read them. */
+export const EVIDENCE_POLICY_APPROVE = "kyc:evidence-policy:approve";
 
 /**
  * TASK 15 communications and support keys (D-173). The permissions page grants them only where
@@ -103,6 +107,8 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
   granted(LEGAL_TEXT_VIEW, "D-347"),
   granted(LEGAL_TEXT_MANAGE, "D-347"),
   granted(LEGAL_TEXT_PUBLISH, "D-347"),
+  granted(EVIDENCE_POLICY_PREPARE, "D-318, D-356"),
+  granted(EVIDENCE_POLICY_APPROVE, "D-318, D-356"),
 
   withoutPage("audit:view", "D-071"),
   withoutPage("audit:export", "D-071"),

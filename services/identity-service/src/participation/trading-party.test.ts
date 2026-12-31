@@ -321,7 +321,7 @@ async function foreignParties() {
   assertClosed(waiting, "IDENTITY_NOT_VERIFIED");
 
   // A retired policy accepts nothing new, and its history stays.
-  await query(`UPDATE identity_policy_version SET status = 'retired' WHERE policy_version = 1`);
+  await query(`UPDATE identity_policy_version SET status = 'retired', retired_by = 'checker', retired_at = NOW(), retire_reason = 'synthetic' WHERE policy_version = 1`);
   assert.equal(await code(() => create("natural_person", passport("NEW00002"))), refused);
   assert.equal((await evidenceOf(person)).length, 4);
 }

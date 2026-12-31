@@ -150,6 +150,8 @@ export const PERMISSION_LABELS: LabelMap = {
   "legal_text:view": "دیدن متن‌های حقوقی",
   "legal_text:manage": "نوشتن پیش‌نویس متن‌های حقوقی",
   "legal_text:publish": "انتشار متن‌های حقوقی",
+  "kyc:evidence-policy:prepare": "تهیهٔ سیاست مدارک هویتی خارجی",
+  "kyc:evidence-policy:approve": "تأیید سیاست مدارک هویتی خارجی",
   "communications:view": "دیدن ارتباطات",
   "communications:recipients_manage": "مدیریت گیرندگان",
   "communications:templates_manage": "نگارش قالب‌ها",
