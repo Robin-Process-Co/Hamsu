@@ -41,8 +41,11 @@ type OrgRow = {
   createdAt: string;
 };
 
-/** The list on the screen, with the tab it belongs to: the rows of one list never stand under the titles of the other. */
-type Listed = ({ tab: "users"; items: UserRow[] } | { tab: "organizations"; items: OrgRow[] }) & { total: number };
+/**
+ * The last answer, with the tab and the request it belongs to: the rows of one list never stand under the titles of the
+ * other, and what it says about one choice is never said about the next.
+ */
+type Listed = ({ tab: "users"; items: UserRow[] } | { tab: "organizations"; items: OrgRow[] }) & { total: number; url: string };
 
 const STATUS_TONES: Record<string, StatusTone> = { active: "good", approved: "good", disabled: "bad", rejected: "bad", pending: "wait", under_review: "wait", in_progress: "wait", correction_required: "unsure", technical_failure: "unsure" };
 const WORDS: Record<PartyTab, { tab: string; one: string; search: string; hint: string; table: string; none: string; columns: readonly string[] }> = {
@@ -55,6 +58,7 @@ const WORDS: Record<PartyTab, { tab: string; one: string; search: string; hint: 
     none: "هنوز شرکتی ثبت نشده است.", columns: ["شرکت", "محل ثبت", "وضعیت شرکت", "احراز شرکت", "اپراتور", "زمان ثبت"],
   },
 };
+type Asked = { tab: PartyTab; view: PartyView };
 const fa = (value: number) => value.toLocaleString("fa-IR");
 
 /** A state with its mark, or quiet words for a state that asks nothing of anyone. */
@@ -151,7 +155,6 @@ export default function PartiesDirectoryPage() {
   const [listed, setListed] = useState<Listed | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
-  const [loading, setLoading] = useState(true);
 
   const canUsers = permissions.includes("identity:users:view");
   const canOrgs = permissions.includes("identity:organizations:view");
@@ -161,25 +164,37 @@ export default function PartiesDirectoryPage() {
     [canUsers, canOrgs],
   );
   const [tab] = usePageTab<PartyTab>(partyTabs, partyTabs[0] ?? "users");
-  const view = readPartyView(router.query, tab);
+  /**
+   * What was chosen last, while its address is still on the way. The page follows it at once, so a search and its return
+   * to the first page are one request, and a second quick choice adds to the first instead of undoing it.
+   */
+  const [pending, setPending] = useState<Asked | null>(null);
+  const asked = useRef<Asked | null>(null);
+  const view = pending?.tab === tab ? pending.view : readPartyView(router.query, tab);
+  const latestView = () => (asked.current?.tab === tab ? asked.current.view : view);
+  // The two lists do not share their search, however the other one was opened: by its tab, a link or Back.
+  const [searchedTab, setSearchedTab] = useState(tab);
+  if (searchedTab !== tab) {
+    setSearchedTab(tab);
+    clearSearch();
+  }
   const words = WORDS[tab];
   const applied = PARTY_FILTERS[tab].filter(({ key }) => view.chosen[key]);
   const narrowed = applied.length > 0 || search !== "";
 
-  /** What was chosen last while its address is still on the way: a second quick choice adds to it instead of undoing it. */
-  const asked = useRef<PartyView | null>(null);
-
   /** Another choice in the same list replaces the address; Back then leaves the list instead of undoing a filter. */
   function show(next: Partial<PartyView>) {
-    const wanted: PartyView = { ...(asked.current ?? view), page: 1, ...next };
+    const wanted: Asked = { tab, view: { ...latestView(), page: 1, ...next } };
     asked.current = wanted;
-    const query = { ...(tab === partyTabs[0] ? {} : { tab }), ...partyViewQuery(wanted) };
+    setPending(wanted);
+    const query = { ...(tab === partyTabs[0] ? {} : { tab }), ...partyViewQuery(wanted.view) };
     void Router.replace({ pathname: Router.pathname, query }, undefined, { shallow: true, scroll: false }).finally(() => {
       if (asked.current === wanted) asked.current = null;
+      setPending((now) => (now === wanted ? null : now));
     });
   }
   function choose(key: string, value: string) {
-    const chosen = { ...(asked.current ?? view).chosen };
+    const chosen = { ...latestView().chosen };
     if (value) chosen[key] = value;
     else delete chosen[key];
     show({ chosen });
@@ -188,15 +203,15 @@ export default function PartiesDirectoryPage() {
     setTyped("");
     setSearch("");
   }
-  function clearAll() {
-    clearSearch();
-    show({ chosen: {} });
+  /** Taking a choice back removes its own button, so the count beside it takes the focus. */
+  const count = useRef<HTMLParagraphElement>(null);
+  function takeBack(change: () => void) {
+    change();
+    count.current?.focus();
   }
   function changeTab(next: PartyTab) {
     if (next === tab) return;
-    // The two lists do not share their states or their search, so a filter never follows unseen.
-    clearSearch();
-    asked.current = null;
+    // The two lists do not share their states, so a filter never follows unseen.
     void Router.push({ pathname: Router.pathname, query: next === partyTabs[0] ? {} : { tab: next } }, undefined, { shallow: true, scroll: false });
   }
 
@@ -210,7 +225,6 @@ export default function PartiesDirectoryPage() {
     latestRequest.current?.abort();
     const request = new AbortController();
     latestRequest.current = request;
-    setLoading(true);
     setError(null);
     try {
       const res = await fetch(url, { signal: request.signal });
@@ -229,13 +243,11 @@ export default function PartiesDirectoryPage() {
         setListed(null);
         return;
       }
-      setListed({ tab, items: body.items, total: Number(body.total) || 0 } as Listed);
+      setListed({ tab, url, items: body.items, total: Number(body.total) || 0 } as Listed);
     } catch {
       if (request.signal.aborted) return;
       setError("دریافت فهرست ممکن نشد. چند لحظه دیگر دوباره تلاش کنید.");
       setListed(null);
-    } finally {
-      if (latestRequest.current === request) setLoading(false);
     }
   }, [tab, allowed, addressKnown, url]);
 
@@ -255,7 +267,6 @@ export default function PartiesDirectoryPage() {
       setPermissions(perms);
       if (!perms.includes("identity:users:view") && !perms.includes("identity:organizations:view")) {
         setDenied(true);
-        setLoading(false);
       }
     })();
   }, []);
@@ -270,10 +281,13 @@ export default function PartiesDirectoryPage() {
     const next = typed.trim();
     if (next === search) return;
     setSearch(next);
-    if (view.page > 1) show({});
+    if (latestView().page > 1) show({});
   }
 
-  const list = listed?.tab === tab ? listed : null;
+  /** The last answer stays in sight, dimmed and closed, until the next one: only the rows, never a word about them. */
+  const kept = listed?.tab === tab ? listed : null;
+  const list = kept?.url === url ? kept : null;
+  const waiting = !list && !error;
   const first = (view.page - 1) * view.size;
   return (
     <>
@@ -287,7 +301,7 @@ export default function PartiesDirectoryPage() {
               <Tabs items={partyTabs.map((id) => ({ id, label: WORDS[id].tab }))} value={tab} onChange={changeTab} label="فهرست" idBase="parties" />
             ) : null}
             <TabPanel idBase="parties" id={tab} active className={styles.page}>
-              <section aria-label={`فهرست ${words.tab}`} aria-busy={loading}>
+              <section aria-label={`فهرست ${words.tab}`} aria-busy={waiting}>
                 <div className={styles.tools}>
                   <form className={styles.search} role="search" onSubmit={onSearch} noValidate>
                     <TextInput label={words.search} hideLabel placeholder={words.hint} value={typed} onChange={(event) => setTyped(event.target.value)} dir={typed ? "auto" : "rtl"} />
@@ -311,17 +325,17 @@ export default function PartiesDirectoryPage() {
                   </div>
                 </div>
 
-                <div className={styles.summary} data-empty={(!list && !loading && !narrowed) || undefined}>
-                  <p role="status">
-                    {list ? <><b>{fa(list.total)} {words.one}</b>{narrowed ? " با این انتخاب" : ""}{list.total > 1 ? <>{" "}<span className={styles.order}>تازه‌ترین ثبت اول</span></> : null}</> : loading ? "در حال بارگذاری…" : null}
+                <div className={styles.summary} data-empty={(Boolean(error) && !narrowed) || undefined}>
+                  <p role="status" ref={count} tabIndex={-1}>
+                    {list ? <><b>{fa(list.total)} {words.one}</b>{narrowed ? " با این انتخاب" : ""}{list.total > 1 ? <>{" "}<span className={styles.order}>تازه‌ترین ثبت اول</span></> : null}</> : waiting ? "در حال بارگذاری…" : null}
                   </p>
                   {narrowed ? (
                     <div className={styles.applied} role="group" aria-label="انتخاب‌های فعال">
-                      {search ? <Chip label="جست‌وجو" value={search} onRemove={() => { clearSearch(); if (view.page > 1) show({}); }} /> : null}
+                      {search ? <Chip label="جست‌وجو" value={search} onRemove={() => takeBack(() => { clearSearch(); if (latestView().page > 1) show({}); })} /> : null}
                       {applied.map(({ key, label, options }) => (
-                        <Chip key={key} label={label} value={options.find(([value]) => value === view.chosen[key])?.[1] ?? ""} onRemove={() => choose(key, "")} />
+                        <Chip key={key} label={label} value={options.find(([value]) => value === view.chosen[key])?.[1] ?? ""} onRemove={() => takeBack(() => choose(key, ""))} />
                       ))}
-                      <Button variant="ghost" onClick={clearAll}>پاک کردن همه</Button>
+                      <Button variant="ghost" onClick={() => takeBack(() => { clearSearch(); show({ chosen: {} }); })}>پاک کردن همه</Button>
                     </div>
                   ) : null}
                 </div>
@@ -331,7 +345,7 @@ export default function PartiesDirectoryPage() {
                     <StatusBanner tone="error">{error}</StatusBanner>
                     <Button variant="secondary" onClick={() => void load()}>تلاش مجدد</Button>
                   </div>
-                ) : !list ? null : list.items.length === 0 ? (
+                ) : !kept || (waiting && kept.items.length === 0) ? null : list?.items.length === 0 ? (
                   <div className={styles.message}>
                     {list.total > 0 ? (
                       <>
@@ -341,23 +355,23 @@ export default function PartiesDirectoryPage() {
                     ) : <p>{narrowed ? "موردی با این جست‌وجو و فیلترها نیست. یکی از انتخاب‌های بالا را بردارید." : words.none}</p>}
                   </div>
                 ) : (
-                  <div className={styles.wrap} data-stale={loading || undefined} role="region" aria-label={words.table} tabIndex={0}>
+                  <div className={styles.wrap} data-stale={waiting || undefined} inert={waiting} role="region" aria-label={words.table} tabIndex={0}>
                     <table className={styles.table} role="table">
                       <thead role="rowgroup">
                         <tr role="row">{words.columns.map((title) => <th role="columnheader" scope="col" key={title}>{title}</th>)}</tr>
                       </thead>
                       <tbody role="rowgroup">
-                        {list.tab === "users"
-                          ? list.items.map((row) => <tr role="row" key={row.userAccountId} className={styles.row}><UserCells row={row} /></tr>)
-                          : list.items.map((row) => <tr role="row" key={row.organizationId} className={styles.row}><OrgCells row={row} /></tr>)}
+                        {kept.tab === "users"
+                          ? kept.items.map((row) => <tr role="row" key={row.userAccountId} className={styles.row}><UserCells row={row} /></tr>)
+                          : kept.items.map((row) => <tr role="row" key={row.organizationId} className={styles.row}><OrgCells row={row} /></tr>)}
                       </tbody>
                     </table>
                   </div>
                 )}
 
-                {list && list.items.length > 0 && list.total > PARTIES_ALLOWED_LIMITS[0] ? (
+                {kept && kept.items.length > 0 && kept.total > PARTIES_ALLOWED_LIMITS[0] ? (
                   <div className={styles.foot}>
-                    <span>{fa(first + 1)} تا {fa(first + list.items.length)} از {fa(list.total)}</span>
+                    <span>{list ? `${fa(first + 1)} تا ${fa(first + list.items.length)} از ${fa(list.total)}` : "…"}</span>
                     <label>
                       تعداد در صفحه{" "}
                       <select value={view.size} onChange={(event) => show({ size: Number(event.target.value) })}>
@@ -365,8 +379,8 @@ export default function PartiesDirectoryPage() {
                       </select>
                     </label>
                     <div className={styles.pages}>
-                      <Button variant="secondary" disabled={loading || view.page <= 1} onClick={() => show({ page: view.page - 1 })}>قبلی</Button>
-                      <Button variant="secondary" disabled={loading || first + view.size >= list.total} onClick={() => show({ page: view.page + 1 })}>بعدی</Button>
+                      <Turn to={list && view.page > 1 ? () => show({ page: view.page - 1 }) : null}>قبلی</Turn>
+                      <Turn to={list && first + view.size < list.total ? () => show({ page: view.page + 1 }) : null}>بعدی</Turn>
                     </div>
                   </div>
                 ) : null}
@@ -377,6 +391,11 @@ export default function PartiesDirectoryPage() {
       </AdminShell>
     </>
   );
+}
+
+/** The way to another page of the list, or null when closed. It keeps the focus of the keyboard then, which `disabled` would not. */
+function Turn(props: { to: (() => void) | null; children: ReactNode }) {
+  return <Button variant="secondary" aria-disabled={!props.to} onClick={props.to ?? undefined}>{props.children}</Button>;
 }
 
 /** One active choice, which its own button takes away. */

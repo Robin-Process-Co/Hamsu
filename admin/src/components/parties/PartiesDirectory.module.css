@@ -411,6 +411,11 @@
   margin-inline-start: auto;
 }
 
+.pages button[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 /* With room for it, the short facts stay in one line and only a long name takes a second one. */
 @media (min-width: 721px) {
   .row > td:nth-child(4) {

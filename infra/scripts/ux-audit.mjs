@@ -844,6 +844,79 @@ const partyMany = async (page) => {
   await page.getByText("۲۶ تا ۵۰ از ۱۳۷").waitFor();
   check(new URL(page.url()).search === "?page=2", "the page in the address");
 };
+/** Until its own answer comes, a choice shows no number, no range and no word about nothing found; and it is asked for once. */
+const partyWaits = async (page) => {
+  const asked = [];
+  let gate = Promise.resolve();
+  let release = () => {};
+  const hold = () => { gate = new Promise((done) => { release = done; }); };
+  await page.route("**/api/identity/parties/users?*", async (r) => {
+    const query = new URL(r.request().url()).searchParams;
+    asked.push(query);
+    await gate;
+    const offset = Number(query.get("offset"));
+    const total = query.get("status") === "disabled" ? 0 : 137;
+    const items = Array.from({ length: Math.min(25, Math.max(0, total - offset)) }, (_, i) => ({
+      userAccountId: `00000000-0000-4000-8000-0000000${String(10000 + offset + i)}`, accountCategory: "iranian_individual", displayName: `کاربر نمونهٔ ${offset + i}`, emailMasked: `u***${offset + i}@example.test`,
+      registrationLifecycle: "active", status: "active", emailVerified: true, passwordConfigured: true, kycCaseStatus: "approved", createdAt: "2026-12-20T07:30:00.000Z",
+    }));
+    // A request that the page itself gave up has nobody to answer.
+    await r.fulfill({ json: { items, total, limit: 25, offset } }).catch(() => {});
+  });
+  await admin("/identity/parties")(page);
+  const status = page.getByRole("tabpanel").getByRole("status");
+  const next = page.getByRole("button", { name: "بعدی" });
+  const quiet = async (what) => {
+    await status.filter({ hasText: "در حال بارگذاری…" }).waitFor();
+    const said = await page.getByRole("tabpanel").innerText();
+    check(!/۱۳۷|۰ کاربر|هنوز کاربری|موردی با این/.test(said), `${what}: nothing of the earlier answer is said about the new choice`);
+  };
+  await page.getByText("۱ تا ۲۵ از ۱۳۷").waitFor();
+  hold();
+  await next.press("Enter");
+  await quiet("the next page");
+  check(await next.isDisabled() && await next.evaluate((button) => button === document.activeElement), "closed meanwhile, and the keyboard stays on it");
+  release();
+  await page.getByText("۲۶ تا ۵۰ از ۱۳۷").waitFor();
+  // A search from the second page goes back to the first one in the same request.
+  asked.length = 0;
+  hold();
+  await page.getByLabel("جست‌وجوی کاربر").fill("کاربر");
+  await page.getByLabel("جست‌وجوی کاربر").press("Enter");
+  await quiet("a search");
+  release();
+  await status.filter({ hasText: "۱۳۷ کاربر با این انتخاب" }).waitFor();
+  await page.waitForURL((url) => url.search === "");
+  const toggle = page.getByRole("button", { name: /^فیلترها/ });
+  if (await toggle.isVisible()) await toggle.click();
+  hold();
+  await page.getByRole("combobox", { name: "وضعیت حساب" }).selectOption("disabled");
+  await quiet("a filter");
+  release();
+  await status.filter({ hasText: "۰ کاربر با این انتخاب" }).waitFor();
+  await page.waitForURL((url) => url.search === "?status=disabled");
+  hold();
+  await page.getByRole("button", { name: "پاک کردن همه" }).press("Enter");
+  await quiet("all choices taken back");
+  check(await status.evaluate((line) => line === document.activeElement), "the keyboard goes to the count when its button leaves");
+  release();
+  await status.filter({ hasText: "۱۳۷ کاربر" }).waitFor();
+  await page.waitForURL((url) => url.search === "");
+  // The other list and the way back: its search does not follow.
+  await page.getByRole("tab", { name: "شرکت‌ها" }).click();
+  await status.filter({ hasText: "۳ شرکت" }).waitFor();
+  check(asked.length === 3, `one request for each choice, got ${asked.length}`);
+  await page.getByLabel("جست‌وجوی شرکت").fill("شرکت");
+  await page.getByLabel("جست‌وجوی شرکت").press("Enter");
+  await page.getByRole("button", { name: /^برداشتن جست‌وجو/ }).waitFor();
+  await page.goBack();
+  await status.filter({ hasText: "۱۳۷ کاربر" }).waitFor();
+  check(asked.length === 4 && !asked[3].has("q"), "the search for a company is not applied to the users");
+  check(await page.getByRole("button", { name: /^برداشتن/ }).count() === 0 && await page.getByLabel("جست‌وجوی کاربر").inputValue() === "", "nor shown there");
+  hold();
+  await next.click();
+  await quiet("the picture");
+};
 /** A list that was not read is neither empty nor zero. */
 const partyFailed = async (page) => {
   await page.route("**/api/identity/parties/users?*", (r) => r.fulfill({ status: 503, json: { code: "SYNTHETIC" } }));
@@ -3322,7 +3395,7 @@ const SURFACES = {
     ["dashboard-unread", dashboardUnread, DEEP_WIDTHS], ["dashboard-limited", dashboardLimited], ["dashboard-no-work", dashboardNoWork, DEEP_WIDTHS], ["dashboard-loading", dashboardLoading, DEEP_WIDTHS],
     ["parties", partyUsers],
     ["parties-organizations", partyOrganizations], ["parties-filters", partyFilters], ["parties-none", partyNone, DEEP_WIDTHS], ["parties-many", partyMany, new Set([320, 390, 768, 1440])],
-    ["parties-failed", partyFailed, DEEP_WIDTHS], ["parties-one-list", partyOneList, DEEP_WIDTHS],
+    ["parties-failed", partyFailed, DEEP_WIDTHS], ["parties-waits", partyWaits, DEEP_WIDTHS], ["parties-one-list", partyOneList, DEEP_WIDTHS],
     ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],
     ["user-record-verification", recordTab("/identity/parties/users/00000000-0000-4000-8000-000000000103", "verification", "احراز هویت")],
     ["user-record-companies", recordTab("/identity/parties/users/00000000-0000-4000-8000-000000000103", "companies", "شرکت‌ها")],
