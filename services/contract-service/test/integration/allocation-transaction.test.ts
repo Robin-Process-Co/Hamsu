@@ -11,7 +11,7 @@ import { NestFactory } from "@nestjs/core";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { CounterpartyController } from "../../src/http/counterparty.controller";
 import { query, withTransaction } from "../../src/infra/db";
-import { httpDisclosurePort, setDisclosurePort, type Disclosure } from "../../src/infra/disclosure-port";
+import { httpDisclosurePort, setDisclosurePort, type CounterpartyFields, type Disclosure } from "../../src/infra/disclosure-port";
 import type { DomainError } from "../../src/infra/errors";
 import { setIdentityPort } from "../../src/infra/identity";
 import type { Envelope } from "../../src/infra/outbox";
@@ -110,11 +110,18 @@ const sessions = new Map<string, { accountId: string; partyId: string | null }>(
 const disclosed = new Map<string, Disclosure>();
 const asked: string[] = [];
 let disclosureDown = false;
+/** What the double of competition-service gives for the fields: a value, null, or no answer. */
+let details: CounterpartyFields | null | "down" = null;
+const fieldReads: Array<[string, string]> = [];
+const PERSON: CounterpartyFields = { partyKind: "person", name: "Synthetic Person", companyName: null, representativeName: null, contactMobile: "+4915100000000" };
+const COMPANY: CounterpartyFields = { partyKind: "company", name: null, companyName: "Synthetic Co", representativeName: "Synthetic Person", contactMobile: null };
 function install(): void {
   sessions.clear();
   disclosed.clear();
   asked.length = 0;
   disclosureDown = false;
+  details = null;
+  fieldReads.length = 0;
   setIdentityPort({
     async resolveSession(headers) {
       const found = sessions.get(/(?:^|;\s*)s=([a-z]+)/.exec(headers.cookie ?? "")?.[1] ?? "");
@@ -131,6 +138,11 @@ function install(): void {
       asked.push(allocationId);
       if (disclosureDown) throw new Error("down");
       return disclosed.get(allocationId) ?? null;
+    },
+    async counterparty(allocationId, askingPartyId) {
+      fieldReads.push([allocationId, askingPartyId]);
+      if (details === "down") throw new Error("down");
+      return details;
     },
   });
 }
@@ -183,10 +195,28 @@ test("D-291 counterparty read: only a party of an established allocation reads i
     for (const [session, id] of refusals) assert.equal(await code(read(session, id)), "COUNTERPARTY_NOT_DISCLOSED", `${session} ${id}`);
     // Neither a malformed id nor an account without a party reaches competition-service.
     assert.equal(asked.includes("x") || asked.includes("1 OR 1=1"), false);
+    // The fields are asked only for a party of the allocation, with the party that identity gave for the session.
+    assert.deepEqual(fieldReads, [[allocationId, organizer], [allocationId, winner], [allocationId, winner]]);
+
+    // D-324: what competition-service carries from identity is passed on as it is, and nothing else.
+    details = PERSON;
+    assert.deepEqual(await read("org", allocationId), { allocationId, establishedAt: ESTABLISHED, side: "organizer", counterparty: PERSON });
+    details = COMPANY;
+    const asWinner = await read("win", allocationId);
+    assert.deepEqual(asWinner, { allocationId, establishedAt: ESTABLISHED, side: "participant", counterparty: COMPANY });
+    assert.equal(JSON.stringify(asWinner).includes(organizer) || JSON.stringify(asWinner).includes(winner), false);
+    // The fields cannot be read now: neither "nothing to show" nor "not disclosed". A stranger still gets the one refusal.
+    details = "down";
+    assert.equal(await code(read("org", allocationId)), "COUNTERPARTY_DETAILS_UNAVAILABLE");
+    fieldReads.length = 0;
+    assert.equal(await code(read("other", allocationId)), "COUNTERPARTY_NOT_DISCLOSED");
+    assert.deepEqual(fieldReads, []);
+
     // No answer is neither "disclosed" nor "not disclosed".
     disclosureDown = true;
     assert.equal(await code(read("org", allocationId)), "DISCLOSURE_UNAVAILABLE");
     assert.equal(await code(read("other", allocationId)), "DISCLOSURE_UNAVAILABLE");
+    assert.deepEqual(fieldReads, []);
   });
   // A read: nothing was recorded by it.
   assert.equal(await count("outbox_message"), 0);
@@ -220,6 +250,12 @@ test("http D-291 counterparty read: the route needs a session, is never cached, 
         const refused = await call(id, session);
         assert.deepEqual([refused.status, refused.body.code, Object.keys(refused.body).sort()], [409, "COUNTERPARTY_NOT_DISCLOSED", ["code", "message"]], id);
       }
+      details = COMPANY;
+      const shown = await call(allocationId, "org");
+      assert.deepEqual([shown.status, shown.cache, shown.body.counterparty], [200, "no-store", COMPANY]);
+      details = "down";
+      const noFields = await call(allocationId, "org");
+      assert.deepEqual([noFields.status, noFields.body.code, Object.keys(noFields.body).sort()], [503, "COUNTERPARTY_DETAILS_UNAVAILABLE", ["code", "message"]]);
       disclosureDown = true;
       const down = await call(allocationId, "org");
       assert.deepEqual([down.status, down.body.code], [503, "DISCLOSURE_UNAVAILABLE"]);
@@ -231,6 +267,9 @@ test("http D-291 counterparty read: the route needs a session, is never cached, 
     assert.deepEqual([operation.operationId, Object.keys(operation.responses).sort()], ["readCounterparty", ["200", "401", "409", "503"]]);
     const view = document.components?.schemas?.CounterpartyViewDto as { properties: Record<string, unknown>; required?: string[] };
     assert.deepEqual(Object.keys(view.properties).sort(), ["allocationId", "counterparty", "establishedAt", "side"]);
+    // The disclosed fields are the five of D-324 and no other.
+    const shownFields = document.components?.schemas?.CounterpartyFieldsDto as { properties: Record<string, unknown> };
+    assert.deepEqual(Object.keys(shownFields.properties).sort(), ["companyName", "contactMobile", "name", "partyKind", "representativeName"]);
     assert.deepEqual(Object.keys(document.paths), ["/api/v1/contracts/allocations/{allocationId}/counterparty"]);
   } finally {
     await app.close();
@@ -242,10 +281,12 @@ test("D-291 disclosure adapter: only an answer of the contract is read; 404 is '
   const good = { allocation_id: allocationId, organizer_party_id: randomUUID(), participant_party_id: randomUUID(), established_at: ESTABLISHED };
   let answer: { status: number; body: unknown } = { status: 200, body: good };
   const seen: Array<string | undefined> = [];
+  const urls: Array<string | undefined> = [];
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     res.setHeader("content-type", "application/json");
     if (req.url === "/token") return void res.end(JSON.stringify({ access_token: "test-token", expires_in: 300 }));
     seen.push(req.headers.authorization);
+    urls.push(req.url);
     res.statusCode = answer.status;
     res.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body));
   });
@@ -274,6 +315,35 @@ test("D-291 disclosure adapter: only an answer of the contract is read; 404 is '
       answer = next;
       await assert.rejects(httpDisclosurePort.disclosure(allocationId), /cannot be read/, JSON.stringify(next));
     }
+
+    // The fields of D-324: the five of the contract are taken, null is an answer, anything else is none.
+    const asking = randomUUID();
+    const person = { party_kind: "person", name: "Synthetic Person", company_name: null, representative_name: null, contact_mobile: "+4915100000000" };
+    const company = { party_kind: "company", name: null, company_name: "Synthetic Co", representative_name: null, contact_mobile: null };
+    const wrap = (counterparty: unknown) => ({ status: 200, body: { allocation_id: allocationId, established_at: ESTABLISHED, side: "organizer", counterparty } });
+    urls.length = 0;
+    answer = wrap({ ...person, party_id: randomUUID(), national_id: "0000000000" });
+    assert.deepEqual(await httpDisclosurePort.counterparty(allocationId, asking), PERSON);
+    assert.deepEqual(urls, [`/internal/allocations/${allocationId}/counterparty?asking_party_id=${asking}`]);
+    answer = wrap(company);
+    assert.deepEqual(await httpDisclosurePort.counterparty(allocationId, asking), { ...COMPANY, representativeName: null });
+    answer = wrap(null);
+    assert.equal(await httpDisclosurePort.counterparty(allocationId, asking), null);
+    const noFields: Array<{ status: number; body: unknown }> = [
+      { status: 404, body: { code: "NOT_FOUND" } }, { status: 503, body: { code: "PARTY_DISCLOSURE_UNAVAILABLE" } }, { status: 500, body: wrap(person).body }, { status: 401, body: {} },
+      { status: 200, body: { allocation_id: allocationId } }, { status: 200, body: { ...(wrap(person).body), allocation_id: randomUUID() } },
+      wrap({ ...person, name: null }), wrap({ ...person, company_name: "Synthetic Co" }), wrap({ ...person, contact_mobile: "09120000000" }),
+      wrap({ ...company, company_name: "" }), wrap({ ...company, representative_name: 7 }), wrap({ ...person, party_kind: "other" }), wrap("x"), wrap({}),
+      { status: 200, body: "not json" },
+    ];
+    for (const next of noFields) {
+      answer = next;
+      await assert.rejects(httpDisclosurePort.counterparty(allocationId, asking), /cannot be read/, JSON.stringify(next));
+    }
+    // An id that is none is not sent.
+    urls.length = 0;
+    await assert.rejects(httpDisclosurePort.counterparty(allocationId, "x"), /cannot be read/);
+    assert.deepEqual(urls, []);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     for (const [name, value] of saved) {
