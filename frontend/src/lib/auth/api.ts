@@ -668,7 +668,7 @@ export function submitPassport(input: PassportSubmission): Promise<{
 /** After the passport details, and again only when the scanner refused the image before. */
 export function submitPassportImage(file: File): Promise<{ scanStatus: "pending" }> {
   const form = new FormData();
-  form.append("image", file, "document");
+  form.append("image", file, sentName("document", file));
   return verificationPost(`${V}/non-iranian/passport/image`, form, false, "DOCUMENT_TOO_LARGE");
 }
 

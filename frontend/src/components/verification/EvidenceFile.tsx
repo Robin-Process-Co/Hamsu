@@ -33,13 +33,16 @@ export function EvidenceFile({ id, label, state, uploadsOpen, consent, send, bus
 
   if (state === "clean") return <p className={styles.done}><IconCheck decorative />{t("verification:foreignCompany.fileClean", { file: label })}</p>;
   if (state === "scanning") return <Alert tone="info">{t("verification:foreignCompany.fileScanning", { file: label })}</Alert>;
-  if (!uploadsOpen) return <Alert tone="info">{t("verification:foreignCompany.uploadsClosed", { file: label })}</Alert>;
+  const refused = state === "infected" ? <Alert tone="error">{t("verification:foreignCompany.fileRefused", { file: label })}</Alert> : null;
+  if (!uploadsOpen) return <>{refused}<Alert tone="info">{t("verification:foreignCompany.uploadsClosed", { file: label })}</Alert></>;
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
     const wrong = !file ? "fileRequired" : !FILE_TYPES.includes(file.type) ? "fileType" : file.size > FILE_MAX_BYTES ? "fileSize" : null;
     setError(wrong ? t(`verification:foreignCompany.${wrong}`) : undefined);
+    // After the error is on the page, so that a screen reader reads it with the field.
+    if (wrong) window.requestAnimationFrame(() => document.getElementById(id)?.focus());
     if (wrong || !file) return;
     void run("file", async () => {
       await send(file);
@@ -48,7 +51,7 @@ export function EvidenceFile({ id, label, state, uploadsOpen, consent, send, bus
   };
   const form = (
     <form onSubmit={onSubmit} className={styles.form} noValidate>
-      {state === "infected" ? <Alert tone="error">{t("verification:foreignCompany.fileRefused", { file: label })}</Alert> : null}
+      {refused}
       <FileField
         id={id}
         label={label}

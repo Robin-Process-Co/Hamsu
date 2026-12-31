@@ -2215,15 +2215,16 @@ const passportImage = (lang, stop) => async (page) => {
     ? { send: "ارسال فایل", none: "یک فایل انتخاب کنید.", sent: "دریافت شد و اکنون بررسی امنیتی می‌شود", scanning: "در حال بررسی امنیتی است", refused: "در بررسی امنیتی رد شد", closed: "هنوز فعال نشده است" }
     : { send: "Send the file", none: "Choose a file.", sent: "was received and is now checked for security", scanning: "is being checked for security", refused: "did not pass the security check", closed: "is not active yet" };
   const account = {
-    passportRecorded: true, uploadsOpen: stop !== "closed", passportImage: stop === "refused" ? "infected" : stop === "scanning" ? "scanning" : "missing",
+    passportRecorded: true, uploadsOpen: !stop.endsWith("closed"), passportImage: stop.startsWith("refused") ? "infected" : stop === "scanning" ? "scanning" : "missing",
     verificationCases: [{ caseKind: "non_iranian_identity", status: "under_review", correctionReason: null, updatedAt: at(-3) }],
   };
   await mainForm(page, lang, "/verification", () => null, account);
-  if (stop === "scanning" || stop === "closed") {
+  if (stop === "scanning" || stop.endsWith("closed")) {
     const rail = page.locator("#journey-rail button", { hasText: lang === "fa" ? "مشخصات گذرنامه" : "Passport details" });
     if (!(await rail.isVisible())) await page.locator('[aria-controls="journey-rail"]').click();
     await rail.click();
-    await page.getByText(words[stop]).first().waitFor();
+    await page.getByText(words[stop === "scanning" ? "scanning" : "closed"]).first().waitFor();
+    if (stop === "refused-closed") check(await page.getByText(words.refused).isVisible(), "the refusal stays on the page while no file can be sent");
     return check((await page.locator("#file-passport").count()) === 0, "no file field while no file can be sent");
   }
   let requests = 0;
@@ -2240,6 +2241,7 @@ const passportImage = (lang, stop) => async (page) => {
   await send.click();
   await page.getByText(words.none).waitFor();
   check(requests === 0, "no request without a file");
+  await page.waitForFunction(() => document.activeElement?.id === "file-passport");
   if (stop === "needed") return;
   await page.locator("#file-passport").setInputFiles({ name: "sample.png", mimeType: "image/png", buffer: Buffer.from("synthetic") });
   await send.dblclick();
@@ -2996,7 +2998,7 @@ const SURFACES = {
     ...both("passport-empty", (lang) => passport(lang, "empty")),
     ...both("passport-iranian", (lang) => passport(lang, "iranian")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["needed", "sent"].flatMap((stop) => both(`passport-image-${stop}`, (lang) => passportImage(lang, stop))),
-    ...["refused", "scanning", "closed"].flatMap((stop) => both(`passport-image-${stop}`, (lang) => passportImage(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["refused", "scanning", "closed", "refused-closed"].flatMap((stop) => both(`passport-image-${stop}`, (lang) => passportImage(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("foreign-company-empty", (lang) => foreignCompany(lang, "company")),
     ...both("foreign-company-passport", (lang) => foreignCompany(lang, "passport")),
     ...both("foreign-company-file", (lang) => foreignCompany(lang, "file")),
