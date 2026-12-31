@@ -4948,6 +4948,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. They are used by two different people.
   3. Every policy is versioned.
 - **Effect:** Approved, not yet implemented. The owner names the two people; approval of foreign identities stays closed until then. No permission is granted by this entry.
+- **Amendment (2027-01-01):** for the Super Admin, item 2 is replaced by D-356.
 
 ### D-319 — Viewing foreign identity images
 
@@ -5006,6 +5007,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   8. Other allocations of the same competition are independent and are not touched.
   9. Reporting, validating, reviewing, extending and cancelling are separate permissions of the existing access control. None is granted automatically.
 - **Effect:** Partly implemented in `competition-service`, not deployed: the case with its limit, the notes, the one extension and the reads (`Docs/proposals/result-confirmation.md` §10, which also states what is not built). Keys: `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend`, `result_confirmation:cancel` (`rbac.md`). Sets the time limit that D-291 left open for a suspended allocation.
+- **Amendment (2027-01-01):** no reserve participant is invited after a cancellation caused by the organizer not confirming (D-353).
 
 ### D-324 — Fields disclosed to the counterparty
 
@@ -5032,6 +5034,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. The parties are notified of the extension.
   6. No permission is granted automatically.
 - **Effect:** Approved, not yet implemented. Keys: `confirmation_disruption:report`, `confirmation_disruption:validate` (`rbac.md`).
+- **Amendment (2027-01-01):** for the Super Admin, item 1 is replaced by D-356.
 
 ### D-326 — Invoices are created at establishment
 
@@ -5345,6 +5348,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. There is no automatic failover and no automatic resend.
   3. No live send before the SMS scope is confirmed active and the existing gates are met. Credentials only through the secure settings, never in the repository or chat.
 - **Effect:** Extends D-171, which keeps both providers.
+- **Amendment (2027-01-01):** item 2 is replaced by D-358.
 
 ### D-352 — One or two approvers is a setting of the Super Admin
 
@@ -5359,3 +5363,87 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. A change of the setting decides nothing: decided cases stay, and an approval that waits is completed by a person.
   6. Unchanged: the policy for evidence of foreign persons (D-318), the confirmation of a disruption, and every other rule for two people. Legal review and the owner's approval of a text are still required before it is published.
 - **Effect:** Amends D-341 item 2, D-345 item 4 (two accounts for the two stages) and, in D-347 item 4, the independent approval: they hold while two people are set, and for everybody but the Super Admin. Texts of notifications are delivered by `notification-service` in their own change, legal texts with their publication.
+- **Amendment (2027-01-01):** item 6 is amended by D-356 for the evidence policy of foreign persons and the confirmation of a disruption.
+
+### D-353 — No reserve invitation after the organizer did not confirm
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2027-01-01; reserve allocation under D-323)
+- **Decision:**
+  1. If an allocation is cancelled because the organizer did not confirm within the deadline, no reserve participant is invited for it.
+  2. The affected quantity stays unallocated.
+  3. Other valid allocations and transaction records are kept.
+  4. Where mutual disclosure has not happened, no transaction is established and no transaction fee is charged.
+- **Effect:** Approved, not yet implemented. Applies to D-323 cases in which the organizer did not confirm, whether the winner confirmed or not. A silent winner alone keeps the approved reallocation rules.
+
+### D-354 — Legal texts and privacy policy are prepared in full before approval
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2027-01-01; OD-124 and OD-127)
+- **Decision:**
+  1. Complete Persian and English texts are prepared: terms of use, identity verification consent, disclosures about processing by providers, and the privacy policy.
+  2. The privacy policy covers the responsible company and its contact, data categories, purpose and scope, identity, SMS, e-mail and CDN providers, processing locations and disclosures, retention and deletion, user rights and requests, security and access restrictions.
+  3. Each text is shown at its stage of the user journey, with versions, acceptance records and publication control.
+  4. The complete texts go to the owner and to legal review. Technical work does not wait for that approval.
+  5. An unapproved text is not published and authorizes no processing of real personal data.
+  6. Company facts, provider commitments and contractual guarantees are never invented; what is missing is asked of the owner once.
+- **Effect:** Adds to D-347 and D-350. No text is approved by this entry.
+
+### D-355 — Proposed retention periods as the initial configurable policy
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2027-01-01; OD-127)
+- **Decision:**
+  1. Identity verification videos: not stored by Hamsu.
+  2. Evidence of undertaking acceptance and transaction confirmation: 5 years.
+  3. OTP operational records: 90 days, not counting required confirmation evidence. Readable codes are never kept.
+  4. Expired or ended user sessions: 90 days. Notification history: 180 days. Support tickets: 24 months. Technical application logs: 30 days. Quarantined malicious files: 30 days.
+  5. Audit records: 1 year online, then encrypted archive. Daily backups: 35 days. Monthly backups: 12 months.
+  6. Identity, financial and commercial documents: as approved legal requirements set them.
+  7. Periods are set in the Admin Panel without a code change or a release. Operational logs are kept apart from legally significant audit and transaction evidence; the minimum evidence of a confirmation is kept.
+  8. Legal holds apply; records in a dispute or investigation are preserved. Backups and external providers are taken into account.
+  9. New automatic deletion stays off until final legal approval and an explicit execution authorization. No existing real identity data is deleted.
+- **Effect:** Approved as initial values, subject to final legal approval. Not yet implemented as one configurable policy; earlier implemented periods are unchanged.
+
+### D-356 — The Super Admin may act alone on the foreign evidence policy and on disruptions
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2027-01-01; OD-096 and OD-103)
+- **Decision:**
+  1. The Super Admin alone may prepare, approve and publish a version of the evidence policy for foreign identities.
+  2. The Super Admin alone may confirm a documented platform or SMS disruption.
+  3. For delegated administrators a two-person flow can be configured for both operations.
+  4. Versions, effective dates, evidence, reasons and audit history are kept.
+  5. A deadline is extended only by the verified overlap of the disruption with it. No arbitrary extension and no unsupported declaration.
+  6. No permission is granted by this decision.
+- **Effect:** Approved, not yet implemented. Replaces the two-person requirement of D-318 item 2, D-325 item 1 and D-352 item 6 for these two operations when the Super Admin performs them. Conflict-of-interest rules and independent approval for other operations are unchanged. D-320 is unchanged.
+
+### D-357 — Management and operational reports are built while the figures are reviewed
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2027-01-01; OD-078)
+- **Decision:**
+  1. Reports cover registrations and accounts; individual and company verification; opportunities, tenders, auctions and competitions; offers, allocations and reserves; established transactions; platform fees, debts and overdue debts; invoices, payments and receipts; support tickets and response performance; system health, security, availability and incidents.
+  2. They have date and status filters, charts, detail records and PDF and Excel export.
+  3. One KPI definition document (calculation, source, period, filters) goes to the owner for review.
+  4. The reporting infrastructure is built while that review runs.
+- **Effect:** Approved, not yet implemented. Extends D-312. Creates no financial activation.
+
+### D-358 — Automatic SMS failover only after a definite failure
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2027-01-01; SMS providers)
+- **Decision:**
+  1. Magfa is the first provider and Finnotech the second. Choice, order and failover are set in the Admin Panel.
+  2. Failover happens only after a definite failure of the first provider or a confirmed non-delivery that makes another send safe.
+  3. A timeout with unknown result or an unknown delivery state is not a failure.
+  4. No duplicate message, no second code and no needless charge. Validity, expiry, rate limits and security of codes are the same with both providers.
+  5. Provider choice, delivery state, failure reason and failover result are recorded without codes or credentials.
+  6. Finnotech is enabled as a live fallback only after service availability, contract and technical fit are verified. No paid service or expenditure is authorized.
+- **Effect:** Approved, not yet implemented; nothing is switched on. Replaces D-351 item 2.
