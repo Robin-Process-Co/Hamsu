@@ -643,6 +643,10 @@ No case of a company with a submission can be decided, returned or activated yet
 
 A ticket alone does not authorize deactivation, email replace, or method bypass.
 
+### 2.6A-1 `privacy_request` and `privacy_request_event` (V33, D-350)
+
+A request of a signed-in person about their own data: `reference`, `user_account_id`, `request_type` (`access`, `copy`, `correction`, `account_closure`, `deletion`), `description`, `status` (`received`, `in_review`, `answered`, `declined`). One open request of each type for an account. An event holds each step of an operator: `status`, `operator_id`, `answer` (the person reads it) and, for `answered`, `authority_check` (operators only). A request approves and carries out nothing: no route discloses, closes or deletes. The retention period is open with the rest of D-350.
+
 ### 2.6B `support_decision`
 
 - `support_decision_id` UUID PK

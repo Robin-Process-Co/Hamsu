@@ -63,7 +63,8 @@ class AcceptConsentDto extends ConsentQueryDto {
   accepted!: unknown;
 }
 
-async function accountOf(sessions: SessionService, sessionId: string): Promise<string> {
+/** The account of a browser session; 401 without one. */
+export async function accountOf(sessions: SessionService, sessionId: string): Promise<string> {
   const session = await sessions.loadActiveSession(sessionId);
   if (!session) throw new UnauthorizedException({ code: "UNAUTHORIZED", message: "Session invalid" });
   return session.userAccountId;
