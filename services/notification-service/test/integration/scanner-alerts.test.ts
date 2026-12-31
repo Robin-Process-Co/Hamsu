@@ -61,8 +61,13 @@ test("scanner alerts: once per incident and cause, one reminder, one recovery; n
   assert.equal(rows.find((r) => r.channel === "in_app")!.status, "delivered");
 
   assert.equal(await apply(event("disrupted", incident, { cause: "outdated", pending_files: 5 })), "notified");
-  const listed = (await listIncidents()) as { kind: string; cause: string; pendingFiles: number; undelivered: number }[];
+  const listed = (await listIncidents()) as { kind: string; cause: string; pendingFiles: number; pendingFilesPartial: boolean; undelivered: number }[];
   assert.deepEqual([listed[0].kind, listed[0].cause, listed[0].pendingFiles, listed[0].undelivered], ["malware_scan", "outdated", 5, 4]);
+  // An event without the flag counts as partial; the latest event decides, also without a new notice.
+  assert.equal(listed[0].pendingFilesPartial, true);
+  assert.equal(await apply(event("disrupted", incident, { cause: "outdated", pending_files: 7, pending_files_partial: false })), "duplicate");
+  const [complete] = (await listIncidents()) as { pendingFiles: number; pendingFilesPartial: boolean }[];
+  assert.deepEqual([complete.pendingFiles, complete.pendingFilesPartial], [7, false]);
 
   // The reminders and stages of the synchronization alerts leave a scanner incident alone.
   assert.deepEqual([await sendDueReminders(), await escalateUnacknowledged()], [0, 0]);
@@ -82,6 +87,7 @@ test("scanner alerts: once per incident and cause, one reminder, one recovery; n
   assert.equal((await records()).length, before);
   await assert.rejects(async () => apply(event("disrupted", randomUUID(), { cause: "other" })));
   await assert.rejects(async () => apply(event("disrupted", randomUUID(), { pending_files: -1 })));
+  await assert.rejects(async () => apply(event("disrupted", randomUUID(), { pending_files_partial: "no" })));
 });
 
 test("scanner alerts: configured recipients, a failed delivery is shown as failed, the recovery reaches them", async () => {

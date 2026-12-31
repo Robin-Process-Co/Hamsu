@@ -611,5 +611,6 @@ here; team recipients are the configured contact groups.
 ## Malware scanner alerts (OD-120)
 
 - identity-service sends `identity.malware_scan_disrupted` and `identity.malware_scan_recovered`; notification-service consumes them from `notification.malware-scan`. One incident: one notice (one more if the cause changes), one reminder after 60 minutes while it is open, one recovery to those who were addressed.
+- `pending_files` counts the waiting identity and marketplace files. `pending_files_partial` (boolean, schema_version 1, in both events) says that the count may leave files out; an event without it counts as partial. The incident log then says «حداقل». The texts to recipients carry no count.
 - Admin in-app, SMS and e-mail to the groups routed for the disruption (`technical-incidents` by default, members chosen in the Panel). Without a recipient the channel is recorded as failed and the Admin Panel warns.
 - The owner's three texts (V32) are drafts until published (D-352); subjects for in-app and e-mail are proposals. SMS and e-mail sending stay behind their switches. The incident log shows the number of waiting files. No file is released by a recovery notice.

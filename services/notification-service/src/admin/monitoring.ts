@@ -44,7 +44,7 @@ export async function acknowledgeIncident(operatorId: string, incidentId: unknow
 export async function listIncidents(page: Page & { openOnly?: boolean } = {}) {
   const { limit, before } = paging(page);
   return query(
-    `SELECT i.incident_id AS "incidentId", i.kind, i.cause, i.pending_files AS "pendingFiles", i.affected_service AS "affectedService", i.started_at AS "startedAt",
+    `SELECT i.incident_id AS "incidentId", i.kind, i.cause, i.pending_files AS "pendingFiles", i.pending_files_partial AS "pendingFilesPartial", i.affected_service AS "affectedService", i.started_at AS "startedAt",
             i.blocked_at AS "blockedAt", i.recovered_at AS "recoveredAt",
             -- NULL is "unknown": no usable list came with the critical event.
             CASE WHEN i.blocked_at IS NULL THEN false
