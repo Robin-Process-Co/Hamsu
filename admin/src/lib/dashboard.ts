@@ -243,26 +243,52 @@ export function servicesWords(entries: Array<{ health: Health | null; state: Sou
 
 // ---- The sentence above everything ----
 
-export type Verdict = { tone: "loading" | "bad" | "work" | "calm" | "unknown"; title: string; note: string | null };
+export type Verdict = { tone: "loading" | "bad" | "work" | "attention" | "calm" | "partial" | "unknown"; title: string; note: string | null };
+
+/** One read: its state and what is held of it. */
+export type Read = { state: SourceState; data: unknown };
+/** Nothing is held of it, so nothing can be said about it. */
+export const isLost = ({ state, data }: Read): boolean => data === null && (state === "failed" || state === "restricted");
+/** The last read failed. What is shown, and counted, is from an earlier one. */
+export const isStale = ({ state, data }: Read): boolean => data !== null && state === "failed";
 
 /**
- * Never calmer than what was read: a part that did not answer is said, and nothing read is not "nothing wrong".
- * `services`: the condition of at least one service was read, so something can be said about faults.
+ * Never calmer than what was read. "Nothing waits" needs a fresh answer of every list of work, and "no fault" one of
+ * every part and no service that asks for attention. `lists`: the reads that work comes from. `attention`: the services
+ * that are neither well nor at fault. `services`: the condition of at least one service was read.
  */
-export function verdict(input: { states: SourceState[]; faults: number; late: number; work: number; more: boolean; services: boolean }): Verdict {
-  const asked = input.states.filter((state) => state !== "off");
-  const loading = asked.filter((state) => state === "loading").length;
-  const missing = asked.filter((state) => state === "failed" || state === "restricted").length;
-  if (loading) return { tone: "loading", title: "در حال خواندن وضعیت سامانه…", note: null };
-  if (asked.length === 0 || missing === asked.length) return { tone: "unknown", title: "وضعیت سامانه خوانده نشد", note: null };
-  const note = missing ? `${fa(missing)} بخش خوانده نشد و در این جمع‌بندی نیست.` : null;
-  const calm = note ?? (input.services ? "اختلالی در بخش‌های خوانده‌شده دیده نشد." : null);
-  const waiting = `${input.more ? "بیش از " : ""}${fa(input.work)} کار منتظر اقدام است`;
+export function verdict(input: {
+  all: Read[]; lists: Read[]; faults: number; attention: number; late: number; work: number; more: boolean; services: boolean;
+}): Verdict {
+  const asked = input.all.filter((read) => read.state !== "off");
+  const lists = input.lists.filter((read) => read.state !== "off");
+  if (asked.some((read) => read.state === "loading")) return { tone: "loading", title: "در حال خواندن وضعیت سامانه…", note: null };
+  const lost = asked.filter(isLost).length;
+  const stale = asked.filter(isStale).length;
+  if (lost === asked.length) return { tone: "unknown", title: "وضعیت سامانه خوانده نشد", note: null };
+  const words = (...parts: string[]) => parts.filter(Boolean).join(" ") || null;
+  const gaps = words(lost ? `${fa(lost)} بخش خوانده نشد و در این جمع‌بندی نیست.` : "", stale ? `${fa(stale)} بخش تازه خوانده نشد و از خواندن قبلی است.` : "") ?? "";
+  const attention = input.attention ? `${fa(input.attention)} سرویس نیازمند توجه است` : "";
+  const listsLost = lists.some(isLost);
+  const waiting = `${input.more ? "بیش از " : listsLost ? "دست‌کم " : ""}${fa(input.work)} کار منتظر اقدام است`;
+  const besides = attention && `${attention}.`;
   const urgent = [input.faults ? `${fa(input.faults)} اختلال یا مانع` : "", input.late ? `${fa(input.late)} کار با مهلت گذشته` : ""].filter(Boolean).join(" و ");
-  if (urgent) return { tone: "bad", title: urgent, note: [input.work ? `در مجموع ${waiting}.` : "", note ?? ""].filter(Boolean).join(" ") || null };
-  if (input.work) return { tone: "work", title: waiting, note: calm };
-  return { tone: "calm", title: "کاری منتظر اقدام نیست", note: calm };
+  if (urgent) return { tone: "bad", title: `${lost ? "دست‌کم " : ""}${urgent}`, note: words(input.work ? `در مجموع ${waiting}.` : "", besides, gaps) };
+  if (input.work) return { tone: "work", title: waiting, note: words(besides, gaps) ?? (input.services ? "اختلالی در سرویس‌ها دیده نشد." : null) };
+  if (lists.length === 0) {
+    if (gaps) return { tone: "partial", title: "وضعیت سامانه کامل خوانده نشد", note: words(besides, gaps) };
+    if (attention) return { tone: "attention", title: attention, note: null };
+    return { tone: "calm", title: input.services ? "اختلالی در سرویس‌ها دیده نشد" : "بخش‌های حساب شما خوانده شد", note: null };
+  }
+  if (listsLost) return { tone: "partial", title: "فهرست کارها کامل خوانده نشد", note: words("شاید کاری منتظر اقدام باشد.", besides, gaps) };
+  if (lists.some(isStale)) return { tone: "partial", title: "فهرست کارها تازه نیست", note: words("در خواندن قبلی کاری منتظر نبود.", besides, gaps) };
+  if (gaps) return { tone: "partial", title: "کاری منتظر اقدام نیست، ولی همهٔ بخش‌ها تازه خوانده نشد", note: words(besides, gaps) };
+  if (attention) return { tone: "attention", title: "کاری منتظر اقدام نیست", note: besides };
+  return { tone: "calm", title: "کاری منتظر اقدام نیست", note: input.services ? "اختلالی در سرویس‌ها دیده نشد." : null };
 }
+
+/** Reading is recorded as well. The reads of the panel itself are no work, and would fill the list of the latest actions. */
+export const isLook = (action: string): boolean => /\.(view|list|detail|search)$/.test(action) || /^admin\.legal\.(versions|text|report|draft)$/.test(action);
 
 /** Share of the time between start and end that has passed, 0 to 100. */
 export function elapsed(startTime: string, endTime: string, now: number): number {

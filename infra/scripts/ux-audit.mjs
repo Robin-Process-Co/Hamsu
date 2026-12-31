@@ -930,6 +930,43 @@ const dashboardPartial = async (page) => {
   check(await page.getByText("اجازهٔ دیدن ندارید").isVisible(), "a refusal in its own words");
   check((await work(page).getByRole("button", { name: /^احراز هویت/ }).innerText()).includes("—"), "no zero for an area that was not read");
 };
+/** One list of work did not answer and the others are empty: that is never "nothing waits" (review of the dashboard). */
+const dashboardGap = async (page) => {
+  await dashboardPage({ ...NOTHING, "/api/identity/kyc/queues": [503, { code: "SYNTHETIC" }] }, { permissions: ["kyc:queue:view", "opportunity:review", "competition:monitor"] })(page);
+  await page.getByText("فهرست کارها کامل خوانده نشد").waitFor();
+  check(await page.getByText("کاری منتظر اقدام نیست").count() === 0, "no word that nothing waits while a list is missing");
+  await work(page).getByText("در فهرست‌های خوانده‌شده کاری منتظر نیست.").waitFor();
+  check((await work(page).getByRole("button", { name: /^همه/ }).innerText()).includes("—"), "no zero for a list that is not complete");
+};
+/** A second reading fails: the figures stay, and every part says that they are from the earlier one. */
+const dashboardStale = async (page) => {
+  await dashboardPage({}, { permissions: ["kyc:queue:view", "opportunity:review", "competition:monitor", "system_monitoring:view"] })(page);
+  await work(page).locator("li a").first().waitFor();
+  await page.route(/\/api\/(identity|marketplace|system)\//, (r) => r.fulfill({ status: 503, json: { code: "SYNTHETIC" } }));
+  await page.getByRole("button", { name: "خواندن دوباره" }).click();
+  await page.getByText("۵ بخش تازه خوانده نشد و از خواندن قبلی است.").waitFor();
+  check(await page.getByText("در این جمع‌بندی نیست").count() === 0, "old figures are not called left out");
+  for (const name of ["رقابت‌های در جریان", "پرونده‌های باز"]) await (await unfold(page, name)).getByText("تازه خوانده نشد؛ آنچه می‌بینید از خواندن قبلی است.").waitFor();
+  await unfold(page, "سلامت سامانه");
+  check(await work(page).getByText("۳ فهرست از خواندن قبلی است.").isVisible(), "the queue says it too");
+  check(await page.getByRole("list", { name: "شمار کارها" }).getByText("از خواندن قبلی است").count() === 3, "and so does every count");
+};
+/** A count opens a list of exactly what it counts. */
+const dashboardFigure = async (page) => {
+  await dashboardPage()(page);
+  const digits = async (link) => (await link.locator("span").nth(1).innerText()).trim();
+  const list = page.getByRole("list", { name: "شمار کارها" });
+  await list.getByText("۳ در جریان، ۱ منتظر نتیجه").waitFor();
+  check(await digits(list.getByRole("link", { name: /رقابت‌های جاری/ })) === "۴", "every competition that its list shows");
+  const link = list.getByRole("link", { name: /پرونده‌های منتظر بررسی/ });
+  const n = await digits(link);
+  await link.click();
+  await page.waitForURL("**/identity/kyc/queues?status=under_review");
+  await page.getByText(`از ${n} پرونده`).waitFor();
+  check(await page.getByRole("radio", { name: "در بررسی" }).isChecked(), "the same status on the list");
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByText(`از ${n} پرونده`).waitFor();
+};
 const dashboardUnread = async (page) => {
   await dashboardPage(Object.fromEntries([...Object.keys(NOTHING), "/api/config/overview", "/api/legal-documents", "/api/system/malware-scanner", "/api/system/finnotech"].map((path) => [path, [503, { code: "SYNTHETIC" }]])))(page);
   await page.getByText("وضعیت سامانه خوانده نشد").waitFor();
@@ -941,7 +978,7 @@ const dashboardLimited = async (page) => {
   await work(page).waitFor();
   const other = asked.filter((path) => !/^\/api\/(auth\/|identity\/kyc\/queues$)/.test(path));
   check(other.length === 0, `no request for another part, got ${other.join(", ")}`);
-  check(await page.getByText("اختلالی در بخش‌های").count() === 0, "nothing about faults to an account that sees no service");
+  check(await page.getByText("اختلالی در").count() === 0, "nothing about faults to an account that sees no service");
 };
 const dashboardNoWork = async (page) => {
   await dashboardPage({}, { permissions: ["smtp:manage"] })(page);
@@ -3132,7 +3169,7 @@ const SURFACES = {
   ],
   "admin-review": () => [
     ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS], ["menu-current", menuCurrent, new Set([1440])],
-    ["dashboard", dashboardReady], ["dashboard-filter", dashboardFilter, DEEP_WIDTHS], ["dashboard-empty", dashboardEmpty], ["dashboard-partial", dashboardPartial],
+    ["dashboard", dashboardReady], ["dashboard-filter", dashboardFilter, DEEP_WIDTHS], ["dashboard-empty", dashboardEmpty], ["dashboard-partial", dashboardPartial], ["dashboard-gap", dashboardGap], ["dashboard-stale", dashboardStale], ["dashboard-figure", dashboardFigure, DEEP_WIDTHS],
     ["dashboard-unread", dashboardUnread, DEEP_WIDTHS], ["dashboard-limited", dashboardLimited], ["dashboard-no-work", dashboardNoWork, DEEP_WIDTHS], ["dashboard-loading", dashboardLoading, DEEP_WIDTHS],
     ["parties", admin("/identity/parties")],
     ["parties-organizations", partyOrganizations],

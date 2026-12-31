@@ -75,7 +75,8 @@ export function useDashboard(open: ReadonlySet<AdminDestination["id"]>) {
   };
   const activity = useActivity(open.has("audit-search"));
   const all: Array<Source<unknown>> = Object.values(sources);
-  const settled = all.every((source) => source.state !== "loading");
+  // Before the permissions are known every source is off, and nothing has been read yet.
+  const settled = all.some((source) => source.state !== "off") && all.every((source) => source.state !== "loading");
   const [readAt, setReadAt] = useState<number | null>(null);
   const [reading, setReading] = useState(false);
   useEffect(() => {

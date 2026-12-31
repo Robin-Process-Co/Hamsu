@@ -3,9 +3,9 @@ import { useId, useState, type ReactNode } from "react";
 import { formatAdminDateTime, formatSince } from "../../lib/admin-date";
 import { ADMIN_COPY, accessContextFromSnapshot, buildNavTree } from "../../lib/admin-nav";
 import { AUDIT_NOBODY_LABELS, AUDIT_STATUS_LABELS, AUDIT_STATUS_TONES, auditActionLabel } from "../../lib/audit-labels";
-import { isOpenCase } from "../../lib/confirmation-review-view";
+import { REVIEW_LIST_LIMIT, isOpenCase } from "../../lib/confirmation-review-view";
 import {
-  AREA_LABELS, approvalWork, caseWork, categoryWork, configHealth, confirmationWork, draftWork, elapsed, emailHealth, finnotechHealth, incidentHealth,
+  AREA_LABELS, approvalWork, caseWork, categoryWork, configHealth, confirmationWork, draftWork, elapsed, emailHealth, finnotechHealth, incidentHealth, isLook, isLost, isStale,
   legalHealth, legalWork, orderServices, orderWork, pastEndWork, privacyWork, scannerHealth, servicesWords, splitCases, untilWords, verdict,
   type Activity, type Area, type Cases, type Competition, type Health, type SourceState, type WorkItem,
 } from "../../lib/dashboard";
@@ -63,6 +63,17 @@ function Unread({ source }: { source: Source<unknown> }) {
   );
 }
 
+/** Above what an earlier read gave, when the last one failed. */
+function Stale({ source }: { source: Source<unknown> }) {
+  return isStale(source) ? (
+    <div className={styles.partial}>
+      <p>تازه خوانده نشد؛ آنچه می‌بینید از خواندن قبلی است.</p>
+      <Button variant="secondary" onClick={() => void source.load()}>{ADMIN_COPY.retry}</Button>
+    </div>
+  ) : null;
+}
+
+/** One count. Its link opens a list of exactly what it counts; the note names what else is there. */
 function Figure(props: { source: Source<unknown>; name: string; href: string; value: number; more?: boolean; note: string | null; late?: boolean }) {
   const { state, data } = props.source;
   const read = data !== null;
@@ -85,16 +96,23 @@ function Figure(props: { source: Source<unknown>; name: string; href: string; va
 }
 
 /** The queue of everything that waits, with a filter by its area. The areas are the ones this account may read. */
-function Work(props: { items: WorkItem[]; areas: Array<{ area: Area; read: boolean }>; sources: Array<Source<unknown>>; more: boolean }) {
+function Work(props: { items: WorkItem[]; areas: Array<{ area: Area; read: boolean; whole: boolean }>; sources: Array<Source<unknown>>; more: boolean }) {
   const [chosen, setChosen] = useState<Area | null>(null);
   const [whole, setWhole] = useState(false);
   const area = chosen && props.areas.some((entry) => entry.area === chosen) ? chosen : null;
   const items = area ? props.items.filter((item) => item.area === area) : props.items;
   const loading = props.sources.some((source) => source.state === "loading");
   const failed = props.sources.filter((source) => source.state === "failed");
+  const lost = props.sources.filter(isLost).length;
+  const stale = props.sources.filter(isStale).length;
   const readable = props.sources.some((source) => source.data !== null);
   const shown = whole ? items : items.slice(0, WORK_SHOWN);
-  const filters = [{ area: null, read: readable }, ...props.areas];
+  const filters = [{ area: null, read: readable, whole: lost === 0 && !props.more }, ...props.areas];
+  /** A part of the lists alone gives no zero, and any other number only as the least. */
+  const countWords = (entry: { area: Area | null; read: boolean; whole: boolean }) => {
+    const n = entry.area ? props.items.filter((item) => item.area === entry.area).length : props.items.length;
+    return !entry.read || (!entry.whole && n === 0) ? "—" : `${fa(n)}${entry.whole ? "" : "+"}`;
+  };
   return (
     <Panel title="کارهای منتظر اقدام" note={readable ? "مهلت‌گذشته‌ها اول، سپس قدیمی‌ترها" : undefined} busy={loading}>
       {props.areas.length > 1 ? (
@@ -103,15 +121,15 @@ function Work(props: { items: WorkItem[]; areas: Array<{ area: Area; read: boole
             <button key={entry.area ?? "all"} type="button" className={styles.filterItem} aria-pressed={area === entry.area} onClick={() => setChosen(entry.area)}>
               {entry.area ? AREA_LABELS[entry.area] : "همه"}
               {/* An area that was not read has no number: a zero would say that nothing waits there. */}
-              <span className={styles.count}>{entry.read ? fa(entry.area ? props.items.filter((item) => item.area === entry.area).length : props.items.length) : "—"}</span>
+              <span className={styles.count}>{countWords(entry)}</span>
             </button>
           ))}
         </div>
       ) : null}
-      {failed.length ? (
+      {lost || stale ? (
         <div className={styles.partial}>
-          <p>{fa(failed.length)} فهرست خوانده نشد؛ شاید کارهای دیگری هم باشد.</p>
-          <Button variant="secondary" onClick={() => failed.forEach((source) => void source.load())}>{ADMIN_COPY.retry}</Button>
+          <p>{[lost ? `${fa(lost)} فهرست خوانده نشد؛ شاید کارهای دیگری هم باشد.` : "", stale ? `${fa(stale)} فهرست از خواندن قبلی است.` : ""].filter(Boolean).join(" ")}</p>
+          {failed.length ? <Button variant="secondary" onClick={() => failed.forEach((source) => void source.load())}>{ADMIN_COPY.retry}</Button> : null}
         </div>
       ) : null}
       {items.length ? (
@@ -136,10 +154,10 @@ function Work(props: { items: WorkItem[]; areas: Array<{ area: Area; read: boole
         </>
       ) : loading ? <p className={styles.empty} role="status">{STATE_WORDS.loading}</p>
         : area && !props.areas.some((entry) => entry.area === area && entry.read) ? <p className={styles.empty}>این بخش خوانده نشد.</p>
-        : readable ? <p className={styles.empty}>{area ? "در این بخش کاری منتظر اقدام نیست." : "کاری منتظر اقدام نیست."}</p> : null}
+        : readable ? <p className={styles.empty}>{filters.some((entry) => entry.area === area && !entry.whole) ? "در فهرست‌های خوانده‌شده کاری منتظر نیست." : area ? "در این بخش کاری منتظر اقدام نیست." : "کاری منتظر اقدام نیست."}</p> : null}
       {items.length > WORK_SHOWN_NARROW || props.more ? (
         <div className={styles.foot} data-narrow={(items.length <= WORK_SHOWN && !props.more) || undefined}>
-          <span><span className={styles.wideOnly}>{fa(shown.length)}</span><span className={styles.narrowOnly}>{fa(whole ? shown.length : Math.min(items.length, WORK_SHOWN_NARROW))}</span> کار از {props.more ? "بیش از " : ""}{fa(items.length)} کار{props.more ? ". باقی پرونده‌ها و فرصت‌ها در فهرست خودشان‌اند." : ""}</span>
+          <span><span className={styles.wideOnly}>{fa(shown.length)}</span><span className={styles.narrowOnly}>{fa(whole ? shown.length : Math.min(items.length, WORK_SHOWN_NARROW))}</span> کار از {props.more ? "بیش از " : ""}{fa(items.length)} کار{props.more ? ". باقی در فهرست خودشان‌اند." : ""}</span>
           {items.length > WORK_SHOWN_NARROW ? <span className={items.length > WORK_SHOWN ? undefined : styles.narrowOnly}><Button variant="ghost" onClick={() => setWhole(!whole)}>{whole ? "نمایش کمتر" : "نمایش همه"}</Button></span> : null}
         </div>
       ) : null}
@@ -179,6 +197,7 @@ function Running({ source, now }: { source: Source<{ items: Competition[]; more:
   const running = (source.data?.items ?? []).filter((item) => item.status === "open").sort((a, b) => Date.parse(a.endTime) - Date.parse(b.endTime));
   return (
     <Panel title="رقابت‌های در جریان" note="نزدیک‌ترین پایان اول" more={{ href: "/marketplace/competitions", text: "همهٔ رقابت‌ها" }} folds busy={source.state === "loading"}>
+      <Stale source={source} />
       {!source.data ? <Unread source={source} /> : running.length === 0 ? <p className={styles.empty}>اکنون رقابتی در جریان نیست.</p> : (
         <ul className={styles.rows}>
           {running.slice(0, COMPETITIONS_SHOWN).map((item) => {
@@ -201,6 +220,8 @@ function Running({ source, now }: { source: Source<{ items: Competition[]; more:
           })}
         </ul>
       )}
+      {source.data?.more ? <p className={styles.foot}>فقط {fa(source.data.items.length)} رقابت خوانده شده است؛ شاید رقابتی زودتر از این‌ها پایان یابد.</p>
+        : running.length > COMPETITIONS_SHOWN ? <p className={styles.foot}>{fa(running.length - COMPETITIONS_SHOWN)} رقابت دیگر هم در جریان است.</p> : null}
     </Panel>
   );
 }
@@ -212,6 +233,7 @@ function Kinds({ source }: { source: Source<Cases> }) {
   const share = (n: number) => ({ inlineSize: `${(n / most) * 100}%` });
   return (
     <Panel title="پرونده‌های باز" note={split ? `${fa(split.review + split.applicant)} پرونده در دو وضعیت` : undefined} folds busy={source.state === "loading"}>
+      <Stale source={source} />
       {!split ? <Unread source={source} /> : (
         <>
           <ul className={styles.legend} aria-label="پرونده‌های باز در انتظار چه کسی هستند">
@@ -240,8 +262,6 @@ function Kinds({ source }: { source: Source<Cases> }) {
   );
 }
 
-/** Reading is recorded as well, so the reads of the panel itself are left out: they would fill the list. */
-const isLook = (action: string) => /\.(view|list|detail|search)$/.test(action);
 function Recent({ source }: { source: Source<Activity> }) {
   const items = (source.data?.items ?? []).filter((item) => !isLook(item.action));
   const actor = (id: string) => source.data?.actors[id] ?? AUDIT_NOBODY_LABELS[id] ?? "حساب ناشناس";
@@ -249,7 +269,7 @@ function Recent({ source }: { source: Source<Activity> }) {
     <Panel title="آخرین کارهای ثبت‌شده" more={{ href: "/audit/search", text: "سوابق ممیزی" }} folds busy={source.state === "loading"}>
       <div className={styles.unread}>
         <p role="status">
-          {STATE_WORDS[source.state] ?? (source.data ? "کارهای ۷ روز گذشته، بدون دیدن صفحه‌ها." : "این بخش خودکار خوانده نمی‌شود، چون هر بار خواندن سوابق هم ثبت می‌شود.")}
+          {(isStale(source) ? "تازه خوانده نشد؛ آنچه می‌بینید از خواندن قبلی است." : STATE_WORDS[source.state]) ?? (source.data ? "کارهای ۷ روز گذشته، بدون دیدن صفحه‌ها." : "این بخش خودکار خوانده نمی‌شود، چون هر بار خواندن سوابق هم ثبت می‌شود.")}
         </p>
         <Button variant="secondary" onClick={() => void source.load()} disabled={source.state === "loading"}>خواندن سوابق</Button>
       </div>
@@ -269,6 +289,9 @@ function Recent({ source }: { source: Source<Activity> }) {
   );
 }
 
+/** The lists of requests start with the oldest one. */
+const waitsSince = (list: { requests: Array<{ createdAt: string }> } | null) => (list?.requests[0] ? `قدیمی‌ترین: ${formatSince(list.requests[0].createdAt)}` : "درخواستی منتظر نیست");
+
 /**
  * The dashboard: one sentence on the state of the platform, the counts that lead to work, the work itself, and the
  * condition of the services. Each part shows only what an existing page already reports to the same account.
@@ -287,9 +310,11 @@ export function OperationalLanding() {
     ...(category.data ? categoryWork(category.data.requests) : []), ...(config.data ? draftWork(config.data) : []), ...(legal.data ? legalWork(legal.data) : []),
   ]);
   const workSources: Array<Source<unknown>> = [cases, approvals, pastEnd, confirmations, privacy, category, config, legal].filter((source) => source.state !== "off");
-  const moreWork = Boolean(approvals.data?.more || pastEnd.data?.more || (cases.data && cases.data.total > cases.data.items.length));
-  const areas = ([["identity", [cases]], ["market", [approvals, confirmations]], ["requests", [privacy, category]], ["system", [config, legal]]] as Array<[Area, Array<Source<unknown>>]>)
-    .filter(([, sources]) => sources.some((source) => source.state !== "off")).map(([area, sources]) => ({ area, read: sources.some((source) => source.data !== null) }));
+  const cut = (list: { total: number; requests: unknown[] } | null) => list !== null && list.total > list.requests.length;
+  const moreWork = Boolean(approvals.data?.more || pastEnd.data?.more || (cases.data && cases.data.total > cases.data.items.length)
+    || cut(privacy.data) || cut(category.data) || (confirmations.data && confirmations.data.length >= REVIEW_LIST_LIMIT));
+  const areas = ([["identity", [cases]], ["market", [approvals, pastEnd, confirmations]], ["requests", [privacy, category]], ["system", [config, legal]]] as Array<[Area, Array<Source<unknown>>]>)
+    .filter(([, sources]) => sources.some((source) => source.state !== "off")).map(([area, sources]) => ({ area, read: sources.some((source) => source.data !== null), whole: !sources.some(isLost) }));
 
   const services = orderServices([
     { name: "رخدادهای عملیاتی", source: incidents, health: incidents.data && incidentHealth(incidents.data) },
@@ -308,7 +333,8 @@ export function OperationalLanding() {
     ...faults.map((fault) => ({ id: fault.id, href: fault.href, title: fault.label, state: fault.state })),
     ...overdue.slice(0, LATE_SHOWN).map((item) => ({ id: item.id, href: item.href, title: item.title, state: item.state })),
   ];
-  const says = verdict({ states: board.all.map((source) => source.state), faults: faults.length, late, work: work.length, more: moreWork, services: services.some(({ health }) => health) });
+  const says = verdict({ all: board.all, lists: workSources, faults: faults.length, attention: services.filter(({ health }) => health && health.tone !== "bad" && health.tone !== "good").length,
+    late, work: work.length, more: moreWork, services: services.some(({ health }) => health) });
   const hasBoard = board.all.some((source) => source.state !== "off");
 
   const hasMain = workSources.length > 0 || competitions.state !== "off";
@@ -320,7 +346,8 @@ export function OperationalLanding() {
   const openCases = confirmations.data?.filter(isOpenCase) ?? [];
   const passed = openCases.filter((item) => item.limitPassedAt).length;
   const oldest = cases.data?.items[0];
-  const requests: Source<unknown> | null = [privacy, category].find((source) => source.state !== "off" && source.state !== "ready") ?? (privacy.state !== "off" ? privacy : null);
+  const planned = runs.length - running - ended;
+  const runsNote = [running ? `${fa(running)} در جریان` : "", ended ? `${fa(ended)} منتظر نتیجه` : "", planned ? `${fa(planned)} در نوبت شروع` : ""].filter(Boolean).join("، ");
 
   return (
     <div className={styles.frame}>
@@ -349,21 +376,23 @@ export function OperationalLanding() {
 
           <ul className={styles.figures} aria-label="شمار کارها">
             {cases.state !== "off" ? (
-              <Figure source={cases} name="پرونده‌های منتظر بررسی" href="/identity/kyc/queues" value={cases.data?.total ?? 0} note={oldest ? `قدیمی‌ترین: ${formatSince(oldest.updatedAt)}` : "پرونده‌ای منتظر نیست"} />
+              <Figure source={cases} name="پرونده‌های منتظر بررسی" href="/identity/kyc/queues?status=under_review" value={cases.data?.total ?? 0} note={oldest ? `قدیمی‌ترین: ${formatSince(oldest.updatedAt)}` : "پرونده‌ای منتظر نیست"} />
             ) : null}
             {approvals.state !== "off" ? (
               <Figure source={approvals} name="فرصت‌های منتظر تأیید" href="/marketplace/opportunities" value={approvals.data?.items.length ?? 0} more={approvals.data?.more}
                 late={Boolean(pastEnd.data?.items.length)} note={pastEnd.data?.items.length ? `${fa(pastEnd.data.items.length)} فرصت دیگر منتظر لغو` : approvals.data?.items.length ? null : "فرصتی منتظر نیست"} />
             ) : null}
             {competitions.state !== "off" ? (
-              <Figure source={competitions} name="رقابت‌های در جریان" href="/marketplace/competitions" value={running} more={competitions.data?.more} note={ended ? `${fa(ended)} رقابت منتظر نتیجه` : running ? null : "رقابتی در جریان نیست"} />
+              <Figure source={competitions} name="رقابت‌های جاری" href="/marketplace/competitions" value={runs.length} more={competitions.data?.more} note={runsNote || "رقابت جاری نیست"} />
             ) : null}
             {confirmations.state !== "off" ? (
               <Figure source={confirmations} name="بررسی تأیید نتیجه" href="/marketplace/result-confirmations" value={openCases.length} late={passed > 0} note={passed ? `سقف زمان ${fa(passed)} پرونده گذشته` : openCases.length ? "همه در مهلت" : "پروندهٔ بازی نیست"} />
             ) : null}
-            {requests ? (
-              <Figure source={requests} name="درخواست‌های کاربران" href="/identity/privacy-requests" value={(privacy.data?.total ?? 0) + (category.data?.total ?? 0)}
-                note={`حریم خصوصی ${fa(privacy.data?.total ?? 0)}، نوع حساب ${fa(category.data?.total ?? 0)}`} />
+            {privacy.state !== "off" ? (
+              <Figure source={privacy} name="درخواست‌های حریم خصوصی" href="/identity/privacy-requests" value={privacy.data?.total ?? 0} note={waitsSince(privacy.data)} />
+            ) : null}
+            {category.state !== "off" ? (
+              <Figure source={category} name="اصلاح نوع حساب" href="/identity/category-corrections" value={category.data?.total ?? 0} note={waitsSince(category.data)} />
             ) : null}
           </ul>
 

@@ -683,6 +683,11 @@ a.service:hover .serviceName {
     font: var(--font-caption);
   }
 
+  .verdictSide > button {
+    flex: none;
+    white-space: nowrap;
+  }
+
   .figure {
     flex-basis: calc(50% - var(--border-width));
   }

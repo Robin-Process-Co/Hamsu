@@ -119,7 +119,7 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     id: "home",
     href: "/",
     label: "داشبورد",
-    description: "بخش‌های در دسترس حساب شما.",
+    description: "وضعیت سامانه و کارهای منتظر اقدام.",
     icon: "home",
     groupId: null,
     access: { type: "activeSession" },

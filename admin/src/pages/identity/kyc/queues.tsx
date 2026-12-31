@@ -1,5 +1,6 @@
 import Head from "next/head";
 import Link from "next/link";
+import Router, { useRouter } from "next/router";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
 import { Button } from "../../../components/ui/Button";
@@ -49,7 +50,12 @@ export default function KycQueuesPage() {
   const kind = kindTab === "all" ? "" : kindTab;
   const [caseId, setCaseId] = useState("");
   const [caseIdError, setCaseIdError] = useState<string | null>(null);
-  const [applied, setApplied] = useState({ status: "", caseId: "" });
+  // The chosen status stands in the address, so that a link can open one of these lists. Null: the address is not read yet.
+  const router = useRouter();
+  const addressKnown = router.isReady;
+  const asked = router.query.status;
+  const [status, setStatus] = useState<string | null>(null);
+  const [appliedId, setAppliedId] = useState("");
   const [limit, setLimit] = useState(25);
   const [offset, setOffset] = useState(0);
   const [items, setItems] = useState<QueueItem[]>([]);
@@ -59,13 +65,25 @@ export default function KycQueuesPage() {
   const [error, setError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
 
+  useEffect(() => {
+    if (addressKnown) setStatus(STATUSES.find((option) => option.value === asked)?.value ?? "");
+  }, [addressKnown, asked]);
+
+  function chooseStatus(next: string) {
+    setOffset(0);
+    setStatus(next);
+    const { status: _earlier, ...query } = Router.query;
+    void Router.replace({ pathname: Router.pathname, query: next ? { ...query, status: next } : query }, undefined, { shallow: true, scroll: false });
+  }
+
   const load = useCallback(async () => {
+    if (status === null) return;
     setLoading(true);
     setError(null);
     const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
     if (kind) params.set("kind", kind);
-    if (applied.status) params.set("status", applied.status);
-    if (applied.caseId) params.set("caseId", applied.caseId);
+    if (status) params.set("status", status);
+    if (appliedId) params.set("caseId", appliedId);
     try {
       const res = await fetch(`/api/identity/kyc/queues?${params}`);
       const body = await res.json().catch(() => ({}));
@@ -92,7 +110,7 @@ export default function KycQueuesPage() {
     } finally {
       setLoading(false);
     }
-  }, [applied, kind, limit, offset]);
+  }, [status, appliedId, kind, limit, offset]);
 
   useEffect(() => {
     void load();
@@ -107,7 +125,7 @@ export default function KycQueuesPage() {
     }
     setCaseIdError(null);
     setOffset(0);
-    setApplied((current) => ({ ...current, caseId: id }));
+    setAppliedId(id);
   }
 
   const pageEnd = Math.min(offset + items.length, total);
@@ -144,11 +162,8 @@ export default function KycQueuesPage() {
                       <input
                         type="radio"
                         name="kyc-status"
-                        checked={applied.status === option.value}
-                        onChange={() => {
-                          setOffset(0);
-                          setApplied((current) => ({ ...current, status: option.value }));
-                        }}
+                        checked={(status ?? "") === option.value}
+                        onChange={() => chooseStatus(option.value)}
                       />
                       <span>{option.label}</span>
                     </label>
