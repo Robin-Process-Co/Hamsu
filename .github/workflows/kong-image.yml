@@ -1,0 +1,117 @@
+name: kong-image
+
+# D-132 build-once, scan-once delivery of the hardened gateway image.
+# Built from infra/docker/kong exactly once per Dockerfile content, checked and scanned on the strict
+# path (any fixable finding fails; no exception exists for this image) before it is pushed to the
+# PRIVATE GHCR package. Compose references that digest; deploy-vps pulls it and never rebuilds.
+# Credentials: only the job's short-lived GITHUB_TOKEN.
+
+on:
+  push:
+    branches: [main, "security/kong-*"]
+    paths:
+      - infra/docker/kong/**
+      - .github/workflows/kong-image.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kong-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/robin-process-co/hamsu-kong
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Content-addressed tag
+        id: tag
+        run: |
+          set -euo pipefail
+          tag="3.9.5-hardened-$(sha256sum infra/docker/kong/Dockerfile | cut -c1-16)"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}"
+
+      - name: Log in to GHCR with the job token
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "${GH_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Skip when this content is already published
+        id: existing
+        run: |
+          set -euo pipefail
+          if docker manifest inspect "${IMAGE}:${{ steps.tag.outputs.tag }}" >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "already published: ${IMAGE}:${{ steps.tag.outputs.tag }} (not rebuilt)"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build once
+        if: steps.existing.outputs.published == 'false'
+        run: |
+          set -euo pipefail
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --label "org.opencontainers.image.revision=${{ github.sha }}" \
+            -t "${IMAGE}:${{ steps.tag.outputs.tag }}" infra/docker/kong
+
+      - name: The image starts like the official one and accepts the gateway file
+        if: steps.existing.outputs.published == 'false'
+        run: |
+          set -euo pipefail
+          image="${IMAGE}:${{ steps.tag.outputs.tag }}"
+          base="$(sed -n 's/^FROM //p' infra/docker/kong/Dockerfile)"
+          docker pull -q "${base}"
+          shape='{{json .Config.User}} {{json .Config.Entrypoint}} {{json .Config.Cmd}} {{json .Config.StopSignal}} {{json .Config.ExposedPorts}}'
+          [[ "$(docker image inspect -f "${shape}" "${image}")" == "$(docker image inspect -f "${shape}" "${base}")" ]]
+          [[ "$(docker run --rm "${image}" kong version)" == 3.9.5 ]]
+          docker run --rm -e KONG_DATABASE=off -e KONG_PLUGINS=bundled,cors,correlation-id \
+            -v "$PWD/infra/kong/kong.yml:/kong/kong.yml:ro" "${image}" kong config parse /kong/kong.yml
+
+      - name: Trivy fixable scan of the image about to be pushed (strict, fails on any fixable finding)
+        if: steps.existing.outputs.published == 'false'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+      - name: Trivy full report (including unfixed, informational)
+        if: steps.existing.outputs.published == 'false'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: "0"
+          format: table
+
+      - name: Push the scanned image and report its digest
+        if: steps.existing.outputs.published == 'false'
+        run: |
+          set -euo pipefail
+          docker push "${IMAGE}:${{ steps.tag.outputs.tag }}"
+          ref="$(docker image inspect --format '{{index .RepoDigests 0}}' "${IMAGE}:${{ steps.tag.outputs.tag }}")"
+          echo "published_ref=${ref}"
+          {
+            echo "### Published (private GHCR)"
+            echo "- reference: \`${ref}\`"
+            echo "- tag: \`${{ steps.tag.outputs.tag }}\`, source commit \`${{ github.sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io
