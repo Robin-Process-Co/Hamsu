@@ -7,17 +7,20 @@ export type RequestStep = {
   /** The code that says that somebody else moved the request meanwhile. */
   staleCode: string;
   errorOf: (code: string | null, status: number) => string;
+  /** A new step begins, so what the page says about the one before it goes. */
+  onSend: () => void;
   onDone: (text: string) => void;
   onStale: () => void;
 };
 
 /** Sends one step of a request. The page is read again when the answer shows that it is behind. */
-export function useRequestStep({ url, staleCode, errorOf, onDone, onStale }: RequestStep) {
+export function useRequestStep({ url, staleCode, errorOf, onSend, onDone, onStale }: RequestStep) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function send(name: string, body: Record<string, string>, done: string): Promise<void> {
     setBusy(true);
     setError(null);
+    onSend();
     const reply = await sendAdminCommand(`${url}/${name}`, body);
     setBusy(false);
     if (reply.kind === "ok") return onDone(done);

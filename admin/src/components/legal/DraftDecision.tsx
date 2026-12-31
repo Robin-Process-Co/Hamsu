@@ -14,9 +14,9 @@ import { useLegalCommand } from "./use-legal";
 const NEEDED = "این مورد لازم است.";
 
 /** Publishing: two references, then a second question that says what follows. */
-function Publish(props: { draft: LegalDraft; onTyped: (typed: boolean) => void; onDone: (text: string) => void; onStale: () => void }) {
+function Publish(props: { draft: LegalDraft; onTyped: (typed: boolean) => void; onDone: (text: string) => void; onSend: () => void; onStale: () => void }) {
   const { draft, onTyped } = props;
-  const { busy, error, send } = useLegalCommand(props.onStale);
+  const { busy, error, send } = useLegalCommand(props);
   const [approval, setApproval] = useState("");
   const [review, setReview] = useState("");
   const [checked, setChecked] = useState(false);
@@ -63,9 +63,9 @@ function Publish(props: { draft: LegalDraft; onTyped: (typed: boolean) => void; 
   );
 }
 
-function Return(props: { draft: LegalDraft; onTyped: (typed: boolean) => void; onDone: (text: string) => void; onStale: () => void }) {
+function Return(props: { draft: LegalDraft; onTyped: (typed: boolean) => void; onDone: (text: string) => void; onSend: () => void; onStale: () => void }) {
   const { draft, onTyped } = props;
-  const { busy, error, send } = useLegalCommand(props.onStale);
+  const { busy, error, send } = useLegalCommand(props);
   const [reason, setReason] = useState("");
   const [checked, setChecked] = useState(false);
   useEffect(() => { onTyped(reason !== ""); }, [reason, onTyped]);
@@ -87,8 +87,8 @@ function Return(props: { draft: LegalDraft; onTyped: (typed: boolean) => void; o
   );
 }
 
-function Submit(props: { draft: LegalDraft; ready: boolean; onDone: (text: string) => void; onStale: () => void }) {
-  const { busy, error, send } = useLegalCommand(props.onStale);
+function Submit(props: { draft: LegalDraft; ready: boolean; onDone: (text: string) => void; onSend: () => void; onStale: () => void }) {
+  const { busy, error, send } = useLegalCommand(props);
   return (
     <>
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
@@ -103,7 +103,7 @@ function Submit(props: { draft: LegalDraft; ready: boolean; onDone: (text: strin
 
 /** What can be done with the saved draft now: submit it, return it or publish it. The service decides each again. */
 export function DraftDecision(props: {
-  draft: LegalDraft; rights: LegalList; edited: boolean; onTyped: (part: "publish" | "return", typed: boolean) => void; onDone: (text: string) => void; onStale: () => void;
+  draft: LegalDraft; rights: LegalList; edited: boolean; onTyped: (part: "publish" | "return", typed: boolean) => void; onDone: (text: string) => void; onSend: () => void; onStale: () => void;
 }) {
   const { draft, rights, onTyped } = props;
   const { shown } = draft;
@@ -133,14 +133,14 @@ export function DraftDecision(props: {
       ) : null}
       {draft.status === "returned" ? <p>پس از اصلاح و ذخیرهٔ متن می‌توانید دوباره آن را ارسال کنید.</p> : null}
       {draft.status === "draft" && !rights.mayWrite ? <p>نویسنده هنوز این پیش‌نویس را ارسال نکرده است.</p> : null}
-      {draft.status === "draft" && rights.mayWrite ? <Submit draft={draft} ready={ready && !props.edited} onDone={props.onDone} onStale={props.onStale} /> : null}
+      {draft.status === "draft" && rights.mayWrite ? <Submit draft={draft} ready={ready && !props.edited} onDone={props.onDone} onSend={props.onSend} onStale={props.onStale} /> : null}
       {draft.status === "submitted" && !rights.mayPublish ? <p>این پیش‌نویس منتظر تصمیم کسی است که مجوز انتشار دارد.</p> : null}
       {draft.status === "submitted" && rights.mayPublish ? (
         <>
           {draft.isAuthor && !rights.approvesAlone
             ? <StatusBanner tone="info">شما این پیش‌نویس را نوشته یا فرستاده‌اید. شخص دیگری باید آن را منتشر کند.</StatusBanner>
-            : <Publish draft={draft} onTyped={publishTyped} onDone={props.onDone} onStale={props.onStale} />}
-          <Return draft={draft} onTyped={returnTyped} onDone={props.onDone} onStale={props.onStale} />
+            : <Publish draft={draft} onTyped={publishTyped} onDone={props.onDone} onSend={props.onSend} onStale={props.onStale} />}
+          <Return draft={draft} onTyped={returnTyped} onDone={props.onDone} onSend={props.onSend} onStale={props.onStale} />
         </>
       ) : null}
     </div>

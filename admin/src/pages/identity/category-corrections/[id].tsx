@@ -147,6 +147,7 @@ function Request({ id }: { id: string }) {
   const [notice, setNotice] = useState<{ tone: "success" | "warning"; text: string } | null>(null);
   const step: RequestStep = {
     url, staleCode: "CATEGORY_REQUEST_CHANGED", errorOf: categoryError,
+    onSend: () => setNotice(null),
     onDone: (text) => { setNotice({ tone: "success", text }); void load(); },
     onStale: () => { setNotice({ tone: "warning", text: categoryError("CATEGORY_REQUEST_CHANGED", 409) }); void load(); },
   };
