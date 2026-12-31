@@ -176,20 +176,21 @@ export async function resolveRegistrationContinuation(input: {
       [presented],
     );
     const row = rows[0];
-    if (!row || row.revoked_at || !hashesEqual(row.token_hash, presented)) {
-      return { step: "unavailable" };
+    // A person who began again still has the cookie of the earlier request until the new code is verified. It opens
+    // nothing here: the newer request is described by its id alone, as without a cookie.
+    if (!row || !requestId || requestId === row.registration_request_id) {
+      if (!row || row.revoked_at || !hashesEqual(row.token_hash, presented)) {
+        return { step: "unavailable" };
+      }
+      if (new Date(row.expires_at).getTime() <= Date.now()) {
+        return { step: "unavailable" };
+      }
+      if (row.completed_user_account_id) {
+        return { step: "account_ready", loginPath: REGISTRATION_LOGIN_PATH };
+      }
+      if (!row.email_verified_at) return { step: "unavailable" };
+      return { step: "password", registrationRequestId: row.registration_request_id };
     }
-    if (new Date(row.expires_at).getTime() <= Date.now()) {
-      return { step: "unavailable" };
-    }
-    if (requestId && requestId !== row.registration_request_id) {
-      return { step: "unavailable" };
-    }
-    if (row.completed_user_account_id) {
-      return { step: "account_ready", loginPath: REGISTRATION_LOGIN_PATH };
-    }
-    if (!row.email_verified_at) return { step: "unavailable" };
-    return { step: "password", registrationRequestId: row.registration_request_id };
   }
 
   if (!input.requestId) return { step: "start" };

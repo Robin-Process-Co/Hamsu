@@ -9,7 +9,7 @@ import {
 import { checkFile, FileRefused } from "@hamsu/shared";
 import type { PoolClient } from "pg";
 import { randomUUID } from "crypto";
-import { query, withTransaction } from "../db";
+import { query, queryOn, withTransaction } from "../db";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import {
   FinnotechServiceUnavailable,
@@ -24,6 +24,9 @@ import {
 } from "./finnotech-kyc.client";
 import { identityFinnotechServiceReady } from "../finnotech-runtime";
 import { COMPANY_CASE_REJECTED } from "../participation/representative-activation";
+import { serviceDisrupted, submissionReceived } from "../outbox/identity-notice";
+import { requireIdentityConsent } from "../legal/identity-consent";
+import { inClosedHours, withProviderCall } from "./provider-call";
 import { accessCodeSmsReady, sendAccessCode } from "../sms/access-code-sms";
 import { foreignCompanyStatus } from "./foreign-company.status";
 import { acceptedFile, beginFile, fileLost, fileStored, giveUpStaleFiles, storeFile, type IdentityFile } from "./identity-documents";
@@ -172,8 +175,8 @@ export function caseClosedError(status: string): HttpException {
  */
 @Injectable()
 export class KycService {
-  private readonly visualInFlight = new Set<string>();
-  private readonly ownershipInFlight = new Set<string>();
+  /** Replaced in tests. */
+  now = () => new Date();
 
   constructor(private readonly otp: OtpChallengeService) {}
 
@@ -384,18 +387,12 @@ export class KycService {
     if (newMobile !== undefined && (kind !== "ceo_kyc" || !given)) {
       throw new BadRequestException({ code: "VALIDATION", message: "The mobile number is not valid here", field: "mobile" });
     }
-    if (this.ownershipInFlight.has(userAccountId)) {
-      throw new ConflictException({ code: "SUBMISSION_IN_PROGRESS", message: "This number is already being checked" });
-    }
-    this.ownershipInFlight.add(userAccountId);
-    try {
-      return await this.matchOwnership(userAccountId, kind, nationalCode, given);
-    } finally {
-      this.ownershipInFlight.delete(userAccountId);
-    }
+    return withProviderCall(userAccountId, "mobile_match", (asks) => this.matchOwnership(userAccountId, kind, nationalCode, given, asks));
   }
 
-  private async matchOwnership(userAccountId: string, kind: Subject["kind"], nationalCode: string | null, given: string | null) {
+  private async matchOwnership(
+    userAccountId: string, kind: Subject["kind"], nationalCode: string | null, given: string | null, asks: () => Promise<void>,
+  ) {
     const mobile = await this.primaryMobile(userAccountId);
     const number = given ?? mobile?.e164_number;
     if (!nationalCode || !number) {
@@ -407,7 +404,10 @@ export class KycService {
     if (mobile?.e164_number === number && mobile.ownership_match_status === "matched") {
       return { ownershipMatchStatus: "matched" as const, alreadyMatched: true };
     }
+    // A finished match is not asked again. Before a new one the number and the national code leave only with consent (D-347).
+    await requireIdentityConsent(userAccountId, "identity_video");
     if (given) await this.assertMayTryNumber(userAccountId);
+    await asks();
 
     let outcome;
     try {
@@ -555,13 +555,13 @@ export class KycService {
     if (!nationalCode) {
       throw new BadRequestException({ code: "NATIONAL_ID_REQUIRED", message: "A national ID is required" });
     }
-    await this.assertPersonalCaseActionable(userAccountId, kind);
 
-    if (this.visualInFlight.has(userAccountId)) {
-      throw new ConflictException({ code: "SUBMISSION_IN_PROGRESS", message: "A video is already being processed" });
-    }
-    this.visualInFlight.add(userAccountId);
-    try {
+    return withProviderCall(userAccountId, "identity_video", async (asks) => {
+      // An earlier video may just have been processed.
+      await this.assertPersonalCaseActionable(userAccountId, kind);
+      // The route asked before it read the video. The text may have been replaced since, and nothing leaves without consent.
+      await requireIdentityConsent(userAccountId, "identity_video");
+      await asks();
       let outcome;
       try {
         outcome = await compareLiveVideoWithNationalCard({
@@ -582,6 +582,17 @@ export class KycService {
         const still = await this.primaryMobile(userAccountId, client);
         if (still?.mobile_contact_id !== mobile.mobile_contact_id || !still.access_verified_at
           || (await this.subject(userAccountId, client)).nationalCode !== nationalCode) throw subjectChanged();
+        if (outcome.outcome === "refused") {
+          // The provider answered and compared nothing. That is no evidence about the person, and no outage either.
+          await this.recordCheck(client, {
+            caseId,
+            purpose: "visual_kyc",
+            operation: "compare_live_video_with_national_card",
+            result: "indeterminate",
+            payloadRef: outcome.trackId,
+          });
+          return { kind: "refused" as const };
+        }
         if (outcome.outcome === "temporarily_unavailable") {
           await this.recordCheck(client, {
             caseId,
@@ -590,7 +601,9 @@ export class KycService {
             result: "technical_failure",
             payloadRef: outcome.trackId,
           });
-          return { kind: "unavailable" as const };
+          const closed = inClosedHours(this.now());
+          if (!closed) await serviceDisrupted(queryOn(client), userAccountId);
+          return { kind: "unavailable" as const, closed };
         }
         // provider_payload_ref keeps the provider track reference; scores go to the typed
         // visual_kyc_result row (D-144 amendment). No threshold is applied (D-119).
@@ -611,8 +624,27 @@ export class KycService {
         );
         const next = kind === "ceo_kyc" ? await this.representativeEvidenceStored(client, userAccountId, caseId) : "under_review";
         await client.query(`UPDATE verification_case SET status = $2, updated_at = NOW() WHERE verification_case_id = $1`, [caseId, next]);
+        if (next === "under_review") await submissionReceived(queryOn(client), userAccountId, [kind]);
         return { kind: "stored" as const, caseStatus: next };
       }).then((result) => {
+        if (result.kind === "refused") {
+          throw new HttpException(
+            {
+              code: "VISUAL_KYC_NOT_COMPARED",
+              message: "The provider could not compare this video with these details. Check the birth date and the card serial. This is not a rejection.",
+            },
+            HttpStatus.UNPROCESSABLE_ENTITY,
+          );
+        }
+        if (result.kind === "unavailable" && result.closed) {
+          throw new HttpException(
+            {
+              code: "VISUAL_KYC_CLOSED_HOURS",
+              message: "The provider does not offer this service between about 23:00 and 07:00. Try again after that. This is not a rejection.",
+            },
+            HttpStatus.SERVICE_UNAVAILABLE,
+          );
+        }
         if (result.kind === "unavailable") {
           throw new HttpException(
             {
@@ -624,9 +656,7 @@ export class KycService {
         }
         return { caseStatus: result.caseStatus };
       });
-    } finally {
-      this.visualInFlight.delete(userAccountId);
-    }
+    });
   }
 
   /** The CEO case goes to review when both halves are there: this evidence and the finished board listing. */
@@ -745,13 +775,18 @@ export class KycService {
     if (!/^\d{10}$/.test(ceoNationalCode)) {
       throw new BadRequestException({ code: "VALIDATION", message: "CEO national code must be 10 digits", field: "ceoNationalCode" });
     }
+    await this.refuseForeignCompany(userAccountId);
+    await requireIdentityConsent(userAccountId, "company_documents");
+    return withProviderCall(userAccountId, "company_form", (asks) => this.checkCompany(userAccountId, companyNationalId, ceoNationalCode, asks));
+  }
+
+  private async checkCompany(userAccountId: string, companyNationalId: string, ceoNationalCode: string, asks: () => Promise<void>) {
     const org = await query<{ organization_id: string; company_national_id: string | null; ceo_national_code: string | null }>(
       `SELECT o.organization_id, o.company_national_id, op.ceo_national_code
        FROM organization_operator op JOIN organization o USING (organization_id)
        WHERE op.user_account_id = $1`,
       [userAccountId],
     );
-    await this.refuseForeignCompany(userAccountId);
     const organizationId = org.rows[0]?.organization_id;
     if (!organizationId) {
       throw new BadRequestException({ code: "ORGANIZATION_REQUIRED", message: "No organization is recorded for this account" });
@@ -807,6 +842,7 @@ export class KycService {
       }
     };
 
+    await asks();
     let company: Awaited<ReturnType<typeof companyInfo>> | null = null;
     let board: Awaited<ReturnType<typeof boardMembers>> | null = null;
     let member: Awaited<ReturnType<typeof matchLegalIdWithMembers>> | null = null;
@@ -860,6 +896,7 @@ export class KycService {
       const refused = await client.query<{ rejected: boolean }>(`SELECT ${COMPANY_CASE_REJECTED} AS rejected`, [userAccountId]);
       if (refused.rows[0].rejected) actionable.delete("ceo_kyc");
       const statuses: Record<string, string> = {};
+      const submitted: string[] = [];
       let unavailable = false;
       const notAvailable: string[] = [];
       for (const kind of kinds) {
@@ -961,8 +998,11 @@ export class KycService {
           [caseId, next],
         );
         statuses[kind] = next;
+        if (next === "under_review") submitted.push(kind);
         unavailable = unavailable || caseUnavailable;
       }
+      await submissionReceived(queryOn(client), userAccountId, submitted);
+      if (unavailable) await serviceDisrupted(queryOn(client), userAccountId);
       return { statuses, unavailable, notAvailable };
     });
     return {
@@ -1049,6 +1089,7 @@ export class KycService {
    */
   async submitPassport(userAccountId: string, input: PassportInput) {
     await this.requireCategory(userAccountId, "non_iranian_individual");
+    await requireIdentityConsent(userAccountId, "passport");
     const passport = readPassport(input);
     const { countryOfIssuance: country, passportNumber: number } = passport;
     try {
@@ -1098,6 +1139,7 @@ export class KycService {
             purpose: "support_mobile_review",
           });
         }
+        await submissionReceived(queryOn(client), userAccountId, ["non_iranian_identity"]);
         return { identityStatus, mobileStatus };
       });
     } catch (err) {
@@ -1115,6 +1157,7 @@ export class KycService {
    */
   async submitPassportImage(userAccountId: string, file: IdentityFile) {
     await this.requireCategory(userAccountId, "non_iranian_individual");
+    await requireIdentityConsent(userAccountId, "passport");
     const accepted = await acceptedFile(file);
     const receiving = await withTransaction(async (client) => {
       const target = await this.passportWithoutImage(client, userAccountId, null);

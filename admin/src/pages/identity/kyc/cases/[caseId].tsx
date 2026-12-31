@@ -44,6 +44,8 @@ type CaseDetail = {
   };
   representative: { authority: string | null; identityEvidenceAt: string | null; companyRejected: boolean } | null;
   firstApproval?: { actorId: string; decidedAt: string; byViewer: boolean } | null;
+  /** The viewer is the Super Admin and one person is enough (D-352). */
+  approvesAlone?: boolean;
   checks: Array<{
     checkPurpose: string;
     providerOperation: string | null;
@@ -74,6 +76,7 @@ type CaseDetail = {
     actorId: string;
     previousStatus: string | null;
     newStatus: string | null;
+    soleApproval: boolean | null;
     decidedAt: string;
   }>;
 };
@@ -206,9 +209,10 @@ export default function KycCasePage() {
 
   const actionable = detail?.status === "under_review";
   const step = detail && caps?.finalDecision ? representativeStep(detail) : null;
-  // A company is approved by two different reviewers.
+  // A company is approved by two different reviewers, or by the Super Admin alone.
+  const alone = detail?.approvesAlone === true;
   const first = detail?.firstApproval ?? null;
-  const opensSecond = Boolean(detail && TWO_APPROVER_KINDS.has(detail.caseKind) && !first);
+  const opensSecond = Boolean(detail && TWO_APPROVER_KINDS.has(detail.caseKind) && !first && !alone);
   const reasonOk = reason.trim().length > 0 && reason.trim().length <= 2000;
 
   return (
@@ -326,6 +330,7 @@ export default function KycCasePage() {
                                   : `از «${label(KYC_STATUS_LABELS, h.previousStatus)}» به «${label(KYC_STATUS_LABELS, h.newStatus)}»، `}
                                 شناسهٔ بازبین{" "}
                                 <bdi dir="ltr" className={styles.id}>{h.actorId}</bdi>
+                                {h.soleApproval === true ? "، تأیید تک‌نفره" : h.soleApproval === false ? "، تأیید دونفره" : null}
                               </span>
                             </li>
                           ))}
@@ -342,7 +347,9 @@ export default function KycCasePage() {
                 <h2 id="case-decision" className={styles.heading}>اقدام بازبین</h2>
                 {first && (actionable || step) ? (
                   <StatusBanner tone="info">
-                    {first.byViewer
+                    {first.byViewer && alone
+                      ? "تأیید نخست را شما ثبت کرده‌اید و تأیید شما به‌تنهایی کافی است. برای نهایی شدن، دوباره تأیید کنید."
+                      : first.byViewer
                       ? "تأیید نخست را شما ثبت کرده‌اید. تأیید دوم را باید بازبین دیگری بدهد."
                       : "تأیید نخست ثبت شده است و تأیید بازبین دوم مانده است."}
                   </StatusBanner>
@@ -359,7 +366,7 @@ export default function KycCasePage() {
                       onChange={(e) => setReason(e.target.value)}
                     />
                     <div className={styles.actions}>
-                      <Button variant={step.variant} disabled={busy || !reasonOk || step.blocked === true || (step.twoApprovers === true && first?.byViewer === true)} onClick={() => setConfirming("representative")}>
+                      <Button variant={step.variant} disabled={busy || !reasonOk || step.blocked === true || (step.twoApprovers === true && first?.byViewer === true && !alone)} onClick={() => setConfirming("representative")}>
                         {step.button}
                       </Button>
                     </div>
@@ -401,7 +408,7 @@ export default function KycCasePage() {
                         <>
                           <Button
                             variant="primary"
-                            disabled={busy || !reasonOk || first?.byViewer === true}
+                            disabled={busy || !reasonOk || (first?.byViewer === true && !alone)}
                             onClick={() => setConfirming("approved")}
                           >
                             {opensSecond ? "ثبت تأیید نخست" : "تأیید نهایی"}
@@ -511,7 +518,7 @@ function representativeStep(detail: CaseDetail): RepresentativeStep | null {
       payload: { identityEvidenceAt },
       reasonHint: kept,
       button: "بررسی دوبارهٔ فعال‌سازی",
-      confirm: "پیش از ادامه، در پروندهٔ «احراز مدیرعامل» امتیازهای احراز هویت تصویری و تاریخ آن‌ها را ببینید؛ امتیازی که پس از تأیید مدیرعامل ثبت شده با این اقدام پذیرفته می‌شود. اگر همهٔ شرط‌ها برقرار باشد، نماینده با تأیید دو بازبین متفاوت فعال می‌شود.",
+      confirm: `پیش از ادامه، در پروندهٔ «احراز مدیرعامل» امتیازهای احراز هویت تصویری و تاریخ آن‌ها را ببینید؛ امتیازی که پس از تأیید مدیرعامل ثبت شده با این اقدام پذیرفته می‌شود. اگر همهٔ شرط‌ها برقرار باشد، ${detail.approvesAlone ? "نماینده با تأیید شما فعال می‌شود." : "نماینده با تأیید دو بازبین متفاوت فعال می‌شود."}`,
       confirmButton: "تأیید و بررسی",
       done: "نماینده فعال شد.",
     };

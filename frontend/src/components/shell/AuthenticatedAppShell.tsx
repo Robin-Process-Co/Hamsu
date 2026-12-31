@@ -12,6 +12,7 @@ import { SessionMeProvider, useSessionMeState } from "@/lib/auth/useSessionMe";
 import { useLeaveGuard } from "@/lib/ui/usePageTab";
 import { filterNavigation, flattenNavigation } from "@/lib/navigation/registry";
 import { workspaceFromCategory } from "@/lib/navigation/workspace";
+import { LegalDueNotice } from "./LegalDueNotice";
 import { MainShellView } from "./MainShellView";
 import { SessionHoldNotice } from "./SessionHoldNotice";
 
@@ -150,6 +151,7 @@ export function AuthenticatedAppShell({ title, children }: ShellProps) {
         {hold !== "none" ? (
           <SessionHoldNotice phase={hold} busy={resuming} failed={resumeFailed} onResume={() => void resume()} onConfirm={releaseHold} />
         ) : null}
+        <LegalDueNotice accountId={accountId} />
         <Fragment key={owner.round}>{signedOut ? null : children}</Fragment>
       </MainShellView>
     </SessionMeProvider>

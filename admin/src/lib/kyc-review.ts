@@ -293,6 +293,8 @@ export type KycCaseDetail = {
     actorId: string;
     previousStatus: string | null;
     newStatus: string | null;
+    /** Whether one person completed the approval alone (D-352); null where unknown or not applicable. */
+    soleApproval: boolean | null;
     decidedAt: string;
   }>;
 };
@@ -391,9 +393,10 @@ export async function getKycCase(caseId: string, viewerId?: string): Promise<Kyc
     decided_by_actor_id: string;
     previous_status: string | null;
     new_status: string | null;
+    sole_approval: boolean | null;
     decided_at: Date;
   }>(
-    `SELECT action, outcome, reason, decided_by_actor_id, previous_status, new_status, decided_at
+    `SELECT action, outcome, reason, decided_by_actor_id, previous_status, new_status, sole_approval, decided_at
      FROM verification_decision_audit WHERE verification_case_id = $1
      ORDER BY decided_at DESC LIMIT 200`,
     [caseId],
@@ -461,6 +464,7 @@ export async function getKycCase(caseId: string, viewerId?: string): Promise<Kyc
       actorId: h.decided_by_actor_id,
       previousStatus: h.previous_status,
       newStatus: h.new_status,
+      soleApproval: h.sole_approval,
       decidedAt: new Date(h.decided_at).toISOString(),
     })),
   };

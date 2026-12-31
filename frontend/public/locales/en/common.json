@@ -36,6 +36,10 @@
   },
   "leavePrompt": "What you typed was not sent and is lost when you leave. Leave this page?",
   "legal": {
+    "dueTitle": "Legal texts are waiting for your acceptance",
+    "dueBody": "You cannot start new commercial activity before you accept them.",
+    "dueLink": "Read and accept",
+    "failed": "The text could not be read. Try again.",
     "privacy": "Privacy policy",
     "terms": "Terms of use",
     "version": "Version",

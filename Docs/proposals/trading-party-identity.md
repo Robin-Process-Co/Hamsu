@@ -112,6 +112,7 @@ No national identifier, document number, nationality, name or contact is returne
 | `TRADING_PARTY_SUPERSEDED` | The party was joined to another one; access to that one is a separate decision |
 | `FEE_DEBT_OVERDUE` | The party has an overdue platform-fee debt (section 4.3) |
 | `FEE_DEBT_UNKNOWN` | The state of the fee debts is not known now. It never means that a debt is overdue |
+| `LEGAL_TEXT_NOT_ACCEPTED` | The terms or the privacy policy in force are not accepted by this account. Never given while none is published |
 | `ELIGIBILITY_CHECKS_INCOMPLETE` | Always: manual restriction and Under Review have no source in identity yet |
 | `PARTICIPATION_NOT_ACTIVATED` | Always: D-138 is not activated. While it is given, the market services also refuse withdrawing an offer, stopping automatic bidding, declining an allocation, cancelling an opportunity and deleting a document (D-195) |
 
@@ -349,6 +350,40 @@ The standing (section 4.5) and the participation context give the reasons `IDENT
 - Once for each account and each material change. A later version that changes nothing material sends nothing. `undertaking_version` is the number in force at that time.
 - The party may accept before the notice is delivered. The notice therefore leads to the page and claims nothing about the present state.
 - No name, number or address is in it.
+
+### 4.8 Name and contact of a party for its counterparty, version 1 (D-324)
+
+`GET /internal/identity/party-disclosure/{partyId}?opportunity_id=…&allocation_id=…&asking_party_id=…`, for `svc-competition-service` only, with the audience of section 4.5. The caller decides before the call that the disclosure is allowed; this service does not know the competition. The three ids are required and are the reason that is recorded.
+
+```json
+{ "party_id": "22222222-2222-4222-8222-222222222222", "party_kind": "company", "name": null, "company_name": "Synthetic Co", "representative_name": "Synthetic Person", "contact_mobile": "+989120000000" }
+```
+
+- A person has `name`, a company has `company_name` and `representative_name`. Nothing else about the party is given.
+- **The representative is the one active at the time of the read**, not the one who confirmed the result (OD-106). Without one now, `representative_name` and `contact_mobile` are null.
+- `contact_mobile` is a verified number. Null with status 200 means that none is verified.
+- `400 SAME_PARTY` when a party asks about itself. `404 PARTY_NOT_FOUND`, `409 PARTY_HOLDER_UNCLEAR` (also for a person whose account is disabled), any other status and no answer mean that nothing is shown.
+- Every answer leaves one permanent row in `party_disclosure_access`, written in the same transaction: no record, no answer. The row holds neither name nor number.
+- The answer is not stored and not cached, and nothing of it is logged. It is read again each time.
+
+### 4.9 Notices about the verification of an account, version 1 (D-329)
+
+`identity-service` tells `notification-service` what happened; that service holds the texts. **Built and switched off: `IDENTITY_NOTICE_EVENTS_ENABLED` is a literal `"false"` in Compose until the consumer has its queue.** While it is off nothing is recorded, so nobody is told later about something old. Exchange `hamsu.domain`, routing key equal to the event name. Each event is written in the transaction of the fact itself. It carries ids, states and dates: no name, no number of a document, and no reason of a reviewer.
+
+| Event | Payload | When |
+|---|---|---|
+| `identity.verification_status_changed` | `account_id`, `party_id` or null, `party_kind`, `case_kind`, `status`, `complete`, `changed_at`, `change_id` | A submission waits for a reviewer (`under_review`), or a reviewer decided (`approved`, `rejected`) or asked for something (`correction_required`) |
+| `identity.recheck_received` | `account_id`, `change_id`, `received_at` | A submission after a reviewer had returned one |
+| `identity.representative_change_received` | `account_id`, `change_id`, `received_at` | A submission for a company that another person represents now |
+| `identity.representative_replaced` | `party_id`, `new_account_id` or null, `previous_account_id` or null, `changed_at`, `change_id` | A representative became active, or an authority ended without a successor. `previous_account_id` is null for the first one of a company, `new_account_id` when nobody follows; never both |
+| `identity.passport_expiring` | `account_id`, `party_id` or null, `subject` (`person`, `company_representative`), `days_left`, `step` (30, 7, 1), `expires_on` | Once for each step and last day |
+| `identity.passport_expired` | `account_id`, `party_id` or null, `subject`, `expired_on` | Once, from the day after the last day |
+| `identity.service_disrupted` | `account_id` | The provider gave no usable answer for this account. It is no refusal. Recorded at most once within 24 hours, and not in the documented closed hours of the video service |
+
+- One submission is one event, whatever number of cases it moves.
+- `complete` is true only with the approval that finishes the verification: for a company the one that makes its representative active. The first of two approvals (D-341) tells nobody.
+- `days_left` is the real number on the day of the notice. It differs from `step` when the check could not run on the day itself; only the step that is due now is told.
+- A day is a day in Tehran, and the last day of a passport is still valid (D-229).
 
 ## 5. Lifecycle and revocation
 
