@@ -186,7 +186,7 @@ export default function KycQueuesPage() {
               {loading ? (
                 <p role="status">در حال بارگذاری…</p>
               ) : error ? null : items.length === 0 ? (
-                <p>{applied.caseId ? "پرونده‌ای با این شناسه در این صف نیست." : "پرونده‌ای در این صف نیست."}</p>
+                <p>{appliedId ? "پرونده‌ای با این شناسه در این صف نیست." : "پرونده‌ای در این صف نیست."}</p>
               ) : (
                 <div className={records.wrap} role="region" aria-label="جدول پرونده‌های صف" tabIndex={0}>
                   <table className={records.table} role="table">
