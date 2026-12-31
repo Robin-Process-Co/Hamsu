@@ -15,7 +15,8 @@ import styles from "./account.module.css";
 
 type Language = "fa" | "en";
 type Notice = { tone: "error" | "warning" | "success"; text: string };
-type Shown = Acceptance & { consents: AcceptedConsent[] };
+/** `consents` null: only that list could not be read. What is due is shown all the same. */
+type Shown = Acceptance & { consents: AcceptedConsent[] | null };
 
 const count = (n: string | number, locale: Language) => Number(n).toLocaleString(locale === "fa" ? "fa-IR" : "en-GB");
 
@@ -51,10 +52,10 @@ function VersionText({ kind, version, language, onRead }: { kind: LegalKind; ver
   if (!text) return <p className={styles.muted} role="status">{t("common:loading")}</p>;
   return (
     <div className={styles.legalScroll} role="region" tabIndex={0} aria-label={t(`common:legal.${kind}`)} lang={language} dir={language === "fa" ? "rtl" : "ltr"}>
-      {text.sections[language].map((section) => (
-        <section key={section.title}>
+      {text.sections[language].map((section, n) => (
+        <section key={n}>
           <h3>{section.title}</h3>
-          {section.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+          {section.paragraphs.map((paragraph, n) => <p key={n}>{paragraph}</p>)}
         </section>
       ))}
     </div>
@@ -120,13 +121,13 @@ function DueText({ kind, version, locale, onSettled }: { kind: LegalKind; versio
 }
 
 /** What was accepted, with the words of that time behind each entry. */
-function Accepted({ shown, locale }: { shown: Shown; locale: Language }) {
+function Accepted({ shown, locale, onRetry }: { shown: Shown; locale: Language; onRetry: () => void }) {
   const { t } = useTranslation(["account", "common"]);
   const [open, setOpen] = useState<string | null>(null);
   const entries = [
     ...shown.accepted.map((entry) => ({ key: entry.id, name: t(`common:legal.${entry.kind}`), version: entry.version, language: entry.language, at: entry.acceptedAt,
       text: () => <VersionText kind={entry.kind} version={entry.version} language={entry.language} /> })),
-    ...shown.consents.map((entry) => ({ key: `${entry.kind}-${entry.number}`, name: t(`account:legal.consent.${entry.kind}`), version: String(entry.number), language: entry.language, at: entry.acceptedAt,
+    ...(shown.consents ?? []).map((entry) => ({ key: `${entry.kind}-${entry.number}`, name: t(`account:legal.consent.${entry.kind}`), version: String(entry.number), language: entry.language, at: entry.acceptedAt,
       text: () => (
         <div className={styles.legalText} lang={entry.language} dir={entry.language === "fa" ? "rtl" : "ltr"}>{`${entry.text}\n\n${entry.checkbox}`}</div>
       ) })),
@@ -134,7 +135,13 @@ function Accepted({ shown, locale }: { shown: Shown; locale: Language }) {
   return (
     <section className={styles.card} aria-labelledby="accepted-title">
       <h2 id="accepted-title" className={styles.cardTitle}>{t("account:legal.acceptedTitle")}</h2>
-      {entries.length === 0 ? <p className={styles.muted}>{t("account:legal.acceptedNone")}</p> : (
+      {shown.consents ? null : (
+        <Alert tone="warning">
+          {t("account:legal.consentsFailed")}{" "}
+          <Button type="button" variant="tertiary" onClick={onRetry}>{t("common:tryAgain")}</Button>
+        </Alert>
+      )}
+      {entries.length === 0 ? (shown.consents ? <p className={styles.muted}>{t("account:legal.acceptedNone")}</p> : null) : (
         <ul className={styles.sessionList}>
           {entries.map((entry) => (
             <li key={entry.key} className={styles.acceptedRow}>
@@ -173,7 +180,7 @@ export function LegalAcceptance({ locale }: { locale: Language }) {
   const load = useCallback(async (): Promise<Shown | null> => {
     setFailed(false);
     try {
-      const [acceptance, consents] = await Promise.all([fetchLegalAcceptance(), fetchAcceptedConsents()]);
+      const [acceptance, consents] = await Promise.all([fetchLegalAcceptance(), fetchAcceptedConsents().catch(() => null)]);
       const next = { ...acceptance, consents };
       setShown(next);
       return next;
@@ -213,7 +220,7 @@ export function LegalAcceptance({ locale }: { locale: Language }) {
           {shown.due.map(({ kind, version }) => (
             <DueText key={`${kind}-${version}`} kind={kind} version={version} locale={locale} onSettled={(code) => settled(kind, code)} />
           ))}
-          <Accepted shown={shown} locale={locale} />
+          <Accepted shown={shown} locale={locale} onRetry={() => void load()} />
         </>
       )}
     </>

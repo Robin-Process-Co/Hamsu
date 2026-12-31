@@ -20,7 +20,8 @@ export const ADMIN_COPY = {
   loadingStatus: "در حال دریافت دسترسی‌ها",
 } as const;
 
-export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties" | "review" | "settings" | "catalog" | "audit";
+export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties" | "review" | "settings" | "catalog" | "audit"
+  | "privacy" | "category" | "opportunity" | "competition" | "confirmation" | "scanner";
 
 export type AdminAccessRule =
   | { type: "activeSession" }
@@ -118,7 +119,7 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     id: "home",
     href: "/",
     label: "داشبورد",
-    description: "بخش‌های در دسترس حساب شما.",
+    description: "وضعیت سامانه و کارهای منتظر اقدام.",
     icon: "home",
     groupId: null,
     access: { type: "activeSession" },
@@ -153,7 +154,7 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     href: "/identity/privacy-requests",
     label: "درخواست‌های حریم خصوصی",
     description: "درخواست‌های کاربران دربارهٔ اطلاعات خودشان.",
-    icon: "review",
+    icon: "privacy",
     groupId: "identity",
     access: { type: "singletonSuperAdmin" },
   },
@@ -163,7 +164,7 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     href: "/identity/category-corrections",
     label: "اصلاح نوع حساب",
     description: "درخواست‌های اصلاح ایرانی یا غیرایرانی بودن حساب.",
-    icon: "review",
+    icon: "category",
     groupId: "identity",
     access: { type: "singletonSuperAdmin" },
   },
@@ -173,7 +174,7 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     href: "/marketplace/opportunities",
     label: "فرصت‌ها",
     description: "صف تأیید انتشار و همهٔ فرصت‌های بازار.",
-    icon: "review",
+    icon: "opportunity",
     groupId: "marketplace",
     access: { type: "permission", key: "opportunity:review" },
   },
@@ -183,7 +184,7 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     href: "/marketplace/competitions",
     label: "رقابت‌ها",
     description: "وضعیت و زمان رقابت‌های جاری.",
-    icon: "review",
+    icon: "competition",
     groupId: "marketplace",
     access: { type: "permission", key: "competition:monitor" },
   },
@@ -193,7 +194,7 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     href: "/marketplace/result-confirmations",
     label: "تأیید نتیجه",
     description: "نتیجه‌هایی که در مهلت خود تأیید نشده‌اند.",
-    icon: "review",
+    icon: "confirmation",
     groupId: "marketplace",
     access: { type: "permission", key: "result_confirmation:view" },
   },
@@ -324,7 +325,7 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     href: "/system/malware-scanner",
     label: "بررسی بدافزار",
     description: "وضعیت اسکنر و فایل‌های در انتظار بررسی.",
-    icon: "review",
+    icon: "scanner",
     groupId: "system",
     access: { type: "permission", key: "system_monitoring:view" },
   },

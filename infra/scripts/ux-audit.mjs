@@ -892,6 +892,173 @@ const decisionGrant = async (page) => {
   await hint.scrollIntoViewIfNeeded();
   check(sent.length === 0, "no grant sent by choosing");
 };
+/**
+ * The dashboard in one state of its reads. `answers` maps an API path to what it answers; the others keep the synthetic
+ * records. The running competitions get times around now, because the synthetic clock stands still.
+ */
+const dashboardPage = (answers = {}, me = null) => async (page) => {
+  const asked = [];
+  const run = (n, title, start, end, more = {}) => ({
+    opportunityId: `00000000-0000-4000-8000-00000000050${n}`, title, mode: n % 2 ? "auction" : "tender", transactionCurrency: "IRR", quantityUnit: "تن", quantityCap: "500",
+    startTime: at(start), endTime: at(end), status: "open", activeOfferCount: n, ...more,
+  });
+  const all = {
+    "/api/marketplace/competitions": [200, { nextCursor: null, items: [
+      run(4, "رقابت نمونه با عنوانی بلند که باید در عرض موبایل بدون بریدگی یا سرریز نمایش داده شود", -60, 12), run(3, "رقابت نمونهٔ دوم", -10, 30.5), run(2, null, -24, 120, { paused: true }),
+      run(1, "رقابت نمونهٔ پایان‌یافته", -90, -2, { status: "ended" }),
+    ] }],
+    ...answers,
+  };
+  await page.route("**/api/**", async (r) => {
+    const { pathname } = new URL(r.request().url());
+    asked.push(pathname);
+    if (me && pathname === "/api/auth/me") return r.fulfill({ json: { username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: false, ...me } });
+    const answer = all[pathname];
+    if (!answer && pathname === "/api/identity/kyc/queues") {
+      const body = await (await r.fetch()).json();
+      return r.fulfill({ json: { ...body, counts: Object.fromEntries(Object.keys(body.counts).map((kind, i) => [kind, [6, 3, 2, 1][i] ?? 0])) } });
+    }
+    return answer ? r.fulfill({ status: answer[0], json: answer[1] }) : r.fallback();
+  });
+  await admin("/")(page);
+  return asked;
+};
+const work = (page) => page.getByRole("region", { name: "کارهای منتظر اقدام" });
+/** On a phone the panels beside the work show only their heads until they are opened. */
+const unfold = async (page, name) => {
+  const button = page.getByRole("button", { name: `باز کردن ${name}` });
+  if (await button.isVisible()) await button.click();
+  return page.getByRole("region", { name });
+};
+const onPhone = (page) => page.viewportSize().width < 640;
+const dashboardReady = async (page) => {
+  await dashboardPage()(page);
+  await work(page).waitFor();
+  const first = work(page).locator("li a").first();
+  check((await first.innerText()).includes("گذشته"), "what passed its own limit first");
+  check(await page.getByText("نزدیک‌ترین پایان اول").isVisible(), "the running competitions");
+  const urgent = await page.getByRole("list", { name: "موردهای فوری" }).getByRole("link").evaluateAll((els) => els.map((el) => new URL(el.href).pathname));
+  check(urgent.length === 3 && new Set(urgent).size === 3, `one link for each thing the sentence counts, got ${urgent.join(", ")}`);
+  const visible = await work(page).locator("li a").filter({ visible: true }).count();
+  const boxes = await page.getByRole("list", { name: "موردهای فوری" }).getByRole("listitem").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map(({ left, bottom }) => ({ left, bottom })));
+  const last = Math.max(...boxes.map((box) => box.bottom));
+  check(Math.abs(Math.min(...boxes.filter((box) => box.bottom === last).map((box) => box.left)) - Math.min(...boxes.map((box) => box.left))) < 1, "no hole in the last line of urgent things");
+  check(visible === (onPhone(page) ? 5 : 8), `a short queue, got ${visible} rows`);
+  const health = page.getByRole("region", { name: "سلامت سامانه" });
+  check(await health.getByText("۱ مانع").isVisible(), "the condition of the services in one line");
+  if (page.viewportSize().width < 1024) check((await health.boundingBox()).y < (await work(page).boundingBox()).y, "the condition of the services above the work");
+  check(await page.getByText("۱ از ۶ منتظر بررسی").count() === 1 && await page.getByText("منتظر اصلاح متقاضی").count() === 1, "both bases of the case numbers");
+};
+/** The filter narrows the list in place, and reading again asks every service once more. */
+const dashboardFilter = async (page) => {
+  const asked = await dashboardPage()(page);
+  await work(page).getByRole("button", { name: "نمایش همه" }).click();
+  check(await work(page).locator("li a").count() > 8, "the whole list on request");
+  await work(page).getByRole("button", { name: "نمایش کمتر" }).click();
+  check(await work(page).locator("li a").count() === 8, "the short list again");
+  const searches = () => asked.filter((path) => path === "/api/audit/search").length;
+  check(searches() === 0, "no search of the audit records by opening the page");
+  await work(page).getByRole("button", { name: /^درخواست کاربران/ }).click();
+  const links = await work(page).locator("li a").evaluateAll((els) => els.map((el) => new URL(el.href).pathname));
+  check(links.length === 4 && links.every((href) => /^\/identity\/(privacy-requests|category-corrections)\//.test(href)), `only the requests of people, got ${links.join(", ")}`);
+  const before = asked.filter((path) => path === "/api/identity/kyc/queues").length;
+  await page.getByRole("button", { name: "خواندن دوباره" }).click();
+  await page.getByRole("button", { name: "خواندن دوباره" }).waitFor();
+  check(asked.filter((path) => path === "/api/identity/kyc/queues").length === before + 1, "one more recorded read, and only when asked");
+  check(searches() === 0, "no search of the audit records by reading the rest again");
+  const recent = await unfold(page, "آخرین کارهای ثبت‌شده");
+  await recent.getByRole("button", { name: "خواندن سوابق" }).click();
+  await recent.locator("time").first().waitFor();
+  for (const name of ["سلامت سامانه", "رقابت‌های در جریان", "پرونده‌های باز"]) await unfold(page, name);
+  check(searches() === 1, `one search of the audit records when asked, got ${searches()}`);
+};
+const NOTHING = {
+  "/api/identity/kyc/queues": [200, { items: [], total: 0, counts: { iranian_individual_kyc: 0, company_kyb: 0, ceo_kyc: 0, authority: 0 } }],
+  "/api/marketplace/opportunities": [200, { items: [], nextCursor: null }], "/api/marketplace/competitions": [200, { items: [], nextCursor: null }],
+  "/api/marketplace/result-confirmations": [200, { cases: [] }], "/api/privacy-requests": [200, { total: 0, requests: [] }], "/api/category-corrections": [200, { total: 0, requests: [] }],
+  "/api/communications/registration-email-delivery": [200, { items: [], total: 0 }], "/api/audit/search": [200, { items: [], nextCursor: null, actors: {} }],
+};
+const dashboardEmpty = async (page) => {
+  await dashboardPage(NOTHING)(page);
+  await unfold(page, "سلامت سامانه");
+  await page.getByText("هنوز ایمیلی ارسال نشده است.").waitFor();
+  check(await page.getByText("پرونده‌ای منتظر نیست").isVisible(), "zero in words of its own");
+};
+/** A part that did not answer, and one that is refused, are neither zero nor "nothing waits". */
+const dashboardPartial = async (page) => {
+  const down = [503, { code: "SYNTHETIC" }];
+  await dashboardPage({ "/api/identity/kyc/queues": down, "/api/system/malware-scanner": down, "/api/audit/search": down, "/api/marketplace/result-confirmations": [403, { code: "FORBIDDEN" }] })(page);
+  await page.getByText("۳ بخش خوانده نشد").waitFor();
+  const recent = await unfold(page, "آخرین کارهای ثبت‌شده");
+  await recent.getByRole("button", { name: "خواندن سوابق" }).click();
+  await recent.getByText("خوانده نشد.").waitFor();
+  check(await page.getByText("شاید کارهای دیگری هم باشد").isVisible(), "the list says that it is not complete");
+  check((await page.getByRole("link", { name: /پرونده‌های منتظر بررسی/ }).innerText()).includes("—"), "no number for an unread part");
+  check(await page.getByText("اجازهٔ دیدن ندارید").isVisible(), "a refusal in its own words");
+  check((await work(page).getByRole("button", { name: /^احراز هویت/ }).innerText()).includes("—"), "no zero for an area that was not read");
+};
+/** One list of work did not answer and the others are empty: that is never "nothing waits" (review of the dashboard). */
+const dashboardGap = async (page) => {
+  await dashboardPage({ ...NOTHING, "/api/identity/kyc/queues": [503, { code: "SYNTHETIC" }] }, { permissions: ["kyc:queue:view", "opportunity:review", "competition:monitor"] })(page);
+  await page.getByText("فهرست کارها کامل خوانده نشد").waitFor();
+  check(await page.getByText("کاری منتظر اقدام نیست").count() === 0, "no word that nothing waits while a list is missing");
+  await work(page).getByText("در فهرست‌های خوانده‌شده کاری منتظر نیست.").waitFor();
+  check((await work(page).getByRole("button", { name: /^همه/ }).innerText()).includes("—"), "no zero for a list that is not complete");
+};
+/** A second reading fails: the figures stay, and every part says that they are from the earlier one. */
+const dashboardStale = async (page) => {
+  await dashboardPage({}, { permissions: ["kyc:queue:view", "opportunity:review", "competition:monitor", "system_monitoring:view"] })(page);
+  await work(page).locator("li a").first().waitFor();
+  await page.route(/\/api\/(identity|marketplace|system)\//, (r) => r.fulfill({ status: 503, json: { code: "SYNTHETIC" } }));
+  await page.getByRole("button", { name: "خواندن دوباره" }).click();
+  await page.getByText("۵ بخش تازه خوانده نشد و از خواندن قبلی است.").waitFor();
+  check(await page.getByText("در این جمع‌بندی نیست").count() === 0, "old figures are not called left out");
+  for (const name of ["رقابت‌های در جریان", "پرونده‌های باز"]) await (await unfold(page, name)).getByText("تازه خوانده نشد؛ آنچه می‌بینید از خواندن قبلی است.").waitFor();
+  await unfold(page, "سلامت سامانه");
+  check(await work(page).getByText("۳ فهرست از خواندن قبلی است.").isVisible(), "the queue says it too");
+  check(await page.getByRole("list", { name: "شمار کارها" }).getByText("از خواندن قبلی است").count() === 3, "and so does every count");
+};
+/** A count opens a list of exactly what it counts. */
+const dashboardFigure = async (page) => {
+  await dashboardPage()(page);
+  const digits = async (link) => (await link.locator("span").nth(1).innerText()).trim();
+  const list = page.getByRole("list", { name: "شمار کارها" });
+  await list.getByText("۳ در جریان، ۱ منتظر نتیجه").waitFor();
+  check(await digits(list.getByRole("link", { name: /رقابت‌های جاری/ })) === "۴", "every competition that its list shows");
+  const link = list.getByRole("link", { name: /پرونده‌های منتظر بررسی/ });
+  const n = await digits(link);
+  await link.click();
+  await page.waitForURL("**/identity/kyc/queues?status=under_review");
+  await page.getByText(`از ${n} پرونده`).waitFor();
+  check(await page.getByRole("radio", { name: "در بررسی" }).isChecked(), "the same status on the list");
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByText(`از ${n} پرونده`).waitFor();
+};
+const dashboardUnread = async (page) => {
+  await dashboardPage(Object.fromEntries([...Object.keys(NOTHING), "/api/config/overview", "/api/legal-documents", "/api/system/malware-scanner", "/api/system/finnotech"].map((path) => [path, [503, { code: "SYNTHETIC" }]])))(page);
+  await page.getByText("وضعیت سامانه خوانده نشد").waitFor();
+  check(await page.getByText("کاری منتظر اقدام نیست").count() === 0, "an unread platform is not a calm one");
+};
+/** An account sees, and asks for, only what its own permissions open. */
+const dashboardLimited = async (page) => {
+  const asked = await dashboardPage({}, { permissions: ["kyc:queue:view"] })(page);
+  await work(page).waitFor();
+  const other = asked.filter((path) => !/^\/api\/(auth\/|identity\/kyc\/queues$)/.test(path));
+  check(other.length === 0, `no request for another part, got ${other.join(", ")}`);
+  check(await page.getByText("اختلالی در").count() === 0, "nothing about faults to an account that sees no service");
+};
+const dashboardNoWork = async (page) => {
+  await dashboardPage({}, { permissions: ["smtp:manage"] })(page);
+  await page.locator("main").getByRole("link", { name: "تنظیمات ایمیل" }).waitFor();
+};
+/** Before the services have answered. */
+const dashboardLoading = async (page) => {
+  await page.goto(`${BASE}/api/auth/review-enter`, { waitUntil: "networkidle" });
+  await page.route("**/api/**", (r) => (new URL(r.request().url()).pathname === "/api/auth/me" ? r.fallback() : undefined));
+  await page.goto(BASE, { waitUntil: "load" });
+  await page.getByText("در حال خواندن وضعیت سامانه…").waitFor();
+  check(await page.getByText("کاری منتظر اقدام نیست").count() === 0, "nothing is said before it is read");
+};
 /** The menu over the page on a narrow screen. */
 const menuOpen = async (page) => {
   await admin("/identity/kyc/queues")(page);
@@ -1871,8 +2038,7 @@ const competitionPausedFirst = (lang) => async (page) => {
       : pathname.endsWith("/my-offer") ? { offer: null, automaticBidding: null, versions: [], rejections: [] } : null);
   await page.locator("#competition-paused").waitFor();
   const later = lang === "fa" ? "پس از ازسرگیری رقابت و ثبت نخستین پیشنهاد" : "after the competition resumes and you submit your first offer";
-  // The pause and the offer are two answers: the sentence beside the offer comes with the second one.
-  await page.locator("#my-offer").getByText(later).first().waitFor();
+  await page.locator("#my-offer").getByText(later).waitFor(); // the offer arrives in an answer of its own, after the notice
   check((await page.locator("#competition-tab-autobid").getAttribute("title"))?.includes(later), "the same reason on the closed tab");
 };
 /** The page of an opportunity says that its competition is paused, and invites nobody to enter it. */
@@ -2277,6 +2443,46 @@ const selfie = (lang, stop) => async (page) => {
   check(read?.codecAllowed && read.durationMs > 1000 && read.durationMs < 60_000, `a recording that the server's check accepts: ${JSON.stringify(read)}`);
 };
 
+/** The image of a passport after its details: asked for once, refused by the scanner, arriving, or not taken yet. Every answer is SIMULATED. */
+const passportImage = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { send: "ارسال فایل", none: "یک فایل انتخاب کنید.", sent: "دریافت شد و اکنون بررسی امنیتی می‌شود", scanning: "در حال بررسی امنیتی است", refused: "در بررسی امنیتی رد شد", closed: "هنوز فعال نشده است" }
+    : { send: "Send the file", none: "Choose a file.", sent: "was received and is now checked for security", scanning: "is being checked for security", refused: "did not pass the security check", closed: "is not active yet" };
+  const account = {
+    passportRecorded: true, uploadsOpen: !stop.endsWith("closed"), passportImage: stop.startsWith("refused") ? "infected" : stop === "scanning" ? "scanning" : "missing",
+    verificationCases: [{ caseKind: "non_iranian_identity", status: "under_review", correctionReason: null, updatedAt: at(-3) }],
+  };
+  await mainForm(page, lang, "/verification", () => null, account);
+  if (stop === "scanning" || stop.endsWith("closed")) {
+    const rail = page.locator("#journey-rail button", { hasText: lang === "fa" ? "مشخصات گذرنامه" : "Passport details" });
+    if (!(await rail.isVisible())) await page.locator('[aria-controls="journey-rail"]').click();
+    await rail.click();
+    await page.getByText(words[stop === "scanning" ? "scanning" : "closed"]).first().waitFor();
+    if (stop === "refused-closed") check(await page.getByText(words.refused).isVisible(), "the refusal stays on the page while no file can be sent");
+    return check((await page.locator("#file-passport").count()) === 0, "no file field while no file can be sent");
+  }
+  let requests = 0;
+  await page.route("**/verification/non-iranian/passport/image", (r) => {
+    requests += 1;
+    check(r.request().headers()["content-type"].startsWith("multipart/form-data"), "the image goes as a file");
+    account.passportImage = "scanning";
+    return r.fulfill({ json: { scanStatus: "pending" } });
+  });
+  await page.locator("#file-passport").waitFor();
+  check((await page.locator("#passport-number").count()) === 0, "the details are not asked for again");
+  if (stop === "refused") return page.getByText(words.refused).waitFor();
+  const send = page.getByRole("button", { name: words.send, exact: true });
+  await send.click();
+  await page.getByText(words.none).waitFor();
+  check(requests === 0, "no request without a file");
+  await page.waitForFunction(() => document.activeElement?.id === "file-passport");
+  if (stop === "needed") return;
+  await page.locator("#file-passport").setInputFiles({ name: "sample.png", mimeType: "image/png", buffer: Buffer.from("synthetic") });
+  await send.dblclick();
+  await page.getByText(words.sent).waitFor();
+  check(requests === 1, `one request: ${requests}`);
+  check((await page.locator("#file-passport").count()) === 0, "the form is gone after the image was taken");
+};
 /** A company registered outside Iran (D-209): the details, the passport with them in one request, and a file. Every answer is SIMULATED. */
 const foreignCompany = (lang, stop) => async (page) => {
   const words = lang === "fa"
@@ -2369,6 +2575,12 @@ const accountLegal = (lang, stop) => async (page) => {
   // The page is opened twice, and the first visit may still ask while the answers are set: what counts is that no other version is read.
   check(!(await box.isChecked()) && [...new Set(asked)].sort().join() === "privacy 2,terms 2", `an empty box beside the version that is due: ${asked}`);
   if (stop === "due") return;
+  if (stop === "partial") {
+    await page.route("**/identity-consent/accepted", (r) => r.fulfill({ status: 503, json: { code: "UNAVAILABLE" } }));
+    await page.reload({ waitUntil: "load" });
+    await page.getByText(lang === "fa" ? "رضایت‌های ثبت‌شده برای احراز هویت خوانده نشد" : "The consents recorded for identity verification").waitFor();
+    return box.waitFor();
+  }
   const sent = [];
   await page.route("**/api/v1/auth/legal-acceptance", (r) => {
     if (r.request().method() !== "POST") return r.fallback();
@@ -3019,6 +3231,8 @@ const SURFACES = {
     ...["ask", "none"].flatMap((stop) => both(`consent-passport-${stop}`, (lang) => typedConsent(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("passport-empty", (lang) => passport(lang, "empty")),
     ...both("passport-iranian", (lang) => passport(lang, "iranian")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["needed", "sent"].flatMap((stop) => both(`passport-image-${stop}`, (lang) => passportImage(lang, stop))),
+    ...["refused", "scanning", "closed", "refused-closed"].flatMap((stop) => both(`passport-image-${stop}`, (lang) => passportImage(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("foreign-company-empty", (lang) => foreignCompany(lang, "company")),
     ...both("foreign-company-passport", (lang) => foreignCompany(lang, "passport")),
     ...both("foreign-company-file", (lang) => foreignCompany(lang, "file")),
@@ -3037,7 +3251,7 @@ const SURFACES = {
     ...["self-iranian", "self-duplicate", "self-elsewhere", "self-confirmed", "self-lost", "request-sent", "request-lost", "open", "company"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["empty", "open", "lost"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["due", "accepted"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))),
-    ...["banner", "empty", "done", "changed", "lost"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["banner", "empty", "done", "changed", "lost", "partial"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
     ["undertaking-none-fa", undertaking("fa", "none"), DEEP_WIDTHS],
     ...["open", "code"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop)))),
@@ -3070,7 +3284,9 @@ const SURFACES = {
   ],
   "admin-review": () => [
     ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS], ["menu-current", menuCurrent, new Set([1440])],
-    ["dashboard", admin("/")], ["parties", admin("/identity/parties")],
+    ["dashboard", dashboardReady], ["dashboard-filter", dashboardFilter, DEEP_WIDTHS], ["dashboard-empty", dashboardEmpty], ["dashboard-partial", dashboardPartial], ["dashboard-gap", dashboardGap], ["dashboard-stale", dashboardStale], ["dashboard-figure", dashboardFigure, DEEP_WIDTHS],
+    ["dashboard-unread", dashboardUnread, DEEP_WIDTHS], ["dashboard-limited", dashboardLimited], ["dashboard-no-work", dashboardNoWork, DEEP_WIDTHS], ["dashboard-loading", dashboardLoading, DEEP_WIDTHS],
+    ["parties", admin("/identity/parties")],
     ["parties-organizations", partyOrganizations], ["parties-filters", partyFilters], ["parties-none", partyNone, DEEP_WIDTHS], ["parties-many", partyMany, new Set([320, 390, 768, 1440])],
     ["parties-failed", partyFailed, DEEP_WIDTHS], ["parties-one-list", partyOneList, DEEP_WIDTHS],
     ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],
@@ -3450,6 +3666,9 @@ async function capture({ name, go, width }) {
     step = "the page length";
     result.height = await page.evaluate(() => document.documentElement.scrollHeight);
     check(SURFACE === "main-public" || name.startsWith("register-") || width !== 1440 || result.height <= LONGEST_PAGE, `a page of at most ${LONGEST_PAGE}px, got ${result.height}px: divide it into tabs (D-292)`);
+    // Headless browsers paint no classic scroll bars, so the pictures cannot show this.
+    check(await page.evaluate(() => [...document.querySelectorAll('[role="tablist"]')].every((row) =>
+      row.scrollHeight <= row.clientHeight || !/auto|scroll/.test(getComputedStyle(row).overflowY))), "no vertical scroll bar in a row of tabs");
     step = "the measurements";
     await page.evaluate(() => scrollTo(0, 0));
     // Touch layouts are selected by `pointer: coarse`. The screenshot keeps the plain viewport.

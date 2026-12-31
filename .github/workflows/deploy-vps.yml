@@ -332,21 +332,22 @@ jobs:
             #    .env from its container and data volume; only postgres_upgrade_authorized moves existing data
             #    to the configured target. Uncertain database state stops the deployment here.
             python3 infra/scripts/postgres-upgrade-gate.py --env-file .env --authorized "${{ inputs.postgres_upgrade_authorized && 'true' || 'false' }}" -- $COMPOSE
-            PG_PULL=""
-            for img in $($COMPOSE config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; print(s["postgres"]["image"], s["postgres-admin"]["image"])'); do
-              docker image inspect "$img" >/dev/null 2>&1 || PG_PULL="$PG_PULL $img"
+            # The gateway image comes from the same private registry; an older revision names a public one.
+            MORE_PULL=""
+            for img in $($COMPOSE config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; k=s["kong"]["image"]; print(s["postgres"]["image"], s["postgres-admin"]["image"], k if k.startswith("ghcr.io/") else "")'); do
+              docker image inspect "$img" >/dev/null 2>&1 || MORE_PULL="$MORE_PULL $img"
             done
             # 1) Dependencies first (postgres/redis healthy before identity listens). No host builds.
             # Build once, scan once: pull the exact Keycloak digest CI scanned; never build it on the host.
             KC_IMAGE="$($COMPOSE config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; a=s["keycloak"]["image"]; assert a == s["keycloak-admin"]["image"] and "@sha256:" in a; print(a)')"
             GHCR_CFG="$(mktemp -d)"
             echo "${GHCR_TOKEN}" | DOCKER_CONFIG="${GHCR_CFG}" docker login ghcr.io -u "${GHCR_USER}" --password-stdin >/dev/null
-            for img in "${KC_IMAGE}" ${PG_PULL}; do
+            for img in "${KC_IMAGE}" ${MORE_PULL}; do
               if ! DOCKER_CONFIG="${GHCR_CFG}" docker pull -q "${img}"; then rm -rf "${GHCR_CFG}"; echo "FAIL: cannot pull ${img}"; exit 1; fi
               docker image inspect --format '{{join .RepoDigests "\n"}}' "${img}" | grep -qx "${img}"
             done
             rm -rf "${GHCR_CFG}"
-            echo "keycloak_image=${KC_IMAGE} postgres_pulled=${PG_PULL:-none}"
+            echo "keycloak_image=${KC_IMAGE} also_pulled=${MORE_PULL:-none}"
             # The src directories hold exactly the files of this revision before an image is built from them.
             python3 infra/scripts/release-sources.py "${{ needs.authorize.outputs.sha }}" </dev/null
             # The public names of this environment, before anything is built or changed: a changed name gets

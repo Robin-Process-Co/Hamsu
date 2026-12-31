@@ -272,6 +272,7 @@ const OPPORTUNITIES = MARKET_STATES.map((state, i) => ({
   endTime: at(24 * i),
   organizerPartyId: `00000000-0000-4000-8000-00000000060${i + 1}`,
   isRemainder: i === 3,
+  submittedAt: at(-30 - i * 20),
 }));
 
 /** Published, never started, and its end time passed: the operator has to cancel it. */
@@ -504,6 +505,7 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     },
   ],
   ["GET", /^config\/overview$/, () => [200, configuration()]],
+  ["GET", /^communications\/service\/incidents$/, () => [200, []]],
   ["GET", /^config\/versions$/, () => [200, { items: CONFIG_VERSIONS, actors: CONFIG_ACTORS }]],
   [
     "GET",
