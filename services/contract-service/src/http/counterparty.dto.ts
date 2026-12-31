@@ -1,5 +1,26 @@
 import { ApiProperty } from "@nestjs/swagger";
 
+/** The disclosed fields of Decision D-324. No identifier, document, address or banking data is part of them. */
+export class CounterpartyFieldsDto {
+  @ApiProperty({ enum: ["person", "company"] })
+  partyKind!: "person" | "company";
+
+  @ApiProperty({ type: String, nullable: true, description: "Of a person, never null for one. Null for a company." })
+  name!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: "Of a company, never null for one. Null for a person." })
+  companyName!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: "The representative who is active at the time of the read. Null for a person, and for a company without a representative now." })
+  representativeName!: string | null;
+
+  @ApiProperty({
+    type: String, nullable: true, example: "+989120000000",
+    description: "A verified mobile number in E.164, of any country: the person's own, or the active representative's for a company. Null when none is verified or the company has no representative now.",
+  })
+  contactMobile!: string | null;
+}
+
 /**
  * The answer of the counterparty read as OpenAPI shows it (Decision D-291;
  * `Docs/proposals/result-confirmation.md` §6.2). The shape is `CounterpartyView`.
@@ -15,10 +36,10 @@ export class CounterpartyViewDto {
   side!: "organizer" | "participant";
 
   @ApiProperty({
-    type: "object", nullable: true, additionalProperties: false, example: null,
-    description: "Always null: the disclosed fields are not decided (OD-102), so none is read or returned.",
+    type: CounterpartyFieldsDto, nullable: true,
+    description: "The fields of D-324, read from identity for this request. Null when identity shows nothing about the other party now, which is an answer and not a failure.",
   })
-  counterparty!: null;
+  counterparty!: CounterpartyFieldsDto | null;
 }
 
 /** The body of every refusal: a stable code and a message, nothing about other allocations or parties. */
