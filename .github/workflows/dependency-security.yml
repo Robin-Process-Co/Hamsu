@@ -128,6 +128,8 @@ jobs:
             tag_prefix: 16.16-hardened
             repository: ghcr.io/robin-process-co/hamsu-postgres
           - name: kong-hardened
+            introduced_by: infra/docker/kong/Dockerfile
+            named_as: "robin-process-co/hamsu-kong@"
             # The gateway image that is deployed: published once by kong-image.yml, pulled by digest.
             # Strict path: no exception exists, any fixable finding fails.
             build_context: ""
@@ -149,12 +151,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.sha }}
+      # deploy-vps runs this file of main for the revision to be released. A return to a revision from before
+      # an image was introduced has nothing of it to scan. Every other case must have it.
+      - name: Is this image part of the revision
+        id: part
+        env:
+          RELEASE_REF: ${{ inputs.ref }}
+          INTRODUCED_BY: ${{ matrix.introduced_by }}
+          NAMED_AS: ${{ matrix.named_as }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${RELEASE_REF}" && -n "${INTRODUCED_BY}" && ! -e "${INTRODUCED_BY}" ]] && ! grep -qF "${NAMED_AS}" docker-compose.dev.yml; then
+            echo "not_yet=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::${{ matrix.name }} is not part of this revision; nothing was scanned for it"
+          fi
+
       - name: Build hardened image (when applicable)
-        if: matrix.build_context != ''
+        if: matrix.build_context != '' && steps.part.outputs.not_yet != 'true'
         run: docker build -t "${{ matrix.image_tag }}" "${{ matrix.build_context }}"
 
       - name: Pull the published image by digest (private GHCR, job token, read-only)
-        if: matrix.registry == 'ghcr'
+        if: matrix.registry == 'ghcr' && steps.part.outputs.not_yet != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -174,7 +191,7 @@ jobs:
           echo "pinned_digest_matches_dockerfile_tag=${tag}"
 
       - name: Record immutable identity of the scanned image
-        if: matrix.build_context != '' || matrix.registry == 'ghcr'
+        if: (matrix.build_context != '' || matrix.registry == 'ghcr') && steps.part.outputs.not_yet != 'true'
         run: |
           set -euo pipefail
           # The image ID is the content digest of exactly what Trivy scans below.
@@ -201,7 +218,7 @@ jobs:
         run: bash infra/docker/postgres/verify-image.sh "${{ matrix.image_tag }}"
 
       - name: Trivy image scan (fixable vulns fail the job)
-        if: matrix.d132_exception == ''
+        if: matrix.d132_exception == '' && steps.part.outputs.not_yet != 'true'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
@@ -261,7 +278,7 @@ jobs:
             "${{ matrix.image_tag }}"
 
       - name: Trivy image report (including unfixed — informational, non-blocking)
-        if: always()
+        if: always() && steps.part.outputs.not_yet != 'true'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
@@ -291,8 +308,6 @@ jobs:
           grep -q 'nginx:1.30.9-alpine@sha256:' infra/docker/nginx-edge/Dockerfile
           grep -q 'node:26-alpine@sha256:' admin/Dockerfile
           grep -q 'ghcr.io/robin-process-co/hamsu-keycloak@sha256:' docker-compose.dev.yml
-          grep -q 'ghcr.io/robin-process-co/hamsu-kong@sha256:' docker-compose.dev.yml
-          grep -q 'kong:3.9.5@sha256:' infra/docker/kong/Dockerfile
           grep -q 'keycloak:26.8.4-2@sha256:' infra/docker/keycloak/Dockerfile
           grep -q '^x-hamsu-postgres-image: ghcr.io/robin-process-co/hamsu-postgres@sha256:' docker-compose.dev.yml
           grep -q 'postgres:16.16-alpine@sha256:' infra/docker/postgres/Dockerfile
@@ -301,3 +316,12 @@ jobs:
           grep -q 'vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4' docker-compose.vault.yml
           ! grep -E 'image:.*:latest($|[^@])' docker-compose.dev.yml
           ! grep -E 'image:.*:latest($|[^@])' docker-compose.vault.yml
+      - name: Pins of the Kong image
+        env:
+          RELEASE_REF: ${{ inputs.ref }}
+        run: |
+          if [[ -n "${RELEASE_REF}" && ! -e infra/docker/kong/Dockerfile ]] && ! grep -qF 'robin-process-co/hamsu-kong@' docker-compose.dev.yml; then
+            echo "not part of this revision"; exit 0
+          fi
+          grep -q 'ghcr.io/robin-process-co/hamsu-kong@sha256:' docker-compose.dev.yml
+          grep -q 'kong:3.9.5@sha256:' infra/docker/kong/Dockerfile
