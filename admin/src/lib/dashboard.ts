@@ -229,14 +229,15 @@ export function orderServices<T extends { health: Health | null }>(entries: T[])
   return [...entries].sort((a, b) => rank(a) - rank(b));
 }
 
-/** The services in one line, for the head of their list: what is wrong, what was not read, or that all of them are well. */
+/** The services in one line, for the head of their list: what is wrong, what was not read, or that all of them are well now. */
 export function servicesWords(entries: Array<{ health: Health | null; state: SourceState }>): string | null {
   if (entries.some((entry) => entry.state === "loading")) return null;
-  const count = (holds: (entry: { health: Health | null }) => boolean) => entries.filter(holds).length;
+  const count = (holds: (entry: { health: Health | null; state: SourceState }) => boolean) => entries.filter(holds).length;
   const parts = [
     [count(({ health }) => health?.tone === "bad"), "مانع"],
     [count(({ health }) => health !== null && health.tone !== "bad" && health.tone !== "good"), "نیازمند توجه"],
     [count(({ health }) => health === null), "بدون پاسخ"],
+    [count(({ health, state }) => health !== null && state === "failed"), "تازه خوانده نشد"],
   ].flatMap(([n, words]) => (n ? [`${fa(n as number)} ${words}`] : []));
   return parts.length ? parts.join("، ") : "همه سالم";
 }
@@ -251,6 +252,30 @@ export type Read = { state: SourceState; data: unknown };
 export const isLost = ({ state, data }: Read): boolean => data === null && (state === "failed" || state === "restricted");
 /** The last read failed. What is shown, and counted, is from an earlier one. */
 export const isStale = ({ state, data }: Read): boolean => data !== null && state === "failed";
+
+/** When the oldest of what is shown was read, so that no failed read makes old figures look newer. */
+export function oldestRead(reads: Array<{ data: unknown; readAt: number | null }>): number | null {
+  const times = reads.flatMap(({ data, readAt }) => (data !== null && readAt !== null ? [readAt] : []));
+  return times.length ? Math.min(...times) : null;
+}
+
+/** One list that work comes from. `cut`: the service holds more than it gave. */
+export type WorkList = { area: Area; source: Read; cut: boolean };
+/** What is known of the lists of one area, or of all of them. `whole`: every list came, and to its end. */
+export type ListsState = { read: boolean; whole: boolean; cut: boolean; stale: boolean };
+export function listsState(lists: WorkList[]): ListsState {
+  const cut = lists.some((list) => list.cut);
+  return { read: lists.some(({ source }) => source.data !== null), whole: !cut && !lists.some(({ source }) => isLost(source)), cut, stale: lists.some(({ source }) => isStale(source)) };
+}
+/** A part of the lists alone gives no zero, and any other number only as the least. */
+export const countWords = ({ read, whole }: ListsState, n: number): string => (!read || (!whole && n === 0) ? "—" : `${fa(n)}${whole ? "" : "+"}`);
+/** Why an area has no rows. Only fresh and whole lists say that nothing waits. */
+export function emptyWords({ read, whole, stale }: ListsState, oneArea: boolean): string {
+  if (!read) return "این بخش خوانده نشد.";
+  if (stale) return "در خواندن قبلی کاری منتظر نبود.";
+  if (!whole) return "در فهرست‌های خوانده‌شده کاری منتظر نیست.";
+  return oneArea ? "در این بخش کاری منتظر اقدام نیست." : "کاری منتظر اقدام نیست.";
+}
 
 /**
  * Never calmer than what was read. "Nothing waits" needs a fresh answer of every list of work, and "no fault" one of
@@ -280,7 +305,7 @@ export function verdict(input: {
     if (attention) return { tone: "attention", title: attention, note: null };
     return { tone: "calm", title: input.services ? "اختلالی در سرویس‌ها دیده نشد" : "بخش‌های حساب شما خوانده شد", note: null };
   }
-  if (listsLost) return { tone: "partial", title: "فهرست کارها کامل خوانده نشد", note: words("شاید کاری منتظر اقدام باشد.", besides, gaps) };
+  if (listsLost || input.more) return { tone: "partial", title: "فهرست کارها کامل خوانده نشد", note: words("شاید کاری منتظر اقدام باشد.", besides, gaps) };
   if (lists.some(isStale)) return { tone: "partial", title: "فهرست کارها تازه نیست", note: words("در خواندن قبلی کاری منتظر نبود.", besides, gaps) };
   if (gaps) return { tone: "partial", title: "کاری منتظر اقدام نیست، ولی همهٔ بخش‌ها تازه خوانده نشد", note: words(besides, gaps) };
   if (attention) return { tone: "attention", title: "کاری منتظر اقدام نیست", note: besides };

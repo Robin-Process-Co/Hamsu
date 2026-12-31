@@ -5,9 +5,9 @@ import { ADMIN_COPY, accessContextFromSnapshot, buildNavTree } from "../../lib/a
 import { AUDIT_NOBODY_LABELS, AUDIT_STATUS_LABELS, AUDIT_STATUS_TONES, auditActionLabel } from "../../lib/audit-labels";
 import { REVIEW_LIST_LIMIT, isOpenCase } from "../../lib/confirmation-review-view";
 import {
-  AREA_LABELS, approvalWork, caseWork, categoryWork, configHealth, confirmationWork, draftWork, elapsed, emailHealth, finnotechHealth, incidentHealth, isLook, isLost, isStale,
-  legalHealth, legalWork, orderServices, orderWork, pastEndWork, privacyWork, scannerHealth, servicesWords, splitCases, untilWords, verdict,
-  type Activity, type Area, type Cases, type Competition, type Health, type SourceState, type WorkItem,
+  AREA_LABELS, approvalWork, caseWork, categoryWork, configHealth, confirmationWork, countWords, draftWork, elapsed, emailHealth, emptyWords, finnotechHealth, incidentHealth, isLook, isLost, isStale,
+  legalHealth, legalWork, listsState, orderServices, orderWork, pastEndWork, privacyWork, scannerHealth, servicesWords, splitCases, untilWords, verdict,
+  type Activity, type Area, type Cases, type Competition, type Health, type SourceState, type WorkItem, type WorkList,
 } from "../../lib/dashboard";
 import { KYC_KIND_LABELS, label } from "../../lib/kyc-labels";
 import { MODE_LABELS, competitionStatus, labelOf } from "../../lib/market-admin-labels";
@@ -96,32 +96,31 @@ function Figure(props: { source: Source<unknown>; name: string; href: string; va
 }
 
 /** The queue of everything that waits, with a filter by its area. The areas are the ones this account may read. */
-function Work(props: { items: WorkItem[]; areas: Array<{ area: Area; read: boolean; whole: boolean }>; sources: Array<Source<unknown>>; more: boolean }) {
+function Work(props: { items: WorkItem[]; lists: Array<WorkList & { source: Source<unknown> }> }) {
   const [chosen, setChosen] = useState<Area | null>(null);
   const [whole, setWhole] = useState(false);
-  const area = chosen && props.areas.some((entry) => entry.area === chosen) ? chosen : null;
+  const areas = (Object.keys(AREA_LABELS) as Area[]).filter((name) => props.lists.some((list) => list.area === name));
+  const area = chosen && areas.includes(chosen) ? chosen : null;
   const items = area ? props.items.filter((item) => item.area === area) : props.items;
-  const loading = props.sources.some((source) => source.state === "loading");
-  const failed = props.sources.filter((source) => source.state === "failed");
-  const lost = props.sources.filter(isLost).length;
-  const stale = props.sources.filter(isStale).length;
-  const readable = props.sources.some((source) => source.data !== null);
+  const sources = props.lists.map((list) => list.source);
+  const loading = sources.some((source) => source.state === "loading");
+  const failed = sources.filter((source) => source.state === "failed");
+  const lost = sources.filter(isLost).length;
+  const stale = sources.filter(isStale).length;
+  const readable = sources.some((source) => source.data !== null);
   const shown = whole ? items : items.slice(0, WORK_SHOWN);
-  const filters = [{ area: null, read: readable, whole: lost === 0 && !props.more }, ...props.areas];
-  /** A part of the lists alone gives no zero, and any other number only as the least. */
-  const countWords = (entry: { area: Area | null; read: boolean; whole: boolean }) => {
-    const n = entry.area ? props.items.filter((item) => item.area === entry.area).length : props.items.length;
-    return !entry.read || (!entry.whole && n === 0) ? "—" : `${fa(n)}${entry.whole ? "" : "+"}`;
-  };
+  const stateOf = (name: Area | null) => listsState(name ? props.lists.filter((list) => list.area === name) : props.lists);
+  const countOf = (name: Area | null) => (name ? props.items.filter((item) => item.area === name).length : props.items.length);
+  const here = stateOf(area);
   return (
     <Panel title="کارهای منتظر اقدام" note={readable ? "مهلت‌گذشته‌ها اول، سپس قدیمی‌ترها" : undefined} busy={loading}>
-      {props.areas.length > 1 ? (
+      {areas.length > 1 ? (
         <div className={styles.filter} role="group" aria-label="بخش کارها">
-          {filters.map((entry) => (
-            <button key={entry.area ?? "all"} type="button" className={styles.filterItem} aria-pressed={area === entry.area} onClick={() => setChosen(entry.area)}>
-              {entry.area ? AREA_LABELS[entry.area] : "همه"}
+          {[null, ...areas].map((name) => (
+            <button key={name ?? "all"} type="button" className={styles.filterItem} aria-pressed={area === name} onClick={() => setChosen(name)}>
+              {name ? AREA_LABELS[name] : "همه"}
               {/* An area that was not read has no number: a zero would say that nothing waits there. */}
-              <span className={styles.count}>{countWords(entry)}</span>
+              <span className={styles.count}>{countWords(stateOf(name), countOf(name))}</span>
             </button>
           ))}
         </div>
@@ -153,11 +152,10 @@ function Work(props: { items: WorkItem[]; areas: Array<{ area: Area; read: boole
         </ul>
         </>
       ) : loading ? <p className={styles.empty} role="status">{STATE_WORDS.loading}</p>
-        : area && !props.areas.some((entry) => entry.area === area && entry.read) ? <p className={styles.empty}>این بخش خوانده نشد.</p>
-        : readable ? <p className={styles.empty}>{filters.some((entry) => entry.area === area && !entry.whole) ? "در فهرست‌های خوانده‌شده کاری منتظر نیست." : area ? "در این بخش کاری منتظر اقدام نیست." : "کاری منتظر اقدام نیست."}</p> : null}
-      {items.length > WORK_SHOWN_NARROW || props.more ? (
-        <div className={styles.foot} data-narrow={(items.length <= WORK_SHOWN && !props.more) || undefined}>
-          <span><span className={styles.wideOnly}>{fa(shown.length)}</span><span className={styles.narrowOnly}>{fa(whole ? shown.length : Math.min(items.length, WORK_SHOWN_NARROW))}</span> کار از {props.more ? "بیش از " : ""}{fa(items.length)} کار{props.more ? ". باقی در فهرست خودشان‌اند." : ""}</span>
+        : area || readable ? <p className={styles.empty}>{emptyWords(here, area !== null)}</p> : null}
+      {items.length > WORK_SHOWN_NARROW || here.cut ? (
+        <div className={styles.foot} data-narrow={(items.length <= WORK_SHOWN && !here.cut) || undefined}>
+          <span><span className={styles.wideOnly}>{fa(shown.length)}</span><span className={styles.narrowOnly}>{fa(whole ? shown.length : Math.min(items.length, WORK_SHOWN_NARROW))}</span> کار از {here.cut ? "بیش از " : ""}{fa(items.length)} کار{here.cut ? ". باقی در فهرست خودشان‌اند." : ""}</span>
           {items.length > WORK_SHOWN_NARROW ? <span className={items.length > WORK_SHOWN ? undefined : styles.narrowOnly}><Button variant="ghost" onClick={() => setWhole(!whole)}>{whole ? "نمایش کمتر" : "نمایش همه"}</Button></span> : null}
         </div>
       ) : null}
@@ -299,22 +297,29 @@ const waitsSince = (list: { requests: Array<{ createdAt: string }> } | null) => 
 export function OperationalLanding() {
   const access = useAdminAccess();
   const tree = buildNavTree(accessContextFromSnapshot(access));
-  const open = new Set(tree.groups.flatMap((group) => group.items.map((item) => item.id)));
+  // A failed check of the session hides the board. What was read stays, so that the next good check repeats no recorded read.
+  const [known, setKnown] = useState<Pick<typeof access, "permissions" | "isSingletonSuperAdmin"> | null>(null);
+  if (access.phase === "ready" && known?.permissions !== access.permissions) setKnown({ permissions: access.permissions, isSingletonSuperAdmin: access.isSingletonSuperAdmin });
+  const reach = known ? buildNavTree(accessContextFromSnapshot({ phase: "ready", ...known })) : tree;
+  const open = new Set(reach.groups.flatMap((group) => group.items.map((item) => item.id)));
   const board = useDashboard(open);
   const { cases, approvals, pastEnd, competitions, confirmations, privacy, category, config, legal, emails, incidents, scanner, finnotech, activity } = board;
-  const now = board.readAt ?? Date.now();
+  const now = competitions.readAt ?? Date.now();
 
   const work = orderWork([
     ...(cases.data ? caseWork(cases.data) : []), ...(approvals.data ? approvalWork(approvals.data) : []), ...(pastEnd.data ? pastEndWork(pastEnd.data) : []),
     ...(confirmations.data ? confirmationWork(confirmations.data) : []), ...(privacy.data ? privacyWork(privacy.data.requests) : []),
     ...(category.data ? categoryWork(category.data.requests) : []), ...(config.data ? draftWork(config.data) : []), ...(legal.data ? legalWork(legal.data) : []),
   ]);
-  const workSources: Array<Source<unknown>> = [cases, approvals, pastEnd, confirmations, privacy, category, config, legal].filter((source) => source.state !== "off");
   const cut = (list: { total: number; requests: unknown[] } | null) => list !== null && list.total > list.requests.length;
-  const moreWork = Boolean(approvals.data?.more || pastEnd.data?.more || (cases.data && cases.data.total > cases.data.items.length)
-    || cut(privacy.data) || cut(category.data) || (confirmations.data && confirmations.data.length >= REVIEW_LIST_LIMIT));
-  const areas = ([["identity", [cases]], ["market", [approvals, pastEnd, confirmations]], ["requests", [privacy, category]], ["system", [config, legal]]] as Array<[Area, Array<Source<unknown>>]>)
-    .filter(([, sources]) => sources.some((source) => source.state !== "off")).map(([area, sources]) => ({ area, read: sources.some((source) => source.data !== null), whole: !sources.some(isLost) }));
+  const everyList: Array<WorkList & { source: Source<unknown> }> = [
+    { area: "identity", source: cases, cut: cases.data !== null && cases.data.total > cases.data.items.length },
+    { area: "market", source: approvals, cut: approvals.data?.more === true }, { area: "market", source: pastEnd, cut: pastEnd.data?.more === true },
+    { area: "market", source: confirmations, cut: confirmations.data !== null && confirmations.data.length >= REVIEW_LIST_LIMIT },
+    { area: "requests", source: privacy, cut: cut(privacy.data) }, { area: "requests", source: category, cut: cut(category.data) },
+    { area: "system", source: config, cut: false }, { area: "system", source: legal, cut: false },
+  ];
+  const lists = everyList.filter((list) => list.source.state !== "off");
 
   const services = orderServices([
     { name: "رخدادهای عملیاتی", source: incidents, health: incidents.data && incidentHealth(incidents.data) },
@@ -333,11 +338,11 @@ export function OperationalLanding() {
     ...faults.map((fault) => ({ id: fault.id, href: fault.href, title: fault.label, state: fault.state })),
     ...overdue.slice(0, LATE_SHOWN).map((item) => ({ id: item.id, href: item.href, title: item.title, state: item.state })),
   ];
-  const says = verdict({ all: board.all, lists: workSources, faults: faults.length, attention: services.filter(({ health }) => health && health.tone !== "bad" && health.tone !== "good").length,
-    late, work: work.length, more: moreWork, services: services.some(({ health }) => health) });
-  const hasBoard = board.all.some((source) => source.state !== "off");
+  const says = verdict({ all: board.all, lists: lists.map((list) => list.source), faults: faults.length, attention: services.filter(({ health }) => health && health.tone !== "bad" && health.tone !== "good").length,
+    late, work: work.length, more: listsState(lists).cut, services: services.some(({ health }) => health) });
+  const hasBoard = access.phase === "ready" && board.all.some((source) => source.state !== "off");
 
-  const hasMain = workSources.length > 0 || competitions.state !== "off";
+  const hasMain = lists.length > 0 || competitions.state !== "off";
   const hasSide = services.length > 0 || cases.state !== "off" || activity.state !== "off";
 
   const runs = competitions.data?.items ?? [];
@@ -359,7 +364,7 @@ export function OperationalLanding() {
               {says.note ? <p className={styles.verdictNote}>{says.note}</p> : null}
             </div>
             <div className={styles.verdictSide}>
-              {board.readAt && says.tone !== "unknown" ? <span>خوانده‌شده: <time dateTime={new Date(board.readAt).toISOString()}>{formatAdminDateTime(new Date(board.readAt).toISOString())}</time></span> : null}
+              {board.readAt && says.tone !== "unknown" && says.tone !== "loading" ? <span>خوانده‌شده: <time dateTime={new Date(board.readAt).toISOString()}>{formatAdminDateTime(new Date(board.readAt).toISOString())}</time></span> : null}
               <Button variant="secondary" onClick={() => void board.readAgain()} disabled={board.reading || says.tone === "loading"} aria-busy={board.reading}>
                 {board.reading ? "در حال خواندن…" : "خواندن دوباره"}
               </Button>
@@ -400,7 +405,7 @@ export function OperationalLanding() {
           <div className={styles.board} data-single={!(hasMain && hasSide) || undefined}>
             {services.length ? <div className={styles.health}><Services entries={services} /></div> : null}
             <div className={`${styles.column} ${styles.main}`}>
-              {workSources.length ? <Work items={work} areas={areas} sources={workSources} more={moreWork} /> : null}
+              {lists.length ? <Work items={work} lists={lists} /> : null}
               {competitions.state !== "off" ? <Running source={competitions} now={now} /> : null}
             </div>
             <div className={`${styles.column} ${styles.side}`}>
