@@ -97,17 +97,21 @@ export function windowEnd(item: ReviewCase, hours: number): string {
 }
 
 const STEP_LABELS: Record<string, string> = {
-  opened: "شروع بررسی", noted: "یادداشت", extended: "تمدید مهلت", window_restarted: "شروع دوبارهٔ مهلت تمدید", returned: "بازگشت به بررسی", limit_passed: "پایان سقف زمان بررسی",
+  opened: "شروع بررسی", noted: "یادداشت", extended: "تمدید مهلت", window_restarted: "شروع دوبارهٔ مهلت تمدید", returned: "بازگشت به بررسی", limit_passed: "پایان سقف زمان بررسی", cancelled: "بستن پرونده",
 };
 export const stepWord = (step: string): string => STEP_LABELS[step] ?? `رویداد ناشناخته (${step})`;
 
+const RELEASED_WORDS = "تخصیص بدون کارمزد و جریمه آزاد شد و ذخیره‌ای دعوت نمی‌شود.";
 /** One plain sentence about what a step holds beside the operator's own words; null when there is nothing to add. */
 export function stepFacts({ step, detail }: ReviewStep): string | null {
   const reason = detail && text(detail.reason) ? OPENING_REASON_LABELS[detail.reason] ?? null : null;
   if ((step === "opened" || step === "returned") && reason) return `${reason}.`;
   if (step === "extended" && detail && typeof detail.hours === "number" && text(detail.ends_at)) return `${fa(detail.hours)} ساعت، تا ${marketTs(detail.ends_at)}.`;
   if (step === "window_restarted" && detail && text(detail.ends_at)) return `دریافت کد تأیید مدتی ممکن نبود. مهلت تمدید از نو شروع شد، تا ${marketTs(detail.ends_at)}.`;
-  if (step === "limit_passed") return "نتیجه تا این زمان تعیین نشد. چیزی آزاد نشد و پرونده باز ماند.";
+  // D-353: closing releases the allocation. A limit recorded before that decision released nothing at its time, and its record says so.
+  const released = detail?.released === true;
+  if (step === "limit_passed") return released ? `نتیجه تا این زمان تعیین نشد و پرونده بسته شد. ${RELEASED_WORDS}` : "نتیجه تا این زمان تعیین نشد. در آن زمان چیزی آزاد نشد.";
+  if (step === "cancelled" && released) return RELEASED_WORDS;
   return null;
 }
 

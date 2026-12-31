@@ -7,7 +7,7 @@ register({
   project: path.join(__dirname, "../../tsconfig.json"),
 });
 const v = require("./confirmation-review-view.ts");
-const { marketErrorLabel } = require("./market-admin-labels.ts");
+const { MARKET_REASON_LABELS, marketErrorLabel } = require("./market-admin-labels.ts");
 const { commandOutcome } = require("./command-outcome.ts");
 
 const AT = "2026-12-31T06:00:00.000Z";
@@ -52,6 +52,14 @@ assert.match(v.stepFacts(step({ step: "extended", detail: { hours: 5, ends_at: A
 assert.match(v.stepFacts(step({ step: "window_restarted", detail: { ends_at: AT } })), /مهلت تمدید از نو شروع شد، تا /);
 assert.doesNotMatch(v.stepWord("window_restarted"), /ناشناخته/);
 assert.equal(v.stepFacts(step({ step: "noted", detail: null })), null);
+// D-353: the record itself says whether the end of a case released the allocation; the words follow it and never guess.
+assert.doesNotMatch(v.stepWord("cancelled"), /ناشناخته/);
+for (const name of ["limit_passed", "cancelled"]) assert.match(v.stepFacts(step({ step: name, detail: { released: true } })), /آزاد شد و ذخیره‌ای دعوت نمی‌شود/, name);
+for (const detail of [{ released: false }, {}, null]) {
+  assert.match(v.stepFacts(step({ step: "limit_passed", detail })), /چیزی آزاد نشد/);
+  assert.equal(v.stepFacts(step({ step: "cancelled", detail })), null);
+}
+assert.ok(MARKET_REASON_LABELS.organizer_not_confirmed);
 assert.equal(v.stepFacts(step({ detail: { reason: "later" } })), null);
 
 // Every refusal of the service has its own words and is certainly not executed.

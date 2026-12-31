@@ -157,6 +157,7 @@ export const MARKET_REASON_LABELS: Record<string, string> = {
   signature_deadline_expired: "پایان مهلت پس از تأیید شرکت‌کننده",
   deadline_expired: "پایان مهلت",
   reserves_exhausted: "ذخیره‌ای باقی نمانده",
+  organizer_not_confirmed: "برگزارکننده در مهلت خود تأیید نکرد",
   no_winner: "بدون برنده",
   frozen_at_original_end: "رقابت در زمان پایان متوقف به شمار می‌آمد",
   minimum_total_not_met_after_reserves: "حداقل مجموع تخصیص پس از ذخیره‌ها تأمین نشد",

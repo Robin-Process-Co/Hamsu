@@ -117,7 +117,7 @@ function History({ steps }: { steps: ReviewStep[] }) {
           <Openable key={`${step.recordedAt} ${index}`} open={index === steps.length - 1 ? true : undefined} name={stepWord(step.step)} sub={marketTs(step.recordedAt)}>
             <Facts>
               {facts ? <Fact label="شرح">{facts}</Fact> : null}
-              {step.note !== null ? <Fact label={step.step === "extended" ? "دلیل" : "متن"}><bdi className={legal.written}>{step.note}</bdi></Fact> : null}
+              {step.note !== null ? <Fact label={["extended", "cancelled"].includes(step.step) ? "دلیل" : "متن"}><bdi className={legal.written}>{step.note}</bdi></Fact> : null}
               {step.actorId === "system" ? <Fact label="ثبت‌کننده">سامانه</Fact> : <Fact label="اپراتور" code="long">{step.actorId}</Fact>}
             </Facts>
           </Openable>
@@ -161,7 +161,7 @@ function Case({ id, capabilities }: { id: string; capabilities: MarketCapabiliti
       {data ? (
         <>
           {data.limitPassedAt && isOpenCase(data) ? (
-            <StatusBanner tone="warning">سقف زمان بررسی گذشته است و مهلت تمدید نمی‌شود. پرونده باز می‌ماند، چون بستن آن از پنل هنوز ممکن نیست.</StatusBanner>
+            <StatusBanner tone="warning">سقف زمان بررسی گذشته است و مهلت تمدید نمی‌شود.</StatusBanner>
           ) : null}
           <Facts summary>
             <Fact label="وضعیت"><Status tone={REVIEW_STATE_TONES[data.state]}><span data-review-state={data.state}>{REVIEW_STATE_LABELS[data.state]}</span></Status></Fact>
@@ -192,7 +192,7 @@ function Case({ id, capabilities }: { id: string; capabilities: MarketCapabiliti
   );
 }
 
-/** One review: its record, a note and the one extension. Nobody can confirm for a party here, and closing a case is not available yet (D-323). */
+/** One review: its record, a note and the one extension. Nobody can confirm for a party here, and closing a case by hand has no control here yet (D-353). */
 export default function ConfirmationReviewPage() {
   const router = useRouter();
   const id = typeof router.query.id === "string" ? router.query.id : null;

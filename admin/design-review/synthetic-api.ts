@@ -347,7 +347,7 @@ const REVIEWS = (["in_review", "in_review", "extended", "establishment_pending",
     openedAt: at(passed ? -50 : -20), limitAt: at(passed ? -2 : 28), limitPassedAt: passed ? at(-2) : null, remainingSeconds: i >= 4 ? null : passed ? 0 : 28 * 3600,
     participantConfirmedAt: organizerOnly ? at(-30) : null, organizerConfirmedAt: i === 3 || i === 4 ? at(-1) : null, confirmDeadline: state === "extended" ? at(10) : null,
     extension: extended ? { extendedAt: at(-2), hours: 12, endsAt: at(10), operatorId: "00000000-0000-4000-8000-0000000000a1" } : null,
-    establishedAt: state === "established" ? at(-1) : null, releasedAt: state === "released" ? at(-1) : null, releaseReason: state === "released" ? "response_deadline_expired" : null, serverTime: at(0),
+    establishedAt: state === "established" ? at(-1) : null, releasedAt: state === "released" ? at(-1) : null, releaseReason: state === "released" ? "organizer_not_confirmed" : null, serverTime: at(0),
   };
 });
 const reviewSteps = (item: (typeof REVIEWS)[number]) => [
@@ -355,6 +355,7 @@ const reviewSteps = (item: (typeof REVIEWS)[number]) => [
   { step: "noted", actorId: "00000000-0000-4000-8000-0000000000a1", note: "یادداشت ساختگی برای دیدن چیدمان صفحه.", detail: null, recordedAt: at(-10) },
   ...(item.extension ? [{ step: "extended", actorId: item.extension.operatorId, note: "دلیل ساختگی برای دیدن چیدمان صفحه.", detail: { hours: 12, ends_at: item.extension.endsAt, previous_deadline: at(-20) }, recordedAt: at(-2) }] : []),
   ...(item.limitPassedAt ? [{ step: "limit_passed", actorId: "system", note: null, detail: { released: false }, recordedAt: item.limitPassedAt }] : []),
+  ...(item.releasedAt ? [{ step: "cancelled", actorId: "00000000-0000-4000-8000-0000000000a1", note: "دلیل ساختگی برای بستن پرونده.", detail: { released: true }, recordedAt: item.releasedAt }] : []),
 ];
 
 /** Invented settings, one approved draft and one that waits for approval. */

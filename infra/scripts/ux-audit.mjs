@@ -1219,6 +1219,15 @@ const reviewLimit = async (page) => {
   await page.locator("main").getByText("سقف زمان بررسی گذشته است و مهلت تمدید نمی‌شود").waitFor();
   check((await page.locator("main").getByRole("button", { name: /بستن|لغو/ }).count()) === 0, "closing a case not offered");
 };
+/** D-353: a closed case says why it was released and what followed. */
+const reviewClosed = async (page) => {
+  await admin("/marketplace/result-confirmations/00000000-0000-4000-8000-0000000009e5")(page);
+  const main = page.locator("main");
+  await main.locator('[data-review-state="released"]').waitFor();
+  await main.getByText("برگزارکننده در مهلت خود تأیید نکرد").waitFor();
+  await main.getByText("تخصیص بدون کارمزد و جریمه آزاد شد و ذخیره‌ای دعوت نمی‌شود.").waitFor();
+  check((await main.getByText(/ناشناخته|cancelled|not_confirmed/).count()) === 0, "no code instead of words");
+};
 /** D-352: the Super Admin sets one or two approvers. Every answer is SIMULATED. */
 const APPROVAL_MODE = "**/api/identity/kyc/approval-mode";
 const approvalMode = (stop) => async (page) => {
@@ -3301,7 +3310,7 @@ const SURFACES = {
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
     ["market-opportunities-filtered", filteredOpportunities], ["market-opportunities-past-end", pastEndOpportunities],
     ["competitions", admin("/marketplace/competitions")], ["competition", competition], ["competition-paused", competitionPausedAdmin],
-    ["review-list", admin("/marketplace/result-confirmations")], ["review-list-closed", admin("/marketplace/result-confirmations?tab=closed"), DEEP_WIDTHS], ["review-limit", reviewLimit], ["review-question", reviewCase("question")],
+    ["review-list", admin("/marketplace/result-confirmations")], ["review-list-closed", admin("/marketplace/result-confirmations?tab=closed"), DEEP_WIDTHS], ["review-limit", reviewLimit], ["review-closed", reviewClosed, DEEP_WIDTHS], ["review-question", reviewCase("question")],
     ...["note", "sent", "overtaken", "hours", "unknown", "locked"].map((stop) => [`review-${stop}`, reviewCase(stop), DEEP_WIDTHS]),
     ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
     ["market-opportunity-terms", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=terms")], ["market-opportunity-records", opportunityRecords],
