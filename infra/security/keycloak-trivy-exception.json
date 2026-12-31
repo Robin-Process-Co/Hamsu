@@ -3,10 +3,10 @@
   "exception_id": "SE-132-KEYCLOAK-26.8.4-2-OTEL-118259",
   "status": "approved",
   "approval_metadata_required": true,
-  "owner_approval": "Product owner: D-331 (2026-12-30), and the go-ahead for this change in the Agent1 session on 2026-12-31. One finding, one image digest, Test/Stage only, no commercial use, no automatic renewal.",
+  "owner_approval": "Product owner: D-331 (2026-12-30), and the go-ahead for this change in the Agent1 session on 2026-12-31. One finding, one image digest, Test/Stage only, no commercial use, no automatic renewal. Extended to the development host by D-360 (2027-01-01).",
   "approved_at": "2026-12-31",
   "component": "Keycloak image (main + admin IdP), ghcr.io/robin-process-co/hamsu-keycloak",
-  "scope": "Test/Stage only. Does not carry over to commercial use or to another image.",
+  "scope": "Test/Stage and the development host (D-360) only. Does not carry over to commercial use or to another image.",
   "image_ref": "ghcr.io/robin-process-co/hamsu-keycloak@sha256:66b52ec295186bd75da79ceb597365a4a74dc4ec947f067610712ef1793f00e3",
   "digest": "sha256:66b52ec295186bd75da79ceb597365a4a74dc4ec947f067610712ef1793f00e3",
   "evidence": {
