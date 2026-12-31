@@ -50,6 +50,9 @@ const approve = (operator: string, id: string, superAdmin = false) =>
 const outcomes = async (id: string) => (await query<{ outcome: string }>(
   `SELECT outcome FROM verification_decision_audit WHERE verification_case_id = $1 ORDER BY decided_at`, [id])).rows.map((row) => row.outcome);
 
+const sole = async (id: string) => (await query<{ sole_approval: boolean | null }>(
+  `SELECT sole_approval FROM verification_decision_audit WHERE verification_case_id = $1 ORDER BY decided_at`, [id])).rows.map((row) => row.sole_approval);
+
 const AWAITING = { decided: false, outcome: "awaiting_second_approval" };
 const APPROVED = { decided: true, outcome: "approved" };
 const set = (approvers: 1 | 2) => setApprovalMode("sa", { process: "company_approval", approvers, reason: "Synthetic" });
@@ -64,14 +67,19 @@ async function run() {
   // Default: the Super Admin alone, everybody else with a second person.
   const alone = await authorityCase();
   assert.deepEqual(await approve("sa", alone, true), APPROVED);
-  assert.deepEqual(await outcomes(alone), ["approved"]);
+  assert.deepEqual([await outcomes(alone), await sole(alone)], [["approved"], [true]]);
   const shared = await authorityCase();
   assert.deepEqual(await approve("op", shared), AWAITING);
   assert.equal(await code(approve("op", shared)), "SECOND_APPROVER_REQUIRED");
   assert.deepEqual(await approve("sa", shared, true), APPROVED);
+  assert.deepEqual(await sole(shared), [null, false], "two people approved, although one would have been enough");
   const pair = await authorityCase();
   assert.deepEqual(await approve("op", pair), AWAITING);
   assert.deepEqual(await approve("op-two", pair), APPROVED);
+  assert.deepEqual(await sole(pair), [null, false]);
+  const refusedCase = await authorityCase();
+  await support.decideVerificationCase("sa", { verificationCaseId: refusedCase, outcome: "rejected", reason: "Reviewed" }, true);
+  assert.deepEqual(await sole(refusedCase), [null], "one person is always enough to reject");
 
   // Two people: the Super Admin too. A change of the setting decides nothing.
   assert.equal(await code(set(1)), "APPROVAL_MODE_UNCHANGED");
@@ -85,6 +93,7 @@ async function run() {
   assert.deepEqual([await outcomes(waiting), await outcomes(byOther)], [["first_approval"], ["first_approval"]]);
   assert.equal(await code(approve("op", byOther)), "SECOND_APPROVER_REQUIRED", "one person means the Super Admin only");
   assert.deepEqual(await approve("sa", waiting, true), APPROVED, "their own first approval no longer stands in the way");
+  assert.deepEqual(await sole(waiting), [null, true]);
   // Back to two: a first approval of another person still counts, a decided case stays decided.
   await set(2);
   assert.deepEqual(await approve("sa", byOther, true), APPROVED);
@@ -109,7 +118,7 @@ async function run() {
     const send = async (superAdmin: boolean, body?: unknown) => {
       const answer = await fetch(url, {
         method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined,
-        headers: { ...realm.headers("kyc:decide", superAdmin ? { realm_access: { roles: ["super_admin"] } } : {}), ...(body ? { "content-type": "application/json" } : {}) },
+        headers: { ...realm.headers("kyc:decide", superAdmin ? { realm_access: { roles: ["super_admin"] } } : {}), ...(superAdmin ? { "x-admin-super-admin": "true" } : {}), ...(body ? { "content-type": "application/json" } : {}) },
       });
       return { status: answer.status, body: (await answer.json()) as any };
     };

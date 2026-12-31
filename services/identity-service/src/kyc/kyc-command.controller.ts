@@ -60,6 +60,7 @@ class ActivateRepresentativeDto extends RepresentativeCommandDto {
 @ApiBearerAuth("kycCommand")
 @ApiHeader({ name: "x-admin-operator-token", required: true, description: "Operator token from the Admin backend (D-161)" })
 @ApiHeader({ name: "x-admin-permission", required: true })
+@ApiHeader({ name: "x-admin-super-admin", required: false, description: "'true' from the Admin backend when the session is its recorded Super Admin; counts only with the realm role in the operator token (D-352)" })
 @Controller()
 export class KycCommandController {
   constructor(private readonly support: SupportService) {}
@@ -75,12 +76,12 @@ export class KycCommandController {
       "the same operator again gets 409 SECOND_APPROVER_REQUIRED. A returned or changed case starts again with a first approval.",
   })
   async decide(@Req() req: Request, @Body() body: FinalKycDecisionDto) {
-    const { operatorId, realmRoles } = await authorizeKeyedCommand(req.headers, "kyc.final_decision", "sensitive");
+    const { operatorId, superAdmin } = await authorizeKeyedCommand(req.headers, "kyc.final_decision", "sensitive");
     return this.support.decideVerificationCase(operatorId, {
       verificationCaseId: body.verificationCaseId,
       outcome: body.outcome,
       reason: body.reason,
-    }, realmRoles.includes("super_admin"));
+    }, superAdmin);
   }
 
   @Post("internal/identity/kyc/activate-representative")
@@ -92,10 +93,10 @@ export class KycCommandController {
       "its conditions, on an approved authority case, and needs as many operators as an approval ({ activated: false } first). 409 AUTHORITY_NOT_APPROVED or REPRESENTATIVE_CONDITIONS_MISSING: nothing changed.",
   })
   async activateRepresentative(@Req() req: Request, @Body() body: ActivateRepresentativeDto) {
-    const { operatorId, realmRoles } = await authorizeKeyedCommand(req.headers, "kyc.activate_representative", "sensitive");
+    const { operatorId, superAdmin } = await authorizeKeyedCommand(req.headers, "kyc.activate_representative", "sensitive");
     return this.support.activateApprovedRepresentative(operatorId, {
       verificationCaseId: body.verificationCaseId, reason: body.reason, identityEvidenceAt: new Date(body.identityEvidenceAt),
-    }, realmRoles.includes("super_admin"));
+    }, superAdmin);
   }
 
   @Post("internal/identity/kyc/deactivate-representative")

@@ -434,6 +434,7 @@ async function run() {
     assert.equal(sent.Authorization, "Bearer synthetic-command-token");
     assert.equal(sent["x-admin-operator-token"], "synthetic-operator-token-1");
     assert.equal(sent["x-admin-permission"], "kyc:decide");
+    assert.equal(sent["x-admin-super-admin"], "true");
     assert.equal("x-admin-operator-id" in sent, false);
     const command = JSON.parse(identityCalls[2].init.body);
     assert.deepEqual(command, {
@@ -465,6 +466,7 @@ async function run() {
     assert.ok(identityCalls[2].url.endsWith("/internal/identity/kyc/request-missing-information"));
     assert.equal(identityCalls[2].init.headers["x-admin-operator-token"], "synthetic-operator-token-2");
     assert.equal(identityCalls[2].init.headers["x-admin-permission"], "kyc:preliminary:review");
+    assert.equal("x-admin-super-admin" in identityCalls[2].init.headers, false, "only the recorded Super Admin is stated as such");
     assert.deepEqual(JSON.parse(identityCalls[2].init.body), {
       verificationCaseId: cases.kyb,
       reason: "Registry status unclear",

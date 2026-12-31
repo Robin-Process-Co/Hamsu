@@ -44,20 +44,28 @@ async function admit(headers: HeaderBag, caller: AdminCommandCaller, command: st
 
 const refused = (message: string) => new ForbiddenException({ code: "PERMISSION_KEY_NOT_APPROVED", message });
 
-export async function authorizeKeyedCommand(headers: HeaderBag, command: KeyedCommand, kind: CommandKind): Promise<AdminCommandCaller> {
+/**
+ * The Super Admin is the one person for whom both hold: the realm role inside the verified operator token, and the
+ * statement of the Admin backend that this session is its recorded single Super Admin. Either alone is not enough.
+ */
+const isSuperAdmin = (headers: HeaderBag, caller: AdminCommandCaller): boolean =>
+  caller.realmRoles.includes("super_admin") && headerValue(headers, "x-admin-super-admin") === "true";
+
+export async function authorizeKeyedCommand(
+  headers: HeaderBag, command: KeyedCommand, kind: CommandKind,
+): Promise<AdminCommandCaller & { superAdmin: boolean }> {
   const caller = callerOf(headers);
   const key = COMMAND_KEYS[command];
   if (headerValue(headers, "x-admin-permission") !== key) throw refused("The command was not authorized with the permission it needs");
-  return admit(headers, caller, command, key, kind);
+  return { ...(await admit(headers, caller, command, key, kind)), superAdmin: isSuperAdmin(headers, caller) };
 }
 
 /**
  * Identity support operations have no catalogued permission key yet (D-124). Until the owner
- * approves one they stay with the Super Admin, proven by the realm role inside the verified
- * operator token. A stated permission or role is not looked at.
+ * approves one they stay with the Super Admin (`isSuperAdmin`). A stated permission is not looked at.
  */
 export async function authorizeSuperAdminCommand(headers: HeaderBag, command: string, kind: CommandKind): Promise<AdminCommandCaller> {
   const caller = callerOf(headers);
-  if (!caller.realmRoles.includes("super_admin")) throw refused("No approved permission exists for this command; it is limited to the Super Admin");
+  if (!isSuperAdmin(headers, caller)) throw refused("No approved permission exists for this command; it is limited to the Super Admin");
   return admit(headers, caller, command, "super_admin", kind);
 }

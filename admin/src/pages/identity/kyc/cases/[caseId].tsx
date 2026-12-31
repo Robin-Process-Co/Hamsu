@@ -76,6 +76,7 @@ type CaseDetail = {
     actorId: string;
     previousStatus: string | null;
     newStatus: string | null;
+    soleApproval: boolean | null;
     decidedAt: string;
   }>;
 };
@@ -329,6 +330,7 @@ export default function KycCasePage() {
                                   : `از «${label(KYC_STATUS_LABELS, h.previousStatus)}» به «${label(KYC_STATUS_LABELS, h.newStatus)}»، `}
                                 شناسهٔ بازبین{" "}
                                 <bdi dir="ltr" className={styles.id}>{h.actorId}</bdi>
+                                {h.soleApproval === true ? "، تأیید تک‌نفره" : h.soleApproval === false ? "، تأیید دونفره" : null}
                               </span>
                             </li>
                           ))}
