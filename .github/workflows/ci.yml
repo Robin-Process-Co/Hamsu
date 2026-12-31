@@ -511,7 +511,7 @@ jobs:
             fly validate
             docker exec "$pg" psql -U hamsu -d "$db" -At -c "SELECT 'integrated sequence ${service}: ' || string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success AND version IS NOT NULL"
           done
-          docker exec "$pg" psql -U hamsu -d competition_baseline -At -c "SELECT string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success" | grep -qx "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21"
+          docker exec "$pg" psql -U hamsu -d competition_baseline -At -c "SELECT string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success" | grep -qx "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22"
           docker exec -i "$pg" psql -U hamsu -d competition_baseline -v ON_ERROR_STOP=1 -At < services/competition-service/test/integration/v10-verify.sql | grep -q "v10 verified"
       - name: The competition-service image has a usable Solar Hijri calendar (D-180)
         run: |
