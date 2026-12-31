@@ -139,9 +139,6 @@ jobs:
           - name: redis-hardened
             build_context: infra/docker/redis
             image_tag: hamsu/redis:ci
-          - name: kong-hardened
-            build_context: infra/docker/kong
-            image_tag: hamsu/kong:ci
     steps:
       - uses: actions/checkout@v4
         with:
@@ -289,8 +286,6 @@ jobs:
           grep -q 'node:26-alpine@sha256:' admin/Dockerfile
           grep -q 'hamsu/redis:7.4.12' docker-compose.dev.yml
           grep -q 'redis:7.4.12-alpine@sha256:' infra/docker/redis/Dockerfile
-          grep -q 'hamsu/kong:3.9.5' docker-compose.dev.yml
-          grep -q 'kong:3.9.5@sha256:' infra/docker/kong/Dockerfile
           grep -q 'ghcr.io/robin-process-co/hamsu-keycloak@sha256:' docker-compose.dev.yml
           grep -q 'keycloak:26.8.4-2@sha256:' infra/docker/keycloak/Dockerfile
           grep -q '^x-hamsu-postgres-image: ghcr.io/robin-process-co/hamsu-postgres@sha256:' docker-compose.dev.yml

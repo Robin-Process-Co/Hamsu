@@ -15,7 +15,7 @@ TRANSITION=app.149-33-57-212.sslip.io
 P="hamsu-edge-$$"
 WORK="$(mktemp -d)"
 chmod 0755 "$WORK"
-KONG_IMAGE="$P-kong-image"
+KONG_IMAGE="$(grep -oE 'kong:[0-9.]+@sha256:[0-9a-f]{64}' "$ROOT_DIR/docker-compose.dev.yml" | head -n 1)"
 cleanup() {
   docker rm -f "$P-edge" "$P-kong" "$P-apps" >/dev/null 2>&1 || true
   docker network rm "$P" >/dev/null 2>&1 || true
@@ -55,7 +55,6 @@ server { listen 8080; default_type text/plain; add_header X-Frame-Options SAMEOR
 EOF
 
 docker build -q -t "$P-image" "$ROOT_DIR/infra/docker/nginx-edge" >/dev/null
-docker build -q -t "$KONG_IMAGE" "$ROOT_DIR/infra/docker/kong" >/dev/null
 docker network create "$P" >/dev/null
 docker run -d --name "$P-apps" --network "$P" --network-alias frontend --network-alias admin-panel \
   --network-alias identity-service --network-alias keycloak \

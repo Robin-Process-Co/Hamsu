@@ -278,10 +278,7 @@ services:
       - keycloak-admin
 
   kong:
-    # Official 3.9.5 + Ubuntu package upgrades (infra/docker/kong; IMAGE_PINS.md).
-    build:
-      context: ./infra/docker/kong
-    image: hamsu/kong:3.9.5
+    image: kong:3.9.1@sha256:76c14b93e989f7f4418039f7f9789ca32564016211c86ac1a18022f4788e7b9c
     restart: unless-stopped
     environment:
       KONG_DATABASE: "off"
