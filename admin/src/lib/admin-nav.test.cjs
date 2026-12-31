@@ -130,7 +130,7 @@ assert.equal(both.includes("/security/permissions"), false);
 assert.equal(both.includes("/system/external-services/finnotech"), false);
 
 const grants = hrefs(ready([], true));
-assert.deepEqual(grants, ["/", "/security/permissions"]);
+assert.deepEqual(grants, ["/", "/security/permissions", "/security/approvals"]);
 
 const all = hrefs(
   ready(["registration_email_delivery:view", "smtp:manage", "finnotech:manage"], true),
@@ -140,23 +140,32 @@ assert.deepEqual(all, [
   "/communications/registration-email-delivery",
   "/communications/providers/smtp",
   "/security/permissions",
+  "/security/approvals",
   "/system/external-services/finnotech",
 ]);
 
 // D-149, D-191, D-192: each marketplace screen appears only with the key its own read needs, whoever asks.
 assert.deepEqual(hrefs(ready(["catalog:view"], false)), ["/", "/marketplace/catalog"]);
-assert.deepEqual(hrefs(ready(["catalog:manage", "catalog:publish", "opportunity_document:review"], true)), ["/", "/security/permissions"]);
+assert.deepEqual(hrefs(ready(["catalog:manage", "catalog:publish", "opportunity_document:review"], true)), ["/", "/security/permissions", "/security/approvals"]);
 assert.equal(buildNavTree(ready(["catalog:view"], false)).groups.find((group) => group.items.some((item) => item.href === "/marketplace/catalog")).id, "marketplace");
 assert.deepEqual(hrefs(ready(["opportunity:review"], false)), ["/", "/marketplace/opportunities"]);
 assert.deepEqual(hrefs(ready(["competition:monitor"], false)), ["/", "/marketplace/competitions"]);
+// D-323: reading opens the list; a note or an extension alone does not.
+assert.deepEqual(hrefs(ready(["result_confirmation:view"], false)), ["/", "/marketplace/result-confirmations"]);
+assert.deepEqual(hrefs(ready(["result_confirmation:review", "result_confirmation:extend"], false)), ["/"]);
+assert.equal(parentDestination("/marketplace/result-confirmations/synthetic", buildNavTree(ready(["result_confirmation:view"], false))).href, "/marketplace/result-confirmations");
 assert.deepEqual(hrefs(ready(["opportunity:cancel", "opportunity:approve", "opportunity:reject", "competition:view", "offer:invalidate"], false)), ["/"]);
 
 // D-071: the audit records need their own key, the Super Admin's session included.
 assert.deepEqual(hrefs(ready(["audit:view"], false)), ["/", "/audit/search"]);
-assert.deepEqual(hrefs(ready(["audit:export"], true)), ["/", "/security/permissions"]);
-assert.deepEqual(hrefs(ready(["audit:view"], true)), ["/", "/security/permissions", "/audit/search"]);
+assert.deepEqual(hrefs(ready(["audit:export"], true)), ["/", "/security/permissions", "/security/approvals"]);
+assert.deepEqual(hrefs(ready(["audit:view"], true)), ["/", "/security/permissions", "/security/approvals", "/audit/search"]);
 // D-206.
 assert.deepEqual(hrefs(ready(["system_monitoring:view"], false)), ["/", "/system/malware-scanner"]);
+// D-347: reading opens the list; writing or publishing alone does not.
+assert.deepEqual(hrefs(ready(["legal_text:view"], false)), ["/", "/system/legal-documents"]);
+assert.deepEqual(hrefs(ready(["legal_text:manage", "legal_text:publish"], false)), ["/"]);
+assert.equal(parentDestination("/system/legal-documents/terms", buildNavTree(ready(["legal_text:view"], false))).href, "/system/legal-documents");
 
 const revoked = hrefs(ready(["smtp:manage"], false));
 assert.equal(revoked.includes("/communications/registration-email-delivery"), false);
@@ -275,7 +284,7 @@ assert.equal(helpFor("/").path, "/");
 assert.equal(helpFor(CASE).path, "/identity/kyc/cases");
 assert.equal(helpFor("/identity/kyc/queues/").path, "/identity/kyc/queues");
 assert.equal(helpFor("/no-such-page"), null);
-for (const id of ["sms-providers", "message-templates", "recipients", "incident-log", "delivery-log", "audit-search", "malware-scanner"]) {
+for (const id of ["sms-providers", "message-templates", "recipients", "incident-log", "delivery-log", "audit-search", "malware-scanner", "approval-mode", "legal-documents", "confirmation-reviews"]) {
   const { href } = ADMIN_DESTINATIONS.find((item) => item.id === id);
   assert.equal(helpFor(href).path, href);
 }

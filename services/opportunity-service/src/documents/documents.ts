@@ -54,12 +54,12 @@ type DocumentRow = {
   opportunity_document_id: string; opportunity_id: string; document_id: string; kind: DocumentKind;
   requirement_key: string | null; title: string | null; owner_party_id: string; review_status: "pending" | "approved" | "rejected";
   review_reason: string | null; reviewed_at: Date | null; inherited_from: string | null; removed_at: Date | null; created_at: Date;
-  storage_key: string; original_filename: string; content_type: string; size_bytes: string;
+  storage_key: string; original_filename: string; content_type: string; size_bytes: string; sha256: string;
   scan_status: "pending" | "clean" | "infected" | "failed"; scanned_at: Date | null;
 };
 const DOCUMENT_COLUMNS = `od.opportunity_document_id, od.opportunity_id, od.document_id, od.kind, od.requirement_key, od.title,
   od.owner_party_id, od.review_status, od.review_reason, od.reviewed_at, od.inherited_from, od.removed_at, od.created_at,
-  d.storage_key, d.original_filename, d.content_type, d.size_bytes::text, d.scan_status, d.scanned_at`;
+  d.storage_key, d.original_filename, d.content_type, d.size_bytes::text, d.sha256, d.scan_status, d.scanned_at`;
 const FROM = "opportunity_document od JOIN document d USING (document_id)";
 
 /** `full` is the uploader's and the Admin's view; other parties never see the file name. */
@@ -281,6 +281,11 @@ async function content(document: DocumentRow, withName: boolean): Promise<Conten
   const bytes = await documentStorage().get(document.storage_key).catch(() => {
     throw unavailable("DOCUMENT_STORAGE_UNAVAILABLE", "Document storage is not available");
   });
+  // The verdict was given for the uploaded bytes. Other bytes under the key were never scanned, so they are never served.
+  if (bytes.length !== Number(document.size_bytes) || createHash("sha256").update(bytes).digest("hex") !== document.sha256) {
+    console.error(JSON.stringify({ service: process.env.SERVICE_NAME, event: "document_content_mismatch", documentId: document.document_id }));
+    throw unavailable("DOCUMENT_CONTENT_UNAVAILABLE", "This file cannot be served");
+  }
   return {
     bytes,
     contentType: document.content_type,
@@ -309,13 +314,14 @@ export async function readDownload(actor: Actor, opportunityDocumentId: string, 
 // ----------------------------------------------------------------------------- scanning
 
 /**
- * Scan job. `clean` and `infected` are final. Without a scanner, or when it fails, the
- * document stays quarantined and the job is retried: nothing is ever released unscanned.
+ * Scan job. `clean` and `infected` are final. Without a scanner, when it fails, or when the stored
+ * bytes are not the uploaded ones, the document stays quarantined and the job is retried: nothing
+ * is ever released unscanned.
  */
 export async function runDocumentScan(job: Job, workerId: string): Promise<void> {
   const documentId = job.aggregateId!;
-  const rows = await query<{ storage_key: string; scan_status: string }>(
-    "SELECT storage_key, scan_status FROM document WHERE document_id = $1",
+  const rows = await query<{ storage_key: string; scan_status: string; sha256: string; size_bytes: string }>(
+    "SELECT storage_key, scan_status, sha256, size_bytes FROM document WHERE document_id = $1",
     [documentId],
   );
   const pendingScan = rows[0] && (rows[0].scan_status === "pending" || rows[0].scan_status === "failed");
@@ -324,7 +330,13 @@ export async function runDocumentScan(job: Job, workerId: string): Promise<void>
     try {
       const scanner = documentScanner();
       if (!scanner) throw new Error("No antivirus scanner is configured");
-      verdict = (await scanner.scan(await documentStorage().get(rows[0].storage_key))).clean ? "clean" : "infected";
+      const bytes = await documentStorage().get(rows[0].storage_key);
+      // A verdict counts only for the bytes that were uploaded: anything else under this key is not
+      // judged at all, so it can become neither clean nor infected and stays in quarantine.
+      if (bytes.length !== Number(rows[0].size_bytes) || createHash("sha256").update(bytes).digest("hex") !== rows[0].sha256) {
+        throw new Error("The stored file is not the uploaded one");
+      }
+      verdict = (await scanner.scan(bytes)).clean ? "clean" : "infected";
     } catch (err) {
       await query(
         "UPDATE document SET scan_status = 'failed', scan_attempts = scan_attempts + 1 WHERE document_id = $1 AND scan_status IN ('pending', 'failed')",
