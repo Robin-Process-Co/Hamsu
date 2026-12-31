@@ -188,10 +188,12 @@ assert.equal(
 const tree = buildNavTree(
   ready(["smtp:manage", "registration_email_delivery:view"], true),
 );
-assert.equal(tree.groups.some((group) => group.id === "identity"), false);
+assert.equal(tree.groups[0].id, "identity");
+// Without a key of the identity group, only what the Super Admin has by position.
+assert.deepEqual(tree.groups[0].items.map((item) => item.href), ["/identity/privacy-requests"]);
 assert.equal(tree.groups.some((group) => group.id === "overview"), false);
-assert.equal(tree.groups[0].id, "communications");
-assert.equal(tree.groups[1].id, "security");
+assert.equal(tree.groups[1].id, "communications");
+assert.equal(tree.groups[2].id, "security");
 assert.equal(tree.groups.some((group) => group.id === "system"), false);
 
 const treeWithFinnotech = buildNavTree(
