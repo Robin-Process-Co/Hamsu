@@ -90,11 +90,20 @@ async function establishIranianPerson(client: PoolClient, decided: DecidedCase):
     [decided.party_id],
   );
   if (!rows[0]) throw notVerifiable(NO_IRANIAN_IDENTIFIER);
-  if (rows[0].trading_party_id) return;
+  if (rows[0].trading_party_id) return confirmIranianParty(client, decided, rows[0].trading_party_id, rows[0].national_id_number);
   const partyId = await createParty(client, "natural_person", decided.verification_case_id, [
     { scheme: "ir_person_national_id", issuingCountry: "IR", value: rows[0].national_id_number },
   ]);
   await client.query(`UPDATE user_account SET trading_party_id = $2 WHERE user_account_id = $1`, [decided.party_id, partyId]);
+}
+
+/** A person who was verified before, on either path: the party stays, and one party never gets two national codes (D-348). */
+async function confirmIranianParty(client: PoolClient, decided: DecidedCase, partyId: string, nationalCode: string): Promise<void> {
+  const evidence = { scheme: "ir_person_national_id", issuingCountry: "IR", value: nationalCode };
+  const { rows } = await client.query<{ value: string }>(
+    `SELECT identifier_value AS value FROM trading_party_identifier WHERE trading_party_id = $1 AND identifier_scheme = $2`, [partyId, evidence.scheme]);
+  if (rows.length === 0) return addVerifiedIdentifier(client, partyId, decided.verification_case_id, evidence);
+  if (rows.some((row) => row.value !== normalize(evidence).value)) throw notVerifiable("The trading party of this account has another national code");
 }
 
 /**

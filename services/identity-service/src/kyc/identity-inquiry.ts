@@ -55,7 +55,7 @@ async function store(
     const check = await on(
       `INSERT INTO verification_check (verification_check_id, verification_case_id, check_purpose, provider_operation, result, provider_payload_ref, recorded_at)
        SELECT $1::uuid, verification_case_id, 'national_identity', $4::text, $5::text, $6::text, clock_timestamp() FROM verification_case
-       WHERE user_account_id = $2 AND case_kind = $3 ORDER BY created_at DESC LIMIT 1`,
+       WHERE user_account_id = $2 AND case_kind = $3 AND status <> 'closed' ORDER BY created_at DESC LIMIT 1`,
       [id, s.userAccountId, s.caseKind, trackId ? "identification_inquiry" : null, result, trackId]);
     if (!check.rowCount) return;
     await on(

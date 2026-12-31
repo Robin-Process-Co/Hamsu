@@ -6,6 +6,7 @@ import { foreignCompanyStatus, type ForeignCompanyStatus } from "./kyc/foreign-c
 import { boardListingFinished } from "./kyc/kyc.service";
 import { accessCodeSmsReady } from "./sms/access-code-sms";
 import { NEW_VIDEO_REQUESTED } from "./support.service";
+import { maskE164 } from "./validation/iran";
 
 export type MobileVerificationStatus = {
   recorded: boolean;
@@ -109,14 +110,14 @@ export class VerificationStatusService {
                WHERE a.verification_case_id = c.verification_case_id AND a.outcome = '${NEW_VIDEO_REQUESTED}'
                ORDER BY a.decided_at DESC LIMIT 1) AS video_reason
        FROM verification_case c
-       WHERE user_account_id = $1
+       WHERE user_account_id = $1 AND status <> 'closed'
        ORDER BY case_kind, created_at DESC`,
       [userAccountId],
     );
     const visual = await query<{ result: string }>(
       `SELECT k.result FROM verification_check k
        JOIN verification_case c ON c.verification_case_id = k.verification_case_id
-       WHERE c.user_account_id = $1 AND k.check_purpose = 'visual_kyc'
+       WHERE c.user_account_id = $1 AND c.status <> 'closed' AND k.check_purpose = 'visual_kyc'
        ORDER BY k.recorded_at DESC LIMIT 1`,
       [userAccountId],
     );
@@ -226,9 +227,4 @@ export class VerificationStatusService {
       providers: { shahkar, smsOtp: accessCodeSmsReady(), visualKyc, corporateKyb },
     };
   }
-}
-
-function maskE164(e164: string): string {
-  if (e164.length < 6) return "***";
-  return `${e164.slice(0, 4)}***${e164.slice(-2)}`;
 }

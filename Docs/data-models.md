@@ -531,7 +531,7 @@ Case container for review/decision; **not** a substitute for granular `verificat
 - `user_account_id` UUID NULL FK → `user_account.user_account_id`
 - `case_kind` TEXT NOT NULL (e.g. `iranian_individual_kyc` | `non_iranian_identity` | `non_iranian_mobile` | `ceo_kyc` | `company_kyb` | `authority`)
 - `provider` TEXT NULL (`finnotech` when applicable—selection confirmed; activation **OPEN**)
-- `status` TEXT NOT NULL CHECK (`not_started` | `in_progress` | `under_review` | `correction_required` | `approved` | `rejected` | `technical_failure`)
+- `status` TEXT NOT NULL CHECK (`not_started` | `in_progress` | `under_review` | `correction_required` | `approved` | `rejected` | `technical_failure` | `closed`); `closed`: the account changed its category, the case is kept and counts no more (V34, D-348)
 - `checklist_codes` JSONB NULL
 - `support_ticket_id` UUID NULL
 - `decided_by_actor_id` TEXT NULL
@@ -646,6 +646,12 @@ A ticket alone does not authorize deactivation, email replace, or method bypass.
 ### 2.6A-1 `privacy_request` and `privacy_request_event` (V33, D-350)
 
 A request of a signed-in person about their own data: `reference`, `user_account_id`, `request_type` (`access`, `copy`, `correction`, `account_closure`, `deletion`), `description`, `status` (`received`, `in_review`, `answered`, `declined`). One open request of each type for an account. An event holds each step of an operator: `status`, `operator_id`, `answer` (the person reads it) and, for `answered`, `authority_check` (operators only). A request approves and carries out nothing: no route discloses, closes or deletes. The retention period is open with the rest of D-350.
+
+### 2.6A-2 `category_correction_request`, `category_correction_event` and `account_category_change` (V34, D-348)
+
+A formal request to correct whether a person's account is Iranian or not: `reference`, `user_account_id`, `from_category`, `to_category`, `reason`, `evidence` (in words; no file), `details` (what the new category needs), `status` (`received`, `in_review`, `approved`, `declined`). One open request for an account. An event holds each step of the Super Admin: `operator_id`, `answer` (the person reads it) and, for `approved`, `evidence_check` (operators only).
+
+`account_category_change` keeps every change with the values before it (`previous_national_id`, `previous_nationality`, names) and the closed cases. It names either the request or the e-mail code (`challenge_id`) of a correction that the person made alone. Events and changes are append-only. The account id, the e-mail address and `trading_party_id` never change.
 
 ### 2.6B `support_decision`
 

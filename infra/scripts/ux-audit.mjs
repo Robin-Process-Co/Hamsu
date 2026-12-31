@@ -2206,6 +2206,90 @@ const privacyRequests = (lang, stop) => async (page) => {
   check(JSON.stringify(sent) === JSON.stringify([{ type: "correction", description: "SYNTHETIC TEXT" }]), "one request with what was typed");
   check((await text.inputValue()) === (stop === "sent" ? "" : "SYNTHETIC TEXT"), "typed text goes only after a recorded request");
 };
+/** Correcting the account type (OD-125, D-348): alone with a code, or by a request. A small server in memory; every answer is SIMULATED. */
+const accountCategory = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { code: "ارسال کد به ایمیل", confirm: "تغییر نوع حساب", request: "ارسال درخواست", wrong: "کد نادرست است", changed: "نوع حساب شما اصلاح شد", held: "دوباره نفرستید", sent: "CC-SYNTHETIC1 ثبت شد", duplicate: "برای حساب دیگری ثبت شده است", confirmed: "تابعیت ایرانی شما پیش‌تر تأیید شده است", company: "نوع حساب شرکت اینجا عوض نمی‌شود" }
+    : { code: "Send a code to my e-mail", confirm: "Change the account type", request: "Send the request", wrong: "The code is wrong", changed: "Your account type was corrected", held: "Do not send it again", sent: "the reference CC-SYNTHETIC1", duplicate: "registered for another account", confirmed: "Your Iranian citizenship was confirmed before", company: "The type of a company account is not changed here" };
+  const iranian = "iranian_individual";
+  const foreign = "non_iranian_individual";
+  const self = stop.startsWith("self");
+  const toIranian = stop === "self-iranian" || stop === "self-duplicate";
+  let category = stop === "company" ? "legal_entity_operator" : toIranian ? foreign : iranian;
+  const target = toIranian ? iranian : foreign;
+  const asked = (status, answer = null) => ({ id: "00000000-0000-4000-8000-0000000009c1", reference: "CC-SYNTHETIC1", status, currentCategory: iranian, targetCategory: foreign, createdAt: at(-5), answer, answeredAt: answer && at(-1) });
+  let open = stop === "open" ? asked("in_review") : null;
+  const last = stop === "declined" ? asked("declined", lang === "fa" ? "پاسخ نمونه" : "Sample answer") : null;
+  const sent = [];
+  await mainForm(page, lang, "/account/category", (pathname) => pathname === "/api/v1/auth/category-correction"
+    ? { category, path: stop === "company" ? "none" : self ? "self" : "request", reason: stop === "company" ? "COMPANY_ACCOUNT" : null, targets: stop === "company" ? [] : [category === iranian ? foreign : iranian], openRequest: open, lastAnswered: last }
+    : null, { accountCategory: category });
+  await page.route(/\/api\/v1\/auth\/category-correction(\/|$)/, (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    const step = r.request().url().split("/category-correction")[1];
+    const body = r.request().postDataJSON();
+    sent.push([step, body]);
+    if (step === "/code") return r.fulfill({ json: { challengeId: "00000000-0000-4000-8000-0000000009c2", expiresAt: at(1), resendAvailableAt: at(0.02) } });
+    if (step === "/request") {
+      open = asked("received");
+      return stop === "request-lost" ? r.abort() : r.fulfill({ status: 201, json: open });
+    }
+    if (body.code === "000000") return r.fulfill({ status: 400, json: { code: "VALIDATION", message: "synthetic" } });
+    if (stop === "self-duplicate") return r.fulfill({ status: 409, json: { code: "DUPLICATE_IDENTIFIER", message: "synthetic", field: "nationalId" } });
+    if (stop === "self-confirmed") return r.fulfill({ status: 409, json: { code: "IRANIAN_PATH_REQUIRED", message: "synthetic" } });
+    category = body.targetCategory;
+    return stop === "self-lost" ? r.abort() : r.fulfill({ json: { category } });
+  });
+  await page.locator("[data-category]").waitFor();
+  if (stop === "company") return page.getByText(words.company).waitFor();
+  if (stop === "open") {
+    await page.getByText("CC-SYNTHETIC1").waitFor();
+    return check((await page.locator("main form").count()) === 0, "no second request while one is open");
+  }
+  if (stop === "declined") return page.getByText("CC-SYNTHETIC1").waitFor();
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await button(self ? words.code : words.request).click();
+  check(sent.length === 0, "nothing sent while a field is empty");
+  check(await page.evaluate(() => document.activeElement?.getAttribute("aria-invalid")) === "true", "the first empty field in focus");
+  // The number has the form of a national ID and belongs to nobody; the form is empty again before the picture.
+  const details = toIranian ? { firstName: "SYNTHETIC", lastName: "PERSON", nationalId: "0000000019", mobile: "09121234567" } : { nationality: "DE" };
+  for (const [field, value] of Object.entries(details)) {
+    const input = page.locator(`#category-${field}`);
+    await (field === "nationality" ? input.selectOption(value) : input.fill(value));
+  }
+  if (!self) {
+    for (const field of ["reason", "evidence"]) await page.locator(`#category-${field}`).fill("SYNTHETIC TEXT");
+    await button(words.request).dblclick();
+    await page.getByText(stop === "request-lost" ? words.held : words.sent).waitFor();
+    check((await page.locator("main form").count()) === 0, "the open request in place of the form");
+    return check(JSON.stringify(sent) === JSON.stringify([["/request", { targetCategory: target, ...details, reason: "SYNTHETIC TEXT", evidence: "SYNTHETIC TEXT" }]]), `one request, got ${sent.length}`);
+  }
+  await button(words.code).dblclick();
+  const code = page.locator("#category-code");
+  await code.waitFor();
+  check(sent.length === 1, "one code");
+  if (stop === "self-code") return;
+  await code.fill("000000");
+  await button(words.confirm).click();
+  await page.getByText(words.wrong).waitFor();
+  await code.fill("123456");
+  await button(words.confirm).dblclick();
+  if (stop === "self-duplicate") {
+    await page.locator("#category-nationalId-error").getByText(words.duplicate).waitFor();
+    check((await code.count()) === 0 && (await page.locator("#category-nationalId").inputValue()) === details.nationalId, "the used code gone and the entries kept");
+    check(await page.locator("main form button[type=submit]").isDisabled(), "a new code only after the wait");
+    await page.locator("#category-nationalId").fill("");
+  } else if (stop === "self-confirmed") {
+    await page.getByText(words.confirmed).waitFor();
+    check((await page.locator("#category-nationality").inputValue()) === "DE" && (await code.count()) === 1, "what was typed and the code step kept");
+  } else {
+    await page.getByText(words.changed).waitFor();
+    await page.locator(`[data-category="${target}"]`).waitFor();
+    check((await page.locator("main form").count()) === 0, "no typed data left after the change");
+  }
+  const body = (value) => ["", { targetCategory: target, ...details, challengeId: "00000000-0000-4000-8000-0000000009c2", code: value }];
+  check(JSON.stringify(sent.slice(1)) === JSON.stringify([body("000000"), body("123456")]), `each code sent once, got ${sent.length}`);
+};
 /** The standing undertaking (D-282): its text, the code step, a refused code and the acceptance. Every answer is SIMULATED. */
 const undertaking = (lang, stop) => async (page) => {
   const words = lang === "fa"
@@ -2711,6 +2795,8 @@ const SURFACES = {
     ...both("video-closed-hours", (lang) => videoAnswer(lang, "VISUAL_KYC_CLOSED_HOURS")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["live", "done", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["list", "sent"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))),
+    ...["self-code", "declined"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))),
+    ...["self-iranian", "self-duplicate", "self-confirmed", "self-lost", "request-sent", "request-lost", "open", "company"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["empty", "open", "lost"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["due", "accepted"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))),
     ...["banner", "empty", "done", "changed", "lost"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
