@@ -246,7 +246,7 @@ A page has the order: way back (record pages), title, one supporting sentence, p
 |---|---|---|
 | Work list | Filter bar, then the list; the row opens the record | `FilterBar.module.css`, `Records.module.css` |
 | Record | Summary of the facts that identify it, then tabs of sections of label and value; the decision stands beside them | `Tabs`, `Record`, `Facts`, `Fact`, `RecordSection`, `Split` |
-| Record, once redesigned (owner directive of 2026-12-31; the opportunity record so far, final visual acceptance open) | One frame of identifying facts, then the tabs joined to the panel they open, with titled groups of label and value on one line; the decision in a sheet beside them, approval apart from refusal and cancellation | `Strip`, `Folder`, `Tabs`, `Group`, `Terms`, `Term`, `Sheet`, `Beside` |
+| Record, once redesigned (owner directive of 2026-12-31; the opportunity record and the identity case so far, final visual acceptance open) | One frame of identifying facts, then the tabs joined to the panel they open, with titled groups of label and value on one line; the decision in a sheet beside them, approval apart from refusal and cancellation | `Strip`, `Folder`, `Tabs`, `Group`, `Terms`, `Term`, `Sheet`, `Beside` |
 | Settings | Summary, tabs, then sections whose fields are no wider than what is typed in them | `Facts`, `Tabs`, `Settings` |
 | Things that open in place | One line per item with its state; the content opens under it | `Openable` |
 

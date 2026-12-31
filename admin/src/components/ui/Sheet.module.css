@@ -118,6 +118,10 @@
   background: var(--surface-default);
 }
 
+.strip > [data-wide] {
+  flex-basis: 100%;
+}
+
 .strip dt,
 .terms dt {
   font: var(--font-support);
@@ -193,6 +197,14 @@
   white-space: nowrap;
 }
 
+.jump {
+  margin-block-end: var(--space-5);
+}
+
+.jump button {
+  min-height: var(--touch-min);
+}
+
 .beside {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -205,7 +217,11 @@
 }
 
 @container (min-width: 56rem) {
-  .beside {
+  .jump {
+    display: none;
+  }
+
+  .beside:not([data-alone]) {
     grid-template-columns: minmax(0, 1fr) 21rem;
   }
 

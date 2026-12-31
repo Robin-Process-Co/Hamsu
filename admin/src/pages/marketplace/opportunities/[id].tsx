@@ -205,11 +205,6 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
             <Term label="شروع">{marketTs(data.startTime)}</Term>
             <Term label="پایان">{marketTs(data.endTime)}</Term>
           </Strip>
-          {CANCELLABLE.includes(data.state) ? (
-            <div className={page.toDecision}>
-              <Button variant="secondary" block onClick={() => decision.current?.focus()}>رفتن به تصمیم</Button>
-            </div>
-          ) : null}
           {cancellation ? (
             <Sheet title="لغو این فرصت">
               <SheetBody>
@@ -228,7 +223,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
           ) : null}
         </>
       )}
-      <Beside aside={(
+      <Beside jump={!signedOut && CANCELLABLE.includes(data.state) ? { label: "رفتن به تصمیم", to: decision } : null} aside={(
         <Sheet title="تصمیم دربارهٔ این فرصت" headingRef={decision}>
           <Actions item={data} openDocuments={openDocuments} capabilities={props.capabilities} onDone={reload} />
         </Sheet>

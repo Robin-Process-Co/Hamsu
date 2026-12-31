@@ -1,4 +1,5 @@
-import { useId, type ReactNode, type Ref } from "react";
+import { useId, type ReactNode, type Ref, type RefObject } from "react";
+import { Button } from "./Button";
 import styles from "./Sheet.module.css";
 
 /** One subject on the page: a white sheet whose grey head names it. */
@@ -62,13 +63,18 @@ export function Term(props: { label: string; code?: boolean; wide?: boolean; con
   );
 }
 
-/** What is read, and beside it where there is room what is done about it. On a phone the second part follows the first. */
-export function Beside(props: { children: ReactNode; aside: ReactNode }) {
+/**
+ * What is read, and beside it where there is room what is done about it. Without that room the second part follows the first,
+ * and `jump` leads to it from above without the long way down.
+ */
+export function Beside(props: { children: ReactNode; aside: ReactNode; jump?: { label: string; to: RefObject<HTMLElement | null> } | null }) {
+  const { jump } = props;
   return (
     <div className={styles.room}>
-      <div className={styles.beside}>
+      {jump ? <div className={styles.jump}><Button variant="secondary" block onClick={() => jump.to.current?.focus()}>{jump.label}</Button></div> : null}
+      <div className={styles.beside} data-alone={props.aside ? undefined : true}>
         <div>{props.children}</div>
-        <div className={styles.aside}>{props.aside}</div>
+        {props.aside ? <div className={styles.aside}>{props.aside}</div> : null}
       </div>
     </div>
   );

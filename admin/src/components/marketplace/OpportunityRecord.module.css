@@ -33,11 +33,6 @@
   gap: var(--space-3);
 }
 
-/* On a phone the decision stands below the whole record; this leads there without the long way down. */
-.toDecision {
-  display: none;
-}
-
 @media (max-width: 720px) {
   .part {
     padding: var(--space-4);
@@ -46,9 +41,5 @@
   .part textarea,
   .part button {
     min-height: var(--touch-min);
-  }
-
-  .toDecision {
-    display: block;
   }
 }
