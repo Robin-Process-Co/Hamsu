@@ -720,6 +720,57 @@ export function acceptLegalText(input: { kind: LegalKind; version: string; langu
   return verificationPost("/api/v1/auth/legal-acceptance", JSON.stringify({ ...input, accepted: true }), true);
 }
 
+export const PRIVACY_REQUEST_TYPES = ["access", "copy", "correction", "account_closure", "deletion"] as const;
+export type PrivacyRequestType = (typeof PRIVACY_REQUEST_TYPES)[number];
+
+/** A request about the person's own data (D-350). Its status and answer come from the server only. */
+export type PrivacyRequest = {
+  id: string; reference: string; type: PrivacyRequestType; status: "received" | "in_review" | "answered" | "declined";
+  createdAt: string; description: string; answer: string | null; answeredAt: string | null;
+};
+
+export async function fetchPrivacyRequests(): Promise<PrivacyRequest[]> {
+  return (await getJson<{ requests: PrivacyRequest[] }>("/api/v1/auth/privacy-requests")).requests;
+}
+
+export function sendPrivacyRequest(input: { type: PrivacyRequestType; description: string }): Promise<{ reference: string }> {
+  return verificationPost("/api/v1/auth/privacy-requests", JSON.stringify(input), true);
+}
+
+export type PersonCategory = "iranian_individual" | "non_iranian_individual";
+
+export type CategoryRequest = {
+  id: string; reference: string; status: "received" | "in_review" | "approved" | "declined";
+  currentCategory: string; targetCategory: PersonCategory; createdAt: string; answer: string | null; answeredAt: string | null;
+};
+
+/** Which way is open for correcting the account type now (D-348), and to what. The server decides again at the change. */
+export type CategoryCorrectionState = {
+  category: string; path: "self" | "request" | "none"; reason: string | null; targets: PersonCategory[];
+  openRequest: CategoryRequest | null; lastAnswered: CategoryRequest | null;
+};
+
+export type CategoryDetails = { firstName?: string; lastName?: string; nationalId?: string; mobile?: string; nationality?: string };
+
+const CC = "/api/v1/auth/category-correction";
+
+export function fetchCategoryCorrection(): Promise<CategoryCorrectionState> {
+  return getJson(CC);
+}
+
+/** Sends a code to the e-mail address of the account. */
+export function sendCategoryCode(): Promise<{ challengeId: string; resendAvailableAt: string }> {
+  return verificationPost(`${CC}/code`, "{}", true);
+}
+
+export function correctCategory(input: CategoryDetails & { targetCategory: PersonCategory; challengeId: string; code: string }): Promise<{ category: string }> {
+  return verificationPost(CC, JSON.stringify(input), true);
+}
+
+export function sendCategoryRequest(input: CategoryDetails & { targetCategory: PersonCategory; reason: string; evidence: string }): Promise<{ reference: string }> {
+  return verificationPost(`${CC}/request`, JSON.stringify(input), true);
+}
+
 /** The standing platform-fee undertaking in force, if any, and when this account's party accepted it. */
 export type UndertakingStatus = {
   undertaking: { versionId: string; versionNumber: number; effectiveAt: string; text: { fa: string; en: string } } | null;

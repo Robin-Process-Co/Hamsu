@@ -13,6 +13,8 @@ import { getPool, query } from "./db";
 import { DocumentScanController } from "./kyc/document-scan.controller";
 import { KycCommandController } from "./kyc/kyc-command.controller";
 import { LegalDocumentController } from "./legal/legal-document.controller";
+import { CategoryCorrectionCommandController } from "./category/category-correction.controller";
+import { PrivacyRequestCommandController } from "./privacy/privacy-request.controller";
 import { SupportController } from "./support.controller";
 
 const { adminRealm } = require("../../../packages/shared/test/admin-tokens.cjs");
@@ -66,7 +68,7 @@ async function run() {
   assert.equal(await support(superAdmin, "sensitive"), "OPERATOR_TOKEN_REPLAYED");
 
   // Every Admin route of this service is internal; every handler authorizes before anything else.
-  for (const controller of [SupportController, KycCommandController, DocumentScanController, ApprovalModeController, LegalDocumentController]) {
+  for (const controller of [SupportController, KycCommandController, DocumentScanController, ApprovalModeController, LegalDocumentController, PrivacyRequestCommandController, CategoryCorrectionCommandController]) {
     const proto = controller.prototype as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
     const handlers = Object.getOwnPropertyNames(proto).filter((name) => name !== "constructor" && Reflect.hasMetadata(PATH_METADATA, proto[name]));
     assert.ok(handlers.length > 0);

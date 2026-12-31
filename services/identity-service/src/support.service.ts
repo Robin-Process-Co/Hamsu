@@ -9,6 +9,7 @@ import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
 import { approvesAlone } from "./approval-mode";
 import { query, queryOn, withTransaction } from "./db";
+import { IDENTITY_CONFIRMED, inquireIdentity, inquiryNotPossible, newestInquiry } from "./kyc/identity-inquiry";
 import { representativeChanged, statusChanged } from "./outbox/identity-notice";
 import { activateRepresentative, dropIdentityEvidence, endRepresentative, type Activation } from "./participation/representative-activation";
 import { establishTradingParty } from "./participation/trading-party";
@@ -43,6 +44,8 @@ export const NEW_VIDEO_REQUESTED = "new_video_requested";
 
 /** Each approval of a company takes two different operators, or the Super Admin alone while that is the setting (D-352). */
 const COMPANY_CASE_KINDS: ReadonlySet<string> = new Set(["company_kyb", "ceo_kyc", "authority"]);
+/** Case kinds that prove who a person is: approved only after the registry confirmed national code and birth date (D-344). */
+const PERSON_CASE_KINDS: ReadonlySet<string> = new Set(["iranian_individual_kyc", "ceo_kyc"]);
 /** Audit outcomes of a first approval. It changes nothing but this record. */
 export const FIRST_APPROVAL = "first_approval";
 export const FIRST_ACTIVATION_APPROVAL = "first_activation_approval";
@@ -126,7 +129,7 @@ export class SupportService {
     const existing = await query<{ verification_case_id: string }>(
       `SELECT verification_case_id FROM verification_case
        WHERE user_account_id = $1 AND case_kind = 'non_iranian_identity'
-         AND status NOT IN ('approved', 'rejected')
+         AND status NOT IN ('approved', 'rejected', 'closed')
        LIMIT 1`,
       [userAccountId],
     );
@@ -177,6 +180,15 @@ export class SupportService {
           throw new ConflictException({
             code: "REPRESENTATIVE_IDENTITY_MISSING",
             message: "The person named as CEO has not proven their own identity on this account",
+          });
+        }
+      }
+      if (input.outcome === "approved" && PERSON_CASE_KINDS.has(c.case_kind)) {
+        const { rows } = await client.query<{ confirmed: boolean }>(`SELECT ${IDENTITY_CONFIRMED} AS confirmed`, [c.user_account_id]);
+        if (!rows[0].confirmed) {
+          throw new ConflictException({
+            code: "IDENTITY_NOT_CONFIRMED",
+            message: "The registry has not confirmed the national code with the birth date. The case can be returned, or the inquiry repeated",
           });
         }
       }
@@ -357,6 +369,28 @@ export class SupportService {
       await statusChanged(queryOn(client), c.user_account_id!, c.case_kind, "correction_required", false);
       return { requested: true as const };
     });
+  }
+
+  /**
+   * Asks the registry again for a person whose inquiry is missing, unclear or a mismatch. Decides nothing. The request is
+   * recorded right before it is sent, and then ends a first approval that was given earlier; a refusal records nothing.
+   */
+  async repeatIdentityInquiry(operatorId: string, input: { verificationCaseId: string; reason: string }) {
+    const reason = boundedReason(input.reason);
+    const subject = (record: boolean) => withTransaction(async (client) => {
+      const c = await this.lockCase(client, input.verificationCaseId);
+      const open = PERSON_CASE_KINDS.has(c.case_kind) && (c.status === "under_review" || c.status === "approved") && c.user_account_id;
+      const newest = open ? await newestInquiry(queryOn(client), c.user_account_id!) : null;
+      if (!newest || newest.result === "matched") throw inquiryNotPossible();
+      if (record) {
+        await this.writeDecisionAudit(client, {
+          caseId: c.verification_case_id, action: "status_change", outcome: "identity_inquiry_repeated", reason, actorId: operatorId,
+          permissionKeyUsed: "kyc:decide", caseKind: c.case_kind, previousStatus: c.status, newStatus: c.status,
+        });
+      }
+      return newest;
+    });
+    return { result: await inquireIdentity(await subject(false), async () => { await subject(true); }) };
   }
 
   /**

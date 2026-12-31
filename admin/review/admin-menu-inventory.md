@@ -50,6 +50,7 @@
 | 3.2.11 | غیرفعال‌سازی ثبت‌نام ناقص | /identity/support/deactivate-incomplete | standalone-menu | **Proposed** — operation unavailable until D-124 key + §10 eligibility integrations; do not show as live executable nav | **D-124** catalog key **OPEN**. Do **not** substitute `super_admin` or invent a key. | admin/src/pages/support/deactivate-incomplete.tsx exists at a different URL and is not linked | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.2.12 | محدودسازی دستی حساب | /identity/restrictions | standalone-menu | **Proposed** | Authorized admins (**OPEN keys** beyond named catalog). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.2.13 | none | — | excluded-action | **Excluded** | — | none | Omitted. Excluded from live navigation. |
+| 3.2.14 | درخواست‌های حریم خصوصی | /identity/privacy-requests | standalone-menu | **Approved and implementable** | Singleton Super Admin only (**D-350**). | admin/src/pages/identity/privacy-requests/index.tsx; admin/src/pages/identity/privacy-requests/[id].tsx | Live for the Super Admin. |
 ### گروه C — بازار و کاتالوگ
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |

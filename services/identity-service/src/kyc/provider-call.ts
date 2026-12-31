@@ -1,7 +1,7 @@
 import { ConflictException, HttpException, HttpStatus } from "@nestjs/common";
 import { query } from "../db";
 
-export type ProviderStep = "mobile_match" | "company_form" | "identity_video";
+export type ProviderStep = "mobile_match" | "company_form" | "identity_video" | "identity_inquiry";
 
 /**
  * How often one account may have one step asked within 24 hours: each question may be charged. `IDENTITY_PROVIDER_CALLS_PER_DAY`,

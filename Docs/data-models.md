@@ -447,7 +447,7 @@ The evidence names the challenge and never repeats its code or the hash of it. `
 
 - `passport_notice` (V27): (`user_account_id`, `subject`, `expires_on`, `step`) PK; `recorded_at`. The notices of an expiring passport that were recorded, once each (D-329, `proposals/trading-party-identity.md` §4.9). Append-only; no passport number.
 
-- `provider_call_attempt` (V31): `provider_call_attempt_id` PK; `user_account_id`; `step` (`mobile_match`, `company_form`, `identity_video`); `started_at`; `asked_at`, set right before the provider is asked; `finished_at`. One open row per account and step; rows with `asked_at` count for the limit of a day (D-344, `kyc-eligibility.md` §14.3). No identity data.
+- `provider_call_attempt` (V31): `provider_call_attempt_id` PK; `user_account_id`; `step` (`mobile_match`, `company_form`, `identity_video`, and from V32 `identity_inquiry`); `started_at`; `asked_at`, set right before the provider is asked; `finished_at`. One open row per account and step; rows with `asked_at` count for the limit of a day (D-344, `kyc-eligibility.md` §14.3). No identity data.
 
 ### 2.2J Legal texts and consent before identity material (D-347, D-340)
 
@@ -531,7 +531,7 @@ Case container for review/decision; **not** a substitute for granular `verificat
 - `user_account_id` UUID NULL FK → `user_account.user_account_id`
 - `case_kind` TEXT NOT NULL (e.g. `iranian_individual_kyc` | `non_iranian_identity` | `non_iranian_mobile` | `ceo_kyc` | `company_kyb` | `authority`)
 - `provider` TEXT NULL (`finnotech` when applicable—selection confirmed; activation **OPEN**)
-- `status` TEXT NOT NULL CHECK (`not_started` | `in_progress` | `under_review` | `correction_required` | `approved` | `rejected` | `technical_failure`)
+- `status` TEXT NOT NULL CHECK (`not_started` | `in_progress` | `under_review` | `correction_required` | `approved` | `rejected` | `technical_failure` | `closed`); `closed`: the account changed its category, the case is kept and counts no more (V34, D-348)
 - `checklist_codes` JSONB NULL
 - `support_ticket_id` UUID NULL
 - `decided_by_actor_id` TEXT NULL
@@ -578,6 +578,10 @@ Typed Visual KYC provider evidence for human review (D-119). No threshold is app
 - `print_liveness` TEXT NULL, `replay_liveness` TEXT NULL (stored as returned)
 - `registry_tracking_code` TEXT NULL
 - `recorded_at` TIMESTAMPTZ NOT NULL
+
+### 2.5B-1 `identity_inquiry_result` (V32, D-344)
+
+One row for each `verification_check` of purpose `national_identity`: `verification_check_id` PK, `national_code` and `birth_date` (what was asked), `registry_first_name`, `registry_last_name`, `life_status` (`alive`, `deceased`, `unrecognized`). Result `pending` means due and not asked. The newest row for the present national code decides whether a person's case can be approved (`kyc-eligibility.md` §14.3).
 
 ### 2.5C `kyb_check_result`
 
@@ -638,6 +642,16 @@ No case of a company with a submission can be decided, returned or activated yet
 - `updated_at` TIMESTAMPTZ NOT NULL
 
 A ticket alone does not authorize deactivation, email replace, or method bypass.
+
+### 2.6A-1 `privacy_request` and `privacy_request_event` (V33, D-350)
+
+A request of a signed-in person about their own data: `reference`, `user_account_id`, `request_type` (`access`, `copy`, `correction`, `account_closure`, `deletion`), `description`, `status` (`received`, `in_review`, `answered`, `declined`). One open request of each type for an account. An event holds each step of an operator: `status`, `operator_id`, `answer` (the person reads it) and, for `answered`, `authority_check` (operators only). A request approves and carries out nothing: no route discloses, closes or deletes. The retention period is open with the rest of D-350.
+
+### 2.6A-2 `category_correction_request`, `category_correction_event` and `account_category_change` (V34, D-348)
+
+A formal request to correct whether a person's account is Iranian or not: `reference`, `user_account_id`, `from_category`, `to_category`, `reason`, `evidence` (in words; no file), `details` (what the new category needs), `status` (`received`, `in_review`, `approved`, `declined`). One open request for an account. An event holds each step of the Super Admin: `operator_id`, `answer` (the person reads it) and, for `approved`, `evidence_check` (operators only).
+
+`account_category_change` keeps every change with the values before it (`previous_national_id`, `previous_nationality`, names) and the closed cases. It names either the request or the e-mail code (`challenge_id`) of a correction that the person made alone. Events and changes are append-only. The account id, the e-mail address and `trading_party_id` never change.
 
 ### 2.6B `support_decision`
 

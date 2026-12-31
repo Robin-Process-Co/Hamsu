@@ -9,6 +9,7 @@ import {
 import { checkFile, FileRefused } from "@hamsu/shared";
 import type { PoolClient } from "pg";
 import { randomUUID } from "crypto";
+import { lockApplicant } from "../category/category-correction";
 import { query, queryOn, withTransaction } from "../db";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import {
@@ -26,6 +27,7 @@ import { identityFinnotechServiceReady } from "../finnotech-runtime";
 import { COMPANY_CASE_REJECTED } from "../participation/representative-activation";
 import { serviceDisrupted, submissionReceived } from "../outbox/identity-notice";
 import { requireIdentityConsent } from "../legal/identity-consent";
+import { inquireWithVideo } from "./identity-inquiry";
 import { inClosedHours, withProviderCall } from "./provider-call";
 import { accessCodeSmsReady, sendAccessCode } from "../sms/access-code-sms";
 import { foreignCompanyStatus } from "./foreign-company.status";
@@ -83,6 +85,15 @@ export type ApplicantCaseKind =
   | "authority"
   | "non_iranian_identity"
   | "non_iranian_mobile";
+
+const CATEGORY_OF_CASE: Record<ApplicantCaseKind, string> = {
+  iranian_individual_kyc: "iranian_individual",
+  non_iranian_identity: "non_iranian_individual",
+  non_iranian_mobile: "non_iranian_individual",
+  company_kyb: "legal_entity_operator",
+  ceo_kyc: "legal_entity_operator",
+  authority: "legal_entity_operator",
+};
 
 /** OTP purpose for mobile possession (SMS access, data-models.md §2.5A). */
 export const SMS_ACCESS_PURPOSE = "sms_access";
@@ -203,9 +214,11 @@ export class KycService {
     userAccountId: string,
     kind: ApplicantCaseKind,
   ): Promise<void> {
-    await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [
-      `kyc:${userAccountId}:${kind}`,
-    ]);
+    await lockApplicant(client, userAccountId, kind);
+    // A correction of the category (D-348) takes the same locks, so what is read here stays until this transaction ends.
+    const { rows } = await client.query<{ category: string }>(
+      `SELECT account_category AS category FROM user_account WHERE user_account_id = $1`, [userAccountId]);
+    if (rows[0]?.category !== CATEGORY_OF_CASE[kind]) throw subjectChanged();
   }
 
   private async subject(userAccountId: string, client?: PoolClient): Promise<Subject> {
@@ -236,7 +249,7 @@ export class KycService {
     kind: ApplicantCaseKind,
   ): Promise<CaseRow | null> {
     const sql = `SELECT verification_case_id, status, case_kind FROM verification_case
-                 WHERE user_account_id = $1 AND case_kind = $2
+                 WHERE user_account_id = $1 AND case_kind = $2 AND status <> 'closed'
                  ORDER BY created_at DESC LIMIT 1`;
     const result = client
       ? await client.query<CaseRow>(sql, [userAccountId, kind])
@@ -561,7 +574,10 @@ export class KycService {
       await this.assertPersonalCaseActionable(userAccountId, kind);
       // The route asked before it read the video. The text may have been replaced since, and nothing leaves without consent.
       await requireIdentityConsent(userAccountId, "identity_video");
+      if (!(await identityFinnotechServiceReady("visualKyc"))) throw providerUnavailable();
       await asks();
+      // The scores prove no birth date, so the registry is asked too, at the same time and once for each person (D-344).
+      const inquiry = inquireWithVideo({ userAccountId, caseKind: kind, nationalCode, birthDate: input.birthDate });
       let outcome;
       try {
         outcome = await compareLiveVideoWithNationalCard({
@@ -574,6 +590,8 @@ export class KycService {
       } catch (err) {
         if (err instanceof FinnotechServiceUnavailable) throw providerUnavailable();
         throw err;
+      } finally {
+        await inquiry;
       }
 
       return await withTransaction(async (client) => {

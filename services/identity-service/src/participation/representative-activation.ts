@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
+import { IDENTITY_CONFIRMED } from "../kyc/identity-inquiry";
 
 /** SQL condition: the newest case of one kind of this account's company ($1: the account) is rejected. */
 export const COMPANY_CASE_REJECTED = `EXISTS (SELECT 1 FROM (
@@ -13,7 +14,7 @@ export type Activation = { authorityCaseId: string; supersededCaseIds: string[];
 /**
  * Makes the applicant the representative of their company with the last of the three approvals
  * (Decision D-290), in the transaction of that decision. Nothing happens while one approval or the
- * person's own identity evidence (D-282) is missing. Marketplace participation stays closed (D-138).
+ * person's own identity evidence (D-282), confirmed by the registry (D-344), is missing. Marketplace participation stays closed (D-138).
  *
  * Evidence recorded after the CEO approval was seen by no reviewer. It counts only when it is the one
  * that an operator saw and accepted in the separate check (`acceptedEvidenceAt`, in milliseconds, while
@@ -50,7 +51,7 @@ export async function activateRepresentative(
      JOIN representative_authority ra ON ra.representative_authority_id = a.party_id
        AND ra.organization_id = op.organization_id AND ra.user_account_id = op.user_account_id
        AND ra.status = 'pending' AND ra.signing_authority_status = 'established'
-     WHERE op.user_account_id = $1 AND op.ceo_identity_evidence_at IS NOT NULL
+     WHERE op.user_account_id = $1 AND op.ceo_identity_evidence_at IS NOT NULL AND ${IDENTITY_CONFIRMED}
        AND CASE WHEN $2::timestamptz IS NULL THEN op.ceo_identity_evidence_at <= c.decided_at
          ELSE op.ceo_identity_evidence_at >= $2::timestamptz
            AND op.ceo_identity_evidence_at < $2::timestamptz + INTERVAL '2 milliseconds' END`,

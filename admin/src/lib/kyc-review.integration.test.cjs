@@ -130,6 +130,7 @@ async function seedIdentity() {
       "verification_decision_audit",
       "visual_kyc_result",
       "kyb_check_result",
+      "identity_inquiry_result",
       "verification_check",
       "verification_case",
       "representative_authority",
@@ -170,6 +171,18 @@ async function seedIdentity() {
          print_liveness, replay_liveness, registry_tracking_code, recorded_at)
        VALUES ($1, 0.91, 0.88, NULL, '<script>x</script>', NULL, 'TRK', NOW())`,
       [visualCheck],
+    );
+    const inquiryCheck = randomUUID();
+    await pool.query(
+      `INSERT INTO verification_check (verification_check_id, verification_case_id, check_purpose, provider_operation,
+         result, provider_payload_ref, recorded_at)
+       VALUES ($1,$2,'national_identity','identification_inquiry','matched',$3,NOW() + INTERVAL '1 second')`,
+      [inquiryCheck, cases.ir, randomUUID()],
+    );
+    await pool.query(
+      `INSERT INTO identity_inquiry_result (verification_check_id, national_code, birth_date, registry_first_name, registry_last_name, life_status)
+       VALUES ($1,'0011111111','1371/06/18','Registry','Name','alive')`,
+      [inquiryCheck],
     );
     const kybCheck = randomUUID();
     await pool.query(
@@ -213,6 +226,16 @@ async function setCaseStatus(caseId, status, changed = false) {
   const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
   try {
     await pool.query("UPDATE verification_case SET status = $2, updated_at = CASE WHEN $3 THEN NOW() ELSE updated_at END WHERE verification_case_id = $1", [caseId, status, changed]);
+  } finally {
+    await pool.end();
+  }
+}
+
+async function setCaseKind(caseId, kind) {
+  const { Pool } = require("pg");
+  const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
+  try {
+    await pool.query("UPDATE verification_case SET case_kind = $2 WHERE verification_case_id = $1", [caseId, kind]);
   } finally {
     await pool.end();
   }
@@ -337,7 +360,17 @@ async function run() {
     await caseHandler(mockReq({ sessionId: opSession, query: { caseId: cases.ir } }), res);
     assert.equal(res.statusCode, 200, JSON.stringify(res.body));
     assert.deepEqual(res.body.capabilities, { queueAccess: false, preliminaryReview: false, finalDecision: true });
-    assert.equal(res.body.case.checks.length, 1);
+    assert.equal(res.body.case.checks.length, 2);
+    const accountName = res.body.case.applicant.name;
+    assert.ok(accountName);
+    assert.deepEqual([res.body.case.checks[0].inquiry, res.body.case.checks[1].inquiry], [null, { registryName: "Registry Name", recordedName: accountName, lifeStatus: "alive" }]);
+    // The same evidence on a CEO case is about the CEO, not about the holder of the account.
+    await setCaseKind(cases.ir, "ceo_kyc");
+    const ceo = mockRes();
+    await caseHandler(mockReq({ sessionId: opSession, query: { caseId: cases.ir } }), ceo);
+    await setCaseKind(cases.ir, "iranian_individual_kyc");
+    assert.equal(ceo.body.case.checks[1].inquiry.recordedName, "Synthetic CEO");
+    assert.equal(JSON.stringify(res.body).includes("0011111111") || JSON.stringify(res.body).includes("1371/06/18"), false, "what was asked is not shown");
     assert.equal(res.body.case.checks[0].visual.faceVerification, "0.91");
     assert.equal(res.body.case.checks[0].visual.liveness, "0.88");
     assert.equal(res.body.case.checks[0].visual.speechSimilarity, null);
@@ -498,6 +531,53 @@ async function run() {
     assert.equal((await send(saSession, "GET")).statusCode, 200);
   }
 
+  // Privacy requests: the Super Admin only, only the known steps and fields, and nothing written goes into the audit record.
+  {
+    const privacyHandler = require("../pages/api/privacy-requests/[[...path]]").default;
+    const send = async (sessionId, method, path, { query = {}, ...rest } = {}) => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await privacyHandler(mockReq({ sessionId, method, query: { ...query, path }, ...rest }), res);
+      return res;
+    };
+    const id = cases.kyb;
+    identityReply = { status: 200, body: { total: 0, requests: [] } };
+    assert.deepEqual([(await send(undefined, "GET")).statusCode, (await send(opSession, "GET")).statusCode, identityCalls.length], [401, 403, 0]);
+    assert.equal((await send(opSession, "POST", [id, "answer"], { body: {} })).body.code, "SUPER_ADMIN_ONLY");
+    assert.equal((await send(saSession, "POST", [id, "take"], { origin: false })).statusCode, 403);
+    for (const [method, path] of [["POST", undefined], ["POST", [id]], ["GET", [id, "take"]], ["GET", ["x"]], ["POST", [id, "constructor"]], ["POST", [id, "take", "x"]], ["DELETE", [id]]]) {
+      assert.equal((await send(saSession, method, path)).statusCode, 404, `${method} ${path}`);
+    }
+    assert.equal(identityCalls.length, 0);
+    assert.equal((await send(saSession, "GET", undefined, { query: { state: "closed" } })).statusCode, 200);
+    assert.ok(identityCalls.at(-1).url.endsWith("/internal/identity/privacy-requests?state=closed"));
+    await send(saSession, "GET", [id]);
+    assert.ok(identityCalls.at(-1).url.endsWith(`/privacy-requests/${id}`));
+    const words = { answer: "Private answer", authorityCheck: "Private check" };
+    assert.equal((await send(saSession, "POST", [id, "answer"], { body: { ...words, operatorId: "forged" } })).statusCode, 200);
+    assert.ok(identityCalls.at(-1).url.endsWith(`/privacy-requests/${id}/answer`));
+    assert.deepEqual(JSON.parse(identityCalls.at(-1).init.body), words);
+    assert.equal(await adminAuditCount("admin.privacy.answer", "success"), 1);
+    assert.equal(await adminAuditCount("admin.privacy.answer.denied", "denied"), 1);
+
+    // The corrections of a category follow the same rules, with their own steps.
+    const categoryHandler = require("../pages/api/category-corrections/[[...path]]").default;
+    const correct = async (sessionId, method, path, body) => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await categoryHandler(mockReq({ sessionId, method, query: { path }, body }), res);
+      return res;
+    };
+    const decision = { answer: "Private answer", evidenceCheck: "Private check" };
+    assert.deepEqual([(await correct(undefined, "GET")).statusCode, (await correct(opSession, "POST", [id, "approve"], decision)).body.code, identityCalls.length],
+      [401, "SUPER_ADMIN_ONLY", 0]);
+    assert.equal((await correct(saSession, "POST", [id, "answer"], decision)).statusCode, 404, "a step of the other requests");
+    assert.equal((await correct(saSession, "POST", [id, "approve"], { ...decision, operatorId: "forged" })).statusCode, 200);
+    assert.ok(identityCalls.at(-1).url.endsWith(`/internal/identity/category-corrections/${id}/approve`));
+    assert.deepEqual(JSON.parse(identityCalls.at(-1).init.body), decision);
+    assert.equal(await adminAuditCount("admin.category.approve", "success"), 1);
+  }
+
   // Legal documents: one permission for each operation, only the known fields, and the list says what the operator may do.
   {
     const legalHandler = require("../pages/api/legal-documents/[[...path]]").default;
@@ -553,8 +633,8 @@ async function run() {
     assert.equal(await adminAuditCount("admin.kyc.case.activate_representative", "success"), 1);
   }
 
-  // The other two commands about a representative: same permission, each with its own path and audit action.
-  for (const name of ["deactivate-representative", "request-new-video"]) {
+  // The other commands of this kind: same permission, each with its own path and audit action.
+  for (const name of ["deactivate-representative", "request-new-video", "repeat-identity-inquiry"]) {
     const handler = require(`../pages/api/identity/kyc/cases/[caseId]/${name}.ts`).default;
     const send = async (sessionId, method = "POST", origin = undefined) => {
       identityCalls.length = 0;

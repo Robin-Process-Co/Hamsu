@@ -25,6 +25,8 @@ export type ScannerAlert = {
   observedAt: Date;
   recoveredAt: Date | null;
   pendingFiles: number;
+  /** True when the count may leave files out; a sender that does not say so counts identity files only. */
+  pendingFilesPartial: boolean;
 };
 
 function fail(field: string): never {
@@ -47,6 +49,8 @@ export function parseScannerAlert(envelope: unknown): ScannerAlert {
   const recovery = eventType === SCANNER_RECOVERED;
   const cause = recovery ? null : (CAUSES.find((c) => c === p.cause) ?? fail("cause"));
   if (!Number.isInteger(p.pending_files) || (p.pending_files as number) < 0) fail("pending_files");
+  const partial = p.pending_files_partial ?? true;
+  if (typeof partial !== "boolean") fail("pending_files_partial");
   const startedAt = time(p.incident_started_at, "incident_started_at");
   return {
     eventId: e.event_id as string,
@@ -59,6 +63,7 @@ export function parseScannerAlert(envelope: unknown): ScannerAlert {
     observedAt: recovery ? startedAt : time(p.observed_at, "observed_at"),
     recoveredAt: recovery ? time(p.recovered_at, "recovered_at") : null,
     pendingFiles: p.pending_files as number,
+    pendingFilesPartial: partial as boolean,
   };
 }
 
@@ -81,14 +86,14 @@ export async function applyScannerAlert(alert: ScannerAlert): Promise<"notified"
     if (incident.recovered_at) return "superseded";
     if (!alert.recoveredAt && incident.cause === alert.cause) {
       // Nothing new to tell; the number of waiting files is still the latest.
-      await db.query("UPDATE incident SET pending_files = $2, updated_at = clock_timestamp() WHERE incident_id = $1",
-        [alert.incidentId, alert.pendingFiles]);
+      await db.query("UPDATE incident SET pending_files = $2, pending_files_partial = $3, updated_at = clock_timestamp() WHERE incident_id = $1",
+        [alert.incidentId, alert.pendingFiles, alert.pendingFilesPartial]);
       return "duplicate";
     }
     await db.query(
       `UPDATE incident SET cause = COALESCE($2, cause), pending_files = $3, recovered_at = $4,
-              stale_at = COALESCE(stale_at, $5), updated_at = clock_timestamp() WHERE incident_id = $1`,
-      [alert.incidentId, alert.cause, alert.pendingFiles, alert.recoveredAt, alert.observedAt],
+              stale_at = COALESCE(stale_at, $5), pending_files_partial = $6, updated_at = clock_timestamp() WHERE incident_id = $1`,
+      [alert.incidentId, alert.cause, alert.pendingFiles, alert.recoveredAt, alert.observedAt, alert.pendingFilesPartial],
     );
     // A recovery that overtook its disruption: nobody was told of it, and the late event is superseded.
     if (alert.recoveredAt && !incident.stale_at) return "superseded";
