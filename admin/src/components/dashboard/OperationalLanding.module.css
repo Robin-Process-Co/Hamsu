@@ -277,6 +277,10 @@
   font: var(--font-table);
 }
 
+.event > time {
+  justify-self: end;
+}
+
 .row[data-late] {
   box-shadow: inset -4px 0 0 var(--status-error-text);
 }
