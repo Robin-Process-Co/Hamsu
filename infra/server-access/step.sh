@@ -24,6 +24,9 @@ echo "vault: $(timeout 10 docker exec hamsu-dev-vault-1 vault status 2>/dev/null
 for i in $(docker ps -q); do docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.Config.Image}} {{.State.Status}}' "$i" </dev/null; done | grep -iE 'keycloak|vault |clam|malware' | sort | cut -c1-170
 echo "containers $(docker ps -q | wc -l), unhealthy $(docker ps --filter health=unhealthy -q | wc -l), revision $(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' hamsu-dev-identity-service-1 </dev/null | cut -c1-8)"
 for f in var/backups/recovery-*.tar.gpg; do echo "set $(basename "$f") $(stat -c '%s mode %a' "$f") $(sha256sum "$f" | cut -c1-12)"; done
+echo "-- shared secrets, the newest check (results only)"
+R=var/backups/runtime-secrets.txt
+awk '/^[0-9TZ:-]+ verify$/{b=""} {b=b $0 "\n"} END{printf "%s", b}' "$R" | awk 'NR==1{print} /=yes$/{y++} /=NO$/{print} !/=(yes|NO)$/ && NR>1{print} END{print "answers yes: " y+0}' | cut -c1-120 | head -30
 echo "-- signatures: the official updater, smallest database, in a container that is removed afterwards"
 IMG=clamav/clamav:1.5.5_base@sha256:ee425afd8686954aa1cb6588d92d38ede7b26323e8a1c16b4a9fa1d05032463a
 docker image inspect "$IMG" >/dev/null 2>&1 </dev/null && echo "image was here" || { timeout 90 docker pull -q "$IMG" </dev/null >/dev/null 2>&1; echo "image fetched: exit $?"; }
