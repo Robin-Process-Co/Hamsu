@@ -92,10 +92,13 @@ async function revalidate(item: Claimed): Promise<{ code: string; cancel?: boole
             EXISTS (SELECT 1 FROM notification_template
                      WHERE template_key = $2 AND channel = $3 AND locale = $4 AND version = $5
                        AND status <> 'active') AS superseded,
+            -- A support escalation goes to the group of the published policy, not through an alert route.
             EXISTS (SELECT 1 FROM alert_route r
                       JOIN recipient_group g ON g.group_id = r.group_id AND g.active
                       JOIN recipient_group_member m ON m.group_id = g.group_id
-                     WHERE r.event_type = $6 AND r.channel = $3 AND m.contact_id = $7) AS routed`,
+                     WHERE r.event_type = $6 AND r.channel = $3 AND m.contact_id = $7)
+            OR EXISTS (SELECT 1 FROM recipient_group g JOIN recipient_group_member m ON m.group_id = g.group_id
+                        WHERE g.active AND 'support-group:' || g.group_id = $6 AND m.contact_id = $7) AS routed`,
     [item.incident_id, item.template_key, item.channel, item.locale, item.template_version, item.route_event_type, item.contact_id],
   ))[0];
   if (now.recovered && !RECOVERY_EVENTS.includes(item.event_type)) return { code: "SUPERSEDED_BY_RECOVERY", cancel: true };

@@ -1,8 +1,12 @@
 /**
  * Records that a support target is approaching its deadline or has passed it, using the
- * database clock. A record is not a message: nothing is sent and nothing is assigned.
+ * database clock, and, when switched on, queues the message of an overdue first response.
+ * Nothing is assigned and nobody is added as a recipient.
  */
-import { query } from "../infra/db";
+import { randomUUID } from "crypto";
+import { DELIVERY_TTL_HOURS } from "../alerts/incidents";
+import { DELIVERY_LOCALE, renderTemplate } from "../delivery/templates";
+import { query, withTransaction } from "../infra/db";
 
 /** A target met late is still a breach, so a stopped worker loses none. Idempotent. */
 export async function recordEscalations(): Promise<number> {
@@ -36,4 +40,73 @@ export async function ticketEscalations(ticketId: string) {
        FROM support_escalation WHERE ticket_id = $1 ORDER BY recorded_at, target, level LIMIT 50`,
     [ticketId],
   );
+}
+
+/** A breach older than this when sending is switched on is not announced. */
+const ANNOUNCE_WITHIN_HOURS = 24;
+const OVERDUE = "support.response_overdue";
+
+/**
+ * Queues the message of an overdue first response (OD-114): the Admin feed and e-mail to the members of the
+ * policy's escalation group, SMS only for a critical ticket. Off until `SUPPORT_ESCALATION_MESSAGES_ENABLED`
+ * is `true`; a text that is not published and a missing or unverified recipient are recorded as failures.
+ * The message names the ticket reference and nothing of its content.
+ */
+export async function sendEscalations(): Promise<number> {
+  if (process.env.SUPPORT_ESCALATION_MESSAGES_ENABLED !== "true") return 0;
+  return withTransaction(async (db) => {
+    const due = await query<{ ticketId: string; dueAt: Date; groupId: string | null; reference: string; priority: string }>(
+      `SELECT e.ticket_id AS "ticketId", e.due_at AS "dueAt", e.group_id AS "groupId", 'T-' || t.number AS reference, t.priority
+         FROM support_escalation e JOIN customer_ticket t ON t.ticket_id = e.ticket_id
+        WHERE e.target = 'first_response' AND e.level = 'breached' AND e.notification_status = 'not_enabled'
+          AND e.recorded_at > clock_timestamp() - make_interval(hours => $1)
+          AND t.status <> 'closed' AND t.first_responded_at IS NULL
+        ORDER BY e.recorded_at LIMIT 20 FOR UPDATE OF e SKIP LOCKED`,
+      [ANNOUNCE_WITHIN_HOURS], db,
+    );
+    for (const item of due) {
+      let queued = 0;
+      const insert = async (
+        channel: "in_app" | "email" | "sms", kind: "admin_feed" | "operational_contact" | "none",
+        contactId: string | null, failure: string | null,
+      ) => {
+        const message = await renderTemplate(db, OVERDUE, channel, { reference: item.reference });
+        const code = failure ?? (message ? null : "TEMPLATE_NOT_APPROVED");
+        const status = code ? "failed" : kind === "admin_feed" ? "delivered" : "pending";
+        if (status === "pending") queued++;
+        await db.query(
+          `INSERT INTO notification_record
+             (notification_id, class, event_type, dedupe_key, recipient_kind, contact_id, channel, locale,
+              template_version, subject, body, status, failure_code, expires_at, route_event_type, template_key)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+                   clock_timestamp() + make_interval(hours => $14), $15, $3)
+           ON CONFLICT DO NOTHING`,
+          [randomUUID(), item.priority === "critical" ? "critical" : "non_critical", OVERDUE,
+            `support:${item.ticketId}:first_response:${item.dueAt.toISOString()}`, kind, contactId, channel,
+            message?.locale ?? DELIVERY_LOCALE, message?.version ?? 0, message?.subject ?? null, message?.body ?? "",
+            status, code, DELIVERY_TTL_HOURS, item.groupId ? `support-group:${item.groupId}` : null],
+        );
+      };
+      await insert("in_app", "admin_feed", null, null);
+      for (const channel of item.priority === "critical" ? (["email", "sms"] as const) : (["email"] as const)) {
+        const column = channel === "sms" ? "phone" : "email";
+        const recipients = await query<{ id: string; verified: boolean }>(
+          `SELECT c.contact_id AS id, c.${column}_verified_at IS NOT NULL AS verified
+             FROM recipient_group g
+             JOIN recipient_group_member m ON m.group_id = g.group_id
+             JOIN operational_contact c ON c.contact_id = m.contact_id AND c.active AND c.${column}_cipher IS NOT NULL
+            WHERE g.group_id = $1 AND g.active`,
+          [item.groupId], db,
+        );
+        if (!recipients.length) await insert(channel, "none", null, "NO_RECIPIENT");
+        for (const r of recipients) await insert(channel, "operational_contact", r.id, r.verified ? null : "CONTACT_UNVERIFIED");
+      }
+      await db.query(
+        `UPDATE support_escalation SET notification_status = $3
+          WHERE ticket_id = $1 AND due_at = $2 AND target = 'first_response' AND level = 'breached'`,
+        [item.ticketId, item.dueAt, queued ? "pending" : "failed"],
+      );
+    }
+    return due.length;
+  });
 }

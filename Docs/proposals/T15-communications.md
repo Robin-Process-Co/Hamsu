@@ -53,7 +53,7 @@ Authorized administrators manage contacts, verification, groups (create, enable,
 | History | each ticket stores its policy version and due instants; a later version changes no existing ticket; a priority change recounts from creation under the ticket's own version |
 | Waiting for the customer, reopening | the clock does not pause and due instants do not move (pausing is not approved) |
 | Customer | sees no target. Operators see them only once a version is published |
-| Not built | escalation messages: no text is approved and nothing is sent; lists show *at risk* and *breached* |
+| Built, off | the message of an overdue first response (`SUPPORT_ESCALATION_MESSAGES_ENABLED`); lists show *at risk* and *breached*. No other escalation level sends a message |
 
 The settings live in `notification-service` as versioned rows with two-person publication, the pattern of the approved configuration platform. That platform's registry holds scalar marketplace settings for two other services, so it was not extended.
 
@@ -384,6 +384,8 @@ The three critical cases are categories of one priority. A support ticket is not
 | priority change | recounted from creation under the ticket's own version | — |
 
 The clock is the database server's; the calendar is local to the policy time zone.
+
+**Overdue message (OD-114, V37).** Text `support.response_overdue`, a draft until published (D-352): «مهلت پاسخ یک درخواست پشتیبانی ({reference}) گذشته است. در پنل مدیریت بررسی کنید.», as relayed by MasterAgent; the subject is a proposal. While `SUPPORT_ESCALATION_MESSAGES_ENABLED` is `true`, a first response still missing after its deadline is announced once: the Admin feed and e-mail to the members of the policy's escalation group, SMS only for a `critical` ticket. Breaches recorded more than 24 hours earlier are not announced. A missing or unverified recipient and an unpublished text are recorded as failures; no ticket content is included.
 
 **Escalation states.** *Approaching* (the at-risk share is used up) and *breached* are recorded once per ticket, target and due instant in `support_escalation`, with the policy version and escalation group. A record is not a message: its message state is `not_enabled`; `pending`, `delivered` and `failed` are reserved for a delivery that is not built. Nothing is sent, assigned or added as a recipient.
 
