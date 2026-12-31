@@ -617,8 +617,9 @@ export async function settleOutcome(db: PoolClient, competition: Competition, cl
 
 /**
  * Releases a provisional allocation. The freed quantity goes to the next reserves, except for
- * `ORGANIZER_NOT_CONFIRMED_RELEASE` (Decision D-353): then nobody is invited, the quantity stays
- * unallocated and only the outcome of the competition is decided again.
+ * `ORGANIZER_NOT_CONFIRMED_RELEASE` (Decision D-353): that quantity is withheld and offered to
+ * nobody. The reserve fill still runs in both cases, so quantity freed earlier by another
+ * allocation and waiting behind a hold keeps its reserve and its resume.
  */
 export async function releaseAllocation(
   db: PoolClient,
@@ -660,7 +661,7 @@ export async function releaseAllocation(
       },
     });
   }
-  if (reason === ORGANIZER_NOT_CONFIRMED_RELEASE) await settleOutcome(db, competition, clock);
-  else await fillFreeQuantity(db, competition, clock);
+  // `fillFreeQuantity` leaves withheld quantity out (D-353) and decides the outcome itself.
+  await fillFreeQuantity(db, competition, clock);
   await bumpLock(db, competition.opportunityId);
 }

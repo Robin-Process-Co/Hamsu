@@ -225,6 +225,37 @@ test("review D-353: a cancelled case invites no reserve and its quantity is offe
   assert.deepEqual([(await rows()).length, (await rows())[2].status], [3, "finalized"]);
 });
 
+test("review D-353: closing a case does not drop quantity that another allocation freed earlier and that still waits for its reserve", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const c = await publish();
+  for (const [i, [price, quantity]] of [["1400", "60"], ["1300", "40"], ["1200", "60"]].entries()) {
+    const result = await submitOffer(actor(), offerBody(c.opportunityId, price, quantity), at(START + 60_000 + i));
+    assert.equal((result.body as { status?: string }).status, "accepted", JSON.stringify(result.body));
+  }
+  await runCompetitionEnd(await lease(END_JOB, c.opportunityId), "w1", at(END));
+  const rows = () => query<{ allocation_id: string; quantity: string; status: string; release_reason: string | null; reserve: boolean }>(
+    `SELECT allocation_id, accepted_quantity::float8::text AS quantity, status, release_reason, is_reserve_invitation AS reserve
+       FROM allocation WHERE opportunity_id = $1 ORDER BY created_at, rank_at_selection`, [c.opportunityId]);
+  const [a, b] = (await rows()).map((r) => r.allocation_id);
+  await lapseUnconfirmed(c.opportunityId, b);
+  // The state a held reserve fill leaves behind: a was released by the ordinary rule, its 60 are
+  // free, no reserve was invited yet and the competition waits on a hold.
+  await query(
+    `UPDATE allocation SET status = 'released', released_at = $2, release_reason = 'response_deadline_expired', reservation_expires_at = NULL, updated_at = $2
+      WHERE allocation_id = $1`, [a, iso(DEADLINE)]);
+  await query("UPDATE competition_opportunity SET finalization_hold_reason = 'tiered_ledger_history_incomplete' WHERE opportunity_id = $1", [c.opportunityId]);
+
+  await cancelReviewCase(OPERATOR, b, { reason: "the organizer cannot be reached" }, at(DEADLINE + HOUR));
+  // The 60 of a go to the reserve; the 40 of b stay unallocated; the competition is not closed.
+  assert.deepEqual((await rows()).map((r) => [r.quantity, r.status, r.release_reason, r.reserve]),
+    [["60", "released", "response_deadline_expired", false], ["40", "released", "organizer_not_confirmed", false], ["60", "provisional", null, true]]);
+  assert.deepEqual(
+    await query("SELECT outcome, finalization_hold_reason FROM competition_opportunity WHERE opportunity_id = $1", [c.opportunityId]),
+    [{ outcome: "allocating", finalization_hold_reason: null }]);
+  assert.equal((await events("reserve.invited", c.opportunityId)).length, 1);
+});
+
 test("review D-323: only the winner silent at the end of the extension is the ordinary release; without a usable published limit nothing is suspended; the record cannot be rewritten", async () => {
   const c = await selected();
   await lapseUnconfirmed(c.opportunityId, c.allocationId);
