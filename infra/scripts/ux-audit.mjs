@@ -847,6 +847,10 @@ const dashboardPage = (answers = {}, me = null) => async (page) => {
     asked.push(pathname);
     if (me && pathname === "/api/auth/me") return r.fulfill({ json: { username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: false, ...me } });
     const answer = all[pathname];
+    if (!answer && pathname === "/api/identity/kyc/queues") {
+      const body = await (await r.fetch()).json();
+      return r.fulfill({ json: { ...body, counts: Object.fromEntries(Object.keys(body.counts).map((kind, i) => [kind, [6, 3, 2, 1][i] ?? 0])) } });
+    }
     return answer ? r.fulfill({ status: answer[0], json: answer[1] }) : r.fallback();
   });
   await admin("/")(page);
@@ -863,6 +867,10 @@ const dashboardReady = async (page) => {
 /** The filter narrows the list in place, and reading again asks every service once more. */
 const dashboardFilter = async (page) => {
   const asked = await dashboardPage()(page);
+  await work(page).getByRole("button", { name: "نمایش همه" }).click();
+  check(await work(page).locator("li a").count() > 8, "the whole list on request");
+  await work(page).getByRole("button", { name: "نمایش کمتر" }).click();
+  check(await work(page).locator("li a").count() === 8, "the short list again");
   const searches = () => asked.filter((path) => path === "/api/audit/search").length;
   check(searches() === 0, "no search of the audit records by opening the page");
   await work(page).getByRole("button", { name: /^درخواست کاربران/ }).click();
@@ -897,7 +905,8 @@ const dashboardPartial = async (page) => {
   await page.getByRole("region", { name: "آخرین کارهای ثبت‌شده" }).getByText("خوانده نشد.").waitFor();
   check(await page.getByText("شاید کارهای دیگری هم باشد").isVisible(), "the list says that it is not complete");
   check((await page.getByRole("link", { name: /پرونده‌های منتظر بررسی/ }).innerText()).includes("—"), "no number for an unread part");
-  check(await page.getByText("حساب شما اجازهٔ دیدن این بخش را ندارد.").first().isVisible(), "a refusal in its own words");
+  check(await page.getByText("اجازهٔ دیدن ندارید").isVisible(), "a refusal in its own words");
+  check((await work(page).getByRole("button", { name: /^احراز هویت/ }).innerText()).includes("—"), "no zero for an area that was not read");
 };
 const dashboardUnread = async (page) => {
   await dashboardPage(Object.fromEntries([...Object.keys(NOTHING), "/api/config/overview", "/api/legal-documents", "/api/system/malware-scanner", "/api/system/finnotech"].map((path) => [path, [503, { code: "SYNTHETIC" }]])))(page);
@@ -910,6 +919,7 @@ const dashboardLimited = async (page) => {
   await work(page).waitFor();
   const other = asked.filter((path) => !/^\/api\/(auth\/|identity\/kyc\/queues$)/.test(path));
   check(other.length === 0, `no request for another part, got ${other.join(", ")}`);
+  check(await page.getByText("اختلالی در بخش‌های").count() === 0, "nothing about faults to an account that sees no service");
 };
 const dashboardNoWork = async (page) => {
   await dashboardPage({}, { permissions: ["smtp:manage"] })(page);
@@ -1902,7 +1912,7 @@ const competitionPausedFirst = (lang) => async (page) => {
       : pathname.endsWith("/my-offer") ? { offer: null, automaticBidding: null, versions: [], rejections: [] } : null);
   await page.locator("#competition-paused").waitFor();
   const later = lang === "fa" ? "پس از ازسرگیری رقابت و ثبت نخستین پیشنهاد" : "after the competition resumes and you submit your first offer";
-  check((await page.locator("#my-offer").innerText()).includes(later), "automatic bidding after the resumption, beside the offer");
+  await page.locator("#my-offer").getByText(later).waitFor(); // the offer arrives in an answer of its own, after the notice
   check((await page.locator("#competition-tab-autobid").getAttribute("title"))?.includes(later), "the same reason on the closed tab");
 };
 /** The page of an opportunity says that its competition is paused, and invites nobody to enter it. */

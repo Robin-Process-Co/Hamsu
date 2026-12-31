@@ -6,7 +6,7 @@ import { AUDIT_NOBODY_LABELS, AUDIT_STATUS_LABELS, AUDIT_STATUS_TONES, auditActi
 import { isOpenCase } from "../../lib/confirmation-review-view";
 import {
   AREA_LABELS, approvalWork, caseWork, categoryWork, configHealth, confirmationWork, draftWork, elapsed, emailHealth, finnotechHealth, incidentHealth,
-  legalHealth, legalWork, orderWork, pastEndWork, privacyWork, scannerHealth, untilWords, verdict,
+  legalHealth, legalWork, orderServices, orderWork, pastEndWork, privacyWork, scannerHealth, untilWords, verdict,
   type Activity, type Area, type Competition, type Health, type SourceState, type WorkItem,
 } from "../../lib/dashboard";
 import { KYC_KIND_LABELS, label } from "../../lib/kyc-labels";
@@ -63,7 +63,7 @@ function Figure(props: { source: Source<unknown>; name: string; href: string; va
           {read ? <>{fa(props.value)}{props.more ? <small> یا بیشتر</small> : null}</> : state === "loading" ? "…" : "—"}
         </span>
         <span className={styles.figureNote} data-late={(read && props.late) || undefined}>
-          {read ? (state === "failed" ? "از خواندن قبلی است" : props.note) : STATE_WORDS[state]}
+          {read ? (state === "failed" ? "از خواندن قبلی است" : props.note) : state === "restricted" ? "اجازهٔ دیدن ندارید" : STATE_WORDS[state]}
         </span>
       </Link>
     </li>
@@ -71,21 +71,25 @@ function Figure(props: { source: Source<unknown>; name: string; href: string; va
 }
 
 /** The queue of everything that waits, with a filter by its area. The areas are the ones this account may read. */
-function Work(props: { items: WorkItem[]; areas: Area[]; sources: Array<Source<unknown>>; more: boolean }) {
+function Work(props: { items: WorkItem[]; areas: Array<{ area: Area; read: boolean }>; sources: Array<Source<unknown>>; more: boolean }) {
   const [chosen, setChosen] = useState<Area | null>(null);
-  const area = chosen && props.areas.includes(chosen) ? chosen : null;
+  const [whole, setWhole] = useState(false);
+  const area = chosen && props.areas.some((entry) => entry.area === chosen) ? chosen : null;
   const items = area ? props.items.filter((item) => item.area === area) : props.items;
   const loading = props.sources.some((source) => source.state === "loading");
   const failed = props.sources.filter((source) => source.state === "failed");
   const readable = props.sources.some((source) => source.data !== null);
+  const shown = whole ? items : items.slice(0, WORK_SHOWN);
+  const filters = [{ area: null, read: readable }, ...props.areas];
   return (
     <Panel title="کارهای منتظر اقدام" note={readable ? "مهلت‌گذشته‌ها اول، سپس قدیمی‌ترها" : undefined} busy={loading}>
       {props.areas.length > 1 ? (
         <div className={styles.filter} role="group" aria-label="بخش کارها">
-          {[null, ...props.areas].map((entry) => (
-            <button key={entry ?? "all"} type="button" className={styles.filterItem} aria-pressed={area === entry} onClick={() => setChosen(entry)}>
-              {entry ? AREA_LABELS[entry] : "همه"}
-              <span className={styles.count}>{fa(entry ? props.items.filter((item) => item.area === entry).length : props.items.length)}</span>
+          {filters.map((entry) => (
+            <button key={entry.area ?? "all"} type="button" className={styles.filterItem} aria-pressed={area === entry.area} onClick={() => setChosen(entry.area)}>
+              {entry.area ? AREA_LABELS[entry.area] : "همه"}
+              {/* An area that was not read has no number: a zero would say that nothing waits there. */}
+              <span className={styles.count}>{entry.read ? fa(entry.area ? props.items.filter((item) => item.area === entry.area).length : props.items.length) : "—"}</span>
             </button>
           ))}
         </div>
@@ -98,11 +102,11 @@ function Work(props: { items: WorkItem[]; areas: Area[]; sources: Array<Source<u
       ) : null}
       {items.length ? (
         <ul className={styles.rows}>
-          {items.slice(0, WORK_SHOWN).map((item) => (
+          {shown.map((item) => (
             <li key={item.id}>
               <Link href={item.href} className={styles.row} data-late={item.late || undefined}>
                 <span className={styles.rowMain}>
-                  <bdi className={styles.name}>{item.title}</bdi>
+                  <span className={styles.name}><bdi>{item.title}</bdi></span>
                   <span className={styles.sub}>{item.kind}</span>
                 </span>
                 <span className={styles.rowState}><Status tone={item.late ? "bad" : "wait"}>{item.state}</Status></span>
@@ -112,9 +116,13 @@ function Work(props: { items: WorkItem[]; areas: Area[]; sources: Array<Source<u
           ))}
         </ul>
       ) : loading ? <p className={styles.empty} role="status">{STATE_WORDS.loading}</p>
+        : area && !props.areas.some((entry) => entry.area === area && entry.read) ? <p className={styles.empty}>این بخش خوانده نشد.</p>
         : readable ? <p className={styles.empty}>{area ? "در این بخش کاری منتظر اقدام نیست." : "کاری منتظر اقدام نیست."}</p> : null}
       {items.length > WORK_SHOWN || props.more ? (
-        <p className={styles.foot}>{fa(Math.min(WORK_SHOWN, items.length))} کار از {props.more ? "بیش از " : ""}{fa(items.length)} کار نمایش داده شده است. فهرست کامل هر بخش از نوار بالا باز می‌شود.</p>
+        <div className={styles.foot}>
+          <span>{fa(shown.length)} کار از {props.more ? "بیش از " : ""}{fa(items.length)} کار{props.more ? ". باقی پرونده‌ها و فرصت‌ها در فهرست خودشان‌اند." : ""}</span>
+          {items.length > WORK_SHOWN ? <Button variant="ghost" onClick={() => setWhole(!whole)}>{whole ? "نمایش کمتر" : "نمایش همه"}</Button> : null}
+        </div>
       ) : null}
     </Panel>
   );
@@ -161,7 +169,7 @@ function Running({ source, now }: { source: Source<{ items: Competition[]; more:
               <li key={item.opportunityId}>
                 <Link href={`/marketplace/competitions/${item.opportunityId}`} className={styles.run}>
                   <span className={styles.rowMain}>
-                    <bdi className={styles.name}>{item.title || "رقابت بدون عنوان"}</bdi>
+                    <span className={styles.name}><bdi>{item.title || "رقابت بدون عنوان"}</bdi></span>
                     <span className={styles.sub}>{labelOf(MODE_LABELS, item.mode)}، {fa(item.activeOfferCount)} پیشنهاد فعال{state.paused ? "، " : null}{state.paused ? <b>{state.label}</b> : null}</span>
                   </span>
                   <span className={styles.runTime}>
@@ -221,12 +229,10 @@ function Recent({ source }: { source: Source<Activity> }) {
         <ul className={styles.rows}>
           {items.slice(0, ACTIVITY_SHOWN).map((item) => (
             <li key={item.id} className={styles.event}>
-              <span className={styles.rowMain}>
-                <span className={styles.eventName}>{auditActionLabel(item.action) ?? "رخداد دیگر"}</span>
-                <bdi className={styles.sub}>{actor(item.actorId)}</bdi>
-              </span>
-              <span className={styles.rowState}><Status tone={AUDIT_STATUS_TONES[item.status] ?? "unsure"}>{AUDIT_STATUS_LABELS[item.status] ?? "نتیجهٔ دیگر"}</Status></span>
-              <time className={styles.rowTime} dateTime={item.at} title={formatAdminDateTime(item.at)}>{formatSince(item.at)}</time>
+              <span className={styles.eventName}>{auditActionLabel(item.action) ?? "رخداد دیگر"}</span>
+              <Status tone={AUDIT_STATUS_TONES[item.status] ?? "unsure"}>{AUDIT_STATUS_LABELS[item.status] ?? "نتیجهٔ دیگر"}</Status>
+              <span className={styles.sub}><bdi>{actor(item.actorId)}</bdi></span>
+              <time className={styles.sub} dateTime={item.at} title={formatAdminDateTime(item.at)}>{formatSince(item.at)}</time>
             </li>
           ))}
         </ul>
@@ -255,20 +261,20 @@ export function OperationalLanding() {
   const workSources: Array<Source<unknown>> = [cases, approvals, pastEnd, confirmations, privacy, category, config, legal].filter((source) => source.state !== "off");
   const moreWork = Boolean(approvals.data?.more || pastEnd.data?.more || (cases.data && cases.data.total > cases.data.items.length));
   const areas = ([["identity", [cases]], ["market", [approvals, confirmations]], ["requests", [privacy, category]], ["system", [config, legal]]] as Array<[Area, Array<Source<unknown>>]>)
-    .filter(([, sources]) => sources.some((source) => source.state !== "off")).map(([area]) => area);
+    .filter(([, sources]) => sources.some((source) => source.state !== "off")).map(([area, sources]) => ({ area, read: sources.some((source) => source.data !== null) }));
 
-  const services = [
+  const services = orderServices([
     { name: "رخدادهای عملیاتی", source: incidents, health: incidents.data && incidentHealth(incidents.data) },
     { name: "متن‌های حقوقی", source: legal, health: legal.data && legalHealth(legal.data) },
     { name: "بررسی بدافزار", source: scanner, health: scanner.data && scannerHealth(scanner.data) },
     { name: "تنظیمات عملیاتی", source: config, health: config.data && configHealth(config.data) },
     { name: "ایمیل ثبت‌نام", source: emails, health: emails.data && emailHealth(emails.data) },
     { name: "فینوتک", source: finnotech, health: finnotech.data && finnotechHealth(finnotech.data) },
-  ].filter((entry) => entry.source.state !== "off");
+  ].filter((entry) => entry.source.state !== "off"));
   const faults = services.flatMap(({ health }) => (health?.tone === "bad" ? [health] : []));
 
   const late = work.filter((item) => item.late).length;
-  const says = verdict({ states: board.all.map((source) => source.state), faults: faults.length, late, work: work.length, more: moreWork });
+  const says = verdict({ states: board.all.map((source) => source.state), faults: faults.length, late, work: work.length, more: moreWork, services: services.some(({ health }) => health) });
   const hasBoard = board.all.some((source) => source.state !== "off");
 
   const runs = competitions.data?.items ?? [];
@@ -289,7 +295,7 @@ export function OperationalLanding() {
               {says.note ? <p className={styles.verdictNote}>{says.note}</p> : null}
             </div>
             <div className={styles.verdictSide}>
-              {board.readAt ? <span>خوانده‌شده در <time dateTime={new Date(board.readAt).toISOString()}>{formatAdminDateTime(new Date(board.readAt).toISOString())}</time></span> : null}
+              {board.readAt && says.tone !== "unknown" ? <span>خوانده‌شده در <time dateTime={new Date(board.readAt).toISOString()}>{formatAdminDateTime(new Date(board.readAt).toISOString())}</time></span> : null}
               <Button variant="secondary" onClick={() => void board.readAgain()} disabled={board.reading || says.tone === "loading"} aria-busy={board.reading}>
                 {board.reading ? "در حال خواندن…" : "خواندن دوباره"}
               </Button>
@@ -318,7 +324,7 @@ export function OperationalLanding() {
               <Figure source={confirmations} name="بررسی تأیید نتیجه" href="/marketplace/result-confirmations" value={openCases.length} late={passed > 0} note={passed ? `سقف زمان ${fa(passed)} پرونده گذشته` : openCases.length ? "همه در مهلت" : "پروندهٔ بازی نیست"} />
             ) : null}
             {requests ? (
-              <Figure source={requests} name="درخواست‌های حریم خصوصی و نوع حساب" href="/identity/privacy-requests" value={(privacy.data?.total ?? 0) + (category.data?.total ?? 0)}
+              <Figure source={requests} name="درخواست‌های کاربران" href="/identity/privacy-requests" value={(privacy.data?.total ?? 0) + (category.data?.total ?? 0)}
                 note={`حریم خصوصی ${fa(privacy.data?.total ?? 0)}، نوع حساب ${fa(category.data?.total ?? 0)}`} />
             ) : null}
           </ul>
@@ -327,11 +333,11 @@ export function OperationalLanding() {
             <div className={styles.column}>
               {workSources.length ? <Work items={work} areas={areas} sources={workSources} more={moreWork} /> : null}
               {competitions.state !== "off" ? <Running source={competitions} now={now} /> : null}
-              {activity.state !== "off" ? <Recent source={activity} /> : null}
             </div>
             <div className={styles.column}>
               {services.length ? <Services entries={services} /> : null}
               {cases.state !== "off" ? <Kinds source={cases} /> : null}
+              {activity.state !== "off" ? <Recent source={activity} /> : null}
             </div>
           </div>
         </>

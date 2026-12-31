@@ -208,23 +208,33 @@ export function incidentHealth(open: OpenIncident[]): Health {
   return { ...base, tone: "bad", state: `${fa(open.length)} رخداد باز`, detail: stopped ? `${fa(stopped)} رخداد بخشی از کار سامانه را متوقف کرده است.` : null };
 }
 
+/** What needs a person first; a service that did not answer stands before the ones that work. */
+export function orderServices<T extends { health: Health | null }>(entries: T[]): T[] {
+  const rank = ({ health }: T) => (health ? { bad: 0, unsure: 2, wait: 2, good: 3 }[health.tone] : 1);
+  return [...entries].sort((a, b) => rank(a) - rank(b));
+}
+
 // ---- The sentence above everything ----
 
 export type Verdict = { tone: "loading" | "bad" | "work" | "calm" | "unknown"; title: string; note: string | null };
 
-/** Never calmer than what was read: a part that did not answer is said, and nothing read is not "nothing wrong". */
-export function verdict(input: { states: SourceState[]; faults: number; late: number; work: number; more: boolean }): Verdict {
+/**
+ * Never calmer than what was read: a part that did not answer is said, and nothing read is not "nothing wrong".
+ * `services`: the condition of at least one service was read, so something can be said about faults.
+ */
+export function verdict(input: { states: SourceState[]; faults: number; late: number; work: number; more: boolean; services: boolean }): Verdict {
   const asked = input.states.filter((state) => state !== "off");
   const loading = asked.filter((state) => state === "loading").length;
   const missing = asked.filter((state) => state === "failed" || state === "restricted").length;
   if (loading) return { tone: "loading", title: "در حال خواندن وضعیت سامانه…", note: null };
   if (asked.length === 0 || missing === asked.length) return { tone: "unknown", title: "وضعیت سامانه خوانده نشد", note: null };
   const note = missing ? `${fa(missing)} بخش خوانده نشد و در این جمع‌بندی نیست.` : null;
+  const calm = note ?? (input.services ? "اختلالی در بخش‌های خوانده‌شده دیده نشد." : null);
   const waiting = `${input.more ? "بیش از " : ""}${fa(input.work)} کار منتظر اقدام است`;
   const urgent = [input.faults ? `${fa(input.faults)} اختلال یا مانع` : "", input.late ? `${fa(input.late)} کار با مهلت گذشته` : ""].filter(Boolean).join(" و ");
   if (urgent) return { tone: "bad", title: urgent, note: [input.work ? `در مجموع ${waiting}.` : "", note ?? ""].filter(Boolean).join(" ") || null };
-  if (input.work) return { tone: "work", title: waiting, note: note ?? "اختلالی در بخش‌های خوانده‌شده دیده نشد." };
-  return { tone: "calm", title: "کاری منتظر اقدام نیست", note: note ?? "اختلالی در بخش‌های خوانده‌شده دیده نشد." };
+  if (input.work) return { tone: "work", title: waiting, note: calm };
+  return { tone: "calm", title: "کاری منتظر اقدام نیست", note: calm };
 }
 
 /** Share of the time between start and end that has passed, 0 to 100. */

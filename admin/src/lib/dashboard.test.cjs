@@ -47,12 +47,15 @@ const legal = (terms, privacy) => d.legalHealth({ documents: [{ kind: "terms", c
 assert.deepEqual([legal(true, true), legal(true, false)], ["good", "bad"]);
 
 // The sentence is never calmer than what was read.
-const say = (states, rest = {}) => d.verdict({ states, faults: 0, late: 0, work: 0, more: false, ...rest });
+const say = (states, rest = {}) => d.verdict({ states, faults: 0, late: 0, work: 0, more: false, services: true, ...rest });
 assert.equal(say(["ready", "loading"]).tone, "loading");
 assert.equal(say(["failed", "restricted", "off"]).tone, "unknown");
 assert.equal(say(["off"]).tone, "unknown");
 assert.equal(say(["ready", "off"]).tone, "calm");
 assert.match(say(["ready", "failed"]).note, /خوانده نشد/);
+assert.match(say(["ready"]).note, /اختلالی/);
+assert.equal(say(["ready"], { services: false }).note, null, "nothing about faults when no service was read");
+assert.deepEqual(d.orderServices([{ id: 1, health: { tone: "good" } }, { id: 2, health: null }, { id: 3, health: { tone: "bad" } }]).map((s) => s.id), [3, 2, 1]);
 assert.equal(say(["ready"], { work: 3 }).tone, "work");
 assert.equal(say(["ready"], { work: 3, late: 1 }).tone, "bad");
 assert.match(say(["ready"], { work: 100, more: true }).title, /بیش از/);
