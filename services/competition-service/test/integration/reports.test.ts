@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { submitOffer } from "../../src/competition/offers";
+import { allocationRecords, allocationReport, debtRecords, financeReport, invoiceRecords, REPORT_MAX_DAYS, reportRange } from "../../src/competition/reports";
+import { query } from "../../src/infra/db";
+import { DomainError } from "../../src/infra/errors";
+import type { Actor } from "../../src/infra/identity";
+import { test } from "../harness";
+import {
+  actor, at, confirmAsWinner, confirmSetAsOrganizer, count, DEFAULT_CONFIG, END, lapseUnconfirmed, lease, offerBody, publish, resetDb, setConfig, START,
+} from "./helpers";
+
+// Decision D-357 (Docs/proposals/report-reads.md). Synthetic data only.
+const HOUR = 3_600_000;
+process.env.ALLOCATION_HOLD_RETRY_SECONDS ??= "60";
+const tehranDay = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran" }).format(new Date(ms));
+const code = (work: () => unknown) => {
+  try { work(); return "ok"; } catch (e) { return (e as DomainError).code; }
+};
+
+test("reports D-357: a range is two calendar days, forward and bounded; an unknown filter is refused", async () => {
+  assert.deepEqual(reportRange({ from: "2026-03-01", to: "2026-03-01" }), { from: "2026-03-01", to: "2026-03-01" });
+  assert.equal(code(() => reportRange({ from: "2026-03-01" })), "REPORT_RANGE_REQUIRED");
+  assert.equal(code(() => reportRange({ from: "2026-02-30", to: "2026-03-01" })), "REPORT_RANGE_REQUIRED");
+  assert.equal(code(() => reportRange({ from: "2026-03-01T00:00:00Z", to: "2026-03-02" })), "REPORT_RANGE_REQUIRED");
+  assert.equal(code(() => reportRange({ from: "2026-03-02", to: "2026-03-01" })), "REPORT_RANGE_INVALID");
+  assert.equal(REPORT_MAX_DAYS, 366);
+  assert.equal(code(() => reportRange({ from: "2026-01-01", to: "2027-01-01" })), "ok");
+  assert.equal(code(() => reportRange({ from: "2026-01-01", to: "2027-01-02" })), "REPORT_RANGE_INVALID");
+  const refused = (work: Promise<unknown>) => work.then(() => "ok", (e: DomainError) => e.code);
+  const range = { from: "2026-03-01", to: "2026-03-02" };
+  assert.equal(await refused(allocationReport({ ...range, mode: "lottery" })), "REPORT_FILTER_INVALID");
+  assert.equal(await refused(allocationRecords({ ...range, status: "partially_paid" }, false)), "REPORT_FILTER_INVALID");
+  assert.equal(await refused(allocationRecords({ ...range, limit: "201" }, false)), "REPORT_FILTER_INVALID");
+  assert.equal(await refused(invoiceRecords({ ...range, status: "partially_paid" }, false)), "REPORT_FILTER_INVALID");
+  assert.equal(await refused(debtRecords({ ...range, state: "late" }, false)), "REPORT_FILTER_INVALID");
+  assert.equal(await refused(financeReport({ ...range, liableSide: "platform" })), "REPORT_FILTER_INVALID");
+});
+
+test("reports D-357: allocations, reserves, established transactions, invoices and debts of a period are counted from the records, by Tehran day, without any party or price", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const c = await publish();
+  const bidders: Actor[] = [];
+  for (const [i, [price, quantity]] of [["1400", "60"], ["1300", "40"], ["1200", "40"]].entries()) {
+    bidders.push(actor());
+    const result = await submitOffer(bidders[i], offerBody(c.opportunityId, price, quantity), at(START + 60_000 + i));
+    assert.equal((result.body as { status?: string }).status, "accepted", JSON.stringify(result.body));
+  }
+  await runCompetitionEnd(await lease(END_JOB, c.opportunityId), "w1", at(END));
+  const [a, b] = (await query<{ allocation_id: string }>(
+    "SELECT allocation_id FROM allocation WHERE opportunity_id = $1 ORDER BY created_at, rank_at_selection", [c.opportunityId])).map((r) => r.allocation_id);
+  // The first winner is established; the second stays silent and a reserve is invited.
+  await confirmAsWinner(bidders[0], c.opportunityId, a, END + HOUR);
+  await lapseUnconfirmed(c.opportunityId, b, END + HOUR);
+  const [stored] = await query<{ established: Date; released: Date }>(
+    "SELECT (SELECT established_at FROM allocation WHERE allocation_id = $1) AS established, (SELECT released_at FROM allocation WHERE allocation_id = $2) AS released", [a, b]);
+  const range = { from: tehranDay(START), to: tehranDay(stored.released.getTime()) };
+
+  const report = await allocationReport(range, at(END + 30 * HOUR));
+  assert.deepEqual([report.from, report.to, report.timeZone, report.filters], [range.from, range.to, "Asia/Tehran", { mode: null }]);
+  const selected = report.selected.map((s) => [s.status, s.reserveInvitation, s.count, Number(s.quantity)]);
+  assert.deepEqual(selected, [["finalized", false, 1, 60], ["provisional", true, 1, 40], ["released", false, 1, 40]]);
+  assert.deepEqual(report.released.map((r) => [r.reason, r.count, Number(r.quantity)]), [["response_deadline_expired", 1, 40]]);
+  assert.deepEqual(report.established.map((e) => [e.currency, e.count, Number(e.quantity), Number(e.value)]), [["IRR", 1, 60, 84000]]);
+  assert.deepEqual(report.reviewCases, []);
+  assert.deepEqual(
+    [report.days.reduce((n, d) => n + d.selected, 0), report.days.reduce((n, d) => n + d.established, 0), report.days.reduce((n, d) => n + d.released, 0)], [3, 1, 1]);
+  assert.ok(report.days.some((d) => d.day === tehranDay(stored.established.getTime()) && d.established === 1));
+  // Another mode, and the day before the range: nothing.
+  assert.deepEqual((await allocationReport({ ...range, mode: "tender" })).selected, []);
+  const dayBefore = tehranDay(START - 48 * HOUR);
+  const empty = await allocationReport({ from: dayBefore, to: dayBefore });
+  assert.deepEqual([empty.selected, empty.released, empty.established, empty.days], [[], [], [], []]);
+
+  const records = await allocationRecords(range, false);
+  assert.deepEqual(records.rows.map((r) => [r.status, r.reserveInvitation, Number(r.quantity), r.releaseReason]),
+    [["finalized", false, 60, null], ["released", false, 40, "response_deadline_expired"], ["provisional", true, 40, null]]);
+  assert.deepEqual([(await allocationRecords({ ...range, status: "released" }, false)).rows.length, (await allocationRecords({ ...range, reserve: "true" }, false)).rows.length,
+    (await allocationRecords({ ...range, limit: "2" }, false)).rows.length, (await allocationRecords({ ...range, limit: "2", offset: "2" }, false)).rows.length], [1, 1, 2, 1]);
+  const exported = await allocationRecords(range, true) as { rows: unknown[]; complete?: boolean };
+  assert.deepEqual([exported.rows.length, exported.complete], [3, true]);
+
+  // Finance: counted from the stored debts and invoices, whatever the issuance switch is.
+  const finance = await financeReport(range);
+  const debts = await count("fee_debt");
+  const invoices = await count("invoice");
+  assert.ok(debts >= 2);
+  assert.deepEqual(
+    [finance.currency, finance.debts.reduce((n, d) => n + d.count, 0), finance.invoicesIssued.reduce((n, i) => n + i.count, 0), finance.paymentsConfirmed.count, finance.confirmationsWithdrawn.count],
+    ["IRR", debts, invoices, 0, 0]);
+  assert.ok(finance.debts.every((d) => ["outstanding", "overdue"].includes(d.state)));
+  assert.equal(finance.debts.reduce((n, d) => n + d.withoutInvoice, 0), debts - invoices);
+  assert.deepEqual([(await debtRecords(range, false)).rows.length, (await debtRecords({ ...range, liableSide: "organizer" }, true)).rows.length, (await invoiceRecords(range, false)).rows.length],
+    [debts, 1, invoices]);
+
+  // No party and no offer price in any answer.
+  const everything = JSON.stringify([report, records, exported, finance, await debtRecords(range, true), await invoiceRecords(range, true)]);
+  for (const hidden of [c.organizerPartyId, ...bidders.map((x) => x.partyId)]) assert.equal(everything.includes(hidden), false);
+  assert.equal(/party|alias|unit_?price|offerId|offer_id/i.test(everything), false);
+});

@@ -25,6 +25,11 @@ const APPROVED_KEYS: Record<string, string> = {
   "result_confirmation.review": "result_confirmation:review",
   "result_confirmation.extend": "result_confirmation:extend",
   "result_confirmation.cancel": "result_confirmation:cancel",
+  // Decision D-357: report reads. Proposed names, held by nobody until the owner confirms them (rbac.md).
+  "report_market.view": "report_market:view",
+  "report_market.export": "report_market:export",
+  "report_finance.view": "report_finance:view",
+  "report_finance.export": "report_finance:export",
 };
 
 /**

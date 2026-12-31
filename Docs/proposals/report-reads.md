@@ -1,0 +1,41 @@
+# Report reads
+
+**Status:** built in `competition-service`, not deployed, usable by nobody. Decision D-357 asks for the reporting infrastructure while the figures are reviewed; the figures themselves are the draft `Docs/proposals/kpi-definitions.md` and none is final. No financial switch is touched.
+
+## 1. Division of the work
+
+- Each service answers the figures of its own records over internal routes. No service reads another's database; the Admin backend composes a page from several answers.
+- The Admin backend renders charts, PDF and Excel files and writes one audit record per export (operator, permission, filters, row count, file hash, time). A service never writes a file.
+- An answer holds aggregates, or records without identity: no party, alias, offer or offer price, payment evidence, bank detail, correction reason or operator.
+
+## 2. Permissions
+
+Four proposed names (`rbac.md`): `report_market:view`, `report_market:export`, `report_finance:view`, `report_finance:export`. The export name is required instead of the read name when the whole result is asked for; holding one never implies the other. None is registered or granted, so every route below refuses every request today.
+
+## 3. Common rules
+
+- `from` and `to`: calendar days in `Asia/Tehran`, `YYYY-MM-DD`, both required and both included, at most 366 days (a proposal, to be confirmed). 400 `REPORT_RANGE_REQUIRED`, `REPORT_RANGE_INVALID`.
+- A filter with an unknown value is refused: 400 `REPORT_FILTER_INVALID`.
+- Every answer carries `from`, `to`, `timeZone`, `computedAt` and the filters used. A state "as read" is the present state of the records and is not rebuilt for a past moment.
+- Amounts and quantities are exact decimal text. Amounts are never summed across currencies. Fees are IRR.
+- Records: `limit` (1 to 200) and `offset`. With `export=true` the whole result is answered with `complete: true`, at most 10,000 rows; a larger one is refused whole with 409 `REPORT_EXPORT_TOO_LARGE`, never cut.
+
+## 4. Routes of `competition-service`
+
+Under `/internal/marketplace/reports`, with the marketplace command client and the operator's own token like every marketplace command. All are `GET`.
+
+| Route | Key | Answer |
+|---|---|---|
+| `/allocations` | `report_market:view` | `selected[]` (allocations selected in the range by status and reserve invitation: count, quantity), `released[]` (released in the range by reason; `organizer_not_confirmed` is quantity left unallocated, D-353), `established[]` (established in the range per currency: count, quantity, value), `reviewCases[]` (cases opened in the range by opening reason and state), `days[]`. Filter: `mode` |
+| `/allocations/records` | `report_market:view` or `:export` | `rows[] { allocationId, opportunityId, mode, status, reserveInvitation, quantity, selectedAt, establishedAt, releasedAt, releaseReason }`. Filters: `mode`, `status`, `reserve` |
+| `/finance` | `report_finance:view` | `invoicesIssued[]` (by side, tariff model and status), `invoicesOpen`, `paymentsConfirmed` (confirmations of the range still in force), `confirmationsWithdrawn`, `debts[]` (debts of transactions established in the range by state: `outstanding`, `overdue`, `settled`, `cancelled`), `days[]`. Filter: `liableSide` |
+| `/finance/invoices` | `report_finance:view` or `:export` | `rows[] { invoiceNumber, allocationId, opportunityId, liableSide, tariffModel, status, feeAmount, issuedAt, settledAt }`. Filters: `liableSide`, `status` |
+| `/finance/debts` | `report_finance:view` or `:export` | `rows[] { debtId, allocationId, liableSide, state, feeAmount, establishedAt, dueAt, paused, closedAt }`. Filters: `liableSide`, `state` |
+
+Figures covered: S-05 to S-07, S-10, T-01, T-02, T-05, F-01, F-02, F-04, IV-01 to IV-04, IV-06, DB-01, DB-02.
+
+Limits of this first part: a quantity is summed without its unit, which this service does not store (the Admin backend groups by the unit of the opportunity); a debt has no amount of its own and shows the fee of the invoice of the same allocation and side when one exists; `partially_paid` is not offered as a filter.
+
+## 5. Not built yet
+
+Offers and submissions (S-01 to S-04, S-08, S-09), confirmation rates and times (T-03, T-04, T-06, T-07), medians and percentiles, debt age bands and DB-04, the reads of `opportunity-service` (section 2 of the definitions) and of `contract-service` (receipts), and everything on the Admin side: screens, charts, files and the export audit record.

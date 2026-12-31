@@ -1013,6 +1013,51 @@ test("http confirmation review D-323: four separate keys of the marketplace comm
   }
 });
 
+test("http reports D-357: market and finance reads take their own keys, and an export takes the export key and not the read key", async () => {
+  await start();
+  await resetDb();
+  const realm = financeRealm();
+  const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "MARKET_COMMAND_AUDIENCE", "MARKET_COMMAND_CLIENT_ID"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const aud = "hamsu-marketplace-command";
+  const client = { aud, azp: "hamsu-admin-market-command", client_id: "hamsu-admin-market-command" };
+  const SUPER = { aud, realm_access: { roles: ["super_admin"] } };
+  const headers = (permission?: string): Record<string, string> => ({
+    authorization: `Bearer ${realm.service(client)}`, "x-admin-operator-token": realm.operator(SUPER), ...(permission ? { "x-admin-permission": permission } : {}),
+  });
+  const BASE = "/internal/marketplace/reports";
+  const Q = "from=2026-03-01&to=2026-03-31";
+  const KEYS = ["report_market:view", "report_market:export", "report_finance:view", "report_finance:export"];
+  const routes: Array<[string, string]> = [
+    [`${BASE}/allocations?${Q}`, KEYS[0]], [`${BASE}/allocations/records?${Q}`, KEYS[0]], [`${BASE}/allocations/records?${Q}&export=true`, KEYS[1]],
+    [`${BASE}/finance?${Q}`, KEYS[2]], [`${BASE}/finance/invoices?${Q}`, KEYS[2]], [`${BASE}/finance/invoices?${Q}&export=true`, KEYS[3]],
+    [`${BASE}/finance/debts?${Q}`, KEYS[2]], [`${BASE}/finance/debts?${Q}&export=true`, KEYS[3]],
+  ];
+  try {
+    Object.assign(process.env, realm.environment, { MARKET_COMMAND_AUDIENCE: aud, MARKET_COMMAND_CLIENT_ID: client.client_id });
+    for (const [path, key] of routes) {
+      // Not another report key, not a wildcard, not the Super Admin role by itself, and never without the tokens.
+      for (const permission of [undefined, ...KEYS.filter((k) => k !== key), "competition:monitor", "invoice:view", "*", "super_admin"]) {
+        const refused = await call(path, { headers: headers(permission) });
+        assert.deepEqual([refused.status, refused.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
+      }
+      const { authorization, ...noBearer } = headers(key);
+      assert.ok(authorization);
+      assert.equal((await call(path, { headers: noBearer })).status, 401, path);
+      const allowed = await call(path, { headers: headers(key) });
+      assert.deepEqual([allowed.status, allowed.body.from, allowed.body.to, allowed.body.timeZone], [200, "2026-03-01", "2026-03-31", "Asia/Tehran"], path);
+    }
+    const missing = await call(`${BASE}/finance?from=2026-03-01`, { headers: headers(KEYS[2]) });
+    assert.deepEqual([missing.status, missing.body.code], [400, "REPORT_RANGE_REQUIRED"]);
+    // Only reads: no route of the group takes a write.
+    assert.equal((await call(`${BASE}/allocations?${Q}`, { method: "POST", headers: headers(KEYS[0]), body: {} })).status, 404);
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
 test("http stop: an open ranking stream ends with the stop, a later one ends at once, and the server closes", async () => {
   await start();
   const id = await openCompetition();
