@@ -19,6 +19,7 @@
 | کاربران و شرکت‌ها | `/identity/parties` | `identity:users:view` یا `identity:organizations:view` |
 | فرصت‌ها | `/marketplace/opportunities` | `opportunity:review` |
 | رقابت‌ها | `/marketplace/competitions` | `competition:monitor` |
+| تأیید نتیجه | `/marketplace/result-confirmations` | `result_confirmation:view` |
 
 صفحه `/security/permissions` سطح اعطای کلیدهای قابل‌اعطا را پیاده کرده است. ساخت نقش سفارشی در این صفحه نیست.
 
@@ -69,6 +70,7 @@
 | 3.3.14 | none | — | excluded-action | **Excluded** | — | none | Omitted. Excluded from live navigation. |
 | 3.3.15 | none | — | excluded-action | **Excluded** | — | none | Omitted. Excluded from live navigation. |
 | 3.3.16 | رقابت‌ها | /marketplace/competitions | standalone-menu | **Live** | `competition:monitor` (**D-192**). | admin/src/pages/marketplace/competitions/index.tsx | Included for a holder of the key. |
+| 3.3.17 | تأیید نتیجه | /marketplace/result-confirmations | standalone-menu | **Approved and implementable** | `result_confirmation:view` (**D-323**). | admin/src/pages/marketplace/result-confirmations/index.tsx; admin/src/pages/marketplace/result-confirmations/[id].tsx | Included for a holder of the key. |
 ### گروه D — مالی و ارز
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |

@@ -22,7 +22,8 @@ const {
 assert.equal(marketPermissionKey("opportunity.cancel"), "opportunity:cancel");
 assert.equal(marketPermissionKey("opportunity.review"), "opportunity:review");
 assert.equal(marketPermissionKey("competition.view"), "competition:monitor");
-const CATALOGUED = ["opportunity.review", "competition.view", "opportunity.cancel", "catalog.read", "catalog.manage", "catalog.publish_template", "document.review"];
+const CATALOGUED = ["opportunity.review", "competition.view", "opportunity.cancel", "catalog.read", "catalog.manage", "catalog.publish_template", "document.review",
+  "result_confirmation.view", "result_confirmation.review", "result_confirmation.extend"];
 for (const command of MARKET_COMMANDS.filter((c) => !CATALOGUED.includes(c))) {
   assert.equal(marketPermissionKey(command), null, command);
 }
@@ -54,6 +55,10 @@ assert.ok(gateSource.slice(keyCheck, grantCheck).includes("return null"), "a com
 assert.equal(marketCommandService("opportunity.reject"), "opportunity");
 assert.equal(marketCommandService("offer.invalidate"), "competition");
 assert.equal(marketCommandService("competition.view"), "competition");
+// D-323: three separate keys; closing a case has no key here until what follows it is decided.
+for (const name of ["view", "review", "extend"]) assert.equal(marketPermissionKey(`result_confirmation.${name}`), `result_confirmation:${name}`);
+assert.equal(marketPermissionKey("result_confirmation.cancel"), null);
+for (const command of MARKET_COMMANDS.filter((c) => c.startsWith("result_confirmation."))) assert.equal(marketCommandService(command), "competition", command);
 // Decision D-149: four independent keys; configuration cannot replace them.
 const d149 = {
   "catalog.read": "catalog:view", "catalog.manage": "catalog:manage",
@@ -72,7 +77,8 @@ const holds = (isSuperAdminSingleton, keys) => {
   return rbacModule.effectivePermissions({ isSuperAdminSingleton, grants });
 };
 const marketKeys = MARKET_COMMANDS.map((c) => marketPermissionKey(c)).filter(Boolean);
-assert.deepEqual([...new Set(marketKeys)].sort(), ["catalog:manage", "catalog:publish", "catalog:view", "competition:monitor", "opportunity:cancel", "opportunity:review", "opportunity_document:review"]);
+assert.deepEqual([...new Set(marketKeys)].sort(), ["catalog:manage", "catalog:publish", "catalog:view", "competition:monitor", "opportunity:cancel", "opportunity:review", "opportunity_document:review",
+  "result_confirmation:extend", "result_confirmation:review", "result_confirmation:view"]);
 // Every key the marketplace asks about is one a valid explicit grant can carry.
 for (const key of marketKeys) assert.equal(rbacModule.classifyPermission(key), "delegable", key);
 // opportunity:cancel (D-075): default for the Super Admin, a grant for anyone else, nothing without or after one.
@@ -94,21 +100,21 @@ for (const key of Object.values(d149)) {
   for (const other of Object.values(d149).filter((k) => k !== key)) assert.equal(one.includes(other), false, `${key} does not imply ${other}`);
   assert.equal(rbacModule.hasGrantInterface(key), true, `${key} can be granted from the permissions page`);
 }
-// D-191, D-192: the two read keys are held by the Super Admin, by nobody else without a grant, and bring nothing else.
-for (const key of ["opportunity:review", "competition:monitor"]) {
+// D-191, D-192, D-323: held by the Super Admin, by nobody else without a grant, and each brings nothing else.
+for (const key of ["opportunity:review", "competition:monitor", "result_confirmation:view", "result_confirmation:review", "result_confirmation:extend"]) {
   assert.ok(holds(true, []).permissions.includes(key), key);
   assert.deepEqual(holds(false, []).permissions, []);
   assert.deepEqual(holds(false, [key]).permissions, [key]);
   assert.equal(rbacModule.hasGrantInterface(key), false, `${key} is not on the permissions page`);
 }
 // The closed commands: no key in the marketplace, and their names grant nothing when stored.
-const unresolvedNames = ["opportunity:approve", "opportunity:reject", "competition:view", "offer:invalidate"];
+const unresolvedNames = ["opportunity:approve", "opportunity:reject", "competition:view", "offer:invalidate", "result_confirmation:cancel"];
 const stored = holds(false, [...unresolvedNames, "*", "catalog:*", "super_admin", "Catalog:View", "catalog:view "]);
 for (const key of [...unresolvedNames, "*", "catalog:*", "super_admin", "Catalog:View", "catalog:view "]) {
   assert.equal(stored.permissions.includes(key), false, `${key} must grant nothing`);
   assert.equal(rbacModule.explicitGrantAllowed(key), false, key);
 }
-assert.equal(stored.ineffective.length, 9);
+assert.equal(stored.ineffective.length, 10);
 for (const key of unresolvedNames) assert.equal(holds(true, [key]).permissions.includes(key), false, `${key}: the Super Admin neither`);
 for (const key of unresolvedNames) assert.equal(rbacModule.isApprovedPermission(key), false, key);
 assert.deepEqual(stored.permissions, [], "a misspelled key is not the key");
@@ -167,6 +173,6 @@ for (const file of files(path.join(root, "pages/api/marketplace")).filter((f) =>
   assert.equal(/operatorId|x-admin-/.test(text), false, `${file} must not take operator context from the request`);
 }
 // Each marketplace destination is gated by the key its own read needs.
-assert.deepEqual(lib("admin-nav.ts").match(/"\/marketplace\/[a-z/-]*"/g), ['"/marketplace/opportunities"', '"/marketplace/competitions"', '"/marketplace/catalog"']);
+assert.deepEqual(lib("admin-nav.ts").match(/"\/marketplace\/[a-z/-]*"/g), ['"/marketplace/opportunities"', '"/marketplace/competitions"', '"/marketplace/result-confirmations"', '"/marketplace/catalog"']);
 
 console.log("market-admin-policy.test.cjs: ok");
