@@ -1005,7 +1005,7 @@ const adminPrivacy = (stop) => async (page) => {
   await main.getByRole("button", { name: "ثبت شود", exact: true }).dblclick();
   if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
   else await state(stop === "answered" ? "answered" : "declined");
-  if (stop === "unknown") check((await fields.first().inputValue()) === TYPED, "the typed answer kept");
+  if (stop === "unknown") check((await fields.first().inputValue()) === TYPED && (await main.getByText("بررسی شروع شد.").count()) === 0, "the typed answer kept, and no success of an earlier step beside it");
   if (stop === "answered") await main.getByText("پاسخ ثبت شد").waitFor();
   if (stop === "changed") await main.getByText(/در این میان عوض شده و چیزی ثبت نشد/).waitFor();
   const wanted = refusal ? ["decline", { answer: TYPED }] : ["answer", { answer: TYPED, authorityCheck: TYPED }];

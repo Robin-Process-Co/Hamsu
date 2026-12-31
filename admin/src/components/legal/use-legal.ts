@@ -12,12 +12,14 @@ export function useLegalRead<T>(path: string | null, parse: (body: unknown) => T
 }
 
 /** Sends one command. `onStale` runs when the answer shows that the page is behind. */
-export function useLegalCommand(onStale: () => void) {
+/** `onSend`: a new step begins, so what the page says about the one before it goes. */
+export function useLegalCommand({ onSend, onStale }: { onSend: () => void; onStale: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function send(name: "save" | "submit" | "return" | "publish", body: unknown): Promise<Record<string, unknown> | null> {
     setBusy(true);
     setError(null);
+    onSend();
     const reply = await sendAdminCommand(`${API}/${name}`, body);
     setBusy(false);
     if (reply.kind === "ok") return reply.body;

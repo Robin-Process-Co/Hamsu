@@ -22,15 +22,17 @@ import { useAdminRead } from "../../../lib/use-admin-read";
 const TITLE = "درخواست حریم خصوصی";
 const WORDS = { forbidden: "این بخش فقط برای مدیر ارشد است.", missing: "این درخواست پیدا نشد." };
 const NOTHING_HAPPENS = "ثبت پاسخ، اطلاعاتی را نمی‌فرستد، اصلاح یا حذف نمی‌کند و حسابی را نمی‌بندد.";
-type Step = { id: string; onDone: (text: string) => void; onStale: () => void };
+/** `onSend`: a new step begins, so what the page says about the one before it goes. */
+type Step = { id: string; onSend: () => void; onDone: (text: string) => void; onStale: () => void };
 
 /** Sends one step of this request. The page is read again when the answer shows that it is behind. */
-function useStep({ id, onDone, onStale }: Step) {
+function useStep({ id, onSend, onDone, onStale }: Step) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function send(name: "take" | PrivacyResult, body: Record<string, string>, done: string): Promise<void> {
     setBusy(true);
     setError(null);
+    onSend();
     const reply = await sendAdminCommand(`/api/privacy-requests/${id}/${name}`, body);
     setBusy(false);
     if (reply.kind === "ok") return onDone(done);
@@ -130,6 +132,7 @@ function Request({ id }: { id: string }) {
   const [notice, setNotice] = useState<{ tone: "success" | "warning"; text: string } | null>(null);
   const step: Step = {
     id,
+    onSend: () => setNotice(null),
     onDone: (text) => { setNotice({ tone: "success", text }); void load(); },
     onStale: () => { setNotice({ tone: "warning", text: privacyError("PRIVACY_REQUEST_CHANGED", 409) }); void load(); },
   };

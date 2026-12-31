@@ -84,11 +84,11 @@ function Sections(props: { language: Language; sections: SectionForm[]; onChange
  */
 export function DraftEditor(props: {
   kind: LegalKind; draftId: string | null; base: number; form: DraftForm; first: boolean; submitted: boolean; blocked: boolean;
-  onChange: (form: DraftForm) => void; onSaved: () => void; onCancel: () => void; onStale: () => void;
+  onChange: (form: DraftForm) => void; onSaved: () => void; onCancel: () => void; onSend: () => void; onStale: () => void;
 }) {
   const { kind, form, onChange } = props;
   const [shown, setShown] = usePageTab(LANGUAGES, "fa", "group");
-  const { busy, error, send } = useLegalCommand(props.onStale);
+  const { busy, error, send } = useLegalCommand(props);
   const [problem, setProblem] = useState<ReturnType<typeof saveProblem>>(null);
   const start = useRef<HTMLParagraphElement>(null);
   useEffect(() => start.current?.focus(), []);

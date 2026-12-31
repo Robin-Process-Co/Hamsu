@@ -18,7 +18,7 @@ const TITLE = "تعداد تأییدکنندگان";
 const API = "/api/identity/kyc/approval-mode";
 
 /** One process: what counts now, the change with its reason, and who changed it before. */
-function Mode(props: { mode: ApprovalMode; onChanged: (text: string) => void; onStale: () => void }) {
+function Mode(props: { mode: ApprovalMode; onChanged: (text: string) => void; onSend: () => void; onStale: () => void }) {
   const { mode } = props;
   const next = otherChoice(mode.approvers);
   const [reason, setReason] = useState("");
@@ -37,6 +37,7 @@ function Mode(props: { mode: ApprovalMode; onChanged: (text: string) => void; on
   async function send() {
     setBusy(true);
     setError(null);
+    props.onSend();
     const reply = await sendAdminCommand(API, { process: mode.process, approvers: next, reason: reason.trim() });
     setBusy(false);
     setAsking(false);
@@ -140,7 +141,7 @@ function Modes() {
       {!modes && !failed ? <p role="status">در حال بارگذاری…</p> : null}
       {modes?.length === 0 ? <p>فرایندی برای تنظیم وجود ندارد.</p> : null}
       {modes?.map((mode) => (
-        <Mode key={mode.process} mode={mode} onChanged={(text) => { setDone(text); void load(); }} onStale={() => { setDone(null); void load(); }} />
+        <Mode key={mode.process} mode={mode} onSend={() => setDone(null)} onChanged={(text) => { setDone(text); void load(); }} onStale={() => { setDone(null); void load(); }} />
       ))}
     </Settings>
   );

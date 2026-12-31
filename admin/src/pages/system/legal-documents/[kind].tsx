@@ -144,6 +144,7 @@ function LegalDocumentView(props: { kind: LegalKind }) {
               onChange={(form) => setEdit((current) => (current ? { ...current, form } : current))}
               onSaved={() => { setEdit(null); finish("پیش‌نویس ذخیره شد."); }}
               onCancel={() => { if (!dirty || window.confirm("تغییرات ذخیره‌نشده از بین می‌رود. ویرایش بسته شود؟")) setEdit(null); }}
+              onSend={() => setDone(null)}
               onStale={reload}
             />
           </div>
@@ -179,7 +180,7 @@ function LegalDocumentView(props: { kind: LegalKind }) {
       </TabPanel>
       <TabPanel idBase="legal" id="decision" active={tab === "decision"}>
         {!document.draft ? <p>پیش‌نویسی برای ارسال یا انتشار وجود ندارد.</p>
-          : draft.data ? <DraftDecision key={draft.data.draftId} draft={draft.data} rights={rights} edited={dirty} onTyped={markEdited} onDone={finish} onStale={reload} />
+          : draft.data ? <DraftDecision key={draft.data.draftId} draft={draft.data} rights={rights} edited={dirty} onTyped={markEdited} onDone={finish} onSend={() => setDone(null)} onStale={reload} />
             : draft.failed ? null : <p role="status">در حال بارگذاری…</p>}
       </TabPanel>
       <TabPanel idBase="legal" id="versions" active={tab === "versions"} lazy>
