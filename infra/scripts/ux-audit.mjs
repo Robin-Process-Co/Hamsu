@@ -964,7 +964,7 @@ const dashboardRetry = async (page) => {
   const down = { status: 503, json: { code: "SYNTHETIC" } };
   const again = page.getByRole("button", { name: "خواندن دوباره" });
   await again.click();
-  await page.getByRole("button", { name: "در حال خواندن…" }).waitFor();
+  await page.getByRole("button", { name: "در حال خواندن…" }).first().waitFor();
   answer = down;
   await Promise.all(held.splice(0).map((r) => r.fulfill(down)));
   await page.getByText("فهرست کارها تازه نیست").waitFor();
@@ -972,9 +972,22 @@ const dashboardRetry = async (page) => {
   check(await time.getAttribute("datetime") === before, "a failed reading does not move the time of reading");
   answer = null;
   await again.click();
-  await page.getByRole("button", { name: "در حال خواندن…" }).waitFor();
+  await page.getByRole("button", { name: "در حال خواندن…" }).first().waitFor();
   check(await page.getByText("فهرست کارها تازه نیست").isVisible(), "not calmer while the answer is awaited");
   check(await page.getByText("کاری منتظر اقدام نیست").count() === 0, "nor in the queue");
+  answer = down;
+  await Promise.all(held.splice(0).map((r) => r.fulfill(down)));
+  const retry = work(page).getByRole("button", { name: "تلاش مجدد" });
+  await retry.waitFor();
+  check(await page.getByText("فهرست کارها تازه نیست").isVisible() && await time.getAttribute("datetime") === before, "a second failure changes neither the words nor the time");
+  answer = null;
+  await retry.click();
+  const busy = work(page).getByRole("button", { name: "در حال خواندن…" });
+  await busy.waitFor();
+  check(await busy.isDisabled(), "no further read while one is awaited");
+  answer = down;
+  await Promise.all(held.splice(0).map((r) => r.fulfill(down)));
+  await retry.waitFor();
 };
 /** More cases wait than the list gives: the filter says so, as the count above it does. */
 const dashboardCut = async (page) => {
@@ -1005,7 +1018,11 @@ const dashboardSession = async (page) => {
   fails = false;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await work(page).locator("li a").first().waitFor();
-  check(reads() === before, `no read repeated, got ${reads() - before} more`);
+  // A read asked for now comes after every one that the returned rows could have started.
+  const last = page.waitForResponse("**/api/audit/search");
+  await page.getByRole("button", { name: "خواندن سوابق" }).click();
+  await last;
+  check(reads() === before + 1, `no read repeated, got ${reads() - before - 1} more`);
 };
 /** A count opens a list of exactly what it counts. */
 const dashboardFigure = async (page) => {

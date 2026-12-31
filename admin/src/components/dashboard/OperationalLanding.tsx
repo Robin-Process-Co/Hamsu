@@ -53,12 +53,17 @@ function Panel(props: { title: string; note?: ReactNode; more?: { href: string; 
   );
 }
 
+/** Reads again what failed. Closed while an answer is awaited: some of these reads are recorded, and each click would add one. */
+function Again({ sources, busy }: { sources: Array<Source<unknown>>; busy: boolean }) {
+  return <Button variant="secondary" onClick={() => sources.forEach((source) => void source.load())} disabled={busy} aria-busy={busy}>{busy ? "در حال خواندن…" : ADMIN_COPY.retry}</Button>;
+}
+
 /** The state of one read in place of its content, with the way to try again. */
 function Unread({ source }: { source: Source<unknown> }) {
   return (
     <div className={styles.unread}>
       <p role={source.state === "loading" ? "status" : undefined}>{STATE_WORDS[source.state]}</p>
-      {source.state === "failed" ? <Button variant="secondary" onClick={() => void source.load()}>{ADMIN_COPY.retry}</Button> : null}
+      {source.state === "failed" ? <Again sources={[source]} busy={source.reading} /> : null}
     </div>
   );
 }
@@ -68,7 +73,7 @@ function Stale({ source }: { source: Source<unknown> }) {
   return isStale(source) ? (
     <div className={styles.partial}>
       <p>تازه خوانده نشد؛ آنچه می‌بینید از خواندن قبلی است.</p>
-      <Button variant="secondary" onClick={() => void source.load()}>{ADMIN_COPY.retry}</Button>
+      <Again sources={[source]} busy={source.reading} />
     </div>
   ) : null;
 }
@@ -128,7 +133,7 @@ function Work(props: { items: WorkItem[]; lists: Array<WorkList & { source: Sour
       {lost || stale ? (
         <div className={styles.partial}>
           <p>{[lost ? `${fa(lost)} فهرست خوانده نشد؛ شاید کارهای دیگری هم باشد.` : "", stale ? `${fa(stale)} فهرست از خواندن قبلی است.` : ""].filter(Boolean).join(" ")}</p>
-          {failed.length ? <Button variant="secondary" onClick={() => failed.forEach((source) => void source.load())}>{ADMIN_COPY.retry}</Button> : null}
+          {failed.length ? <Again sources={failed} busy={sources.some((source) => source.reading)} /> : null}
         </div>
       ) : null}
       {items.length ? (
@@ -304,7 +309,8 @@ export function OperationalLanding() {
   const open = new Set(reach.groups.flatMap((group) => group.items.map((item) => item.id)));
   const board = useDashboard(open);
   const { cases, approvals, pastEnd, competitions, confirmations, privacy, category, config, legal, emails, incidents, scanner, finnotech, activity } = board;
-  const now = competitions.readAt ?? Date.now();
+  // The time left is counted from now, also when the list itself is from an earlier read.
+  const now = Date.now();
 
   const work = orderWork([
     ...(cases.data ? caseWork(cases.data) : []), ...(approvals.data ? approvalWork(approvals.data) : []), ...(pastEnd.data ? pastEndWork(pastEnd.data) : []),

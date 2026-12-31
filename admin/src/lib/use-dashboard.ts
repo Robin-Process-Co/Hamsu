@@ -17,6 +17,8 @@ export type Source<T> = {
   data: T | null;
   /** When `data` was read. A failed read leaves it as it is. */
   readAt: number | null;
+  /** An answer is awaited, also while an earlier one is still shown. */
+  reading: boolean;
   load: () => Promise<boolean>;
 };
 
@@ -24,7 +26,14 @@ const WORDS = { forbidden: "restricted", missing: "failed" };
 
 /** One read of a page of the panel, and only for an account that may open that page. The service checks again. */
 function useSource<T>(allowed: boolean, url: string, parse: (body: unknown) => T | null): Source<T> {
-  const { data, failed, load } = useAdminRead(allowed ? url : null, parse, WORDS);
+  const { data, failed, load: read } = useAdminRead(allowed ? url : null, parse, WORDS);
+  const [reading, setReading] = useState(false);
+  const load = useCallback(async () => {
+    setReading(true);
+    const answered = await read();
+    setReading(false);
+    return answered;
+  }, [read]);
   // The held data whose last read failed. A new read clears `failed` before it has an answer; the data is no newer by that.
   const [lapsed, setLapsed] = useState<T | null>(null);
   const [readAt, setReadAt] = useState<number | null>(null);
@@ -36,7 +45,7 @@ function useSource<T>(allowed: boolean, url: string, parse: (body: unknown) => T
     if (data !== null) setReadAt(Date.now());
   }, [data]);
   const old = data !== null && lapsed === data;
-  return { data, readAt, load, state: !allowed ? "off" : failed === "restricted" ? "restricted" : failed || old ? "failed" : data !== null ? "ready" : "loading" };
+  return { data, readAt, reading, load, state: !allowed ? "off" : failed === "restricted" ? "restricted" : failed || old ? "failed" : data !== null ? "ready" : "loading" };
 }
 
 /**
@@ -65,7 +74,7 @@ function useActivity(allowed: boolean): Source<Activity> {
     setState(next ? "ready" : res?.status === 403 ? "restricted" : "failed");
     return next !== null;
   }, [allowed]);
-  return { data, readAt, load, state: allowed ? state : "off" };
+  return { data, readAt, reading: state === "loading", load, state: allowed ? state : "off" };
 }
 
 /**
@@ -91,12 +100,9 @@ export function useDashboard(open: ReadonlySet<AdminDestination["id"]>) {
   };
   const activity = useActivity(open.has("audit-search"));
   const all: Array<Source<unknown>> = Object.values(sources);
-  const [reading, setReading] = useState(false);
 
   async function readAgain() {
-    setReading(true);
     await Promise.all(all.filter((source) => source.state !== "off").map((source) => source.load()));
-    setReading(false);
   }
-  return { ...sources, activity, all, readAt: oldestRead(all), reading, readAgain };
+  return { ...sources, activity, all, readAt: oldestRead(all), reading: all.some((source) => source.reading), readAgain };
 }
