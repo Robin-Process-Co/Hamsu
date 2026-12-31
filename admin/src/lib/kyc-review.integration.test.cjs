@@ -275,6 +275,19 @@ async function adminAuditCount(action, status) {
   return rows[0].c;
 }
 
+async function readinessOfInquiry() {
+  const status = { contractConfirmed: true, contracted: true, configured: "yes", credentialCheck: "unknown", contractEntitlement: "unknown", serviceEnabled: true, operationalVerification: "unknown", state: "enabled" };
+  const keys = FINNOTECH_SERVICE_KEYS;
+  const view = await withFinnotechReadiness({
+    configured: true, environment: "production", credentialVersion: 1,
+    services: Object.fromEntries(keys.map((key) => [key, true])),
+    serviceStatus: Object.fromEntries(keys.map((key) => [key, { ...status }])),
+  });
+  assert.equal(view.serviceStatus.deathStatusInquiry.state, "enabled");
+  assert.ok(view.readiness.identificationInquiry.operationalAt);
+  return view.serviceStatus.identificationInquiry.state;
+}
+
 async function run() {
   const { cases } = await seedIdentity();
 
@@ -367,18 +380,7 @@ async function run() {
     assert.ok(accountName);
     assert.deepEqual([res.body.case.checks[0].inquiry, res.body.case.checks[1].inquiry], [null, { registryName: "Registry Name", recordedName: accountName, lifeStatus: "alive" }]);
     // A recorded inquiry is what makes that service "operational"; a service without a journey stays "authenticated" at most.
-    {
-      const status = { contractConfirmed: true, contracted: true, configured: "yes", credentialCheck: "unknown", contractEntitlement: "unknown", serviceEnabled: true, operationalVerification: "unknown", state: "enabled" };
-      const keys = FINNOTECH_SERVICE_KEYS;
-      const view = await withFinnotechReadiness({
-        configured: true, environment: "production", credentialVersion: 1,
-        services: Object.fromEntries(keys.map((key) => [key, true])),
-        serviceStatus: Object.fromEntries(keys.map((key) => [key, { ...status }])),
-      });
-      assert.equal(view.serviceStatus.identificationInquiry.state, "operational");
-      assert.ok(view.readiness.identificationInquiry.operationalAt);
-      assert.equal(view.serviceStatus.deathStatusInquiry.state, "enabled");
-    }
+    assert.equal(await readinessOfInquiry(), "operational");
     // The same evidence on a CEO case is about the CEO, not about the holder of the account.
     await setCaseKind(cases.ir, "ceo_kyc");
     const ceo = mockRes();
@@ -867,6 +869,24 @@ async function run() {
     const forwarded = identityCalls.slice(before).map((c) => c.init?.headers?.Authorization);
     assert.ok(!forwarded.includes("Bearer pasted-synthetic-token"), "a pasted bearer must never be forwarded");
   }
+
+    // A failed call shows, and an earlier answer that is used again does not hide it.
+    {
+      const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
+      const record = (result, reference, seconds) => pool.query(
+        `INSERT INTO verification_check (verification_check_id, verification_case_id, check_purpose, provider_operation, result, provider_payload_ref, recorded_at)
+         VALUES ($1,$2,'national_identity','identification_inquiry',$3,$4,NOW() + make_interval(secs => $5))`,
+        [randomUUID(), cases.kyb, result, reference, seconds]);
+      const answered = randomUUID();
+      await record("matched", answered, 10);
+      await record("technical_failure", randomUUID(), 20);
+      assert.equal(await readinessOfInquiry(), "unavailable");
+      await record("matched", answered, 30);
+      assert.equal(await readinessOfInquiry(), "unavailable");
+      await record("matched", randomUUID(), 40);
+      assert.equal(await readinessOfInquiry(), "operational");
+      await pool.end();
+    }
 
   // D-206: the scan status needs its own key, is asked with the operator's token, and an answer that is none shows nothing.
   {

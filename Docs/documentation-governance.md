@@ -5249,7 +5249,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. No identity is approved unverified. The mobile code and the Shahkar ownership check stay where they are required.
   6. Complementary services are configurable within approved policy; a mandatory check cannot be disabled. No paid call is duplicated, including on a retry.
   7. Tests cover the covered path and the missing-coverage path.
-- **Effect:** Approved, not yet implemented.
+- **Effect:** Implemented for Iranian individuals and the CEO of an Iranian company: identity-service asks the identification inquiry along with the video, uses a clear answer again, and the case cannot be approved without a match. The provider documents no proof of the card serial, so that part of item 3 stays open. The service is switched on in the Admin Panel by an authorized operator; this decision switches nothing on.
 
 ### D-345 — Neutrality is a duty of management, not a software check
 
