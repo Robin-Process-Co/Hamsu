@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
-import { randomUUID } from "crypto";
+import { generateKeyPairSync, randomUUID, sign } from "crypto";
+import { createServer } from "http";
 import type { AddressInfo } from "net";
 import { ValidationPipe, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
@@ -10,6 +11,7 @@ import { setDocumentScanner } from "../../src/documents/scanner";
 import { setDocumentStorage } from "../../src/documents/storage";
 import { TRANSPORT_LIMIT_BYTES, useUploadParser } from "../../src/http/documents.controller";
 import { approveOpportunity } from "../../src/opportunity/review";
+import { query } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import { setIdentityPort, type ParticipationContext } from "../../src/infra/identity";
 import { test } from "../harness";
@@ -407,6 +409,91 @@ test("http: while participation is closed an organizer cannot cancel or delete; 
   refuse("under_review");
   assert.equal((await remove()).status, 404);
   assert.equal((await cancel()).status, 200);
+});
+
+test("http document scan state D-343: a service read for the one listed client of its audience; counts and times only, closed until configured", async () => {
+  await fresh();
+  const PATH = "/internal/document-scan/state";
+  const NAMES = ["DOCUMENT_SCAN_READ_OIDC_ISSUER", "DOCUMENT_SCAN_READ_JWKS_URL", "DOCUMENT_SCAN_READ_AUDIENCE", "DOCUMENT_SCAN_READ_CLIENTS"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const keys = createServer((_req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "scan-state-test" }] }));
+  });
+  await new Promise<void>((resolve) => keys.listen(0, "127.0.0.1", resolve));
+  const issuer = `http://127.0.0.1:${(keys.address() as AddressInfo).port}`;
+  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const bearer = (claims: object = {}) => {
+    const client = "svc-identity-service";
+    const data = `${part({ alg: "RS256", kid: "scan-state-test" })}.${part({
+      iss: issuer, aud: "hamsu-document-scan-read", azp: client, exp: Math.floor(Date.now() / 1000) + 60, preferred_username: `service-account-${client}`, ...claims,
+    })}`;
+    return { authorization: `Bearer ${data}.${sign("RSA-SHA256", Buffer.from(data), privateKey).toString("base64url")}` };
+  };
+  const settings = {
+    DOCUMENT_SCAN_READ_OIDC_ISSUER: issuer, DOCUMENT_SCAN_READ_JWKS_URL: `${issuer}/certs`,
+    DOCUMENT_SCAN_READ_AUDIENCE: "hamsu-document-scan-read", DOCUMENT_SCAN_READ_CLIENTS: "svc-identity-service",
+  };
+  const file = (status: string, uploadedAt: string, scannedAt: string | null) =>
+    query(
+      `INSERT INTO document (document_id, storage_key, original_filename, content_type, size_bytes, sha256, scan_status, scanned_at, uploaded_by_account_id, uploaded_by_party_id, uploaded_at)
+       VALUES ($1, $2, 'synthetic.pdf', 'application/pdf', 1, repeat('0', 64), $3, $4, $5, $6, $7)`,
+      [randomUUID(), randomUUID(), status, scannedAt, randomUUID(), randomUUID(), uploadedAt]);
+  try {
+    // Closed: with any one setting missing nobody reads, also with a token that would be valid.
+    for (const name of NAMES) delete process.env[name];
+    for (const missing of [null, ...NAMES]) {
+      Object.assign(process.env, missing === null ? {} : settings);
+      if (missing !== null) delete process.env[missing];
+      const closed = await call(PATH, { headers: bearer() });
+      assert.deepEqual([closed.status, closed.body?.code, closed.body?.waiting_files], [503, "SERVICE_CALLER_UNCONFIGURED", undefined], String(missing));
+    }
+    Object.assign(process.env, settings);
+
+    // No file yet, and no scanner.
+    setDocumentScanner(null);
+    const empty = await call(PATH, { headers: bearer() });
+    assert.deepEqual([empty.status, empty.headers.get("cache-control")], [200, "no-store"]);
+    assert.deepEqual(empty.body, { waiting_files: 0, oldest_waiting_at: null, last_verdict_at: null, scanner_configured: false });
+
+    // Waiting are the files without a verdict, pending or failed; the last verdict is the newest of clean and infected.
+    await file("pending", "2031-05-02T08:00:00.000Z", null);
+    await file("failed", "2031-05-01T08:00:00.000Z", null);
+    await file("clean", "2031-04-01T08:00:00.000Z", "2031-04-01T08:01:00.000Z");
+    await file("infected", "2031-04-02T08:00:00.000Z", "2031-04-02T08:03:00.000Z");
+    setDocumentScanner({ scan: async () => ({ clean: true as const }) });
+    const state = await call(PATH, { headers: bearer() });
+    assert.deepEqual(state.body, {
+      waiting_files: 2, oldest_waiting_at: "2031-05-01T08:00:00.000Z", last_verdict_at: "2031-04-02T08:03:00.000Z", scanner_configured: true,
+    });
+
+    // No token, a Main session, a token for another audience, another service, an operator's claims.
+    account("org");
+    const other = "svc-competition-service";
+    const refusals: Array<[CallOptions, number]> = [
+      [{}, 401],
+      [{ session: "org" }, 401],
+      [{ headers: { authorization: "Bearer not-a-token" } }, 401],
+      [{ headers: bearer({ aud: "hamsu-participation-read" }) }, 401],
+      [{ headers: bearer({ exp: Math.floor(Date.now() / 1000) - 5 }) }, 401],
+      [{ headers: bearer({ azp: other, preferred_username: `service-account-${other}` }) }, 403],
+      [{ headers: bearer({ preferred_username: "operator-7", realm_access: { roles: ["super_admin"] } }) }, 403],
+    ];
+    for (const [attempt, status] of refusals) {
+      const res = await call(PATH, attempt);
+      assert.equal(res.status, status, JSON.stringify([attempt.headers ? Object.keys(attempt.headers) : attempt, res.body?.code]));
+      assert.equal(res.body?.waiting_files, undefined);
+    }
+    // A read: no file changed.
+    assert.equal(await count("document WHERE scan_status IN ('pending', 'failed')"), 2);
+  } finally {
+    await new Promise((resolve) => keys.close(resolve));
+    setDocumentScanner(undefined);
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
 });
 
 test("http: shutdown", async () => {
