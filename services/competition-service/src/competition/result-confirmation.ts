@@ -528,10 +528,12 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
     row.reservation_expires_at.toISOString() === String(job.payload.expires_at);
 
   const closed: Array<{ side: Side; confirmationId: string; partyId: string; verified: Verified }> = [];
-  const before = (await loadRows(pool, opportunityId)).find((r) => r.allocation_id === allocationId);
+  let before = (await loadRows(pool, opportunityId)).find((r) => r.allocation_id === allocationId);
   const competitionBefore = await loadCompetition(pool, opportunityId);
   const open = resultConfirmationPort().enabled();
   if (competitionBefore && mine(before) && (!open || before.confirmation_window_held_at)) {
+    // Set when the limit of an extended review case arrived during the hold: no window is left to give.
+    let windowOver = false as boolean;
     await withTransaction(async (db) => {
       if (!(await lockCompetition(db, opportunityId))) return finishJob(db, job, workerId);
       const competition = (await loadCompetition(db, opportunityId))!;
@@ -552,9 +554,12 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
         // An extended review case (D-323) gets its one extension anew instead, never past its limit.
         const review = await reviewWindowAfterHold(db, allocationId, clock);
         if (review === "limit_passed") {
+          // The hold ends without a window. The job stays leased and goes on below as the end of the
+          // window that was held: identity is asked first, then the ordinary outcome of each silence.
           await query("UPDATE allocation SET confirmation_window_held_at = NULL, updated_at = $2 WHERE allocation_id = $1", [allocationId, clock.iso], db);
-          await suspendForReview(db, opportunityId, competition.organizerPartyId, row, clock);
-          return finishJob(db, job, workerId);
+          await bumpLock(db, opportunityId);
+          windowOver = true;
+          return;
         }
         const hours = Number(competition.feeConditions?.responseDeadlineHours);
         if (!review && (!Number.isFinite(hours) || hours <= 0)) throw new Error("The bound confirmation window cannot be read");
@@ -580,7 +585,8 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
       }
       await finishJob(db, job, workerId);
     });
-    return;
+    if (!windowOver) return;
+    before = (await loadRows(pool, opportunityId)).find((r) => r.allocation_id === allocationId);
   }
   if (competitionBefore && due(before, await clockFn(pool))) {
     const asks: Array<{ side: Side; confirmationId: string; partyId: string }> = [];
