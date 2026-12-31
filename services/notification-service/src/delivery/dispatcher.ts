@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { query, withTransaction } from "../infra/db";
 import { openContact } from "../contacts/crypto";
 import { cancelObsoleteAlerts, RECOVERY_EVENTS } from "../alerts/incidents";
-import type { Providers, SendResult } from "./providers";
+import { secondMayTry, type Providers, type SendResult } from "./providers";
 
 /** Decision D-094: five attempts including the first, within the record's 24-hour TTL. */
 export const MAX_ATTEMPTS = 5;
@@ -66,7 +66,7 @@ async function claimOne(providers: Providers): Promise<Claimed | undefined> {
   return withTransaction(async (db) => (await query<Claimed>(
     `UPDATE notification_record SET status = 'sending', claimed_at = clock_timestamp(),
             attempt_count = attempt_count + 1, updated_at = clock_timestamp(),
-            claimed_provider = CASE WHEN channel <> 'sms' THEN $3 WHEN failover_to = $4::text THEN $4::text ELSE $2 END
+            claimed_provider = CASE WHEN channel <> 'sms' THEN $3 ELSE COALESCE(failover_to, $2::text) END
       WHERE notification_id = (
         SELECT notification_id FROM notification_record
          WHERE status = 'pending' AND channel = ANY($1)
@@ -75,7 +75,7 @@ async function claimOne(providers: Providers): Promise<Claimed | undefined> {
          LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING notification_id, channel, contact_id, subject, body, attempt_count,
         event_type, COALESCE(template_key, event_type) AS template_key, route_event_type, incident_id, locale, template_version, failover_to`,
-    [openChannels(providers), providers.sms.name, providers.email.name, providers.smsFallback?.name ?? null], db,
+    [openChannels(providers), providers.sms.name, providers.email.name], db,
   ))[0]);
 }
 
@@ -129,9 +129,11 @@ async function send(item: Claimed, providers: Providers): Promise<Sent> {
   }
   // International SMS is not activated: no provider document supports it yet.
   if (item.channel === "sms" && !to.startsWith("+98")) return stop("INTERNATIONAL_SMS_DISABLED");
-  // A record that already failed over stays with the second provider while that one can send.
-  const second = item.channel === "sms" && item.failover_to && providers.smsFallback?.name === item.failover_to;
-  const provider = second ? providers.smsFallback! : providers[item.channel];
+  // A record that already failed over never returns to the first provider: without the second one it waits.
+  const provider = item.channel === "sms" && item.failover_to
+    ? [providers.sms, providers.smsFallback].find((p) => p?.name === item.failover_to)
+    : providers[item.channel];
+  if (!provider) return { provider: null, result: { outcome: "unavailable", errorCode: "FAILOVER_PROVIDER_UNAVAILABLE" } };
   try {
     const result = await provider.send({ to, subject: item.subject, text: item.body, messageKey: item.notification_id });
     return { provider: provider.name, result };
@@ -146,9 +148,8 @@ async function send(item: Claimed, providers: Providers): Promise<Sent> {
  * call was made. Never after an unknown outcome, and only once for a record.
  */
 function failoverTarget(item: Claimed, { provider, result, final }: Sent, providers: Providers): string | null {
-  const definite = result.outcome === "refused" || result.outcome === "unavailable";
   const second = providers.smsFallback?.name;
-  return item.channel === "sms" && definite && !final && !item.failover_to && provider === providers.sms.name
+  return item.channel === "sms" && secondMayTry(result) && !final && !item.failover_to && provider === providers.sms.name
     && second && second !== provider && item.attempt_count < MAX_ATTEMPTS ? second : null;
 }
 
