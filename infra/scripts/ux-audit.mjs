@@ -960,11 +960,15 @@ const dashboardRetry = async (page) => {
   const before = await time.getAttribute("datetime");
   let answer = null;
   const held = [];
-  await page.route(/\/api\/(identity|marketplace)\//, (r) => (answer ? r.fulfill(answer) : void held.push(r)));
+  let reads = 0;
+  await page.route(/\/api\/(identity|marketplace)\//, (r) => {
+    reads += 1;
+    return answer ? r.fulfill(answer) : void held.push(r);
+  });
   const down = { status: 503, json: { code: "SYNTHETIC" } };
   const again = page.getByRole("button", { name: "خواندن دوباره" });
   await again.click();
-  await page.getByRole("button", { name: "در حال خواندن…" }).waitFor();
+  await page.getByRole("button", { name: "در حال خواندن…" }).first().waitFor();
   answer = down;
   await Promise.all(held.splice(0).map((r) => r.fulfill(down)));
   await page.getByText("فهرست کارها تازه نیست").waitFor();
@@ -972,9 +976,54 @@ const dashboardRetry = async (page) => {
   check(await time.getAttribute("datetime") === before, "a failed reading does not move the time of reading");
   answer = null;
   await again.click();
-  await page.getByRole("button", { name: "در حال خواندن…" }).waitFor();
+  await page.getByRole("button", { name: "در حال خواندن…" }).first().waitFor();
   check(await page.getByText("فهرست کارها تازه نیست").isVisible(), "not calmer while the answer is awaited");
   check(await page.getByText("کاری منتظر اقدام نیست").count() === 0, "nor in the queue");
+  answer = down;
+  await Promise.all(held.splice(0).map((r) => r.fulfill(down)));
+  const retry = work(page).getByRole("button", { name: "تلاش مجدد" });
+  await retry.waitFor();
+  check(await page.getByText("فهرست کارها تازه نیست").isVisible() && await time.getAttribute("datetime") === before, "a second failure changes neither the words nor the time");
+  answer = null;
+  const earlier = reads;
+  await retry.press("Enter");
+  const busy = work(page).getByRole("button", { name: "در حال خواندن…" });
+  await busy.waitFor();
+  check(await busy.isDisabled(), "closed while an answer is awaited");
+  await busy.press("Enter");
+  await page.getByText("خواندن دوباره آغاز شد.").waitFor({ state: "attached" });
+  answer = down;
+  await Promise.all(held.splice(0).map((r) => r.fulfill(down)));
+  await retry.waitFor();
+  check(reads === earlier + 3, `the three lists are read once, got ${reads - earlier}`);
+  check(await retry.evaluate((button) => button === document.activeElement), "the keyboard stays on the button");
+  await page.getByText("خواندن دوباره تمام شد؛ ۳ بخش بی‌پاسخ ماند.").waitFor({ state: "attached" });
+};
+/** The keyboard keeps a place when a good answer takes the button away, and an open page keeps counting without a read. */
+const dashboardOpen = async (page) => {
+  await page.clock.install();
+  await dashboardPage()(page);
+  await work(page).locator("li a").first().waitFor();
+  let fails = true;
+  let reads = 0;
+  await page.route(/\/api\/(identity|marketplace)\//, (r) => {
+    reads += 1;
+    return fails ? r.fulfill({ status: 503, json: { code: "SYNTHETIC" } }) : r.fallback();
+  });
+  await page.getByRole("button", { name: "خواندن دوباره" }).click();
+  const retry = work(page).getByRole("button", { name: "تلاش مجدد" });
+  await retry.waitFor();
+  fails = false;
+  await retry.press("Enter");
+  await retry.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.tagName === "H2" && document.activeElement.textContent === "کارهای منتظر اقدام");
+  const rows = page.getByRole("region", { name: "رقابت‌های در جریان" }).locator("li");
+  await rows.first().getByText("۱۱ ساعت تا پایان").waitFor();
+  const earlier = reads;
+  await page.clock.fastForward("13:00:00");
+  await rows.last().getByText("زمان پایان رسیده است").waitFor();
+  await rows.first().getByText("۱۷ ساعت تا پایان").waitFor();
+  check(reads === earlier, "counting the time reads nothing");
 };
 /** More cases wait than the list gives: the filter says so, as the count above it does. */
 const dashboardCut = async (page) => {
@@ -1005,7 +1054,11 @@ const dashboardSession = async (page) => {
   fails = false;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await work(page).locator("li a").first().waitFor();
-  check(reads() === before, `no read repeated, got ${reads() - before} more`);
+  // A read asked for now comes after every one that the returned rows could have started.
+  const last = page.waitForResponse("**/api/audit/search");
+  await page.getByRole("button", { name: "خواندن سوابق" }).click();
+  await last;
+  check(reads() === before + 1, `no read repeated, got ${reads() - before - 1} more`);
 };
 /** A count opens a list of exactly what it counts. */
 const dashboardFigure = async (page) => {
@@ -3273,7 +3326,7 @@ const SURFACES = {
   ],
   "admin-review": () => [
     ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS], ["menu-current", menuCurrent, new Set([1440])],
-    ["dashboard", dashboardReady], ["dashboard-filter", dashboardFilter, DEEP_WIDTHS], ["dashboard-empty", dashboardEmpty], ["dashboard-partial", dashboardPartial], ["dashboard-gap", dashboardGap], ["dashboard-stale", dashboardStale], ["dashboard-retry", dashboardRetry, DEEP_WIDTHS], ["dashboard-cut", dashboardCut, DEEP_WIDTHS], ["dashboard-session", dashboardSession, new Set([1440])],
+    ["dashboard", dashboardReady], ["dashboard-filter", dashboardFilter, DEEP_WIDTHS], ["dashboard-empty", dashboardEmpty], ["dashboard-partial", dashboardPartial], ["dashboard-gap", dashboardGap], ["dashboard-stale", dashboardStale], ["dashboard-retry", dashboardRetry, DEEP_WIDTHS], ["dashboard-open", dashboardOpen, new Set([1440])], ["dashboard-cut", dashboardCut, DEEP_WIDTHS], ["dashboard-session", dashboardSession, new Set([1440])],
     ["dashboard-figure", dashboardFigure, DEEP_WIDTHS],
     ["dashboard-unread", dashboardUnread, DEEP_WIDTHS], ["dashboard-limited", dashboardLimited], ["dashboard-no-work", dashboardNoWork, DEEP_WIDTHS], ["dashboard-loading", dashboardLoading, DEEP_WIDTHS],
     ["parties", admin("/identity/parties")],
