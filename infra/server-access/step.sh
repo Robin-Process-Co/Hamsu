@@ -1,66 +1,56 @@
-# Read-only look after a release: states, names and answers only. No value, person or secret; nothing is written.
+# Read-only look at the proxy records of a time window: times, states and counts only. No address, person, query or value; nothing is written.
 set -uo pipefail
 export LC_ALL=C HAMSU_ROOT=/opt/hamsu
 cd /opt/hamsu
 date -u '+now %F %T'
 C="$(bash infra/scripts/compose-files.sh)"
 id() { $C ps -q "$1" </dev/null 2>/dev/null | head -1; }
-echo "release marker present: $([ -e var/release-unfinished ] && echo yes || echo no)"
-echo "-- services"
-for s in frontend admin-panel identity-service opportunity-service competition-service contract-service notification-service audit-service config-service; do
+SINCE=2026-12-31T06:30:00Z
+echo "-- containers"
+for s in edge-proxy frontend kong keycloak; do
   i="$(id "$s")"; [ -n "$i" ] || { echo "$s: not running"; continue; }
-  docker inspect -f "$s {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}} restarts={{.RestartCount}} revision={{index .Config.Labels \"org.opencontainers.image.revision\"}}" "$i" </dev/null
+  docker inspect -f "$s {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}} created={{.Created}} started={{.State.StartedAt}} restarts={{.RestartCount}} oom={{.State.OOMKilled}} log={{.HostConfig.LogConfig.Type}}" "$i" </dev/null
 done
-for s in minio files vault-agent-files vault-agent-notification-client vault rabbitmq; do
-  i="$(id "$s")"; [ -n "$i" ] || { echo "$s: not running"; continue; }
-  docker inspect -f "$s {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}} restarts={{.RestartCount}} networks={{range \$k, \$v := .NetworkSettings.Networks}}{{\$k}} {{end}}published={{len .HostConfig.PortBindings}}" "$i" </dev/null
-done
-echo "not running or unhealthy: $($C ps -a --format '{{.Service}} {{.State}} {{.Health}} {{.ExitCode}}' </dev/null 2>/dev/null | awk '($2!="running" && $4!=0) || $3=="unhealthy"{print $1}' | xargs)"
-echo "containers on the network of the store: $(docker network inspect -f '{{len .Containers}} internal={{.Internal}}' hamsu-dev_files-net </dev/null 2>&1 | cut -c1-80)"
-echo "-- store"
-timeout 40 $C exec -T minio sh -c 'echo s3.bucket.list | weed shell -master=127.0.0.1:9333 2>/dev/null' </dev/null | grep -oE 'market-documents|identity-evidence|size:[0-9]+|chunk:[0-9]+' | xargs
-timeout 40 $C exec -T minio wget -q -O - http://127.0.0.1:9333/dir/status </dev/null 2>/dev/null | python3 -I -c '
-import json, sys
-t = json.load(sys.stdin)["Topology"]
-print("volume slots: max", t.get("Max"), "free", t.get("Free"))
-for l in t.get("Layouts") or t.get("layouts") or []:
-    w = l.get("writables")
-    print("layout", l.get("collection") or "(none)", "writable volumes", len(w) if isinstance(w, list) else w)' 2>&1 | tail -12 | cut -c1-160
-JI='const fs=require("fs");console.log("identity secret file: "+(()=>{try{return fs.readFileSync("/run/document-files/secret_key","utf8").trim().length>=32?"present":"short"}catch(x){return x.code}})()+", link key: "+(fs.existsSync("/run/document-files/url_signing_key")?"there":"none"));
-const {s3Storage}=require("@hamsu/shared"),s=(b,k)=>s3Storage({endpoint:"http://files:9000",bucket:b,accessKey:"identity-evidence",secretKey:k,region:"us-east-1"},8000),k=fs.readFileSync("/run/document-files/secret_key","utf8").trim(),key="look-"+"0".repeat(12);
-(async()=>{for(const [n,p] of [["own bucket, object that is not there",s("identity-evidence",k)],["the same with a wrong secret",s("identity-evidence","wrong")],["bucket of the marketplace",s("market-documents",k)]])console.log(n+": "+await p.get(key).then(()=>"found",x=>String(x.message||"error").slice(0,80)));})()'
-timeout 60 $C exec -T identity-service node -e "$JI" </dev/null 2>&1 | cut -c1-160
-JO='const e=process.env,fs=require("fs"),out=(n,p)=>p.then(v=>console.log(n+": "+v),x=>console.log(n+": "+(x.cause&&x.cause.code||x.message||"error").slice(0,80)));
-const door="http://files:9000",key="look-"+"0".repeat(12),get=(p,h)=>fetch(door+p,{headers:h||{},signal:AbortSignal.timeout(8000),redirect:"manual"}).then(async r=>{const b=await r.text();return r.status+" "+(b.includes("nginx")?"door":b.includes("<Error>")?"store":"other")});
-(async()=>{for(const n of ["DOCUMENT_S3_SECRET_KEY_FILE","DOCUMENT_URL_SIGNING_KEY_FILE"])console.log(n+": "+(()=>{try{return fs.readFileSync(e[n],"utf8").trim().length>=32?"present":"short"}catch(x){return x.code}})());
-console.log("scanner configured: "+(e.CLAMAV_HOST?"yes":"no"));
-await out("unsigned read",get("/market-documents/"+key));
-await out("with a query",get("/market-documents/"+key+"?x=1"));
-await out("another bucket",get("/another/"+key));
-await out("naming a source",get("/market-documents/"+key,{"x-amz-copy-source":"/market-documents/"+key}));
-await out("the store by its own name",fetch("http://minio:8333/",{signal:AbortSignal.timeout(8000)}).then(r=>"reached "+r.status));
-const {s3Storage}=require("@hamsu/shared"),s=k=>s3Storage({endpoint:e.DOCUMENT_S3_ENDPOINT,bucket:e.DOCUMENT_S3_BUCKET,accessKey:e.DOCUMENT_S3_ACCESS_KEY,secretKey:k,region:"us-east-1"},8000);
-await out("signed read of an object that is not there",s(fs.readFileSync(e.DOCUMENT_S3_SECRET_KEY_FILE,"utf8").trim()).get(key).then(()=>"found"));
-await out("the same with a wrong secret",s("wrong").get(key).then(()=>"found"));
-})()'
-timeout 60 $C exec -T opportunity-service node -e "$JO" </dev/null 2>&1 | cut -c1-160
-echo "-- client of notification-service"
-JN='const e=process.env,fs=require("fs"),{createServiceTokenSource}=require("@hamsu/shared");
-(async()=>{console.log("own secret: "+(()=>{try{return fs.readFileSync(e.SERVICE_CLIENT_SECRET_FILE,"utf8").trim()?"present":"empty"}catch(x){return x.code||"no file named"}})());
-console.log("market notices: "+(e.NOTIFICATION_MARKET_NOTICES_ENABLED==="false"?"off":e.NOTIFICATION_MARKET_NOTICES_ENABLED==="true"?"on":"other"));
-const src=createServiceTokenSource(()=>({tokenUrl:e.SERVICE_TOKEN_URL,clientId:e.SERVICE_CLIENT_ID,secretFile:e.SERVICE_CLIENT_SECRET_FILE}));
-const t=await src.get("hamsu-party-recipients-read").catch(()=>null);console.log("token: "+(t?"obtained":"not obtained"));
-if(t){const c=JSON.parse(Buffer.from(t.split(".")[1],"base64url").toString());console.log("audience only the recipients read: "+([].concat(c.aud).join()==="hamsu-party-recipients-read"?"yes":"no"));
-const at=p=>fetch("http://identity-service:3001/internal/identity/"+p+"/"+require("crypto").randomUUID(),{headers:{authorization:"Bearer "+t},signal:AbortSignal.timeout(8000)}).then(async r=>r.status+" "+(((await r.json().catch(()=>({}))).code)||"no code"),()=>"no answer");
-console.log("recipients of a party that does not exist: "+await at("party-recipients"));console.log("the same token at the participation read: "+await at("participation-context"));}
-for(const s of ["hamsu-config-read","hamsu-participation-read","hamsu-notification-sms","hamsu-fee-debt-read"]){const c=await src.get(s).then(x=>[].concat(JSON.parse(Buffer.from(x.split(".")[1],"base64url").toString()).aud||[]).includes(s)?"granted":"not granted",()=>"not granted");console.log("scope "+s+": "+c);}
-})()'
-timeout 60 $C exec -T notification-service node -e "$JN" </dev/null 2>&1 | cut -c1-160
-echo "-- identity"
-q() { timeout 20 $C exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d '"${D:-identity}"' -qAt -F " "' <<<"SET default_transaction_read_only = on; $1" 2>&1 | head -3 | cut -c1-160; }
-echo "debt tables: $(q "SELECT count(*) FROM information_schema.tables WHERE table_name IN ('fee_debt', 'fee_debt_sync')"), debts: $(q "SELECT count(*) FROM fee_debt"), compared: $(q "SELECT count(compared_at) FROM fee_debt_sync")"
-echo "applied identity migrations: $(q "SELECT count(*) FROM schema_bootstrap"), last comparison error: $(q "SELECT coalesce(last_error, 'none') FROM fee_debt_sync")"
-echo "competition: last migration $(D=competition q "SELECT max(version::int) FROM flyway_schema_history WHERE success AND version IS NOT NULL"), debts $(D=competition q "SELECT count(*) FROM fee_debt")"
-echo "recovery sets: $(find var/backups -maxdepth 1 -name 'recovery-*' | wc -l)"
-df -Pk /opt/hamsu | awk 'NR>1{print "disk used "$5}'
+E="$(id edge-proxy)"; F="$(id frontend)"
+L="$(mktemp)"; trap 'rm -f "$L"' EXIT
+docker logs --timestamps --since "$SINCE" "$E" </dev/null >"$L" 2>&1
+echo "proxy lines since $SINCE: $(wc -l <"$L"), first $(head -1 "$L" | cut -c1-20)"
+python3 -I - "$L" <<'PY'
+import collections, re, sys
+ip = re.compile(r'\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[0-9a-fA-F]{0,4}(?::[0-9a-fA-F]{0,4}){3,}\b')
+acc = re.compile(r'^(\S+) .*?"([A-Z]+) (\S+) HTTP/[\d.]+" (\d{3}) (\d+)')
+fav, bad, minutes, kinds = [], [], collections.Counter(), collections.Counter()
+for line in open(sys.argv[1], errors='replace'):
+    m = acc.match(line)
+    if m and '[error]' not in line:
+        t, method, path, code, size = m.groups(); path = path.split('?')[0]
+        if path == '/favicon.ico': fav.append((t[:23], method, code, size))
+        if code in ('499', '500', '502', '503', '504'):
+            seg = '/' + '/'.join(path.strip('/').split('/')[:2])
+            bad.append((t[:23], method, seg[:50] if re.fullmatch(r'[/\w.\-]*', seg) else '(other)', code))
+        continue
+    e = re.search(r'\[(error|crit|alert|emerg|warn)\] \S+ (?:\*\d+ )?(.*)', line)
+    if e:
+        msg = e.group(2).split(', client:')[0]
+        r = re.search(r'request: "[A-Z]+ ([^ ?"]+)', line); u = re.search(r'upstream: "https?://[^:/"]+(:\d+)?', line)
+        kinds[(e.group(1), ip.sub('<ip>', msg)[:110])] += 1
+        if r and ('favicon' in r.group(1) or 'timed out' in msg):
+            print('error line', line[:23], ip.sub('<ip>', msg)[:120], 'path', '/'.join(r.group(1).split('/')[:3])[:40], 'upstream port', u.group(1) if u else '-')
+print('favicon requests', len(fav), dict(collections.Counter(x[2] for x in fav)))
+for x in fav:
+    if x[2] not in ('200', '304', '301'): print('favicon not ok', *x)
+print('favicon first/last', fav[:1], fav[-1:])
+print('5xx/499 total', len(bad), dict(collections.Counter(x[3] for x in bad)))
+for x in bad:
+    if x[3] == '504': print('504', *x)
+for k, v in sorted(collections.Counter((x[0][:16], x[3], x[2]) for x in bad).items())[-40:]: print('minute', *k, v)
+for k, v in kinds.most_common(15): print('kind', *k, v)
+PY
+echo "-- frontend"
+docker logs --timestamps --since "$SINCE" "$F" </dev/null 2>&1 | grep -ciE 'error|timeout|ECONN' | sed 's/^/lines naming an error: /'
+echo "-- host"
+uptime | sed 's/.*load/load/'; free -m | awk 'NR==2{print "memory available MiB "$7}'
+echo "kernel kills since: $(journalctl -k --since '2026-12-31 06:30 UTC' --no-pager 2>/dev/null </dev/null | grep -ciE 'out of memory|oom-kill')"
+echo "-- answer now"
+for n in 1 2 3; do curl -s -o /dev/null -m 20 -w 'direct favicon %{http_code} %{time_total}s\n' --resolve app-hamsu.com:443:127.0.0.1 https://app-hamsu.com/favicon.ico </dev/null; done
 echo "== end"
