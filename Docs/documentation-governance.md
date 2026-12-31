@@ -5372,10 +5372,10 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Approver:** Product owner (directive of 2027-01-01; reserve allocation under D-323)
 - **Decision:**
   1. If an allocation is cancelled because the organizer did not confirm within the deadline, no reserve participant is invited for it.
-  2. The affected quantity stays unallocated.
+  2. The affected quantity remains unallocated.
   3. Other valid allocations and transaction records are kept.
   4. Where mutual disclosure has not happened, no transaction is established and no transaction fee is charged.
-- **Effect:** Approved, not yet implemented. Applies to D-323 cases in which the organizer did not confirm, whether the winner confirmed or not. A silent winner alone keeps the approved reallocation rules.
+- **Effect:** Approved, not yet implemented. Applies to D-323 cases in which the organizer did not confirm, whether the winner confirmed or not. A silent winner alone keeps the approved reallocation rules. Open: whether that quantity enters the automatic remainder of D-203 item 2; until the owner answers, this entry decides neither way.
 
 ### D-354 — Legal texts and privacy policy are prepared in full before approval
 
@@ -5405,7 +5405,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   6. Identity, financial and commercial documents: as approved legal requirements set them.
   7. Periods are set in the Admin Panel without a code change or a release. Operational logs are kept apart from legally significant audit and transaction evidence; the minimum evidence of a confirmation is kept.
   8. Legal holds apply; records in a dispute or investigation are preserved. Backups and external providers are taken into account.
-  9. New automatic deletion stays off until final legal approval and an explicit execution authorization. No existing real identity data is deleted.
+  9. New automatic deletion stays off until final legal approval and an explicit execution authorization. No existing real identity data is deleted. This entry authorizes no manual deletion of backups either.
 - **Effect:** Approved as initial values, subject to final legal approval. Not yet implemented as one configurable policy; earlier implemented periods are unchanged.
 
 ### D-356 — The Super Admin may act alone on the foreign evidence policy and on disruptions
@@ -5416,11 +5416,11 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Decision:**
   1. The Super Admin alone may prepare, approve and publish a version of the evidence policy for foreign identities.
   2. The Super Admin alone may confirm a documented platform or SMS disruption.
-  3. For delegated administrators a two-person flow can be configured for both operations.
+  3. A two-person approval flow is configurable for delegated administrative roles for both operations. Only the Super Admin's two-person requirement is replaced, so a delegate still needs a second, different operator.
   4. Versions, effective dates, evidence, reasons and audit history are kept.
-  5. A deadline is extended only by the verified overlap of the disruption with it. No arbitrary extension and no unsupported declaration.
+  5. Because of a disruption a deadline is extended only by the verified overlap with it. No arbitrary extension and no unsupported declaration. The reviewer's extension of D-323 item 3 is a different matter and is unchanged.
   6. No permission is granted by this decision.
-- **Effect:** Approved, not yet implemented. Replaces the two-person requirement of D-318 item 2, D-325 item 1 and D-352 item 6 for these two operations when the Super Admin performs them. Conflict-of-interest rules and independent approval for other operations are unchanged. D-320 is unchanged.
+- **Effect:** Approved, not yet implemented. Replaces the two-person requirement of D-318 item 2, D-325 item 1 and D-352 item 6 for these two operations when the Super Admin performs them. Conflict-of-interest rules and independent approval for other operations are unchanged. D-320 is unchanged. The naming of two people under D-318 is not needed for a policy of the Super Admin; approval of foreign identities still needs a published policy and D-320.
 
 ### D-357 — Management and operational reports are built while the figures are reviewed
 
