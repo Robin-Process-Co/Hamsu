@@ -13,13 +13,15 @@ const listen = (handler) => new Promise((resolve) => {
   const server = http.createServer(handler);
   server.listen(0, "127.0.0.1", () => resolve({ server, url: `http://127.0.0.1:${server.address().port}/` }));
 });
-const failure = (url, ms = 5000) =>
-  fetch(url, { method: "POST", body: "{}", signal: AbortSignal.timeout(ms) }).then(() => assert.fail("must not answer"), (err) => err);
+const failure = (url, signal = AbortSignal.timeout(5000)) =>
+  fetch(url, { method: "POST", body: "{}", signal }).then(() => assert.fail("must not answer"), (err) => err);
 
 (async () => {
   let received = 0;
-  const silent = await listen(() => { received += 1; });
-  assert.equal(neverSent(await failure(silent.url, 300)), false, "a timeout after sending");
+  // The time runs out once the command has arrived. A fixed 300 ms could end before a busy machine had sent it.
+  const timeout = new AbortController();
+  const silent = await listen(() => { received += 1; timeout.abort(new DOMException("The time ran out", "TimeoutError")); });
+  assert.equal(neverSent(await failure(silent.url, timeout.signal)), false, "a timeout after sending");
   silent.server.closeAllConnections();
   await new Promise((r) => silent.server.close(r));
   assert.equal(neverSent(await failure(silent.url)), true, "nobody listens");
