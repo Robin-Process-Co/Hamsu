@@ -183,7 +183,11 @@ function nonIranianSteps(me: SessionMeResponse): JourneyStep[] {
   const open = !identity || APPLICANT_ACTIONABLE.has(identity.status);
 
   let passport: JourneyStep;
-  if (!open) passport = step("passport", "complete");
+  if (!open) {
+    const fileNeeded = identity?.status === "under_review" && me.passportRecorded && Boolean(me.uploadsOpen)
+      && (me.passportImage === "missing" || me.passportImage === "infected");
+    passport = fileNeeded ? { ...step("passport", "current", true), fileNeeded } : step("passport", "complete");
+  }
   else if (identity?.status === "correction_required") {
     passport = step("passport", "correction_required", true, identity.correctionReason);
   } else passport = step("passport", "current", true);

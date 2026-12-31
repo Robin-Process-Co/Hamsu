@@ -4,6 +4,7 @@
  */
 
 import { resolveBrowserApiBase } from "@/lib/auth/api-base";
+import type { LegalDocument, LegalKind } from "@/lib/legal/documents";
 
 export type AuthIntegrationErrorCode =
   | "AUTH_SERVICE_UNAVAILABLE"
@@ -20,7 +21,9 @@ export type AuthIntegrationErrorCode =
   | "EMAIL_DELIVERY_FAILED"
   | "CONTINUATION_REQUIRED"
   | "CONTINUATION_EXPIRED"
-  | "SECURE_CHANNEL_REQUIRED";
+  | "SECURE_CHANNEL_REQUIRED"
+  | "LEGAL_TEXT_CHANGED"
+  | "LEGAL_TEXT_NOT_PUBLISHED";
 
 export class AuthIntegrationError extends Error {
   readonly code: AuthIntegrationErrorCode;
@@ -72,9 +75,11 @@ export type RegistrationDraft = {
   ceoLastName?: string;
   ceoNationality?: string;
   termsAccepted: boolean;
-  /** The versions the person could read, once the texts are published (`lib/legal/documents.ts`). */
+  /** The versions that were on the page when the box was ticked, once both texts are published. The server compares them. */
   termsVersion?: string;
   privacyVersion?: string;
+  /** The language in which both were shown. */
+  legalLanguage?: "fa" | "en";
 };
 
 export type LoginCredentials = {
@@ -165,6 +170,9 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
   const err = unwrapErrorBody(payload);
 
   if (!response.ok) {
+    if (err.code === "LEGAL_TEXT_CHANGED" || err.code === "LEGAL_TEXT_NOT_PUBLISHED") {
+      throw new AuthIntegrationError(err.code, err.message || "The legal texts have changed or are not published");
+    }
     if (response.status === 409 || err.code === "DUPLICATE_IDENTIFIER") {
       throw new AuthIntegrationError(
         "DUPLICATE_IDENTIFIER",
@@ -262,6 +270,14 @@ async function getJson<T>(path: string, headers?: Record<string, string>): Promi
     );
   }
   return payload as T;
+}
+
+/** Public. `null`: no text of this kind is published. */
+export async function fetchLegalText(kind: LegalKind, version?: string): Promise<LegalDocument | null> {
+  const earlier = version ? `&version=${encodeURIComponent(version)}` : "";
+  const answer = await getJson<{ version?: LegalDocument | null }>(`/api/v1/auth/legal-text?kind=${kind}${earlier}`);
+  if (answer.version === undefined) throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "The legal text could not be read");
+  return answer.version;
 }
 
 export async function startRegistration(
@@ -362,11 +378,13 @@ export async function requestUsernameRecovery(input: {
 }
 
 export type ForeignCompanyFile = "registration" | "ceo-passport" | "signing-authority";
+/** `scanning`: it arrived and has no verdict yet. A lost file counts as missing. */
+export type EvidenceFileState = "missing" | "scanning" | "clean" | "infected";
 export type ForeignCompanyView = {
   ceoStepAvailable: boolean;
   submitted: boolean;
   uploadsOpen: boolean;
-  files: Record<ForeignCompanyFile, "missing" | "scanning" | "clean" | "infected">;
+  files: Record<ForeignCompanyFile, EvidenceFileState>;
 };
 
 export type SessionMeResponse = {
@@ -396,6 +414,10 @@ export type SessionMeResponse = {
   }>;
   visualKyc: "not_submitted" | "submitted" | "temporarily_unavailable";
   passportRecorded: boolean;
+  /** Whether identity files can be received now. */
+  uploadsOpen?: boolean;
+  /** The image of the current passport. Null or absent for everyone but a non-Iranian individual. */
+  passportImage?: EvidenceFileState | null;
   nextSteps: string[];
   /** Server-side service readiness only. Never an approval or eligibility signal. */
   providers: { shahkar: boolean; smsOtp: boolean; visualKyc: boolean; corporateKyb: boolean };
@@ -585,6 +607,18 @@ async function verificationPost<T>(path: string, body: BodyInit | null, json: bo
 
 const V = "/api/v1/auth/verification";
 
+const EXTENSIONS: Record<string, string> = {
+  "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "video/mp4": "mp4", "video/webm": "webm",
+};
+/**
+ * The name a file is sent under. The person's own file name may say who they are, so it stays here; the server refuses a
+ * file whose name does not end like its type. A type that is not listed gets no ending and is refused there.
+ */
+function sentName(name: string, file: Blob): string {
+  const extension = EXTENSIONS[file.type.split(";")[0].trim().toLowerCase()];
+  return extension ? `${name}.${extension}` : name;
+}
+
 /** `mobile` only for a company account, whose representative gives their own number here. */
 export function startMobileOwnershipMatch(mobile?: string): Promise<{ ownershipMatchStatus: string; alreadyMatched: boolean }> {
   return verificationPost(`${V}/mobile-ownership/start`, JSON.stringify({ mobile }), true);
@@ -609,7 +643,7 @@ export function submitVisualKyc(input: {
   const form = new FormData();
   form.append("birthDate", input.birthDate);
   form.append("serialNumber", input.serialNumber);
-  form.append("video", input.video, "kyc-video");
+  form.append("video", input.video, sentName("video", input.video));
   return verificationPost(`${V}/iranian/visual-kyc`, form, false);
 }
 
@@ -629,6 +663,13 @@ export function submitPassport(input: PassportSubmission): Promise<{
   mobileStatus: string | null;
 }> {
   return verificationPost(`${V}/non-iranian/passport`, JSON.stringify(input), true);
+}
+
+/** After the passport details, and again only when the scanner refused the image before. */
+export function submitPassportImage(file: File): Promise<{ scanStatus: "pending" }> {
+  const form = new FormData();
+  form.append("image", file, sentName("document", file));
+  return verificationPost(`${V}/non-iranian/passport/image`, form, false, "DOCUMENT_TOO_LARGE");
 }
 
 /** Corporate verification: provider-backed lookups for human review (D-140 §4). */
@@ -657,8 +698,102 @@ export function submitForeignCompany(input: ForeignCompanySubmission): Promise<{
 
 export function submitForeignCompanyFile(name: ForeignCompanyFile, file: File): Promise<{ scanStatus: "pending" }> {
   const form = new FormData();
-  form.append("file", file, "document");
+  form.append("file", file, sentName("document", file));
   return verificationPost(`${V}/company/foreign/files/${name}`, form, false, "DOCUMENT_TOO_LARGE");
+}
+
+/** What a notice is about. Each kind has its own text, versions and acceptances (OD-119). */
+export type ConsentKind = "identity_video" | "passport" | "company_documents";
+export type IdentityConsent = {
+  kind: ConsentKind;
+  /** `null`: no text is published, and the step stays closed. */
+  version: {
+    id: string; number: number; textFa: string; textEn: string; checkboxFa: string; checkboxEn: string; privacyPolicy: { version: string };
+  } | null;
+  /** Of the current version only. */
+  acceptedAt: string | null;
+};
+
+export function fetchIdentityConsent(kind: ConsentKind): Promise<IdentityConsent> {
+  return getJson(`${V}/identity-consent?kind=${kind}`);
+}
+
+/** `versionId` and `language` name the text the person read. The server refuses any other version. */
+export function acceptIdentityConsent(input: { kind: ConsentKind; versionId: string; language: "fa" | "en" }): Promise<{ acceptedAt: string }> {
+  return verificationPost(`${V}/identity-consent`, JSON.stringify({ ...input, accepted: true }), true);
+}
+
+export type AcceptedConsent = { kind: ConsentKind; number: number; language: "fa" | "en"; acceptedAt: string; text: string; checkbox: string };
+
+/** The consent texts of the identity steps that this account accepted, word for word. */
+export async function fetchAcceptedConsents(): Promise<AcceptedConsent[]> {
+  return (await getJson<{ accepted: AcceptedConsent[] }>(`${V}/identity-consent/accepted`)).accepted;
+}
+
+export type LegalAcceptance = {
+  /** Empty while nothing is published. */
+  due: { kind: LegalKind; version: string }[];
+  accepted: { id: string; kind: LegalKind; version: string; language: "fa" | "en"; acceptedAt: string }[];
+};
+
+export function fetchLegalAcceptance(): Promise<LegalAcceptance> {
+  return getJson("/api/v1/auth/legal-acceptance");
+}
+
+/** `version` and `language` name the text the person read. The server refuses any version but the one in force. */
+export function acceptLegalText(input: { kind: LegalKind; version: string; language: "fa" | "en" }): Promise<{ acceptedAt: string }> {
+  return verificationPost("/api/v1/auth/legal-acceptance", JSON.stringify({ ...input, accepted: true }), true);
+}
+
+export const PRIVACY_REQUEST_TYPES = ["access", "copy", "correction", "account_closure", "deletion"] as const;
+export type PrivacyRequestType = (typeof PRIVACY_REQUEST_TYPES)[number];
+
+/** A request about the person's own data (D-350). Its status and answer come from the server only. */
+export type PrivacyRequest = {
+  id: string; reference: string; type: PrivacyRequestType; status: "received" | "in_review" | "answered" | "declined";
+  createdAt: string; description: string; answer: string | null; answeredAt: string | null;
+};
+
+export async function fetchPrivacyRequests(): Promise<PrivacyRequest[]> {
+  return (await getJson<{ requests: PrivacyRequest[] }>("/api/v1/auth/privacy-requests")).requests;
+}
+
+export function sendPrivacyRequest(input: { type: PrivacyRequestType; description: string }): Promise<{ reference: string }> {
+  return verificationPost("/api/v1/auth/privacy-requests", JSON.stringify(input), true);
+}
+
+export type PersonCategory = "iranian_individual" | "non_iranian_individual";
+
+export type CategoryRequest = {
+  id: string; reference: string; status: "received" | "in_review" | "approved" | "declined";
+  currentCategory: string; targetCategory: PersonCategory; createdAt: string; answer: string | null; answeredAt: string | null;
+};
+
+/** Which way is open for correcting the account type now (D-348), and to what. The server decides again at the change. */
+export type CategoryCorrectionState = {
+  category: string; path: "self" | "request" | "none"; reason: string | null; targets: PersonCategory[];
+  openRequest: CategoryRequest | null; lastAnswered: CategoryRequest | null;
+};
+
+export type CategoryDetails = { firstName?: string; lastName?: string; nationalId?: string; mobile?: string; nationality?: string };
+
+const CC = "/api/v1/auth/category-correction";
+
+export function fetchCategoryCorrection(): Promise<CategoryCorrectionState> {
+  return getJson(CC);
+}
+
+/** Sends a code to the e-mail address of the account. */
+export function sendCategoryCode(): Promise<{ challengeId: string; resendAvailableAt: string }> {
+  return verificationPost(`${CC}/code`, "{}", true);
+}
+
+export function correctCategory(input: CategoryDetails & { targetCategory: PersonCategory; challengeId: string; code: string }): Promise<{ category: string }> {
+  return verificationPost(CC, JSON.stringify(input), true);
+}
+
+export function sendCategoryRequest(input: CategoryDetails & { targetCategory: PersonCategory; reason: string; evidence: string }): Promise<{ reference: string }> {
+  return verificationPost(`${CC}/request`, JSON.stringify(input), true);
 }
 
 /** The standing platform-fee undertaking in force, if any, and when this account's party accepted it. */

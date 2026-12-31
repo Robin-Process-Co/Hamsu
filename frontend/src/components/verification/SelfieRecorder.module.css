@@ -29,10 +29,44 @@
   object-fit: contain;
 }
 
+.frame {
+  position: relative;
+}
+
+.countdown {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--color-surface-default);
+  font-size: 5rem;
+  font-weight: 700;
+  text-shadow: 0 0 1rem var(--color-brand-navy), 0 0 0.25rem var(--color-brand-navy);
+  pointer-events: none;
+}
+
+.side {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.stage {
+  display: grid;
+  gap: var(--space-3);
+}
+
+@media (min-width: 900px) {
+  .stage {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Beside the steps the page is long enough; on a phone an upright picture needs the height. */
 @media (min-width: 900px) {
   .picture {
-    max-block-size: 240px;
+    max-block-size: 200px;
   }
 }
 

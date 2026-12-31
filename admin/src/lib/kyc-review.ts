@@ -293,6 +293,8 @@ export type KycCaseDetail = {
     actorId: string;
     previousStatus: string | null;
     newStatus: string | null;
+    /** Whether one person completed the approval alone (D-352); null where unknown or not applicable. */
+    soleApproval: boolean | null;
     decidedAt: string;
   }>;
 };
@@ -326,10 +328,12 @@ export async function getKycCase(caseId: string, viewerId?: string): Promise<Kyc
   const c = caseRes.rows[0];
   if (!c || !isQueueKind(c.case_kind)) return null;
 
+  /** The person this case is about: for a CEO case the CEO, whose name is not the account's. */
+  let personName = displayName(c.first_name, c.last_name);
   let representative: KycCaseDetail["representative"] = null;
   if (c.case_kind === "ceo_kyc" || c.case_kind === "authority") {
-    const standing = await identityReadQuery<{ authority: string | null; evidence_at: Date | null; company_rejected: boolean }>(
-      `SELECT op.ceo_identity_evidence_at AS evidence_at,
+    const standing = await identityReadQuery<{ ceo_full_name: string | null; authority: string | null; evidence_at: Date | null; company_rejected: boolean }>(
+      `SELECT op.ceo_full_name, op.ceo_identity_evidence_at AS evidence_at,
               EXISTS (SELECT 1 FROM (
                 SELECT DISTINCT ON (case_kind) status FROM verification_case
                 WHERE user_account_id = op.user_account_id AND case_kind IN ('company_kyb', 'ceo_kyc', 'authority')
@@ -344,6 +348,7 @@ export async function getKycCase(caseId: string, viewerId?: string): Promise<Kyc
     );
     const row = standing.rows[0];
     if (row) {
+      if (c.case_kind === "ceo_kyc") personName = displayName(row.ceo_full_name, null);
       representative = {
         authority: row.authority,
         identityEvidenceAt: row.evidence_at ? new Date(row.evidence_at).toISOString() : null,
@@ -362,6 +367,9 @@ export async function getKycCase(caseId: string, viewerId?: string): Promise<Kyc
     speech_similarity: string | null;
     print_liveness: string | null;
     replay_liveness: string | null;
+    inquiry_first_name: string | null;
+    inquiry_last_name: string | null;
+    life_status: string | null;
     kyb_operation: string | null;
     company_title: string | null;
     registration_no: string | null;
@@ -375,11 +383,13 @@ export async function getKycCase(caseId: string, viewerId?: string): Promise<Kyc
     `SELECT k.check_purpose, k.provider_operation, k.result, k.recorded_at,
             v.face_verification::text AS face_verification, v.liveness::text AS liveness,
             v.speech_similarity::text AS speech_similarity, v.print_liveness, v.replay_liveness,
+            r.registry_first_name AS inquiry_first_name, r.registry_last_name AS inquiry_last_name, r.life_status,
             b.operation AS kyb_operation, b.company_title, b.registration_no, b.registration_status,
             b.registration_date, b.subject_listed, b.subject_roles, b.signature_categories, b.newspaper_date
      FROM verification_check k
      LEFT JOIN visual_kyc_result v ON v.verification_check_id = k.verification_check_id
      LEFT JOIN kyb_check_result b ON b.verification_check_id = k.verification_check_id
+     LEFT JOIN identity_inquiry_result r ON r.verification_check_id = k.verification_check_id
      WHERE k.verification_case_id = $1
      ORDER BY k.recorded_at DESC LIMIT 200`,
     [caseId],
@@ -391,9 +401,10 @@ export async function getKycCase(caseId: string, viewerId?: string): Promise<Kyc
     decided_by_actor_id: string;
     previous_status: string | null;
     new_status: string | null;
+    sole_approval: boolean | null;
     decided_at: Date;
   }>(
-    `SELECT action, outcome, reason, decided_by_actor_id, previous_status, new_status, decided_at
+    `SELECT action, outcome, reason, decided_by_actor_id, previous_status, new_status, sole_approval, decided_at
      FROM verification_decision_audit WHERE verification_case_id = $1
      ORDER BY decided_at DESC LIMIT 200`,
     [caseId],
@@ -441,6 +452,10 @@ export async function getKycCase(caseId: string, viewerId?: string): Promise<Kyc
               replayLiveness: k.replay_liveness,
             }
           : null,
+      // The name in the registry, to be compared with the applicant's by the reviewer. The birth date is not shown.
+      inquiry: k.check_purpose === "national_identity"
+        ? { registryName: displayName(k.inquiry_first_name, k.inquiry_last_name), recordedName: personName, lifeStatus: k.life_status }
+        : null,
       kyb: k.kyb_operation
         ? {
             companyTitle: k.company_title,
@@ -461,6 +476,7 @@ export async function getKycCase(caseId: string, viewerId?: string): Promise<Kyc
       actorId: h.decided_by_actor_id,
       previousStatus: h.previous_status,
       newStatus: h.new_status,
+      soleApproval: h.sole_approval,
       decidedAt: new Date(h.decided_at).toISOString(),
     })),
   };

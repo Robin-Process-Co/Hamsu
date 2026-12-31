@@ -29,8 +29,8 @@ const IDENTITY_OPERATIONS: Record<FinnotechServiceKey, string | null> = {
   boardMembers: "kyb_board_members",
   authorizedSignatories: "kyb_authorized_signatories",
   membershipMatch: "kyb_match_legal_id_with_members",
-  // Prepared adapters with no applicant journey: no operational evidence can exist.
-  identificationInquiry: null,
+  identificationInquiry: "identification_inquiry",
+  // Prepared adapter with no applicant journey: no operational evidence can exist.
   ocr: null,
   // Contracted evidence adapters not yet called by an applicant journey, and pending contracts.
   deathStatusInquiry: null,
@@ -191,10 +191,13 @@ export async function withFinnotechReadiness(
   const operations = FINNOTECH_SERVICE_KEYS.map((k) => IDENTITY_OPERATIONS[k]).filter((x): x is string => Boolean(x));
   try {
     const rows = await identityReadQuery<{ provider_operation: string; result: string; recorded_at: Date }>(
-      `SELECT DISTINCT ON (provider_operation) provider_operation, result, recorded_at
-       FROM verification_check
-       WHERE provider_operation = ANY($1::text[])
-       ORDER BY provider_operation, recorded_at DESC`,
+      // An answer that is used again is recorded anew under the reference of its call: only the first record is a call.
+      `SELECT DISTINCT ON (k.provider_operation) k.provider_operation, k.result, k.recorded_at
+       FROM verification_check k
+       WHERE k.provider_operation = ANY($1::text[])
+         AND NOT EXISTS (SELECT 1 FROM verification_check e WHERE e.provider_payload_ref = k.provider_payload_ref
+           AND e.provider_operation = k.provider_operation AND e.recorded_at < k.recorded_at)
+       ORDER BY k.provider_operation, k.recorded_at DESC`,
       [operations],
     );
     operational = new Map(rows.rows.map((r) => [r.provider_operation, r]));

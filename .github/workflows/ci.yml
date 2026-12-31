@@ -182,10 +182,17 @@ jobs:
 
   compose-config:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.sha }}
+      - name: Sign in to the private registry (pull only)
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
       - run: |
           mkdir -p infra/secrets
           printf 'x' > infra/secrets/postgres_password
@@ -198,7 +205,7 @@ jobs:
           bash infra/scripts/main-public-tls-dev.test.sh
           # Kong declarative config, plugin schemas included (D-156 upload route), with the deployed image.
           docker run --rm -e KONG_DATABASE=off -e KONG_PLUGINS=bundled,cors,correlation-id \
-            -v "$PWD/infra/kong/kong.yml:/kong/kong.yml:ro" kong:3.9.1@sha256:76c14b93e989f7f4418039f7f9789ca32564016211c86ac1a18022f4788e7b9c kong config parse /kong/kong.yml
+            -v "$PWD/infra/kong/kong.yml:/kong/kong.yml:ro" ghcr.io/robin-process-co/hamsu-kong@sha256:415d4ae1a903031416a24aa054bb67faef75ec082570296fa0f0b2eb076494ce kong config parse /kong/kong.yml
           bash infra/scripts/certbot-renewal.test.sh
           bash infra/scripts/vault-smtp-dev-preserve.test.sh
           grep -q 'ssl_reject_handshake on' infra/nginx/edge.conf
@@ -281,10 +288,17 @@ jobs:
 
   edge-hostnames:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.sha }}
+      - name: Sign in to the private registry (pull only)
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
       - run: bash infra/scripts/edge-hostname.integration.sh
 
   network-backup-drill:
@@ -368,7 +382,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       redis:
-        image: redis:7.4.5-alpine@sha256:bb186d083732f669da90be8b0f975a37812b15e913465bb14d845db72a4e3e08
+        image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - 6379:6379
         options: >-
@@ -511,7 +525,7 @@ jobs:
             fly validate
             docker exec "$pg" psql -U hamsu -d "$db" -At -c "SELECT 'integrated sequence ${service}: ' || string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success AND version IS NOT NULL"
           done
-          docker exec "$pg" psql -U hamsu -d competition_baseline -At -c "SELECT string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success" | grep -qx "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20"
+          docker exec "$pg" psql -U hamsu -d competition_baseline -At -c "SELECT string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success" | grep -qx "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22"
           docker exec -i "$pg" psql -U hamsu -d competition_baseline -v ON_ERROR_STOP=1 -At < services/competition-service/test/integration/v10-verify.sql | grep -q "v10 verified"
       - name: The competition-service image has a usable Solar Hijri calendar (D-180)
         run: |

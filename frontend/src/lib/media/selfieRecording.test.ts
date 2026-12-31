@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SELFIE_BITS_PER_SECOND, SELFIE_SECONDS, selfieFile, selfieKind, selfieProblem } from "./selfieRecording";
+import { SELFIE_BITS_PER_SECOND, SELFIE_MAX_BYTES, SELFIE_SECONDS, brightnessOf, selfieAdvice, selfieFile, selfieKind, selfieProblem } from "./selfieRecording";
 
 const named = (name: string) => Object.assign(new Error("synthetic"), { name });
 
@@ -12,7 +12,21 @@ test("MP4 comes before WebM, and only with a codec that the server accepts", () 
 
 test("a recording of full length stays below the limits of the server", () => {
   assert.ok(SELFIE_SECONDS < 60);
-  assert.ok((SELFIE_BITS_PER_SECOND * SELFIE_SECONDS) / 8 < 0.8 * 5 * 1024 * 1024);
+  assert.ok((SELFIE_BITS_PER_SECOND * SELFIE_SECONDS) / 8 < 0.8 * SELFIE_MAX_BYTES);
+});
+
+test("a short, dark or glaring recording leads to advice, one at a time", () => {
+  assert.equal(selfieAdvice(2999, [10]), "short");
+  assert.equal(selfieAdvice(5000, [10, 12, 200]), "dark");
+  assert.equal(selfieAdvice(5000, [240, 250, 120]), "bright");
+  assert.equal(selfieAdvice(5000, [120, 130, 10]), null);
+  assert.equal(selfieAdvice(5000, []), null);
+});
+
+test("brightness is 0 for black and 255 for white, whatever the transparency", () => {
+  assert.equal(brightnessOf([0, 0, 0, 255, 0, 0, 0, 0]), 0);
+  assert.ok(Math.abs(brightnessOf([255, 255, 255, 0]) - 255) < 0.001);
+  assert.equal(brightnessOf([]), 0);
 });
 
 test("the file carries the plain type of its container; an empty recording is none", () => {

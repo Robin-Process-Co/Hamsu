@@ -171,6 +171,8 @@ export async function resetDb(): Promise<void> {
               party_volume_entry, invoice_status_transition, volume_correction, invoice_settlement, party_tier_determination, volume_ledger_milestone
      RESTART IDENTITY CASCADE`,
     );
+    await db.query("TRUNCATE confirmation_review_step, confirmation_review RESTART IDENTITY CASCADE",
+    );
   });
   // Decision D-205: the migration leaves issuance disabled. Since D-326 an invoice is issued at the
   // establishment of the transaction, never at selection. The tests of the issuing paths need it
@@ -188,6 +190,8 @@ export async function resetDb(): Promise<void> {
   await query("UPDATE config_sync_state SET last_synced_at = clock_timestamp(), last_error = NULL, stale_alerted_at = NULL, blocked_alerted_at = NULL");
   // A small published minimum so interval tests can use short intervals; D-158 tests publish 60.
   await setConfig({ "autobid.min_interval_seconds": 5 });
+  // The documented values of D-323; a suspension needs the limit to open its review case.
+  await setConfig({ "result_confirmation.review_limit_hours": 48, "result_confirmation.review_extension_max_hours": 24 });
 }
 
 /** Returns the synchronization state to "nothing applied". */

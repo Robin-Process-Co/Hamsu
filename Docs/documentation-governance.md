@@ -5005,7 +5005,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   7. If it is not resolved by then, the case closes automatically: no confirmation, no disclosure, no fee and no penalty. The winner is released.
   8. Other allocations of the same competition are independent and are not touched.
   9. Reporting, validating, reviewing, extending and cancelling are separate permissions of the existing access control. None is granted automatically.
-- **Effect:** Approved, not yet implemented. Keys: `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend`, `result_confirmation:cancel` (`rbac.md`). Sets the time limit that D-291 left open for a suspended allocation.
+- **Effect:** Partly implemented in `competition-service`, not deployed: the case with its limit, the notes, the one extension and the reads (`Docs/proposals/result-confirmation.md` §10, which also states what is not built). Keys: `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend`, `result_confirmation:cancel` (`rbac.md`). Sets the time limit that D-291 left open for a suspended allocation.
 
 ### D-324 — Fields disclosed to the counterparty
 
@@ -5017,7 +5017,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. Not disclosed: national identifiers, identity documents, passports, birth dates, home addresses, banking data and company identifiers.
   3. Producer and exact location are disclosed only where approved rules require them and only as far as necessary.
   4. Every disclosure read is audited.
-- **Effect:** Approved, not yet implemented. The disclosing service reads the fields from identity at the time of the read and keeps no copy.
+- **Effect:** Items 1, 2 and 4 are built and closed: `identity-service` gives the fields and records each read (`trading-party-identity.md` §4.8); `competition-service` reads them for one party of an established allocation and `contract-service` shows them in the counterparty read (`Docs/proposals/result-confirmation.md` §6.2 and §6.3). No service but identity keeps a copy. `COUNTERPARTY_READ_ENABLED` stays closed. Item 3 keeps the delivery disclosure of D-151.
 
 ### D-325 — Validation of a platform or SMS disruption
 
@@ -5208,6 +5208,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   3. Validation of an upload by its purpose is mandatory now.
 - **Effect:** Supersedes the behaviour of D-290 that conflicts with it. It is delivered in separate changes.
 - **Amendment (2026-12-30, D-345):** item 1 is superseded. Neutrality is a duty of management and of contract, not a server check. Items 2 and 3 stand: the two approvals come from two distinct authorized accounts, which is not claimed to prove distinct natural persons.
+- **Amendment (2026-12-31, D-352):** item 2 holds while the Super Admin sets two approvers. The default is one: the Super Admin alone.
 
 ### D-342 — Each provider service of the company check runs on its own
 
@@ -5233,7 +5234,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. Recovery releases no file: each file passes its own scan. A file with no scan, a pending or failed scan, or a scan on stale signatures stays inaccessible, with no manual override. Only authorized signature sources are used.
   6. The three Persian texts (disruption, stale signatures, recovery) are approved as given by the owner.
   7. Tests cover an outage, stale signatures, overlapping incidents, failed delivery and recovery.
-- **Effect:** Approved, not yet implemented. Adds to D-335. Texts are kept by their owner. No recipient is set by this text.
+- **Effect:** Built and switched off (`MALWARE_SCAN_ALERTS_ENABLED`): identity-service records an incident after two failed checks in a row and its end only when the queues of the identity files and of the marketplace files really move (V35); notification-service sends the alerts and the reminder. Adds to D-335. Texts are kept by their owner. No recipient is set by this text.
 
 ### D-344 — The separate national ID and birth-date inquiry
 
@@ -5248,7 +5249,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. No identity is approved unverified. The mobile code and the Shahkar ownership check stay where they are required.
   6. Complementary services are configurable within approved policy; a mandatory check cannot be disabled. No paid call is duplicated, including on a retry.
   7. Tests cover the covered path and the missing-coverage path.
-- **Effect:** Approved, not yet implemented.
+- **Effect:** Implemented for Iranian individuals and the CEO of an Iranian company: identity-service asks the identification inquiry along with the video, uses a clear answer again, and the case cannot be approved without a match. The provider documents no proof of the card serial, so that part of item 3 stays open. The service is switched on in the Admin Panel by an authorized operator; this decision switches nothing on.
 
 ### D-345 — Neutrality is a duty of management, not a software check
 
@@ -5306,7 +5307,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. Debts, invoices, transactions, commitments, competition records, violations, restrictions and audit history are preserved. A reclassification transfers no obligation and lifts no restriction.
   6. Ambiguous cases are escalated; ownership is never changed automatically.
   7. Tests cover concurrent requests, attempts to bypass the review and accounts with existing commitments.
-- **Effect:** Approved, not yet implemented.
+- **Effect:** Implemented in identity-service for a person who is registered as Iranian instead of not Iranian, or the reverse (V34). A person whom the registry confirmed as Iranian stays on the Iranian path (D-321). Open: the screens, the notice to the account holder, files as evidence (the file scan is closed), a wrong country of a company, and who lifts an expiry restriction of a person who is identified by a national code since.
 
 ### D-349 — Earlier acceptance records
 
@@ -5334,3 +5335,27 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. The authenticated account gets a privacy section: view one's information and accepted documents; request a correction, a copy, account closure or deletion; follow the request through secure tickets. The requester's authority is verified before anything is disclosed. A request is not an automatic approval, disclosure or deletion.
 - **Not decided here:** the retention periods and the final policy, which come to the owner and to legal review with the draft texts and the matrix.
 - **Effect:** Approves the technical work; not yet implemented.
+
+### D-351 — Finnotech as the second SMS provider
+- **Date:** 2026-12-31
+- **Status:** Confirmed
+- **Approver:** Product owner
+- **Decision:**
+  1. SMS can be sent through Finnotech as a second provider. Magfa stays the default. Further providers only if needed.
+  2. There is no automatic failover and no automatic resend.
+  3. No live send before the SMS scope is confirmed active and the existing gates are met. Credentials only through the secure settings, never in the repository or chat.
+- **Effect:** Extends D-171, which keeps both providers.
+
+### D-352 — One or two approvers is a setting of the Super Admin
+
+- **Date:** 2026-12-31
+- **Status:** Confirmed
+- **Approver:** Product owner (statement of 2026-12-31, extended the same day)
+- **Decision:**
+  1. A second operator is not required. For the final approval of a company, the replacement of a representative, and the publication of legal texts and of notification texts, SMS included, the approval of the Super Admin alone is enough.
+  2. The Super Admin decides for each process whether it takes one or two people. The default is one.
+  3. Only the Super Admin may approve alone. An approval by anybody else always needs a second, different operator.
+  4. Only the Super Admin changes the setting. Each change keeps its reason, author and time, and the server enforces it.
+  5. A change of the setting decides nothing: decided cases stay, and an approval that waits is completed by a person.
+  6. Unchanged: the policy for evidence of foreign persons (D-318), the confirmation of a disruption, and every other rule for two people. Legal review and the owner's approval of a text are still required before it is published.
+- **Effect:** Amends D-341 item 2, D-345 item 4 (two accounts for the two stages) and, in D-347 item 4, the independent approval: they hold while two people are set, and for everybody but the Super Admin. Texts of notifications are delivered by `notification-service` in their own change, legal texts with their publication.

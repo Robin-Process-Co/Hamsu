@@ -11,6 +11,8 @@ import { syncState } from "../infra/config-sync";
  */
 export const REQUIRED_SETTINGS = [
   "autobid.default_interval_seconds", "autobid.min_interval_seconds",
+  // Decision D-323: without the limit no silent confirmation is suspended; without the greatest extension none is given.
+  "result_confirmation.review_limit_hours", "result_confirmation.review_extension_max_hours",
 ] as const;
 
 /**

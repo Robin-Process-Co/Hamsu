@@ -1,10 +1,12 @@
 import { Injectable } from "@nestjs/common";
 import { query } from "./db";
 import { identityFinnotechServiceReady } from "./finnotech-runtime";
+import { identityDocumentPipeline, passportImageState, type FileState } from "./kyc/identity-documents";
 import { foreignCompanyStatus, type ForeignCompanyStatus } from "./kyc/foreign-company.status";
 import { boardListingFinished } from "./kyc/kyc.service";
 import { accessCodeSmsReady } from "./sms/access-code-sms";
 import { NEW_VIDEO_REQUESTED } from "./support.service";
+import { maskE164 } from "./validation/iran";
 
 export type MobileVerificationStatus = {
   recorded: boolean;
@@ -37,12 +39,16 @@ export type AccountVerificationStatus = {
   /** Latest Visual KYC attempt: none, awaiting human review, or provider unavailable (D-120). */
   visualKyc: "not_submitted" | "submitted" | "temporarily_unavailable";
   passportRecorded: boolean;
+  /** The image of the current passport. Null for every account that has no passport step of its own. */
+  passportImage: FileState | null;
   /** Company national ID and CEO national code were entered; the values are never returned. */
   companyIdentifiersRecorded: boolean;
   /** Company accounts: the two halves of the CEO case. Null for a person. */
   representative: { boardListingFinished: boolean; identityEvidenceRecorded: boolean } | null;
   /** Only for a company registered outside Iran, which has its own path (D-209). */
   foreignCompany: ForeignCompanyStatus | null;
+  /** Whether identity files are taken at all now: the private store and the virus scanner are configured. */
+  uploadsOpen: boolean;
   nextSteps: string[];
   /** Admin-managed Finnotech service readiness (D-139). Not an approval or eligibility signal. */
   providers: {
@@ -104,14 +110,14 @@ export class VerificationStatusService {
                WHERE a.verification_case_id = c.verification_case_id AND a.outcome = '${NEW_VIDEO_REQUESTED}'
                ORDER BY a.decided_at DESC LIMIT 1) AS video_reason
        FROM verification_case c
-       WHERE user_account_id = $1
+       WHERE user_account_id = $1 AND status <> 'closed'
        ORDER BY case_kind, created_at DESC`,
       [userAccountId],
     );
     const visual = await query<{ result: string }>(
       `SELECT k.result FROM verification_check k
        JOIN verification_case c ON c.verification_case_id = k.verification_case_id
-       WHERE c.user_account_id = $1 AND k.check_purpose = 'visual_kyc'
+       WHERE c.user_account_id = $1 AND c.status <> 'closed' AND k.check_purpose = 'visual_kyc'
        ORDER BY k.recorded_at DESC LIMIT 1`,
       [userAccountId],
     );
@@ -205,12 +211,15 @@ export class VerificationStatusService {
           : null,
         updatedAt: new Date(c.updated_at).toISOString(),
       })),
-      visualKyc: !lastVisual
+      // `indeterminate`: the provider compared nothing, so no video counts as submitted.
+      visualKyc: !lastVisual || lastVisual === "indeterminate"
         ? "not_submitted"
         : lastVisual === "technical_failure"
           ? "temporarily_unavailable"
           : "submitted",
       passportRecorded: Boolean(passport.rows[0]),
+      passportImage: account.account_category === "non_iranian_individual" ? await passportImageState(userAccountId) : null,
+      uploadsOpen: identityDocumentPipeline() !== null,
       nextSteps,
       companyIdentifiersRecorded,
       representative,
@@ -218,9 +227,4 @@ export class VerificationStatusService {
       providers: { shahkar, smsOtp: accessCodeSmsReady(), visualKyc, corporateKyb },
     };
   }
-}
-
-function maskE164(e164: string): string {
-  if (e164.length < 6) return "***";
-  return `${e164.slice(0, 4)}***${e164.slice(-2)}`;
 }

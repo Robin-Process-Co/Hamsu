@@ -209,15 +209,19 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `identity` | group (B) | «کاربران و احراز هویت» | — |
 | `parties` | destination | «کاربران و شرکت‌ها» (unchanged) | `/identity/parties` |
 | `kyc-queues` | destination | «بررسی پرونده‌ها» | `/identity/kyc/queues` |
+| `privacy-requests` | destination | «درخواست‌های حریم خصوصی» | `/identity/privacy-requests` |
+| `category-corrections` | destination | «اصلاح نوع حساب» | `/identity/category-corrections` |
 | `communications` | group (F) | «ارتباطات» | — |
 | `smtp` | destination | «تنظیمات ایمیل» | `/communications/providers/smtp` |
 | `registration-email-delivery` | destination | «گزارش ارسال ایمیل» | `/communications/registration-email-delivery` |
 | `security` | group (G) | «امنیت و دسترسی» | — |
 | `permission-grants` | destination | «مدیریت مجوزها» | `/security/permissions` |
+| `approval-mode` | destination | «تعداد تأییدکنندگان» | `/security/approvals` |
 | `audit-search` | destination | «سوابق ممیزی» | `/audit/search` |
 | `system` | group (H) | «تنظیمات سامانه» | — |
 | `finnotech` | destination | «سرویس‌های فینوتک»; page title stays «تنظیمات فینوتک» | `/system/external-services/finnotech` |
 | `malware-scanner` | destination | «بررسی بدافزار» | `/system/malware-scanner` |
+| `legal-documents` | destination | «متن‌های حقوقی» | `/system/legal-documents` |
 
 Presentation rules that follow from this amendment:
 - A group with a single live destination shows a plain section heading above that destination, not an expandable toggle. A group with two or more destinations stays expandable. Empty groups are not shown.
@@ -250,7 +254,7 @@ Convention for each row:
 |---|---|
 | **Title** | «صفحه اصلی پنل» / Admin landing |
 | **Route** | `/` |
-| **Description** | Authenticated landing after setup completion. Provides entry to authorized workspaces. Does not invent KPI widgets beyond approved BI requirements. |
+| **Description** | Authenticated landing after setup completion. One sentence on the state of the platform with a link to each thing it counts, counts that open their list, the work that waits (what passed its own limit first), running competitions, open cases split by whom they wait for (review or applicant), the condition of the services, and the latest recorded actions, which are read only on request because each reading of the audit records is recorded. Each part reads an existing page API with the permission of that page and shows zero, not read, read earlier, not allowed and loading as different states; the sentence never says that nothing waits while a list of work is missing or old. A count opens a list of exactly what it counts. Opening or reading again records one list view for each recorded list the account may open: identity cases, privacy requests, category corrections and legal texts. An account without any of these parts sees links to its pages instead; every account has its pages in the menu. No rate, trend, target or money figure: their definitions wait for the owner's review (D-312), and no service gives them yet. |
 | **Roles / permissions** | Any authenticated Admin session with `state = active` (**D-130**). Content still filtered by RBAC. |
 | **Key rules** | No operational content before password change + verified TOTP. Sidebar only after setup (`admin-design-system.md` §1.9). |
 | **Source** | `admin-design-system.md` §1.9; `user-stories/super-admin.md` / **D-130** |
@@ -325,7 +329,7 @@ Convention for each row:
 |---|---|
 | **Title** | «تصمیم احراز صلاحیت» / Eligibility decision |
 | **Route** | `/identity/kyc/cases/:id` |
-| **Description** | Case workspace (no sidebar item; opened from the §3.2.2 queue). Shows case summary, granular checks with typed provider evidence (Visual KYC scores; KYB company, listing, and signatory facts), and decision history. Request missing information, or approve or reject, with a required reason (1–2000 characters). Only a case `under_review` can be acted on. Each corporate case is decided independently. |
+| **Description** | Case workspace (no sidebar item; opened from the §3.2.2 queue). Shows case summary, granular checks with typed provider evidence (Visual KYC scores; KYB company, listing, and signatory facts), and decision history. Request missing information, or approve or reject, with a required reason (1–2000 characters). Only a case `under_review` can be acted on. Each corporate case is decided independently. The case of a person also shows the identification inquiry (**D-344**): the name in the registry beside the name of the account, compared by the reviewer. While the newest inquiry has not matched, approval is closed and a holder of `kyc:decide` can have it asked again, with a reason. |
 | **Roles / permissions** | View: `kyc:queue:view`, `kyc:preliminary:review`, or `kyc:decide`. Request missing information: `kyc:preliminary:review`. Approve/reject: current `kyc:decide` (**D-076**). Both actions use the **D-141** internal command channel (**D-144** amendment). |
 | **Key rules** | Iranian Visual KYC human review routing (**D-119**): scores alone do not auto-approve/reject until thresholds decided. Approval does not unlock participation (D-138 inactive). |
 | **Status** | **Approved and implementable** (**D-144**) |
@@ -441,6 +445,28 @@ Convention for each row:
 | **Key rules** | **D-053** |
 | **Source** | `admin-panel.md` §3; **D-053** |
 | **Status** | **Excluded** |
+
+#### 3.2.14 Privacy requests
+
+| Field | Content |
+|---|---|
+| **Title** | «درخواست‌های حریم خصوصی» / Privacy requests |
+| **Route** | `/identity/privacy-requests` with the tabs waiting and closed; one request at `/identity/privacy-requests/{id}` |
+| **Description** | Requests of people about their own data: access, a copy, a correction, closing the account, deletion. The Super Admin starts the review, then answers or declines. |
+| **Roles / permissions** | Singleton Super Admin only (**D-350**). Not a Permission Catalog key; nobody can be granted it. |
+| **Key rules** | A step records words only: it discloses, corrects, closes and deletes nothing, and the page says so. An answer needs a note on how the person's authority was checked; the person sees the answer, not the note. A second question comes before the request is closed. The list does not show what the person wrote. No time for an answer is promised. |
+| **Status** | **Approved and implementable** |
+
+#### 3.2.15 Account type correction
+
+| Field | Content |
+|---|---|
+| **Title** | «اصلاح نوع حساب» / Account type correction |
+| **Route** | `/identity/category-corrections` with the tabs waiting and closed; one request at `/identity/category-corrections/{id}` |
+| **Description** | Requests to correct whether a person's account is Iranian or not, after the verification began. The Super Admin starts the review, then approves or declines. |
+| **Roles / permissions** | Singleton Super Admin only (**D-348**). Not a Permission Catalog key; nobody can be granted it. |
+| **Key rules** | An approval changes the account type at once, closes the earlier cases and starts the verification again; debts, commitments and restrictions stay. The page says so, and a second question comes first. An approval needs a note on which evidence was checked; the person sees the answer, not the note. The national code and the mobile number are masked. The page says that it does not show other commitments. |
+| **Status** | **Approved and implementable** |
 
 ---
 
@@ -622,6 +648,17 @@ Convention for each row:
 | **Roles / permissions** | `competition:monitor` (**D-192**), held by the Super Admin without a grant. |
 | **Key rules** | Read only. No participant or organizer identity, alias, price, rank, allocation or invoice; `offer:invalidate` is disabled for everyone. A paused competition (**D-242**) is shown as paused and closed for offers, without a cause. |
 | **Status** | **Live**, shown only to a holder of `competition:monitor`. |
+
+#### 3.3.17 Result confirmation review
+
+| Field | Content |
+|---|---|
+| **Title** | «تأیید نتیجه» / Result confirmation review |
+| **Route** | `/marketplace/result-confirmations` with the tabs open and closed; one case at `/marketplace/result-confirmations/{allocationId}` with the tabs record, note and extension |
+| **Description** | Results that the organizer alone or both parties left unconfirmed: state, reason, limit, time left, who confirmed and when, and the record of the case. |
+| **Roles / permissions** | `result_confirmation:view` opens it, `result_confirmation:review` records a note, `result_confirmation:extend` extends once (**D-323**). |
+| **Key rules** | No party, amount or evidence. One extension with a reason, at most 24 hours and never past the limit of the case, after a second question. A note changes nothing but the record. Nobody confirms for a party. Closing a case is not offered: the service does not close one yet, and the page says so when the limit has passed. |
+| **Status** | **Approved and implementable**, shown only to a holder of `result_confirmation:view`. |
 
 ---
 
@@ -1043,6 +1080,19 @@ Convention for each row:
 
 ---
 
+#### 3.8.5 Number of approvers
+
+| Field | Content |
+|---|---|
+| **Title** | «تعداد تأییدکنندگان» / Number of approvers |
+| **Route** | `/security/approvals` |
+| **Description** | For each process that the service lists: whether a final approval takes the Super Admin alone or two people, with reason and history. |
+| **Roles / permissions** | Singleton Super Admin only (**D-352**). Not a Permission Catalog key; nobody can be granted it. |
+| **Key rules** | A change needs a reason and a second question, and decides no waiting case. "One" means the Super Admin alone; an approval by anybody else still needs a second person. `company_approval` covers the company, CEO and signing-authority cases and the activation or replacement of a representative; rejecting, returning for correction and deactivating always take one person. The service applies the rule; the page only shows and changes it. |
+| **Status** | **Approved and implementable** |
+
+---
+
 ### 3.9 System Configuration — «پیکربندی سامانه»
 
 Decision D-139 adds **External Services → Finnotech** at `/system/external-services/finnotech` under `finnotech:manage`. It is the credential screen only. Service toggles do not override an unverified provider field contract. The screen is implemented. Live navigation shows it only when the signed-in operator currently holds `finnotech:manage`. It does not approve a generic SMS gateway editor.
@@ -1091,6 +1141,19 @@ Decision D-139 adds **External Services → Finnotech** at `/system/external-ser
 | **Description** | Condition of the malware scanner, age of its signatures, and the number of identity files waiting, failed, clean and refused. |
 | **Roles / permissions** | `system_monitoring:view` (**D-206**); held by `super_admin`, granted to nobody automatically. |
 | **Key rules** | Read only. Counts and times, never a file, name, case or account. A file cannot be released or deleted here. Warnings are shown on the page; a message to a recipient needs an approved text and is not included. Marketplace documents and support attachments follow when their services report the same status. |
+| **Status** | **Approved and implementable** |
+
+---
+
+#### 3.9.5 Legal documents
+
+| Field | Content |
+|---|---|
+| **Title** | «متن‌های حقوقی» / Legal documents |
+| **Route** | `/system/legal-documents`; one page for each text at `/system/legal-documents/{kind}` with the tabs text, submission and publication, published versions, history of the draft |
+| **Description** | Terms of use, privacy policy and the three consent texts: writing in Persian and English, submitting, returning, publishing, earlier versions, and counts of acceptances. |
+| **Roles / permissions** | `legal_text:view` opens the pages; `legal_text:manage` writes and submits; `legal_text:publish` publishes and returns (**D-347**). Granted to nobody automatically. |
+| **Key rules** | Publication needs the references to the owner's approval and to the legal review and a second question. An author publishes only as the Super Admin while one approver is set (**D-352**, 3.8.5). Published text never changes. Another operator's newer revision never replaces typed text without a choice. Counts name nobody. The service decides every step again. |
 | **Status** | **Approved and implementable** |
 
 ---

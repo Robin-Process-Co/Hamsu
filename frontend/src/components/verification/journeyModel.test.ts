@@ -240,6 +240,26 @@ test("non-Iranian: passport first, then support reviews without applicant action
   assert.equal(review.primaryAction, null);
 });
 
+test("non-Iranian: after the details only a missing or refused passport image is asked for, and only while files are taken", () => {
+  const passportOf = (patch: Partial<SessionMeResponse>, status = "under_review") => {
+    const journey = buildJourney(me({
+      accountCategory: "non_iranian_individual", passportRecorded: true, uploadsOpen: true, verificationCases: [kase("non_iranian_identity", status)], ...patch,
+    }));
+    const passport = journey.steps.find((s) => s.id === "passport");
+    return [passport?.state, Boolean(passport?.fileNeeded), journey.currentStepId === "passport"];
+  };
+  const asked = ["current", true, true];
+  const settled = ["complete", false, false];
+  assert.deepEqual(passportOf({ passportImage: "missing" }), asked);
+  assert.deepEqual(passportOf({ passportImage: "infected" }), asked);
+  assert.deepEqual(passportOf({ passportImage: "scanning" }), settled);
+  assert.deepEqual(passportOf({ passportImage: "clean" }), settled);
+  assert.deepEqual(passportOf({ passportImage: "missing", uploadsOpen: false }), settled);
+  assert.deepEqual(passportOf({ passportImage: null }), settled);
+  assert.deepEqual(passportOf({}), settled, "a server that does not name the image");
+  assert.deepEqual(passportOf({ passportImage: "missing" }, "approved"), settled);
+});
+
 test("an unknown account category gets no unsupported operations", () => {
   const journey = buildJourney(me({ accountCategory: "future_category" }));
   assert.equal(journey.status, "unsupported");

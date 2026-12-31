@@ -17,6 +17,7 @@ import { clearIdentityFinnotechTokenCache } from "../finnotech-runtime";
 import { putFinnotechBundle, startFakeVault, type FakeVault } from "../finnotech-fake-vault.test-helper";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
+import { everyAccountConsents } from "../legal/legal-text.test-helper";
 import { SupportService } from "../support.service";
 import { VerificationStatusService } from "../verification-status.service";
 import { setFinnotechKycFetch } from "./finnotech-kyc.client";
@@ -51,6 +52,8 @@ function json(body: unknown, status = 200): Response {
 }
 
 let providerMode: "ok" | "down" = "ok";
+let videoRefused = false;
+let inquiries = 0;
 let shahkarValid: boolean | "throw" = true;
 /** What the stand-in of notification-service answers to the next access code, and what it was sent. */
 let smsOutcome = "accepted";
@@ -104,7 +107,12 @@ function installFakeProvider() {
       if (shahkarValid === "throw") throw new Error("ETIMEDOUT");
       return json({ status: "DONE", result: { isValid: shahkarValid } });
     }
+    if (path.endsWith("/identificationInquiry")) {
+      inquiries += 1;
+      return json({ status: "DONE", result: { firstName: "نام", lastName: "نمونه", birthDate: "13710618", deathStatus: "زنده " } });
+    }
     if (path.endsWith("/compareLiveVideoWithNationalCard")) {
+      if (videoRefused) return json({ status: "FAILED", error: { code: "SYNTHETIC" } }, 400);
       return json({ status: "DONE", result: { faceVerification: 0.93, liveness: 0.9, trackingCode: "TRK" } });
     }
     const kyb = /\/kyb\/v2\/clients\/[^/]+\/(\w+)$/.exec(path)?.[1];
@@ -135,7 +143,7 @@ function writeSettings(_dir: string, services: Record<string, boolean>, _version
   putFinnotechBundle(vault, {
     nid: "0099999999",
     secret: SECRET,
-    services: { shahkar: true, smsOtp: true, visualKyc: true, ...services },
+    services: { shahkar: true, smsOtp: true, visualKyc: true, identificationInquiry: true, ...services },
   });
   clearIdentityFinnotechTokenCache();
 }
@@ -178,6 +186,7 @@ const video = () => ({ video: WEBM, contentType: "video/webm;codecs=vp8", filena
 async function run() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for kyc-journey.test.ts");
   await resetIdentitySchemaForTests();
+  await everyAccountConsents();
 
   const dir = "";
   vault = await startFakeVault();
@@ -200,6 +209,9 @@ async function run() {
 
   const otp = new OtpChallengeService();
   const kyc = new KycService(otp);
+  /** 12:00 in Tehran, whatever the time of the run. */
+  const noon = () => new Date("2026-12-31T08:30:00Z");
+  kyc.now = noon;
   const support = new SupportService();
   const status = new VerificationStatusService();
 
@@ -286,8 +298,26 @@ async function run() {
 
   // Visual KYC outage: temporary unavailability, case stays open (D-120).
   providerMode = "down";
+  process.env.IDENTITY_NOTICE_EVENTS_ENABLED = "true";
   await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "VISUAL_KYC_TEMPORARILY_UNAVAILABLE");
+  // The same failure in the provider's closed hours, and a refusal of the details, are no outage: nobody is told of one.
+  kyc.now = () => new Date("2026-12-31T21:00:00Z");
+  await query(`DELETE FROM outbox_message WHERE event_type = 'identity.service_disrupted'`);
+  await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "VISUAL_KYC_CLOSED_HOURS");
+  kyc.now = noon;
   providerMode = "ok";
+  videoRefused = true;
+  await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "VISUAL_KYC_NOT_COMPARED");
+  videoRefused = false;
+  assert.equal((await status.forUser(ir))?.visualKyc, "not_submitted", "nothing was compared");
+  assert.equal((await query(`SELECT 1 FROM outbox_message WHERE event_type LIKE 'identity.%'`)).rowCount, 0);
+  providerMode = "down";
+  await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "VISUAL_KYC_TEMPORARILY_UNAVAILABLE");
+  await rejectsCode(() => kyc.submitVisualKyc(ir, video()), "VISUAL_KYC_TEMPORARILY_UNAVAILABLE");
+  delete process.env.IDENTITY_NOTICE_EVENTS_ENABLED;
+  providerMode = "ok";
+  assert.deepEqual((await query(`SELECT event_type, payload FROM outbox_message WHERE event_type LIKE 'identity.%'`)).rows,
+    [{ event_type: "identity.service_disrupted", payload: { account_id: ir } }], "an outage is told as an outage, not as a refusal, and once a day");
   let me = await status.forUser(ir);
   assert.equal(me?.visualKyc, "temporarily_unavailable");
   assert.equal((await caseRow(ir, "iranian_individual_kyc"))[0].status, "in_progress");
@@ -345,6 +375,8 @@ async function run() {
   await kyc.submitVisualKyc(ir, video());
   assert.equal((await caseRow(ir, "iranian_individual_kyc"))[0].status, "under_review");
 
+  assert.equal(inquiries, 1, "one clear answer serves every video of the same person");
+
   // Final decision (D-141 command path) and replay protection.
   await support.decideVerificationCase("op-decider", { verificationCaseId: caseId, outcome: "approved", reason: "Evidence reviewed" });
   await rejectsCode(
@@ -384,6 +416,8 @@ async function run() {
     "visual_kyc:technical_failure",
     "visual_kyc:pending",
     "visual_kyc:approved",
+    "national_identity:technical_failure",
+    "national_identity:matched",
   ]) {
     assert.ok(purposes.includes(expected), `missing check ${expected}`);
   }
@@ -551,18 +585,24 @@ async function run() {
   await rejectsCode(() => kyc.submitPassportImage(ni, image), "CASE_UNDER_REVIEW");
 
   // An infected file is final and stays on record; the person may send another one.
+  const shownImage = async (user: string) => (await status.forUser(user))?.passportImage;
+  assert.deepEqual([await shownImage(ir), await shownImage(lastDay), await shownImage(ni)], [null, "missing", "clean"]);
   verdict = "infected";
   await kyc.submitPassportImage(lastDay, image);
+  assert.equal(await shownImage(lastDay), "scanning");
   assert.equal(await scanNextDocument(), "infected");
+  assert.equal(await shownImage(lastDay), "infected");
   verdict = "clean";
   await kyc.submitPassportImage(lastDay, image);
   assert.equal(await scanNextDocument(), "clean");
+  assert.equal(await shownImage(lastDay), "clean");
   assert.deepEqual((await images(lastDay)).map((d) => d.scan_status), ["infected", "clean"]);
 
   // A corrected passport needs its own image; the file of the earlier one is kept (D-221 item 5).
   await query(`UPDATE verification_case SET status = 'correction_required' WHERE user_account_id = $1 AND case_kind = 'non_iranian_identity'`, [lastDay]);
   await rejectsCode(() => kyc.submitPassportImage(lastDay, image), "PASSPORT_REQUIRED");
   await kyc.submitPassport(lastDay, { ...passport, passportNumber: "LASTDAY2" });
+  assert.equal(await shownImage(lastDay), "missing", "the image of the earlier passport is not one of this");
   await kyc.submitPassportImage(lastDay, image);
   assert.deepEqual((await images(lastDay)).map((d) => d.is_current), [false, false, true]);
   assert.equal(files.size, 4, "no file is removed");
@@ -927,6 +967,22 @@ async function run() {
   assert.deepEqual(await kyc.submitVisualKyc(le2, video()), { caseStatus: "under_review" });
   await setCase("ceo_kyc", "in_progress");
   assert.equal((await kyc.submitCompanyVerification(le2, form2)).ceoStatus, "under_review");
+
+  // Without the consent of the step nothing is asked, stored or counted: the mobile match and the Iranian company form.
+  await query(`ALTER TABLE user_account DISABLE TRIGGER synthetic_consent`);
+  const silent = await seedUser("iranian_individual", "silent");
+  await query(`INSERT INTO iranian_national_identity (user_account_id, national_id_number, created_at) VALUES ($1,'0011111111',NOW())`, [silent]);
+  await seedMobile(silent, "+989121111111");
+  const silentCompany = await seedUser("legal_entity_operator", "silent-company");
+  await query(`ALTER TABLE user_account ENABLE TRIGGER synthetic_consent`);
+  providerCalls = 0;
+  await rejectsCode(() => kyc.startOwnershipMatch(silent), "CONSENT_REQUIRED");
+  await rejectsCode(() => kyc.submitCompanyVerification(silentCompany, { companyNationalId: "70707070707", ceoNationalCode: CEO_CODE }), "CONSENT_REQUIRED");
+  assert.equal(providerCalls, 0);
+  assert.equal((await query(`SELECT 1 FROM verification_case WHERE user_account_id = ANY($1)`, [[silent, silentCompany]])).rowCount, 0);
+  assert.equal((await query(`SELECT 1 FROM provider_call_attempt WHERE user_account_id = ANY($1)`, [[silent, silentCompany]])).rowCount, 0);
+  await query(`UPDATE mobile_contact SET ownership_match_status = 'matched' WHERE user_account_id = $1`, [silent]);
+  assert.equal((await kyc.startOwnershipMatch(silent)).alreadyMatched, true, "a finished match is not asked for again");
 
   // ---------- Redaction ----------
   process.stdout.write = origOut;

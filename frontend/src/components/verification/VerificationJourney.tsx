@@ -9,6 +9,7 @@ import {
   startMobilePossession,
   submitCompanyVerification,
   submitPassport,
+  submitPassportImage,
   submitVisualKyc,
   type SessionMeResponse,
 } from "@/lib/auth/api";
@@ -26,7 +27,9 @@ import { dateFieldLabels } from "@/components/ui/dateFieldLabels";
 import { isoToJalaliText, isoToParts, todayIso } from "@/lib/date/calendar";
 import { IconArrowForward, IconCheck, IconRefresh } from "@/components/icons/MaterialIcon";
 import { buildJourney, formatCount, type Journey, type JourneyStep, type StepId } from "./journeyModel";
+import { ConsentGate } from "./ConsentGate";
 import { EMPTY_FOREIGN_DRAFT, ForeignCompanyPanel, hasDraft, type ForeignCompanyDraft } from "./ForeignCompanyPanel";
+import { EvidenceFile } from "./EvidenceFile";
 import { EMPTY_PASSPORT, iranianNoteKey, PassportFields, passportErrors, passportSubmission } from "./PassportFields";
 import { SelfieRecorder } from "./SelfieRecorder";
 import { JourneyProgress, JourneyStepper, Preparation, STEP_META, StateBadge } from "./JourneyParts";
@@ -36,7 +39,7 @@ import { toAsciiDigits } from "@/lib/auth/otpInput";
 /** D-118 maximum. The server enforces it; this only avoids a doomed upload. */
 const VIDEO_MAX_BYTES = 5 * 1024 * 1024;
 /** Provider-side unavailability is a warning, never a rejection (D-120). */
-const UNAVAILABLE_CODES = new Set(["VISUAL_KYC_TEMPORARILY_UNAVAILABLE", "KYB_TEMPORARILY_UNAVAILABLE", "PROVIDER_NOT_ENABLED", "OUTCOME_UNKNOWN"]);
+const UNAVAILABLE_CODES = new Set(["VISUAL_KYC_TEMPORARILY_UNAVAILABLE", "VISUAL_KYC_CLOSED_HOURS", "VISUAL_KYC_NOT_COMPARED", "SUBMISSION_IN_PROGRESS", "KYB_TEMPORARILY_UNAVAILABLE", "PROVIDER_NOT_ENABLED", "OUTCOME_UNKNOWN", "CONSENT_REQUIRED", "CONSENT_NOT_AVAILABLE"]);
 
 type Message = { tone: "error" | "warning" | "success"; text: string; title?: string };
 /** `uncertain`: an answer that stays on the step without a success; shown neither as success nor under the error title. */
@@ -123,7 +126,7 @@ export function VerificationJourney() {
   const previous = journey.steps[index - 1] ?? null;
   const following = journey.steps[index + 1] ?? null;
   // The summary of these two steps asks for details, so it is left out when there are none to enter.
-  const noDetailsToEnter = (step.id === "foreign_company" || step.id === "foreign_ceo") && (!step.actionable || step.fileNeeded);
+  const noDetailsToEnter = step.fileNeeded || ((step.id === "foreign_company" || step.id === "foreign_ceo") && !step.actionable);
 
   return (
     <div className={styles.page}>
@@ -244,6 +247,9 @@ function JourneyHeader({ journey }: { journey: Journey }) {
         <p className={styles.headerCategory}>{t(`dashboard:category.${journey.category}`, { defaultValue: journey.category })}</p>
         <h2 id="journey-status-title" className={styles.headerTitle}>{t(`verification:journey.status.${journey.status}.title`)}</h2>
         <p className={styles.headerBody}>{t(`verification:journey.status.${journey.status}.body`)}</p>
+        {journey.category === "iranian_individual" || journey.category === "non_iranian_individual" ? (
+          <Link href="/account/category" className={styles.backLink}>{t("verification:categoryWrong")}</Link>
+        ) : null}
       </div>
       {journey.status !== "unsupported" ? <JourneyProgress steps={journey.steps} /> : null}
     </section>
@@ -280,6 +286,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
   const [videoError, setVideoError] = useState<string | undefined>(undefined);
   /** Whether `video` was recorded in the page. The panel appears after the account is read, so the browser can be asked here. */
   const [recorded, setRecorded] = useState(false);
+  const [choices, setChoices] = useState(0);
   const [canRecord] = useState(() => recordableKind() !== null);
   /** A new recording takes the place of a chosen file: its input starts empty again. */
   const [fileRound, setFileRound] = useState(0);
@@ -288,6 +295,8 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
   const [companyNationalId, setCompanyNationalId] = useState("");
   const [ceoNationalCode, setCeoNationalCode] = useState("");
   const [ownMobile, setOwnMobile] = useState("");
+  /** Counts the refusals for want of a consent: the notice is then read again, and what was typed stays. */
+  const [consentRound, setConsentRound] = useState(0);
 
   useEffect(() => {
     if (!challenge) return;
@@ -324,6 +333,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
       if (done && !done.advance) setMessage({ tone: done.uncertain ? "warning" : "success", text: done.text });
     } catch (err) {
       const code = err instanceof VerificationRequestError ? err.code : "";
+      if (code.startsWith("CONSENT_")) setConsentRound((n) => n + 1);
       if (err instanceof VerificationRequestError && err.field) setFieldError({ field: err.field, text: errorText(err) });
       setMessage({ tone: UNAVAILABLE_CODES.has(code) ? "warning" : "error", text: errorText(err), title: t(code === "OUTCOME_UNKNOWN" ? "verification:error.unknownTitle" : "verification:error.title") });
     } finally {
@@ -335,6 +345,8 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
   }
 
   const disabled = Boolean(busy);
+  /** What the provider refused to compare. Kept in memory only. */
+  const refused = useRef<{ video: File; birthDate: string; serial: string } | null>(null);
 
   /** A form that is not complete is not sent: the person is taken to the first field that is wrong. */
   function showInvalid(form: HTMLFormElement) {
@@ -456,31 +468,33 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         {stateNote}
         {givesNumber ? null : prep}
         {feedback}
-        {step.actionable && givesNumber ? (
-          <div className={styles.form}>
-            <TextField
-              id="own-mobile"
-              label={t("verification:ownership.companyMobile")}
-              helpText={t("verification:ownership.companyMobileHelp")}
-              value={ownMobile}
-              onChange={(e) => setOwnMobile(toAsciiDigits(e.target.value, 11))}
-              inputMode="numeric"
-              maxLength={11}
-              autoComplete="tel-national"
-              required
-              isolateLtr
-              disabled={disabled}
-              error={fieldError?.field === "mobile" ? fieldError.text : undefined}
-            />
-          </div>
-        ) : null}
         {step.actionable ? (
-          <div className={styles.actions}>
-            <Button loading={busy === "ownership"} disabled={disabled} onClick={onOwnership}>
-              {step.state === "technical_failure" ? <IconRefresh decorative /> : null}
-              {step.state === "technical_failure" ? t("verification:journey.action.retry") : t("verification:ownership.start")}
-            </Button>
-          </div>
+          <ConsentGate kind="identity_video" round={consentRound}>
+            {givesNumber ? (
+              <div className={styles.form}>
+                <TextField
+                  id="own-mobile"
+                  label={t("verification:ownership.companyMobile")}
+                  helpText={t("verification:ownership.companyMobileHelp")}
+                  value={ownMobile}
+                  onChange={(e) => setOwnMobile(toAsciiDigits(e.target.value, 11))}
+                  inputMode="numeric"
+                  maxLength={11}
+                  autoComplete="tel-national"
+                  required
+                  isolateLtr
+                  disabled={disabled}
+                  error={fieldError?.field === "mobile" ? fieldError.text : undefined}
+                />
+              </div>
+            ) : null}
+            <div className={styles.actions}>
+              <Button loading={busy === "ownership"} disabled={disabled} onClick={onOwnership}>
+                {step.state === "technical_failure" ? <IconRefresh decorative /> : null}
+                {step.state === "technical_failure" ? t("verification:journey.action.retry") : t("verification:ownership.start")}
+              </Button>
+            </div>
+          </ConsentGate>
         ) : null}
       </div>
     );
@@ -559,6 +573,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
       setVideoError(undefined);
       setRecorded(fromCamera);
       if (fromCamera) setFileRound((round) => round + 1);
+      else if (file) setChoices((count) => count + 1);
       if (file && file.size > VIDEO_MAX_BYTES) {
         setVideo(null);
         setVideoError(t("verification:visual.videoTooLarge"));
@@ -576,10 +591,18 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         setFieldError({ field: "birthDate", text: t("verification:visual.birthDateInvalid") });
         return;
       }
+      // Each question may be charged, and the provider already refused exactly these details.
+      if (refused.current && refused.current.video === video && refused.current.birthDate === birthDate && refused.current.serial === serial.trim()) {
+        setMessage({ tone: "warning", text: t("verification:error.VISUAL_KYC_NOT_COMPARED"), title: t("verification:error.title") });
+        return;
+      }
       void run("visual", async () => {
         // Finnotech and the national card use the Jalali yyyy/mm/dd form.
         // The field holds an ISO date in either calendar; the provider contract takes Jalali yyyy/mm/dd.
-        await submitVisualKyc({ video, birthDate: isoToJalaliText(birthDate), serialNumber: serial.trim() });
+        await submitVisualKyc({ video, birthDate: isoToJalaliText(birthDate), serialNumber: serial.trim() }).catch((err: unknown) => {
+          if (err instanceof VerificationRequestError && err.code === "VISUAL_KYC_NOT_COMPARED") refused.current = { video, birthDate, serial: serial.trim() };
+          throw err;
+        });
         setVideo(null);
         return { text: t("verification:journey.submittedForReview"), advance: true };
       });
@@ -591,64 +614,66 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         {prep}
         {feedback}
         {step.actionable ? (
-          <form onSubmit={onVisual} className={styles.form} noValidate>
-            <DateField
-              id="birth-date"
-              label={t("verification:visual.birthDate")}
-              helpText={t("verification:visual.birthDateHelp")}
-              value={birthDate}
-              onChange={setBirthDate}
-              locale={router.locale ?? "fa"}
-              labels={dateFieldLabels(t)}
-              max={todayIso()}
-              required
-              disabled={disabled}
-              error={fieldError?.field === "birthDate" ? fieldError.text : undefined}
-            />
-            <TextField
-              id="card-serial"
-              label={t("verification:visual.serial")}
-              helpText={t("verification:visual.serialHelp")}
-              value={serial}
-              onChange={(e) => setSerial(e.target.value)}
-              autoComplete="off"
-              required
-              isolateLtr
-              disabled={disabled}
-              error={fieldError?.field === "serialNumber" ? fieldError.text : undefined}
-            />
-            {canRecord ? (
-              <SelfieRecorder file={recorded ? video : null} onRecorded={(file) => onVideo(file, true)} locale={router.locale ?? "fa"} disabled={disabled} />
-            ) : null}
-            <FileField
-              key={fileRound}
-              id="selfie-video"
-              accept="video/mp4,video/webm"
-              capture="user"
-              label={t(canRecord ? "verification:camera.file" : "verification:visual.video")}
-              labels={fileFieldLabels(t)}
-              file={recorded ? null : video}
-              helpText={t("verification:visual.videoHelp")}
-              onChange={(file) => onVideo(file)}
-              required={!canRecord}
-              disabled={disabled}
-              error={videoError}
-            />
-            {video && !recorded ? (
-              <p className={styles.fileChosen} role="status">
-                <IconCheck decorative />
-                {t("verification:journey.videoReady", {
-                  size: Math.max(0.1, video.size / (1024 * 1024)).toLocaleString(router.locale, { maximumFractionDigits: 1 }),
-                })}
-              </p>
-            ) : null}
-            <p className={styles.privacy}>{t("verification:visual.privacy")}</p>
-            <div className={styles.actions}>
-              <Button type="submit" loading={busy === "visual"} disabled={disabled}>
-                {step.state === "correction_required" ? t("verification:journey.resubmit") : t("verification:visual.submit")}
-              </Button>
-            </div>
-          </form>
+          <ConsentGate kind="identity_video" round={consentRound}>
+            <form onSubmit={onVisual} className={styles.form} noValidate>
+              <DateField
+                id="birth-date"
+                label={t("verification:visual.birthDate")}
+                helpText={t("verification:visual.birthDateHelp")}
+                value={birthDate}
+                onChange={setBirthDate}
+                locale={router.locale ?? "fa"}
+                labels={dateFieldLabels(t)}
+                max={todayIso()}
+                required
+                disabled={disabled}
+                error={fieldError?.field === "birthDate" ? fieldError.text : undefined}
+              />
+              <TextField
+                id="card-serial"
+                label={t("verification:visual.serial")}
+                helpText={t("verification:visual.serialHelp")}
+                value={serial}
+                onChange={(e) => setSerial(e.target.value)}
+                autoComplete="off"
+                required
+                isolateLtr
+                disabled={disabled}
+                error={fieldError?.field === "serialNumber" ? fieldError.text : undefined}
+              />
+              {canRecord ? (
+                <SelfieRecorder file={recorded ? video : null} onRecorded={(file) => onVideo(file, true)} locale={router.locale ?? "fa"} disabled={disabled} choices={choices} />
+              ) : null}
+              <FileField
+                key={fileRound}
+                id="selfie-video"
+                accept="video/mp4,video/webm"
+                capture="user"
+                label={t(canRecord ? "verification:camera.file" : "verification:visual.video")}
+                labels={fileFieldLabels(t)}
+                file={recorded ? null : video}
+                helpText={t("verification:visual.videoHelp")}
+                onChange={(file) => onVideo(file)}
+                required={!canRecord}
+                disabled={disabled}
+                error={videoError}
+              />
+              {video && !recorded ? (
+                <p className={styles.fileChosen} role="status">
+                  <IconCheck decorative />
+                  {t("verification:journey.videoReady", {
+                    size: Math.max(0.1, video.size / (1024 * 1024)).toLocaleString(router.locale, { maximumFractionDigits: 1 }),
+                  })}
+                </p>
+              ) : null}
+              <p className={styles.privacy}>{t("verification:visual.privacy")}</p>
+              <div className={styles.actions}>
+                <Button type="submit" loading={busy === "visual"} disabled={disabled}>
+                  {step.state === "correction_required" ? t("verification:journey.resubmit") : t("verification:visual.submit")}
+                </Button>
+              </div>
+            </form>
+          </ConsentGate>
         ) : null}
       </div>
     );
@@ -666,6 +691,26 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         return { text: t("verification:journey.submittedForReview"), advance: true };
       });
     };
+    const underReview = me.passportRecorded && me.verificationCases.some((c) => c.caseKind === "non_iranian_identity" && c.status === "under_review");
+    if (underReview && me.passportImage) {
+      return (
+        <div className={styles.panelBody}>
+          <p className={styles.done}><IconCheck decorative />{t("verification:journey.step.passport.done")}</p>
+          {feedback}
+          <EvidenceFile
+            id="file-passport"
+            label={t("verification:passport.image")}
+            state={me.passportImage}
+            uploadsOpen={Boolean(me.uploadsOpen)}
+            consent="passport"
+            send={submitPassportImage}
+            busy={busy}
+            run={run}
+            consentRound={consentRound}
+          />
+        </div>
+      );
+    }
     return (
       <div className={styles.panelBody}>
         {correction}
@@ -673,19 +718,21 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         {prep}
         {feedback}
         {step.actionable ? (
-          <form onSubmit={onPassport} className={`${styles.form} ${styles.passportForm}`} noValidate>
-            <PassportFields
-              values={passport}
-              onChange={(part) => setPassport((current) => ({ ...current, ...part }))}
-              errorOf={(field) => passportWrong[field] ?? (fieldError?.field === field ? fieldError.text : undefined)}
-              disabled={disabled}
-            />
-            <div className={styles.actions}>
-              <Button type="submit" loading={busy === "passport"} disabled={disabled}>
-                {step.state === "correction_required" ? t("verification:journey.resubmit") : t("verification:passport.submit")}
-              </Button>
-            </div>
-          </form>
+          <ConsentGate kind="passport" round={consentRound}>
+            <form onSubmit={onPassport} className={`${styles.form} ${styles.passportForm}`} noValidate>
+              <PassportFields
+                values={passport}
+                onChange={(part) => setPassport((current) => ({ ...current, ...part }))}
+                errorOf={(field) => passportWrong[field] ?? (fieldError?.field === field ? fieldError.text : undefined)}
+                disabled={disabled}
+              />
+              <div className={styles.actions}>
+                <Button type="submit" loading={busy === "passport"} disabled={disabled}>
+                  {step.state === "correction_required" ? t("verification:journey.resubmit") : t("verification:passport.submit")}
+                </Button>
+              </div>
+            </form>
+          </ConsentGate>
         ) : null}
       </div>
     );
@@ -705,6 +752,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         busy={busy}
         run={run}
         fieldError={fieldError}
+        consentRound={consentRound}
         onInvalid={showInvalid}
         notes={<>{correction}{step.state === "correction_required" ? null : stateNote}{foreignPrep}</>}
         feedback={feedback}
@@ -739,42 +787,44 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
       {step.actionable ? <Alert tone="info">{t("verification:journey.corporateTogether")}</Alert> : null}
       {feedback}
       {step.actionable ? (
-        <form onSubmit={onCompany} className={styles.form} noValidate>
-          <TextField
-            id="company-national-id"
-            label={t("verification:company.nationalId")}
-            helpText={t("verification:company.nationalIdHelp")}
-            value={companyNationalId}
-            onChange={(e) => setCompanyNationalId(toAsciiDigits(e.target.value, 11))}
-            inputMode="numeric"
-            maxLength={11}
-            autoComplete="off"
-            required
-            isolateLtr
-            disabled={disabled}
-            error={fieldError?.field === "companyNationalId" ? fieldError.text : undefined}
-          />
-          <TextField
-            id="ceo-national-code"
-            label={t("verification:company.ceoNationalCode")}
-            helpText={t("verification:company.ceoNationalCodeHelp")}
-            value={ceoNationalCode}
-            onChange={(e) => setCeoNationalCode(toAsciiDigits(e.target.value, 10))}
-            inputMode="numeric"
-            maxLength={10}
-            autoComplete="off"
-            required
-            isolateLtr
-            disabled={disabled}
-            error={fieldError?.field === "ceoNationalCode" ? fieldError.text : undefined}
-          />
-          <p className={styles.privacy}>{t("verification:company.privacy")}</p>
-          <div className={styles.actions}>
-            <Button type="submit" loading={busy === "company"} disabled={disabled}>
-              {step.state === "correction_required" ? t("verification:journey.resubmit") : t("verification:company.submit")}
-            </Button>
-          </div>
-        </form>
+        <ConsentGate kind="company_documents" round={consentRound}>
+          <form onSubmit={onCompany} className={styles.form} noValidate>
+            <TextField
+              id="company-national-id"
+              label={t("verification:company.nationalId")}
+              helpText={t("verification:company.nationalIdHelp")}
+              value={companyNationalId}
+              onChange={(e) => setCompanyNationalId(toAsciiDigits(e.target.value, 11))}
+              inputMode="numeric"
+              maxLength={11}
+              autoComplete="off"
+              required
+              isolateLtr
+              disabled={disabled}
+              error={fieldError?.field === "companyNationalId" ? fieldError.text : undefined}
+            />
+            <TextField
+              id="ceo-national-code"
+              label={t("verification:company.ceoNationalCode")}
+              helpText={t("verification:company.ceoNationalCodeHelp")}
+              value={ceoNationalCode}
+              onChange={(e) => setCeoNationalCode(toAsciiDigits(e.target.value, 10))}
+              inputMode="numeric"
+              maxLength={10}
+              autoComplete="off"
+              required
+              isolateLtr
+              disabled={disabled}
+              error={fieldError?.field === "ceoNationalCode" ? fieldError.text : undefined}
+            />
+            <p className={styles.privacy}>{t("verification:company.privacy")}</p>
+            <div className={styles.actions}>
+              <Button type="submit" loading={busy === "company"} disabled={disabled}>
+                {step.state === "correction_required" ? t("verification:journey.resubmit") : t("verification:company.submit")}
+              </Button>
+            </div>
+          </form>
+        </ConsentGate>
       ) : null}
     </div>
   );

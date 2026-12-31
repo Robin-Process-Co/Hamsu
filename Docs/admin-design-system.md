@@ -22,6 +22,8 @@ A quiet work surface. The page shows the task, its facts and its next step, and 
 - The same thing looks the same everywhere: one list, one record, one state mark, one form.
 - Persian-first RTL presentation.
 
+**Under review (owner directive of 2026-12-31):** the owner did not accept the present look of the panel. A new direction is shown first on the dashboard and then on a few representative pages: a navy line that states the condition of the platform, counts in one joined strip, and panels with a titled head for each group of related work. Its styles stay in the files of those pages. The rules of this section hold for every other page until the owner accepts the direction; then this section is rewritten.
+
 Do not introduce:
 - Gradients, glass effects, glow, decorative blobs or illustrations.
 - Rows of cards, large numerals without a task behind them, decorative charts or invented metrics.

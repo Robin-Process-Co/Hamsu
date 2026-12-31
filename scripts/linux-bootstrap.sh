@@ -54,7 +54,7 @@ echo "==> Private images (needs docker login ghcr.io)"
 images=$($COMPOSE config --format json | python3 -c '
 import json, sys
 services = json.load(sys.stdin)["services"]
-print("\n".join(sorted({services[s]["image"] for s in ("postgres", "postgres-admin", "keycloak", "keycloak-admin")})))')
+print("\n".join(sorted({services[s]["image"] for s in ("postgres", "postgres-admin", "keycloak", "keycloak-admin", "kong")})))')
 for image in $images; do docker pull -q "$image"; done
 
 echo "==> Databases, Redis and the broker"

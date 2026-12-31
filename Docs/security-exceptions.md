@@ -33,6 +33,22 @@ Matching is **vulnerability ID + package + target class** (plus installed versio
 |---|---|
 | 2026-12-31 | Advisory unchanged (medium, fixed in 1.67.0); upstream issue open; latest release 26.8.4; one fixable finding on this digest; tracing off on both services |
 
+### SE-132-REDIS-7.4-LINE
+
+An exception to the default of the latest stable release (`agent.md` §9.1). It waives no finding: the image stays in the strict scan.
+
+| Field | Value |
+|---|---|
+| Exception ID | `SE-132-REDIS-7.4-LINE` |
+| Status | **approved** (product owner, 2026-12-31, recorded through the coordinating session), active |
+| Component | Redis, image `hamsu/redis:7.4.12` built from `redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe` (`infra/docker/redis`) |
+| Affected version | The 7.4 line, at its newest patch: 7.4.12 on 2026-12-31. Latest upstream stable release that day: 8.12.2 |
+| Advisory IDs | None. Any finding with an available fix still fails CI |
+| Justification | 7.4 still receives patches (supported to 2029-12-01 per endoflife.date). A change of the major version needs its own test of the persisted data, of the clients of the services and of the way back |
+| Compensating controls | Strict image scan in `dependency-security.yml`; Redis is reachable only on the internal Docker network and holds no authoritative session |
+| Remediation | Move to 8.x as a separate, tested change |
+| Expiration / review | Ends when that change is released. The owner gave no review date. It does not cover a 7.4 patch that is no longer the newest, or a line without support |
+
 ## Superseded exceptions
 
 The two records below name the former image digest. It stays in use on a server until that server gets the new image; neither record is extended.

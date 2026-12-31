@@ -5,6 +5,7 @@
   "statusTitle": "Current verification status",
   "statusBody": "Each check is recorded separately. Approval of identity does not unlock participation.",
   "category": "Account category",
+  "categoryWrong": "Is the account type wrong?",
   "yes": "Yes",
   "no": "No",
   "participationNote": "Participation stays blocked until the separate eligibility rules are approved and met.",
@@ -77,16 +78,24 @@
     "livePicture": "Live picture of your camera",
     "recordedPicture": "Your recorded video",
     "time": "{{passed}} of {{limit}} seconds",
+    "startsIn": "Recording starts in {{left}}",
+    "advice": {
+      "short": "The video is shorter than 3 seconds. Record again if your face is not fully visible.",
+      "dark": "The picture looks dark. It is better to face the light and record again.",
+      "bright": "The picture looks too bright. It is better to move out of direct light and record again."
+    },
     "action": {
       "idle": "Open the camera",
       "asking": "Waiting for camera permission",
       "live": "Start recording",
+      "counting": "Cancel the start",
       "recording": "Stop recording",
       "done": "Record again"
     },
     "state": {
       "asking": "If the browser asks, allow the use of the camera.",
       "live": "The camera is on. Keep your face in the middle of the picture and start recording.",
+      "counting": "Look at the camera. Recording starts after the countdown.",
       "recording": "Recording.",
       "done": "The recording is finished and the camera is off. Watch the video, and record again if your face is not clearly visible."
     },
@@ -95,7 +104,8 @@
       "missing": "No camera was found. Choose a video file or continue on a phone.",
       "inUse": "The camera did not open. Another program may be using it; close that program and try again.",
       "failed": "The video could not be recorded. Try again or choose a video file.",
-      "interrupted": "The camera was closed and no video was kept. Open the camera again."
+      "interrupted": "The camera was closed and no video was kept. Open the camera again.",
+      "tooLarge": "The video became larger than allowed and was not kept. Record a shorter one."
     }
   },
   "visual": {
@@ -115,6 +125,7 @@
     "privacy": "The video is sent to the verification provider to check your identity."
   },
   "passport": {
+    "image": "Image of your passport",
     "title": "Passport details",
     "body": "Enter the passport you registered with. Support reviews your identity and mobile separately.",
     "country": "Country of issuance",
@@ -189,6 +200,19 @@
     "fileSize": "The file is larger than 10 MB.",
     "uploadsClosed": "Sending “{{file}}” is not active yet. Your details are recorded, and you send the file here once it is active."
   },
+  "consent": {
+    "title": "Read this before you continue",
+    "privacyLink": "Privacy policy (in a new tab)",
+    "unchecked": "Tick the box to continue.",
+    "accept": "I agree, continue",
+    "refusal": "If you do not agree, do not continue with this step. The other steps are not affected.",
+    "given": "Your agreement was recorded on {{date}}.",
+    "noneTitle": "This step is not open yet",
+    "noneBody": "The notice for this step is not published yet. You do not need to do anything now. Nothing was rejected.",
+    "loadFailed": "The notice could not be read. This step stays closed until it is.",
+    "changed": "A new text was published. Read it and tick the box again.",
+    "unknown": "No answer was received, and your agreement does not show as recorded. Try again."
+  },
   "providerNotReady": "The service for this step is not active yet. There is nothing for you to do now. Nothing was rejected, and your completed steps are kept.",
   "error": {
     "title": "Step not completed",
@@ -202,14 +226,17 @@
     "OWNERSHIP_REQUIRED": "Complete the ownership match first.",
     "PREREQUISITES_INCOMPLETE": "Complete the earlier steps first.",
     "CASE_UNDER_REVIEW": "This verification is already under review.",
+    "PASSPORT_REQUIRED": "Submit the passport details first, then send its image.",
     "CASE_APPROVED": "This verification is already approved.",
     "CASE_REJECTED": "This verification was rejected.",
-    "SUBMISSION_IN_PROGRESS": "A video is already being processed. Wait a moment.",
+    "SUBMISSION_IN_PROGRESS": "Your earlier request for this step is still being processed. Wait up to five minutes, then try again.",
     "VIDEO_TOO_LARGE": "The video is larger than 5 MB.",
     "VIDEO_INVALID": "Record a video in MP4 or WebM to continue. MOV is not accepted.",
     "VIDEO_CODEC_NOT_ALLOWED": "The encoding of this video is not accepted. Choose the most compatible format (H.264) in your camera settings and record again.",
     "VIDEO_LENGTH_NOT_ALLOWED": "The video can be at most 60 seconds long. Record a shorter one.",
     "VISUAL_KYC_TEMPORARILY_UNAVAILABLE": "Visual verification is temporarily unavailable. This is not a rejection. Try again later.",
+    "VISUAL_KYC_CLOSED_HOURS": "The visual verification service is closed from about 23:00 to 07:00. This is not a rejection. Try again at about 07:00 Tehran time or later.",
+    "VISUAL_KYC_NOT_COMPARED": "The verification service made no comparison with these details. This is not a rejection. Check the birth date and the card serial against your national card and correct them. The same details are not sent again unchanged; if both are right, try later with a new video.",
     "SECURE_CHANNEL_REQUIRED": "Open this page over a secure (https) connection.",
     "DUPLICATE_PASSPORT": "This passport cannot be used for this account. Contact support.",
     "IRANIAN_PATH_REQUIRED": "A person with Iranian nationality is verified through the Iranian path, even with another nationality.",
@@ -219,8 +246,10 @@
     "IDENTIFIERS_LOCKED": "The company identifiers cannot change after a check was submitted. Contact support.",
     "COMPANY_IDENTIFIERS_REQUIRED": "Submit the company verification step first.",
     "IDENTITY_DATA_CHANGED": "The national code or the mobile number changed in the meantime. Start this step again.",
-    "TOO_MANY_ATTEMPTS": "Several numbers could not be confirmed. Try again tomorrow.",
+    "TOO_MANY_ATTEMPTS": "This step was tried too many times. Try again in about 24 hours.",
     "ORGANIZATION_REQUIRED": "No company is recorded for this account. Contact support.",
+    "CONSENT_REQUIRED": "Read the notice and agree to it before you send anything. What you typed is still on this page.",
+    "CONSENT_NOT_AVAILABLE": "This step is not open yet. Nothing was rejected.",
     "COMPANY_PATH_MISMATCH": "This form is not for the country your company is registered in. Refresh the page.",
     "CEO_STEP_NOT_AVAILABLE": "The identity step for a CEO with Iranian nationality is not active yet.",
     "COMPANY_DETAILS_REQUIRED": "Submit the details of this step first.",

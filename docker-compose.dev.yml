@@ -64,7 +64,10 @@ services:
       retries: 20
 
   redis:
-    image: redis:7.4.5-alpine@sha256:bb186d083732f669da90be8b0f975a37812b15e913465bb14d845db72a4e3e08
+    # Official 7.4.12 + Alpine package upgrades (infra/docker/redis; IMAGE_PINS.md).
+    build:
+      context: ./infra/docker/redis
+    image: hamsu/redis:7.4.12
     <<: *service-common
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-dev-redis-change-me}", "--appendonly", "yes"]
     volumes:
@@ -275,7 +278,8 @@ services:
       - keycloak-admin
 
   kong:
-    image: kong:3.9.1@sha256:76c14b93e989f7f4418039f7f9789ca32564016211c86ac1a18022f4788e7b9c
+    # Official 3.9.5 + Ubuntu package upgrades, built and scanned once (kong-image.yml; IMAGE_PINS.md).
+    image: ghcr.io/robin-process-co/hamsu-kong@sha256:415d4ae1a903031416a24aa054bb67faef75ec082570296fa0f0b2eb076494ce
     restart: unless-stopped
     environment:
       KONG_DATABASE: "off"
@@ -383,6 +387,14 @@ services:
       RESULT_CONFIRMATION_SMS_ENABLED: "false"
       # The notice that the undertaking is to be accepted (D-282). A literal: turned on once its consumer has its queue.
       UNDERTAKING_DUE_EVENTS_ENABLED: "false"
+      # The identity notices (D-329, owner texts of OD-123). A literal: turned on once notification-service has its queue.
+      IDENTITY_NOTICE_EVENTS_ENABLED: "false"
+      # The alerts of the malware scanner (D-343). A literal: turned on by a reviewed change once a scanner is configured.
+      MALWARE_SCAN_ALERTS_ENABLED: "false"
+      # Its waiting marketplace files, read over the same identity.
+      OPPORTUNITY_INTERNAL_URL: http://opportunity-service:3002
+      # Questions to the identity provider per account and step within 24 hours (D-344).
+      IDENTITY_PROVIDER_CALLS_PER_DAY: "10"
       NOTIFICATION_INTERNAL_URL: http://notification-service:3005
       # Fee debts of competition-service (D-289), read over the same identity. A literal: it is turned on
       # when that service publishes them. Until then the state is unknown, which closes both roles.
@@ -481,6 +493,11 @@ services:
       DOCUMENT_S3_ACCESS_KEY: market-documents
       DOCUMENT_S3_SECRET_KEY_FILE: /run/document-files/secret_key
       DOCUMENT_URL_SIGNING_KEY_FILE: /run/document-files/url_signing_key
+      # The number of files that wait for their scan (D-343): read by identity-service only.
+      DOCUMENT_SCAN_READ_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
+      DOCUMENT_SCAN_READ_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
+      DOCUMENT_SCAN_READ_AUDIENCE: hamsu-document-scan-read
+      DOCUMENT_SCAN_READ_CLIENTS: svc-identity-service
     # No host publish. Kong reaches opportunity-service:3002 on backend-net.
     depends_on:
       postgres:
@@ -601,6 +618,8 @@ services:
       TEMPLATE_PUBLICATION_ENABLED: "false"
       CUSTOMER_SUPPORT_ENABLED: "false"
       MAGFA_SMS_ENABLED: "false"
+      # Second SMS provider (D-351): off; needs the token file identity-service renders for it.
+      FINNOTECH_SMS_ENABLED: "false"
       # Access-code send for identity-service only: off, and identity-service is its one caller.
       NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "false"
       # The code that confirms a competition result (D-291): the other half of RESULT_CONFIRMATION_SMS_ENABLED.

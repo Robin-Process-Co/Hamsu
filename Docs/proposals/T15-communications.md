@@ -264,6 +264,8 @@ KYC, KYB and authentication belong to identity-service; D-139 and D-140, with th
 
 **Finnotech and operational SMS.** The only SMS operation supplied is for verification codes, it is not in the contracted scopes, and it returns neither a message id nor a delivery status. The contract lists `messaging:chapar:post`, which the public specification does not contain. Operational alerts therefore cannot be built on Finnotech yet (D-171 keeps both providers).
 
+**Update (D-351).** The public OpenAPI now also describes `POST /facility/v2/clients/{clientId}/finnotext` (scope `facility:finnotext:post`; `from`, `to[]`, `message[]`, optional `templateId`) and `GET …/finnotextInquiry` (scope `facility:finnotext-inquiry:get`; `inquiryTrackId` = the send's `trackId`; status -1 error, 0 waiting, 1 sent, 10 sent with error, 24 delivered, 100 not reportable). `delivery/finnotech.ts` implements both against a local fake, off by default (`FINNOTECH_SMS_ENABLED`), with a token file for these two scopes only. It was never called live. Before a live send: both scopes in the contract, a sender line, the server address accepted by Finnotech, and the token delivery by identity-service. No message length limit, error-code list or duplicate protection is documented: a timeout stays `unknown` and is never resent. The access-code SMS stays on Magfa.
+
 ### 3A.3 Magfa adapter (built against a local fake; off by default; never called live)
 
 With credentials delivered, the balance inquiry and delivery-report reads reach the provider even while sending is off; neither sends a message.
@@ -609,5 +611,6 @@ here; team recipients are the configured contact groups.
 ## Malware scanner alerts (OD-120)
 
 - identity-service sends `identity.malware_scan_disrupted` and `identity.malware_scan_recovered`; notification-service consumes them from `notification.malware-scan`. One incident: one notice (one more if the cause changes), one reminder after 60 minutes while it is open, one recovery to those who were addressed.
+- `pending_files` counts the waiting identity and marketplace files. `pending_files_partial` (boolean, schema_version 1, in both events) says that the count may leave files out; an event without it counts as partial. The incident log then says «حداقل». The texts to recipients carry no count.
 - Admin in-app, SMS and e-mail to the groups routed for the disruption (`technical-incidents` by default, members chosen in the Panel). Without a recipient the channel is recorded as failed and the Admin Panel warns.
 - The owner's three texts (V32) are drafts until published (D-352); subjects for in-app and e-mail are proposals. SMS and e-mail sending stay behind their switches. The incident log shows the number of waiting files. No file is released by a recovery notice.
