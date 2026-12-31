@@ -171,7 +171,7 @@ function Case({ id, capabilities }: { id: string; capabilities: MarketCapabiliti
             <Fact label="تأیید شرکت‌کننده">{data.participantConfirmedAt ? marketTs(data.participantConfirmedAt) : "انجام نشده"}</Fact>
             <Fact label="تأیید برگزارکننده">{data.organizerConfirmedAt ? marketTs(data.organizerConfirmedAt) : "انجام نشده"}</Fact>
             {data.confirmDeadline ? <Fact label="مهلت تازهٔ تأیید">{marketTs(data.confirmDeadline)}</Fact> : null}
-            {data.extension ? <Fact label="تمدید">{data.extension.hours.toLocaleString("fa-IR")} ساعت، تا {marketTs(data.extension.endsAt)}</Fact> : null}
+            {data.extension ? <Fact label="تمدید">{data.extension.hours.toLocaleString("fa-IR")} ساعت</Fact> : null}
             {data.establishedAt ? <Fact label="زمان برقراری معامله">{marketTs(data.establishedAt)}</Fact> : null}
             {data.releasedAt ? <Fact label="زمان آزادشدن">{marketTs(data.releasedAt)}</Fact> : null}
             {data.releaseReason ? <Fact label="علت آزادشدن">{labelOf(MARKET_REASON_LABELS, data.releaseReason)}</Fact> : null}

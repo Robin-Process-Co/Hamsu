@@ -49,6 +49,8 @@ for (const hours of [2, 24]) assert.match(v.windowEnd(item(), hours), /با سق
 
 assert.match(v.stepFacts(step()), /هیچ‌یک از دو طرف/);
 assert.match(v.stepFacts(step({ step: "extended", detail: { hours: 5, ends_at: AT } })), /^۵ ساعت، تا /);
+assert.match(v.stepFacts(step({ step: "window_restarted", detail: { ends_at: AT } })), /مهلت تمدید از نو شروع شد، تا /);
+assert.doesNotMatch(v.stepWord("window_restarted"), /ناشناخته/);
 assert.equal(v.stepFacts(step({ step: "noted", detail: null })), null);
 assert.equal(v.stepFacts(step({ detail: { reason: "later" } })), null);
 

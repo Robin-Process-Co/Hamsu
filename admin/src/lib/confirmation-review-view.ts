@@ -97,7 +97,7 @@ export function windowEnd(item: ReviewCase, hours: number): string {
 }
 
 const STEP_LABELS: Record<string, string> = {
-  opened: "شروع بررسی", noted: "یادداشت", extended: "تمدید مهلت", returned: "بازگشت به بررسی", limit_passed: "پایان سقف زمان بررسی",
+  opened: "شروع بررسی", noted: "یادداشت", extended: "تمدید مهلت", window_restarted: "شروع دوبارهٔ مهلت تمدید", returned: "بازگشت به بررسی", limit_passed: "پایان سقف زمان بررسی",
 };
 export const stepWord = (step: string): string => STEP_LABELS[step] ?? `رویداد ناشناخته (${step})`;
 
@@ -106,6 +106,7 @@ export function stepFacts({ step, detail }: ReviewStep): string | null {
   const reason = detail && text(detail.reason) ? OPENING_REASON_LABELS[detail.reason] ?? null : null;
   if ((step === "opened" || step === "returned") && reason) return `${reason}.`;
   if (step === "extended" && detail && typeof detail.hours === "number" && text(detail.ends_at)) return `${fa(detail.hours)} ساعت، تا ${marketTs(detail.ends_at)}.`;
+  if (step === "window_restarted" && detail && text(detail.ends_at)) return `دریافت کد تأیید مدتی ممکن نبود. مهلت تمدید از نو شروع شد، تا ${marketTs(detail.ends_at)}.`;
   if (step === "limit_passed") return "نتیجه تا این زمان تعیین نشد. چیزی آزاد نشد و پرونده باز ماند.";
   return null;
 }
