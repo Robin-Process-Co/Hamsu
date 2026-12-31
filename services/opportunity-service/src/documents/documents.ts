@@ -309,13 +309,14 @@ export async function readDownload(actor: Actor, opportunityDocumentId: string, 
 // ----------------------------------------------------------------------------- scanning
 
 /**
- * Scan job. `clean` and `infected` are final. Without a scanner, or when it fails, the
- * document stays quarantined and the job is retried: nothing is ever released unscanned.
+ * Scan job. `clean` and `infected` are final. Without a scanner, when it fails, or when the stored
+ * bytes are not the uploaded ones, the document stays quarantined and the job is retried: nothing
+ * is ever released unscanned.
  */
 export async function runDocumentScan(job: Job, workerId: string): Promise<void> {
   const documentId = job.aggregateId!;
-  const rows = await query<{ storage_key: string; scan_status: string }>(
-    "SELECT storage_key, scan_status FROM document WHERE document_id = $1",
+  const rows = await query<{ storage_key: string; scan_status: string; sha256: string; size_bytes: string }>(
+    "SELECT storage_key, scan_status, sha256, size_bytes FROM document WHERE document_id = $1",
     [documentId],
   );
   const pendingScan = rows[0] && (rows[0].scan_status === "pending" || rows[0].scan_status === "failed");
@@ -324,7 +325,13 @@ export async function runDocumentScan(job: Job, workerId: string): Promise<void>
     try {
       const scanner = documentScanner();
       if (!scanner) throw new Error("No antivirus scanner is configured");
-      verdict = (await scanner.scan(await documentStorage().get(rows[0].storage_key))).clean ? "clean" : "infected";
+      const bytes = await documentStorage().get(rows[0].storage_key);
+      // A verdict counts only for the bytes that were uploaded: anything else under this key is not
+      // judged at all, so it can become neither clean nor infected and stays in quarantine.
+      if (bytes.length !== Number(rows[0].size_bytes) || createHash("sha256").update(bytes).digest("hex") !== rows[0].sha256) {
+        throw new Error("The stored file is not the uploaded one");
+      }
+      verdict = (await scanner.scan(bytes)).clean ? "clean" : "infected";
     } catch (err) {
       await query(
         "UPDATE document SET scan_status = 'failed', scan_attempts = scan_attempts + 1 WHERE document_id = $1 AND scan_status IN ('pending', 'failed')",
