@@ -5103,6 +5103,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. It holds only while the advisory, severity, exposure, absence of a fix, version, digest and the disabled feature are all verified. Otherwise work stops and the owner is told.
   3. No global suppression. A change of the advisory triggers a review.
 - **Effect:** The exception counts only once it is recorded in `security-exceptions.md` (agent.md §9.5). This entry extends no other exception.
+- **Amendment (2027-01-01, D-360):** the exception also covers the development host. Everything else stands.
 
 ### D-332 — Recovery point before the secret store upgrade
 
@@ -5447,3 +5448,14 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. Provider choice, delivery state, failure reason and failover result are recorded without codes or credentials.
   6. Finnotech is enabled as a live fallback only after service availability, contract and technical fit are verified. No paid service or expenditure is authorized.
 - **Effect:** Approved, not yet implemented; nothing is switched on. Replaces D-351 item 2.
+
+### D-360 — The Keycloak exception also covers the development host, which is brought to the current release
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (statement of 2027-01-01 in the MasterAgent session; relayed by MasterAgent)
+- **Decision:**
+  1. The exception of D-331 (`SE-132-KEYCLOAK-26.8.4-2-OTEL-118259`) also covers the development host, until 2027-04-15 at the latest. Finding, image digest, conditions, weekly review and the ban on automatic renewal and commercial use are unchanged. No other finding, digest or host is added.
+  2. The development host may be updated to the current `main` by the normal deployment workflow, with its tested backup.
+- **Not authorized:** a release with the upgraded secret store on that host before D-332 is met for it, live sending, any switch, production.
+- **Effect:** Amends D-331 item 1. This record deploys nothing.

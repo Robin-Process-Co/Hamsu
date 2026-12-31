@@ -17,11 +17,11 @@ Matching is **vulnerability ID + package + target class** (plus installed versio
 | Field | Value |
 |---|---|
 | Exception ID | `SE-132-KEYCLOAK-26.8.4-2-OTEL-118259` |
-| Status | **approved** (product owner: D-331, 2026-12-30; go-ahead for this change 2026-12-31), active |
+| Status | **approved** (product owner: D-331, 2026-12-30; go-ahead for this change 2026-12-31; development host: D-360, 2027-01-01), active |
 | Component | Keycloak 26.8.4 image from the vendor rebuild 26.8.4-2 (main + admin IdP), private `ghcr.io/robin-process-co/hamsu-keycloak` |
 | Exact digest | `ghcr.io/robin-process-co/hamsu-keycloak@sha256:66b52ec295186bd75da79ceb597365a4a74dc4ec947f067610712ef1793f00e3` (published by `keycloak-image.yml` run 52732641015) |
 | Advisory and severity | `CVE-2026-118259` (GHSA-ccrj-gw8r-854m), **MEDIUM**, CVSS 5.3 |
-| Scope | Only this finding in `io.opentelemetry:opentelemetry-api` **1.62.0** at `opt/keycloak/lib/lib/main/io.opentelemetry.opentelemetry-api-1.62.0.jar` (Java), only this digest, only Test/Stage. No commercial use. Another version, path, CVE or image fails CI. |
+| Scope | Only this finding in `io.opentelemetry:opentelemetry-api` **1.62.0** at `opt/keycloak/lib/lib/main/io.opentelemetry.opentelemetry-api-1.62.0.jar` (Java), only this digest, only Test/Stage and, by D-360, the development host. No commercial use. Another version, path, CVE or image fails CI. |
 | Evidence | [Scan of this digest](https://github.com/Robin-Process-Co/Hamsu/actions/runs/52737273709/job/163221410883): the only fixable finding. |
 | Justification | The jar ships inside Keycloak's Quarkus distribution; replacing it is not vendor-supported. The parsing concerned is reachable only with tracing on. 26.8.4 is the latest release on 2026-12-31; none carries the fix (1.67.0). |
 | Compensating controls | `KC_TRACING_ENABLED=false` on both services; `infra/security/check-keycloak-tracing.py` fails CI if tracing could be on; the publish job checks that the image reports `kc.tracing-enabled = false`. |
@@ -32,6 +32,7 @@ Matching is **vulnerability ID + package + target class** (plus installed versio
 | Review date | Result |
 |---|---|
 | 2026-12-31 | Advisory unchanged (medium, fixed in 1.67.0); upstream issue open; latest release 26.8.4; one fixable finding on this digest; tracing off on both services |
+| 2027-01-01 | For the development host (D-360): advisory unchanged (medium, fixed in 1.67.0); upstream issue open; latest release 26.8.4; the [scan of this digest](https://github.com/Robin-Process-Co/Hamsu/actions/runs/53045352040/job/164254516924) of 2026-12-31 passed with this one exception; both environments use the same digest and `KC_TRACING_ENABLED=false` from `docker-compose.dev.yml`. Read from the repository and upstream, not on the host, which still runs an older release |
 
 ### SE-132-REDIS-7.4-LINE
 
