@@ -127,6 +127,17 @@ jobs:
             dockerfile: infra/docker/postgres/Dockerfile
             tag_prefix: 16.16-hardened
             repository: ghcr.io/robin-process-co/hamsu-postgres
+          - name: kong-hardened
+            introduced_by: infra/docker/kong/Dockerfile
+            named_as: "robin-process-co/hamsu-kong@"
+            # The gateway image that is deployed: published once by kong-image.yml, pulled by digest.
+            # Strict path: no exception exists, any fixable finding fails.
+            build_context: ""
+            image_tag: ghcr.io/robin-process-co/hamsu-kong@sha256:415d4ae1a903031416a24aa054bb67faef75ec082570296fa0f0b2eb076494ce
+            registry: ghcr
+            dockerfile: infra/docker/kong/Dockerfile
+            tag_prefix: 3.9.5-hardened
+            repository: ghcr.io/robin-process-co/hamsu-kong
           - name: vault
             build_context: ""
             image_tag: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
@@ -319,3 +330,12 @@ jobs:
           grep -q 'vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4' docker-compose.vault.yml
           ! grep -E 'image:.*:latest($|[^@])' docker-compose.dev.yml
           ! grep -E 'image:.*:latest($|[^@])' docker-compose.vault.yml
+      - name: Pins of the Kong image
+        env:
+          RELEASE_REF: ${{ inputs.ref }}
+        run: |
+          if [[ -n "${RELEASE_REF}" && ! -e infra/docker/kong/Dockerfile ]] && ! grep -qF 'robin-process-co/hamsu-kong@' docker-compose.dev.yml; then
+            echo "not part of this revision"; exit 0
+          fi
+          grep -q 'ghcr.io/robin-process-co/hamsu-kong@sha256:' docker-compose.dev.yml
+          grep -q 'kong:3.9.5@sha256:' infra/docker/kong/Dockerfile
