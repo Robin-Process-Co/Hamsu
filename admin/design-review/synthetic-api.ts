@@ -42,7 +42,7 @@ const CATEGORY_REQUESTS = [
   { id: "00000000-0000-4000-8000-0000000009c2", reference: "CC-SYNTHETIC2", status: "in_review", currentCategory: "non_iranian_individual", targetCategory: "iranian_individual", createdAt: at(-26) },
   { id: "00000000-0000-4000-8000-0000000009c3", reference: "CC-SYNTHETIC3", status: "approved", currentCategory: "non_iranian_individual", targetCategory: "iranian_individual", createdAt: at(-400) },
 ];
-const categoryDetail = (id: string) => {
+const categoryRequestDetail = (id: string) => {
   const found = CATEGORY_REQUESTS.find((entry) => entry.id === id);
   if (!found) return null;
   const operatorId = "00000000-0000-4000-8000-0000000000a1";
@@ -599,7 +599,7 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     return [200, { total: requests.length, requests }];
   }],
   ["GET", /^category-corrections\/([0-9a-f-]+)$/, (m) => {
-    const found = categoryDetail(m[1]);
+    const found = categoryRequestDetail(m[1]);
     return found ? [200, found] : [404, { code: "CATEGORY_REQUEST_NOT_FOUND" }];
   }],
   ["GET", /^legal-documents$/, () => [200, LEGAL_LIST]],
