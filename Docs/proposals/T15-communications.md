@@ -44,7 +44,7 @@ Authorized administrators manage contacts, verification, groups (create, enable,
 | Item | Behavior |
 |---|---|
 | Configured in the Panel (`support:manage`) | time zone, working intervals per weekday, holidays, categories, first-response and resolution targets per priority, at-risk share, escalation group |
-| Publication | versioned draft, published by an operator who did not write it; a prepared draft that nobody has saved is saved by one operator first (unchanged is allowed) and published by another; published versions never change. No version ships with code |
+| Publication | versioned draft, published by an operator who did not write it, except by the Super Admin in one-person mode, the default (D-352; only the Super Admin changes the mode, audited); a prepared draft that nobody has saved is saved by one operator first (unchanged is allowed) and published by another; published versions never change. No version ships with code |
 | First-response defaults of a new draft | critical 30, high 120, normal 480, low 1440 working minutes; editable |
 | Resolution targets | empty; none is approved |
 | Outside working hours | every priority, critical included, counts working time only: a critical ticket filed after closing is due 30 working minutes after the next opening. A publisher may set a priority to `elapsed`, which is a round-the-clock promise; nothing does so by default |
@@ -263,6 +263,8 @@ Hosts `https://api.finnotech.ir` (production) and `https://sandboxapi.finnotech.
 KYC, KYB and authentication belong to identity-service; D-139 and D-140, with their amendments, govern them. Contracted scopes (D-140, TASK 11) **do not include** `facility:finnotext-otp:post`, and on 2026-12-21 Finnotech's edge answered 403 to the development host.
 
 **Finnotech and operational SMS.** The only SMS operation supplied is for verification codes, it is not in the contracted scopes, and it returns neither a message id nor a delivery status. The contract lists `messaging:chapar:post`, which the public specification does not contain. Operational alerts therefore cannot be built on Finnotech yet (D-171 keeps both providers).
+
+**Update (D-351).** The public OpenAPI now also describes `POST /facility/v2/clients/{clientId}/finnotext` (scope `facility:finnotext:post`; `from`, `to[]`, `message[]`, optional `templateId`) and `GET …/finnotextInquiry` (scope `facility:finnotext-inquiry:get`; `inquiryTrackId` = the send's `trackId`; status -1 error, 0 waiting, 1 sent, 10 sent with error, 24 delivered, 100 not reportable). `delivery/finnotech.ts` implements both against a local fake, off by default (`FINNOTECH_SMS_ENABLED`), with a token file for these two scopes only. It was never called live. Before a live send: both scopes in the contract, a sender line, the server address accepted by Finnotech, and the token delivery by identity-service. No message length limit, error-code list or duplicate protection is documented: a timeout stays `unknown` and is never resent. The access-code SMS stays on Magfa.
 
 ### 3A.3 Magfa adapter (built against a local fake; off by default; never called live)
 
@@ -602,6 +604,12 @@ here; team recipients are the configured contact groups.
 
 ## Identity verification notices (2026-12-30)
 
-- Events from the identity-service outbox, consumed from `notification.identity` while `NOTIFICATION_IDENTITY_NOTICES_ENABLED` is `true` (off by default): `identity.verification_status_changed`, `identity.representative_replaced`, `identity.passport_expiring` (30, 7 and 1 day).
-- In-app only, to the account the event names; no name, reason or document data. The texts (V29, `identity.*`) are drafts before the owner (OD-123).
+- Events from the identity-service outbox, consumed from `notification.identity` while `NOTIFICATION_IDENTITY_NOTICES_ENABLED` is `true` (off by default): `identity.verification_status_changed`, `identity.representative_replaced`, `identity.passport_expiring` (reminder steps 30, 7 and 1; the notice says the real number of days left), `identity.passport_expired`, `identity.representative_change_received`, `identity.recheck_received`, `identity.service_disrupted` (only where the affected account is known). identity-service does not emit these events yet. The titles and texts are the owner's (V30, drafts); a notice links to the verification page.
+- In-app only, to the account the event names; no name, reason or document data. The texts (`identity.*`) are the owner's, held as drafts (V31). A V29 draft that an operator has saved stays in place of the owner's text: check each of those seven before publishing.
 - "Approved" is said only when the event says `complete: true` (every case the account needs). "Under review" and "approved" are shown once per account in 24 hours, because a company verification has several cases; a correction or rejection notice in between starts again.
+
+## Malware scanner alerts (OD-120)
+
+- identity-service sends `identity.malware_scan_disrupted` and `identity.malware_scan_recovered`; notification-service consumes them from `notification.malware-scan`. One incident: one notice (one more if the cause changes), one reminder after 60 minutes while it is open, one recovery to those who were addressed.
+- Admin in-app, SMS and e-mail to the groups routed for the disruption (`technical-incidents` by default, members chosen in the Panel). Without a recipient the channel is recorded as failed and the Admin Panel warns.
+- The owner's three texts (V32) are drafts until published (D-352); subjects for in-app and e-mail are proposals. SMS and e-mail sending stay behind their switches. The incident log shows the number of waiting files. No file is released by a recovery notice.

@@ -14,7 +14,7 @@ export const KYC_KIND_LABELS: Record<string, string> = {
   authority: "اختیار امضا",
 };
 
-/** Kinds whose approval takes two different operators. */
+/** Kinds whose approval takes two different operators, unless the viewer approves alone (D-352). */
 export const TWO_APPROVER_KINDS: ReadonlySet<string> = new Set(["company_kyb", "ceo_kyc", "authority"]);
 
 export const KYC_STATUS_LABELS: Record<string, string> = {

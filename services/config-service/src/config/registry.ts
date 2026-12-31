@@ -253,6 +253,21 @@ export const SETTINGS: readonly Setting[] = [
     consumers: ["opportunity-service"], decisions: ["D-148"], status: "approved",
     documented: { value: 300, source: "D-148" },
   },
+  {
+    // Decision D-323 item 6: a review case is resolved at the latest this long after the suspension.
+    // 48 is the limit of the decision; a lower value may be published, a higher one never.
+    key: "result_confirmation.review_limit_hours", category: "competition", type: "integer", unit: "hours", min: 1, max: 48,
+    labelEn: "Result confirmation review: time limit", labelFa: "بازبینی تأیید نتیجه: مهلت رسیدگی",
+    consumers: ["competition-service"], decisions: ["D-323"], status: "approved",
+    documented: { value: 48, source: "D-323" },
+  },
+  {
+    // Decision D-323 item 3: the greatest single extension a reviewer may give; never more than 24 hours.
+    key: "result_confirmation.review_extension_max_hours", category: "competition", type: "integer", unit: "hours", min: 1, max: 24,
+    labelEn: "Result confirmation review: greatest extension", labelFa: "بازبینی تأیید نتیجه: بیشترین تمدید",
+    consumers: ["competition-service"], decisions: ["D-323"], status: "approved",
+    documented: { value: 24, source: "D-323" },
+  },
   ...RETENTION_SETTINGS,
 ];
 

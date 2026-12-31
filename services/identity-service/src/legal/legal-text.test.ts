@@ -7,6 +7,7 @@ import { v4 as uuidv4 } from "uuid";
 import { query } from "../db";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
+import { ForeignCompanyService } from "../kyc/foreign-company.service";
 import { KycService } from "../kyc/kyc.service";
 import { ParticipationContextService } from "../participation/participation-context.service";
 import { IdentityConsentController } from "./legal.controller";
@@ -64,7 +65,15 @@ async function run() {
   });
   assert.equal(await legalText("privacy", "2"), null, "published and not in effect yet");
   assert.equal(await code(versionsForRegistration({ privacyVersion: "1", legalLanguage: "fa" })), "LEGAL_TEXT_NOT_PUBLISHED");
+  // One text alone asks nobody, is accepted by nobody and carries no consent.
+  const early = await publishConsent("company_documents", 1, privacy);
+  assert.deepEqual(await legalAcceptances(user), { due: [], accepted: [] });
+  assert.equal(await asked(user), false);
+  assert.equal(await code(acceptLegalText(user, { kind: "privacy", version: "1", language: "fa" })), "LEGAL_TEXT_CHANGED");
+  assert.equal(await code(consents.accept(user, { kind: "company_documents", versionId: early, language: "fa" })), "CONSENT_VERSION_CHANGED");
+  assert.equal(await code(requireIdentityConsent(user, "company_documents")), "CONSENT_NOT_AVAILABLE");
   await publishLegalText("terms", 1);
+  assert.equal(await code(requireIdentityConsent(user, "company_documents")), "CONSENT_REQUIRED");
   assert.equal(await code(versionsForRegistration({})), "LEGAL_TEXT_CHANGED");
   assert.equal(await code(versionsForRegistration({ termsVersion: "1" })), "LEGAL_TEXT_CHANGED");
   assert.equal(await code(versionsForRegistration({ termsVersion: "1", privacyVersion: "2" })), "LEGAL_TEXT_CHANGED");
@@ -119,11 +128,20 @@ async function run() {
   assert.deepEqual(kept.map((row) => [row.kind, row.number, `${row.text}\n\n${row.checkbox}`, row.privacyPolicy.version]), [["passport", 1, text, "1"]]);
   assert.equal(await code(requireIdentityConsent(user, "passport")), "ok");
   assert.equal(await code(requireIdentityConsent(other, "passport")), "CONSENT_REQUIRED");
-  assert.equal(await code(requireIdentityConsent(user, "company_documents")), "CONSENT_NOT_AVAILABLE");
+  assert.equal(await code(requireIdentityConsent(user, "identity_video")), "CONSENT_NOT_AVAILABLE");
 
   // The step asks again itself, so an account without consent gets nowhere without the route in front of it.
   const image = { bytes: Buffer.from("x"), declaredType: "image/png", filename: "a.png" };
-  assert.equal(await code(new KycService(new OtpChallengeService()).submitPassportImage(other, image)), "CONSENT_REQUIRED");
+  const kyc = new KycService(new OtpChallengeService());
+  assert.equal(await code(kyc.submitPassportImage(other, image)), "CONSENT_REQUIRED");
+  // So do the forms: what is typed is identity material as well.
+  const typed = { countryOfIssuance: "DE", passportNumber: "C01X00T47", legalName: "Synthetic Holder", nationalities: ["DE"], birthDate: "1990-05-20", expiresOn: "2090-01-31" };
+  const companies = new ForeignCompanyService();
+  assert.equal(await code(kyc.submitPassport(other, typed)), "CONSENT_REQUIRED");
+  assert.equal(await code(companies.submit(other, { ceoPassport: typed })), "CONSENT_REQUIRED");
+  assert.equal(await code(companies.submit(user, { registeredName: "Synthetic Co" })), "CONSENT_REQUIRED", "the consent of another step does not count");
+  assert.equal((await query(`SELECT 1 FROM passport_document`)).rowCount, 0);
+  assert.equal(await code(kyc.submitPassport(user, typed)), "ok");
 
   // A new text asks again, and so does a new privacy policy: until a text names it, nothing is taken.
   const third = await publishConsent("passport", 3, privacy);

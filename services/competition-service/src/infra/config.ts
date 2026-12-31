@@ -43,4 +43,8 @@ export const CONFIG_KEYS = {
   autobidDefaultIntervalSeconds: "autobid.default_interval_seconds",
   /** Decision D-158: smallest interval a participant may choose. */
   autobidMinIntervalSeconds: "autobid.min_interval_seconds",
+  /** Decision D-323 item 6: hours from the suspension within which a review case is resolved; never more than 48. */
+  reviewLimitHours: "result_confirmation.review_limit_hours",
+  /** Decision D-323 item 3: the greatest extension a reviewer may give, in hours; never more than 24. */
+  reviewExtensionMaxHours: "result_confirmation.review_extension_max_hours",
 } as const;

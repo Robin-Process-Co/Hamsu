@@ -73,7 +73,7 @@ export class ParticipationContextService {
     const debt = resolved.partyId ? await feeDebtReason(resolved.partyId, on) : null;
     // D-221, D-222: no new activity after a passport expired or the verification was revoked.
     const restricted = resolved.partyId ? await restrictionReasons(resolved.partyId, on) : [];
-    // D-339: a text in force that this account has not accepted. Nothing is asked while nothing is published.
+    // D-347: a text in force that this account has not accepted. Nothing is asked while nothing is published.
     const unread = (await dueLegalTexts(userAccountId, on)).length > 0 ? ["LEGAL_TEXT_NOT_ACCEPTED"] : [];
     const reasons = [...resolved.reasons, ...restricted, ...(debt ? [debt] : []), ...unread, ...CLOSED_FOR_EVERYONE];
     const decision = (): RoleDecision => ({ allowed: reasons.length === 0, reasons: [...reasons] });

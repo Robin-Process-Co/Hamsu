@@ -112,6 +112,20 @@ export async function confirmAsWinner(bidder: Actor, opportunityId: string, allo
   return confirmAsParticipant(bidder, opportunityId, allocationId, { requestId: issued.requestId, code: TEST_CODE }, at(ms));
 }
 
+/**
+ * Both sides confirm every open allocation of a competition at `ms` (Decision D-291): each is established
+ * there, with its debts and, while invoice issuance is enabled, its invoices (D-326). The winners confirm
+ * first, in rank order; the organizer's confirmation of the set establishes them.
+ */
+export async function establishAll(opportunityId: string, ms: number): Promise<void> {
+  const open = await query<{ allocation_id: string; participant_party_id: string }>(
+    "SELECT allocation_id, participant_party_id FROM allocation WHERE opportunity_id = $1 AND status = 'provisional' ORDER BY rank_at_selection, created_at",
+    [opportunityId],
+  );
+  for (const row of open) await confirmAsWinner(actor(row.participant_party_id), opportunityId, row.allocation_id, ms);
+  await confirmSetAsOrganizer(opportunityId, ms);
+}
+
 const organizers = new Map<string, Actor>();
 /** One account that acts for the organizer of a competition. */
 export async function organizerActor(opportunityId: string): Promise<Actor> {
@@ -157,19 +171,27 @@ export async function resetDb(): Promise<void> {
               party_volume_entry, invoice_status_transition, volume_correction, invoice_settlement, party_tier_determination, volume_ledger_milestone
      RESTART IDENTITY CASCADE`,
     );
+    await db.query("TRUNCATE confirmation_review_step, confirmation_review RESTART IDENTITY CASCADE",
+    );
   });
-  // Decision D-205: the migration leaves issuance disabled. The tests of the issuing paths need it
+  // Decision D-205: the migration leaves issuance disabled. Since D-326 an invoice is issued at the
+  // establishment of the transaction, never at selection. The tests of the issuing paths need it
   // enabled; the control itself, and the disabled default, are tested in invoice-issuance.test.ts
   // and in the upgrade verification.
   await query(
     `INSERT INTO invoice_issuance_control (singleton, enabled, changed_at, changed_by) VALUES (TRUE, TRUE, clock_timestamp(), 'test')
      ON CONFLICT (singleton) DO UPDATE SET enabled = TRUE, changed_at = EXCLUDED.changed_at, changed_by = EXCLUDED.changed_by`,
   );
+  // The rule of D-337 is in force from the migration's own time; the tests run on supplied clocks, so
+  // it is set before all of them here. The marking of earlier items is tested in release-cause.test.ts.
+  await query("UPDATE fee_rule_start SET in_force_from = '2000-01-01T00:00:00.000Z' WHERE rule = 'no_fee_before_disclosure'");
   await query("ALTER SEQUENCE offer_registration_seq RESTART WITH 1000");
   await query("ALTER SEQUENCE autobid_queue_entry_seq RESTART WITH 1");
   await query("UPDATE config_sync_state SET last_synced_at = clock_timestamp(), last_error = NULL, stale_alerted_at = NULL, blocked_alerted_at = NULL");
   // A small published minimum so interval tests can use short intervals; D-158 tests publish 60.
   await setConfig({ "autobid.min_interval_seconds": 5 });
+  // The documented values of D-323; a suspension needs the limit to open its review case.
+  await setConfig({ "result_confirmation.review_limit_hours": 48, "result_confirmation.review_extension_max_hours": 24 });
 }
 
 /** Returns the synchronization state to "nothing applied". */

@@ -8,7 +8,7 @@ export const COMPANY_CASE_REJECTED = `EXISTS (SELECT 1 FROM (
   ORDER BY case_kind, created_at DESC) newest WHERE newest.status = 'rejected')`;
 
 type DecidedCase = { verification_case_id: string; case_kind: string; user_account_id: string | null };
-export type Activation = { authorityCaseId: string; supersededCaseIds: string[] };
+export type Activation = { authorityCaseId: string; supersededCaseIds: string[]; previousAccountId: string | null };
 
 /**
  * Makes the applicant the representative of their company with the last of the three approvals
@@ -65,12 +65,12 @@ export async function activateRepresentative(
      WHERE organization_id = $1 AND user_account_id <> $2 AND status = 'active'`,
     [organizationId, userAccountId],
   );
-  const superseded = await client.query<{ case_id: string | null }>(
+  const superseded = await client.query<{ case_id: string | null; account_id: string }>(
     `UPDATE representative_authority ra SET status = 'superseded', is_active_v1 = FALSE, updated_at = NOW()
      WHERE ra.organization_id = $1 AND ra.is_active_v1
      RETURNING (SELECT c.verification_case_id FROM verification_case c
        WHERE c.case_kind = 'authority' AND c.party_id = ra.representative_authority_id
-       ORDER BY c.created_at DESC LIMIT 1) AS case_id`,
+       ORDER BY c.created_at DESC LIMIT 1) AS case_id, ra.user_account_id AS account_id`,
     [organizationId],
   );
   await client.query(
@@ -87,6 +87,7 @@ export async function activateRepresentative(
   return {
     authorityCaseId: ready.authority_case_id,
     supersededCaseIds: superseded.rows.flatMap((r) => (r.case_id ? [r.case_id] : [])),
+    previousAccountId: superseded.rows.find((r) => r.account_id !== userAccountId)?.account_id ?? null,
   };
 }
 
