@@ -63,16 +63,24 @@
   grid-column: 1 / -1;
 }
 
-/* As many equal parts as there are things to open, so that the line is always full. */
+/* The last line stretches, so that no hole stays beside it. */
 .urgent {
   grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
 .urgent li {
   display: grid;
+  flex: 1 1 15rem;
+}
+
+/* One thing alone is one line, not a wide empty box. */
+.urgent li:only-child a {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: baseline;
 }
 
 .urgent a {
@@ -482,7 +490,7 @@ a.service:hover .serviceName {
 }
 
 /* The same two colours name the parts of the bars below; the words and numbers say it as well. */
-.legend {
+.frame .legend {
   display: grid;
   padding: var(--space-3) var(--space-5);
   border-block-end: var(--border-width) solid var(--border-subtle);
@@ -530,7 +538,7 @@ a.service:hover .serviceName {
   background: var(--brand-navy);
 }
 
-.bars {
+.frame .bars {
   padding-block: var(--space-2);
 }
 
@@ -666,7 +674,13 @@ a.service:hover .serviceName {
   }
 
   .verdictSide {
+    flex-wrap: nowrap;
     justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .verdictSide > span {
+    font: var(--font-caption);
   }
 
   .figure {
@@ -679,7 +693,7 @@ a.service:hover .serviceName {
 
   .panelHead,
   .filter,
-  .legend,
+  .frame .legend,
   .cols,
   .event,
   .run,
@@ -722,6 +736,10 @@ a.service:hover .serviceName {
   .panelHead:has(> .fold) > .panelNote {
     flex: 1 1 100%;
     padding-block-end: var(--space-2);
+  }
+
+  .panel[data-folded] .panelHead {
+    border-block-end: 0;
   }
 
   .panel[data-folded] .panelBody,

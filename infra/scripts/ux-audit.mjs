@@ -873,6 +873,9 @@ const dashboardReady = async (page) => {
   const urgent = await page.getByRole("list", { name: "موردهای فوری" }).getByRole("link").evaluateAll((els) => els.map((el) => new URL(el.href).pathname));
   check(urgent.length === 3 && new Set(urgent).size === 3, `one link for each thing the sentence counts, got ${urgent.join(", ")}`);
   const visible = await work(page).locator("li a").filter({ visible: true }).count();
+  const boxes = await page.getByRole("list", { name: "موردهای فوری" }).getByRole("listitem").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map(({ left, bottom }) => ({ left, bottom })));
+  const last = Math.max(...boxes.map((box) => box.bottom));
+  check(Math.abs(Math.min(...boxes.filter((box) => box.bottom === last).map((box) => box.left)) - Math.min(...boxes.map((box) => box.left))) < 1, "no hole in the last line of urgent things");
   check(visible === (onPhone(page) ? 5 : 8), `a short queue, got ${visible} rows`);
   const health = page.getByRole("region", { name: "سلامت سامانه" });
   check(await health.getByText("۱ مانع").isVisible(), "the condition of the services in one line");
