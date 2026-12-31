@@ -51,7 +51,7 @@
     "missing": "This is required.",
     "nationalIdWrong": "Enter a valid national ID number.",
     "mobileWrong": "Enter a valid Iranian mobile number.",
-    "duplicate": "These details are registered for another account.",
+    "duplicate": "These details are registered for another account. Check them and get a new code.",
     "refusedField": "This was not accepted. Check it.",
     "sendCode": "Send a code to my e-mail",
     "codeSent": "The code was sent to the e-mail address of your account.",

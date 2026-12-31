@@ -9,7 +9,7 @@ const LIST = 100;
 
 type Row = { id: string; reference: string; type: PrivacyRequestType; status: PrivacyRequestStatus; created_at: Date };
 const COLUMNS = `r.privacy_request_id AS id, r.reference, r.request_type AS type, r.status, r.created_at`;
-const shown = ({ created_at, ...row }: Row) => ({ ...row, createdAt: created_at.toISOString() });
+const shown = <T extends Row>({ created_at, ...row }: T) => ({ ...row, createdAt: created_at.toISOString() });
 const invalid = (field: string) => new BadRequestException({ code: "VALIDATION", message: `${field} is missing`, field });
 
 /** Records a request (D-350). It approves nothing: a person reads it and answers. */

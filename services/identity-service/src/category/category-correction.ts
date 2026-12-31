@@ -71,7 +71,7 @@ function requirePath(account: Account, path: "self" | "request"): void {
     : conflict("CATEGORY_REQUEST_NOT_NEEDED", "The verification has not begun. The category can be corrected directly");
 }
 
-/** Only what the new category needs, as the registration asks for it. A name that the account has already is kept. */
+/** Only what the new category needs, as the registration asks for it. A name that is not sent stays as the account has it. */
 function detailsFor(input: Input, account: Account): CategoryDetails {
   if (input.targetCategory === account.category) throw invalid("targetCategory");
   if (input.targetCategory === "non_iranian_individual") {
@@ -87,6 +87,9 @@ function detailsFor(input: Input, account: Account): CategoryDetails {
   if (!lastName) throw invalid("lastName");
   return { nationalId: input.nationalId, mobile, firstName, lastName };
 }
+
+const isDuplicate = (err: unknown): err is HttpException =>
+  err instanceof HttpException && (err.getResponse() as { code?: string }).code === "DUPLICATE_IDENTIFIER";
 
 /** The unique index on the national code decides between two accounts at the same moment. */
 const nationalIdTaken = (err: unknown) =>
@@ -181,7 +184,7 @@ async function assertFree(on: On, userAccountId: string, details: CategoryDetail
 
 type RequestRow = { id: string; reference: string; status: string; from: string; to: PersonCategory; created_at: Date };
 const REQUEST = `r.category_correction_request_id AS id, r.reference, r.status, r.from_category AS "from", r.to_category AS "to", r.created_at`;
-const shown = ({ created_at, from, to, ...row }: RequestRow) => ({ ...row, currentCategory: from, targetCategory: to, createdAt: created_at.toISOString() });
+const shown = <T extends RequestRow>({ created_at, from, to, ...row }: T) => ({ ...row, currentCategory: from, targetCategory: to, createdAt: created_at.toISOString() });
 
 /** For the person (D-348 items 1 and 2). */
 @Injectable()
@@ -212,18 +215,28 @@ export class CategoryCorrectionService {
     return issued;
   }
 
-  /** The code is used up and the category changes together. When the change is refused, the code stays valid. */
+  /**
+   * The code is used up and the category changes together. When the change is refused, the code stays valid. One refusal
+   * uses it up: identifiers of another account. Otherwise one code could ask about any number of them.
+   */
   async correct(userAccountId: string, input: Input & { challengeId: string; code: string }) {
     const account = await accountState(query, userAccountId);
     requirePath(account, "self");
     const details = detailsFor(input, account);
     const challenge = await this.otp.loadById(input.challengeId);
     if (challenge?.user_account_id !== userAccountId) throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
+    const taken: { refusal?: HttpException } = {};
     await this.otp.verifyOpenChallenge({
       challengeId: input.challengeId, expectedPurpose: CATEGORY_CORRECTION_PURPOSE, code: input.code,
       inSameTransaction: (client) =>
-        applyCategory(client, userAccountId, { from: account.category, to: input.targetCategory, details, challengeId: input.challengeId }),
+        applyCategory(client, userAccountId, { from: account.category, to: input.targetCategory, details, challengeId: input.challengeId })
+          .catch((err) => {
+            // Refused before anything was written, so what is committed is the use of the code alone.
+            if (!isDuplicate(err)) throw err;
+            taken.refusal = err;
+          }),
     }).catch((err) => { throw nationalIdTaken(err); });
+    if (taken.refusal) throw taken.refusal;
     return { category: input.targetCategory };
   }
 

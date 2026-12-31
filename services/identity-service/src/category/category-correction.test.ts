@@ -110,12 +110,16 @@ async function alone() {
   const stale = (kind: string) => code(withTransaction((client) => (new KycService(otp) as any).lockApplicantCase(client, id, kind)));
   assert.deepEqual([await stale("iranian_individual_kyc"), await stale("non_iranian_identity")], ["IDENTITY_DATA_CHANGED", "ok"]);
 
-  // Back again: a national code or mobile of another account is refused, and the code stays valid.
+  // Back again: a national code or mobile of another account is refused and uses the code up; an entry that is missing does not.
   const other = await account("iranian_individual", { nationalId: "0087654321", mobile: "+989120000002" });
   const iranian = { targetCategory: "iranian_individual" as const, nationality: undefined, nationalId: "0012345678", mobile: "09120000001" };
   const back = await challenge(id);
-  assert.equal(await correct(back, { ...iranian, nationalId: "0087654321" }), "DUPLICATE_IDENTIFIER");
-  assert.equal(await correct(back, { ...iranian, mobile: "09120000002" }), "DUPLICATE_IDENTIFIER");
+  for (const held of [{ nationalId: "0087654321" }, { mobile: "09120000002" }]) {
+    const once = await challenge(id);
+    assert.equal(await correct(once, { ...iranian, ...held }), "DUPLICATE_IDENTIFIER");
+    assert.equal(await correct(once, iranian), "VALIDATION", "the code is used up");
+    assert.equal((await row(id)).account_category, "non_iranian_individual");
+  }
   assert.equal(await correct(back, { ...iranian, mobile: undefined }), "VALIDATION");
   assert.equal(await correct(back, iranian), "ok");
   assert.deepEqual([(await row(id)).is_foreign, await nationalIdOf(id), await nationalIdOf(other)], [false, "0012345678", "0087654321"]);

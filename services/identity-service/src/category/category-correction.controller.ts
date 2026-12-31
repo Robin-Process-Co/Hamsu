@@ -22,13 +22,13 @@ class TargetDto {
   @IsIn(PERSON_CATEGORIES)
   targetCategory!: PersonCategory;
 
-  @ApiPropertyOptional({ maxLength: 100, description: "For iranian_individual, when the account has no first name" })
+  @ApiPropertyOptional({ maxLength: 100, description: "For iranian_individual, as on the national card. Required when the account has no first name" })
   @IsOptional()
   @IsString()
   @MaxLength(100)
   firstName?: string;
 
-  @ApiPropertyOptional({ maxLength: 100, description: "For iranian_individual, when the account has no last name" })
+  @ApiPropertyOptional({ maxLength: 100, description: "For iranian_individual, as on the national card. Required when the account has no last name" })
   @IsOptional()
   @IsString()
   @MaxLength(100)
@@ -138,7 +138,7 @@ export class CategoryCorrectionController {
   @ApiOperation({ summary: "Correct the category with that code", description: "Only while the verification has not begun; checked again at the moment of the change." })
   @ApiOkResponse({ description: "{ category }" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
-  @ApiConflictResponse({ type: IdentityErrorBodyDto, description: "CATEGORY_REVIEW_REQUIRED, CATEGORY_CHANGED, DUPLICATE_IDENTIFIER (field): nothing changed and the code stays valid" })
+  @ApiConflictResponse({ type: IdentityErrorBodyDto, description: "CATEGORY_REVIEW_REQUIRED, CATEGORY_CHANGED: nothing changed and the code stays valid. DUPLICATE_IDENTIFIER (field): nothing changed and the code is used up" })
   async correct(
     @Body() body: CorrectionDto,
     @Headers("cookie") cookieHeader?: string, @Headers("x-hamsu-csrf") csrfHeader?: string,
