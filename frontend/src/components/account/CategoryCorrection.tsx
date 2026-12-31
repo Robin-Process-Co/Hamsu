@@ -75,7 +75,9 @@ export function CategoryCorrection({ locale }: { locale: Locale }) {
   const [failed, setFailed] = useState(false);
   const [form, setForm] = useState(EMPTY);
   const [errors, setErrors] = useState<Errors>({});
-  const [challenge, setChallenge] = useState<{ id: string; resendAt: number } | null>(null);
+  const [challenge, setChallenge] = useState<{ id: string } | null>(null);
+  /** The wait for a new code outlives a code that was used up. */
+  const [resendAt, setResendAt] = useState(0);
   const [code, setCode] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -105,9 +107,12 @@ export function CategoryCorrection({ locale }: { locale: Locale }) {
   useEffect(() => {
     if (!challengeId) return;
     document.getElementById("category-code")?.focus();
+  }, [challengeId]);
+  useEffect(() => {
+    if (!resendAt) return;
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [challengeId]);
+  }, [resendAt]);
 
   function tell(next: Notice) {
     setNotice(next);
@@ -167,6 +172,11 @@ export function CategoryCorrection({ locale }: { locale: Locale }) {
       }
       const field = refusal?.field;
       if (field && field in EMPTY && (reason === "VALIDATION" || reason === "DUPLICATE_IDENTIFIER")) {
+        // This refusal uses the code up; what was typed stays.
+        if (reason === "DUPLICATE_IDENTIFIER") {
+          setChallenge(null);
+          setCode("");
+        }
         setErrors({ [field]: t(`account:category.${reason === "DUPLICATE_IDENTIFIER" ? "duplicate" : "refusedField"}`) });
         window.requestAnimationFrame(() => document.getElementById(`category-${field}`)?.focus());
         return;
@@ -186,6 +196,8 @@ export function CategoryCorrection({ locale }: { locale: Locale }) {
     }
   }
 
+  const wait = resendAt ? Math.max(0, Math.ceil((resendAt - now) / 1000)) : 0;
+  const waiting = () => t("verification:journey.resendIn", { seconds: wait.toLocaleString(locale === "fa" ? "fa-IR" : "en-GB") });
   const details = () => (target === "iranian_individual"
     ? { firstName: form.firstName.trim(), lastName: form.lastName.trim(), nationalId: form.nationalId.trim(), mobile: form.mobile.trim() }
     : { nationality: form.nationality });
@@ -193,7 +205,8 @@ export function CategoryCorrection({ locale }: { locale: Locale }) {
     const issued = await sendCategoryCode();
     setNow(Date.now());
     setCode("");
-    setChallenge({ id: issued.challengeId, resendAt: Date.parse(issued.resendAvailableAt) });
+    setChallenge({ id: issued.challengeId });
+    setResendAt(Date.parse(issued.resendAvailableAt));
     setNotice({ tone: "success", text: t("account:category.codeSent") });
   });
 
@@ -208,7 +221,7 @@ export function CategoryCorrection({ locale }: { locale: Locale }) {
         tell({ tone: "success", text: t("account:category.requestSent", { reference: sent.reference }) });
       });
     }
-    if (!challenge) return void askCode();
+    if (!challenge) return wait > 0 ? undefined : void askCode();
     if (code.length !== OTP_DIGIT_COUNT) return setErrors({ code: t("account:category.codeMissing") });
     void run("send", async () => {
       await correctCategory({ targetCategory: target, ...details(), challengeId: challenge.id, code });
@@ -227,7 +240,6 @@ export function CategoryCorrection({ locale }: { locale: Locale }) {
   }
   if (!state) return <p className={styles.muted} role="status">{t("common:loading")}</p>;
 
-  const wait = challenge ? Math.max(0, Math.ceil((challenge.resendAt - now) / 1000)) : 0;
   const text = (field: "firstName" | "lastName" | "nationalId" | "mobile", extra: { help?: string; autoComplete: string; ltr?: "numeric" | "tel" }) => (
     <TextField
       id={`category-${field}`}
@@ -319,12 +331,12 @@ export function CategoryCorrection({ locale }: { locale: Locale }) {
               />
             ) : null}
             <div className={styles.codeActions}>
-              <Button type="submit" loading={busy === "send" || (busy === "code" && !challenge)} disabled={busy !== null}>
-                {t(`account:category.${path === "request" ? "sendRequest" : challenge ? "confirm" : "sendCode"}`)}
+              <Button type="submit" loading={busy === "send" || (busy === "code" && !challenge)} disabled={busy !== null || (path === "self" && !challenge && wait > 0)}>
+                {path === "self" && !challenge && wait > 0 ? waiting() : t(`account:category.${path === "request" ? "sendRequest" : challenge ? "confirm" : "sendCode"}`)}
               </Button>
               {challenge ? (
                 <Button type="button" variant="tertiary" loading={busy === "code"} disabled={busy !== null || wait > 0} onClick={() => void askCode()}>
-                  {wait > 0 ? t("verification:journey.resendIn", { seconds: wait.toLocaleString(locale === "fa" ? "fa-IR" : "en-GB") }) : t("account:category.resend")}
+                  {wait > 0 ? waiting() : t("account:category.resend")}
                 </Button>
               ) : null}
             </div>
