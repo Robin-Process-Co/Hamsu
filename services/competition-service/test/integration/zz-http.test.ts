@@ -799,6 +799,81 @@ test("http allocation disclosure D-291: a service read for the one listed client
   }
 });
 
+test("http confirmation review D-323: four separate keys of the marketplace command client; the operator comes from the token; the cancellation stays closed", async () => {
+  await start();
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const published = await publish();
+  await submitOffer(actor(), offerBody(published.opportunityId, "1400", "60"), at(START + 60_000));
+  await runCompetitionEnd(await lease(END_JOB, published.opportunityId), "w1", at(END));
+  const [{ allocation_id: allocationId }] = await query<{ allocation_id: string }>("SELECT allocation_id FROM allocation WHERE opportunity_id = $1", [published.opportunityId]);
+  await lapseUnconfirmed(published.opportunityId, allocationId);
+  const realm = financeRealm();
+  const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "MARKET_COMMAND_AUDIENCE", "MARKET_COMMAND_CLIENT_ID"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const aud = "hamsu-marketplace-command";
+  const client = { aud, azp: "hamsu-admin-market-command", client_id: "hamsu-admin-market-command" };
+  const headers = (permission?: string, service: object = client, operator: object = { aud }): Record<string, string> => ({
+    authorization: `Bearer ${realm.service(service)}`, "x-admin-operator-token": realm.operator(operator), ...(permission ? { "x-admin-permission": permission } : {}),
+  });
+  const BASE = "/internal/marketplace/result-confirmations";
+  const KEYS = ["result_confirmation:view", "result_confirmation:review", "result_confirmation:extend", "result_confirmation:cancel"];
+  const routes: Array<[string, string, string, unknown]> = [
+    ["GET", BASE, KEYS[0], undefined], ["GET", `${BASE}/${allocationId}`, KEYS[0], undefined],
+    ["POST", `${BASE}/${allocationId}/notes`, KEYS[1], { note: "the organizer was called" }],
+    ["POST", `${BASE}/${allocationId}/extension`, KEYS[2], { hours: 2, reason: "the organizer asked for time" }],
+    ["POST", `${BASE}/${allocationId}/cancellation`, KEYS[3], { reason: "the organizer cannot be reached" }],
+  ];
+  try {
+    Object.assign(process.env, realm.environment, { MARKET_COMMAND_AUDIENCE: aud, MARKET_COMMAND_CLIENT_ID: client.client_id });
+    const SUPER = { aud, realm_access: { roles: ["super_admin"] } };
+    // Every route takes its own key and no other: not another key of the four, not a wildcard, not the Super Admin role by itself.
+    for (const [method, path, key, body] of routes) {
+      for (const permission of [undefined, ...KEYS.filter((k) => k !== key), "competition:monitor", "opportunity:approve", "*", "super_admin"]) {
+        const refused = await call(path, { method, headers: headers(permission, client, SUPER), body });
+        assert.deepEqual([refused.status, refused.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${method} ${path} ${permission}`);
+      }
+      const { authorization, ...noBearer } = headers(key);
+      const { "x-admin-operator-token": operatorToken, ...noOperator } = headers(key);
+      assert.ok(authorization && operatorToken);
+      for (const [what, attempt, status] of [
+        ["no bearer", noBearer, 401], ["no operator token", noOperator, 401],
+        ["another audience", headers(key, { ...client, aud: "hamsu-competition-finance-command" }), 401],
+        ["another client", headers(key, { aud }), 403],
+      ] as Array<[string, Record<string, string>, number]>) {
+        assert.equal((await call(path, { method, headers: attempt, body })).status, status, `${method} ${path} ${what}`);
+      }
+    }
+    assert.deepEqual([await count("confirmation_review_step"), await count("allocation WHERE confirmation_suspended_at IS NOT NULL")], [1, 1]);
+
+    const list = await call(BASE, { headers: headers(KEYS[0]) });
+    assert.deepEqual([list.status, list.body.cases.map((c: { allocationId: string; state: string }) => [c.allocationId, c.state])], [200, [[allocationId, "in_review"]]]);
+    // The operator of a record is the subject of the verified token; a name written into the body is refused as an unknown field.
+    const forged = await call(`${BASE}/${allocationId}/notes`, { method: "POST", headers: headers(KEYS[1]), body: { note: "the organizer was called", operatorId: "someone-else" } });
+    assert.equal(forged.status, 400);
+    const noted = await call(`${BASE}/${allocationId}/notes`, { method: "POST", headers: headers(KEYS[1]), body: { note: "the organizer was called" } });
+    assert.deepEqual([noted.status, noted.body.steps.length], [200, 2]);
+    const recorded = noted.body.steps[1].actorId;
+    assert.ok(typeof recorded === "string" && recorded.length > 0 && recorded !== "system" && recorded !== "someone-else");
+    // A sensitive command takes each operator token once.
+    const once = headers(KEYS[1]);
+    assert.equal((await call(`${BASE}/${allocationId}/notes`, { method: "POST", headers: once, body: { note: "a second note" } })).status, 200);
+    assert.notEqual((await call(`${BASE}/${allocationId}/notes`, { method: "POST", headers: once, body: { note: "the same token again" } })).status, 200);
+    assert.equal(await count("confirmation_review_step WHERE step = 'noted'"), 2);
+
+    // Closed until what follows the release is decided: nothing is released and nothing recorded.
+    const cancel = await call(`${BASE}/${allocationId}/cancellation`, { method: "POST", headers: headers(KEYS[3]), body: { reason: "the organizer cannot be reached" } });
+    assert.deepEqual([cancel.status, cancel.body.code], [503, "REVIEW_CLOSE_NOT_AVAILABLE"]);
+    assert.deepEqual([await count("allocation WHERE status = 'released'"), await count("confirmation_review_step")], [0, 3]);
+    const unknown = await call(`${BASE}/${randomUUID()}`, { headers: headers(KEYS[0]) });
+    assert.deepEqual([unknown.status, unknown.body.code], [404, "NOT_FOUND"]);
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
 test("http stop: an open ranking stream ends with the stop, a later one ends at once, and the server closes", async () => {
   await start();
   const id = await openCompetition();

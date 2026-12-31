@@ -8,6 +8,7 @@ import { enqueueEvent } from "../infra/outbox";
 import { partyStandingPort } from "../infra/party-standing-port";
 import { confirmationRetrySeconds, resultConfirmationPort, type IssuedCode, type Verified } from "../infra/result-confirmation-port";
 import { addHours, releaseAllocation, RESERVATION_JOB, settleOutcome } from "./closure";
+import { reviewAtSuspension } from "./confirmation-review";
 import { postEstablishedDebts } from "./fee-debt";
 import { issueEstablishedInvoices } from "./invoice-issuance";
 import { bumpLock, dbClock, loadCompetition, lockCompetition, type Clock, type ClockFn, type Competition } from "./store";
@@ -26,8 +27,7 @@ import { bumpLock, dbClock, loadCompetition, lockCompetition, type Clock, type C
  *   hold. The party itself is asked, not the account that confirmed: a confirmation stands when a
  *   company's representative is replaced afterwards (owner amendment of 2026-12-30 to D-291).
  * - A participant who does not confirm inside the window loses the allocation; an organizer who
- *   does not confirm suspends it for the administrator. What the administrator may then do is not
- *   decided (OD-101), so nothing here resolves a suspension.
+ *   does not confirm suspends it for review (Decision D-323, `confirmation-review.ts`).
  * - No window runs while the code cannot be asked for (the feature is closed): such an allocation
  *   is held, neither lapsed nor suspended, and gets a full new window when the feature is open.
  * - A confirmation is a row of `result_confirmation`. A `confirmed_at` written before D-291 has no
@@ -609,6 +609,8 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
         await releaseAllocation(db, competition, row, "response_deadline_expired", clock, "system");
       } else {
         const reason = row.confirmed_at ? "organizer_not_confirmed" : "both_not_confirmed";
+        // The suspension is the review case of D-323: opened with its limit now, or returned to review after the one extension.
+        await reviewAtSuspension(db, opportunityId, allocationId, reason, clock);
         await query(
           `UPDATE allocation SET confirmation_suspended_at = $2, confirmation_suspension_reason = $3, updated_at = $2
             WHERE allocation_id = $1 AND status = 'provisional'`,

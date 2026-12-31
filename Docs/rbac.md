@@ -1165,7 +1165,7 @@ D-187 lets the Super Admin manage backup and recovery under safety controls. No 
 
 ### Result confirmation review and disruptions (Decisions D-323, D-325, D-330; not registered)
 
-Six keys are approved by name and registered nowhere yet. No route checks them, nobody holds them, and none is granted automatically; the Super Admin holds them by D-189 once they are registered.
+Six keys are approved by name and registered nowhere yet. The four `result_confirmation` keys are checked by the review routes of `competition-service` (`Docs/proposals/result-confirmation.md` §10); no route checks the two disruption keys. Nobody holds any of the six, and none is granted automatically; the Super Admin holds them by D-189 once they are registered.
 
 | Key | Allows |
 |---|---|
