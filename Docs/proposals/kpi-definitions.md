@@ -2,7 +2,7 @@
 
 **Status:** DRAFT for the owner's review (Decisions D-312 and D-357, OD-078). No figure here is final. Under D-357 the reporting infrastructure is built while this review runs; a figure is shown as final only after the owner approves its definition, and nothing here opens a financial switch.
 
-**Owner of this document:** the marketplace and financial sections (2 to 8) are drafted by the owner of `opportunity-service`, `competition-service` and `contract-service`. Section 9 is written by the owner of `notification-service`. Sections 1 and 10 name the figures the owner asked for and are completed by the owner of identity and of the platform.
+**Owner of this document:** the marketplace and financial sections (2 to 8) are drafted by the owner of `opportunity-service`, `competition-service` and `contract-service`. Section 9 is written by the owner of `notification-service`. Section 1 is written by the owner of `identity-service`, and section 10 by the owners of the platform and of the infrastructure.
 
 **Coverage of D-357 item 1:** registrations and accounts, and individual and company verification (section 1); opportunities, tenders, auctions and competitions (2); offers, allocations and reserves (3); established transactions (4); platform fees (5); debts and overdue debts (6); invoices and payments (7); receipts (8); support tickets and response performance (9); system health, security, availability and incidents (10).
 
@@ -25,17 +25,20 @@ Each figure below has: an identifier, the name proposed for the screen, the defi
 
 ## 1. Users and verification
 
-To be completed by the owner of `identity-service`. Figures asked for:
+Written by the owner of `identity-service`. Counted from the records of `identity-service`. Filters: account category for U-01; case kind for U-02 to U-06 and U-08. Identity, contact and document data are never part of a figure or a detail record.
 
-| Id | Name | Definition (draft) |
-|---|---|---|
-| U-01 | New accounts | Accounts registered in the period |
-| U-02 | Verified persons | Persons whose identity verification was approved in the period |
-| U-03 | Verified companies | Companies whose last required approval was given in the period |
-| U-04 | Verification cases waiting | Cases in a review queue at the end of the period, by queue |
-| U-05 | Time to decision | Median and 90th percentile from submission to decision, for decisions in the period |
-| U-06 | Rejections and returns | Cases rejected or returned in the period, by reason code |
-| U-07 | Restricted parties | Parties with an identity restriction at the end of the period, by cause |
+| Id | Name | Definition | Source | Counted by |
+|---|---|---|---|---|
+| U-01 | New accounts | Accounts created in the period, by category and present account status. A registration that was started and not completed is not an account | `user_account` | `created_at` |
+| U-02 | Verified persons | Persons whose personal identity case reached `approved` in the period, each person once, at the first approval. A first of two approvals does not count. The CEO case of a company belongs to U-03 | `verification_decision_audit` (new status `approved`, previous status different) | `decided_at` |
+| U-03 | Verified companies | Companies for which the company, CEO and authority cases are all approved, counted once, at the last of the three first approvals | `verification_decision_audit`, `verification_case` | `decided_at` of the last approval |
+| U-04 | Verification cases waiting | Cases with status `under_review`, by case kind. State at the time of computing; not available for a past date | `verification_case` | time of computing |
+| U-05 | Time to decision | Median and 90th percentile from the submission for review to the approval, rejection or return that follows it. A case submitted again starts a new measurement. The time an applicant needs for a correction is not included | submission time: to be recorded; decision: `verification_decision_audit` | `decided_at` |
+| U-06 | Rejections and returns | Decisions of the period with new status `rejected`, and with new status `correction_required`, as two figures by case kind. The written reason is free text and is not shown | `verification_decision_audit` | `decided_at` |
+| U-07 | Restricted parties | Trading parties whose newest restriction revision up to the end of the period names at least one cause, by cause. A party with two causes appears under both and once in the total. A fee debt belongs to section 6 | `party_restriction_revision` | `occurred_at` |
+| U-08 | Provider checks | Checks recorded in the period by purpose and result, with technical failures apart from answers about the person or company | `verification_check` | `recorded_at` |
+
+*To confirm: U-02 and U-03 count the first approval; a later renewal is not a new verification.*
 
 ## 2. Opportunities and competitions
 
@@ -138,31 +141,37 @@ Counted from `payment_receipt` and `payment_receipt_review` (`contract-service`)
 
 ## 9. Support and operations
 
-Written by the owner of `notification-service`. Counted from `customer_ticket`, `customer_ticket_message`, `customer_ticket_history`, `support_escalation`, `notification_record`, `delivery_attempt` and `sms_access_code_send` (`notification-service`).
+Written by the owner of `notification-service`. Counted from `customer_ticket`, `customer_ticket_message`, `customer_ticket_history`, `support_escalation`, `notification_record`, `delivery_attempt` and `sms_access_code_send` (`notification-service`). Filters for P-01 to P-03: the date range, priority, category and current status; for P-04: channel. Records past their retention are no longer counted.
 
 | Id | Name | Definition | Counted by |
 |---|---|---|---|
-| P-01 | Tickets opened and closed | Tickets created, and tickets closed, in the period, by priority and category; a reopening is counted separately | creation time, closing time |
-| P-02 | Response in time | Share of tickets whose first operator reply came no later than their first-response deadline, of tickets whose deadline fell in the period; a ticket without a deadline (no published policy) is left out and counted apart | first-response deadline |
-| P-03 | Tickets waiting | Tickets not closed at the end of the period, by status, priority and age since creation: up to 1 day, 2 to 7, more than 7. *To confirm: the bands.* | — |
-| P-04 | Messages sent and failed | Notification records of the period by channel and template: delivered, accepted by the provider without a delivery report, failed, unknown, cancelled. Failure rate = failed / (all except cancelled). "Accepted" is never counted as delivered | creation time of the record |
-| P-05 | Verification code messages | SMS code sends by outcome: accepted, refused, unavailable, unknown. No code value and no number | send time |
+| P-01 | Tickets opened and closed | Tickets created, and tickets closed, in the period, by priority and category; a reopening is counted separately, by the time of the reopening | creation time, closing time, reopening time |
+| P-02 | Response in time | Share of tickets whose first operator reply came no later than their first-response deadline, of tickets whose deadline fell in the period and has already passed; a ticket without a deadline (no published policy) is left out and counted apart by its creation time | first-response deadline |
+| P-03 | Tickets waiting | Tickets not closed that were created by the end of the period, as they stand when read (past states are not rebuilt), by status, priority and age since creation: up to 1 day, 2 to 7, more than 7. *To confirm: the bands.* | — |
+| P-04 | Messages sent and failed | Notification records of the period by channel and template: delivered, accepted by the provider without a delivery report, failed, unknown, cancelled, expired, waiting. Failure rate = failed / (all except cancelled). "Accepted" is never counted as delivered | creation time of the record |
+| P-05 | Verification code messages | SMS code sends by kind (access code, result confirmation) and outcome: accepted, refused, unavailable, unknown. No code value and no number | send time |
 | P-05b | Code results | Codes confirmed, expired and refused for attempts: counted by the service that verifies the code (identity, competition), not by the sender; its owner completes this | check time |
 | P-06 | Maintenance and disruptions | Maintenance windows and validated disruptions with their minutes: owned by the platform and by `competition-service`; not recorded in `notification-service` | start time |
 
 ## 10. System health, security, availability and incidents
 
-To be completed by the owner of the platform, with the owner of identity for H-04 and H-05. Figures asked for by D-357; the source of each is named by its owner before the review.
+Written by the owners of the platform and of the infrastructure. These figures are counts of events. They show no name, address, source or content.
 
-| Id | Name | Definition (draft) | Counted by |
-|---|---|---|---|
-| H-01 | Availability | Share of the period in which each public surface (Main, Admin, gateway) answered its health check | — |
-| H-02 | Incidents | Operational incidents opened and closed in the period, by severity, and the time from opening to recovery | opening time |
-| H-03 | Events waiting or refused | Outbox messages unpublished and dead-letter messages at the end of the period, per service and queue | — |
-| H-04 | Sign-in security | Failed sign-ins, locked accounts and refused verification codes in the period, as counts only | event time |
-| H-05 | Administrative access | Operator sign-ins, and refused administrative commands by reason, in the period, as counts only | event time |
-| H-06 | Backups | Scheduled backups of the period: succeeded, failed, and the age of the last restore test | run time |
-| H-07 | Dependency checks | Dependency and image scans of the period and findings open at its end, by whether a fix is available | scan time |
+| Id | Name | Definition | Source | Counted by |
+|---|---|---|---|---|
+| H-01 | Availability | Good measurements divided by good and failed measurements of the period, per public surface (Main, Admin, gateway), never as one combined figure. See the notes below | source not built: stored measurements taken from outside the host, one row per surface and planned time | planned check time |
+| H-02 | Incidents | Incidents started, and incidents recovered, in the period, by kind and affected service, and the median and longest time from start to recovery. Incidents without a recovery are shown as open. No severity is recorded | `incident` (`notification-service`), `malware_scan_incident` (`identity-service`) | `started_at`; `recovered_at` for recovered ones |
+| H-03 | Events waiting or refused | Outbox messages with status `pending` or `failed`, by service, with the age of the oldest; and messages in dead-letter queues, by queue. State at the time of computing; not available for a past date | `outbox_message` of each service; message broker | time of computing |
+| H-04 | Sign-in security | Verification codes closed after too many wrong entries, by purpose. Further sign-in figures are added when their source is named | `auth_challenge` (status `closed_max_attempts`) | `created_at` of the code |
+| H-05 | Administrative access | Operator sign-ins by outcome, and refused administrative commands by action group | `admin_panel_audit` | `timestamp` |
+| H-06 | Backups | Runs started in the period that succeeded, failed, or are unknown (started, no result), per kind: before a release, complete set, scheduled; and the age of the last restore test. See the notes below | source not built: an append-only record of runs and tests, written by the host job | start time |
+| H-07 | Dependency checks | Dependency and image scans of the period, and findings open at its end by whether a fix is available. Available only in CI; not shown in the Admin Panel for now | results of the `dependency-security` workflow | scan time |
+
+**H-01.** A check runs from outside the host at a fixed interval (proposed 15 minutes). Good is the expected status over valid TLS within 10 seconds. A failed check is repeated once after 30 seconds; only two failures count as failed. A check that did not run, or whose result did not arrive, is "not measured": neither good nor failed. Coverage (measured divided by planned) is always shown beside the figure; below 90% coverage the report shows "not enough measurements" in place of a percentage. Failures during a release are counted, and also shown apart. Limits: an outage shorter than the interval can be missed, and the figure measures reachability, not that sign-in or an offer works. Filter: surface. Detail record: time, surface, result, kind of failure (DNS, TLS, timeout, status); no address or host name. Until the source exists the report shows "no data", never 0 or 100%.
+
+**H-06.** Succeeded means finished, hashes recorded, and the restore check that belongs to that kind passed. Missed runs are planned runs with no start; there is no schedule today, so this shows "no schedule", not 0. The age of the last restore test runs from the end of the last successful test to the end of the period, one line per level: databases restored in isolation; complete set opened with the recovery key; complete recovery including the secret store. A lower level never counts as a higher one, and a level never proven shows "not proven". Filters: kind, result. Detail record: identifier, kind, start, end, result, kind of failure; no path, host, key, fingerprint or tool output. Figures start on the day the record is introduced; nothing is filled in from old logs (rule 1). Until the source exists the report shows "no data".
+
+*To confirm: the 15-minute interval and the 90% coverage limit of H-01, and counting failures during releases. Period limit: a figure is available only as far back as its source is kept (D-355).*
 
 ## 11. Questions for the owner
 
