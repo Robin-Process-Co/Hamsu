@@ -32,18 +32,18 @@ type Claimed = {
  */
 export async function settleAbandoned(): Promise<void> {
   await withTransaction(async (db) => {
-    const stuck = await query<{ notification_id: string; attempt_count: number }>(
+    const stuck = await query<{ notification_id: string; attempt_count: number; claimed_provider: string | null }>(
       `UPDATE notification_record
           SET status = 'unknown', failure_code = 'INTERRUPTED', claimed_at = NULL, updated_at = clock_timestamp()
         WHERE status = 'sending' AND claimed_at < clock_timestamp() - make_interval(secs => $1)
-        RETURNING notification_id, attempt_count`,
+        RETURNING notification_id, attempt_count, claimed_provider`,
       [LEASE_SECONDS], db,
     );
     for (const row of stuck) {
       await db.query(
-        `INSERT INTO delivery_attempt (delivery_attempt_id, notification_id, attempt_no, outcome, error_code)
-         VALUES ($1, $2, $3, 'unknown', 'INTERRUPTED') ON CONFLICT DO NOTHING`,
-        [randomUUID(), row.notification_id, row.attempt_count],
+        `INSERT INTO delivery_attempt (delivery_attempt_id, notification_id, attempt_no, provider, outcome, error_code)
+         VALUES ($1, $2, $3, $4, 'unknown', 'INTERRUPTED') ON CONFLICT DO NOTHING`,
+        [randomUUID(), row.notification_id, row.attempt_count, row.claimed_provider],
       );
     }
   });
@@ -64,7 +64,8 @@ function openChannels(providers: Providers): Claimed["channel"][] {
 async function claimOne(providers: Providers): Promise<Claimed | undefined> {
   return withTransaction(async (db) => (await query<Claimed>(
     `UPDATE notification_record SET status = 'sending', claimed_at = clock_timestamp(),
-            attempt_count = attempt_count + 1, updated_at = clock_timestamp()
+            attempt_count = attempt_count + 1, updated_at = clock_timestamp(),
+            claimed_provider = CASE channel WHEN 'sms' THEN $2 ELSE $3 END
       WHERE notification_id = (
         SELECT notification_id FROM notification_record
          WHERE status = 'pending' AND channel = ANY($1)
@@ -73,7 +74,7 @@ async function claimOne(providers: Providers): Promise<Claimed | undefined> {
          LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING notification_id, channel, contact_id, subject, body, attempt_count,
         event_type, COALESCE(template_key, event_type) AS template_key, route_event_type, incident_id, locale, template_version`,
-    [openChannels(providers)], db,
+    [openChannels(providers), providers.sms.name, providers.email.name], db,
   ))[0]);
 }
 

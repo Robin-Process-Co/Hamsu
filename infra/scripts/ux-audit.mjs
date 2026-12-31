@@ -917,6 +917,85 @@ const competitionPausedAdmin = async (page) => {
   check(text.includes("متوقف موقت") && text.includes("بسته است") && !text.includes("در جریان"), "paused and closed for offers");
   check(!/برگزارکننده|احراز/.test(text), "no cause of the pause");
 };
+/** D-323: one review of a result that nobody confirmed in time. A small server in memory, every answer SIMULATED. */
+const REVIEW_CASE = "00000000-0000-4000-8000-0000000009e9";
+const reviewCase = (stop) => async (page) => {
+  const sent = [];
+  let extension = stop === "locked" ? { extendedAt: at(-1), hours: 5, endsAt: at(4), operatorId: "synthetic-operator" } : null;
+  const steps = [{ step: "opened", actorId: "system", note: null, detail: { reason: "both_not_confirmed", limit_at: at(30) }, recordedAt: at(-18) }];
+  const extend = (hours, note) => {
+    extension = { extendedAt: at(0), hours, endsAt: at(hours), operatorId: "synthetic-operator" };
+    steps.push({ step: "extended", actorId: "synthetic-operator", note, detail: { hours, ends_at: at(hours), previous_deadline: at(-18) }, recordedAt: at(0) });
+  };
+  const body = () => ({
+    allocationId: REVIEW_CASE, opportunityId: "00000000-0000-4000-8000-000000000501", state: extension ? "extended" : "in_review", openingReason: "both_not_confirmed", openedAt: at(-18), limitAt: at(30),
+    limitPassedAt: null, remainingSeconds: 30 * 3600, participantConfirmedAt: null, organizerConfirmedAt: null, confirmDeadline: extension?.endsAt ?? null, extension,
+    establishedAt: null, releasedAt: null, releaseReason: null, serverTime: at(0), steps,
+  });
+  await page.route(`**/api/marketplace/result-confirmations/${REVIEW_CASE}**`, (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: body() });
+    const step = new URL(r.request().url()).pathname.split("/").pop();
+    const input = r.request().postDataJSON();
+    sent.push([step, input]);
+    if (step === "notes") { steps.push({ step: "noted", actorId: "synthetic-operator", note: input.note, detail: null, recordedAt: at(0) }); return r.fulfill({ json: body() }); }
+    if (stop === "hours") return r.fulfill({ status: 400, json: { code: "EXTENSION_HOURS_INVALID", details: { maxHours: 2 } } });
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    if (stop === "overtaken") { extend(2, "دلیل همکار (نمونه)"); return r.fulfill({ status: 409, json: { code: "REVIEW_ALREADY_EXTENDED" } }); }
+    extend(input.hours, input.reason);
+    return r.fulfill({ json: body() });
+  });
+  const route = `/marketplace/result-confirmations/${REVIEW_CASE}`;
+  await admin(stop === "locked" ? `${route}?tab=extension` : route)(page);
+  const main = page.locator("main");
+  const tab = (name) => main.getByRole("tab", { name });
+  const state = (name) => main.locator(`[data-review-state="${name}"]`).waitFor();
+  if (stop === "locked") {
+    await state("extended");
+    check((await tab(/^سابقه/).getAttribute("aria-selected")) === "true" && (await tab(/^تمدید مهلت/).getAttribute("aria-disabled")) === "true", "a second extension closed, also by its address");
+    check((await main.locator("#extension-hours").count()) === 0, "no form for a second extension");
+    return;
+  }
+  await state("in_review");
+  await tab(/^یادداشت/).click();
+  await main.getByRole("button", { name: "ثبت یادداشت", exact: true }).click();
+  await main.getByText("یادداشت را بنویسید").waitFor();
+  await main.locator("#review-note").fill(TYPED);
+  await tab(/^سابقه/).click();
+  await tab(/^یادداشت/).click();
+  check((await main.locator("#review-note").inputValue()) === TYPED, "the typed note kept while the tab was changed");
+  await main.getByRole("button", { name: "ثبت یادداشت", exact: true }).dblclick();
+  await main.getByText("یادداشت ثبت شد.").waitFor();
+  check((await main.locator("#review-note").inputValue()) === "", "the note form empty after it was recorded");
+  if (stop === "note") return check(JSON.stringify(sent) === JSON.stringify([["notes", { note: TYPED }]]), `one note, got ${JSON.stringify(sent)}`);
+  await tab(/^تمدید مهلت/).click();
+  const ask = main.getByRole("button", { name: "تمدید مهلت", exact: true });
+  await ask.click();
+  await main.getByText("تعداد ساعت را انتخاب کنید.").waitFor();
+  await main.getByText("دلیل تمدید را بنویسید").waitFor();
+  await main.locator("#extension-hours").selectOption("5");
+  await main.locator("#extension-reason").fill(TYPED);
+  await ask.click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes("۵ ساعت پس از ثبت"));
+  check(sent.length === 1, "nothing sent before the question");
+  if (stop === "question") return;
+  await main.getByRole("button", { name: "تمدید شود", exact: true }).dblclick();
+  if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+  else if (stop === "hours") await main.getByText("مدت کوتاه‌تری انتخاب کنید").waitFor();
+  else await state("extended");
+  if (stop === "sent") await main.getByText("مهلت تأیید تمدید شد.").waitFor();
+  if (stop === "overtaken") await main.getByText("تمدید دوم ثبت نشد").waitFor();
+  if (stop === "unknown" || stop === "hours") check((await main.locator("#extension-reason").inputValue()) === TYPED && (await main.getByText("یادداشت ثبت شد.").count()) === 0, "the typed reason kept, and no success of an earlier step beside it");
+  else check((await main.locator("#extension-hours").count()) === 0 && (await tab(/^سابقه/).getAttribute("aria-selected")) === "true", "no second extension offered");
+  check(JSON.stringify(sent) === JSON.stringify([["notes", { note: TYPED }], ["extension", { hours: 5, reason: TYPED }]]), `each command sent once, got ${JSON.stringify(sent)}`);
+};
+/** Nothing in the list or in a case past its limit says who takes part, and closing is not offered. */
+const reviewLimit = async (page) => {
+  await admin("/marketplace/result-confirmations")(page);
+  await page.locator("main table a").nth(1).click();
+  await page.locator('main [data-review-state="in_review"]').waitFor();
+  await page.locator("main").getByText("سقف زمان بررسی گذشته است و مهلت تمدید نمی‌شود").waitFor();
+  check((await page.locator("main").getByRole("button", { name: /بستن|لغو/ }).count()) === 0, "closing a case not offered");
+};
 /** D-352: the Super Admin sets one or two approvers. Every answer is SIMULATED. */
 const APPROVAL_MODE = "**/api/identity/kyc/approval-mode";
 const approvalMode = (stop) => async (page) => {
@@ -2502,6 +2581,60 @@ const confirmation = (lang, side, stop) => async (page) => {
   check(!stored.includes("111111"), "the code outside component memory nowhere");
 };
 
+/** The other side of an established allocation (D-324). Names and number are samples (SIMULATED). */
+const counterparty = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { show: "نمایش مشخصات طرف مقابل", hide: "پنهان‌کردن مشخصات", retry: "تلاش دوباره", missing: "اکنون در دسترس نیست", unavailable: "معامله همچنان برقرار است", closed: "برای شما باز نیست", failed: "خوانده نشد" }
+    : { show: "Show the other side's details", hide: "Hide the details", retry: "Try again", missing: "Not available now", unavailable: "The transaction is still established", closed: "are not open to you", failed: "could not be read" };
+  const organizer = stop === "company" || stop === "alone";
+  const none = { name: null, companyName: null, representativeName: null, contactMobile: null };
+  const fields = organizer
+    ? { ...none, partyKind: "company", companyName: "Synthetic Trading Co", ...(stop === "alone" ? {} : { representativeName: "Synthetic Agent", contactMobile: "+989121234567" }) }
+    : { ...none, partyKind: "person", name: "Synthetic Person", contactMobile: "+989121234567" };
+  const row = (n) => ({
+    allocationId: ALLOCATION[n], opportunityId: OPPORTUNITY, alias: `P-${n + 1}`, quantity: n ? "150" : "350", unitPrice: n ? "118" : "123", rank: n + 1, status: "finalized",
+    reserveInvitation: false, reservationExpiresAt: null, confirmedAt: at(-2), finalizedAt: at(-1), releasedAt: null, releaseReason: null, mine: !organizer,
+  });
+  const reads = [];
+  await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`, (pathname) => {
+    if (pathname === `/api/v1/competitions/${OPPORTUNITY}`) return { ...simulatedCompetition("1"), status: "allocating", startTime: at(-6), endTime: at(-4), activeOfferCount: 2, viewerIsOrganizer: organizer };
+    if (pathname.endsWith("/allocations")) return { opportunityId: OPPORTUNITY, outcome: "allocating", outcomeReason: null, onHold: false, items: organizer ? [row(0), row(1)] : [row(0)] };
+    return pathname.endsWith("/result-confirmation") ? { opportunityId: OPPORTUNITY, serverTime: at(0), openSet: null, allocations: [] } : null;
+  });
+  // After the page's own answers: the route added last is asked first.
+  await page.route("**/counterparty", (r) => {
+    reads.push(new URL(r.request().url()).pathname);
+    if (stop === "closed") return r.fulfill({ status: 409, json: { code: "COUNTERPARTY_NOT_DISCLOSED" } });
+    if (stop === "failed" && reads.length === 1) return r.fulfill({ status: 503, json: { code: "COUNTERPARTY_DETAILS_UNAVAILABLE" } });
+    return r.fulfill({ json: { allocationId: ALLOCATION[0], establishedAt: at(-1), side: organizer ? "organizer" : "participant", counterparty: stop === "unavailable" ? null : fields } });
+  });
+  const panel = page.locator("#allocation");
+  const show = panel.getByRole("button", { name: words.show });
+  await show.first().waitFor();
+  check((await show.count()) === (organizer ? 2 : 1) && reads.length === 0, "the details offered in each established allocation and none read by itself");
+  await show.first().dblclick();
+  const says = { unavailable: words.unavailable, closed: words.closed, failed: words.failed }[stop];
+  await panel.getByText(says ?? (organizer ? "Synthetic Trading Co" : "Synthetic Person"), { exact: false }).waitFor();
+  check(reads.length === 1 && reads[0].endsWith(`/allocations/${ALLOCATION[0]}/counterparty`), "one read for a double click, of this allocation");
+  if (stop === "alone") check((await panel.getByText(words.missing).count()) === 2, "representative and number said to be missing");
+  if (stop === "failed") {
+    check((await panel.getByText(words.closed).count()) === 0, "a failure never told as not disclosed");
+    return panel.scrollIntoViewIfNeeded();
+  }
+  if (says) return check((await panel.getByText("Synthetic").count()) === 0, "nothing about the other side");
+  await panel.scrollIntoViewIfNeeded();
+  if (stop === "company" || stop === "alone") return;
+  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, history.state]));
+  check(!/Synthetic Person|9121234567/.test(stored), "the details outside component memory nowhere");
+  await panel.getByRole("button", { name: words.hide }).click();
+  await show.first().waitFor();
+  check((await panel.getByText("Synthetic Person").count()) === 0, "hidden details gone from the page");
+  await page.waitForFunction((name) => document.activeElement?.textContent.includes(name), words.show);
+  await show.first().click();
+  await panel.getByText("Synthetic Person").waitFor();
+  check(reads.length === 2, "shown again only after a new read");
+};
+
 /** The two required setup steps, with a made-up key that belongs to no account. */
 const setupStep = (step) => async (page) => {
   await page.context().addCookies([{ name: "hamsu_admin_session", value: `synthetic-setup_${step}`, url: BASE }]);
@@ -2801,6 +2934,8 @@ const SURFACES = {
     ...["refused", "recorded", "suspended"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop))))
       .concat(both("confirm-participant-held", (lang) => confirmation(lang, "participant", "held")), both("confirm-organizer-held", (lang) => confirmation(lang, "organizer", "held")), both("confirm-participant-referred", (lang) => confirmation(lang, "participant", "referred")), both("confirm-participant-unsent", (lang) => confirmation(lang, "participant", "unsent")), both("confirm-participant-lost", (lang) => confirmation(lang, "participant", "lost")), both("confirm-organizer-changed", (lang) => confirmation(lang, "organizer", "changed")))
       .map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["person", "company"].flatMap((stop) => both(`counterparty-${stop}`, (lang) => counterparty(lang, stop))),
+    ...["alone", "unavailable", "closed", "failed"].flatMap((stop) => both(`counterparty-${stop}`, (lang) => counterparty(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs), ...both("competition-paused", competitionPaused), ...both("competition-paused-first", competitionPausedFirst),
     ...both("opportunity-paused", opportunityPaused), ...both("offers-paused", offersPaused),
     ...[
@@ -2850,6 +2985,8 @@ const SURFACES = {
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
     ["market-opportunities-filtered", filteredOpportunities], ["market-opportunities-past-end", pastEndOpportunities],
     ["competitions", admin("/marketplace/competitions")], ["competition", competition], ["competition-paused", competitionPausedAdmin],
+    ["review-list", admin("/marketplace/result-confirmations")], ["review-list-closed", admin("/marketplace/result-confirmations?tab=closed"), DEEP_WIDTHS], ["review-limit", reviewLimit], ["review-question", reviewCase("question")],
+    ...["note", "sent", "overtaken", "hours", "unknown", "locked"].map((stop) => [`review-${stop}`, reviewCase(stop), DEEP_WIDTHS]),
     ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
     ["market-opportunity-terms", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=terms")], ["market-opportunity-records", opportunityRecords],
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],

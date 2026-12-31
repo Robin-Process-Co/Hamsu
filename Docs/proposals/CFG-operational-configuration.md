@@ -83,6 +83,8 @@ These are proposed for version 1. They are **not active**: they become values on
 | `documents.max_participant_total_bytes` | 50 MB, stored as 52,428,800 bytes | D-148 amendment — same |
 | `documents.download_url_ttl_seconds` | 300 | D-148 |
 | `autobid.default_interval_seconds` | 120 | `competition-rules.md` §6 ("default interval is 2 minutes") |
+| `result_confirmation.review_limit_hours` | 48 | D-323 item 6 — the registry refuses more than 48 |
+| `result_confirmation.review_extension_max_hours` | 24 | D-323 item 3 — the registry refuses more than 24 |
 
 `publishing.daily_limit` cannot be published before the platform time zone is decided, because the registry requires both in one snapshot: the limit is counted per platform calendar day.
 

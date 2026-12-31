@@ -95,6 +95,8 @@ Changed later: no commitment is signed (Decisions D-288, D-314), so `allocation.
 
 Added later and not one of the 20: `fees.payment_deadline_hours` (decimal, hours, greater than zero; documented value **72**, D-033 with D-283 and D-289), the payment period of a fee debt counted from the establishment of the transaction. It is copied into the fee conditions of an opportunity at publication like the other deadlines (D-155). It is optional for now: an opportunity published without it announces no period, and no fee debt can then be recorded for its allocations; no period is assumed in its place. It has to be published before fee debts are recorded on a host.
 
+Added later and not among the 20: `result_confirmation.review_limit_hours` (whole hours, 1 to 48; documented value **48**, D-323 item 6) and `result_confirmation.review_extension_max_hours` (whole hours, 1 to 24; documented value **24**, D-323 item 3), both read by `competition-service` (`comp/competition/confirmation-review.ts`). Nothing reads them while the result confirmation is closed. They have to be published before it is opened on a host: without the limit no silent allocation is suspended and the window-end job is tried again, and without the greatest extension every extension is refused. `competition-service` lists both as required.
+
 These groups must be published together, or the publication is refused (`registry.ts:306-334`):
 
 - daily limit with time zone
