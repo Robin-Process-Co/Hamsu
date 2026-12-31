@@ -36,11 +36,13 @@ export type AdminAccessRule =
         | "catalog:view"
         | "opportunity:review"
         | "competition:monitor"
+        | "result_confirmation:view"
         | "config:view"
         | "communications:view"
         | "communications:delivery_view"
         | "audit:view"
-        | "system_monitoring:view";
+        | "system_monitoring:view"
+        | "legal_text:view";
     }
   | {
       type: "anyPermission";
@@ -56,10 +58,12 @@ export type AdminDestination = {
     | "registration-email-delivery"
     | "smtp"
     | "permission-grants"
+    | "approval-mode"
     | "audit-search"
     | "finnotech"
     | "market-opportunities"
     | "market-competitions"
+    | "confirmation-reviews"
     | "market-catalog"
     | "config"
     | "sms-providers"
@@ -67,7 +71,8 @@ export type AdminDestination = {
     | "recipients"
     | "incident-log"
     | "delivery-log"
-    | "malware-scanner";
+    | "malware-scanner"
+    | "legal-documents";
   href: string;
   label: string;
   description: string;
@@ -161,6 +166,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     access: { type: "permission", key: "competition:monitor" },
   },
   {
+    // D-323. One page for each case opens from the list.
+    id: "confirmation-reviews",
+    href: "/marketplace/result-confirmations",
+    label: "تأیید نتیجه",
+    description: "نتیجه‌هایی که در مهلت خود تأیید نشده‌اند.",
+    icon: "review",
+    groupId: "marketplace",
+    access: { type: "permission", key: "result_confirmation:view" },
+  },
+  {
     // D-149.
     id: "market-catalog",
     href: "/marketplace/catalog",
@@ -243,6 +258,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     access: { type: "singletonSuperAdmin" },
   },
   {
+    // D-352.
+    id: "approval-mode",
+    href: "/security/approvals",
+    label: "تعداد تأییدکنندگان",
+    description: "یک یا دو نفر برای هر تأیید نهایی.",
+    icon: "settings",
+    groupId: "security",
+    access: { type: "singletonSuperAdmin" },
+  },
+  {
     // D-071: reading only. Export has its own key and is not released.
     id: "audit-search",
     href: "/audit/search",
@@ -280,6 +305,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: "review",
     groupId: "system",
     access: { type: "permission", key: "system_monitoring:view" },
+  },
+  {
+    // D-347. One page for each text opens from the list.
+    id: "legal-documents",
+    href: "/system/legal-documents",
+    label: "متن‌های حقوقی",
+    description: "شرایط استفاده، حریم خصوصی و متن‌های رضایت.",
+    icon: "catalog",
+    groupId: "system",
+    access: { type: "permission", key: "legal_text:view" },
   },
 ];
 

@@ -8,13 +8,14 @@ import { OpportunitiesController } from "./http/public.controller";
 import { InternalCatalogController, InternalDocumentsController } from "./http/internal-catalog.controller";
 import { MarketCatalogController, OpportunityDocumentsController } from "./http/documents.controller";
 import { ConfigSyncController } from "./http/config-sync.controller";
+import { InternalDocumentScanController } from "./http/document-scan-internal.controller";
 
 @Module({
   imports: [HealthModule.forRoot("opportunity-service", [pingDb])],
   // Order matters: `catalog` and `documents/...` must be matched before `:id`.
   controllers: [ConfigSyncController,
     MarketCatalogController, OpportunityDocumentsController, OpportunitiesController,
-    InternalCatalogController, InternalDocumentsController, InternalOpportunitiesController,
+    InternalCatalogController, InternalDocumentsController, InternalDocumentScanController, InternalOpportunitiesController,
   ],
   providers: [{ provide: APP_GUARD, useClass: CsrfGuard }],
 })

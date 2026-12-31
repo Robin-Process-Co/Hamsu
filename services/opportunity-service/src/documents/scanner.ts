@@ -1,4 +1,4 @@
-import { clamdScanner, type AntivirusScanner, type ScanVerdict } from "@hamsu/shared";
+import { clamdScanner, scannerSettings, type AntivirusScanner, type ScanVerdict } from "@hamsu/shared";
 
 /**
  * Antivirus port (architecture.md §6, Decision D-148). A file is released only after a
@@ -11,12 +11,15 @@ export { clamdScanner };
 
 let current: DocumentScanner | null | undefined;
 
-/** `null` when no scanner is configured; documents then stay quarantined. */
+/**
+ * `null` when no scanner is configured; documents then stay quarantined. The settings are the shared
+ * ones: host, port and the greatest age of the signatures, which has no default. Without a decided
+ * age there is no scanner, because old signatures would call new malware clean.
+ */
 export function documentScanner(): DocumentScanner | null {
   if (current === undefined) {
-    const host = process.env.CLAMAV_HOST?.trim();
-    const port = Number(process.env.CLAMAV_PORT || 3310);
-    current = host && Number.isInteger(port) && port > 0 && port < 65536 ? clamdScanner(host, port) : null;
+    const settings = scannerSettings();
+    current = settings ? clamdScanner(settings.host, settings.port, undefined, settings.maxSignatureAgeHours) : null;
   }
   return current;
 }

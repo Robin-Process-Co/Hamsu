@@ -109,6 +109,9 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
   withoutPage("opportunity:cancel", "D-075"),
   withoutPage("opportunity:review", "D-191"),
   withoutPage("competition:monitor", "D-192"),
+  withoutPage("result_confirmation:view", "D-323"),
+  withoutPage("result_confirmation:review", "D-323"),
+  withoutPage("result_confirmation:extend", "D-323"),
   withoutPage("organizer:clear_under_review", "D-079"),
   withoutPage("organizer:reset_self_cancel_count", "D-081"),
   withoutPage("payment:confirm", "D-005"),
@@ -123,6 +126,8 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
 
   awaiting("opportunity:approve", "delegable", "D-191"),
   awaiting("opportunity:reject", "delegable", "D-191"),
+  // The service refuses to close a case until it is decided what happens to the freed quantity.
+  awaiting("result_confirmation:cancel", "delegable", "D-323"),
   awaiting("system_monitoring:configure", "super_admin", "D-206"),
   awaiting("system:maintenance", "super_admin", "D-204"),
   awaiting("financial:invoice_issuance", "super_admin", "D-205"),
