@@ -307,6 +307,30 @@ test("authorization: review before publication, party-bound five-minute links, e
   assert.equal(((await adminListDocuments(draft.opportunityId)).items[0] as Record<string, unknown>).filename, "Refinery X certificate.pdf");
 });
 
+test("download: bytes that are not the uploaded ones are served to nobody, also after a clean verdict", async () => {
+  const storage = await fresh();
+  const organizer = actor();
+  const draft = await createDraft(organizer, draftInput());
+  const stored = await uploadDocument(organizer, draft.opportunityId, "opportunity", pdf());
+  assert.equal(await scanDocument(stored.documentId), "clean");
+  const [key] = [...storage.objects.keys()];
+  const uploaded = storage.objects.get(key)!;
+  const own = async () => {
+    const link = signed((await requestDownload(organizer, stored.documentId)).url);
+    return readDownload(organizer, stored.documentId, link.expires, link.signature);
+  };
+  assert.ok((await own()).bytes.equals(uploaded));
+  // Other content of the same length, and the same content with one byte more.
+  for (const other of [Buffer.alloc(uploaded.length, 0x41), Buffer.concat([uploaded, Buffer.from("A")])]) {
+    storage.objects.set(key, other);
+    assert.equal(await code(own()), "DOCUMENT_CONTENT_UNAVAILABLE");
+    assert.equal(await code(adminContent("reviewer-1", stored.documentId, "corr-1")), "DOCUMENT_CONTENT_UNAVAILABLE");
+  }
+  storage.objects.set(key, uploaded);
+  assert.ok((await own()).bytes.equals(uploaded));
+  assert.ok((await adminContent("reviewer-1", stored.documentId, "corr-1")).bytes.equals(uploaded));
+});
+
 test("participant evidence: only its uploader and Admin read it; compliance gates offers (D-148)", async () => {
   await fresh();
   const organizer = actor();
