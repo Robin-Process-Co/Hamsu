@@ -8,6 +8,7 @@ import { randomUUID } from "crypto";
 import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, notFound, unavailable } from "../infra/errors";
 import { audit } from "../admin/audit";
+import { finnotechSms } from "./finnotech";
 import { magfaSms, storedSender, type MagfaAdapter } from "./magfa";
 import type { ChannelProvider } from "./providers";
 
@@ -32,10 +33,12 @@ export async function sendTestSms(
 ): Promise<SmsTest> {
   const match = typeof recipient === "string" ? MOBILE.exec(recipient) : null;
   if (!match) throw badRequest("VALIDATION_FAILED", "recipient must be a mobile number");
-  const provider = (adapters ?? { magfa: magfaSms }).magfa as ChannelProvider & Partial<MagfaAdapter>;
+  // The test goes through the default provider, whether or not it is enabled yet.
+  const key = (await query<{ key: string }>("SELECT provider_key AS key FROM sms_provider WHERE is_default"))[0]?.key ?? "magfa";
+  const provider = (adapters ?? { magfa: magfaSms, finnotech: finnotechSms })[key] as ChannelProvider & Partial<MagfaAdapter>;
   // Nothing is recorded or counted while sending is off.
   if (provider.enabled?.() === false) throw conflict("SMS_SENDING_DISABLED", "SMS sending is off");
-  if (provider.hasCredentials?.() === false || !(await storedSender())) {
+  if (provider.hasCredentials?.() === false || !(await storedSender(key))) {
     throw conflict("SMS_PROVIDER_NOT_CONFIGURED", "Credentials or sender line are missing");
   }
   const to = `+98${match[1]}`;
@@ -63,7 +66,7 @@ export async function sendTestSms(
 
 /** Asks the provider what became of a test message. It reads only and never sends. */
 export async function checkSmsTest(
-  testId: string, adapters: Record<string, ChannelProvider> = { magfa: magfaSms },
+  testId: string, adapters: Record<string, ChannelProvider> = { magfa: magfaSms, finnotech: finnotechSms },
 ): Promise<SmsTest & { answered: boolean }> {
   // The id comes from the address: anything else is unknown, not a database error.
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(testId)) throw notFound("Unknown test message");
