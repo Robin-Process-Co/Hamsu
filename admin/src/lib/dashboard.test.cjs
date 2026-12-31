@@ -55,6 +55,23 @@ const line = (...entries) => d.servicesWords(entries.map(([tone, state = "ready"
 assert.equal(line(["good"], ["good"]), "همه سالم");
 assert.equal(line(["good"], ["bad"], ["unsure"], [null, "failed"]), "۱ مانع، ۱ نیازمند توجه، ۱ بدون پاسخ");
 assert.equal(line([null, "loading"]), null);
+assert.equal(line(["good"], ["good", "failed"]), "۱ تازه خوانده نشد", "an old answer does not say that a service is well");
+assert.equal(line(["bad", "failed"], ["good"]), "۱ مانع، ۱ تازه خوانده نشد");
+
+// The lists of one area: a cut one gives its number only as the least, and only fresh and whole ones say that nothing waits.
+const list = (state, cut = false) => ({ area: "identity", cut, source: { state: state === "stale" ? "failed" : state, data: ["ready", "stale"].includes(state) ? {} : null } });
+const counted = (n, ...lists) => d.countWords(d.listsState(lists), n);
+assert.deepEqual([counted(25, list("ready", true)), counted(25, list("ready")), counted(0, list("ready"))], ["۲۵+", "۲۵", "۰"]);
+assert.deepEqual([counted(0, list("ready", true)), counted(0, list("failed")), counted(0, list("ready"), list("failed")), counted(2, list("ready"), list("failed"))], ["—", "—", "—", "۲+"]);
+const empty = (...lists) => d.emptyWords(d.listsState(lists), true);
+assert.equal(empty(list("ready")), "در این بخش کاری منتظر اقدام نیست.");
+assert.equal(empty(list("failed")), "این بخش خوانده نشد.");
+for (const other of [list("stale"), list("failed"), list("ready", true)]) assert.doesNotMatch(empty(list("ready"), other), /در این بخش کاری منتظر اقدام نیست/);
+assert.match(empty(list("stale")), /در خواندن قبلی/);
+
+// The time over the page is that of the oldest answer it shows.
+assert.equal(d.oldestRead([{ data: {}, readAt: 20 }, { data: {}, readAt: 10 }, { data: null, readAt: 5 }, { data: {}, readAt: null }]), 10);
+assert.equal(d.oldestRead([{ data: null, readAt: null }]), null);
 
 // The sentence is never calmer than what was read.
 const reads = (states) => states.map((state) => ({ state: state === "stale" ? "failed" : state, data: ["ready", "stale"].includes(state) ? {} : null }));
@@ -102,6 +119,7 @@ assert.deepEqual(d.orderServices([{ id: 1, health: { tone: "good" } }, { id: 2, 
 assert.equal(say(["ready"], { work: 3 }).tone, "work");
 assert.equal(say(["ready"], { work: 3, late: 1 }).tone, "bad");
 assert.match(say(["ready"], { work: 100, more: true }).title, /بیش از/);
+assert.doesNotMatch(say(["ready"], { more: true }).title, NOTHING_WAITS, "a list that was cut is not an empty one");
 
 const now = Date.parse("2026-12-20T12:00:00Z");
 assert.equal(d.elapsed("2026-12-20T00:00:00Z", "2026-12-21T00:00:00Z", now), 50);

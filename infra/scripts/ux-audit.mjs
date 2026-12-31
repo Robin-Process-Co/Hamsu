@@ -950,6 +950,62 @@ const dashboardStale = async (page) => {
   await unfold(page, "سلامت سامانه");
   check(await work(page).getByText("۳ فهرست از خواندن قبلی است.").isVisible(), "the queue says it too");
   check(await page.getByRole("list", { name: "شمار کارها" }).getByText("از خواندن قبلی است").count() === 3, "and so does every count");
+  check(await page.getByRole("region", { name: "سلامت سامانه" }).getByText("۱ تازه خوانده نشد").isVisible(), "the head of the services says it, also when they are folded");
+};
+/** While a failed reading is tried again, and after it failed again, the empty lists are no fresher than before. */
+const dashboardRetry = async (page) => {
+  await dashboardPage(NOTHING, { permissions: ["kyc:queue:view", "opportunity:review"] })(page);
+  await work(page).getByText("کاری منتظر اقدام نیست.").waitFor();
+  const time = page.locator("time").first();
+  const before = await time.getAttribute("datetime");
+  let answer = null;
+  const held = [];
+  await page.route(/\/api\/(identity|marketplace)\//, (r) => (answer ? r.fulfill(answer) : void held.push(r)));
+  const down = { status: 503, json: { code: "SYNTHETIC" } };
+  const again = page.getByRole("button", { name: "خواندن دوباره" });
+  await again.click();
+  await page.getByRole("button", { name: "در حال خواندن…" }).waitFor();
+  answer = down;
+  await Promise.all(held.splice(0).map((r) => r.fulfill(down)));
+  await page.getByText("فهرست کارها تازه نیست").waitFor();
+  await work(page).getByText("در خواندن قبلی کاری منتظر نبود.").waitFor();
+  check(await time.getAttribute("datetime") === before, "a failed reading does not move the time of reading");
+  answer = null;
+  await again.click();
+  await page.getByRole("button", { name: "در حال خواندن…" }).waitFor();
+  check(await page.getByText("فهرست کارها تازه نیست").isVisible(), "not calmer while the answer is awaited");
+  check(await page.getByText("کاری منتظر اقدام نیست").count() === 0, "nor in the queue");
+};
+/** More cases wait than the list gives: the filter says so, as the count above it does. */
+const dashboardCut = async (page) => {
+  const items = Array.from({ length: 25 }, (_, i) => ({
+    verificationCaseId: `00000000-0000-4000-8000-0000000009${String(i).padStart(2, "0")}`, caseKind: "company_kyb", applicantName: `شرکت نمونهٔ ${i + 1}`, updatedAt: at(-30 - i),
+  }));
+  await dashboardPage({ ...NOTHING, "/api/identity/kyc/queues": [200, { items, total: 60, counts: { iranian_individual_kyc: 0, company_kyb: 60, ceo_kyc: 0, authority: 0 } }] }, { permissions: ["kyc:queue:view", "opportunity:review"] })(page);
+  const identity = work(page).getByRole("button", { name: /^احراز هویت/ });
+  await identity.getByText("۲۵+").waitFor();
+  check((await page.getByRole("link", { name: /پرونده‌های منتظر بررسی/ }).innerText()).includes("۶۰"), "the count of all of them");
+  await identity.click();
+  check(await work(page).getByText(/بیش از ۲۵ کار/).isVisible(), "the foot of the chosen area");
+  await work(page).getByRole("button", { name: /^بازار/ }).click();
+  check(await work(page).getByText("در این بخش کاری منتظر اقدام نیست.").isVisible(), "the other area is whole, and empty");
+  check(await work(page).getByText(/بیش از/).count() === 0, "and has no foot of a cut list");
+  await identity.click();
+};
+/** The session check fails once on coming back to the window: the board is hidden, and returns without a second recorded read. */
+const dashboardSession = async (page) => {
+  const asked = await dashboardPage()(page);
+  await work(page).locator("li a").first().waitFor();
+  const reads = () => asked.filter((path) => !path.startsWith("/api/auth/")).length;
+  const before = reads();
+  let fails = true;
+  await page.route("**/api/auth/me", (r) => (fails ? r.fulfill({ status: 503, json: { code: "SYNTHETIC" } }) : r.fallback()));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await work(page).waitFor({ state: "detached" });
+  fails = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await work(page).locator("li a").first().waitFor();
+  check(reads() === before, `no read repeated, got ${reads() - before} more`);
 };
 /** A count opens a list of exactly what it counts. */
 const dashboardFigure = async (page) => {
@@ -3217,7 +3273,8 @@ const SURFACES = {
   ],
   "admin-review": () => [
     ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS], ["menu-current", menuCurrent, new Set([1440])],
-    ["dashboard", dashboardReady], ["dashboard-filter", dashboardFilter, DEEP_WIDTHS], ["dashboard-empty", dashboardEmpty], ["dashboard-partial", dashboardPartial], ["dashboard-gap", dashboardGap], ["dashboard-stale", dashboardStale], ["dashboard-figure", dashboardFigure, DEEP_WIDTHS],
+    ["dashboard", dashboardReady], ["dashboard-filter", dashboardFilter, DEEP_WIDTHS], ["dashboard-empty", dashboardEmpty], ["dashboard-partial", dashboardPartial], ["dashboard-gap", dashboardGap], ["dashboard-stale", dashboardStale], ["dashboard-retry", dashboardRetry, DEEP_WIDTHS], ["dashboard-cut", dashboardCut, DEEP_WIDTHS], ["dashboard-session", dashboardSession, new Set([1440])],
+    ["dashboard-figure", dashboardFigure, DEEP_WIDTHS],
     ["dashboard-unread", dashboardUnread, DEEP_WIDTHS], ["dashboard-limited", dashboardLimited], ["dashboard-no-work", dashboardNoWork, DEEP_WIDTHS], ["dashboard-loading", dashboardLoading, DEEP_WIDTHS],
     ["parties", admin("/identity/parties")],
     ["parties-organizations", partyOrganizations],

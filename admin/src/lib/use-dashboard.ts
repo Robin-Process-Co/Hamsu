@@ -4,7 +4,7 @@ import { readUnauthenticated } from "./admin-command";
 import { parseCategoryList } from "./category-correction-view";
 import { parseReviewList } from "./confirmation-review-view";
 import {
-  parseActivity, parseCases, parseCompetitions, parseConfig, parseEmails, parseFinnotech, parseIncidents, parseOpportunities, type Activity, type SourceState,
+  parseActivity, parseCases, parseCompetitions, parseConfig, parseEmails, parseFinnotech, parseIncidents, parseOpportunities, oldestRead, type Activity, type SourceState,
 } from "./dashboard";
 import { parseList } from "./legal-document-view";
 import { parsePrivacyList } from "./privacy-request-view";
@@ -13,8 +13,10 @@ import { useAdminRead } from "./use-admin-read";
 
 export type Source<T> = {
   state: SourceState;
-  /** What was read last. It stays when a later read fails; `state` then says so. */
+  /** What was read last. It stays when a later read fails; `state` then says so, until a new answer comes. */
   data: T | null;
+  /** When `data` was read. A failed read leaves it as it is. */
+  readAt: number | null;
   load: () => Promise<boolean>;
 };
 
@@ -23,7 +25,18 @@ const WORDS = { forbidden: "restricted", missing: "failed" };
 /** One read of a page of the panel, and only for an account that may open that page. The service checks again. */
 function useSource<T>(allowed: boolean, url: string, parse: (body: unknown) => T | null): Source<T> {
   const { data, failed, load } = useAdminRead(allowed ? url : null, parse, WORDS);
-  return { data, load, state: !allowed ? "off" : failed === "restricted" ? "restricted" : failed ? "failed" : data ? "ready" : "loading" };
+  // The held data whose last read failed. A new read clears `failed` before it has an answer; the data is no newer by that.
+  const [lapsed, setLapsed] = useState<T | null>(null);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (failed) setLapsed(data);
+  }, [failed, data]);
+  // Every answer is a new object, also when it says the same.
+  useEffect(() => {
+    if (data !== null) setReadAt(Date.now());
+  }, [data]);
+  const old = data !== null && lapsed === data;
+  return { data, readAt, load, state: !allowed ? "off" : failed === "restricted" ? "restricted" : failed || old ? "failed" : data !== null ? "ready" : "loading" };
 }
 
 /**
@@ -32,6 +45,7 @@ function useSource<T>(allowed: boolean, url: string, parse: (body: unknown) => T
  */
 function useActivity(allowed: boolean): Source<Activity> {
   const [data, setData] = useState<Activity | null>(null);
+  const [readAt, setReadAt] = useState<number | null>(null);
   const [state, setState] = useState<SourceState>("idle");
   const load = useCallback(async () => {
     if (!allowed) return true;
@@ -44,12 +58,14 @@ function useActivity(allowed: boolean): Source<Activity> {
       return false;
     }
     const next = res?.ok ? parseActivity(await res.json().catch(() => null)) : null;
-    if (next) setData(next);
-    else if (res?.status === 403) setData(null);
+    if (next) {
+      setData(next);
+      setReadAt(Date.now());
+    } else if (res?.status === 403) setData(null);
     setState(next ? "ready" : res?.status === 403 ? "restricted" : "failed");
     return next !== null;
   }, [allowed]);
-  return { data, load, state: allowed ? state : "off" };
+  return { data, readAt, load, state: allowed ? state : "off" };
 }
 
 /**
@@ -75,19 +91,12 @@ export function useDashboard(open: ReadonlySet<AdminDestination["id"]>) {
   };
   const activity = useActivity(open.has("audit-search"));
   const all: Array<Source<unknown>> = Object.values(sources);
-  // Before the permissions are known every source is off, and nothing has been read yet.
-  const settled = all.some((source) => source.state !== "off") && all.every((source) => source.state !== "loading");
-  const [readAt, setReadAt] = useState<number | null>(null);
   const [reading, setReading] = useState(false);
-  useEffect(() => {
-    if (settled && readAt === null) setReadAt(Date.now());
-  }, [settled, readAt]);
 
   async function readAgain() {
     setReading(true);
     await Promise.all(all.filter((source) => source.state !== "off").map((source) => source.load()));
-    setReadAt(Date.now());
     setReading(false);
   }
-  return { ...sources, activity, all, readAt, reading, readAgain };
+  return { ...sources, activity, all, readAt: oldestRead(all), reading, readAgain };
 }
