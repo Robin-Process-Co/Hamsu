@@ -496,6 +496,48 @@ test("http document scan state D-343: a service read for the one listed client o
   }
 });
 
+test("http reports D-357: figures and records of opportunities take the report keys, an export its own key, and show no organizer or title", async () => {
+  await fresh();
+  account("org");
+  const created = await call("/api/v1/opportunities", { method: "POST", session: "org", key: randomUUID(), body: draftInput() });
+  const id = created.body.opportunityId;
+  await call(`/api/v1/opportunities/${id}/submit`, { method: "POST", session: "org", headers: { "if-match": "1" } });
+  assert.equal(await state(id), "Pending approval");
+  const tehran = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran" }).format(new Date(ms));
+  const Q = `from=${tehran(Date.now() - 86_400_000)}&to=${tehran(Date.now() + 86_400_000)}`;
+  const BASE = "/internal/marketplace/reports/opportunities";
+  const routes: Array<[string, string]> = [[`${BASE}?${Q}`, "report_market:view"], [`${BASE}/records?${Q}`, "report_market:view"], [`${BASE}/records?${Q}&export=true`, "report_market:export"]];
+  for (const [path, key] of routes) {
+    for (const permission of ["report_market:view", "report_market:export", "report_finance:view", "opportunity:review", "*", "super_admin"].filter((k) => k !== key)) {
+      const refused = await call(path, { headers: admin(permission) });
+      assert.deepEqual([refused.status, refused.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
+    }
+    assert.equal((await call(path, { headers: { "x-admin-permission": key } })).status, 401, path);
+    assert.equal((await call(path, { headers: admin(key) })).status, 200, path);
+  }
+  const figures = (await call(routes[0][0], { headers: admin("report_market:view") })).body;
+  assert.equal(figures.timeZone, "Asia/Tehran");
+  const submitted = figures.stateChanges.filter((c: { toState: string }) => c.toState === "Pending approval").reduce((n: number, c: { count: number }) => n + c.count, 0);
+  assert.deepEqual([submitted, figures.started, figures.cancelled], [1, [], []]);
+  assert.equal(figures.days.reduce((n: number, d: { count: number }) => n + d.count, 0), figures.stateChanges.reduce((n: number, c: { count: number }) => n + c.count, 0));
+  const records = (await call(routes[1][0], { headers: admin("report_market:view") })).body;
+  assert.deepEqual([records.rows.length, records.rows[0].opportunityId, records.rows[0].state, records.limit, records.offset], [1, id, "Pending approval", 200, 0]);
+  const exported = (await call(routes[2][0], { headers: admin("report_market:export") })).body;
+  assert.deepEqual([exported.rows.length, exported.complete], [1, true]);
+  assert.deepEqual([(await call(`${BASE}/records?${Q}&state=Cancelled`, { headers: admin("report_market:view") })).body.rows.length,
+    (await call(`${BASE}/records?${Q}&mode=${records.rows[0].mode === "auction" ? "tender" : "auction"}`, { headers: admin("report_market:view") })).body.rows.length], [0, 0]);
+  // No organizer, account or organizer-written text in any answer.
+  const [stored] = await query<{ organizer_party_id: string; created_by_account_id: string; title: string | null }>(
+    "SELECT organizer_party_id, created_by_account_id, title FROM opportunity WHERE opportunity_id = $1", [id]);
+  const everything = JSON.stringify([figures, records, exported]);
+  assert.equal([stored.organizer_party_id, stored.created_by_account_id, ...(stored.title ? [stored.title] : [])].some((hidden) => everything.includes(hidden)), false);
+  for (const [path, codeName] of [[`${BASE}?from=2026-03-01`, "REPORT_RANGE_REQUIRED"], [`${BASE}?from=2026-03-02&to=2026-03-01`, "REPORT_RANGE_INVALID"],
+    [`${BASE}/records?${Q}&state=Unknown`, "REPORT_FILTER_INVALID"], [`${BASE}/records?${Q}&limit=0`, "REPORT_FILTER_INVALID"], [`${BASE}?${Q}&categoryId=x`, "REPORT_FILTER_INVALID"]]) {
+    const refused = await call(path, { headers: admin("report_market:view") });
+    assert.deepEqual([refused.status, refused.body.code], [400, codeName], path);
+  }
+});
+
 test("http: shutdown", async () => {
   await app?.close();
 });

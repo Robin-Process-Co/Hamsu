@@ -25,6 +25,9 @@ const APPROVED_KEYS: Record<string, string> = {
   "catalog.manage": "catalog:manage",
   "catalog.publish_template": "catalog:publish",
   "document.review": "opportunity_document:review",
+  // Decision D-357: report reads. Proposed names, held by nobody until the owner confirms them (rbac.md).
+  "report_market.view": "report_market:view",
+  "report_market.export": "report_market:export",
 };
 
 /**

@@ -1,6 +1,6 @@
 # Report reads
 
-**Status:** built in `competition-service`, not deployed, usable by nobody. Decision D-357 asks for the reporting infrastructure while the figures are reviewed; the figures themselves are the draft `Docs/proposals/kpi-definitions.md` and none is final. No financial switch is touched.
+**Status:** built in `competition-service` and `opportunity-service`, not deployed, usable by nobody. Decision D-357 asks for the reporting infrastructure while the figures are reviewed; the figures themselves are the draft `Docs/proposals/kpi-definitions.md` and none is final. No financial switch is touched.
 
 ## 1. Division of the work
 
@@ -36,6 +36,17 @@ Figures covered: S-05 to S-07, S-10, T-01, T-02, T-05, F-01, F-02, F-04, IV-01 t
 
 Limits of this first part: a quantity is summed without its unit, which this service does not store (the Admin backend groups by the unit of the opportunity); a debt has no amount of its own and shows the fee of the invoice of the same allocation and side when one exists; `partially_paid` is not offered as a filter.
 
-## 5. Not built yet
+## 5. Routes of `opportunity-service`
 
-Offers and submissions (S-01 to S-04, S-08, S-09), confirmation rates and times (T-03, T-04, T-06, T-07), medians and percentiles, debt age bands and DB-04, the reads of `opportunity-service` (section 2 of the definitions) and of `contract-service` (receipts), and everything on the Admin side: screens, charts, files and the export audit record.
+Under `/internal/marketplace/reports`, with the same client and tokens. All are `GET`.
+
+| Route | Key | Answer |
+|---|---|---|
+| `/opportunities` | `report_market:view` | `stateChanges[]` (every change of state in the range by previous state, new state, mode and remainder: count; a resubmission counts again), `started[]` (competitions that became `Active` in the range per mode, quantity unit and currency: count, offered quantity), `closedWithoutWinner[]` (by closure reason), `cancelled[]` (by cause and what happened to the publication quota), `days[]` (changes of state per day). Filters: `mode`, `categoryId` |
+| `/opportunities/records` | `report_market:view` or `:export` | `rows[] { opportunityId, state, mode, categoryId, currency, quantityUnit, offeredQuantity, remainder, submittedAt, publishedAt, startTime, endTime, closureReason }` of the opportunities submitted in the range. Filters: `mode`, `state`, `categoryId` |
+
+Figures covered: O-01 to O-03 and O-05 to O-10. A record shows no organizer, account, title or text the organizer wrote. The cause of a rejection is free text and is not reported.
+
+## 6. Not built yet
+
+Offers and submissions (S-01 to S-04, S-08, S-09), confirmation rates and times (T-03, T-04, T-06, T-07), medians and percentiles (O-04 among them), category performance across services (O-11), paused competitions (O-12), debt age bands and DB-04, the reads of `contract-service` (receipts), and everything on the Admin side: screens, charts, files and the export audit record.
