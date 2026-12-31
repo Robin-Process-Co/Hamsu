@@ -5017,7 +5017,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. Not disclosed: national identifiers, identity documents, passports, birth dates, home addresses, banking data and company identifiers.
   3. Producer and exact location are disclosed only where approved rules require them and only as far as necessary.
   4. Every disclosure read is audited.
-- **Effect:** Approved, not yet implemented. The disclosing service reads the fields from identity at the time of the read and keeps no copy.
+- **Effect:** Items 1, 2 and 4 are built and closed: `identity-service` gives the fields and records each read (`trading-party-identity.md` §4.8); `competition-service` reads them for one party of an established allocation and `contract-service` shows them in the counterparty read (`Docs/proposals/result-confirmation.md` §6.2 and §6.3). No service but identity keeps a copy. `COUNTERPARTY_READ_ENABLED` stays closed. Item 3 keeps the delivery disclosure of D-151.
 
 ### D-325 — Validation of a platform or SMS disruption
 
