@@ -14,8 +14,8 @@ import { MODE_LABELS, labelOf } from "./market-admin-labels";
 import { PRIVACY_TYPE_LABELS, type PrivacyRow } from "./privacy-request-view";
 import { scanAlerts, type ScanStatus } from "./scan-status";
 
-/** `off`: the account may not open the page this comes from, so it is not asked for. */
-export type SourceState = "off" | "loading" | "ready" | "restricted" | "failed";
+/** `off`: the account may not open the page this comes from, so it is not asked for. `idle`: read only when asked. */
+export type SourceState = "off" | "idle" | "loading" | "ready" | "restricted" | "failed";
 
 export type Area = "identity" | "market" | "requests" | "system";
 export const AREA_LABELS: Record<Area, string> = { identity: "احراز هویت", market: "بازار", requests: "درخواست کاربران", system: "تنظیمات و متن‌ها" };

@@ -210,8 +210,14 @@ function Recent({ source }: { source: Source<Activity> }) {
   const items = (source.data?.items ?? []).filter((item) => !isLook(item.action));
   const actor = (id: string) => source.data?.actors[id] ?? AUDIT_NOBODY_LABELS[id] ?? "حساب ناشناس";
   return (
-    <Panel title="آخرین کارهای ثبت‌شده" note="بدون دیدن صفحه‌ها" more={{ href: "/audit/search", text: "سوابق ممیزی" }} busy={source.state === "loading"}>
-      {!source.data ? <Unread source={source} /> : items.length === 0 ? <p className={styles.empty}>در آخرین سابقه‌های ۷ روز گذشته، کاری جز دیدن صفحه‌ها نیست.</p> : (
+    <Panel title="آخرین کارهای ثبت‌شده" more={{ href: "/audit/search", text: "سوابق ممیزی" }} busy={source.state === "loading"}>
+      <div className={styles.unread}>
+        <p role="status">
+          {STATE_WORDS[source.state] ?? (source.data ? "کارهای ۷ روز گذشته، بدون دیدن صفحه‌ها." : "این بخش خودکار خوانده نمی‌شود، چون هر بار خواندن سوابق هم ثبت می‌شود.")}
+        </p>
+        <Button variant="secondary" onClick={() => void source.load()} disabled={source.state === "loading"}>خواندن سوابق</Button>
+      </div>
+      {!source.data ? null : items.length === 0 ? <p className={styles.empty}>در آخرین سابقه‌ها، کاری جز دیدن صفحه‌ها نیست.</p> : (
         <ul className={styles.rows}>
           {items.slice(0, ACTIVITY_SHOWN).map((item) => (
             <li key={item.id} className={styles.event}>

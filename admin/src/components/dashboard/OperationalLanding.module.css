@@ -414,6 +414,10 @@ a.service:hover .serviceName {
   font: var(--font-support);
 }
 
+.unread + .rows {
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
 .partial {
   border-block-end: var(--border-width) solid var(--border-subtle);
   background: var(--status-warning-surface);

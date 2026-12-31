@@ -863,6 +863,8 @@ const dashboardReady = async (page) => {
 /** The filter narrows the list in place, and reading again asks every service once more. */
 const dashboardFilter = async (page) => {
   const asked = await dashboardPage()(page);
+  const searches = () => asked.filter((path) => path === "/api/audit/search").length;
+  check(searches() === 0, "no search of the audit records by opening the page");
   await work(page).getByRole("button", { name: /^درخواست کاربران/ }).click();
   const links = await work(page).locator("li a").evaluateAll((els) => els.map((el) => new URL(el.href).pathname));
   check(links.length === 4 && links.every((href) => /^\/identity\/(privacy-requests|category-corrections)\//.test(href)), `only the requests of people, got ${links.join(", ")}`);
@@ -870,6 +872,10 @@ const dashboardFilter = async (page) => {
   await page.getByRole("button", { name: "خواندن دوباره" }).click();
   await page.getByRole("button", { name: "خواندن دوباره" }).waitFor();
   check(asked.filter((path) => path === "/api/identity/kyc/queues").length === before + 1, "one more recorded read, and only when asked");
+  check(searches() === 0, "no search of the audit records by reading the rest again");
+  await page.getByRole("button", { name: "خواندن سوابق" }).click();
+  await page.getByRole("region", { name: "آخرین کارهای ثبت‌شده" }).locator("time").first().waitFor();
+  check(searches() === 1, `one search of the audit records when asked, got ${searches()}`);
 };
 const NOTHING = {
   "/api/identity/kyc/queues": [200, { items: [], total: 0, counts: { iranian_individual_kyc: 0, company_kyb: 0, ceo_kyc: 0, authority: 0 } }],
@@ -886,7 +892,9 @@ const dashboardEmpty = async (page) => {
 const dashboardPartial = async (page) => {
   const down = [503, { code: "SYNTHETIC" }];
   await dashboardPage({ "/api/identity/kyc/queues": down, "/api/system/malware-scanner": down, "/api/audit/search": down, "/api/marketplace/result-confirmations": [403, { code: "FORBIDDEN" }] })(page);
-  await page.getByText("۴ بخش خوانده نشد").waitFor();
+  await page.getByText("۳ بخش خوانده نشد").waitFor();
+  await page.getByRole("button", { name: "خواندن سوابق" }).click();
+  await page.getByRole("region", { name: "آخرین کارهای ثبت‌شده" }).getByText("خوانده نشد.").waitFor();
   check(await page.getByText("شاید کارهای دیگری هم باشد").isVisible(), "the list says that it is not complete");
   check((await page.getByRole("link", { name: /پرونده‌های منتظر بررسی/ }).innerText()).includes("—"), "no number for an unread part");
   check(await page.getByText("حساب شما اجازهٔ دیدن این بخش را ندارد.").first().isVisible(), "a refusal in its own words");

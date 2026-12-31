@@ -26,12 +26,16 @@ function useSource<T>(allowed: boolean, url: string, parse: (body: unknown) => T
   return { data, load, state: !allowed ? "off" : failed === "restricted" ? "restricted" : failed ? "failed" : data ? "ready" : "loading" };
 }
 
-/** The search of the audit records is a POST, so that nothing searched for stands in an address. */
+/**
+ * The latest recorded actions, read only when the operator asks: each reading of the audit records is itself recorded, and
+ * opening the dashboard is not a review of them. A POST, so that nothing searched for stands in an address.
+ */
 function useActivity(allowed: boolean): Source<Activity> {
   const [data, setData] = useState<Activity | null>(null);
-  const [state, setState] = useState<SourceState>("loading");
+  const [state, setState] = useState<SourceState>("idle");
   const load = useCallback(async () => {
     if (!allowed) return true;
+    setState("loading");
     const res = await fetch("/api/audit/search", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ range: "7", limit: "100" }),
     }).catch(() => null);
@@ -45,13 +49,12 @@ function useActivity(allowed: boolean): Source<Activity> {
     setState(next ? "ready" : res?.status === 403 ? "restricted" : "failed");
     return next !== null;
   }, [allowed]);
-  useEffect(() => void load(), [load]);
   return { data, load, state: allowed ? state : "off" };
 }
 
 /**
  * Every read of the dashboard, once when it opens and again only when asked: some of these reads are recorded, so
- * nothing here repeats by itself.
+ * nothing here repeats by itself. `activity` stands apart from all of this and has its own button.
  */
 export function useDashboard(open: ReadonlySet<AdminDestination["id"]>) {
   const market = open.has("market-opportunities");
@@ -69,8 +72,8 @@ export function useDashboard(open: ReadonlySet<AdminDestination["id"]>) {
     incidents: useSource(open.has("incident-log"), "/api/communications/service/incidents?openOnly=true&limit=100", parseIncidents),
     scanner: useSource(open.has("malware-scanner"), "/api/system/malware-scanner", parseScanStatus),
     finnotech: useSource(open.has("finnotech"), "/api/system/finnotech", parseFinnotech),
-    activity: useActivity(open.has("audit-search")),
   };
+  const activity = useActivity(open.has("audit-search"));
   const all: Array<Source<unknown>> = Object.values(sources);
   const settled = all.every((source) => source.state !== "loading");
   const [readAt, setReadAt] = useState<number | null>(null);
@@ -85,5 +88,5 @@ export function useDashboard(open: ReadonlySet<AdminDestination["id"]>) {
     setReadAt(Date.now());
     setReading(false);
   }
-  return { ...sources, all, readAt, reading, readAgain };
+  return { ...sources, activity, all, readAt, reading, readAgain };
 }
