@@ -8,6 +8,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { PATH_METADATA } from "@nestjs/common/constants";
 import { authorizeKeyedCommand, authorizeSuperAdminCommand } from "./admin-command";
+import { ApprovalModeController } from "./approval-mode.controller";
 import { getPool, query } from "./db";
 import { DocumentScanController } from "./kyc/document-scan.controller";
 import { KycCommandController } from "./kyc/kyc-command.controller";
@@ -55,7 +56,7 @@ async function run() {
   assert.equal(await support(superAdmin, "sensitive"), "OPERATOR_TOKEN_REPLAYED");
 
   // Every Admin route of this service is internal; every handler authorizes before anything else.
-  for (const controller of [SupportController, KycCommandController, DocumentScanController]) {
+  for (const controller of [SupportController, KycCommandController, DocumentScanController, ApprovalModeController]) {
     const proto = controller.prototype as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
     const handlers = Object.getOwnPropertyNames(proto).filter((name) => name !== "constructor" && Reflect.hasMetadata(PATH_METADATA, proto[name]));
     assert.ok(handlers.length > 0);

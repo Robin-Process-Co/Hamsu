@@ -118,6 +118,7 @@ Some security items are tracked outside this public document.
 | IDN-088 | SA-RC-01..05: server recovery of existing account, temp password, revoke, TOTP removal, fail closed | SA §2; D-131 | scripts/admin-recover.mjs; scripts/admin-super-admin-recover.sh; infra/scripts/admin-super-admin-recovery-verify.sh | IMPLEMENTED | NOT TESTED | No CI run of the recovery found; concurrency not verified here |
 | IDN-089 | SA-RC-06/07: no secrets in output; audit attempt and outcome | SA §2.6 | admin-recover.mjs admin_panel_audit inserts | IMPLEMENTED | NOT TESTED | - |
 | IDN-090 | Super Admin identity verification before commercial activation | D-276 | none | NOT STARTED | NOT TESTED | - |
+| IDN-097 | One or two approvers for a company and its representative, set by the Super Admin; default one, the Super Admin alone | D-352 | S/approval-mode.ts; V28; approval-mode.test.ts; admin/src/lib/approval-mode.ts, kyc-review.integration.test.cjs | IN PROGRESS | SIMULATED | The Admin control is open |
 
 ## Marketplace
 

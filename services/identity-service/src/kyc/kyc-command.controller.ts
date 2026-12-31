@@ -71,16 +71,16 @@ export class KycCommandController {
     description:
       "Requires a hamsu-admin-kyc-command client token and an operator token, both for audience hamsu-identity-kyc-command. " +
       "Admin checks current kyc:decide before calling. Identity does not resolve Admin RBAC. An approval of company_kyb, ceo_kyc " +
-      "or authority needs two operators: the first answers { decided: false, outcome: awaiting_second_approval } and changes nothing; " +
+      "or authority needs two operators, or the Super Admin alone while the approval mode is one (D-352). With two, the first answers { decided: false, outcome: awaiting_second_approval } and changes nothing; " +
       "the same operator again gets 409 SECOND_APPROVER_REQUIRED. A returned or changed case starts again with a first approval.",
   })
   async decide(@Req() req: Request, @Body() body: FinalKycDecisionDto) {
-    const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.final_decision", "sensitive");
+    const { operatorId, realmRoles } = await authorizeKeyedCommand(req.headers, "kyc.final_decision", "sensitive");
     return this.support.decideVerificationCase(operatorId, {
       verificationCaseId: body.verificationCaseId,
       outcome: body.outcome,
       reason: body.reason,
-    });
+    }, realmRoles.includes("super_admin"));
   }
 
   @Post("internal/identity/kyc/activate-representative")
@@ -89,13 +89,13 @@ export class KycCommandController {
     summary: "Check again whether an approved representative can be activated",
     description:
       "Same caller credential and permission (kyc:decide) as the final decision. Runs only the activation of D-290 with " +
-      "its conditions, on an approved authority case, and needs two operators in the same way ({ activated: false } first). 409 AUTHORITY_NOT_APPROVED or REPRESENTATIVE_CONDITIONS_MISSING: nothing changed.",
+      "its conditions, on an approved authority case, and needs as many operators as an approval ({ activated: false } first). 409 AUTHORITY_NOT_APPROVED or REPRESENTATIVE_CONDITIONS_MISSING: nothing changed.",
   })
   async activateRepresentative(@Req() req: Request, @Body() body: ActivateRepresentativeDto) {
-    const { operatorId } = await authorizeKeyedCommand(req.headers, "kyc.activate_representative", "sensitive");
+    const { operatorId, realmRoles } = await authorizeKeyedCommand(req.headers, "kyc.activate_representative", "sensitive");
     return this.support.activateApprovedRepresentative(operatorId, {
       verificationCaseId: body.verificationCaseId, reason: body.reason, identityEvidenceAt: new Date(body.identityEvidenceAt),
-    });
+    }, realmRoles.includes("super_admin"));
   }
 
   @Post("internal/identity/kyc/deactivate-representative")

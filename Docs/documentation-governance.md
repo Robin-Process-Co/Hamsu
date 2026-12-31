@@ -5208,6 +5208,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   3. Validation of an upload by its purpose is mandatory now.
 - **Effect:** Supersedes the behaviour of D-290 that conflicts with it. It is delivered in separate changes.
 - **Amendment (2026-12-30, D-345):** item 1 is superseded. Neutrality is a duty of management and of contract, not a server check. Items 2 and 3 stand: the two approvals come from two distinct authorized accounts, which is not claimed to prove distinct natural persons.
+- **Amendment (2026-12-31, D-352):** item 2 holds while the Super Admin sets two approvers. The default is one: the Super Admin alone.
 
 ### D-342 — Each provider service of the company check runs on its own
 
@@ -5334,3 +5335,17 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. The authenticated account gets a privacy section: view one's information and accepted documents; request a correction, a copy, account closure or deletion; follow the request through secure tickets. The requester's authority is verified before anything is disclosed. A request is not an automatic approval, disclosure or deletion.
 - **Not decided here:** the retention periods and the final policy, which come to the owner and to legal review with the draft texts and the matrix.
 - **Effect:** Approves the technical work; not yet implemented.
+
+### D-352 — One or two approvers is a setting of the Super Admin
+
+- **Date:** 2026-12-31
+- **Status:** Confirmed
+- **Approver:** Product owner (statement of 2026-12-31, extended the same day)
+- **Decision:**
+  1. A second operator is not required. For the final approval of a company, the replacement of a representative, and the publication of legal texts and of notification texts, SMS included, the approval of the Super Admin alone is enough.
+  2. The Super Admin decides for each process whether it takes one or two people. The default is one.
+  3. Only the Super Admin may approve alone. An approval by anybody else always needs a second, different operator.
+  4. Only the Super Admin changes the setting. Each change keeps its reason, author and time, and the server enforces it.
+  5. A change of the setting decides nothing: decided cases stay, and an approval that waits is completed by a person.
+  6. Unchanged: the policy for evidence of foreign persons (D-318), the confirmation of a disruption, and every other rule for two people. Legal review and the owner's approval of a text are still required before it is published.
+- **Effect:** Amends D-341 item 2, D-345 item 4 (two accounts for the two stages) and, in D-347 item 4, the independent approval: they hold while two people are set, and for everybody but the Super Admin. Texts of notifications are delivered by `notification-service` in their own change, legal texts with their publication.
