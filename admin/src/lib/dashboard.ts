@@ -322,6 +322,12 @@ export function elapsed(startTime: string, endTime: string, now: number): number
   return end <= start ? 100 : Math.round(Math.min(1, Math.max(0, (now - start) / (end - start))) * 100);
 }
 
+/** The open competitions, the next one to end first. One whose time has passed waits for a new read, so it takes no place before a live one. */
+export function runningFirst(items: Competition[], now: number): Competition[] {
+  const end = (item: Competition) => Date.parse(item.endTime);
+  return items.filter((item) => item.status === "open").sort((a, b) => Number(end(a) <= now) - Number(end(b) <= now) || end(a) - end(b));
+}
+
 /** Whole days, hours or minutes until a time, or null when it has passed. */
 export function untilWords(value: string, now: number): string | null {
   const minutes = Math.floor((Date.parse(value) - now) / 60_000);

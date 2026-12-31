@@ -128,5 +128,9 @@ assert.equal(d.elapsed("2026-12-20T00:00:00Z", "2026-12-21T00:00:00Z", now), 50)
 assert.equal(d.elapsed("2026-12-21T00:00:00Z", "2026-12-22T00:00:00Z", now), 0);
 assert.equal(d.untilWords("2026-12-20T11:00:00Z", now), null);
 assert.equal(d.untilWords("2026-12-20T15:30:00Z", now), "۳ ساعت");
+const run = (opportunityId, endTime, status = "open") => ({ opportunityId, endTime, status });
+const runs = [run("past", "2026-12-20T11:00:00Z"), run("late", "2026-12-22T00:00:00Z"), run("ended", "2026-12-20T10:00:00Z", "ended"), run("next", "2026-12-20T15:00:00Z")];
+assert.deepEqual(d.runningFirst(runs, now).map((item) => item.opportunityId), ["next", "late", "past"], "one past its end comes after every live one");
+assert.deepEqual(d.runningFirst(runs, now + 4 * 3_600_000).map((item) => item.opportunityId), ["late", "past", "next"], "the order follows the clock");
 
 console.log("dashboard.test.cjs: ok");

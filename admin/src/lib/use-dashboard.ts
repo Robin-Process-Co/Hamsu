@@ -30,9 +30,11 @@ function useSource<T>(allowed: boolean, url: string, parse: (body: unknown) => T
   const [reading, setReading] = useState(false);
   const load = useCallback(async () => {
     setReading(true);
-    const answered = await read();
-    setReading(false);
-    return answered;
+    try {
+      return await read();
+    } finally {
+      setReading(false);
+    }
   }, [read]);
   // The held data whose last read failed. A new read clears `failed` before it has an answer; the data is no newer by that.
   const [lapsed, setLapsed] = useState<T | null>(null);
