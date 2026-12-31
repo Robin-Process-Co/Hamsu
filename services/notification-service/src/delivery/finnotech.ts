@@ -103,7 +103,8 @@ export function createFinnotechSms(
       const { status, answer } = reply;
       // The token or the server is not accepted: the provider took nothing.
       if (status === 401 || status === 403) return { outcome: "unavailable", errorCode: "FINNOTECH_ACCESS_REFUSED" };
-      if (status === 400 || answer?.status === "FAILED") return { outcome: "refused", errorCode: codeOf(answer, status) };
+      // Only the documented rejections are definite: a server error is not, whatever its body states.
+      if (status === 400 || (status === 200 && answer?.status === "FAILED")) return { outcome: "refused", errorCode: codeOf(answer, status) };
       if (status !== 200 || answer?.status !== "DONE") return { outcome: "unknown", errorCode: "FINNOTECH_NO_ANSWER" };
       // Invalid numbers are dropped from the list: none left means the message was not taken.
       if (Number(answer.result?.numberOfRecords) === 0) return { outcome: "refused", errorCode: "FINNOTECH_NUMBER_REFUSED" };

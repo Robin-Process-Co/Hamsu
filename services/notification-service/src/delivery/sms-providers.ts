@@ -45,7 +45,9 @@ export async function failoverSetting(): Promise<{ enabled: boolean; version: nu
 
 export async function setFailover(operatorId: string, input: { enabled?: unknown; version?: unknown }): Promise<void> {
   const { enabled } = input;
-  if (typeof enabled !== "boolean") throw badRequest("VALIDATION_FAILED", "enabled is required");
+  if (typeof enabled !== "boolean" || !Number.isInteger(Number(input.version))) {
+    throw badRequest("VALIDATION_FAILED", "enabled and version are required");
+  }
   await withTransaction(async (db) => {
     const changed = await query(
       `UPDATE sms_failover SET enabled = $1, row_version = row_version + 1, updated_by = $2, updated_at = clock_timestamp()
@@ -72,8 +74,12 @@ export async function fallbackSms(adapters: Record<string, SmsAdapter> = SMS_ADA
   return adapter && adapter.enabled?.() === true && adapter.hasCredentials() ? adapter : null;
 }
 
-/** The adapter of the default provider, whether or not operational SMS is enabled for it. */
-export async function defaultSmsAdapter(): Promise<SmsAdapter> {
+/**
+ * The provider of one-time codes. While failover is off it is Magfa, whatever the default is; with
+ * failover on, codes follow the default, whether or not operational SMS is enabled for it (D-358).
+ */
+export async function codeSmsAdapter(): Promise<SmsAdapter> {
+  if (!(await failoverSetting()).enabled) return magfaSms;
   const row = (await query<{ key: string }>("SELECT provider_key AS key FROM sms_provider WHERE is_default"))[0];
   return (row && SMS_ADAPTERS[row.key]) || magfaSms;
 }

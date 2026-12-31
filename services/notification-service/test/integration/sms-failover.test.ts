@@ -12,7 +12,9 @@ import { applySyncAlert } from "../../src/alerts/incidents";
 import * as registry from "../../src/contacts/registry";
 import { sendAccessCode } from "../../src/delivery/access-code";
 import { dispatchDue } from "../../src/delivery/dispatcher";
-import { fallbackSms, failoverSetting, reconcileSms, setFailover, updateProvider } from "../../src/delivery/sms-providers";
+import { finnotechSms } from "../../src/delivery/finnotech";
+import { magfaSms } from "../../src/delivery/magfa";
+import { codeSmsAdapter, fallbackSms, failoverSetting, reconcileSms, setFailover, updateProvider } from "../../src/delivery/sms-providers";
 import type { ChannelProvider, DeliveryReport, SendResult } from "../../src/delivery/providers";
 
 const operator = randomUUID();
@@ -105,6 +107,39 @@ test("sms failover: a confirmed non-delivery is sent once more, a second one is 
   await dispatchDue(providers);
   assert.deepEqual([first.sent.length, second.sent.length], [1, 1]);
   assert.equal((await sms()).status, "accepted");
+});
+
+test("sms failover: a message moved to the second provider never returns to the first", async () => {
+  await queued();
+  const first = fake("magfa", accepted, "failed");
+  const second = fake("finnotech", accepted);
+  const email = fake("email", accepted).provider;
+  await dispatchDue({ sms: first.provider, email, smsFallback: second.provider });
+  await reconcileSms(first.provider, 50, 30_000, async () => second.provider);
+  // Failover is switched off, or the second provider lost its credentials.
+  await dispatchDue({ sms: first.provider, email });
+  assert.deepEqual([first.sent.length, second.sent.length], [1, 0]);
+  assert.deepEqual(await sms(), { status: "pending", to: "finnotech", reason: "NOT_DELIVERED" });
+});
+
+test("sms failover: while it is off, codes stay on Magfa whatever the default is", async () => {
+  await settings();
+  await query("UPDATE sms_provider SET is_default = FALSE WHERE provider_key = 'magfa'");
+  await query("UPDATE sms_provider SET is_default = TRUE WHERE provider_key = 'finnotech'");
+  assert.equal(await codeSmsAdapter(), magfaSms);
+  await setFailover(operator, { enabled: true, version: 1 });
+  assert.equal(await codeSmsAdapter(), finnotechSms);
+  await assert.rejects(setFailover(operator, { enabled: false }), (e: { code?: string }) => e.code === "VALIDATION_FAILED");
+  await settings();
+});
+
+test("sms failover: a number the first provider refuses is not tried on the second", async () => {
+  await queued();
+  const first = fake("magfa", { outcome: "refused", errorCode: "MAGFA_1" });
+  const second = fake("finnotech", accepted);
+  await dispatchDue({ sms: first.provider, email: fake("email", accepted).provider, smsFallback: second.provider });
+  assert.equal(second.sent.length, 0);
+  assert.equal((await sms()).to, null);
 });
 
 test("sms failover: a code goes to the second provider only on a definite refusal, under the same key", async () => {

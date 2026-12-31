@@ -213,14 +213,17 @@ function Provider({ provider, manage, onSave, onBalance, onReload, onEdited }: {
 /** Whether a message can leave at all. It is said before anything else. */
 export function SendingState({ providers }: { providers: SmsProvider[] }) {
   return providers.some((p) => p.available && !blockers(p).length) ? null : (
-    <StatusBanner tone="warning">ارسال پیامک اعلان‌ها خاموش است. هیچ پیامک اعلانی فرستاده نمی‌شود و به سرویس‌دهندهٔ دیگری هم منتقل نمی‌شود.</StatusBanner>
+    <StatusBanner tone="warning">ارسال پیامک اعلان‌ها با سرویس‌دهندهٔ پیش‌فرض خاموش است.</StatusBanner>
   );
 }
 
 /** Whether a definitely failed SMS also goes to the second provider. Saved by its own button. */
-function FailoverSetting({ failover, providers, manage, onChange }: {
+function FailoverSetting({ failover, providers, manage, onChange, onReload }: {
   failover: Failover; providers: SmsProvider[]; manage: boolean; onChange: (input: Failover) => Promise<unknown>;
+  onReload: () => Promise<unknown>;
 }) {
+  // Set when what is shown may no longer be what is stored: it is read again before another change.
+  const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [outcome, setOutcome] = useState<string | null>(null);
@@ -233,9 +236,22 @@ function FailoverSetting({ failover, providers, manage, onChange }: {
     try {
       await onChange({ enabled, version: failover.version });
     } catch (err) {
+      setStale(!(err instanceof CommandRefused) || err.code === "VERSION_CONFLICT");
       setOutcome(err instanceof CommandRefused
         ? `ثبت نشد. ${REFUSALS[err.code] ?? "سرویس درخواست را نپذیرفت."}`
         : "نتیجهٔ ثبت مشخص نیست. پیش از تلاش دوباره، وضعیت فعلی را بررسی کنید.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function reload() {
+    setBusy(true);
+    try {
+      await onReload();
+      setStale(false);
+      setOutcome(null);
+    } catch {
+      setOutcome("خواندن وضعیت فعلی ممکن نشد.");
     } finally {
       setBusy(false);
     }
@@ -248,13 +264,14 @@ function FailoverSetting({ failover, providers, manage, onChange }: {
         </div>
         <p className={styles.muted}>فقط وقتی سرویس‌دهندهٔ پیش‌فرض پیامک را قطعاً نپذیرفته یا تحویل‌نشدن آن تأیید شده باشد، همان پیامک یک بار با سرویس‌دهندهٔ دوم فرستاده می‌شود. اگر نتیجه نامشخص باشد، دوباره فرستاده نمی‌شود.</p>
         {outcome ? <StatusBanner tone="error">{outcome}</StatusBanner> : null}
+        {stale ? <div><Button type="button" variant="secondary" disabled={busy} onClick={() => void reload()}>خواندن وضعیت فعلی</Button></div> : null}
         {asking ? (
           <Confirm text="با روشن‌کردن، پیامک‌های ناموفق ممکن است با سرویس‌دهندهٔ دوم و با هزینهٔ آن ارسال شود." action="روشن شود" keep="خاموش بماند" busy={busy}
             onConfirm={() => void change(true)} onCancel={() => setAsking(false)} />
         ) : null}
         {manage && !asking ? (
           <div>
-            <Button type="button" variant="secondary" disabled={busy} onClick={() => (failover.enabled ? void change(false) : setAsking(true))}>
+            <Button type="button" variant="secondary" disabled={busy || stale} onClick={() => (failover.enabled ? void change(false) : setAsking(true))}>
               {failover.enabled ? "خاموش‌کردن جابه‌جایی" : "روشن‌کردن جابه‌جایی"}
             </Button>
           </div>
@@ -285,7 +302,7 @@ export function SmsProviders({ can, providers, onSave, onBalance, onReload, onEd
           <Provider key={p.key} provider={p} manage={can("communications:channels_manage")} onSave={onSave} onBalance={onBalance} onReload={onReload} onEdited={onEdited} />
         ))}
         {failover && onFailover ? (
-          <FailoverSetting failover={failover} providers={providers} manage={can("communications:channels_manage")} onChange={onFailover} />
+          <FailoverSetting failover={failover} providers={providers} manage={can("communications:channels_manage")} onChange={onFailover} onReload={onReload} />
         ) : null}
       </div>
     </Gate>

@@ -4,8 +4,8 @@
  * never stored, logged or published.
  * It needs its own switch, the Magfa switch, the credentials and the sender line, but not the Panel
  * enable of operational SMS, so it releases no queued message. One message key sends once.
- * With failover on (D-358), a definite failure of the default provider sends the same code once
- * through the second; an unknown outcome never does.
+ * While failover is off a code goes through Magfa only. With failover on (D-358) it follows the
+ * default provider, and a definite failure there sends the same code once through the second; an unknown outcome never does.
  *
  * The code that confirms an announced result (D-291) goes the same way, with its own switch and
  * kind. It is sent only with a published `confirmation.code`: no other text stands in for it.
@@ -13,8 +13,8 @@
 import { getPool, query } from "../infra/db";
 import { badRequest, conflict } from "../infra/errors";
 import { storedSender, type MagfaAdapter } from "./magfa";
-import type { ChannelProvider, SendResult } from "./providers";
-import { defaultSmsAdapter, fallbackSms } from "./sms-providers";
+import { secondMayTry, type ChannelProvider, type SendResult } from "./providers";
+import { codeSmsAdapter, fallbackSms } from "./sms-providers";
 import { renderTemplate } from "./templates";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -81,7 +81,7 @@ export async function sendAccessCode(
   const known = await stored();
   if (known) return repeat(known);
 
-  const provider = first ?? replacement ?? (await defaultSmsAdapter());
+  const provider = first ?? replacement ?? (await codeSmsAdapter());
   // Nothing is recorded while sending is not possible, so the same key can be used later.
   if (process.env[rules.setting] !== "true" || provider.enabled?.() === false) {
     return { outcome: "unavailable", errorCode: "SMS_SENDING_DISABLED" };
@@ -106,9 +106,10 @@ export async function sendAccessCode(
   let used = route[0];
   // A send that throws stays recorded as `sending`, which is unknown: nothing follows it.
   let result: SendResult = await used.send(message);
-  let failoverReason: string | null = null;
-  if (route[1] && (result.outcome === "refused" || result.outcome === "unavailable")) {
-    failoverReason = result.errorCode;
+  // Also set when the first provider could not be asked at all and the second was used in its place.
+  let failoverReason: string | null = ready ? null : "SMS_PROVIDER_NOT_CONFIGURED";
+  if (route[1] && secondMayTry(result)) {
+    failoverReason = "errorCode" in result ? result.errorCode : null;
     used = route[1];
     result = await used.send(message);
   }
