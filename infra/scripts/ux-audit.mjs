@@ -2147,7 +2147,10 @@ const selfie = (lang, stop) => async (page) => {
     navigator.mediaDevices.getUserMedia = async (wanted) => {
       window.askedFor = wanted;
       if (how === "denied") throw new DOMException("synthetic", "NotAllowedError");
-      return (window.cameraStream = await ask(wanted));
+      if (how !== "dark") return (window.cameraStream = await ask(wanted));
+      const night = Object.assign(document.createElement("canvas"), { width: 640, height: 480 });
+      setInterval(() => { const pen = night.getContext("2d"); pen.fillStyle = `rgb(${Date.now() % 9}, 4, 4)`; pen.fillRect(0, 0, 640, 480); }, 50);
+      return (window.cameraStream = night.captureStream(15));
     };
   }, stop);
   await representative(lang, "video")(page);
@@ -2159,10 +2162,40 @@ const selfie = (lang, stop) => async (page) => {
   check((await page.evaluate(() => window.askedFor.audio)) === false, "no microphone");
   await page.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
   if (stop === "live") return;
+  if (stop === "hidden") {
+    await page.getByRole("button", { name: lang === "fa" ? "بستن دوربین" : "Close the camera", exact: true }).click();
+    await page.evaluate(() => {
+      const ask = navigator.mediaDevices.getUserMedia;
+      navigator.mediaDevices.getUserMedia = async (wanted) => {
+        const opened = await ask(wanted);
+        Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+        return opened;
+      };
+    });
+    await button(words.open).click();
+    await page.getByRole("alert").filter({ hasText: lang === "fa" ? "دوربین بسته شد" : "The camera was closed" }).waitFor();
+    return check(await page.evaluate(() => window.cameraStream.getTracks().every((track) => track.readyState === "ended")), "no camera in a page that nobody sees");
+  }
+  if (stop === "chosen" || stop === "chosen-large") {
+    const buffer = stop === "chosen" ? Buffer.from("synthetic") : Buffer.alloc(5 * 1024 * 1024 + 1);
+    await page.locator("#selfie-video").setInputFiles({ name: "sample.mp4", mimeType: "video/mp4", buffer });
+    await button(words.open).waitFor();
+    return check(await page.evaluate(() => window.cameraStream.getTracks().every((track) => track.readyState === "ended")), "the camera goes off when a file is chosen instead, also one that is too large");
+  }
   await button(words.start).dblclick();
-  await page.waitForFunction(() => /^[2-9۲-۹]/.test(document.querySelector('[role="timer"]')?.textContent ?? ""));
+  const cancel = button(lang === "fa" ? "لغو شروع" : "Cancel the start");
+  await cancel.waitFor();
+  if (stop === "counting") return;
+  // For its first second the button ignores the second click of a double click.
+  await page.waitForFunction(() => /[2۲]/.test(document.querySelector('[role="timer"]')?.textContent ?? ""));
+  await cancel.click();
+  await button(words.start).click();
+  await page.waitForFunction(() => /^[3-9۳-۹]/.test(document.querySelector('[role="timer"]')?.textContent ?? ""));
   await button(words.stop).click();
   await button(words.again).waitFor();
+  const advice = await page.getByText(lang === "fa" ? "تصویر تاریک به نظر می‌رسد" : "The picture looks dark").count();
+  check(advice === (stop === "dark" ? 1 : 0), "advice for a dark picture only");
+  if (stop === "dark") return;
   check(await page.evaluate(() => window.cameraStream.getTracks().every((track) => track.readyState === "ended")), "the camera is off after the recording");
   const recording = Buffer.from(await page.evaluate(async () => {
     const bytes = new Uint8Array(await (await fetch(document.querySelector("video[controls]").src)).arrayBuffer());
@@ -2930,7 +2963,7 @@ const SURFACES = {
     ...both("representative-video", (lang) => representative(lang, "video")),
     ...both("video-not-compared", (lang) => videoAnswer(lang, "VISUAL_KYC_NOT_COMPARED")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("video-closed-hours", (lang) => videoAnswer(lang, "VISUAL_KYC_CLOSED_HOURS")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
-    ...["live", "done", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["live", "counting", "done", "dark", "hidden", "chosen", "chosen-large", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["list", "sent"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))),
     ...["self-code", "declined"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))),
     ...["self-iranian", "self-duplicate", "self-elsewhere", "self-confirmed", "self-lost", "request-sent", "request-lost", "open", "company"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
