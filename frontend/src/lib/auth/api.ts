@@ -607,6 +607,18 @@ async function verificationPost<T>(path: string, body: BodyInit | null, json: bo
 
 const V = "/api/v1/auth/verification";
 
+const EXTENSIONS: Record<string, string> = {
+  "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "video/mp4": "mp4", "video/webm": "webm",
+};
+/**
+ * The name a file is sent under. The person's own file name may say who they are, so it stays here; the server refuses a
+ * file whose name does not end like its type. A type that is not listed gets no ending and is refused there.
+ */
+function sentName(name: string, file: Blob): string {
+  const extension = EXTENSIONS[file.type.split(";")[0].trim().toLowerCase()];
+  return extension ? `${name}.${extension}` : name;
+}
+
 /** `mobile` only for a company account, whose representative gives their own number here. */
 export function startMobileOwnershipMatch(mobile?: string): Promise<{ ownershipMatchStatus: string; alreadyMatched: boolean }> {
   return verificationPost(`${V}/mobile-ownership/start`, JSON.stringify({ mobile }), true);
@@ -631,7 +643,7 @@ export function submitVisualKyc(input: {
   const form = new FormData();
   form.append("birthDate", input.birthDate);
   form.append("serialNumber", input.serialNumber);
-  form.append("video", input.video, "kyc-video");
+  form.append("video", input.video, sentName("video", input.video));
   return verificationPost(`${V}/iranian/visual-kyc`, form, false);
 }
 
@@ -686,7 +698,7 @@ export function submitForeignCompany(input: ForeignCompanySubmission): Promise<{
 
 export function submitForeignCompanyFile(name: ForeignCompanyFile, file: File): Promise<{ scanStatus: "pending" }> {
   const form = new FormData();
-  form.append("file", file, "document");
+  form.append("file", file, sentName("document", file));
   return verificationPost(`${V}/company/foreign/files/${name}`, form, false, "DOCUMENT_TOO_LARGE");
 }
 
