@@ -8,7 +8,7 @@ import { enqueueEvent } from "../infra/outbox";
 import { partyStandingPort } from "../infra/party-standing-port";
 import { confirmationRetrySeconds, resultConfirmationPort, type IssuedCode, type Verified } from "../infra/result-confirmation-port";
 import { addHours, releaseAllocation, RESERVATION_JOB, settleOutcome } from "./closure";
-import { reviewAtSuspension } from "./confirmation-review";
+import { reviewAtSuspension, reviewWindowAfterHold } from "./confirmation-review";
 import { postEstablishedDebts } from "./fee-debt";
 import { issueEstablishedInvoices } from "./invoice-issuance";
 import { bumpLock, dbClock, loadCompetition, lockCompetition, type Clock, type ClockFn, type Competition } from "./store";
@@ -528,10 +528,12 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
     row.reservation_expires_at.toISOString() === String(job.payload.expires_at);
 
   const closed: Array<{ side: Side; confirmationId: string; partyId: string; verified: Verified }> = [];
-  const before = (await loadRows(pool, opportunityId)).find((r) => r.allocation_id === allocationId);
+  let before = (await loadRows(pool, opportunityId)).find((r) => r.allocation_id === allocationId);
   const competitionBefore = await loadCompetition(pool, opportunityId);
   const open = resultConfirmationPort().enabled();
   if (competitionBefore && mine(before) && (!open || before.confirmation_window_held_at)) {
+    // Set when the limit of an extended review case arrived during the hold: no window is left to give.
+    let windowOver = false as boolean;
     await withTransaction(async (db) => {
       if (!(await lockCompetition(db, opportunityId))) return finishJob(db, job, workerId);
       const competition = (await loadCompetition(db, opportunityId))!;
@@ -549,10 +551,20 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
         return deferJob(db, job, workerId, new Date(Number(clock.ms) + confirmationRetrySeconds() * 1000).toISOString());
       } else if (mine(row) && row.confirmation_window_held_at) {
         // The code can be asked for again: a full new window from now, for the sides still missing.
+        // An extended review case (D-323) gets its one extension anew instead, never past its limit.
+        const review = await reviewWindowAfterHold(db, allocationId, clock);
+        if (review === "limit_passed") {
+          // The hold ends without a window. The job stays leased and goes on below as the end of the
+          // window that was held: identity is asked first, then the ordinary outcome of each silence.
+          await query("UPDATE allocation SET confirmation_window_held_at = NULL, updated_at = $2 WHERE allocation_id = $1", [allocationId, clock.iso], db);
+          await bumpLock(db, opportunityId);
+          windowOver = true;
+          return;
+        }
         const hours = Number(competition.feeConditions?.responseDeadlineHours);
-        if (!Number.isFinite(hours) || hours <= 0) throw new Error("The bound confirmation window cannot be read");
+        if (!review && (!Number.isFinite(hours) || hours <= 0)) throw new Error("The bound confirmation window cannot be read");
         const previous = row.reservation_expires_at!.toISOString();
-        const expiresAt = addHours(clock, hours);
+        const expiresAt = review ? review.endsAt : addHours(clock, hours);
         await query(
           "UPDATE allocation SET reservation_expires_at = $2, confirmation_window_held_at = NULL, updated_at = $3 WHERE allocation_id = $1",
           [allocationId, expiresAt, clock.iso], db);
@@ -573,7 +585,8 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
       }
       await finishJob(db, job, workerId);
     });
-    return;
+    if (!windowOver) return;
+    before = (await loadRows(pool, opportunityId)).find((r) => r.allocation_id === allocationId);
   }
   if (competitionBefore && due(before, await clockFn(pool))) {
     const asks: Array<{ side: Side; confirmationId: string; partyId: string }> = [];
@@ -608,27 +621,34 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
       } else if (row.organizer_confirmed_at) {
         await releaseAllocation(db, competition, row, "response_deadline_expired", clock, "system");
       } else {
-        const reason = row.confirmed_at ? "organizer_not_confirmed" : "both_not_confirmed";
-        // The suspension is the review case of D-323: opened with its limit now, or returned to review after the one extension.
-        await reviewAtSuspension(db, opportunityId, allocationId, reason, clock);
-        await query(
-          `UPDATE allocation SET confirmation_suspended_at = $2, confirmation_suspension_reason = $3, updated_at = $2
-            WHERE allocation_id = $1 AND status = 'provisional'`,
-          [allocationId, clock.iso, reason], db);
-        await enqueueEvent(db, {
-          eventType: "allocation.confirmation_suspended",
-          aggregateId: opportunityId,
-          actorId: "system",
-          payload: {
-            allocation_id: allocationId, opportunity_id: opportunityId, reason, suspended_at: clock.iso,
-            participant_party_id: row.participant_party_id, organizer_party_id: competition.organizerPartyId,
-          },
-        });
-        await bumpLock(db, opportunityId);
+        await suspendForReview(db, opportunityId, competition.organizerPartyId, row, clock);
       }
     }
     await finishJob(db, job, workerId);
   });
+}
+
+/**
+ * Suspends an allocation whose window ended without the organizer's confirmation. The suspension is
+ * the review case of D-323: opened with its limit now, or returned to review after the one extension.
+ */
+async function suspendForReview(db: PoolClient, opportunityId: string, organizerPartyId: string, row: Row, clock: Clock): Promise<void> {
+  const reason = row.confirmed_at ? "organizer_not_confirmed" : "both_not_confirmed";
+  await reviewAtSuspension(db, opportunityId, row.allocation_id, reason, clock);
+  await query(
+    `UPDATE allocation SET confirmation_suspended_at = $2, confirmation_suspension_reason = $3, updated_at = $2
+      WHERE allocation_id = $1 AND status = 'provisional'`,
+    [row.allocation_id, clock.iso, reason], db);
+  await enqueueEvent(db, {
+    eventType: "allocation.confirmation_suspended",
+    aggregateId: opportunityId,
+    actorId: "system",
+    payload: {
+      allocation_id: row.allocation_id, opportunity_id: opportunityId, reason, suspended_at: clock.iso,
+      participant_party_id: row.participant_party_id, organizer_party_id: organizerPartyId,
+    },
+  });
+  await bumpLock(db, opportunityId);
 }
 
 /** Tries the establishment of an allocation that has both confirmations and was waiting. */
