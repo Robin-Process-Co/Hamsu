@@ -46,6 +46,16 @@ assert.equal(d.configHealth({ current: { configVersionId: "v", versionNo: 2 }, c
 const legal = (terms, privacy) => d.legalHealth({ documents: [{ kind: "terms", current: {}, inEffect: terms }, { kind: "privacy", current: {}, inEffect: privacy }] }).tone;
 assert.deepEqual([legal(true, true), legal(true, false)], ["good", "bad"]);
 
+// The two bases of the case numbers: `counts` also holds what waits for the applicant.
+const split = (items, total, counts) => d.splitCases({ items: items.map((caseKind) => ({ caseKind })), total, counts });
+assert.deepEqual(split(["a", "b"], 2, { a: 6, b: 1 }), { review: 2, applicant: 5, kinds: [{ kind: "a", open: 6, review: 1 }, { kind: "b", open: 1, review: 1 }] });
+assert.deepEqual(split(["a"], 30, { a: 40 }), { review: 30, applicant: 10, kinds: [{ kind: "a", open: 40, review: null }] }, "a list that is cut splits no kind");
+assert.equal(split(["a", "a"], 2, { a: 1 }).kinds[0].review, null, "answers that contradict each other are not drawn");
+const line = (...entries) => d.servicesWords(entries.map(([tone, state = "ready"]) => ({ state, health: tone ? { tone } : null })));
+assert.equal(line(["good"], ["good"]), "همه سالم");
+assert.equal(line(["good"], ["bad"], ["unsure"], [null, "failed"]), "۱ مانع، ۱ نیازمند توجه، ۱ بدون پاسخ");
+assert.equal(line([null, "loading"]), null);
+
 // The sentence is never calmer than what was read.
 const say = (states, rest = {}) => d.verdict({ states, faults: 0, late: 0, work: 0, more: false, services: true, ...rest });
 assert.equal(say(["ready", "loading"]).tone, "loading");

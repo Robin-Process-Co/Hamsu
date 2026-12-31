@@ -22,22 +22,24 @@
 .verdict {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-4) var(--space-6);
+  gap: var(--space-3) var(--space-5);
   align-items: center;
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-panel);
   background: var(--brand-navy);
   color: var(--text-inverse);
 }
 
 .verdictText {
-  display: grid;
-  gap: var(--space-1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-4);
   min-width: 0;
 }
 
 .verdictTitle {
-  font: 700 22px/1.6 var(--font-family);
+  font: 700 20px/1.6 var(--font-family);
 }
 
 .verdictNote,
@@ -57,39 +59,49 @@
   outline-color: var(--focus-inverse);
 }
 
-.faults {
+.verdict > .verdictNote {
+  grid-column: 1 / -1;
+}
+
+/* As many equal parts as there are things to open, so that the line is always full. */
+.urgent {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   gap: var(--space-2);
 }
 
-.faults a {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0 var(--space-3);
-  min-height: var(--touch-min);
+.urgent li {
+  display: grid;
+}
+
+.urgent a {
+  display: grid;
+  align-content: center;
   padding: var(--space-2) var(--space-3);
   border-inline-start: 4px solid var(--status-error-text);
   border-radius: var(--radius-control);
-  background: var(--status-error-surface);
+  background: var(--surface-default);
   color: var(--text-primary);
   font: var(--font-support);
-  line-height: 28px;
   text-decoration: none;
 }
 
-.faults b {
+.urgent b {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
-.faults span {
+.urgent span {
+  font: var(--font-caption);
   color: var(--status-error-text);
 }
 
-.faults a:hover b {
+.urgent a:hover {
+  background: var(--surface-subtle);
+}
+
+.urgent a:hover b {
   text-decoration: underline;
 }
 
@@ -121,7 +133,8 @@
 }
 
 .figureLink:hover {
-  background: var(--surface-page);
+  background: var(--surface-selected);
+  box-shadow: inset 0 -3px 0 var(--action-primary);
 }
 
 .figureLink:hover .figureName {
@@ -133,7 +146,21 @@
 }
 
 .figureName {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
   font: var(--font-nav);
+  color: var(--action-primary);
+}
+
+.figureName svg {
+  flex: none;
+  margin-block-start: 4px;
+}
+
+.figureLink:hover svg {
+  transform: translateX(-3px);
 }
 
 .figureValue {
@@ -164,8 +191,29 @@
 .board {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 21rem);
+  grid-template-rows: auto 1fr;
   gap: var(--space-5);
   align-items: start;
+}
+
+.main {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+
+.health,
+.side {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.board[data-single] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.board[data-single] > * {
+  grid-column: 1;
+  grid-row: auto;
 }
 
 .column {
@@ -216,6 +264,11 @@
   font: var(--font-nav);
 }
 
+/* Only a phone folds a panel, see the last block. */
+.fold {
+  display: none;
+}
+
 .filter {
   display: flex;
   flex-wrap: wrap;
@@ -256,16 +309,45 @@
   border-block-start: var(--border-width) solid var(--border-subtle);
 }
 
-.row {
+.cols {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 12.5rem 5rem;
-  gap: var(--space-1) var(--space-4);
+  grid-template-columns: 1.25rem minmax(0, 1fr) 8.5rem 11rem 4.75rem;
+  gap: 0 var(--space-3);
   align-items: center;
-  min-height: 56px;
   padding: var(--space-2) var(--space-5);
   color: var(--text-primary);
   font: var(--font-table);
   text-decoration: none;
+}
+
+.row {
+  min-height: 48px;
+}
+
+.colNames {
+  padding-block: var(--space-1);
+  border-block-end: var(--border-width) solid var(--border-subtle);
+  font: var(--font-caption);
+  color: var(--text-secondary);
+}
+
+.colNames .name {
+  grid-column: 2;
+  font-weight: 400;
+  color: inherit;
+}
+
+.rowIcon {
+  display: grid;
+  color: var(--text-secondary);
+}
+
+.row[data-late] .rowIcon {
+  color: var(--status-error-text);
+}
+
+.narrowOnly {
+  display: none;
 }
 
 .event {
@@ -334,7 +416,11 @@ a.service:hover .serviceName {
 
 .rowTime {
   color: var(--text-secondary);
-  text-align: end;
+}
+
+.rowKind {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .service {
@@ -395,6 +481,55 @@ a.service:hover .serviceName {
   background: var(--border-control);
 }
 
+/* The same two colours name the parts of the bars below; the words and numbers say it as well. */
+.legend {
+  display: grid;
+  padding: var(--space-3) var(--space-5);
+  border-block-end: var(--border-width) solid var(--border-subtle);
+  font: var(--font-table);
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.legend li::before {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.legend b {
+  margin-inline-start: auto;
+}
+
+.legend [data-of="review"]::before,
+.parts [data-of="review"] {
+  background: var(--brand-teal);
+}
+
+.legend [data-of="applicant"]::before,
+.parts [data-of="applicant"] {
+  background: var(--border-control);
+}
+
+.parts {
+  display: flex;
+  gap: 2px;
+}
+
+.parts > * {
+  height: 100%;
+}
+
+.parts [data-of="both"] {
+  background: var(--brand-navy);
+}
+
 .bars {
   padding-block: var(--space-2);
 }
@@ -410,7 +545,9 @@ a.service:hover .serviceName {
 }
 
 .barValue {
-  font-weight: 700;
+  font: var(--font-caption);
+  line-height: 22px;
+  color: var(--text-secondary);
 }
 
 .bar .track {
@@ -456,6 +593,11 @@ a.service:hover .serviceName {
   color: var(--text-secondary);
 }
 
+/* All of it fits on a wide page and not on a phone. */
+.frame .foot[data-narrow] {
+  display: none;
+}
+
 /* ---- Before the permissions are read, and for an account without any of the parts above ---- */
 .access {
   display: grid;
@@ -479,6 +621,29 @@ a.service:hover .serviceName {
   font: var(--font-panel-title);
 }
 
+/* Two columns on a small desktop leave the queue less room: the kind goes under the name. */
+@container (min-width: 56.01rem) and (max-width: 66rem) {
+  .board:not([data-single]) .cols {
+    grid-template-columns: 1.25rem minmax(0, 1fr) 11rem 4.75rem;
+  }
+
+  .board:not([data-single]) .colNames .rowKind {
+    display: none;
+  }
+
+  .board:not([data-single]) .row > .rowKind {
+    grid-column: 2;
+    grid-row: 2;
+    font: var(--font-caption);
+  }
+
+  .board:not([data-single]) .row > .rowIcon,
+  .board:not([data-single]) .row > .rowState,
+  .board:not([data-single]) .row > .rowTime {
+    grid-row: 1 / span 2;
+  }
+}
+
 @container (max-width: 56rem) {
   .figure {
     flex-basis: 14rem;
@@ -486,6 +651,11 @@ a.service:hover .serviceName {
 
   .board {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .board > * {
+    grid-column: 1;
+    grid-row: auto;
   }
 }
 
@@ -509,7 +679,8 @@ a.service:hover .serviceName {
 
   .panelHead,
   .filter,
-  .row,
+  .legend,
+  .cols,
   .event,
   .run,
   .service,
@@ -517,11 +688,78 @@ a.service:hover .serviceName {
     padding-inline: var(--space-4);
   }
 
-  .row {
-    grid-template-columns: minmax(0, 1fr) auto;
+  .verdictTitle {
+    font-size: 18px;
   }
 
-  .row .rowMain,
+  .urgent {
+    gap: var(--space-1);
+  }
+
+  /* The name of the panel and its button on one line, the rest under them. */
+  .fold {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-min);
+    margin-inline-start: auto;
+    padding-inline: var(--space-3);
+    border: 0;
+    background: none;
+    color: var(--action-primary);
+    font: var(--font-nav);
+    cursor: pointer;
+  }
+
+  .panelHead:has(> .fold) > .panelNote,
+  .panelHead:has(> .fold) > .more {
+    order: 1;
+  }
+
+  .panelHead:has(> .fold) > .more {
+    margin-inline-start: 0;
+  }
+
+  .panelHead:has(> .fold) > .panelNote {
+    flex: 1 1 100%;
+    padding-block-end: var(--space-2);
+  }
+
+  .panel[data-folded] .panelBody,
+  .panel[data-folded] .more {
+    display: none;
+  }
+
+  .colNames,
+  .rows > [data-wide],
+  .wideOnly {
+    display: none;
+  }
+
+  .narrowOnly {
+    display: inline;
+  }
+
+  .frame .foot[data-narrow] {
+    display: flex;
+  }
+
+  .cols {
+    grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+  }
+
+  .row > .name,
+  .row > .rowKind {
+    grid-column: 2 / -1;
+  }
+
+  .row > .rowKind {
+    font: var(--font-caption);
+  }
+
+  .row > .rowState {
+    grid-column: 2;
+  }
+
   .run .rowMain {
     grid-column: 1 / -1;
   }

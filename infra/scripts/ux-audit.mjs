@@ -857,12 +857,27 @@ const dashboardPage = (answers = {}, me = null) => async (page) => {
   return asked;
 };
 const work = (page) => page.getByRole("region", { name: "کارهای منتظر اقدام" });
+/** On a phone the panels beside the work show only their heads until they are opened. */
+const unfold = async (page, name) => {
+  const button = page.getByRole("button", { name: `باز کردن ${name}` });
+  if (await button.isVisible()) await button.click();
+  return page.getByRole("region", { name });
+};
+const onPhone = (page) => page.viewportSize().width < 640;
 const dashboardReady = async (page) => {
   await dashboardPage()(page);
   await work(page).waitFor();
   const first = work(page).locator("li a").first();
   check((await first.innerText()).includes("گذشته"), "what passed its own limit first");
   check(await page.getByText("نزدیک‌ترین پایان اول").isVisible(), "the running competitions");
+  const urgent = await page.getByRole("list", { name: "موردهای فوری" }).getByRole("link").evaluateAll((els) => els.map((el) => new URL(el.href).pathname));
+  check(urgent.length === 3 && new Set(urgent).size === 3, `one link for each thing the sentence counts, got ${urgent.join(", ")}`);
+  const visible = await work(page).locator("li a").filter({ visible: true }).count();
+  check(visible === (onPhone(page) ? 5 : 8), `a short queue, got ${visible} rows`);
+  const health = page.getByRole("region", { name: "سلامت سامانه" });
+  check(await health.getByText("۱ مانع").isVisible(), "the condition of the services in one line");
+  if (page.viewportSize().width < 1024) check((await health.boundingBox()).y < (await work(page).boundingBox()).y, "the condition of the services above the work");
+  check(await page.getByText("۱ از ۶ منتظر بررسی").count() === 1 && await page.getByText("منتظر اصلاح متقاضی").count() === 1, "both bases of the case numbers");
 };
 /** The filter narrows the list in place, and reading again asks every service once more. */
 const dashboardFilter = async (page) => {
@@ -881,8 +896,10 @@ const dashboardFilter = async (page) => {
   await page.getByRole("button", { name: "خواندن دوباره" }).waitFor();
   check(asked.filter((path) => path === "/api/identity/kyc/queues").length === before + 1, "one more recorded read, and only when asked");
   check(searches() === 0, "no search of the audit records by reading the rest again");
-  await page.getByRole("button", { name: "خواندن سوابق" }).click();
-  await page.getByRole("region", { name: "آخرین کارهای ثبت‌شده" }).locator("time").first().waitFor();
+  const recent = await unfold(page, "آخرین کارهای ثبت‌شده");
+  await recent.getByRole("button", { name: "خواندن سوابق" }).click();
+  await recent.locator("time").first().waitFor();
+  for (const name of ["سلامت سامانه", "رقابت‌های در جریان", "پرونده‌های باز"]) await unfold(page, name);
   check(searches() === 1, `one search of the audit records when asked, got ${searches()}`);
 };
 const NOTHING = {
@@ -893,6 +910,7 @@ const NOTHING = {
 };
 const dashboardEmpty = async (page) => {
   await dashboardPage(NOTHING)(page);
+  await unfold(page, "سلامت سامانه");
   await page.getByText("هنوز ایمیلی ارسال نشده است.").waitFor();
   check(await page.getByText("پرونده‌ای منتظر نیست").isVisible(), "zero in words of its own");
 };
@@ -901,8 +919,9 @@ const dashboardPartial = async (page) => {
   const down = [503, { code: "SYNTHETIC" }];
   await dashboardPage({ "/api/identity/kyc/queues": down, "/api/system/malware-scanner": down, "/api/audit/search": down, "/api/marketplace/result-confirmations": [403, { code: "FORBIDDEN" }] })(page);
   await page.getByText("۳ بخش خوانده نشد").waitFor();
-  await page.getByRole("button", { name: "خواندن سوابق" }).click();
-  await page.getByRole("region", { name: "آخرین کارهای ثبت‌شده" }).getByText("خوانده نشد.").waitFor();
+  const recent = await unfold(page, "آخرین کارهای ثبت‌شده");
+  await recent.getByRole("button", { name: "خواندن سوابق" }).click();
+  await recent.getByText("خوانده نشد.").waitFor();
   check(await page.getByText("شاید کارهای دیگری هم باشد").isVisible(), "the list says that it is not complete");
   check((await page.getByRole("link", { name: /پرونده‌های منتظر بررسی/ }).innerText()).includes("—"), "no number for an unread part");
   check(await page.getByText("اجازهٔ دیدن ندارید").isVisible(), "a refusal in its own words");

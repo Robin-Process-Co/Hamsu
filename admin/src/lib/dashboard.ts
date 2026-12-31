@@ -4,6 +4,7 @@
  * target, because no service gives one yet and the definitions of the figures wait for the owner (D-312).
  */
 import type { StatusTone } from "../components/ui/Status";
+import type { AdminIconId } from "./admin-nav";
 import { changeWords, type CategoryRow } from "./category-correction-view";
 import type { ReviewCase } from "./confirmation-review-view";
 import { OPENING_REASON_LABELS } from "./confirmation-review-view";
@@ -21,6 +22,8 @@ export type Area = "identity" | "market" | "requests" | "system";
 export const AREA_LABELS: Record<Area, string> = { identity: "احراز هویت", market: "بازار", requests: "درخواست کاربران", system: "تنظیمات و متن‌ها" };
 export type WorkItem = {
   id: string; area: Area; title: string; kind: string; state: string; href: string;
+  /** The mark of its page in the menu. */
+  icon: AdminIconId;
   /** Since when it waits, where the service says so. */
   since: string | null;
   /** Its own time limit has passed. Age alone never makes work late: no such limit is decided. */
@@ -99,49 +102,61 @@ export function parseActivity(body: unknown): Activity | null {
   return items && { items, actors: body.actors as Record<string, string> };
 }
 
+/**
+ * Open cases by whom they wait for. `counts` holds the cases in review and the ones sent back for correction, `total` only
+ * the ones in review. The list names the kinds of those, so a kind is split only while the list holds all of them.
+ */
+export type CaseSplit = { review: number; applicant: number; kinds: Array<{ kind: string; open: number; review: number | null }> };
+export function splitCases({ items, total, counts }: Cases): CaseSplit {
+  const kinds = Object.entries(counts).map(([kind, open]) => ({ kind, open, review: items.filter((item) => item.caseKind === kind).length }));
+  const whole = items.length === total && kinds.every((entry) => entry.review <= entry.open);
+  const open = kinds.reduce((sum, entry) => sum + entry.open, 0);
+  return { review: total, applicant: Math.max(0, open - total), kinds: whole ? kinds : kinds.map((entry) => ({ ...entry, review: null })) };
+}
+
 // ---- Work ----
 
 export const caseWork = ({ items }: Cases): WorkItem[] => items.map((item) => ({
-  id: item.verificationCaseId, area: "identity", title: item.applicantName || "نام ثبت نشده", kind: label(KYC_KIND_LABELS, item.caseKind),
+  id: item.verificationCaseId, area: "identity", icon: "review", title: item.applicantName || "نام ثبت نشده", kind: label(KYC_KIND_LABELS, item.caseKind),
   state: item.awaitingSecondApproval ? "منتظر بازبین دوم" : "منتظر بررسی", href: `/identity/kyc/cases/${item.verificationCaseId}`, since: item.updatedAt, late: false,
 }));
 
 export const approvalWork = ({ items }: Opportunities): WorkItem[] => items.map((item) => ({
-  id: item.opportunityId, area: "market", title: item.title || "فرصت بدون عنوان", kind: `فرصت، ${labelOf(MODE_LABELS, item.mode)}`,
+  id: item.opportunityId, area: "market", icon: "opportunity", title: item.title || "فرصت بدون عنوان", kind: `فرصت، ${labelOf(MODE_LABELS, item.mode)}`,
   state: "منتظر تأیید انتشار", href: `/marketplace/opportunities/${item.opportunityId}`, since: item.submittedAt ?? null, late: false,
 }));
 
 /** Published, never started and past its end: only an operator can cancel it (TD-014). */
 export const pastEndWork = ({ items }: Opportunities): WorkItem[] => items.map((item) => ({
-  id: `end-${item.opportunityId}`, area: "market", title: item.title || "فرصت بدون عنوان", kind: `فرصت، ${labelOf(MODE_LABELS, item.mode)}`,
+  id: `end-${item.opportunityId}`, area: "market", icon: "opportunity", title: item.title || "فرصت بدون عنوان", kind: `فرصت، ${labelOf(MODE_LABELS, item.mode)}`,
   state: "زمانش گذشته، منتظر لغو", href: `/marketplace/opportunities/${item.opportunityId}`, since: item.endTime, late: true,
 }));
 
 /** Only the cases that wait for the reviewer. An extended window waits for the two parties. */
 export const confirmationWork = (cases: ReviewCase[]): WorkItem[] => cases.filter((item) => item.state === "in_review").map((item) => ({
-  id: item.allocationId, area: "market", title: labelOf(OPENING_REASON_LABELS, item.openingReason), kind: "تأیید نتیجه",
+  id: item.allocationId, area: "market", icon: "confirmation", title: labelOf(OPENING_REASON_LABELS, item.openingReason), kind: "تأیید نتیجه",
   state: item.limitPassedAt ? "سقف زمان بررسی گذشته" : "منتظر بررسی", href: `/marketplace/result-confirmations/${item.allocationId}`, since: item.openedAt, late: item.limitPassedAt !== null,
 }));
 
 const requestState = (status: string): string => (status === "in_review" ? "در حال بررسی" : "منتظر بررسی");
 export const privacyWork = (rows: PrivacyRow[]): WorkItem[] => rows.filter((row) => row.status === "received" || row.status === "in_review").map((row) => ({
-  id: row.id, area: "requests", title: PRIVACY_TYPE_LABELS[row.type], kind: "حریم خصوصی", state: requestState(row.status),
+  id: row.id, area: "requests", icon: "privacy", title: PRIVACY_TYPE_LABELS[row.type], kind: "حریم خصوصی", state: requestState(row.status),
   href: `/identity/privacy-requests/${row.id}`, since: row.createdAt, late: false,
 }));
 export const categoryWork = (rows: CategoryRow[]): WorkItem[] => rows.filter((row) => row.status === "received" || row.status === "in_review").map((row) => ({
-  id: row.id, area: "requests", title: changeWords(row), kind: "اصلاح نوع حساب", state: requestState(row.status),
+  id: row.id, area: "requests", icon: "category", title: changeWords(row), kind: "اصلاح نوع حساب", state: requestState(row.status),
   href: `/identity/category-corrections/${row.id}`, since: row.createdAt, late: false,
 }));
 
 export function draftWork({ drafts, settings }: ConfigOverview): WorkItem[] {
   const names = new Map(settings.map((setting) => [setting.key, setting.labelFa]));
   return drafts.filter((d) => d.status === "pending_approval" || (d.status === "approved" && d.approvalValid)).map((d) => ({
-    id: d.draftId, area: "system", title: names.get(d.settingKey) ?? "تنظیم بدون نام", kind: "تغییر تنظیمات",
+    id: d.draftId, area: "system", icon: "settings", title: names.get(d.settingKey) ?? "تنظیم بدون نام", kind: "تغییر تنظیمات",
     state: d.status === "approved" ? "تأییدشده، منتظر انتشار" : "منتظر تأیید", href: "/system/configuration?tab=drafts", since: d.updatedAt, late: false,
   }));
 }
 export const legalWork = ({ documents }: LegalList): WorkItem[] => documents.flatMap(({ kind, draft }) => (draft?.status === "submitted" ? [{
-  id: draft.draftId, area: "system" as const, title: KIND_LABELS[kind], kind: "متن حقوقی", state: "منتظر تصمیم",
+  id: draft.draftId, area: "system" as const, icon: "catalog" as const, title: KIND_LABELS[kind], kind: "متن حقوقی", state: "منتظر تصمیم",
   href: `/system/legal-documents/${kind}`, since: draft.updatedAt, late: false,
 }] : []));
 
@@ -212,6 +227,18 @@ export function incidentHealth(open: OpenIncident[]): Health {
 export function orderServices<T extends { health: Health | null }>(entries: T[]): T[] {
   const rank = ({ health }: T) => (health ? { bad: 0, unsure: 2, wait: 2, good: 3 }[health.tone] : 1);
   return [...entries].sort((a, b) => rank(a) - rank(b));
+}
+
+/** The services in one line, for the head of their list: what is wrong, what was not read, or that all of them are well. */
+export function servicesWords(entries: Array<{ health: Health | null; state: SourceState }>): string | null {
+  if (entries.some((entry) => entry.state === "loading")) return null;
+  const count = (holds: (entry: { health: Health | null }) => boolean) => entries.filter(holds).length;
+  const parts = [
+    [count(({ health }) => health?.tone === "bad"), "مانع"],
+    [count(({ health }) => health !== null && health.tone !== "bad" && health.tone !== "good"), "نیازمند توجه"],
+    [count(({ health }) => health === null), "بدون پاسخ"],
+  ].flatMap(([n, words]) => (n ? [`${fa(n as number)} ${words}`] : []));
+  return parts.length ? parts.join("، ") : "همه سالم";
 }
 
 // ---- The sentence above everything ----
