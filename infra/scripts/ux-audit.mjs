@@ -892,6 +892,167 @@ const competitionPausedAdmin = async (page) => {
   check(text.includes("متوقف موقت") && text.includes("بسته است") && !text.includes("در جریان"), "paused and closed for offers");
   check(!/برگزارکننده|احراز/.test(text), "no cause of the pause");
 };
+/** D-352: the Super Admin sets one or two approvers. Every answer is SIMULATED. */
+const APPROVAL_MODE = "**/api/identity/kyc/approval-mode";
+const approvalMode = (stop) => async (page) => {
+  let approvers = 1;
+  let refused = false;
+  const sent = [];
+  await page.route(APPROVAL_MODE, (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { modes: [{ process: "company_approval", approvers, isDefault: approvers === 1, history: approvers === 1 ? [] : [{ approvers, reason: TYPED, changedBy: "synthetic-operator", changedAt: at(0) }] }] } });
+    sent.push(r.request().postDataJSON());
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    approvers = 2;
+    if (stop === "unchanged") { refused = true; return r.fulfill({ status: 409, json: { code: "APPROVAL_MODE_UNCHANGED" } }); }
+    return r.fulfill({ json: { process: "company_approval", approvers } });
+  });
+  await admin("/security/approvals")(page);
+  const main = page.locator("main");
+  await main.locator('[data-approvers="1"]').waitFor();
+  await main.getByRole("button", { name: "تغییر به «دو نفر»" }).click();
+  await main.getByText("دلیل تغییر را بنویسید.").waitFor();
+  await main.getByLabel("دلیل تغییر").fill(TYPED);
+  await main.getByRole("button", { name: "تغییر به «دو نفر»" }).click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes("هیچ مورد منتظری را تأیید یا رد نمی‌کند"));
+  check(sent.length === 0, "nothing sent before the question");
+  if (stop === "question") return;
+  await main.getByRole("button", { name: "تغییر داده شود" }).dblclick();
+  if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+  else await main.locator('[data-approvers="2"]').waitFor();
+  if (refused) await main.getByText(/همین مقدار از پیش ثبت شده است/).waitFor();
+  check((await main.getByLabel("دلیل تغییر").inputValue()) === (stop === "sent" ? "" : TYPED), "the typed reason kept unless the change was recorded");
+  check(JSON.stringify(sent) === JSON.stringify([{ process: "company_approval", approvers: 2, reason: TYPED }]), `one command, got ${JSON.stringify(sent)}`);
+};
+/** An answer that cannot be read for certain never shows a number of approvers. */
+const approvalModeUnread = async (page) => {
+  await page.route(APPROVAL_MODE, (r) => r.fulfill({ json: { modes: [{ process: "company_approval", approvers: 3, isDefault: false, history: [] }] } }));
+  await admin("/security/approvals")(page);
+  await page.getByText("وضعیت تازه خوانده نشد.").waitFor();
+  check((await page.locator("[data-approvers]").count()) === 0, "no number of approvers");
+};
+/**
+ * D-347: the legal documents. A small server in memory; every answer is SIMULATED and every text invented.
+ * `lost`: a save is stored and its answer lost. `overtaken`: somebody else saves first.
+ */
+const LEGAL_PAGE = "/system/legal-documents";
+const legalServer = async (page, { status = "draft", author = false, alone = false, lost = false, overtaken = false } = {}) => {
+  const id = "00000000-0000-4000-8000-00000000a001";
+  const words = { fa: [{ title: "عنوان نمونه", paragraphs: ["بند نمونه."] }], en: [{ title: "Sample heading", paragraphs: ["Sample paragraph."] }] };
+  let draft = status && { status, revision: 2, content: words, validFrom: "2027-01-10", requiresAcceptance: true, changeNote: "یادداشت نمونه" };
+  let published = false;
+  const sent = [];
+  await page.route(/\/api\/legal-documents(\/|\?|$)/, (r) => {
+    const url = new URL(r.request().url());
+    const name = url.pathname.split("/api/legal-documents")[1].replace(/^\//, "");
+    if (r.request().method() === "POST") {
+      const body = r.request().postDataJSON();
+      sent.push([name, body]);
+      if (name === "publish") { published = true; draft = null; return r.fulfill({ json: { draftId: id, revision: body.revision, status: "published", version: "1", validFrom: "2027-01-10" } }); }
+      if (name === "submit" || name === "return") draft = { ...draft, status: name === "submit" ? "submitted" : "returned" };
+      if (name === "save") {
+        if (overtaken) { overtaken = false; draft = { ...draft, revision: draft.revision + 1, changeNote: "نوشتهٔ همکار (نمونه)" }; }
+        if (body.baseRevision !== (draft?.revision ?? 0) || body.draftId !== (draft ? id : undefined)) return r.fulfill({ status: 409, json: { code: "DRAFT_CHANGED" } });
+        draft = { ...body, status: "draft", revision: body.baseRevision + 1 };
+        if (lost) return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+      }
+      return r.fulfill({ json: { draftId: id, revision: draft.revision, status: draft.status } });
+    }
+    const first = { version: "1", validFrom: "2027-01-10" };
+    if (name === "") return r.fulfill({ json: { mayWrite: true, mayPublish: true, approvesAlone: alone, documents: ["privacy", "terms", "identity_video", "passport", "company_documents"].map((kind) => ({
+      kind, current: null, next: published && kind === "terms" ? first : null, inEffect: false,
+      draft: draft && kind === "terms" ? { draftId: id, status: draft.status, revision: draft.revision, updatedAt: at(-1), isAuthor: author } : null,
+    })) } });
+    if (name === "text") return r.fulfill({ json: { kind: "terms", version: "1", content: words } });
+    if (name === "versions") return r.fulfill({ json: { kind: "terms", versions: [] } });
+    if (name === "acceptance-report") return r.fulfill({ json: { texts: [] } });
+    if (!draft) return r.fulfill({ status: 404, json: { code: "LEGAL_DOCUMENT_NOT_FOUND" } });
+    return r.fulfill({ json: {
+      draftId: id, kind: "terms", status: draft.status, revision: draft.revision, isAuthor: author,
+      shown: { revision: draft.revision, content: draft.content, validFrom: draft.validFrom, requiresAcceptance: draft.requiresAcceptance, complete: true },
+      revisions: [{ revision: draft.revision, changeNote: draft.changeNote, writtenBy: "synthetic-operator", writtenAt: at(-1) }], events: [],
+    } });
+  });
+  return sent;
+};
+const legalShown = (page, text) => page.locator("main").getByText(text).locator("visible=true").first().waitFor();
+/** Types into the draft, then: sent, the answer lost, or somebody else was first. Typed text outlives another tab. */
+const legalEdit = (stop) => async (page) => {
+  const sent = await legalServer(page, { lost: stop === "lost", overtaken: stop === "overtaken" });
+  await admin(`${LEGAL_PAGE}/terms`)(page);
+  const main = page.locator("main");
+  await main.getByRole("button", { name: "ویرایش پیش‌نویس" }).click();
+  await main.locator("summary").locator("visible=true").first().click();
+  await main.getByLabel("نوشتهٔ بخش").locator("visible=true").fill(`${TYPED}\n\nبند دوم نمونه`);
+  await main.getByRole("tab", { name: "ارسال و انتشار" }).click();
+  await legalShown(page, /تغییر ذخیره‌نشده دارید/);
+  check(await main.getByRole("button", { name: "ارسال برای تصمیم" }).isDisabled(), "unsaved text is not submitted");
+  await main.getByRole("tab", { name: /^متن/ }).click();
+  check((await main.getByLabel("نوشتهٔ بخش").locator("visible=true").inputValue()).startsWith(TYPED), "typed text kept behind another tab");
+  await main.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
+  await legalShown(page, "بنویسید چه چیزی را تغییر داده‌اید.");
+  check(sent.length === 0, "nothing sent without a note");
+  if (stop === "typed") return;
+  await page.locator("#legal-note").fill("تغییر نمونه");
+  await main.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
+  if (stop === "overtaken") {
+    await legalShown(page, /پیش‌نویس در این میان تغییر کرده و اکنون ویرایش/);
+    check(await main.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).isDisabled(), "no saving before the choice");
+    await main.getByRole("button", { name: "نوشتهٔ خودم را نگه می‌دارم" }).click();
+    await main.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
+  }
+  await legalShown(page, stop === "lost" ? "پیش‌نویس ذخیره شده است." : "پیش‌نویس ذخیره شد.");
+  await legalShown(page, TYPED);
+  const bases = sent.map(([name, body]) => `${name} ${body.baseRevision}`).join();
+  check(bases === (stop === "overtaken" ? "save 2,save 3" : "save 2"), `each save once, got ${bases}`);
+  const { content } = sent.at(-1)[1];
+  check(JSON.stringify(content.fa) === JSON.stringify([{ title: "عنوان نمونه", paragraphs: [TYPED, "بند دوم نمونه"] }]) && content.en.length === 1, "the text as typed");
+};
+/** Nothing written yet: a first draft in one language can be started and says what is missing. */
+const legalFirst = async (page) => {
+  await legalServer(page, { status: null });
+  await admin(`${LEGAL_PAGE}/terms`)(page);
+  const main = page.locator("main");
+  await main.getByRole("button", { name: "نوشتن پیش‌نویس" }).click();
+  await main.getByRole("button", { name: "افزودن بخش فارسی" }).click();
+  await main.getByLabel("عنوان بخش").locator("visible=true").fill("عنوان نمونه");
+  await legalShown(page, "ناقص");
+  check((await main.getByRole("checkbox").count()) === 0, "a first version is accepted by everybody, so it is no choice");
+};
+/** Publishing needs both references and an answer to a second question. An author without that right gets no button. */
+const legalPublish = (stop) => async (page) => {
+  const sent = await legalServer(page, { status: "submitted", author: stop === "author" });
+  await admin(`${LEGAL_PAGE}/terms?tab=decision`)(page);
+  const main = page.locator("main");
+  if (stop === "author") {
+    await legalShown(page, /شخص دیگری باید آن را منتشر کند/);
+    check((await main.getByRole("button", { name: "انتشار متن" }).count()) === 0, "no publish button for the author");
+    await main.locator("summary").locator("visible=true").first().click();
+    return;
+  }
+  await main.getByRole("button", { name: "انتشار متن" }).click();
+  check((await main.getByText("این مورد لازم است.").count()) === 2, "both references are needed");
+  await main.getByLabel("شماره یا نشانی تأیید مالک").fill("SAMPLE-1");
+  await main.getByLabel("شماره یا نشانی بررسی حقوقی").fill("SAMPLE-2");
+  await main.getByRole("button", { name: "انتشار متن" }).click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes("قابل تغییر یا بازگشت نیست"));
+  check(sent.length === 0, "nothing sent before the question");
+  if (stop === "question") return;
+  await main.getByRole("button", { name: "منتشر شود" }).dblclick();
+  await legalShown(page, /منتشر شد و از .* شروع می‌شود/);
+  check(sent.length === 1 && sent[0][1].approvalReference === "SAMPLE-1" && sent[0][1].legalReviewReference === "SAMPLE-2" && sent[0][1].revision === 2, `one publication, got ${JSON.stringify(sent)}`);
+  // Leaving now loses nothing, so nothing is asked.
+  let asked = false;
+  page.on("dialog", (dialog) => { asked = true; return dialog.accept(); });
+  await main.getByRole("tab", { name: "نسخه‌های منتشرشده" }).click();
+  await page.goto(BASE + LEGAL_PAGE, { waitUntil: "networkidle" });
+  check(!asked, "no question about typed text after the publication");
+};
+const legalRefused = async (page) => {
+  await page.route(/\/api\/legal-documents(\/|\?|$)/, (r) => r.fulfill({ status: 403, json: { code: "FORBIDDEN" } }));
+  await admin(`${LEGAL_PAGE}/terms`)(page);
+  await legalShown(page, /مجوز «دیدن متن‌های حقوقی» را ندارد/);
+  check((await page.locator("main").getByRole("tab").count()) === 0, "no part of the text");
+};
 const RELEASED_PAGE = "/finance/released-allocations";
 /** Beside a long state the name keeps at least half of its row, at every width. */
 const releasedList = async (page) => {
@@ -2488,7 +2649,17 @@ const SURFACES = {
     ["finnotech", admin("/system/external-services/finnotech")], ["finnotech-check-failed", finnotechCheckFailed],
     ...["tokens", "services", "sms", "history"].map((tab) => [`finnotech-${tab}`, admin(`/system/external-services/finnotech?tab=${tab}`)]),
     ["support-tickets", admin("/support/tickets")],
+    ["legal-list", admin(LEGAL_PAGE)], ["legal-text", admin(`${LEGAL_PAGE}/terms`)], ["legal-text-en", admin(`${LEGAL_PAGE}/terms?group=en`), DEEP_WIDTHS],
+    ["legal-decision", admin(`${LEGAL_PAGE}/terms?tab=decision`)], ["legal-returned", admin(`${LEGAL_PAGE}/passport?tab=decision`), DEEP_WIDTHS],
+    ["legal-versions", async (page) => { await admin(`${LEGAL_PAGE}/privacy?tab=versions`)(page); await page.locator("main summary").locator("visible=true").nth(1).click(); await page.locator('main [role="region"]').locator("visible=true").waitFor(); }],
+    ["legal-history", async (page) => { await admin(`${LEGAL_PAGE}/terms?tab=history`)(page); await page.locator("main summary").locator("visible=true").last().click(); await page.locator('main [role="region"]').locator("visible=true").waitFor(); }],
+    ["legal-edit-typed", legalEdit("typed")], ...["saved", "lost", "overtaken"].map((stop) => [`legal-edit-${stop}`, legalEdit(stop), DEEP_WIDTHS]),
+    ["legal-first", legalFirst], ["legal-publish-question", legalPublish("question")], ["legal-publish-sent", legalPublish("sent"), DEEP_WIDTHS],
+    ["legal-publish-author", legalPublish("author"), DEEP_WIDTHS], ["legal-refused", legalRefused, DEEP_WIDTHS],
     ["scanner", admin("/system/malware-scanner")], ["scanner-absent", scannerAbsent], ["scanner-unread", scannerUnread, DEEP_WIDTHS],
+    ["approval-mode", async (page) => { await admin("/security/approvals")(page); await page.locator("main summary").first().click(); }],
+    ["approval-mode-question", approvalMode("question")],
+    ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
     ["released-earlier", releasedEarlier], ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],
     ["released-changed", releaseChanged, DEEP_WIDTHS], ["released-disabled", releaseDisabled, DEEP_WIDTHS],
