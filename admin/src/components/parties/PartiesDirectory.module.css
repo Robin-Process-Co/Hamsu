@@ -2,6 +2,49 @@
  * The directory of users and companies only (owner directive of 2026-12-31): the new direction stays in this file until
  * the owner has accepted it, so that the other lists do not change with it.
  */
+/*
+ * One frame for the tabs and the list they choose. The open tab is the same white sheet as the list below it, the other
+ * one stays on the grey strip behind: it shows what a tab controls, which a thin line above a separate panel did not.
+ */
+.folder {
+  min-width: 0;
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-default);
+}
+
+.folder > [role="tablist"] {
+  gap: 0;
+  border-block-end: 0;
+  border-start-start-radius: calc(var(--radius-panel) - var(--border-width));
+  border-start-end-radius: calc(var(--radius-panel) - var(--border-width));
+  background: var(--surface-subtle);
+  /* Drawn inside the strip, so that the open tab can cover it. */
+  box-shadow: inset 0 calc(-1 * var(--border-width)) 0 var(--border-subtle);
+}
+
+.folder > [role="tablist"] > [role="tab"] {
+  min-height: var(--space-9);
+  margin: 0;
+  padding-inline: var(--space-6);
+  border: 0;
+  border-inline-end: var(--border-width) solid transparent;
+}
+
+.folder > [role="tablist"] > [role="tab"]:hover {
+  color: var(--brand-navy);
+  text-decoration: underline;
+  text-underline-offset: 6px;
+}
+
+.folder > [role="tablist"] > [role="tab"][aria-selected="true"] {
+  border-inline-end-color: var(--border-subtle);
+  background: var(--surface-default);
+  box-shadow: inset 0 3px 0 var(--action-primary);
+  color: var(--brand-navy);
+  text-decoration: none;
+}
+
 .page {
   min-width: 0;
 }
@@ -10,57 +53,80 @@
   margin: 0;
 }
 
-.panel {
-  min-width: 0;
-  border: var(--border-width) solid var(--border-subtle);
-  border-radius: var(--radius-panel);
-  background: var(--surface-default);
-}
-
-/* ---- What the list is narrowed by ---- */
+/* ---- What the list is narrowed by: one line on a desk ---- */
 .tools {
-  display: grid;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-5) var(--space-5);
-  border-block-end: var(--border-width) solid var(--border-subtle);
-  border-start-start-radius: var(--radius-panel);
-  border-start-end-radius: var(--radius-panel);
-  background: var(--surface-page);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
 }
 
 .search {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  max-width: 40rem;
-}
-
-.search > :first-child {
-  flex: 1 1 auto;
+  position: relative;
+  flex: 1 1 17rem;
   min-width: 0;
 }
 
-.filters {
+.search input {
+  padding-inline-end: calc(var(--touch-min) + var(--space-1));
+}
+
+.searchGo {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
-  gap: var(--space-3);
+  place-items: center;
+  width: var(--touch-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--action-primary);
+  cursor: pointer;
+}
+
+.searchGo:hover {
+  background: var(--surface-selected);
+}
+
+/* It takes what the line has left; the search grows only when it stands alone on its line. */
+.filters {
+  display: flex;
+  flex: 100 1 32rem;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .filter {
   position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 13rem;
+}
+
+/* The first choice of the control says its name; this one is for a reader of the screen. */
+.filter label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* The arrow of the browser sits on the border in a right-to-left page; this one stands where the text ends. */
 .filter select {
   appearance: none;
   padding-inline-end: var(--space-7);
+  text-overflow: ellipsis;
 }
 
 .filter::after {
   content: "";
   position: absolute;
   inset-inline-end: var(--space-4);
-  inset-block-end: calc(var(--control-height) / 2 - 1px);
+  inset-block-start: calc(50% - 6px);
   width: 8px;
   height: 8px;
   border: solid var(--text-secondary);
@@ -79,7 +145,6 @@
 .toggle {
   display: none;
   align-items: center;
-  justify-self: start;
   min-height: var(--touch-min);
   padding-inline: var(--space-4);
   border: var(--border-width) solid var(--border-control);
@@ -95,8 +160,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-5);
-  min-height: var(--space-9);
+  min-height: var(--space-8);
   padding: var(--space-1) var(--space-5);
+  border-block-start: var(--border-width) solid var(--border-subtle);
   font: var(--font-support);
 }
 
@@ -191,6 +257,7 @@
 .table th {
   padding: var(--space-1) var(--space-3);
   border-block: var(--border-width) solid var(--border-subtle);
+  background: var(--surface-page);
   color: var(--text-secondary);
   font: var(--font-caption);
   text-align: start;
@@ -208,13 +275,19 @@
   padding-inline-start: var(--space-5);
 }
 
+/* Room for the arrow at the end of each row. */
 .table th:last-child,
 .table td:last-child {
-  padding-inline-end: var(--space-5);
+  padding-inline-end: calc(var(--space-9) + var(--space-1));
+}
+
+.table td:first-child {
+  padding-inline-start: calc(var(--space-5) + var(--space-9));
 }
 
 .row {
   position: relative;
+  height: 3.5rem;
 }
 
 .row + .row {
@@ -222,7 +295,49 @@
 }
 
 .row:hover {
-  background: var(--surface-page);
+  background: var(--surface-selected);
+}
+
+.mark {
+  position: absolute;
+  inset-inline-start: var(--space-5);
+  inset-block-start: calc(50% - 18px);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  color: var(--brand-navy);
+}
+
+.row:hover .mark {
+  background: var(--surface-default);
+}
+
+.go {
+  position: absolute;
+  inset-inline-end: var(--space-5);
+  inset-block-start: calc(50% - 9px);
+  color: var(--text-secondary);
+}
+
+.row:hover .go {
+  color: var(--action-primary);
+}
+
+.who {
+  min-width: 0;
+}
+
+.quiet {
+  color: var(--text-secondary);
+}
+
+.quietTag {
+  font: var(--font-caption);
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .name {
@@ -237,6 +352,16 @@
   content: "";
   position: absolute;
   inset: 0;
+}
+
+.name:focus-visible {
+  outline: none;
+}
+
+.name:focus-visible::after {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: -3px;
+  border-radius: var(--radius-control);
 }
 
 .row:hover .name {
@@ -256,7 +381,8 @@
   color: var(--status-warning-text);
 }
 
-.phoneLabel {
+.phoneLabel,
+.phoneOnly {
   display: none;
 }
 
@@ -285,10 +411,27 @@
   margin-inline-start: auto;
 }
 
+@media (max-width: 768px), (pointer: coarse) {
+  .chip,
+  .foot select {
+    min-height: var(--touch-min);
+  }
+
+  /* A full target for the finger, without a taller row. */
+  .name {
+    display: inline-block;
+    margin-block: -11px;
+    padding-block: 11px;
+  }
+}
+
 @media (max-width: 720px) {
   .tools {
-    gap: var(--space-3);
-    padding: var(--space-4);
+    padding: var(--space-3);
+  }
+
+  .search {
+    flex-basis: 0;
   }
 
   .toggle {
@@ -296,7 +439,13 @@
   }
 
   .filters {
+    display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    flex: 1 0 100%;
+  }
+
+  .filter {
+    max-width: none;
   }
 
   .filters[data-open="false"] {
@@ -312,6 +461,7 @@
   .summary {
     padding-block: var(--space-2);
     border-block-end: var(--border-width) solid var(--border-subtle);
+    background: var(--surface-page);
   }
 
   .message {
@@ -335,44 +485,49 @@
     clip-path: inset(50%);
   }
 
-  /* A block for each record: the name, then its facts two by two. */
+  /* Three lines for a record: who, what kind, and the two states it can be in. */
   .row {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-2) var(--space-4);
-    padding: var(--space-3) var(--space-4) var(--space-4);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    height: auto;
+    gap: 2px var(--space-3);
+    padding-block: var(--space-3);
+    padding-inline: 60px var(--space-8);
   }
 
-  .row > td {
+  .table .row > td {
     padding: 0;
     overflow-wrap: anywhere;
   }
 
   .row > td:first-child {
-    grid-column: 1 / -1;
-    padding: 0;
+    flex: 1 0 100%;
+    min-width: 0;
   }
 
-  .row > td:last-child {
-    padding: 0;
+  .row > td[data-wide],
+  .row > td + td .sub {
+    display: none;
+  }
+
+  .mark {
+    inset-inline-start: var(--space-3);
+    inset-block-start: var(--space-3);
+  }
+
+  .go {
+    inset-inline-end: var(--space-3);
+  }
+
+  .phoneOnly {
+    display: inline;
   }
 
   .phoneLabel {
-    display: block;
+    display: inline;
+    margin-inline-end: var(--space-1);
     font: var(--font-caption);
     color: var(--text-secondary);
-  }
-
-  .name {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--touch-min);
-  }
-}
-
-@media (max-width: 768px), (pointer: coarse) {
-  .chip,
-  .foot select {
-    min-height: var(--touch-min);
   }
 }

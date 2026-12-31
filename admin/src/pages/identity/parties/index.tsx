@@ -57,59 +57,86 @@ const WORDS: Record<PartyTab, { tab: string; one: string; search: string; hint: 
 };
 const fa = (value: number) => value.toLocaleString("fa-IR");
 
-/** A state with its mark, or plain words for a state that asks nothing of anyone. */
+/** A state with its mark, or quiet words for a state that asks nothing of anyone. */
 function State(props: { labels: Record<string, string>; value: string }) {
   const text = adminLabel(props.labels, props.value);
   const tone = STATUS_TONES[props.value];
-  return tone ? <Status tone={tone}>{text}</Status> : <>{text}</>;
+  return tone ? <Status tone={tone}>{text}</Status> : <span className={styles.quiet}>{text}</span>;
 }
 
-/** One fact of a record. On a phone the titles of the columns are gone, so each fact carries its own. */
-function Cell(props: { title: string; children: ReactNode }) {
+const MARKS = {
+  person: "M12 11.5a3.75 3.75 0 1 0 0-7.5 3.75 3.75 0 0 0 0 7.5ZM4.75 20a7.25 7.25 0 0 1 14.5 0",
+  operator: "M8.5 11a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5ZM2.75 19.5a5.75 5.75 0 0 1 9.25-4.55M14.5 19.5v-8h6.75v8M13.25 19.5h9M17 14.25h1.75M17 16.75h1.75",
+  foreigner: "M8.5 11a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5ZM2.75 19.5a5.75 5.75 0 0 1 8.5-5.05M17.25 20.25a4.25 4.25 0 1 0 0-8.5 4.25 4.25 0 0 0 0 8.5ZM13 16h8.5M17.25 11.75c-2.3 2.6-2.3 5.9 0 8.5 2.3-2.6 2.3-5.9 0-8.5",
+  company: "M5 20V4.5h9V20M14 9.5h5V20M3.5 20h17M8 8h3M8 11.5h3M8 15h3",
+  foreignCompany: "M4 20V4.5h8V9M2.75 20H10M7 8h2M7 11.5h2M16.25 20.25a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM11.25 15.25h10M16.25 10.25c-2.7 3-2.7 7 0 10 2.7-3 2.7-7 0-10",
+} as const;
+type Mark = keyof typeof MARKS;
+const ACCOUNT_MARKS: Record<string, Mark> = { non_iranian_individual: "foreigner", legal_entity_operator: "operator" };
+
+/** Who the record is about: its kind as a mark, its name as the link of the whole row, and one quieter line. */
+function Lead(props: { mark: Mark; href: string; name: ReactNode; nameless?: boolean; children: ReactNode }) {
   return (
     <td role="cell">
-      <span className={styles.phoneLabel}>{props.title}</span>
+      <span className={styles.mark}>
+        <svg viewBox="0 0 24 24" width={22} height={22} aria-hidden="true" focusable="false"><path d={MARKS[props.mark]} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </span>
+      <div className={styles.who}>
+        <Link className={styles.name} href={props.href}>{props.name}</Link>
+        {props.nameless ? <>{" "}<span className={styles.quietTag}>بدون نام</span></> : null}
+        <span className={styles.sub}>{props.children}</span>
+      </div>
+      <svg className={styles.go} viewBox="0 0 20 20" width={18} height={18} aria-hidden="true" focusable="false"><path d="m12 5-5 5 5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+    </td>
+  );
+}
+
+/** One fact of a record. A phone shows only what tells one record from another; the record itself holds the rest. */
+function Cell(props: { onPhone?: boolean; phoneLabel?: string; children: ReactNode }) {
+  return (
+    <td role="cell" data-wide={!props.onPhone || undefined}>
+      {props.phoneLabel ? <span className={styles.phoneLabel}>{props.phoneLabel}</span> : null}
       {props.children}
     </td>
   );
 }
 
-function UserCells({ row, titles }: { row: UserRow; titles: readonly string[] }) {
+function UserCells({ row }: { row: UserRow }) {
   const note = accountNote(row);
+  const kind = adminLabel(ACCOUNT_CATEGORY_LABELS, row.accountCategory);
   const email = <bdi dir="ltr">{row.emailMasked}</bdi>;
   return (
     <>
-      <td role="cell">
-        {/* Without a name the email is what tells one account from another, so it leads. */}
-        <Link className={styles.name} href={`/identity/parties/users/${row.userAccountId}`}>{row.displayName ? <bdi>{row.displayName}</bdi> : email}</Link>
-        <span className={styles.sub}>
-          <span>{row.displayName ? email : "نام ثبت نشده"}</span>
-          {row.emailVerified ? null : <b>ایمیل تأیید نشده</b>}
-        </span>
-      </td>
-      <Cell title={titles[1]}>{adminLabel(ACCOUNT_CATEGORY_LABELS, row.accountCategory)}</Cell>
-      <Cell title={titles[2]}>
+      {/* Without a name the email is what tells one account from another, so it leads. */}
+      <Lead mark={ACCOUNT_MARKS[row.accountCategory] ?? "person"} href={`/identity/parties/users/${row.userAccountId}`} name={row.displayName ? <bdi>{row.displayName}</bdi> : email} nameless={!row.displayName}>
+        <span className={styles.phoneOnly}>{kind}</span>
+        {row.displayName ? <span>{email}</span> : null}
+        {row.emailVerified ? null : <b>ایمیل تأیید نشده</b>}
+      </Lead>
+      <Cell>{kind}</Cell>
+      <Cell onPhone>
         <State labels={ACCOUNT_STATUS_LABELS} value={row.status} />
         {note ? <span className={styles.sub}>{note}</span> : null}
       </Cell>
-      <Cell title={titles[3]}><State labels={KYC_CASE_STATUS_FILTER_LABELS} value={row.kycCaseStatus} /></Cell>
-      <Cell title={titles[4]}><time dateTime={row.createdAt}>{formatAdminDateTime(row.createdAt)}</time></Cell>
+      <Cell onPhone phoneLabel="احراز:"><State labels={KYC_CASE_STATUS_FILTER_LABELS} value={row.kycCaseStatus} /></Cell>
+      <Cell><time className={styles.quiet} dateTime={row.createdAt}>{formatAdminDateTime(row.createdAt)}</time></Cell>
     </>
   );
 }
 
-function OrgCells({ row, titles }: { row: OrgRow; titles: readonly string[] }) {
+function OrgCells({ row }: { row: OrgRow }) {
+  const place = row.isForeign ? <bdi>{countryName(row.countryOfIncorporation)}</bdi> : "ایران";
   return (
     <>
-      <td role="cell">
-        <Link className={styles.name} href={`/identity/parties/organizations/${row.organizationId}`}><bdi>{row.legalName}</bdi></Link>
-        <span className={styles.sub}><span>شمارهٔ ثبت: <bdi>{row.registrationNumber || "ثبت نشده"}</bdi></span></span>
-      </td>
-      <Cell title={titles[1]}>{row.isForeign ? <bdi>{countryName(row.countryOfIncorporation)}</bdi> : "ایران"}</Cell>
-      <Cell title={titles[2]}><State labels={ORGANIZATION_STATUS_LABELS} value={row.status} /></Cell>
-      <Cell title={titles[3]}><State labels={ORGANIZATION_STATUS_LABELS} value={row.kybStatus} /></Cell>
-      <Cell title={titles[4]}>{row.registeringOperatorEmailMasked ? <bdi dir="ltr">{row.registeringOperatorEmailMasked}</bdi> : row.registeringOperatorId ? "ایمیل ثبت نشده" : "ثبت نشده"}</Cell>
-      <Cell title={titles[5]}><time dateTime={row.createdAt}>{formatAdminDateTime(row.createdAt)}</time></Cell>
+      <Lead mark={row.isForeign ? "foreignCompany" : "company"} href={`/identity/parties/organizations/${row.organizationId}`} name={<bdi>{row.legalName}</bdi>}>
+        <span className={styles.phoneOnly}>{place}</span>
+        <span>شمارهٔ ثبت: <bdi>{row.registrationNumber || "ثبت نشده"}</bdi></span>
+      </Lead>
+      <Cell>{place}</Cell>
+      <Cell onPhone><State labels={ORGANIZATION_STATUS_LABELS} value={row.status} /></Cell>
+      <Cell onPhone phoneLabel="احراز:"><State labels={ORGANIZATION_STATUS_LABELS} value={row.kybStatus} /></Cell>
+      <Cell>{row.registeringOperatorEmailMasked ? <bdi dir="ltr">{row.registeringOperatorEmailMasked}</bdi> : <span className={styles.quiet}>{row.registeringOperatorId ? "ایمیل ثبت نشده" : "ثبت نشده"}</span>}</Cell>
+      <Cell><time className={styles.quiet} dateTime={row.createdAt}>{formatAdminDateTime(row.createdAt)}</time></Cell>
     </>
   );
 }
@@ -247,16 +274,18 @@ export default function PartiesDirectoryPage() {
       </Head>
       <AdminShell title="کاربران و شرکت‌ها">
         {denied ? <StatusBanner tone="error">مجوز مشاهده این بخش موجود نیست.</StatusBanner> : (
-          <>
+          <div className={styles.folder}>
             {partyTabs.length > 1 ? (
               <Tabs items={partyTabs.map((id) => ({ id, label: WORDS[id].tab }))} value={tab} onChange={changeTab} label="فهرست" idBase="parties" />
             ) : null}
             <TabPanel idBase="parties" id={tab} active className={styles.page}>
-              <section className={styles.panel} aria-label={`فهرست ${words.tab}`} aria-busy={loading}>
+              <section aria-label={`فهرست ${words.tab}`} aria-busy={loading}>
                 <div className={styles.tools}>
                   <form className={styles.search} role="search" onSubmit={onSearch} noValidate>
                     <TextInput label={words.search} hideLabel placeholder={words.hint} value={typed} onChange={(event) => setTyped(event.target.value)} dir={typed ? "auto" : "rtl"} />
-                    <Button type="submit" variant="secondary">جست‌وجو</Button>
+                    <button type="submit" className={styles.searchGo} aria-label="جست‌وجو">
+                      <svg viewBox="0 0 20 20" width={18} height={18} aria-hidden="true" focusable="false"><path d="M8.75 14.5a5.75 5.75 0 1 0 0-11.5 5.75 5.75 0 0 0 0 11.5ZM13 13l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+                    </button>
                   </form>
                   <button type="button" className={styles.toggle} aria-expanded={filtersOpen} aria-controls="party-filters" onClick={() => setFiltersOpen((open) => !open)}>
                     {applied.length ? `فیلترها (${fa(applied.length)} فعال)` : "فیلترها"}
@@ -265,7 +294,8 @@ export default function PartiesDirectoryPage() {
                     {PARTY_FILTERS[tab].map(({ key, label, options }) => (
                       <div key={`${tab}-${key}`} className={styles.filter} data-on={Boolean(view.chosen[key]) || undefined}>
                         <SelectInput label={label} value={view.chosen[key] ?? ""} onChange={(event) => choose(key, event.target.value)}>
-                          <option value="">همه</option>
+                          {/* The closed control names itself, so that five of them fit in one line without titles above. */}
+                          <option value="">{label}</option>
                           {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
                         </SelectInput>
                       </div>
@@ -310,8 +340,8 @@ export default function PartiesDirectoryPage() {
                       </thead>
                       <tbody role="rowgroup">
                         {list.tab === "users"
-                          ? list.items.map((row) => <tr role="row" key={row.userAccountId} className={styles.row}><UserCells row={row} titles={words.columns} /></tr>)
-                          : list.items.map((row) => <tr role="row" key={row.organizationId} className={styles.row}><OrgCells row={row} titles={words.columns} /></tr>)}
+                          ? list.items.map((row) => <tr role="row" key={row.userAccountId} className={styles.row}><UserCells row={row} /></tr>)
+                          : list.items.map((row) => <tr role="row" key={row.organizationId} className={styles.row}><OrgCells row={row} /></tr>)}
                       </tbody>
                     </table>
                   </div>
@@ -334,7 +364,7 @@ export default function PartiesDirectoryPage() {
                 ) : null}
               </section>
             </TabPanel>
-          </>
+          </div>
         )}
       </AdminShell>
     </>

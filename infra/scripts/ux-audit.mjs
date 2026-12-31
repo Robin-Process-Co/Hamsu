@@ -751,6 +751,30 @@ const caseHistory = async (page) => {
   check((await page.getByLabel("دلیل").inputValue()) === "بررسی نمونه", "the typed reason after a tab switch");
   check(await page.getByRole("button", { name: "تأیید نهایی", exact: true }).isEnabled(), "the decision beside the open tab");
 };
+/** The users: the open tab is one sheet with its list, the tools stay low, and the whole of a row opens the record. */
+const partyUsers = async (page) => {
+  await admin("/identity/parties")(page);
+  const table = page.getByRole("region", { name: "جدول کاربران" });
+  await table.waitFor();
+  const phone = page.viewportSize().width <= 720;
+  const row = table.getByRole("row").filter({ hasText: "کاربر نمونه یک" });
+  await row.scrollIntoViewIfNeeded();
+  const box = await row.boundingBox();
+  await page.mouse.click(box.x + box.width / 4, box.y + box.height - 6);
+  await page.waitForURL("**/identity/parties/users/*");
+  await page.mouse.move(0, 0);
+  await admin("/identity/parties")(page);
+  await table.waitFor();
+  const tab = await page.getByRole("tab", { name: "کاربران" }).boundingBox();
+  const panel = await page.getByRole("tabpanel").boundingBox();
+  check(Math.abs(tab.y + tab.height - panel.y) <= 1, "no gap between the open tab and its list");
+  const tools = (await table.boundingBox()).y - panel.y;
+  check(page.viewportSize().width < 1280 || tools <= 110, `search, filters and count in two low lines, got ${Math.round(tools)}px`);
+  if (phone) {
+    const tallest = Math.max(...await table.locator("tbody tr").evaluateAll((rows) => rows.map((el) => el.getBoundingClientRect().height)));
+    check(tallest <= (page.viewportSize().width < 390 ? 120 : 100), `at most three lines for an account, got ${Math.round(tallest)}px`);
+  }
+};
 /** The companies in the directory. On a phone the filters open on request. */
 const partyOrganizations = async (page) => {
   await admin("/identity/parties")(page);
@@ -3286,7 +3310,7 @@ const SURFACES = {
     ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS], ["menu-current", menuCurrent, new Set([1440])],
     ["dashboard", dashboardReady], ["dashboard-filter", dashboardFilter, DEEP_WIDTHS], ["dashboard-empty", dashboardEmpty], ["dashboard-partial", dashboardPartial], ["dashboard-gap", dashboardGap], ["dashboard-stale", dashboardStale], ["dashboard-figure", dashboardFigure, DEEP_WIDTHS],
     ["dashboard-unread", dashboardUnread, DEEP_WIDTHS], ["dashboard-limited", dashboardLimited], ["dashboard-no-work", dashboardNoWork, DEEP_WIDTHS], ["dashboard-loading", dashboardLoading, DEEP_WIDTHS],
-    ["parties", admin("/identity/parties")],
+    ["parties", partyUsers],
     ["parties-organizations", partyOrganizations], ["parties-filters", partyFilters], ["parties-none", partyNone, DEEP_WIDTHS], ["parties-many", partyMany, new Set([320, 390, 768, 1440])],
     ["parties-failed", partyFailed, DEEP_WIDTHS], ["parties-one-list", partyOneList, DEEP_WIDTHS],
     ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],
