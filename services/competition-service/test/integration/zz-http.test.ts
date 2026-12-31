@@ -1,8 +1,11 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID, sign } from "crypto";
+import { mkdtempSync, writeFileSync } from "fs";
 import { createServer } from "http";
 import type { AddressInfo } from "net";
+import { tmpdir } from "os";
+import { join } from "path";
 import { ValidationPipe, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "../../src/app.module";
@@ -13,6 +16,7 @@ import { rankingHub } from "../../src/competition/ranking-hub";
 import { runReservationExpiry } from "../../src/competition/result-confirmation";
 import { query } from "../../src/infra/db";
 import { setIdentityPort, type IdentityPort, type ParticipationContext } from "../../src/infra/identity";
+import { httpPartyDisclosurePort, setPartyDisclosurePort, type PartyDisclosure, type PartyDisclosureReason } from "../../src/infra/party-disclosure-port";
 import { test } from "../harness";
 import { actor, at, confirmAsWinner, confirmSetAsOrganizer, count, DEFAULT_CONFIG, END, lapseUnconfirmed, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
@@ -745,6 +749,77 @@ test("http allocation disclosure D-291: a service read for the one listed client
       assert.deepEqual([res.status, res.body?.code, res.body?.participant_party_id], [404, "NOT_FOUND", undefined], id);
     }
 
+    // The fields of D-324: the same caller reads, for one party of the allocation, what identity shows of the other.
+    const COUNTERPARTY = (id: string, asking?: string) => `/internal/allocations/${id}/counterparty${asking === undefined ? "" : `?asking_party_id=${asking}`}`;
+    const person: PartyDisclosure = { partyKind: "person", name: "Synthetic Person", companyName: null, representativeName: null, contactMobile: "+4915100000000" };
+    const company: PartyDisclosure = { partyKind: "company", name: null, companyName: "Synthetic Co", representativeName: null, contactMobile: null };
+    const reads: Array<[string, PartyDisclosureReason]> = [];
+    let identity: "shows" | "nothing" | "down" = "shows";
+    setPartyDisclosurePort({
+      async disclosure(partyId, reason) {
+        reads.push([partyId, reason]);
+        if (identity === "down") throw new Error("down");
+        return identity === "nothing" ? null : partyId === established.organizer_party_id ? company : person;
+      },
+    });
+    try {
+      const establishedAt = new Date(END + 2 * 3_600_000).toISOString();
+      const asOrganizer = await call(COUNTERPARTY(established.allocation_id, established.organizer_party_id.toUpperCase()), { headers: bearer() });
+      assert.deepEqual([asOrganizer.status, asOrganizer.headers.get("cache-control")], [200, "no-store"]);
+      assert.deepEqual(asOrganizer.body, {
+        allocation_id: established.allocation_id, established_at: establishedAt, side: "organizer",
+        counterparty: { party_kind: "person", name: "Synthetic Person", company_name: null, representative_name: null, contact_mobile: "+4915100000000" },
+      });
+      const asWinner = await call(COUNTERPARTY(established.allocation_id, established.participant_party_id), { headers: bearer() });
+      assert.deepEqual(asWinner.body, {
+        allocation_id: established.allocation_id, established_at: establishedAt, side: "participant",
+        counterparty: { party_kind: "company", name: null, company_name: "Synthetic Co", representative_name: null, contact_mobile: null },
+      });
+      // Identity was asked about the other party, for this allocation and for the party that reads.
+      const reason = (asking: string) => ({ opportunityId: published.opportunityId, allocationId: established.allocation_id, askingPartyId: asking });
+      assert.deepEqual(reads, [
+        [established.participant_party_id, reason(established.organizer_party_id)],
+        [established.organizer_party_id, reason(established.participant_party_id)],
+      ]);
+      // The id of the counterparty is in no answer.
+      assert.equal(JSON.stringify(asOrganizer.body).includes(established.participant_party_id), false);
+      assert.equal(JSON.stringify(asWinner.body).includes(established.organizer_party_id), false);
+
+      // Not a party of the allocation, an allocation that is not established, unknown or malformed ids, no asking party:
+      // one refusal, and identity is not asked.
+      reads.length = 0;
+      const outsiders: Array<[string, string | undefined]> = [
+        [established.allocation_id, bidders[1].partyId], [established.allocation_id, randomUUID()], [established.allocation_id, undefined],
+        [established.allocation_id, "x"], [waiting.allocation_id, waiting.participant_party_id], [waiting.allocation_id, waiting.organizer_party_id],
+        [randomUUID(), established.organizer_party_id], ["x", established.organizer_party_id],
+      ];
+      for (const [id, asking] of outsiders) {
+        const res = await call(COUNTERPARTY(id, asking), { headers: bearer() });
+        assert.deepEqual([res.status, res.body?.code, res.body?.counterparty], [404, "NOT_FOUND", undefined], `${id} ${asking}`);
+      }
+      assert.deepEqual(reads, []);
+
+      // Identity shows nothing about the party now: an answer without fields. No answer of identity: neither.
+      identity = "nothing";
+      const nothing = await call(COUNTERPARTY(established.allocation_id, established.organizer_party_id), { headers: bearer() });
+      assert.deepEqual([nothing.status, nothing.body?.side, nothing.body?.counterparty], [200, "organizer", null]);
+      identity = "down";
+      const down = await call(COUNTERPARTY(established.allocation_id, established.organizer_party_id), { headers: bearer() });
+      assert.deepEqual([down.status, down.body?.code, down.body?.counterparty], [503, "PARTY_DISCLOSURE_UNAVAILABLE", undefined]);
+
+      // The same door as the authorization read: no token, another audience, another client.
+      identity = "shows";
+      reads.length = 0;
+      const stranger = "svc-identity-service";
+      for (const [headers, status] of [[undefined, 401], [bearer({ aud: "hamsu-fee-debt-read" }), 401], [bearer({ azp: stranger, preferred_username: `service-account-${stranger}` }), 403]] as const) {
+        const res = await call(COUNTERPARTY(established.allocation_id, established.organizer_party_id), headers ? { headers } : {});
+        assert.deepEqual([res.status, res.body?.counterparty], [status, undefined]);
+      }
+      assert.deepEqual(reads, []);
+    } finally {
+      setPartyDisclosurePort(httpPartyDisclosurePort);
+    }
+
     // No token, a Main session, a token for another audience, another service, an operator's claims.
     account("alice");
     const other = "svc-identity-service";
@@ -793,6 +868,145 @@ test("http allocation disclosure D-291: a service read for the one listed client
     assert.equal(await count("outbox_message WHERE event_type = 'allocation.established'"), 1);
   } finally {
     await new Promise((resolve) => keys.close(resolve));
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
+test("party disclosure adapter D-324: only an answer of identity's contract is carried; 404 and 409 show nothing, everything else is no answer", async () => {
+  const partyId = randomUUID();
+  const reason = { opportunityId: randomUUID(), allocationId: randomUUID(), askingPartyId: randomUUID() };
+  const person = { party_id: partyId, party_kind: "person", name: "Synthetic Person", company_name: null, representative_name: null, contact_mobile: "+989120000000" };
+  const company = { party_id: partyId.toUpperCase(), party_kind: "company", name: null, company_name: "Synthetic Co", representative_name: "Synthetic Person", contact_mobile: null };
+  let answer: { status: number; body: unknown } = { status: 200, body: person };
+  const seen: Array<[string | undefined, string | undefined]> = [];
+  const server = createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/token") return void res.end(JSON.stringify({ access_token: "test-token", expires_in: 300 }));
+    seen.push([req.url, req.headers.authorization]);
+    res.statusCode = answer.status;
+    res.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const secretFile = join(mkdtempSync(join(tmpdir(), "competition-test-")), "client-secret");
+  writeFileSync(secretFile, "not-a-real-secret\n");
+  const NAMES = ["IDENTITY_INTERNAL_URL", "CONFIG_READ_TOKEN_URL", "CONFIG_READ_CLIENT_ID", "CONFIG_READ_CLIENT_SECRET_FILE"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  try {
+    delete process.env.IDENTITY_INTERNAL_URL;
+    // Not configured: no answer and no call.
+    await assert.rejects(httpPartyDisclosurePort.disclosure(partyId, reason), /cannot be read/);
+    assert.deepEqual(seen, []);
+    Object.assign(process.env, { IDENTITY_INTERNAL_URL: origin, CONFIG_READ_TOKEN_URL: `${origin}/token`, CONFIG_READ_CLIENT_ID: "svc-competition-service", CONFIG_READ_CLIENT_SECRET_FILE: secretFile });
+    assert.deepEqual(await httpPartyDisclosurePort.disclosure(partyId, reason),
+      { partyKind: "person", name: "Synthetic Person", companyName: null, representativeName: null, contactMobile: "+989120000000" });
+    // The three ids of the reason travel with the question; identity records them.
+    assert.equal(seen.length, 1);
+    const asked = new URL(origin + seen[0][0]);
+    assert.equal(asked.pathname, `/internal/identity/party-disclosure/${partyId}`);
+    assert.deepEqual(Object.fromEntries(asked.searchParams), { opportunity_id: reason.opportunityId, allocation_id: reason.allocationId, asking_party_id: reason.askingPartyId });
+    assert.match(String(seen[0][1]), /^Bearer .+/);
+    answer = { status: 200, body: company };
+    assert.deepEqual(await httpPartyDisclosurePort.disclosure(partyId, reason),
+      { partyKind: "company", name: null, companyName: "Synthetic Co", representativeName: "Synthetic Person", contactMobile: null });
+    // A field outside the contract is not carried.
+    answer = { status: 200, body: { ...person, national_id: "0000000000" } };
+    assert.deepEqual(Object.keys((await httpPartyDisclosurePort.disclosure(partyId, reason)) ?? {}).sort(), ["companyName", "contactMobile", "name", "partyKind", "representativeName"]);
+    for (const status of [404, 409]) {
+      answer = { status, body: { code: "PARTY_HOLDER_UNCLEAR" } };
+      assert.equal(await httpPartyDisclosurePort.disclosure(partyId, reason), null);
+    }
+    const noAnswers: Array<{ status: number; body: unknown }> = [
+      { status: 500, body: person }, { status: 503, body: {} }, { status: 400, body: { code: "SAME_PARTY" } }, { status: 401, body: {} }, { status: 403, body: {} },
+      { status: 200, body: { ...person, party_id: randomUUID() } }, { status: 200, body: { ...person, name: null } }, { status: 200, body: { ...person, name: " " } },
+      { status: 200, body: { ...person, company_name: "Synthetic Co" } }, { status: 200, body: { ...person, party_kind: "other" } },
+      { status: 200, body: { ...person, contact_mobile: "09120000000" } }, { status: 200, body: { ...person, contact_mobile: 989120000000 } },
+      { status: 200, body: { ...company, company_name: null } }, { status: 200, body: { ...company, name: "Synthetic Person" } },
+      { status: 200, body: { ...company, representative_name: 7 } }, { status: 200, body: {} }, { status: 200, body: "not json" },
+    ];
+    for (const next of noAnswers) {
+      answer = next;
+      await assert.rejects(httpPartyDisclosurePort.disclosure(partyId, reason), /cannot be read/, JSON.stringify(next));
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
+test("http confirmation review D-323: four separate keys of the marketplace command client; the operator comes from the token; the cancellation stays closed", async () => {
+  await start();
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const published = await publish();
+  await submitOffer(actor(), offerBody(published.opportunityId, "1400", "60"), at(START + 60_000));
+  await runCompetitionEnd(await lease(END_JOB, published.opportunityId), "w1", at(END));
+  const [{ allocation_id: allocationId }] = await query<{ allocation_id: string }>("SELECT allocation_id FROM allocation WHERE opportunity_id = $1", [published.opportunityId]);
+  await lapseUnconfirmed(published.opportunityId, allocationId);
+  const realm = financeRealm();
+  const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "MARKET_COMMAND_AUDIENCE", "MARKET_COMMAND_CLIENT_ID"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const aud = "hamsu-marketplace-command";
+  const client = { aud, azp: "hamsu-admin-market-command", client_id: "hamsu-admin-market-command" };
+  const headers = (permission?: string, service: object = client, operator: object = { aud }): Record<string, string> => ({
+    authorization: `Bearer ${realm.service(service)}`, "x-admin-operator-token": realm.operator(operator), ...(permission ? { "x-admin-permission": permission } : {}),
+  });
+  const BASE = "/internal/marketplace/result-confirmations";
+  const KEYS = ["result_confirmation:view", "result_confirmation:review", "result_confirmation:extend", "result_confirmation:cancel"];
+  const routes: Array<[string, string, string, unknown]> = [
+    ["GET", BASE, KEYS[0], undefined], ["GET", `${BASE}/${allocationId}`, KEYS[0], undefined],
+    ["POST", `${BASE}/${allocationId}/notes`, KEYS[1], { note: "the organizer was called" }],
+    ["POST", `${BASE}/${allocationId}/extension`, KEYS[2], { hours: 2, reason: "the organizer asked for time" }],
+    ["POST", `${BASE}/${allocationId}/cancellation`, KEYS[3], { reason: "the organizer cannot be reached" }],
+  ];
+  try {
+    Object.assign(process.env, realm.environment, { MARKET_COMMAND_AUDIENCE: aud, MARKET_COMMAND_CLIENT_ID: client.client_id });
+    const SUPER = { aud, realm_access: { roles: ["super_admin"] } };
+    // Every route takes its own key and no other: not another key of the four, not a wildcard, not the Super Admin role by itself.
+    for (const [method, path, key, body] of routes) {
+      for (const permission of [undefined, ...KEYS.filter((k) => k !== key), "competition:monitor", "opportunity:approve", "*", "super_admin"]) {
+        const refused = await call(path, { method, headers: headers(permission, client, SUPER), body });
+        assert.deepEqual([refused.status, refused.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${method} ${path} ${permission}`);
+      }
+      const { authorization, ...noBearer } = headers(key);
+      const { "x-admin-operator-token": operatorToken, ...noOperator } = headers(key);
+      assert.ok(authorization && operatorToken);
+      for (const [what, attempt, status] of [
+        ["no bearer", noBearer, 401], ["no operator token", noOperator, 401],
+        ["another audience", headers(key, { ...client, aud: "hamsu-competition-finance-command" }), 401],
+        ["another client", headers(key, { aud }), 403],
+      ] as Array<[string, Record<string, string>, number]>) {
+        assert.equal((await call(path, { method, headers: attempt, body })).status, status, `${method} ${path} ${what}`);
+      }
+    }
+    assert.deepEqual([await count("confirmation_review_step"), await count("allocation WHERE confirmation_suspended_at IS NOT NULL")], [1, 1]);
+
+    const list = await call(BASE, { headers: headers(KEYS[0]) });
+    assert.deepEqual([list.status, list.body.cases.map((c: { allocationId: string; state: string }) => [c.allocationId, c.state])], [200, [[allocationId, "in_review"]]]);
+    // The operator of a record is the subject of the verified token; a name written into the body is refused as an unknown field.
+    const forged = await call(`${BASE}/${allocationId}/notes`, { method: "POST", headers: headers(KEYS[1]), body: { note: "the organizer was called", operatorId: "someone-else" } });
+    assert.equal(forged.status, 400);
+    const noted = await call(`${BASE}/${allocationId}/notes`, { method: "POST", headers: headers(KEYS[1]), body: { note: "the organizer was called" } });
+    assert.deepEqual([noted.status, noted.body.steps.length], [200, 2]);
+    const recorded = noted.body.steps[1].actorId;
+    assert.ok(typeof recorded === "string" && recorded.length > 0 && recorded !== "system" && recorded !== "someone-else");
+    // A sensitive command takes each operator token once.
+    const once = headers(KEYS[1]);
+    assert.equal((await call(`${BASE}/${allocationId}/notes`, { method: "POST", headers: once, body: { note: "a second note" } })).status, 200);
+    assert.notEqual((await call(`${BASE}/${allocationId}/notes`, { method: "POST", headers: once, body: { note: "the same token again" } })).status, 200);
+    assert.equal(await count("confirmation_review_step WHERE step = 'noted'"), 2);
+
+    // Closed until what follows the release is decided: nothing is released and nothing recorded.
+    const cancel = await call(`${BASE}/${allocationId}/cancellation`, { method: "POST", headers: headers(KEYS[3]), body: { reason: "the organizer cannot be reached" } });
+    assert.deepEqual([cancel.status, cancel.body.code], [503, "REVIEW_CLOSE_NOT_AVAILABLE"]);
+    assert.deepEqual([await count("allocation WHERE status = 'released'"), await count("confirmation_review_step")], [0, 3]);
+    const unknown = await call(`${BASE}/${randomUUID()}`, { headers: headers(KEYS[0]) });
+    assert.deepEqual([unknown.status, unknown.body.code], [404, "NOT_FOUND"]);
+  } finally {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
