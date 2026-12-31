@@ -540,7 +540,7 @@
       "CONFIRMER_CHANGED": "The authorized representative of this side has changed. The current representative must ask for a new code.",
       "CONFIRMER_NOT_VERIFIED": "This account cannot confirm the result now. Check your identity verification and mobile number."
     },
-    "noAnswer": "If you do not confirm before the deadline, this allocation is released and no transaction is established. If the organizer has not confirmed either, the allocation is put on hold for a review by Hamsu. Any questions?",
+    "noAnswer": "If you do not confirm before the deadline, no transaction is established. If the organizer has confirmed, this allocation is released; otherwise it is put on hold for a review by Hamsu. Any questions?",
     "support": "Contact support"
   },
   "counterparty": {
