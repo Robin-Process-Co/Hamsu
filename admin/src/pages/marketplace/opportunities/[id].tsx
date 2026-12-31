@@ -1,17 +1,17 @@
 import Head from "next/head";
 import { useRouter } from "next/router";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
 import { MarketGate, canRun } from "../../../components/marketplace/MarketGate";
-import { MarketSectionLinks } from "../../../components/marketplace/MarketSectionLinks";
 import {
   DocumentReview, SpecificationReview, type DeliveryTerms, type Specification,
 } from "../../../components/marketplace/OpportunitySpecification";
 import styles from "../../../components/marketplace/marketplace.module.css";
+import page from "../../../components/marketplace/OpportunityRecord.module.css";
 import { Button } from "../../../components/ui/Button";
 import { TextArea } from "../../../components/ui/Field";
-import { Fact, Facts, RecordSection, Split } from "../../../components/ui/Record";
 import records from "../../../components/ui/Records.module.css";
+import { Beside, Folder, Group, Sheet, SheetBody, Strip, Term, Terms } from "../../../components/ui/Sheet";
 import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { TabPanel, Tabs } from "../../../components/ui/Tabs";
@@ -73,11 +73,7 @@ const TAB_BASE = "opportunity";
 
 const CANCELLABLE = ["Pending approval", "Published", "Active"];
 
-/** A fact that is left out when the record has no value for it. */
-function Term(props: { label: string; value: string | number | null | undefined; code?: "short" | "long" }) {
-  if (props.value === null || props.value === undefined || props.value === "") return null;
-  return <Fact label={props.label} code={props.code}>{props.value}</Fact>;
-}
+const SIGNED_OUT = <SheetBody><p className={styles.muted}>این اطلاعات پس از ورود دوباره نمایش داده می‌شود.</p></SheetBody>;
 
 function Actions(props: { item: Detail; openDocuments: number; capabilities: MarketCapabilities | null; onDone: () => void }) {
   const { item, capabilities } = props;
@@ -97,11 +93,11 @@ function Actions(props: { item: Detail; openDocuments: number; capabilities: Mar
   useKeepsTypedText(reason !== "");
   if (!mayAct) {
     return (
-      <>
+      <SheetBody>
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {done ? <StatusBanner tone="success">{done}</StatusBanner> : null}
         <p className={styles.muted}>در این وضعیت و با مجوزهای شما، اقدامی در دسترس نیست.</p>
-      </>
+      </SheetBody>
     );
   }
 
@@ -129,39 +125,47 @@ function Actions(props: { item: Detail; openDocuments: number; capabilities: Mar
   }
 
   return (
-    <form className={styles.stack} onSubmit={(event: FormEvent) => event.preventDefault()}>
-      {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
-      {done ? <StatusBanner tone="success">{done}</StatusBanner> : null}
-      {mayReject || mayCancel ? (
-        <TextArea
-          label="دلیل (برای رد یا لغو الزامی است)"
-          hint="این متن در سوابق فرصت و گزارش ممیزی ثبت می‌شود."
-          value={reason}
-          maxLength={2000}
-          rows={3}
-          onChange={(event) => setReason(event.target.value)}
-        />
+    <form className={page.decision} onSubmit={(event: FormEvent) => event.preventDefault()}>
+      {error || done ? (
+        <div className={page.part}>
+          {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
+          {done ? <StatusBanner tone="success">{done}</StatusBanner> : null}
+        </div>
       ) : null}
-      {mayApprove && props.openDocuments > 0 ? (
-        <p className={styles.muted}>برای تأیید انتشار، ابتدا {marketNumber(props.openDocuments)} سند باقی‌مانده را در زبانهٔ «اسناد پیوست» بررسی کنید.</p>
-      ) : null}
-      <div className={styles.actions}>
-        {mayApprove ? (
-          <Button disabled={busy} onClick={() => void run("approve", "تأیید ثبت شد.")}>
+      {mayApprove ? (
+        <div className={page.part}>
+          {props.openDocuments > 0 ? (
+            <p>برای تأیید انتشار، ابتدا {marketNumber(props.openDocuments)} سند باقی‌مانده را در زبانهٔ «اسناد پیوست» بررسی کنید.</p>
+          ) : null}
+          <Button block disabled={busy} onClick={() => void run("approve", "تأیید ثبت شد.")}>
             تأیید انتشار
           </Button>
-        ) : null}
-        {mayReject ? (
-          <Button variant="secondary" disabled={busy} onClick={() => void run("reject", "درخواست رد شد.")}>
-            رد درخواست
-          </Button>
-        ) : null}
-        {mayCancel ? (
-          <Button variant="danger" disabled={busy} onClick={() => void run("cancel", "فرصت لغو شد.")}>
-            لغو مدیریتی فرصت
-          </Button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
+      {mayReject || mayCancel ? (
+        <div className={page.part}>
+          <TextArea
+            label={mayReject && mayCancel ? "دلیل رد یا لغو (الزامی)" : mayReject ? "دلیل رد (الزامی)" : "دلیل لغو (الزامی)"}
+            hint="این متن در سوابق فرصت و گزارش ممیزی ثبت می‌شود."
+            value={reason}
+            maxLength={2000}
+            rows={3}
+            onChange={(event) => setReason(event.target.value)}
+          />
+          <div className={page.buttons}>
+            {mayReject ? (
+              <Button variant="secondary" disabled={busy} onClick={() => void run("reject", "درخواست رد شد.")}>
+                رد درخواست
+              </Button>
+            ) : null}
+            {mayCancel ? (
+              <Button variant="danger" disabled={busy} onClick={() => void run("cancel", "فرصت لغو شد.")}>
+                لغو مدیریتی فرصت
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </form>
   );
 }
@@ -172,6 +176,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
   const signedOut = useCommandHold().phase === "signed_out";
   const [tab, setTab] = usePageTab(TAB_IDS, "goods");
   const [openDocuments, setOpenDocuments] = useState(0);
+  const decision = useRef<HTMLHeadingElement>(null);
   // The page is named after its record, and by no record without a session.
   const { onTitle } = props;
   const title = signedOut || !data ? null : data.title || "فرصت بدون عنوان";
@@ -183,40 +188,52 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
   const number = (value: string | number | null, suffix = "") => (value ? `${marketNumber(value)}${suffix}` : null);
   const price = data.priceUnit ? ` ${data.priceUnit}` : "";
   const { cancellation } = data;
+  // A group is not shown for its title alone.
+  const allocation = data.minAllocationQuantity || data.minTotalAllocation || data.maxWinnerCount || data.fullCompletionRequired || data.withdrawalDeadline;
   return (
-    <div className={styles.sections}>
+    <div className={page.page}>
       {signedOut ? null : (
         <>
           {data.needsAction === "unactivated_past_end" ? (
             <StatusBanner tone="warning">زمان پایان این فرصت گذشته و رقابت آن هیچ‌گاه آغاز نشده است. تنها اقدام ممکن، لغو مدیریتی است.</StatusBanner>
           ) : null}
-          <Facts summary>
-            <Fact label="وضعیت"><Status tone={OPPORTUNITY_STATE_TONES[data.state] ?? "wait"}>{labelOf(OPPORTUNITY_STATE_LABELS, data.state)}</Status></Fact>
-            <Term label="نوع رقابت" value={labelOf(MODE_LABELS, data.mode)} />
-            <Term label="قیمت پایه" value={number(data.basePrice, price)} />
-            <Term label="سقف مقدار" value={number(data.quantityCap, unit)} />
-            <Term label="شروع" value={marketTs(data.startTime)} />
-            <Term label="پایان" value={marketTs(data.endTime)} />
-          </Facts>
+          <Strip>
+            <Term label="وضعیت"><Status tone={OPPORTUNITY_STATE_TONES[data.state] ?? "wait"}>{labelOf(OPPORTUNITY_STATE_LABELS, data.state)}</Status></Term>
+            <Term label="نوع رقابت">{labelOf(MODE_LABELS, data.mode)}</Term>
+            <Term label="قیمت پایه">{number(data.basePrice, price)}</Term>
+            <Term label="سقف مقدار">{number(data.quantityCap, unit)}</Term>
+            <Term label="شروع">{marketTs(data.startTime)}</Term>
+            <Term label="پایان">{marketTs(data.endTime)}</Term>
+          </Strip>
+          {CANCELLABLE.includes(data.state) ? (
+            <div className={page.toDecision}>
+              <Button variant="secondary" block onClick={() => decision.current?.focus()}>رفتن به تصمیم</Button>
+            </div>
+          ) : null}
           {cancellation ? (
-            <RecordSection title="لغو این فرصت">
-              <Facts>
-                <Term label="زمان" value={marketTs(cancellation.at)} />
-                <Term label="علت" value={cancellation.cause ? labelOf(CANCELLATION_CAUSE_LABELS, cancellation.cause) : null} />
-                <Term label="سهمیهٔ برگزارکننده" value={cancellation.quotaRestoration ? labelOf(QUOTA_RESTORATION_LABELS, cancellation.quotaRestoration) : null} />
-                <Term
-                  label="ناتوانی سامانه در آغاز رقابت"
-                  value={cancellation.platformFailureRecorded === undefined ? null : cancellation.platformFailureRecorded === null ? "ثبت نشده" : cancellation.platformFailureRecorded ? "ثبت شده است" : "نبوده است"}
-                />
-                <Term label="دلیل" value={cancellation.reason} />
-                <Term label="ثبت‌کننده" value={cancellation.by} code="long" />
-              </Facts>
-            </RecordSection>
+            <Sheet title="لغو این فرصت">
+              <SheetBody>
+                <Terms>
+                  <Term label="زمان">{marketTs(cancellation.at)}</Term>
+                  <Term label="علت">{cancellation.cause ? labelOf(CANCELLATION_CAUSE_LABELS, cancellation.cause) : null}</Term>
+                  <Term label="سهمیهٔ برگزارکننده">{cancellation.quotaRestoration ? labelOf(QUOTA_RESTORATION_LABELS, cancellation.quotaRestoration) : null}</Term>
+                  <Term label="ناتوانی سامانه در آغاز رقابت">
+                    {cancellation.platformFailureRecorded === undefined ? null : cancellation.platformFailureRecorded === null ? "ثبت نشده" : cancellation.platformFailureRecorded ? "ثبت شده است" : "نبوده است"}
+                  </Term>
+                  <Term label="دلیل" wide>{cancellation.reason}</Term>
+                  <Term label="ثبت‌کننده" code wide>{cancellation.by}</Term>
+                </Terms>
+              </SheetBody>
+            </Sheet>
           ) : null}
         </>
       )}
-      <Split formTitle="تصمیم دربارهٔ این فرصت" form={<Actions item={data} openDocuments={openDocuments} capabilities={props.capabilities} onDone={reload} />}>
-        <div>
+      <Beside aside={(
+        <Sheet title="تصمیم دربارهٔ این فرصت" headingRef={decision}>
+          <Actions item={data} openDocuments={openDocuments} capabilities={props.capabilities} onDone={reload} />
+        </Sheet>
+      )}>
+        <Folder>
           <Tabs
             items={[
               { id: "goods", label: "کالا و تحویل" },
@@ -234,40 +251,52 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
             label="بخش‌های این فرصت"
             idBase={TAB_BASE}
           />
-          <TabPanel idBase={TAB_BASE} id="goods" active={tab === "goods"} className={styles.tabPanel}>
-            {signedOut ? <p className={styles.muted}>این اطلاعات پس از ورود دوباره نمایش داده می‌شود.</p> : (
+          <TabPanel idBase={TAB_BASE} id="goods" active={tab === "goods"}>
+            {signedOut ? SIGNED_OUT : (
               <SpecificationReview specification={data.specification} terms={data} />
             )}
           </TabPanel>
-          <TabPanel idBase={TAB_BASE} id="terms" active={tab === "terms"} className={styles.tabPanel}>
-            {signedOut ? <p className={styles.muted}>این اطلاعات پس از ورود دوباره نمایش داده می‌شود.</p> : (
-              <Facts>
-                <Term label="تقسیم‌پذیری" value={data.divisible ? "تقسیم‌پذیر" : "تقسیم‌ناپذیر"} />
-                <Term label="ارز معامله" value={data.transactionCurrency} code="short" />
-                <Term label="گام قیمت" value={number(data.priceStep)} />
-                <Term label="حداکثر گام قیمت" value={number(data.maxPriceStep)} />
-                <Term label="حداقل مقدار" value={number(data.minimumQuantity, unit)} />
-                <Term label="گام مقدار" value={number(data.quantityStep, unit)} />
-                <Term label="وزن قیمت" value={number(data.priceWeight)} />
-                <Term label="وزن مقدار" value={number(data.quantityWeight)} />
-                <Term label="حداقل تخصیص هر برنده" value={number(data.minAllocationQuantity, unit)} />
-                <Term label="حداقل مجموع تخصیص" value={number(data.minTotalAllocation, unit)} />
-                <Term label="حداکثر تعداد برنده" value={number(data.maxWinnerCount)} />
-                <Term label="تکمیل کامل الزامی" value={data.fullCompletionRequired ? "بله" : null} />
-                <Term label="مهلت انصراف" value={data.withdrawalDeadline ? marketTs(data.withdrawalDeadline) : null} />
-              </Facts>
+          <TabPanel idBase={TAB_BASE} id="terms" active={tab === "terms"}>
+            {signedOut ? SIGNED_OUT : (
+              <>
+                <Group title="قیمت و مقدار">
+                  <Terms>
+                    <Term label="ارز معامله" code>{data.transactionCurrency}</Term>
+                    <Term label="تقسیم‌پذیری">{data.divisible ? "تقسیم‌پذیر" : "تقسیم‌ناپذیر"}</Term>
+                    <Term label="گام قیمت">{number(data.priceStep)}</Term>
+                    <Term label="حداکثر گام قیمت">{number(data.maxPriceStep)}</Term>
+                    <Term label="حداقل مقدار">{number(data.minimumQuantity, unit)}</Term>
+                    <Term label="گام مقدار">{number(data.quantityStep, unit)}</Term>
+                    <Term label="وزن قیمت">{number(data.priceWeight)}</Term>
+                    <Term label="وزن مقدار">{number(data.quantityWeight)}</Term>
+                  </Terms>
+                </Group>
+                {allocation ? (
+                  <Group title="تخصیص و انصراف">
+                    <Terms>
+                      <Term label="حداقل تخصیص هر برنده">{number(data.minAllocationQuantity, unit)}</Term>
+                      <Term label="حداقل مجموع تخصیص">{number(data.minTotalAllocation, unit)}</Term>
+                      <Term label="حداکثر تعداد برنده">{number(data.maxWinnerCount)}</Term>
+                      <Term label="تکمیل کامل الزامی">{data.fullCompletionRequired ? "بله" : null}</Term>
+                      <Term label="مهلت انصراف">{data.withdrawalDeadline ? marketTs(data.withdrawalDeadline) : null}</Term>
+                    </Terms>
+                  </Group>
+                ) : null}
+              </>
             )}
           </TabPanel>
-          <TabPanel idBase={TAB_BASE} id="documents" active={tab === "documents"} className={styles.tabPanel}>
-            <MarketGate command="document.review" capabilities={props.capabilities} error={null}>
-              <DocumentReview opportunityId={data.opportunityId} pending={data.state === "Pending approval"} onOpenCount={setOpenDocuments} />
-            </MarketGate>
+          <TabPanel idBase={TAB_BASE} id="documents" active={tab === "documents"}>
+            <SheetBody>
+              <MarketGate command="document.review" capabilities={props.capabilities} error={null}>
+                <DocumentReview opportunityId={data.opportunityId} pending={data.state === "Pending approval"} onOpenCount={setOpenDocuments} />
+              </MarketGate>
+            </SheetBody>
           </TabPanel>
-          <TabPanel idBase={TAB_BASE} id="records" active={tab === "records"} className={styles.tabPanel}>
-            {signedOut ? <p className={styles.muted}>این اطلاعات پس از ورود دوباره نمایش داده می‌شود.</p> : (
-              <div className={styles.sections}>
+          <TabPanel idBase={TAB_BASE} id="records" active={tab === "records"}>
+            {signedOut ? SIGNED_OUT : (
+              <>
                 {data.approvals.length > 0 ? (
-                  <RecordSection title="تصمیم‌های ثبت‌شده">
+                  <Group title="تصمیم‌های ثبت‌شده">
                     <div className={records.wrap} role="region" aria-label="تصمیم‌های ثبت‌شده" tabIndex={0}>
                       <table className={records.table} role="table">
                         <thead role="rowgroup">
@@ -293,10 +322,10 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
                         </tbody>
                       </table>
                     </div>
-                  </RecordSection>
+                  </Group>
                 ) : null}
                 {data.history.length > 0 ? (
-                  <RecordSection title="تاریخچهٔ وضعیت">
+                  <Group title="تاریخچهٔ وضعیت">
                     <div className={records.wrap} role="region" aria-label="تاریخچهٔ وضعیت" tabIndex={0}>
                       <table className={records.table} role="table">
                         <thead role="rowgroup">
@@ -320,23 +349,23 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
                         </tbody>
                       </table>
                     </div>
-                  </RecordSection>
+                  </Group>
                 ) : null}
-                <RecordSection title="شناسه‌ها و نسخه‌ها">
-                  <Facts>
-                    <Term label="انتشار" value={data.publishedAt ? marketTs(data.publishedAt) : null} />
-                    <Term label="قفل پارامترها" value={data.parametersLockedAt ? marketTs(data.parametersLockedAt) : null} />
-                    <Term label="نسخهٔ قواعد" value={data.ruleVersion} code="long" />
-                    <Term label="نسخهٔ پیکربندی" value={data.boundConfigVersionId} code="long" />
-                    <Term label="شناسهٔ برگزارکننده" value={data.organizerPartyId} code="long" />
-                    <Term label="فرصت مادر (این فرصت باقی‌ماندهٔ آن است)" value={data.parentOpportunityId} code="long" />
-                  </Facts>
-                </RecordSection>
-              </div>
+                <Group title="شناسه‌ها و نسخه‌ها">
+                  <Terms>
+                    <Term label="انتشار">{data.publishedAt ? marketTs(data.publishedAt) : null}</Term>
+                    <Term label="قفل پارامترها">{data.parametersLockedAt ? marketTs(data.parametersLockedAt) : null}</Term>
+                    <Term label="نسخهٔ قواعد" code wide>{data.ruleVersion}</Term>
+                    <Term label="نسخهٔ پیکربندی" code wide>{data.boundConfigVersionId}</Term>
+                    <Term label="شناسهٔ برگزارکننده" code wide>{data.organizerPartyId}</Term>
+                    <Term label="فرصت مادر (این فرصت باقی‌ماندهٔ آن است)" code wide>{data.parentOpportunityId}</Term>
+                  </Terms>
+                </Group>
+              </>
             )}
           </TabPanel>
-        </div>
-      </Split>
+        </Folder>
+      </Beside>
     </div>
   );
 }
@@ -352,7 +381,6 @@ export default function MarketOpportunityDetailPage() {
         <title>جزئیات فرصت · همسو ادمین</title>
       </Head>
       <AdminShell title={title ?? "جزئیات فرصت"}>
-        <MarketSectionLinks current="opportunities" />
         <MarketGate command="opportunity.review" capabilities={capabilities} error={error}>
           {id ? <DetailView id={id} capabilities={capabilities} onTitle={setTitle} /> : null}
         </MarketGate>

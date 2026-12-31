@@ -1,0 +1,54 @@
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.decision {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-5);
+}
+
+.part + .part {
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+.part p {
+  margin: 0;
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* On a phone the decision stands below the whole record; this leads there without the long way down. */
+.toDecision {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .part {
+    padding: var(--space-4);
+  }
+
+  .part textarea,
+  .part button {
+    min-height: var(--touch-min);
+  }
+
+  .toDecision {
+    display: block;
+  }
+}

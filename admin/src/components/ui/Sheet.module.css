@@ -1,0 +1,231 @@
+/*
+ * The parts of a record page in the direction of the owner directive of 2026-12-31. A page uses them once it has been
+ * redesigned; the parts of Record.module.css stay for the pages that have not been.
+ */
+.sheet,
+.folder {
+  min-width: 0;
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-default);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  min-height: var(--space-9);
+  padding: var(--space-2) var(--space-5);
+  border-block-end: var(--border-width) solid var(--border-subtle);
+  border-start-start-radius: calc(var(--radius-panel) - var(--border-width));
+  border-start-end-radius: calc(var(--radius-panel) - var(--border-width));
+  background: var(--surface-page);
+}
+
+.head h2 {
+  margin: 0;
+  font: var(--font-panel-title);
+  color: var(--brand-navy);
+}
+
+.head h2:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-5);
+}
+
+.body p {
+  margin: 0;
+}
+
+/* The open tab is the same white sheet as the panel below it; the others stay on the grey strip behind. */
+.folder > [role="tablist"] {
+  gap: 0;
+  border-block-end: 0;
+  border-start-start-radius: calc(var(--radius-panel) - var(--border-width));
+  border-start-end-radius: calc(var(--radius-panel) - var(--border-width));
+  background: var(--surface-subtle);
+  box-shadow: inset 0 calc(-1 * var(--border-width)) 0 var(--border-subtle);
+}
+
+.folder > [role="tablist"] > [role="tab"] {
+  min-height: var(--space-9);
+  margin: 0;
+  padding-inline: var(--space-5);
+  border: 0;
+  border-inline-end: var(--border-width) solid transparent;
+}
+
+.folder > [role="tablist"] > [role="tab"]:not([aria-disabled="true"]):hover {
+  color: var(--brand-navy);
+  text-decoration: underline;
+  text-underline-offset: 6px;
+}
+
+.folder > [role="tablist"] > [role="tab"][aria-selected="true"] {
+  border-inline-end-color: var(--border-subtle);
+  background: var(--surface-default);
+  box-shadow: inset 0 3px 0 var(--action-primary);
+  color: var(--brand-navy);
+  text-decoration: none;
+}
+
+.group {
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+}
+
+.group + .group {
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+.group > h2 {
+  margin: 0 0 var(--space-2);
+  font: var(--font-panel-title);
+  color: var(--brand-navy);
+}
+
+.note {
+  margin: var(--space-3) 0 0;
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+/* The line between two facts is the ground showing through, so it is right however the facts wrap. */
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--border-width);
+  margin: 0;
+  overflow: hidden;
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--border-subtle);
+}
+
+.strip > div {
+  flex: 1 1 min(10.5rem, calc(50% - var(--border-width)));
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-default);
+}
+
+.strip dt,
+.terms dt {
+  font: var(--font-support);
+  color: var(--text-secondary);
+}
+
+.strip dd {
+  margin: 0;
+  font: var(--font-panel-title);
+  color: var(--brand-navy);
+  overflow-wrap: anywhere;
+}
+
+.room {
+  container-type: inline-size;
+}
+
+.terms {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--space-7);
+  margin: 0;
+}
+
+.terms > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--space-3);
+  align-items: baseline;
+  min-width: 0;
+  padding-block: var(--space-2);
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+.terms > div:first-child {
+  border-block-start-color: transparent;
+}
+
+.terms dt {
+  overflow-wrap: anywhere;
+}
+
+.terms dd {
+  margin: 0;
+  font: var(--font-support);
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+@container (min-width: 38rem) {
+  .terms {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .terms > [data-wide] {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 4fr);
+  }
+
+  .terms > div:nth-child(2):not([data-wide]) {
+    border-block-start-color: transparent;
+  }
+}
+
+.tag {
+  display: inline-block;
+  padding-inline: var(--space-2);
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  font: var(--font-caption);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.beside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.beside > * {
+  min-width: 0;
+}
+
+@container (min-width: 56rem) {
+  .beside {
+    grid-template-columns: minmax(0, 1fr) 21rem;
+  }
+
+  .aside {
+    position: sticky;
+    inset-block-start: var(--space-5);
+  }
+}
+
+@media (max-width: 720px) {
+  .head,
+  .group {
+    padding-inline: var(--space-4);
+  }
+
+  .body {
+    padding: var(--space-4);
+  }
+
+  .folder > [role="tablist"] > [role="tab"] {
+    padding-inline: var(--space-4);
+  }
+}

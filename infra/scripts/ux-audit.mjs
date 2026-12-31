@@ -1583,6 +1583,13 @@ const openDocument = async (page) => {
   await page.getByRole("tabpanel").locator("summary").first().click();
   await page.getByRole("button", { name: "رد سند" }).waitFor();
 };
+/** On a phone one step leads from the top of the record to the decision below it. */
+const opportunityDecision = async (page) => {
+  await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")(page);
+  await page.getByRole("button", { name: "رفتن به تصمیم", exact: true }).click();
+  const heading = page.getByRole("heading", { name: "تصمیم دربارهٔ این فرصت" });
+  check(await heading.evaluate((el) => el === document.activeElement && el.getBoundingClientRect().top < window.innerHeight), "the focus and the view on the decision");
+};
 /** The tab is in the address: it opens directly, survives a reload, and the keyboard moves between tabs. */
 const opportunityRecords = async (page) => {
   await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=records")(page);
@@ -3303,7 +3310,7 @@ const SURFACES = {
     ["competitions", admin("/marketplace/competitions")], ["competition", competition], ["competition-paused", competitionPausedAdmin],
     ["review-list", admin("/marketplace/result-confirmations")], ["review-list-closed", admin("/marketplace/result-confirmations?tab=closed"), DEEP_WIDTHS], ["review-limit", reviewLimit], ["review-question", reviewCase("question")],
     ...["note", "sent", "overtaken", "hours", "unknown", "locked"].map((stop) => [`review-${stop}`, reviewCase(stop), DEEP_WIDTHS]),
-    ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
+    ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument], ["market-opportunity-decision", opportunityDecision, new Set([390])],
     ["market-opportunity-terms", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=terms")], ["market-opportunity-records", opportunityRecords],
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
     ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")], ["catalog-duplicates", catalogDuplicates],
