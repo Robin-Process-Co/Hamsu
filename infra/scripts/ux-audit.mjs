@@ -2252,8 +2252,8 @@ const privacyRequests = (lang, stop) => async (page) => {
 /** Correcting the account type (OD-125, D-348): alone with a code, or by a request. A small server in memory; every answer is SIMULATED. */
 const accountCategory = (lang, stop) => async (page) => {
   const words = lang === "fa"
-    ? { code: "ارسال کد به ایمیل", confirm: "تغییر نوع حساب", request: "ارسال درخواست", wrong: "کد نادرست است", changed: "نوع حساب شما اصلاح شد", held: "دوباره نفرستید", sent: "CC-SYNTHETIC1 ثبت شد", duplicate: "برای حساب دیگری ثبت شده است", confirmed: "تابعیت ایرانی شما پیش‌تر تأیید شده است", company: "نوع حساب شرکت اینجا عوض نمی‌شود" }
-    : { code: "Send a code to my e-mail", confirm: "Change the account type", request: "Send the request", wrong: "The code is wrong", changed: "Your account type was corrected", held: "Do not send it again", sent: "the reference CC-SYNTHETIC1", duplicate: "registered for another account", confirmed: "Your Iranian citizenship was confirmed before", company: "The type of a company account is not changed here" };
+    ? { code: "ارسال کد به ایمیل", confirm: "تغییر نوع حساب", request: "ارسال درخواست", wrong: "کد نادرست است", changed: "نوع حساب شما اصلاح شد", held: "دوباره نفرستید", sent: "CC-SYNTHETIC1 ثبت شد", duplicate: "برای حساب دیگری ثبت شده است", elsewhere: "نوع حساب در این میان عوض شده است", confirmed: "تابعیت ایرانی شما پیش‌تر تأیید شده است", company: "نوع حساب شرکت اینجا عوض نمی‌شود" }
+    : { code: "Send a code to my e-mail", confirm: "Change the account type", request: "Send the request", wrong: "The code is wrong", changed: "Your account type was corrected", held: "Do not send it again", sent: "the reference CC-SYNTHETIC1", duplicate: "registered for another account", elsewhere: "The account type changed meanwhile", confirmed: "Your Iranian citizenship was confirmed before", company: "The type of a company account is not changed here" };
   const iranian = "iranian_individual";
   const foreign = "non_iranian_individual";
   const self = stop.startsWith("self");
@@ -2279,6 +2279,7 @@ const accountCategory = (lang, stop) => async (page) => {
     }
     if (body.code === "000000") return r.fulfill({ status: 400, json: { code: "VALIDATION", message: "synthetic" } });
     if (stop === "self-duplicate") return r.fulfill({ status: 409, json: { code: "DUPLICATE_IDENTIFIER", message: "synthetic", field: "nationalId" } });
+    if (stop === "self-elsewhere") { category = body.targetCategory; return r.fulfill({ status: 400, json: { code: "VALIDATION", message: "synthetic", field: "targetCategory" } }); }
     if (stop === "self-confirmed") return r.fulfill({ status: 409, json: { code: "IRANIAN_PATH_REQUIRED", message: "synthetic" } });
     category = body.targetCategory;
     return stop === "self-lost" ? r.abort() : r.fulfill({ json: { category } });
@@ -2322,6 +2323,10 @@ const accountCategory = (lang, stop) => async (page) => {
     check((await code.count()) === 0 && (await page.locator("#category-nationalId").inputValue()) === details.nationalId, "the used code gone and the entries kept");
     check(await page.locator("main form button[type=submit]").isDisabled(), "a new code only after the wait");
     await page.locator("#category-nationalId").fill("");
+  } else if (stop === "self-elsewhere") {
+    await page.getByText(words.elsewhere).waitFor();
+    await page.locator(`[data-category="${target}"]`).waitFor();
+    check((await code.count()) === 0, "no code step for a change that was made elsewhere");
   } else if (stop === "self-confirmed") {
     await page.getByText(words.confirmed).waitFor();
     check((await page.locator("#category-nationality").inputValue()) === "DE" && (await code.count()) === 1, "what was typed and the code step kept");
@@ -2785,7 +2790,7 @@ const SURFACES = {
     ...["live", "done", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["list", "sent"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))),
     ...["self-code", "declined"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))),
-    ...["self-iranian", "self-duplicate", "self-confirmed", "self-lost", "request-sent", "request-lost", "open", "company"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["self-iranian", "self-duplicate", "self-elsewhere", "self-confirmed", "self-lost", "request-sent", "request-lost", "open", "company"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["empty", "open", "lost"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["due", "accepted"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))),
     ...["banner", "empty", "done", "changed", "lost"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),

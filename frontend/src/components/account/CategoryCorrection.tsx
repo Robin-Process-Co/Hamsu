@@ -158,7 +158,8 @@ export function CategoryCorrection({ locale }: { locale: Locale }) {
       await action();
     } catch (err) {
       const refusal = err instanceof VerificationRequestError ? err : null;
-      const reason = refusal?.code ?? "";
+      // The target is the present type already: it was changed in another tab, and this page is behind.
+      const reason = refusal?.code === "VALIDATION" && refusal.field === "targetCategory" ? "CATEGORY_CHANGED" : (refusal?.code ?? "");
       if (refusal?.status === 401) return void router.replace(signInPath());
       if (reason === "OUTCOME_UNKNOWN" && kind === "send") {
         // Only what the server holds now can say whether it arrived; nothing is sent again here.
@@ -183,6 +184,7 @@ export function CategoryCorrection({ locale }: { locale: Locale }) {
       }
       if (reason === "VALIDATION" && path === "self") return setErrors({ code: t("account:category.codeRefused") });
       if (["CATEGORY_REVIEW_REQUIRED", "CATEGORY_REQUEST_NOT_NEEDED", "CATEGORY_CORRECTION_NOT_POSSIBLE", "CATEGORY_CHANGED", "CATEGORY_REQUEST_OPEN"].includes(reason)) {
+        if (reason === "CATEGORY_CHANGED") clear();
         setChallenge(null);
         setCode("");
         await load();
