@@ -307,7 +307,7 @@ Convention for each row:
 | **Title** | «کاربران و شرکت‌ها» / Users & companies |
 | **Route** | `/identity/parties` |
 | **Detail routes** | `/identity/parties/users/{userAccountId}` · `/identity/parties/organizations/{organizationId}` |
-| **Description** | Read-only supervision of main-plane user accounts and legal entities. User accounts include `iranian_individual`, `non_iranian_individual`, and `legal_entity_operator`. An operator account is not an organization, verified representative, or established authority. |
+| **Description** | Read-only supervision of main-plane user accounts and legal entities. User accounts include `iranian_individual`, `non_iranian_individual`, and `legal_entity_operator`. An operator account is not an organization, verified representative, or established authority. The chosen tab, filters and page stand in the address; the typed search does not, because it can be the name or email of a person. |
 | **Roles / permissions** | `identity:users:view` for the users directory and user detail. `identity:organizations:view` for the organizations directory and organization detail. Day-one holder: singleton Super Admin. Independently grantable. Role titles are not a fallback. Menu visibility does not replace server-side authorization. |
 | **Key rules** | Read-only (**D-142**). No mutation, export, or hard-delete. No hard-delete remains in force. Mutation, debt-bar, restriction, and D-124 command keys remain **OPEN**. D-138 remains inactive. |
 | **Status** | **Approved and implementable** for this read-only scope only |

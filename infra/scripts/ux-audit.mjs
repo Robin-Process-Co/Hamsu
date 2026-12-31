@@ -760,6 +760,73 @@ const partyOrganizations = async (page) => {
   if (await toggle.isVisible()) await toggle.click();
   await page.getByLabel("محل ثبت").waitFor();
 };
+/** A filter narrows at once and stands in the address; what was searched for does not. Each choice has its own way back. */
+const partyFilters = async (page) => {
+  await admin("/identity/parties")(page);
+  const table = page.getByRole("region", { name: "جدول کاربران" });
+  await table.waitFor();
+  const toggle = page.getByRole("button", { name: /^فیلترها/ });
+  if (await toggle.isVisible()) await toggle.click();
+  await page.getByRole("combobox", { name: "نوع حساب" }).selectOption("iranian_individual");
+  await page.getByRole("combobox", { name: "وضعیت حساب" }).selectOption("active");
+  await page.getByText("۲ کاربر").waitFor();
+  check(new URL(page.url()).search === "?type=iranian_individual&status=active", `both filters in the address, got ${new URL(page.url()).search}`);
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByText("۲ کاربر").waitFor();
+  await page.getByLabel("جست‌وجوی کاربر").fill("کاربر");
+  await page.getByRole("button", { name: "جست‌وجو", exact: true }).click();
+  await page.getByText("۱ کاربر").waitFor();
+  check(!decodeURIComponent(page.url()).includes("کاربر"), "nothing searched for in the address");
+  await page.getByRole("button", { name: /^برداشتن وضعیت حساب/ }).click();
+  await page.waitForURL((url) => url.search === "?type=iranian_individual");
+  await page.getByRole("button", { name: /^برداشتن نوع حساب/ }).waitFor();
+};
+/** Nothing found says so beside the choices that led there, and one button takes them all back. */
+const partyNone = async (page) => {
+  await admin("/identity/parties?tab=organizations&status=disabled")(page);
+  await page.getByText("موردی با این جست‌وجو و فیلترها نیست").waitFor();
+  await page.getByRole("button", { name: "پاک کردن همه" }).click();
+  await page.getByText("۳ شرکت").waitFor();
+  check(new URL(page.url()).search === "?tab=organizations", "only the tab is left in the address");
+  await admin("/identity/parties?tab=organizations&status=disabled")(page);
+  await page.getByText("موردی با این جست‌وجو و فیلترها نیست").waitFor();
+};
+/** Several pages, with the longest words a record can bring. */
+const partyMany = async (page) => {
+  await page.route("**/api/identity/parties/users?*", (r) => {
+    const query = new URL(r.request().url()).searchParams;
+    const offset = Number(query.get("offset"));
+    const items = Array.from({ length: 25 }, (_, i) => ({
+      userAccountId: `00000000-0000-4000-8000-0000000${String(10000 + offset + i)}`, accountCategory: i % 3 ? "iranian_individual" : "legal_entity_operator",
+      displayName: i % 4 ? `کاربر نمونهٔ ${offset + i}` : "نام نمونهٔ بسیار بلند برای کاربری با چند نام خانوادگی پیوسته که باید کامل خوانده شود",
+      emailMasked: `u***${offset + i}@long-synthetic-company-name.example.test`, registrationLifecycle: "active_restricted", status: "active", emailVerified: i % 5 !== 0,
+      passwordConfigured: true, kycCaseStatus: i % 2 ? "correction_required" : "technical_failure", createdAt: "2026-12-20T07:30:00.000Z",
+    }));
+    return r.fulfill({ json: { items: items.slice(0, 137 - offset), total: 137, limit: 25, offset } });
+  });
+  await admin("/identity/parties")(page);
+  await page.getByText("۱ تا ۲۵ از ۱۳۷").waitFor();
+  await page.getByRole("button", { name: "بعدی" }).click();
+  await page.getByText("۲۶ تا ۵۰ از ۱۳۷").waitFor();
+  check(new URL(page.url()).search === "?page=2", "the page in the address");
+};
+/** A list that was not read is neither empty nor zero. */
+const partyFailed = async (page) => {
+  await page.route("**/api/identity/parties/users?*", (r) => r.fulfill({ status: 503, json: { code: "SYNTHETIC" } }));
+  await admin("/identity/parties")(page);
+  await page.getByText("خواندن فهرست ممکن نشد").waitFor();
+  await page.getByRole("button", { name: "تلاش مجدد" }).waitFor();
+  check(await page.getByText("هنوز کاربری ثبت نشده است").count() === 0 && await page.getByText("۰ کاربر").count() === 0, "no word that nobody is there");
+};
+/** An account that may see only the companies gets that list alone, and nothing asks for the other. */
+const partyOneList = async (page) => {
+  const asked = [];
+  page.on("request", (r) => { if (r.url().includes("/parties/users")) asked.push(r.url()); });
+  await page.route("**/api/auth/me", (r) => r.fulfill({ json: { username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: false, permissions: ["identity:organizations:view"] } }));
+  await admin("/identity/parties?tab=users")(page);
+  await page.getByRole("region", { name: "جدول شرکت‌ها" }).waitFor();
+  check(await page.getByRole("tab").count() === 0 && asked.length === 0, "one list, and no request for the other");
+};
 /** Revoking asks first: the focus goes to the question and comes back when it is dropped; nothing is sent. */
 const revokeQuestion = async (page) => {
   const sent = [];
@@ -3003,7 +3070,8 @@ const SURFACES = {
   "admin-review": () => [
     ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS], ["menu-current", menuCurrent, new Set([1440])],
     ["dashboard", admin("/")], ["parties", admin("/identity/parties")],
-    ["parties-organizations", partyOrganizations],
+    ["parties-organizations", partyOrganizations], ["parties-filters", partyFilters], ["parties-none", partyNone, DEEP_WIDTHS], ["parties-many", partyMany, new Set([320, 390, 768, 1440])],
+    ["parties-failed", partyFailed, DEEP_WIDTHS], ["parties-one-list", partyOneList, DEEP_WIDTHS],
     ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],
     ["user-record-verification", recordTab("/identity/parties/users/00000000-0000-4000-8000-000000000103", "verification", "احراز هویت")],
     ["user-record-companies", recordTab("/identity/parties/users/00000000-0000-4000-8000-000000000103", "companies", "شرکت‌ها")],

@@ -1,0 +1,351 @@
+/*
+ * The directory of users and companies only (owner directive of 2026-12-31): the new direction stays in this file until
+ * the owner has accepted it, so that the other lists do not change with it.
+ */
+.page {
+  min-width: 0;
+  margin-block-start: var(--space-5);
+}
+
+.page p {
+  margin: 0;
+}
+
+.panel {
+  min-width: 0;
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-default);
+}
+
+/* ---- What the list is narrowed by ---- */
+.tools {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  border-block-end: var(--border-width) solid var(--border-subtle);
+  border-start-start-radius: var(--radius-panel);
+  border-start-end-radius: var(--radius-panel);
+  background: var(--surface-page);
+}
+
+.search {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  max-width: 40rem;
+}
+
+.search > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: var(--space-3);
+}
+
+.filter[data-on] select {
+  border-color: var(--action-primary);
+  background-color: var(--surface-selected);
+  font-weight: 600;
+}
+
+/* On a phone the filters would push the list off the screen, so they open on request. */
+.toggle {
+  display: none;
+  align-items: center;
+  justify-self: start;
+  min-height: var(--touch-min);
+  padding-inline: var(--space-4);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-default);
+  color: var(--text-primary);
+  font: var(--font-nav);
+  cursor: pointer;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-5);
+  min-height: var(--space-9);
+  padding: var(--space-1) var(--space-5);
+  font: var(--font-support);
+}
+
+.summary b {
+  color: var(--brand-navy);
+}
+
+.order {
+  margin-inline-start: var(--space-3);
+  font: var(--font-caption);
+  color: var(--text-secondary);
+}
+
+.applied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  max-width: 100%;
+  padding-inline: var(--space-3);
+  border: var(--border-width) solid var(--action-primary);
+  border-radius: var(--radius-control);
+  background: var(--surface-selected);
+  color: var(--action-primary-pressed);
+  font: var(--font-nav);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.chip b {
+  color: inherit;
+}
+
+.chip svg {
+  flex: none;
+}
+
+.chip:hover {
+  background: var(--surface-default);
+}
+
+.message {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+/* ---- The records ---- */
+.wrap {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* The last thing in the panel keeps its corners. */
+.wrap:last-child {
+  border-end-start-radius: var(--radius-panel);
+  border-end-end-radius: var(--radius-panel);
+}
+
+/* The rows of the last answer stay, but quieter, until the next one is there. */
+.wrap[data-stale] {
+  opacity: 0.55;
+}
+
+.wrap:focus-visible {
+  outline-offset: -2px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--font-table);
+}
+
+.table th {
+  padding: var(--space-1) var(--space-3);
+  border-block: var(--border-width) solid var(--border-subtle);
+  color: var(--text-secondary);
+  font: var(--font-caption);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.table td {
+  padding: var(--space-2) var(--space-3);
+  text-align: start;
+  vertical-align: middle;
+}
+
+.table th:first-child,
+.table td:first-child {
+  padding-inline-start: var(--space-5);
+}
+
+.table th:last-child,
+.table td:last-child {
+  padding-inline-end: var(--space-5);
+}
+
+.row {
+  position: relative;
+}
+
+.row + .row {
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+.row:hover {
+  background: var(--surface-page);
+}
+
+.name {
+  color: var(--action-primary);
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+/* The link covers its row, so a click anywhere on it opens the record. */
+.name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.row:hover .name {
+  text-decoration: underline;
+}
+
+.sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  font: var(--font-caption);
+  color: var(--text-secondary);
+}
+
+.sub b {
+  font-weight: 500;
+  color: var(--status-warning-text);
+}
+
+.phoneLabel {
+  display: none;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  padding: var(--space-3) var(--space-5);
+  border-block-start: var(--border-width) solid var(--border-subtle);
+  font: var(--font-support);
+}
+
+.foot select {
+  min-height: var(--control-height);
+  padding-inline: var(--space-2);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-default);
+  color: var(--text-primary);
+}
+
+.pages {
+  display: flex;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+@media (max-width: 720px) {
+  .tools {
+    gap: var(--space-3);
+    padding: var(--space-4);
+  }
+
+  .toggle {
+    display: inline-flex;
+  }
+
+  .filters {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  }
+
+  .filters[data-open="false"] {
+    display: none;
+  }
+
+  .summary,
+  .message,
+  .foot {
+    padding-inline: var(--space-4);
+  }
+
+  .summary {
+    padding-block: var(--space-2);
+    border-block-end: var(--border-width) solid var(--border-subtle);
+  }
+
+  .message {
+    border-block-start: 0;
+  }
+
+  .wrap {
+    overflow-x: visible;
+  }
+
+  .table,
+  .table tbody {
+    display: block;
+  }
+
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* A block for each record: the name, then its facts two by two. */
+  .row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-4);
+    padding: var(--space-3) var(--space-4) var(--space-4);
+  }
+
+  .row > td {
+    padding: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .row > td:first-child {
+    grid-column: 1 / -1;
+    padding: 0;
+  }
+
+  .row > td:last-child {
+    padding: 0;
+  }
+
+  .phoneLabel {
+    display: block;
+    font: var(--font-caption);
+    color: var(--text-secondary);
+  }
+
+  .name {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-min);
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .chip,
+  .foot select {
+    min-height: var(--touch-min);
+  }
+}
