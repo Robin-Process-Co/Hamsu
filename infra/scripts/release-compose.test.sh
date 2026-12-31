@@ -104,6 +104,10 @@ for name in ("IDENTITY_BASE_URL", "IDENTITY_INTERNAL_URL"):
     assert contract[name] == "http://identity-service:" + identity["PORT"], name
 assert (debts["FEE_DEBT_READ_AUDIENCE"], debts["FEE_DEBT_READ_CLIENTS"]) == ("hamsu-fee-debt-read", "svc-identity-service"), "FEE_DEBT_READ"
 assert (debts["FEE_DEBT_READ_OIDC_ISSUER"], debts["FEE_DEBT_READ_JWKS_URL"]) == (identity["PARTICIPATION_OIDC_ISSUER"], identity["PARTICIPATION_JWKS_URL"]), "FEE_DEBT_READ issuer"
+market = services["opportunity-service"]["environment"]
+assert (market["DOCUMENT_SCAN_READ_AUDIENCE"], market["DOCUMENT_SCAN_READ_CLIENTS"]) == ("hamsu-document-scan-read", "svc-identity-service"), "DOCUMENT_SCAN_READ"
+assert (market["DOCUMENT_SCAN_READ_OIDC_ISSUER"], market["DOCUMENT_SCAN_READ_JWKS_URL"]) == (identity["PARTICIPATION_OIDC_ISSUER"], identity["PARTICIPATION_JWKS_URL"]), "DOCUMENT_SCAN_READ issuer"
+assert identity["OPPORTUNITY_INTERNAL_URL"] == "http://opportunity-service:" + market["PORT"], "OPPORTUNITY_INTERNAL_URL"
 ' <(render "$target") "$expected"
 done
 

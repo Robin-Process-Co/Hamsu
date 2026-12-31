@@ -4,6 +4,7 @@ import { logInfo, scannerReport, scannerSettings, type ScannerReport } from "@ha
 import type { PoolClient } from "pg";
 import { withTransaction } from "../db";
 import { startEventWorker } from "../outbox/event-worker";
+import { marketScanState, type MarketScanState } from "./market-scan-state";
 
 const SERVICE = "identity-service";
 
@@ -18,12 +19,18 @@ const FAILED_CHECKS = 2;
 /** Off unless the switch is exactly "true". While it is off nothing is checked and nothing is recorded. */
 const enabled = () => process.env.MALWARE_SCAN_ALERTS_ENABLED === "true";
 
-/** In the transaction of the incident itself. Ids, times and a count only: no file, case or account. */
-async function record(client: PoolClient, type: AlertEvent, incidentId: string, facts: Record<string, unknown>): Promise<void> {
+/**
+ * In the transaction of the incident itself. Ids, times and a count only: no file, case or account. The count covers the files
+ * of both services; it is marked as partial when that of the marketplace is not known.
+ */
+async function record(
+  client: PoolClient, type: AlertEvent, incidentId: string, market: MarketScanState | null, facts: Record<string, unknown>,
+): Promise<void> {
   const { rows: [{ files }] } = await client.query<{ files: number }>(
     `SELECT count(*)::int AS files FROM verification_document WHERE scan_status IN ('pending', 'failed') AND sha256 IS NOT NULL`);
   const payload = {
-    incident_id: incidentId, dedupe_key: [incidentId, type, facts.cause].filter(Boolean).join(":"), affected_service: SERVICE, ...facts, pending_files: files,
+    incident_id: incidentId, dedupe_key: [incidentId, type, facts.cause].filter(Boolean).join(":"), affected_service: SERVICE, ...facts,
+    pending_files: files + (market?.waiting ?? 0), pending_files_partial: market === null,
   };
   await client.query(
     `INSERT INTO outbox_message (outbox_id, event_id, aggregate_id, event_type, schema_version, payload, headers, status, created_at)
@@ -46,10 +53,15 @@ const withIncident = (work: (client: PoolClient, open: Incident | undefined) => 
 export class ScannerWatch {
   private failing: { since: Date; cause: Cause; checks: number; sameCause: number } | null = null;
 
+  /** `readMarket` gives the state of the marketplace files, or null while it is unknown. */
+  constructor(private readonly readMarket: () => Promise<MarketScanState | null> = marketScanState) {}
+
   async observe(condition: ScannerCondition): Promise<Told> {
+    // Read before the transaction, which must wait for no other service.
+    const market = condition === "not_configured" ? null : await this.readMarket();
     if (condition === "ready" || condition === "not_configured") {
       this.failing = null;
-      return condition === "ready" ? withIncident(recovery) : null;
+      return condition === "ready" ? withIncident((client, open) => recovery(client, open, market)) : null;
     }
     const before = this.failing;
     const failing = this.failing = {
@@ -64,7 +76,7 @@ export class ScannerWatch {
           `UPDATE malware_scan_incident SET cause = $2 WHERE malware_scan_incident_id = $1 RETURNING malware_scan_incident_id AS id, started_at`, [open.id, condition])
         : await client.query<Incident>(
           `INSERT INTO malware_scan_incident (cause, started_at) VALUES ($1, $2) RETURNING malware_scan_incident_id AS id, started_at`, [condition, failing.since]);
-      await record(client, "identity.malware_scan_disrupted", incident.id, {
+      await record(client, "identity.malware_scan_disrupted", incident.id, market, {
         cause: condition, incident_started_at: incident.started_at.toISOString(), observed_at: new Date().toISOString(),
       });
       return "disrupted";
@@ -73,10 +85,11 @@ export class ScannerWatch {
 }
 
 /**
- * The incident is over when the scanner answers with current signatures and the queue really moves: a waiting file got its
- * own verdict since then, or none waits. It releases no file (D-343 item 5).
+ * The incident is over when the scanner answers with current signatures and both queues really move: in each, a waiting file
+ * got its own verdict since then, or none waits. While the marketplace cannot be asked it stays open. It releases no file
+ * (D-343 item 5).
  */
-async function recovery(client: PoolClient, open: Incident | undefined): Promise<Told> {
+async function recovery(client: PoolClient, open: Incident | undefined, market: MarketScanState | null): Promise<Told> {
   if (!open) return null;
   if (!open.ready_since) {
     await client.query(`UPDATE malware_scan_incident SET ready_since = clock_timestamp() WHERE malware_scan_incident_id = $1`, [open.id]);
@@ -85,13 +98,16 @@ async function recovery(client: PoolClient, open: Incident | undefined): Promise
       `UPDATE verification_document SET scan_after = NOW() WHERE verification_document_id IN (
          SELECT verification_document_id FROM verification_document WHERE scan_status = 'failed' AND scan_after > NOW() FOR UPDATE SKIP LOCKED)`);
   }
+  const marketMoves = market !== null
+    && (market.waiting === 0 || (open.ready_since !== null && market.lastVerdictAt !== null && market.lastVerdictAt > open.ready_since));
+  if (!marketMoves) return null;
   const { rows: [incident] } = await client.query<{ started_at: Date; recovered_at: Date }>(
     `UPDATE malware_scan_incident SET recovered_at = clock_timestamp() WHERE malware_scan_incident_id = $1 AND (
        NOT EXISTS (SELECT 1 FROM verification_document WHERE scan_status IN ('pending', 'failed') AND sha256 IS NOT NULL)
        OR EXISTS (SELECT 1 FROM verification_document WHERE scan_status IN ('clean', 'infected') AND sha256 IS NOT NULL AND scanned_at >= ready_since))
      RETURNING started_at, recovered_at`, [open.id]);
   if (!incident) return null;
-  await record(client, "identity.malware_scan_recovered", open.id, {
+  await record(client, "identity.malware_scan_recovered", open.id, market, {
     incident_started_at: incident.started_at.toISOString(), recovered_at: incident.recovered_at.toISOString(),
   });
   return "recovered";

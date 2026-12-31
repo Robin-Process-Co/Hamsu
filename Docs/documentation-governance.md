@@ -5234,7 +5234,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. Recovery releases no file: each file passes its own scan. A file with no scan, a pending or failed scan, or a scan on stale signatures stays inaccessible, with no manual override. Only authorized signature sources are used.
   6. The three Persian texts (disruption, stale signatures, recovery) are approved as given by the owner.
   7. Tests cover an outage, stale signatures, overlapping incidents, failed delivery and recovery.
-- **Effect:** Built and switched off (`MALWARE_SCAN_ALERTS_ENABLED`): identity-service records an incident after two failed checks in a row and its end only when the queue really moves (V35); notification-service sends the alerts and the reminder. Adds to D-335. Texts are kept by their owner. No recipient is set by this text.
+- **Effect:** Built and switched off (`MALWARE_SCAN_ALERTS_ENABLED`): identity-service records an incident after two failed checks in a row and its end only when the queues of the identity files and of the marketplace files really move (V35); notification-service sends the alerts and the reminder. Adds to D-335. Texts are kept by their owner. No recipient is set by this text.
 
 ### D-344 — The separate national ID and birth-date inquiry
 
