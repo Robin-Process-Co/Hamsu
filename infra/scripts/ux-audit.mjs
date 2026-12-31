@@ -892,6 +892,85 @@ const competitionPausedAdmin = async (page) => {
   check(text.includes("متوقف موقت") && text.includes("بسته است") && !text.includes("در جریان"), "paused and closed for offers");
   check(!/برگزارکننده|احراز/.test(text), "no cause of the pause");
 };
+/** D-323: one review of a result that nobody confirmed in time. A small server in memory, every answer SIMULATED. */
+const REVIEW_CASE = "00000000-0000-4000-8000-0000000009e9";
+const reviewCase = (stop) => async (page) => {
+  const sent = [];
+  let extension = stop === "locked" ? { extendedAt: at(-1), hours: 5, endsAt: at(4), operatorId: "synthetic-operator" } : null;
+  const steps = [{ step: "opened", actorId: "system", note: null, detail: { reason: "both_not_confirmed", limit_at: at(30) }, recordedAt: at(-18) }];
+  const extend = (hours, note) => {
+    extension = { extendedAt: at(0), hours, endsAt: at(hours), operatorId: "synthetic-operator" };
+    steps.push({ step: "extended", actorId: "synthetic-operator", note, detail: { hours, ends_at: at(hours), previous_deadline: at(-18) }, recordedAt: at(0) });
+  };
+  const body = () => ({
+    allocationId: REVIEW_CASE, opportunityId: "00000000-0000-4000-8000-000000000501", state: extension ? "extended" : "in_review", openingReason: "both_not_confirmed", openedAt: at(-18), limitAt: at(30),
+    limitPassedAt: null, remainingSeconds: 30 * 3600, participantConfirmedAt: null, organizerConfirmedAt: null, confirmDeadline: extension?.endsAt ?? null, extension,
+    establishedAt: null, releasedAt: null, releaseReason: null, serverTime: at(0), steps,
+  });
+  await page.route(`**/api/marketplace/result-confirmations/${REVIEW_CASE}**`, (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: body() });
+    const step = new URL(r.request().url()).pathname.split("/").pop();
+    const input = r.request().postDataJSON();
+    sent.push([step, input]);
+    if (step === "notes") { steps.push({ step: "noted", actorId: "synthetic-operator", note: input.note, detail: null, recordedAt: at(0) }); return r.fulfill({ json: body() }); }
+    if (stop === "hours") return r.fulfill({ status: 400, json: { code: "EXTENSION_HOURS_INVALID", details: { maxHours: 2 } } });
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    if (stop === "overtaken") { extend(2, "دلیل همکار (نمونه)"); return r.fulfill({ status: 409, json: { code: "REVIEW_ALREADY_EXTENDED" } }); }
+    extend(input.hours, input.reason);
+    return r.fulfill({ json: body() });
+  });
+  const route = `/marketplace/result-confirmations/${REVIEW_CASE}`;
+  await admin(stop === "locked" ? `${route}?tab=extension` : route)(page);
+  const main = page.locator("main");
+  const tab = (name) => main.getByRole("tab", { name });
+  const state = (name) => main.locator(`[data-review-state="${name}"]`).waitFor();
+  if (stop === "locked") {
+    await state("extended");
+    check((await tab(/^سابقه/).getAttribute("aria-selected")) === "true" && (await tab(/^تمدید مهلت/).getAttribute("aria-disabled")) === "true", "a second extension closed, also by its address");
+    check((await main.locator("#extension-hours").count()) === 0, "no form for a second extension");
+    return;
+  }
+  await state("in_review");
+  await tab(/^یادداشت/).click();
+  await main.getByRole("button", { name: "ثبت یادداشت", exact: true }).click();
+  await main.getByText("یادداشت را بنویسید").waitFor();
+  await main.locator("#review-note").fill(TYPED);
+  await tab(/^سابقه/).click();
+  await tab(/^یادداشت/).click();
+  check((await main.locator("#review-note").inputValue()) === TYPED, "the typed note kept while the tab was changed");
+  await main.getByRole("button", { name: "ثبت یادداشت", exact: true }).dblclick();
+  await main.getByText("یادداشت ثبت شد.").waitFor();
+  check((await main.locator("#review-note").inputValue()) === "", "the note form empty after it was recorded");
+  if (stop === "note") return check(JSON.stringify(sent) === JSON.stringify([["notes", { note: TYPED }]]), `one note, got ${JSON.stringify(sent)}`);
+  await tab(/^تمدید مهلت/).click();
+  const ask = main.getByRole("button", { name: "تمدید مهلت", exact: true });
+  await ask.click();
+  await main.getByText("تعداد ساعت را انتخاب کنید.").waitFor();
+  await main.getByText("دلیل تمدید را بنویسید").waitFor();
+  await main.locator("#extension-hours").selectOption("5");
+  await main.locator("#extension-reason").fill(TYPED);
+  await ask.click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes("۵ ساعت پس از ثبت"));
+  check(sent.length === 1, "nothing sent before the question");
+  if (stop === "question") return;
+  await main.getByRole("button", { name: "تمدید شود", exact: true }).dblclick();
+  if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+  else if (stop === "hours") await main.getByText("مدت کوتاه‌تری انتخاب کنید").waitFor();
+  else await state("extended");
+  if (stop === "sent") await main.getByText("مهلت تأیید تمدید شد.").waitFor();
+  if (stop === "overtaken") await main.getByText("تمدید دوم ثبت نشد").waitFor();
+  if (stop === "unknown" || stop === "hours") check((await main.locator("#extension-reason").inputValue()) === TYPED && (await main.getByText("یادداشت ثبت شد.").count()) === 0, "the typed reason kept, and no success of an earlier step beside it");
+  else check((await main.locator("#extension-hours").count()) === 0 && (await tab(/^سابقه/).getAttribute("aria-selected")) === "true", "no second extension offered");
+  check(JSON.stringify(sent) === JSON.stringify([["notes", { note: TYPED }], ["extension", { hours: 5, reason: TYPED }]]), `each command sent once, got ${JSON.stringify(sent)}`);
+};
+/** Nothing in the list or in a case past its limit says who takes part, and closing is not offered. */
+const reviewLimit = async (page) => {
+  await admin("/marketplace/result-confirmations")(page);
+  await page.locator("main table a").nth(1).click();
+  await page.locator('main [data-review-state="in_review"]').waitFor();
+  await page.locator("main").getByText("سقف زمان بررسی گذشته است و مهلت تمدید نمی‌شود").waitFor();
+  check((await page.locator("main").getByRole("button", { name: /بستن|لغو/ }).count()) === 0, "closing a case not offered");
+};
 /** D-352: the Super Admin sets one or two approvers. Every answer is SIMULATED. */
 const APPROVAL_MODE = "**/api/identity/kyc/approval-mode";
 const approvalMode = (stop) => async (page) => {
@@ -2561,6 +2640,8 @@ const SURFACES = {
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
     ["market-opportunities-filtered", filteredOpportunities], ["market-opportunities-past-end", pastEndOpportunities],
     ["competitions", admin("/marketplace/competitions")], ["competition", competition], ["competition-paused", competitionPausedAdmin],
+    ["review-list", admin("/marketplace/result-confirmations")], ["review-list-closed", admin("/marketplace/result-confirmations?tab=closed"), DEEP_WIDTHS], ["review-limit", reviewLimit], ["review-question", reviewCase("question")],
+    ...["note", "sent", "overtaken", "hours", "unknown", "locked"].map((stop) => [`review-${stop}`, reviewCase(stop), DEEP_WIDTHS]),
     ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
     ["market-opportunity-terms", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=terms")], ["market-opportunity-records", opportunityRecords],
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],

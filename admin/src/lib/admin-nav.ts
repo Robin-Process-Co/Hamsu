@@ -36,6 +36,7 @@ export type AdminAccessRule =
         | "catalog:view"
         | "opportunity:review"
         | "competition:monitor"
+        | "result_confirmation:view"
         | "config:view"
         | "communications:view"
         | "communications:delivery_view"
@@ -62,6 +63,7 @@ export type AdminDestination = {
     | "finnotech"
     | "market-opportunities"
     | "market-competitions"
+    | "confirmation-reviews"
     | "market-catalog"
     | "config"
     | "sms-providers"
@@ -162,6 +164,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: "review",
     groupId: "marketplace",
     access: { type: "permission", key: "competition:monitor" },
+  },
+  {
+    // D-323. One page for each case opens from the list.
+    id: "confirmation-reviews",
+    href: "/marketplace/result-confirmations",
+    label: "تأیید نتیجه",
+    description: "نتیجه‌هایی که در مهلت خود تأیید نشده‌اند.",
+    icon: "review",
+    groupId: "marketplace",
+    access: { type: "permission", key: "result_confirmation:view" },
   },
   {
     // D-149.
