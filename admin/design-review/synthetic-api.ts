@@ -294,7 +294,7 @@ const REVIEWS = (["in_review", "in_review", "extended", "establishment_pending",
   const extended = i >= 2;
   const passed = i === 1;
   return {
-    allocationId: `${i + 1}0000000-0000-4000-8000-0000000009e${i}`, opportunityId: OPPORTUNITIES[0].opportunityId, state, openingReason: organizerOnly ? "organizer_not_confirmed" : "both_not_confirmed",
+    allocationId: `00000000-0000-4000-8000-0000000009e${i}`, opportunityId: OPPORTUNITIES[0].opportunityId, state, openingReason: organizerOnly ? "organizer_not_confirmed" : "both_not_confirmed",
     openedAt: at(passed ? -50 : -20), limitAt: at(passed ? -2 : 28), limitPassedAt: passed ? at(-2) : null, remainingSeconds: i >= 4 ? null : passed ? 0 : 28 * 3600,
     participantConfirmedAt: organizerOnly ? at(-30) : null, organizerConfirmedAt: i === 3 || i === 4 ? at(-1) : null, confirmDeadline: state === "extended" ? at(10) : null,
     extension: extended ? { extendedAt: at(-2), hours: 12, endsAt: at(10), operatorId: "00000000-0000-4000-8000-0000000000a1" } : null,
