@@ -54,12 +54,12 @@ type DocumentRow = {
   opportunity_document_id: string; opportunity_id: string; document_id: string; kind: DocumentKind;
   requirement_key: string | null; title: string | null; owner_party_id: string; review_status: "pending" | "approved" | "rejected";
   review_reason: string | null; reviewed_at: Date | null; inherited_from: string | null; removed_at: Date | null; created_at: Date;
-  storage_key: string; original_filename: string; content_type: string; size_bytes: string;
+  storage_key: string; original_filename: string; content_type: string; size_bytes: string; sha256: string;
   scan_status: "pending" | "clean" | "infected" | "failed"; scanned_at: Date | null;
 };
 const DOCUMENT_COLUMNS = `od.opportunity_document_id, od.opportunity_id, od.document_id, od.kind, od.requirement_key, od.title,
   od.owner_party_id, od.review_status, od.review_reason, od.reviewed_at, od.inherited_from, od.removed_at, od.created_at,
-  d.storage_key, d.original_filename, d.content_type, d.size_bytes::text, d.scan_status, d.scanned_at`;
+  d.storage_key, d.original_filename, d.content_type, d.size_bytes::text, d.sha256, d.scan_status, d.scanned_at`;
 const FROM = "opportunity_document od JOIN document d USING (document_id)";
 
 /** `full` is the uploader's and the Admin's view; other parties never see the file name. */
@@ -281,6 +281,11 @@ async function content(document: DocumentRow, withName: boolean): Promise<Conten
   const bytes = await documentStorage().get(document.storage_key).catch(() => {
     throw unavailable("DOCUMENT_STORAGE_UNAVAILABLE", "Document storage is not available");
   });
+  // The verdict was given for the uploaded bytes. Other bytes under the key were never scanned, so they are never served.
+  if (bytes.length !== Number(document.size_bytes) || createHash("sha256").update(bytes).digest("hex") !== document.sha256) {
+    console.error(JSON.stringify({ service: process.env.SERVICE_NAME, event: "document_content_mismatch", documentId: document.document_id }));
+    throw unavailable("DOCUMENT_CONTENT_UNAVAILABLE", "This file cannot be served");
+  }
   return {
     bytes,
     contentType: document.content_type,
