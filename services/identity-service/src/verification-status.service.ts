@@ -210,7 +210,8 @@ export class VerificationStatusService {
           : null,
         updatedAt: new Date(c.updated_at).toISOString(),
       })),
-      visualKyc: !lastVisual
+      // `indeterminate`: the provider compared nothing, so no video counts as submitted.
+      visualKyc: !lastVisual || lastVisual === "indeterminate"
         ? "not_submitted"
         : lastVisual === "technical_failure"
           ? "temporarily_unavailable"
