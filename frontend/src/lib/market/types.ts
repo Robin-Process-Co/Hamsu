@@ -257,6 +257,8 @@ export type CompetitionState = {
   /** Decision D-245: every offer is allocated whole or not at all; no partial terms are asked. */
   fullOfferOnly?: boolean;
   status: CompetitionStatus;
+  /** The platform paused the open competition (Decision D-242); `status` stays "open". Absent means not paused. */
+  paused?: boolean;
   outcomeReason: string | null;
   activeOfferCount: number;
   viewerIsOrganizer: boolean;
@@ -395,6 +397,25 @@ export type ResultConfirmation = {
   allocations: AllocationConfirmation[];
 };
 
+/** The fields one party of an established allocation sees of the other (Decision D-324), and no other. */
+export type CounterpartyFields = {
+  partyKind: "person" | "company";
+  name: string | null;
+  companyName: string | null;
+  /** Null when the company has no active representative now; `contactMobile` is null then too. */
+  representativeName: string | null;
+  /** E.164, of any country. Null when no number is verified. */
+  contactMobile: string | null;
+};
+
+export type CounterpartyView = {
+  allocationId: string;
+  establishedAt: string;
+  side: "organizer" | "participant";
+  /** Null is an answer: nothing can be shown about the other party now. */
+  counterparty: CounterpartyFields | null;
+};
+
 export type MyOfferRow = {
   offerId: string;
   opportunityId: string;
@@ -412,6 +433,8 @@ export type MyOfferRow = {
   startTime: string;
   endTime: string;
   competitionPhase: string;
+  /** The platform paused the open competition (Decision D-242). Absent means not paused. */
+  paused?: boolean;
   competitionOutcome: string | null;
   allocation: {
     allocationId: string;

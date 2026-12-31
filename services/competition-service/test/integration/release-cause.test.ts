@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { declineAllocation, END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import { setInvoiceIssuance } from "../../src/competition/invoice-issuance";
 import { submitOffer } from "../../src/competition/offers";
 import { listReleasedAllocations, recordReleaseCause } from "../../src/competition/release-cause";
@@ -7,22 +7,22 @@ import { query } from "../../src/infra/db";
 import type { DomainError } from "../../src/infra/errors";
 import type { Actor } from "../../src/infra/identity";
 import { test } from "../harness";
-import { actor, at, count, DEFAULT_CONFIG, END, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
+import { actor, at, count, DEFAULT_CONFIG, END, lapseUnconfirmed, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
 const MID = START + 60_000;
 const HOUR = 3_600_000;
 const ADMIN = { operatorId: "super-admin-1", sessionId: "session-1", clientId: "hamsu-admin-competition-finance-command", tokenId: "token-1" };
 const EVIDENCE = "CASE-2027-0001";
 
-/** One competition with one offer, ended: one provisional allocation. Declined when `decline` is set. */
-async function allocation(decline: boolean): Promise<{ opportunityId: string; allocationId: string; bidder: Actor }> {
+/** One competition with one offer, ended: one provisional allocation. Released by the end of its window when `released` is set (D-322: nobody declines). */
+async function allocation(released: boolean): Promise<{ opportunityId: string; allocationId: string; bidder: Actor }> {
   const published = await publish();
   const bidder = actor();
   const result = await submitOffer(bidder, offerBody(published.opportunityId, "1300", "100"), at(MID));
   assert.equal((result.body as { status?: string }).status, "accepted", JSON.stringify(result.body));
   await runCompetitionEnd(await lease(END_JOB, published.opportunityId), "w1", at(END));
   const allocationId = (await query<{ allocation_id: string }>("SELECT allocation_id FROM allocation WHERE opportunity_id = $1", [published.opportunityId]))[0].allocation_id;
-  if (decline) await declineAllocation(bidder, published.opportunityId, allocationId, at(END + HOUR));
+  if (released) await lapseUnconfirmed(published.opportunityId, allocationId, END + HOUR);
   return { opportunityId: published.opportunityId, allocationId, bidder };
 }
 const code = (work: Promise<unknown>) => work.then(() => "accepted", (e: DomainError) => e.code);
@@ -34,17 +34,17 @@ const attachInvoice = (allocationId: string, side: string) => query(
   [allocationId, side],
 );
 
-test("release cause D-281: a released allocation starts undetermined; the cause decides the participant's obligation; a cause outside the participant closes it for good", async () => {
+test("release cause D-281, D-337: a released allocation starts undetermined and owes no fee whatever the cause; a cause outside the participant also closes the participant's obligation for good", async () => {
   await resetDb();
   await setConfig(DEFAULT_CONFIG);
   await setInvoiceIssuance("super-admin-1", false, at(START));
   const live = await allocation(false);
   const a = await allocation(true);
 
-  // A decline alone proves no fault: nothing is recorded, both obligations are held.
+  // An expiry alone proves no fault: nothing is recorded. Neither obligation is payable (D-337).
   assert.equal(await count("allocation_release_cause"), 0);
   assert.deepEqual(await dispositions(a.allocationId), {
-    organizer: ["undetermined", "held_organizer_rule_open"], winning_participant: ["undetermined", "held_undetermined"],
+    organizer: ["undetermined", "no_fee_before_disclosure"], winning_participant: ["undetermined", "no_fee_before_disclosure"],
   });
   assert.deepEqual(await dispositions(live.allocationId), {});
 
@@ -67,26 +67,26 @@ test("release cause D-281: a released allocation starts undetermined; the cause 
 
   // Looked at and still open; then the participant's; then, on new evidence, the platform's.
   const open = await recordReleaseCause(ADMIN, a.allocationId, { cause: "undetermined", reason: "waiting for the organizer's statement", expectedCauseId: null }, at(END + 2 * HOUR));
-  assert.equal(open.participantObligation, "held_undetermined");
-  await assert.rejects(attachInvoice(a.allocationId, "winning_participant"), /only when the recorded cause is the participant/);
+  assert.equal(open.participantObligation, "no_fee_before_disclosure");
+  await assert.rejects(attachInvoice(a.allocationId, "winning_participant"), /no fee exists before the mutual disclosure/);
   // A screen that still shows "nothing recorded" decides on an old state: refused, with the cause in force named.
   await assert.rejects(recordReleaseCause(ADMIN, a.allocationId, good), (e: DomainError) => e.code === "RELEASE_CAUSE_CHANGED" && e.getStatus() === 409);
   const own = await recordReleaseCause(ADMIN, a.allocationId, { ...good, expectedCauseId: open.causeId }, at(END + 3 * HOUR));
-  assert.equal(own.participantObligation, "payable_pending_invoice");
-  assert.deepEqual((await dispositions(a.allocationId)).winning_participant, ["participant", "payable_pending_invoice"]);
+  assert.equal(own.participantObligation, "no_fee_before_disclosure");
+  assert.deepEqual((await dispositions(a.allocationId)).winning_participant, ["participant", "no_fee_before_disclosure"]);
   assert.equal(await count("invoice_obligation_closure"), 0);
   const platform = await recordReleaseCause(ADMIN, a.allocationId, { cause: "platform", reason: "confirmation page was unavailable", evidenceReference: "INC-77", expectedCauseId: open.causeId }, at(END + 4 * HOUR))
     .then(() => { throw new Error("an old screen closed an obligation"); }, (e: DomainError) => { assert.equal(e.code, "RELEASE_CAUSE_CHANGED"); })
     .then(() => recordReleaseCause(ADMIN, a.allocationId, { cause: "platform", reason: "confirmation page was unavailable", evidenceReference: "INC-77", expectedCauseId: own.causeId }, at(END + 4 * HOUR)));
   assert.equal(platform.participantObligation, "closed_without_invoice");
   assert.deepEqual(await dispositions(a.allocationId), {
-    organizer: ["platform", "held_organizer_rule_open"], winning_participant: ["platform", "closed_without_invoice"],
+    organizer: ["platform", "no_fee_before_disclosure"], winning_participant: ["platform", "closed_without_invoice"],
   });
 
   // Final: no further cause, no invoice for the closed obligation, none for the organizer's.
   assert.equal(await code(recordReleaseCause(ADMIN, a.allocationId, { ...good, expectedCauseId: platform.causeId })), "RELEASE_CAUSE_FINAL");
   await assert.rejects(attachInvoice(a.allocationId, "winning_participant"), /closed obligation takes no invoice/);
-  await assert.rejects(attachInvoice(a.allocationId, "organizer"), /organizer's obligation of a released allocation takes no invoice/);
+  await assert.rejects(attachInvoice(a.allocationId, "organizer"), /no fee exists before the mutual disclosure/);
 
   // The list shows what the Super Admin decides on: the cause in force, every earlier record with reason and evidence,
   // and both sides of the allocation together.
@@ -98,7 +98,7 @@ test("release cause D-281: a released allocation starts undetermined; the cause 
     ["participant", "withdrew without a stated ground", EVIDENCE, "super-admin-1"],
     ["platform", "confirmation page was unavailable", "INC-77", "super-admin-1"],
   ]);
-  assert.deepEqual(listed[0].obligations.map((o) => [o.liableSide, o.disposition]), [["organizer", "held_organizer_rule_open"], ["winning_participant", "closed_without_invoice"]]);
+  assert.deepEqual(listed[0].obligations.map((o) => [o.liableSide, o.disposition]), [["organizer", "no_fee_before_disclosure"], ["winning_participant", "closed_without_invoice"]]);
 
   // Pages are of allocations, without a gap or a repeat; an allocation with nothing left waiting leaves the default list.
   const b = await allocation(true);
@@ -168,15 +168,44 @@ test("release cause D-281: the database refuses what the code would not do", asy
   assert.deepEqual([await count("allocation_release_cause"), await count("invoice_obligation_closure")], [2, 1]);
 });
 
-test("release cause D-281: an allocation invoiced when it was created is outside the rule; its invoices are not touched", async () => {
+test("no fee before disclosure D-337: with issuance enabled a released allocation has no invoice either; the items held under the earlier rule are marked for review and nothing stored changes", async () => {
   await resetDb();
   await setConfig(DEFAULT_CONFIG);
   await setInvoiceIssuance("super-admin-1", true, at(START));
-  const a = await allocation(true);
-  const invoices = () => query<{ status: string; fee: string }>("SELECT status, fee_amount_irr::text AS fee FROM invoice WHERE allocation_id = $1 ORDER BY liable_side", [a.allocationId]);
-  const before = await invoices();
-  assert.equal(before.length, 2);
-  assert.equal(await code(recordReleaseCause(ADMIN, a.allocationId, { cause: "platform", reason: "confirmation page was unavailable", evidenceReference: "INC-78", expectedCauseId: null })), "RELEASE_CAUSE_NOT_APPLICABLE");
-  assert.deepEqual(await invoices(), before);
-  assert.deepEqual([await count("allocation_release_cause"), await count("invoice_obligation"), (await listReleasedAllocations({ includeSettled: true })).items.length], [0, 0, 0]);
+  const inForce = (await query<{ in_force_from: Date }>("SELECT in_force_from FROM fee_rule_start WHERE rule = 'no_fee_before_disclosure'"))[0].in_force_from;
+  try {
+    // The rule is in force before these releases: nothing is marked.
+    await query("UPDATE fee_rule_start SET in_force_from = $1", [new Date(START).toISOString()]);
+    const a = await allocation(true);
+    const b = await allocation(true);
+    assert.deepEqual([await count("invoice"), await count("invoice_obligation"), await count("fee_debt")], [0, 4, 0]);
+    assert.deepEqual(await dispositions(a.allocationId), {
+      organizer: ["undetermined", "no_fee_before_disclosure"], winning_participant: ["undetermined", "no_fee_before_disclosure"],
+    });
+    assert.deepEqual((await listReleasedAllocations()).items.map((x) => x.underEarlierRule), [null, null]);
+    assert.deepEqual((await listReleasedAllocations({ earlierRuleOnly: true })).items, []);
+    // A cause is still recorded, with its history; it decides no fee.
+    const own = await recordReleaseCause(ADMIN, a.allocationId, { cause: "participant", reason: "stayed silent after a reminder", evidenceReference: EVIDENCE, expectedCauseId: null });
+    assert.equal(own.participantObligation, "no_fee_before_disclosure");
+
+    // The same rows as they are on a database where the releases came before the rule: held under the earlier rule.
+    const stored = () => query("SELECT * FROM invoice_obligation ORDER BY obligation_id");
+    const before = await stored();
+    await query("UPDATE fee_rule_start SET in_force_from = $1", [new Date(END + 1000 * HOUR).toISOString()]);
+    const marked = (await listReleasedAllocations()).items;
+    assert.deepEqual(marked.map((x) => [x.allocationId, x.cause, x.underEarlierRule]).sort(), [[a.allocationId, "participant", "kept_payable"], [b.allocationId, "undetermined", "held"]].sort());
+    // Still not payable and never invoiced: the mark is for review only.
+    assert.deepEqual(marked.flatMap((x) => x.obligations.map((o) => o.disposition)), Array(4).fill("no_fee_before_disclosure"));
+    assert.deepEqual((await listReleasedAllocations({ earlierRuleOnly: true })).items.map((x) => x.allocationId).sort(), [a.allocationId, b.allocationId].sort());
+    // An item whose obligation was closed by a cause outside the participant has one side open: still marked, by that side.
+    const closing = await recordReleaseCause(ADMIN, b.allocationId, { cause: "platform", reason: "confirmation page was unavailable", evidenceReference: "INC-78", expectedCauseId: null });
+    assert.equal(closing.participantObligation, "closed_without_invoice");
+    assert.deepEqual((await listReleasedAllocations({ earlierRuleOnly: true })).items.map((x) => [x.allocationId, x.underEarlierRule]).sort(), [[a.allocationId, "kept_payable"], [b.allocationId, "held"]].sort());
+    // Reading changed nothing that is stored, and nothing was invoiced.
+    assert.deepEqual(await stored(), before);
+    assert.deepEqual([await count("invoice"), await count("invoice_obligation WHERE invoice_id IS NOT NULL"), await count("invoice_obligation_closure")], [0, 0, 1]);
+    await assert.rejects(attachInvoice(a.allocationId, "winning_participant"), /no fee exists before the mutual disclosure/);
+  } finally {
+    await query("UPDATE fee_rule_start SET in_force_from = $1", [inForce.toISOString()]);
+  }
 });

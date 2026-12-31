@@ -23,7 +23,8 @@ on:
 concurrency:
   # Separate push vs reusable-call so deploy-vps does not cancel the security reusable workflow.
   group: dependency-security-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: false
+  # Only a pull request: its newer commit replaces the older run. Main and release runs are never cancelled here.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   npm-audit:
@@ -103,11 +104,15 @@ jobs:
             # Development marketplace migrations (infra/scripts/marketplace-flyway-dev.sh). Strict path.
             build_context: infra/docker/flyway
             image_tag: hamsu/flyway:ci
+          - name: clamav-hardened
+            # The malware scanner. Strict path: any fixable finding fails.
+            build_context: infra/docker/clamav
+            image_tag: hamsu/clamav:ci
           - name: keycloak-hardened
             # The exact image both IdPs deploy: published once by keycloak-image.yml, pulled by digest.
-            # Temporary D-132 exception SE-132-KEYCLOAK-26.8.4-OTEL-118259 (one CVE, one jar, this digest).
+            # Temporary D-132 exception SE-132-KEYCLOAK-26.8.4-2-OTEL-118259 (one CVE, one jar, this digest).
             build_context: ""
-            image_tag: ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f
+            image_tag: ghcr.io/robin-process-co/hamsu-keycloak@sha256:66b52ec295186bd75da79ceb597365a4a74dc4ec947f067610712ef1793f00e3
             registry: ghcr
             dockerfile: infra/docker/keycloak/Dockerfile
             tag_prefix: 26.8.4-hardened
@@ -287,10 +292,10 @@ jobs:
           grep -q 'hamsu/kong:3.9.5' docker-compose.dev.yml
           grep -q 'kong:3.9.5@sha256:' infra/docker/kong/Dockerfile
           grep -q 'ghcr.io/robin-process-co/hamsu-keycloak@sha256:' docker-compose.dev.yml
-          grep -q 'keycloak:26.8.4@sha256:' infra/docker/keycloak/Dockerfile
+          grep -q 'keycloak:26.8.4-2@sha256:' infra/docker/keycloak/Dockerfile
           grep -q '^x-hamsu-postgres-image: ghcr.io/robin-process-co/hamsu-postgres@sha256:' docker-compose.dev.yml
           grep -q 'postgres:16.16-alpine@sha256:' infra/docker/postgres/Dockerfile
-          grep -q '"exception_id": "SE-132-KEYCLOAK-26.8.4-OTEL-118259"' infra/security/keycloak-trivy-exception.json
+          grep -q '"exception_id": "SE-132-KEYCLOAK-26.8.4-2-OTEL-118259"' infra/security/keycloak-trivy-exception.json
           grep -q 'sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4' infra/security/vault-trivy-exception.json
           grep -q 'vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4' docker-compose.vault.yml
           ! grep -E 'image:.*:latest($|[^@])' docker-compose.dev.yml

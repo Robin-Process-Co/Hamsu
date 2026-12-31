@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
-import { declineAllocation, END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import { feeDebtSnapshot, postEstablishedDebts, type EstablishmentInput, type SnapshotDebt } from "../../src/competition/fee-debt";
 import { setInvoiceIssuance } from "../../src/competition/invoice-issuance";
 import { submitOffer } from "../../src/competition/offers";
@@ -9,12 +9,13 @@ import { getPool, query, withTransaction } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import type { Actor } from "../../src/infra/identity";
 import { test } from "../harness";
-import { actor, at, count, DEFAULT_CONFIG, END, events, feeConditions, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
+import { actor, at, count, DEFAULT_CONFIG, END, events, feeConditions, establishAll, lapseUnconfirmed, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
 /**
  * Fee debts (Decisions D-282, D-288, D-289). Every debt below belongs to a real allocation of a real
- * competition. What establishes a transaction is not part of this service yet: the tests state the
- * establishment themselves, as the caller of `postEstablishedDebts` will.
+ * competition. Where a test is about the debt record alone it states the establishment itself, as the
+ * caller of `postEstablishedDebts` does; where it needs an invoice it establishes the transaction with
+ * both confirmations, because an invoice exists only from then (D-326).
  */
 const MID = START + 60_000;
 const HOUR = 3_600_000;
@@ -82,7 +83,7 @@ test("fee debt D-289: recorded once per liable party at establishment, from the 
   assert.equal(await refusal(establish(c.allocationId, ESTABLISHED, { establishedAt: "soon" })), "FEE_DEBT_TIMES_INVALID");
   assert.equal(await refusal(establish(randomUUID(), ESTABLISHED)), "error: Allocation is not known yet");
   const released = await allocated();
-  await declineAllocation(released.bidder, released.opportunityId, released.allocationId, at(END + HOUR));
+  await lapseUnconfirmed(released.opportunityId, released.allocationId, END + HOUR);
   assert.equal(await refusal(establish(released.allocationId, ESTABLISHED)), "ALLOCATION_NOT_ESTABLISHABLE");
   // D-033: the period is the one the opportunity announced. None announced, or an unusable one: no debt, and no 72 hours in its place.
   for (const conditions of [{ paymentDeadlineHours: null }, { paymentDeadlineHours: "0" }, { paymentDeadlineHours: "three days" }, { paymentDeadlineHours: 72 }, { paymentDeadlineHours: "999999999999999" }]) {
@@ -130,8 +131,10 @@ test("fee debt D-289: a settled invoice closes its debt, a withdrawn confirmatio
   await resetDb();
   await setConfig(DEFAULT_CONFIG);
   const c = await allocated();
+  // No invoice before the establishment (D-326); the establishment issues both and records both debts.
+  assert.equal(await count("invoice"), 0);
+  await establishAll(c.opportunityId, ESTABLISHED);
   assert.equal(await count("invoice"), 2);
-  await establish(c.allocationId, ESTABLISHED);
   const [organizer, participant] = await debtsOf(c.allocationId);
   const invoiceId = await invoiceOf(c.allocationId, "winning_participant");
 
@@ -165,13 +168,9 @@ test("fee debt D-289: a settled invoice closes its debt, a withdrawn confirmatio
     [["1", "transaction_established", null], ["2", "payment_confirmed", "settled"], ["3", "confirmation_withdrawn", null], ["4", "payment_confirmed", "settled"]],
   );
 
-  // An invoice paid before the establishment: its debt is recorded and closed in one transaction, the other party's stays open.
+  // Nothing can be paid before the establishment: no invoice exists then (D-326), and no debt.
   const early = await allocated();
-  const paid = await invoiceOf(early.allocationId, "organizer");
-  await recordPaymentConfirmation({ invoiceId: paid, paymentConfirmationId: "pc-early", confirmedAt: iso(END + HOUR), fullySettled: true, eventId: randomUUID() }, at(END + HOUR + 1000));
-  assert.equal(await count("fee_debt WHERE allocation_id = $1", [early.allocationId]), 0);
-  await establish(early.allocationId, ESTABLISHED);
-  assert.deepEqual((await debtsOf(early.allocationId)).map((d) => [d.liable_side, d.revision, d.closed_as]), [["organizer", "2", "settled"], ["winning_participant", "1", null]]);
+  assert.deepEqual([await count("invoice WHERE allocation_id = $1", [early.allocationId]), await count("fee_debt WHERE allocation_id = $1", [early.allocationId])], [0, 0]);
 });
 
 test("fee debt snapshot D-289: every debt once with its revision at one instant; pages of one snapshot do not move when a debt changes between them", async () => {
@@ -179,8 +178,8 @@ test("fee debt snapshot D-289: every debt once with its revision at one instant;
   await setConfig(DEFAULT_CONFIG);
   const a = await allocated();
   const b = await allocated();
-  await establish(a.allocationId, ESTABLISHED);
-  await establish(b.allocationId, ESTABLISHED + 1000);
+  await establishAll(a.opportunityId, ESTABLISHED);
+  await establishAll(b.opportunityId, ESTABLISHED);
   const all = (await query<{ debt_id: string }>("SELECT debt_id FROM fee_debt ORDER BY debt_id")).map((d) => d.debt_id);
   assert.equal(all.length, 4);
   const FIELDS = ["closed_as", "closed_at", "debt_id", "due_at", "occurred_at", "party_id", "restriction_paused", "revision", "side"];

@@ -12,6 +12,7 @@ import { SessionMeProvider, useSessionMeState } from "@/lib/auth/useSessionMe";
 import { useLeaveGuard } from "@/lib/ui/usePageTab";
 import { filterNavigation, flattenNavigation } from "@/lib/navigation/registry";
 import { workspaceFromCategory } from "@/lib/navigation/workspace";
+import { LegalDueNotice } from "./LegalDueNotice";
 import { MainShellView } from "./MainShellView";
 import { SessionHoldNotice } from "./SessionHoldNotice";
 
@@ -32,6 +33,8 @@ export function AuthenticatedAppShell({ title, children }: ShellProps) {
   const sessionMe = useSessionMeState(true);
   const [session, setSession] = useState<BrowserSession | null>(null);
 
+  // `router` is meant here: it changes with every tab, filter and link the user opens, and this read counts
+  // as their activity. Without it a session would end after 30 minutes of reading on one page.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -148,6 +151,7 @@ export function AuthenticatedAppShell({ title, children }: ShellProps) {
         {hold !== "none" ? (
           <SessionHoldNotice phase={hold} busy={resuming} failed={resumeFailed} onResume={() => void resume()} onConfirm={releaseHold} />
         ) : null}
+        <LegalDueNotice accountId={accountId} />
         <Fragment key={owner.round}>{signedOut ? null : children}</Fragment>
       </MainShellView>
     </SessionMeProvider>

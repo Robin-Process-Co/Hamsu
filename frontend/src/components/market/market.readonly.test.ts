@@ -43,7 +43,6 @@ test("no command leaves the page, not even the session read that would precede i
       confirmAllocation: () => marketApi.confirmAllocation(ID, ID, { requestId: "r", code: "111111" }),
       requestResultCode: () => marketApi.requestResultCode(ID),
       confirmResult: () => marketApi.confirmResult(ID, { setId: ID, setVersion: 1, requestId: "r", code: "111111" }),
-      declineAllocation: () => marketApi.declineAllocation(ID, ID),
       submitOffer: () => marketApi.submitOffer({} as OfferInput, "k"),
       withdrawOffer: () => marketApi.withdrawOffer(ID, "k"),
       configureAutoBid: () => marketApi.configureAutoBid({ opportunityId: ID, limitPrice: "1" }),
@@ -51,7 +50,7 @@ test("no command leaves the page, not even the session read that would precede i
     };
     const reads = ["listMarketplace", "listMyOpportunities", "getOpportunity", "getCatalog", "listDocuments", "requestDownload",
       "getCompliance", "getCompetition", "getRanking", "getMyOffer", "getAllocations",
-      "getAllocationConfirmation", "getResultConfirmation", "listMyOffers"];
+      "getAllocationConfirmation", "getResultConfirmation", "getCounterparty", "listMyOffers"];
     // A new function must be added to one of the two lists.
     assert.deepEqual([...Object.keys(commands), ...reads].sort(), Object.keys(marketApi).sort());
     for (const [name, run] of Object.entries(commands)) await assert.rejects(run, { code: "MARKET_READ_ONLY" }, name);

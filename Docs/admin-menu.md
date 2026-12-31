@@ -214,12 +214,16 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `registration-email-delivery` | destination | «گزارش ارسال ایمیل» | `/communications/registration-email-delivery` |
 | `security` | group (G) | «امنیت و دسترسی» | — |
 | `permission-grants` | destination | «مدیریت مجوزها» | `/security/permissions` |
+| `approval-mode` | destination | «تعداد تأییدکنندگان» | `/security/approvals` |
+| `audit-search` | destination | «سوابق ممیزی» | `/audit/search` |
 | `system` | group (H) | «تنظیمات سامانه» | — |
-| `finnotech` | destination | «سرویس‌های فین‌تک»; page title stays «تنظیمات فین‌تک» | `/system/external-services/finnotech` |
+| `finnotech` | destination | «سرویس‌های فینوتک»; page title stays «تنظیمات فینوتک» | `/system/external-services/finnotech` |
+| `malware-scanner` | destination | «بررسی بدافزار» | `/system/malware-scanner` |
+| `legal-documents` | destination | «متن‌های حقوقی» | `/system/legal-documents` |
 
 Presentation rules that follow from this amendment:
 - A group with a single live destination shows a plain section heading above that destination, not an expandable toggle. A group with two or more destinations stays expandable. Empty groups are not shown.
-- The Finnotech breadcrumb is «تنظیمات سامانه › تنظیمات فین‌تک»; the intermediate «سرویس‌های خارجی» crumb is removed because it was not a destination.
+- The Finnotech breadcrumb is «تنظیمات سامانه › تنظیمات فینوتک»; the intermediate «سرویس‌های خارجی» crumb is removed because it was not a destination.
 - The sidebar carries no explanatory or technical text. The former note about the separate Admin identity plane is removed from the UI; the boundary itself is unchanged (§1.4, **D-130**).
 - No Proposed destination becomes live through this amendment, and no permission key is added.
 
@@ -618,8 +622,19 @@ Convention for each row:
 | **Route** | `/marketplace/competitions` |
 | **Description** | Active competitions with status, start and end, whether offers are taken and how many are active. |
 | **Roles / permissions** | `competition:monitor` (**D-192**), held by the Super Admin without a grant. |
-| **Key rules** | Read only. No participant or organizer identity, alias, price, rank, allocation or invoice; `offer:invalidate` is disabled for everyone. |
+| **Key rules** | Read only. No participant or organizer identity, alias, price, rank, allocation or invoice; `offer:invalidate` is disabled for everyone. A paused competition (**D-242**) is shown as paused and closed for offers, without a cause. |
 | **Status** | **Live**, shown only to a holder of `competition:monitor`. |
+
+#### 3.3.17 Result confirmation review
+
+| Field | Content |
+|---|---|
+| **Title** | «تأیید نتیجه» / Result confirmation review |
+| **Route** | `/marketplace/result-confirmations` with the tabs open and closed; one case at `/marketplace/result-confirmations/{allocationId}` with the tabs record, note and extension |
+| **Description** | Results that the organizer alone or both parties left unconfirmed: state, reason, limit, time left, who confirmed and when, and the record of the case. |
+| **Roles / permissions** | `result_confirmation:view` opens it, `result_confirmation:review` records a note, `result_confirmation:extend` extends once (**D-323**). |
+| **Key rules** | No party, amount or evidence. One extension with a reason, at most 24 hours and never past the limit of the case, after a second question. A note changes nothing but the record. Nobody confirms for a party. Closing a case is not offered: the service does not close one yet, and the page says so when the limit has passed. |
+| **Status** | **Approved and implementable**, shown only to a holder of `result_confirmation:view`. |
 
 ---
 
@@ -655,7 +670,7 @@ Convention for each row:
 | **Route** | `/finance/invoices` |
 | **Description** | Display invoices, fee records, and settlement statuses without collapsing independent lifecycles. |
 | **Roles / permissions** | `finance` / authorized finance readers (**OPEN keys** for non-confirm actions). |
-| **Key rules** | Opportunity, allocation, signature, invoice, fee-ledger states remain independent (`admin-panel.md` §9). Pre-confirmation invoice calculation error correction allowed with reason + audit (**D-032**); not a post-confirmation waiver. |
+| **Key rules** | Opportunity, allocation, result-confirmation (**D-291**), invoice, fee-ledger states remain independent (`admin-panel.md` §9). Pre-confirmation invoice calculation error correction allowed with reason + audit (**D-032**); not a post-confirmation waiver. |
 | **Status** | **Proposed** |
 
 #### 3.4.4 Tariff model (Fixed / Tiered)
@@ -764,9 +779,9 @@ Convention for each row:
 |---|---|
 | **Title** | «تخصیص‌های آزادشده» / Released allocations |
 | **Route** | `/finance/released-allocations` |
-| **Description** | Allocations released before invoicing, with both fee obligations, the cause in force and the record of causes. Records the cause of a release (**D-281**). |
+| **Description** | Released allocations with both fee records, the cause in force and the record of causes. Records the cause of a release (**D-281**). The first view lists all of them; a second one lists the items that were held under the rule before **D-337**, for review. |
 | **Roles / permissions** | Singleton Super Admin only, checked by `competition-service` from the operator token. No Permission Catalog key. |
-| **Key rules** | A decided cause needs a reference to its evidence. A cause outside the participant closes the participant's obligation for good and is asked twice. The command names the cause last seen. Issues no invoice. |
+| **Key rules** | A decided cause needs a reference to its evidence. The cause decides no fee: none exists before the mutual disclosure (**D-337**). A cause outside the participant closes the participant's fee record for good and is asked twice. The command names the cause last seen. Issues no invoice. |
 | **Status** | Screen built, not live: no sidebar entry while the finance command client is set up on no host; the Admin backend route answers `503 FINANCIAL_COMMAND_DISABLED` until then. |
 
 ---
@@ -779,7 +794,7 @@ Convention for each row:
 |---|---|
 | **Title** | «نظارت بر تعهدات و انتخاب» / Commitment & selection oversight |
 | **Route** | `/commitments` |
-| **Description** | Operational visibility into selection, reservation, acceptance, and signature progress without collapsing independent states. |
+| **Description** | Operational visibility into selection, reservation, and result-confirmation progress (**D-291**) without collapsing independent states. |
 | **Roles / permissions** | Authorized ops/admin (**OPEN keys**). |
 | **Key rules** | Disclosure gate owned by commitment/privacy docs; admin messaging must not become alternate disclosure (`admin-panel.md` §9). |
 | **Status** | **Proposed** (partial spec) |
@@ -812,9 +827,9 @@ Convention for each row:
 |---|---|
 | **Title** | «یکپارچه‌سازی امضای الکترونیکی» / E-signature provider integration |
 | **Route** | `/commitments/providers/esign` |
-| **Description** | Configure live MVP signature-provider integration (API/webhooks, credentials, brand parameters). |
+| **Description** | None. The entry was planned for a signature provider under D-045, which **D-288** ended. |
 | **Roles / permissions** | Finance capability description includes integration admin (`admin-panel.md` §2); secrets under architecture store. Exact keys OPEN. |
-| **Key rules** | **D-045:** valid completion requires provider completed/signed success + stored evidence id. **No** MVP path to mark signed without provider evidence. Provider brand is configuration, not hard-coded. Outage/rotation contracts OPEN. |
+| **Key rules** | None in force. Each side confirms the result with a one-time code, which is not a signature (**D-291**). |
 | **Status** | **Withdrawn by D-288 (2026-12-28)** — not to be built; no signature provider is used for a transaction. Kept as history (was: Proposed, integration contract OPEN). |
 
 #### 3.5.5 External main-contract tracking
@@ -1041,6 +1056,19 @@ Convention for each row:
 
 ---
 
+#### 3.8.5 Number of approvers
+
+| Field | Content |
+|---|---|
+| **Title** | «تعداد تأییدکنندگان» / Number of approvers |
+| **Route** | `/security/approvals` |
+| **Description** | For each process that the service lists: whether a final approval takes the Super Admin alone or two people, with reason and history. |
+| **Roles / permissions** | Singleton Super Admin only (**D-352**). Not a Permission Catalog key; nobody can be granted it. |
+| **Key rules** | A change needs a reason and a second question, and decides no waiting case. "One" means the Super Admin alone; an approval by anybody else still needs a second person. `company_approval` covers the company, CEO and signing-authority cases and the activation or replacement of a representative; rejecting, returning for correction and deactivating always take one person. The service applies the rule; the page only shows and changes it. |
+| **Status** | **Approved and implementable** |
+
+---
+
 ### 3.9 System Configuration — «پیکربندی سامانه»
 
 Decision D-139 adds **External Services → Finnotech** at `/system/external-services/finnotech` under `finnotech:manage`. It is the credential screen only. Service toggles do not override an unverified provider field contract. The screen is implemented. Live navigation shows it only when the signed-in operator currently holds `finnotech:manage`. It does not approve a generic SMS gateway editor.
@@ -1080,6 +1108,32 @@ Decision D-139 adds **External Services → Finnotech** at `/system/external-ser
 
 ---
 
+#### 3.9.4 Malware scan of uploaded files
+
+| Field | Content |
+|---|---|
+| **Title** | «بررسی بدافزار» / Malware scan |
+| **Route** | `/system/malware-scanner` |
+| **Description** | Condition of the malware scanner, age of its signatures, and the number of identity files waiting, failed, clean and refused. |
+| **Roles / permissions** | `system_monitoring:view` (**D-206**); held by `super_admin`, granted to nobody automatically. |
+| **Key rules** | Read only. Counts and times, never a file, name, case or account. A file cannot be released or deleted here. Warnings are shown on the page; a message to a recipient needs an approved text and is not included. Marketplace documents and support attachments follow when their services report the same status. |
+| **Status** | **Approved and implementable** |
+
+---
+
+#### 3.9.5 Legal documents
+
+| Field | Content |
+|---|---|
+| **Title** | «متن‌های حقوقی» / Legal documents |
+| **Route** | `/system/legal-documents`; one page for each text at `/system/legal-documents/{kind}` with the tabs text, submission and publication, published versions, history of the draft |
+| **Description** | Terms of use, privacy policy and the three consent texts: writing in Persian and English, submitting, returning, publishing, earlier versions, and counts of acceptances. |
+| **Roles / permissions** | `legal_text:view` opens the pages; `legal_text:manage` writes and submits; `legal_text:publish` publishes and returns (**D-347**). Granted to nobody automatically. |
+| **Key rules** | Publication needs the references to the owner's approval and to the legal review and a second question. An author publishes only as the Super Admin while one approver is set (**D-352**, 3.8.5). Published text never changes. Another operator's newer revision never replaces typed text without a choice. Counts name nobody. The service decides every step again. |
+| **Status** | **Approved and implementable** |
+
+---
+
 ### 3.10 Audit & Compliance — «ممیزی و انطباق»
 
 #### 3.10.1 Audit Log search
@@ -1090,8 +1144,8 @@ Decision D-139 adds **External Services → Finnotech** at `/system/external-ser
 | **Route** | `/audit/search` |
 | **Description** | Search and view immutable, append-only audit records for critical actions, admin interventions, security events, and sensitive access. |
 | **Roles / permissions** | `audit:view` (day-one `super_admin`) (**D-071**). |
-| **Key rules** | Append-only / no MVP hard-delete (**D-101**). MVP coverage is critical actions + identified sensitive reads (**D-072**), not “all reads/writes.” One-year retention clock at record `timestamp` (**D-100**). |
-| **Status** | **Proposed** |
+| **Key rules** | Append-only / no MVP hard-delete (**D-101**). MVP coverage is critical actions + identified sensitive reads (**D-072**), not “all reads/writes.” One-year retention clock at record `timestamp` (**D-100**). The page shows the records of the Admin Panel only and says so; what the services record follows as a second source (`audit-log.md` §12.4). Every search is recorded before its result is shown. Range, kind of work and result stand in the page address; the text searched for never does. |
+| **Status** | **Live**, for a holder of the key |
 
 #### 3.10.2 Audit Log export
 
@@ -1129,7 +1183,7 @@ Decision D-139 adds **External Services → Finnotech** at `/system/external-ser
 | Debt waiver / write-off | **D-032** |
 | Online payment gateway enablement (MVP) | `admin-panel.md` §6 |
 | Fee min/max caps, discounts, exemptions, tax, late charges (MVP) | **D-044** |
-| Manual mark-signed without provider evidence | **D-045** |
+| Any signature step, signature status or "mark signed" action for a transaction | **D-288**, **D-291** |
 | Speculative disabled menu placeholders | `admin-design-system.md` §1.6 |
 | Hard-delete of core business/audit records | `admin-panel.md` §9 |
 | Incomplete-registration deactivation as executable without D-124 key + integrations | **D-124** / `user-registration-authentication.md` §10 |
@@ -1164,7 +1218,7 @@ Do **not** treat the following as settled by this proposal. Prioritized for the 
 12. **Approver reminder** clock-start, repetition, reassignment (**D-021**).
 13. **KYC SLA** numeric defaults and escalation recipients.
 14. **Foreign-document operational procedures** (queue exists; depth OPEN).
-15. **E-signature** integration contract, rotation, outage/replay UX.
+15. **E-signature** integration: closed, withdrawn by **D-288**.
 16. **Dispute / exception** authority and concrete workflows.
 17. **BI KPI catalog**, refresh, drill-down, report-level keys.
 18. **Administrative account CRUD** beyond singleton Super Admin (`user-stories/super-admin.md` §3 reserved).

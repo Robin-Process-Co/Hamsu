@@ -2,7 +2,7 @@
  * SMS provider settings. Credentials are only ever shown as delivered or not; no value
  * reaches this component. Whether a message can leave is stated before anything else.
  */
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { toLatinDigits } from "../../lib/support-policy-form";
 import { Button } from "../ui/Button";
 import { TextInput } from "../ui/Field";
@@ -22,11 +22,12 @@ export class CommandRefused extends Error {
   constructor(readonly code: string) { super(code); }
 }
 
-const NAMES: Record<string, string> = { magfa: "مگفا", finnotech: "فین‌تک" };
+const NAMES: Record<string, string> = { magfa: "مگفا", finnotech: "فینوتک" };
 const REFUSALS: Record<string, string> = {
   VERSION_CONFLICT: "تنظیمات در این فاصله تغییر کرده است. مقدارهای فعلی را بخوانید و دوباره تلاش کنید.",
   SENDER_REQUIRED: "برای فعال‌سازی، شمارهٔ خط فرستنده لازم است.",
   VALIDATION_FAILED: "شمارهٔ خط فرستنده پذیرفته نشد.",
+  PROVIDER_CANNOT_SEND: "این سرویس‌دهنده هنوز نمی‌تواند ارسال کند؛ پیش‌فرض شدن آن همهٔ پیامک‌های اعلان را متوقف می‌کند.",
   PROVIDER_NOT_AVAILABLE: "برای این سرویس‌دهنده آداپتور پیامک وجود ندارد.",
   SMS_PROVIDER_NOT_CONFIGURED: "اعتبارنامهٔ سرویس‌دهنده تحویل سامانه نشده است.",
 };
@@ -47,14 +48,16 @@ const balanceFailure = (err: unknown): string => {
   return refused ? `سرویس‌دهنده درخواست را رد کرد (کد ${refused[1]}).` : REFUSALS[err.code] ?? "";
 };
 
-function Provider({ provider, manage, onSave, onBalance, onReload }: {
+function Provider({ provider, manage, onSave, onBalance, onReload, onEdited }: {
   provider: SmsProvider; manage: boolean;
   onSave: (key: string, input: ProviderInput) => Promise<unknown>;
   onBalance: (key: string) => Promise<{ balance: string }>;
   onReload: () => Promise<unknown>;
+  onEdited?: (edited: boolean) => void;
 }) {
   const [sender, setSender] = useState(provider.sender ?? "");
   const [enabled, setEnabled] = useState(provider.enabled);
+  const [asDefault, setAsDefault] = useState(false);
   const [busy, setBusy] = useState(false);
   const [senderError, setSenderError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<{ tone: "success" | "error"; text: string } | null>(null);
@@ -84,7 +87,7 @@ function Provider({ provider, manage, onSave, onBalance, onReload }: {
     setOutcome(null);
     if (wrong) return;
     // Enabling while the server switch is on starts real sending: it is asked first.
-    if (enabled && !provider.enabled && provider.sendingSwitch) setConfirming(line || null);
+    if (enabled && (!provider.enabled || asDefault) && provider.sendingSwitch) setConfirming(line || null);
     else void save(line || null);
   }
 
@@ -92,7 +95,8 @@ function Provider({ provider, manage, onSave, onBalance, onReload }: {
     setConfirming(undefined);
     setBusy(true);
     try {
-      await onSave(provider.key, { enabled, isDefault: provider.isDefault, sender: line, version: provider.version });
+      await onSave(provider.key, { enabled, isDefault: provider.isDefault || asDefault, sender: line, version: provider.version });
+      setAsDefault(false);
       setSender(line ?? "");
       setReread(false);
       setOutcome({ tone: "success", text: "ثبت شد." });
@@ -141,7 +145,12 @@ function Provider({ provider, manage, onSave, onBalance, onReload }: {
   const reasons = blockers(provider);
   // While a confirmation is open, the form is what will be saved: it cannot be changed.
   const locked = confirming !== undefined;
-  const typed = sender !== (provider.sender ?? "") || enabled !== provider.enabled;
+  const typed = sender !== (provider.sender ?? "") || enabled !== provider.enabled || asDefault;
+  // A provider without a form has nothing to send.
+  const edited = provider.available ? typed : undefined;
+  useEffect(() => {
+    if (edited !== undefined) onEdited?.(edited);
+  }, [onEdited, edited]);
   return (
     <Panel title={name}>
       <div className={styles.stack}>
@@ -168,6 +177,12 @@ function Provider({ provider, manage, onSave, onBalance, onReload }: {
                 <input type="checkbox" checked={enabled} disabled={!manage || busy || locked} onChange={(e) => setEnabled(e.target.checked)} />
                 فعال در پنل
               </label>
+              {!provider.isDefault ? (
+                <label className={styles.check}>
+                  <input type="checkbox" checked={asDefault} disabled={!manage || busy || locked} onChange={(e) => setAsDefault(e.target.checked)} />
+                  پیش‌فرض شود
+                </label>
+              ) : null}
               {outcome ? <StatusBanner tone={outcome.tone}>{outcome.text}</StatusBanner> : null}
               {reread ? (
                 <p role="status" className={styles.muted}>
@@ -182,7 +197,7 @@ function Provider({ provider, manage, onSave, onBalance, onReload }: {
               {manage ? (
                 <div className={styles.row}>
                   <Button type="submit" disabled={busy || stale || locked}>ثبت تنظیمات</Button>
-                  <Button type="button" variant="secondary" disabled={busy || !provider.credentialsDelivered} onClick={() => void ask()}>استعلام موجودی</Button>
+                  {provider.key === "magfa" ? <Button type="button" variant="secondary" disabled={busy || !provider.credentialsDelivered} onClick={() => void ask()}>استعلام موجودی</Button> : null}
                 </div>
               ) : <p className={styles.muted}>برای تغییر، مجوز «مدیریت مسیر کانال‌ها» لازم است.</p>}
               {balance !== null ? <p role="status">موجودی اعلامی سرویس‌دهنده: <bdi dir="ltr">{balance}</bdi></p> : null}
@@ -194,7 +209,18 @@ function Provider({ provider, manage, onSave, onBalance, onReload }: {
   );
 }
 
-export function SmsProviders({ can, providers, onSave, onBalance, onReload }: {
+/** Whether a message can leave at all. It is said before anything else. */
+export function SendingState({ providers }: { providers: SmsProvider[] }) {
+  return providers.some((p) => p.available && !blockers(p).length) ? null : (
+    <StatusBanner tone="warning">ارسال پیامک اعلان‌ها خاموش است. هیچ پیامک اعلانی فرستاده نمی‌شود و به سرویس‌دهندهٔ دیگری هم منتقل نمی‌شود.</StatusBanner>
+  );
+}
+
+export function SmsProviders({ can, providers, onSave, onBalance, onReload, onEdited, state = true }: {
+  /** Off where the page shows `SendingState` above its tabs. */
+  state?: boolean;
+  /** Says whether typed settings were not sent yet. Must be stable between renders. */
+  onEdited?: (edited: boolean) => void;
   can: Can; providers: SmsProvider[];
   onSave: (key: string, input: ProviderInput) => Promise<unknown>;
   onBalance: (key: string) => Promise<{ balance: string }>;
@@ -203,11 +229,9 @@ export function SmsProviders({ can, providers, onSave, onBalance, onReload }: {
   return (
     <Gate allowed={can("communications:view")} permission="communications:view">
       <div className={styles.stack}>
-        {providers.some((p) => p.available && !blockers(p).length) ? null : (
-          <StatusBanner tone="warning">ارسال پیامک اعلان‌ها خاموش است. هیچ پیامک اعلانی فرستاده نمی‌شود و به سرویس‌دهندهٔ دیگری هم منتقل نمی‌شود.</StatusBanner>
-        )}
+        {state ? <SendingState providers={providers} /> : null}
         {providers.map((p) => (
-          <Provider key={p.key} provider={p} manage={can("communications:channels_manage")} onSave={onSave} onBalance={onBalance} onReload={onReload} />
+          <Provider key={p.key} provider={p} manage={can("communications:channels_manage")} onSave={onSave} onBalance={onBalance} onReload={onReload} onEdited={onEdited} />
         ))}
       </div>
     </Gate>

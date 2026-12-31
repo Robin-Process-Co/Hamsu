@@ -194,14 +194,14 @@ check("refused: session token, other API's token, missing token, stated operator
   assert.equal(await decide(headers(await fresh(), await fresh())), "COMMAND_CLIENT_REJECTED");
 });
 check("Super Admin role: support commands follow the role in the real exchanged token", async () => {
-  const support = async (session) => outcome(identity.authorizeSuperAdminCommand(headers(service, await operatorToken(session, REQUEST)), "support.tickets.list", "read"));
+  const support = async (session) => outcome(identity.authorizeSuperAdminCommand(headers(service, await operatorToken(session, REQUEST), { "x-admin-super-admin": "true" }), "support.tickets.list", "read"));
   assert.equal(await support(rootSession), root.id);
   assert.equal(await support(aliceSession), "PERMISSION_KEY_NOT_APPROVED");
 });
 check("Super Admin role: once it is removed, the next command of the same open session is refused", async () => {
   const former = await createOperator("op-former-root", ["super_admin"]);
   const session = await signIn(former);
-  const command = async () => outcome(identity.authorizeSuperAdminCommand(headers(service, await operatorToken(session, REQUEST)), "support.tickets.create", "sensitive"));
+  const command = async () => outcome(identity.authorizeSuperAdminCommand(headers(service, await operatorToken(session, REQUEST), { "x-admin-super-admin": "true" }), "support.tickets.create", "sensitive"));
   assert.equal(await command(), former.id);
   await kc("DELETE", `/users/${former.id}/role-mappings/realm`, [(await kc("GET", "/roles/super_admin")).body]);
   assert.equal(await command(), "PERMISSION_KEY_NOT_APPROVED");

@@ -1,8 +1,8 @@
 import Head from "next/head";
-import { useRouter } from "next/router";
+import Router from "next/router";
 import { useCallback, useEffect, useState } from "react";
 import { AdminShell } from "../../components/AdminShell";
-import { Templates, type Template, type TemplateVersion } from "../../components/communications/settings";
+import { Templates, type Publication, type Template, type TemplateVersion } from "../../components/communications/settings";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { communicationsService as service } from "../../lib/communications-client";
 import styles from "../../components/communications/comms.module.css";
@@ -10,20 +10,19 @@ import styles from "../../components/communications/comms.module.css";
 const textPath = (t: Pick<Template, "templateKey" | "channel">) => `templates/${t.templateKey}/${t.channel}`;
 
 export default function MessageTemplatesPage() {
-  const router = useRouter();
   const [permissions, setPermissions] = useState<string[] | null>(null);
   const [templates, setTemplates] = useState<Template[] | null>(null);
-  const [publicationOpen, setPublicationOpen] = useState(false);
+  const [publication, setPublication] = useState<Publication>({ open: false });
   const [failed, setFailed] = useState(false);
   const can = (key: string) => !!permissions?.includes(key);
 
   const load = useCallback(async () => {
-    const [rows, publication] = await Promise.all([
+    const [rows, read] = await Promise.all([
       service<Template[]>("templates"),
-      service<{ open: boolean }>("templates/publication"),
+      service<Publication>("templates/publication"),
     ]);
     setTemplates(rows);
-    setPublicationOpen(publication.open);
+    setPublication(read);
     setFailed(false);
   }, []);
   // A failed re-read is reported apart from the command before it.
@@ -32,16 +31,16 @@ export default function MessageTemplatesPage() {
   useEffect(() => {
     void (async () => {
       const res = await fetch("/api/auth/me");
-      if (!res.ok) return void router.replace("/login");
+      if (!res.ok) return void Router.replace("/login");
       const me = await res.json();
       if (me.state !== "active") {
-        return void router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
+        return void Router.replace(me.state === "setup_password" ? "/setup/password" : "/setup/totp");
       }
       const granted = Array.isArray(me.permissions) ? (me.permissions as string[]) : [];
       setPermissions(granted);
       if (granted.includes("communications:view")) await refresh();
     })();
-  }, [router, refresh]);
+  }, [refresh]);
 
   const draftVersion = (templateKey: string, channel: Template["channel"], locale: Template["locale"]) =>
     templates?.find((t) => t.templateKey === templateKey && t.channel === channel && t.locale === locale && t.status === "draft")?.version ?? 0;
@@ -54,7 +53,11 @@ export default function MessageTemplatesPage() {
           {failed ? <StatusBanner tone="error">سرویس ارتباطات پاسخ نداد. متن‌ها خوانده نشد.</StatusBanner> : null}
           {/* A failed read is never shown as an empty list. */}
           {can("communications:view") && templates === null ? (failed ? null : <p role="status">در حال بارگذاری…</p>) : (
-            <Templates can={can} templates={templates ?? []} publicationOpen={publicationOpen} onReload={refresh}
+            <Templates can={can} templates={templates ?? []} publicationOpen={publication.open} publication={publication} onReload={refresh}
+              onPublicationMode={async (twoPerson) => {
+                await service("templates/publication", { twoPerson, version: publication.version });
+                await refresh();
+              }}
               onSaveDraft={async (templateKey, channel, locale, body) => {
                 await service(`${textPath({ templateKey, channel })}/draft`, {
                   locale, body, expectedVersion: draftVersion(templateKey, channel, locale),

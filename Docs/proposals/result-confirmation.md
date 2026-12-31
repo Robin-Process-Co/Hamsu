@@ -31,7 +31,7 @@ Owner of the topic: `competition-service` (confirmation, establishment, fee debt
 - **Confirmations of the earlier rule.** A `confirmed_at` written before D-291 has no confirmation record and does not count. That participant confirms again with a code; until then the allocation is as unconfirmed by the participant.
 - **The hold asks about the party (owner amendment of 2026-12-30 to D-291, OD-106).** A confirmation stands when the company's representative is replaced after confirming and before establishment. The establishment therefore reads the standing of each party itself from `identity-service` (`GET /internal/identity/party-standing/{partyId}`, `trading-party-identity.md` §4.5; never cached) and proceeds only when both are `clear`. `held`, an unknown reason, an error and no answer all make it wait. A company with another representative, or with none at that moment, is clear when its cases are approved. A fee debt is no reason here (OD-091 is open).
 - **Referral of a waiting establishment.** A party held for a reason that does not end by itself (`TRADING_PARTY_SUPERSEDED`, `PARTY_HOLDER_UNCLEAR`) is referred to the administrator once (`establishment_referred_at`, `allocation.establishment_referred` with reason `party_held` and identity's reason name). A party that is only not verified waits without a referral. Nothing lapses and nothing is charged; when the party is clear again the establishment completes. What the administrator may do is not decided (OD-101).
-- **Decline.** The participant's decline (unchanged, OD-100) is refused with `CONFIRMATION_NOT_OPEN` for a suspended allocation: it is with the administrator, is not released and gets no reserve.
+- **Decline.** The participant has no decline action and no decline route (D-322). The route that still exists is removed with the implementation of that decision; stored records of an earlier decline are kept.
 
 ## 3. The organizer's confirmation of a set
 
@@ -53,7 +53,7 @@ Either all four happen or none. A repeat of the confirmation, of the event or of
 
 **Disclosure without waiting for an event.** The disclosure authorization is the row written in step 2. The counterparty read asks `competition-service` for it (`GET /internal/allocations/{allocationId}/disclosure`, section 6.3) at request time, so the counterparty is readable from the moment the transaction commits. `contract-service` keeps its own copy from `allocation.established` for the transaction record and contract tracking; that copy is never the authority for the debt.
 
-**Hold (OD-091, unchanged).** While a party of the allocation is identity-restricted or its identity verification is revoked, the establishment is held and no fee is recorded. This document adds no rule to that hold.
+**Hold (Decision D-304, which answers OD-091).** While a party of the allocation is identity-restricted or its identity verification is revoked, the disclosure is suspended, the establishment is held, no fee is recorded, and the case is referred for authorized review; no automatic penalty, transaction or fee debt follows. The review is not built yet.
 
 ## 5. The code (identity-service)
 
@@ -154,15 +154,16 @@ Activation and release order (conditions, not optional):
 
 The counterparty read of an allocation is `GET /api/v1/contracts/allocations/{allocationId}/counterparty` (`contract-service`, a signed-in Main session). The reader's party comes from identity for that session; nothing the caller states is read as an authority. `contract-service` asks `competition-service` for the disclosure authorization at request time (section 6.3) and never answers from its own record.
 
-- 200 `{ allocationId, establishedAt, side, counterparty }` for a party of an established allocation; `side` is the reader's own side (`organizer`, `participant`). `counterparty` is `null`: the disclosed fields are not decided (OD-102), so none is read or returned, and no party id leaves the service.
+- 200 `{ allocationId, establishedAt, side, counterparty }` for a party of an established allocation; `side` is the reader's own side (`organizer`, `participant`). `counterparty` holds the fields of Decision D-324 and no other, `{ partyKind, name, companyName, representativeName, contactMobile }`: for a person the name; for a company its name and the name of the representative who is active at the time of the read; and that person's verified mobile number in E.164, of any country. `representativeName` is null for a company without a representative now, and `contactMobile` is null when no number is verified. `counterparty` is `null` when identity shows nothing about the other party at that moment, which is an answer and not a refusal. No party id leaves the service, and no identifier, document, address or banking data is part of the answer. The fields are read from identity for every request (section 6.3); they are not stored, cached or logged by either service, and identity records each read.
 - 409 `COUNTERPARTY_NOT_DISCLOSED` for everything else, without a difference: an allocation that is not established, an unknown id, an allocation of other parties, an account that acts for no party. The refusal reveals nothing about other allocations.
-- 401 `UNAUTHORIZED` without a valid session. 503 `COUNTERPARTY_READ_NOT_AVAILABLE` while the read is closed; 503 `DISCLOSURE_UNAVAILABLE` or `IDENTITY_UNAVAILABLE` when a dependency gives no answer, which is never read as disclosed or as not disclosed.
+- 401 `UNAUTHORIZED` without a valid session. 503 `COUNTERPARTY_READ_NOT_AVAILABLE` while the read is closed; 503 `DISCLOSURE_UNAVAILABLE` or `IDENTITY_UNAVAILABLE` when a dependency gives no answer, which is never read as disclosed or as not disclosed. 503 `COUNTERPARTY_DETAILS_UNAVAILABLE` when the allocation is disclosed to the reader and the fields cannot be read now; it is never answered as `counterparty: null`.
 
-Two settings of `contract-service`, each closed unless exactly `true`: `COUNTERPARTY_READ_ENABLED` (this route) and `ALLOCATION_RECORD_CONSUMER_ENABLED` (the consumer that writes the transaction record `allocation_transaction` from `allocation.established`, queue `contract.allocations`; it discloses nothing). The consumer must be open before `RESULT_CONFIRMATION_ENABLED` is opened, or allocations established meanwhile have no record; the read must not be open while the consumer is closed. The read stays closed until the owner's field list (OD-102) is in force. Producer and exact delivery location (D-151) follow the same event: `opportunity-service` opens them on `allocation.established`, not earlier.
+Two settings of `contract-service`, each closed unless exactly `true`: `COUNTERPARTY_READ_ENABLED` (this route) and `ALLOCATION_RECORD_CONSUMER_ENABLED` (the consumer that writes the transaction record `allocation_transaction` from `allocation.established`, queue `contract.allocations`; it discloses nothing). The consumer must be open before `RESULT_CONFIRMATION_ENABLED` is opened, or allocations established meanwhile have no record; the read must not be open while the consumer is closed. The owner's field list is Decision D-324; the read stays closed until its release conditions (section 6.1) are met. Producer and exact delivery location (D-151) follow the same event: `opportunity-service` opens them on `allocation.established`, not earlier.
 
 ### 6.3 Internal reads (not on the gateway)
 
 - `GET /internal/allocations/{allocationId}/disclosure`: `{ allocation_id, organizer_party_id, participant_party_id, established_at }` for an established allocation, 404 otherwise. Caller: `svc-contract-service`, which serves the counterparty read, with an audience of its own (`hamsu-allocation-disclosure-read`); closed until its four caller settings exist. Suspended, released and unconfirmed allocations answer 404 like an unknown id.
+- `GET /internal/allocations/{allocationId}/counterparty?asking_party_id=…` (D-324), the same caller, audience and four settings: `{ allocation_id, established_at, side, counterparty }` when the allocation is established and the asking party is one of its two parties, 404 otherwise without a difference, and identity is then not asked. `competition-service` reads the other party from `identity-service` at that moment (`trading-party-identity.md` §4.8, which records the read with the allocation, the opportunity and the asking party) and passes the five fields on; the id of the counterparty is not returned. `counterparty` is null when identity answers that nothing is shown (its 404 and 409). 503 `PARTY_DISCLOSURE_UNAVAILABLE` when identity gives no answer of its contract.
 - Admin reads: per allocation the confirmation of each side with its time, the window end and the remaining time, the transaction state, the disclosure time, the timeout or failure reason, the disruption adjustments and the referral state. Read only. Permission keys are not decided (section 9).
 
 ## 7. Disruption
@@ -193,12 +194,43 @@ Message templates of `notification-service`, editable in the Admin Panel, texts 
 
 | Id | Question | Until answered |
 |---|---|---|
-| OD-091 | disclosure while a party is identity-restricted or revoked | the existing hold stays |
-| OD-100 | whether the participant's explicit decline stays | the decline route is unchanged |
+| OD-091 (answered by D-304) | disclosure while a party is identity-restricted or revoked | suspended and referred for authorized review; the existing hold is the built part |
+| OD-100 | answered by D-322: no decline action and no route | the decline route is removed with its implementation |
 | OD-101 | what the administrator may do with a suspended allocation; how long a confirmed participant is held and what they are told when the organizer does not confirm | referral and reads only; no resolution command |
-| OD-102 | the fields disclosed for a person, an Iranian company and a foreign party | no field read is built |
+| OD-102 (answered by D-324) | the fields disclosed for a person, an Iranian company and a foreign party | the field read is built (sections 6.2 and 6.3) and closed |
 | OD-103 | who verifies a disruption and with which permission; permission keys of the admin reads; a disruption verified after a window has ended | only open windows are moved, and only when the verified event exists |
 | OD-104 | whether invoices wait for establishment (D-109 creates them with the allocation) | invoices are unchanged; debt is recorded only at establishment |
 | OD-105 | message texts, retention of the evidence, a party without a verified mobile, the per-account send limit | no text is activated; such a party cannot confirm (`CONFIRMER_NOT_VERIFIED`) |
 
 Real SMS sending is not authorized; evidence on the stage is `SIMULATED` for the message and for the code delivery.
+
+## 10. Review of a silent confirmation (Decision D-323)
+
+Built in `competition-service` (`V21`, `competition/confirmation-review.ts`). It answers OD-101 of section 9 and replaces "referral and reads only" there. Not deployed, and nothing here runs while the confirmation itself is closed.
+
+**The case.** The suspension of an allocation at the ordinary end of its window (section 2: the organizer alone was silent, or both were) opens one review case for that allocation, in the same transaction. The suspension time is the initial notice. The case carries its limit: the suspension time plus `result_confirmation.review_limit_hours` of the published configuration, with the version it was read from. The limit is fixed at the opening; no later publication, review or extension moves it. Without a usable published limit nothing is suspended and the window-end job is tried again. A winner who alone is silent never opens a case. Other allocations of the competition are not touched.
+
+**Configuration.** Two settings of the registry, both read by `competition-service`: `result_confirmation.review_limit_hours` (documented 48) and `result_confirmation.review_extension_max_hours` (documented 24). 48 and 24 are the limits of the decision: the registry refuses a higher value, and the service refuses to use one. A lower value may be published.
+
+**Commands.** Internal network only, under `/internal/marketplace/result-confirmations`, with the marketplace command client and the operator's own token like every marketplace command. Each takes its own permission key (`rbac.md`); no key stands for another and none is granted here. The recorded operator is the subject of the verified token.
+
+| Route | Key | Effect |
+|---|---|---|
+| `GET /` and `GET /{allocationId}` | `result_confirmation:view` | the cases, open ones first by their limit (`includeClosed=true` adds the ended ones; at most 200), and one case with its record |
+| `POST /{allocationId}/notes` | `result_confirmation:review` | a note of the reviewer (taking the case, findings, outcome). It changes nothing but the record and is not required before another command |
+| `POST /{allocationId}/extension` | `result_confirmation:extend` | once per case, with a reason and whole `hours` from 1 to the published greatest extension: the suspension is lifted and the sides still missing get a window that ends after those hours and never after the limit of the case |
+| `POST /{allocationId}/cancellation` | `result_confirmation:cancel` | administrative close with a reason. Not available yet: see below |
+
+A case reads as `{ allocationId, opportunityId, state, openingReason, openedAt, limitAt, limitPassedAt, remainingSeconds, participantConfirmedAt, organizerConfirmedAt, confirmDeadline, extension { extendedAt, hours, endsAt, operatorId }, establishedAt, releasedAt, releaseReason, serverTime }`, and one case adds `steps[] { step, actorId, note, detail, recordedAt }`. `state` is `in_review`, `extended`, `establishment_pending`, `established` or `released`. No party identifier, amount, code or confirmation evidence is part of it.
+
+Refusals: 400 `NOTE_REQUIRED`, `REASON_REQUIRED`, `EXTENSION_HOURS_INVALID`; 404 for an allocation without a case; 409 `REVIEW_NOT_OPEN`, `REVIEW_ALREADY_EXTENDED`, `REVIEW_LIMIT_PASSED`; 503 `CONFIRMATION_NOT_AVAILABLE` (no window is given while a code cannot be asked for), `CONFIGURATION_UNAVAILABLE`, `CONFIGURATION_INVALID`.
+
+**The extension.** It publishes `allocation.confirmation_deadline_extended` with `disruption_id` null and `reason` = `review_extension`; the reviewer's own reason stays in the record of the case. Inside the extended window each side confirms itself, as in sections 3 to 5. At its end: both confirmed, the transaction is established as usual; only the winner silent, the ordinary release of section 2; the organizer or both silent again, the allocation is suspended again and the same case is back in review, with the same limit and no further extension. An extended window that ends while no code can be asked for is held like any other (section 2); when codes can be asked for again it starts anew with the hours of that one extension, never the ordinary window and never past the limit of the case, and when the limit has arrived meanwhile no window is given: the held window ends as any window does (identity is asked what it verified inside it, a silent winner alone is the ordinary release, a silent organizer returns the case to review). Two confirmations given inside their windows stand: when only the establishment was waiting (section 6), it may follow after the limit of the case.
+
+**No command** confirms for a party, establishes a transaction, selects a winner, changes an amount, records a debt or lifts an identity hold.
+
+**Closing a case.** The decision closes a case by a reviewer's cancellation or automatically at the limit, in both cases without confirmation, disclosure, fee or penalty, and releases the winner. What then follows for the freed quantity is an open question. Until it is answered neither path releases anything: the cancellation answers 503 `REVIEW_CLOSE_NOT_AVAILABLE` and records nothing, and at the limit the case records once that its limit passed (`limitPassedAt`), stays open and takes no extension.
+
+**Not built here.** Authorized pauses and a verified outage do not yet stop the limit of a case (D-325, D-330). No conflict-of-interest check is made between a reviewer and the parties.
+
+**Record.** `confirmation_review` holds the case; its opening and limit never change, the extension and the passing of the limit are written once, and no case is removed. `confirmation_review_step` is the ordered record (`opened`, `noted`, `extended`, `window_restarted`, `returned`, `limit_passed`) and only grows. Neither table can be truncated (`V22`).

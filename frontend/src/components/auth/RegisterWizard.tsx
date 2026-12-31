@@ -24,6 +24,7 @@ import {
 } from "@/lib/validation/authSchemas";
 import { normalizeIranianMobile, toLatinDigits } from "@/lib/validation/iran";
 import { browserIsSecurePasswordContext, SecurePasswordGate } from "@/components/auth/SecurePasswordGate";
+import { LegalLinks } from "@/components/legal/LegalLinks";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
@@ -32,7 +33,10 @@ import { CheckboxField, SelectField, TextField } from "@/components/ui/TextField
 import { DateField } from "@/components/ui/DateField";
 import { dateFieldLabels } from "@/components/ui/dateFieldLabels";
 import { todayIso } from "@/lib/date/calendar";
+import { formatInteger } from "@/lib/market/decimal";
 import { COMPANY_TYPES, countryOptions, type CompanyType } from "@/lib/countries";
+import { acceptedVersions, publishedDocuments } from "@/lib/legal/documents";
+import { useLegalDocuments } from "@/lib/legal/useLegalDocuments";
 import { companyVerificationNoteKey, legalEntityFieldErrors } from "@/lib/validation/legalEntity";
 import fieldStyles from "@/components/ui/Field.module.css";
 
@@ -47,11 +51,22 @@ type Step =
   | "accountReady"
   | "complete";
 
+/**
+ * The company form in three short steps (D-292): the company, its CEO, the contact. Nothing is sent
+ * before the last one; it is still one request.
+ */
+const COMPANY_PARTS = [
+  { title: "auth:companySection", fields: ["legalName", "countryOfIncorporation", "companyType", "companyTypeOther", "registrationNumber", "registrationDate"] },
+  { title: "auth:ceoSection", fields: ["ceoFirstName", "ceoLastName", "ceoNationality"] },
+  { title: "auth:contactSection", fields: ["email", "terms"] },
+];
+
 export function RegisterWizard() {
   const { t } = useTranslation(["auth", "common"]);
   const router = useRouter();
   const [step, setStep] = useState<Step>("category");
   const [category, setCategory] = useState<AccountCategory | null>(null);
+  const [part, setPart] = useState(0);
   const [origin, setOrigin] = useState<IndividualOrigin | null>(null);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -69,6 +84,12 @@ export function RegisterWizard() {
   const [ceoLastName, setCeoLastName] = useState("");
   const [ceoNationality, setCeoNationality] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const { documents, state: legalState, reload: reloadLegal } = useLegalDocuments();
+  /** What was linked beside the box when it was ticked. A text that appears later was not accepted. */
+  const [shownVersions, setShownVersions] = useState<ReturnType<typeof acceptedVersions> & { legalLanguage?: "fa" | "en" }>({});
+  /** The texts changed after the first step: the person begins again, and the continuation must not lead back to the password. */
+  const restarted = useRef(false);
+  const [legalNotice, setLegalNotice] = useState(false);
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -105,7 +126,7 @@ export function RegisterWizard() {
   }, [resendSeconds]);
 
   useEffect(() => {
-    if (!router.isReady || step !== "category") return;
+    if (!router.isReady || step !== "category" || restarted.current) return;
     const raw = router.query.request;
     const requestId = typeof raw === "string" ? raw.trim() : "";
     let cancelled = false;
@@ -147,10 +168,19 @@ export function RegisterWizard() {
     if (Object.keys(fieldErrors).length > 0) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [fieldErrors]);
 
+  // Another part of the company form starts at its title, unless a field there needs attention.
+  const partTitle = useRef<HTMLParagraphElement>(null);
+  const shownPart = useRef(0);
+  useEffect(() => {
+    if (shownPart.current === part) return;
+    shownPart.current = part;
+    if (!form.current?.querySelector('[aria-invalid="true"]')) partTitle.current?.focus();
+  }, [part]);
+
   /** Only the selected category's fields are sent; abandoned category input stays local. */
   const draft: RegistrationDraft | null = useMemo(() => {
     if (!category || !email) return null;
-    const common = { category, email: email.trim(), termsAccepted };
+    const common = { category, email: email.trim(), termsAccepted, ...shownVersions };
     if (category === "legal_entity") {
       return {
         ...common,
@@ -201,9 +231,17 @@ export function RegisterWizard() {
     ceoLastName,
     ceoNationality,
     termsAccepted,
+    shownVersions,
   ]);
 
+  /** The server records an acceptance only of the texts in force, so the box is empty again. */
+  function readTextsAgain() {
+    reloadLegal();
+    setTermsAccepted(false);
+  }
+
   function clearErrors() {
+    setLegalNotice(false);
     setFieldErrors({});
     setFormError(null);
     setDuplicateConflict(false);
@@ -267,6 +305,16 @@ export function RegisterWizard() {
       );
     }
 
+    if (category === "legal_entity") {
+      // A step answers for its own fields; the last one for all, and leads back to where one is missing.
+      const last = part === COMPANY_PARTS.length - 1;
+      const wrong = COMPANY_PARTS.findIndex(({ fields }, n) => (last || n === part) && fields.some((field) => next[field]));
+      if (wrong < 0) return true;
+      setPart(wrong);
+      setFieldErrors(Object.fromEntries(Object.entries(next).filter(([field]) => COMPANY_PARTS[wrong].fields.includes(field))));
+      return false;
+    }
+
     setFieldErrors(next);
     return Object.keys(next).length === 0;
   }
@@ -275,7 +323,12 @@ export function RegisterWizard() {
     event.preventDefault();
     clearErrors();
     // Validate first so a blank form (no draft yet) still shows every field error.
-    if (!validateDetails() || !draft) return;
+    if (!validateDetails()) return;
+    if (category === "legal_entity" && part < COMPANY_PARTS.length - 1) {
+      setPart(part + 1);
+      return;
+    }
+    if (!draft) return;
 
     setSubmitting(true);
     try {
@@ -302,6 +355,11 @@ export function RegisterWizard() {
             usernameRecoveryPath: error.recovery.usernameRecoveryPath,
           });
         }
+      } else if (isAuthIntegrationError(error) && error.code === "LEGAL_TEXT_CHANGED") {
+        readTextsAgain();
+        setFieldErrors({ terms: t("auth:legalTextChanged") });
+      } else if (isAuthIntegrationError(error) && error.code === "LEGAL_TEXT_NOT_PUBLISHED") {
+        readTextsAgain();
       } else if (isAuthIntegrationError(error) && error.code === "EMAIL_DELIVERY_FAILED") {
         setEmailDeliveryFailed(true);
       } else {
@@ -406,7 +464,15 @@ export function RegisterWizard() {
       }
       await router.push("/dashboard");
     } catch (error) {
-      if (
+      if (isAuthIntegrationError(error) && (error.code === "LEGAL_TEXT_CHANGED" || error.code === "LEGAL_TEXT_NOT_PUBLISHED")) {
+        restarted.current = true;
+        setPassword("");
+        setConfirmPassword("");
+        setOtp("");
+        readTextsAgain();
+        setLegalNotice(true);
+        setStep("category");
+      } else if (
         isAuthIntegrationError(error) &&
         error.code === "VALIDATION" &&
         (error.message || "").toLowerCase().includes("password")
@@ -446,6 +512,10 @@ export function RegisterWizard() {
       setSubmitting(false);
     }
   }
+
+  // Nobody is asked to accept a text that cannot be read (OD-124). For a registration that has begun, the server decides at its last step.
+  const asksForTerms = step === "category" || step === "origin" || step === "details";
+  const held = asksForTerms && !resolvingContinuation && !publishedDocuments(documents).length;
 
   return (
     <div ref={form} className={fieldStyles.stack}>
@@ -493,7 +563,19 @@ export function RegisterWizard() {
         </p>
       ) : null}
 
-      {step === "category" && !resolvingContinuation ? (
+      {legalNotice && !held ? <Alert tone="warning">{t("auth:legalTextRestart")}</Alert> : null}
+      {held && legalState === "loading" ? <p className={fieldStyles.help} role="status">{t("common:loading")}</p> : null}
+      {held && legalState === "failed" ? (
+        <Alert tone="error">
+          {t("common:legal.failed")}{" "}
+          <Button type="button" variant="tertiary" onClick={reloadLegal}>{t("common:tryAgain")}</Button>
+        </Alert>
+      ) : null}
+      {held && legalState === "ready" ? (
+        <Alert tone="info" title={t("auth:registrationClosedTitle")}>{t("auth:registrationClosedBody")}</Alert>
+      ) : null}
+
+      {step === "category" && !resolvingContinuation && !held ? (
         <div className={fieldStyles.stack} role="group" aria-labelledby="reg-question">
           <p id="reg-question" className={fieldStyles.question}>
             {t("auth:categoryTitle")}
@@ -516,6 +598,8 @@ export function RegisterWizard() {
             onClick={() => {
               setCategory("legal_entity");
               setOrigin(null);
+              shownPart.current = 0;
+              setPart(0);
               setStep("details");
             }}
           >
@@ -524,7 +608,7 @@ export function RegisterWizard() {
         </div>
       ) : null}
 
-      {step === "origin" ? (
+      {step === "origin" && !held ? (
         <div className={fieldStyles.stack} role="group" aria-labelledby="reg-question">
           <p id="reg-question" className={fieldStyles.question}>
             {t("auth:individualOriginTitle")}
@@ -557,7 +641,7 @@ export function RegisterWizard() {
         </div>
       ) : null}
 
-      {step === "details" ? (
+      {step === "details" && !held ? (
         <form onSubmit={onSubmitDetails} noValidate>
           <div className={fieldStyles.stack}>
             {category === "individual" && origin === "iranian" ? (
@@ -626,8 +710,10 @@ export function RegisterWizard() {
 
             {category === "legal_entity" ? (
               <>
-                <fieldset className={fieldStyles.group}>
-                  <legend className={fieldStyles.legend}>{t("auth:companySection")}</legend>
+                <p ref={partTitle} id="reg-part" tabIndex={-1} className={fieldStyles.question}>
+                  {t("auth:partOf", { n: formatInteger(part + 1, clockLocale), total: formatInteger(COMPANY_PARTS.length, clockLocale), title: t(COMPANY_PARTS[part].title) })}
+                </p>
+                {part === 0 ? <div role="group" aria-labelledby="reg-part" className={fieldStyles.stack}>
                   <TextField
                     id="reg-legal-name"
                     label={t("auth:legalName")}
@@ -699,9 +785,9 @@ export function RegisterWizard() {
                     helpText={t("auth:registrationDateHelp")}
                     error={fieldErrors.registrationDate}
                   />
-                </fieldset>
-                <fieldset className={fieldStyles.group}>
-                  <legend className={fieldStyles.legend}>{t("auth:ceoSection")}</legend>
+                  {companyNoteKey ? <Alert tone="info">{t(companyNoteKey)}</Alert> : null}
+                </div> : null}
+                {part === 1 ? <div role="group" aria-labelledby="reg-part" className={fieldStyles.stack}>
                   <TextField
                     id="reg-ceo-first-name"
                     label={t("auth:ceoFirstName")}
@@ -736,11 +822,11 @@ export function RegisterWizard() {
                     helpText={t("auth:ceoNationalityHelp")}
                     error={fieldErrors.ceoNationality}
                   />
-                  {companyNoteKey ? <Alert tone="info">{t(companyNoteKey)}</Alert> : null}
-                </fieldset>
+                </div> : null}
               </>
             ) : null}
 
+            {category !== "legal_entity" || part === COMPANY_PARTS.length - 1 ? <>
             <TextField
               id="reg-email"
               label={t("auth:email")}
@@ -759,22 +845,29 @@ export function RegisterWizard() {
               id="reg-terms"
               label={t("auth:termsLabel")}
               checked={termsAccepted}
-              onChange={setTermsAccepted}
+              onChange={(on) => { setTermsAccepted(on); setShownVersions({ ...acceptedVersions(documents), legalLanguage: clockLocale }); }}
               required
               error={fieldErrors.terms}
             />
+            <LegalLinks documents={documents} />
 
             <Alert tone="info">{t("auth:limitedAccessNote")}</Alert>
+            </> : null}
 
             <Button type="submit" block loading={submitting}>
-              {submitting ? t("auth:submitting") : t("auth:sendVerification")}
+              {submitting
+                ? t("auth:submitting")
+                : t(category === "legal_entity" && part < COMPANY_PARTS.length - 1 ? "common:continue" : "auth:sendVerification")}
             </Button>
             <Button
               type="button"
               variant="tertiary"
-              onClick={() =>
-                setStep(category === "individual" ? "origin" : "category")
-              }
+              disabled={submitting}
+              onClick={() => {
+                clearErrors();
+                if (category === "legal_entity" && part > 0) setPart(part - 1);
+                else setStep(category === "individual" ? "origin" : "category");
+              }}
             >
               {t("common:back")}
             </Button>

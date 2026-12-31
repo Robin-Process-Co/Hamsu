@@ -1,7 +1,9 @@
 import { Injectable } from "@nestjs/common";
 import { query } from "./db";
 import { identityFinnotechServiceReady } from "./finnotech-runtime";
+import { identityDocumentPipeline, passportImageState, type FileState } from "./kyc/identity-documents";
 import { foreignCompanyStatus, type ForeignCompanyStatus } from "./kyc/foreign-company.status";
+import { boardListingFinished } from "./kyc/kyc.service";
 import { accessCodeSmsReady } from "./sms/access-code-sms";
 import { NEW_VIDEO_REQUESTED } from "./support.service";
 
@@ -36,12 +38,16 @@ export type AccountVerificationStatus = {
   /** Latest Visual KYC attempt: none, awaiting human review, or provider unavailable (D-120). */
   visualKyc: "not_submitted" | "submitted" | "temporarily_unavailable";
   passportRecorded: boolean;
+  /** The image of the current passport. Null for every account that has no passport step of its own. */
+  passportImage: FileState | null;
   /** Company national ID and CEO national code were entered; the values are never returned. */
   companyIdentifiersRecorded: boolean;
   /** Company accounts: the two halves of the CEO case. Null for a person. */
   representative: { boardListingFinished: boolean; identityEvidenceRecorded: boolean } | null;
   /** Only for a company registered outside Iran, which has its own path (D-209). */
   foreignCompany: ForeignCompanyStatus | null;
+  /** Whether identity files are taken at all now: the private store and the virus scanner are configured. */
+  uploadsOpen: boolean;
   nextSteps: string[];
   /** Admin-managed Finnotech service readiness (D-139). Not an approval or eligibility signal. */
   providers: {
@@ -141,7 +147,8 @@ export class VerificationStatusService {
       identityFinnotechServiceReady("authorizedSignatories"),
     ]);
     // Membership matching is optional evidence while its contract is pending (D-140 amendment).
-    const corporateKyb = kybCompany && kybBoard && kybSignatories;
+    // Each company case needs only its own service, so the form is open when one of them can run.
+    const corporateKyb = kybCompany || kybBoard || kybSignatories;
     let companyIdentifiersRecorded = false;
     let representative: AccountVerificationStatus["representative"] = null;
     if (account.account_category === "legal_entity_operator") {
@@ -158,7 +165,7 @@ export class VerificationStatusService {
       companyIdentifiersRecorded = Boolean(ids.rows[0]?.recorded);
       const listing = ids.rows[0]?.listing ?? null;
       representative = {
-        boardListingFinished: listing !== null && listing !== "technical_failure",
+        boardListingFinished: boardListingFinished(listing),
         identityEvidenceRecorded: Boolean(ids.rows[0]?.evidence),
       };
     }
@@ -203,12 +210,15 @@ export class VerificationStatusService {
           : null,
         updatedAt: new Date(c.updated_at).toISOString(),
       })),
-      visualKyc: !lastVisual
+      // `indeterminate`: the provider compared nothing, so no video counts as submitted.
+      visualKyc: !lastVisual || lastVisual === "indeterminate"
         ? "not_submitted"
         : lastVisual === "technical_failure"
           ? "temporarily_unavailable"
           : "submitted",
       passportRecorded: Boolean(passport.rows[0]),
+      passportImage: account.account_category === "non_iranian_individual" ? await passportImageState(userAccountId) : null,
+      uploadsOpen: identityDocumentPipeline() !== null,
       nextSteps,
       companyIdentifiersRecorded,
       representative,

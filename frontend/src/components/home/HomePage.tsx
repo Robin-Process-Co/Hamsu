@@ -4,6 +4,8 @@ import { useRouter } from "next/router";
 import { useTranslation } from "next-i18next/pages";
 import { HomeHeader } from "@/components/home/HomeHeader";
 import { ProductWalkthrough } from "@/components/home/ProductWalkthrough";
+import { publishedDocuments } from "@/lib/legal/documents";
+import { useLegalDocuments } from "@/lib/legal/useLegalDocuments";
 import styles from "./HomePage.module.css";
 
 const FAQ_KEYS = ["1", "2", "3", "4", "5"] as const;
@@ -40,6 +42,7 @@ export function HomePage() {
   const { t } = useTranslation(["home", "common"]);
   const router = useRouter();
   const locale = router.locale ?? "fa";
+  const { documents } = useLegalDocuments();
   const logoSrc =
     locale === "fa"
       ? "/brand/Hamsu-H-Logo-FA-480.png"
@@ -275,6 +278,7 @@ export function HomePage() {
             <Link href="/auth/login">{t("home:footerLogin")}</Link>
             <Link href="/auth/register">{t("home:footerRegister")}</Link>
             <Link href="/auth/support">{t("home:footerSupport")}</Link>
+            {publishedDocuments(documents).map((kind) => <Link key={kind} href={`/${kind}`}>{t(`common:legal.${kind}`)}</Link>)}
             <a href="#about">{t("home:navAbout")}</a>
             <a href="#faq">{t("home:navFaq")}</a>
           </nav>

@@ -1,4 +1,30 @@
 {
+  "legal": {
+    "title": "Terms and privacy",
+    "dueLead": "Read and accept the texts below before you start new commercial activity. If you do not accept, sign-in, support, your information and your existing obligations stay open.",
+    "versionToAccept": "Version {{n}}, waiting for your acceptance",
+    "agree": {
+      "terms": "I have read the terms of use and accept them.",
+      "privacy": "I have read the privacy policy and accept it."
+    },
+    "accept": "Record my acceptance",
+    "unchecked": "Tick the box to record your acceptance.",
+    "refused": "Your acceptance was not recorded. Try again later.",
+    "changed": "A new text was published and nothing was recorded. Read the new text and decide again.",
+    "unknown": "No answer was received, and your acceptance does not show as recorded. Try again.",
+    "done": "Your acceptance of “{{name}}” was recorded.",
+    "loadFailed": "The list of texts could not be read.",
+    "acceptedTitle": "Texts you accepted",
+    "acceptedNone": "No acceptance of a published text is recorded yet.",
+    "acceptedMeta": "Version {{n}}, accepted on {{date}}, language of the text: {{language}}",
+    "show": "Show the text",
+    "hide": "Hide the text",
+    "consent": {
+      "identity_video": "Consent for the identity video",
+      "passport": "Consent for the passport",
+      "company_documents": "Consent for company details and documents"
+    }
+  },
   "security": {
     "title": "Security and sign-in"
   },

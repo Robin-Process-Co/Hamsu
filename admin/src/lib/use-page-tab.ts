@@ -1,5 +1,5 @@
 import { useRouter } from "next/router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isLeavingForSession, leaveForSession } from "./admin-command";
 import { parseTabParam } from "./admin-tabs";
 
@@ -22,6 +22,19 @@ export function usePageTab<T extends string>(allowed: readonly T[], fallback: T,
     [current, fallback, name, router],
   );
   return [current, select];
+}
+
+/**
+ * Which tabs of a page hold typed values that were not sent, for their markers. Leaving the page then
+ * asks first. Only yes or no is kept here, never a value, so a form with a secret may use it too.
+ */
+export function useEditedTabs(): [Record<string, boolean>, (tab: string, edited: boolean) => void] {
+  const [edited, setEdited] = useState<Record<string, boolean>>({});
+  const mark = useCallback((tab: string, on: boolean) => {
+    setEdited((current) => (Boolean(current[tab]) === on ? current : { ...current, [tab]: on }));
+  }, []);
+  useUnsavedChangesGuard(Object.values(edited).some(Boolean));
+  return [edited, mark];
 }
 
 const DISCARD_PROMPT = "تغییرات ذخیره‌نشده از بین می‌رود. صفحه را ترک می‌کنید؟";

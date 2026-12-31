@@ -1,5 +1,6 @@
 import type { AdminSession } from "./admin-auth-service";
 import { sendIdentityCommand } from "./kyc-command-client";
+import { SYSTEM_MONITORING_VIEW } from "./scan-status";
 
 function identityBase(): string {
   return (process.env.IDENTITY_SUPPORT_API_BASE || "http://identity-service:3001").replace(/\/$/, "");
@@ -19,5 +20,12 @@ export function identitySupportCommand(
     method: input.method,
     body: input.method === "GET" ? undefined : input.body,
     sensitive: input.method !== "GET",
+  });
+}
+
+/** Condition of the malware scan of identity files. Sent only after the Admin backend checked current `system_monitoring:view`. */
+export function readDocumentScanStatus(session: AdminSession): Promise<{ status: number; body: unknown }> {
+  return sendIdentityCommand(session, `${identityBase()}/internal/identity/document-scan/status`, {
+    method: "GET", permission: SYSTEM_MONITORING_VIEW, sensitive: false,
   });
 }

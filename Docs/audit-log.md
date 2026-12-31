@@ -356,6 +356,82 @@ The primary document was searched for relevant requirements and selected passage
 
 `Final v4.9.pdf` and `Appex1 v4.9.docx` were not inspected for this reproduction. No rule is attributed to their uninspected content. `Downloads.zip` and loose numbered aliases were not used as canonical sources.
 
+## 12. Coverage map (state of `main`, 2026-12-30)
+
+Read from the code, not from a running server. It says where an action of §2 is recorded today. Coverage is not complete; what remains is tracked privately. A record of a service counts here even where it is a business history; it becomes an entry of `audit_record` (data-models §8.1) only with step C and D of §12.4.
+
+### 12.1 Admin Panel (`PG-admin`)
+
+Store: `admin_panel_audit`, append-only by privilege and trigger. A refused attempt has the action `<action>.denied` or the status `denied`.
+
+| Action | Entry |
+|---|---|
+| Sign-in, sign-out, first setup (password, TOTP), Super Admin recovery | `admin.login`, `admin.logout`, `admin.setup.*`, `admin.recovery.reset`; the actor is the account, or `unknown` where there is none |
+| Search in the audit records | `admin.audit.search`, with the names of the filters and the number of results, not the text searched for |
+| Grant and revoke a permission | `admin.permission.grant`, `.revoke`, `.grant_ineffective` |
+| Configuration: draft, edit, validate, approve, publish | `admin.config.*`; also `admin_config_draft_event`, `admin_config_approval` |
+| SMTP, Magfa and Finnotech settings, checks and tokens | `admin.smtp.*`, `admin.magfa.update`, `admin.finnotech.*` |
+| Users and organizations directory | `admin.parties.*` |
+| Verification queue and case | `admin.kyc.queue.list`, `admin.kyc.case.view` |
+| Verification decision, return for correction, representative commands | `admin.kyc.case.*` |
+| Marketplace: catalog, opportunity, document, competition | `admin.marketplace.*` |
+| Release cause, withdrawal of a payment confirmation | `admin.finance.*` |
+
+### 12.2 Services
+
+| Owner | Action | Recorded in |
+|---|---|---|
+| identity | Decision, return and status change of a verification case | `verification_decision_audit` |
+| identity | Joining two identities | `identity_resolution_proposal`, `identity_resolution_decision` |
+| identity | Undertaking accepted, competition result confirmed | `undertaking_acceptance`, `result_confirmation_evidence` |
+| opportunity | Every status change with actor and reason; approval; cancellation with its cause and penalty points | `opportunity_state_history`, `opportunity_approval`, `opportunity_cancellation` |
+| opportunity | Catalog changes | `catalog_audit` with value before and after |
+| opportunity | Download of a document | `document_access_log` |
+| opportunity | Publication quota used and given back | `publication_quota_use`, `publication_quota_restoration` |
+| competition | Offers and their versions, refused offers, closure, allocation | `offer_version`, `offer_submission_rejection`, `competition_closure_record`, `allocation` |
+| competition | Invoices, issuance switch, release cause, volume ledger and its corrections, fee debts | `invoice_status_transition`, `invoice_issuance_change`, `allocation_release_cause`, `party_volume_entry`, `volume_correction`, `fee_debt_revision` |
+| contract | Payment confirmed or withdrawn, receipt reviewed, transaction established | `payment_confirmation`, `payment_confirmation_withdrawal`, `payment_receipt_review`, `allocation_transaction` |
+| config | Published versions | `published_config_version` |
+| notification | Contacts, groups, routes, templates, providers, ticket handling, retention holds | `communication_audit`, `customer_ticket_history` |
+
+### 12.3 Design points
+
+- **No central record in use.** `audit-service` has the table and the consumer (§12.5), switched off; it has no route. No service produces an `audit.#` event.
+- **Forwarding of Admin records.** `PG-audit` is the audit source of truth (`architecture.md` §7.1) and D-083 asks for an accepted or outboxed record in `audit-service`. The records of the panel stay in `PG-admin` for now. Sending them needs an approved path between the two planes, without a shared database. It is planned after step D, as a step of its own.
+- **Fields of D-107.** The stores have different fields; step C brings one shape for all.
+- **Search and export.** `/audit/search` shows the records of the Admin Panel to a holder of `audit:view`. The records of the services are visible in parts only: configuration, party detail and catalog history. `audit:export` has no page.
+
+### 12.4 Steps
+
+Technical determination (MasterAgent, 2026-12-30). One change each: **A** this map; **B** search page over the Admin records (built); **C** `audit_record` with an idempotent consumer (built, switched off); **D** producers through the outbox of each service; **E** read interface of `audit-service` as second source of the page; **F** export as CSV and JSON. Then the forwarding of the Admin records. PDF and Excel, the archive product, investigation holds and the retention of exported files stay open.
+
+### 12.5 Event `audit.recorded`
+
+Technical contract (2026-12-30), one event for all services; the owners of the sending services confirm it before step D. A service writes it to its outbox in the transaction of the change (D-083), or before the content is released (D-117). `audit-service` writes one `audit_record` from it (`data-models.md` §8.1). The common envelope applies; `event_id` becomes `audit_id`.
+
+| Payload field | Value |
+|---|---|
+| `occurred_at` | Time of the action with its offset; `Z` (UTC) is one. Required |
+| `actor_id` | Id of the account or operator, or for automated work the system sentinel (D-116) `00000000-0000-0000-0000-000000000000` with the role `system`. Required; never a name or an entered text |
+| `role` | Role in which the actor acted, as the service itself established it: `organizer`, `participant`, `operator`, `system`. For an operator the permission key that was checked goes into `snapshot`; a role that the caller states is never used |
+| `action` | Stable code in lower case with dots, such as `verification.case.decided`. Required |
+| `target_resource_id` | Id of the record concerned: a UUID, or the code of a thing that has no other id, such as a configuration key |
+| `ip_address` | Only where the service knows it from a source it may trust; otherwise `null` |
+| `status` | Result as a code, such as `success` or `denied`. Required |
+| `justification` | The recorded reason as a code from a fixed list of the service. A text that a person wrote stays with the service: the field is then `null` and `snapshot` has `reason_recorded: true`, `reason_table` and `reason_row_id`, under the conditions below |
+| `correction_of_audit_id` | The record that this one corrects; it has to exist already |
+| `config_version_id`, `correlation_event_id` | As in D-107 |
+| `snapshot` | Object with the facts needed later (D-070): ids (an opaque party id included), codes, states, version ids, amounts, rates and quantities as decimal strings with their currency or unit, and instants; and `service` with the name of the sender. Required. No name, contact, document content, secret, or national, passport or similar number of a person; the UUID of an account, operator or contact is allowed |
+
+- **Reference instead of a free-text reason** (technical determination, MasterAgent, 2026-12-30). It is enough only where the source row is itself append-only, protected by a trigger, and not deleted before the central record. The central record names the source table and the row. The page, or the later read interface, resolves the reference under a permission of its own. Otherwise the reference is not enough, and the text is not copied either. These references are not yet complete.
+- `action` has the form area, object, what happened. The consumer takes any code of that form. The owner of a service adds its codes to this section in the change that starts sending them.
+- `snapshot` holds only these names, each in its own form: `service`, `permission`, `state`, `previous_state`, `party_id`, `version_id`, `amount`, `rate`, `quantity`, `currency`, `unit`, `effective_at`, and the three of a reference to a reason. The consumer refuses any other name, a nested object and a value of another form. A service that needs a further fact adds its name and form in the change that first sends it; the same holds for a new sender or role.
+- A code is written in lower case with digits, `_`, `.` and `-`, begins with a letter and has at most 100 characters.
+- A field without a value is `null` or left out. A field that is not in this table is refused, so nothing is dropped without notice.
+- The same event again changes nothing. The same `event_id` with other facts is refused and never written over.
+- A refused event goes to the dead-letter queue after the delivery limit (`operations-runbooks.md` §3.4).
+- The consumer runs only while `AUDIT_RECORD_CONSUMER_ENABLED` is `true`; the setting is a literal in Compose.
+
 ## Approved requirements pending implementation (reconciled 2026-12-26)
 
 Copied from the Decision Log, which stays canonical. Not implemented unless a release says so. Where text above in this document conflicts with a requirement here, the requirement here (the later decision) governs.

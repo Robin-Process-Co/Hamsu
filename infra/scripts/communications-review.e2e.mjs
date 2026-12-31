@@ -319,11 +319,13 @@ for (const width of WIDTHS) {
       // The refused and the lost answer are meant to fail; the browser logs that by itself.
       if (state === "refused" || state === "unknown") errorsExpected.add(page);
       let tests = [];
+      const reads = [];
       // Entering opens the dashboard, which reads its own data: the page's answers start after it.
       await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
       await page.route("**/api/communications/**", (route) => {
         const path = new URL(route.request().url()).pathname;
         const post = route.request().method() === "POST";
+        reads.push(path);
         const json = (status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
         if (path.endsWith("/sms-providers")) return json(200, { providers: [{ ...PROVIDER, sendingSwitch: state !== "off" }] });
         if (path.endsWith("/check")) return json(200, { ...tests[0], answered: false });
@@ -338,13 +340,19 @@ for (const width of WIDTHS) {
         username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
         permissions: ["communications:view", "communications:channels_manage"] }) }));
       await page.goto(`${admin}/communications/sms-providers`, { waitUntil: "networkidle" });
+      const opened = reads.length;
+      await page.getByRole("tab", { name: "اعتبارنامه" }).click();
       await must(page.getByText("اعتبارنامهٔ مگفا", { exact: true }));
+      await page.getByRole("tab", { name: "پیامک آزمایشی" }).click();
       const send = page.getByRole("button", { name: "ارسال آزمایشی" });
+      await page.waitForLoadState("networkidle");
+      if (reads.length !== opened) throw new Error(`a tab switch read again: ${reads.slice(opened)}`);
       if (state === "off") {
         if (!(await send.isDisabled())) throw new Error("test send open while sending is off");
         return;
       }
       await page.getByLabel("شمارهٔ موبایل شما").fill("09120000000");
+      await must(page.getByRole("tab", { name: /پیامک آزمایشی.*تغییر ذخیره‌نشده/ }));
       await send.click();
       await must(page.getByRole("alertdialog", { name: "ارسال پیامک" }));
       if (state === "confirm") return;
@@ -403,6 +411,9 @@ for (const width of WIDTHS) {
 for (const width of WIDTHS) {
   for (const [name, path, expected] of [
     ["admin-live-recipients", "recipients", "کشیک نمونه"],
+    // A direct link opens its tab.
+    ["admin-live-recipients-groups", "recipients?tab=groups", "گروه‌های گیرنده"],
+    ["admin-live-recipients-routes", "recipients?tab=routes", "مسیر هشدارها"],
     ["admin-live-incidents", "incident-log", "رقابت‌ها"],
     ["admin-live-deliveries", "delivery-log", "کشیک نمونه"],
   ]) {
@@ -424,7 +435,20 @@ for (const width of WIDTHS) {
         username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: true,
         permissions: ["communications:view", "communications:recipients_manage", "communications:channels_manage", "communications:delivery_view"] }) }));
       await page.goto(`${admin}/communications/${path}`, { waitUntil: "networkidle" });
-      await must(page.getByText(expected).first());
+      if (name === "admin-live-recipients-routes") {
+        const routes = page.getByRole("tabpanel", { name: expected });
+        await must(routes);
+        // The open tab stays after a refresh. Typed values stay while another tab is open, and their tab says so.
+        await page.reload({ waitUntil: "networkidle" });
+        await must(routes);
+        await page.getByRole("tab", { name: "گیرندگان" }).click();
+        await page.getByLabel("نام یا سمت").fill("گیرندهٔ نمونه");
+        await page.getByRole("tab", { name: expected }).click();
+        await must(page.getByRole("tab", { name: /گیرندگان.*تغییر ذخیره‌نشده/ }));
+        if ((await page.getByLabel("نام یا سمت").inputValue()) !== "گیرندهٔ نمونه") throw new Error("typed values lost on a tab switch");
+        return;
+      }
+      await must(page.getByRole("main").getByText(expected).first());
     });
   }
 }
@@ -463,6 +487,7 @@ for (const scenario of ["refused", "unknown", "replayed", "lost-confirm", "faile
     if (scenario === "failed-read") return must(page.getByText("سرویس ارتباطات پاسخ نداد", { exact: false }));
     if (scenario === "empty") return must(page.getByText("هنوز گیرنده‌ای ثبت نشده", { exact: false }));
     if (scenario === "unknown" || scenario === "replayed") {
+      await page.getByRole("tab", { name: "گروه‌ها" }).click();
       await page.getByLabel("نام گروه تازه").fill("گروه نمونه");
       await page.getByRole("button", { name: "ساخت گروه" }).click();
       return must(page.getByText("نتیجهٔ ثبت مشخص نیست", { exact: false }));

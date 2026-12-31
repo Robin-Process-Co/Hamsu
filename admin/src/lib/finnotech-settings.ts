@@ -497,7 +497,7 @@ export function isApprovedFinnotechHost(host: string): boolean {
 export async function getFinnotechPublicSettings(): Promise<FinnotechPublicSettings> {
   if (!storageReady()) {
     const view = toPublic({ bundle: emptyBundle(), version: 0, token: null, tokensVersion: 0 });
-    return { ...view, secureStorageReady: false, secureStorageMessage: "ذخیره‌سازی امن فین‌تک (Vault) پیکربندی نشده است." };
+    return { ...view, secureStorageReady: false, secureStorageMessage: "ذخیره‌سازی امن فینوتک (Vault) پیکربندی نشده است." };
   }
   return toPublic(await readState());
 }
@@ -842,13 +842,13 @@ export async function listFinnotechHistory(limit = 20): Promise<FinnotechHistory
 export function publicFinnotechError(err: unknown): { status: number; code: string; message: string } {
   const code = err instanceof Error ? err.message : "FINNOTECH_UPDATE_FAILED";
   if (code === "FINNOTECH_STORAGE_UNCONFIGURED" || code === "VAULT_UNCONFIGURED") {
-    return { status: 503, code: "FINNOTECH_STORAGE_UNCONFIGURED", message: "ذخیره‌سازی امن فین‌تک (Vault) پیکربندی نشده است. اجرای استقرار را بررسی کنید." };
+    return { status: 503, code: "FINNOTECH_STORAGE_UNCONFIGURED", message: "ذخیره‌سازی امن فینوتک (Vault) پیکربندی نشده است. اجرای استقرار را بررسی کنید." };
   }
   if (code === "VAULT_UNAVAILABLE") {
-    return { status: 503, code, message: "Vault در دسترس نیست یا قفل است. تنظیمات فین‌تک تا رفع آن خوانده یا ذخیره نمی‌شود." };
+    return { status: 503, code, message: "Vault در دسترس نیست یا قفل است. تنظیمات فینوتک تا رفع آن خوانده یا ذخیره نمی‌شود." };
   }
   if (code === "VAULT_LOGIN_FAILED" || code === "VAULT_FORBIDDEN") {
-    return { status: 503, code, message: "دسترسی پنل به Vault پذیرفته نشد. نقش AppRole فین‌تک باید دوباره تأمین شود." };
+    return { status: 503, code, message: "دسترسی پنل به Vault پذیرفته نشد. نقش AppRole فینوتک باید دوباره تأمین شود." };
   }
   if (code === "VAULT_RESPONSE_INVALID") {
     return { status: 503, code, message: "پاسخ Vault معتبر نبود. صفحه را دوباره بارگذاری کنید و مقدارهای فعلی را بررسی کنید." };
@@ -873,14 +873,14 @@ export function publicFinnotechError(err: unknown): { status: number; code: stri
     return {
       status: 400,
       code,
-      message: "این سرویس تا تأیید قرارداد یا مستندات فین‌تک قابل فعال‌سازی نیست.",
+      message: "این سرویس تا تأیید قرارداد یا مستندات فینوتک قابل فعال‌سازی نیست.",
     };
   }
   const fieldMessages: Record<string, string> = {
     FINNOTECH_NID_INVALID: "کد ملی فراخواننده باید ۱۰ رقم باشد.",
     FINNOTECH_CLIENT_ID_INVALID: "شناسه برنامه معتبر نیست.",
     FINNOTECH_ENVIRONMENT_INVALID: "محیط انتخاب‌شده معتبر نیست.",
-    FINNOTECH_HOST_INVALID: "میزبان فین‌تک باید از محیط انتخاب‌شده مشتق شود.",
+    FINNOTECH_HOST_INVALID: "میزبان فینوتک باید از محیط انتخاب‌شده مشتق شود.",
     FINNOTECH_SECRET_INVALID: "گذرواژه برنامه معتبر نیست (فاصله یا نویسهٔ نامعتبر).",
     FINNOTECH_ACCESS_TOKEN_INVALID: "توکن دسترسی معتبر نیست (فاصله یا نویسهٔ نامعتبر).",
     FINNOTECH_REFRESH_TOKEN_INVALID: "توکن تمدید معتبر نیست (فاصله یا نویسهٔ نامعتبر).",

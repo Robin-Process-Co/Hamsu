@@ -7,11 +7,12 @@ import { query } from "../db";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { ParticipationContextService } from "../participation/participation-context.service";
+import { everyAccountConsents } from "../legal/legal-text.test-helper";
 import { SupportService } from "../support.service";
 import { VerificationStatusService } from "../verification-status.service";
 import { ForeignCompanyService, type ForeignCompanyInput } from "./foreign-company.service";
 import type { ForeignCompanyFile } from "./foreign-company.status";
-import { scanNextDocument, setIdentityDocumentPipeline } from "./identity-documents";
+import { documentScanStatus, scanNextDocument, setIdentityDocumentPipeline } from "./identity-documents";
 import { KycService } from "./kyc.service";
 
 const service = new ForeignCompanyService();
@@ -34,7 +35,8 @@ const INPUT = {
   ceoPassport: { countryOfIssuance: "de", passportNumber: "c01x00t47", legalName: "Synthetic Holder", nationalities: ["DE"], birthDate: "1980-01-02", expiresOn: "2090-01-31" },
 };
 const FILES: ForeignCompanyFile[] = ["registration", "ceo-passport", "signing-authority"];
-const image = { bytes: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("synthetic")]), declaredType: "image/png" };
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const image = { bytes: PNG, declaredType: "image/png", filename: "synthetic.png" };
 
 let seq = 0;
 async function account(category: string): Promise<string> {
@@ -71,6 +73,7 @@ const documents = async (user: string) => (await query<{ document_code: string; 
 async function run() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for foreign-company.test.ts");
   await resetIdentitySchemaForTests();
+  await everyAccountConsents();
 
   // Who may take this path.
   assert.equal(await code(service.submit(await account("non_iranian_individual"), INPUT)), "CATEGORY_MISMATCH");
@@ -90,6 +93,7 @@ async function run() {
     [{ registeredName: "123" }, "VALIDATION"], [{ registeredName: "a<b" }, "VALIDATION"], [{ registrationAuthority: " " }, "VALIDATION"],
     [{ registrationNumber: "" }, "VALIDATION"], [{ registrationNumber: "#1" }, "VALIDATION"],
     [{ ceoPassport: { ...INPUT.ceoPassport, countryOfIssuance: "IR" } }, "VALIDATION"],
+    [{ ceoPassport: { ...INPUT.ceoPassport, nationalities: ["DE", "IR"] } }, "IRANIAN_PATH_REQUIRED"],
     [{ ceoPassport: { ...INPUT.ceoPassport, expiresOn: "2020-01-01" } }, "PASSPORT_EXPIRED"],
   ];
   for (const [part, expected] of wrong) assert.equal(await code(service.submit(user, { ...INPUT, ...part })), expected, JSON.stringify(part));
@@ -134,6 +138,13 @@ async function run() {
   assert.equal(await code(kyc.submitPassport(await account("non_iranian_individual"), INPUT.ceoPassport)), "DUPLICATE_PASSPORT", "personal accounts stay unique");
   assert.equal((await query(`SELECT 1 FROM passport_document`)).rowCount, 1);
 
+  // What an operator sees of the scan: no scanner, no file. A scanner that is named but silent is told apart.
+  const scan = async () => { const { accepting, scanner, files, oldestWaitingAt } = await documentScanStatus(); return [accepting, scanner.condition, files, oldestWaitingAt !== null]; };
+  assert.deepEqual(await scan(), [false, "not_configured", { pending: 0, failed: 0, clean: 0, infected: 0 }, false]);
+  Object.assign(process.env, { CLAMAV_HOST: "127.0.0.1", CLAMAV_PORT: "1", CLAMAV_MAX_SIGNATURE_AGE_HOURS: "72" });
+  assert.deepEqual((await scan()).slice(0, 2), [false, "unreachable"]);
+  for (const name of ["CLAMAV_HOST", "CLAMAV_PORT", "CLAMAV_MAX_SIGNATURE_AGE_HOURS"]) delete process.env[name];
+
   // Files: closed without a scanner, as on every host.
   assert.equal(await code(service.submitFile(user, "registration", image)), "DOCUMENT_STORAGE_UNAVAILABLE");
   let clean = true;
@@ -155,6 +166,7 @@ async function run() {
     { document_code: "signing_authority", case_kind: "authority", scan_status: "pending", superseded: false },
   ]);
   assert.deepEqual(await view(user), { ceoStepAvailable: true, submitted: true, uploadsOpen: true, files: { registration: "scanning", "ceo-passport": "scanning", "signing-authority": "scanning" } });
+  assert.deepEqual((await scan()).slice(2), [{ pending: 3, failed: 0, clean: 0, infected: 0 }, true]);
   // A refused file may be replaced; a clean one may not.
   clean = false;
   assert.equal(await scanNextDocument(), "infected");
@@ -162,6 +174,7 @@ async function run() {
   assert.equal((await view(user))?.files.registration, "infected");
   assert.equal(await code(service.submitFile(user, "registration", image)), "ok");
   for (let i = 0; i < 3; i += 1) assert.equal(await scanNextDocument(), "clean");
+  assert.deepEqual((await scan()).slice(2), [{ pending: 0, failed: 0, clean: 3, infected: 1 }, false]);
   assert.equal(await code(service.submitFile(user, "registration", image)), "CASE_UNDER_REVIEW");
 
   // Returned: only the open case takes new values, and it needs its file again. The other ones stay as they are.

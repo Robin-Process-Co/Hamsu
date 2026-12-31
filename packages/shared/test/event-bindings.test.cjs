@@ -15,6 +15,13 @@ const INDIRECT = {
   "envelope?.event_type": [],                  // a consumer reporting a failed delivery, not an emission
   "alert.event": ["config.sync_stale", "config.sync_blocked", "config.sync_recovered"],
   "CONFIG_PUBLISHED": ["config.published"],
+  "PARTY_RESTRICTION_CHANGED": ["identity.party_restriction_changed"],
+  "UNDERTAKING_DUE": ["identity.undertaking_due"],
+  // Handed over as a list; the consumer that turns them into notices declares its own queue as well.
+  "[...IDENTITY_NOTICE_EVENTS]": [
+    "identity.verification_status_changed", "identity.representative_replaced", "identity.passport_expiring", "identity.passport_expired",
+    "identity.representative_change_received", "identity.recheck_received", "identity.service_disrupted",
+  ],
   "PAYMENT_CONFIRMED": ["payment.confirmed"],
   "PAYMENT_CONFIRMATION_WITHDRAWN": ["payment.confirmation_withdrawn"],
   "envelope.event_type": [],                   // a sender reporting an event it could not route, not an emission

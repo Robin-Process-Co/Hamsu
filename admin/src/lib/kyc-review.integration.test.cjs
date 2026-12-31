@@ -42,6 +42,7 @@ const caseHandler = require("../pages/api/identity/kyc/cases/[caseId].ts").defau
 const decisionHandler = require("../pages/api/identity/kyc/cases/[caseId]/decision.ts").default;
 const prelimHandler = require("../pages/api/identity/kyc/cases/[caseId]/request-missing-information.ts").default;
 const supportProxy = require("../pages/api/support/[...path].ts").default;
+const scannerHandler = require("../pages/api/system/malware-scanner.ts").default;
 
 const COMMAND_SECRET = "synthetic-command-client-secret-88";
 
@@ -207,11 +208,35 @@ async function seedIdentity() {
 }
 
 /** The review reads identity with a login that cannot write, so a changed case needs the owner's. */
-async function setCaseStatus(caseId, status) {
+async function setCaseStatus(caseId, status, changed = false) {
   const { Pool } = require("pg");
   const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
   try {
-    await pool.query("UPDATE verification_case SET status = $2 WHERE verification_case_id = $1", [caseId, status]);
+    await pool.query("UPDATE verification_case SET status = $2, updated_at = CASE WHEN $3 THEN NOW() ELSE updated_at END WHERE verification_case_id = $1", [caseId, status, changed]);
+  } finally {
+    await pool.end();
+  }
+}
+
+async function recordApprovalMode(approvers) {
+  const { Pool } = require("pg");
+  const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
+  try {
+    await pool.query("INSERT INTO approval_mode_change (process, approvers, reason, changed_by) VALUES ('company_approval',$1,'Synthetic','sa')", [approvers]);
+  } finally {
+    await pool.end();
+  }
+}
+
+async function addFirstApproval(caseId, actorId) {
+  const { Pool } = require("pg");
+  const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
+  try {
+    await pool.query(
+      `INSERT INTO verification_decision_audit (verification_decision_audit_id, verification_case_id, action, outcome, reason,
+         decided_by_actor_id, permission_key_used, case_kind, previous_status, new_status, decided_at)
+       VALUES ($1,$2,'approve','first_approval','Synthetic reason',$3,'kyc:decide','company_kyb','under_review','under_review',NOW())`,
+      [randomUUID(), caseId, actorId]);
   } finally {
     await pool.end();
   }
@@ -409,6 +434,7 @@ async function run() {
     assert.equal(sent.Authorization, "Bearer synthetic-command-token");
     assert.equal(sent["x-admin-operator-token"], "synthetic-operator-token-1");
     assert.equal(sent["x-admin-permission"], "kyc:decide");
+    assert.equal(sent["x-admin-super-admin"], "true");
     assert.equal("x-admin-operator-id" in sent, false);
     const command = JSON.parse(identityCalls[2].init.body);
     assert.deepEqual(command, {
@@ -440,11 +466,67 @@ async function run() {
     assert.ok(identityCalls[2].url.endsWith("/internal/identity/kyc/request-missing-information"));
     assert.equal(identityCalls[2].init.headers["x-admin-operator-token"], "synthetic-operator-token-2");
     assert.equal(identityCalls[2].init.headers["x-admin-permission"], "kyc:preliminary:review");
+    assert.equal("x-admin-super-admin" in identityCalls[2].init.headers, false, "only the recorded Super Admin is stated as such");
     assert.deepEqual(JSON.parse(identityCalls[2].init.body), {
       verificationCaseId: cases.kyb,
       reason: "Registry status unclear",
     });
     assert.equal(await adminAuditCount("admin.kyc.case.request_missing_information", "success"), 1);
+  }
+
+  // One or two people for an approval: the Super Admin only, and only the known fields.
+  {
+    const modeHandler = require("../pages/api/identity/kyc/approval-mode").default;
+    const send = async (sessionId, method, rest = {}) => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await modeHandler(mockReq({ sessionId, method, ...rest }), res);
+      return res;
+    };
+    const change = { process: "company_approval", approvers: 2, reason: "Synthetic" };
+    assert.deepEqual([(await send(undefined, "GET")).statusCode, (await send(opSession, "GET")).statusCode], [401, 403]);
+    const refused = await send(opSession, "POST", { body: change });
+    assert.deepEqual([refused.statusCode, refused.body.code, identityCalls.length], [403, "SUPER_ADMIN_ONLY", 0]);
+    assert.equal((await send(saSession, "POST", { body: change, origin: false })).statusCode, 403);
+    assert.equal(await adminAuditCount("admin.kyc.approval_mode.change.denied", "denied"), 2);
+    identityReply = { status: 200, body: { process: "company_approval", approvers: 2 } };
+    assert.equal((await send(saSession, "POST", { body: { ...change, operatorId: "forged" } })).statusCode, 200);
+    const sent = identityCalls[identityCalls.length - 1];
+    assert.ok(sent.url.endsWith("/internal/identity/approval-modes"));
+    assert.deepEqual(JSON.parse(sent.init.body), change);
+    assert.equal(await adminAuditCount("admin.kyc.approval_mode.change", "success"), 1);
+    assert.equal((await send(saSession, "GET")).statusCode, 200);
+  }
+
+  // Legal documents: one permission for each operation, only the known fields, and the list says what the operator may do.
+  {
+    const legalHandler = require("../pages/api/legal-documents/[[...path]]").default;
+    const send = async (sessionId, method, path, { query = {}, ...rest } = {}) => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await legalHandler(mockReq({ sessionId, method, query: { ...query, path }, ...rest }), res);
+      return res;
+    };
+    identityReply = { status: 200, body: { documents: [] } };
+    assert.equal((await send(prelimSession, "GET", undefined)).statusCode, 403);
+    assert.equal((await send(prelimSession, "POST", ["publish"], { body: {} })).statusCode, 403);
+    assert.equal(identityCalls.length, 0);
+    assert.equal(await adminAuditCount("admin.legal.publish.denied", "denied"), 1);
+    for (const [method, path] of [["GET", ["save"]], ["POST", ["drafts", cases.kyb]], ["GET", ["drafts"]], ["GET", ["drafts", "x"]], ["DELETE", undefined], ["GET", ["constructor"]]]) {
+      assert.equal((await send(saSession, method, path)).statusCode, 404, `${method} ${path}`);
+    }
+    assert.deepEqual((await send(saSession, "GET", undefined)).body, { documents: [], mayWrite: true, mayPublish: true, approvesAlone: true });
+    assert.ok(identityCalls[identityCalls.length - 1].url.endsWith("/internal/identity/legal-documents"));
+    await send(saSession, "GET", ["text"], { query: { kind: "terms", version: "1", other: "x" } });
+    assert.ok(identityCalls[identityCalls.length - 1].url.endsWith("/legal-documents/text?kind=terms&version=1"));
+    assert.equal(identityCalls[identityCalls.length - 1].init.headers["x-admin-permission"], "legal_text:view");
+    identityReply = { status: 409, body: { code: "SECOND_PERSON_REQUIRED" } };
+    const own = await send(saSession, "POST", ["publish"], { body: { draftId: cases.kyb, revision: 2, approvalReference: "a", legalReviewReference: "b", operatorId: "forged" } });
+    assert.deepEqual([own.statusCode, own.body.code], [409, "SECOND_PERSON_REQUIRED"]);
+    const sent = identityCalls[identityCalls.length - 1];
+    assert.equal(sent.init.headers["x-admin-permission"], "legal_text:publish");
+    assert.deepEqual(JSON.parse(sent.init.body), { draftId: cases.kyb, revision: 2, approvalReference: "a", legalReviewReference: "b" });
+    assert.equal(await adminAuditCount("admin.legal.publish", "failure"), 1);
   }
 
   // Checking an approved representative again: kyc:decide only, own internal path.
@@ -521,6 +603,36 @@ async function run() {
     const plain = mockRes();
     await caseHandler(mockReq({ sessionId: opSession, query: { caseId: cases.kyb } }), plain);
     assert.equal(plain.body.case.representative, null);
+    assert.equal(plain.body.case.firstApproval, null);
+    // A first approval waits for another operator until the case changes.
+    const awaiting = async () => {
+      const res = mockRes();
+      await queuesHandler(mockReq({ sessionId: queueSession }), res);
+      return res.body.items.filter((i) => i.awaitingSecondApproval).map((i) => i.verificationCaseId);
+    };
+    assert.deepEqual(await awaiting(), []);
+    await addFirstApproval(cases.kyb, opId);
+    assert.deepEqual(await awaiting(), [cases.kyb]);
+    const firstApproval = async (sessionId) => {
+      const res = mockRes();
+      await caseHandler(mockReq({ sessionId, query: { caseId: cases.kyb } }), res);
+      return res.body.case.firstApproval;
+    };
+    assert.deepEqual([(await firstApproval(opSession)).byViewer, (await firstApproval(saSession)).byViewer, (await firstApproval(saSession)).actorId], [true, false, opId]);
+    // One person is enough for the Super Admin only, until the setting says two.
+    const alone = async (sessionId) => {
+      const res = mockRes();
+      await caseHandler(mockReq({ sessionId, query: { caseId: cases.kyb } }), res);
+      return res.body.case.approvesAlone;
+    };
+    assert.deepEqual([await alone(opSession), await alone(saSession)], [false, true]);
+    await recordApprovalMode(2);
+    assert.equal(await alone(saSession), false);
+    await recordApprovalMode(1);
+    assert.equal(await alone(saSession), true);
+    await setCaseStatus(cases.kyb, "under_review", true);
+    assert.equal(await firstApproval(saSession), null);
+    assert.deepEqual(await awaiting(), []);
   }
 
   // Identity conflict is passed through and audited as a failure.
@@ -659,6 +771,39 @@ async function run() {
     );
     const forwarded = identityCalls.slice(before).map((c) => c.init?.headers?.Authorization);
     assert.ok(!forwarded.includes("Bearer pasted-synthetic-token"), "a pasted bearer must never be forwarded");
+  }
+
+  // D-206: the scan status needs its own key, is asked with the operator's token, and an answer that is none shows nothing.
+  {
+    const watcher = `op-${randomUUID()}`;
+    const watcherSession = await mintOperatorSessionForTests({ query }, { keycloakUserId: watcher, username: "op_watch", accessTokenCiphertext: sessionToken(watcher) });
+    const ask = async (sessionId) => { const res = mockRes(); await scannerHandler(mockReq({ sessionId }), res); return res; };
+    identityCalls.length = 0;
+    assert.equal((await ask(undefined)).statusCode, 401);
+    assert.equal((await ask(watcherSession)).statusCode, 403);
+    assert.equal(identityCalls.length, 0, "nothing is asked without the key");
+    assert.equal(await adminAuditCount("admin.malware_scanner.view", "denied"), 1);
+    await ownerQuery(
+      `INSERT INTO admin_permission_grant (grant_id, grantee_keycloak_user_id, permission_key, granted_by_keycloak_user_id, granted_at)
+       VALUES ($1,$2,'system_monitoring:view',$3,NOW())`,
+      [randomUUID(), watcher, saId]);
+    const status = {
+      checkedAt: "2026-12-30T12:00:00.000Z", accepting: false, oldestWaitingAt: null,
+      scanner: { condition: "not_configured", engine: null, signatureVersion: null, signaturesAt: null, maxSignatureAgeHours: null },
+      files: { pending: 0, failed: 0, clean: 0, infected: 0 },
+    };
+    identityReply = { status: 200, body: { ...status, unexpected: "x" } };
+    const seen = await ask(watcherSession);
+    assert.deepEqual([seen.statusCode, seen.body], [200, status]);
+    const call = identityCalls.at(-1);
+    assert.ok(call.url.endsWith("/internal/identity/document-scan/status"));
+    assert.equal(call.init.method, "GET");
+    assert.equal(call.init.headers["x-admin-permission"], "system_monitoring:view");
+    assert.match(call.init.headers["x-admin-operator-token"], /^synthetic-operator-token-/);
+    for (const reply of [{ status: 200, body: {} }, { status: 500, body: status }]) {
+      identityReply = reply;
+      assert.deepEqual([(await ask(watcherSession)).statusCode], [503]);
+    }
   }
 
   globalThis.fetch = realFetch;

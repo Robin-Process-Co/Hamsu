@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { query, withTransaction } from "../infra/db";
 import { openContact } from "../contacts/crypto";
-import { cancelObsoleteAlerts } from "../alerts/incidents";
+import { cancelObsoleteAlerts, RECOVERY_EVENTS } from "../alerts/incidents";
 import type { Providers, SendResult } from "./providers";
 
 /** Decision D-094: five attempts including the first, within the record's 24-hour TTL. */
@@ -32,18 +32,18 @@ type Claimed = {
  */
 export async function settleAbandoned(): Promise<void> {
   await withTransaction(async (db) => {
-    const stuck = await query<{ notification_id: string; attempt_count: number }>(
+    const stuck = await query<{ notification_id: string; attempt_count: number; claimed_provider: string | null }>(
       `UPDATE notification_record
           SET status = 'unknown', failure_code = 'INTERRUPTED', claimed_at = NULL, updated_at = clock_timestamp()
         WHERE status = 'sending' AND claimed_at < clock_timestamp() - make_interval(secs => $1)
-        RETURNING notification_id, attempt_count`,
+        RETURNING notification_id, attempt_count, claimed_provider`,
       [LEASE_SECONDS], db,
     );
     for (const row of stuck) {
       await db.query(
-        `INSERT INTO delivery_attempt (delivery_attempt_id, notification_id, attempt_no, outcome, error_code)
-         VALUES ($1, $2, $3, 'unknown', 'INTERRUPTED') ON CONFLICT DO NOTHING`,
-        [randomUUID(), row.notification_id, row.attempt_count],
+        `INSERT INTO delivery_attempt (delivery_attempt_id, notification_id, attempt_no, provider, outcome, error_code)
+         VALUES ($1, $2, $3, $4, 'unknown', 'INTERRUPTED') ON CONFLICT DO NOTHING`,
+        [randomUUID(), row.notification_id, row.attempt_count, row.claimed_provider],
       );
     }
   });
@@ -64,7 +64,8 @@ function openChannels(providers: Providers): Claimed["channel"][] {
 async function claimOne(providers: Providers): Promise<Claimed | undefined> {
   return withTransaction(async (db) => (await query<Claimed>(
     `UPDATE notification_record SET status = 'sending', claimed_at = clock_timestamp(),
-            attempt_count = attempt_count + 1, updated_at = clock_timestamp()
+            attempt_count = attempt_count + 1, updated_at = clock_timestamp(),
+            claimed_provider = CASE channel WHEN 'sms' THEN $2 ELSE $3 END
       WHERE notification_id = (
         SELECT notification_id FROM notification_record
          WHERE status = 'pending' AND channel = ANY($1)
@@ -73,7 +74,7 @@ async function claimOne(providers: Providers): Promise<Claimed | undefined> {
          LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING notification_id, channel, contact_id, subject, body, attempt_count,
         event_type, COALESCE(template_key, event_type) AS template_key, route_event_type, incident_id, locale, template_version`,
-    [openChannels(providers)], db,
+    [openChannels(providers), providers.sms.name, providers.email.name], db,
   ))[0]);
 }
 
@@ -96,7 +97,7 @@ async function revalidate(item: Claimed): Promise<{ code: string; cancel?: boole
                      WHERE r.event_type = $6 AND r.channel = $3 AND m.contact_id = $7) AS routed`,
     [item.incident_id, item.template_key, item.channel, item.locale, item.template_version, item.route_event_type, item.contact_id],
   ))[0];
-  if (now.recovered && item.event_type !== "config.sync_recovered") return { code: "SUPERSEDED_BY_RECOVERY", cancel: true };
+  if (now.recovered && !RECOVERY_EVENTS.includes(item.event_type)) return { code: "SUPERSEDED_BY_RECOVERY", cancel: true };
   if (!now.approved) return { code: "TEMPLATE_NOT_APPROVED" };
   // A newer publication replaced this text; the queued wording is no longer the approved one.
   if (now.superseded) return { code: "TEMPLATE_SUPERSEDED" };

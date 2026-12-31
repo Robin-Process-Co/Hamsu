@@ -118,12 +118,15 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
       "competition:monitor",
       "config:approve", "config:manage",
       "config:publish", "config:view", "finnotech:manage", "fx:resolve_hold", "identity:organizations:view",
-      "identity:users:view", "kyc:decide", "kyc:preliminary:review", "kyc:queue:view", "opportunity:cancel", "opportunity:review",
+      "identity:users:view", "kyc:decide", "kyc:preliminary:review", "kyc:queue:view",
+      "legal_text:manage", "legal_text:publish", "legal_text:view", "opportunity:cancel", "opportunity:review",
       "opportunity_document:review", "organizer:clear_under_review", "organizer:reset_self_cancel_count", "payment:confirm",
-      "registration_email_delivery:view", "smtp:manage", "support:assign", "support:handle", "support:manage",
-      "support:reports_view", "support:view",
+      "registration_email_delivery:view", "result_confirmation:extend", "result_confirmation:review", "result_confirmation:view",
+      "smtp:manage", "support:assign", "support:handle", "support:manage",
+      "support:reports_view", "support:view", "system_monitoring:view",
     ], "exactly the active registered keys");
-    // Everybody else starts with nothing, whatever the registry holds.
+    // Everybody else starts with nothing, whatever the registry holds. A key on the permissions page is still held by nobody.
+    assert.ok(rbac.hasGrantInterface("kyc:decide") && rbac.classifyPermission("kyc:decide") === "delegable");
     assert.deepStrictEqual(rbac.effectivePermissions({ isSuperAdminSingleton: false, grants: [] }).permissions, []);
     // Not released or disabled: closed for the Super Admin too, also when a row was stored.
     for (const p of rbac.PERMISSION_REGISTRY.filter((x) => x.state !== "active")) {
@@ -325,7 +328,7 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
     ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666666666"]);
 
   // The permissions page grants only keys with a grant interface; delegable keys without one are not added here.
-  for (const k of [...UNAPPROVED_MARKETPLACE, "audit:view", "kyc:decide", "fx:resolve_hold"]) {
+  for (const k of [...UNAPPROVED_MARKETPLACE, "audit:view", "fx:resolve_hold"]) {
     await assert.rejects(rbac.grantPermission({ actor: session(SUPER), granteeKeycloakUserId: OPERATOR, permissionKey: k }), /PERMISSION_NOT_GRANTABLE/);
   }
 

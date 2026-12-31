@@ -31,6 +31,11 @@ export type Competition = {
   phase: "open" | "closed" | "cancelled";
   outcome: "allocating" | "closed_allocated" | "closed_no_winner" | null;
   outcomeReason: string | null;
+  /** Set while the competition is frozen for its organizer's revoked identity verification (freeze.ts). */
+  frozenAt: Date | null;
+  /** Since when the end waits because the organizer's restriction is not known; the end time is unchanged. */
+  endDeferredAt: Date | null;
+  endDeferralReason: string | null;
   finalizationHoldReason: string | null;
   remainderRequestedQuantity: Frac | null;
   /** Decision D-155: fee conditions bound at publication; null only for a record without them. */
@@ -92,6 +97,19 @@ export function isWithinWindow(nowMs: bigint, startMs: bigint, endMs: bigint): b
  * automatic check, withdrawal, closure and allocation step for one opportunity runs
  * under this row lock, so they are applied one after another.
  */
+/**
+ * One lock per organizer, held to the end of the transaction. The recording of a restriction of a
+ * party and the activation of a competition of that party both take it before any competition
+ * lock, so one of them sees the other's committed change: an active competition of a revoked
+ * organizer cannot be left unfrozen between them (Decision D-238 item 3). Order everywhere:
+ * organizers first, in ascending id, then competitions.
+ */
+export async function lockOrganizers(db: Db, partyIds: string[]): Promise<void> {
+  for (const partyId of [...new Set(partyIds)].sort()) {
+    await query("SELECT pg_advisory_xact_lock(hashtextextended('competition-organizer:' || $1::uuid::text, 0))", [partyId], db);
+  }
+}
+
 export async function lockCompetition(db: Db, opportunityId: string): Promise<boolean> {
   const rows = await query(
     "SELECT opportunity_id FROM competition_lock WHERE opportunity_id = $1 FOR UPDATE",
@@ -184,6 +202,9 @@ export async function loadCompetition(db: Db, opportunityId: string): Promise<Co
     phase: r.phase as Competition["phase"],
     outcome: (r.outcome as Competition["outcome"]) ?? null,
     outcomeReason: (r.outcome_reason as string | null) ?? null,
+    frozenAt: (r.frozen_at as Date | null) ?? null,
+    endDeferredAt: (r.end_deferred_at as Date | null) ?? null,
+    endDeferralReason: (r.end_deferral_reason as string | null) ?? null,
     finalizationHoldReason: (r.finalization_hold_reason as string | null) ?? null,
     remainderRequestedQuantity: optional("remainder_requested_quantity"),
     feeConditions: feeConditionsOf(r.fee_conditions, r.fee_config_version_id),

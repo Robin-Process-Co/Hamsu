@@ -11,7 +11,7 @@ import { isHeld, sessionEnded } from "@/lib/auth/sessionHold";
 import { resolveBrowserApiBase } from "@/lib/auth/api-base";
 import { marketErrorCode } from "./error-code";
 import type { DocumentLimits,
-  AllocationConfirmation, AllocationList, AutomaticBidding, Catalog, CompetitionState, ConfirmationCode, DraftInput, MarketDocument, MyOffer,
+  AllocationConfirmation, AllocationList, AutomaticBidding, Catalog, CompetitionState, ConfirmationCode, CounterpartyView, DraftInput, MarketDocument, MyOffer,
   MyOfferRow, OfferAck, OfferInput, Opportunity, Page, ParticipantCompliance, RankingSnapshot, ResultConfirmation,
 } from "./types";
 
@@ -188,8 +188,10 @@ export const marketApi = {
     ),
   confirmResult: (id: string, input: { setId: string; setVersion: number; requestId: string; code: string }) =>
     request<ResultConfirmation>(`/api/v1/competitions/${id}/result-confirmation`, { method: "POST", body: input }),
-  declineAllocation: (id: string, allocationId: string) =>
-    request<{ status: string }>(`/api/v1/competitions/${id}/allocations/${allocationId}/decline`, { method: "POST" }),
+
+  /** D-324: read anew each time and recorded by the server, so it is asked for only when the user wants to see it. */
+  getCounterparty: (allocationId: string) =>
+    request<CounterpartyView>(`/api/v1/contracts/allocations/${allocationId}/counterparty`),
 
   listMyOffers: (query: { status?: string; cursor?: string | null; limit?: number }) =>
     request<Page<MyOfferRow>>(`/api/v1/offers${queryString(query)}`),

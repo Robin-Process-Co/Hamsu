@@ -7,10 +7,22 @@ import type { SyncAlert } from "./contract";
 /** One reminder while the disruption continues (D-178). */
 export const REMINDER_AFTER_MINUTES = 60;
 
+/**
+ * Minutes after the critical observation at which an unacknowledged critical alert is sent again
+ * (OD-114: staged, around the clock; it promises no human answer). One stage per interval of the
+ * first step, so a late consumer never sends several at once.
+ */
+export const ESCALATE_AFTER_MINUTES = [15, 30, 60];
+/** The reminder and a stage carry the same text: neither follows the other sooner than this. */
+const SAME_TEXT_GAP_MINUTES = 15;
+
 export type ApplyResult = "notified" | "duplicate" | "superseded";
 
 /** Delivery TTL (Decision D-094). */
 export const DELIVERY_TTL_HOURS = 24;
+
+/** A recovery goes to those the incident addressed and is never cancelled by it. */
+export const RECOVERY_EVENTS = ["config.sync_recovered", "identity.malware_scan_recovered"];
 
 const PUBLICATION = "opportunity.publication";
 const ACTIVATION = "competition.activation";
@@ -78,7 +90,9 @@ export async function applySyncAlert(alert: SyncAlert): Promise<ApplyResult> {
     await db.query(
       `UPDATE incident SET ${column} = $2, failure_started_at = COALESCE(failure_started_at, $3), updated_at = clock_timestamp(),
               restricted_operations = COALESCE($4, restricted_operations),
-              restriction_unclear = restriction_unclear OR $5
+              restriction_unclear = restriction_unclear OR $5${
+          // Becoming critical needs an acknowledgement of its own.
+          column === "blocked_at" ? ", acknowledged_at = NULL, acknowledged_by = NULL" : ""}
         WHERE incident_id = $1`,
       [alert.incidentId, alert.recoveredAt ?? alert.observedAt, alert.failureStartedAt,
         alert.eventType === "config.sync_blocked" ? alert.restrictedOperations : null,
@@ -124,12 +138,14 @@ type Notice = {
   recoveredAt?: Date;
   versionNo: number;
   eventId: string | null;
+  /** The text of the event, where it is not named by the event itself. */
+  templateKey?: string;
 };
 
 /** One record per channel and recipient: Admin in-app, SMS and email. */
-async function createNotifications(db: PoolClient, notice: Notice): Promise<void> {
+export async function createNotifications(db: PoolClient, notice: Notice): Promise<void> {
   const variables: Record<string, string> = {
-    service_name: SERVICE_NAMES[notice.affectedService],
+    service_name: SERVICE_NAMES[notice.affectedService] ?? notice.affectedService,
     ...(notice.startedAt ? { started_at: tehranTime.format(notice.startedAt) } : {}),
     ...(notice.recoveredAt ? { recovered_at: tehranTime.format(notice.recoveredAt) } : {}),
     version_no: new Intl.NumberFormat("fa-IR").format(notice.versionNo),
@@ -145,7 +161,7 @@ async function createNotifications(db: PoolClient, notice: Notice): Promise<void
   ) => {
     const templateKey = notice.eventType === "config.sync_blocked"
       ? criticalTemplate(notice.affectedService, notice.restrictedOperations ?? null, notice.restrictionUnclear ?? false)
-      : notice.eventType;
+      : notice.templateKey ?? notice.eventType;
     const message = templateKey ? await renderTemplate(db, templateKey, channel, variables) : null;
     // Without an approved, accurate text nothing is sent; the record says why.
     const refused = !message && status !== "failed";
@@ -169,7 +185,7 @@ async function createNotifications(db: PoolClient, notice: Notice): Promise<void
     const verifiedColumn = channel === "sms" ? "phone_verified_at" : "email_verified_at";
     const cipherColumn = channel === "sms" ? "phone_cipher" : "email_cipher";
     // A recovery is for those this incident's alerts addressed, while their route still holds.
-    const recovery = notice.eventType === "config.sync_recovered";
+    const recovery = RECOVERY_EVENTS.includes(notice.eventType);
     const recipients = await query<Recipient>(
       `SELECT DISTINCT ON (c.contact_id) c.contact_id, c.${verifiedColumn} IS NOT NULL AS verified, r.event_type AS route
          FROM alert_route r
@@ -178,7 +194,7 @@ async function createNotifications(db: PoolClient, notice: Notice): Promise<void
          JOIN operational_contact c ON c.contact_id = m.contact_id AND c.active AND c.${cipherColumn} IS NOT NULL
         WHERE r.channel = $2 AND ${recovery
           ? `EXISTS (SELECT 1 FROM notification_record n WHERE n.incident_id = $1 AND n.contact_id = c.contact_id
-                AND n.channel = r.channel AND n.route_event_type = r.event_type AND n.event_type <> 'config.sync_recovered')`
+                AND n.channel = r.channel AND n.route_event_type = r.event_type AND n.event_type NOT LIKE '%\\_recovered')`
           : "r.event_type = $1"}
         ORDER BY c.contact_id, r.event_type`,
       [recovery ? notice.incidentId : notice.routeEventType, channel], db,
@@ -206,10 +222,11 @@ export async function sendDueReminders(): Promise<number> {
       `SELECT incident_id, affected_service, COALESCE(failure_started_at, started_at) AS since, blocked_at, applied_version_no,
               restricted_operations, restriction_unclear
          FROM incident
-        WHERE recovered_at IS NULL AND reminder_sent_at IS NULL
+        WHERE kind = 'config_sync' AND recovered_at IS NULL AND reminder_sent_at IS NULL
           AND COALESCE(stale_at, blocked_at) <= clock_timestamp() - make_interval(mins => $1)
+          AND (escalated_at IS NULL OR escalated_at <= clock_timestamp() - make_interval(mins => $2))
         ORDER BY started_at LIMIT 20 FOR UPDATE SKIP LOCKED`,
-      [REMINDER_AFTER_MINUTES], db,
+      [REMINDER_AFTER_MINUTES, SAME_TEXT_GAP_MINUTES], db,
     );
     for (const incident of due) {
       await db.query("UPDATE incident SET reminder_sent_at = clock_timestamp() WHERE incident_id = $1", [incident.incident_id]);
@@ -218,6 +235,48 @@ export async function sendDueReminders(): Promise<number> {
         routeEventType: criticalRoute(incident.restricted_operations, incident.restriction_unclear),
         incidentId: incident.incident_id,
         dedupeKey: `${incident.incident_id}:config.sync_reminder`,
+        messageClass: "critical",
+        affectedService: incident.affected_service,
+        startedAt: incident.since,
+        versionNo: Number(incident.applied_version_no),
+        eventId: null,
+      });
+    }
+    return due.length;
+  });
+}
+
+/**
+ * Sends a critical alert again, with the reminder text, while no operator has acknowledged it
+ * and the incident is open. Stages are stored, so restarts and several instances send each once.
+ */
+export async function escalateUnacknowledged(): Promise<number> {
+  return withTransaction(async (db) => {
+    const due = await query<{
+      incident_id: string; affected_service: string; since: Date; applied_version_no: string;
+      restricted_operations: string[] | null; restriction_unclear: boolean; stage: number;
+    }>(
+      `SELECT incident_id, affected_service, COALESCE(failure_started_at, started_at) AS since, applied_version_no,
+              restricted_operations, restriction_unclear, escalation_stage + 1 AS stage
+         FROM incident
+        WHERE recovered_at IS NULL AND acknowledged_at IS NULL AND blocked_at IS NOT NULL
+          AND escalation_stage < cardinality($1::int[])
+          AND blocked_at <= clock_timestamp() - make_interval(mins => ($1::int[])[escalation_stage + 1])
+          AND (escalated_at IS NULL OR escalated_at <= clock_timestamp() - make_interval(mins => ($1::int[])[1]))
+          AND (reminder_sent_at IS NULL OR reminder_sent_at <= clock_timestamp() - make_interval(mins => $2))
+        ORDER BY started_at LIMIT 20 FOR UPDATE SKIP LOCKED`,
+      [ESCALATE_AFTER_MINUTES, SAME_TEXT_GAP_MINUTES], db,
+    );
+    for (const incident of due) {
+      await db.query(
+        "UPDATE incident SET escalation_stage = $2, escalated_at = clock_timestamp() WHERE incident_id = $1",
+        [incident.incident_id, incident.stage],
+      );
+      await createNotifications(db, {
+        eventType: "config.sync_reminder",
+        routeEventType: criticalRoute(incident.restricted_operations, incident.restriction_unclear),
+        incidentId: incident.incident_id,
+        dedupeKey: `${incident.incident_id}:escalation:${incident.stage}`,
         messageClass: "critical",
         affectedService: incident.affected_service,
         startedAt: incident.since,
@@ -241,7 +300,7 @@ export async function cancelObsoleteAlerts(db?: PoolClient): Promise<number> {
             cancelled_at = clock_timestamp(), updated_at = clock_timestamp()
        FROM incident i
       WHERE i.incident_id = n.incident_id AND i.recovered_at IS NOT NULL
-        AND n.status = 'pending' AND n.event_type <> 'config.sync_recovered'
+        AND n.status = 'pending' AND n.event_type NOT LIKE '%\\_recovered'
       RETURNING n.notification_id`,
     [], db,
   );

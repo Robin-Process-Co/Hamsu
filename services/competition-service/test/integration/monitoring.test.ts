@@ -18,11 +18,12 @@ test("monitoring: active competitions only, and nothing of a participant or the 
   const list = await monitorCompetitions({ limit: undefined, cursor: undefined });
   const detail = await monitorCompetition(opportunityId);
   // Written out on purpose: a new field of this answer has to be decided here.
-  assert.deepEqual(Object.keys(list.items[0]).sort(), ["activeOfferCount", "endTime", "mode", "opportunityId", "quantityCap", "quantityUnit", "startTime", "status", "title", "transactionCurrency"]);
-  assert.deepEqual(Object.keys(detail).sort(), ["acceptsOffers", "activeOfferCount", "basePrice", "endTime", "mode", "opportunityId", "priceUnit", "quantityCap", "quantityUnit", "serverTime", "startTime", "status", "title", "transactionCurrency"]);
+  assert.deepEqual(Object.keys(list.items[0]).sort(), ["activeOfferCount", "endTime", "mode", "opportunityId", "paused", "quantityCap", "quantityUnit", "startTime", "status", "title", "transactionCurrency"]);
+  assert.deepEqual(Object.keys(detail).sort(), ["acceptsOffers", "activeOfferCount", "basePrice", "endTime", "mode", "opportunityId", "paused", "priceUnit", "quantityCap", "quantityUnit", "serverTime", "startTime", "status", "title", "transactionCurrency"]);
   assert.equal(list.items.find((i) => i.opportunityId === opportunityId)?.activeOfferCount, 2);
   assert.equal(detail.activeOfferCount, 2);
   assert.equal(detail.acceptsOffers, detail.status === "open");
+  assert.deepEqual([list.items[0].paused, detail.paused], [false, false]);
 
   // By value too: whatever is stored about the two offers appears nowhere in the answers.
   const stored = await query<{ offer_id: string; participant_party_id: string; unit_price: string; anonymous_alias: string }>(

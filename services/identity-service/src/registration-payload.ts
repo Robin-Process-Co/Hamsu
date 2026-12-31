@@ -7,7 +7,7 @@ import type { StartRegistrationDto } from "./dto/registration.dto";
  * category never reaches the registration request. Legal-entity data is structured; a request
  * stored before V10 may still carry the legacy free text and completes unchanged.
  */
-const COMMON = ["category", "email", "termsAccepted", "termsVersion", "privacyVersion"] as const;
+const COMMON = ["category", "email", "termsAccepted", "termsVersion", "privacyVersion", "legalLanguage"] as const;
 const BY_CATEGORY = {
   iranian_individual: ["individualOrigin", "firstName", "lastName", "nationalId", "mobile"],
   non_iranian_individual: ["individualOrigin", "firstName", "lastName", "nationality"],

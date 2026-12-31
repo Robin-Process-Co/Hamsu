@@ -7,8 +7,9 @@
  *
  * Persian and English texts are managed; only Persian is delivered (D-097).
  */
+import type { PoolClient } from "pg";
 import { query, withTransaction } from "../infra/db";
-import { badRequest, conflict, notFound } from "../infra/errors";
+import { badRequest, conflict, forbidden, notFound } from "../infra/errors";
 import { DELIVERY_LOCALE, substitute } from "../delivery/templates";
 import { audit } from "./audit";
 
@@ -28,10 +29,24 @@ const SYNTHETIC: Record<string, Record<string, string>> = {
   "config.sync_blocked.publication": BASE,
   "config.sync_blocked.activation": BASE,
   "config.sync_blocked.unknown": BASE,
+  "identity.malware_scan_disrupted.unreachable": { started_at: "۱۴۰۵/۱۰/۲۰، ۱۳:۳۰" },
+  "identity.malware_scan_disrupted.outdated": {},
+  "identity.malware_scan_recovered": { recovered_at: "۱۴۰۵/۱۰/۲۰، ۱۴:۰۵" },
   "contact.verification": { code: "۰۰۰۰۰۰" },
   "registration.access_code": { code: "۰۰۰۰۰۰" },
   "confirmation.code": { code: "۰۰۰۰۰۰" },
   "config.sync_recovered": { ...BASE, recovered_at: "۱۴۰۵/۱۰/۲۰، ۱۴:۰۵" },
+  "identity.verification_under_review": {},
+  "identity.verification_approved": {},
+  "identity.verification_correction": {},
+  "identity.verification_rejected": {},
+  "identity.representative_added": {},
+  "identity.representative_removed": {},
+  "identity.passport_expiring": { days: "۷" },
+  "identity.passport_expired": {},
+  "identity.representative_change_received": {},
+  "identity.recheck_received": {},
+  "identity.service_disrupted": {},
   "confirmation.result_organizer": DEADLINE,
   "confirmation.result_winner": DEADLINE,
   "confirmation.awaiting_you": DEADLINE,
@@ -46,6 +61,13 @@ const SYNTHETIC: Record<string, Record<string, string>> = {
   "market.autobid_stopped": {},
   "market.opportunity_cancelled": {},
   "market.remainder_not_published": {},
+  "market.opportunity_approved": {},
+  "market.opportunity_rejected": { reason: "دلیل نمونه" },
+  "market.offer_invalidated": {},
+  "market.autobid_suspended": {},
+  "market.autobid_resumed": {},
+  "market.allocation_released": {},
+  "market.competition_no_winner": {},
 };
 
 /** A part of a Persian SMS holds 67 characters: two parts at most, with the longest code. */
@@ -83,8 +105,10 @@ function text(value: string, max: number, field: string): string {
 /** The same variables with English values, for previews of an English text. */
 const ENGLISH: Record<string, string> = {
   service_name: "competitions", version_no: "7", code: "000000",
-  started_at: "2027-01-10, 13:30", recovered_at: "2027-01-10, 14:05", deadline: "2027-01-11, 13:30",
+  started_at: "2027-01-10, 13:30", recovered_at: "2027-01-10, 14:05", deadline: "2027-01-11, 13:30", reason: "Sample reason",
 };
+
+ENGLISH.days = "7";
 
 const CHANNELS = ["in_app", "email", "sms"];
 
@@ -175,8 +199,32 @@ export async function saveDraft(
   });
 }
 
-/** Publication is the approval: of exactly this revision, by someone who wrote none of it. */
-export async function publishDraft(operatorId: string, ref: TemplateRef, version: number): Promise<void> {
+/** Whether the Super Admin also needs a second person (D-352). */
+export async function publicationMode(db?: PoolClient): Promise<{ twoPerson: boolean; version: number }> {
+  return (await query<{ twoPerson: boolean; version: number }>(
+    `SELECT two_person AS "twoPerson", row_version AS version FROM template_publication_setting${db ? " FOR SHARE" : ""}`, [], db,
+  ))[0];
+}
+
+export async function setPublicationMode(operatorId: string, superAdmin: boolean, twoPerson: unknown, expectedVersion: number): Promise<void> {
+  if (!superAdmin) throw forbidden("SUPER_ADMIN_REQUIRED", "Only the Super Admin changes who may publish");
+  if (typeof twoPerson !== "boolean") throw badRequest("VALIDATION_FAILED", "twoPerson must be true or false");
+  const actor = operatorId.toLowerCase();
+  await withTransaction(async (db) => {
+    const changed = await db.query(
+      `UPDATE template_publication_setting SET two_person = $1, row_version = row_version + 1, updated_by = $2,
+              updated_at = clock_timestamp() WHERE row_version = $3`, [twoPerson, actor, expectedVersion],
+    );
+    if (!changed.rowCount) throw conflict("VERSION_CONFLICT", "The setting changed; read it again");
+    await audit(db, actor, "template.publication_mode", "notification_template", "publication-mode", { twoPerson });
+  });
+}
+
+/**
+ * Publication is the approval of exactly this revision. It takes someone who wrote none of it,
+ * except the Super Admin in one-person mode (D-352).
+ */
+export async function publishDraft(operatorId: string, ref: TemplateRef, version: number, superAdmin = false): Promise<void> {
   const actor = operatorId.toLowerCase();
   const locale = localeOf(ref);
   await withTransaction(async (db) => {
@@ -188,7 +236,10 @@ export async function publishDraft(operatorId: string, ref: TemplateRef, version
       [...key, version], db,
     ))[0];
     if (!draft) throw conflict("VERSION_CONFLICT", "This draft no longer exists");
-    if (draft.editors.includes(actor)) {
+    const alone = superAdmin && !(await publicationMode(db)).twoPerson;
+    // Two people: a prepared text has no writer until an operator saves it.
+    if (!alone && draft.editors.length === 0) throw conflict("WRITER_REQUIRED", "Save this draft first; another operator publishes it");
+    if (!alone && draft.editors.includes(actor)) {
       throw conflict("SELF_PUBLICATION", "A writer of a draft cannot publish it");
     }
     await db.query(
@@ -200,15 +251,21 @@ export async function publishDraft(operatorId: string, ref: TemplateRef, version
         WHERE template_key = $1 AND channel = $2 AND locale = $3 AND version = $4`,
       [...key, version, actor],
     );
-    await audit(db, actor, "template.publish", "notification_template", `${ref.templateKey}/${ref.channel}`, { version, locale });
+    await audit(db, actor, "template.publish", "notification_template", `${ref.templateKey}/${ref.channel}`, {
+      version, locale, ...(alone ? { alone: true } : {}),
+    });
   });
 }
 
-/** `ownDraft`: this operator is one of the writers, so another one has to publish it. */
+/**
+ * `ownDraft`: this operator is one of the writers, so another one has to publish it.
+ * `needsWriter`: a prepared draft that nobody has saved yet, so it cannot be published.
+ */
 export async function listTemplates(operatorId: string) {
   return query(
     `SELECT template_key AS "templateKey", channel, locale, version, status, subject, body,
-            status = 'draft' AND $1::uuid = ANY(editors) AS "ownDraft"
+            status = 'draft' AND $1::uuid = ANY(editors) AS "ownDraft",
+            status = 'draft' AND cardinality(editors) = 0 AS "needsWriter"
        FROM notification_template WHERE status <> 'retired' ORDER BY template_key, channel, version`,
     [operatorId.toLowerCase()],
   );

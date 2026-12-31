@@ -36,7 +36,8 @@ import { IdentityErrorBodyDto } from "../dto/auth.dto";
 import { assertBrowserMutation, type BrowserMutationInput } from "../oidc/browser-session";
 import { isTrustedSecureChannel } from "../oidc/edge-trust";
 import { SECURE_PASSWORD_CHANNEL_HEADER } from "../secure-password-channel";
-import { ForeignCompanyService } from "./foreign-company.service";
+import { IdentityConsentGuard } from "../legal/identity-consent";
+import { consentForCompanyFile, ForeignCompanyService } from "./foreign-company.service";
 import { FOREIGN_COMPANY_FILES, type ForeignCompanyFile } from "./foreign-company.status";
 import { KycService } from "./kyc.service";
 import { VISUAL_KYC_VIDEO_MAX_BYTES } from "./finnotech-kyc.client";
@@ -78,7 +79,7 @@ class PassportDto {
   @MaxLength(200)
   legalName!: string;
 
-  @ApiProperty({ type: [String], description: "Every nationality, ISO 3166-1 alpha-2, one to five; the first is not IR", example: ["DE"] })
+  @ApiProperty({ type: [String], description: "Every nationality, ISO 3166-1 alpha-2, one to five, none of them IR (400 IRANIAN_PATH_REQUIRED)", example: ["DE"] })
   @IsArray()
   @ArrayMaxSize(5)
   @IsString({ each: true })
@@ -185,7 +186,7 @@ export class KycController {
   @apply(...MUTATION_HEADERS)
   @ApiOperation({
     summary: "Iranian KYC step 1: national-ID / mobile ownership match (Shahkar)",
-    description: "For a company account the person is the CEO named in the company submission, who gives their own mobile here. TOO_MANY_ATTEMPTS: five numbers did not match within 24 hours. "
+    description: "For a company account the person is the CEO named in the company submission, who gives their own mobile here. TOO_MANY_ATTEMPTS (429): five numbers did not match within 24 hours, or ten questions were asked. SUBMISSION_IN_PROGRESS (409): one is running. CONSENT_REQUIRED (409), CONSENT_NOT_AVAILABLE (503): the consent text of the video step comes before a new match. "
       + "Ownership match only. It does not verify possession and does not approve identity.",
   })
   @ApiOkResponse({ description: "{ ownershipMatchStatus: matched | mismatched | indeterminate | technical_failure }" })
@@ -242,7 +243,7 @@ export class KycController {
   @Post("iranian/visual-kyc")
   @HttpCode(200)
   @apply(...MUTATION_HEADERS)
-  @UseGuards(SignedInUploadGuard)
+  @UseGuards(SignedInUploadGuard, IdentityConsentGuard("identity_video"))
   @UseInterceptors(
     // No storage option: the Nest/multer default keeps the upload in memory, never on disk.
     FileInterceptor("video", {
@@ -254,15 +255,16 @@ export class KycController {
   @ApiOperation({
     summary: "Iranian KYC step 3: Visual KYC live video (D-118)",
     description:
-      "HTTPS edge only. Provider scores are stored as evidence and the case goes to human review (D-119). " +
-      "Provider failure is temporary unavailability, not rejection (D-120). The video is not stored.",
+      "HTTPS edge only. CONSENT_REQUIRED (409), CONSENT_NOT_AVAILABLE (503): the consent text of this step comes first. Provider scores are stored as evidence and the case goes to human review (D-119). " +
+      "Provider failure is temporary unavailability, not rejection (D-120): VISUAL_KYC_TEMPORARILY_UNAVAILABLE, or VISUAL_KYC_CLOSED_HOURS between about 23:00 and 07:00 (503). " +
+      "VISUAL_KYC_NOT_COMPARED (422): the provider refused the details, nothing is stored about the person. SUBMISSION_IN_PROGRESS (409), TOO_MANY_ATTEMPTS (429): ten a day.",
   })
   @ApiOkResponse({ description: "{ caseStatus: under_review | in_progress }. in_progress: a company account whose board listing did not finish yet" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
   @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto })
   async visualKyc(
-    @UploadedFile() video: { buffer: Buffer; mimetype: string; size: number } | undefined,
+    @UploadedFile() video: { buffer: Buffer; mimetype: string; originalname: string } | undefined,
     @Body() body: { birthDate?: unknown; serialNumber?: unknown },
     @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel?: string,
     @Headers("x-hamsu-edge-auth") edgeAuth?: string,
@@ -281,6 +283,7 @@ export class KycController {
     return this.kyc.submitVisualKyc(userId, {
       video: video.buffer,
       contentType: video.mimetype,
+      filename: video.originalname,
       birthDate: body.birthDate.trim(),
       serialNumber: body.serialNumber,
     });
@@ -291,7 +294,7 @@ export class KycController {
   @apply(...MUTATION_HEADERS)
   @ApiOperation({
     summary: "Non-Iranian identity: record passport and request support review",
-    description: "Country + passport number must be unique among current passports. An expired passport is refused (400 PASSPORT_EXPIRED). The image follows on its own route. Review is manual.",
+    description: "Country + passport number must be unique among current passports. An expired passport is refused (400 PASSPORT_EXPIRED). CONSENT_REQUIRED (409), CONSENT_NOT_AVAILABLE (503): the consent text of the passport step comes first. The image follows on its own route. Review is manual.",
   })
   @ApiOkResponse({ description: "{ identityStatus, mobileStatus }" })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
@@ -309,7 +312,7 @@ export class KycController {
   @Post("non-iranian/passport/image")
   @HttpCode(200)
   @apply(...MUTATION_HEADERS)
-  @UseGuards(SignedInUploadGuard, IdentityFileSlotGuard)
+  @UseGuards(SignedInUploadGuard, IdentityConsentGuard("passport"), IdentityFileSlotGuard)
   @UseInterceptors(
     // No storage option: the upload stays in memory, never on disk.
     FileInterceptor("image", { limits: { fileSize: IDENTITY_DOCUMENT_TRANSPORT_BYTES, files: 1, fields: 0 } }),
@@ -319,9 +322,10 @@ export class KycController {
   @ApiOperation({
     summary: "Non-Iranian identity: the image of the submitted passport",
     description:
-      "HTTPS edge only. PDF, JPG or PNG, at most 10,485,760 bytes; content and declared type must agree. The file is kept " +
-      "privately and stays in quarantine until it is scanned. No route returns it. PASSPORT_REQUIRED (409): the passport details " +
-      "come first. DOCUMENT_TYPE_NOT_ALLOWED, DOCUMENT_TOO_LARGE (422). DOCUMENT_STORAGE_UNAVAILABLE (503): no file is taken " +
+      "HTTPS edge only. PDF, JPG or PNG, at most 10,485,760 bytes; name, declared type and content must agree. The file is kept " +
+      "privately and stays in quarantine until it is scanned. CONSENT_REQUIRED (409), CONSENT_NOT_AVAILABLE (503): as for the video. No route returns it. PASSPORT_REQUIRED (409): the passport details " +
+      "come first. DOCUMENT_TYPE_NOT_ALLOWED, DOCUMENT_TOO_LARGE, DOCUMENT_UNREADABLE, DOCUMENT_IMAGE_TOO_LARGE, " +
+      "DOCUMENT_TOO_MANY_PAGES, DOCUMENT_PROTECTED, DOCUMENT_ACTIVE_CONTENT (422). DOCUMENT_STORAGE_UNAVAILABLE (503): no file is taken " +
       "while the store or the virus scanner is not configured. UPLOAD_BUSY (503): one file per account and a few in all at once.",
   })
   @ApiOkResponse({ description: "{ scanStatus: pending }" })
@@ -329,7 +333,7 @@ export class KycController {
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
   @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto })
   async passportImage(
-    @UploadedFile() image: { buffer: Buffer; mimetype: string } | undefined,
+    @UploadedFile() image: { buffer: Buffer; mimetype: string; originalname: string } | undefined,
     @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel?: string,
     @Headers("x-hamsu-edge-auth") edgeAuth?: string,
     @Headers("cookie") cookieHeader?: string,
@@ -342,7 +346,7 @@ export class KycController {
     }
     const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
     if (!image?.buffer.length) throw new BadRequestException({ code: "VALIDATION", message: "The image is required", field: "image" });
-    return this.kyc.submitPassportImage(userId, { bytes: image.buffer, declaredType: image.mimetype });
+    return this.kyc.submitPassportImage(userId, { bytes: image.buffer, declaredType: image.mimetype, filename: image.originalname });
   }
 
   @Post("company/submit")
@@ -352,10 +356,12 @@ export class KycController {
     summary: "Corporate verification: provider-backed KYB lookups for human review",
     description:
       "Legal-entity operators only. Runs Finnotech company information, board members, member match " +
-      "and authorized signatories as separate checks on the company_kyb, ceo_kyc and authority cases. " +
+      "and authorized signatories as separate checks on the company_kyb, ceo_kyc and authority cases. A service that is not " +
+      "available holds back its own case only and is named in servicesNotAvailable; 503 PROVIDER_NOT_ENABLED when none can run. " +
+      "CONSENT_REQUIRED (409), CONSENT_NOT_AVAILABLE (503): the consent text of the company step comes first. SUBMISSION_IN_PROGRESS (409): one is running. TOO_MANY_ATTEMPTS (429): ten a day. " +
       "Results are evidence for review; no case is approved and participation stays blocked (D-138).",
   })
-  @ApiOkResponse({ description: "{ companyKybStatus, ceoStatus, authorityStatus, temporarilyUnavailable }" })
+  @ApiOkResponse({ description: "{ companyKybStatus, ceoStatus, authorityStatus, temporarilyUnavailable, servicesNotAvailable: (companyInfo | boardMembers | authorizedSignatories)[] }" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
   @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto })
@@ -379,7 +385,8 @@ export class KycController {
       "Legal-entity operators whose company is registered outside Iran. No Iranian identifier and no provider call. Opens the " +
       "company_kyb, ceo_kyc and authority cases, or sends a returned one again. Every field is needed the first time; later, a field that is left out stays as submitted. The files follow on their own route. " +
       "COMPANY_PATH_MISMATCH: an Iranian company. CEO_STEP_NOT_AVAILABLE: the step for a CEO with Iranian nationality is not built yet. " +
-      "IDENTIFIERS_LOCKED: a value of a case that is closed to the applicant was changed. PASSPORT_EXPIRED (400).",
+      "IDENTIFIERS_LOCKED: a value of a case that is closed to the applicant was changed. PASSPORT_EXPIRED, IRANIAN_PATH_REQUIRED (400). " +
+      "CONSENT_REQUIRED (409), CONSENT_NOT_AVAILABLE (503): the company's details need the consent of the company files, the CEO's passport that of the passport step.",
   })
   @ApiOkResponse({ description: "{ companyKybStatus, ceoStatus, authorityStatus }" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
@@ -398,7 +405,7 @@ export class KycController {
   @Post("company/foreign/files/:file")
   @HttpCode(200)
   @apply(...MUTATION_HEADERS)
-  @UseGuards(SignedInUploadGuard, IdentityFileSlotGuard)
+  @UseGuards(SignedInUploadGuard, IdentityConsentGuard((params) => consentForCompanyFile(String(params.file))), IdentityFileSlotGuard)
   @UseInterceptors(
     // No storage option: the upload stays in memory, never on disk.
     FileInterceptor("file", { limits: { fileSize: IDENTITY_DOCUMENT_TRANSPORT_BYTES, files: 1, fields: 0 } }),
@@ -409,7 +416,7 @@ export class KycController {
   @ApiOperation({
     summary: "Foreign company: registration document, CEO passport image or evidence of signing authority",
     description:
-      "The same limits, scan and refusals as the passport image. One file of each kind per submission; a second one only when " +
+      "The same limits, scan, consent and refusals as the passport image. One file of each kind per submission; a second one only when " +
       "the scan refused the first. COMPANY_DETAILS_REQUIRED (409): the details come first. No route returns a file.",
   })
   @ApiOkResponse({ description: "{ scanStatus: pending }" })
@@ -418,7 +425,7 @@ export class KycController {
   @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto })
   async foreignCompanyFile(
     @Param("file", new ParseEnumPipe(FOREIGN_COMPANY_FILE_NAMES)) name: ForeignCompanyFile,
-    @UploadedFile() file: { buffer: Buffer; mimetype: string } | undefined,
+    @UploadedFile() file: { buffer: Buffer; mimetype: string; originalname: string } | undefined,
     @Headers(SECURE_PASSWORD_CHANNEL_HEADER) secureChannel?: string,
     @Headers("x-hamsu-edge-auth") edgeAuth?: string,
     @Headers("cookie") cookieHeader?: string,
@@ -431,6 +438,6 @@ export class KycController {
     }
     const userId = await this.userFor({ cookieHeader, csrfHeader, origin, referer });
     if (!file?.buffer.length) throw new BadRequestException({ code: "VALIDATION", message: "The file is required", field: "file" });
-    return this.foreignCompanies.submitFile(userId, name, { bytes: file.buffer, declaredType: file.mimetype });
+    return this.foreignCompanies.submitFile(userId, name, { bytes: file.buffer, declaredType: file.mimetype, filename: file.originalname });
   }
 }

@@ -8,7 +8,9 @@ import type { EventHandler } from "../infra/amqp";
 import { enqueueEvent, type Envelope } from "../infra/outbox";
 import { AUTOBID_JOB, stopInstructions } from "./offers";
 import { END_JOB } from "./closure";
-import { bumpLock, lockCompetition } from "./store";
+import { freezeCompetitionsOf } from "./freeze";
+import { partyRestrictionState, partyRestrictionSyncEnabled } from "./party-restriction";
+import { bumpLock, lockCompetition, lockOrganizers } from "./store";
 import { onPaymentConfirmationWithdrawn, onPaymentConfirmed } from "./volume-ledger";
 
 function text(payload: Record<string, unknown>, key: string): string {
@@ -128,6 +130,15 @@ export const onOpportunityActivated: EventHandler = async (envelope) => {
   const activatedMs = Date.parse(text(envelope.payload, "activated_at"));
   if (!Number.isFinite(activatedMs)) throw new Error("Event payload field activated_at is not a time");
   await withTransaction(async (db) => {
+    // While the copy of restrictions is kept, the organizer's lock comes before the competition's,
+    // as it does where a restriction is recorded: the activation and a revocation of the same
+    // organizer then run one after the other. The organizer of a competition never changes, so it is
+    // read without a lock.
+    if (partyRestrictionSyncEnabled()) {
+      const known = await query<{ organizer_party_id: string }>(
+        "SELECT organizer_party_id FROM competition_opportunity WHERE opportunity_id = $1", [opportunityId], db);
+      if (known.length === 1) await lockOrganizers(db, [known[0].organizer_party_id]);
+    }
     if (!(await lockCompetition(db, opportunityId))) throw new Error("Competition is not known yet");
     const activated = await query<{ end_time: Date }>(
       `UPDATE competition_opportunity SET rule_version = $2, activated_at = $3, updated_at = clock_timestamp()
@@ -151,6 +162,15 @@ export const onOpportunityActivated: EventHandler = async (envelope) => {
       "SELECT 1 FROM scheduled_job WHERE job_type = $1 AND aggregate_id = $2 AND status IN ('pending', 'leased') LIMIT 1", [END_JOB, opportunityId], db,
     );
     if (pending.length === 0) await scheduleJob(db, { jobType: END_JOB, aggregateId: opportunityId, runAt: activated[0].end_time });
+    // A competition that becomes active while its organizer is known to be revoked is frozen from its
+    // first moment (D-238 item 3). While the copy is unknown nothing is frozen on an old record: the
+    // comparison that makes it known freezes what has to be frozen.
+    if (partyRestrictionSyncEnabled()) {
+      const organizer = (await query<{ organizer_party_id: string }>(
+        "SELECT organizer_party_id FROM competition_opportunity WHERE opportunity_id = $1", [opportunityId], db,
+      ))[0].organizer_party_id;
+      if ((await partyRestrictionState(organizer, db)).state === "known") await freezeCompetitionsOf(db, [organizer]);
+    }
   });
 };
 

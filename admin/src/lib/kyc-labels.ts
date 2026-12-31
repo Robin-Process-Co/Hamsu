@@ -14,6 +14,9 @@ export const KYC_KIND_LABELS: Record<string, string> = {
   authority: "اختیار امضا",
 };
 
+/** Kinds whose approval takes two different operators, unless the viewer approves alone (D-352). */
+export const TWO_APPROVER_KINDS: ReadonlySet<string> = new Set(["company_kyb", "ceo_kyc", "authority"]);
+
 export const KYC_STATUS_LABELS: Record<string, string> = {
   not_started: "شروع نشده",
   in_progress: "در جریان",
@@ -61,6 +64,8 @@ export const KYC_ACTION_LABELS: Record<string, string> = {
 
 /** Entries of the case history that change the representative or the evidence, not the status of the case. */
 export const KYC_EVENT_LABELS: Record<string, string> = {
+  first_approval: "تأیید نخست",
+  first_activation_approval: "تأیید نخستِ فعال شدن نماینده",
   representative_activated: "فعال شدن نماینده",
   representative_superseded: "پایان نمایندگی با تأیید نمایندهٔ تازه",
   representative_deactivated: "غیرفعال شدن نماینده",

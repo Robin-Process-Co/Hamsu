@@ -1,9 +1,13 @@
 import { keepConsumer, logInfo, describeUnexpectedError } from "@hamsu/shared";
 import { ALERT_QUEUE, startAlertConsumer } from "./infra/amqp";
 import { parseSyncAlert } from "./alerts/contract";
-import { applySyncAlert, sendDueReminders } from "./alerts/incidents";
+import {
+  applyScannerAlert, parseScannerAlert, SCANNER_EVENTS, SCANNER_QUEUE, sendScannerReminders,
+} from "./alerts/scanner";
+import { applySyncAlert, escalateUnacknowledged, sendDueReminders } from "./alerts/incidents";
 import { dispatchDue } from "./delivery/dispatcher";
 import { smtpEmail } from "./delivery/email";
+import { finnotechSms } from "./delivery/finnotech";
 import { reconcileSms, selectedSms } from "./delivery/sms-providers";
 import { attachmentPorts, rescanDue } from "./attachments/support-attachments";
 import { permittedCleanups } from "./retention/retention";
@@ -12,6 +16,7 @@ import { recordEscalations } from "./support/escalation";
 import { marketNoticesEnabled, startMarketConsumer } from "./market/consumer";
 import { replayDeferred } from "./market/notices";
 import { httpRecipientsPort } from "./market/recipients";
+import { startIdentityConsumer } from "./identity/consumer";
 
 const DISPATCH_EVERY_MS = 15_000;
 const CLEAN_EVERY_MS = 24 * 3600 * 1000;
@@ -36,7 +41,16 @@ export function startWorkers(): () => Promise<void> {
     (err) => logInfo("notification-service", "alert_consumer_unavailable", describeUnexpectedError(err)),
   );
 
+  const stopScanner = keepConsumer(
+    (onClosed) => startAlertConsumer(url, async (envelope) => {
+      const alert = parseScannerAlert(envelope);
+      const result = await applyScannerAlert(alert);
+      logInfo("notification-service", "scanner_alert_applied", { eventType: alert.eventType, result });
+    }, { onClosed, queue: SCANNER_QUEUE, keys: SCANNER_EVENTS, onState: () => undefined, connectionName: `${SCANNER_QUEUE} consumer` }),
+    (err) => logInfo("notification-service", "scanner_consumer_unavailable", describeUnexpectedError(err)),
+  );
   const stopMarket = startMarketConsumer(url);
+  const stopIdentity = startIdentityConsumer(url);
 
   let cleanedAt = 0;
   let stopped = false;
@@ -58,6 +72,8 @@ export function startWorkers(): () => Promise<void> {
       await beat("delivery");
     });
     await step("reminders", sendDueReminders);
+    await step("scanner_reminders", sendScannerReminders);
+    await step("alert_escalation", escalateUnacknowledged);
     await step("escalations", recordEscalations);
     if (marketNoticesEnabled()) await step("market_replay", () => replayDeferred(httpRecipientsPort));
     if (attachmentPorts()) await step("rescan", () => rescanDue());
@@ -75,6 +91,7 @@ export function startWorkers(): () => Promise<void> {
   let reading: Promise<void> = Promise.resolve();
   const reports = async () => {
     await step("delivery_reports", () => reconcileSms());
+    await step("delivery_reports_finnotech", () => reconcileSms(finnotechSms));
     if (stopped) return;
     reportTimer = setTimeout(() => { reading = reports(); }, DISPATCH_EVERY_MS);
     reportTimer.unref();
@@ -85,7 +102,9 @@ export function startWorkers(): () => Promise<void> {
     clearTimeout(timer);
     clearTimeout(reportTimer);
     await stopConsumer();
+    await stopScanner();
     await stopMarket();
+    await stopIdentity();
     // A send in progress finishes, so that its outcome is recorded.
     await running;
     await reading;

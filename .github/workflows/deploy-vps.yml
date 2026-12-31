@@ -358,7 +358,7 @@ jobs:
             bash infra/scripts/admin-public-tls-dev.sh ensure </dev/null
             # Every image is built before the first change, one at a time: a build that fails stops here,
             # and the services wait only seconds for each other afterwards. The builds below find the work done.
-            for service in identity-service opportunity-service notification-service audit-service config-service \
+            for service in redis kong identity-service opportunity-service notification-service audit-service config-service \
               competition-service contract-service frontend admin-panel admin-signing-keys-publisher; do
               $COMPOSE build "$service" </dev/null
             done
@@ -437,6 +437,8 @@ jobs:
             # bootstrap above removes every vault container, so the Agent is started again here.
             # After the Admin secrets: a failure here must not leave Admin sign-in closed.
             bash infra/scripts/notification-vault-provision.sh
+            # The database login of audit-service: adds and reads audit records only. The service reads it at first use.
+            bash infra/scripts/audit-database-provision.sh </dev/null
             bash infra/scripts/vault-smtp-dev-verify.sh
             bash infra/scripts/vault-smtp-dev-enable-ready.sh
             # Render both public hostnames from this SHA; a retired name disappears here (D-143).

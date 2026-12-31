@@ -10,7 +10,8 @@ import { marketApi } from "@/lib/market/api";
 import { labelOf } from "@/lib/market/catalog";
 import { formatInteger } from "@/lib/market/decimal";
 import { MARKET_COMMANDS_ENABLED } from "@/lib/market/flag";
-import type { DocumentLimits, MarketDocument, Opportunity } from "@/lib/market/types";
+import { isPaused } from "@/lib/market/rules";
+import type { CompetitionState, DocumentLimits, MarketDocument, Opportunity } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
 import { usePageTab } from "@/lib/ui/usePageTab";
 import { ErrorBlock, ErrorText, FoldSection, Instant, LoadingBlock, ModeBadge, Panel, RejectionNotice, StateBadge, TimeLeft } from "./MarketParts";
@@ -58,6 +59,11 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
   const { locale = "fa" } = useRouter();
   const { data, error, loading, reload } = useLoad<Opportunity>(() => marketApi.getOpportunity(opportunityId), [opportunityId]);
   const documentLoad = useLoad<{ items: MarketDocument[]; limits?: DocumentLimits }>(() => marketApi.listDocuments(opportunityId), [opportunityId]);
+  // The opportunity does not know of a pause, its competition does. Without an answer nothing is claimed here;
+  // the page itself does not depend on this read, so its failure is no error of the page.
+  const active = data?.state === "Active";
+  const competition = useLoad<CompetitionState | null>(active ? () => marketApi.getCompetition(opportunityId).catch(() => null) : null, [opportunityId, active]);
+  const paused = active && competition.data !== null && isPaused(competition.data);
   const [busy, setBusy] = useState<"submit" | "cancel" | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [problems, setProblems] = useState<Array<{ field: string; code: string }>>([]);
@@ -228,14 +234,14 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
           {item.mode ? <p className={styles.note}>{t(`market:modeHint.${item.mode}`)}</p> : null}
           <div className={styles.badges}>
             <ModeBadge mode={item.mode} />
-            <StateBadge state={item.state} />
+            {paused ? <span className={`${styles.badge} ${styles.tone_warning}`}>{t("market:competitionStatus.paused")}</span> : <StateBadge state={item.state} />}
             {item.isRemainder ? <span className={`${styles.badge} ${styles.tone_neutral}`}>{t("market:remainder")}</span> : null}
           </div>
         </div>
         <div className={styles.actions}>
           {MARKET_COMMANDS_ENABLED && COMPETITION_STATES.has(item.state) ? (
             <Link className={styles.linkButton} href={`/market/${item.opportunityId}/compete`}>
-              {t(item.viewerIsOrganizer ? "market:actions.watchCompetition" : item.state === "Active" ? "market:actions.enterCompetition" : "market:actions.viewResult")}
+              {t(item.viewerIsOrganizer || paused ? "market:actions.watchCompetition" : item.state === "Active" ? "market:actions.enterCompetition" : "market:actions.viewResult")}
             </Link>
           ) : null}
           {MARKET_COMMANDS_ENABLED && !manage && item.viewerIsOrganizer ? (
@@ -244,7 +250,12 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
         </div>
       </header>
 
-      {!manage && (item.state === "Published" || item.state === "Active") ? (
+      {paused ? (
+        <div id="opportunity-paused">
+          <Alert tone="warning" title={t("market:workspace.pausedTitle")}>{t("market:workspace.pausedBody")}</Alert>
+        </div>
+      ) : null}
+      {!manage && !paused && (item.state === "Published" || item.state === "Active") ? (
         <Alert tone="info" title={t("market:eligibility.title")}>
           <span className={styles.eligibility}>
             <span>
@@ -258,7 +269,13 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
           </span>
         </Alert>
       ) : null}
-      {item.state === "Cancelled" ? <Alert tone="warning">{t("market:detail.cancelled")}</Alert> : null}
+      {item.state === "Cancelled" ? (
+        <Alert tone="warning">
+          {t("market:detail.cancelled")}
+          {/* The only reason that is a code here: another one may be a text for its own readers. */}
+          {item.closureReason === "frozen_at_original_end" ? ` ${t("market:closure.frozen_at_original_end")}` : ""}
+        </Alert>
+      ) : null}
       {item.state === "Closed, no winner" ? (
         <Alert tone="info">
           {t("market:detail.noWinner")}
