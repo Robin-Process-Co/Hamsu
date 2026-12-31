@@ -2299,6 +2299,60 @@ const confirmation = (lang, side, stop) => async (page) => {
   check(!stored.includes("111111"), "the code outside component memory nowhere");
 };
 
+/** The other side of an established allocation (D-324). Names and number are samples (SIMULATED). */
+const counterparty = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { show: "نمایش مشخصات طرف مقابل", hide: "پنهان‌کردن مشخصات", retry: "تلاش دوباره", missing: "اکنون در دسترس نیست", unavailable: "معامله همچنان برقرار است", closed: "برای شما باز نیست", failed: "خوانده نشد" }
+    : { show: "Show the other side's details", hide: "Hide the details", retry: "Try again", missing: "Not available now", unavailable: "The transaction is still established", closed: "are not open to you", failed: "could not be read" };
+  const organizer = stop === "company" || stop === "alone";
+  const none = { name: null, companyName: null, representativeName: null, contactMobile: null };
+  const fields = organizer
+    ? { ...none, partyKind: "company", companyName: "Synthetic Trading Co", ...(stop === "alone" ? {} : { representativeName: "Synthetic Agent", contactMobile: "+989121234567" }) }
+    : { ...none, partyKind: "person", name: "Synthetic Person", contactMobile: "+989121234567" };
+  const row = (n) => ({
+    allocationId: ALLOCATION[n], opportunityId: OPPORTUNITY, alias: `P-${n + 1}`, quantity: n ? "150" : "350", unitPrice: n ? "118" : "123", rank: n + 1, status: "finalized",
+    reserveInvitation: false, reservationExpiresAt: null, confirmedAt: at(-2), finalizedAt: at(-1), releasedAt: null, releaseReason: null, mine: !organizer,
+  });
+  const reads = [];
+  await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`, (pathname) => {
+    if (pathname === `/api/v1/competitions/${OPPORTUNITY}`) return { ...simulatedCompetition("1"), status: "allocating", startTime: at(-6), endTime: at(-4), activeOfferCount: 2, viewerIsOrganizer: organizer };
+    if (pathname.endsWith("/allocations")) return { opportunityId: OPPORTUNITY, outcome: "allocating", outcomeReason: null, onHold: false, items: organizer ? [row(0), row(1)] : [row(0)] };
+    return pathname.endsWith("/result-confirmation") ? { opportunityId: OPPORTUNITY, serverTime: at(0), openSet: null, allocations: [] } : null;
+  });
+  // After the page's own answers: the route added last is asked first.
+  await page.route("**/counterparty", (r) => {
+    reads.push(new URL(r.request().url()).pathname);
+    if (stop === "closed") return r.fulfill({ status: 409, json: { code: "COUNTERPARTY_NOT_DISCLOSED" } });
+    if (stop === "failed" && reads.length === 1) return r.fulfill({ status: 503, json: { code: "COUNTERPARTY_DETAILS_UNAVAILABLE" } });
+    return r.fulfill({ json: { allocationId: ALLOCATION[0], establishedAt: at(-1), side: organizer ? "organizer" : "participant", counterparty: stop === "unavailable" ? null : fields } });
+  });
+  const panel = page.locator("#allocation");
+  const show = panel.getByRole("button", { name: words.show });
+  await show.first().waitFor();
+  check((await show.count()) === (organizer ? 2 : 1) && reads.length === 0, "the details offered in each established allocation and none read by itself");
+  await show.first().dblclick();
+  const says = { unavailable: words.unavailable, closed: words.closed, failed: words.failed }[stop];
+  await panel.getByText(says ?? (organizer ? "Synthetic Trading Co" : "Synthetic Person"), { exact: false }).waitFor();
+  check(reads.length === 1 && reads[0].endsWith(`/allocations/${ALLOCATION[0]}/counterparty`), "one read for a double click, of this allocation");
+  if (stop === "alone") check((await panel.getByText(words.missing).count()) === 2, "representative and number said to be missing");
+  if (stop === "failed") {
+    check((await panel.getByText(words.closed).count()) === 0, "a failure never told as not disclosed");
+    return panel.scrollIntoViewIfNeeded();
+  }
+  if (says) return check((await panel.getByText("Synthetic").count()) === 0, "nothing about the other side");
+  await panel.scrollIntoViewIfNeeded();
+  if (stop === "company" || stop === "alone") return;
+  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, history.state]));
+  check(!/Synthetic Person|9121234567/.test(stored), "the details outside component memory nowhere");
+  await panel.getByRole("button", { name: words.hide }).click();
+  await show.first().waitFor();
+  check((await panel.getByText("Synthetic Person").count()) === 0, "hidden details gone from the page");
+  await page.waitForFunction((name) => document.activeElement?.textContent.includes(name), words.show);
+  await show.first().click();
+  await panel.getByText("Synthetic Person").waitFor();
+  check(reads.length === 2, "shown again only after a new read");
+};
+
 /** The two required setup steps, with a made-up key that belongs to no account. */
 const setupStep = (step) => async (page) => {
   await page.context().addCookies([{ name: "hamsu_admin_session", value: `synthetic-setup_${step}`, url: BASE }]);
@@ -2594,6 +2648,8 @@ const SURFACES = {
     ...["refused", "recorded", "suspended"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop))))
       .concat(both("confirm-participant-held", (lang) => confirmation(lang, "participant", "held")), both("confirm-organizer-held", (lang) => confirmation(lang, "organizer", "held")), both("confirm-participant-referred", (lang) => confirmation(lang, "participant", "referred")), both("confirm-participant-unsent", (lang) => confirmation(lang, "participant", "unsent")), both("confirm-participant-lost", (lang) => confirmation(lang, "participant", "lost")), both("confirm-organizer-changed", (lang) => confirmation(lang, "organizer", "changed")))
       .map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["person", "company"].flatMap((stop) => both(`counterparty-${stop}`, (lang) => counterparty(lang, stop))),
+    ...["alone", "unavailable", "closed", "failed"].flatMap((stop) => both(`counterparty-${stop}`, (lang) => counterparty(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs), ...both("competition-paused", competitionPaused), ...both("competition-paused-first", competitionPausedFirst),
     ...both("opportunity-paused", opportunityPaused), ...both("offers-paused", offersPaused),
     ...[
