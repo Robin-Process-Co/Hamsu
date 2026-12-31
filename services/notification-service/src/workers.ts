@@ -6,6 +6,7 @@ import {
 } from "./alerts/scanner";
 import { applySyncAlert, escalateUnacknowledged, sendDueReminders } from "./alerts/incidents";
 import { dispatchDue } from "./delivery/dispatcher";
+import { outboxSender } from "./infra/outbox";
 import { smtpEmail } from "./delivery/email";
 import { finnotechSms } from "./delivery/finnotech";
 import { fallbackSms, reconcileSms, selectedSms } from "./delivery/sms-providers";
@@ -50,6 +51,7 @@ export function startWorkers(): () => Promise<void> {
     (err) => logInfo("notification-service", "scanner_consumer_unavailable", describeUnexpectedError(err)),
   );
   const stopMarket = startMarketConsumer(url);
+  const outbox = outboxSender(url);
   const stopIdentity = startIdentityConsumer(url);
 
   let cleanedAt = 0;
@@ -75,6 +77,7 @@ export function startWorkers(): () => Promise<void> {
     await step("scanner_reminders", sendScannerReminders);
     await step("alert_escalation", escalateUnacknowledged);
     await step("escalations", recordEscalations);
+    await step("outbox", outbox.tick);
     if (marketNoticesEnabled()) await step("market_replay", () => replayDeferred(httpRecipientsPort));
     if (attachmentPorts()) await step("rescan", () => rescanDue());
     if (Date.now() - cleanedAt >= CLEAN_EVERY_MS) {
@@ -108,5 +111,6 @@ export function startWorkers(): () => Promise<void> {
     // A send in progress finishes, so that its outcome is recorded.
     await running;
     await reading;
+    await outbox.close();
   };
 }

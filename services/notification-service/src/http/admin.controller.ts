@@ -12,6 +12,7 @@ import { smtpEmail } from "../delivery/email";
 import { failoverSetting, listProviders, providerBalance, selectedSms, setFailover, updateProvider } from "../delivery/sms-providers";
 import { checkSmsTest, listSmsTests, sendTestSms } from "../delivery/sms-test";
 import { conflict } from "../infra/errors";
+import { decideDisruption, listDisruptions, reportDisruption } from "../disruptions/disruptions";
 import { publishPolicy, readPolicy, savePolicyDraft } from "../support/policy";
 import * as support from "../support/tickets";
 import type { Request } from "./session";
@@ -97,6 +98,40 @@ export class AdminController {
   @Get("sms-providers/:key/balance")
   async smsBalance(@Req() req: Request, @Param("key") key: string) {
     return providerBalance(await operator(req, "communications:channels_manage"), key);
+  }
+
+  @Get("disruptions")
+  async disruptions(@Req() req: Request) {
+    await operator(req, "confirmation_disruption:report");
+    return { disruptions: await listDisruptions() };
+  }
+
+  @Get("disruptions/pending")
+  async pendingDisruptions(@Req() req: Request) {
+    await operator(req, "confirmation_disruption:validate");
+    return { disruptions: await listDisruptions("reported") };
+  }
+
+  @Post("disruptions")
+  @ApiOperation({ summary: "Report a disruption that is over, with its interval and evidence" })
+  async reportDisruption(@Req() req: Request, @Body() body: Fields) {
+    const by = await caller(req, "confirmation_disruption:report", { sensitive: true });
+    return reportDisruption(by, {
+      scope: body?.scope, startedAt: body?.startedAt, endedAt: body?.endedAt, evidence: body?.evidence, clientKey: body?.clientKey,
+    });
+  }
+
+  @Post("disruptions/:id/validate")
+  @ApiOperation({ summary: "Confirm a reported disruption; its report is published once" })
+  async validateDisruption(@Req() req: Request, @Param("id") id: string, @Body() body: Fields) {
+    const by = await caller(req, "confirmation_disruption:validate", { sensitive: true });
+    await decideDisruption(by, id, "validated", { reason: body?.reason });
+  }
+
+  @Post("disruptions/:id/reject")
+  async rejectDisruption(@Req() req: Request, @Param("id") id: string, @Body() body: Fields) {
+    const by = await caller(req, "confirmation_disruption:validate", { sensitive: true });
+    await decideDisruption(by, id, "rejected", { reason: body?.reason });
   }
 
   @Get("contacts")

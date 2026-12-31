@@ -112,6 +112,8 @@ export const PERMISSION_REGISTRY: readonly PermissionDefinition[] = [
   withoutPage("result_confirmation:view", "D-323"),
   withoutPage("result_confirmation:review", "D-323"),
   withoutPage("result_confirmation:extend", "D-323"),
+  withoutPage("confirmation_disruption:report", "D-325, D-356"),
+  withoutPage("confirmation_disruption:validate", "D-325, D-356"),
   withoutPage("organizer:clear_under_review", "D-079"),
   withoutPage("organizer:reset_self_cancel_count", "D-081"),
   withoutPage("payment:confirm", "D-005"),

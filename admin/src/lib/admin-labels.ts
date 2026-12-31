@@ -162,6 +162,8 @@ export const PERMISSION_LABELS: LabelMap = {
   "support:assign": "ارجاع تیکت‌ها",
   "support:manage": "مدیریت پشتیبانی",
   "support:reports_view": "دیدن گزارش پشتیبانی",
+  "confirmation_disruption:report": "ثبت اختلال سامانه یا پیامک",
+  "confirmation_disruption:validate": "تأیید اختلال ثبت‌شده",
 };
 
 /**

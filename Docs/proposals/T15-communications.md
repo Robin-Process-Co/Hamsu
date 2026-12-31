@@ -311,6 +311,10 @@ Taken over from an earlier requirements note; only what §3A does not already sa
 | adapter duties | per-provider rate limits; health from real outcomes, not from a stored credential; delivery as `delivered`, `undelivered` or `not_reported`, only from what the provider documents |
 | alerts | two services report on their own, so one cause can raise two incidents. If the reporting service, broker or notification service is down, no alert leaves: that needs a monitor outside this path |
 
+## 3C. Documented disruptions (D-325, D-356)
+
+`notification-service` keeps each report (`platform` or `sms`, a closed interval in the past, evidence) and its confirmation or rejection (V36); a decided record does not change and there is no correction or withdrawal. The Super Admin may confirm their own report, anybody else only another operator's. A confirmation publishes `confirmation.disruption_validated` once, through the outbox, with `disruption_id`, `scope`, `started_at`, `ended_at`, `validated_at`: no evidence, reason or operator. Deadlines are moved by `competition-service`. Admin screens are not built.
+
 ## 3B. Keys of TASK 15 (90-day baseline approved; nothing is rotated)
 
 The 90-day baseline is approved for eligible keys (owner, 2026-12-25); no automatic rotation exists for any key. Retained backups must stay readable: an old key is retired only when no row and no restorable backup needs it.
