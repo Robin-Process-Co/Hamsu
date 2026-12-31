@@ -3,6 +3,8 @@
   display: flex;
   gap: var(--space-1);
   overflow-x: auto;
+  /* The overlap of a tab with the divider would else bring up a vertical scroll bar. */
+  overflow-y: hidden;
   overscroll-behavior-inline: contain;
   scrollbar-width: thin;
   border-block-end: 1px solid var(--color-border-subtle);

@@ -3381,6 +3381,9 @@ async function capture({ name, go, width }) {
     step = "the page length";
     result.height = await page.evaluate(() => document.documentElement.scrollHeight);
     check(SURFACE === "main-public" || name.startsWith("register-") || width !== 1440 || result.height <= LONGEST_PAGE, `a page of at most ${LONGEST_PAGE}px, got ${result.height}px: divide it into tabs (D-292)`);
+    // Headless browsers paint no classic scroll bars, so the pictures cannot show this.
+    check(await page.evaluate(() => [...document.querySelectorAll('[role="tablist"]')].every((row) =>
+      row.scrollHeight <= row.clientHeight || !/auto|scroll/.test(getComputedStyle(row).overflowY))), "no vertical scroll bar in a row of tabs");
     step = "the measurements";
     await page.evaluate(() => scrollTo(0, 0));
     // Touch layouts are selected by `pointer: coarse`. The screenshot keeps the plain viewport.
