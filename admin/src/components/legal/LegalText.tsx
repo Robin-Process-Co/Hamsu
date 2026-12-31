@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { LANGUAGES, LANGUAGE_LABELS, isConsentText, type Language, type LegalContent } from "../../lib/legal-document-view";
+import { usePageTab } from "../../lib/use-page-tab";
 import { TabPanel, Tabs } from "../ui/Tabs";
 import styles from "./legal.module.css";
 
@@ -28,20 +29,21 @@ function Words(props: { content: LegalContent; language: Language }) {
   ));
 }
 
-/** A text to read, one language at a time. The chosen language is that of the page, so every text on it follows. */
-export function LegalText(props: { content: LegalContent; language: Language; onLanguage: (language: Language) => void; label: string }) {
+/** A text to read, one language at a time. The chosen language stands in the address, so every text of the page follows. */
+export function LegalText(props: { content: LegalContent; label: string }) {
+  const [shown, setShown] = usePageTab(LANGUAGES, "fa", "group");
   const id = `text${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   return (
     <div className={styles.fields}>
       <Tabs
         items={LANGUAGES.map((language) => ({ id: language, label: LANGUAGE_LABELS[language] }))}
-        value={props.language}
-        onChange={props.onLanguage}
+        value={shown}
+        onChange={setShown}
         label={`زبان ${props.label}`}
         idBase={id}
       />
       {LANGUAGES.map((language) => (
-        <TabPanel key={language} idBase={id} id={language} active={props.language === language}>
+        <TabPanel key={language} idBase={id} id={language} active={shown === language}>
           <div className={styles.reader} dir={language === "fa" ? "rtl" : "ltr"} lang={language} role="region" aria-label={`${props.label}، ${LANGUAGE_LABELS[language]}`} tabIndex={0}>
             <Words content={props.content} language={language} />
           </div>

@@ -4,6 +4,7 @@ import {
   LANGUAGES, LANGUAGE_LABELS, NOTE_LIMIT, faNumber, isConsentKind, missingParts, saveBody, saveProblem, sectionsDiffer, toContent,
   type DraftForm, type Language, type LegalKind, type SectionForm,
 } from "../../lib/legal-document-view";
+import { usePageTab } from "../../lib/use-page-tab";
 import { CheckField } from "../marketplace/CatalogControls";
 import { Button } from "../ui/Button";
 import { TextArea, TextInput } from "../ui/Field";
@@ -82,10 +83,11 @@ function Sections(props: { language: Language; sections: SectionForm[]; onChange
  * why saving is not possible now: the draft on the server is no longer the one that was opened.
  */
 export function DraftEditor(props: {
-  kind: LegalKind; draftId: string | null; base: number; form: DraftForm; first: boolean; submitted: boolean; blocked: boolean; language: Language;
-  onLanguage: (language: Language) => void; onChange: (form: DraftForm) => void; onSaved: () => void; onCancel: () => void; onStale: () => void;
+  kind: LegalKind; draftId: string | null; base: number; form: DraftForm; first: boolean; submitted: boolean; blocked: boolean;
+  onChange: (form: DraftForm) => void; onSaved: () => void; onCancel: () => void; onStale: () => void;
 }) {
   const { kind, form, onChange } = props;
+  const [shown, setShown] = usePageTab(LANGUAGES, "fa", "group");
   const { busy, error, send } = useLegalCommand(props.onStale);
   const [problem, setProblem] = useState<ReturnType<typeof saveProblem>>(null);
   const start = useRef<HTMLParagraphElement>(null);
@@ -117,13 +119,13 @@ export function DraftEditor(props: {
             id: language, label: LANGUAGE_LABELS[language],
             attention: missing.some((part) => part.includes(LANGUAGE_LABELS[language])) ? "ناقص" : undefined,
           }))}
-          value={props.language}
-          onChange={props.onLanguage}
+          value={shown}
+          onChange={setShown}
           label="زبان متن"
           idBase="legal-edit"
         />
         {LANGUAGES.map((language) => (
-          <TabPanel key={language} idBase="legal-edit" id={language} active={props.language === language}>
+          <TabPanel key={language} idBase="legal-edit" id={language} active={shown === language}>
             {"textFa" in text ? (
               <div className={styles.fields}>
                 <TextArea label={`متن ${LANGUAGE_LABELS[language]}`} rows={10} dir={language === "fa" ? "rtl" : "ltr"} lang={language}
