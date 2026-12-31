@@ -413,3 +413,38 @@
     display: none;
   }
 }
+
+/* The notice before identity data is sent (OD-119), and the form it guards. */
+.consent,
+.guarded {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.consent {
+  max-width: 44rem;
+}
+
+.guarded:focus {
+  outline: none;
+}
+
+.consent h3 {
+  margin: 0;
+  color: var(--color-brand-navy);
+  font-size: 1.0625rem;
+}
+
+.consentText {
+  white-space: pre-line;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+
+.policyLink {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  min-height: var(--touch-min);
+  color: var(--color-action-primary);
+}

@@ -1,14 +1,17 @@
 import "reflect-metadata";
 import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module";
+import { useLegalDocumentParser } from "./legal/legal-document.parser";
 import { corsOrigin } from "./oidc/origins";
 import { UnexpectedErrorFilter } from "./unexpected-error.filter";
 import { logInfo, setupOpenApi } from "@hamsu/shared";
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { logger: ["error", "warn", "log"] });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ["error", "warn", "log"] });
 
+  useLegalDocumentParser(app);
   app.useGlobalFilters(new UnexpectedErrorFilter(app.getHttpAdapter()));
 
   // Dual-layer validation: Nest DTO pipe is authoritative for HTTP bodies (agent.md).

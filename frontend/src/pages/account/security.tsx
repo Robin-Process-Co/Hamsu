@@ -1,4 +1,5 @@
 import Head from "next/head";
+import Link from "next/link";
 import { useRouter } from "next/router";
 import type { GetStaticProps } from "next";
 import { useCallback, useEffect, useState } from "react";
@@ -108,6 +109,7 @@ export default function AccountSecurityPage() {
               onRevokeOthers={() => void onRevokeOthers()}
             />
           )}
+          <Link className={styles.nextLink} href="/account/legal">{t("account:legal.title")}</Link>
         </main>
       </AuthenticatedAppShell>
     </>

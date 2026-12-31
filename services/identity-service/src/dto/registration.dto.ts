@@ -50,8 +50,8 @@ export class StartRegistrationDto {
   termsAccepted!: boolean;
 
   @ApiPropertyOptional({
-    description: "Accepted terms version id recorded at account creation (§2.5)",
-    example: "mvp-terms-1",
+    description: "Version of the terms that was shown (§2.5). Without the version in force: 409 LEGAL_TEXT_CHANGED",
+    example: "1",
   })
   @IsOptional()
   @IsString()
@@ -59,13 +59,18 @@ export class StartRegistrationDto {
   termsVersion?: string;
 
   @ApiPropertyOptional({
-    description: "Accepted privacy notice version id (§2.5)",
-    example: "mvp-privacy-1",
+    description: "Version of the privacy policy that was shown (§2.5), as for the terms",
+    example: "1",
   })
   @IsOptional()
   @IsString()
   @MaxLength(64)
   privacyVersion?: string;
+
+  @ApiPropertyOptional({ enum: ["fa", "en"], description: "The language in which both texts were shown; required together with the versions" })
+  @IsOptional()
+  @IsIn(["fa", "en"])
+  legalLanguage?: "fa" | "en";
 
   @ApiPropertyOptional({ maxLength: 100 })
   @ValidateIf(
