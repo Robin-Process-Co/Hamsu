@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { query, type Db } from "../infra/db";
 import { enqueueEvent } from "../infra/outbox";
-import { dbClock, loadCompetition, lockCompetition, type ClockFn } from "./store";
+import { bumpLock, dbClock, loadCompetition, lockCompetition, type ClockFn } from "./store";
 
 /**
  * Freeze of an active competition whose organizer's identity verification is revoked (Decisions
@@ -71,6 +71,8 @@ export async function freezeCompetitionsOf(db: PoolClient, organizerPartyIds: st
       actorId: "system",
       payload: { opportunity_id: opportunityId, frozen_at: clock.iso, end_time: competition.endTime.toISOString() },
     });
+    // The state a reader holds is no longer current: the version of the competition moves with the freeze.
+    await bumpLock(db, opportunityId);
     frozen.push(opportunityId);
   }
   return frozen;

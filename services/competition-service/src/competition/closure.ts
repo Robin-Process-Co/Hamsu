@@ -326,6 +326,7 @@ async function cancelFrozenAtEnd(
       frozen_at: competition.frozenAt ? competition.frozenAt.toISOString() : null, reason: "frozen_at_original_end",
     },
   });
+  await bumpLock(db, opportunityId);
 }
 
 export async function runCompetitionEnd(job: Job, workerId: string, clockFn: ClockFn = dbClock): Promise<void> {
@@ -349,7 +350,13 @@ export async function runCompetitionEnd(job: Job, workerId: string, clockFn: Clo
       return finishJob(db, job, workerId);
     }
     // Only while the copy of identity's restrictions is kept. Without it nothing here reads it, and
-    // the end runs as it always did.
+    // the end runs as it always did. A wait recorded while the copy was kept ends here then: nothing
+    // asks for it any more, and the record says so.
+    if (!partyRestrictionSyncEnabled() && competition.endDeferredAt) {
+      await query(
+        `UPDATE competition_opportunity SET end_deferred_at = NULL, end_deferral_reason = NULL, updated_at = clock_timestamp() WHERE opportunity_id = $1`, [opportunityId], db);
+      await recordFreezeStep(db, opportunityId, "end_deferral_lifted", competition.endDeferralReason ?? "party_restriction_unknown", clock.iso);
+    }
     if (partyRestrictionSyncEnabled()) {
       const organizer = await partyRestrictionState(competition.organizerPartyId, db);
       const withoutRule = organizer.state === "known" && organizer.causes.some((item) => !(KNOWN_CAUSES as readonly string[]).includes(item.cause));
