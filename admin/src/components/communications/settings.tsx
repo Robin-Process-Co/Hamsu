@@ -224,6 +224,11 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
   /** The one text whose words are in sight; the others show their name and state. */
   const [opened, setOpened] = useState<string | null>(null);
   const rowOf = (t: Pick<Template, "templateKey" | "channel" | "locale" | "status">) => `${t.templateKey}-${t.channel}-${t.locale}-${t.status}`;
+  // A re-read may move the editor to the other version of its text: that one opens, so the typed words stay in sight.
+  const editorRow = editing && editorHost ? rowOf(editorHost) : null;
+  useEffect(() => {
+    if (editorRow) setOpened(editorRow);
+  }, [editorRow]);
   const command = useCommand();
   const oneMode = publication?.twoPerson === false;
   /** The Super Admin in one-person mode needs no second person. */
@@ -297,8 +302,7 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
                     </span>
                   </span>
                 )}
-                // A re-read may move the editor to the other version of its text: it stays in sight there.
-                open={opened === rowOf(t) || (editorHost === t && opened === `${editing?.text}-${editing?.status}`)}
+                open={opened === rowOf(t)}
                 onToggle={(open) => setOpened((now) => (open ? rowOf(t) : now === rowOf(t) ? null : now))}>
                 <div className={styles.stack}>
                   {t.subject ? <strong lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.subject}</strong> : null}

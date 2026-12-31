@@ -383,7 +383,7 @@ const CODE_TEXT = { templateKey: "registration.access_code", channel: "sms", loc
 const ACTIVE_TEXT = "همسو\nکد تأیید شماره موبایل: {{code}}\nاین کد را به کسی ندهید.";
 const DRAFT_TEXT = "همسو\nکد تأیید: {{code}}\nاین کد را به کسی ندهید.";
 for (const width of WIDTHS) {
-  for (const state of ["publish", "history", "saved", "list"]) {
+  for (const state of ["publish", "history", "saved", "list", "conflict"]) {
     await step(`admin-message-texts-${state}`, width, async (page) => {
       const sent = [];
       await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
@@ -392,6 +392,7 @@ for (const width of WIDTHS) {
         const json = (body) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
         if (path.endsWith("/draft")) {
           sent.push(route.request().postDataJSON());
+          if (state === "conflict") return route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ code: "VERSION_CONFLICT" }) });
           return json({});
         }
         if (path.endsWith("/templates/publication")) return json({ open: true });
@@ -402,6 +403,12 @@ for (const width of WIDTHS) {
         // As many texts of one channel as the stage holds.
         if (path.endsWith("/templates") && state === "list") return json(Array.from({ length: 28 }, (_, n) => (
           { ...CODE_TEXT, templateKey: `sample.text_${n}`, version: 1, status: "draft", body: DRAFT_TEXT, ownDraft: false })));
+        // Another person published the draft, and later saved a new one.
+        if (path.endsWith("/templates") && state === "conflict" && sent.length === 1) return json([{ ...CODE_TEXT, version: 2, status: "active", body: DRAFT_TEXT }]);
+        if (path.endsWith("/templates") && state === "conflict" && sent.length > 1) return json([
+          { ...CODE_TEXT, version: 3, status: "draft", body: DRAFT_TEXT, ownDraft: false },
+          { ...CODE_TEXT, version: 2, status: "active", body: DRAFT_TEXT },
+        ]);
         if (path.endsWith("/templates")) return json([
           { ...CODE_TEXT, version: 2 + sent.length, status: "draft", body: sent.at(-1)?.body ?? DRAFT_TEXT, ownDraft: false },
           { ...CODE_TEXT, version: 1, status: "active", body: ACTIVE_TEXT },
@@ -427,6 +434,21 @@ for (const width of WIDTHS) {
         await page.getByRole("button", { name: "ذخیره پیش‌نویس" }).click();
         await must(page.locator("details[open]").filter({ hasText: "نسخه ۳" }));
         if (JSON.stringify(sent) !== JSON.stringify([{ locale: "fa-IR", body: words, expectedVersion: 2 }])) throw new Error(`not one save as before: ${JSON.stringify(sent)}`);
+        return;
+      }
+      if (state === "conflict") {
+        // The typed words stay in sight in whichever version is left, first the active one, then a new draft.
+        errorsExpected.add(page);
+        await page.getByRole("button", { name: "ویرایش در پیش‌نویس" }).click();
+        const field = page.getByLabel("متن پیش‌نویس تازه");
+        await field.fill(`${DRAFT_TEXT}\nنمونه`);
+        for (const [left, times] of [["فعال", 1], ["نسخه ۳", 2]]) {
+          await page.getByRole("button", { name: "ذخیره پیش‌نویس" }).click();
+          await must(page.locator("details[open]").filter({ hasText: left }).getByLabel("متن پیش‌نویس تازه"));
+          await must(page.getByRole("alert").filter({ hasText: "متن شما مانده است" }));
+          if (sent.length !== times || (await field.inputValue()) !== `${DRAFT_TEXT}\nنمونه`) throw new Error("typed words lost by a conflict");
+          if ((await page.locator("details[open]").count()) !== 1) throw new Error("more than one text open");
+        }
         return;
       }
       if (state === "publish") {
