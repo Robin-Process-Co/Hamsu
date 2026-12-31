@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { submitForeignCompanyFile, submitVisualKyc } from "./api";
+import { submitForeignCompanyFile, submitPassportImage, submitVisualKyc } from "./api";
 
 process.env.NEXT_PUBLIC_API_BASE_URL = "https://api.example.test";
 
@@ -27,6 +27,13 @@ test("a video is sent under a neutral name that ends like its type", async () =>
   for (const [type, name] of [["video/mp4", "video.mp4"], ["video/webm", "video.webm"], ["video/webm;codecs=vp8", "video.webm"]]) {
     const file = await sent("video", () => submitVisualKyc({ video: own(type), birthDate: "1370/01/15", serialNumber: "SYNTHETIC9" }));
     assert.equal(file.name, name);
+  }
+});
+
+test("the image of a passport is sent under a neutral name that ends like its type", async () => {
+  for (const [type, name] of [["application/pdf", "document.pdf"], ["image/jpeg", "document.jpg"], ["image/png", "document.png"]]) {
+    const file = await sent("image", () => submitPassportImage(own(type)));
+    assert.deepEqual([file.name, file.type], [name, type]);
   }
 });
 
