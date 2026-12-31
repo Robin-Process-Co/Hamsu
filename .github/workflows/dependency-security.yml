@@ -127,6 +127,15 @@ jobs:
             dockerfile: infra/docker/postgres/Dockerfile
             tag_prefix: 16.16-hardened
             repository: ghcr.io/robin-process-co/hamsu-postgres
+          - name: kong-hardened
+            # The gateway image that is deployed: published once by kong-image.yml, pulled by digest.
+            # Strict path: no exception exists, any fixable finding fails.
+            build_context: ""
+            image_tag: ghcr.io/robin-process-co/hamsu-kong@sha256:415d4ae1a903031416a24aa054bb67faef75ec082570296fa0f0b2eb076494ce
+            registry: ghcr
+            dockerfile: infra/docker/kong/Dockerfile
+            tag_prefix: 3.9.5-hardened
+            repository: ghcr.io/robin-process-co/hamsu-kong
           - name: vault
             build_context: ""
             image_tag: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
@@ -282,6 +291,8 @@ jobs:
           grep -q 'nginx:1.30.9-alpine@sha256:' infra/docker/nginx-edge/Dockerfile
           grep -q 'node:26-alpine@sha256:' admin/Dockerfile
           grep -q 'ghcr.io/robin-process-co/hamsu-keycloak@sha256:' docker-compose.dev.yml
+          grep -q 'ghcr.io/robin-process-co/hamsu-kong@sha256:' docker-compose.dev.yml
+          grep -q 'kong:3.9.5@sha256:' infra/docker/kong/Dockerfile
           grep -q 'keycloak:26.8.4-2@sha256:' infra/docker/keycloak/Dockerfile
           grep -q '^x-hamsu-postgres-image: ghcr.io/robin-process-co/hamsu-postgres@sha256:' docker-compose.dev.yml
           grep -q 'postgres:16.16-alpine@sha256:' infra/docker/postgres/Dockerfile

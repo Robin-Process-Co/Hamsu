@@ -15,7 +15,7 @@ TRANSITION=app.149-33-57-212.sslip.io
 P="hamsu-edge-$$"
 WORK="$(mktemp -d)"
 chmod 0755 "$WORK"
-KONG_IMAGE="$(grep -oE 'kong:[0-9.]+@sha256:[0-9a-f]{64}' "$ROOT_DIR/docker-compose.dev.yml" | head -n 1)"
+KONG_IMAGE="$(grep -oE 'ghcr\.io/robin-process-co/hamsu-kong@sha256:[0-9a-f]{64}' "$ROOT_DIR/docker-compose.dev.yml" | head -n 1)"
 cleanup() {
   docker rm -f "$P-edge" "$P-kong" "$P-apps" >/dev/null 2>&1 || true
   docker network rm "$P" >/dev/null 2>&1 || true

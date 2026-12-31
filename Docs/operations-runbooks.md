@@ -44,7 +44,7 @@ The documentation gate is **cleared** (Decision **D-127**). This runbook set sat
 
 ### 1.1b First start on a host without data
 
-`scripts/linux-bootstrap.sh` prepares an empty Linux host for its first release. It runs once, on the host, from the deployed files of the commit to be released, after `docker login ghcr.io` (the images of PostgreSQL and Keycloak are private).
+`scripts/linux-bootstrap.sh` prepares an empty Linux host for its first release. It runs once, on the host, from the deployed files of the commit to be released, after `docker login ghcr.io` (the images of PostgreSQL, Keycloak and Kong are private).
 
 **Stage.** Dispatch `deploy-vps` from `main` with the commit, `target=stage` and, for the first release only, `first_start=true`. The workflow names a host that has no `/opt/hamsu`, copies the files, runs this script with a registry login that is not stored, and goes on with the release. If the release fails after this script has passed, dispatch again without `first_start`.
 
@@ -953,6 +953,7 @@ The temporary password is cryptographically random in every environment, develop
 
      **2026-12-22:** the first push was refused until the organization allowed private package creation. The retry published `ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f`: private, linked to this repository, and refused for anonymous pulls (HTTP 403).
    - PostgreSQL (build once, scan once): `postgres-image.yml` builds `infra/docker/postgres` once per Dockerfile content, runs `verify-image.sh` (fresh init, uid 70, no gosu, 16.16), scans on the strict path (any fixable finding fails; no exception exists) and pushes to the private `ghcr.io/robin-process-co/hamsu-postgres`. `dependency-security.yml` pulls the pinned digest, confirms it matches the current Dockerfile tag, re-runs `verify-image.sh` and scans it strictly. Upgrading the running shared servers is a separate owner authorization (§2.2a).
+   - Kong (build once, scan once): `kong-image.yml` builds `infra/docker/kong` once per Dockerfile content, compares its start settings with the official image, reads `infra/kong/kong.yml` with it, scans on the strict path (no exception exists) and pushes to the private `ghcr.io/robin-process-co/hamsu-kong`. `deploy-vps` pulls the digest before its first change; an older revision that names the public image is left to Compose.
    - Keycloak tracing guard: `infra/security/check-keycloak-tracing.py` (CI `compose-config`) fails if `keycloak` or `keycloak-admin` could run with tracing on.
    - Asserts image pin log / exception register exist and that `docker-compose.dev.yml` does not use floating `:latest` without digest.
 2. **Schedule:** weekly Monday 06:00 UTC (`cron: "0 6 * * 1"`), plus push/PR/`workflow_dispatch`.
