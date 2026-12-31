@@ -5005,7 +5005,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   7. If it is not resolved by then, the case closes automatically: no confirmation, no disclosure, no fee and no penalty. The winner is released.
   8. Other allocations of the same competition are independent and are not touched.
   9. Reporting, validating, reviewing, extending and cancelling are separate permissions of the existing access control. None is granted automatically.
-- **Effect:** Approved, not yet implemented. Keys: `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend`, `result_confirmation:cancel` (`rbac.md`). Sets the time limit that D-291 left open for a suspended allocation.
+- **Effect:** Partly implemented in `competition-service`, not deployed: the case with its limit, the notes, the one extension and the reads (`Docs/proposals/result-confirmation.md` §10, which also states what is not built). Keys: `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend`, `result_confirmation:cancel` (`rbac.md`). Sets the time limit that D-291 left open for a suspended allocation.
 
 ### D-324 — Fields disclosed to the counterparty
 
