@@ -164,6 +164,17 @@ A party may be joined later, so the final party of an id can change. A consumer 
 - An unknown or unmapped id answers 200 with an empty list. An empty list means that nobody can be told, not that the notice was delivered.
 - `service-identity-provision.sh` creates the client and its scope at each release; the Vault Agent gives its secret to `notification-service` only.
 
+**The address of one account.** `POST /internal/v1/accounts/contact`, for `svc-notification-service` only, with the audience `hamsu-account-contact-read`, at the moment of sending:
+
+```json
+{ "accountId": "11111111-1111-4111-8111-111111111111", "channel": "email", "purpose": "identity.undertaking-due" }
+```
+
+- The answer is `{ "channel", "verified", "address" }`. `address` is null exactly when `verified` is false: an address that is not verified is not given out. There is one account and one channel in each call and no list.
+- `purpose` is the key of the template: lower-case parts joined by dots, at most 100 characters. Its form is checked, not its meaning.
+- An unknown and a closed account get the same answer, `404 ACCOUNT_NOT_AVAILABLE`.
+- The read is recorded with caller, account, channel, purpose and outcome, and without the address. The caller neither stores nor logs the address.
+
 ### 4.3 Fee debts of a party, version 1 (D-289)
 
 `competition-service` holds the fee ledger and publishes the state of each debt. `identity-service` keeps a read model of it and answers from there. Nothing here carries an amount or a name. **The reading side is built and switched off (`FEE_DEBT_SYNC_ENABLED`, a literal `"false"` in Compose). The publishing side is built; it records no debt until the establishment of a transaction is built, and its read answers `svc-identity-service` only.**
@@ -367,7 +378,7 @@ The standing (section 4.5) and the participation context give the reasons `IDENT
 | `identity.representative_replaced` | `party_id`, `new_account_id` or null, `previous_account_id` or null, `changed_at`, `change_id` | A representative became active, or an authority ended without a successor. `previous_account_id` is null for the first one of a company, `new_account_id` when nobody follows; never both |
 | `identity.passport_expiring` | `account_id`, `party_id` or null, `subject` (`person`, `company_representative`), `days_left`, `step` (30, 7, 1), `expires_on` | Once for each step and last day |
 | `identity.passport_expired` | `account_id`, `party_id` or null, `subject`, `expired_on` | Once, from the day after the last day |
-| `identity.service_disrupted` | `account_id` | The provider gave no usable answer for this account. It is no refusal; the consumer tells it once a day |
+| `identity.service_disrupted` | `account_id` | The provider gave no usable answer for this account. It is no refusal. Recorded at most once within 24 hours, and not in the documented closed hours of the video service |
 
 - One submission is one event, whatever number of cases it moves.
 - `complete` is true only with the approval that finishes the verification: for a company the one that makes its representative active. The first of two approvals (D-341) tells nobody.

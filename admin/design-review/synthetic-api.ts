@@ -23,8 +23,89 @@ const PERMISSIONS = [
   "config:view",
   "opportunity:review",
   "competition:monitor",
+  "result_confirmation:view",
   "audit:view",
+  "system_monitoring:view",
+  "legal_text:view",
 ];
+
+/** Requests about a person's own data: invented, one in each state. */
+const privacyId = (n: number) => `00000000-0000-4000-8000-0000000009f${n}`;
+const PRIVACY_REQUESTS = [
+  { id: privacyId(1), reference: "PR-SYNTHETIC1", type: "deletion", status: "received", createdAt: at(-60) },
+  { id: privacyId(2), reference: "PR-SYNTHETIC2", type: "correction", status: "in_review", createdAt: at(-30) },
+  { id: privacyId(3), reference: "PR-SYNTHETIC3", type: "copy", status: "answered", createdAt: at(-200) },
+  { id: privacyId(4), reference: "PR-SYNTHETIC4", type: "account_closure", status: "declined", createdAt: at(-300) },
+];
+const CATEGORY_REQUESTS = [
+  { id: "00000000-0000-4000-8000-0000000009c1", reference: "CC-SYNTHETIC1", status: "received", currentCategory: "iranian_individual", targetCategory: "non_iranian_individual", createdAt: at(-50) },
+  { id: "00000000-0000-4000-8000-0000000009c2", reference: "CC-SYNTHETIC2", status: "in_review", currentCategory: "non_iranian_individual", targetCategory: "iranian_individual", createdAt: at(-26) },
+  { id: "00000000-0000-4000-8000-0000000009c3", reference: "CC-SYNTHETIC3", status: "approved", currentCategory: "non_iranian_individual", targetCategory: "iranian_individual", createdAt: at(-400) },
+];
+const categoryRequestDetail = (id: string) => {
+  const found = CATEGORY_REQUESTS.find((entry) => entry.id === id);
+  if (!found) return null;
+  const operatorId = "00000000-0000-4000-8000-0000000000a1";
+  const toIranian = found.targetCategory === "iranian_individual";
+  const done = found.status === "approved";
+  return {
+    ...found, userAccountId: "00000000-0000-4000-8000-000000000101", reason: "دلیل ساختگی برای دیدن چیدمان صفحه.", evidence: "نام مدرک ساختگی.",
+    details: toIranian ? { firstName: "نمونه", lastName: "ساختگی", nationalIdMasked: "***0000", mobileMasked: "+989***67" } : { nationality: "DE" },
+    party: toIranian ? { restrictions: ["IDENTITY_EXPIRED"], feeDebt: "FEE_DEBT_OVERDUE" } : null,
+    cases: [{ id: "00000000-0000-4000-8000-0000000009d1", caseKind: toIranian ? "non_iranian_identity" : "iranian_individual_kyc", status: done ? "closed" : "under_review" }],
+    changes: done ? [{ from: found.currentCategory, to: found.targetCategory, byRequest: true, at: at(-300) }] : [],
+    events: [
+      ...(found.status === "received" ? [] : [{ status: "in_review", operatorId, answer: null, evidenceCheck: null, at: at(-20) }]),
+      ...(done ? [{ status: "approved", operatorId, answer: "پاسخ ساختگی برای دیدن چیدمان صفحه.", evidenceCheck: "شرح ساختگی بررسی مدرک.", at: at(-10) }] : []),
+    ],
+  };
+};
+const privacyDetail = (id: string) => {
+  const found = PRIVACY_REQUESTS.find((entry) => entry.id === id);
+  if (!found) return null;
+  const operatorId = "00000000-0000-4000-8000-0000000000a1";
+  const closed = found.status === "answered" || found.status === "declined";
+  return {
+    ...found, userAccountId: "00000000-0000-4000-8000-000000000101", description: found.type === "deletion" ? "" : "توضیح ساختگی کاربر برای دیدن چیدمان صفحه.",
+    events: [
+      ...(found.status === "received" ? [] : [{ status: "in_review", operatorId, answer: null, authorityCheck: null, at: at(-20) }]),
+      ...(closed ? [{ status: found.status, operatorId, answer: "پاسخ ساختگی برای دیدن چیدمان صفحه.", authorityCheck: found.status === "answered" ? "شرح ساختگی بررسی هویت." : null, at: at(-10) }] : []),
+    ],
+  };
+};
+
+/** Legal documents: invented words only, never a proposal for a text. */
+const LEGAL_AUTHOR = "00000000-0000-4000-8000-0000000000a2";
+const LEGAL_DRAFT = "00000000-0000-4000-8000-00000000a001";
+const LEGAL_RETURNED = "00000000-0000-4000-8000-00000000a002";
+const LEGAL_SECTIONS = {
+  fa: Array.from({ length: 8 }, (_, i) => ({ title: `عنوان نمونهٔ ${(i + 1).toLocaleString("fa-IR")}`, paragraphs: ["این بند ساختگی است و فقط برای دیدن چیدمان صفحه نوشته شده است. هیچ شرط یا تعهدی را بیان نمی‌کند.", "بند ساختگی دوم."] })),
+  en: Array.from({ length: 8 }, (_, i) => ({ title: `Sample heading ${i + 1}`, paragraphs: ["This invented paragraph only shows the layout of the page. It states no term and no promise.", "A second invented paragraph."] })),
+};
+const LEGAL_CONSENT = { textFa: "متن ساختگی برای دیدن چیدمان صفحه.", textEn: "", checkboxFa: "جملهٔ نمونه", checkboxEn: "Sample sentence" };
+const legalDraft = (id: string, revision?: string) => {
+  const returned = id === LEGAL_RETURNED;
+  const event = { reason: null, approvalReference: null, legalReviewReference: null, version: null, soleApproval: null };
+  return {
+    draftId: id, kind: returned ? "passport" : "terms", status: returned ? "returned" : "submitted", revision: 3, isAuthor: false,
+    shown: { revision: Number(revision ?? 3), content: returned ? LEGAL_CONSENT : LEGAL_SECTIONS, validFrom: returned ? null : "2027-01-10", requiresAcceptance: true, complete: !returned },
+    revisions: [3, 2, 1].map((n) => ({ revision: n, changeNote: n === 1 ? "نخستین نوشته (نمونه)" : "اصلاح نگارش نمونه", writtenBy: LEGAL_AUTHOR, writtenAt: at(-10 * (4 - n)) })),
+    events: [
+      ...(returned ? [{ ...event, revision: 3, action: "returned", operatorId: "00000000-0000-4000-8000-0000000000a1", reason: "متن انگلیسی کامل نیست (نمونه)", at: at(-4) }] : []),
+      { ...event, revision: 3, action: "submitted", operatorId: LEGAL_AUTHOR, at: at(-6) },
+    ],
+  };
+};
+const LEGAL_LIST = {
+  documents: [
+    { kind: "privacy", current: { version: "2", validFrom: "2026-12-01" }, next: { version: "3", validFrom: "2027-01-10" }, inEffect: true, draft: null },
+    { kind: "terms", current: { version: "1", validFrom: "2026-11-01" }, next: null, inEffect: true, draft: { draftId: LEGAL_DRAFT, status: "submitted", revision: 3, updatedAt: at(-6), isAuthor: false } },
+    { kind: "identity_video", current: { version: "1", validFrom: "2026-11-01" }, next: null, inEffect: false, draft: null },
+    { kind: "passport", current: null, next: null, inEffect: false, draft: { draftId: LEGAL_RETURNED, status: "returned", revision: 3, updatedAt: at(-4), isAuthor: false } },
+    { kind: "company_documents", current: null, next: null, inEffect: false, draft: null },
+  ],
+  mayWrite: true, mayPublish: true, approvesAlone: true,
+};
 
 /** Twelve invented records: two pages, one long identifier, one code without a label, one result of each kind. */
 const AUDIT_ACTORS: Record<string, string> = {
@@ -71,6 +152,8 @@ const QUEUE = [
   { verificationCaseId: "00000000-0000-4000-8000-000000000307", caseKind: "ceo_kyc", status: "approved", applicantName: "مدیرعامل تأییدشدهٔ نمونه", emailMasked: "o***3@example.test", createdAt: at(-80), updatedAt: at(-32) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000308", caseKind: "ceo_kyc", status: "approved", applicantName: "مدیرعامل شرکت ردشدهٔ نمونه", emailMasked: "o***4@example.test", createdAt: at(-80), updatedAt: at(-34) },
 ];
+/** Opened by address only: the registry did not confirm the person. */
+const UNCONFIRMED_CASE = { verificationCaseId: "00000000-0000-4000-8000-000000000309", caseKind: "iranian_individual_kyc", status: "under_review", applicantName: "کاربر نمونه سه", emailMasked: "u***6@example.test", createdAt: at(-28), updatedAt: at(-8) };
 const ACTIVE_CASE = QUEUE[5].verificationCaseId;
 const REJECTED_COMPANY_CASE = QUEUE[7].verificationCaseId;
 
@@ -82,7 +165,7 @@ function auditHistory() {
 }
 
 function caseDetail(id: string) {
-  const item = QUEUE.find((q) => q.verificationCaseId === id) ?? QUEUE[0];
+  const item = [...QUEUE, UNCONFIRMED_CASE].find((q) => q.verificationCaseId === id) ?? QUEUE[0];
   const corporate = item.caseKind === "company_kyb";
   return {
     case: {
@@ -103,6 +186,7 @@ function caseDetail(id: string) {
             { checkPurpose: "national_id_mobile_ownership", providerOperation: "shahkar", result: "passed", recordedAt: at(-26), visual: null, kyb: null },
             { checkPurpose: "sms_access", providerOperation: "sms_otp", result: "passed", recordedAt: at(-26), visual: null, kyb: null },
             { checkPurpose: "visual_kyc", providerOperation: "visual_kyc", result: "passed", recordedAt: at(-7), visual: { faceVerification: "0.97", liveness: "0.94", speechSimilarity: "0.91", printLiveness: null, replayLiveness: null }, kyb: null },
+            ...(item.caseKind === "authority" ? [] : [{ checkPurpose: "national_identity", providerOperation: "identification_inquiry", result: item === UNCONFIRMED_CASE ? "mismatched" : "matched", recordedAt: at(-7), visual: null, kyb: null, inquiry: { registryName: "نام نمونهٔ مرجع", recordedName: item.applicantName, lifeStatus: "alive" } }]),
           ],
       representative: item.caseKind === "authority" || item.caseKind === "ceo_kyc"
         ? { authority: item.verificationCaseId === ACTIVE_CASE ? "active" : "pending", identityEvidenceAt: at(-7), companyRejected: item.verificationCaseId === REJECTED_COMPANY_CASE }
@@ -252,6 +336,26 @@ const COMPETITIONS = OPPORTUNITIES.slice(1, 5).map((item, i) => ({
   ...(i === 3 ? { paused: true } : {}), // the others leave the field out, as a service without it does
 }));
 
+/** Results that nobody confirmed in time (D-323): invented, one in each state. */
+const REVIEWS = (["in_review", "in_review", "extended", "establishment_pending", "established", "released"] as const).map((state, i) => {
+  const organizerOnly = i === 0 || i === 3 || i === 4;
+  const extended = i >= 2;
+  const passed = i === 1;
+  return {
+    allocationId: `00000000-0000-4000-8000-0000000009e${i}`, opportunityId: OPPORTUNITIES[0].opportunityId, state, openingReason: organizerOnly ? "organizer_not_confirmed" : "both_not_confirmed",
+    openedAt: at(passed ? -50 : -20), limitAt: at(passed ? -2 : 28), limitPassedAt: passed ? at(-2) : null, remainingSeconds: i >= 4 ? null : passed ? 0 : 28 * 3600,
+    participantConfirmedAt: organizerOnly ? at(-30) : null, organizerConfirmedAt: i === 3 || i === 4 ? at(-1) : null, confirmDeadline: state === "extended" ? at(10) : null,
+    extension: extended ? { extendedAt: at(-2), hours: 12, endsAt: at(10), operatorId: "00000000-0000-4000-8000-0000000000a1" } : null,
+    establishedAt: state === "established" ? at(-1) : null, releasedAt: state === "released" ? at(-1) : null, releaseReason: state === "released" ? "response_deadline_expired" : null, serverTime: at(0),
+  };
+});
+const reviewSteps = (item: (typeof REVIEWS)[number]) => [
+  { step: "opened", actorId: "system", note: null, detail: { reason: item.openingReason, limit_at: item.limitAt }, recordedAt: item.openedAt },
+  { step: "noted", actorId: "00000000-0000-4000-8000-0000000000a1", note: "یادداشت ساختگی برای دیدن چیدمان صفحه.", detail: null, recordedAt: at(-10) },
+  ...(item.extension ? [{ step: "extended", actorId: item.extension.operatorId, note: "دلیل ساختگی برای دیدن چیدمان صفحه.", detail: { hours: 12, ends_at: item.extension.endsAt, previous_deadline: at(-20) }, recordedAt: at(-2) }] : []),
+  ...(item.limitPassedAt ? [{ step: "limit_passed", actorId: "system", note: null, detail: { released: false }, recordedAt: item.limitPassedAt }] : []),
+];
+
 /** Invented settings, one approved draft and one that waits for approval. */
 function configuration() {
   const setting = (key: string, category: string, labelFa: string, unit: string | null, documented: unknown) => ({
@@ -333,18 +437,19 @@ const releasedSide = (n: number, side: "organizer" | "winning_participant", fee:
 const releasedCause = (n: number, cause: string, reason: string, evidenceReference: string | null) => ({
   causeId: `00000000-0000-4000-8000-0000000009e${n}`, cause, reason, evidenceReference, recordedAt: at(-20 + n), recordedBy: "reviewer.synthetic",
 });
-const released = (n: number, releaseReason: string, disposition: string, history: ReturnType<typeof releasedCause>[]) => ({
+const released = (n: number, releaseReason: string, disposition: string, underEarlierRule: string | null, history: ReturnType<typeof releasedCause>[]) => ({
   allocationId: `00000000-0000-4000-8000-0000000009f${n}`, opportunityId: "00000000-0000-4000-8000-000000000503", releasedAt: at(-50 + n), releaseReason,
-  cause: history[history.length - 1]?.cause ?? "undetermined", causeInForce: history[history.length - 1] ?? null, history,
-  obligations: [releasedSide(n, "organizer", "1250000000", "held_organizer_rule_open"), releasedSide(n, "winning_participant", "1250000000", disposition)],
+  cause: history[history.length - 1]?.cause ?? "undetermined", causeInForce: history[history.length - 1] ?? null, history, underEarlierRule,
+  obligations: [releasedSide(n, "organizer", "1250000000", "no_fee_before_disclosure"), releasedSide(n, "winning_participant", "1250000000", disposition)],
 });
 const RELEASED = [
-  released(1, "declined_by_participant", "held_undetermined", []),
-  released(2, "response_deadline_expired", "payable_pending_invoice", [
+  released(1, "response_deadline_expired", "no_fee_before_disclosure", null, []),
+  released(2, "response_deadline_expired", "no_fee_before_disclosure", "kept_payable", [
     releasedCause(1, "undetermined", "گزارش اختلال هنوز بررسی می‌شود (ساختگی).", null),
     releasedCause(2, "participant", "اختلالی در مهلت پاسخ ثبت نشده بود (ساختگی).", "REPORT-SYN-12"),
   ]),
-  released(3, "response_deadline_expired", "closed_without_invoice", [releasedCause(3, "platform", "سامانه در مهلت پاسخ در دسترس نبود (ساختگی).", "INCIDENT-SYN-3")]),
+  released(3, "response_deadline_expired", "closed_without_invoice", null, [releasedCause(3, "platform", "سامانه در مهلت پاسخ در دسترس نبود (ساختگی).", "INCIDENT-SYN-3")]),
+  released(4, "declined_by_participant", "no_fee_before_disclosure", "held", []),
 ];
 
 const configVersion = (versionNo: number, value: number, previous: number | null) => ({
@@ -471,9 +576,58 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       return [200, { items, total: items.length, counts }];
     },
   ],
+  // One known process with its history, and one that this version of the panel has no name for.
+  ["GET", /^identity\/kyc\/approval-mode$/, () => [200, { modes: [
+    { process: "company_approval", approvers: 1, isDefault: false, history: [
+      { approvers: 1, reason: "بازگشت به تأیید تک‌نفره پس از پایان بررسی نمونه", changedBy: "00000000-0000-4000-8000-0000000000a1", changedAt: at(-2) },
+      { approvers: 2, reason: "بررسی نمونه", changedBy: "00000000-0000-4000-8000-0000000000a1", changedAt: at(-90) },
+    ] },
+    { process: "synthetic_process", approvers: 2, isDefault: true, history: [] },
+  ] }]],
+  ["POST", /^identity\/kyc\/approval-mode$/, (_m, req) => [200, { process: req.body?.process, approvers: req.body?.approvers }]],
+  ["GET", /^privacy-requests$/, (_m, req) => {
+    const closed = req.query.state === "closed";
+    const requests = PRIVACY_REQUESTS.filter((entry) => (entry.status === "answered" || entry.status === "declined") === closed);
+    return [200, { total: requests.length, requests }];
+  }],
+  ["GET", /^privacy-requests\/([0-9a-f-]+)$/, (m) => {
+    const found = privacyDetail(m[1]);
+    return found ? [200, found] : [404, { code: "PRIVACY_REQUEST_NOT_FOUND" }];
+  }],
+  ["GET", /^category-corrections$/, (_m, req) => {
+    const requests = CATEGORY_REQUESTS.filter((entry) => (entry.status === "approved") === (req.query.state === "closed"));
+    return [200, { total: requests.length, requests }];
+  }],
+  ["GET", /^category-corrections\/([0-9a-f-]+)$/, (m) => {
+    const found = categoryRequestDetail(m[1]);
+    return found ? [200, found] : [404, { code: "CATEGORY_REQUEST_NOT_FOUND" }];
+  }],
+  ["GET", /^legal-documents$/, () => [200, LEGAL_LIST]],
+  ["GET", /^legal-documents\/drafts\/([0-9a-f-]+)$/, (m, req) => [200, legalDraft(m[1], req.query.revision as string | undefined)]],
+  ["GET", /^legal-documents\/text$/, (_m, req) => [200, { kind: req.query.kind, version: req.query.version, content: ["terms", "privacy"].includes(String(req.query.kind)) ? LEGAL_SECTIONS : { ...LEGAL_CONSENT, textEn: "Invented text for the layout." } }]],
+  ["GET", /^legal-documents\/versions$/, (_m, req) => {
+    const found = LEGAL_LIST.documents.find((entry) => entry.kind === req.query.kind);
+    const newest = Number((found?.next ?? found?.current)?.version ?? 0);
+    return [200, { kind: req.query.kind, versions: Array.from({ length: newest }, (_, i) => newest - i).map((n) => ({
+      version: String(n), validFrom: found?.next?.version === String(n) ? found.next.validFrom : n === 1 ? "2026-11-01" : "2026-12-01", started: found?.next?.version !== String(n),
+      requiresAcceptance: n !== 2, publishedBy: "00000000-0000-4000-8000-0000000000a1", publishedAt: at(-24 * 30 * (newest - n) - 48), privacyVersion: null, acceptedBy: n === 1 ? 1204 : 0, draftId: null,
+    })) }];
+  }],
+  ["GET", /^legal-documents\/acceptance-report$/, () => [200, { texts: [
+    { kind: "privacy", version: "2", accounts: 1310, accepted: 1204, waiting: 106 }, { kind: "terms", version: "1", accounts: 1310, accepted: 1290, waiting: 20 },
+  ] }]],
   ["GET", /^identity\/kyc\/cases\/([^/]+)$/, (m) => [200, caseDetail(m[1])]],
   ["POST", /^identity\/kyc\/cases\/([^/]+)\/[a-z-]+$/, (m) => [200, caseDetail(m[1])]],
   ["GET", /^system\/finnotech$/, () => [200, finnotech()]],
+  [
+    "GET",
+    /^system\/malware-scanner$/,
+    () => [200, {
+      checkedAt: at(0), accepting: true, oldestWaitingAt: at(-3),
+      scanner: { condition: "outdated", engine: "1.5.5", signatureVersion: 27800, signaturesAt: at(-80), maxSignatureAgeHours: 72 },
+      files: { pending: 3, failed: 2, clean: 184, infected: 1 },
+    }],
+  ],
   [
     "GET",
     /^system\/finnotech\/history$/,
@@ -546,10 +700,13 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       ],
     }],
   ],
-  ["GET", /^finance\/released-allocations$/, (_m, req) => [200, { items: req.query.includeSettled ? RELEASED : RELEASED.slice(0, 2), nextAfter: null }]],
+  ["GET", /^finance\/released-allocations$/, (_m, req) => [200, {
+    items: req.query.earlierRuleOnly ? RELEASED.filter((r) => r.underEarlierRule) : RELEASED,
+    nextAfter: null,
+  }]],
   ["POST", /^finance\/released-allocations\/[0-9a-f-]+\/cause$/, () => [200, {}]],
   // Marketplace pages: this reviewer may look, and may open the cancel form.
-  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true }, "opportunity.approve": { keyApproved: true, granted: true }, "opportunity.reject": { keyApproved: true, granted: true }, "document.review": { keyApproved: true, granted: true }, "competition.view": { keyApproved: true, granted: true }, "catalog.read": { keyApproved: true, granted: true }, "catalog.manage": { keyApproved: true, granted: true } } }]],
+  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true }, "opportunity.approve": { keyApproved: true, granted: true }, "opportunity.reject": { keyApproved: true, granted: true }, "document.review": { keyApproved: true, granted: true }, "competition.view": { keyApproved: true, granted: true }, "result_confirmation.view": { keyApproved: true, granted: true }, "result_confirmation.review": { keyApproved: true, granted: true }, "result_confirmation.extend": { keyApproved: true, granted: true }, "catalog.read": { keyApproved: true, granted: true }, "catalog.manage": { keyApproved: true, granted: true } } }]],
   ["GET", /^marketplace\/documents$/, (_m, req) => [200, { items: opportunityDocuments(String(req.query.opportunityId ?? "")) }]],
   ["GET", /^marketplace\/catalog$/, () => [200, catalog()]],
   [
@@ -589,6 +746,11 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       return found ? [200, found] : [404, { code: "NOT_FOUND" }];
     },
   ],
+  ["GET", /^marketplace\/result-confirmations$/, (_m, req) => [200, { serverTime: at(0), cases: REVIEWS.filter((item) => req.query.includeClosed === "true" || (item.state !== "established" && item.state !== "released")) }]],
+  ["GET", /^marketplace\/result-confirmations\/([0-9a-f-]+)$/, (m) => {
+    const item = REVIEWS.find((entry) => entry.allocationId === m[1]);
+    return item ? [200, { ...item, steps: reviewSteps(item) }] : [404, { code: "NOT_FOUND" }];
+  }],
   ["GET", /^marketplace\/competitions$/, () => [200, { items: COMPETITIONS, nextCursor: null }]],
   [
     "GET",

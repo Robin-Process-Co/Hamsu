@@ -14,6 +14,7 @@ import { query, withTransaction } from "../db";
 import { putFinnotechBundle, startFakeVault } from "../finnotech-fake-vault.test-helper";
 import { clearIdentityFinnotechTokenCache } from "../finnotech-runtime";
 import { setFinnotechKycFetch } from "../kyc/finnotech-kyc.client";
+import { identitiesAreConfirmed } from "../kyc/identity-inquiry.test-helper";
 import { KycService } from "../kyc/kyc.service";
 import { everyAccountConsents } from "../legal/legal-text.test-helper";
 import { OtpChallengeService } from "../otp/otp-challenge.service";
@@ -331,6 +332,7 @@ async function run() {
 
   await resetIdentitySchemaForTests();
   await everyAccountConsents();
+  await identitiesAreConfirmed();
   // No fee debt is known and the state is current; fee-debt.test.ts covers the rest.
   await query(`UPDATE fee_debt_sync SET compared_at = NOW()`);
   const vault = await startFakeVault();
@@ -497,6 +499,13 @@ async function run() {
     await assert.rejects(again(u), /missing/);
     assert.deepEqual([await active(id), await activations(u)], [[], []]);
     await query(repair, [u]);
+    // Evidence that the registry does not confirm activates nobody either (D-344).
+    const answers = (result: string) => query(
+      `UPDATE verification_check k SET result = $2 FROM verification_case c
+       WHERE c.verification_case_id = k.verification_case_id AND c.user_account_id = $1 AND k.check_purpose = 'national_identity'`, [u, result]);
+    await answers("mismatched");
+    await assert.rejects(again(u), /missing/);
+    await answers("matched");
     assert.deepEqual(await again(u), { activated: true });
     assert.deepEqual(await active(id), [{ u, member: "active" }]);
     assert.deepEqual(await activations(u), [{ outcome: "representative_activated", permission: "kyc:decide", actor: "op2" }]);
@@ -659,7 +668,12 @@ async function run() {
   // ---------- An identifier cannot be replaced behind a finished check ----------
   const racer = await user();
   const racerOrg = await organization(racer);
-  beforeAnswer = async () => { await submit(racer, "40404040404"); };
+  beforeAnswer = async () => {
+    assert.equal(await code(() => submit(racer, "40404040404")), "SUBMISSION_IN_PROGRESS");
+    // As if this process had been given up as ended: the check while the cases are held is still there.
+    await query(`UPDATE provider_call_attempt SET finished_at = NOW() WHERE user_account_id = $1 AND finished_at IS NULL`, [racer]);
+    await submit(racer, "40404040404");
+  };
   assert.equal(await code(() => submit(racer, "50505050505")), "IDENTIFIERS_LOCKED");
   const kept = await query<{ id: string }>(`SELECT company_national_id AS id FROM organization WHERE organization_id = $1`, [racerOrg]);
   assert.equal(kept.rows[0].id, "40404040404");
@@ -679,7 +693,7 @@ async function run() {
     `INSERT INTO verification_case (verification_case_id, party_type, party_id, user_account_id, case_kind, status, created_at, updated_at)
      VALUES ($1,'natural_person',$2,$2,'iranian_individual_kyc','under_review',NOW(),NOW())`, [uuidv4(), u]);
   await openPersonCase(person);
-  assert.equal(await code(() => decide(person, "iranian_individual_kyc")), "PARTY_IDENTITY_NOT_VERIFIABLE", "no national ID recorded");
+  assert.equal(await code(() => decide(person, "iranian_individual_kyc")), "IDENTITY_NOT_CONFIRMED", "no national ID recorded");
   await query(`INSERT INTO iranian_national_identity (user_account_id, national_id_number, created_at) VALUES ($1,'0012345678',NOW())`, [person]);
   assertClosed(await contexts.forAccount(person), "IDENTITY_NOT_VERIFIED", "TRADING_PARTY_NOT_ESTABLISHED");
   await decide(person, "iranian_individual_kyc");

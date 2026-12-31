@@ -11,7 +11,7 @@ const TODAY = "(NOW() AT TIME ZONE 'Asia/Tehran')::date";
 
 /**
  * The terms and the privacy policy that are asked for: the newest version of each whose first day has come in Tehran. They
- * count only together (D-339); while one of them is missing this is empty, so nothing is asked, accepted or built on the other.
+ * count only together (D-347); while one of them is missing this is empty, so nothing is asked, accepted or built on the other.
  */
 export const LEGAL_TEXT_IN_FORCE = `SELECT DISTINCT ON (kind) legal_text_version_id, kind, version_number, valid_from, sections
   FROM legal_text_version WHERE valid_from <= ${TODAY}
@@ -45,7 +45,7 @@ const changed = () => new ConflictException({
 
 /**
  * What a new account accepts: the two texts in force, as the page showed them. Without both there is nothing to accept, so
- * nobody registers (D-339); an acceptance of a text that does not exist is never recorded.
+ * nobody registers (D-347); an acceptance of a text that does not exist is never recorded.
  */
 export async function versionsForRegistration(shown: ShownTexts): Promise<AcceptedTexts> {
   const { rows } = await query<{ kind: LegalTextKind; version: string }>(

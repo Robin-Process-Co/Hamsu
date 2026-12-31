@@ -43,6 +43,7 @@ const { ParticipationContextService } = require(path.join(identity, "dist/partic
 const { ParticipationContextController } = require(path.join(identity, "dist/participation/participation-context.controller.js"));
 const { PartyRecipientsService } = require(path.join(identity, "dist/participation/party-recipients.js"));
 const { PartyStandingService } = require(path.join(identity, "dist/participation/party-standing.js"));
+const { PartyDisclosureService } = require(path.join(identity, "dist/participation/party-disclosure.js"));
 const { decideResolution, proposeResolution } = require(path.join(identity, "dist/participation/identity-resolution.js"));
 const { OtpChallengeService } = require(path.join(identity, "dist/otp/otp-challenge.service.js"));
 const { UnexpectedErrorFilter } = require(path.join(identity, "dist/unexpected-error.filter.js"));
@@ -62,7 +63,7 @@ before(async () => {
   class Routes {}
   Module({
     controllers: [ResultConfirmationController, ParticipationContextController],
-    providers: [ResultConfirmationService, OtpChallengeService, ParticipationContextService, PartyStandingService, { provide: PartyRecipientsService, useValue: {} }],
+    providers: [ResultConfirmationService, OtpChallengeService, ParticipationContextService, PartyStandingService, { provide: PartyRecipientsService, useValue: {} }, { provide: PartyDisclosureService, useValue: {} }],
   })(Routes);
   app = await NestFactory.create(Routes, { logger: ["error", "warn"] });
   // As in main.ts.

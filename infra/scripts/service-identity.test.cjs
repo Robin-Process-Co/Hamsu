@@ -23,6 +23,8 @@ Object.assign(process.env, {
   PARTICIPATION_CLIENTS: "svc-opportunity-service,svc-competition-service,svc-contract-service",
   PARTY_RECIPIENTS_AUDIENCE: "hamsu-party-recipients-read",
   PARTY_RECIPIENTS_CLIENTS: "svc-notification-service",
+  ACCOUNT_CONTACT_AUDIENCE: "hamsu-account-contact-read",
+  ACCOUNT_CONTACT_CLIENTS: "svc-notification-service",
   RESULT_CONFIRMATION_AUDIENCE: "hamsu-result-confirmation",
   RESULT_CONFIRMATION_CLIENTS: "svc-competition-service",
   PARTY_STANDING_AUDIENCE: "hamsu-party-standing-read",
@@ -30,7 +32,7 @@ Object.assign(process.env, {
   PARTY_RESTRICTION_AUDIENCE: "hamsu-party-restriction-read",
   PARTY_RESTRICTION_CLIENTS: "svc-competition-service,svc-opportunity-service",
 });
-const { requireParticipationCaller, requirePartyRecipientsCaller, requirePartyRestrictionCaller, requirePartyStandingCaller, requireResultConfirmationCaller } = require(path.join(root, "services/identity-service/dist/participation/service-caller.js"));
+const { requireAccountContactCaller, requireParticipationCaller, requirePartyRecipientsCaller, requirePartyRestrictionCaller, requirePartyStandingCaller, requireResultConfirmationCaller } = require(path.join(root, "services/identity-service/dist/participation/service-caller.js"));
 const { tokenReaderAuth } = require(path.join(root, "services/config-service/dist/infra/auth.js"));
 
 const token = async (url, form) => {
@@ -111,6 +113,17 @@ test("notification-service: identity accepts it for the recipients of a party an
   }
 });
 
+test("notification-service: identity accepts it for the contact of an account, with that token only", async () => {
+  const bearer = `Bearer ${(await own("notification", { scope: "hamsu-account-contact-read" })).token}`;
+  assert.equal(await requireAccountContactCaller(bearer), "svc-notification-service");
+  await assert.rejects(requirePartyRecipientsCaller(bearer), (err) => err.getStatus() === 401);
+  const recipients = `Bearer ${(await own("notification", { scope: "hamsu-party-recipients-read" })).token}`;
+  await assert.rejects(requireAccountContactCaller(recipients), (err) => err.getStatus() === 401);
+  for (const service of ["opportunity", "competition", "identity", "contract"]) {
+    assert.equal((await own(service, { scope: "hamsu-account-contact-read" })).status, 400, service);
+  }
+});
+
 test("the token carries one audience and lives at most 300 s", async () => {
   const claims = JSON.parse(Buffer.from((await own("opportunity", { scope: "hamsu-config-read" })).token.split(".")[1], "base64url"));
   assert.deepEqual([claims.aud].flat(), ["hamsu-config-read"]);
@@ -145,9 +158,11 @@ test("identity-service: its access-code client presents a token for that API onl
   await assert.rejects(requireParticipationCaller(`Bearer ${seen.token}`), (err) => err.getStatus() === 401);
 });
 
-test("identity-service: its fee-debt token carries that audience only", async () => {
-  const claims = JSON.parse(Buffer.from((await own("identity", { scope: "hamsu-fee-debt-read" })).token.split(".")[1], "base64url"));
-  assert.deepEqual([[claims.aud].flat(), claims.azp], [["hamsu-fee-debt-read"], "svc-identity-service"]);
+test("identity-service: its tokens for fee debts and for the scan state carry that audience only", async () => {
+  for (const scope of ["hamsu-fee-debt-read", "hamsu-document-scan-read"]) {
+    const claims = JSON.parse(Buffer.from((await own("identity", { scope })).token.split(".")[1], "base64url"));
+    assert.deepEqual([[claims.aud].flat(), claims.azp], [[scope], "svc-identity-service"]);
+  }
 });
 
 test("competition-service: identity accepts it for the confirmation of a result, with that token only", async () => {
@@ -190,6 +205,7 @@ test("no service gets the scope of an API that it does not call", async () => {
   for (const [service, scope] of [
     ["opportunity", "hamsu-notification-sms"], ["competition", "hamsu-notification-sms"],
     ["opportunity", "hamsu-fee-debt-read"], ["competition", "hamsu-fee-debt-read"],
+    ...["opportunity", "competition", "notification", "contract"].map((service) => [service, "hamsu-document-scan-read"]),
     ["identity", "hamsu-config-read"], ["identity", "hamsu-participation-read"],
     ["opportunity", "hamsu-result-confirmation"], ["notification", "hamsu-result-confirmation"], ["identity", "hamsu-result-confirmation"],
     ["opportunity", "hamsu-party-standing-read"], ["notification", "hamsu-party-standing-read"], ["identity", "hamsu-party-standing-read"],

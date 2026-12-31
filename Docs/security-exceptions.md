@@ -12,12 +12,37 @@ Matching is **vulnerability ID + package + target class** (plus installed versio
 
 ## Active exceptions
 
+### SE-132-KEYCLOAK-26.8.4-2-OTEL-118259
+
+| Field | Value |
+|---|---|
+| Exception ID | `SE-132-KEYCLOAK-26.8.4-2-OTEL-118259` |
+| Status | **approved** (product owner: D-331, 2026-12-30; go-ahead for this change 2026-12-31), active |
+| Component | Keycloak 26.8.4 image from the vendor rebuild 26.8.4-2 (main + admin IdP), private `ghcr.io/robin-process-co/hamsu-keycloak` |
+| Exact digest | `ghcr.io/robin-process-co/hamsu-keycloak@sha256:66b52ec295186bd75da79ceb597365a4a74dc4ec947f067610712ef1793f00e3` (published by `keycloak-image.yml` run 52732641015) |
+| Advisory and severity | `CVE-2026-118259` (GHSA-ccrj-gw8r-854m), **MEDIUM**, CVSS 5.3 |
+| Scope | Only this finding in `io.opentelemetry:opentelemetry-api` **1.62.0** at `opt/keycloak/lib/lib/main/io.opentelemetry.opentelemetry-api-1.62.0.jar` (Java), only this digest, only Test/Stage. No commercial use. Another version, path, CVE or image fails CI. |
+| Evidence | [Scan of this digest](https://github.com/Robin-Process-Co/Hamsu/actions/runs/52737273709/job/163221410883): the only fixable finding. |
+| Justification | The jar ships inside Keycloak's Quarkus distribution; replacing it is not vendor-supported. The parsing concerned is reachable only with tracing on. 26.8.4 is the latest release on 2026-12-31; none carries the fix (1.67.0). |
+| Compensating controls | `KC_TRACING_ENABLED=false` on both services; `infra/security/check-keycloak-tracing.py` fails CI if tracing could be on; the publish job checks that the image reports `kc.tracing-enabled = false`. |
+| Remediation | [keycloak/keycloak#54856](https://github.com/keycloak/keycloak/issues/54856). Remove this exception and return the image to the strict scan once a supported Keycloak release ships `opentelemetry-api` ≥ 1.67.0. |
+| Review | Weekly: advisory, upstream issue, newest release, scan. A change of any of them stops the use of this exception until it is assessed. |
+| Activated / expires | 2026-12-31 / **2027-04-15T00:00:00Z**, the latest date D-331 allows. No automatic renewal. |
+
+| Review date | Result |
+|---|---|
+| 2026-12-31 | Advisory unchanged (medium, fixed in 1.67.0); upstream issue open; latest release 26.8.4; one fixable finding on this digest; tracing off on both services |
+
+## Superseded exceptions
+
+The two records below name the former image digest. It stays in use on a server until that server gets the new image; neither record is extended.
+
 ### SE-132-KEYCLOAK-26.8.4-OTEL-118259
 
 | Field | Value |
 |---|---|
 | Exception ID | `SE-132-KEYCLOAK-26.8.4-OTEL-118259` |
-| Status | **approved** (owner instruction, 2026-12-22), active |
+| Status | **superseded** 2026-12-31 (was approved, owner instruction, 2026-12-22) |
 | Component | Hardened Keycloak 26.8.4 image (main + admin IdP), private `ghcr.io/robin-process-co/hamsu-keycloak` |
 | Exact digest | `ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f` (private package; published 2026-12-22 by `keycloak-image.yml` run 51065271561) |
 | Scope | Only `CVE-2026-118259` in `io.opentelemetry:opentelemetry-api` **1.62.0** at `opt/keycloak/lib/lib/main/io.opentelemetry.opentelemetry-api-1.62.0.jar` (Java). Another version, path, CVE or image fails CI. |
@@ -33,7 +58,7 @@ Matching is **vulnerability ID + package + target class** (plus installed versio
 | Field | Value |
 |---|---|
 | Exception ID | `SE-132-KEYCLOAK-26.8.4-NSS-149235` |
-| Status | **approved** (owner instruction in the TASK 13F session, 2026-12-23), active |
+| Status | **superseded** 2026-12-31 (was approved, owner instruction in the TASK 13F session, 2026-12-23) |
 | Component | Hardened Keycloak 26.8.4 image (main + admin IdP), private `ghcr.io/robin-process-co/hamsu-keycloak` |
 | Exact digest | `ghcr.io/robin-process-co/hamsu-keycloak@sha256:80d251320f8390072b586a5ebc933c3af476662cc02264b0330c1b1c9ae6e90f`, the same digest as the exception above |
 | Advisory and severity | `CVE-2026-149235`, **HIGH** (Trivy 0.77.0, database of 2026-12-23) |
@@ -45,8 +70,6 @@ Matching is **vulnerability ID + package + target class** (plus installed versio
 | Compensating controls | None specific. Trivy stays mandatory. These rows carry their own expiry; any other fixable finding, version, path, digest change or expiry fails CI. |
 | Removal | Remove these rows when a corrected hardened image is published and pinned. |
 | Activated / expires | 2026-12-23 / **2027-01-13T00:00:00Z**, the maximum expiry confirmed by the owner on 2026-12-23. Remove earlier when a corrected image is available. No automatic extension is authorized. |
-
-## Superseded exceptions
 
 ### SE-132-KEYCLOAK-26.8.2-410dba71
 

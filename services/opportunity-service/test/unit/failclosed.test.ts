@@ -124,7 +124,7 @@ test("participation context: the real adapter refuses when identity gives no wel
 });
 
 test("documents: without a complete storage or scanner configuration nothing is stored or released (TASK 14N)", () => {
-  const names = ["DOCUMENT_S3_ENDPOINT", "DOCUMENT_S3_BUCKET", "DOCUMENT_S3_ACCESS_KEY", "DOCUMENT_S3_SECRET_KEY", "DOCUMENT_S3_SECRET_KEY_FILE", "CLAMAV_HOST", "CLAMAV_PORT"];
+  const names = ["DOCUMENT_S3_ENDPOINT", "DOCUMENT_S3_BUCKET", "DOCUMENT_S3_ACCESS_KEY", "DOCUMENT_S3_SECRET_KEY", "DOCUMENT_S3_SECRET_KEY_FILE", "CLAMAV_HOST", "CLAMAV_PORT", "CLAMAV_MAX_SIGNATURE_AGE_HOURS"];
   const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
   const complete: Record<string, string> = {
     DOCUMENT_S3_ENDPOINT: "http://storage.invalid:8333", DOCUMENT_S3_BUCKET: "market-documents",
@@ -167,6 +167,16 @@ test("documents: without a complete storage or scanner configuration nothing is 
       setDocumentScanner(undefined);
       assert.equal(documentScanner(), null, port);
     }
+    // A host and a port without a decided greatest age of the signatures: no scanner either. The age has no default.
+    process.env.CLAMAV_PORT = "3310";
+    for (const age of [undefined, "", "0", "-1", "abc"]) {
+      if (age === undefined) delete process.env.CLAMAV_MAX_SIGNATURE_AGE_HOURS; else process.env.CLAMAV_MAX_SIGNATURE_AGE_HOURS = age;
+      setDocumentScanner(undefined);
+      assert.equal(documentScanner(), null, String(age));
+    }
+    process.env.CLAMAV_MAX_SIGNATURE_AGE_HOURS = "72";
+    setDocumentScanner(undefined);
+    assert.ok(documentScanner());
   } finally {
     for (const name of names) {
       if (saved[name] === undefined) delete process.env[name];

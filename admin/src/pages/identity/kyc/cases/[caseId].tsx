@@ -15,6 +15,7 @@ import {
   KYC_KIND_LABELS,
   KYC_RESULT_LABELS,
   KYC_STATUS_LABELS,
+  LIFE_STATUS_LABELS,
   TWO_APPROVER_KINDS,
   formatAdminTs,
   label,
@@ -44,6 +45,8 @@ type CaseDetail = {
   };
   representative: { authority: string | null; identityEvidenceAt: string | null; companyRejected: boolean } | null;
   firstApproval?: { actorId: string; decidedAt: string; byViewer: boolean } | null;
+  /** The viewer is the Super Admin and one person is enough (D-352). */
+  approvesAlone?: boolean;
   checks: Array<{
     checkPurpose: string;
     providerOperation: string | null;
@@ -66,6 +69,8 @@ type CaseDetail = {
       signatureCategories: string[];
       newspaperDate: string | null;
     } | null;
+    /** What the registry says about the person (D-344); null for every other check. */
+    inquiry?: { registryName: string | null; recordedName: string | null; lifeStatus: string | null } | null;
   }>;
   history: Array<{
     action: string;
@@ -74,6 +79,7 @@ type CaseDetail = {
     actorId: string;
     previousStatus: string | null;
     newStatus: string | null;
+    soleApproval: boolean | null;
     decidedAt: string;
   }>;
 };
@@ -86,6 +92,11 @@ const ERROR_TEXT: Record<string, string> = {
   REPRESENTATIVE_IDENTITY_MISSING: "مدیرعامل هنوز هویت خودش را در این حساب ثابت نکرده است. پرونده را برای اصلاح برگردانید.",
   REPRESENTATIVE_NOT_ACTIVE: "این پرونده نمایندهٔ فعالی ندارد.",
   NEW_VIDEO_NOT_POSSIBLE: "ویدئوی تازه خواسته نشد. یا ویدئویی ثبت نشده، یا دربارهٔ نماینده پیش‌تر تصمیم گرفته شده است.",
+  IDENTITY_NOT_CONFIRMED: "کد ملی و تاریخ تولد این شخص با استعلام هویت تأیید نشده است و پرونده تأیید نشد. استعلام را تکرار کنید یا پرونده را برای اصلاح برگردانید.",
+  IDENTITY_INQUIRY_NOT_POSSIBLE: "استعلام تکرار نشد. یا نتیجهٔ آن پیش‌تر «مطابق» شده، یا تاریخ تولدی برای کد ملی فعلی ثبت نشده است. در حالت دوم از متقاضی ویدئوی تازه بخواهید.",
+  SUBMISSION_IN_PROGRESS: "استعلام دیگری برای همین شخص در جریان است. تا پنج دقیقه صبر کنید و پرونده را دوباره بخوانید.",
+  TOO_MANY_ATTEMPTS: "سقف استعلام روزانهٔ این شخص پر شده است و چیزی پرسیده نشد. حدود ۲۴ ساعت بعد دوباره تلاش کنید.",
+  PROVIDER_NOT_ENABLED: "سرویس استعلام هویت فعال نیست و چیزی پرسیده نشد.",
   AUTHORITY_NOT_APPROVED: "فقط پروندهٔ تأییدشدهٔ اختیار امضا دوباره بررسی می‌شود.",
   REPRESENTATIVE_CONDITIONS_MISSING: "نماینده فعال نشد. یا دربارهٔ او پیش‌تر تصمیم گرفته شده، یا یکی از تأییدها یا مدرک هویت خودش موجود نیست، یا مدرک تازه‌تری رسیده است. امتیازها را دوباره ببینید.",
   CASE_NOT_SUBMITTED: "فقط پرونده‌ای که در وضعیت «در بررسی» است قابل اقدام است.",
@@ -112,13 +123,13 @@ export default function KycCasePage() {
   const [error, setError] = useState<string | null>(null);
   /** Apart from `error`: a failed read must not replace what is known about a command. */
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [denied, setDenied] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = usePageTab(TAB_IDS, "checks");
-  const [confirming, setConfirming] = useState<"approved" | "rejected" | "correction" | "representative" | null>(null);
+  const [confirming, setConfirming] = useState<"approved" | "rejected" | "correction" | "representative" | "inquiry" | null>(null);
 
   // Applicant evidence is not shown without a session; the typed reason stays.
   const hold = useCommandHold();
@@ -179,7 +190,7 @@ export default function KycCasePage() {
   }, [load]);
 
   /** After any refusal the case is read again, so a repeat acts on its present state. */
-  async function act(path: string, payload: Record<string, unknown>, success: string) {
+  async function act(path: string, payload: Record<string, unknown>, success: string | ((body: Record<string, unknown>) => Notice)) {
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -199,16 +210,41 @@ export default function KycCasePage() {
       await load();
       return;
     }
-    setNotice(reply.body.outcome === "awaiting_second_approval" ? "تأیید نخست ثبت شد. پرونده منتظر تأیید بازبین دیگری است." : success);
+    setNotice(
+      reply.body.outcome === "awaiting_second_approval" ? { tone: "success", text: "تأیید نخست ثبت شد. پرونده منتظر تأیید بازبین دیگری است." }
+        : typeof success === "string" ? { tone: "success", text: success } : success(reply.body),
+    );
     setReason("");
     await load();
   }
 
   const actionable = detail?.status === "under_review";
   const step = detail && caps?.finalDecision ? representativeStep(detail) : null;
-  // A company is approved by two different reviewers.
+  // A company is approved by two different reviewers, or by the Super Admin alone.
+  const alone = detail?.approvesAlone === true;
   const first = detail?.firstApproval ?? null;
-  const opensSecond = Boolean(detail && TWO_APPROVER_KINDS.has(detail.caseKind) && !first);
+  const opensSecond = Boolean(detail && TWO_APPROVER_KINDS.has(detail.caseKind) && !first && !alone);
+  const inquiry = detail ? inquiryState(detail) : null;
+  const canRepeat = inquiry?.open === true && caps?.finalDecision === true;
+  const repeatInquiry = canRepeat ? (
+    <Button variant="secondary" disabled={busy || !reason.trim() || reason.trim().length > 2000} onClick={() => setConfirming("inquiry")}>
+      تکرار استعلام هویت
+    </Button>
+  ) : null;
+  const repeatQuestion = canRepeat && confirming === "inquiry" ? (
+    <StatusBanner tone="warning">
+      کد ملی و تاریخ تولد این شخص دوباره از سرویس هویت پرسیده می‌شود. هر استعلام ممکن است هزینه داشته باشد و پاسخ تا یک دقیقه طول می‌کشد. این کار پرونده را تأیید یا رد نمی‌کند و دلیل در سابقهٔ پرونده می‌ماند.
+      {first ? " تأیید نخستی که ثبت شده است کنار می‌رود و باید دوباره داده شود." : null}
+      <span className={styles.confirm}>
+        <Button variant="secondary" disabled={busy} onClick={() => act("repeat-identity-inquiry", { reason }, inquiryNotice)}>
+          {busy ? "در حال استعلام…" : "ارسال استعلام"}
+        </Button>
+        <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
+          انصراف
+        </Button>
+      </span>
+    </StatusBanner>
+  ) : null;
   const reasonOk = reason.trim().length > 0 && reason.trim().length <= 2000;
 
   return (
@@ -220,7 +256,7 @@ export default function KycCasePage() {
         {denied ? <StatusBanner tone="error">مجوز مشاهده این پرونده موجود نیست.</StatusBanner> : null}
         {notFound ? <StatusBanner tone="error">پرونده پیدا نشد.</StatusBanner> : null}
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
-        {notice ? <StatusBanner tone="success">{notice}</StatusBanner> : null}
+        {notice ? <StatusBanner tone={notice.tone}>{notice.text}</StatusBanner> : null}
         {loadError ? (
           <>
             <StatusBanner tone="error">{loadError}</StatusBanner>
@@ -326,6 +362,7 @@ export default function KycCasePage() {
                                   : `از «${label(KYC_STATUS_LABELS, h.previousStatus)}» به «${label(KYC_STATUS_LABELS, h.newStatus)}»، `}
                                 شناسهٔ بازبین{" "}
                                 <bdi dir="ltr" className={styles.id}>{h.actorId}</bdi>
+                                {h.soleApproval === true ? "، تأیید تک‌نفره" : h.soleApproval === false ? "، تأیید دونفره" : null}
                               </span>
                             </li>
                           ))}
@@ -342,11 +379,14 @@ export default function KycCasePage() {
                 <h2 id="case-decision" className={styles.heading}>اقدام بازبین</h2>
                 {first && (actionable || step) ? (
                   <StatusBanner tone="info">
-                    {first.byViewer
+                    {first.byViewer && alone
+                      ? "تأیید نخست را شما ثبت کرده‌اید و تأیید شما به‌تنهایی کافی است. برای نهایی شدن، دوباره تأیید کنید."
+                      : first.byViewer
                       ? "تأیید نخست را شما ثبت کرده‌اید. تأیید دوم را باید بازبین دیگری بدهد."
                       : "تأیید نخست ثبت شده است و تأیید بازبین دوم مانده است."}
                   </StatusBanner>
                 ) : null}
+                {inquiry && (actionable || step) ? <StatusBanner tone="warning">{inquiry.text}</StatusBanner> : null}
                 {step ? (
                   <>
                     <p className={styles.text}>{step.text}</p>
@@ -359,10 +399,12 @@ export default function KycCasePage() {
                       onChange={(e) => setReason(e.target.value)}
                     />
                     <div className={styles.actions}>
-                      <Button variant={step.variant} disabled={busy || !reasonOk || step.blocked === true || (step.twoApprovers === true && first?.byViewer === true)} onClick={() => setConfirming("representative")}>
+                      <Button variant={step.variant} disabled={busy || !reasonOk || step.blocked === true || (step.twoApprovers === true && first?.byViewer === true && !alone)} onClick={() => setConfirming("representative")}>
                         {step.button}
                       </Button>
+                      {repeatInquiry}
                     </div>
+                    {repeatQuestion}
                     {confirming === "representative" ? (
                       <StatusBanner tone="warning">
                         {step.confirm}
@@ -401,7 +443,7 @@ export default function KycCasePage() {
                         <>
                           <Button
                             variant="primary"
-                            disabled={busy || !reasonOk || first?.byViewer === true}
+                            disabled={busy || !reasonOk || inquiry?.open === true || (first?.byViewer === true && !alone)}
                             onClick={() => setConfirming("approved")}
                           >
                             {opensSecond ? "ثبت تأیید نخست" : "تأیید نهایی"}
@@ -413,6 +455,7 @@ export default function KycCasePage() {
                           >
                             رد نهایی
                           </Button>
+                          {repeatInquiry}
                         </>
                       ) : null}
                     </div>
@@ -434,6 +477,8 @@ export default function KycCasePage() {
                           </Button>
                         </span>
                       </StatusBanner>
+                    ) : confirming === "inquiry" ? (
+                      repeatQuestion
                     ) : confirming ? (
                       <StatusBanner tone="warning">
                         {confirming === "approved" && opensSecond ? "این تأیید نخست است و وضعیت پرونده را تغییر نمی‌دهد. تأیید نهایی را باید بازبین دیگری ثبت کند." : confirming === "approved" ? "تأیید نهایی قابل بازگشت نیست و صلاحیت مشارکت در بازار را فعال نمی‌کند." : "رد نهایی قابل بازگشت نیست."}
@@ -464,6 +509,33 @@ export default function KycCasePage() {
       </AdminShell>
     </>
   );
+}
+
+type Notice = { tone: "success" | "warning" | "info"; text: string };
+
+const PERSON_KINDS = new Set(["iranian_individual_kyc", "ceo_kyc"]);
+
+/**
+ * What keeps the case of a person from being approved (D-344); null when nothing does. `open`: this case holds an
+ * inquiry that did not match, so it can be asked again. Without one the service decides, and no birth date is known to ask with.
+ */
+function inquiryState(detail: CaseDetail): { open: boolean; text: string } | null {
+  if (!PERSON_KINDS.has(detail.caseKind)) return null;
+  const newest = detail.checks.filter((check) => check.checkPurpose === "national_identity").at(-1);
+  if (!newest) return { open: false, text: "در این پرونده استعلام کد ملی و تاریخ تولد ثبت نشده است. بدون نتیجهٔ «مطابق»، سرویس هویت تأیید را نمی‌پذیرد. اگر تأیید پذیرفته نشد، پرونده را برای اصلاح برگردانید تا متقاضی ویدئوی تازه بفرستد." };
+  if (newest.result === "matched") return null;
+  const why = newest.result === "pending" ? "استعلام کد ملی و تاریخ تولد هنوز انجام نشده است."
+    : newest.result === "mismatched" ? (newest.inquiry?.lifeStatus === "deceased" ? "طبق پاسخ استعلام، صاحب این کد ملی فوت شده است." : "تاریخ تولد با کد ملی این شخص مطابق نیست.")
+    : newest.result === "technical_failure" ? "استعلام کد ملی و تاریخ تولد به‌دلیل خطای فنی کامل نشد." : "پاسخ استعلام کد ملی و تاریخ تولد روشن نبود.";
+  return { open: true, text: `${why} تا نتیجه «مطابق» نشود، تأیید ممکن نیست.` };
+}
+
+/** The answer of a repeated inquiry, as it is. It decides nothing. */
+function inquiryNotice(body: Record<string, unknown>): Notice {
+  if (body.result === "matched") return { tone: "success", text: "استعلام انجام شد: کد ملی و تاریخ تولد مطابق است. نام ثبت‌شده در مرجع را با نام متقاضی مقایسه کنید." };
+  if (body.result === "mismatched") return { tone: "warning", text: "استعلام انجام شد: نتیجه مطابق نیست. پرونده تغییری نکرد." };
+  if (body.result === "technical_failure") return { tone: "warning", text: "استعلام به‌دلیل خطای فنی کامل نشد. پرونده تغییری نکرد." };
+  return { tone: "warning", text: "استعلام انجام شد، ولی پاسخ روشن نبود. پرونده تغییری نکرد." };
 }
 
 type RepresentativeStep = {
@@ -511,7 +583,7 @@ function representativeStep(detail: CaseDetail): RepresentativeStep | null {
       payload: { identityEvidenceAt },
       reasonHint: kept,
       button: "بررسی دوبارهٔ فعال‌سازی",
-      confirm: "پیش از ادامه، در پروندهٔ «احراز مدیرعامل» امتیازهای احراز هویت تصویری و تاریخ آن‌ها را ببینید؛ امتیازی که پس از تأیید مدیرعامل ثبت شده با این اقدام پذیرفته می‌شود. اگر همهٔ شرط‌ها برقرار باشد، نماینده با تأیید دو بازبین متفاوت فعال می‌شود.",
+      confirm: `پیش از ادامه، در پروندهٔ «احراز مدیرعامل» امتیازهای احراز هویت تصویری و تاریخ آن‌ها را ببینید؛ امتیازی که پس از تأیید مدیرعامل ثبت شده با این اقدام پذیرفته می‌شود. اگر همهٔ شرط‌ها برقرار باشد، ${detail.approvesAlone ? "نماینده با تأیید شما فعال می‌شود." : "نماینده با تأیید دو بازبین متفاوت فعال می‌شود."}`,
       confirmButton: "تأیید و بررسی",
       done: "نماینده فعال شد.",
     };
@@ -562,7 +634,7 @@ const SIGNATURE_LABELS: Record<string, string> = {
 
 /** Provider evidence as returned; no threshold or verdict is derived (D-119). */
 function Evidence({ check }: { check: CaseDetail["checks"][number] }) {
-  const { visual: v, kyb: k } = check;
+  const { visual: v, kyb: k, inquiry: q } = check;
   const number = (value: string) => <bdi dir="ltr">{value}</bdi>;
   const facts: Array<[string, ReactNode]> = [];
   if (v) {
@@ -581,6 +653,11 @@ function Evidence({ check }: { check: CaseDetail["checks"][number] }) {
     if (k.signatureCategories.length) facts.push(["نوع امضا", k.signatureCategories.map((c) => SIGNATURE_LABELS[c] ?? c).join("، ")]);
     if (k.newspaperDate) facts.push(["تاریخ روزنامه رسمی", k.newspaperDate]);
   }
+  // A name or a life status exists only after an answer; the two names stand side by side for the reviewer.
+  if (q && (q.registryName || q.lifeStatus)) {
+    facts.push(["نام در پاسخ استعلام", q.registryName ?? "اعلام نشده"], ["نام ثبت‌شده در همسو", q.recordedName ?? "ثبت نشده"]);
+    if (q.lifeStatus) facts.push(["وضعیت حیات", label(LIFE_STATUS_LABELS, q.lifeStatus)]);
+  }
   if (facts.length === 0) return null;
   return (
     <div className={styles.answer}>
@@ -593,6 +670,7 @@ function Evidence({ check }: { check: CaseDetail["checks"][number] }) {
         ))}
       </dl>
       {v ? <p className={styles.when}>امتیازها همان پاسخ سرویس احراز هویت‌اند. حد قبولی تعیین نشده است و تصمیم با بازبین است.</p> : null}
+      {q ? <p className={styles.when}>سامانه نام‌ها را مقایسه نمی‌کند. مقایسه با بازبین است.</p> : null}
     </div>
   );
 }

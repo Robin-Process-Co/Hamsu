@@ -78,12 +78,18 @@ export async function representativeChanged(
   });
 }
 
-/** The provider did not answer for this account. It says nothing about the person and is no rejection. */
-export const serviceDisrupted = (on: On, accountId: string): Promise<void> =>
-  record(on, "identity.service_disrupted", accountId, { account_id: accountId });
+/** The provider did not answer for this account: told once within 24 hours. It says nothing about the person and is no rejection. */
+export async function serviceDisrupted(on: On, accountId: string): Promise<void> {
+  if (!enabled()) return;
+  const told = await on(
+    `SELECT 1 FROM outbox_message WHERE event_type = 'identity.service_disrupted' AND aggregate_id = $1
+       AND created_at > clock_timestamp() - INTERVAL '24 hours' LIMIT 1`, [accountId]);
+  if (told.rowCount === 0) await record(on, "identity.service_disrupted", accountId, { account_id: accountId });
+}
 
 /**
- * Records the notice that is due today for each current passport, once. After an outage only the step that is due now is told.
+ * Records the notice that is due today for each current passport, once. After an outage only the step that is due now is told,
+ * and nobody is told of a passport that expired more than 30 days ago: switching the notices on is no news about it.
  * A day is a day in Tehran, and the last day is still valid (D-229). Safe to repeat and to run twice at once.
  */
 export const recordPassportNotices = (): Promise<number> => withTransaction(async (client) => {
@@ -102,7 +108,7 @@ export const recordPassportNotices = (): Promise<number> => withTransaction(asyn
        SELECT *, expires_on - (clock_timestamp() AT TIME ZONE 'Asia/Tehran')::date AS days_left FROM passport)
      INSERT INTO passport_notice (user_account_id, subject, expires_on, step)
      SELECT user_account_id, subject, expires_on, CASE WHEN days_left < 0 THEN 0 WHEN days_left <= 1 THEN 1 WHEN days_left <= 7 THEN 7 ELSE 30 END
-     FROM due WHERE days_left <= 30 AND days_left <> 0
+     FROM due WHERE days_left BETWEEN -30 AND 30 AND days_left <> 0
      ON CONFLICT DO NOTHING
      RETURNING user_account_id AS account_id, subject, expires_on::text, step,
        expires_on - (clock_timestamp() AT TIME ZONE 'Asia/Tehran')::date AS days_left`);

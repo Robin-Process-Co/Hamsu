@@ -63,7 +63,6 @@ export const DEFAULT_CONFIG = {
   "fees.tariff_model": "fixed",
   "fees.fixed_percent": "1.0",
   "allocation.response_deadline_hours": "24",
-  "allocation.signature_deadline_hours": "24",
   "fees.payment_deadline_hours": "72",
 };
 

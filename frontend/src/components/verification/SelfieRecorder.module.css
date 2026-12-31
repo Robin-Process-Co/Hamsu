@@ -45,10 +45,28 @@
   pointer-events: none;
 }
 
+.side {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.stage {
+  display: grid;
+  gap: var(--space-3);
+}
+
+@media (min-width: 900px) {
+  .stage {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Beside the steps the page is long enough; on a phone an upright picture needs the height. */
 @media (min-width: 900px) {
   .picture {
-    max-block-size: 240px;
+    max-block-size: 200px;
   }
 }
 

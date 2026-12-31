@@ -14,7 +14,7 @@ export const KYC_KIND_LABELS: Record<string, string> = {
   authority: "اختیار امضا",
 };
 
-/** Kinds whose approval takes two different operators. */
+/** Kinds whose approval takes two different operators, unless the viewer approves alone (D-352). */
 export const TWO_APPROVER_KINDS: ReadonlySet<string> = new Set(["company_kyb", "ceo_kyc", "authority"]);
 
 export const KYC_STATUS_LABELS: Record<string, string> = {
@@ -25,12 +25,14 @@ export const KYC_STATUS_LABELS: Record<string, string> = {
   approved: "تأیید شده",
   rejected: "رد شده",
   technical_failure: "خطای فنی",
+  closed: "بسته شده با اصلاح نوع حساب",
 };
 
 export const KYC_CHECK_LABELS: Record<string, string> = {
   national_id_mobile_ownership: "تطبیق مالکیت موبایل و کد ملی",
   sms_access: "تأیید دسترسی به موبایل",
   visual_kyc: "احراز هویت تصویری",
+  national_identity: "تطبیق کد ملی و تاریخ تولد (فینوتک)",
   company_info: "اطلاعات شرکت",
   ceo_relationship: "ارتباط مدیرعامل",
   signing_authority: "اختیار امضا",
@@ -70,6 +72,14 @@ export const KYC_EVENT_LABELS: Record<string, string> = {
   representative_superseded: "پایان نمایندگی با تأیید نمایندهٔ تازه",
   representative_deactivated: "غیرفعال شدن نماینده",
   new_video_requested: "درخواست ویدئوی تازه",
+  identity_inquiry_repeated: "تکرار استعلام هویت",
+};
+
+/** What the registry says about the person in the identification inquiry (D-344). */
+export const LIFE_STATUS_LABELS: Record<string, string> = {
+  alive: "در قید حیات",
+  deceased: "فوت‌شده",
+  unrecognized: "نامشخص",
 };
 
 /** Marks a stored value that has no documented label; the machine value stays visible. */

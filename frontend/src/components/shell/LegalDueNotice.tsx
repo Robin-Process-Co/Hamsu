@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "next-i18next/pages";
 import { Alert } from "@/components/ui/Alert";
 import { fetchLegalAcceptance } from "@/lib/auth/api";
+import styles from "./shell.module.css";
 
 const PAGE = "/account/legal";
 
@@ -25,9 +26,11 @@ export function LegalDueNotice({ accountId }: { accountId: string | null }) {
   }, [accountId, pathname]);
   if (!due) return null;
   return (
-    <Alert tone="warning" title={t("common:legal.dueTitle")}>
-      {t("common:legal.dueBody")}{" "}
-      <Link href={PAGE}>{t("common:legal.dueLink")}</Link>
-    </Alert>
+    <div className={styles.dueNotice}>
+      <Alert tone="warning" title={t("common:legal.dueTitle")}>
+        {t("common:legal.dueBody")}{" "}
+        <Link href={PAGE}>{t("common:legal.dueLink")}</Link>
+      </Alert>
+    </div>
   );
 }

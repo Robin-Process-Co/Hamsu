@@ -405,6 +405,26 @@ const configurationTab = (tab, ready) => async (page) => {
   await admin(`/system/configuration?tab=${tab}`)(page);
   await page.getByText(ready).first().waitFor();
 };
+/** The scan page before a scanner exists: no warning of a fault, and no number that reads as a result. */
+const scannerAbsent = async (page) => {
+  await page.route("**/api/system/malware-scanner", (route) => route.fulfill({ json: {
+    checkedAt: at(0), accepting: false, oldestWaitingAt: null,
+    scanner: { condition: "not_configured", engine: null, signatureVersion: null, signaturesAt: null, maxSignatureAgeHours: null },
+    files: { pending: 0, failed: 0, clean: 0, infected: 0 },
+  } }));
+  await admin("/system/malware-scanner")(page);
+  await page.getByText("راه‌اندازی نشده است").waitFor();
+  check((await page.locator("main").innerText()).includes("بسته است"), "no file accepted without a scanner");
+};
+/** A failed reading keeps the last one and says that it is the last one. */
+const scannerUnread = async (page) => {
+  await admin("/system/malware-scanner")(page);
+  await page.getByText("1.5.5").waitFor();
+  await page.route("**/api/system/malware-scanner", (route) => route.fulfill({ status: 503, json: { code: "SCAN_STATUS_UNAVAILABLE" } }));
+  await page.getByRole("button", { name: "خواندن دوباره" }).click();
+  await page.getByText("از خواندن قبلی است").waitFor();
+  check(await page.getByText("1.5.5").isVisible(), "the last reading kept");
+};
 /** A version opens in its line and shows who wrote and approved the change. */
 const configurationVersion = async (page) => {
   await configurationTab("versions", "نسخهٔ ۲")(page);
@@ -829,6 +849,31 @@ const representativeStep = (id, button) => async (page) => {
   await start.click();
   await page.getByRole("button", { name: "انصراف" }).waitFor();
 };
+/** The registry did not confirm the person (D-344): no approval, one repeated inquiry, and its answer as it is. Every answer is SIMULATED. */
+const identityInquiry = (stop) => async (page) => {
+  await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000309")(page);
+  const sent = [];
+  await page.route("**/repeat-identity-inquiry", (r) => {
+    sent.push(r.request().postDataJSON());
+    return stop === "off" ? r.fulfill({ status: 503, json: { code: "PROVIDER_NOT_ENABLED", message: "synthetic" } }) : r.fulfill({ json: { result: "matched" } });
+  });
+  await page.getByText("نام نمونهٔ مرجع").waitFor();
+  await page.getByText("تأیید ممکن نیست").waitFor();
+  const repeat = page.getByRole("button", { name: "تکرار استعلام هویت", exact: true });
+  check(await repeat.isDisabled(), "no inquiry without a reason");
+  await page.getByLabel("دلیل").fill("بررسی نمونه");
+  check(await page.getByRole("button", { name: "تأیید نهایی", exact: true }).isDisabled(), "no approval while the inquiry has not matched");
+  check(await page.getByRole("button", { name: "رد نهایی", exact: true }).isEnabled(), "the other decisions stay open");
+  await repeat.click();
+  const go = page.getByRole("button", { name: "ارسال استعلام", exact: true });
+  await go.waitFor();
+  check(sent.length === 0, "nothing sent before the question is answered");
+  if (stop === "question") return;
+  await go.click();
+  await page.getByText(stop === "off" ? "سرویس استعلام هویت فعال نیست" : "استعلام انجام شد: کد ملی و تاریخ تولد مطابق است").waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([{ reason: "بررسی نمونه" }]), "one inquiry with the reason");
+  if (stop === "off") check((await page.getByLabel("دلیل").inputValue()) === "بررسی نمونه" && (await repeat.isEnabled()), "the reason kept and the page not held");
+};
 /** While a case of the company is rejected, no other video can be asked for. */
 const noNewVideo = async (page) => {
   await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000308")(page);
@@ -872,6 +917,378 @@ const competitionPausedAdmin = async (page) => {
   check(text.includes("متوقف موقت") && text.includes("بسته است") && !text.includes("در جریان"), "paused and closed for offers");
   check(!/برگزارکننده|احراز/.test(text), "no cause of the pause");
 };
+/** D-323: one review of a result that nobody confirmed in time. A small server in memory, every answer SIMULATED. */
+const REVIEW_CASE = "00000000-0000-4000-8000-0000000009e9";
+const reviewCase = (stop) => async (page) => {
+  const sent = [];
+  let extension = stop === "locked" ? { extendedAt: at(-1), hours: 5, endsAt: at(4), operatorId: "synthetic-operator" } : null;
+  const steps = [{ step: "opened", actorId: "system", note: null, detail: { reason: "both_not_confirmed", limit_at: at(30) }, recordedAt: at(-18) }];
+  const extend = (hours, note) => {
+    extension = { extendedAt: at(0), hours, endsAt: at(hours), operatorId: "synthetic-operator" };
+    steps.push({ step: "extended", actorId: "synthetic-operator", note, detail: { hours, ends_at: at(hours), previous_deadline: at(-18) }, recordedAt: at(0) });
+  };
+  const body = () => ({
+    allocationId: REVIEW_CASE, opportunityId: "00000000-0000-4000-8000-000000000501", state: extension ? "extended" : "in_review", openingReason: "both_not_confirmed", openedAt: at(-18), limitAt: at(30),
+    limitPassedAt: null, remainingSeconds: 30 * 3600, participantConfirmedAt: null, organizerConfirmedAt: null, confirmDeadline: extension?.endsAt ?? null, extension,
+    establishedAt: null, releasedAt: null, releaseReason: null, serverTime: at(0), steps,
+  });
+  await page.route(`**/api/marketplace/result-confirmations/${REVIEW_CASE}**`, (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: body() });
+    const step = new URL(r.request().url()).pathname.split("/").pop();
+    const input = r.request().postDataJSON();
+    sent.push([step, input]);
+    if (step === "notes") { steps.push({ step: "noted", actorId: "synthetic-operator", note: input.note, detail: null, recordedAt: at(0) }); return r.fulfill({ json: body() }); }
+    if (stop === "hours") return r.fulfill({ status: 400, json: { code: "EXTENSION_HOURS_INVALID", details: { maxHours: 2 } } });
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    if (stop === "overtaken") { extend(2, "دلیل همکار (نمونه)"); return r.fulfill({ status: 409, json: { code: "REVIEW_ALREADY_EXTENDED" } }); }
+    extend(input.hours, input.reason);
+    return r.fulfill({ json: body() });
+  });
+  const route = `/marketplace/result-confirmations/${REVIEW_CASE}`;
+  await admin(stop === "locked" ? `${route}?tab=extension` : route)(page);
+  const main = page.locator("main");
+  const tab = (name) => main.getByRole("tab", { name });
+  const state = (name) => main.locator(`[data-review-state="${name}"]`).waitFor();
+  if (stop === "locked") {
+    await state("extended");
+    check((await tab(/^سابقه/).getAttribute("aria-selected")) === "true" && (await tab(/^تمدید مهلت/).getAttribute("aria-disabled")) === "true", "a second extension closed, also by its address");
+    check((await main.locator("#extension-hours").count()) === 0, "no form for a second extension");
+    return;
+  }
+  await state("in_review");
+  await tab(/^یادداشت/).click();
+  await main.getByRole("button", { name: "ثبت یادداشت", exact: true }).click();
+  await main.getByText("یادداشت را بنویسید").waitFor();
+  await main.locator("#review-note").fill(TYPED);
+  await tab(/^سابقه/).click();
+  await tab(/^یادداشت/).click();
+  check((await main.locator("#review-note").inputValue()) === TYPED, "the typed note kept while the tab was changed");
+  await main.getByRole("button", { name: "ثبت یادداشت", exact: true }).dblclick();
+  await main.getByText("یادداشت ثبت شد.").waitFor();
+  check((await main.locator("#review-note").inputValue()) === "", "the note form empty after it was recorded");
+  if (stop === "note") return check(JSON.stringify(sent) === JSON.stringify([["notes", { note: TYPED }]]), `one note, got ${JSON.stringify(sent)}`);
+  await tab(/^تمدید مهلت/).click();
+  const ask = main.getByRole("button", { name: "تمدید مهلت", exact: true });
+  await ask.click();
+  await main.getByText("تعداد ساعت را انتخاب کنید.").waitFor();
+  await main.getByText("دلیل تمدید را بنویسید").waitFor();
+  await main.locator("#extension-hours").selectOption("5");
+  await main.locator("#extension-reason").fill(TYPED);
+  await ask.click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes("۵ ساعت پس از ثبت"));
+  check(sent.length === 1, "nothing sent before the question");
+  if (stop === "question") return;
+  await main.getByRole("button", { name: "تمدید شود", exact: true }).dblclick();
+  if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+  else if (stop === "hours") await main.getByText("مدت کوتاه‌تری انتخاب کنید").waitFor();
+  else await state("extended");
+  if (stop === "sent") await main.getByText("مهلت تأیید تمدید شد.").waitFor();
+  if (stop === "overtaken") await main.getByText("تمدید دوم ثبت نشد").waitFor();
+  if (stop === "unknown" || stop === "hours") check((await main.locator("#extension-reason").inputValue()) === TYPED && (await main.getByText("یادداشت ثبت شد.").count()) === 0, "the typed reason kept, and no success of an earlier step beside it");
+  else check((await main.locator("#extension-hours").count()) === 0 && (await tab(/^سابقه/).getAttribute("aria-selected")) === "true", "no second extension offered");
+  check(JSON.stringify(sent) === JSON.stringify([["notes", { note: TYPED }], ["extension", { hours: 5, reason: TYPED }]]), `each command sent once, got ${JSON.stringify(sent)}`);
+};
+/** Nothing in the list or in a case past its limit says who takes part, and closing is not offered. */
+const reviewLimit = async (page) => {
+  await admin("/marketplace/result-confirmations")(page);
+  await page.locator("main table a").nth(1).click();
+  await page.locator('main [data-review-state="in_review"]').waitFor();
+  await page.locator("main").getByText("سقف زمان بررسی گذشته است و مهلت تمدید نمی‌شود").waitFor();
+  check((await page.locator("main").getByRole("button", { name: /بستن|لغو/ }).count()) === 0, "closing a case not offered");
+};
+/** D-352: the Super Admin sets one or two approvers. Every answer is SIMULATED. */
+const APPROVAL_MODE = "**/api/identity/kyc/approval-mode";
+const approvalMode = (stop) => async (page) => {
+  let approvers = 1;
+  let refused = false;
+  const sent = [];
+  await page.route(APPROVAL_MODE, (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { modes: [{ process: "company_approval", approvers, isDefault: approvers === 1, history: approvers === 1 ? [] : [{ approvers, reason: TYPED, changedBy: "synthetic-operator", changedAt: at(0) }] }] } });
+    sent.push(r.request().postDataJSON());
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    approvers = 2;
+    if (stop === "unchanged") { refused = true; return r.fulfill({ status: 409, json: { code: "APPROVAL_MODE_UNCHANGED" } }); }
+    return r.fulfill({ json: { process: "company_approval", approvers } });
+  });
+  await admin("/security/approvals")(page);
+  const main = page.locator("main");
+  await main.locator('[data-approvers="1"]').waitFor();
+  await main.getByRole("button", { name: "تغییر به «دو نفر»" }).click();
+  await main.getByText("دلیل تغییر را بنویسید.").waitFor();
+  await main.getByLabel("دلیل تغییر").fill(TYPED);
+  await main.getByRole("button", { name: "تغییر به «دو نفر»" }).click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes("هیچ مورد منتظری را تأیید یا رد نمی‌کند"));
+  check(sent.length === 0, "nothing sent before the question");
+  if (stop === "question") return;
+  await main.getByRole("button", { name: "تغییر داده شود" }).dblclick();
+  if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+  else await main.locator('[data-approvers="2"]').waitFor();
+  if (refused) await main.getByText(/همین مقدار از پیش ثبت شده است/).waitFor();
+  check((await main.getByLabel("دلیل تغییر").inputValue()) === (stop === "sent" ? "" : TYPED), "the typed reason kept unless the change was recorded");
+  check(JSON.stringify(sent) === JSON.stringify([{ process: "company_approval", approvers: 2, reason: TYPED }]), `one command, got ${JSON.stringify(sent)}`);
+};
+/** An answer that cannot be read for certain never shows a number of approvers. */
+const approvalModeUnread = async (page) => {
+  await page.route(APPROVAL_MODE, (r) => r.fulfill({ json: { modes: [{ process: "company_approval", approvers: 3, isDefault: false, history: [] }] } }));
+  await admin("/security/approvals")(page);
+  await page.getByText("وضعیت تازه خوانده نشد.").waitFor();
+  check((await page.locator("[data-approvers]").count()) === 0, "no number of approvers");
+};
+/**
+ * D-347: the legal documents. A small server in memory; every answer is SIMULATED and every text invented.
+ * `lost`: a save is stored and its answer lost. `overtaken`: somebody else saves first.
+ */
+const PRIVACY_PAGE = "/identity/privacy-requests";
+const PRIVACY_ID = "00000000-0000-4000-8000-0000000009f1";
+/** One request from its arrival to its answer (D-350): a small server in memory, every answer SIMULATED. */
+const adminPrivacy = (stop) => async (page) => {
+  let status = "received";
+  const sent = [];
+  const event = (state, answer = null, authorityCheck = null) => ({ status: state, operatorId: "synthetic-operator", answer, authorityCheck, at: at(0) });
+  let events = [];
+  await page.route(`**/api/privacy-requests/${PRIVACY_ID}**`, (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { id: PRIVACY_ID, reference: "PR-SYNTHETIC1", type: "deletion", status, createdAt: at(-5), description: TYPED, userAccountId: "synthetic-person", events } });
+    const step = new URL(r.request().url()).pathname.split("/").pop();
+    const body = r.request().postDataJSON();
+    sent.push([step, body]);
+    if (step === "take") { status = "in_review"; events = [event("in_review")]; return r.fulfill({ json: { id: PRIVACY_ID, status } }); }
+    if (stop === "changed") { status = "declined"; events = [...events, event("declined", "پاسخ همکار (نمونه)")]; return r.fulfill({ status: 409, json: { code: "PRIVACY_REQUEST_CHANGED" } }); }
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    status = step === "answer" ? "answered" : "declined";
+    events = [...events, event(status, body.answer, body.authorityCheck ?? null)];
+    return r.fulfill({ json: { id: PRIVACY_ID, status } });
+  });
+  await admin(`${PRIVACY_PAGE}/${PRIVACY_ID}`)(page);
+  const main = page.locator("main");
+  const state = (name) => main.locator(`[data-privacy-status="${name}"]`).waitFor();
+  await state("received");
+  if (stop === "received") return;
+  await main.getByRole("button", { name: "شروع بررسی", exact: true }).dblclick();
+  await state("in_review");
+  await main.getByRole("button", { name: "ثبت پاسخ", exact: true }).click();
+  await main.getByText("نتیجه را انتخاب کنید.").waitFor();
+  const refusal = stop === "declined";
+  await main.locator("select").selectOption(refusal ? "decline" : "answer");
+  const fields = main.locator("textarea");
+  check((await fields.count()) === (refusal ? 1 : 2), "the check of the identity is asked for an answer only");
+  await fields.first().fill(TYPED);
+  if (!refusal) {
+    await main.getByRole("button", { name: "ثبت پاسخ", exact: true }).click();
+    await main.getByText("بنویسید هویت درخواست‌کننده چگونه بررسی شد.").waitFor();
+    await fields.nth(1).fill(TYPED);
+  }
+  await main.getByRole("button", { name: "ثبت پاسخ", exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes("اطلاعاتی را نمی‌فرستد"));
+  check(sent.length === 1, "nothing but the first step before the question");
+  if (stop === "question") return;
+  await main.getByRole("button", { name: "ثبت شود", exact: true }).dblclick();
+  if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+  else await state(stop === "answered" ? "answered" : "declined");
+  if (stop === "unknown") check((await fields.first().inputValue()) === TYPED && (await main.getByText("بررسی شروع شد.").count()) === 0, "the typed answer kept, and no success of an earlier step beside it");
+  if (stop === "answered") await main.getByText("پاسخ ثبت شد").waitFor();
+  if (stop === "changed") await main.getByText(/در این میان عوض شده و چیزی ثبت نشد/).waitFor();
+  const wanted = refusal ? ["decline", { answer: TYPED }] : ["answer", { answer: TYPED, authorityCheck: TYPED }];
+  check(JSON.stringify(sent) === JSON.stringify([["take", {}], wanted]), `each step sent once, got ${JSON.stringify(sent)}`);
+};
+/** Without the authority, and with a state this page does not know, no request is shown. */
+const adminPrivacyUnread = async (page) => {
+  await page.route("**/api/privacy-requests", (r) => r.fulfill({ json: { total: 1, requests: [{ id: PRIVACY_ID, reference: "PR-SYNTHETIC1", type: "deletion", status: "later", createdAt: at(-5) }] } }));
+  await admin(PRIVACY_PAGE)(page);
+  await page.getByText("اطلاعات تازه خوانده نشد.").waitFor();
+  check((await page.locator("main table").count()) === 0, "no list");
+};
+const CATEGORY_PAGE = "/identity/category-corrections";
+const CATEGORY_ID = "00000000-0000-4000-8000-0000000009c1";
+/** One request to correct the account type (D-348): a small server in memory, every answer SIMULATED. */
+const adminCategory = (stop) => async (page) => {
+  const sent = [];
+  let status = "received";
+  let moved = false;
+  const event = (state, answer = null, evidenceCheck = null) => ({ status: state, operatorId: "synthetic-operator", answer, evidenceCheck, at: at(0) });
+  let events = [];
+  await page.route(`**/api/category-corrections/${CATEGORY_ID}**`, (r) => {
+    if (r.request().method() === "GET") {
+      return r.fulfill({ json: {
+        id: CATEGORY_ID, reference: "CC-SYNTHETIC1", status, currentCategory: "iranian_individual", targetCategory: "non_iranian_individual", createdAt: at(-5), userAccountId: "synthetic-person",
+        reason: TYPED, evidence: TYPED, details: { nationality: "DE" }, party: { restrictions: ["IDENTITY_REVOKED"], feeDebt: "FEE_DEBT_UNKNOWN" },
+        cases: [{ id: "synthetic-case", caseKind: "iranian_individual_kyc", status: status === "approved" ? "closed" : "under_review" }], events,
+        changes: moved ? [{ from: "iranian_individual", to: "non_iranian_individual", byRequest: false, at: at(0) }] : [],
+      } });
+    }
+    const step = new URL(r.request().url()).pathname.split("/").pop();
+    const body = r.request().postDataJSON();
+    sent.push([step, body]);
+    if (step === "take") { status = "in_review"; events = [event("in_review")]; return r.fulfill({ json: { id: CATEGORY_ID, status } }); }
+    if (stop === "moved") { moved = true; return r.fulfill({ status: 409, json: { code: "CATEGORY_CHANGED" } }); }
+    if (stop === "iranian") return r.fulfill({ status: 409, json: { code: "IRANIAN_PATH_REQUIRED" } });
+    if (stop === "changed") { status = "declined"; events = [...events, event("declined", "پاسخ همکار (نمونه)")]; return r.fulfill({ status: 409, json: { code: "CATEGORY_REQUEST_CHANGED" } }); }
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    status = step === "approve" ? "approved" : "declined";
+    events = [...events, event(status, body.answer, body.evidenceCheck ?? null)];
+    return r.fulfill({ json: { id: CATEGORY_ID, status } });
+  });
+  await admin(`${CATEGORY_PAGE}/${CATEGORY_ID}`)(page);
+  const main = page.locator("main");
+  const state = (name) => main.locator(`[data-category-status="${name}"]`).waitFor();
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  await state("received");
+  await main.getByText("وضعیت کارمزد خوانده نشد").waitFor();
+  if (stop === "received") return;
+  await button("شروع بررسی").dblclick();
+  await state("in_review");
+  await button("ثبت تصمیم").click();
+  await main.getByText("نتیجه را انتخاب کنید.").waitFor();
+  const refusal = stop === "declined";
+  await main.locator("select").selectOption(refusal ? "decline" : "approve");
+  const fields = main.locator("textarea");
+  check((await fields.count()) === (refusal ? 1 : 2), "the check of the evidence is asked for an approval only");
+  await fields.first().fill(TYPED);
+  if (!refusal) {
+    await button("ثبت تصمیم").click();
+    await main.getByText("بنویسید کدام مدرک و چگونه بررسی شد.").waitFor();
+    await fields.nth(1).fill(TYPED);
+  }
+  await button("ثبت تصمیم").click();
+  const asked = refusal ? "نوع حساب عوض نمی‌شود" : "احراز هویت از ابتدا شروع می‌شود";
+  await page.waitForFunction((text) => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes(text), asked);
+  check(sent.length === 1, "nothing but the first step before the question");
+  if (stop === "question") return;
+  await button(refusal ? "پذیرفته نشود" : "نوع حساب عوض شود").dblclick();
+  if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+  else if (stop === "iranian") await main.getByText(/حساب او ایرانی می‌ماند/).waitFor();
+  else if (stop === "moved") {
+    // The account changed elsewhere: the page shows it at once, and the open request keeps its form.
+    await main.getByText(/تأیید دوباره هم پذیرفته نمی‌شود/).waitFor();
+    await main.getByText("تغییرهای قبلی نوع حساب").waitFor();
+    await state("in_review");
+  }
+  else await state(stop === "approved" ? "approved" : "declined");
+  if (stop === "unknown" || stop === "iranian" || stop === "moved") check((await fields.first().inputValue()) === TYPED, "the typed answer kept");
+  if (stop === "unknown") check((await main.getByText("بررسی شروع شد.").count()) === 0, "no success of an earlier step beside an unknown outcome");
+  if (stop === "approved") await main.getByText("نوع حساب عوض شد.").waitFor();
+  if (stop === "changed") await main.getByText(/در این میان عوض شده و چیزی ثبت نشد/).waitFor();
+  const wanted = refusal ? ["decline", { answer: TYPED }] : ["approve", { answer: TYPED, evidenceCheck: TYPED }];
+  check(JSON.stringify(sent) === JSON.stringify([["take", {}], wanted]), `each step sent once, got ${JSON.stringify(sent)}`);
+};
+const LEGAL_PAGE = "/system/legal-documents";
+const legalServer = async (page, { status = "draft", author = false, alone = false, lost = false, overtaken = false } = {}) => {
+  const id = "00000000-0000-4000-8000-00000000a001";
+  const words = { fa: [{ title: "عنوان نمونه", paragraphs: ["بند نمونه."] }], en: [{ title: "Sample heading", paragraphs: ["Sample paragraph."] }] };
+  let draft = status && { status, revision: 2, content: words, validFrom: "2027-01-10", requiresAcceptance: true, changeNote: "یادداشت نمونه" };
+  let published = false;
+  const sent = [];
+  await page.route(/\/api\/legal-documents(\/|\?|$)/, (r) => {
+    const url = new URL(r.request().url());
+    const name = url.pathname.split("/api/legal-documents")[1].replace(/^\//, "");
+    if (r.request().method() === "POST") {
+      const body = r.request().postDataJSON();
+      sent.push([name, body]);
+      if (name === "publish") { published = true; draft = null; return r.fulfill({ json: { draftId: id, revision: body.revision, status: "published", version: "1", validFrom: "2027-01-10" } }); }
+      if (name === "submit" || name === "return") draft = { ...draft, status: name === "submit" ? "submitted" : "returned" };
+      if (name === "save") {
+        if (overtaken) { overtaken = false; draft = { ...draft, revision: draft.revision + 1, changeNote: "نوشتهٔ همکار (نمونه)" }; }
+        if (body.baseRevision !== (draft?.revision ?? 0) || body.draftId !== (draft ? id : undefined)) return r.fulfill({ status: 409, json: { code: "DRAFT_CHANGED" } });
+        draft = { ...body, status: "draft", revision: body.baseRevision + 1 };
+        if (lost) return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+      }
+      return r.fulfill({ json: { draftId: id, revision: draft.revision, status: draft.status } });
+    }
+    const first = { version: "1", validFrom: "2027-01-10" };
+    if (name === "") return r.fulfill({ json: { mayWrite: true, mayPublish: true, approvesAlone: alone, documents: ["privacy", "terms", "identity_video", "passport", "company_documents"].map((kind) => ({
+      kind, current: null, next: published && kind === "terms" ? first : null, inEffect: false,
+      draft: draft && kind === "terms" ? { draftId: id, status: draft.status, revision: draft.revision, updatedAt: at(-1), isAuthor: author } : null,
+    })) } });
+    if (name === "text") return r.fulfill({ json: { kind: "terms", version: "1", content: words } });
+    if (name === "versions") return r.fulfill({ json: { kind: "terms", versions: [] } });
+    if (name === "acceptance-report") return r.fulfill({ json: { texts: [] } });
+    if (!draft) return r.fulfill({ status: 404, json: { code: "LEGAL_DOCUMENT_NOT_FOUND" } });
+    return r.fulfill({ json: {
+      draftId: id, kind: "terms", status: draft.status, revision: draft.revision, isAuthor: author,
+      shown: { revision: draft.revision, content: draft.content, validFrom: draft.validFrom, requiresAcceptance: draft.requiresAcceptance, complete: true },
+      revisions: [{ revision: draft.revision, changeNote: draft.changeNote, writtenBy: "synthetic-operator", writtenAt: at(-1) }], events: [],
+    } });
+  });
+  return sent;
+};
+const legalShown = (page, text) => page.locator("main").getByText(text).locator("visible=true").first().waitFor();
+/** Types into the draft, then: sent, the answer lost, or somebody else was first. Typed text outlives another tab. */
+const legalEdit = (stop) => async (page) => {
+  const sent = await legalServer(page, { lost: stop === "lost", overtaken: stop === "overtaken" });
+  await admin(`${LEGAL_PAGE}/terms`)(page);
+  const main = page.locator("main");
+  await main.getByRole("button", { name: "ویرایش پیش‌نویس" }).click();
+  await main.locator("summary").locator("visible=true").first().click();
+  await main.getByLabel("نوشتهٔ بخش").locator("visible=true").fill(`${TYPED}\n\nبند دوم نمونه`);
+  await main.getByRole("tab", { name: "ارسال و انتشار" }).click();
+  await legalShown(page, /تغییر ذخیره‌نشده دارید/);
+  check(await main.getByRole("button", { name: "ارسال برای تصمیم" }).isDisabled(), "unsaved text is not submitted");
+  await main.getByRole("tab", { name: /^متن/ }).click();
+  check((await main.getByLabel("نوشتهٔ بخش").locator("visible=true").inputValue()).startsWith(TYPED), "typed text kept behind another tab");
+  await main.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
+  await legalShown(page, "بنویسید چه چیزی را تغییر داده‌اید.");
+  check(sent.length === 0, "nothing sent without a note");
+  if (stop === "typed") return;
+  await page.locator("#legal-note").fill("تغییر نمونه");
+  await main.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
+  if (stop === "overtaken") {
+    await legalShown(page, /پیش‌نویس در این میان تغییر کرده و اکنون ویرایش/);
+    check(await main.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).isDisabled(), "no saving before the choice");
+    await main.getByRole("button", { name: "نوشتهٔ خودم را نگه می‌دارم" }).click();
+    await main.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
+  }
+  await legalShown(page, stop === "lost" ? "پیش‌نویس ذخیره شده است." : "پیش‌نویس ذخیره شد.");
+  await legalShown(page, TYPED);
+  const bases = sent.map(([name, body]) => `${name} ${body.baseRevision}`).join();
+  check(bases === (stop === "overtaken" ? "save 2,save 3" : "save 2"), `each save once, got ${bases}`);
+  const { content } = sent.at(-1)[1];
+  check(JSON.stringify(content.fa) === JSON.stringify([{ title: "عنوان نمونه", paragraphs: [TYPED, "بند دوم نمونه"] }]) && content.en.length === 1, "the text as typed");
+};
+/** Nothing written yet: a first draft in one language can be started and says what is missing. */
+const legalFirst = async (page) => {
+  await legalServer(page, { status: null });
+  await admin(`${LEGAL_PAGE}/terms`)(page);
+  const main = page.locator("main");
+  await main.getByRole("button", { name: "نوشتن پیش‌نویس" }).click();
+  await main.getByRole("button", { name: "افزودن بخش فارسی" }).click();
+  await main.getByLabel("عنوان بخش").locator("visible=true").fill("عنوان نمونه");
+  await legalShown(page, "ناقص");
+  check((await main.getByRole("checkbox").count()) === 0, "a first version is accepted by everybody, so it is no choice");
+};
+/** Publishing needs both references and an answer to a second question. An author without that right gets no button. */
+const legalPublish = (stop) => async (page) => {
+  const sent = await legalServer(page, { status: "submitted", author: stop === "author" });
+  await admin(`${LEGAL_PAGE}/terms?tab=decision`)(page);
+  const main = page.locator("main");
+  if (stop === "author") {
+    await legalShown(page, /شخص دیگری باید آن را منتشر کند/);
+    check((await main.getByRole("button", { name: "انتشار متن" }).count()) === 0, "no publish button for the author");
+    await main.locator("summary").locator("visible=true").first().click();
+    return;
+  }
+  await main.getByRole("button", { name: "انتشار متن" }).click();
+  check((await main.getByText("این مورد لازم است.").count()) === 2, "both references are needed");
+  await main.getByLabel("شماره یا نشانی تأیید مالک").fill("SAMPLE-1");
+  await main.getByLabel("شماره یا نشانی بررسی حقوقی").fill("SAMPLE-2");
+  await main.getByRole("button", { name: "انتشار متن" }).click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes("قابل تغییر یا بازگشت نیست"));
+  check(sent.length === 0, "nothing sent before the question");
+  if (stop === "question") return;
+  await main.getByRole("button", { name: "منتشر شود" }).dblclick();
+  await legalShown(page, /منتشر شد و از .* شروع می‌شود/);
+  check(sent.length === 1 && sent[0][1].approvalReference === "SAMPLE-1" && sent[0][1].legalReviewReference === "SAMPLE-2" && sent[0][1].revision === 2, `one publication, got ${JSON.stringify(sent)}`);
+  // Leaving now loses nothing, so nothing is asked.
+  let asked = false;
+  page.on("dialog", (dialog) => { asked = true; return dialog.accept(); });
+  await main.getByRole("tab", { name: "نسخه‌های منتشرشده" }).click();
+  await page.goto(BASE + LEGAL_PAGE, { waitUntil: "networkidle" });
+  check(!asked, "no question about typed text after the publication");
+};
+const legalRefused = async (page) => {
+  await page.route(/\/api\/legal-documents(\/|\?|$)/, (r) => r.fulfill({ status: 403, json: { code: "FORBIDDEN" } }));
+  await admin(`${LEGAL_PAGE}/terms`)(page);
+  await legalShown(page, /مجوز «دیدن متن‌های حقوقی» را ندارد/);
+  check((await page.locator("main").getByRole("tab").count()) === 0, "no part of the text");
+};
 const RELEASED_PAGE = "/finance/released-allocations";
 /** Beside a long state the name keeps at least half of its row, at every width. */
 const releasedList = async (page) => {
@@ -879,6 +1296,21 @@ const releasedList = async (page) => {
   await page.locator("main summary").first().waitFor();
   const shares = await page.locator("main summary").evaluateAll((rows) => rows.map((row) => row.firstElementChild.getBoundingClientRect().width / row.getBoundingClientRect().width));
   check(shares.length > 0 && shares.every((share) => share >= 0.5), `names of at least half the row, got ${shares.map((share) => share.toFixed(2))}`);
+};
+/** D-337: the items held under the earlier rule are a view with its own address. Each says why it is marked, and nothing on the page is payable. */
+const releasedEarlier = async (page) => {
+  await admin(RELEASED_PAGE)(page);
+  await page.getByRole("tab", { name: "قاعدهٔ پیشین", exact: true }).click();
+  await page.waitForURL(/view=earlier/);
+  await page.reload({ waitUntil: "load" });
+  await page.waitForFunction(() => document.querySelectorAll("main summary").length === 2);
+  const notes = [];
+  for (const row of [0, 1]) {
+    await page.locator("main summary").nth(row).click();
+    notes.push(await page.locator("main details[open]").nth(row).getByText(/طبق قاعدهٔ پیشین/).innerText());
+  }
+  check(notes[0] !== notes[1] && notes.every((note) => /کارمزدی نمی‌پردازد/.test(note)), `two different reasons, both without a fee: ${notes}`);
+  await page.locator("main summary").nth(1).click();
 };
 /** D-281: opens the first released allocation and fills its form. Every answer is SIMULATED. */
 const releaseForm = async (page, cause) => {
@@ -1596,6 +2028,96 @@ const identityConsent = (lang, stop) => async (page) => {
   check(JSON.stringify(sent) === JSON.stringify([{ kind: "identity_video", versionId: "00000000-0000-4000-8000-0000000009c1", language: lang, accepted: true }]), "one acceptance of the text that was shown");
 };
 
+/** The provider refused the details, or is closed for the night: no rejection, the typed values stay, and unchanged details are not sent again. Every answer is SIMULATED. */
+const videoAnswer = (lang, code) => async (page) => {
+  const kase = (caseKind, status) => ({ caseKind, status, correctionReason: null, updatedAt: at(-3) });
+  await mainForm(page, lang, "/verification", (pathname) => (pathname === CONSENT_PATH ? consentOf("identity_video", 1, at(-1)) : null), {
+    accountCategory: "legal_entity_operator", companyIdentifiersRecorded: true, representative: { boardListingFinished: true, identityEvidenceRecorded: false },
+    mobile: { recorded: true, e164Masked: null, ownershipMatchStatus: "matched", accessVerified: true, manuallyVerified: false, smsDeliverySupported: true, usableForRecovery: false },
+    verificationCases: [kase("company_kyb", "under_review"), kase("ceo_kyc", "in_progress"), kase("authority", "under_review")],
+  });
+  let videos = 0;
+  await page.route("**/verification/iranian/visual-kyc", (r) => {
+    videos += 1;
+    return r.fulfill({ status: code === "VISUAL_KYC_NOT_COMPARED" ? 422 : 503, json: { code, message: "synthetic" } });
+  });
+  const answer = page.getByText(code === "VISUAL_KYC_NOT_COMPARED" ? (lang === "fa" ? /مقایسه‌ای انجام نداد/ : /made no comparison/) : lang === "fa" ? /حدوداً از ساعت ۲۳/ : /from about 23:00/);
+  const send = page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true });
+  await page.locator("#birth-date").fill(lang === "fa" ? "1370/01/15" : "1991/04/04");
+  await page.locator("#card-serial").fill("SYNTHETIC9");
+  await page.locator("#selfie-video").setInputFiles({ name: "sample.mp4", mimeType: "video/mp4", buffer: Buffer.from("synthetic") });
+  await send.click();
+  await answer.waitFor();
+  check((await page.locator("#card-serial").inputValue()) === "SYNTHETIC9" && videos === 1, "typed values kept after one request");
+  if (code !== "VISUAL_KYC_NOT_COMPARED") return;
+  await send.click();
+  await answer.waitFor();
+  check(videos === 1, "unchanged details are not sent again");
+  await page.locator("#card-serial").fill("SYNTHETIC8");
+  await send.click();
+  await page.waitForFunction(() => !document.querySelector("#card-serial").disabled);
+  await answer.waitFor();
+  check(videos === 2, `corrected details are sent, got ${videos}`);
+};
+
+/** The same notice before the mobile match and before the form of an Iranian company: closed, accepted, asked again for a new text, and never sent twice. Every answer is SIMULATED. */
+const consentFirst = (lang, step, stop) => async (page) => {
+  const kase = (caseKind, status) => ({ caseKind, status, correctionReason: null, updatedAt: at(-3) });
+  // `person`: an individual, whose number is known from the registration; nothing is typed.
+  const person = step === "person";
+  const mobile = step === "mobile" || person;
+  const kind = mobile ? "identity_video" : "company_documents";
+  const typed = person ? [] : mobile ? [["#own-mobile", "09121234567"]] : [["#company-national-id", "00000000000"], ["#ceo-national-code", "0000000000"]];
+  const send = mobile ? (lang === "fa" ? "بررسی مالکیت" : "Check ownership") : lang === "fa" ? "بررسی و ارسال برای کارشناس" : "Check and submit for review";
+  let served = stop === "none" ? { kind, version: null, acceptedAt: null } : consentOf(kind, 1, null);
+  const asked = new Set();
+  await mainForm(page, lang, "/verification", () => null, person ? {
+    accountCategory: "iranian_individual", verificationCases: [],
+    mobile: { recorded: true, e164Masked: null, ownershipMatchStatus: "not_checked", accessVerified: false, manuallyVerified: false, smsDeliverySupported: true, usableForRecovery: false },
+  } : {
+    accountCategory: "legal_entity_operator", companyIdentifiersRecorded: mobile, representative: { boardListingFinished: mobile, identityEvidenceRecorded: false },
+    verificationCases: mobile ? [kase("company_kyb", "under_review"), kase("ceo_kyc", "in_progress"), kase("authority", "under_review")] : [],
+  });
+  const accepted = [];
+  await page.route(`**${CONSENT_PATH}*`, (r) => {
+    if (r.request().method() === "GET") {
+      asked.add(new URL(r.request().url()).searchParams.get("kind"));
+      return r.fulfill({ json: served });
+    }
+    accepted.push(r.request().postDataJSON());
+    served = consentOf(kind, served.version.number, at(0));
+    return r.fulfill({ json: { kind, acceptedAt: served.acceptedAt } });
+  });
+  const bodies = [];
+  await page.route(mobile ? "**/verification/mobile-ownership/start" : "**/verification/company/submit", (r) => {
+    bodies.push(r.request().postDataJSON());
+    served = consentOf(kind, 2, null);
+    return r.fulfill({ status: 409, json: { code: "CONSENT_REQUIRED", message: "synthetic" } });
+  });
+  await page.reload({ waitUntil: "load" });
+  const box = page.locator(`#consent-${kind}`);
+  const button = page.getByRole("button", { name: send, exact: true });
+  const first = person ? button : page.locator(typed[0][0]);
+  if (stop === "none") await page.getByText(lang === "fa" ? "این مرحله هنوز باز نشده است" : "This step is not open yet").first().waitFor();
+  else await box.waitFor();
+  check([...asked].join() === kind, `the notice of this step only: ${[...asked]}`);
+  check((await first.count()) === 0 && (await button.count()) === 0, "nothing to fill or send before the acceptance");
+  if (stop !== "required") return;
+  const go = page.getByRole("button", { name: lang === "fa" ? "موافقم، ادامه" : "I agree, continue", exact: true });
+  await box.check();
+  await go.click();
+  for (const [field, value] of typed) await page.locator(field).fill(value);
+  await button.click();
+  await box.waitFor();
+  check(bodies.length === 1 && !(await box.isChecked()) && (await first.count()) === 0, "closed again with an empty box after the refusal");
+  await box.check();
+  await go.click();
+  await first.waitFor();
+  for (const [field, value] of typed) check((await page.locator(field).inputValue()) === value, `${field} kept`);
+  check(bodies.length === 1, "nothing sent again by itself");
+  check(accepted.map((body) => `${body.kind} ${body.versionId.slice(-1)} ${body.language}`).join() === `${kind} 1 ${lang},${kind} 2 ${lang}`, "one acceptance for each text");
+};
+
 /** A company account after the company checks: the person named as CEO proves their identity (D-282). Every answer is SIMULATED. */
 const representative = (lang, stop) => async (page) => {
   const kase = (caseKind, status) => ({ caseKind, status, correctionReason: null, updatedAt: at(-3) });
@@ -1640,6 +2162,26 @@ const selfie = (lang, stop) => async (page) => {
   check((await page.evaluate(() => window.askedFor.audio)) === false, "no microphone");
   await page.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
   if (stop === "live") return;
+  if (stop === "hidden") {
+    await page.getByRole("button", { name: lang === "fa" ? "بستن دوربین" : "Close the camera", exact: true }).click();
+    await page.evaluate(() => {
+      const ask = navigator.mediaDevices.getUserMedia;
+      navigator.mediaDevices.getUserMedia = async (wanted) => {
+        const opened = await ask(wanted);
+        Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+        return opened;
+      };
+    });
+    await button(words.open).click();
+    await page.getByRole("alert").filter({ hasText: lang === "fa" ? "دوربین بسته شد" : "The camera was closed" }).waitFor();
+    return check(await page.evaluate(() => window.cameraStream.getTracks().every((track) => track.readyState === "ended")), "no camera in a page that nobody sees");
+  }
+  if (stop === "chosen" || stop === "chosen-large") {
+    const buffer = stop === "chosen" ? Buffer.from("synthetic") : Buffer.alloc(5 * 1024 * 1024 + 1);
+    await page.locator("#selfie-video").setInputFiles({ name: "sample.mp4", mimeType: "video/mp4", buffer });
+    await button(words.open).waitFor();
+    return check(await page.evaluate(() => window.cameraStream.getTracks().every((track) => track.readyState === "ended")), "the camera goes off when a file is chosen instead, also one that is too large");
+  }
   await button(words.start).dblclick();
   const cancel = button(lang === "fa" ? "لغو شروع" : "Cancel the start");
   await cancel.waitFor();
@@ -1794,7 +2336,8 @@ const accountLegal = (lang, stop) => async (page) => {
   const box = page.locator("#accept-terms");
   await box.waitFor();
   await page.locator("#accept-privacy").waitFor();
-  check(!(await box.isChecked()) && [...asked].sort().join() === "privacy 2,terms 2", `an empty box beside the version that is due: ${asked}`);
+  // The page is opened twice, and the first visit may still ask while the answers are set: what counts is that no other version is read.
+  check(!(await box.isChecked()) && [...new Set(asked)].sort().join() === "privacy 2,terms 2", `an empty box beside the version that is due: ${asked}`);
   if (stop === "due") return;
   if (stop === "partial") {
     await page.route("**/identity-consent/accepted", (r) => r.fulfill({ status: 503, json: { code: "UNAVAILABLE" } }));
@@ -1826,6 +2369,140 @@ const accountLegal = (lang, stop) => async (page) => {
   if (stop === "done") return check((await box.count()) === 0 && (await page.locator("#accept-privacy").count()) === 1, "only the other text left to accept");
   await box.waitFor();
   check(!(await box.isChecked()), "an empty box again");
+};
+/** Requests about one's own data (OD-127): sent once, refused, answered or lost, and never sent again by themselves. Every answer is SIMULATED. */
+const privacyRequests = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { send: "ارسال درخواست", lead: "به معنای پذیرفته شدن آن نیست", none: "هنوز درخواستی ثبت نکرده‌اید", missing: "کدام اطلاعات نادرست است.", sent: "PR-SYNTHETIC2 ثبت شد", refused: "درخواستی از همین نوع باز است", lost: "دوباره نفرستید", show: /دیدن جزئیات/, answer: "پاسخ نمونه", texts: "متن‌ها و پذیرش‌ها", tab: "درخواست‌های شما" }
+    : { send: "Send the request", lead: "does not mean that it is approved", none: "You have not sent a request yet", missing: "Say which data is wrong.", sent: "the reference PR-SYNTHETIC2", refused: "is open already", lost: "Do not send it again", show: /Show details/, answer: "Sample answer", texts: "Texts and acceptances", tab: "Your requests" };
+  const row = (n, type, status, over = {}) => ({ id: `00000000-0000-4000-8000-0000000009f${n}`, reference: `PR-SYNTHETIC${n}`, type, status, createdAt: at(-n), description: lang === "fa" ? "توضیح نمونه" : "Sample description", answer: null, answeredAt: null, ...over });
+  let held = stop === "list" ? [row(1, "copy", "in_review"), row(3, "access", "answered", { answer: words.answer, answeredAt: at(-2) })] : [];
+  await mainForm(page, lang, "/account/legal?tab=requests", (pathname) => {
+    if (pathname === "/api/v1/auth/privacy-requests") return { requests: held };
+    if (pathname === "/api/v1/auth/legal-acceptance") return { due: [], accepted: [] };
+    return pathname.endsWith("/identity-consent/accepted") ? { accepted: [] } : null;
+  });
+  await page.getByText(words.lead).waitFor();
+  const type = page.locator("#privacy-type");
+  if (stop === "list") {
+    check(!(await type.locator("option").evaluateAll((all) => all.map((o) => o.value))).includes("copy"), "no second request of an open type");
+    await page.getByRole("button", { name: words.show }).nth(1).click();
+    return page.getByText(words.answer).waitFor();
+  }
+  await page.getByText(words.none).waitFor();
+  if (stop === "empty") return;
+  const sent = [];
+  await page.route("**/api/v1/auth/privacy-requests", (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    sent.push(r.request().postDataJSON());
+    held = [row(2, "correction", "received")];
+    if (stop === "open") return r.fulfill({ status: 409, json: { code: "PRIVACY_REQUEST_OPEN", message: "synthetic" } });
+    if (stop === "lost") return r.abort();
+    return r.fulfill({ status: 201, json: { id: held[0].id, reference: held[0].reference, type: "correction", status: "received", createdAt: held[0].createdAt } });
+  });
+  const send = page.getByRole("button", { name: words.send, exact: true });
+  const text = page.locator("#privacy-description");
+  await type.selectOption("correction");
+  await send.click();
+  check((await page.locator("#privacy-description-error").textContent()).includes(words.missing), "why nothing was sent");
+  check(sent.length === 0, "no correction without a description");
+  await text.fill("SYNTHETIC TEXT");
+  await page.getByRole("tab", { name: words.texts }).click();
+  await page.getByRole("tab", { name: words.tab }).click();
+  check((await text.inputValue()) === "SYNTHETIC TEXT", "the typed text after a tab switch");
+  await send.dblclick();
+  await page.getByText(stop === "sent" ? words.sent : stop === "open" ? words.refused : words.lost).waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([{ type: "correction", description: "SYNTHETIC TEXT" }]), "one request with what was typed");
+  check((await text.inputValue()) === (stop === "sent" ? "" : "SYNTHETIC TEXT"), "typed text goes only after a recorded request");
+};
+/** Correcting the account type (OD-125, D-348): alone with a code, or by a request. A small server in memory; every answer is SIMULATED. */
+const accountCategory = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { code: "ارسال کد به ایمیل", confirm: "تغییر نوع حساب", request: "ارسال درخواست", wrong: "کد نادرست است", changed: "نوع حساب شما اصلاح شد", held: "دوباره نفرستید", sent: "CC-SYNTHETIC1 ثبت شد", duplicate: "برای حساب دیگری ثبت شده است", elsewhere: "نوع حساب در این میان عوض شده است", confirmed: "تابعیت ایرانی شما پیش‌تر تأیید شده است", company: "نوع حساب شرکت اینجا عوض نمی‌شود" }
+    : { code: "Send a code to my e-mail", confirm: "Change the account type", request: "Send the request", wrong: "The code is wrong", changed: "Your account type was corrected", held: "Do not send it again", sent: "the reference CC-SYNTHETIC1", duplicate: "registered for another account", elsewhere: "The account type changed meanwhile", confirmed: "Your Iranian citizenship was confirmed before", company: "The type of a company account is not changed here" };
+  const iranian = "iranian_individual";
+  const foreign = "non_iranian_individual";
+  const self = stop.startsWith("self");
+  const toIranian = stop === "self-iranian" || stop === "self-duplicate";
+  let category = stop === "company" ? "legal_entity_operator" : toIranian ? foreign : iranian;
+  const target = toIranian ? iranian : foreign;
+  const asked = (status, answer = null) => ({ id: "00000000-0000-4000-8000-0000000009c1", reference: "CC-SYNTHETIC1", status, currentCategory: iranian, targetCategory: foreign, createdAt: at(-5), answer, answeredAt: answer && at(-1) });
+  let open = stop === "open" ? asked("in_review") : null;
+  const last = stop === "declined" ? asked("declined", lang === "fa" ? "پاسخ نمونه" : "Sample answer") : null;
+  const sent = [];
+  await mainForm(page, lang, "/account/category", (pathname) => pathname === "/api/v1/auth/category-correction"
+    ? { category, path: stop === "company" ? "none" : self ? "self" : "request", reason: stop === "company" ? "COMPANY_ACCOUNT" : null, targets: stop === "company" ? [] : [category === iranian ? foreign : iranian], openRequest: open, lastAnswered: last }
+    : null, { accountCategory: category });
+  await page.route(/\/api\/v1\/auth\/category-correction(\/|$)/, (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    const step = r.request().url().split("/category-correction")[1];
+    const body = r.request().postDataJSON();
+    sent.push([step, body]);
+    if (step === "/code") return r.fulfill({ json: { challengeId: "00000000-0000-4000-8000-0000000009c2", expiresAt: at(1), resendAvailableAt: at(0.02) } });
+    if (step === "/request") {
+      open = asked("received");
+      return stop === "request-lost" ? r.abort() : r.fulfill({ status: 201, json: open });
+    }
+    if (body.code === "000000") return r.fulfill({ status: 400, json: { code: "VALIDATION", message: "synthetic" } });
+    if (stop === "self-duplicate") return r.fulfill({ status: 409, json: { code: "DUPLICATE_IDENTIFIER", message: "synthetic", field: "nationalId" } });
+    if (stop === "self-elsewhere") { category = body.targetCategory; return r.fulfill({ status: 400, json: { code: "VALIDATION", message: "synthetic", field: "targetCategory" } }); }
+    if (stop === "self-confirmed") return r.fulfill({ status: 409, json: { code: "IRANIAN_PATH_REQUIRED", message: "synthetic" } });
+    category = body.targetCategory;
+    return stop === "self-lost" ? r.abort() : r.fulfill({ json: { category } });
+  });
+  await page.locator("[data-category]").waitFor();
+  if (stop === "company") return page.getByText(words.company).waitFor();
+  if (stop === "open") {
+    await page.getByText("CC-SYNTHETIC1").waitFor();
+    return check((await page.locator("main form").count()) === 0, "no second request while one is open");
+  }
+  if (stop === "declined") return page.getByText("CC-SYNTHETIC1").waitFor();
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await button(self ? words.code : words.request).click();
+  check(sent.length === 0, "nothing sent while a field is empty");
+  check(await page.evaluate(() => document.activeElement?.getAttribute("aria-invalid")) === "true", "the first empty field in focus");
+  // The number has the form of a national ID and belongs to nobody; the form is empty again before the picture.
+  const details = toIranian ? { firstName: "SYNTHETIC", lastName: "PERSON", nationalId: "0000000019", mobile: "09121234567" } : { nationality: "DE" };
+  for (const [field, value] of Object.entries(details)) {
+    const input = page.locator(`#category-${field}`);
+    await (field === "nationality" ? input.selectOption(value) : input.fill(value));
+  }
+  if (!self) {
+    for (const field of ["reason", "evidence"]) await page.locator(`#category-${field}`).fill("SYNTHETIC TEXT");
+    await button(words.request).dblclick();
+    await page.getByText(stop === "request-lost" ? words.held : words.sent).waitFor();
+    check((await page.locator("main form").count()) === 0, "the open request in place of the form");
+    return check(JSON.stringify(sent) === JSON.stringify([["/request", { targetCategory: target, ...details, reason: "SYNTHETIC TEXT", evidence: "SYNTHETIC TEXT" }]]), `one request, got ${sent.length}`);
+  }
+  await button(words.code).dblclick();
+  const code = page.locator("#category-code");
+  await code.waitFor();
+  check(sent.length === 1, "one code");
+  if (stop === "self-code") return;
+  await code.fill("000000");
+  await button(words.confirm).click();
+  await page.getByText(words.wrong).waitFor();
+  await code.fill("123456");
+  await button(words.confirm).dblclick();
+  if (stop === "self-duplicate") {
+    await page.locator("#category-nationalId-error").getByText(words.duplicate).waitFor();
+    check((await code.count()) === 0 && (await page.locator("#category-nationalId").inputValue()) === details.nationalId, "the used code gone and the entries kept");
+    check(await page.locator("main form button[type=submit]").isDisabled(), "a new code only after the wait");
+    await page.locator("#category-nationalId").fill("");
+  } else if (stop === "self-elsewhere") {
+    await page.getByText(words.elsewhere).waitFor();
+    await page.locator(`[data-category="${target}"]`).waitFor();
+    check((await code.count()) === 0, "no code step for a change that was made elsewhere");
+  } else if (stop === "self-confirmed") {
+    await page.getByText(words.confirmed).waitFor();
+    check((await page.locator("#category-nationality").inputValue()) === "DE" && (await code.count()) === 1, "what was typed and the code step kept");
+  } else {
+    await page.getByText(words.changed).waitFor();
+    await page.locator(`[data-category="${target}"]`).waitFor();
+    check((await page.locator("main form").count()) === 0, "no typed data left after the change");
+  }
+  const body = (value) => ["", { targetCategory: target, ...details, challengeId: "00000000-0000-4000-8000-0000000009c2", code: value }];
+  check(JSON.stringify(sent.slice(1)) === JSON.stringify([body("000000"), body("123456")]), `each code sent once, got ${sent.length}`);
 };
 /** The standing undertaking (D-282): its text, the code step, a refused code and the acceptance. Every answer is SIMULATED. */
 const undertaking = (lang, stop) => async (page) => {
@@ -1988,6 +2665,60 @@ const confirmation = (lang, side, stop) => async (page) => {
   check((await panel.locator("input").count()) === 0 && (await ask.count()) === 0, "nothing left to confirm");
   const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, history.state]));
   check(!stored.includes("111111"), "the code outside component memory nowhere");
+};
+
+/** The other side of an established allocation (D-324). Names and number are samples (SIMULATED). */
+const counterparty = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { show: "نمایش مشخصات طرف مقابل", hide: "پنهان‌کردن مشخصات", retry: "تلاش دوباره", missing: "اکنون در دسترس نیست", unavailable: "معامله همچنان برقرار است", closed: "برای شما باز نیست", failed: "خوانده نشد" }
+    : { show: "Show the other side's details", hide: "Hide the details", retry: "Try again", missing: "Not available now", unavailable: "The transaction is still established", closed: "are not open to you", failed: "could not be read" };
+  const organizer = stop === "company" || stop === "alone";
+  const none = { name: null, companyName: null, representativeName: null, contactMobile: null };
+  const fields = organizer
+    ? { ...none, partyKind: "company", companyName: "Synthetic Trading Co", ...(stop === "alone" ? {} : { representativeName: "Synthetic Agent", contactMobile: "+989121234567" }) }
+    : { ...none, partyKind: "person", name: "Synthetic Person", contactMobile: "+989121234567" };
+  const row = (n) => ({
+    allocationId: ALLOCATION[n], opportunityId: OPPORTUNITY, alias: `P-${n + 1}`, quantity: n ? "150" : "350", unitPrice: n ? "118" : "123", rank: n + 1, status: "finalized",
+    reserveInvitation: false, reservationExpiresAt: null, confirmedAt: at(-2), finalizedAt: at(-1), releasedAt: null, releaseReason: null, mine: !organizer,
+  });
+  const reads = [];
+  await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`, (pathname) => {
+    if (pathname === `/api/v1/competitions/${OPPORTUNITY}`) return { ...simulatedCompetition("1"), status: "allocating", startTime: at(-6), endTime: at(-4), activeOfferCount: 2, viewerIsOrganizer: organizer };
+    if (pathname.endsWith("/allocations")) return { opportunityId: OPPORTUNITY, outcome: "allocating", outcomeReason: null, onHold: false, items: organizer ? [row(0), row(1)] : [row(0)] };
+    return pathname.endsWith("/result-confirmation") ? { opportunityId: OPPORTUNITY, serverTime: at(0), openSet: null, allocations: [] } : null;
+  });
+  // After the page's own answers: the route added last is asked first.
+  await page.route("**/counterparty", (r) => {
+    reads.push(new URL(r.request().url()).pathname);
+    if (stop === "closed") return r.fulfill({ status: 409, json: { code: "COUNTERPARTY_NOT_DISCLOSED" } });
+    if (stop === "failed" && reads.length === 1) return r.fulfill({ status: 503, json: { code: "COUNTERPARTY_DETAILS_UNAVAILABLE" } });
+    return r.fulfill({ json: { allocationId: ALLOCATION[0], establishedAt: at(-1), side: organizer ? "organizer" : "participant", counterparty: stop === "unavailable" ? null : fields } });
+  });
+  const panel = page.locator("#allocation");
+  const show = panel.getByRole("button", { name: words.show });
+  await show.first().waitFor();
+  check((await show.count()) === (organizer ? 2 : 1) && reads.length === 0, "the details offered in each established allocation and none read by itself");
+  await show.first().dblclick();
+  const says = { unavailable: words.unavailable, closed: words.closed, failed: words.failed }[stop];
+  await panel.getByText(says ?? (organizer ? "Synthetic Trading Co" : "Synthetic Person"), { exact: false }).waitFor();
+  check(reads.length === 1 && reads[0].endsWith(`/allocations/${ALLOCATION[0]}/counterparty`), "one read for a double click, of this allocation");
+  if (stop === "alone") check((await panel.getByText(words.missing).count()) === 2, "representative and number said to be missing");
+  if (stop === "failed") {
+    check((await panel.getByText(words.closed).count()) === 0, "a failure never told as not disclosed");
+    return panel.scrollIntoViewIfNeeded();
+  }
+  if (says) return check((await panel.getByText("Synthetic").count()) === 0, "nothing about the other side");
+  await panel.scrollIntoViewIfNeeded();
+  if (stop === "company" || stop === "alone") return;
+  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, history.state]));
+  check(!/Synthetic Person|9121234567/.test(stored), "the details outside component memory nowhere");
+  await panel.getByRole("button", { name: words.hide }).click();
+  await show.first().waitFor();
+  check((await panel.getByText("Synthetic Person").count()) === 0, "hidden details gone from the page");
+  await page.waitForFunction((name) => document.activeElement?.textContent.includes(name), words.show);
+  await show.first().click();
+  await panel.getByText("Synthetic Person").waitFor();
+  check(reads.length === 2, "shown again only after a new read");
 };
 
 /** The two required setup steps, with a made-up key that belongs to no account. */
@@ -2273,9 +3004,16 @@ const SURFACES = {
     ...both("foreign-company-iranian-ceo", (lang) => foreignCompany(lang, "iranian-ceo")),
     ...["ask", "accepted"].flatMap((stop) => both(`consent-${stop}`, (lang) => identityConsent(lang, stop))),
     ...["none", "changed", "required"].flatMap((stop) => both(`consent-${stop}`, (lang) => identityConsent(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["mobile", "company", "person"].flatMap((step) => ["ask", "none", "required"].flatMap((stop) => both(`consent-${step}-${stop}`, (lang) => consentFirst(lang, step, stop)))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("representative-number", (lang) => representative(lang, "number")),
     ...both("representative-video", (lang) => representative(lang, "video")),
-    ...["live", "counting", "done", "dark", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...both("video-not-compared", (lang) => videoAnswer(lang, "VISUAL_KYC_NOT_COMPARED")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...both("video-closed-hours", (lang) => videoAnswer(lang, "VISUAL_KYC_CLOSED_HOURS")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["live", "counting", "done", "dark", "hidden", "chosen", "chosen-large", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["list", "sent"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))),
+    ...["self-code", "declined"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))),
+    ...["self-iranian", "self-duplicate", "self-elsewhere", "self-confirmed", "self-lost", "request-sent", "request-lost", "open", "company"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["empty", "open", "lost"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["due", "accepted"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))),
     ...["banner", "empty", "done", "changed", "lost", "partial"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
@@ -2284,6 +3022,8 @@ const SURFACES = {
     ...["refused", "recorded", "suspended"].flatMap((stop) => ["participant", "organizer"].flatMap((side) => both(`confirm-${side}-${stop}`, (lang) => confirmation(lang, side, stop))))
       .concat(both("confirm-participant-held", (lang) => confirmation(lang, "participant", "held")), both("confirm-organizer-held", (lang) => confirmation(lang, "organizer", "held")), both("confirm-participant-referred", (lang) => confirmation(lang, "participant", "referred")), both("confirm-participant-unsent", (lang) => confirmation(lang, "participant", "unsent")), both("confirm-participant-lost", (lang) => confirmation(lang, "participant", "lost")), both("confirm-organizer-changed", (lang) => confirmation(lang, "organizer", "changed")))
       .map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["person", "company"].flatMap((stop) => both(`counterparty-${stop}`, (lang) => counterparty(lang, stop))),
+    ...["alone", "unavailable", "closed", "failed"].flatMap((stop) => both(`counterparty-${stop}`, (lang) => counterparty(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs), ...both("competition-paused", competitionPaused), ...both("competition-paused-first", competitionPausedFirst),
     ...both("opportunity-paused", opportunityPaused), ...both("offers-paused", offersPaused),
     ...[
@@ -2324,12 +3064,17 @@ const SURFACES = {
     ["kyc-representative-end", representativeStep("00000000-0000-4000-8000-000000000306", "غیرفعال کردن نماینده")],
     ["kyc-new-video", representativeStep("00000000-0000-4000-8000-000000000307", "درخواست ویدئوی تازه")],
     ["kyc-new-video-closed", noNewVideo, DEEP_WIDTHS],
+    ["kyc-inquiry-question", identityInquiry("question")],
+    ["kyc-inquiry-sent", identityInquiry("sent"), DEEP_WIDTHS],
+    ["kyc-inquiry-off", identityInquiry("off"), DEEP_WIDTHS],
     ["kyc-queues-filtered", queueFiltered], ["kyc-case-help", pageHelp("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
     ["menu-open", menuOpen, new Set([320, 390, 768])], ["menu-compact", menuCompact, new Set([1024, 1440])],
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
     ["market-opportunities-filtered", filteredOpportunities], ["market-opportunities-past-end", pastEndOpportunities],
     ["competitions", admin("/marketplace/competitions")], ["competition", competition], ["competition-paused", competitionPausedAdmin],
+    ["review-list", admin("/marketplace/result-confirmations")], ["review-list-closed", admin("/marketplace/result-confirmations?tab=closed"), DEEP_WIDTHS], ["review-limit", reviewLimit], ["review-question", reviewCase("question")],
+    ...["note", "sent", "overtaken", "hours", "unknown", "locked"].map((stop) => [`review-${stop}`, reviewCase(stop), DEEP_WIDTHS]),
     ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
     ["market-opportunity-terms", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=terms")], ["market-opportunity-records", opportunityRecords],
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
@@ -2362,8 +3107,27 @@ const SURFACES = {
     ["finnotech", admin("/system/external-services/finnotech")], ["finnotech-check-failed", finnotechCheckFailed],
     ...["tokens", "services", "sms", "history"].map((tab) => [`finnotech-${tab}`, admin(`/system/external-services/finnotech?tab=${tab}`)]),
     ["support-tickets", admin("/support/tickets")],
+    ["legal-list", admin(LEGAL_PAGE)], ["legal-text", admin(`${LEGAL_PAGE}/terms`)], ["legal-text-en", admin(`${LEGAL_PAGE}/terms?group=en`), DEEP_WIDTHS],
+    ["legal-decision", admin(`${LEGAL_PAGE}/terms?tab=decision`)], ["legal-returned", admin(`${LEGAL_PAGE}/passport?tab=decision`), DEEP_WIDTHS],
+    ["legal-versions", async (page) => { await admin(`${LEGAL_PAGE}/privacy?tab=versions`)(page); await page.locator("main summary").locator("visible=true").nth(1).click(); await page.locator('main [role="region"]').locator("visible=true").waitFor(); }],
+    ["legal-history", async (page) => { await admin(`${LEGAL_PAGE}/terms?tab=history`)(page); await page.locator("main summary").locator("visible=true").last().click(); await page.locator('main [role="region"]').locator("visible=true").waitFor(); }],
+    ["legal-edit-typed", legalEdit("typed")], ...["saved", "lost", "overtaken"].map((stop) => [`legal-edit-${stop}`, legalEdit(stop), DEEP_WIDTHS]),
+    ["legal-first", legalFirst], ["legal-publish-question", legalPublish("question")], ["legal-publish-sent", legalPublish("sent"), DEEP_WIDTHS],
+    ["legal-publish-author", legalPublish("author"), DEEP_WIDTHS], ["legal-refused", legalRefused, DEEP_WIDTHS],
+    ["scanner", admin("/system/malware-scanner")], ["scanner-absent", scannerAbsent], ["scanner-unread", scannerUnread, DEEP_WIDTHS],
+    ["approval-mode", async (page) => { await admin("/security/approvals")(page); await page.locator("main summary").first().click(); }],
+    ["privacy-list", async (page) => { await admin(PRIVACY_PAGE)(page); await page.locator("main table").waitFor(); }],
+    ["privacy-list-closed", async (page) => { await admin(`${PRIVACY_PAGE}?tab=closed`)(page); await page.locator("main table").waitFor(); }, DEEP_WIDTHS],
+    ["privacy-received", adminPrivacy("received")], ["privacy-question", adminPrivacy("question")],
+    ...["answered", "declined", "changed", "unknown"].map((stop) => [`privacy-${stop}`, adminPrivacy(stop), DEEP_WIDTHS]), ["privacy-unread", adminPrivacyUnread, DEEP_WIDTHS],
+    ["category-list", async (page) => { await admin(CATEGORY_PAGE)(page); await page.locator("main table").waitFor(); }],
+    ["category-list-closed", async (page) => { await admin(`${CATEGORY_PAGE}?tab=closed`)(page); await page.locator("main table").waitFor(); }, DEEP_WIDTHS],
+    ["category-received", adminCategory("received")], ["category-question", adminCategory("question")],
+    ...["approved", "declined", "changed", "moved", "iranian", "unknown"].map((stop) => [`category-${stop}`, adminCategory(stop), DEEP_WIDTHS]),
+    ["approval-mode-question", approvalMode("question")],
+    ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
-    ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],
+    ["released-earlier", releasedEarlier], ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],
     ["released-changed", releaseChanged, DEEP_WIDTHS], ["released-disabled", releaseDisabled, DEEP_WIDTHS],
   ],
 };
@@ -2638,7 +3402,7 @@ async function capture({ name, go, width }) {
     page.on("pageerror", (error) => result.pageErrors.push(String(error.message).split("\n")[0]));
     page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) result.cspViolations.push(m.text().slice(0, 240)); });
     // Registration needs published texts; the home page is seen as it is without them.
-    if (SURFACE === "main-public") await legalTexts(page, name.startsWith("register") ? { terms: "1", privacy: "1" } : {});
+    if (SURFACE === "main-public" || (SURFACE === "main-forms" && name.startsWith("register-"))) await legalTexts(page, name.startsWith("register") ? { terms: "1", privacy: "1" } : {});
     if (SURFACE !== "admin-review") return;
     await page.route("**/*", async (route) => {
       if (route.request().resourceType() !== "document" || elsewhere(new URL(route.request().url()))) return route.fallback();

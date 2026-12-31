@@ -1,5 +1,6 @@
 import { readFileSync } from "fs";
 import type { AdminSession } from "./admin-auth-service";
+import { sessionIsSuperAdminSingleton } from "./admin-rbac";
 import { CommandOutcomeUnknown, answerIsProof, neverSent } from "./command-delivery";
 import { operatorToken } from "./operator-token";
 
@@ -100,8 +101,8 @@ async function commandAccessToken(): Promise<string> {
   return payload.access_token;
 }
 
-/** Commands about the representative of a company, all under `kyc:decide`. */
-export type RepresentativeCommand = "activate-representative" | "deactivate-representative" | "request-new-video";
+/** Commands about the person or the representative of a case, all under `kyc:decide`. */
+export type RepresentativeCommand = "activate-representative" | "deactivate-representative" | "request-new-video" | "repeat-identity-inquiry";
 type CommandName = "final-decision" | "request-missing-information" | RepresentativeCommand;
 
 /**
@@ -119,15 +120,19 @@ function commandUrl(name: CommandName = "final-decision"): string {
 
 /**
  * One call to an internal identity-service route. `permission` is the catalog key the Admin
- * backend just verified; support routes have none and rely on the operator token's realm role.
+ * backend just verified; support routes have none and are limited to the Super Admin. Every call states whether this
+ * session is the recorded single Super Admin; identity-service also asks for the realm role in the operator token.
  */
 export async function sendIdentityCommand(
   session: AdminSession,
   url: string,
-  input: { method?: "GET" | "POST"; permission?: string; body?: unknown; sensitive: boolean },
+  input: { method?: "GET" | "POST"; permission?: string; body?: unknown; sensitive: boolean; timeoutMs?: number },
 ): Promise<{ status: number; body: unknown }> {
   const audience = process.env.KYC_COMMAND_AUDIENCE?.trim();
   if (!audience) throw new KycCommandUnavailable("Identity command audience is not configured");
+  const superAdmin = await sessionIsSuperAdminSingleton(session).catch(() => {
+    throw new KycCommandUnavailable("The Super Admin record could not be read");
+  });
   const token = await commandAccessToken();
   const operator = await operatorToken(session, { audience, scope: `${audience}-aud`, fresh: input.sensitive });
   let response: Response;
@@ -140,10 +145,11 @@ export async function sendIdentityCommand(
         Authorization: `Bearer ${token}`,
         "x-admin-operator-token": operator,
         ...(input.permission ? { "x-admin-permission": input.permission } : {}),
+        ...(superAdmin ? { "x-admin-super-admin": "true" } : {}),
         ...(input.body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: input.body === undefined ? undefined : JSON.stringify(input.body),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(input.timeoutMs ?? 15_000),
     });
   } catch (err) {
     if ((input.method ?? "POST") !== "GET" && !neverSent(err)) throw new CommandOutcomeUnknown("Identity did not answer the command");
@@ -173,7 +179,11 @@ export async function dispatchRepresentativeCommand(
   name: RepresentativeCommand,
   command: { verificationCaseId: string; reason: string; identityEvidenceAt?: string },
 ): Promise<{ status: number; body: unknown }> {
-  return sendIdentityCommand(session, commandUrl(name), { permission: "kyc:decide", body: command, sensitive: true });
+  return sendIdentityCommand(session, commandUrl(name), {
+    permission: "kyc:decide", body: command, sensitive: true,
+    // This one waits for the identity provider: a token and the answer, 15 seconds each.
+    ...(name === "repeat-identity-inquiry" ? { timeoutMs: 40_000 } : {}),
+  });
 }
 
 /**

@@ -175,10 +175,10 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | `payment_correction:export` | `payment_correction:view` | delegable; suggested: Finance officer | no | mandatory date range; at most 10,000 rows; one export at a time per operator; time limit; formulas made harmless; no public storage; full audit record | no | none | no | no | no | no | no | earlier decision; D-192 |
 | `competition_hold:view` | none | delegable; suggested: Marketplace officer | no | no release or override | no | planned: competition | no | no | no | no | no | earlier decision; D-179, D-185 |
 | `competition:monitor` | none | delegable; suggested: Marketplace supervisor | yes | read only, no intervention; D-056 | no | exact key | yes | yes | yes, without participant data | no | key, refusals, fields of the answer | earlier decision; D-192 |
-| `result_confirmation:view` | none | delegable; no holder suggested | no | read only | no | planned: competition | no | no | no | no | no | second owner directive of 2026-12-30; D-323 |
-| `result_confirmation:review` | none | delegable; no holder suggested | no | never confirms for a party | no | planned: competition | no | no | no | no | no | second owner directive of 2026-12-30; D-323 |
-| `result_confirmation:extend` | none | delegable; no holder suggested | no | once; at most 24 hours; inside the 48-hour limit | no | planned: competition | no | no | no | no | no | second owner directive of 2026-12-30; D-323 |
-| `result_confirmation:cancel` | none | delegable; no holder suggested | no | releases the winner; other allocations untouched | no | planned: competition | no | no | no | no | no | second owner directive of 2026-12-30; D-323 |
+| `result_confirmation:view` | none | delegable; no holder suggested | yes | read only | no | exact key in Admin and competition | yes | yes | yes | no | key, refusals, fields of the answer | second owner directive of 2026-12-30; D-323 |
+| `result_confirmation:review` | none | delegable; no holder suggested | yes | never confirms for a party | no | exact key in Admin and competition | yes | yes | yes | no | key, refusals, fields of the answer | second owner directive of 2026-12-30; D-323 |
+| `result_confirmation:extend` | none | delegable; no holder suggested | yes | once; at most 24 hours; inside the 48-hour limit | no | exact key in Admin and competition | yes | yes | yes | no | key, refusals, fields of the answer | second owner directive of 2026-12-30; D-323 |
+| `result_confirmation:cancel` | none | delegable; no holder suggested | no | releases the winner; other allocations untouched | no | refused for everyone | no | awaiting | no | no | no | second owner directive of 2026-12-30; D-323 |
 | `confirmation_disruption:report` | none | delegable; no holder suggested | no | extends nothing by itself | no | planned: competition | no | no | no | no | no | second owner directive of 2026-12-30; D-325 |
 | `confirmation_disruption:validate` | none | delegable; no holder suggested | no | extension is the real overlap, counted once | yes: not the reporter | planned: competition | no | no | no | no | no | second owner directive of 2026-12-30; D-325 |
 
@@ -232,13 +232,13 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 
 ### Settled by decisions after D-193, not registered
 
-Each is approved with its decision and registered with its function. None is available to anyone today.
+Each is approved with its decision and registered with its function. None is available to anyone today, except `system_monitoring:view`, which the Super Admin holds since its first page.
 
 | Key | Operation | Who may hold it | Origin |
 |---|---|---|---|
 | `system:maintenance` | Turn Maintenance Mode on and off | Super Admin only, never assignable | D-204, TD-014 |
 | `financial:invoice_issuance` | Turn the issuance of invoices on and off; start the reconciliation | Super Admin only, never assignable | D-205, TD-015 |
-| `system_monitoring:view` | Read the monitoring section | delegable | D-206, TD-016 |
+| `system_monitoring:view` | Read the monitoring section; released with its first page, the malware scan | delegable | D-206, TD-016 |
 | `system_monitoring:configure` | Change alerts and technical recipients | Super Admin only | D-206, TD-016 |
 | `undertaking:view` | Read undertakings and their versions | delegable | D-198, TD-009 |
 | `undertaking:manage` | Write drafts of undertakings | delegable | D-198, TD-009 |

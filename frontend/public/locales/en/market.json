@@ -540,8 +540,23 @@
       "CONFIRMER_CHANGED": "The authorized representative of this side has changed. The current representative must ask for a new code.",
       "CONFIRMER_NOT_VERIFIED": "This account cannot confirm the result now. Check your identity verification and mobile number."
     },
-    "noAnswer": "If you do not confirm before the deadline, this allocation is released and no transaction is established. Any questions?",
+    "noAnswer": "If you do not confirm before the deadline, no transaction is established. If the organizer has confirmed, this allocation is released; otherwise it is put on hold for a review by Hamsu. Any questions?",
     "support": "Contact support"
+  },
+  "counterparty": {
+    "show": "Show the other side's details",
+    "hide": "Hide the details",
+    "title": "Details of the other side",
+    "note": "Only the two sides of this transaction see these details, and each view is recorded.",
+    "name": "Name",
+    "companyName": "Company name",
+    "representativeName": "Representative's name",
+    "contactMobile": "Verified mobile number",
+    "representativeMobile": "Representative's verified mobile number",
+    "missing": "Not available now",
+    "unavailable": "The other side's details are not available now. The transaction is still established. Look again later.",
+    "notDisclosed": "The other side's details are not open to you for this allocation.",
+    "failed": "The other side's details could not be read. The transaction has not changed. Try again in a little while."
   },
   "withdraw": {
     "title": "Withdraw",
@@ -597,7 +612,6 @@
     "OFFER_NOT_ACTIVE": "You have no active offer in this competition.",
     "WITHDRAWAL_WINDOW_CLOSED": "The time for withdrawing has passed.",
     "LIMIT_BEHIND_CURRENT_PRICE": "The limit must not be worse than your current price.",
-    "ALLOCATION_NOT_PROVISIONAL": "This allocation can no longer be changed.",
     "STATE_CHANGED": "The status changed in the meantime. Reload the page.",
     "DOCUMENT_TYPE_NOT_ALLOWED": "Only PDF, JPG and PNG files are accepted, and the content must match the file type.",
     "DOCUMENT_TOO_LARGE": "The file is larger than the permitted size.",

@@ -71,5 +71,18 @@ BEGIN
   IF (SELECT (SELECT count(*) FROM fee_debt) + (SELECT count(*) FROM fee_debt_revision)) <> 0 THEN
     RAISE EXCEPTION 'the upgrade must record no fee debt';
   END IF;
+  -- Decisions D-326, D-337 (V20): the rule has one start, set by the migration; no invoice is issued,
+  -- attached or changed by the upgrade.
+  IF (SELECT count(*) FROM fee_rule_start WHERE rule = 'no_fee_before_disclosure' AND in_force_from <= clock_timestamp()) <> 1
+     OR (SELECT count(*) FROM fee_rule_start) <> 1 THEN
+    RAISE EXCEPTION 'the upgrade must record exactly one start of the no-fee-before-disclosure rule';
+  END IF;
+  IF (SELECT count(*) FROM invoice_obligation WHERE invoice_id IS NOT NULL) <> 0 THEN
+    RAISE EXCEPTION 'the upgrade must attach no invoice to an obligation';
+  END IF;
+  -- V21: the review tables exist and are empty; no stored allocation was changed into a case.
+  IF (SELECT count(*) FROM confirmation_review) <> 0 OR (SELECT count(*) FROM confirmation_review_step) <> 0 THEN
+    RAISE EXCEPTION 'the upgrade must open no review case';
+  END IF;
 END $$;
 SELECT 'upgrade verified' AS result;

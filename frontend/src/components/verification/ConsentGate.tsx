@@ -18,7 +18,7 @@ type Notice = { tone: "error" | "warning"; text: string };
  * server has recorded an acceptance of the current text, so a browser cannot start sending before that. Whatever
  * cannot be read keeps the step closed. The text is the server's, plain and never translated here.
  *
- * The server itself asks for the acceptance only before a video or a file. For typed details this page asks.
+ * An acceptance counts for every step with the same text: the mobile match and the video of the same person share one.
  */
 export function ConsentGate({ kind, round, children }: {
   kind: ConsentKind;

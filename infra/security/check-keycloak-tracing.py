@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail if either Keycloak service could run with tracing on, or run another image.
 
-Compensating control for D-132 exception SE-132-KEYCLOAK-26.8.4-OTEL-118259
+Compensating control for D-132 exception SE-132-KEYCLOAK-26.8.4-2-OTEL-118259
 (CVE-2026-118259 is reachable only with tracing on). Reads the effective
 `docker compose config --format json` on stdin. With the exception register as
 the first argument, both services must also use exactly its digest-pinned

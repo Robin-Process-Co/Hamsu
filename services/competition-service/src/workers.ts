@@ -4,6 +4,7 @@ import { runAutoBidCheck } from "./competition/autobid";
 import {
   ALLOCATION_RESUME_JOB, END_JOB, RESERVATION_JOB, runAllocationResume, runCompetitionEnd,
 } from "./competition/closure";
+import { REVIEW_LIMIT_JOB, runReviewLimit } from "./competition/confirmation-review";
 import { ESTABLISHMENT_JOB, runEstablishment, runReservationExpiry } from "./competition/result-confirmation";
 import { eventHandlers, heldPaymentEvents, PAYMENT_EVENT_KEYS } from "./competition/events";
 import { AUTOBID_JOB } from "./competition/offers";
@@ -24,6 +25,7 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
   [RESERVATION_JOB]: (job, worker) => runReservationExpiry(job, worker),
   [ESTABLISHMENT_JOB]: (job, worker) => runEstablishment(job, worker),
   [ALLOCATION_RESUME_JOB]: (job, worker) => runAllocationResume(job, worker),
+  [REVIEW_LIMIT_JOB]: (job, worker) => runReviewLimit(job, worker),
 };
 
 function log(event: string, extra: Record<string, unknown> = {}): void {
