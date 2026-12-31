@@ -40,6 +40,9 @@ assert.equal(v.extensionBlocked(item()), null);
 for (const over of [{ extension }, { state: "extended" }, { state: "establishment_pending" }, { state: "established" }, { state: "released" }, { limitPassedAt: AT }, { remainingSeconds: 0 }, { remainingSeconds: null }]) {
   assert.notEqual(v.extensionBlocked(item(over)), null, JSON.stringify(over));
 }
+// D-353: only a case in review is closed by hand. A used extension or a passed limit does not forbid it; an open window does.
+for (const over of [{}, { extension }, { limitPassedAt: AT, remainingSeconds: 0 }]) assert.equal(v.closingBlocked(item(over)), null, JSON.stringify(over));
+for (const state of ["extended", "establishment_pending", "established", "released"]) assert.notEqual(v.closingBlocked(item({ state })), null, state);
 assert.deepEqual([v.EXTENSION_HOURS[0], v.EXTENSION_HOURS.at(-1)], [1, 24]);
 assert.deepEqual(v.extensionProblems("3", "دلیل"), {});
 assert.deepEqual(Object.keys(v.extensionProblems("", " ab ")), ["hours", "reason"]);

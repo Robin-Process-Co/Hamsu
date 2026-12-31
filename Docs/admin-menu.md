@@ -654,10 +654,10 @@ Convention for each row:
 | Field | Content |
 |---|---|
 | **Title** | «تأیید نتیجه» / Result confirmation review |
-| **Route** | `/marketplace/result-confirmations` with the tabs open and closed; one case at `/marketplace/result-confirmations/{allocationId}` with the tabs record, note and extension |
+| **Route** | `/marketplace/result-confirmations` with the tabs open and closed; one case at `/marketplace/result-confirmations/{allocationId}` with the tabs record, note, extension and closing |
 | **Description** | Results that the organizer alone or both parties left unconfirmed: state, reason, limit, time left, who confirmed and when, and the record of the case. |
-| **Roles / permissions** | `result_confirmation:view` opens it, `result_confirmation:review` records a note, `result_confirmation:extend` extends once (**D-323**). |
-| **Key rules** | No party, amount or evidence. One extension with a reason, at most 24 hours and never past the limit of the case, after a second question. A note changes nothing but the record. Nobody confirms for a party. Closing a case is not offered: the service does not close one yet, and the page says so when the limit has passed. |
+| **Roles / permissions** | `result_confirmation:view` opens it, `result_confirmation:review` records a note, `result_confirmation:extend` extends once, `result_confirmation:cancel` closes a case (**D-323**, **D-353**). |
+| **Key rules** | No party, amount or evidence. One extension with a reason, at most 24 hours and never past the limit of the case, after a second question. A note changes nothing but the record. Nobody confirms for a party. A case in review is closed by hand with a reason and after a second question: its allocation is released without fee or penalty and no reserve is invited. It cannot be undone, and it is not offered while an extended window is open. At the limit the service closes the case itself. |
 | **Status** | **Approved and implementable**, shown only to a holder of `result_confirmation:view`. |
 
 ---

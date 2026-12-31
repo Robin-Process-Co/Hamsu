@@ -15,7 +15,7 @@ import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { TabPanel, Tabs } from "../../../components/ui/Tabs";
 import { useKeepsTypedText } from "../../../lib/admin-command";
 import {
-  EXTENSION_HOURS, NOTE_REQUIRED, OPENING_REASON_LABELS, REVIEW_STALE, REVIEW_STATE_LABELS, REVIEW_STATE_TONES, TEXT_LIMIT, extensionBlocked, extensionProblems,
+  CLOSING_REASON_REQUIRED, EXTENSION_HOURS, NOTE_REQUIRED, OPENING_REASON_LABELS, REVIEW_STALE, REVIEW_STATE_LABELS, REVIEW_STATE_TONES, TEXT_LIMIT, closingBlocked, extensionBlocked, extensionProblems,
   isOpenCase, parseReviewDetail, remainingWords, stepFacts, stepWord, windowEnd, type ReviewDetail, type ReviewStep,
 } from "../../../lib/confirmation-review-view";
 import { MARKET_REASON_LABELS, labelOf, marketErrorLabel, marketTs } from "../../../lib/market-admin-labels";
@@ -27,7 +27,7 @@ import { useRequestStep, type RequestStep } from "../../../lib/use-request-step"
 const TITLE = "پروندهٔ تأیید نتیجه";
 const WORDS = { forbidden: "مجوز این بخش برای حساب شما ثبت نشده است.", missing: "برای این تخصیص پرونده‌ای پیدا نشد." };
 const NO_KEY = "مجوز این کار برای حساب شما ثبت نشده است.";
-const TABS = ["history", "note", "extension"] as const;
+const TABS = ["history", "note", "extension", "closing"] as const;
 type Tab = (typeof TABS)[number];
 
 type FormProps = RequestStep & { onEdited: (edited: boolean) => void };
@@ -107,6 +107,45 @@ function ExtensionForm({ item, onEdited, ...step }: FormProps & { item: ReviewDe
   );
 }
 
+/** Closing releases the allocation and cannot be undone, so it takes a reason and then a separate yes. */
+function ClosingForm({ onEdited, ...step }: FormProps) {
+  const { busy, error, send } = useRequestStep(step);
+  const [reason, setReason] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const question = useRef<HTMLParagraphElement>(null);
+  useTyped(reason !== "", onEdited);
+  useEffect(() => { if (asking) question.current?.focus(); }, [asking]);
+
+  function ask() {
+    if (reason.trim().length < 3) return setProblem(CLOSING_REASON_REQUIRED);
+    setAsking(true);
+  }
+  async function submit() {
+    await send("cancellation", { reason: reason.trim() }, "پرونده بسته شد و تخصیص آزاد شد.");
+    setAsking(false);
+  }
+  return (
+    <div className={legal.fields}>
+      <p>پرونده بدون تأیید نتیجه بسته می‌شود و تخصیص آزاد می‌شود. کارمزد و جریمه‌ای ندارد و تخصیص‌های دیگر همین رقابت تغییر نمی‌کنند.</p>
+      <TextArea id="closing-reason" label="دلیل بستن" hint="در سابقهٔ پرونده می‌ماند. نام، شمارهٔ تماس یا اطلاعات هویتی ننویسید." requirement="required" rows={3} maxLength={TEXT_LIMIT}
+        value={reason} error={problem} disabled={asking} onChange={(event) => { setReason(event.target.value); setProblem(null); }} />
+      {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
+      {asking ? (
+        <div role="group" aria-label="بستن پرونده">
+          <p ref={question} tabIndex={-1} className={legal.question}>
+            <strong>این پرونده بسته شود؟</strong> برنده آزاد می‌شود، ذخیره‌ای دعوت نمی‌شود و اطلاعات دو طرف افشا نمی‌شود. این کار برگشت ندارد.
+          </p>
+          <div className={records.confirm}>
+            <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>انصراف</Button>
+            <Button variant="danger" disabled={busy} aria-busy={busy} onClick={() => void submit()}>بسته شود</Button>
+          </div>
+        </div>
+      ) : <div><Button variant="danger" onClick={ask}>بستن پرونده</Button></div>}
+    </div>
+  );
+}
+
 function History({ steps }: { steps: ReviewStep[] }) {
   if (steps.length === 0) return <p>چیزی ثبت نشده است.</p>;
   return (
@@ -132,14 +171,16 @@ function Case({ id, capabilities }: { id: string; capabilities: MarketCapabiliti
   const { data, failed, load } = useAdminRead(url, parseReviewDetail, WORDS);
   const [notice, setNotice] = useState<{ tone: "success" | "warning"; text: string } | null>(null);
   // Marks of the tabs only: the shell asks before typed text is left.
-  const [edited, setEdited] = useState({ note: false, extension: false });
+  const [edited, setEdited] = useState({ note: false, extension: false, closing: false });
   const markNote = useCallback((note: boolean) => setEdited((now) => ({ ...now, note })), []);
   const markExtension = useCallback((extension: boolean) => setEdited((now) => ({ ...now, extension })), []);
+  const markClosing = useCallback((closing: boolean) => setEdited((now) => ({ ...now, closing })), []);
   // A tab that cannot be used now stays in the row and says why; its address opens the record.
   const blocked: Record<Tab, string | null> = {
     history: null,
     note: canRun(capabilities, "result_confirmation.review") ? null : NO_KEY,
     extension: data ? extensionBlocked(data) ?? (canRun(capabilities, "result_confirmation.extend") ? null : NO_KEY) : null,
+    closing: data ? closingBlocked(data) ?? (canRun(capabilities, "result_confirmation.cancel") ? null : NO_KEY) : null,
   };
   const [tab, setTab] = usePageTab(TABS.filter((name) => blocked[name] === null), "history");
   const step: RequestStep = {
@@ -182,17 +223,19 @@ function Case({ id, capabilities }: { id: string; capabilities: MarketCapabiliti
             { id: "history", label: "سابقه", count: data.steps.length },
             { id: "note", label: "یادداشت", edited: edited.note, disabledReason: blocked.note ?? undefined },
             { id: "extension", label: "تمدید مهلت", edited: edited.extension, disabledReason: blocked.extension ?? undefined },
+            { id: "closing", label: "بستن پرونده", edited: edited.closing, disabledReason: blocked.closing ?? undefined },
           ]} />
           <TabPanel idBase="review" id="history" active={tab === "history"}><History steps={data.steps} /></TabPanel>
           <TabPanel idBase="review" id="note" active={tab === "note"}>{blocked.note ?? <NoteForm {...step} onEdited={markNote} />}</TabPanel>
           <TabPanel idBase="review" id="extension" active={tab === "extension"}>{blocked.extension ?? <ExtensionForm {...step} item={data} onEdited={markExtension} />}</TabPanel>
+          <TabPanel idBase="review" id="closing" active={tab === "closing"}>{blocked.closing ?? <ClosingForm {...step} onEdited={markClosing} />}</TabPanel>
         </>
       ) : null}
     </Settings>
   );
 }
 
-/** One review: its record, a note and the one extension. Nobody can confirm for a party here, and closing a case by hand has no control here yet (D-353). */
+/** One review: its record, a note, the one extension and the closing by hand (D-323, D-353). Nobody can confirm for a party here. */
 export default function ConfirmationReviewPage() {
   const router = useRouter();
   const id = typeof router.query.id === "string" ? router.query.id : null;

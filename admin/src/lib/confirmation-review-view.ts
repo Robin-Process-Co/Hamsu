@@ -78,6 +78,13 @@ export function extensionBlocked(item: ReviewCase): string | null {
   return null;
 }
 
+/** Why the case cannot be closed by hand now, or null. The service checks the same again. */
+export function closingBlocked(item: ReviewCase): string | null {
+  if (item.state === "extended") return "مهلت تمدید هنوز باز است و پایان آن نتیجه را تعیین می‌کند.";
+  return item.state === "in_review" ? null : "این پرونده اکنون در حال بررسی نیست.";
+}
+export const CLOSING_REASON_REQUIRED = "دلیل بستن را بنویسید (دست‌کم ۳ نویسه).";
+
 /** D-323: at most 24 hours. The published limit may be lower; the service then refuses the number. */
 export const EXTENSION_HOURS = Array.from({ length: 24 }, (_, i) => i + 1);
 export const TEXT_LIMIT = 2000;

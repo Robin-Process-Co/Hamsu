@@ -1211,13 +1211,57 @@ const reviewCase = (stop) => async (page) => {
   else check((await main.locator("#extension-hours").count()) === 0 && (await tab(/^سابقه/).getAttribute("aria-selected")) === "true", "no second extension offered");
   check(JSON.stringify(sent) === JSON.stringify([["notes", { note: TYPED }], ["extension", { hours: 5, reason: TYPED }]]), `each command sent once, got ${JSON.stringify(sent)}`);
 };
-/** Nothing in the list or in a case past its limit says who takes part, and closing is not offered. */
+/** D-353: a case is closed with a reason and a separate yes. A small server in memory, every answer SIMULATED. */
+const reviewClosing = (stop) => async (page) => {
+  const sent = [];
+  let state = "in_review";
+  const steps = [{ step: "opened", actorId: "system", note: null, detail: { reason: "both_not_confirmed", limit_at: at(30) }, recordedAt: at(-18) }];
+  const body = () => ({
+    allocationId: REVIEW_CASE, opportunityId: "00000000-0000-4000-8000-000000000501", state, openingReason: "both_not_confirmed", openedAt: at(-18), limitAt: at(30),
+    limitPassedAt: null, remainingSeconds: state === "released" ? null : 30 * 3600, participantConfirmedAt: null, organizerConfirmedAt: null, confirmDeadline: state === "extended" ? at(5) : null,
+    extension: state === "extended" ? { extendedAt: at(0), hours: 5, endsAt: at(5), operatorId: "synthetic-operator" } : null,
+    establishedAt: null, releasedAt: state === "released" ? at(0) : null, releaseReason: state === "released" ? "organizer_not_confirmed" : null, serverTime: at(0), steps,
+  });
+  await page.route(`**/api/marketplace/result-confirmations/${REVIEW_CASE}**`, (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: body() });
+    const input = r.request().postDataJSON();
+    sent.push([new URL(r.request().url()).pathname.split("/").pop(), input]);
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    if (stop === "overtaken") { state = "extended"; return r.fulfill({ status: 409, json: { code: "REVIEW_NOT_OPEN" } }); }
+    state = "released";
+    steps.push({ step: "cancelled", actorId: "synthetic-operator", note: input.reason, detail: { released: true }, recordedAt: at(0) });
+    return r.fulfill({ json: body() });
+  });
+  await admin(`/marketplace/result-confirmations/${REVIEW_CASE}?tab=closing`)(page);
+  const main = page.locator("main");
+  const ask = main.getByRole("button", { name: "بستن پرونده", exact: true });
+  await ask.click();
+  await main.getByText("دلیل بستن را بنویسید").waitFor();
+  await main.locator("#closing-reason").fill(TYPED);
+  await ask.click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes("این پرونده بسته شود؟"));
+  check(sent.length === 0, "nothing sent before the question");
+  if (stop === "question") return;
+  await main.getByRole("button", { name: "بسته شود", exact: true }).dblclick();
+  if (stop === "unknown") {
+    await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+    check((await main.locator("#closing-reason").inputValue()) === TYPED && (await main.getByText("پرونده بسته شد").count()) === 0, "the typed reason kept, and no success");
+  } else {
+    await main.locator(`[data-review-state="${state}"]`).waitFor();
+    await main.getByText(stop === "overtaken" ? "دیگر در حال بررسی نیست" : "پرونده بسته شد و تخصیص آزاد شد.").first().waitFor();
+    const tab = main.getByRole("tab", { name: /^بستن پرونده/ });
+    check((await tab.getAttribute("aria-disabled")) === "true" && (await main.locator("#closing-reason").count()) === 0, "not offered a second time");
+  }
+  check(JSON.stringify(sent) === JSON.stringify([["cancellation", { reason: TYPED }]]), `sent once, got ${JSON.stringify(sent)}`);
+};
+/** Nothing in the list or in a case past its limit says who takes part. The limit forbids an extension, not the closing. */
 const reviewLimit = async (page) => {
   await admin("/marketplace/result-confirmations")(page);
   await page.locator("main table a").nth(1).click();
   await page.locator('main [data-review-state="in_review"]').waitFor();
   await page.locator("main").getByText("سقف زمان بررسی گذشته است و مهلت تمدید نمی‌شود").waitFor();
-  check((await page.locator("main").getByRole("button", { name: /بستن|لغو/ }).count()) === 0, "closing a case not offered");
+  const tab = (name) => page.locator("main").getByRole("tab", { name });
+  check((await tab(/^تمدید مهلت/).getAttribute("aria-disabled")) === "true" && (await tab(/^بستن پرونده/).getAttribute("aria-disabled")) !== "true", "no extension any more, closing still possible");
 };
 /** D-353: a closed case says why it was released and what followed. */
 const reviewClosed = async (page) => {
@@ -3310,7 +3354,8 @@ const SURFACES = {
     ["market-opportunities-empty", admin("/marketplace/opportunities?state=Cancelled")],
     ["market-opportunities-filtered", filteredOpportunities], ["market-opportunities-past-end", pastEndOpportunities],
     ["competitions", admin("/marketplace/competitions")], ["competition", competition], ["competition-paused", competitionPausedAdmin],
-    ["review-list", admin("/marketplace/result-confirmations")], ["review-list-closed", admin("/marketplace/result-confirmations?tab=closed"), DEEP_WIDTHS], ["review-limit", reviewLimit], ["review-closed", reviewClosed, DEEP_WIDTHS], ["review-question", reviewCase("question")],
+    ["review-list", admin("/marketplace/result-confirmations")], ["review-list-closed", admin("/marketplace/result-confirmations?tab=closed"), DEEP_WIDTHS], ["review-limit", reviewLimit], ["review-closed", reviewClosed, DEEP_WIDTHS],
+    ...["question", "sent", "overtaken", "unknown"].map((stop) => [`review-closing-${stop}`, reviewClosing(stop), DEEP_WIDTHS]), ["review-question", reviewCase("question")],
     ...["note", "sent", "overtaken", "hours", "unknown", "locked"].map((stop) => [`review-${stop}`, reviewCase(stop), DEEP_WIDTHS]),
     ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
     ["market-opportunity-terms", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=terms")], ["market-opportunity-records", opportunityRecords],

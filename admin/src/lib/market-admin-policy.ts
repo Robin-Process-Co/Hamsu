@@ -8,8 +8,8 @@
  * Open commands: `opportunity:cancel` (Decision D-075), the four catalog and document keys of
  * Decision D-149, and the two reads `opportunity:review` (D-191) and `competition:monitor`
  * (D-192). The Super Admin holds them without a grant (D-189); any other operator
- * needs an explicit grant per key. The same holds for the three review keys of Decision D-323;
- * closing a review case is not released, because what follows it is not decided. The remaining commands are not released and stay refused
+ * needs an explicit grant per key. The same holds for the four review keys of Decision D-323;
+ * what follows the closing of a case is Decision D-353. The remaining commands are not released and stay refused
  * for everyone. A key becomes usable only through a recorded owner decision and a change to
  * `APPROVED_KEYS`; no configuration value can add one.
  */
@@ -43,6 +43,7 @@ const APPROVED_KEYS: Partial<Record<MarketCommand, string>> = {
   "result_confirmation.view": "result_confirmation:view",
   "result_confirmation.review": "result_confirmation:review",
   "result_confirmation.extend": "result_confirmation:extend",
+  "result_confirmation.cancel": "result_confirmation:cancel",
   "catalog.read": "catalog:view",
   "catalog.manage": "catalog:manage",
   "catalog.publish_template": "catalog:publish",

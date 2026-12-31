@@ -121,7 +121,7 @@ const UNKNOWN = ["superuser", "*", "admin:*", "smtp:manage ", " kyc:queue:view",
       "identity:users:view", "kyc:decide", "kyc:preliminary:review", "kyc:queue:view",
       "legal_text:manage", "legal_text:publish", "legal_text:view", "opportunity:cancel", "opportunity:review",
       "opportunity_document:review", "organizer:clear_under_review", "organizer:reset_self_cancel_count", "payment:confirm",
-      "registration_email_delivery:view", "result_confirmation:extend", "result_confirmation:review", "result_confirmation:view",
+      "registration_email_delivery:view", "result_confirmation:cancel", "result_confirmation:extend", "result_confirmation:review", "result_confirmation:view",
       "smtp:manage", "support:assign", "support:handle", "support:manage",
       "support:reports_view", "support:view", "system_monitoring:view",
     ], "exactly the active registered keys");
