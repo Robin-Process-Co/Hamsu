@@ -4,7 +4,6 @@
  */
 .page {
   min-width: 0;
-  margin-block-start: var(--space-5);
 }
 
 .page p {
@@ -47,6 +46,29 @@
   gap: var(--space-3);
 }
 
+.filter {
+  position: relative;
+}
+
+/* The arrow of the browser sits on the border in a right-to-left page; this one stands where the text ends. */
+.filter select {
+  appearance: none;
+  padding-inline-end: var(--space-7);
+}
+
+.filter::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: var(--space-4);
+  inset-block-end: calc(var(--control-height) / 2 - 1px);
+  width: 8px;
+  height: 8px;
+  border: solid var(--text-secondary);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
 .filter[data-on] select {
   border-color: var(--action-primary);
   background-color: var(--surface-selected);
@@ -76,6 +98,11 @@
   min-height: var(--space-9);
   padding: var(--space-1) var(--space-5);
   font: var(--font-support);
+}
+
+/* A list that was not read has no number to show here; the message below says what happened. */
+.summary[data-empty] {
+  display: none;
 }
 
 .summary b {

@@ -1871,7 +1871,8 @@ const competitionPausedFirst = (lang) => async (page) => {
       : pathname.endsWith("/my-offer") ? { offer: null, automaticBidding: null, versions: [], rejections: [] } : null);
   await page.locator("#competition-paused").waitFor();
   const later = lang === "fa" ? "پس از ازسرگیری رقابت و ثبت نخستین پیشنهاد" : "after the competition resumes and you submit your first offer";
-  check((await page.locator("#my-offer").innerText()).includes(later), "automatic bidding after the resumption, beside the offer");
+  // The pause and the offer are two answers: the sentence beside the offer comes with the second one.
+  await page.locator("#my-offer").getByText(later).first().waitFor();
   check((await page.locator("#competition-tab-autobid").getAttribute("title"))?.includes(later), "the same reason on the closed tab");
 };
 /** The page of an opportunity says that its competition is paused, and invites nobody to enter it. */

@@ -255,7 +255,7 @@ export default function PartiesDirectoryPage() {
               <section className={styles.panel} aria-label={`فهرست ${words.tab}`} aria-busy={loading}>
                 <div className={styles.tools}>
                   <form className={styles.search} role="search" onSubmit={onSearch} noValidate>
-                    <TextInput label={words.search} hideLabel placeholder={words.hint} value={typed} onChange={(event) => setTyped(event.target.value)} dir="auto" />
+                    <TextInput label={words.search} hideLabel placeholder={words.hint} value={typed} onChange={(event) => setTyped(event.target.value)} dir={typed ? "auto" : "rtl"} />
                     <Button type="submit" variant="secondary">جست‌وجو</Button>
                   </form>
                   <button type="button" className={styles.toggle} aria-expanded={filtersOpen} aria-controls="party-filters" onClick={() => setFiltersOpen((open) => !open)}>
@@ -273,9 +273,9 @@ export default function PartiesDirectoryPage() {
                   </div>
                 </div>
 
-                <div className={styles.summary}>
+                <div className={styles.summary} data-empty={(!list && !loading && !narrowed) || undefined}>
                   <p role="status">
-                    {list ? <><b>{fa(list.total)} {words.one}</b>{narrowed ? " با این انتخاب" : ""}<span className={styles.order}>{list.total > 1 ? "تازه‌ترین ثبت اول" : ""}</span></> : loading ? "در حال بارگذاری…" : null}
+                    {list ? <><b>{fa(list.total)} {words.one}</b>{narrowed ? " با این انتخاب" : ""}{list.total > 1 ? <>{" "}<span className={styles.order}>تازه‌ترین ثبت اول</span></> : null}</> : loading ? "در حال بارگذاری…" : null}
                   </p>
                   {narrowed ? (
                     <div className={styles.applied} role="group" aria-label="انتخاب‌های فعال">
