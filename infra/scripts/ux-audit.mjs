@@ -2019,10 +2019,11 @@ const selfie = (lang, stop) => async (page) => {
     await page.getByRole("alert").filter({ hasText: lang === "fa" ? "دوربین بسته شد" : "The camera was closed" }).waitFor();
     return check(await page.evaluate(() => window.cameraStream.getTracks().every((track) => track.readyState === "ended")), "no camera in a page that nobody sees");
   }
-  if (stop === "chosen") {
-    await page.locator("#selfie-video").setInputFiles({ name: "sample.mp4", mimeType: "video/mp4", buffer: Buffer.from("synthetic") });
+  if (stop === "chosen" || stop === "chosen-large") {
+    const buffer = stop === "chosen" ? Buffer.from("synthetic") : Buffer.alloc(5 * 1024 * 1024 + 1);
+    await page.locator("#selfie-video").setInputFiles({ name: "sample.mp4", mimeType: "video/mp4", buffer });
     await button(words.open).waitFor();
-    return check(await page.evaluate(() => window.cameraStream.getTracks().every((track) => track.readyState === "ended")), "the camera goes off when a file is chosen instead");
+    return check(await page.evaluate(() => window.cameraStream.getTracks().every((track) => track.readyState === "ended")), "the camera goes off when a file is chosen instead, also one that is too large");
   }
   await button(words.start).dblclick();
   const cancel = button(lang === "fa" ? "لغو شروع" : "Cancel the start");
@@ -2671,7 +2672,7 @@ const SURFACES = {
     ...both("representative-video", (lang) => representative(lang, "video")),
     ...both("video-not-compared", (lang) => videoAnswer(lang, "VISUAL_KYC_NOT_COMPARED")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("video-closed-hours", (lang) => videoAnswer(lang, "VISUAL_KYC_CLOSED_HOURS")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
-    ...["live", "counting", "done", "dark", "hidden", "chosen", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["live", "counting", "done", "dark", "hidden", "chosen", "chosen-large", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["due", "accepted"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))),
     ...["banner", "empty", "done", "changed", "lost"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),

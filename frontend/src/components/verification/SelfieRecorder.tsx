@@ -17,8 +17,8 @@ type SelfieRecorderProps = {
   locale: string;
   /** While the form is sent the camera is closed. */
   disabled: boolean;
-  /** A file chosen instead of a recording. A new choice closes the camera; the file stays until a recording takes its place. */
-  chosen: File | null;
+  /** How often a file was chosen instead of a recording, also one that was refused. Every new choice closes the camera. */
+  choices: number;
 };
 
 /** The mean brightness of what the camera shows now, or null before its first picture. */
@@ -36,7 +36,7 @@ function sample(element: HTMLVideoElement | null, canvas: HTMLCanvasElement): nu
  * recording ends, and it goes off when the page is hidden, the step is left or the form is sent. One button keeps its
  * place through all phases, so keyboard focus is never lost.
  */
-export function SelfieRecorder({ file, onRecorded, locale, disabled, chosen }: SelfieRecorderProps) {
+export function SelfieRecorder({ file, onRecorded, locale, disabled, choices }: SelfieRecorderProps) {
   const { t } = useTranslation(["verification"]);
   const [phase, setPhase] = useState<Phase>("idle");
   const [seconds, setSeconds] = useState(0);
@@ -78,10 +78,10 @@ export function SelfieRecorder({ file, onRecorded, locale, disabled, chosen }: S
   useEffect(() => close, [close]);
 
   useEffect(() => {
-    if (!disabled && !chosen) return;
+    if (!disabled && !choices) return;
     close();
     setPhase("idle");
-  }, [disabled, chosen, close]);
+  }, [disabled, choices, close]);
 
   const on = phase === "live" || phase === "counting" || phase === "recording";
 

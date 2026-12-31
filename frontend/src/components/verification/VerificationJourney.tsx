@@ -281,6 +281,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
   const [videoError, setVideoError] = useState<string | undefined>(undefined);
   /** Whether `video` was recorded in the page. The panel appears after the account is read, so the browser can be asked here. */
   const [recorded, setRecorded] = useState(false);
+  const [choices, setChoices] = useState(0);
   const [canRecord] = useState(() => recordableKind() !== null);
   /** A new recording takes the place of a chosen file: its input starts empty again. */
   const [fileRound, setFileRound] = useState(0);
@@ -567,6 +568,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
       setVideoError(undefined);
       setRecorded(fromCamera);
       if (fromCamera) setFileRound((round) => round + 1);
+      else if (file) setChoices((count) => count + 1);
       if (file && file.size > VIDEO_MAX_BYTES) {
         setVideo(null);
         setVideoError(t("verification:visual.videoTooLarge"));
@@ -635,7 +637,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
                 error={fieldError?.field === "serialNumber" ? fieldError.text : undefined}
               />
               {canRecord ? (
-                <SelfieRecorder file={recorded ? video : null} onRecorded={(file) => onVideo(file, true)} locale={router.locale ?? "fa"} disabled={disabled} chosen={recorded ? null : video} />
+                <SelfieRecorder file={recorded ? video : null} onRecorded={(file) => onVideo(file, true)} locale={router.locale ?? "fa"} disabled={disabled} choices={choices} />
               ) : null}
               <FileField
                 key={fileRound}
