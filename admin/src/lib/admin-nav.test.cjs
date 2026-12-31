@@ -195,7 +195,7 @@ const tree = buildNavTree(
 );
 assert.equal(tree.groups[0].id, "identity");
 // Without a key of the identity group, only what the Super Admin has by position.
-assert.deepEqual(tree.groups[0].items.map((item) => item.href), ["/identity/privacy-requests"]);
+assert.deepEqual(tree.groups[0].items.map((item) => item.href), ["/identity/privacy-requests", "/identity/category-corrections"]);
 assert.equal(tree.groups.some((group) => group.id === "overview"), false);
 assert.equal(tree.groups[1].id, "communications");
 assert.equal(tree.groups[2].id, "security");
