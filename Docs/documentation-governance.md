@@ -5336,6 +5336,16 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 - **Not decided here:** the retention periods and the final policy, which come to the owner and to legal review with the draft texts and the matrix.
 - **Effect:** Approves the technical work; not yet implemented.
 
+### D-351 — Finnotech as the second SMS provider
+- **Date:** 2026-12-31
+- **Status:** Confirmed
+- **Approver:** Product owner
+- **Decision:**
+  1. SMS can be sent through Finnotech as a second provider. Magfa stays the default. Further providers only if needed.
+  2. There is no automatic failover and no automatic resend.
+  3. No live send before the SMS scope is confirmed active and the existing gates are met. Credentials only through the secure settings, never in the repository or chat.
+- **Effect:** Extends D-171, which keeps both providers.
+
 ### D-352 — One or two approvers is a setting of the Super Admin
 
 - **Date:** 2026-12-31

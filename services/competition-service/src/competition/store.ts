@@ -97,6 +97,19 @@ export function isWithinWindow(nowMs: bigint, startMs: bigint, endMs: bigint): b
  * automatic check, withdrawal, closure and allocation step for one opportunity runs
  * under this row lock, so they are applied one after another.
  */
+/**
+ * One lock per organizer, held to the end of the transaction. The recording of a restriction of a
+ * party and the activation of a competition of that party both take it before any competition
+ * lock, so one of them sees the other's committed change: an active competition of a revoked
+ * organizer cannot be left unfrozen between them (Decision D-238 item 3). Order everywhere:
+ * organizers first, in ascending id, then competitions.
+ */
+export async function lockOrganizers(db: Db, partyIds: string[]): Promise<void> {
+  for (const partyId of [...new Set(partyIds)].sort()) {
+    await query("SELECT pg_advisory_xact_lock(hashtextextended('competition-organizer:' || $1::uuid::text, 0))", [partyId], db);
+  }
+}
+
 export async function lockCompetition(db: Db, opportunityId: string): Promise<boolean> {
   const rows = await query(
     "SELECT opportunity_id FROM competition_lock WHERE opportunity_id = $1 FOR UPDATE",
