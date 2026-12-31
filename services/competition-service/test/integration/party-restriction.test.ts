@@ -6,7 +6,7 @@ import type { AddressInfo } from "net";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
-  applyPartyRestrictionEvent, comparePartyRestrictions, PARTY_RESTRICTION_CHANGED, partyRestrictionState, readPartyRestriction, recordPartyRestrictions, type PartyRestriction, type PartyRestrictionSnapshot,
+  applyPartyRestrictionEvent, comparePartyRestrictions, markUnreadableEvent, PARTY_RESTRICTION_CHANGED, partyRestrictionState, readPartyRestriction, recordPartyRestrictions, type PartyRestriction, type PartyRestrictionSnapshot,
 } from "../../src/competition/party-restriction";
 import { startPartyRestrictionWorkers } from "../../src/competition/party-restriction-worker";
 import { createPublisher } from "../../src/infra/amqp";
@@ -301,8 +301,16 @@ test("party restriction, real broker: switched on, the worker declares its queue
   // Identity's snapshot: what the test says it is at that moment, always complete.
   let listed: PartyRestriction[] = [state(fromSnapshot, 5, [revoked()])];
   let comparisons = 0;
+  // The mark of the worker: the real one, which the test can make fail.
+  let markFails = false;
+  let markTries = 0;
   const stop = startPartyRestrictionWorkers({
     queue, compareMs: 200, maxDeliveries: 2,
+    markUnreadable: async () => {
+      markTries += 1;
+      if (markFails) throw new Error("the mark cannot be written");
+      await markUnreadableEvent();
+    },
     fetchSnapshot: async () => {
       comparisons += 1;
       return { snapshotAt: new Date().toISOString(), parties: listed };
@@ -339,6 +347,44 @@ test("party restriction, real broker: switched on, the worker declares its queue
     await until("the message that is not JSON is parked", async () => (await waiting(`${queue}.dlq`)).messages === 2);
     assert.notEqual(await marked(), before);
     await until("known again after the message that is not JSON", async () => (await partyRestrictionState(fromEvent)).state === "known");
+
+    // While the mark cannot be written the message stays: tried many more times than the delivery limit, it is not parked.
+    markFails = true;
+    let tries = markTries;
+    admin.publish("hamsu.domain", PARTY_RESTRICTION_CHANGED, Buffer.from("not json either"), { persistent: true });
+    await until("the mark was tried again and again", () => markTries >= tries + 6);
+    assert.equal((await waiting(`${queue}.dlq`)).messages, 2);
+    assert.equal((await partyRestrictionState(fromEvent)).state, "known");
+    // The mark can be written again: the copy is unknown by the time the message is parked.
+    let unmarked = await marked();
+    markFails = false;
+    await until("the kept message is parked", async () => (await waiting(`${queue}.dlq`)).messages === 3);
+    assert.notEqual(await marked(), unmarked);
+    await until("known again after the kept message", async () => (await partyRestrictionState(fromEvent)).state === "known");
+
+    // An envelope of another type is acknowledged, not parked, and only once the mark is written.
+    markFails = true;
+    tries = markTries;
+    unmarked = await marked();
+    admin.sendToQueue(queue, Buffer.from(JSON.stringify({ ...envelope(state(unreadable, 2, [expired()])), event_type: "identity.something_else" })), { persistent: true });
+    await until("the mark for the other type was tried again and again", () => markTries >= tries + 6);
+    assert.deepEqual([await marked(), (await waiting(`${queue}.dlq`)).messages], [unmarked, 3]);
+    markFails = false;
+    await until("the other type is marked", async () => (await marked()) !== unmarked);
+    await until("known again after the other type", async () => (await partyRestrictionState(fromEvent)).state === "known");
+    assert.equal(await stored(unreadable), null);
+
+    // A stop does not wait for the mark to work again: the message is left in its queue, unanswered.
+    markFails = true;
+    tries = markTries;
+    admin.publish("hamsu.domain", PARTY_RESTRICTION_CHANGED, Buffer.from("not json at the stop"), { persistent: true });
+    await until("the mark is being tried", () => markTries >= tries + 2);
+    const stopBegan = Date.now();
+    await stop();
+    assert.ok(Date.now() - stopBegan < 10_000, "the stop waited for the mark");
+    // Exactly that message: the envelope of the other type was acknowledged, and nothing more was parked.
+    await until("the message is back in its queue", async () => (await waiting(queue)).messages === 1);
+    assert.equal((await waiting(`${queue}.dlq`)).messages, 3);
   } finally {
     await stop().catch(() => undefined);
     await publisher.close();
