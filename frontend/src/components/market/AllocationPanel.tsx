@@ -14,6 +14,7 @@ import type {
   Allocation, AllocationConfirmation, AllocationList, CompetitionState, ConfirmationCode, ConfirmationState, ResultConfirmation,
 } from "@/lib/market/types";
 import { useLoad, type LoadState } from "@/lib/market/useLoad";
+import { Counterparty } from "./Counterparty";
 import { Amount, EmptyBlock, ErrorBlock, ErrorText, Instant, LoadingBlock, Term, TimeLeft } from "./MarketParts";
 import styles from "./market.module.css";
 
@@ -336,6 +337,7 @@ function AllocationCard({ competition, row, organizerView, onChanged }: {
       {reads && own.error && !own.data ? <ErrorBlock error={own.error} onRetry={() => void own.reload()} /> : null}
       {reads && own.loading && !own.data ? <LoadingBlock label={t("market:loading")} /> : null}
       {state && !open ? <StateNote side={side} state={state} variant={variant} at={view?.establishedAt ?? row.finalizedAt} noteRef={note} /> : null}
+      {state === "established" && (row.mine || side === "organizer") ? <Counterparty allocationId={row.allocationId} alias={row.alias} /> : null}
       {open && own.data ? (
         <div className={styles.inlineForm}>
           <p className={styles.note}>{t(`market:confirmation.lead.${state === "awaiting_you" ? "awaiting_you" : "announced"}`)}</p>
@@ -365,7 +367,8 @@ function AllocationCard({ competition, row, organizerView, onChanged }: {
 
 /**
  * The result after the end: what was selected, who still has to confirm it and until when (D-291).
- * Nothing about the other side is shown but whether its confirmation is pending.
+ * Nothing about the other side is shown but whether its confirmation is pending; an established
+ * allocation offers the details of the other side (`Counterparty`).
  */
 export function AllocationPanel({ competition, list, onChanged }: { competition: CompetitionState; list: AllocationList; onChanged: () => Promise<void> }): ReactNode {
   const { t } = useTranslation("market");

@@ -54,6 +54,15 @@ test("registry D-278: every document category has its own period, which no servi
   assert.deepEqual(periods.filter((s) => s.documented).map((s) => [s.key, s.documented!.value, s.documented!.source]), [["retention.support_months", 24, "D-178"]]);
 });
 
+test("registry D-323: the review limit and the greatest extension are whole hours that never exceed 48 and 24", () => {
+  for (const [key, max] of [["result_confirmation.review_limit_hours", 48], ["result_confirmation.review_extension_max_hours", 24]] as const) {
+    const s = findSetting(key)!;
+    assert.deepEqual([s.consumers, s.unit, s.type, s.status, s.documented], [["competition-service"], "hours", "integer", "approved", { value: max, source: "D-323" }], key);
+    const code = (v: unknown) => { const r = checkValue(s, v); return r.ok ? "ok" : r.problem.code; };
+    assert.deepEqual([1, max, max + 1, 0, "1.5", ""].map(code), ["ok", "ok", "ABOVE_MAXIMUM", "BELOW_MINIMUM", "NOT_AN_INTEGER", "NOT_A_NUMBER"], key);
+  }
+});
+
 test("registry D-156: document limits are 1024-based byte counts", () => {
   const value = (key: string) => findSetting(key)!.documented!.value;
   assert.deepEqual(
@@ -177,7 +186,7 @@ test("registry: the registry covers every key the two consumers read", () => {
   ] as const) {
     for (const file of files) {
       const source = readFileSync(join(root, service, file), "utf8");
-      const keys = source.match(/"(publishing|policy|remainder|cancellation|competition|autobid|allocation|fees|documents)\.[a-z_0-9.]+"/g) || [];
+      const keys = source.match(/"(publishing|policy|remainder|cancellation|competition|autobid|allocation|fees|documents|result_confirmation)\.[a-z_0-9.]+"/g) || [];
       for (const quoted of keys) {
         const key = quoted.slice(1, -1);
         if (/^competition\.(view|closed|allocation|remainder)|^allocation\.(created|confirmed|finalized|released)/.test(key)) continue;

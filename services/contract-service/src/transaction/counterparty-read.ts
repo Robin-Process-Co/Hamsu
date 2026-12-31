@@ -1,5 +1,5 @@
 import { counterpartyReadEnabled } from "../infra/disclosure-switches";
-import { disclosurePort, type Disclosure } from "../infra/disclosure-port";
+import { disclosurePort, type CounterpartyFields, type Disclosure } from "../infra/disclosure-port";
 import { conflict, unavailable } from "../infra/errors";
 import { identityPort } from "../infra/identity";
 
@@ -7,15 +7,18 @@ import { identityPort } from "../infra/identity";
  * What a party of an established allocation reads about the other side (Decision D-291;
  * `Docs/proposals/result-confirmation.md` §6.2).
  *
- * `counterparty` is null: which fields of a person, a company or a foreign party are disclosed is an
- * open owner decision (OD-102), so none is read or returned. No party id leaves this service.
+ * `counterparty` holds the fields of Decision D-324 and no other: for a person the name, for a company
+ * its name and the name of the representative who is active at the time of the read, and that
+ * person's verified mobile number. competition-service reads them from identity for every request;
+ * this service keeps and logs none of them. No party id leaves this service.
  */
 export type CounterpartyView = {
   allocationId: string;
   establishedAt: string;
   /** The side of the reader. */
   side: "organizer" | "participant";
-  counterparty: null;
+  /** Null: identity shows nothing about the other party at this moment. An answer, not a failure. */
+  counterparty: CounterpartyFields | null;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -41,5 +44,12 @@ export async function readCounterparty(headers: { cookie?: string }, allocationI
   if (!found) throw notDisclosed();
   const side = found.organizerPartyId === partyId ? "organizer" : found.participantPartyId === partyId ? "participant" : null;
   if (side === null) throw notDisclosed();
-  return { allocationId: found.allocationId, establishedAt: found.establishedAt, side, counterparty: null };
+  let counterparty: CounterpartyFields | null;
+  try {
+    counterparty = await disclosurePort().counterparty(found.allocationId, partyId);
+  } catch {
+    // The allocation is disclosed to this reader; that the fields cannot be read now is neither "nothing to show" nor a refusal.
+    throw unavailable("COUNTERPARTY_DETAILS_UNAVAILABLE", "The details of the counterparty cannot be read now");
+  }
+  return { allocationId: found.allocationId, establishedAt: found.establishedAt, side, counterparty };
 }

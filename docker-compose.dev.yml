@@ -607,6 +607,8 @@ services:
       TEMPLATE_PUBLICATION_ENABLED: "false"
       CUSTOMER_SUPPORT_ENABLED: "false"
       MAGFA_SMS_ENABLED: "false"
+      # Second SMS provider (D-351): off; needs the token file identity-service renders for it.
+      FINNOTECH_SMS_ENABLED: "false"
       # Access-code send for identity-service only: off, and identity-service is its one caller.
       NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "false"
       # The code that confirms a competition result (D-291): the other half of RESULT_CONFIRMATION_SMS_ENABLED.

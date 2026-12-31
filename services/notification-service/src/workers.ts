@@ -7,6 +7,7 @@ import {
 import { applySyncAlert, escalateUnacknowledged, sendDueReminders } from "./alerts/incidents";
 import { dispatchDue } from "./delivery/dispatcher";
 import { smtpEmail } from "./delivery/email";
+import { finnotechSms } from "./delivery/finnotech";
 import { reconcileSms, selectedSms } from "./delivery/sms-providers";
 import { attachmentPorts, rescanDue } from "./attachments/support-attachments";
 import { permittedCleanups } from "./retention/retention";
@@ -90,6 +91,7 @@ export function startWorkers(): () => Promise<void> {
   let reading: Promise<void> = Promise.resolve();
   const reports = async () => {
     await step("delivery_reports", () => reconcileSms());
+    await step("delivery_reports_finnotech", () => reconcileSms(finnotechSms));
     if (stopped) return;
     reportTimer = setTimeout(() => { reading = reports(); }, DISPATCH_EVERY_MS);
     reportTimer.unref();

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Allocation, CompetitionState, MyOfferRow, Opportunity, RankingEntry } from "@/lib/market/types";
+import type { Allocation, CompetitionState, CounterpartyFields, MyOfferRow, Opportunity, RankingEntry } from "@/lib/market/types";
 import { AllocationPanel } from "./AllocationPanel";
+import { CounterpartyTerms } from "./Counterparty";
 import { RankingTable } from "./CompetitionWorkspace";
 import { RejectionNotice, StateBadge } from "./MarketParts";
 import { OpportunityCard } from "./MarketplaceList";
@@ -170,4 +171,22 @@ test("the result panel offers no confirmation before the service stated who has 
   assert.match(panel(false, { status: "released", releaseReason: "response_deadline_expired" }), /confirmation\.note\.participant\.lapsed/);
   assert.match(panel(false, { status: "released", releaseReason: "declined_by_participant" }), /confirmation\.note\.participant\.released/);
   assert.match(panel(false, { status: "finalized", finalizedAt: "2027-01-01T12:00:00.000Z" }), /confirmation\.note\.participant\.established/);
+  // The details of the other side: offered only in an own, established allocation, and never read by themselves.
+  const established = { status: "finalized", finalizedAt: "2027-01-01T12:00:00.000Z" } as const;
+  for (const organizer of [true, false]) assert.match(panel(organizer, established), /market:counterparty\.show/);
+  for (const html of [panel(false), panel(true), panel(false, { status: "released" }), panel(false, { ...established, mine: false })]) assert.equal(html.includes("counterparty"), false);
+});
+
+test("the other side is shown with its disclosed fields only, and a missing one is said to be missing (D-324)", () => {
+  const show = (fields: CounterpartyFields | null) => renderToStaticMarkup(createElement(CounterpartyTerms, { fields }));
+  const none = { name: null, companyName: null, representativeName: null, contactMobile: null };
+  const person = show({ ...none, partyKind: "person", name: "Synthetic Person", contactMobile: "+4915100000000" });
+  assert.match(person, /Synthetic Person/);
+  assert.match(person, /ltr-isolate">\+4915100000000/);
+  assert.equal(/companyName|representative|counterparty\.missing/.test(person), false);
+  const company = show({ ...none, partyKind: "company", companyName: "Synthetic Co", representativeName: "Synthetic Agent", contactMobile: "+989121234567" });
+  assert.match(company, /Synthetic Co.*Synthetic Agent.*representativeMobile.*\+989121234567/);
+  const alone = show({ ...none, partyKind: "company", companyName: "Synthetic Co" });
+  assert.equal((alone.match(/counterparty\.missing/g) ?? []).length, 2);
+  assert.match(show(null), /counterparty\.unavailable/);
 });

@@ -5005,7 +5005,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   7. If it is not resolved by then, the case closes automatically: no confirmation, no disclosure, no fee and no penalty. The winner is released.
   8. Other allocations of the same competition are independent and are not touched.
   9. Reporting, validating, reviewing, extending and cancelling are separate permissions of the existing access control. None is granted automatically.
-- **Effect:** Approved, not yet implemented. Keys: `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend`, `result_confirmation:cancel` (`rbac.md`). Sets the time limit that D-291 left open for a suspended allocation.
+- **Effect:** Partly implemented in `competition-service`, not deployed: the case with its limit, the notes, the one extension and the reads (`Docs/proposals/result-confirmation.md` §10, which also states what is not built). Keys: `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend`, `result_confirmation:cancel` (`rbac.md`). Sets the time limit that D-291 left open for a suspended allocation.
 
 ### D-324 — Fields disclosed to the counterparty
 
@@ -5017,7 +5017,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. Not disclosed: national identifiers, identity documents, passports, birth dates, home addresses, banking data and company identifiers.
   3. Producer and exact location are disclosed only where approved rules require them and only as far as necessary.
   4. Every disclosure read is audited.
-- **Effect:** Approved, not yet implemented. The disclosing service reads the fields from identity at the time of the read and keeps no copy.
+- **Effect:** Items 1, 2 and 4 are built and closed: `identity-service` gives the fields and records each read (`trading-party-identity.md` §4.8); `competition-service` reads them for one party of an established allocation and `contract-service` shows them in the counterparty read (`Docs/proposals/result-confirmation.md` §6.2 and §6.3). No service but identity keeps a copy. `COUNTERPARTY_READ_ENABLED` stays closed. Item 3 keeps the delivery disclosure of D-151.
 
 ### D-325 — Validation of a platform or SMS disruption
 
@@ -5335,6 +5335,16 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. The authenticated account gets a privacy section: view one's information and accepted documents; request a correction, a copy, account closure or deletion; follow the request through secure tickets. The requester's authority is verified before anything is disclosed. A request is not an automatic approval, disclosure or deletion.
 - **Not decided here:** the retention periods and the final policy, which come to the owner and to legal review with the draft texts and the matrix.
 - **Effect:** Approves the technical work; not yet implemented.
+
+### D-351 — Finnotech as the second SMS provider
+- **Date:** 2026-12-31
+- **Status:** Confirmed
+- **Approver:** Product owner
+- **Decision:**
+  1. SMS can be sent through Finnotech as a second provider. Magfa stays the default. Further providers only if needed.
+  2. There is no automatic failover and no automatic resend.
+  3. No live send before the SMS scope is confirmed active and the existing gates are met. Credentials only through the secure settings, never in the repository or chat.
+- **Effect:** Extends D-171, which keeps both providers.
 
 ### D-352 — One or two approvers is a setting of the Super Admin
 
