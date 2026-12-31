@@ -309,6 +309,8 @@ Taken over from an earlier requirements note; only what §3A does not already sa
 | adapter duties | per-provider rate limits; health from real outcomes, not from a stored credential; delivery as `delivered`, `undelivered` or `not_reported`, only from what the provider documents |
 | alerts | two services report on their own, so one cause can raise two incidents. If the reporting service, broker or notification service is down, no alert leaves: that needs a monitor outside this path |
 
+**Report reads (D-357).** `GET support/reports/figures` (`support:reports_view`; priority, category and status filters) gives P-01 to P-03 of the KPI draft, `GET reports/messages` (`communications:delivery_view`; channel filter) P-04 and P-05. `from` and `to` are Tehran days, at most 366. Aggregates only. Waiting tickets are as they stand when read; notification records older than their retention are no longer counted. The definitions are still under the owner's review. Screens, charts and export are not built.
+
 ## 3B. Keys of TASK 15 (90-day baseline approved; nothing is rotated)
 
 The 90-day baseline is approved for eligible keys (owner, 2026-12-25); no automatic rotation exists for any key. Retained backups must stay readable: an old key is retired only when no row and no restorable backup needs it.
