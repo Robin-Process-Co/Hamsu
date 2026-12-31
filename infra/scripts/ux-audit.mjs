@@ -825,6 +825,96 @@ const decisionGrant = async (page) => {
   await hint.scrollIntoViewIfNeeded();
   check(sent.length === 0, "no grant sent by choosing");
 };
+/**
+ * The dashboard in one state of its reads. `answers` maps an API path to what it answers; the others keep the synthetic
+ * records. The running competitions get times around now, because the synthetic clock stands still.
+ */
+const dashboardPage = (answers = {}, me = null) => async (page) => {
+  const asked = [];
+  const run = (n, title, start, end, more = {}) => ({
+    opportunityId: `00000000-0000-4000-8000-00000000050${n}`, title, mode: n % 2 ? "auction" : "tender", transactionCurrency: "IRR", quantityUnit: "تن", quantityCap: "500",
+    startTime: at(start), endTime: at(end), status: "open", activeOfferCount: n, ...more,
+  });
+  const all = {
+    "/api/marketplace/competitions": [200, { nextCursor: null, items: [
+      run(4, "رقابت نمونه با عنوانی بلند که باید در عرض موبایل بدون بریدگی یا سرریز نمایش داده شود", -60, 12), run(3, "رقابت نمونهٔ دوم", -10, 30.5), run(2, null, -24, 120, { paused: true }),
+      run(1, "رقابت نمونهٔ پایان‌یافته", -90, -2, { status: "ended" }),
+    ] }],
+    ...answers,
+  };
+  await page.route("**/api/**", async (r) => {
+    const { pathname } = new URL(r.request().url());
+    asked.push(pathname);
+    if (me && pathname === "/api/auth/me") return r.fulfill({ json: { username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: false, ...me } });
+    const answer = all[pathname];
+    return answer ? r.fulfill({ status: answer[0], json: answer[1] }) : r.fallback();
+  });
+  await admin("/")(page);
+  return asked;
+};
+const work = (page) => page.getByRole("region", { name: "کارهای منتظر اقدام" });
+const dashboardReady = async (page) => {
+  await dashboardPage()(page);
+  await work(page).waitFor();
+  const first = work(page).locator("li a").first();
+  check((await first.innerText()).includes("گذشته"), "what passed its own limit first");
+  check(await page.getByText("نزدیک‌ترین پایان اول").isVisible(), "the running competitions");
+};
+/** The filter narrows the list in place, and reading again asks every service once more. */
+const dashboardFilter = async (page) => {
+  const asked = await dashboardPage()(page);
+  await work(page).getByRole("button", { name: /^درخواست کاربران/ }).click();
+  const links = await work(page).locator("li a").evaluateAll((els) => els.map((el) => new URL(el.href).pathname));
+  check(links.length === 4 && links.every((href) => /^\/identity\/(privacy-requests|category-corrections)\//.test(href)), `only the requests of people, got ${links.join(", ")}`);
+  const before = asked.filter((path) => path === "/api/identity/kyc/queues").length;
+  await page.getByRole("button", { name: "خواندن دوباره" }).click();
+  await page.getByRole("button", { name: "خواندن دوباره" }).waitFor();
+  check(asked.filter((path) => path === "/api/identity/kyc/queues").length === before + 1, "one more recorded read, and only when asked");
+};
+const NOTHING = {
+  "/api/identity/kyc/queues": [200, { items: [], total: 0, counts: { iranian_individual_kyc: 0, company_kyb: 0, ceo_kyc: 0, authority: 0 } }],
+  "/api/marketplace/opportunities": [200, { items: [], nextCursor: null }], "/api/marketplace/competitions": [200, { items: [], nextCursor: null }],
+  "/api/marketplace/result-confirmations": [200, { cases: [] }], "/api/privacy-requests": [200, { total: 0, requests: [] }], "/api/category-corrections": [200, { total: 0, requests: [] }],
+  "/api/communications/registration-email-delivery": [200, { items: [], total: 0 }], "/api/audit/search": [200, { items: [], nextCursor: null, actors: {} }],
+};
+const dashboardEmpty = async (page) => {
+  await dashboardPage(NOTHING)(page);
+  await page.getByText("هنوز ایمیلی ارسال نشده است.").waitFor();
+  check(await page.getByText("پرونده‌ای منتظر نیست").isVisible(), "zero in words of its own");
+};
+/** A part that did not answer, and one that is refused, are neither zero nor "nothing waits". */
+const dashboardPartial = async (page) => {
+  const down = [503, { code: "SYNTHETIC" }];
+  await dashboardPage({ "/api/identity/kyc/queues": down, "/api/system/malware-scanner": down, "/api/audit/search": down, "/api/marketplace/result-confirmations": [403, { code: "FORBIDDEN" }] })(page);
+  await page.getByText("۴ بخش خوانده نشد").waitFor();
+  check(await page.getByText("شاید کارهای دیگری هم باشد").isVisible(), "the list says that it is not complete");
+  check((await page.getByRole("link", { name: /پرونده‌های منتظر بررسی/ }).innerText()).includes("—"), "no number for an unread part");
+  check(await page.getByText("حساب شما اجازهٔ دیدن این بخش را ندارد.").first().isVisible(), "a refusal in its own words");
+};
+const dashboardUnread = async (page) => {
+  await dashboardPage(Object.fromEntries([...Object.keys(NOTHING), "/api/config/overview", "/api/legal-documents", "/api/system/malware-scanner", "/api/system/finnotech"].map((path) => [path, [503, { code: "SYNTHETIC" }]])))(page);
+  await page.getByText("وضعیت سامانه خوانده نشد").waitFor();
+  check(await page.getByText("کاری منتظر اقدام نیست").count() === 0, "an unread platform is not a calm one");
+};
+/** An account sees, and asks for, only what its own permissions open. */
+const dashboardLimited = async (page) => {
+  const asked = await dashboardPage({}, { permissions: ["kyc:queue:view"] })(page);
+  await work(page).waitFor();
+  const other = asked.filter((path) => !/^\/api\/(auth\/|identity\/kyc\/queues$)/.test(path));
+  check(other.length === 0, `no request for another part, got ${other.join(", ")}`);
+};
+const dashboardNoWork = async (page) => {
+  await dashboardPage({}, { permissions: ["smtp:manage"] })(page);
+  await page.locator("main").getByRole("link", { name: "تنظیمات ایمیل" }).waitFor();
+};
+/** Before the services have answered. */
+const dashboardLoading = async (page) => {
+  await page.goto(`${BASE}/api/auth/review-enter`, { waitUntil: "networkidle" });
+  await page.route("**/api/**", (r) => (new URL(r.request().url()).pathname === "/api/auth/me" ? r.fallback() : undefined));
+  await page.goto(BASE, { waitUntil: "load" });
+  await page.getByText("در حال خواندن وضعیت سامانه…").waitFor();
+  check(await page.getByText("کاری منتظر اقدام نیست").count() === 0, "nothing is said before it is read");
+};
 /** The menu over the page on a narrow screen. */
 const menuOpen = async (page) => {
   await admin("/identity/kyc/queues")(page);
@@ -3002,7 +3092,9 @@ const SURFACES = {
   ],
   "admin-review": () => [
     ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS], ["menu-current", menuCurrent, new Set([1440])],
-    ["dashboard", admin("/")], ["parties", admin("/identity/parties")],
+    ["dashboard", dashboardReady], ["dashboard-filter", dashboardFilter, DEEP_WIDTHS], ["dashboard-empty", dashboardEmpty], ["dashboard-partial", dashboardPartial],
+    ["dashboard-unread", dashboardUnread, DEEP_WIDTHS], ["dashboard-limited", dashboardLimited], ["dashboard-no-work", dashboardNoWork, DEEP_WIDTHS], ["dashboard-loading", dashboardLoading, DEEP_WIDTHS],
+    ["parties", admin("/identity/parties")],
     ["parties-organizations", partyOrganizations],
     ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],
     ["user-record-verification", recordTab("/identity/parties/users/00000000-0000-4000-8000-000000000103", "verification", "احراز هویت")],

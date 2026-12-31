@@ -1,205 +1,359 @@
 import Link from "next/link";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { readUnauthenticated } from "../../lib/admin-command";
+import { useId, useState, type ReactNode } from "react";
 import { formatAdminDateTime, formatSince } from "../../lib/admin-date";
 import { ADMIN_COPY, accessContextFromSnapshot, buildNavTree } from "../../lib/admin-nav";
-import type { ConfigOverview } from "../../lib/config-types";
+import { AUDIT_NOBODY_LABELS, AUDIT_STATUS_LABELS, AUDIT_STATUS_TONES, auditActionLabel } from "../../lib/audit-labels";
+import { isOpenCase } from "../../lib/confirmation-review-view";
+import {
+  AREA_LABELS, approvalWork, caseWork, categoryWork, configHealth, confirmationWork, draftWork, elapsed, emailHealth, finnotechHealth, incidentHealth,
+  legalHealth, legalWork, orderWork, pastEndWork, privacyWork, scannerHealth, untilWords, verdict,
+  type Activity, type Area, type Competition, type Health, type SourceState, type WorkItem,
+} from "../../lib/dashboard";
 import { KYC_KIND_LABELS, label } from "../../lib/kyc-labels";
+import { MODE_LABELS, competitionStatus, labelOf } from "../../lib/market-admin-labels";
 import { useAdminAccess } from "../../lib/use-admin-access";
+import { useDashboard, type Source } from "../../lib/use-dashboard";
 import { Button } from "../ui/Button";
 import { Status } from "../ui/Status";
 import { StatusBanner } from "../ui/StatusBanner";
 import styles from "./OperationalLanding.module.css";
 
-type Queue = {
-  items: Array<{ verificationCaseId: string; caseKind: string; applicantName: string | null; updatedAt: string }>;
-  total: number;
-  counts: Record<string, number>;
+const fa = (value: number) => value.toLocaleString("fa-IR");
+const WORK_SHOWN = 8;
+const COMPETITIONS_SHOWN = 5;
+const ACTIVITY_SHOWN = 6;
+
+/** Why there is nothing to show: not read yet, not allowed, or no answer. Never the words for "nothing waits". */
+const STATE_WORDS: Partial<Record<SourceState, string>> = {
+  loading: "در حال خواندن…", restricted: "حساب شما اجازهٔ دیدن این بخش را ندارد.", failed: "خوانده نشد.",
 };
-type Deliveries = { items: Array<{ attemptedAt: string; status: string }> };
 
-const SHOWN = 6;
-const fa = (n: number) => n.toLocaleString("fa-IR");
-
-/** One read when the page opens. Reading the case list is recorded, so it is never repeated by itself. */
-function useRead<T>(url: string) {
-  const [data, setData] = useState<T | null>(null);
-  const [failed, setFailed] = useState(false);
-  const read = useCallback(async () => {
-    setFailed(false);
-    try {
-      const res = await fetch(url, { cache: "no-store" });
-      if (res.status === 401) return readUnauthenticated();
-      if (!res.ok) throw new Error(String(res.status));
-      setData((await res.json()) as T);
-    } catch {
-      setFailed(true);
-    }
-  }, [url]);
-  useEffect(() => void read(), [read]);
-  return { data, failed, read };
-}
-
-/** A part of the dashboard that answers for itself: its failure hides nothing else. */
-function Work<T>(props: { id: string; title: string; url: string; children: (data: T) => ReactNode }) {
-  const { data, failed, read } = useRead<T>(props.url);
+function Panel(props: { title: string; note?: ReactNode; more?: { href: string; text: string }; busy?: boolean; children: ReactNode }) {
+  const id = useId();
   return (
-    <section className={styles.work} aria-labelledby={props.id} aria-busy={!data && !failed}>
-      <h2 id={props.id} className={styles.heading}>{props.title}</h2>
-      {data ? (
-        props.children(data)
-      ) : failed ? (
-        <>
-          <p className={styles.text}>خواندن این بخش ممکن نشد.</p>
-          <div>
-            <Button variant="secondary" onClick={() => void read()}>{ADMIN_COPY.retry}</Button>
-          </div>
-        </>
-      ) : (
-        <p className={styles.text} role="status">در حال خواندن…</p>
-      )}
+    <section className={styles.panel} aria-labelledby={id} aria-busy={props.busy}>
+      <header className={styles.panelHead}>
+        <h2 id={id} className={styles.panelTitle}>{props.title}</h2>
+        {props.note ? <span className={styles.panelNote}>{props.note}</span> : null}
+        {props.more ? <Link className={styles.more} href={props.more.href}>{props.more.text}</Link> : null}
+      </header>
+      {props.children}
     </section>
   );
 }
 
-function Cases({ total, items, counts }: Queue) {
-  const returned = Math.max(0, Object.values(counts).reduce((sum, n) => sum + n, 0) - total);
-  const oldest = items[0];
+/** The state of one read in place of its content, with the way to try again. */
+function Unread({ source }: { source: Source<unknown> }) {
   return (
-    <>
-      <p className={styles.text}>
-        {oldest
-          ? `${fa(total)} پرونده منتظر بررسی است. آخرین تغییر قدیمی‌ترین آن‌ها ${formatSince(oldest.updatedAt)} بوده است.`
-          : "پرونده‌ای منتظر بررسی نیست."}
-        {returned > 0 ? ` ${fa(returned)} پروندهٔ دیگر منتظر اصلاح متقاضی است.` : ""}
-      </p>
-      {oldest ? (
+    <div className={styles.unread}>
+      <p role={source.state === "loading" ? "status" : undefined}>{STATE_WORDS[source.state]}</p>
+      {source.state === "failed" ? <Button variant="secondary" onClick={() => void source.load()}>{ADMIN_COPY.retry}</Button> : null}
+    </div>
+  );
+}
+
+function Figure(props: { source: Source<unknown>; name: string; href: string; value: number; more?: boolean; note: string | null; late?: boolean }) {
+  const { state, data } = props.source;
+  const read = data !== null;
+  return (
+    <li className={styles.figure}>
+      <Link href={props.href} className={styles.figureLink}>
+        <span className={styles.figureName}>{props.name}</span>
+        <span className={styles.figureValue} data-read={read || undefined}>
+          {read ? <>{fa(props.value)}{props.more ? <small> یا بیشتر</small> : null}</> : state === "loading" ? "…" : "—"}
+        </span>
+        <span className={styles.figureNote} data-late={(read && props.late) || undefined}>
+          {read ? (state === "failed" ? "از خواندن قبلی است" : props.note) : STATE_WORDS[state]}
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+/** The queue of everything that waits, with a filter by its area. The areas are the ones this account may read. */
+function Work(props: { items: WorkItem[]; areas: Area[]; sources: Array<Source<unknown>>; more: boolean }) {
+  const [chosen, setChosen] = useState<Area | null>(null);
+  const area = chosen && props.areas.includes(chosen) ? chosen : null;
+  const items = area ? props.items.filter((item) => item.area === area) : props.items;
+  const loading = props.sources.some((source) => source.state === "loading");
+  const failed = props.sources.filter((source) => source.state === "failed");
+  const readable = props.sources.some((source) => source.data !== null);
+  return (
+    <Panel title="کارهای منتظر اقدام" note={readable ? "مهلت‌گذشته‌ها اول، سپس قدیمی‌ترها" : undefined} busy={loading}>
+      {props.areas.length > 1 ? (
+        <div className={styles.filter} role="group" aria-label="بخش کارها">
+          {[null, ...props.areas].map((entry) => (
+            <button key={entry ?? "all"} type="button" className={styles.filterItem} aria-pressed={area === entry} onClick={() => setChosen(entry)}>
+              {entry ? AREA_LABELS[entry] : "همه"}
+              <span className={styles.count}>{fa(entry ? props.items.filter((item) => item.area === entry).length : props.items.length)}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {failed.length ? (
+        <div className={styles.partial}>
+          <p>{fa(failed.length)} فهرست خوانده نشد؛ شاید کارهای دیگری هم باشد.</p>
+          <Button variant="secondary" onClick={() => failed.forEach((source) => void source.load())}>{ADMIN_COPY.retry}</Button>
+        </div>
+      ) : null}
+      {items.length ? (
         <ul className={styles.rows}>
-          {items.slice(0, SHOWN).map((item) => (
-            <li key={item.verificationCaseId}>
-              <Link className={styles.row} href={`/identity/kyc/cases/${item.verificationCaseId}`}>
-                <span className={styles.name}>{item.applicantName || "نام ثبت نشده"}</span>
-                <span className={styles.kind}>{label(KYC_KIND_LABELS, item.caseKind)}</span>
-                <span className={styles.since}>{formatSince(item.updatedAt)}</span>
+          {items.slice(0, WORK_SHOWN).map((item) => (
+            <li key={item.id}>
+              <Link href={item.href} className={styles.row} data-late={item.late || undefined}>
+                <span className={styles.rowMain}>
+                  <bdi className={styles.name}>{item.title}</bdi>
+                  <span className={styles.sub}>{item.kind}</span>
+                </span>
+                <span className={styles.rowState}><Status tone={item.late ? "bad" : "wait"}>{item.state}</Status></span>
+                <span className={styles.rowTime}>{item.since ? <time dateTime={item.since} title={formatAdminDateTime(item.since)}>{formatSince(item.since)}</time> : null}</span>
               </Link>
             </li>
           ))}
         </ul>
+      ) : loading ? <p className={styles.empty} role="status">{STATE_WORDS.loading}</p>
+        : readable ? <p className={styles.empty}>{area ? "در این بخش کاری منتظر اقدام نیست." : "کاری منتظر اقدام نیست."}</p> : null}
+      {items.length > WORK_SHOWN || props.more ? (
+        <p className={styles.foot}>{fa(Math.min(WORK_SHOWN, items.length))} کار از {props.more ? "بیش از " : ""}{fa(items.length)} کار نمایش داده شده است. فهرست کامل هر بخش از نوار بالا باز می‌شود.</p>
       ) : null}
-      <Link className={styles.more} href="/identity/kyc/queues">همهٔ پرونده‌ها</Link>
-    </>
+    </Panel>
   );
 }
 
-function Drafts({ drafts, settings }: ConfigOverview) {
-  const names = new Map(settings.map((setting) => [setting.key, setting.labelFa]));
-  const open = [
-    ...drafts.filter((d) => d.status === "pending_approval").map((d) => ({ ...d, text: "منتظر تأیید", tone: "wait" as const })),
-    ...drafts.filter((d) => d.status === "approved" && d.approvalValid).map((d) => ({ ...d, text: "تأییدشده، منتظر انتشار", tone: "good" as const })),
-  ];
+function Services({ entries }: { entries: Array<{ name: string; source: Source<unknown>; health: Health | null }> }) {
   return (
-    <>
-      {open.length ? (
+    <Panel title="سلامت سامانه" busy={entries.some((entry) => entry.source.state === "loading")}>
+      <ul className={styles.rows}>
+        {entries.map(({ name, source, health }) => (
+          <li key={name}>
+            {health ? (
+              <Link href={health.href} className={styles.service} data-bad={health.tone === "bad" || undefined}>
+                <span className={styles.serviceName}>{health.label}</span>
+                <Status tone={health.tone}>{health.state}</Status>
+                {health.detail || source.state === "failed" ? (
+                  <span className={styles.sub}>{[source.state === "failed" ? "از خواندن قبلی است." : "", health.detail].filter(Boolean).join(" ")}</span>
+                ) : null}
+              </Link>
+            ) : (
+              <div className={styles.service}>
+                <span className={styles.serviceName}>{name}</span>
+                <span className={styles.sub}>{STATE_WORDS[source.state]}</span>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+/** Running competitions, the next one to end first. The bar is the share of its time that has passed; the words say the rest. */
+function Running({ source, now }: { source: Source<{ items: Competition[]; more: boolean }>; now: number }) {
+  const running = (source.data?.items ?? []).filter((item) => item.status === "open").sort((a, b) => Date.parse(a.endTime) - Date.parse(b.endTime));
+  return (
+    <Panel title="رقابت‌های در جریان" note="نزدیک‌ترین پایان اول" more={{ href: "/marketplace/competitions", text: "همهٔ رقابت‌ها" }} busy={source.state === "loading"}>
+      {!source.data ? <Unread source={source} /> : running.length === 0 ? <p className={styles.empty}>اکنون رقابتی در جریان نیست.</p> : (
         <ul className={styles.rows}>
-          {open.slice(0, SHOWN).map((draft) => (
-            <li key={draft.draftId} className={styles.entry}>
-              <span className={styles.name}>{names.get(draft.settingKey) ?? "تنظیم بدون نام"}</span>
-              <Status tone={draft.tone}>{draft.text}</Status>
+          {running.slice(0, COMPETITIONS_SHOWN).map((item) => {
+            const state = competitionStatus(item);
+            const left = untilWords(item.endTime, now);
+            return (
+              <li key={item.opportunityId}>
+                <Link href={`/marketplace/competitions/${item.opportunityId}`} className={styles.run}>
+                  <span className={styles.rowMain}>
+                    <bdi className={styles.name}>{item.title || "رقابت بدون عنوان"}</bdi>
+                    <span className={styles.sub}>{labelOf(MODE_LABELS, item.mode)}، {fa(item.activeOfferCount)} پیشنهاد فعال{state.paused ? "، " : null}{state.paused ? <b>{state.label}</b> : null}</span>
+                  </span>
+                  <span className={styles.runTime}>
+                    <span>{left ? `${left} تا پایان` : "زمان پایان رسیده است"}</span>
+                    <span className={styles.track} aria-hidden="true"><span className={styles.fill} data-paused={state.paused || undefined} style={{ inlineSize: `${elapsed(item.startTime, item.endTime, now)}%` }} /></span>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+/** Open cases by kind: the lengths compare the kinds with each other, and each one opens its own list. */
+function Kinds({ source }: { source: Source<{ counts: Record<string, number> }> }) {
+  const kinds = Object.entries(source.data?.counts ?? {});
+  const most = Math.max(1, ...kinds.map(([, n]) => n));
+  return (
+    <Panel title="پرونده‌های باز به تفکیک نوع" busy={source.state === "loading"}>
+      {!source.data ? <Unread source={source} /> : (
+        <>
+          <ul className={styles.bars}>
+            {kinds.map(([kind, n]) => (
+              <li key={kind}>
+                <Link href={`/identity/kyc/queues?tab=${kind}`} className={styles.bar}>
+                  <span>{label(KYC_KIND_LABELS, kind)}</span>
+                  <span className={styles.barValue}>{fa(n)}</span>
+                  <span className={styles.track} aria-hidden="true"><span className={styles.fill} style={{ inlineSize: `${(n / most) * 100}%` }} /></span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className={styles.foot}>پرونده‌های در بررسی و منتظر اصلاح متقاضی</p>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/** Reading is recorded as well, so the reads of the panel itself are left out: they would fill the list. */
+const isLook = (action: string) => /\.(view|list|detail|search)$/.test(action);
+function Recent({ source }: { source: Source<Activity> }) {
+  const items = (source.data?.items ?? []).filter((item) => !isLook(item.action));
+  const actor = (id: string) => source.data?.actors[id] ?? AUDIT_NOBODY_LABELS[id] ?? "حساب ناشناس";
+  return (
+    <Panel title="آخرین کارهای ثبت‌شده" note="بدون دیدن صفحه‌ها" more={{ href: "/audit/search", text: "سوابق ممیزی" }} busy={source.state === "loading"}>
+      {!source.data ? <Unread source={source} /> : items.length === 0 ? <p className={styles.empty}>در آخرین سابقه‌های ۷ روز گذشته، کاری جز دیدن صفحه‌ها نیست.</p> : (
+        <ul className={styles.rows}>
+          {items.slice(0, ACTIVITY_SHOWN).map((item) => (
+            <li key={item.id} className={styles.event}>
+              <span className={styles.rowMain}>
+                <span className={styles.eventName}>{auditActionLabel(item.action) ?? "رخداد دیگر"}</span>
+                <bdi className={styles.sub}>{actor(item.actorId)}</bdi>
+              </span>
+              <span className={styles.rowState}><Status tone={AUDIT_STATUS_TONES[item.status] ?? "unsure"}>{AUDIT_STATUS_LABELS[item.status] ?? "نتیجهٔ دیگر"}</Status></span>
+              <time className={styles.rowTime} dateTime={item.at} title={formatAdminDateTime(item.at)}>{formatSince(item.at)}</time>
             </li>
           ))}
         </ul>
-      ) : (
-        <p className={styles.text}>تغییری منتظر تأیید یا انتشار نیست.</p>
       )}
-      <Link className={styles.more} href="/system/configuration?tab=drafts">
-        {open.length > SHOWN ? `همهٔ ${fa(open.length)} پیش‌نویس` : "پیش‌نویس‌های تنظیمات"}
-      </Link>
-    </>
-  );
-}
-
-function Emails({ items }: Deliveries) {
-  const failed = items.filter((item) => item.status !== "smtp_accepted");
-  return (
-    <>
-      <p className={styles.text}>
-        {items.length === 0
-          ? "هنوز ایمیلی ارسال نشده است."
-          : failed.length === 0
-            ? `${fa(items.length)} ارسال آخر بدون خطا بوده است.`
-            : `${fa(failed.length)} ارسال از ${fa(items.length)} ارسال آخر ناموفق بوده است؛ آخرین بار ${formatAdminDateTime(failed[0].attemptedAt)}.`}
-      </p>
-      <Link className={styles.more} href="/communications/registration-email-delivery">گزارش ارسال ایمیل</Link>
-    </>
+    </Panel>
   );
 }
 
 /**
- * Operational landing: first the work that waits, then every section this account may open. Each
- * part shows only what an existing page of the panel already reports to the same account.
+ * The dashboard: one sentence on the state of the platform, the counts that lead to work, the work itself, and the
+ * condition of the services. Each part shows only what an existing page already reports to the same account.
  */
 export function OperationalLanding() {
   const access = useAdminAccess();
   const tree = buildNavTree(accessContextFromSnapshot(access));
   const open = new Set(tree.groups.flatMap((group) => group.items.map((item) => item.id)));
-  const hasWorkspaces = tree.groups.length > 0;
-  const aside = open.has("config") || open.has("registration-email-delivery");
+  const board = useDashboard(open);
+  const { cases, approvals, pastEnd, competitions, confirmations, privacy, category, config, legal, emails, incidents, scanner, finnotech, activity } = board;
+  const now = board.readAt ?? Date.now();
+
+  const work = orderWork([
+    ...(cases.data ? caseWork(cases.data) : []), ...(approvals.data ? approvalWork(approvals.data) : []), ...(pastEnd.data ? pastEndWork(pastEnd.data) : []),
+    ...(confirmations.data ? confirmationWork(confirmations.data) : []), ...(privacy.data ? privacyWork(privacy.data.requests) : []),
+    ...(category.data ? categoryWork(category.data.requests) : []), ...(config.data ? draftWork(config.data) : []), ...(legal.data ? legalWork(legal.data) : []),
+  ]);
+  const workSources: Array<Source<unknown>> = [cases, approvals, pastEnd, confirmations, privacy, category, config, legal].filter((source) => source.state !== "off");
+  const moreWork = Boolean(approvals.data?.more || pastEnd.data?.more || (cases.data && cases.data.total > cases.data.items.length));
+  const areas = ([["identity", [cases]], ["market", [approvals, confirmations]], ["requests", [privacy, category]], ["system", [config, legal]]] as Array<[Area, Array<Source<unknown>>]>)
+    .filter(([, sources]) => sources.some((source) => source.state !== "off")).map(([area]) => area);
+
+  const services = [
+    { name: "رخدادهای عملیاتی", source: incidents, health: incidents.data && incidentHealth(incidents.data) },
+    { name: "متن‌های حقوقی", source: legal, health: legal.data && legalHealth(legal.data) },
+    { name: "بررسی بدافزار", source: scanner, health: scanner.data && scannerHealth(scanner.data) },
+    { name: "تنظیمات عملیاتی", source: config, health: config.data && configHealth(config.data) },
+    { name: "ایمیل ثبت‌نام", source: emails, health: emails.data && emailHealth(emails.data) },
+    { name: "فینوتک", source: finnotech, health: finnotech.data && finnotechHealth(finnotech.data) },
+  ].filter((entry) => entry.source.state !== "off");
+  const faults = services.flatMap(({ health }) => (health?.tone === "bad" ? [health] : []));
+
+  const late = work.filter((item) => item.late).length;
+  const says = verdict({ states: board.all.map((source) => source.state), faults: faults.length, late, work: work.length, more: moreWork });
+  const hasBoard = board.all.some((source) => source.state !== "off");
+
+  const runs = competitions.data?.items ?? [];
+  const running = runs.filter((item) => item.status === "open").length;
+  const ended = runs.filter((item) => item.status === "ended").length;
+  const openCases = confirmations.data?.filter(isOpenCase) ?? [];
+  const passed = openCases.filter((item) => item.limitPassedAt).length;
+  const oldest = cases.data?.items[0];
+  const requests: Source<unknown> | null = [privacy, category].find((source) => source.state !== "off" && source.state !== "ready") ?? (privacy.state !== "off" ? privacy : null);
 
   return (
-    <>
-      {open.has("kyc-queues") || aside ? (
-        <div className={styles.frame}>
-        <div className={styles.board}>
-          {open.has("kyc-queues") ? (
-            <Work<Queue> id="work-cases" title="پرونده‌های احراز هویت" url="/api/identity/kyc/queues?status=under_review&limit=25">
-              {Cases}
-            </Work>
-          ) : null}
-          {aside ? (
-            <div className={styles.aside}>
-              {open.has("config") ? (
-                <Work<ConfigOverview> id="work-drafts" title="تغییر تنظیمات سامانه" url="/api/config/overview">{Drafts}</Work>
-              ) : null}
-              {open.has("registration-email-delivery") ? (
-                <Work<Deliveries> id="work-emails" title="ایمیل‌های ثبت‌نام" url="/api/communications/registration-email-delivery?limit=25">{Emails}</Work>
-              ) : null}
+    <div className={styles.frame}>
+      {hasBoard ? (
+        <>
+          <section className={styles.verdict} data-tone={says.tone} aria-label="وضعیت کلی">
+            <div className={styles.verdictText} role="status">
+              <p className={styles.verdictTitle}>{says.title}</p>
+              {says.note ? <p className={styles.verdictNote}>{says.note}</p> : null}
             </div>
-          ) : null}
-        </div>
-        </div>
-      ) : null}
-      <section className={styles.sections} aria-labelledby="admin-my-access" aria-busy={access.phase === "loading"}>
-        <h2 id="admin-my-access" className={styles.heading}>{ADMIN_COPY.accessHeading}</h2>
-        {access.phase === "error" ? (
-          <>
-            <StatusBanner tone="error">{ADMIN_COPY.accessError}</StatusBanner>
-            <div>
-              <Button variant="secondary" onClick={access.retry} disabled={access.retrying} aria-busy={access.retrying}>
-                {access.retrying ? "در حال تلاش مجدد…" : ADMIN_COPY.retry}
+            <div className={styles.verdictSide}>
+              {board.readAt ? <span>خوانده‌شده در <time dateTime={new Date(board.readAt).toISOString()}>{formatAdminDateTime(new Date(board.readAt).toISOString())}</time></span> : null}
+              <Button variant="secondary" onClick={() => void board.readAgain()} disabled={board.reading || says.tone === "loading"} aria-busy={board.reading}>
+                {board.reading ? "در حال خواندن…" : "خواندن دوباره"}
               </Button>
             </div>
-          </>
-        ) : null}
-        {access.phase === "loading" ? <p className={styles.text} role="status">{ADMIN_COPY.loadingStatus}</p> : null}
-        {access.phase === "ready" && !hasWorkspaces ? <p className={styles.text}>{ADMIN_COPY.accessEmpty}</p> : null}
-        {hasWorkspaces ? (
-          <div className={styles.groups}>
-            {tree.groups.map((group) => (
-              <div key={group.id}>
-                <h3 className={styles.group}>{group.label}</h3>
-                <ul className={styles.links}>
-                  {group.items.map((item) => (
-                    <li key={item.id}>
-                      <Link href={item.href} className={styles.link}>{item.label}</Link>
-                      <span className={styles.about}>{item.description}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+            {faults.length ? (
+              <ul className={styles.faults} aria-label="اختلال‌ها و مانع‌ها">
+                {faults.map((fault) => (
+                  <li key={fault.id}><Link href={fault.href}><b>{fault.label}</b><span>{fault.state}</span></Link></li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+
+          <ul className={styles.figures} aria-label="شمار کارها">
+            {cases.state !== "off" ? (
+              <Figure source={cases} name="پرونده‌های منتظر بررسی" href="/identity/kyc/queues" value={cases.data?.total ?? 0} note={oldest ? `قدیمی‌ترین: ${formatSince(oldest.updatedAt)}` : "پرونده‌ای منتظر نیست"} />
+            ) : null}
+            {approvals.state !== "off" ? (
+              <Figure source={approvals} name="فرصت‌های منتظر تأیید" href="/marketplace/opportunities" value={approvals.data?.items.length ?? 0} more={approvals.data?.more}
+                late={Boolean(pastEnd.data?.items.length)} note={pastEnd.data?.items.length ? `${fa(pastEnd.data.items.length)} فرصت دیگر منتظر لغو` : approvals.data?.items.length ? null : "فرصتی منتظر نیست"} />
+            ) : null}
+            {competitions.state !== "off" ? (
+              <Figure source={competitions} name="رقابت‌های در جریان" href="/marketplace/competitions" value={running} more={competitions.data?.more} note={ended ? `${fa(ended)} رقابت منتظر نتیجه` : running ? null : "رقابتی در جریان نیست"} />
+            ) : null}
+            {confirmations.state !== "off" ? (
+              <Figure source={confirmations} name="بررسی تأیید نتیجه" href="/marketplace/result-confirmations" value={openCases.length} late={passed > 0} note={passed ? `سقف زمان ${fa(passed)} پرونده گذشته` : openCases.length ? "همه در مهلت" : "پروندهٔ بازی نیست"} />
+            ) : null}
+            {requests ? (
+              <Figure source={requests} name="درخواست‌های حریم خصوصی و نوع حساب" href="/identity/privacy-requests" value={(privacy.data?.total ?? 0) + (category.data?.total ?? 0)}
+                note={`حریم خصوصی ${fa(privacy.data?.total ?? 0)}، نوع حساب ${fa(category.data?.total ?? 0)}`} />
+            ) : null}
+          </ul>
+
+          <div className={styles.board}>
+            <div className={styles.column}>
+              {workSources.length ? <Work items={work} areas={areas} sources={workSources} more={moreWork} /> : null}
+              {competitions.state !== "off" ? <Running source={competitions} now={now} /> : null}
+              {activity.state !== "off" ? <Recent source={activity} /> : null}
+            </div>
+            <div className={styles.column}>
+              {services.length ? <Services entries={services} /> : null}
+              {cases.state !== "off" ? <Kinds source={cases} /> : null}
+            </div>
           </div>
-        ) : null}
-      </section>
-    </>
+        </>
+      ) : (
+        <section className={styles.access} aria-labelledby="admin-my-access" aria-busy={access.phase === "loading"}>
+          <h2 id="admin-my-access" className={styles.panelTitle}>{ADMIN_COPY.accessHeading}</h2>
+          {access.phase === "error" ? (
+            <>
+              <StatusBanner tone="error">{ADMIN_COPY.accessError}</StatusBanner>
+              <div>
+                <Button variant="secondary" onClick={access.retry} disabled={access.retrying} aria-busy={access.retrying}>
+                  {access.retrying ? "در حال تلاش مجدد…" : ADMIN_COPY.retry}
+                </Button>
+              </div>
+            </>
+          ) : null}
+          {access.phase === "loading" ? <p role="status">{ADMIN_COPY.loadingStatus}</p> : null}
+          {access.phase === "ready" && tree.groups.length === 0 ? <p>{ADMIN_COPY.accessEmpty}</p> : null}
+          {/* An account whose pages report nothing to this dashboard still finds its way from here. */}
+          {tree.groups.length ? (
+            <ul className={styles.links}>
+              {tree.groups.flatMap((group) => group.items).map((item) => (
+                <li key={item.id}><Link href={item.href}>{item.label}</Link><span className={styles.sub}>{item.description}</span></li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      )}
+    </div>
   );
 }
