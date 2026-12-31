@@ -647,6 +647,10 @@ A ticket alone does not authorize deactivation, email replace, or method bypass.
 
 A request of a signed-in person about their own data: `reference`, `user_account_id`, `request_type` (`access`, `copy`, `correction`, `account_closure`, `deletion`), `description`, `status` (`received`, `in_review`, `answered`, `declined`). One open request of each type for an account. An event holds each step of an operator: `status`, `operator_id`, `answer` (the person reads it) and, for `answered`, `authority_check` (operators only). A request approves and carries out nothing: no route discloses, closes or deletes. The retention period is open with the rest of D-350.
 
+### 2.6A-3 `malware_scan_incident` (V35, D-343)
+
+One incident of the malware scanner: `cause` (`unreachable`, `outdated`; the latest one), `started_at` (the first failed check), `ready_since` (the scanner answers with current signatures again; empty while it does not) and `recovered_at`. At most one is open. It names no file, case or account.
+
 ### 2.6A-2 `category_correction_request`, `category_correction_event` and `account_category_change` (V34, D-348)
 
 A formal request to correct whether a person's account is Iranian or not: `reference`, `user_account_id`, `from_category`, `to_category`, `reason`, `evidence` (in words; no file), `details` (what the new category needs), `status` (`received`, `in_review`, `approved`, `declined`). One open request for an account. An event holds each step of the Super Admin: `operator_id`, `answer` (the person reads it) and, for `approved`, `evidence_check` (operators only).

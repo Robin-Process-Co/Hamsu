@@ -385,6 +385,8 @@ services:
       UNDERTAKING_DUE_EVENTS_ENABLED: "false"
       # The identity notices (D-329, owner texts of OD-123). A literal: turned on once notification-service has its queue.
       IDENTITY_NOTICE_EVENTS_ENABLED: "false"
+      # The alerts of the malware scanner (D-343). A literal: turned on by a reviewed change once a scanner is configured.
+      MALWARE_SCAN_ALERTS_ENABLED: "false"
       # Questions to the identity provider per account and step within 24 hours (D-344).
       IDENTITY_PROVIDER_CALLS_PER_DAY: "10"
       NOTIFICATION_INTERNAL_URL: http://notification-service:3005
