@@ -14,7 +14,7 @@ import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { useKeepsTypedText } from "../../../lib/admin-command";
 import { formatAdminDateTime } from "../../../lib/admin-date";
 import {
-  ANSWER_LIMIT, CATEGORY_STATUS_LABELS, CATEGORY_STATUS_TONES, CHECK_LIMIT, categoryError, categoryProblems, categoryWord, changeWords, feeWord, parseCategoryDetail, restrictionWord,
+  accountMoved, ANSWER_LIMIT, CATEGORY_STATUS_LABELS, CATEGORY_STATUS_TONES, CHECK_LIMIT, categoryError, categoryProblems, categoryWord, changeWords, feeWord, parseCategoryDetail, restrictionWord,
   type CategoryDetail, type CategoryResult,
 } from "../../../lib/category-correction-view";
 import { KYC_KIND_LABELS, KYC_STATUS_LABELS } from "../../../lib/kyc-labels";
@@ -150,6 +150,7 @@ function Request({ id }: { id: string }) {
     onSend: () => setNotice(null),
     onDone: (text) => { setNotice({ tone: "success", text }); void load(); },
     onStale: () => { setNotice({ tone: "warning", text: categoryError("CATEGORY_REQUEST_CHANGED", 409) }); void load(); },
+    onRefused: (code) => { if (accountMoved(code)) void load(); },
   };
   return (
     <Settings>

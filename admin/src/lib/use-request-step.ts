@@ -11,10 +11,12 @@ export type RequestStep = {
   onSend: () => void;
   onDone: (text: string) => void;
   onStale: (code: string) => void;
+  /** Any other refusal. The form and its message stay; the page may read again what it shows beside them. */
+  onRefused?: (code: string | null) => void;
 };
 
 /** Sends one step of a request. The page is read again when the answer shows that it is behind. */
-export function useRequestStep({ url, staleCode, errorOf, onSend, onDone, onStale }: RequestStep) {
+export function useRequestStep({ url, staleCode, errorOf, onSend, onDone, onStale, onRefused }: RequestStep) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function send(name: string, body: Record<string, string | number>, done: string): Promise<boolean> {
@@ -33,7 +35,10 @@ export function useRequestStep({ url, staleCode, errorOf, onSend, onDone, onStal
     }
     // The form of this step is gone after the next read, so the page itself says why.
     if (reply.code !== null && [staleCode].flat().includes(reply.code)) onStale(reply.code);
-    else setError(reply.message ?? errorOf(reply.code, reply.status));
+    else {
+      setError(reply.message ?? errorOf(reply.code, reply.status));
+      onRefused?.(reply.code);
+    }
     return false;
   }
   return { busy, error, send };

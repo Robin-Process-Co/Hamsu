@@ -1103,6 +1103,7 @@ const CATEGORY_ID = "00000000-0000-4000-8000-0000000009c1";
 const adminCategory = (stop) => async (page) => {
   const sent = [];
   let status = "received";
+  let moved = false;
   const event = (state, answer = null, evidenceCheck = null) => ({ status: state, operatorId: "synthetic-operator", answer, evidenceCheck, at: at(0) });
   let events = [];
   await page.route(`**/api/category-corrections/${CATEGORY_ID}**`, (r) => {
@@ -1110,13 +1111,15 @@ const adminCategory = (stop) => async (page) => {
       return r.fulfill({ json: {
         id: CATEGORY_ID, reference: "CC-SYNTHETIC1", status, currentCategory: "iranian_individual", targetCategory: "non_iranian_individual", createdAt: at(-5), userAccountId: "synthetic-person",
         reason: TYPED, evidence: TYPED, details: { nationality: "DE" }, party: { restrictions: ["IDENTITY_REVOKED"], feeDebt: "FEE_DEBT_UNKNOWN" },
-        cases: [{ id: "synthetic-case", caseKind: "iranian_individual_kyc", status: status === "approved" ? "closed" : "under_review" }], changes: [], events,
+        cases: [{ id: "synthetic-case", caseKind: "iranian_individual_kyc", status: status === "approved" ? "closed" : "under_review" }], events,
+        changes: moved ? [{ from: "iranian_individual", to: "non_iranian_individual", byRequest: false, at: at(0) }] : [],
       } });
     }
     const step = new URL(r.request().url()).pathname.split("/").pop();
     const body = r.request().postDataJSON();
     sent.push([step, body]);
     if (step === "take") { status = "in_review"; events = [event("in_review")]; return r.fulfill({ json: { id: CATEGORY_ID, status } }); }
+    if (stop === "moved") { moved = true; return r.fulfill({ status: 409, json: { code: "CATEGORY_CHANGED" } }); }
     if (stop === "iranian") return r.fulfill({ status: 409, json: { code: "IRANIAN_PATH_REQUIRED" } });
     if (stop === "changed") { status = "declined"; events = [...events, event("declined", "پاسخ همکار (نمونه)")]; return r.fulfill({ status: 409, json: { code: "CATEGORY_REQUEST_CHANGED" } }); }
     if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
@@ -1153,8 +1156,14 @@ const adminCategory = (stop) => async (page) => {
   await button(refusal ? "پذیرفته نشود" : "نوع حساب عوض شود").dblclick();
   if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
   else if (stop === "iranian") await main.getByText(/حساب او ایرانی می‌ماند/).waitFor();
+  else if (stop === "moved") {
+    // The account changed elsewhere: the page shows it at once, and the open request keeps its form.
+    await main.getByText(/تأیید دوباره هم پذیرفته نمی‌شود/).waitFor();
+    await main.getByText("تغییرهای قبلی نوع حساب").waitFor();
+    await state("in_review");
+  }
   else await state(stop === "approved" ? "approved" : "declined");
-  if (stop === "unknown" || stop === "iranian") check((await fields.first().inputValue()) === TYPED, "the typed answer kept");
+  if (stop === "unknown" || stop === "iranian" || stop === "moved") check((await fields.first().inputValue()) === TYPED, "the typed answer kept");
   if (stop === "unknown") check((await main.getByText("بررسی شروع شد.").count()) === 0, "no success of an earlier step beside an unknown outcome");
   if (stop === "approved") await main.getByText("نوع حساب عوض شد.").waitFor();
   if (stop === "changed") await main.getByText(/در این میان عوض شده و چیزی ثبت نشد/).waitFor();
@@ -3035,7 +3044,7 @@ const SURFACES = {
     ["category-list", async (page) => { await admin(CATEGORY_PAGE)(page); await page.locator("main table").waitFor(); }],
     ["category-list-closed", async (page) => { await admin(`${CATEGORY_PAGE}?tab=closed`)(page); await page.locator("main table").waitFor(); }, DEEP_WIDTHS],
     ["category-received", adminCategory("received")], ["category-question", adminCategory("question")],
-    ...["approved", "declined", "changed", "iranian", "unknown"].map((stop) => [`category-${stop}`, adminCategory(stop), DEEP_WIDTHS]),
+    ...["approved", "declined", "changed", "moved", "iranian", "unknown"].map((stop) => [`category-${stop}`, adminCategory(stop), DEEP_WIDTHS]),
     ["approval-mode-question", approvalMode("question")],
     ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],

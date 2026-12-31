@@ -38,12 +38,14 @@ const ERRORS: Record<string, string> = {
   SUPER_ADMIN_ONLY: "این بخش فقط برای مدیر ارشد است.",
   CATEGORY_REQUEST_CHANGED: "وضعیت این درخواست در این میان عوض شده و چیزی ثبت نشد. وضعیت کنونی در همین صفحه آمده است.",
   CATEGORY_REQUEST_NOT_FOUND: "این درخواست پیدا نشد.",
-  CATEGORY_CHANGED: "نوع حساب پس از فرستادن این درخواست عوض شده است و چیزی ثبت نشد. تأیید دوباره هم پذیرفته نمی‌شود؛ درخواست را با توضیح نپذیرید.",
+  CATEGORY_CHANGED: "نوع حساب پس از فرستادن این درخواست عوض شده است و چیزی ثبت نشد. تأیید دوباره هم پذیرفته نمی‌شود؛ درخواست را با توضیح نپذیرید. تغییر تازه در «وضعیت این حساب» آمده است.",
   CATEGORY_CORRECTION_NOT_POSSIBLE: "نوع این حساب را نمی‌توان عوض کرد و چیزی ثبت نشد. وضعیت حساب کاربر را ببینید.",
   DUPLICATE_IDENTIFIER: "کد ملی یا موبایل این درخواست برای حساب دیگری ثبت شده است. نوع حساب عوض نشد و درخواست باز ماند.",
   IRANIAN_PATH_REQUIRED: "تابعیت ایرانی این شخص پیش‌تر تأیید شده است و حساب او ایرانی می‌ماند. نوع حساب عوض نشد و درخواست باز ماند.",
   VALIDATION: "ثبت نشد. متن پاسخ و شرح بررسی مدرک را بازبینی کنید.",
 };
+/** Refusals that say that the account is no longer what the page shows. The request itself is still open. */
+export const accountMoved = (code: string | null): boolean => code === "CATEGORY_CHANGED" || code === "CATEGORY_CORRECTION_NOT_POSSIBLE";
 /** For an answer that proves that nothing was changed; an unknown outcome has the notice of the page. */
 export const categoryError = (code: string | null, status: number): string =>
   (code && Object.prototype.hasOwnProperty.call(ERRORS, code) && ERRORS[code]) || (status === 503 ? "سرویس در دسترس نیست و چیزی عوض نشد. کمی بعد دوباره تلاش کنید." : `درخواست پذیرفته نشد (${status}).`);

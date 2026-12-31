@@ -29,6 +29,7 @@ assert.deepEqual(Object.keys(view.categoryProblems("approve", "text", " ")), ["c
 assert.deepEqual(view.categoryProblems("decline", "text", ""), {});
 assert.match(view.categoryError("IRANIAN_PATH_REQUIRED", 409), /عوض نشد/);
 assert.match(view.categoryError("constructor", 409), /409/);
+assert.deepEqual(["CATEGORY_CHANGED", "CATEGORY_CORRECTION_NOT_POSSIBLE", "CATEGORY_REQUEST_CHANGED", "VALIDATION", null].map(view.accountMoved), [true, true, false, false, false]);
 assert.match(view.restrictionWord("LATER"), /ناشناخته.*LATER/);
 assert.equal(new Set([null, "FEE_DEBT_OVERDUE", "FEE_DEBT_UNKNOWN"].map(view.feeWord)).size, 3);
 console.log("category-correction-view.test.cjs: ok");
