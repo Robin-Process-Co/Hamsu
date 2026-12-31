@@ -80,5 +80,9 @@ BEGIN
   IF (SELECT count(*) FROM invoice_obligation WHERE invoice_id IS NOT NULL) <> 0 THEN
     RAISE EXCEPTION 'the upgrade must attach no invoice to an obligation';
   END IF;
+  -- V21: the review tables exist and are empty; no stored allocation was changed into a case.
+  IF (SELECT count(*) FROM confirmation_review) <> 0 OR (SELECT count(*) FROM confirmation_review_step) <> 0 THEN
+    RAISE EXCEPTION 'the upgrade must open no review case';
+  END IF;
 END $$;
 SELECT 'upgrade verified' AS result;

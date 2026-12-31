@@ -23,6 +23,7 @@ const PERMISSIONS = [
   "config:view",
   "opportunity:review",
   "competition:monitor",
+  "result_confirmation:view",
   "audit:view",
   "system_monitoring:view",
   "legal_text:view",
@@ -311,6 +312,26 @@ const COMPETITIONS = OPPORTUNITIES.slice(1, 5).map((item, i) => ({
   startTime: i === 3 ? at(-6) : item.startTime, endTime: i === 3 ? at(18) : item.endTime, status: ["ended", "scheduled", "open", "open"][i], activeOfferCount: [4, 0, 3, 2][i],
   ...(i === 3 ? { paused: true } : {}), // the others leave the field out, as a service without it does
 }));
+
+/** Results that nobody confirmed in time (D-323): invented, one in each state. */
+const REVIEWS = (["in_review", "in_review", "extended", "establishment_pending", "established", "released"] as const).map((state, i) => {
+  const organizerOnly = i === 0 || i === 3 || i === 4;
+  const extended = i >= 2;
+  const passed = i === 1;
+  return {
+    allocationId: `00000000-0000-4000-8000-0000000009e${i}`, opportunityId: OPPORTUNITIES[0].opportunityId, state, openingReason: organizerOnly ? "organizer_not_confirmed" : "both_not_confirmed",
+    openedAt: at(passed ? -50 : -20), limitAt: at(passed ? -2 : 28), limitPassedAt: passed ? at(-2) : null, remainingSeconds: i >= 4 ? null : passed ? 0 : 28 * 3600,
+    participantConfirmedAt: organizerOnly ? at(-30) : null, organizerConfirmedAt: i === 3 || i === 4 ? at(-1) : null, confirmDeadline: state === "extended" ? at(10) : null,
+    extension: extended ? { extendedAt: at(-2), hours: 12, endsAt: at(10), operatorId: "00000000-0000-4000-8000-0000000000a1" } : null,
+    establishedAt: state === "established" ? at(-1) : null, releasedAt: state === "released" ? at(-1) : null, releaseReason: state === "released" ? "response_deadline_expired" : null, serverTime: at(0),
+  };
+});
+const reviewSteps = (item: (typeof REVIEWS)[number]) => [
+  { step: "opened", actorId: "system", note: null, detail: { reason: item.openingReason, limit_at: item.limitAt }, recordedAt: item.openedAt },
+  { step: "noted", actorId: "00000000-0000-4000-8000-0000000000a1", note: "یادداشت ساختگی برای دیدن چیدمان صفحه.", detail: null, recordedAt: at(-10) },
+  ...(item.extension ? [{ step: "extended", actorId: item.extension.operatorId, note: "دلیل ساختگی برای دیدن چیدمان صفحه.", detail: { hours: 12, ends_at: item.extension.endsAt, previous_deadline: at(-20) }, recordedAt: at(-2) }] : []),
+  ...(item.limitPassedAt ? [{ step: "limit_passed", actorId: "system", note: null, detail: { released: false }, recordedAt: item.limitPassedAt }] : []),
+];
 
 /** Invented settings, one approved draft and one that waits for approval. */
 function configuration() {
@@ -654,7 +675,7 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
   }]],
   ["POST", /^finance\/released-allocations\/[0-9a-f-]+\/cause$/, () => [200, {}]],
   // Marketplace pages: this reviewer may look, and may open the cancel form.
-  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true }, "opportunity.approve": { keyApproved: true, granted: true }, "opportunity.reject": { keyApproved: true, granted: true }, "document.review": { keyApproved: true, granted: true }, "competition.view": { keyApproved: true, granted: true }, "catalog.read": { keyApproved: true, granted: true }, "catalog.manage": { keyApproved: true, granted: true } } }]],
+  ["GET", /^marketplace\/capabilities$/, () => [200, { commands: { "opportunity.review": { keyApproved: true, granted: true }, "opportunity.cancel": { keyApproved: true, granted: true }, "opportunity.approve": { keyApproved: true, granted: true }, "opportunity.reject": { keyApproved: true, granted: true }, "document.review": { keyApproved: true, granted: true }, "competition.view": { keyApproved: true, granted: true }, "result_confirmation.view": { keyApproved: true, granted: true }, "result_confirmation.review": { keyApproved: true, granted: true }, "result_confirmation.extend": { keyApproved: true, granted: true }, "catalog.read": { keyApproved: true, granted: true }, "catalog.manage": { keyApproved: true, granted: true } } }]],
   ["GET", /^marketplace\/documents$/, (_m, req) => [200, { items: opportunityDocuments(String(req.query.opportunityId ?? "")) }]],
   ["GET", /^marketplace\/catalog$/, () => [200, catalog()]],
   [
@@ -694,6 +715,11 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       return found ? [200, found] : [404, { code: "NOT_FOUND" }];
     },
   ],
+  ["GET", /^marketplace\/result-confirmations$/, (_m, req) => [200, { serverTime: at(0), cases: REVIEWS.filter((item) => req.query.includeClosed === "true" || (item.state !== "established" && item.state !== "released")) }]],
+  ["GET", /^marketplace\/result-confirmations\/([0-9a-f-]+)$/, (m) => {
+    const item = REVIEWS.find((entry) => entry.allocationId === m[1]);
+    return item ? [200, { ...item, steps: reviewSteps(item) }] : [404, { code: "NOT_FOUND" }];
+  }],
   ["GET", /^marketplace\/competitions$/, () => [200, { items: COMPETITIONS, nextCursor: null }]],
   [
     "GET",

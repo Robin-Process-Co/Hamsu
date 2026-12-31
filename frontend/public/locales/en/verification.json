@@ -5,6 +5,7 @@
   "statusTitle": "Current verification status",
   "statusBody": "Each check is recorded separately. Approval of identity does not unlock participation.",
   "category": "Account category",
+  "categoryWrong": "Is the account type wrong?",
   "yes": "Yes",
   "no": "No",
   "participationNote": "Participation stays blocked until the separate eligibility rules are approved and met.",

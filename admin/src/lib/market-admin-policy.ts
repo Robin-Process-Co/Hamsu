@@ -8,7 +8,8 @@
  * Open commands: `opportunity:cancel` (Decision D-075), the four catalog and document keys of
  * Decision D-149, and the two reads `opportunity:review` (D-191) and `competition:monitor`
  * (D-192). The Super Admin holds them without a grant (D-189); any other operator
- * needs an explicit grant per key. The remaining commands are not released and stay refused
+ * needs an explicit grant per key. The same holds for the three review keys of Decision D-323;
+ * closing a review case is not released, because what follows it is not decided. The remaining commands are not released and stay refused
  * for everyone. A key becomes usable only through a recorded owner decision and a change to
  * `APPROVED_KEYS`; no configuration value can add one.
  */
@@ -20,6 +21,10 @@ export type MarketCommand =
   | "opportunity.cancel"
   | "competition.view"
   | "offer.invalidate"
+  | "result_confirmation.view"
+  | "result_confirmation.review"
+  | "result_confirmation.extend"
+  | "result_confirmation.cancel"
   | "catalog.read"
   | "catalog.manage"
   | "catalog.publish_template"
@@ -27,6 +32,7 @@ export type MarketCommand =
 
 export const MARKET_COMMANDS: readonly MarketCommand[] = [
   "opportunity.review", "opportunity.approve", "opportunity.reject", "opportunity.cancel", "competition.view", "offer.invalidate",
+  "result_confirmation.view", "result_confirmation.review", "result_confirmation.extend", "result_confirmation.cancel",
   "catalog.read", "catalog.manage", "catalog.publish_template", "document.review",
 ];
 
@@ -34,6 +40,9 @@ const APPROVED_KEYS: Partial<Record<MarketCommand, string>> = {
   "opportunity.review": "opportunity:review",
   "opportunity.cancel": "opportunity:cancel",
   "competition.view": "competition:monitor",
+  "result_confirmation.view": "result_confirmation:view",
+  "result_confirmation.review": "result_confirmation:review",
+  "result_confirmation.extend": "result_confirmation:extend",
   "catalog.read": "catalog:view",
   "catalog.manage": "catalog:manage",
   "catalog.publish_template": "catalog:publish",
@@ -48,7 +57,7 @@ export function marketPermissionKey(command: MarketCommand): string | null {
 export type MarketService = "opportunity" | "competition";
 
 export function marketCommandService(command: MarketCommand): MarketService {
-  return command === "competition.view" || command === "offer.invalidate" ? "competition" : "opportunity";
+  return command === "competition.view" || command === "offer.invalidate" || command.startsWith("result_confirmation.") ? "competition" : "opportunity";
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

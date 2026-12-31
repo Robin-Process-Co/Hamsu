@@ -637,6 +637,17 @@ Convention for each row:
 | **Key rules** | Read only. No participant or organizer identity, alias, price, rank, allocation or invoice; `offer:invalidate` is disabled for everyone. A paused competition (**D-242**) is shown as paused and closed for offers, without a cause. |
 | **Status** | **Live**, shown only to a holder of `competition:monitor`. |
 
+#### 3.3.17 Result confirmation review
+
+| Field | Content |
+|---|---|
+| **Title** | «تأیید نتیجه» / Result confirmation review |
+| **Route** | `/marketplace/result-confirmations` with the tabs open and closed; one case at `/marketplace/result-confirmations/{allocationId}` with the tabs record, note and extension |
+| **Description** | Results that the organizer alone or both parties left unconfirmed: state, reason, limit, time left, who confirmed and when, and the record of the case. |
+| **Roles / permissions** | `result_confirmation:view` opens it, `result_confirmation:review` records a note, `result_confirmation:extend` extends once (**D-323**). |
+| **Key rules** | No party, amount or evidence. One extension with a reason, at most 24 hours and never past the limit of the case, after a second question. A note changes nothing but the record. Nobody confirms for a party. Closing a case is not offered: the service does not close one yet, and the page says so when the limit has passed. |
+| **Status** | **Approved and implementable**, shown only to a holder of `result_confirmation:view`. |
+
 ---
 
 ### 3.4 Financial & FX — «مالی و ارز»

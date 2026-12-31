@@ -1,6 +1,6 @@
 import { getPool, query, withTransaction, type Db } from "../infra/db";
 import { freezeCompetitionsOf, FREEZING_CAUSE } from "./freeze";
-import { dbClock, type ClockFn } from "./store";
+import { dbClock, lockOrganizers, type ClockFn } from "./store";
 
 /**
  * What this service knows of the identity restrictions of trading parties (identity-service is the
@@ -121,6 +121,9 @@ export async function applyPartyRestrictionEvent(payload: unknown, clockFn: Cloc
   }
   // The state and what follows from it at once are committed together.
   await withTransaction(async (db) => {
+    // Before the state is written: an activation of this organizer's competition either committed
+    // before this point and is seen by the freeze below, or waits and reads the state written here.
+    await lockOrganizers(db, revoked([state]));
     await recordPartyRestrictions([state], db);
     await freezeCompetitionsOf(db, revoked([state]), clockFn);
   });
@@ -163,6 +166,7 @@ export async function comparePartyRestrictions(
     );
     if (!current[0].current) throw failed("PARTY_RESTRICTION_SNAPSHOT_NOT_CURRENT");
     const changed = await withTransaction(async (db) => {
+      await lockOrganizers(db, revoked(snapshot.parties));
       const written = await recordPartyRestrictions(snapshot.parties, db);
       const missing = await query(
         `SELECT 1 FROM party_restriction r WHERE r.occurred_at < $2::timestamptz

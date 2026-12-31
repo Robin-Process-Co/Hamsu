@@ -66,3 +66,8 @@ export function isValidPasswordPolicy(password: string): boolean {
   if (!/[^A-Za-z0-9]/.test(password)) return false;
   return true;
 }
+
+export function maskE164(e164: string): string {
+  if (e164.length < 6) return "***";
+  return `${e164.slice(0, 4)}***${e164.slice(-2)}`;
+}

@@ -25,6 +25,7 @@ export const KYC_STATUS_LABELS: Record<string, string> = {
   approved: "تأیید شده",
   rejected: "رد شده",
   technical_failure: "خطای فنی",
+  closed: "بسته شده با اصلاح نوع حساب",
 };
 
 export const KYC_CHECK_LABELS: Record<string, string> = {
