@@ -202,3 +202,34 @@ Message templates of `notification-service`, editable in the Admin Panel, texts 
 | OD-105 | message texts, retention of the evidence, a party without a verified mobile, the per-account send limit | no text is activated; such a party cannot confirm (`CONFIRMER_NOT_VERIFIED`) |
 
 Real SMS sending is not authorized; evidence on the stage is `SIMULATED` for the message and for the code delivery.
+
+## 10. Review of a silent confirmation (Decision D-323)
+
+Built in `competition-service` (`V21`, `competition/confirmation-review.ts`). It answers OD-101 of section 9 and replaces "referral and reads only" there. Not deployed, and nothing here runs while the confirmation itself is closed.
+
+**The case.** The suspension of an allocation at the ordinary end of its window (section 2: the organizer alone was silent, or both were) opens one review case for that allocation, in the same transaction. The suspension time is the initial notice. The case carries its limit: the suspension time plus `result_confirmation.review_limit_hours` of the published configuration, with the version it was read from. The limit is fixed at the opening; no later publication, review or extension moves it. Without a usable published limit nothing is suspended and the window-end job is tried again. A winner who alone is silent never opens a case. Other allocations of the competition are not touched.
+
+**Configuration.** Two settings of the registry, both read by `competition-service`: `result_confirmation.review_limit_hours` (documented 48) and `result_confirmation.review_extension_max_hours` (documented 24). 48 and 24 are the limits of the decision: the registry refuses a higher value, and the service refuses to use one. A lower value may be published.
+
+**Commands.** Internal network only, under `/internal/marketplace/result-confirmations`, with the marketplace command client and the operator's own token like every marketplace command. Each takes its own permission key (`rbac.md`); no key stands for another and none is granted here. The recorded operator is the subject of the verified token.
+
+| Route | Key | Effect |
+|---|---|---|
+| `GET /` and `GET /{allocationId}` | `result_confirmation:view` | the cases, open ones first by their limit (`includeClosed=true` adds the ended ones; at most 200), and one case with its record |
+| `POST /{allocationId}/notes` | `result_confirmation:review` | a note of the reviewer (taking the case, findings, outcome). It changes nothing but the record and is not required before another command |
+| `POST /{allocationId}/extension` | `result_confirmation:extend` | once per case, with a reason and whole `hours` from 1 to the published greatest extension: the suspension is lifted and the sides still missing get a window that ends after those hours and never after the limit of the case |
+| `POST /{allocationId}/cancellation` | `result_confirmation:cancel` | administrative close with a reason. Not available yet: see below |
+
+A case reads as `{ allocationId, opportunityId, state, openingReason, openedAt, limitAt, limitPassedAt, remainingSeconds, participantConfirmedAt, organizerConfirmedAt, confirmDeadline, extension { extendedAt, hours, endsAt, operatorId }, establishedAt, releasedAt, releaseReason, serverTime }`, and one case adds `steps[] { step, actorId, note, detail, recordedAt }`. `state` is `in_review`, `extended`, `establishment_pending`, `established` or `released`. No party identifier, amount, code or confirmation evidence is part of it.
+
+Refusals: 400 `NOTE_REQUIRED`, `REASON_REQUIRED`, `EXTENSION_HOURS_INVALID`; 404 for an allocation without a case; 409 `REVIEW_NOT_OPEN`, `REVIEW_ALREADY_EXTENDED`, `REVIEW_LIMIT_PASSED`; 503 `CONFIRMATION_NOT_AVAILABLE` (no window is given while a code cannot be asked for), `CONFIGURATION_UNAVAILABLE`, `CONFIGURATION_INVALID`.
+
+**The extension.** It publishes `allocation.confirmation_deadline_extended` with `disruption_id` null and `reason` = `review_extension`; the reviewer's own reason stays in the record of the case. Inside the extended window each side confirms itself, as in sections 3 to 5. At its end: both confirmed, the transaction is established as usual; only the winner silent, the ordinary release of section 2; the organizer or both silent again, the allocation is suspended again and the same case is back in review, with the same limit and no further extension.
+
+**No command** confirms for a party, establishes a transaction, selects a winner, changes an amount, records a debt or lifts an identity hold.
+
+**Closing a case.** The decision closes a case by a reviewer's cancellation or automatically at the limit, in both cases without confirmation, disclosure, fee or penalty, and releases the winner. What then follows for the freed quantity is an open question. Until it is answered neither path releases anything: the cancellation answers 503 `REVIEW_CLOSE_NOT_AVAILABLE` and records nothing, and at the limit the case records once that its limit passed (`limitPassedAt`), stays open and takes no extension.
+
+**Not built here.** Authorized pauses and a verified outage do not yet stop the limit of a case (D-325, D-330). No conflict-of-interest check is made between a reviewer and the parties.
+
+**Record.** `confirmation_review` holds the case; its opening and limit never change, the extension and the passing of the limit are written once, and no case is removed. `confirmation_review_step` is the ordered record (`opened`, `noted`, `extended`, `returned`, `limit_passed`) and only grows.
