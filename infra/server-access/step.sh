@@ -16,4 +16,18 @@ echo "published consents: $(q postgres identity "SELECT count(*) FROM identity_c
 echo "provider checks recorded: $(q postgres identity "SELECT provider_operation, result, count(*) FROM verification_check WHERE provider_operation IS NOT NULL GROUP BY 1,2" | xargs)"
 A=postgres-admin
 [ -n "$A" ] && for d in admin; do echo "$d: $(q "$A" "$d" "SELECT scope, environment, credential_check, scope_entitled, coalesce(reason, '-'), checked_at::date FROM admin_finnotech_service_check ORDER BY checked_at DESC LIMIT 14")"; done
+echo "-- copies kept on this host"
+B=var/backups
+echo "pre-release copies: $(find $B -maxdepth 1 -type d -name 'predeploy-*' | wc -l), newest $(ls -1d $B/predeploy-* | tail -1 | xargs basename)"
+N="$(ls -1d $B/predeploy-* | tail -1)"; echo "newest: files $(find "$N" -type f | wc -l), encrypted $(find "$N" -type f \( -name '*.enc' -o -name '*.gpg' \) | wc -l), empty $(find "$N" -type f -empty | wc -l), readable by others $(find "$N" -perm /077 | wc -l)"
+for s in $(ls -1 $B | grep '^recovery-'); do echo "recovery entry: $s $(stat -c '%s bytes mode %a' "$B/$s")"; done
+echo "-- uploaded files"
+timeout 40 $C exec -T minio sh -c 'echo s3.bucket.list | weed shell -master=127.0.0.1:9333 2>/dev/null' </dev/null | grep -oE 'market-documents|identity-evidence|size:[0-9]+|chunk:[0-9]+' | xargs
+for v in $(docker volume ls -q --filter name=hamsu-dev </dev/null); do case "$v" in *file*|*minio*|*seaweed*|*upload*|*document*) echo "volume $v $(du -sk "$(docker volume inspect -f '{{.Mountpoint}}' "$v" </dev/null)" 2>/dev/null | cut -f1) KiB";; esac; done
+echo "-- way back"
+for s in identity-service opportunity-service competition-service contract-service notification-service audit-service config-service frontend admin-panel; do
+  i="$($C ps -q "$s" </dev/null 2>/dev/null | head -1)"; echo "$s runs $(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$i" </dev/null | cut -c1-8)"; done
+echo "untagged earlier images kept: $(docker images -q -f dangling=true </dev/null | wc -l)"
+echo "earlier revisions of identity-service kept: $(docker images -q -f dangling=true </dev/null | head -400 | xargs -r docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}} {{json .Config.Cmd}}' 2>/dev/null | cut -c1-8 | grep -E '^[0-9a-f]{8}$' | sort | uniq -c | sort -rn | head -4 | xargs)"
+df -Pk /opt/hamsu | awk 'NR>1{print "disk used "$5" free KiB "$4}'
 echo "== end"
