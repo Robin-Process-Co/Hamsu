@@ -385,6 +385,10 @@ services:
       UNDERTAKING_DUE_EVENTS_ENABLED: "false"
       # The identity notices (D-329, owner texts of OD-123). A literal: turned on once notification-service has its queue.
       IDENTITY_NOTICE_EVENTS_ENABLED: "false"
+      # The alerts of the malware scanner (D-343). A literal: turned on by a reviewed change once a scanner is configured.
+      MALWARE_SCAN_ALERTS_ENABLED: "false"
+      # Its waiting marketplace files, read over the same identity.
+      OPPORTUNITY_INTERNAL_URL: http://opportunity-service:3002
       # Questions to the identity provider per account and step within 24 hours (D-344).
       IDENTITY_PROVIDER_CALLS_PER_DAY: "10"
       NOTIFICATION_INTERNAL_URL: http://notification-service:3005
@@ -485,6 +489,11 @@ services:
       DOCUMENT_S3_ACCESS_KEY: market-documents
       DOCUMENT_S3_SECRET_KEY_FILE: /run/document-files/secret_key
       DOCUMENT_URL_SIGNING_KEY_FILE: /run/document-files/url_signing_key
+      # The number of files that wait for their scan (D-343): read by identity-service only.
+      DOCUMENT_SCAN_READ_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
+      DOCUMENT_SCAN_READ_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
+      DOCUMENT_SCAN_READ_AUDIENCE: hamsu-document-scan-read
+      DOCUMENT_SCAN_READ_CLIENTS: svc-identity-service
     # No host publish. Kong reaches opportunity-service:3002 on backend-net.
     depends_on:
       postgres:

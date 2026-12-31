@@ -25,6 +25,7 @@ export async function resetIdentitySchemaForTests(): Promise<void> {
     DROP TABLE IF EXISTS legal_document_revision CASCADE;
     DROP TABLE IF EXISTS legal_document_draft CASCADE;
     DROP FUNCTION IF EXISTS legal_document_second_person() CASCADE;
+    DROP TABLE IF EXISTS malware_scan_incident CASCADE;
     DROP TABLE IF EXISTS account_category_change CASCADE;
     DROP TABLE IF EXISTS category_correction_event CASCADE;
     DROP TABLE IF EXISTS category_correction_request CASCADE;

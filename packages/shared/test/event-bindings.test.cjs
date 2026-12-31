@@ -22,6 +22,7 @@ const INDIRECT = {
     "identity.verification_status_changed", "identity.representative_replaced", "identity.passport_expiring", "identity.passport_expired",
     "identity.representative_change_received", "identity.recheck_received", "identity.service_disrupted",
   ],
+  "[...SCANNER_ALERT_EVENTS]": ["identity.malware_scan_disrupted", "identity.malware_scan_recovered"],
   "PAYMENT_CONFIRMED": ["payment.confirmed"],
   "PAYMENT_CONFIRMATION_WITHDRAWN": ["payment.confirmation_withdrawn"],
   "envelope.event_type": [],                   // a sender reporting an event it could not route, not an emission
