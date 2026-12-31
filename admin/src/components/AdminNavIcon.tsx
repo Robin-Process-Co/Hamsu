@@ -68,6 +68,45 @@ function paths(name: AdminIconId) {
       </>
     );
   }
+  if (name === "privacy") {
+    return (
+      <>
+        <path {...common} d="M10 2.8 16 5v4.6c0 3.7-2.4 6.3-6 7.6-3.6-1.3-6-3.9-6-7.6V5l6-2.2Z" />
+        <circle {...common} cx="10" cy="8.8" r="1.4" />
+        <path {...common} d="M10 10.2v2.6" />
+      </>
+    );
+  }
+  if (name === "category") {
+    return <path {...common} d="M4 6.5h12M13 3.5l3 3-3 3M16 13.5H4M7 10.5l-3 3 3 3" />;
+  }
+  if (name === "opportunity") {
+    return (
+      <>
+        <path {...common} d="M3.5 4.5v5l7 7a1.4 1.4 0 0 0 2 0l4-4a1.4 1.4 0 0 0 0-2l-7-7h-5a1 1 0 0 0-1 1Z" />
+        <path {...common} strokeWidth={2} d="M7 7h.01" />
+      </>
+    );
+  }
+  if (name === "competition") {
+    return (
+      <>
+        <circle {...common} cx="10" cy="11.5" r="5.5" />
+        <path {...common} d="M10 8.7v2.8l1.9 1.2M8 2.8h4M10 2.8V6M15.2 5.4l1 1" />
+      </>
+    );
+  }
+  if (name === "confirmation") {
+    return <path {...common} d="m2.2 10.6 3.4 3.4 7-7.6M9.6 13l1 1 7-7.6" />;
+  }
+  if (name === "scanner") {
+    return (
+      <>
+        <path {...common} d="M3 7V4.5A1.5 1.5 0 0 1 4.5 3H7M13 3h2.5A1.5 1.5 0 0 1 17 4.5V7M17 13v2.5a1.5 1.5 0 0 1-1.5 1.5H13M7 17H4.5A1.5 1.5 0 0 1 3 15.5V13" />
+        <path {...common} d="M3 10h14" />
+      </>
+    );
+  }
   if (name === "parties") {
     return (
       <>
