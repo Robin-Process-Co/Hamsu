@@ -409,18 +409,15 @@ export async function getUserDetail(
      LIMIT 1`,
     [userAccountId],
   );
-  const terms = await identityReadQuery<{
-    terms_version: string;
-    privacy_version: string;
-    accepted_at: Date;
-  }>(
-    `SELECT terms_version, privacy_version, accepted_at
-     FROM terms_acceptance
-     WHERE user_account_id = $1
-     ORDER BY accepted_at DESC
-     LIMIT 1`,
+  // The newest version of each published text that this account accepted (D-347).
+  const accepted = await identityReadQuery<{ kind: string; version: string; accepted_at: Date }>(
+    `SELECT DISTINCT ON (t.kind) t.kind, t.version_number::text AS version, a.accepted_at
+     FROM legal_text_acceptance a JOIN legal_text_version t USING (legal_text_version_id)
+     WHERE a.user_account_id = $1
+     ORDER BY t.kind, t.version_number DESC`,
     [userAccountId],
   );
+  const acceptedText = (kind: string) => accepted.rows.find((row) => row.kind === kind);
   const cases = await identityReadQuery<{
     verification_case_id: string;
     case_kind: string;
@@ -513,11 +510,11 @@ export async function getUserDetail(
           isCurrent: Boolean(passport.rows[0].is_current),
         }
       : null,
-    termsAcceptance: terms.rows[0]
+    termsAcceptance: accepted.rows.length > 0
       ? {
-          termsVersion: terms.rows[0].terms_version,
-          privacyVersion: terms.rows[0].privacy_version,
-          acceptedAt: asIso(terms.rows[0].accepted_at),
+          termsVersion: acceptedText("terms")?.version ?? null,
+          privacyVersion: acceptedText("privacy")?.version ?? null,
+          acceptedAt: asIso(new Date(Math.max(...accepted.rows.map((row) => row.accepted_at.getTime())))),
         }
       : null,
     mobile: mobile.rows[0]

@@ -62,7 +62,9 @@ class OnlyApprovalMode {}
 
 async function run() {
   await resetIdentitySchemaForTests();
-  assert.deepEqual(await approvalModes(), { modes: [{ process: "company_approval", approvers: 1, isDefault: true, history: [] }] });
+  assert.deepEqual(await approvalModes(), {
+    modes: ["company_approval", "legal_text"].map((process) => ({ process, approvers: 1, isDefault: true, history: [] })),
+  });
 
   // Default: the Super Admin alone, everybody else with a second person.
   const alone = await authorityCase();
@@ -93,6 +95,7 @@ async function run() {
   assert.deepEqual([await outcomes(waiting), await outcomes(byOther)], [["first_approval"], ["first_approval"]]);
   assert.equal(await code(approve("op", byOther)), "SECOND_APPROVER_REQUIRED", "one person means the Super Admin only");
   assert.deepEqual(await approve("sa", waiting, true), APPROVED, "their own first approval no longer stands in the way");
+  assert.equal((await approvalModes()).modes[1].isDefault, true, "each process has its own setting");
   assert.deepEqual(await sole(waiting), [null, true]);
   // Back to two: a first approval of another person still counts, a decided case stays decided.
   await set(2);
@@ -125,7 +128,7 @@ async function run() {
     const two = { process: "company_approval", approvers: 2, reason: "Synthetic" };
     assert.deepEqual([(await send(false)).status, (await send(false, two)).status], [403, 403]);
     assert.equal((await send(true)).body.modes[0].approvers, 1);
-    for (const wrong of [{ approvers: 0 }, { approvers: 3 }, { approvers: null }, { process: "legal_text" }, { process: "other" }, { reason: "" }, { reason: "  " }, { extra: 1 }]) {
+    for (const wrong of [{ approvers: 0 }, { approvers: 3 }, { approvers: null }, { process: "other" }, { reason: "" }, { reason: "  " }, { extra: 1 }]) {
       assert.equal((await send(true, { ...two, ...wrong })).status, 400, JSON.stringify(wrong));
     }
     assert.deepEqual((await send(true, two)).body, { process: "company_approval", approvers: 2 });

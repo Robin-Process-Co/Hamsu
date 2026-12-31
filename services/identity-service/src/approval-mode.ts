@@ -2,8 +2,8 @@ import { BadRequestException, ConflictException } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "./db";
 
-/** Processes whose approval the Super Admin sets to one or two people (D-352). Only the ones enforced here are listed. */
-export const APPROVAL_PROCESSES = ["company_approval"] as const;
+/** Processes whose approval the Super Admin sets to one or two people (D-352): only the ones that this service enforces. */
+export const APPROVAL_PROCESSES = ["company_approval", "legal_text"] as const;
 export type ApprovalProcess = (typeof APPROVAL_PROCESSES)[number];
 export type Approvers = 1 | 2;
 

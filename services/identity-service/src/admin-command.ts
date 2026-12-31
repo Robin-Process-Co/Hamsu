@@ -22,6 +22,9 @@ const COMMAND_KEYS = {
   "kyc.request_new_video": "kyc:decide",
   "kyc.request_missing_information": "kyc:preliminary:review",
   "documents.scan_status": "system_monitoring:view",
+  "legal_text.read": "legal_text:view",
+  "legal_text.write": "legal_text:manage",
+  "legal_text.publish": "legal_text:publish",
 } as const;
 export type KeyedCommand = keyof typeof COMMAND_KEYS;
 
