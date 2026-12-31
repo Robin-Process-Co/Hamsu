@@ -2,7 +2,7 @@ import Head from "next/head";
 import Router from "next/router";
 import { useCallback, useEffect, useState } from "react";
 import { AdminShell } from "../../components/AdminShell";
-import { SendingState, SmsProviders, type ProviderInput, type SmsProvider } from "../../components/communications/sms-providers";
+import { SendingState, SmsProviders, type Failover, type ProviderInput, type SmsProvider } from "../../components/communications/sms-providers";
 import { MagfaCredentials, SmsTestPanel, type MagfaCredentialsInput, type SmsTest } from "../../components/communications/sms-test";
 import { StatusBanner } from "../../components/ui/StatusBanner";
 import { TabPanel, Tabs } from "../../components/ui/Tabs";
@@ -16,6 +16,7 @@ export default function SmsProvidersPage() {
   const [permissions, setPermissions] = useState<string[] | null>(null);
   const [providers, setProviders] = useState<SmsProvider[]>([]);
   const [tests, setTests] = useState<SmsTest[]>([]);
+  const [failover, setFailover] = useState<Failover>();
   const [isSuperAdmin, setSuperAdmin] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const can = (key: string) => !!permissions?.includes(key);
@@ -27,10 +28,11 @@ export default function SmsProvidersPage() {
 
   const load = useCallback(async () => {
     const [p, t] = await Promise.all([
-      service<{ providers: SmsProvider[] }>("sms-providers"),
+      service<{ providers: SmsProvider[]; failover?: Failover }>("sms-providers"),
       service<{ tests: SmsTest[] }>("sms-tests"),
     ]);
     setProviders(p.providers);
+    setFailover(p.failover);
     setTests(t.tests);
     setError(null);
   }, []);
@@ -71,7 +73,12 @@ export default function SmsProvidersPage() {
         await refresh();
       }}
       onBalance={(key) => service<{ balance: string }>(`sms-providers/${key}/balance`)}
-      onReload={load} />
+      onReload={load}
+      failover={failover}
+      onFailover={async (input: Failover) => {
+        await service("sms-failover", input);
+        await refresh();
+      }} />
   );
 
   return (

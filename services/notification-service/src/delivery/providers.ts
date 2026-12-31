@@ -35,4 +35,9 @@ export type ChannelProvider = {
   report?(ref: { providerMessageId: string | null; messageKey: string }): Promise<DeliveryReport>;
 };
 
-export type Providers = { sms: ChannelProvider; email: ChannelProvider };
+export type Providers = {
+  sms: ChannelProvider;
+  email: ChannelProvider;
+  /** Set only while an SMS may go to the second provider after a definite failure (D-358). */
+  smsFallback?: ChannelProvider | null;
+};

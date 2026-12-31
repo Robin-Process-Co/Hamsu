@@ -283,7 +283,9 @@ With credentials delivered, the balance inquiry and delivery-report reads reach 
 | delivery reports | poll `statuses` within 24 hours of sending: 1 → delivered; 2, 16 → not delivered; 8 → in transit; 0 → no change; -1 → no more polling, stays unreported |
 | logs | provider code and our ids only; never number, text, credentials or `Authorization` |
 
-The worker asks `report` for accepted and unknown records, at most every 5 minutes within 24 hours of sending, and keeps the answer in `delivery_state`; after that an unconfirmed accepted record is `unreported`. It never sends. `GET /balance` is an audited operator inquiry. There is no failover and no fallback to another provider.
+The worker asks `report` for accepted and unknown records, at most every 5 minutes within 24 hours of sending, and keeps the answer in `delivery_state`; after that an unconfirmed accepted record is `unreported`. It never sends. `GET /balance` is an audited operator inquiry.
+
+**Failover (D-358, V35).** Off until an administrator turns it on in the Panel (`sms-failover`, audited). The first provider is the default, the second the other one; it is used only while it is enabled, switched on, has credentials and a sender line. A message goes to the second once, and only after the first definitely did not take it (`refused`, or no call was made) or confirmed that it was not delivered. A timeout, an unreadable answer and an unknown delivery state never do. A queued record keeps its lifetime and attempt limit; each attempt records its provider, outcome and error code, and the record why it moved. A code (access or confirmation) goes to the second only on a definite refusal in the same request: the same code under the same message key, never after a delivery report. Test messages and contact verification do not fail over. Finnotech stays switched off until its availability, contract and technical fit are verified.
 
 ### 3A.4 Acceptance and testing
 
@@ -304,7 +306,7 @@ Taken over from an earlier requirements note; only what §3A does not already sa
 | Topic | Proposal |
 |---|---|
 | two lanes | authentication codes (identity-service: fixed template, no retry after a timeout, its own limits, code and text never stored) stay apart from operational messages (notification-service); notifications must not exhaust the code budget. Magfa for authentication codes needs an owner decision |
-| primary provider | **Magfa is the default** (owner decision 2026-12-25; D-171 amendment). Enable and default are set in the Admin Panel. No automatic failover |
+| primary provider | **Magfa is the default** (owner decision 2026-12-25; D-171 amendment). Enable and default are set in the Admin Panel. Failover: D-358, §3A.3 |
 | credentials | one Vault path per provider, check-and-set writes, write-only Admin fields, version history without values, separate managing and reading roles, audit of every change. Managing them needs permission keys that do not exist |
 | adapter duties | per-provider rate limits; health from real outcomes, not from a stored credential; delivery as `delivered`, `undelivered` or `not_reported`, only from what the provider documents |
 | alerts | two services report on their own, so one cause can raise two incidents. If the reporting service, broker or notification service is down, no alert leaves: that needs a monitor outside this path |
@@ -330,7 +332,7 @@ A missing or unreadable key refuses the operation; there is no fallback. Not cov
 | 1 | proposed subjects and English texts of §2A | approve or edit | nothing proposed is publishable |
 | 2 | a text for a critical outage with unknown restriction | approve the proposed one | no 900 s message; warning, reminder, recovery go |
 | 3 | the two group names and routing rules of §2A (members are chosen later in the Panel) | approve | proposals only |
-| 4 | SMS failover (Magfa is the default, decided 2026-12-25; documents reviewed, §3A) | no automatic failover | SMS unavailable |
+| 4 | SMS failover (Magfa is the default, decided 2026-12-25; documents reviewed, §3A) | decided: D-358, §3A.3 | off until turned on |
 | 5 | closing rule for resolved tickets; who grants organization ticket access | — | routes closed |
 
 Closed or moved: permission holders and recipients (assigned in the Panel), monitoring (Agent1), rotation baseline (approved) and custody (infrastructure and security), backup retention (Agent1), categories, hours and SLA (configured in the Panel).

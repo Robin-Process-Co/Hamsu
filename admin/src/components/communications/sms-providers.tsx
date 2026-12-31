@@ -16,6 +16,7 @@ export type SmsProvider = {
   available: boolean; credentialsDelivered: boolean; sendingSwitch: boolean;
 };
 export type ProviderInput = { enabled: boolean; isDefault: boolean; sender: string | null; version: number };
+export type Failover = { enabled: boolean; version: number };
 
 /** A command the service answered with a refusal: nothing was changed. */
 export class CommandRefused extends Error {
@@ -216,7 +217,57 @@ export function SendingState({ providers }: { providers: SmsProvider[] }) {
   );
 }
 
-export function SmsProviders({ can, providers, onSave, onBalance, onReload, onEdited, state = true }: {
+/** Whether a definitely failed SMS also goes to the second provider. Saved by its own button. */
+function FailoverSetting({ failover, providers, manage, onChange }: {
+  failover: Failover; providers: SmsProvider[]; manage: boolean; onChange: (input: Failover) => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [outcome, setOutcome] = useState<string | null>(null);
+  const second = providers.find((p) => !p.isDefault && p.available);
+  const ready = !!second && second.enabled && second.sendingSwitch && second.credentialsDelivered && !!second.sender;
+  async function change(enabled: boolean) {
+    setAsking(false);
+    setBusy(true);
+    setOutcome(null);
+    try {
+      await onChange({ enabled, version: failover.version });
+    } catch (err) {
+      setOutcome(err instanceof CommandRefused
+        ? `ثبت نشد. ${REFUSALS[err.code] ?? "سرویس درخواست را نپذیرفت."}`
+        : "نتیجهٔ ثبت مشخص نیست. پیش از تلاش دوباره، وضعیت فعلی را بررسی کنید.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Panel title="جابه‌جایی خودکار">
+      <div className={styles.stack}>
+        <div className={styles.row}>
+          <Tag tone={failover.enabled && ready ? "good" : "warn"}>{!failover.enabled ? "خاموش" : ready ? "روشن" : "روشن، ولی سرویس‌دهندهٔ دوم آماده نیست"}</Tag>
+        </div>
+        <p className={styles.muted}>فقط وقتی سرویس‌دهندهٔ پیش‌فرض پیامک را قطعاً نپذیرفته یا تحویل‌نشدن آن تأیید شده باشد، همان پیامک یک بار با سرویس‌دهندهٔ دوم فرستاده می‌شود. اگر نتیجه نامشخص باشد، دوباره فرستاده نمی‌شود.</p>
+        {outcome ? <StatusBanner tone="error">{outcome}</StatusBanner> : null}
+        {asking ? (
+          <Confirm text="با روشن‌کردن، پیامک‌های ناموفق ممکن است با سرویس‌دهندهٔ دوم و با هزینهٔ آن ارسال شود." action="روشن شود" keep="خاموش بماند" busy={busy}
+            onConfirm={() => void change(true)} onCancel={() => setAsking(false)} />
+        ) : null}
+        {manage && !asking ? (
+          <div>
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => (failover.enabled ? void change(false) : setAsking(true))}>
+              {failover.enabled ? "خاموش‌کردن جابه‌جایی" : "روشن‌کردن جابه‌جایی"}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </Panel>
+  );
+}
+
+export function SmsProviders({ can, providers, onSave, onBalance, onReload, onEdited, state = true, failover, onFailover }: {
+  /** Absent where the service does not state it. */
+  failover?: Failover;
+  onFailover?: (input: Failover) => Promise<unknown>;
   /** Off where the page shows `SendingState` above its tabs. */
   state?: boolean;
   /** Says whether typed settings were not sent yet. Must be stable between renders. */
@@ -233,6 +284,9 @@ export function SmsProviders({ can, providers, onSave, onBalance, onReload, onEd
         {providers.map((p) => (
           <Provider key={p.key} provider={p} manage={can("communications:channels_manage")} onSave={onSave} onBalance={onBalance} onReload={onReload} onEdited={onEdited} />
         ))}
+        {failover && onFailover ? (
+          <FailoverSetting failover={failover} providers={providers} manage={can("communications:channels_manage")} onChange={onFailover} />
+        ) : null}
       </div>
     </Gate>
   );

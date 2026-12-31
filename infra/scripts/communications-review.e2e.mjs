@@ -338,7 +338,7 @@ for (const width of WIDTHS) {
         const post = route.request().method() === "POST";
         reads.push(path);
         const json = (status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-        if (path.endsWith("/sms-providers")) return json(200, { providers: [{ ...PROVIDER, sendingSwitch: state !== "off" }] });
+        if (path.endsWith("/sms-providers")) return json(200, { providers: [{ ...PROVIDER, sendingSwitch: state !== "off" }], failover: { enabled: false, version: 1 } });
         if (path.endsWith("/check")) return json(200, { ...tests[0], answered: false });
         if (!path.endsWith("/sms-tests")) return json(404, { code: "NOT_FOUND" });
         if (!post) return json(200, { tests });
