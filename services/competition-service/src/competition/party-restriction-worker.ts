@@ -20,10 +20,18 @@ function log(event: string, extra: Record<string, unknown> = {}): void {
  * copy. An event is applied safely more than once (the highest revision wins), so no marker of
  * processed events is needed.
  *
- * `opts` is for tests only: a queue of their own and a snapshot source of their own.
+ * A message that is not applied (no handler, not JSON, refused by the consumer) is an event about a
+ * restriction that could not be read. The copy is marked unknown before that message leaves the queue:
+ * the consumer waits for the mark, and while the mark cannot be written the message is kept and tried
+ * again, so it is never parked or acknowledged with the copy still counting as known.
+ *
+ * `opts` is for tests only: a queue of their own, a snapshot source of their own and a mark that can fail.
  */
 export function startPartyRestrictionWorkers(
-  opts: { queue?: string; fetchSnapshot?: () => Promise<PartyRestrictionSnapshot>; compareMs?: number; maxDeliveries?: number } = {},
+  opts: {
+    queue?: string; fetchSnapshot?: () => Promise<PartyRestrictionSnapshot>; compareMs?: number; maxDeliveries?: number;
+    markUnreadable?: () => Promise<void>;
+  } = {},
 ): () => Promise<void> {
   const queue = opts.queue ?? PARTY_RESTRICTION_QUEUE;
   const fetchSnapshot = opts.fetchSnapshot ?? fetchPartyRestrictionSnapshot;
@@ -33,6 +41,13 @@ export function startPartyRestrictionWorkers(
     return async () => undefined;
   }
   log("party_restriction_sync", { enabled: true });
+  const markUnreadable = opts.markUnreadable ?? markUnreadableEvent;
+  // The failure is logged and handed on: the consumer keeps the message until the mark is written.
+  const mark = (): Promise<void> =>
+    markUnreadable().catch((err: Error) => {
+      log("party_restriction_mark_failed", { error: String(err.message).slice(0, 200) });
+      throw err;
+    });
   const stopConsumer = keepConsumer(
     (onClosed, signal) => {
       const url = process.env.RABBITMQ_URL;
@@ -52,7 +67,7 @@ export function startPartyRestrictionWorkers(
           // it meant to say is not known either.
           onUnhandled: (message) => {
             log("party_restriction_event_without_handler", message as Record<string, unknown>);
-            void markUnreadableEvent().catch((err: Error) => log("party_restriction_mark_failed", { error: String(err.message).slice(0, 200) }));
+            return mark();
           },
           maxDeliveries: opts.maxDeliveries ?? Number(process.env.EVENT_MAX_DELIVERIES || 10),
           signal,
@@ -62,9 +77,7 @@ export function startPartyRestrictionWorkers(
           // unknown from here on. An outage (retried in place) is not such a message.
           onFailure: (failure) => {
             log("party_restriction_delivery_failed", failure as Record<string, unknown>);
-            if (!failure.retriedInPlace) {
-              void markUnreadableEvent().catch((err: Error) => log("party_restriction_mark_failed", { error: String(err.message).slice(0, 200) }));
-            }
+            return failure.retriedInPlace ? undefined : mark();
           },
           drainMs: CONSUMER_DRAIN_MS,
           onDrainTimeout: (state) => log("party_restriction_drain_timeout", state as Record<string, unknown>),

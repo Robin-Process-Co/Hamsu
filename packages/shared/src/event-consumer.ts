@@ -56,10 +56,12 @@ export interface BrokerLimits {
   closeMs: number;
   /** The broker's confirmation of one published message. */
   publishMs: number;
+  /** A promise returned by a consumer's `onFailure` or `onUnhandled`. */
+  callbackMs: number;
 }
 
 // closeMs: a service closes its consumer and then its sender (3 s), one after the other, inside the 10 s a container gets to stop.
-export const DEFAULT_BROKER_LIMITS: BrokerLimits = { connectMs: 10_000, setupMs: 15_000, closeMs: 3_000, publishMs: 15_000 };
+export const DEFAULT_BROKER_LIMITS: BrokerLimits = { connectMs: 10_000, setupMs: 15_000, closeMs: 3_000, publishMs: 15_000, callbackMs: 30_000 };
 
 export interface BrokerAccess {
   /** amqplib's `connect`, loaded by the service (lazily, so unit tests need no broker). */
@@ -257,8 +259,13 @@ export interface EventConsumerOptions<E extends PublishableEvent> {
   /**
    * Told about every failed delivery: event type and id and the error, never the payload.
    * `retriedInPlace` says that the event was not handed back, because Redis or the database could not be reached.
+   *
+   * A promise it returns is waited for before the message is answered; any other value is not looked at.
+   * If the promise rejects, or has not settled within `callbackMs`, or the callback throws, the message
+   * is kept and tried again in place, as in an outage: no delivery is used and nothing is dead-lettered
+   * while the caller cannot record the failure.
    */
-  onFailure?: (failure: { eventType: string | null; eventId: string | null; error: string; retriedInPlace: boolean }) => void;
+  onFailure?: (failure: { eventType: string | null; eventId: string | null; error: string; retriedInPlace: boolean }) => unknown;
   /**
    * Events that are held, not applied, while their handlers are switched off. They are never
    * acknowledged away: with `apply` false the parking queue is bound to their keys and this
@@ -267,8 +274,15 @@ export interface EventConsumerOptions<E extends PublishableEvent> {
    * `bindings`), the parking queue is unbound, and what it holds is applied by `handlers`.
    */
   held?: { keys: string[]; queue: string; apply: boolean };
-  /** Told about a message of a type that has no handler and is not held. */
-  onUnhandled?: (message: { eventType: string | null; eventId: string | null }) => void;
+  /**
+   * Told about a message of a type that has no handler and is not held.
+   *
+   * A promise it returns is waited for before the message is acknowledged; any other value is not looked
+   * at. If the promise rejects or has not settled within `callbackMs`, the message is not acknowledged:
+   * it is a failed delivery like that of a failing handler. `onFailure` is told, an unreachable Redis or
+   * database is retried in place, and anything else uses a delivery.
+   */
+  onUnhandled?: (message: { eventType: string | null; eventId: string | null }) => unknown;
   /** Told once when the channel is gone (closed by the broker, a cancelled consumer, or `close`), so the caller can start again. */
   onClosed?: () => void;
   /** Shown by the broker for this connection. */
@@ -396,6 +410,15 @@ export async function startEventConsumer<E extends PublishableEvent>(
       /* channel closed: the message is redelivered */
     }
   };
+  /**
+   * Waits for a promise a caller's callback returned, within `callbackMs`: a callback that never settles
+   * must not hold the queue. Anything else it returned is not waited for, so a callback that returns
+   * nothing is called exactly as before.
+   */
+  const settled = (answer: unknown, what: string): Promise<unknown> | null =>
+    answer !== null && typeof answer === "object" && typeof (answer as PromiseLike<unknown>).then === "function"
+      ? withDeadline(Promise.resolve(answer as PromiseLike<unknown>), limits.callbackMs, what)
+      : null;
   /** Set by a close that drains: no further event is begun, and a retry in place ends. */
   let draining = false;
   const inProgress = new Set<Promise<void>>();
@@ -424,18 +447,26 @@ export async function startEventConsumer<E extends PublishableEvent>(
       } else {
         // Intended for every other type: this queue receives only the keys it is bound to, so such a
         // message comes from a binding of an older version. It is reported, then acknowledged.
-        opts.onUnhandled?.({ eventType: envelope.event_type ?? null, eventId: envelope.event_id ?? null });
+        const waited = settled(opts.onUnhandled?.({ eventType: envelope.event_type ?? null, eventId: envelope.event_id ?? null }), "onUnhandled");
+        if (waited) await waited;
       }
       settle(() => channel.ack(message));
       return;
     } catch (err) {
-      const retriedInPlace = dependencyUnavailable(err);
-      opts.onFailure?.({
-        eventType: envelope?.event_type ?? null,
-        eventId: envelope?.event_id ?? null,
-        error: String((err as Error)?.message ?? err).slice(0, 300),
-        retriedInPlace,
-      });
+      let retriedInPlace = dependencyUnavailable(err);
+      try {
+        const waited = settled(opts.onFailure?.({
+          eventType: envelope?.event_type ?? null,
+          eventId: envelope?.event_id ?? null,
+          error: String((err as Error)?.message ?? err).slice(0, 300),
+          retriedInPlace,
+        }), "onFailure");
+        if (waited) await waited;
+      } catch {
+        // The caller could not record the failure: the message is not handed back. It is tried again in
+        // place, under the same rules as an outage (a channel that is gone or a stop ends the retry).
+        retriedInPlace = true;
+      }
       if ((err as { heldEventNotParked?: boolean })?.heldEventNotParked) {
         // The parking queue is gone or does not answer. The connection is closed without an answer for the
         // message: the broker keeps it, and the consumer that starts next declares the queue again.
