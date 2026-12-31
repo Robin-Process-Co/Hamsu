@@ -870,23 +870,24 @@ async function run() {
     assert.ok(!forwarded.includes("Bearer pasted-synthetic-token"), "a pasted bearer must never be forwarded");
   }
 
-    // A failed call shows, and an earlier answer that is used again does not hide it.
-    {
-      const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
-      const record = (result, reference, seconds) => pool.query(
-        `INSERT INTO verification_check (verification_check_id, verification_case_id, check_purpose, provider_operation, result, provider_payload_ref, recorded_at)
-         VALUES ($1,$2,'national_identity','identification_inquiry',$3,$4,NOW() + make_interval(secs => $5))`,
-        [randomUUID(), cases.kyb, result, reference, seconds]);
-      const answered = randomUUID();
-      await record("matched", answered, 10);
-      await record("technical_failure", randomUUID(), 20);
-      assert.equal(await readinessOfInquiry(), "unavailable");
-      await record("matched", answered, 30);
-      assert.equal(await readinessOfInquiry(), "unavailable");
-      await record("matched", randomUUID(), 40);
-      assert.equal(await readinessOfInquiry(), "operational");
-      await pool.end();
-    }
+  // A failed call shows, and an earlier answer that is used again does not hide it.
+  {
+    const { Pool } = require("pg");
+    const pool = new Pool({ connectionString: process.env.IDENTITY_DATABASE_URL });
+    const record = (result, reference, seconds) => pool.query(
+      `INSERT INTO verification_check (verification_check_id, verification_case_id, check_purpose, provider_operation, result, provider_payload_ref, recorded_at)
+       VALUES ($1,$2,'national_identity','identification_inquiry',$3,$4,NOW() + make_interval(secs => $5))`,
+      [randomUUID(), cases.kyb, result, reference, seconds]);
+    const answered = randomUUID();
+    await record("matched", answered, 10);
+    await record("technical_failure", randomUUID(), 20);
+    assert.equal(await readinessOfInquiry(), "unavailable");
+    await record("matched", answered, 30);
+    assert.equal(await readinessOfInquiry(), "unavailable");
+    await record("matched", randomUUID(), 40);
+    assert.equal(await readinessOfInquiry(), "operational");
+    await pool.end();
+  }
 
   // D-206: the scan status needs its own key, is asked with the operator's token, and an answer that is none shows nothing.
   {
