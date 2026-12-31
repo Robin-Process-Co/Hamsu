@@ -119,7 +119,7 @@ Some security items are tracked outside this public document.
 | IDN-088 | SA-RC-01..05: server recovery of existing account, temp password, revoke, TOTP removal, fail closed | SA §2; D-131 | scripts/admin-recover.mjs; scripts/admin-super-admin-recover.sh; infra/scripts/admin-super-admin-recovery-verify.sh | IMPLEMENTED | NOT TESTED | No CI run of the recovery found; concurrency not verified here |
 | IDN-089 | SA-RC-06/07: no secrets in output; audit attempt and outcome | SA §2.6 | admin-recover.mjs admin_panel_audit inserts | IMPLEMENTED | NOT TESTED | - |
 | IDN-090 | Super Admin identity verification before commercial activation | D-276 | none | NOT STARTED | NOT TESTED | - |
-| IDN-097 | One or two approvers for a company and its representative, set by the Super Admin; default one, the Super Admin alone | D-352 | S/approval-mode.ts, admin-command.ts; V28, V29; approval-mode.test.ts, admin-command.test.ts; admin/src/lib/approval-mode.ts, kyc-review.integration.test.cjs | IN PROGRESS | SIMULATED | The Admin control is open |
+| IDN-097 | One or two approvers for a company and its representative, set by the Super Admin; default one, the Super Admin alone | D-352 | S/approval-mode.ts, admin-command.ts; V28, V29; approval-mode.test.ts, admin-command.test.ts; admin/src/lib/approval-mode.ts, kyc-review.integration.test.cjs | IN PROGRESS | SIMULATED | The Admin control is `security/approvals.tsx` (ux-audit `approval-mode-*`); live NOT TESTED |
 | IDN-098 | One question to the identity provider at a time per account and step, a daily limit, and a refusal told apart from an outage | D-344, D-120 | S/kyc/provider-call.ts, kyc.service.ts, finnotech-kyc.client.ts; V31; provider-call.test.ts, kyc-journey.test.ts | IN PROGRESS | SIMULATED | The separate identification inquiry is open; whether refused questions are charged is not documented |
 
 ## Marketplace
@@ -233,6 +233,7 @@ Some security items are tracked outside this public document.
 | MKT-105 | Admin supervision screens: approval queue, competitions, documents | admin-panel; J1 | admin/src/pages/marketplace/* | IN PROGRESS | BLOCKED | Queue/detail reads refused (opportunity:review, competition:monitor unwired) |
 | MKT-106 | Main create/bid/confirm UI usable by users | J1-J3; D-195 | frontend components/market/*; lib/market/flag.ts | IMPLEMENTED | BLOCKED | Deliberately read-only; activation is an owner step |
 | MKT-107 | End-to-end acceptance on a deployed server (opportunity to allocation to disclosure) | PRD §13; coordination 5.3 step 9 | none recorded | NOT STARTED | BLOCKED | Signed-in behaviour NOT TESTED in every release |
+| MKT-108 | The other side's details in an established allocation, read only when asked for and kept nowhere | D-324 | frontend components/market/Counterparty.tsx; market.render.test.ts; ux-audit `counterparty-*` | IMPLEMENTED | NOT TESTED | Needs the read of MKT-086, which is closed |
 
 ## Finance
 
@@ -541,3 +542,5 @@ Some security items are tracked outside this public document.
 | UI-123 | PWA: installable | design-system §2.1 | no manifest or service worker | NOT STARTED | REAL: /manifest.json, /manifest.webmanifest and /sw.js answer 404 | Needs icons with safe area, manifest |
 | UI-124 | PWA: clear offline fallback | design-system §2.1, §14 | offline texts in DashboardHome, VerificationJourney | IN PROGRESS | NOT TESTED | A page opened without network shows the browser's own error. Cache allowlist needs a security review (§20) |
 | UI-125 | The owning document matches the approved Admin design | design-system §10.2; admin-design-system §1.6 | §10.2 still says navy sidebar | IN PROGRESS | - | Text correction in design-system.md §10.2 |
+| UI-126 | Number of approvers of a final approval (/security/approvals) | D-352; admin-menu 3.8.5 | admin/src/pages/security/approvals.tsx; approval-mode-view.test.cjs; ux-audit approval-mode-* | IN PROGRESS | NOT TESTED | Needs the route of identity-service |
+| UI-127 | Admin pages for writing, publishing and reading legal texts (/system/legal-documents) | D-347, D-352, D-292; admin-menu 3.9.5 | admin/src/pages/system/legal-documents/*; admin/src/components/legal/*; legal-document-view.test.cjs; ux-audit legal-* | IN PROGRESS | NOT TESTED | Needs the routes of identity-service. No text is published by this change |

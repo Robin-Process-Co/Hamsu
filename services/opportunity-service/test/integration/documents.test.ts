@@ -149,6 +149,32 @@ test("fail closed: no storage, no signing key and missing limits all refuse; not
   assert.equal(await code(requestDownload(organizer, stored.documentId)), "DOCUMENT_STORAGE_UNAVAILABLE");
 });
 
+test("quarantine: a verdict is given only for the bytes that were uploaded; other bytes under the key are not judged", async () => {
+  const storage = await fresh();
+  const organizer = actor();
+  const draft = await createDraft(organizer, draftInput());
+  const stored = await uploadDocument(organizer, draft.opportunityId, "opportunity", pdf());
+  const [key] = [...storage.objects.keys()];
+  const uploaded = storage.objects.get(key)!;
+  let scans = 0;
+  for (const verdict of [true, false]) {
+    setDocumentScanner({ scan: async () => { scans += 1; return verdict ? { clean: true as const } : { clean: false as const }; } });
+    // Other content of the same length, and the same content with one byte more: neither reaches the scanner.
+    for (const other of [Buffer.alloc(uploaded.length, 0x41), Buffer.concat([uploaded, Buffer.from("A")])]) {
+      storage.objects.set(key, other);
+      assert.equal(await scanDocument(stored.documentId), "failed");
+    }
+  }
+  assert.equal(scans, 0);
+  assert.equal(await code(requestDownload(organizer, stored.documentId)), "DOCUMENT_QUARANTINED");
+  assert.equal(await count("scheduled_job WHERE job_type = 'document_scan' AND status = 'succeeded'"), 0);
+  // The uploaded bytes again: now the scanner is asked, once, and its verdict counts.
+  storage.objects.set(key, uploaded);
+  setDocumentScanner({ scan: async () => { scans += 1; return { clean: true as const }; } });
+  assert.equal(await scanDocument(stored.documentId), "clean");
+  assert.equal(scans, 1);
+});
+
 test("quarantine: nothing is released or submitted before a clean verdict; verdicts are final", async () => {
   await fresh();
   const organizer = actor();
