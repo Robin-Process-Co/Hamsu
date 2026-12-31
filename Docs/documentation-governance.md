@@ -5447,3 +5447,13 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. Provider choice, delivery state, failure reason and failover result are recorded without codes or credentials.
   6. Finnotech is enabled as a live fallback only after service availability, contract and technical fit are verified. No paid service or expenditure is authorized.
 - **Effect:** Approved, not yet implemented; nothing is switched on. Replaces D-351 item 2.
+
+### D-359 — Contact verification is switched on for Test/Stage
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (statement of 2027-01-01 in the MasterAgent session: «بله، روشن شود»; relayed by MasterAgent)
+- **Decision:**
+  1. `CONTACT_VERIFICATION_ENABLED` is `true` on Test/Stage only. A real SMS with a verification code is sent to a team number that an administrator enters.
+  2. E-mail sending and the malware scanner alerts stay off. Every other environment stays off.
+- **Effect:** Amends D-178 (delivery of team-contact verification stays off) for Test/Stage only.
