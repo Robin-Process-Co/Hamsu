@@ -37,6 +37,29 @@ const PRIVACY_REQUESTS = [
   { id: privacyId(3), reference: "PR-SYNTHETIC3", type: "copy", status: "answered", createdAt: at(-200) },
   { id: privacyId(4), reference: "PR-SYNTHETIC4", type: "account_closure", status: "declined", createdAt: at(-300) },
 ];
+const CATEGORY_REQUESTS = [
+  { id: "00000000-0000-4000-8000-0000000009c1", reference: "CC-SYNTHETIC1", status: "received", currentCategory: "iranian_individual", targetCategory: "non_iranian_individual", createdAt: at(-50) },
+  { id: "00000000-0000-4000-8000-0000000009c2", reference: "CC-SYNTHETIC2", status: "in_review", currentCategory: "non_iranian_individual", targetCategory: "iranian_individual", createdAt: at(-26) },
+  { id: "00000000-0000-4000-8000-0000000009c3", reference: "CC-SYNTHETIC3", status: "approved", currentCategory: "non_iranian_individual", targetCategory: "iranian_individual", createdAt: at(-400) },
+];
+const categoryRequestDetail = (id: string) => {
+  const found = CATEGORY_REQUESTS.find((entry) => entry.id === id);
+  if (!found) return null;
+  const operatorId = "00000000-0000-4000-8000-0000000000a1";
+  const toIranian = found.targetCategory === "iranian_individual";
+  const done = found.status === "approved";
+  return {
+    ...found, userAccountId: "00000000-0000-4000-8000-000000000101", reason: "دلیل ساختگی برای دیدن چیدمان صفحه.", evidence: "نام مدرک ساختگی.",
+    details: toIranian ? { firstName: "نمونه", lastName: "ساختگی", nationalIdMasked: "***0000", mobileMasked: "+989***67" } : { nationality: "DE" },
+    party: toIranian ? { restrictions: ["IDENTITY_EXPIRED"], feeDebt: "FEE_DEBT_OVERDUE" } : null,
+    cases: [{ id: "00000000-0000-4000-8000-0000000009d1", caseKind: toIranian ? "non_iranian_identity" : "iranian_individual_kyc", status: done ? "closed" : "under_review" }],
+    changes: done ? [{ from: found.currentCategory, to: found.targetCategory, byRequest: true, at: at(-300) }] : [],
+    events: [
+      ...(found.status === "received" ? [] : [{ status: "in_review", operatorId, answer: null, evidenceCheck: null, at: at(-20) }]),
+      ...(done ? [{ status: "approved", operatorId, answer: "پاسخ ساختگی برای دیدن چیدمان صفحه.", evidenceCheck: "شرح ساختگی بررسی مدرک.", at: at(-10) }] : []),
+    ],
+  };
+};
 const privacyDetail = (id: string) => {
   const found = PRIVACY_REQUESTS.find((entry) => entry.id === id);
   if (!found) return null;
@@ -570,6 +593,14 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
   ["GET", /^privacy-requests\/([0-9a-f-]+)$/, (m) => {
     const found = privacyDetail(m[1]);
     return found ? [200, found] : [404, { code: "PRIVACY_REQUEST_NOT_FOUND" }];
+  }],
+  ["GET", /^category-corrections$/, (_m, req) => {
+    const requests = CATEGORY_REQUESTS.filter((entry) => (entry.status === "approved") === (req.query.state === "closed"));
+    return [200, { total: requests.length, requests }];
+  }],
+  ["GET", /^category-corrections\/([0-9a-f-]+)$/, (m) => {
+    const found = categoryRequestDetail(m[1]);
+    return found ? [200, found] : [404, { code: "CATEGORY_REQUEST_NOT_FOUND" }];
   }],
   ["GET", /^legal-documents$/, () => [200, LEGAL_LIST]],
   ["GET", /^legal-documents\/drafts\/([0-9a-f-]+)$/, (m, req) => [200, legalDraft(m[1], req.query.revision as string | undefined)]],

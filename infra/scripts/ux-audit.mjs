@@ -1097,6 +1097,79 @@ const adminPrivacyUnread = async (page) => {
   await page.getByText("اطلاعات تازه خوانده نشد.").waitFor();
   check((await page.locator("main table").count()) === 0, "no list");
 };
+const CATEGORY_PAGE = "/identity/category-corrections";
+const CATEGORY_ID = "00000000-0000-4000-8000-0000000009c1";
+/** One request to correct the account type (D-348): a small server in memory, every answer SIMULATED. */
+const adminCategory = (stop) => async (page) => {
+  const sent = [];
+  let status = "received";
+  let moved = false;
+  const event = (state, answer = null, evidenceCheck = null) => ({ status: state, operatorId: "synthetic-operator", answer, evidenceCheck, at: at(0) });
+  let events = [];
+  await page.route(`**/api/category-corrections/${CATEGORY_ID}**`, (r) => {
+    if (r.request().method() === "GET") {
+      return r.fulfill({ json: {
+        id: CATEGORY_ID, reference: "CC-SYNTHETIC1", status, currentCategory: "iranian_individual", targetCategory: "non_iranian_individual", createdAt: at(-5), userAccountId: "synthetic-person",
+        reason: TYPED, evidence: TYPED, details: { nationality: "DE" }, party: { restrictions: ["IDENTITY_REVOKED"], feeDebt: "FEE_DEBT_UNKNOWN" },
+        cases: [{ id: "synthetic-case", caseKind: "iranian_individual_kyc", status: status === "approved" ? "closed" : "under_review" }], events,
+        changes: moved ? [{ from: "iranian_individual", to: "non_iranian_individual", byRequest: false, at: at(0) }] : [],
+      } });
+    }
+    const step = new URL(r.request().url()).pathname.split("/").pop();
+    const body = r.request().postDataJSON();
+    sent.push([step, body]);
+    if (step === "take") { status = "in_review"; events = [event("in_review")]; return r.fulfill({ json: { id: CATEGORY_ID, status } }); }
+    if (stop === "moved") { moved = true; return r.fulfill({ status: 409, json: { code: "CATEGORY_CHANGED" } }); }
+    if (stop === "iranian") return r.fulfill({ status: 409, json: { code: "IRANIAN_PATH_REQUIRED" } });
+    if (stop === "changed") { status = "declined"; events = [...events, event("declined", "پاسخ همکار (نمونه)")]; return r.fulfill({ status: 409, json: { code: "CATEGORY_REQUEST_CHANGED" } }); }
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    status = step === "approve" ? "approved" : "declined";
+    events = [...events, event(status, body.answer, body.evidenceCheck ?? null)];
+    return r.fulfill({ json: { id: CATEGORY_ID, status } });
+  });
+  await admin(`${CATEGORY_PAGE}/${CATEGORY_ID}`)(page);
+  const main = page.locator("main");
+  const state = (name) => main.locator(`[data-category-status="${name}"]`).waitFor();
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  await state("received");
+  await main.getByText("وضعیت کارمزد خوانده نشد").waitFor();
+  if (stop === "received") return;
+  await button("شروع بررسی").dblclick();
+  await state("in_review");
+  await button("ثبت تصمیم").click();
+  await main.getByText("نتیجه را انتخاب کنید.").waitFor();
+  const refusal = stop === "declined";
+  await main.locator("select").selectOption(refusal ? "decline" : "approve");
+  const fields = main.locator("textarea");
+  check((await fields.count()) === (refusal ? 1 : 2), "the check of the evidence is asked for an approval only");
+  await fields.first().fill(TYPED);
+  if (!refusal) {
+    await button("ثبت تصمیم").click();
+    await main.getByText("بنویسید کدام مدرک و چگونه بررسی شد.").waitFor();
+    await fields.nth(1).fill(TYPED);
+  }
+  await button("ثبت تصمیم").click();
+  const asked = refusal ? "نوع حساب عوض نمی‌شود" : "احراز هویت از ابتدا شروع می‌شود";
+  await page.waitForFunction((text) => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes(text), asked);
+  check(sent.length === 1, "nothing but the first step before the question");
+  if (stop === "question") return;
+  await button(refusal ? "پذیرفته نشود" : "نوع حساب عوض شود").dblclick();
+  if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+  else if (stop === "iranian") await main.getByText(/حساب او ایرانی می‌ماند/).waitFor();
+  else if (stop === "moved") {
+    // The account changed elsewhere: the page shows it at once, and the open request keeps its form.
+    await main.getByText(/تأیید دوباره هم پذیرفته نمی‌شود/).waitFor();
+    await main.getByText("تغییرهای قبلی نوع حساب").waitFor();
+    await state("in_review");
+  }
+  else await state(stop === "approved" ? "approved" : "declined");
+  if (stop === "unknown" || stop === "iranian" || stop === "moved") check((await fields.first().inputValue()) === TYPED, "the typed answer kept");
+  if (stop === "unknown") check((await main.getByText("بررسی شروع شد.").count()) === 0, "no success of an earlier step beside an unknown outcome");
+  if (stop === "approved") await main.getByText("نوع حساب عوض شد.").waitFor();
+  if (stop === "changed") await main.getByText(/در این میان عوض شده و چیزی ثبت نشد/).waitFor();
+  const wanted = refusal ? ["decline", { answer: TYPED }] : ["approve", { answer: TYPED, evidenceCheck: TYPED }];
+  check(JSON.stringify(sent) === JSON.stringify([["take", {}], wanted]), `each step sent once, got ${JSON.stringify(sent)}`);
+};
 const LEGAL_PAGE = "/system/legal-documents";
 const legalServer = async (page, { status = "draft", author = false, alone = false, lost = false, overtaken = false } = {}) => {
   const id = "00000000-0000-4000-8000-00000000a001";
@@ -2074,7 +2147,10 @@ const selfie = (lang, stop) => async (page) => {
     navigator.mediaDevices.getUserMedia = async (wanted) => {
       window.askedFor = wanted;
       if (how === "denied") throw new DOMException("synthetic", "NotAllowedError");
-      return (window.cameraStream = await ask(wanted));
+      if (how !== "dark") return (window.cameraStream = await ask(wanted));
+      const night = Object.assign(document.createElement("canvas"), { width: 640, height: 480 });
+      setInterval(() => { const pen = night.getContext("2d"); pen.fillStyle = `rgb(${Date.now() % 9}, 4, 4)`; pen.fillRect(0, 0, 640, 480); }, 50);
+      return (window.cameraStream = night.captureStream(15));
     };
   }, stop);
   await representative(lang, "video")(page);
@@ -2086,10 +2162,40 @@ const selfie = (lang, stop) => async (page) => {
   check((await page.evaluate(() => window.askedFor.audio)) === false, "no microphone");
   await page.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
   if (stop === "live") return;
+  if (stop === "hidden") {
+    await page.getByRole("button", { name: lang === "fa" ? "بستن دوربین" : "Close the camera", exact: true }).click();
+    await page.evaluate(() => {
+      const ask = navigator.mediaDevices.getUserMedia;
+      navigator.mediaDevices.getUserMedia = async (wanted) => {
+        const opened = await ask(wanted);
+        Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+        return opened;
+      };
+    });
+    await button(words.open).click();
+    await page.getByRole("alert").filter({ hasText: lang === "fa" ? "دوربین بسته شد" : "The camera was closed" }).waitFor();
+    return check(await page.evaluate(() => window.cameraStream.getTracks().every((track) => track.readyState === "ended")), "no camera in a page that nobody sees");
+  }
+  if (stop === "chosen" || stop === "chosen-large") {
+    const buffer = stop === "chosen" ? Buffer.from("synthetic") : Buffer.alloc(5 * 1024 * 1024 + 1);
+    await page.locator("#selfie-video").setInputFiles({ name: "sample.mp4", mimeType: "video/mp4", buffer });
+    await button(words.open).waitFor();
+    return check(await page.evaluate(() => window.cameraStream.getTracks().every((track) => track.readyState === "ended")), "the camera goes off when a file is chosen instead, also one that is too large");
+  }
   await button(words.start).dblclick();
-  await page.waitForFunction(() => /^[2-9۲-۹]/.test(document.querySelector('[role="timer"]')?.textContent ?? ""));
+  const cancel = button(lang === "fa" ? "لغو شروع" : "Cancel the start");
+  await cancel.waitFor();
+  if (stop === "counting") return;
+  // For its first second the button ignores the second click of a double click.
+  await page.waitForFunction(() => /[2۲]/.test(document.querySelector('[role="timer"]')?.textContent ?? ""));
+  await cancel.click();
+  await button(words.start).click();
+  await page.waitForFunction(() => /^[3-9۳-۹]/.test(document.querySelector('[role="timer"]')?.textContent ?? ""));
   await button(words.stop).click();
   await button(words.again).waitFor();
+  const advice = await page.getByText(lang === "fa" ? "تصویر تاریک به نظر می‌رسد" : "The picture looks dark").count();
+  check(advice === (stop === "dark" ? 1 : 0), "advice for a dark picture only");
+  if (stop === "dark") return;
   check(await page.evaluate(() => window.cameraStream.getTracks().every((track) => track.readyState === "ended")), "the camera is off after the recording");
   const recording = Buffer.from(await page.evaluate(async () => {
     const bytes = new Uint8Array(await (await fetch(document.querySelector("video[controls]").src)).arrayBuffer());
@@ -2268,8 +2374,8 @@ const privacyRequests = (lang, stop) => async (page) => {
 /** Correcting the account type (OD-125, D-348): alone with a code, or by a request. A small server in memory; every answer is SIMULATED. */
 const accountCategory = (lang, stop) => async (page) => {
   const words = lang === "fa"
-    ? { code: "ارسال کد به ایمیل", confirm: "تغییر نوع حساب", request: "ارسال درخواست", wrong: "کد نادرست است", changed: "نوع حساب شما اصلاح شد", held: "دوباره نفرستید", sent: "CC-SYNTHETIC1 ثبت شد", duplicate: "برای حساب دیگری ثبت شده است", confirmed: "تابعیت ایرانی شما پیش‌تر تأیید شده است", company: "نوع حساب شرکت اینجا عوض نمی‌شود" }
-    : { code: "Send a code to my e-mail", confirm: "Change the account type", request: "Send the request", wrong: "The code is wrong", changed: "Your account type was corrected", held: "Do not send it again", sent: "the reference CC-SYNTHETIC1", duplicate: "registered for another account", confirmed: "Your Iranian citizenship was confirmed before", company: "The type of a company account is not changed here" };
+    ? { code: "ارسال کد به ایمیل", confirm: "تغییر نوع حساب", request: "ارسال درخواست", wrong: "کد نادرست است", changed: "نوع حساب شما اصلاح شد", held: "دوباره نفرستید", sent: "CC-SYNTHETIC1 ثبت شد", duplicate: "برای حساب دیگری ثبت شده است", elsewhere: "نوع حساب در این میان عوض شده است", confirmed: "تابعیت ایرانی شما پیش‌تر تأیید شده است", company: "نوع حساب شرکت اینجا عوض نمی‌شود" }
+    : { code: "Send a code to my e-mail", confirm: "Change the account type", request: "Send the request", wrong: "The code is wrong", changed: "Your account type was corrected", held: "Do not send it again", sent: "the reference CC-SYNTHETIC1", duplicate: "registered for another account", elsewhere: "The account type changed meanwhile", confirmed: "Your Iranian citizenship was confirmed before", company: "The type of a company account is not changed here" };
   const iranian = "iranian_individual";
   const foreign = "non_iranian_individual";
   const self = stop.startsWith("self");
@@ -2295,6 +2401,7 @@ const accountCategory = (lang, stop) => async (page) => {
     }
     if (body.code === "000000") return r.fulfill({ status: 400, json: { code: "VALIDATION", message: "synthetic" } });
     if (stop === "self-duplicate") return r.fulfill({ status: 409, json: { code: "DUPLICATE_IDENTIFIER", message: "synthetic", field: "nationalId" } });
+    if (stop === "self-elsewhere") { category = body.targetCategory; return r.fulfill({ status: 400, json: { code: "VALIDATION", message: "synthetic", field: "targetCategory" } }); }
     if (stop === "self-confirmed") return r.fulfill({ status: 409, json: { code: "IRANIAN_PATH_REQUIRED", message: "synthetic" } });
     category = body.targetCategory;
     return stop === "self-lost" ? r.abort() : r.fulfill({ json: { category } });
@@ -2338,6 +2445,10 @@ const accountCategory = (lang, stop) => async (page) => {
     check((await code.count()) === 0 && (await page.locator("#category-nationalId").inputValue()) === details.nationalId, "the used code gone and the entries kept");
     check(await page.locator("main form button[type=submit]").isDisabled(), "a new code only after the wait");
     await page.locator("#category-nationalId").fill("");
+  } else if (stop === "self-elsewhere") {
+    await page.getByText(words.elsewhere).waitFor();
+    await page.locator(`[data-category="${target}"]`).waitFor();
+    check((await code.count()) === 0, "no code step for a change that was made elsewhere");
   } else if (stop === "self-confirmed") {
     await page.getByText(words.confirmed).waitFor();
     check((await page.locator("#category-nationality").inputValue()) === "DE" && (await code.count()) === 1, "what was typed and the code step kept");
@@ -2852,10 +2963,10 @@ const SURFACES = {
     ...both("representative-video", (lang) => representative(lang, "video")),
     ...both("video-not-compared", (lang) => videoAnswer(lang, "VISUAL_KYC_NOT_COMPARED")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("video-closed-hours", (lang) => videoAnswer(lang, "VISUAL_KYC_CLOSED_HOURS")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
-    ...["live", "done", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["live", "counting", "done", "dark", "hidden", "chosen", "chosen-large", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["list", "sent"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))),
     ...["self-code", "declined"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))),
-    ...["self-iranian", "self-duplicate", "self-confirmed", "self-lost", "request-sent", "request-lost", "open", "company"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["self-iranian", "self-duplicate", "self-elsewhere", "self-confirmed", "self-lost", "request-sent", "request-lost", "open", "company"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["empty", "open", "lost"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["due", "accepted"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))),
     ...["banner", "empty", "done", "changed", "lost"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
@@ -2963,6 +3074,10 @@ const SURFACES = {
     ["privacy-list-closed", async (page) => { await admin(`${PRIVACY_PAGE}?tab=closed`)(page); await page.locator("main table").waitFor(); }, DEEP_WIDTHS],
     ["privacy-received", adminPrivacy("received")], ["privacy-question", adminPrivacy("question")],
     ...["answered", "declined", "changed", "unknown"].map((stop) => [`privacy-${stop}`, adminPrivacy(stop), DEEP_WIDTHS]), ["privacy-unread", adminPrivacyUnread, DEEP_WIDTHS],
+    ["category-list", async (page) => { await admin(CATEGORY_PAGE)(page); await page.locator("main table").waitFor(); }],
+    ["category-list-closed", async (page) => { await admin(`${CATEGORY_PAGE}?tab=closed`)(page); await page.locator("main table").waitFor(); }, DEEP_WIDTHS],
+    ["category-received", adminCategory("received")], ["category-question", adminCategory("question")],
+    ...["approved", "declined", "changed", "moved", "iranian", "unknown"].map((stop) => [`category-${stop}`, adminCategory(stop), DEEP_WIDTHS]),
     ["approval-mode-question", approvalMode("question")],
     ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],

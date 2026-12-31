@@ -10,7 +10,7 @@ import { Fact, Facts, Openable, RecordSection, Settings } from "../../../compone
 import records from "../../../components/ui/Records.module.css";
 import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
-import { sendAdminCommand, useKeepsTypedText } from "../../../lib/admin-command";
+import { useKeepsTypedText } from "../../../lib/admin-command";
 import { formatAdminDateTime } from "../../../lib/admin-date";
 import {
   ANSWER_LIMIT, CHECK_LIMIT, PRIVACY_STATUS_LABELS, PRIVACY_STATUS_TONES, PRIVACY_TYPE_LABELS, parsePrivacyDetail, privacyError, privacyProblems,
@@ -18,34 +18,13 @@ import {
 } from "../../../lib/privacy-request-view";
 import { useAdminAccess } from "../../../lib/use-admin-access";
 import { useAdminRead } from "../../../lib/use-admin-read";
+import { useRequestStep, type RequestStep } from "../../../lib/use-request-step";
 
 const TITLE = "درخواست حریم خصوصی";
 const WORDS = { forbidden: "این بخش فقط برای مدیر ارشد است.", missing: "این درخواست پیدا نشد." };
 const NOTHING_HAPPENS = "ثبت پاسخ، اطلاعاتی را نمی‌فرستد، اصلاح یا حذف نمی‌کند و حسابی را نمی‌بندد.";
-/** `onSend`: a new step begins, so what the page says about the one before it goes. */
-type Step = { id: string; onSend: () => void; onDone: (text: string) => void; onStale: () => void };
-
-/** Sends one step of this request. The page is read again when the answer shows that it is behind. */
-function useStep({ id, onSend, onDone, onStale }: Step) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function send(name: "take" | PrivacyResult, body: Record<string, string>, done: string): Promise<void> {
-    setBusy(true);
-    setError(null);
-    onSend();
-    const reply = await sendAdminCommand(`/api/privacy-requests/${id}/${name}`, body);
-    setBusy(false);
-    if (reply.kind === "ok") return onDone(done);
-    if (reply.kind !== "refused") return setError(reply.message || null);
-    // The form of this step is gone after the next read, so the page itself says why.
-    if (reply.code === "PRIVACY_REQUEST_CHANGED") return onStale();
-    setError(reply.message ?? privacyError(reply.code, reply.status));
-  }
-  return { busy, error, send };
-}
-
-function Take(props: Step) {
-  const { busy, error, send } = useStep(props);
+function Take(props: RequestStep) {
+  const { busy, error, send } = useRequestStep(props);
   return (
     <RecordSection title="شروع بررسی" note="پس از شروع، کاربر وضعیت «در حال بررسی» را می‌بیند. سپس می‌توانید پاسخ بنویسید.">
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
@@ -55,8 +34,8 @@ function Take(props: Step) {
 }
 
 /** The answer that the person reads, and the note that only operators see. */
-function Answer(props: Step) {
-  const { busy, error, send } = useStep(props);
+function Answer(props: RequestStep) {
+  const { busy, error, send } = useRequestStep(props);
   const [result, setResult] = useState<PrivacyResult | "">("");
   const [answer, setAnswer] = useState("");
   const [check, setCheck] = useState("");
@@ -128,10 +107,11 @@ function History({ events }: { events: PrivacyDetail["events"] }) {
 }
 
 function Request({ id }: { id: string }) {
-  const { data, failed, load } = useAdminRead(`/api/privacy-requests/${encodeURIComponent(id)}`, parsePrivacyDetail, WORDS);
+  const url = `/api/privacy-requests/${encodeURIComponent(id)}`;
+  const { data, failed, load } = useAdminRead(url, parsePrivacyDetail, WORDS);
   const [notice, setNotice] = useState<{ tone: "success" | "warning"; text: string } | null>(null);
-  const step: Step = {
-    id,
+  const step: RequestStep = {
+    url, staleCode: "PRIVACY_REQUEST_CHANGED", errorOf: privacyError,
     onSend: () => setNotice(null),
     onDone: (text) => { setNotice({ tone: "success", text }); void load(); },
     onStale: () => { setNotice({ tone: "warning", text: privacyError("PRIVACY_REQUEST_CHANGED", 409) }); void load(); },

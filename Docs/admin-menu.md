@@ -210,6 +210,7 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `parties` | destination | «کاربران و شرکت‌ها» (unchanged) | `/identity/parties` |
 | `kyc-queues` | destination | «بررسی پرونده‌ها» | `/identity/kyc/queues` |
 | `privacy-requests` | destination | «درخواست‌های حریم خصوصی» | `/identity/privacy-requests` |
+| `category-corrections` | destination | «اصلاح نوع حساب» | `/identity/category-corrections` |
 | `communications` | group (F) | «ارتباطات» | — |
 | `smtp` | destination | «تنظیمات ایمیل» | `/communications/providers/smtp` |
 | `registration-email-delivery` | destination | «گزارش ارسال ایمیل» | `/communications/registration-email-delivery` |
@@ -454,6 +455,17 @@ Convention for each row:
 | **Description** | Requests of people about their own data: access, a copy, a correction, closing the account, deletion. The Super Admin starts the review, then answers or declines. |
 | **Roles / permissions** | Singleton Super Admin only (**D-350**). Not a Permission Catalog key; nobody can be granted it. |
 | **Key rules** | A step records words only: it discloses, corrects, closes and deletes nothing, and the page says so. An answer needs a note on how the person's authority was checked; the person sees the answer, not the note. A second question comes before the request is closed. The list does not show what the person wrote. No time for an answer is promised. |
+| **Status** | **Approved and implementable** |
+
+#### 3.2.15 Account type correction
+
+| Field | Content |
+|---|---|
+| **Title** | «اصلاح نوع حساب» / Account type correction |
+| **Route** | `/identity/category-corrections` with the tabs waiting and closed; one request at `/identity/category-corrections/{id}` |
+| **Description** | Requests to correct whether a person's account is Iranian or not, after the verification began. The Super Admin starts the review, then approves or declines. |
+| **Roles / permissions** | Singleton Super Admin only (**D-348**). Not a Permission Catalog key; nobody can be granted it. |
+| **Key rules** | An approval changes the account type at once, closes the earlier cases and starts the verification again; debts, commitments and restrictions stay. The page says so, and a second question comes first. An approval needs a note on which evidence was checked; the person sees the answer, not the note. The national code and the mobile number are masked. The page says that it does not show other commitments. |
 | **Status** | **Approved and implementable** |
 
 ---

@@ -221,7 +221,7 @@ This is the consolidated list for the identity owner. It restates approved rules
 | Item | Contract |
 |---|---|
 | Protocol | clamd `INSTREAM` over TCP on the backend network |
-| Settings | `CLAMAV_HOST`, `CLAMAV_PORT` |
+| Settings | `CLAMAV_HOST`, `CLAMAV_PORT`, `CLAMAV_MAX_SIGNATURE_AGE_HOURS`; without a decided age there is no scanner |
 | Answers | `stream: OK` → clean; `stream: <name> FOUND` → infected. Any other answer, a timeout or a refused connection leaves the file quarantined and the scan job is retried |
 | Limits | The scanner's `StreamMaxLength` must be at least `documents.max_file_bytes`; otherwise large clean files stay quarantined |
 | Image | To be selected and pinned by digest under D-132 by the owning session. TASK 14 tested only against a protocol stub |

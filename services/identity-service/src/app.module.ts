@@ -28,6 +28,7 @@ import { ForeignCompanyService } from "./kyc/foreign-company.service";
 import { KycService } from "./kyc/kyc.service";
 import { DocumentScanController } from "./kyc/document-scan.controller";
 import { DocumentScanWorker } from "./kyc/document-scan.worker";
+import { ScannerAlertWorker } from "./kyc/scanner-alert";
 import { ParticipationContextController } from "./participation/participation-context.controller";
 import { ParticipationContextService } from "./participation/participation-context.service";
 import { IdentityConsentService } from "./legal/identity-consent";
@@ -103,6 +104,7 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     FeeDebtWorker,
     PartyRestrictionWorker,
     DocumentScanWorker,
+    ScannerAlertWorker,
   ],
 })
 export class AppModule implements OnModuleInit {
