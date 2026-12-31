@@ -192,6 +192,13 @@ async function run() {
     serialNumber: "ABC123456",
   });
   assert.equal(down.outcome, "temporarily_unavailable");
+  // A refusal of the request says nothing about the service, and a refusal of our own account nothing about the request.
+  for (const [status, expected] of [[400, "refused"], [200, "refused"], [402, "temporarily_unavailable"], [403, "temporarily_unavailable"], [429, "temporarily_unavailable"]] as const) {
+    script = [() => json({ status: "FAILED", error: { code: "SYNTHETIC" } }, status)];
+    const answer = await compareLiveVideoWithNationalCard({
+      video: Buffer.from("v"), contentType: "video/webm", nationalCode: "0012345678", birthDate: "1371/06/18", serialNumber: "ABC123456" });
+    assert.equal(answer.outcome, expected, String(status));
+  }
 
   // ---- Token contract helpers (D-139). Refresh has no confirmed wire path and is never sent.
   assert.equal(FINNOTECH_REFRESH_WIRE_PATH, null);

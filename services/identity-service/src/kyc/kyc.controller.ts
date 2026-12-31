@@ -186,7 +186,7 @@ export class KycController {
   @apply(...MUTATION_HEADERS)
   @ApiOperation({
     summary: "Iranian KYC step 1: national-ID / mobile ownership match (Shahkar)",
-    description: "For a company account the person is the CEO named in the company submission, who gives their own mobile here. TOO_MANY_ATTEMPTS: five numbers did not match within 24 hours. "
+    description: "For a company account the person is the CEO named in the company submission, who gives their own mobile here. TOO_MANY_ATTEMPTS (429): five numbers did not match within 24 hours, or ten questions were asked. SUBMISSION_IN_PROGRESS (409): one is running. CONSENT_REQUIRED (409), CONSENT_NOT_AVAILABLE (503): the consent text of the video step comes before a new match. "
       + "Ownership match only. It does not verify possession and does not approve identity.",
   })
   @ApiOkResponse({ description: "{ ownershipMatchStatus: matched | mismatched | indeterminate | technical_failure }" })
@@ -256,7 +256,8 @@ export class KycController {
     summary: "Iranian KYC step 3: Visual KYC live video (D-118)",
     description:
       "HTTPS edge only. CONSENT_REQUIRED (409), CONSENT_NOT_AVAILABLE (503): the consent text of this step comes first. Provider scores are stored as evidence and the case goes to human review (D-119). " +
-      "Provider failure is temporary unavailability, not rejection (D-120).",
+      "Provider failure is temporary unavailability, not rejection (D-120): VISUAL_KYC_TEMPORARILY_UNAVAILABLE, or VISUAL_KYC_CLOSED_HOURS between about 23:00 and 07:00 (503). " +
+      "VISUAL_KYC_NOT_COMPARED (422): the provider refused the details, nothing is stored about the person. SUBMISSION_IN_PROGRESS (409), TOO_MANY_ATTEMPTS (429): ten a day.",
   })
   @ApiOkResponse({ description: "{ caseStatus: under_review | in_progress }. in_progress: a company account whose board listing did not finish yet" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
@@ -357,6 +358,7 @@ export class KycController {
       "Legal-entity operators only. Runs Finnotech company information, board members, member match " +
       "and authorized signatories as separate checks on the company_kyb, ceo_kyc and authority cases. A service that is not " +
       "available holds back its own case only and is named in servicesNotAvailable; 503 PROVIDER_NOT_ENABLED when none can run. " +
+      "CONSENT_REQUIRED (409), CONSENT_NOT_AVAILABLE (503): the consent text of the company step comes first. SUBMISSION_IN_PROGRESS (409): one is running. TOO_MANY_ATTEMPTS (429): ten a day. " +
       "Results are evidence for review; no case is approved and participation stays blocked (D-138).",
   })
   @ApiOkResponse({ description: "{ companyKybStatus, ceoStatus, authorityStatus, temporarilyUnavailable, servicesNotAvailable: (companyInfo | boardMembers | authorizedSignatories)[] }" })

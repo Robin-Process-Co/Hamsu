@@ -35,7 +35,7 @@ export async function configAudit(
   }
 }
 
-function bearerClaims(req: NextApiRequest): { iss?: string; azp?: string } | null {
+export function bearerClaims(req: NextApiRequest): { iss?: string; azp?: string } | null {
   const auth = req.headers.authorization;
   if (!auth || !/^Bearer\s+/i.test(auth)) return null;
   try {

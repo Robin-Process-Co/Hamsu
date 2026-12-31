@@ -3,6 +3,7 @@ import { HealthModule, logInfo } from "@hamsu/shared";
 import { AuthController } from "./auth.controller";
 import { RegisterController } from "./register.controller";
 import { RegistrationController } from "./registration.controller";
+import { ApprovalModeController } from "./approval-mode.controller";
 import { SupportController } from "./support.controller";
 import { AuthService } from "./auth.service";
 import { RegistrationService } from "./registration.service";
@@ -30,6 +31,7 @@ import { DocumentScanWorker } from "./kyc/document-scan.worker";
 import { ParticipationContextController } from "./participation/participation-context.controller";
 import { ParticipationContextService } from "./participation/participation-context.service";
 import { IdentityConsentService } from "./legal/identity-consent";
+import { LegalDocumentController } from "./legal/legal-document.controller";
 import { IdentityConsentController, LegalAcceptanceController, LegalTextController } from "./legal/legal.controller";
 import { UndertakingController } from "./undertaking/undertaking.controller";
 import { UndertakingService } from "./undertaking/undertaking.service";
@@ -53,6 +55,7 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     OidcController,
     LoginTransactionController,
     SupportController,
+    ApprovalModeController,
     KycController,
     KycCommandController,
     DocumentScanController,
@@ -60,6 +63,7 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     AccountContactController,
     UndertakingController,
     LegalTextController,
+    LegalDocumentController,
     LegalAcceptanceController,
     IdentityConsentController,
     ResultConfirmationController,

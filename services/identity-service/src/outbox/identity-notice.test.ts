@@ -70,7 +70,7 @@ async function run() {
   assert.equal(JSON.stringify(again).includes("C01X00T48") || JSON.stringify(again).includes("Holder"), false, "no document number and no name");
 
   // Each step once, with the days that are really left. The last day itself is told by the step of one day before.
-  const cases: Array<[days: number, step: number | null]> = [[31, null], [30, 30], [12, 30], [7, 7], [5, 7], [1, 1], [0, null], [-1, 0], [-40, 0]];
+  const cases: Array<[days: number, step: number | null]> = [[31, null], [30, 30], [12, 30], [7, 7], [5, 7], [1, 1], [0, null], [-1, 0], [-30, 0], [-31, null]];
   const holders = [];
   for (const [days, step] of cases) {
     const user = await account("non_iranian_individual");
