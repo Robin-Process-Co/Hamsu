@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { END_JOB, RESERVATION_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import {
-  cancelReviewCase, extendReviewCase, getReviewCase, listReviewCases, recordReviewNote, REVIEW_LIMIT_JOB, REVIEW_RELEASE_DECIDED, runReviewLimit,
+  cancelReviewCase, extendReviewCase, getReviewCase, listReviewCases, recordReviewNote, REVIEW_LIMIT_JOB, runReviewLimit,
 } from "../../src/competition/confirmation-review";
 import { submitOffer } from "../../src/competition/offers";
 import { requestParticipantCode, runReservationExpiry } from "../../src/competition/result-confirmation";
@@ -17,6 +17,7 @@ import {
 // Decision D-323 (Docs/proposals/result-confirmation.md §6.4). The identity double stands in for the
 // code routes; the database, the transactions and the jobs are the real ones.
 const HOUR = 3_600_000;
+process.env.ALLOCATION_HOLD_RETRY_SECONDS ??= "60";
 const DEADLINE = END + 24 * HOUR;
 const LIMIT = DEADLINE + 48 * HOUR;
 const OPERATOR = { operatorId: "operator-1" };
@@ -120,7 +121,7 @@ test("review D-323: a silent window opens one case with its limit; a note change
   assert.deepEqual([(await getReviewCase(c.allocationId, at(LIMIT))).limitPassedAt, await steps(c.allocationId)], [null, ["opened", "noted", "extended"]]);
 });
 
-test("review D-323: the extension never ends after the limit; a second silence returns the case without another extension; at the limit nothing is released and the cancellation is refused", async () => {
+test("review D-323: the extension never ends after the limit; a second silence returns the case without another extension; at the limit the case is closed without a reserve, a transaction or a debt (D-353)", async () => {
   const c = await selected();
   await confirmAsWinner(c.bidder, c.opportunityId, c.allocationId, END + HOUR);
   await lapseUnconfirmed(c.opportunityId, c.allocationId);
@@ -135,21 +136,93 @@ test("review D-323: the extension never ends after the limit; a second silence r
   assert.equal(await count("scheduled_job WHERE job_type = $1", [REVIEW_LIMIT_JOB]), 1);
   assert.equal(await code(extendReviewCase(OPERATOR, c.allocationId, { hours: 1, reason: "once more" }, at(LIMIT - HOUR))), "REVIEW_ALREADY_EXTENDED");
 
-  // The limit: recorded once; nothing is released while what follows the release is not decided.
-  assert.equal(REVIEW_RELEASE_DECIDED, false);
+  // The limit closes the case: recorded once, the winner released. The winner had confirmed and the
+  // organizer never did: no transaction, no debt, no invoice, and the competition ends for that cause.
   const limitJob = await lease(REVIEW_LIMIT_JOB, c.opportunityId, "w1", { allocation_id: c.allocationId });
   await runReviewLimit(limitJob, "w1", at(LIMIT));
   const passed = await getReviewCase(c.allocationId, at(LIMIT + HOUR));
-  assert.deepEqual([passed.state, passed.limitPassedAt, passed.remainingSeconds, passed.releasedAt], ["in_review", iso(LIMIT), 0, null]);
-  assert.deepEqual([(await stored(c.allocationId)).status, (await events("allocation.released", c.opportunityId)).length, await steps(c.allocationId)],
-    ["provisional", 0, ["opened", "extended", "returned", "limit_passed"]]);
+  assert.deepEqual([passed.state, passed.limitPassedAt, passed.remainingSeconds, passed.releasedAt, passed.releaseReason],
+    ["released", iso(LIMIT), null, iso(LIMIT), "organizer_not_confirmed"]);
+  assert.deepEqual([(await stored(c.allocationId)).status, (await events("allocation.released", c.opportunityId)).map((e) => e.reason), await steps(c.allocationId)],
+    ["released", ["organizer_not_confirmed"], ["opened", "extended", "returned", "limit_passed"]]);
   assert.equal(await count("scheduled_job WHERE job_id = $1 AND status = 'succeeded'", [limitJob.jobId]), 1);
+  assert.deepEqual(
+    [await count("allocation"), (await events("reserve.invited")).length, await count("fee_debt"), await count("invoice"), await count("allocation WHERE established_at IS NOT NULL")],
+    [1, 0, 0, 0, 0]);
+  assert.deepEqual(
+    await query("SELECT outcome, outcome_reason FROM competition_opportunity WHERE opportunity_id = $1", [c.opportunityId]),
+    [{ outcome: "closed_no_winner", outcome_reason: "organizer_not_confirmed" }]);
 
-  // The cancellation checks its input and the state, and is then refused: nothing released, nothing recorded.
+  // A closed case takes no cancellation; the input is still checked first.
   assert.equal(await code(cancelReviewCase(OPERATOR, c.allocationId, {})), "REASON_REQUIRED");
-  assert.equal(await code(cancelReviewCase(OPERATOR, c.allocationId, { reason: "the organizer cannot be reached" })), "REVIEW_CLOSE_NOT_AVAILABLE");
+  assert.equal(await code(cancelReviewCase(OPERATOR, c.allocationId, { reason: "the organizer cannot be reached" })), "REVIEW_NOT_OPEN");
   assert.equal(await code(cancelReviewCase(OPERATOR, "x", { reason: "the organizer cannot be reached" })), "NOT_FOUND");
-  assert.deepEqual([(await stored(c.allocationId)).status, (await steps(c.allocationId)).length, (await events("allocation.released", c.opportunityId)).length], ["provisional", 4, 0]);
+  assert.deepEqual([(await steps(c.allocationId)).length, (await events("allocation.released", c.opportunityId)).length], [4, 1]);
+});
+
+test("review D-353: a cancelled case invites no reserve and its quantity is offered to nobody later; a case with an open window is not cancelled and its limit waits for the end of that window", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const c = await publish();
+  const bidders: Actor[] = [];
+  // 60 and 40 fill the 100 on offer; the third and the fourth offer are reserves.
+  for (const [i, [price, quantity]] of [["1400", "60"], ["1300", "40"], ["1200", "40"], ["1100", "40"]].entries()) {
+    bidders.push(actor());
+    const result = await submitOffer(bidders[i], offerBody(c.opportunityId, price, quantity), at(START + 60_000 + i));
+    assert.equal((result.body as { status?: string }).status, "accepted", JSON.stringify(result.body));
+  }
+  await runCompetitionEnd(await lease(END_JOB, c.opportunityId), "w1", at(END));
+  const rows = () => query<{ allocation_id: string; quantity: string; status: string; release_reason: string | null; reserve: boolean }>(
+    `SELECT allocation_id, accepted_quantity::float8::text AS quantity, status, release_reason, is_reserve_invitation AS reserve
+       FROM allocation WHERE opportunity_id = $1 ORDER BY created_at, rank_at_selection`, [c.opportunityId]);
+  const [a, b] = (await rows()).map((r) => r.allocation_id);
+  // Nobody confirms: each allocation is suspended with its own case.
+  await lapseUnconfirmed(c.opportunityId, a);
+  await lapseUnconfirmed(c.opportunityId, b);
+  assert.deepEqual([await count("confirmation_review"), (await rows()).length], [2, 2]);
+
+  // b gets its extension, ending at the limit. While that window is open b takes no cancellation.
+  await extendReviewCase(OPERATOR, b, { hours: 2, reason: "the organizer asked for time" }, at(LIMIT - HOUR));
+  assert.equal(await code(cancelReviewCase(OPERATOR, b, { reason: "the organizer cannot be reached" }, at(LIMIT - HOUR))), "REVIEW_NOT_OPEN");
+
+  // a is cancelled by the reviewer: released, nobody invited, its limit job gone, the reason in the record.
+  const cancelled = await cancelReviewCase(OPERATOR, a, { reason: "the organizer cannot be reached" }, at(LIMIT - HOUR));
+  const last = cancelled.steps[cancelled.steps.length - 1];
+  assert.deepEqual([cancelled.state, cancelled.releaseReason, cancelled.releasedAt, cancelled.limitPassedAt, last.step, last.actorId, last.note],
+    ["released", "organizer_not_confirmed", iso(LIMIT - HOUR), null, "cancelled", OPERATOR.operatorId, "the organizer cannot be reached"]);
+  assert.deepEqual((await rows()).map((r) => [r.status, r.release_reason]), [["released", "organizer_not_confirmed"], ["provisional", null]]);
+  assert.deepEqual(
+    [(await events("reserve.invited")).length, await count("scheduled_job WHERE job_type = $1 AND status = 'pending' AND payload @> $2::jsonb", [REVIEW_LIMIT_JOB, JSON.stringify({ allocation_id: a })])],
+    [0, 0]);
+  assert.equal(await code(cancelReviewCase(OPERATOR, a, { reason: "the organizer cannot be reached" }, at(LIMIT - HOUR))), "REVIEW_NOT_OPEN");
+  // No party is part of what the command answers.
+  assert.equal(bidders.some((x) => JSON.stringify(cancelled).includes(x.partyId)) || JSON.stringify(cancelled).includes(c.organizerPartyId), false);
+
+  // The organizer confirms b inside the extension. The limit of b arrives while its window is still
+  // open: the limit job waits and records nothing.
+  await confirmSetAsOrganizer(c.opportunityId, LIMIT - HOUR / 2);
+  const waiting = await lease(REVIEW_LIMIT_JOB, c.opportunityId, "w1", { allocation_id: b });
+  await runReviewLimit(waiting, "w1", at(LIMIT));
+  assert.deepEqual(
+    [await count("scheduled_job WHERE job_id = $1 AND status = 'pending' AND run_at = $2", [waiting.jobId, iso(LIMIT + 60_000)]), (await rows())[1].status, await steps(b)],
+    [1, "provisional", ["opened", "extended"]]);
+
+  // The winner of b stayed silent: the ordinary release. The reserve is invited for the 40 of b only;
+  // the 60 of a stay unallocated, so the fourth offer is not invited.
+  assert.equal(await windowEnd(c.opportunityId, b), LIMIT);
+  assert.deepEqual((await rows()).map((r) => [r.quantity, r.status, r.release_reason, r.reserve]),
+    [["60", "released", "organizer_not_confirmed", false], ["40", "released", "response_deadline_expired", false], ["40", "provisional", null, true]]);
+  assert.equal((await events("reserve.invited")).length, 1);
+  await runReviewLimit(await lease(REVIEW_LIMIT_JOB, c.opportunityId, "w1", { allocation_id: b }), "w1", at(LIMIT + 60_000));
+  assert.deepEqual([await steps(b), await count("scheduled_job WHERE job_type = $1 AND status = 'pending'", [REVIEW_LIMIT_JOB])], [["opened", "extended"], 0]);
+
+  // The reserve is established and the competition closes with the 60 of a unallocated.
+  const reserve = (await rows())[2].allocation_id;
+  await confirmAsWinner(bidders[2], c.opportunityId, reserve, LIMIT + HOUR);
+  await confirmSetAsOrganizer(c.opportunityId, LIMIT + HOUR);
+  const closed = await events("competition.closed_allocated", c.opportunityId);
+  assert.deepEqual([closed.length, Number(closed[0].allocated_quantity), Number(closed[0].remaining_quantity)], [1, 40, 60]);
+  assert.deepEqual([(await rows()).length, (await rows())[2].status], [3, "finalized"]);
 });
 
 test("review D-323: only the winner silent at the end of the extension is the ordinary release; without a usable published limit nothing is suspended; the record cannot be rewritten", async () => {

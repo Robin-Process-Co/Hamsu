@@ -1000,10 +1000,12 @@ test("http confirmation review D-323: four separate keys of the marketplace comm
     assert.notEqual((await call(`${BASE}/${allocationId}/notes`, { method: "POST", headers: once, body: { note: "the same token again" } })).status, 200);
     assert.equal(await count("confirmation_review_step WHERE step = 'noted'"), 2);
 
-    // Closed until what follows the release is decided: nothing is released and nothing recorded.
+    // The cancellation closes the case (D-353): the allocation is released for the organizer's silence and the reason is recorded.
     const cancel = await call(`${BASE}/${allocationId}/cancellation`, { method: "POST", headers: headers(KEYS[3]), body: { reason: "the organizer cannot be reached" } });
-    assert.deepEqual([cancel.status, cancel.body.code], [503, "REVIEW_CLOSE_NOT_AVAILABLE"]);
-    assert.deepEqual([await count("allocation WHERE status = 'released'"), await count("confirmation_review_step")], [0, 3]);
+    assert.deepEqual([cancel.status, cancel.body.state, cancel.body.releaseReason, cancel.body.steps[3].step], [200, "released", "organizer_not_confirmed", "cancelled"]);
+    assert.deepEqual([await count("allocation WHERE status = 'released' AND release_reason = 'organizer_not_confirmed'"), await count("confirmation_review_step")], [1, 4]);
+    const again = await call(`${BASE}/${allocationId}/cancellation`, { method: "POST", headers: headers(KEYS[3]), body: { reason: "the organizer cannot be reached" } });
+    assert.deepEqual([again.status, again.body.code], [409, "REVIEW_NOT_OPEN"]);
     const unknown = await call(`${BASE}/${randomUUID()}`, { headers: headers(KEYS[0]) });
     assert.deepEqual([unknown.status, unknown.body.code], [404, "NOT_FOUND"]);
   } finally {

@@ -75,7 +75,7 @@ export class InternalConfirmationReviewController {
 
   @Post(":allocationId/cancellation")
   @HttpCode(200)
-  @ApiOperation({ operationId: "cancelConfirmationReview", summary: "Close a review case administratively (not available yet)", description: "Permission result_confirmation:cancel. Needs a new operator token, used once. 400 REASON_REQUIRED, 409 REVIEW_NOT_OPEN. Otherwise 503 REVIEW_CLOSE_NOT_AVAILABLE: what follows the release for the freed quantity is not decided, so nothing is released and nothing is recorded." })
+  @ApiOperation({ operationId: "cancelConfirmationReview", summary: "Close a review case administratively", description: "Permission result_confirmation:cancel. Needs a new operator token, used once. The suspended allocation is released for the organizer's silence (D-353): no reserve is invited, the quantity stays unallocated, and no transaction, fee or penalty follows. The reason stays in the record of the case. 400 REASON_REQUIRED. 409 REVIEW_NOT_OPEN, also while an extended window is open." })
   async cancel(@Headers() headers: HeaderBag, @Param("allocationId") allocationId: string, @Body() body: ReviewCancellationDto) {
     const caller = await authorizeCommand(headers, "result_confirmation.cancel", "sensitive");
     return cancelReviewCase({ operatorId: caller.operatorId }, allocationId, body);

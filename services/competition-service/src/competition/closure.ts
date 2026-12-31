@@ -463,6 +463,13 @@ export async function runAllocationResume(job: Job, workerId: string, clockFn: C
   });
 }
 
+/**
+ * Decision D-353: the release reason of an allocation that was cancelled because its organizer did
+ * not confirm. Its quantity is offered to no reserve, now or at any later release in the same
+ * competition. The remainder publication (D-009) is not changed by it.
+ */
+export const ORGANIZER_NOT_CONFIRMED_RELEASE = "organizer_not_confirmed";
+
 type AllocationRow = {
   allocation_id: string;
   offer_id: string;
@@ -472,12 +479,19 @@ type AllocationRow = {
   is_reserve_invitation: boolean;
   reservation_expires_at: Date | null;
   confirmed_at: Date | null;
+  release_reason: string | null;
 };
+
+/** The quantity that stays unallocated under Decision D-353. */
+const withheldQuantity = (allocations: AllocationRow[]) =>
+  allocations
+    .filter((a) => a.status === "released" && a.release_reason === ORGANIZER_NOT_CONFIRMED_RELEASE)
+    .reduce((sum, a) => sum.add(mustNumeric(a.accepted_quantity)), Frac.ZERO);
 
 async function loadAllocations(db: PoolClient, opportunityId: string): Promise<AllocationRow[]> {
   return query<AllocationRow>(
     `SELECT allocation_id, offer_id, participant_party_id, accepted_quantity::text, status, is_reserve_invitation,
-            reservation_expires_at, confirmed_at
+            reservation_expires_at, confirmed_at, release_reason
        FROM allocation WHERE opportunity_id = $1 ORDER BY created_at, allocation_id`,
     [opportunityId],
     db,
@@ -488,12 +502,13 @@ async function loadAllocations(db: PoolClient, opportunityId: string): Promise<A
  * Offers released quantity to the next valid reserves in rank order (Decision D-039,
  * §14.2–§14.4), then decides whether the competition is complete.
  *
- * Each offer is tried at most once. Quantity held by other live allocations is not touched.
+ * Each offer is tried at most once. Quantity held by other live allocations is not touched, and
+ * quantity withheld under Decision D-353 is never offered.
  */
 async function fillFreeQuantity(db: PoolClient, competition: Competition, clock: Clock): Promise<void> {
   const allocations = await loadAllocations(db, competition.opportunityId);
   const live = allocations.filter((a) => a.status === "provisional" || a.status === "finalized");
-  let free = live.reduce((left, a) => left.sub(mustNumeric(a.accepted_quantity)), competition.conditions.qcap);
+  let free = live.reduce((left, a) => left.sub(mustNumeric(a.accepted_quantity)), competition.conditions.qcap.sub(withheldQuantity(allocations)));
   let liveCount = live.length;
   const tried = new Set(allocations.map((a) => a.offer_id));
 
@@ -551,7 +566,8 @@ export async function settleOutcome(db: PoolClient, competition: Competition, cl
   }
   const finalized = allocations.filter((a) => a.status === "finalized");
   if (finalized.length === 0) {
-    await closeNoWinner(db, competition, "reserves_exhausted", clock);
+    // D-353: when quantity was withheld because the organizer did not confirm, that is the cause on record.
+    await closeNoWinner(db, competition, withheldQuantity(allocations).isPositive() ? ORGANIZER_NOT_CONFIRMED_RELEASE : "reserves_exhausted", clock);
     return;
   }
   const total = finalized.reduce((sum, a) => sum.add(mustNumeric(a.accepted_quantity)), Frac.ZERO);
@@ -599,10 +615,15 @@ export async function settleOutcome(db: PoolClient, competition: Competition, cl
   }
 }
 
+/**
+ * Releases a provisional allocation. The freed quantity goes to the next reserves, except for
+ * `ORGANIZER_NOT_CONFIRMED_RELEASE` (Decision D-353): then nobody is invited, the quantity stays
+ * unallocated and only the outcome of the competition is decided again.
+ */
 export async function releaseAllocation(
   db: PoolClient,
   competition: Competition,
-  allocation: AllocationRow,
+  allocation: Omit<AllocationRow, "release_reason">,
   reason: string,
   clock: Clock,
   actorId: string,
@@ -639,6 +660,7 @@ export async function releaseAllocation(
       },
     });
   }
-  await fillFreeQuantity(db, competition, clock);
+  if (reason === ORGANIZER_NOT_CONFIRMED_RELEASE) await settleOutcome(db, competition, clock);
+  else await fillFreeQuantity(db, competition, clock);
   await bumpLock(db, competition.opportunityId);
 }
