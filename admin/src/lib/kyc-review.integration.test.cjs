@@ -36,6 +36,8 @@ const { sessionCookieName } = require("./admin-auth-service.ts");
 const { mintOperatorSessionForTests } = require("./test-fixtures/mint-operator-session.cjs");
 const { seal } = require("./crypto-box.ts");
 const { closeIdentityReadPoolForTests } = require("./identity-read-db.ts");
+const { withFinnotechReadiness } = require("./finnotech-readiness.ts");
+const { FINNOTECH_SERVICE_KEYS } = require("./finnotech-settings.ts");
 
 const queuesHandler = require("../pages/api/identity/kyc/queues.ts").default;
 const caseHandler = require("../pages/api/identity/kyc/cases/[caseId].ts").default;
@@ -364,6 +366,19 @@ async function run() {
     const accountName = res.body.case.applicant.name;
     assert.ok(accountName);
     assert.deepEqual([res.body.case.checks[0].inquiry, res.body.case.checks[1].inquiry], [null, { registryName: "Registry Name", recordedName: accountName, lifeStatus: "alive" }]);
+    // A recorded inquiry is what makes that service "operational"; a service without a journey stays "authenticated" at most.
+    {
+      const status = { contractConfirmed: true, contracted: true, configured: "yes", credentialCheck: "unknown", contractEntitlement: "unknown", serviceEnabled: true, operationalVerification: "unknown", state: "enabled" };
+      const keys = FINNOTECH_SERVICE_KEYS;
+      const view = await withFinnotechReadiness({
+        configured: true, environment: "production", credentialVersion: 1,
+        services: Object.fromEntries(keys.map((key) => [key, true])),
+        serviceStatus: Object.fromEntries(keys.map((key) => [key, { ...status }])),
+      });
+      assert.equal(view.serviceStatus.identificationInquiry.state, "operational");
+      assert.ok(view.readiness.identificationInquiry.operationalAt);
+      assert.equal(view.serviceStatus.deathStatusInquiry.state, "enabled");
+    }
     // The same evidence on a CEO case is about the CEO, not about the holder of the account.
     await setCaseKind(cases.ir, "ceo_kyc");
     const ceo = mockRes();

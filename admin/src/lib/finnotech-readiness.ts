@@ -29,8 +29,8 @@ const IDENTITY_OPERATIONS: Record<FinnotechServiceKey, string | null> = {
   boardMembers: "kyb_board_members",
   authorizedSignatories: "kyb_authorized_signatories",
   membershipMatch: "kyb_match_legal_id_with_members",
-  // Prepared adapters with no applicant journey: no operational evidence can exist.
-  identificationInquiry: null,
+  identificationInquiry: "identification_inquiry",
+  // Prepared adapter with no applicant journey: no operational evidence can exist.
   ocr: null,
   // Contracted evidence adapters not yet called by an applicant journey, and pending contracts.
   deathStatusInquiry: null,
