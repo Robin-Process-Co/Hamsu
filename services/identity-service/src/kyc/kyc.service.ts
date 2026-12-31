@@ -26,6 +26,7 @@ import { identityFinnotechServiceReady } from "../finnotech-runtime";
 import { COMPANY_CASE_REJECTED } from "../participation/representative-activation";
 import { serviceDisrupted, submissionReceived } from "../outbox/identity-notice";
 import { requireIdentityConsent } from "../legal/identity-consent";
+import { inquireWithVideo } from "./identity-inquiry";
 import { inClosedHours, withProviderCall } from "./provider-call";
 import { accessCodeSmsReady, sendAccessCode } from "../sms/access-code-sms";
 import { foreignCompanyStatus } from "./foreign-company.status";
@@ -561,7 +562,10 @@ export class KycService {
       await this.assertPersonalCaseActionable(userAccountId, kind);
       // The route asked before it read the video. The text may have been replaced since, and nothing leaves without consent.
       await requireIdentityConsent(userAccountId, "identity_video");
+      if (!(await identityFinnotechServiceReady("visualKyc"))) throw providerUnavailable();
       await asks();
+      // The scores prove no birth date, so the registry is asked too, at the same time and once for each person (D-344).
+      const inquiry = inquireWithVideo({ userAccountId, caseKind: kind, nationalCode, birthDate: input.birthDate });
       let outcome;
       try {
         outcome = await compareLiveVideoWithNationalCard({
@@ -574,6 +578,8 @@ export class KycService {
       } catch (err) {
         if (err instanceof FinnotechServiceUnavailable) throw providerUnavailable();
         throw err;
+      } finally {
+        await inquiry;
       }
 
       return await withTransaction(async (client) => {

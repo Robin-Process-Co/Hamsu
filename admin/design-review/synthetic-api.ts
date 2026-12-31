@@ -107,6 +107,8 @@ const QUEUE = [
   { verificationCaseId: "00000000-0000-4000-8000-000000000307", caseKind: "ceo_kyc", status: "approved", applicantName: "مدیرعامل تأییدشدهٔ نمونه", emailMasked: "o***3@example.test", createdAt: at(-80), updatedAt: at(-32) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000308", caseKind: "ceo_kyc", status: "approved", applicantName: "مدیرعامل شرکت ردشدهٔ نمونه", emailMasked: "o***4@example.test", createdAt: at(-80), updatedAt: at(-34) },
 ];
+/** Opened by address only: the registry did not confirm the person. */
+const UNCONFIRMED_CASE = { verificationCaseId: "00000000-0000-4000-8000-000000000309", caseKind: "iranian_individual_kyc", status: "under_review", applicantName: "کاربر نمونه سه", emailMasked: "u***6@example.test", createdAt: at(-28), updatedAt: at(-8) };
 const ACTIVE_CASE = QUEUE[5].verificationCaseId;
 const REJECTED_COMPANY_CASE = QUEUE[7].verificationCaseId;
 
@@ -118,7 +120,7 @@ function auditHistory() {
 }
 
 function caseDetail(id: string) {
-  const item = QUEUE.find((q) => q.verificationCaseId === id) ?? QUEUE[0];
+  const item = [...QUEUE, UNCONFIRMED_CASE].find((q) => q.verificationCaseId === id) ?? QUEUE[0];
   const corporate = item.caseKind === "company_kyb";
   return {
     case: {
@@ -139,6 +141,7 @@ function caseDetail(id: string) {
             { checkPurpose: "national_id_mobile_ownership", providerOperation: "shahkar", result: "passed", recordedAt: at(-26), visual: null, kyb: null },
             { checkPurpose: "sms_access", providerOperation: "sms_otp", result: "passed", recordedAt: at(-26), visual: null, kyb: null },
             { checkPurpose: "visual_kyc", providerOperation: "visual_kyc", result: "passed", recordedAt: at(-7), visual: { faceVerification: "0.97", liveness: "0.94", speechSimilarity: "0.91", printLiveness: null, replayLiveness: null }, kyb: null },
+            ...(item.caseKind === "authority" ? [] : [{ checkPurpose: "national_identity", providerOperation: "identification_inquiry", result: item === UNCONFIRMED_CASE ? "mismatched" : "matched", recordedAt: at(-7), visual: null, kyb: null, inquiry: { registryName: "نام نمونهٔ مرجع", recordedName: item.applicantName, lifeStatus: "alive" } }]),
           ],
       representative: item.caseKind === "authority" || item.caseKind === "ceo_kyc"
         ? { authority: item.verificationCaseId === ACTIVE_CASE ? "active" : "pending", identityEvidenceAt: at(-7), companyRejected: item.verificationCaseId === REJECTED_COMPANY_CASE }

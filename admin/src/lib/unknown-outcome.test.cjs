@@ -31,6 +31,7 @@ const answer = (status, body) => ({ ok: status < 400, status, json: async () => 
   }
   assert.equal(commandOutcome(409, "VERSION_CONFLICT"), "refused");
   assert.equal(commandOutcome(503, "MARKET_COMMAND_UNAVAILABLE"), "refused", "refused before it was sent");
+  assert.equal(commandOutcome(503, "PROVIDER_NOT_ENABLED"), "refused", "the provider was not asked");
   for (const code of [null, "MARKET_COMMAND_UNAVAILABLE", "COMMAND_OUTCOME_UNKNOWN"]) assert.doesNotMatch(labels.marketReadErrorLabel(code, 503), /تغییر|عملیات/);
   assert.equal(panelWriteError(502, undefined, "refused"), PANEL_OUTCOME_UNKNOWN);
   assert.equal(panelWriteError(400, undefined, "refused"), "refused");

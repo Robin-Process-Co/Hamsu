@@ -70,6 +70,7 @@ const ACTIONS: LabelMap = {
   "admin.kyc.case.activate_representative": "بررسی دوبارهٔ فعال‌سازی نماینده",
   "admin.kyc.case.deactivate_representative": "غیرفعال کردن نماینده",
   "admin.kyc.case.request_new_video": "درخواست ویدئوی تازه",
+  "admin.kyc.case.repeat_identity_inquiry": "تکرار استعلام هویت",
   "admin.legal.list": "دیدن فهرست متن‌های حقوقی",
   "admin.legal.versions": "دیدن نسخه‌های متن حقوقی",
   "admin.legal.text": "دیدن متن منتشرشده",

@@ -53,6 +53,7 @@ function json(body: unknown, status = 200): Response {
 
 let providerMode: "ok" | "down" = "ok";
 let videoRefused = false;
+let inquiries = 0;
 let shahkarValid: boolean | "throw" = true;
 /** What the stand-in of notification-service answers to the next access code, and what it was sent. */
 let smsOutcome = "accepted";
@@ -106,6 +107,10 @@ function installFakeProvider() {
       if (shahkarValid === "throw") throw new Error("ETIMEDOUT");
       return json({ status: "DONE", result: { isValid: shahkarValid } });
     }
+    if (path.endsWith("/identificationInquiry")) {
+      inquiries += 1;
+      return json({ status: "DONE", result: { firstName: "نام", lastName: "نمونه", birthDate: "13710618", deathStatus: "زنده " } });
+    }
     if (path.endsWith("/compareLiveVideoWithNationalCard")) {
       if (videoRefused) return json({ status: "FAILED", error: { code: "SYNTHETIC" } }, 400);
       return json({ status: "DONE", result: { faceVerification: 0.93, liveness: 0.9, trackingCode: "TRK" } });
@@ -138,7 +143,7 @@ function writeSettings(_dir: string, services: Record<string, boolean>, _version
   putFinnotechBundle(vault, {
     nid: "0099999999",
     secret: SECRET,
-    services: { shahkar: true, smsOtp: true, visualKyc: true, ...services },
+    services: { shahkar: true, smsOtp: true, visualKyc: true, identificationInquiry: true, ...services },
   });
   clearIdentityFinnotechTokenCache();
 }
@@ -370,6 +375,8 @@ async function run() {
   await kyc.submitVisualKyc(ir, video());
   assert.equal((await caseRow(ir, "iranian_individual_kyc"))[0].status, "under_review");
 
+  assert.equal(inquiries, 1, "one clear answer serves every video of the same person");
+
   // Final decision (D-141 command path) and replay protection.
   await support.decideVerificationCase("op-decider", { verificationCaseId: caseId, outcome: "approved", reason: "Evidence reviewed" });
   await rejectsCode(
@@ -409,6 +416,8 @@ async function run() {
     "visual_kyc:technical_failure",
     "visual_kyc:pending",
     "visual_kyc:approved",
+    "national_identity:technical_failure",
+    "national_identity:matched",
   ]) {
     assert.ok(purposes.includes(expected), `missing check ${expected}`);
   }
