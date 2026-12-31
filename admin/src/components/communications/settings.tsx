@@ -5,6 +5,7 @@ import { usePageTab, useUnsavedChangesGuard } from "../../lib/use-page-tab";
 import { Button } from "../ui/Button";
 import { TextArea, TextInput } from "../ui/Field";
 import { Panel } from "../ui/Panel";
+import { Openable } from "../ui/Record";
 import { StatusBanner } from "../ui/StatusBanner";
 import { TabPanel, Tabs } from "../ui/Tabs";
 import { CommandState, Confirm, DataTable, Gate, Tag, num, useCommand, type Can } from "./kit";
@@ -220,6 +221,9 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
   const textOf = (t: Template) => `${t.templateKey}-${t.channel}-${t.locale}`;
   const sameText = templates.filter((t) => editing && textOf(t) === editing.text);
   const editorHost = sameText.find((t) => t.status === editing?.status) ?? sameText[0];
+  /** The one text whose words are in sight; the others show their name and state. */
+  const [opened, setOpened] = useState<string | null>(null);
+  const rowOf = (t: Pick<Template, "templateKey" | "channel" | "locale" | "status">) => `${t.templateKey}-${t.channel}-${t.locale}-${t.status}`;
   const command = useCommand();
   const oneMode = publication?.twoPerson === false;
   /** The Super Admin in one-person mode needs no second person. */
@@ -273,7 +277,7 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
             </Button>
           </div>
         ) : null}
-        <Tabs label="کانال قالب" idBase="template" value={channel} onChange={(id) => leave(() => { setChannel(id); setEditing(null); })}
+        <Tabs label="کانال قالب" idBase="template" value={channel} onChange={(id) => leave(() => { setChannel(id); setEditing(null); setOpened(null); })}
           items={TEMPLATE_CHANNELS.map((id) => ({ id, label: CHANNELS[id] }))} />
         {discard ? (
           <Confirm text="متن ذخیره‌نشده حذف می‌شود." action="حذف متن" keep="ادامهٔ ویرایش"
@@ -282,13 +286,21 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
         <CommandState busy={command.busy} unknown={command.unknown} refused={command.refused} hasText={!!editing} />
         {refusal ? <StatusBanner tone="error">{refusal}</StatusBanner> : null}
         <TabPanel idBase="template" id={channel} active>
-          <div className={styles.stack}>
+          <div>
             {templates.filter((t) => t.channel === channel).map((t) => (
-              <Panel key={textKey(t)} title={`${EVENTS[t.templateKey] ?? NAMES[t.templateKey] ?? t.templateKey} (${LOCALES[t.locale].label})`}>
+              <Openable key={rowOf(t)} name={`${EVENTS[t.templateKey] ?? NAMES[t.templateKey] ?? t.templateKey} (${LOCALES[t.locale].label})`}
+                state={(
+                  <span className={styles.row}>
+                    {editorHost === t && editing && editing.body !== editing.saved ? <Tag tone="warn">متن ذخیره‌نشده</Tag> : null}
+                    <span className={styles.muted}>
+                      <Tag tone={t.status === "active" ? "good" : "warn"}>{t.status === "active" ? "فعال" : "پیش‌نویس"}</Tag> نسخه {num(t.version)}
+                    </span>
+                  </span>
+                )}
+                // A re-read may move the editor to the other version of its text: it stays in sight there.
+                open={opened === rowOf(t) || (editorHost === t && opened === `${editing?.text}-${editing?.status}`)}
+                onToggle={(open) => setOpened((now) => (open ? rowOf(t) : now === rowOf(t) ? null : now))}>
                 <div className={styles.stack}>
-                  <p className={styles.muted}>
-                    <Tag tone={t.status === "active" ? "good" : "warn"}>{t.status === "active" ? "فعال" : "پیش‌نویس"}</Tag> نسخه {num(t.version)}
-                  </p>
                   {t.subject ? <strong lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.subject}</strong> : null}
                   <p className={styles.sent} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</p>
                   {editorHost === t && editing ? (
@@ -298,7 +310,7 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
                       <TextArea label="متن پیش‌نویس تازه" rows={4} maxLength={channel === "sms" ? 500 : 4000} value={editing.body} readOnly={command.busy} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}
                         onChange={(e) => setEditing({ ...editing, body: e.target.value })} />
                       <div className={styles.row}>
-                        <Button disabled={command.busy || !editing.body.trim()} onClick={() => void attempt(() => onSaveDraft(t.templateKey, channel, t.locale, editing.body), () => setEditing(null))}>ذخیره پیش‌نویس</Button>
+                        <Button disabled={command.busy || !editing.body.trim()} onClick={() => void attempt(() => onSaveDraft(t.templateKey, channel, t.locale, editing.body), () => { setEditing(null); setOpened(rowOf({ ...t, status: "draft" })); })}>ذخیره پیش‌نویس</Button>
                         <Button variant="ghost" onClick={() => leave(() => setEditing(null))}>انصراف</Button>
                       </div>
                     </>
@@ -315,7 +327,7 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
                   {publishing === textKey(t) ? (
                     <Confirm action="انتشار" keep="انصراف" busy={command.busy}
                       text={<>از این پس نسخهٔ {num(t.version)} فرستاده می‌شود:<br /><span className={styles.sent} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</span></>}
-                      onConfirm={() => { setPublishing(null); void attempt(() => onPublish(t)); }} onCancel={() => setPublishing(null)} />
+                      onConfirm={() => { setPublishing(null); void attempt(() => onPublish(t), () => setOpened(rowOf({ ...t, status: "active" }))); }} onCancel={() => setPublishing(null)} />
                   ) : null}
                   {history?.key === textKey(t) && editing?.text !== textOf(t) ? (
                     history.versions === null ? <p className={styles.muted} role="status">در حال خواندن…</p> : (
@@ -325,7 +337,7 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
                             <span className={styles.muted}>نسخه {num(v.version)} · {VERSION_STATES[v.status]}</span>
                             <p className={styles.sent} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{v.body}</p>
                             {onRestore && v.status === "retired" && can("communications:templates_manage") ? (
-                              <Button variant="ghost" disabled={command.busy} onClick={() => void attempt(() => onRestore(t, v.version), () => setHistory(null))}>بازگرداندن به پیش‌نویس</Button>
+                              <Button variant="ghost" disabled={command.busy} onClick={() => void attempt(() => onRestore(t, v.version), () => { setHistory(null); setOpened(rowOf({ ...t, status: "draft" })); })}>بازگرداندن به پیش‌نویس</Button>
                             ) : null}
                           </li>
                         ))}
@@ -333,7 +345,7 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
                     )
                   ) : null}
                 </div>
-              </Panel>
+              </Openable>
             ))}
           </div>
         </TabPanel>
