@@ -17,7 +17,7 @@ import { TabPanel, Tabs } from "../../../components/ui/Tabs";
 import { useKeepsTypedText } from "../../../lib/admin-command";
 import { formatAdminDate } from "../../../lib/admin-date";
 import {
-  DRAFT_LABELS, KIND_LABELS, LANGUAGES, emptyForm, faNumber, forceState, holdsForm, parseDraft, parseList, parseText, readKind, toTextForm,
+  DRAFT_LABELS, KIND_LABELS, emptyForm, faNumber, forceState, holdsForm, parseDraft, parseList, parseText, readKind, toTextForm,
   type DraftForm, type LegalKind, type VersionRef,
 } from "../../../lib/legal-document-view";
 import { useEditedTabs, usePageTab } from "../../../lib/use-page-tab";
@@ -30,7 +30,6 @@ const versionText = (ref: VersionRef) => `نسخهٔ ${faNumber(ref.version)}، 
 function LegalDocumentView(props: { kind: LegalKind }) {
   const { kind } = props;
   const [tab, setTab] = usePageTab(TAB_IDS, "text");
-  const [language, setLanguage] = usePageTab(LANGUAGES, "fa", "group");
   const list = useLegalRead("", parseList);
   const document = list.data?.documents.find((entry) => entry.kind === kind) ?? null;
   const draftId = document?.draft?.draftId ?? null;
@@ -142,7 +141,6 @@ function LegalDocumentView(props: { kind: LegalKind }) {
             ) : null}
             <DraftEditor
               kind={kind} draftId={edit.draftId} base={edit.base} form={edit.form} first={first} submitted={document.draft?.status === "submitted"} blocked={newer !== null || saved === null}
-              language={language} onLanguage={setLanguage}
               onChange={(form) => setEdit((current) => (current ? { ...current, form } : current))}
               onSaved={() => { setEdit(null); finish("پیش‌نویس ذخیره شد."); }}
               onCancel={() => { if (!dirty || window.confirm("تغییرات ذخیره‌نشده از بین می‌رود. ویرایش بسته شود؟")) setEdit(null); }}
@@ -152,7 +150,7 @@ function LegalDocumentView(props: { kind: LegalKind }) {
         ) : document.draft ? (
           draft.data ? (
             <div className={styles.stack}>
-              <LegalText content={draft.data.shown.content} label="پیش‌نویس" language={language} onLanguage={setLanguage} />
+              <LegalText content={draft.data.shown.content} label="پیش‌نویس" />
               {rights.mayWrite ? (
                 <div>
                   <Button variant="secondary" onClick={() => {
@@ -165,7 +163,7 @@ function LegalDocumentView(props: { kind: LegalKind }) {
           ) : draft.failed ? null : <p role="status">در حال بارگذاری…</p>
         ) : (
           <div className={styles.stack}>
-            {newest && published.data ? <LegalText content={published.data} label={`نسخهٔ ${faNumber(newest.version)}`} language={language} onLanguage={setLanguage} /> : null}
+            {newest && published.data ? <LegalText content={published.data} label={`نسخهٔ ${faNumber(newest.version)}`} /> : null}
             {newest && !published.data ? (published.failed ? <StatusBanner tone="error">{published.failed}</StatusBanner> : <p role="status">در حال بارگذاری…</p>) : null}
             {newest ? null : <p>هنوز متنی نوشته نشده است.</p>}
             {rights.mayWrite ? (
@@ -185,10 +183,10 @@ function LegalDocumentView(props: { kind: LegalKind }) {
             : draft.failed ? null : <p role="status">در حال بارگذاری…</p>}
       </TabPanel>
       <TabPanel idBase="legal" id="versions" active={tab === "versions"} lazy>
-        <Versions key={changes} kind={kind} current={document.current?.version ?? null} language={language} onLanguage={setLanguage} />
+        <Versions key={changes} kind={kind} current={document.current?.version ?? null} />
       </TabPanel>
       <TabPanel idBase="legal" id="history" active={tab === "history"} lazy>
-        {document.draft && draft.data ? <DraftHistory draft={draft.data} language={language} onLanguage={setLanguage} /> : <p>پیش‌نویسی باز نیست. سابقهٔ هر نسخهٔ منتشرشده زیر همان نسخه آمده است.</p>}
+        {document.draft && draft.data ? <DraftHistory draft={draft.data} /> : <p>پیش‌نویسی باز نیست. سابقهٔ هر نسخهٔ منتشرشده زیر همان نسخه آمده است.</p>}
       </TabPanel>
     </TabbedRecord>
   );

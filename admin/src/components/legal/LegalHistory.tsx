@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { formatAdminDate, formatAdminDateTime } from "../../lib/admin-date";
 import {
-  EVENT_LABELS, faNumber, isConsentKind, parseDraft, parseText, parseVersions, type DraftEvent, type Language, type LegalDraft, type LegalKind,
+  EVENT_LABELS, faNumber, isConsentKind, parseDraft, parseText, parseVersions, type DraftEvent, type LegalDraft, type LegalKind,
 } from "../../lib/legal-document-view";
 import { Button } from "../ui/Button";
 import { Entries, Fact, Facts, Openable, RecordSection } from "../ui/Record";
@@ -11,7 +11,6 @@ import { LegalText } from "./LegalText";
 import styles from "./legal.module.css";
 import { useLegalRead } from "./use-legal";
 
-type Reading = { language: Language; onLanguage: (language: Language) => void };
 const who = (id: string) => <bdi dir="ltr" title={id}>{id.slice(0, 8)}</bdi>;
 
 function Waiting(props: { failed: string | null; load: () => Promise<boolean> }) {
@@ -46,7 +45,7 @@ function Events(props: { events: DraftEvent[] }) {
   );
 }
 
-function RevisionText(props: Reading & { draftId: string; revision: number }) {
+function RevisionText(props: { draftId: string; revision: number }) {
   const { data, failed, load } = useLegalRead(`/drafts/${props.draftId}?revision=${props.revision}`, parseDraft);
   // An answer about another revision is not shown under this name.
   if (!data || data.shown.revision !== props.revision) return <Waiting failed={data ? "این ویرایش خوانده نشد." : failed} load={load} />;
@@ -56,7 +55,7 @@ function RevisionText(props: Reading & { draftId: string; revision: number }) {
         <Fact label="روز شروع">{data.shown.validFrom ? formatAdminDate(data.shown.validFrom) : "تعیین نشده"}</Fact>
         <Fact label="پذیرش">{data.shown.requiresAcceptance ? "از همه پرسیده می‌شود" : "پذیرش‌های قبلی معتبر می‌ماند"}</Fact>
       </Facts>
-      <LegalText content={data.shown.content} label={`ویرایش ${faNumber(props.revision)}`} language={props.language} onLanguage={props.onLanguage} />
+      <LegalText content={data.shown.content} label={`ویرایش ${faNumber(props.revision)}`} />
     </>
   );
 }
@@ -71,7 +70,7 @@ function LazyRow(props: { name: string; sub: ReactNode; state?: ReactNode; child
   );
 }
 
-export function DraftHistory(props: Reading & { draft: LegalDraft }) {
+export function DraftHistory(props: { draft: LegalDraft }) {
   const { draft } = props;
   return (
     <div className={styles.stack}>
@@ -81,7 +80,7 @@ export function DraftHistory(props: Reading & { draft: LegalDraft }) {
           {draft.revisions.map((entry) => (
             <LazyRow key={`${draft.draftId} ${entry.revision}`} name={`ویرایش ${faNumber(entry.revision)}`}
               sub={<><bdi>{entry.changeNote}</bdi>، {formatAdminDateTime(entry.writtenAt)}، {who(entry.writtenBy)}</>}>
-              {() => <RevisionText draftId={draft.draftId} revision={entry.revision} language={props.language} onLanguage={props.onLanguage} />}
+              {() => <RevisionText draftId={draft.draftId} revision={entry.revision} />}
             </LazyRow>
           ))}
         </div>
@@ -90,10 +89,10 @@ export function DraftHistory(props: Reading & { draft: LegalDraft }) {
   );
 }
 
-function PublishedText(props: Reading & { kind: LegalKind; version: string }) {
+function PublishedText(props: { kind: LegalKind; version: string }) {
   const { data, failed, load } = useLegalRead(`/text?kind=${props.kind}&version=${encodeURIComponent(props.version)}`, parseText);
   if (!data) return <Waiting failed={failed} load={load} />;
-  return <LegalText content={data} label={`نسخهٔ ${faNumber(props.version)}`} language={props.language} onLanguage={props.onLanguage} />;
+  return <LegalText content={data} label={`نسخهٔ ${faNumber(props.version)}`} />;
 }
 
 function Publication(props: { draftId: string }) {
@@ -102,7 +101,7 @@ function Publication(props: { draftId: string }) {
 }
 
 /** Published versions, newest first. Each keeps its exact text; the counts name nobody. */
-export function Versions(props: Reading & { kind: LegalKind; current: string | null }) {
+export function Versions(props: { kind: LegalKind; current: string | null }) {
   const { data, failed, load } = useLegalRead(`/versions?kind=${props.kind}`, parseVersions);
   if (!data) return <Waiting failed={failed} load={load} />;
   if (data.length === 0) return <p>هنوز نسخه‌ای منتشر نشده است.</p>;
@@ -125,7 +124,7 @@ export function Versions(props: Reading & { kind: LegalKind; current: string | n
                 <Fact label="زمان انتشار">{formatAdminDateTime(entry.publishedAt)}</Fact>
                 <Fact label="منتشرکننده">{who(entry.publishedBy)}</Fact>
               </Facts>
-              <PublishedText kind={props.kind} version={entry.version} language={props.language} onLanguage={props.onLanguage} />
+              <PublishedText kind={props.kind} version={entry.version} />
               {entry.draftId ? <Publication draftId={entry.draftId} /> : <p>سابقهٔ پیش‌نویس این نسخه ثبت نشده است.</p>}
             </>
           )}
