@@ -4,14 +4,14 @@ import {
   cancelReviewCase, extendReviewCase, getReviewCase, listReviewCases, recordReviewNote, REVIEW_LIMIT_JOB, REVIEW_RELEASE_DECIDED, runReviewLimit,
 } from "../../src/competition/confirmation-review";
 import { submitOffer } from "../../src/competition/offers";
-import { runReservationExpiry } from "../../src/competition/result-confirmation";
+import { requestParticipantCode, runReservationExpiry } from "../../src/competition/result-confirmation";
 import { query } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import type { Actor } from "../../src/infra/identity";
 import { test } from "../harness";
 import {
   actor, at, confirmAsWinner, confirmationDouble, confirmSetAsOrganizer, count, DEFAULT_CONFIG, END, events, lapseUnconfirmed, lease, offerBody,
-  publish, resetDb, setConfig, START,
+  publish, resetDb, setConfig, START, TEST_CODE,
 } from "./helpers";
 
 // Decision D-323 (Docs/proposals/result-confirmation.md §6.4). The identity double stands in for the
@@ -194,4 +194,83 @@ test("review D-323: only the winner silent at the end of the extension is the or
   assert.match(await sql("DELETE FROM confirmation_review WHERE allocation_id = $1"), /never removed/);
   assert.match(await sql("UPDATE confirmation_review_step SET actor_id = 'other' WHERE allocation_id = $1"), /cannot be changed or removed/);
   assert.match(await sql("DELETE FROM confirmation_review_step WHERE allocation_id = $1"), /cannot be changed or removed/);
+});
+
+test("review D-323: an extended window held while no code can be asked for starts again with its own hours, never past the limit; held past the limit it returns to review", async () => {
+  const c = await selected();
+  await lapseUnconfirmed(c.opportunityId, c.allocationId);
+  await extendReviewCase(OPERATOR, c.allocationId, { hours: 6, reason: "the organizer asked for time" }, at(DEADLINE + 2 * HOUR));
+  const first = DEADLINE + 8 * HOUR;
+  const held = async () => (await query<{ held: Date | null }>("SELECT confirmation_window_held_at AS held FROM allocation WHERE allocation_id = $1", [c.allocationId]))[0].held;
+  /** The window-end job of the allocation, run at `ms` with the code routes closed or open. */
+  const run = async (ms: number, closed: boolean) => {
+    confirmationDouble.closed = closed;
+    await runReservationExpiry(await lease(RESERVATION_JOB, c.opportunityId, "w1", { allocation_id: c.allocationId }), "w1", at(ms));
+  };
+  const extended = async () => (await events("allocation.confirmation_deadline_extended", c.opportunityId)).map((e) => [e.reason, e.confirm_deadline]);
+
+  // Closed at the end of the extension: the window is held, nothing lapses.
+  await run(first, true);
+  assert.deepEqual([(await held())?.getTime(), (await stored(c.allocationId)).suspended, (await stored(c.allocationId)).expires?.getTime()], [first, null, first]);
+  // Open again ten hours later: the six hours of the extension from now, not the ordinary 24.
+  await run(first + 10 * HOUR, false);
+  const second = first + 16 * HOUR;
+  assert.deepEqual([await held(), (await stored(c.allocationId)).expires?.getTime()], [null, second]);
+  assert.deepEqual(await extended(), [["review_extension", iso(first)], ["confirmation_not_available", iso(second)]]);
+  assert.deepEqual(await steps(c.allocationId), ["opened", "extended", "window_restarted"]);
+
+  // Held again and opened two hours before the limit: the window ends at the limit.
+  await run(second, true);
+  await run(LIMIT - 2 * HOUR, false);
+  assert.deepEqual([await held(), (await stored(c.allocationId)).expires?.getTime()], [null, LIMIT]);
+  assert.equal((await getReviewCase(c.allocationId, at(LIMIT - HOUR))).confirmDeadline, iso(LIMIT));
+
+  // Held at the limit and opened after it: no window any more; the case is back in review.
+  await run(LIMIT, true);
+  await run(LIMIT + 5 * HOUR, false);
+  const back = await stored(c.allocationId);
+  assert.deepEqual([await held(), back.status, back.suspended?.getTime(), back.reason, back.expires?.getTime()], [null, "provisional", LIMIT + 5 * HOUR, "both_not_confirmed", LIMIT]);
+  assert.deepEqual(await steps(c.allocationId), ["opened", "extended", "window_restarted", "window_restarted", "returned"]);
+  assert.equal((await extended()).length, 3);
+  assert.equal((await events("allocation.confirmation_suspended", c.opportunityId)).length, 2);
+  assert.equal(await count("scheduled_job WHERE job_type = $1 AND status = 'pending'", [RESERVATION_JOB]), 0);
+  assert.equal(await code(extendReviewCase(OPERATOR, c.allocationId, { hours: 1, reason: "once more" }, at(LIMIT + 6 * HOUR))), "REVIEW_ALREADY_EXTENDED");
+
+  // Only the winner silent when the hold ends past the limit: the ordinary release, not a review.
+  const d = await selected();
+  const heldPastLimit = async (opportunityId: string, allocationId: string) => {
+    for (const [ms, closed] of [[first, true], [LIMIT + 5 * HOUR, false]] as Array<[number, boolean]>) {
+      confirmationDouble.closed = closed;
+      await runReservationExpiry(await lease(RESERVATION_JOB, opportunityId, "w1", { allocation_id: allocationId }), "w1", at(ms));
+    }
+  };
+  await lapseUnconfirmed(d.opportunityId, d.allocationId);
+  await extendReviewCase(OPERATOR, d.allocationId, { hours: 6, reason: "the organizer asked for time" }, at(DEADLINE + 2 * HOUR));
+  await confirmSetAsOrganizer(d.opportunityId, DEADLINE + 3 * HOUR);
+  await heldPastLimit(d.opportunityId, d.allocationId);
+  const released = await stored(d.allocationId);
+  assert.deepEqual([released.status, released.release_reason, released.suspended, released.reason], ["released", "response_deadline_expired", null, null]);
+  assert.deepEqual(await steps(d.allocationId), ["opened", "extended"]);
+  assert.equal((await events("allocation.confirmation_suspended", d.opportunityId)).length, 1);
+
+  // A code identity verified inside the extension, whose answer was lost, is recorded when the hold ends
+  // past the limit: with the organizer's confirmation nothing is suspended and nothing is released.
+  const e = await selected();
+  await lapseUnconfirmed(e.opportunityId, e.allocationId);
+  await extendReviewCase(OPERATOR, e.allocationId, { hours: 6, reason: "the organizer asked for time" }, at(DEADLINE + 2 * HOUR));
+  await confirmSetAsOrganizer(e.opportunityId, DEADLINE + 3 * HOUR);
+  confirmationDouble.nowMs = DEADLINE + 4 * HOUR;
+  const issued = (await requestParticipantCode(e.bidder, e.opportunityId, e.allocationId, at(DEADLINE + 4 * HOUR))) as { requestId: string };
+  await confirmationDouble.port.check({ confirmationId: e.allocationId, role: "winner", partyId: e.bidder.partyId, accountId: e.bidder.accountId, requestId: issued.requestId, code: TEST_CODE });
+  await heldPastLimit(e.opportunityId, e.allocationId);
+  const kept = await stored(e.allocationId);
+  const [confirmed] = await query<{ confirmed_at: Date | null }>("SELECT confirmed_at FROM allocation WHERE allocation_id = $1", [e.allocationId]);
+  assert.deepEqual([kept.suspended, kept.release_reason, confirmed.confirmed_at?.getTime()], [null, null, DEADLINE + 4 * HOUR]);
+  assert.equal((await events("allocation.confirmation_suspended", e.opportunityId)).length, 1);
+  assert.equal(await count("result_confirmation WHERE side = 'participant' AND request_id IS NULL"), 1);
+
+  // The record cannot be emptied either.
+  for (const table of ["confirmation_review", "confirmation_review_step"]) {
+    assert.match(await query(`TRUNCATE ${table} CASCADE`).then(() => "ok", (e: Error) => e.message), /cannot be truncated/, table);
+  }
 });

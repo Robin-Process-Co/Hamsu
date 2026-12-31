@@ -22,6 +22,11 @@ const NOT_EXECUTED = new Set([
   "FINANCIAL_COMMAND_DISABLED", // answered before the operator token is read, by the panel and by the service
   "SIGNING_KEYS_STALE",
   "CONFIG_UNAVAILABLE",
+  // Opportunity and competition: a published setting is missing or wrong, or no code can be asked for.
+  // Raised inside the transaction of the command, which is then rolled back whole.
+  "CONFIGURATION_UNAVAILABLE",
+  "CONFIGURATION_INVALID",
+  "CONFIRMATION_NOT_AVAILABLE",
   // Configuration (lib/config-admin.ts): no lock, so the publication never began; no connection to
   // config-service. A publication that was already claimed answers PUBLICATION_OUTCOME_UNKNOWN instead.
   "PUBLICATION_LOCK_UNAVAILABLE",

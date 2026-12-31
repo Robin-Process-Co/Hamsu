@@ -93,6 +93,22 @@ export async function reviewAtSuspension(db: PoolClient, opportunityId: string, 
   await scheduleJob(db, { jobType: REVIEW_LIMIT_JOB, aggregateId: opportunityId, payload: { allocation_id: allocationId, limit_at: limitAt }, runAt: limitAt });
 }
 
+/**
+ * The window of an extended case that was held while no code could be asked for, when codes can be
+ * asked for again. It is the same one extension started anew: its own hours from now, never past the
+ * limit of the case. `limit_passed` when the limit has arrived: no window is given and the caller
+ * returns the allocation to review. Null for an allocation without an extended case.
+ */
+export async function reviewWindowAfterHold(db: PoolClient, allocationId: string, clock: Clock): Promise<{ endsAt: string } | "limit_passed" | null> {
+  const [found] = await query<{ extension_hours: number | null; limit_at: Date }>(
+    "SELECT extension_hours, limit_at FROM confirmation_review WHERE allocation_id = $1", [allocationId], db);
+  if (!found || found.extension_hours === null) return null;
+  if (clock.ms >= BigInt(found.limit_at.getTime())) return "limit_passed";
+  const endsAt = new Date(Math.min(Number(clock.ms) + found.extension_hours * 3_600_000, found.limit_at.getTime())).toISOString();
+  await step(db, allocationId, "window_restarted", "system", clock, null, { ends_at: endsAt });
+  return { endsAt };
+}
+
 function stateOf(row: CaseRow): "in_review" | "extended" | "establishment_pending" | "established" | "released" {
   if (row.status === "finalized") return "established";
   if (row.status !== "provisional") return "released";
