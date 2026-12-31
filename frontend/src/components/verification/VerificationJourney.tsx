@@ -245,6 +245,9 @@ function JourneyHeader({ journey }: { journey: Journey }) {
         <p className={styles.headerCategory}>{t(`dashboard:category.${journey.category}`, { defaultValue: journey.category })}</p>
         <h2 id="journey-status-title" className={styles.headerTitle}>{t(`verification:journey.status.${journey.status}.title`)}</h2>
         <p className={styles.headerBody}>{t(`verification:journey.status.${journey.status}.body`)}</p>
+        {journey.category === "iranian_individual" || journey.category === "non_iranian_individual" ? (
+          <Link href="/account/category" className={styles.backLink}>{t("verification:categoryWrong")}</Link>
+        ) : null}
       </div>
       {journey.status !== "unsupported" ? <JourneyProgress steps={journey.steps} /> : null}
     </section>

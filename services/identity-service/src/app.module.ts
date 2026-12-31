@@ -33,6 +33,9 @@ import { ParticipationContextService } from "./participation/participation-conte
 import { IdentityConsentService } from "./legal/identity-consent";
 import { LegalDocumentController } from "./legal/legal-document.controller";
 import { IdentityConsentController, LegalAcceptanceController, LegalTextController } from "./legal/legal.controller";
+import { CategoryCorrectionService } from "./category/category-correction";
+import { CategoryCorrectionCommandController, CategoryCorrectionController } from "./category/category-correction.controller";
+import { PrivacyRequestCommandController, PrivacyRequestController } from "./privacy/privacy-request.controller";
 import { UndertakingController } from "./undertaking/undertaking.controller";
 import { UndertakingService } from "./undertaking/undertaking.service";
 import { IdentityNoticeWorker } from "./outbox/identity-notice";
@@ -66,9 +69,14 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     LegalDocumentController,
     LegalAcceptanceController,
     IdentityConsentController,
+    PrivacyRequestController,
+    PrivacyRequestCommandController,
+    CategoryCorrectionController,
+    CategoryCorrectionCommandController,
     ResultConfirmationController,
   ],
   providers: [
+    CategoryCorrectionService,
     AuthService,
     RegistrationService,
     RecoveryService,

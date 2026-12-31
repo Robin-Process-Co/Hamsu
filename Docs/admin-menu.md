@@ -209,6 +209,7 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `identity` | group (B) | «کاربران و احراز هویت» | — |
 | `parties` | destination | «کاربران و شرکت‌ها» (unchanged) | `/identity/parties` |
 | `kyc-queues` | destination | «بررسی پرونده‌ها» | `/identity/kyc/queues` |
+| `privacy-requests` | destination | «درخواست‌های حریم خصوصی» | `/identity/privacy-requests` |
 | `communications` | group (F) | «ارتباطات» | — |
 | `smtp` | destination | «تنظیمات ایمیل» | `/communications/providers/smtp` |
 | `registration-email-delivery` | destination | «گزارش ارسال ایمیل» | `/communications/registration-email-delivery` |
@@ -327,7 +328,7 @@ Convention for each row:
 |---|---|
 | **Title** | «تصمیم احراز صلاحیت» / Eligibility decision |
 | **Route** | `/identity/kyc/cases/:id` |
-| **Description** | Case workspace (no sidebar item; opened from the §3.2.2 queue). Shows case summary, granular checks with typed provider evidence (Visual KYC scores; KYB company, listing, and signatory facts), and decision history. Request missing information, or approve or reject, with a required reason (1–2000 characters). Only a case `under_review` can be acted on. Each corporate case is decided independently. |
+| **Description** | Case workspace (no sidebar item; opened from the §3.2.2 queue). Shows case summary, granular checks with typed provider evidence (Visual KYC scores; KYB company, listing, and signatory facts), and decision history. Request missing information, or approve or reject, with a required reason (1–2000 characters). Only a case `under_review` can be acted on. Each corporate case is decided independently. The case of a person also shows the identification inquiry (**D-344**): the name in the registry beside the name of the account, compared by the reviewer. While the newest inquiry has not matched, approval is closed and a holder of `kyc:decide` can have it asked again, with a reason. |
 | **Roles / permissions** | View: `kyc:queue:view`, `kyc:preliminary:review`, or `kyc:decide`. Request missing information: `kyc:preliminary:review`. Approve/reject: current `kyc:decide` (**D-076**). Both actions use the **D-141** internal command channel (**D-144** amendment). |
 | **Key rules** | Iranian Visual KYC human review routing (**D-119**): scores alone do not auto-approve/reject until thresholds decided. Approval does not unlock participation (D-138 inactive). |
 | **Status** | **Approved and implementable** (**D-144**) |
@@ -443,6 +444,17 @@ Convention for each row:
 | **Key rules** | **D-053** |
 | **Source** | `admin-panel.md` §3; **D-053** |
 | **Status** | **Excluded** |
+
+#### 3.2.14 Privacy requests
+
+| Field | Content |
+|---|---|
+| **Title** | «درخواست‌های حریم خصوصی» / Privacy requests |
+| **Route** | `/identity/privacy-requests` with the tabs waiting and closed; one request at `/identity/privacy-requests/{id}` |
+| **Description** | Requests of people about their own data: access, a copy, a correction, closing the account, deletion. The Super Admin starts the review, then answers or declines. |
+| **Roles / permissions** | Singleton Super Admin only (**D-350**). Not a Permission Catalog key; nobody can be granted it. |
+| **Key rules** | A step records words only: it discloses, corrects, closes and deletes nothing, and the page says so. An answer needs a note on how the person's authority was checked; the person sees the answer, not the note. A second question comes before the request is closed. The list does not show what the person wrote. No time for an answer is promised. |
+| **Status** | **Approved and implementable** |
 
 ---
 

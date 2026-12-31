@@ -849,6 +849,31 @@ const representativeStep = (id, button) => async (page) => {
   await start.click();
   await page.getByRole("button", { name: "انصراف" }).waitFor();
 };
+/** The registry did not confirm the person (D-344): no approval, one repeated inquiry, and its answer as it is. Every answer is SIMULATED. */
+const identityInquiry = (stop) => async (page) => {
+  await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000309")(page);
+  const sent = [];
+  await page.route("**/repeat-identity-inquiry", (r) => {
+    sent.push(r.request().postDataJSON());
+    return stop === "off" ? r.fulfill({ status: 503, json: { code: "PROVIDER_NOT_ENABLED", message: "synthetic" } }) : r.fulfill({ json: { result: "matched" } });
+  });
+  await page.getByText("نام نمونهٔ مرجع").waitFor();
+  await page.getByText("تأیید ممکن نیست").waitFor();
+  const repeat = page.getByRole("button", { name: "تکرار استعلام هویت", exact: true });
+  check(await repeat.isDisabled(), "no inquiry without a reason");
+  await page.getByLabel("دلیل").fill("بررسی نمونه");
+  check(await page.getByRole("button", { name: "تأیید نهایی", exact: true }).isDisabled(), "no approval while the inquiry has not matched");
+  check(await page.getByRole("button", { name: "رد نهایی", exact: true }).isEnabled(), "the other decisions stay open");
+  await repeat.click();
+  const go = page.getByRole("button", { name: "ارسال استعلام", exact: true });
+  await go.waitFor();
+  check(sent.length === 0, "nothing sent before the question is answered");
+  if (stop === "question") return;
+  await go.click();
+  await page.getByText(stop === "off" ? "سرویس استعلام هویت فعال نیست" : "استعلام انجام شد: کد ملی و تاریخ تولد مطابق است").waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([{ reason: "بررسی نمونه" }]), "one inquiry with the reason");
+  if (stop === "off") check((await page.getByLabel("دلیل").inputValue()) === "بررسی نمونه" && (await repeat.isEnabled()), "the reason kept and the page not held");
+};
 /** While a case of the company is rejected, no other video can be asked for. */
 const noNewVideo = async (page) => {
   await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000308")(page);
@@ -1013,6 +1038,65 @@ const approvalModeUnread = async (page) => {
  * D-347: the legal documents. A small server in memory; every answer is SIMULATED and every text invented.
  * `lost`: a save is stored and its answer lost. `overtaken`: somebody else saves first.
  */
+const PRIVACY_PAGE = "/identity/privacy-requests";
+const PRIVACY_ID = "00000000-0000-4000-8000-0000000009f1";
+/** One request from its arrival to its answer (D-350): a small server in memory, every answer SIMULATED. */
+const adminPrivacy = (stop) => async (page) => {
+  let status = "received";
+  const sent = [];
+  const event = (state, answer = null, authorityCheck = null) => ({ status: state, operatorId: "synthetic-operator", answer, authorityCheck, at: at(0) });
+  let events = [];
+  await page.route(`**/api/privacy-requests/${PRIVACY_ID}**`, (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { id: PRIVACY_ID, reference: "PR-SYNTHETIC1", type: "deletion", status, createdAt: at(-5), description: TYPED, userAccountId: "synthetic-person", events } });
+    const step = new URL(r.request().url()).pathname.split("/").pop();
+    const body = r.request().postDataJSON();
+    sent.push([step, body]);
+    if (step === "take") { status = "in_review"; events = [event("in_review")]; return r.fulfill({ json: { id: PRIVACY_ID, status } }); }
+    if (stop === "changed") { status = "declined"; events = [...events, event("declined", "پاسخ همکار (نمونه)")]; return r.fulfill({ status: 409, json: { code: "PRIVACY_REQUEST_CHANGED" } }); }
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    status = step === "answer" ? "answered" : "declined";
+    events = [...events, event(status, body.answer, body.authorityCheck ?? null)];
+    return r.fulfill({ json: { id: PRIVACY_ID, status } });
+  });
+  await admin(`${PRIVACY_PAGE}/${PRIVACY_ID}`)(page);
+  const main = page.locator("main");
+  const state = (name) => main.locator(`[data-privacy-status="${name}"]`).waitFor();
+  await state("received");
+  if (stop === "received") return;
+  await main.getByRole("button", { name: "شروع بررسی", exact: true }).dblclick();
+  await state("in_review");
+  await main.getByRole("button", { name: "ثبت پاسخ", exact: true }).click();
+  await main.getByText("نتیجه را انتخاب کنید.").waitFor();
+  const refusal = stop === "declined";
+  await main.locator("select").selectOption(refusal ? "decline" : "answer");
+  const fields = main.locator("textarea");
+  check((await fields.count()) === (refusal ? 1 : 2), "the check of the identity is asked for an answer only");
+  await fields.first().fill(TYPED);
+  if (!refusal) {
+    await main.getByRole("button", { name: "ثبت پاسخ", exact: true }).click();
+    await main.getByText("بنویسید هویت درخواست‌کننده چگونه بررسی شد.").waitFor();
+    await fields.nth(1).fill(TYPED);
+  }
+  await main.getByRole("button", { name: "ثبت پاسخ", exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes("اطلاعاتی را نمی‌فرستد"));
+  check(sent.length === 1, "nothing but the first step before the question");
+  if (stop === "question") return;
+  await main.getByRole("button", { name: "ثبت شود", exact: true }).dblclick();
+  if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+  else await state(stop === "answered" ? "answered" : "declined");
+  if (stop === "unknown") check((await fields.first().inputValue()) === TYPED && (await main.getByText("بررسی شروع شد.").count()) === 0, "the typed answer kept, and no success of an earlier step beside it");
+  if (stop === "answered") await main.getByText("پاسخ ثبت شد").waitFor();
+  if (stop === "changed") await main.getByText(/در این میان عوض شده و چیزی ثبت نشد/).waitFor();
+  const wanted = refusal ? ["decline", { answer: TYPED }] : ["answer", { answer: TYPED, authorityCheck: TYPED }];
+  check(JSON.stringify(sent) === JSON.stringify([["take", {}], wanted]), `each step sent once, got ${JSON.stringify(sent)}`);
+};
+/** Without the authority, and with a state this page does not know, no request is shown. */
+const adminPrivacyUnread = async (page) => {
+  await page.route("**/api/privacy-requests", (r) => r.fulfill({ json: { total: 1, requests: [{ id: PRIVACY_ID, reference: "PR-SYNTHETIC1", type: "deletion", status: "later", createdAt: at(-5) }] } }));
+  await admin(PRIVACY_PAGE)(page);
+  await page.getByText("اطلاعات تازه خوانده نشد.").waitFor();
+  check((await page.locator("main table").count()) === 0, "no list");
+};
 const LEGAL_PAGE = "/system/legal-documents";
 const legalServer = async (page, { status = "draft", author = false, alone = false, lost = false, overtaken = false } = {}) => {
   const id = "00000000-0000-4000-8000-00000000a001";
@@ -2169,6 +2253,135 @@ const accountLegal = (lang, stop) => async (page) => {
   await box.waitFor();
   check(!(await box.isChecked()), "an empty box again");
 };
+/** Requests about one's own data (OD-127): sent once, refused, answered or lost, and never sent again by themselves. Every answer is SIMULATED. */
+const privacyRequests = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { send: "ارسال درخواست", lead: "به معنای پذیرفته شدن آن نیست", none: "هنوز درخواستی ثبت نکرده‌اید", missing: "کدام اطلاعات نادرست است.", sent: "PR-SYNTHETIC2 ثبت شد", refused: "درخواستی از همین نوع باز است", lost: "دوباره نفرستید", show: /دیدن جزئیات/, answer: "پاسخ نمونه", texts: "متن‌ها و پذیرش‌ها", tab: "درخواست‌های شما" }
+    : { send: "Send the request", lead: "does not mean that it is approved", none: "You have not sent a request yet", missing: "Say which data is wrong.", sent: "the reference PR-SYNTHETIC2", refused: "is open already", lost: "Do not send it again", show: /Show details/, answer: "Sample answer", texts: "Texts and acceptances", tab: "Your requests" };
+  const row = (n, type, status, over = {}) => ({ id: `00000000-0000-4000-8000-0000000009f${n}`, reference: `PR-SYNTHETIC${n}`, type, status, createdAt: at(-n), description: lang === "fa" ? "توضیح نمونه" : "Sample description", answer: null, answeredAt: null, ...over });
+  let held = stop === "list" ? [row(1, "copy", "in_review"), row(3, "access", "answered", { answer: words.answer, answeredAt: at(-2) })] : [];
+  await mainForm(page, lang, "/account/legal?tab=requests", (pathname) => {
+    if (pathname === "/api/v1/auth/privacy-requests") return { requests: held };
+    if (pathname === "/api/v1/auth/legal-acceptance") return { due: [], accepted: [] };
+    return pathname.endsWith("/identity-consent/accepted") ? { accepted: [] } : null;
+  });
+  await page.getByText(words.lead).waitFor();
+  const type = page.locator("#privacy-type");
+  if (stop === "list") {
+    check(!(await type.locator("option").evaluateAll((all) => all.map((o) => o.value))).includes("copy"), "no second request of an open type");
+    await page.getByRole("button", { name: words.show }).nth(1).click();
+    return page.getByText(words.answer).waitFor();
+  }
+  await page.getByText(words.none).waitFor();
+  if (stop === "empty") return;
+  const sent = [];
+  await page.route("**/api/v1/auth/privacy-requests", (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    sent.push(r.request().postDataJSON());
+    held = [row(2, "correction", "received")];
+    if (stop === "open") return r.fulfill({ status: 409, json: { code: "PRIVACY_REQUEST_OPEN", message: "synthetic" } });
+    if (stop === "lost") return r.abort();
+    return r.fulfill({ status: 201, json: { id: held[0].id, reference: held[0].reference, type: "correction", status: "received", createdAt: held[0].createdAt } });
+  });
+  const send = page.getByRole("button", { name: words.send, exact: true });
+  const text = page.locator("#privacy-description");
+  await type.selectOption("correction");
+  await send.click();
+  check((await page.locator("#privacy-description-error").textContent()).includes(words.missing), "why nothing was sent");
+  check(sent.length === 0, "no correction without a description");
+  await text.fill("SYNTHETIC TEXT");
+  await page.getByRole("tab", { name: words.texts }).click();
+  await page.getByRole("tab", { name: words.tab }).click();
+  check((await text.inputValue()) === "SYNTHETIC TEXT", "the typed text after a tab switch");
+  await send.dblclick();
+  await page.getByText(stop === "sent" ? words.sent : stop === "open" ? words.refused : words.lost).waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([{ type: "correction", description: "SYNTHETIC TEXT" }]), "one request with what was typed");
+  check((await text.inputValue()) === (stop === "sent" ? "" : "SYNTHETIC TEXT"), "typed text goes only after a recorded request");
+};
+/** Correcting the account type (OD-125, D-348): alone with a code, or by a request. A small server in memory; every answer is SIMULATED. */
+const accountCategory = (lang, stop) => async (page) => {
+  const words = lang === "fa"
+    ? { code: "ارسال کد به ایمیل", confirm: "تغییر نوع حساب", request: "ارسال درخواست", wrong: "کد نادرست است", changed: "نوع حساب شما اصلاح شد", held: "دوباره نفرستید", sent: "CC-SYNTHETIC1 ثبت شد", duplicate: "برای حساب دیگری ثبت شده است", confirmed: "تابعیت ایرانی شما پیش‌تر تأیید شده است", company: "نوع حساب شرکت اینجا عوض نمی‌شود" }
+    : { code: "Send a code to my e-mail", confirm: "Change the account type", request: "Send the request", wrong: "The code is wrong", changed: "Your account type was corrected", held: "Do not send it again", sent: "the reference CC-SYNTHETIC1", duplicate: "registered for another account", confirmed: "Your Iranian citizenship was confirmed before", company: "The type of a company account is not changed here" };
+  const iranian = "iranian_individual";
+  const foreign = "non_iranian_individual";
+  const self = stop.startsWith("self");
+  const toIranian = stop === "self-iranian" || stop === "self-duplicate";
+  let category = stop === "company" ? "legal_entity_operator" : toIranian ? foreign : iranian;
+  const target = toIranian ? iranian : foreign;
+  const asked = (status, answer = null) => ({ id: "00000000-0000-4000-8000-0000000009c1", reference: "CC-SYNTHETIC1", status, currentCategory: iranian, targetCategory: foreign, createdAt: at(-5), answer, answeredAt: answer && at(-1) });
+  let open = stop === "open" ? asked("in_review") : null;
+  const last = stop === "declined" ? asked("declined", lang === "fa" ? "پاسخ نمونه" : "Sample answer") : null;
+  const sent = [];
+  await mainForm(page, lang, "/account/category", (pathname) => pathname === "/api/v1/auth/category-correction"
+    ? { category, path: stop === "company" ? "none" : self ? "self" : "request", reason: stop === "company" ? "COMPANY_ACCOUNT" : null, targets: stop === "company" ? [] : [category === iranian ? foreign : iranian], openRequest: open, lastAnswered: last }
+    : null, { accountCategory: category });
+  await page.route(/\/api\/v1\/auth\/category-correction(\/|$)/, (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    const step = r.request().url().split("/category-correction")[1];
+    const body = r.request().postDataJSON();
+    sent.push([step, body]);
+    if (step === "/code") return r.fulfill({ json: { challengeId: "00000000-0000-4000-8000-0000000009c2", expiresAt: at(1), resendAvailableAt: at(0.02) } });
+    if (step === "/request") {
+      open = asked("received");
+      return stop === "request-lost" ? r.abort() : r.fulfill({ status: 201, json: open });
+    }
+    if (body.code === "000000") return r.fulfill({ status: 400, json: { code: "VALIDATION", message: "synthetic" } });
+    if (stop === "self-duplicate") return r.fulfill({ status: 409, json: { code: "DUPLICATE_IDENTIFIER", message: "synthetic", field: "nationalId" } });
+    if (stop === "self-confirmed") return r.fulfill({ status: 409, json: { code: "IRANIAN_PATH_REQUIRED", message: "synthetic" } });
+    category = body.targetCategory;
+    return stop === "self-lost" ? r.abort() : r.fulfill({ json: { category } });
+  });
+  await page.locator("[data-category]").waitFor();
+  if (stop === "company") return page.getByText(words.company).waitFor();
+  if (stop === "open") {
+    await page.getByText("CC-SYNTHETIC1").waitFor();
+    return check((await page.locator("main form").count()) === 0, "no second request while one is open");
+  }
+  if (stop === "declined") return page.getByText("CC-SYNTHETIC1").waitFor();
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await button(self ? words.code : words.request).click();
+  check(sent.length === 0, "nothing sent while a field is empty");
+  check(await page.evaluate(() => document.activeElement?.getAttribute("aria-invalid")) === "true", "the first empty field in focus");
+  // The number has the form of a national ID and belongs to nobody; the form is empty again before the picture.
+  const details = toIranian ? { firstName: "SYNTHETIC", lastName: "PERSON", nationalId: "0000000019", mobile: "09121234567" } : { nationality: "DE" };
+  for (const [field, value] of Object.entries(details)) {
+    const input = page.locator(`#category-${field}`);
+    await (field === "nationality" ? input.selectOption(value) : input.fill(value));
+  }
+  if (!self) {
+    for (const field of ["reason", "evidence"]) await page.locator(`#category-${field}`).fill("SYNTHETIC TEXT");
+    await button(words.request).dblclick();
+    await page.getByText(stop === "request-lost" ? words.held : words.sent).waitFor();
+    check((await page.locator("main form").count()) === 0, "the open request in place of the form");
+    return check(JSON.stringify(sent) === JSON.stringify([["/request", { targetCategory: target, ...details, reason: "SYNTHETIC TEXT", evidence: "SYNTHETIC TEXT" }]]), `one request, got ${sent.length}`);
+  }
+  await button(words.code).dblclick();
+  const code = page.locator("#category-code");
+  await code.waitFor();
+  check(sent.length === 1, "one code");
+  if (stop === "self-code") return;
+  await code.fill("000000");
+  await button(words.confirm).click();
+  await page.getByText(words.wrong).waitFor();
+  await code.fill("123456");
+  await button(words.confirm).dblclick();
+  if (stop === "self-duplicate") {
+    await page.locator("#category-nationalId-error").getByText(words.duplicate).waitFor();
+    check((await code.count()) === 0 && (await page.locator("#category-nationalId").inputValue()) === details.nationalId, "the used code gone and the entries kept");
+    check(await page.locator("main form button[type=submit]").isDisabled(), "a new code only after the wait");
+    await page.locator("#category-nationalId").fill("");
+  } else if (stop === "self-confirmed") {
+    await page.getByText(words.confirmed).waitFor();
+    check((await page.locator("#category-nationality").inputValue()) === "DE" && (await code.count()) === 1, "what was typed and the code step kept");
+  } else {
+    await page.getByText(words.changed).waitFor();
+    await page.locator(`[data-category="${target}"]`).waitFor();
+    check((await page.locator("main form").count()) === 0, "no typed data left after the change");
+  }
+  const body = (value) => ["", { targetCategory: target, ...details, challengeId: "00000000-0000-4000-8000-0000000009c2", code: value }];
+  check(JSON.stringify(sent.slice(1)) === JSON.stringify([body("000000"), body("123456")]), `each code sent once, got ${sent.length}`);
+};
 /** The standing undertaking (D-282): its text, the code step, a refused code and the acceptance. Every answer is SIMULATED. */
 const undertaking = (lang, stop) => async (page) => {
   const words = lang === "fa"
@@ -2673,6 +2886,10 @@ const SURFACES = {
     ...both("video-not-compared", (lang) => videoAnswer(lang, "VISUAL_KYC_NOT_COMPARED")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("video-closed-hours", (lang) => videoAnswer(lang, "VISUAL_KYC_CLOSED_HOURS")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["live", "counting", "done", "dark", "hidden", "chosen", "chosen-large", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["list", "sent"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))),
+    ...["self-code", "declined"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))),
+    ...["self-iranian", "self-duplicate", "self-confirmed", "self-lost", "request-sent", "request-lost", "open", "company"].flatMap((stop) => both(`account-category-${stop}`, (lang) => accountCategory(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["empty", "open", "lost"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["due", "accepted"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))),
     ...["banner", "empty", "done", "changed", "lost"].flatMap((stop) => both(`account-legal-${stop}`, (lang) => accountLegal(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["text", "unconfirmed", "refused", "replaced", "accepted"].flatMap((stop) => both(`undertaking-${stop}`, (lang) => undertaking(lang, stop))),
@@ -2723,6 +2940,9 @@ const SURFACES = {
     ["kyc-representative-end", representativeStep("00000000-0000-4000-8000-000000000306", "غیرفعال کردن نماینده")],
     ["kyc-new-video", representativeStep("00000000-0000-4000-8000-000000000307", "درخواست ویدئوی تازه")],
     ["kyc-new-video-closed", noNewVideo, DEEP_WIDTHS],
+    ["kyc-inquiry-question", identityInquiry("question")],
+    ["kyc-inquiry-sent", identityInquiry("sent"), DEEP_WIDTHS],
+    ["kyc-inquiry-off", identityInquiry("off"), DEEP_WIDTHS],
     ["kyc-queues-filtered", queueFiltered], ["kyc-case-help", pageHelp("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
     ["menu-open", menuOpen, new Set([320, 390, 768])], ["menu-compact", menuCompact, new Set([1024, 1440])],
     ["market-opportunities", admin("/marketplace/opportunities?state=all")],
@@ -2772,6 +2992,10 @@ const SURFACES = {
     ["legal-publish-author", legalPublish("author"), DEEP_WIDTHS], ["legal-refused", legalRefused, DEEP_WIDTHS],
     ["scanner", admin("/system/malware-scanner")], ["scanner-absent", scannerAbsent], ["scanner-unread", scannerUnread, DEEP_WIDTHS],
     ["approval-mode", async (page) => { await admin("/security/approvals")(page); await page.locator("main summary").first().click(); }],
+    ["privacy-list", async (page) => { await admin(PRIVACY_PAGE)(page); await page.locator("main table").waitFor(); }],
+    ["privacy-list-closed", async (page) => { await admin(`${PRIVACY_PAGE}?tab=closed`)(page); await page.locator("main table").waitFor(); }, DEEP_WIDTHS],
+    ["privacy-received", adminPrivacy("received")], ["privacy-question", adminPrivacy("question")],
+    ...["answered", "declined", "changed", "unknown"].map((stop) => [`privacy-${stop}`, adminPrivacy(stop), DEEP_WIDTHS]), ["privacy-unread", adminPrivacyUnread, DEEP_WIDTHS],
     ["approval-mode-question", approvalMode("question")],
     ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],

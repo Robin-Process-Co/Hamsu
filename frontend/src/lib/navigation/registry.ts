@@ -81,6 +81,7 @@ export const NAV_REGISTRY: readonly NavNode[] = Object.freeze([
   node({ id: "M09.organization", group: "account", parent: "M09", order: 3, labelKey: "item.organization", icon: "organization", route: null, capability: "account", readiness: "deferred", context: "organization" }),
   node({ id: "M09.representatives", group: "account", parent: "M09", order: 4, labelKey: "item.representatives", icon: "organization", route: null, capability: "account", readiness: "deferred", context: "organization" }),
   node({ id: "M09.security", group: "account", parent: "M09", order: 5, labelKey: "item.security", icon: "security", route: "/account/security", capability: "account", readiness: "live" }),
+  node({ id: "M09.legal", group: "account", parent: "M09", order: 6, labelKey: "item.legal", icon: "contracts", route: "/account/legal", capability: "account", readiness: "live" }),
   node({ id: "M10", group: "account", parent: null, order: 3, labelKey: "item.support", icon: "support", route: null, capability: "support", readiness: "deferred" }),
 ]);
 
