@@ -791,8 +791,18 @@ const partyFilters = async (page) => {
   await table.waitFor();
   const toggle = page.getByRole("button", { name: /^فیلترها/ });
   if (await toggle.isVisible()) await toggle.click();
-  await page.getByRole("combobox", { name: "نوع حساب" }).selectOption("iranian_individual");
-  await page.getByRole("combobox", { name: "وضعیت حساب" }).selectOption("active");
+  await page.getByRole("combobox", { name: "وضعیت حساب" }).selectOption("disabled");
+  await page.waitForURL((url) => url.search === "?status=disabled");
+  await page.getByRole("button", { name: "پاک کردن همه" }).click();
+  await page.waitForURL((url) => url.search === "");
+  // Two choices before the address has followed the first one: both have to count.
+  await page.evaluate((choices) => {
+    for (const [name, value] of choices) {
+      const select = [...document.querySelectorAll("select")].find((el) => el.labels[0]?.textContent.trim() === name);
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }, [["نوع حساب", "iranian_individual"], ["وضعیت حساب", "active"]]);
   await page.getByText("۲ کاربر").waitFor();
   check(new URL(page.url()).search === "?type=iranian_individual&status=active", `both filters in the address, got ${new URL(page.url()).search}`);
   await page.reload({ waitUntil: "networkidle" });

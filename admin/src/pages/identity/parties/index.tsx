@@ -47,11 +47,11 @@ type Listed = ({ tab: "users"; items: UserRow[] } | { tab: "organizations"; item
 const STATUS_TONES: Record<string, StatusTone> = { active: "good", approved: "good", disabled: "bad", rejected: "bad", pending: "wait", under_review: "wait", in_progress: "wait", correction_required: "unsure", technical_failure: "unsure" };
 const WORDS: Record<PartyTab, { tab: string; one: string; search: string; hint: string; table: string; none: string; columns: readonly string[] }> = {
   users: {
-    tab: "کاربران", one: "کاربر", search: "جست‌وجوی کاربر", hint: "ابتدای نام یا ایمیل، یا شناسهٔ حساب", table: "جدول کاربران",
+    tab: "کاربران", one: "کاربر", search: "جست‌وجوی کاربر", hint: "ابتدای نام یا ایمیل، یا شناسه", table: "جدول کاربران",
     none: "هنوز کاربری ثبت نشده است.", columns: ["کاربر", "نوع حساب", "وضعیت حساب", "احراز هویت", "زمان ثبت"],
   },
   organizations: {
-    tab: "شرکت‌ها", one: "شرکت", search: "جست‌وجوی شرکت", hint: "ابتدای نام، یا شمارهٔ ثبت، یا شناسهٔ شرکت", table: "جدول شرکت‌ها",
+    tab: "شرکت‌ها", one: "شرکت", search: "جست‌وجوی شرکت", hint: "ابتدای نام، شمارهٔ ثبت یا شناسه", table: "جدول شرکت‌ها",
     none: "هنوز شرکتی ثبت نشده است.", columns: ["شرکت", "محل ثبت", "وضعیت شرکت", "احراز شرکت", "اپراتور", "زمان ثبت"],
   },
 };
@@ -166,13 +166,20 @@ export default function PartiesDirectoryPage() {
   const applied = PARTY_FILTERS[tab].filter(({ key }) => view.chosen[key]);
   const narrowed = applied.length > 0 || search !== "";
 
+  /** What was chosen last while its address is still on the way: a second quick choice adds to it instead of undoing it. */
+  const asked = useRef<PartyView | null>(null);
+
   /** Another choice in the same list replaces the address; Back then leaves the list instead of undoing a filter. */
   function show(next: Partial<PartyView>) {
-    const query = { ...(tab === partyTabs[0] ? {} : { tab }), ...partyViewQuery({ ...view, page: 1, ...next }) };
-    void Router.replace({ pathname: Router.pathname, query }, undefined, { shallow: true, scroll: false });
+    const wanted: PartyView = { ...(asked.current ?? view), page: 1, ...next };
+    asked.current = wanted;
+    const query = { ...(tab === partyTabs[0] ? {} : { tab }), ...partyViewQuery(wanted) };
+    void Router.replace({ pathname: Router.pathname, query }, undefined, { shallow: true, scroll: false }).finally(() => {
+      if (asked.current === wanted) asked.current = null;
+    });
   }
   function choose(key: string, value: string) {
-    const chosen = { ...view.chosen };
+    const chosen = { ...(asked.current ?? view).chosen };
     if (value) chosen[key] = value;
     else delete chosen[key];
     show({ chosen });
@@ -189,6 +196,7 @@ export default function PartiesDirectoryPage() {
     if (next === tab) return;
     // The two lists do not share their states or their search, so a filter never follows unseen.
     clearSearch();
+    asked.current = null;
     void Router.push({ pathname: Router.pathname, query: next === partyTabs[0] ? {} : { tab: next } }, undefined, { shallow: true, scroll: false });
   }
 

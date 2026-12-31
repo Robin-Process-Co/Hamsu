@@ -63,12 +63,12 @@
 
 .search {
   position: relative;
-  flex: 1 1 17rem;
+  flex: 1 1 15rem;
   min-width: 0;
 }
 
 .search input {
-  padding-inline-end: calc(var(--touch-min) + var(--space-1));
+  padding-inline-end: var(--touch-min);
 }
 
 .searchGo {
@@ -265,7 +265,7 @@
 }
 
 .table td {
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
   text-align: start;
   vertical-align: middle;
 }
@@ -409,6 +409,40 @@
   display: flex;
   gap: var(--space-2);
   margin-inline-start: auto;
+}
+
+/* With room for it, the short facts stay in one line and only a long name takes a second one. */
+@media (min-width: 721px) {
+  .row > td:nth-child(4) {
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 1280px) {
+  .row > td + td {
+    white-space: nowrap;
+  }
+
+  .row > td + td .sub {
+    white-space: normal;
+  }
+}
+
+@media (min-width: 1400px) {
+  .row > td + td .sub {
+    white-space: nowrap;
+  }
+}
+
+/* Five filters beside the search: the name of each one needs the room that its edges leave. */
+@media (min-width: 1280px) and (max-width: 1399px) {
+  .filter select {
+    padding-inline: 10px var(--space-6);
+  }
+
+  .filter::after {
+    inset-inline-end: 10px;
+  }
 }
 
 @media (max-width: 768px), (pointer: coarse) {
