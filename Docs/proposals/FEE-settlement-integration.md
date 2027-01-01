@@ -253,6 +253,7 @@ Echoed fields are checks, not sources: the ledger takes the allocation, the part
 | Delayed delivery | Qualifies at `confirmed_at`; counts from the Tehran day after it was recorded if the day was already determined (D-166) |
 | Consumer restart | The event is redelivered and is idempotent |
 | A statement that disagrees with the invoice | Refused; `fee.settlement_conflict` with the reason; nothing written |
+| An invoice without the test mark where only test accounts may act (D-362; `HAMSU_APP_ENV` neither `development` nor `production`) | Refused; `fee.settlement_conflict` with reason `invoice_not_a_test`; nothing written. No such invoice is issued there, so it can only come from the records of another environment or from before the rule. A confirmation that was applied before stays applied, and a withdrawal is not refused for this reason |
 | A second confirmation for an invoice that has one in force | Reported with `fee.settlement_conflict` and **kept** as a record; it changes no status and credits nothing while the first stands. It may be a valid reconfirmation that overtook the withdrawal of the first: when that withdrawal is applied, the status is computed from what remains and the kept confirmation counts and is credited. If no withdrawal comes, the reconciliation lists the invoice under several confirmations in force (independent review of 2026-12-25) |
 | Partial payment (`fully_settled` not `true`) | Nothing written |
 | A lost event | Not detectable from this side alone: see B.4 |
