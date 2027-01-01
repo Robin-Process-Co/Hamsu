@@ -63,6 +63,13 @@ services:
   keycloak-admin:
     command: ["start", "--http-port=8080", "--hostname-strict=false", "--cache=local", "--import-realm"]
 
+  # The pages of marketplace commands are built on stage only, for synthetic data (D-299). The services still
+  # decide every command. A literal: no host variable opens it elsewhere, and production closes it again.
+  frontend:
+    build:
+      args:
+        NEXT_PUBLIC_MARKET_PREVIEW: "1"
+
   # Literals: a host variable cannot bring the development sign-in or cookies without Secure back.
   admin-panel:
     environment:

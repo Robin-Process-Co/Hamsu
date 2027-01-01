@@ -18,7 +18,7 @@ export function MarketPage({ titleKey, children }: { titleKey: string; children:
       </Head>
       <AuthenticatedAppShell title={title}>
         <main className={styles.page}>
-          {MARKET_COMMANDS_ENABLED ? null : (
+          {MARKET_COMMANDS_ENABLED ? <Alert tone="info">{t("market:testEnvironment")}</Alert> : (
             <Alert tone="info" title={t("market:readOnly.title")}>
               {t("market:readOnly.body")}{" "}
               <Link href="/verification">{t("market:readOnly.verification")}</Link>

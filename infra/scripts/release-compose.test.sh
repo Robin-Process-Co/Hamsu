@@ -57,6 +57,18 @@ for pair in sys.argv[2:]:
     service, name = pair.split(":"); assert c["services"][service]["environment"][name] == "false", name
     c["services"][service]["environment"][name] = "true"
 print(json.dumps(c))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
+# The pages of marketplace commands are built for stage only (D-299), whatever the host sets.
+for pair in "dev 0" "stage 1" "prod 0"; do
+  read -r target expected <<<"$pair"
+  NEXT_PUBLIC_MARKET_PREVIEW=$((1 - expected)) render "$target" >"$DIR/pages.json"
+  pass "the marketplace command pages on $target are $expected" python3 -c '
+import json, sys
+assert json.load(open(sys.argv[1]))["services"]["frontend"]["build"]["args"]["NEXT_PUBLIC_MARKET_PREVIEW"] == sys.argv[2]' "$DIR/pages.json" "$expected"
+done
+command_pages() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1])); c["services"]["frontend"]["build"]["args"]["NEXT_PUBLIC_MARKET_PREVIEW"] = "1"; print(json.dumps(c))' "$DIR/prod.json" | python3 infra/security/check-release-compose.py prod; }
+refused "the marketplace command pages in production" "NEXT_PUBLIC_MARKET_PREVIEW is not 0" command_pages
 RECORD=contract-service:ALLOCATION_RECORD_CONSUMER_ENABLED
 for switch in competition-service:RESULT_CONFIRMATION_ENABLED contract-service:COUNTERPARTY_READ_ENABLED; do
   refused "$switch without the record of the allocation" "${switch#*:} is on without ALLOCATION_RECORD_CONSUMER_ENABLED" switched_on "$switch"

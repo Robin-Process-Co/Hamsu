@@ -827,5 +827,6 @@
     "verification": "Verification status",
     "participation": "Taking part is not possible for now.",
     "opportunitiesEmpty": "Creating opportunities is not active yet."
-  }
+  },
+  "testEnvironment": "This is a test environment. Enter synthetic data only; nothing here creates a real commitment or has a financial effect."
 }

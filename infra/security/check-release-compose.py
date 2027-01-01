@@ -65,6 +65,10 @@ def problems(services: dict, target: str) -> list[str]:
             addresses = (environment(name).get(key) or "").split(",")
             if not all(re.match(r"https://(?!localhost|127\.)[^/]", address.strip()) for address in addresses):
                 found.append(f"{name}: {key} is not an HTTPS address")
+    # Pages that send marketplace commands are approved for stage only (D-299).
+    pages = ((services.get("frontend") or {}).get("build") or {}).get("args") or {}
+    if target == "prod" and pages.get("NEXT_PUBLIC_MARKET_PREVIEW") != "0":
+        found.append("frontend: NEXT_PUBLIC_MARKET_PREVIEW is not 0")
     for (name, key), address in INTERNAL.items():
         if environment(name).get(key) != address:
             found.append(f"{name}: {key} is not the internal address of the Admin identity server")

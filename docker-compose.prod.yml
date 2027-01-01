@@ -32,6 +32,10 @@ services:
   config-service: *two-copies
   kong: *two-copies
 
+  frontend:
+    build:
+      args:
+        NEXT_PUBLIC_MARKET_PREVIEW: "0" # the stage file opens it
   admin-panel:
     environment:
       HAMSU_APP_ENV: production
