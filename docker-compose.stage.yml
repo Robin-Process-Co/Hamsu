@@ -46,18 +46,54 @@ services:
       # .env. Empty means that none is sent; it opens nothing without the switch below.
       RESULT_CONFIRMATION_TEST_MOBILE: ${RESULT_CONFIRMATION_TEST_MOBILE:-}
       RESULT_CONFIRMATION_SMS_ENABLED: "true"
+      # Test accounts that the Super Admin lists and verifies as a test (D-362). While it is on, no identity
+      # provider is asked about any account. Only together with the comparison below: without it every test
+      # account is refused with FEE_DEBT_UNKNOWN. Literals: production holds both off.
+      SYNTHETIC_PARTICIPATION_ENABLED: "true"
+      # Compares the fee debts every 60 s. It reads only: no event consumer and no queue.
+      FEE_DEBT_SYNC_ENABLED: comparison
   opportunity-service:
     environment:
       NODE_ENV: production
       HAMSU_APP_ENV: stage
+      # Starts the event consumer of this service with the one approved value (TD-004), after the one of
+      # competition-service and after both queues were looked at (runbook 3.4).
+      EVENT_DEDUP_TTL_SECONDS: "604800"
+      DEAD_LETTER_REPLAY_ENABLED: "true" # as in competition-service
+      # The Super Admin decides on publishing an opportunity of a listed test account (D-362 item 1). The Admin
+      # Panel below holds the same setting; the release check refuses one without the other.
+      STAGE_OPPORTUNITY_REVIEW_ENABLED: "true"
+  # The financial calls of the Admin Panel and the invoice read of contract-service (D-205, D-005, D-362 item 4). Their
+  # clients are named here only: without these settings each of them is refused, and production takes them away again.
+  # They switch no financial capability on.
   competition-service:
     environment:
       NODE_ENV: production
       HAMSU_APP_ENV: stage
+      # The copy of identity's party restrictions: its own queue and its own comparison (D-229, runbook 3.4). It opens
+      # before PARTY_RESTRICTION_EVENTS_ENABLED of identity-service, because this consumer declares the queue.
+      PARTY_RESTRICTION_SYNC_ENABLED: "true"
+      COMPETITION_FINANCE_COMMAND_CLIENT_ID: hamsu-admin-competition-finance-command
+      COMPETITION_FINANCE_COMMAND_AUDIENCE: hamsu-competition-finance-command
+      COMPETITION_INVOICE_READ_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
+      COMPETITION_INVOICE_READ_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
+      COMPETITION_INVOICE_READ_AUDIENCE: hamsu-competition-invoice-read
+      COMPETITION_INVOICE_READ_CLIENTS: svc-contract-service
+      # Starts the event consumer of this service with the one approved value (TD-004).
+      EVENT_DEDUP_TTL_SECONDS: "604800"
+      # A consumer that runs comes with the replay of one dead letter by the Super Admin (D-208, runbook 3.4).
+      DEAD_LETTER_REPLAY_ENABLED: "true"
   contract-service:
     environment:
       NODE_ENV: production
       HAMSU_APP_ENV: stage
+      ADMIN_OIDC_ISSUER: http://keycloak-admin:8080/realms/hamsu-admin
+      ADMIN_SIGNING_KEYS_FILE: /run/admin-signing-keys/signing-keys.json
+      ADMIN_PANEL_CLIENT_ID: hamsu-admin-panel
+      CONTRACT_FINANCE_READ_CLIENT_ID: hamsu-admin-contract-finance-read
+      CONTRACT_FINANCE_READ_AUDIENCE: hamsu-contract-finance-read
+      CONTRACT_COMMAND_CLIENT_ID: hamsu-admin-contract-command
+      CONTRACT_COMMAND_AUDIENCE: hamsu-contract-command
   # Magfa may be called on stage only (D-139, D-271). Nothing leaves without the credentials and the sender
   # line; then the access code leaves when an applicant asks for it, a test message when the Admin Panel does,
   # and operational SMS once the provider is enabled there. Literals: production switches them off again.
@@ -134,6 +170,18 @@ services:
       HAMSU_APP_ENV: stage
       ADMIN_BOOTSTRAP_DEV_CREDENTIALS: "false"
       ADMIN_COOKIE_SECURE: "true"
+      # One client per audience; the secrets are files that Vault delivers.
+      COMPETITION_FINANCE_COMMAND_CLIENT_ID: hamsu-admin-competition-finance-command
+      COMPETITION_FINANCE_COMMAND_AUDIENCE: hamsu-competition-finance-command
+      COMPETITION_FINANCE_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/competition_finance_command_client_secret
+      CONTRACT_FINANCE_READ_CLIENT_ID: hamsu-admin-contract-finance-read
+      CONTRACT_FINANCE_READ_AUDIENCE: hamsu-contract-finance-read
+      CONTRACT_FINANCE_READ_CLIENT_SECRET_FILE: /run/vault-admin-secrets/contract_finance_read_client_secret
+      CONTRACT_COMMAND_CLIENT_ID: hamsu-admin-contract-command
+      CONTRACT_COMMAND_AUDIENCE: hamsu-contract-command
+      CONTRACT_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/contract_command_client_secret
+      CONTRACT_COMMAND_BASE_URL: http://contract-service:3004
+      STAGE_OPPORTUNITY_REVIEW_ENABLED: "true" # as in opportunity-service
   admin-idp-bootstrap:
     environment:
       HAMSU_APP_ENV: stage

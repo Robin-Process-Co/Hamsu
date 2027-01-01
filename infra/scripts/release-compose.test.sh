@@ -73,9 +73,12 @@ for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-serv
   identity-service:IDENTITY_TEST_WINDOW_ENABLED=true \
   opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true opportunity-service:DEAD_LETTER_REPLAY_ENABLED=true \
   competition-service:DEAD_LETTER_REPLAY_ENABLED=true \
+  competition-service:PARTY_RESTRICTION_SYNC_ENABLED=true \
   identity-service:RESULT_CONFIRMATION_SMS_ENABLED=true notification-service:NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED=true; do
   switch=${entry%=*} word=${entry#*=} name=${entry#*:}; name=${name%=*}
-  pass "$switch opened on stage" setting stage "$switch" "$word"
+  # These open only beside both event consumers, the decision in both services together, and an identity check
+  # never beside test accounts: tested below.
+  [[ "$name" =~ ^(SYNTHETIC_PARTICIPATION|STAGE_OPPORTUNITY_REVIEW|IDENTITY_TEST_WINDOW)_ENABLED$ ]] || pass "$switch opened on stage" setting stage "$switch" "$word"
   refused "$switch opened in production" "$name is missing or holds" setting prod "$switch" "$word"
   for target in stage prod; do
     refused "$switch missing on $target" "$name is missing or holds" setting "$target" "$switch"
@@ -88,10 +91,29 @@ for name in identity-service opportunity-service competition-service contract-se
   refused "$name that takes stage for development" "$name: HAMSU_APP_ENV is not stage" setting stage "$name:HAMSU_APP_ENV" development
   refused "$name that does not know it is in production" "$name: HAMSU_APP_ENV is not production" setting prod "$name:HAMSU_APP_ENV"
 done
-# The event consumers (TD-004): off, or the one approved value, and that on stage only.
+# The clients of the financial calls: exactly the named ones on stage, none in production.
+for entry in competition-service:COMPETITION_INVOICE_READ_AUDIENCE=hamsu-competition-invoice-read competition-service:COMPETITION_INVOICE_READ_CLIENTS=svc-contract-service \
+  {competition-service,admin-panel}:COMPETITION_FINANCE_COMMAND_CLIENT_ID=hamsu-admin-competition-finance-command \
+  {competition-service,admin-panel}:COMPETITION_FINANCE_COMMAND_AUDIENCE=hamsu-competition-finance-command \
+  {contract-service,admin-panel}:CONTRACT_FINANCE_READ_CLIENT_ID=hamsu-admin-contract-finance-read \
+  {contract-service,admin-panel}:CONTRACT_FINANCE_READ_AUDIENCE=hamsu-contract-finance-read \
+  {contract-service,admin-panel}:CONTRACT_COMMAND_CLIENT_ID=hamsu-admin-contract-command \
+  {contract-service,admin-panel}:CONTRACT_COMMAND_AUDIENCE=hamsu-contract-command; do
+  key=${entry%=*}
+  pass "$key as named on stage" setting stage "$key" "${entry#*=}"
+  refused "$key of another name on stage" "${key#*:} does not hold what stage requires" setting stage "$key" hamsu-marketplace-command
+  refused "$key missing on stage" "${key#*:} does not hold what stage requires" setting stage "$key"
+  refused "$key in production" "${key#*:} does not hold what prod requires" setting prod "$key" "${entry#*=}"
+done
+# The event consumers (TD-004): off, or the one approved value, and that on stage only and with the replay of dead letters.
+consumer() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1]))["services"]; c[sys.argv[2]]["environment"].update(EVENT_DEDUP_TTL_SECONDS="604800", DEAD_LETTER_REPLAY_ENABLED=sys.argv[3])
+print(json.dumps({"services": c}))' "$DIR/stage.json" "$1" "$2" | python3 infra/security/check-release-compose.py stage; }
 for name in opportunity-service competition-service; do
   key="$name:EVENT_DEDUP_TTL_SECONDS"
-  pass "$name with the approved retention on stage" setting stage "$key" 604800
+  pass "$name with the approved retention on stage" consumer "$name" true
+  refused "$name that consumes without the replay of dead letters" "$name: runs its event consumer without DEAD_LETTER_REPLAY_ENABLED" consumer "$name" false
   refused "$name with another retention on stage" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting stage "$key" 600
   refused "$name with the retention in production" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting prod "$key" 604800
   refused "$name without the setting" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting stage "$key"
@@ -99,23 +121,51 @@ done
 both() { python3 -c '
 import json, sys
 c = json.load(open(sys.argv[1]))["services"]; c["identity-service"]["environment"]["SYNTHETIC_PARTICIPATION_ENABLED"] = "true"
-c["competition-service"]["environment"]["EVENT_DEDUP_TTL_SECONDS"] = "604800"; print(json.dumps({"services": c}))' "$DIR/stage.json" | python3 infra/security/check-release-compose.py stage; }
-refused "a consumer while participation is open (TD-006)" "competition-service: EVENT_DEDUP_TTL_SECONDS is set while participation is open" both
+for name in ("competition-service", "opportunity-service"): c[name]["environment"].update(EVENT_DEDUP_TTL_SECONDS="604800" if name in sys.argv[3:] else "", DEAD_LETTER_REPLAY_ENABLED="true")
+c[sys.argv[3] if len(sys.argv) > 3 else "competition-service"].setdefault("deploy", {})["replicas"] = int(sys.argv[2]); print(json.dumps({"services": c}))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
+pass "both consumers, each once, while test accounts take part (TD-006)" both 1 competition-service opportunity-service
+for name in competition-service opportunity-service; do
+  refused "test accounts take part while only $name consumes" "SYNTHETIC_PARTICIPATION_ENABLED is on without both event consumers" both 1 "$name"
+done
+refused "test accounts take part while nothing consumes" "SYNTHETIC_PARTICIPATION_ENABLED is on without both event consumers" both 1
+refused "a second competition-service beside it" "competition-service: does not run 1 time(s)" both 2 competition-service opportunity-service
+refused "a second opportunity-service beside it" "opportunity-service: does not run 1 time(s)" both 2 opportunity-service competition-service
 window() { python3 -c '
 import json, sys
-c = json.load(open(sys.argv[1]))["services"]; c["identity-service"]["environment"].update(SYNTHETIC_PARTICIPATION_ENABLED="true", IDENTITY_TEST_WINDOW_ENABLED="true")
-print(json.dumps({"services": c}))' "$DIR/stage.json" | python3 infra/security/check-release-compose.py stage; }
-refused "an identity check beside open test accounts" "IDENTITY_TEST_WINDOW_ENABLED is on while participation is open" window
+c = json.load(open(sys.argv[1]))["services"]; c["identity-service"]["environment"].update(SYNTHETIC_PARTICIPATION_ENABLED=sys.argv[2], IDENTITY_TEST_WINDOW_ENABLED="true")
+print(json.dumps({"services": c}))' "$DIR/stage.json" "$1" | python3 infra/security/check-release-compose.py stage; }
+refused "an identity check beside open test accounts" "IDENTITY_TEST_WINDOW_ENABLED is on while participation is open" window true
+pass "an identity check while no test account takes part" window false
+# Both or neither, so that closing them needs no change here.
+pass "stage holds the test accounts and the comparison of fee debts together (D-362)" python3 -c '
+import json, sys
+identity = json.load(open(sys.argv[1]))["services"]["identity-service"]["environment"]
+assert (identity["SYNTHETIC_PARTICIPATION_ENABLED"], identity["FEE_DEBT_SYNC_ENABLED"]) in (("true", "comparison"), ("false", "false"))' "$DIR/stage.json"
+# The decision on publishing (D-362 item 1): the service's word, the panel's word, then the services that consume.
+review() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1]))["services"]; c["identity-service"]["environment"]["SYNTHETIC_PARTICIPATION_ENABLED"] = "false"
+for name, word in zip(("opportunity-service", "admin-panel"), sys.argv[2:4]): c[name]["environment"]["STAGE_OPPORTUNITY_REVIEW_ENABLED"] = word
+for name in ("competition-service", "opportunity-service"): c[name]["environment"]["EVENT_DEDUP_TTL_SECONDS"] = "604800" if name in sys.argv[4:] else ""
+print(json.dumps({"services": c}))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
+pass "the decision on publishing beside both consumers" review true true competition-service opportunity-service
+pass "the decision on publishing closed in both" review false false competition-service opportunity-service
+pass "the decision on publishing closed, and nothing consumes" review false false
+refused "the decision in the service alone" "differs from the one of opportunity-service" review true false competition-service opportunity-service
+refused "the decision in the panel alone" "differs from the one of opportunity-service" review false true competition-service opportunity-service
+refused "the decision on publishing with one consumer" "STAGE_OPPORTUNITY_REVIEW_ENABLED is on without both event consumers" review true true competition-service
+refused "the decision on publishing while nothing consumes" "STAGE_OPPORTUNITY_REVIEW_ENABLED is on without both event consumers" review true true
 # Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do
   render "$target" >"$DIR/plain.json"
-  SYNTHETIC_PARTICIPATION_ENABLED=host IDENTITY_TEST_WINDOW_ENABLED=host FEE_DEBT_SYNC_ENABLED=host STAGE_OPPORTUNITY_REVIEW_ENABLED=host DEAD_LETTER_REPLAY_ENABLED=host EVENT_DEDUP_TTL_SECONDS=604800 render "$target" >"$DIR/host.json"
+  SYNTHETIC_PARTICIPATION_ENABLED=host IDENTITY_TEST_WINDOW_ENABLED=host FEE_DEBT_SYNC_ENABLED=host STAGE_OPPORTUNITY_REVIEW_ENABLED=host DEAD_LETTER_REPLAY_ENABLED=host PARTY_RESTRICTION_SYNC_ENABLED=host EVENT_DEDUP_TTL_SECONDS=604800 render "$target" >"$DIR/host.json"
   pass "the host changes no switch on $target" python3 -c '
 import json, sys
 plain, host = ([json.load(open(path))["services"][name]["environment"][key] for name, key in
                 (("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"), ("identity-service", "IDENTITY_TEST_WINDOW_ENABLED"), ("identity-service", "FEE_DEBT_SYNC_ENABLED"),
                  ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"), ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"),
                  ("opportunity-service", "DEAD_LETTER_REPLAY_ENABLED"), ("competition-service", "DEAD_LETTER_REPLAY_ENABLED"),
+                 ("competition-service", "PARTY_RESTRICTION_SYNC_ENABLED"),
                  ("opportunity-service", "EVENT_DEDUP_TTL_SECONDS"), ("competition-service", "EVENT_DEDUP_TTL_SECONDS"))] for path in sys.argv[1:3])
 assert plain == host
 assert sys.argv[3] != "dev" or set(plain) == {"false", ""}' "$DIR/plain.json" "$DIR/host.json" "$target"
@@ -175,8 +225,10 @@ assert notification["NOTIFICATION_ACCESS_CODE_CLIENTS"] == identity["SERVICE_CLI
 assert notification["NOTIFICATION_ACCESS_CODE_AUDIENCE"] == "hamsu-notification-sms", "NOTIFICATION_ACCESS_CODE_AUDIENCE"
 assert identity["NOTIFICATION_INTERNAL_URL"] == "http://notification-service:" + notification["PORT"], "NOTIFICATION_INTERNAL_URL"
 debts = services["competition-service"]["environment"]
-for name in ("RESULT_CONFIRMATION_ENABLED", "PARTY_RESTRICTION_SYNC_ENABLED"):
-    assert debts[name] == "false", name
+assert debts["RESULT_CONFIRMATION_ENABLED"] == "false", "RESULT_CONFIRMATION_ENABLED"
+# The copy of the party restrictions runs on stage only, and before identity sends its first event (checked above).
+# The stage file alone opens and closes it.
+assert debts["PARTY_RESTRICTION_SYNC_ENABLED"] in ("false", sys.argv[2]), "PARTY_RESTRICTION_SYNC_ENABLED"
 contract = services["contract-service"]["environment"]
 for name in ("ALLOCATION_RECORD_CONSUMER_ENABLED", "COUNTERPARTY_READ_ENABLED"):
     assert contract[name] == "false", name
