@@ -86,18 +86,23 @@ for name in identity-service opportunity-service competition-service contract-se
   refused "$name that does not know it is in production" "$name: HAMSU_APP_ENV is not production" setting prod "$name:HAMSU_APP_ENV"
 done
 # The event consumers (TD-004): off, or the one approved value, and that on stage only.
+# The stage file opens participation (D-362), so a consumer is allowed only with that switch set back.
+consumer() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1]))["services"]; c["identity-service"]["environment"]["SYNTHETIC_PARTICIPATION_ENABLED"] = sys.argv[2]
+c[sys.argv[3]]["environment"]["EVENT_DEDUP_TTL_SECONDS"] = "604800"; print(json.dumps({"services": c}))' "$DIR/stage.json" "$1" "$2" | python3 infra/security/check-release-compose.py stage; }
 for name in opportunity-service competition-service; do
   key="$name:EVENT_DEDUP_TTL_SECONDS"
-  pass "$name with the approved retention on stage" setting stage "$key" 604800
+  pass "$name with the approved retention on stage while participation is closed" consumer false "$name"
   refused "$name with another retention on stage" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting stage "$key" 600
   refused "$name with the retention in production" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting prod "$key" 604800
   refused "$name without the setting" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting stage "$key"
 done
-both() { python3 -c '
+refused "a consumer while participation is open (TD-006)" "competition-service: EVENT_DEDUP_TTL_SECONDS is set while participation is open" consumer true competition-service
+pass "stage opens the test accounts together with the comparison of fee debts (D-362)" python3 -c '
 import json, sys
-c = json.load(open(sys.argv[1]))["services"]; c["identity-service"]["environment"]["SYNTHETIC_PARTICIPATION_ENABLED"] = "true"
-c["competition-service"]["environment"]["EVENT_DEDUP_TTL_SECONDS"] = "604800"; print(json.dumps({"services": c}))' "$DIR/stage.json" | python3 infra/security/check-release-compose.py stage; }
-refused "a consumer while participation is open (TD-006)" "competition-service: EVENT_DEDUP_TTL_SECONDS is set while participation is open" both
+identity = json.load(open(sys.argv[1]))["services"]["identity-service"]["environment"]
+assert (identity["SYNTHETIC_PARTICIPATION_ENABLED"], identity["FEE_DEBT_SYNC_ENABLED"]) == ("true", "comparison")' "$DIR/stage.json"
 # Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do
   render "$target" >"$DIR/plain.json"

@@ -45,6 +45,12 @@ services:
       # The one number that gets the result codes of the test accounts (D-362). Private: deploy-vps writes it into
       # .env. Empty means that none is sent; it opens nothing without RESULT_CONFIRMATION_SMS_ENABLED.
       RESULT_CONFIRMATION_TEST_MOBILE: ${RESULT_CONFIRMATION_TEST_MOBILE:-}
+      # Test accounts that the Super Admin lists and verifies as a test (D-362). While it is on, no identity
+      # provider is asked about any account. Only together with the comparison below: without it every test
+      # account is refused with FEE_DEBT_UNKNOWN. Literals: production holds both off.
+      SYNTHETIC_PARTICIPATION_ENABLED: "true"
+      # Compares the fee debts every 60 s. It reads only: no event consumer and no queue.
+      FEE_DEBT_SYNC_ENABLED: comparison
   opportunity-service:
     environment:
       NODE_ENV: production
