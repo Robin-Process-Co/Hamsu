@@ -1,6 +1,6 @@
 import Head from "next/head";
 import { useRouter } from "next/router";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AdminShell } from "../../../../components/AdminShell";
 import { Button } from "../../../../components/ui/Button";
 import { TextArea } from "../../../../components/ui/Field";
@@ -275,7 +275,7 @@ export default function KycCasePage() {
                 <Strip>
                   <Term label="وضعیت"><Status tone={STATUS_TONES[detail.status] ?? "unsure"}>{label(KYC_STATUS_LABELS, detail.status)}</Status></Term>
                   <Term label="نوع پرونده">{label(KYC_KIND_LABELS, detail.caseKind)}</Term>
-                  <Term label="ایمیل متقاضی" code>{detail.applicant.emailMasked}</Term>
+                  <Term label="ایمیل متقاضی" code>{detail.applicant.emailMasked.split("@").map((part, n) => <Fragment key={n}>{n ? <>@<wbr /></> : null}{part}</Fragment>)}</Term>
                   <Term label="آخرین تغییر">{formatSince(detail.updatedAt)}<span className={styles.exact}>{formatAdminTs(detail.updatedAt)}</span></Term>
                   {detail.representative ? (
                     <>

@@ -511,7 +511,7 @@ const unknownElsewhere = async (page) => {
   await send();
   await page.locator('[data-command-hold="review"]').waitFor();
   // Leaving with typed text asks first (D-292): refused, the page and the text stay; accepted, it leaves.
-  const leave = page.locator('main a[href="/marketplace/competitions"]');
+  const leave = page.locator('main a[href="/marketplace/opportunities"]');
   const asked = [];
   page.once("dialog", (d) => { asked.push(d.message()); return d.dismiss(); });
   await leave.click();
@@ -520,7 +520,7 @@ const unknownElsewhere = async (page) => {
   check((await page.getByLabel(/^دلیل/).inputValue()) === TYPED, "the typed text to be kept after staying");
   page.once("dialog", (d) => d.accept());
   await leave.click();
-  await page.waitForURL(/\/marketplace\/competitions$/);
+  await page.waitForURL(/\/marketplace\/opportunities$/);
   const box = page.locator('[data-command-hold="unknown"]');
   await box.getByText("تا وضعیت همان صفحه بررسی نشود، درخواست تازه‌ای ارسال نمی‌شود.").waitFor();
   check((await box.getByRole("button").count()) === 0, "no way to confirm the outcome from another page");
