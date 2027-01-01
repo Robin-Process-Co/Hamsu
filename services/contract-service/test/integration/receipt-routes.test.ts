@@ -501,6 +501,7 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
       [[first, 1, payer, "application/pdf", PDF.length], [second, 1, payer, "application/pdf", PDF.length]]);
     // The storage key never leaves the service.
     assert.equal(/objectKey|receipts\//.test(JSON.stringify(read.body)), false);
+    assert.deepEqual(read.body.rejectionReasonTexts, {});
     // The work list: the receipts of one status over all invoices, oldest first, without party, file or note.
     const queue = `${BASE}/receipts`;
     const waiting = await call(queue, { headers: reads("invoice:view") });
@@ -581,6 +582,9 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     const shown = await call(receipts(own), { session: "payer" });
     assert.deepEqual(shown.body.receipts.map((r: Record<string, unknown>) => r.rejectionReasonText), [{ fa: "متن آزمایشی دلیل", en: null }, null]);
     assert.equal(/operator-7|enteredBy|versionNo/.test(JSON.stringify(shown.body)), false);
+    // The operator's read of the receipts carries the same text, and neither version nor author.
+    const forOperator = (await call(list, { headers: reads("invoice:view") })).body.rejectionReasonTexts;
+    assert.deepEqual(forOperator, { payment_not_found: { fa: "متن آزمایشی دلیل", en: null } });
     // Based on a version that is not in force: nothing is written. Both languages back to null: the page's own text again.
     assert.equal((await put("payment_not_found", { fa: "y", en: "y", expectedVersionNo: null })).body.code, "REASON_TEXT_CHANGED");
     // The operator token of an entry is used once.
@@ -588,6 +592,7 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     assert.equal((await call(`${TEXTS}/payment_not_found`, { method: "PUT", headers: once, json: { fa: null, en: null, expectedVersionNo: 1 } })).body.versionNo, 2);
     assert.equal((await call(`${TEXTS}/payment_not_found`, { method: "PUT", headers: once, json: { fa: "y", en: null, expectedVersionNo: 2 } })).body.code, "OPERATOR_TOKEN_REPLAYED");
     assert.deepEqual((await call(receipts(own), { session: "payer" })).body.receipts.map((r: Record<string, unknown>) => r.rejectionReasonText), [null, null]);
+    assert.deepEqual((await call(list, { headers: reads("invoice:view") })).body.rejectionReasonTexts, {});
     const kept = (await call(TEXTS, { headers: superRead })).body.items.find((i: { code: string }) => i.code === "payment_not_found");
     assert.deepEqual([kept.inForce.versionNo, kept.versions.map((v: { versionNo: number; fa: string | null }) => [v.versionNo, v.fa])], [2, [[2, null], [1, "متن آزمایشی دلیل"]]]);
     await assert.rejects(query("UPDATE receipt_rejection_reason_text_version SET text_fa = 'x'"), /cannot be changed or removed/);

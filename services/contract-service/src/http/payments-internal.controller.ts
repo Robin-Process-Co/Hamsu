@@ -7,6 +7,7 @@ import { confirmPayment } from "../payment/payment-confirmation";
 import { receiptQueue, REJECTION_REASONS, reviewerReceipts, reviewReceipt, type ReceiptReviewStatus } from "../payment/payment-receipt";
 import { receiptContent } from "../payment/receipt-upload";
 import { invoicePaymentState } from "../payment/payment-records";
+import { shownReasonTexts } from "../payment/rejection-reason-text";
 
 type Reply = { status(code: number): Reply; set(headers: Record<string, string>): Reply; end(bytes: Buffer): void };
 const OUTCOMES = ["under_review", "accepted_for_confirmation", "rejected"] as const;
@@ -92,12 +93,16 @@ export class InternalPaymentsController {
   }
 
   @Get("invoices/:invoiceId/receipts")
-  @ApiOperation({ operationId: "listInvoiceReceipts", summary: "The receipts of one invoice with their review record (invoice:view)", description: "Audience: internal (hamsu-contract-finance-read). Carries the internal note, the reviewer and sameReferenceCount: how many other receipts, of any invoice and party, state the same transaction reference. No file content and no storage key." })
+  @ApiOperation({ operationId: "listInvoiceReceipts", summary: "The receipts of one invoice with their review record (invoice:view)", description: "Audience: internal (hamsu-contract-finance-read). Carries the internal note, the reviewer and sameReferenceCount: how many other receipts, of any invoice and party, state the same transaction reference. No file content and no storage key. rejectionReasonTexts is { [code]: { fa, en } } for the reasons with a text entered in the Admin panel (the text a payer is shown; a null language and an absent code mean the page's own text)." })
   async receipts(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string) {
     const id = requireUuid(invoiceId, "invoiceId");
     await authorizeCommand(headers, "receipt.view", "read");
     // The storage key stays in the service: the file is read through the content route.
-    return { invoiceId: id, receipts: (await reviewerReceipts(id)).map(({ objectKey: _objectKey, ...receipt }) => receipt) };
+    // The entered texts of the rejection reasons in force, so the operator sees what the payer will read for a
+    // reason. Only the texts a payer is shown: no version, no author. A reason without an entry is absent, and the
+    // page shows its own text for it.
+    const rejectionReasonTexts = Object.fromEntries(await shownReasonTexts());
+    return { invoiceId: id, receipts: (await reviewerReceipts(id)).map(({ objectKey: _objectKey, ...receipt }) => receipt), rejectionReasonTexts };
   }
 
   @Get("invoices/:invoiceId/payment-state")
