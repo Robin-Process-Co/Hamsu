@@ -55,8 +55,8 @@ const OVERDUE = "support.response_overdue";
 export async function sendEscalations(): Promise<number> {
   if (process.env.SUPPORT_ESCALATION_MESSAGES_ENABLED !== "true") return 0;
   return withTransaction(async (db) => {
-    const due = await query<{ ticketId: string; dueAt: Date; groupId: string | null; reference: string; priority: string }>(
-      `SELECT e.ticket_id AS "ticketId", e.due_at AS "dueAt", e.group_id AS "groupId", 'T-' || t.number AS reference, t.priority
+    const due = await query<{ ticketId: string; dueAt: Date; dueExact: string; groupId: string | null; reference: string; priority: string }>(
+      `SELECT e.ticket_id AS "ticketId", e.due_at AS "dueAt", e.due_at::text AS "dueExact", e.group_id AS "groupId", 'T-' || t.number AS reference, t.priority
          FROM support_escalation e JOIN customer_ticket t ON t.ticket_id = e.ticket_id
         WHERE e.target = 'first_response' AND e.level = 'breached' AND e.notification_status = 'not_enabled'
           AND e.recorded_at > clock_timestamp() - make_interval(hours => $1)
@@ -101,10 +101,11 @@ export async function sendEscalations(): Promise<number> {
         if (!recipients.length) await insert(channel, "none", null, "NO_RECIPIENT");
         for (const r of recipients) await insert(channel, "operational_contact", r.id, r.verified ? null : "CONTACT_UNVERIFIED");
       }
+      // A Date keeps milliseconds only; the row is found by the instant as the database wrote it.
       await db.query(
         `UPDATE support_escalation SET notification_status = $3
           WHERE ticket_id = $1 AND due_at = $2 AND target = 'first_response' AND level = 'breached'`,
-        [item.ticketId, item.dueAt, queued ? "pending" : "failed"],
+        [item.ticketId, item.dueExact, queued ? "pending" : "failed"],
       );
     }
     return due.length;
