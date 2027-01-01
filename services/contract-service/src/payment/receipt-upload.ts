@@ -127,7 +127,7 @@ function uploadState(invoice: InvoiceFacts, receipts: number, maySend: boolean):
 
 /** The payer's own receipts of one invoice: status and standard rejection reason, never a note, reviewer or storage key. */
 export async function ownReceipts(headers: { cookie?: string }, invoiceId: string): Promise<{
-  invoiceId: string; syntheticTest: boolean; dueAt: string | null; restrictionPaused: boolean | null; upload: UploadState; receipts: PayerReceipt[];
+  invoiceId: string; syntheticTest: boolean; dueAt: string | null; restrictionPaused: boolean | null; feeAccount: { text: string; test: boolean } | null; upload: UploadState; receipts: PayerReceipt[];
 }> {
   const { invoice, maySend } = await ownInvoice(headers, invoiceId);
   const receipts = await payerReceipts(invoice.invoiceId);
@@ -136,6 +136,8 @@ export async function ownReceipts(headers: { cookie?: string }, invoiceId: strin
     // A test invoice is shown as a test (D-362 item 4). The deadline is the owner's; overdue is never stated:
     // the page compares dueAt with the server time it has (D-289).
     syntheticTest: invoice.syntheticTest === true, dueAt: invoice.dueAt ?? null, restrictionPaused: invoice.restrictionPaused ?? null,
+    // Where to pay, as the invoice owner states it; null: nothing is shown and nothing is invented.
+    feeAccount: invoice.feeAccountText ?? null,
     upload: uploadState(invoice, receipts.length, maySend), receipts,
   };
 }

@@ -55,6 +55,8 @@ export type InvoiceFacts = {
   /** Payment deadline of the fee debt, ISO-8601; null while none is recorded or the restriction is paused (D-289). */
   dueAt?: string | null;
   restrictionPaused?: boolean | null;
+  /** The text in force that tells the payer where the fee is paid, and whether it is a test. Null or absent: none is shown. */
+  feeAccountText?: { text: string; test: boolean } | null;
 };
 
 /** Read of the invoice from its owner. This service keeps no copy of invoice amounts. */

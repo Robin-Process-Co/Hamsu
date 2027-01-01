@@ -1156,7 +1156,7 @@ test("http invoice facts: a service read for contract-service under its own audi
       assert.deepEqual([open.status, open.headers.get("cache-control")], [200, "no-store"]);
       // Exactly the six facts, the internal number, the test mark and the deadline of the debt: no rate, tariff or name.
       assert.match(open.body.invoice_number, /^INV-\d{4}-\d{6,}$/);
-      assert.deepEqual(open.body, { ...invoice, due_at: invoice.due_at ? invoice.due_at.toISOString() : null });
+      assert.deepEqual(open.body, { ...invoice, due_at: invoice.due_at ? invoice.due_at.toISOString() : null, fee_account_text: null });
       assert.equal(open.body.synthetic_test, false);
       assert.ok(/^(0|[1-9]\d*)(\.\d+)?$/.test(open.body.amount), open.body.amount);
     }

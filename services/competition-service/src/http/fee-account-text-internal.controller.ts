@@ -1,0 +1,47 @@
+import { Body, Controller, Get, Headers, Put } from "@nestjs/common";
+import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from "@nestjs/swagger";
+import { Allow } from "class-validator";
+import { enterFeeAccountText, readFeeAccountTextVersions } from "../competition/fee-account-text";
+import { authorizeFinanceSuperAdmin } from "../infra/admin-command";
+import { syntheticOnly } from "../infra/synthetic-only";
+
+type HeaderBag = Record<string, string | string[] | undefined>;
+
+export class EnterFeeAccountTextDto {
+  @ApiProperty({ type: String, nullable: true, description: "1 to 2000 characters, line breaks allowed; null takes the text away." })
+  @Allow()
+  text!: unknown;
+
+  @ApiProperty({ description: "true: invented test text that names no real account. Required to be true where only test accounts may act, refused in production." })
+  @Allow()
+  testContent!: unknown;
+
+  @ApiProperty({ type: Number, nullable: true, description: "The version number last read; null when none existed." })
+  @Allow()
+  expectedVersionNo!: unknown;
+}
+
+/**
+ * The text that tells a payer where the platform fee is paid. Internal network only; Kong routes
+ * nothing here. Super Admin only, on the client and audience of the finance commands
+ * (`authorizeFinanceSuperAdmin`): no Permission Catalog key, no new grant. The operator recorded
+ * with a version is the subject of the verified operator token; the body cannot name one.
+ */
+@ApiTags("internal-finance")
+@ApiBearerAuth("bearer")
+@Controller("internal/finance/fee-account-text")
+export class InternalFeeAccountTextController {
+  @Get()
+  @ApiOperation({ operationId: "readFeeAccountText", summary: "The fee account text in force and its earlier versions (Super Admin only)", description: "Audience: internal (hamsu-competition-finance-command). 200 { inForce, versions[], testContentOnly }; testContentOnly says that only invented test content is accepted and shown here. 503 FINANCIAL_COMMAND_DISABLED while the command client is not configured." })
+  async read(@Headers() headers: HeaderBag) {
+    await authorizeFinanceSuperAdmin(headers, "fee_account_text.read", "read");
+    return { ...(await readFeeAccountTextVersions()), testContentOnly: syntheticOnly() };
+  }
+
+  @Put()
+  @ApiOperation({ operationId: "enterFeeAccountText", summary: "Enter a new version of the fee account text (Super Admin only)", description: "Audience: internal (hamsu-competition-finance-command). Needs a new operator token, used once. 400 FEE_ACCOUNT_TEXT_INVALID or VALIDATION_FAILED; 409 FEE_ACCOUNT_TEST_CONTENT_REQUIRED where only test accounts may act and testContent is not true; 409 FEE_ACCOUNT_TEST_CONTENT_REFUSED in production for test content; 409 FEE_ACCOUNT_TEXT_CHANGED when another version is in force than expectedVersionNo. The refusals come after the operator token was used: a retry needs a new one. 503 FINANCIAL_COMMAND_DISABLED while the command client is not configured." })
+  async enter(@Headers() headers: HeaderBag, @Body() body: EnterFeeAccountTextDto) {
+    const caller = await authorizeFinanceSuperAdmin(headers, "fee_account_text.enter", "sensitive");
+    return enterFeeAccountText(caller.operatorId, body ?? {});
+  }
+}

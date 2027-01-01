@@ -223,7 +223,10 @@ test("receipt routes: closed until the switch is on; the payer sends a receipt o
     Object.assign(invoices.get(own)!, { syntheticTest: true, dueAt: "2027-03-13T08:30:00.000Z", restrictionPaused: false });
     const marked = await call(receipts(own), { session: "payer" });
     assert.deepEqual([marked.body.syntheticTest, marked.body.dueAt, marked.body.restrictionPaused], [true, "2027-03-13T08:30:00.000Z", false]);
-    assert.deepEqual(Object.keys(marked.body).sort(), ["dueAt", "invoiceId", "receipts", "restrictionPaused", "syntheticTest", "upload"]);
+    assert.deepEqual(Object.keys(marked.body).sort(), ["dueAt", "feeAccount", "invoiceId", "receipts", "restrictionPaused", "syntheticTest", "upload"]);
+    assert.equal(marked.body.feeAccount, null);
+    Object.assign(invoices.get(own)!, { feeAccountText: { text: "TEST ONLY: no real account. Invented text.", test: true } });
+    assert.deepEqual((await call(receipts(own), { session: "payer" })).body.feeAccount, { text: "TEST ONLY: no real account. Invented text.", test: true });
     // The page learns before the form whether sending is possible.
     assert.deepEqual((await call(receipts(invoice(payer, "settled")), { session: "payer" })).body.upload, { open: false, reason: "invoice_closed" });
     setReceiptScanner(null);
@@ -338,7 +341,11 @@ test("invoice read adapter: the test mark and the deadline are taken as the owne
     assert.deepEqual(await read(), [false, null, null]);
     answer = { ...six, invoice_number: "INV-1405-000007" };
     assert.equal((await httpInvoiceRead.invoice(id))?.invoiceNumber, "INV-1405-000007");
-    for (const wrong of [{ invoice_number: "7" }, { invoice_number: 7 }, { synthetic_test: "true" }, { synthetic_test: 1 }, { synthetic_test: null }, { due_at: "soon" }, { due_at: 7 }, { restriction_paused: "no" }]) {
+    answer = { ...six, fee_account_text: { text: "TEST ONLY: invented text", test: true, other: 1 } };
+    assert.deepEqual((await httpInvoiceRead.invoice(id))?.feeAccountText, { text: "TEST ONLY: invented text", test: true });
+    answer = { ...six, fee_account_text: null };
+    assert.equal((await httpInvoiceRead.invoice(id))?.feeAccountText, null);
+    for (const wrong of [{ fee_account_text: "x" }, { fee_account_text: { text: "", test: true } }, { fee_account_text: { text: "x" } }, { fee_account_text: { text: "x", test: "yes" } }, { invoice_number: "7" }, { invoice_number: 7 }, { synthetic_test: "true" }, { synthetic_test: 1 }, { synthetic_test: null }, { due_at: "soon" }, { due_at: 7 }, { restriction_paused: "no" }]) {
       answer = { ...six, ...wrong };
       await assert.rejects(httpInvoiceRead.invoice(id), undefined, JSON.stringify(wrong));
     }
