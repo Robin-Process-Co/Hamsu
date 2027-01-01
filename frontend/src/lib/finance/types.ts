@@ -16,6 +16,8 @@ export type PayerInvoice = {
   settledAt: string | null;
   /** `payment_confirmation_withdrawn` while unpaid after a withdrawal. */
   statusNotice: string | null;
+  /** A test invoice of a listed test account (D-362 item 4). Absent from a service that does not say it yet. */
+  syntheticTest?: boolean;
 };
 
 export type PayerConfirmation = {

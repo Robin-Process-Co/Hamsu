@@ -908,7 +908,7 @@ Every identifier falls into exactly one category:
 - The singleton restriction, explicit audited grants, no self-grant, and Super-Admin-only grant administration are unchanged. For anyone but the Super Admin (D-189), no key becomes effective without a grant.
 - **Open grant workflows (owner input needed, not settled here):**
   - The grant and revoke interface for `audit:view`, `audit:export`, `opportunity:cancel`, `organizer:clear_under_review`, `organizer:reset_self_cancel_count`, `payment:confirm`, `invoice:view` and `system_monitoring:view`.
-  - The `finance` day-one default of `payment:confirm`; the Admin plane has no `finance` role model and no payment surface yet. contract-service has internal reads that require `invoice:view` and internal commands that require `payment:confirm` (`Docs/proposals/payment-receipt-routes.md`); they grant nothing, and no Admin screen calls them yet. The Super Admin holds the keys by Decision D-189; no other holder exists, and no seed, migration or default grants one.
+  - The `finance` day-one default of `payment:confirm`; the Admin plane has no `finance` role model yet. contract-service has internal reads that require `invoice:view` and internal commands that require `payment:confirm` (`Docs/proposals/payment-receipt-routes.md`); they grant nothing. The Admin screens for them (`Docs/admin-menu.md` §3.4.1, §3.4.2) are built and closed while their clients are set up on no host. The Super Admin holds the keys by Decision D-189; no other holder exists, and no seed, migration or default grants one.
 - A test checks that every registered key is named in this section. This is supplementary consistency evidence, not the authorization source.
 
 ### Legal texts (Decisions D-347 and D-352)
@@ -985,10 +985,10 @@ Ticket and organization access is checked on every request, independently of the
 
 ### `invoice:view`
 
-- **Description:** Read of fee invoices and of the payment evidence recorded for them (receipts with their review record and file) in the Admin plane. Approved by name in Decision D-185 item 4 and registered without grants.
+- **Description:** Read of fee invoices and of the payment evidence recorded for them in the Admin plane: receipts with their review record and file, and for one invoice its number, amount, status and deadline, its payment confirmations by position and time (no identifier, reason, evidence or operator), and whether that record agrees with the invoice at its owner. Approved by name in Decision D-185 item 4 and registered without grants.
 - **Day-one default:** none. The Super Admin holds it by Decision D-189; granted to nobody by seed, migration or default.
 - **Prerequisites:** none. It confirms nothing: the review of a receipt and the confirmation of a payment need `payment:confirm`.
-- **Audit:** The service writes one log line for each authorized read (operator, session, client). An Admin-side audit record of reads of payment evidence does not exist yet and is required before the routes open (`Docs/proposals/payment-receipt-routes.md`); grant/revoke audited.
+- **Audit:** The service writes one log line for each authorized read (operator, session, client). The Admin backend stores an audit record of every read of payment evidence before it shows anything, and shows nothing when that record cannot be stored (`Docs/proposals/payment-receipt-routes.md`); grant/revoke audited.
 
 ### `kyc:decide`
 
@@ -1192,18 +1192,18 @@ Six keys are approved by name. The four `result_confirmation` keys are checked b
 | `result_confirmation:extend` | Extend a confirmation window once, with a reason, by at most 24 hours |
 | `result_confirmation:cancel` | Close a case in review without confirmation, disclosure, fee or penalty, and release the winner |
 | `confirmation_disruption:report` | Record a platform or SMS-provider disruption with its interval and evidence |
-| `confirmation_disruption:validate` | Validate a reported disruption. The validator is a different operator from the reporter; with one operator the validation is refused |
+| `confirmation_disruption:validate` | Validate or reject a reported disruption. The Super Admin may confirm their own report (D-356); anybody else confirms only the report of another operator |
 
-### Reports (Decision D-357) — proposed names
+### Reports (Decisions D-357, D-361)
 
-Four names are **proposed** and wait for the owner's confirmation with the review of `Docs/proposals/kpi-definitions.md`. They are not active in the services yet: not registered, granted to nobody by seed, migration or default, and stated by no screen. The report reads of `competition-service` and `opportunity-service` accept none of them (`Docs/proposals/report-reads.md`), so every request to those reads is refused until a change of code that follows the recorded owner decision on these names makes a name active.
+Decision D-361 approves the four names for the Super Admin only, who holds them by D-189; no other holder is approved and nothing is granted by seed, migration or default. The report reads of `competition-service` and `opportunity-service` accept the two read keys, `report_market:view` and `report_finance:view` (`Docs/proposals/report-reads.md`). The two export keys are approved by name and **not released**: the services refuse every export read for every caller until the Admin-side export file, its limits and its audit record exist (D-361 item 4, D-192 item 3). The services give no role a way past a key; who holds one is decided by the central authorization of the Admin plane. No Admin screen states these keys yet, and their entry in the Admin registry belongs to the Admin side.
 
-| Key (proposed) | Allows |
+| Key | Allows |
 |---|---|
 | `report_market:view` | Read the figures and the detail records of opportunities, competitions, offers, allocations and established transactions, without identity data |
-| `report_market:export` | Export those records as a file. Not included in the read |
+| `report_market:export` | Export those records as a file. Not included in the read. Not released |
 | `report_finance:view` | Read the figures and the detail records of fees, invoices, payment confirmations, debts and receipts, without identity data, evidence or correction reasons |
-| `report_finance:export` | Export those records as a file. Not included in the read |
+| `report_finance:export` | Export those records as a file. Not included in the read. Not released |
 
 No key lets an operator confirm for a party, select a winner or change an amount. `opportunity:approve` also covers the continuation of a paused deadline after identity clearance (D-330) and the resumption of a frozen competition (D-255), when those commands exist. `competition_hold:view` keeps its meaning.
 

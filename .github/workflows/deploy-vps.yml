@@ -395,8 +395,10 @@ jobs:
           GHCR_USER: ${{ github.actor }}
           # Who may register on the stage host (D-362), separated by commas. Private; empty means nobody.
           TEST_MAILBOXES: ${{ inputs.target == 'stage' && secrets.REGISTRATION_TEST_MAILBOXES || '' }}
+          # The one number for the result codes of test accounts there (D-362). Private; empty means none is sent.
+          TEST_MOBILE: ${{ inputs.target == 'stage' && secrets.RESULT_CONFIRMATION_TEST_MOBILE || '' }}
         with:
-          envs: GHCR_TOKEN,GHCR_USER,TEST_MAILBOXES
+          envs: GHCR_TOKEN,GHCR_USER,TEST_MAILBOXES,TEST_MOBILE
           command_timeout: 2m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
           username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
@@ -430,8 +432,12 @@ jobs:
             if [[ "$(cat var/deploy-target 2>/dev/null)" == stage ]]; then
               boxes="${TEST_MAILBOXES:-}"; boxes="${boxes//$'\n'/,}"; boxes="${boxes//[[:space:]]/}"
               [[ "$boxes" =~ ^[A-Za-z0-9@._,+-]*$ ]] || { echo "FAIL: the list of test mailboxes has a character that is not allowed"; exit 1; }
+              mobile="${TEST_MOBILE:-}"; mobile="${mobile//[[:space:]]/}"
+              [[ -z "$mobile" || "$mobile" =~ ^(\+98|0)9[0-9]{9}$ ]] || { echo "FAIL: the test number is not one Iranian mobile number"; exit 1; }
               sed -i '/^REGISTRATION_TEST_MAILBOXES=/d' .env
               echo "REGISTRATION_TEST_MAILBOXES=$boxes" >> .env
+              sed -i '/^RESULT_CONFIRMATION_TEST_MOBILE=/d' .env
+              echo "RESULT_CONFIRMATION_TEST_MOBILE=$mobile" >> .env
             fi
             # mailboxes:end
             # Development Vault SMTP overlay (authorized). Credential gate stays closed until enable-ready.
@@ -486,12 +492,17 @@ jobs:
             bash infra/scripts/admin-public-tls-dev.sh ensure </dev/null
             # The Vault images are on the host before the first change as well.
             bash infra/scripts/vault-smtp-dev-bootstrap.sh images </dev/null
-            # Every image is built before the first change, one at a time: a build that fails stops here,
-            # and the services wait only seconds for each other afterwards. Nothing below builds them
-            # again: every build asks Docker Hub for its base image, for two minutes when the Hub does not answer.
-            for service in redis identity-service opportunity-service notification-service audit-service config-service \
-              competition-service contract-service frontend admin-panel admin-signing-keys-publisher; do
-              $COMPOSE build "$service" </dev/null
+            # Every image is built before the first change: a build that fails stops here, and the services
+            # wait only seconds for each other afterwards. Nothing below builds them again: every build asks
+            # Docker Hub for its base image, for two minutes when the Hub does not answer. A group asks once.
+            # Two services at a time, because the host has to carry their installs beside what is running.
+            for group in "redis identity-service" "opportunity-service notification-service" \
+              "audit-service config-service" "competition-service contract-service" \
+              "frontend" "admin-panel admin-signing-keys-publisher"; do
+              begun=$SECONDS
+              # shellcheck disable=SC2086
+              $COMPOSE build $group </dev/null
+              echo "build: ${group// /+} seconds=$((SECONDS - begun))"
             done
             # hold:begin
             # From the first change until the last check no financial service runs an older revision, and
@@ -636,8 +647,9 @@ jobs:
         continue-on-error: true
         uses: appleboy/ssh-action@v1.2.0
         with:
-          # A dead connection is given up after this; a release that takes longer goes on with the next reader.
-          command_timeout: 45m
+          # A reader leaves after 12 minutes by itself, because connections to the host die after about 20. One
+          # that died unnoticed is given up after this.
+          command_timeout: 14m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
           username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
           password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
@@ -645,11 +657,11 @@ jobs:
           port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
           fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
           script: |
-            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}"
+            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}" part
 
       - name: Wait before reader 2
         if: steps.reader1.outcome == 'failure'
-        run: sleep 60
+        run: sleep 20
 
       - name: Follow the release on the host (reader 2)
         id: reader2
@@ -657,8 +669,9 @@ jobs:
         continue-on-error: true
         uses: appleboy/ssh-action@v1.2.0
         with:
-          # A dead connection is given up after this; a release that takes longer goes on with the next reader.
-          command_timeout: 45m
+          # A reader leaves after 12 minutes by itself, because connections to the host die after about 20. One
+          # that died unnoticed is given up after this.
+          command_timeout: 14m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
           username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
           password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
@@ -666,11 +679,11 @@ jobs:
           port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
           fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
           script: |
-            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}"
+            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}" part
 
       - name: Wait before reader 3
         if: steps.reader2.outcome == 'failure'
-        run: sleep 120
+        run: sleep 20
 
       - name: Follow the release on the host (reader 3)
         id: reader3
@@ -678,8 +691,9 @@ jobs:
         continue-on-error: true
         uses: appleboy/ssh-action@v1.2.0
         with:
-          # A dead connection is given up after this; a release that takes longer goes on with the next reader.
-          command_timeout: 45m
+          # A reader leaves after 12 minutes by itself, because connections to the host die after about 20. One
+          # that died unnoticed is given up after this.
+          command_timeout: 14m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
           username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
           password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
@@ -687,11 +701,11 @@ jobs:
           port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
           fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
           script: |
-            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}"
+            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}" part
 
       - name: Wait before reader 4
         if: steps.reader3.outcome == 'failure'
-        run: sleep 180
+        run: sleep 60
 
       - name: Follow the release on the host (reader 4)
         id: reader4
@@ -699,8 +713,9 @@ jobs:
         continue-on-error: true
         uses: appleboy/ssh-action@v1.2.0
         with:
-          # A dead connection is given up after this; a release that takes longer goes on with the next reader.
-          command_timeout: 45m
+          # A reader leaves after 12 minutes by itself, because connections to the host die after about 20. One
+          # that died unnoticed is given up after this.
+          command_timeout: 14m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
           username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
           password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
@@ -708,7 +723,117 @@ jobs:
           port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
           fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
           script: |
-            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}"
+            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}" part
+
+      - name: Wait before reader 5
+        if: steps.reader4.outcome == 'failure'
+        run: sleep 60
+
+      - name: Follow the release on the host (reader 5)
+        id: reader5
+        if: steps.reader4.outcome == 'failure'
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          # A reader leaves after 12 minutes by itself, because connections to the host die after about 20. One
+          # that died unnoticed is given up after this.
+          command_timeout: 14m
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
+          script: |
+            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}" part
+
+      - name: Wait before reader 6
+        if: steps.reader5.outcome == 'failure'
+        run: sleep 60
+
+      - name: Follow the release on the host (reader 6)
+        id: reader6
+        if: steps.reader5.outcome == 'failure'
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          # A reader leaves after 12 minutes by itself, because connections to the host die after about 20. One
+          # that died unnoticed is given up after this.
+          command_timeout: 14m
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
+          script: |
+            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}" part
+
+      - name: Wait before reader 7
+        if: steps.reader6.outcome == 'failure'
+        run: sleep 120
+
+      - name: Follow the release on the host (reader 7)
+        id: reader7
+        if: steps.reader6.outcome == 'failure'
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          # A reader leaves after 12 minutes by itself, because connections to the host die after about 20. One
+          # that died unnoticed is given up after this.
+          command_timeout: 14m
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
+          script: |
+            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}" part
+
+      - name: Wait before reader 8
+        if: steps.reader7.outcome == 'failure'
+        run: sleep 120
+
+      - name: Follow the release on the host (reader 8)
+        id: reader8
+        if: steps.reader7.outcome == 'failure'
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          # A reader leaves after 12 minutes by itself, because connections to the host die after about 20. One
+          # that died unnoticed is given up after this.
+          command_timeout: 14m
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
+          script: |
+            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}" part
+
+      - name: Wait before reader 9
+        if: steps.reader8.outcome == 'failure'
+        run: sleep 120
+
+      - name: Follow the release on the host (reader 9)
+        id: reader9
+        if: steps.reader8.outcome == 'failure'
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          # A reader leaves after 12 minutes by itself, because connections to the host die after about 20. One
+          # that died unnoticed is given up after this.
+          command_timeout: 14m
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
+          script: |
+            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}" part
 
       - name: Result of the release
         id: result

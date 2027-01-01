@@ -48,6 +48,11 @@ const calls: [Permission, () => Promise<unknown>][] = [
   ["support:reports_view", () => api.reports(req)],
   ["support:reports_view", () => api.supportFigures(req, {})],
   ["communications:delivery_view", () => api.messageFigures(req, {})],
+  ["confirmation_disruption:report", () => api.disruptions(req)],
+  ["confirmation_disruption:report", () => api.reportDisruption(req, {})],
+  ["confirmation_disruption:validate", () => api.pendingDisruptions(req)],
+  ["confirmation_disruption:validate", () => api.validateDisruption(req, randomUUID(), {})],
+  ["confirmation_disruption:validate", () => api.rejectDisruption(req, randomUUID(), {})],
 ];
 
 test("admin: without a bound verifier every operation is refused, whatever the headers say", async () => {

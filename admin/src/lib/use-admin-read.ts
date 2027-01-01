@@ -4,9 +4,9 @@ import { readUnauthenticated, useHoldRefresh } from "./admin-command";
 /**
  * Reads one address of the panel, and again when a held page is checked. Null reads nothing. `parse` and `words` must
  * keep their identity between renders. What an earlier read gave stays while a new one fails, unless access or the
- * record itself is gone.
+ * record itself is gone. `codes` has words for an answer whose code says more than its status.
  */
-export function useAdminRead<T>(url: string | null, parse: (body: unknown) => T | null, words: { forbidden: string; missing: string }) {
+export function useAdminRead<T>(url: string | null, parse: (body: unknown) => T | null, words: { forbidden: string; missing: string; codes?: ReadonlyMap<string, string> }) {
   const [held, setHeld] = useState<{ url: string; data: T } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const latest = useRef(0);
@@ -25,7 +25,9 @@ export function useAdminRead<T>(url: string | null, parse: (body: unknown) => T 
     const data = res?.ok ? parse(body) : null;
     if (data !== null) setHeld({ url, data });
     else if (res?.status === 403 || res?.status === 404) setHeld(null);
-    setFailed(data !== null ? null : res?.status === 403 ? words.forbidden : res?.status === 404 ? words.missing : "اطلاعات تازه خوانده نشد.");
+    const code = res && !res.ok ? (body as { code?: unknown } | null)?.code : null;
+    const known = typeof code === "string" ? words.codes?.get(code) : undefined;
+    setFailed(data !== null ? null : known ?? (res?.status === 403 ? words.forbidden : res?.status === 404 ? words.missing : "اطلاعات تازه خوانده نشد."));
     return data !== null;
   }, [url, parse, words]);
   useHoldRefresh(load);

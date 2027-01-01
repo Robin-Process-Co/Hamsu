@@ -107,6 +107,7 @@ export class PayerInvoiceDto {
   @ApiProperty({ example: "1", description: "Decimal string" }) feeRatePercent!: string;
   @ApiProperty({ enum: ["fixed", "tiered"] }) tariffModel!: string;
   @ApiProperty({ enum: ["issued", "debt_posted", "partially_paid", "settled", "voided"], description: "partially_paid exists for historical records only" }) status!: string;
+  @ApiProperty({ description: "True for a test invoice of a listed test account (D-362 item 4): shown as a test, no real obligation" }) syntheticTest!: boolean;
   @ApiProperty() outstanding!: boolean;
   @ApiProperty({ example: "600", description: "Decimal string; the whole fee while unpaid, otherwise 0" }) outstandingAmount!: string;
   @ApiProperty({ format: "date-time" }) issuedAt!: string;

@@ -22,6 +22,9 @@ export const PERMISSIONS = [
   "support:assign",
   "support:manage",
   "support:reports_view",
+  // D-325 and D-356: disruptions that move confirmation deadlines.
+  "confirmation_disruption:report",
+  "confirmation_disruption:validate",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

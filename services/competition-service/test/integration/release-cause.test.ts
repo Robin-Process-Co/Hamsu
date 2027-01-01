@@ -209,3 +209,50 @@ test("no fee before disclosure D-337: with issuance enabled a released allocatio
     await query("UPDATE fee_rule_start SET in_force_from = $1", [inForce.toISOString()]);
   }
 });
+
+test("release cause D-362: where only test accounts may act, a cause is recorded only when both parties of the allocation are listed test accounts now", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  await setInvoiceIssuance("super-admin-1", false, at(START));
+  const a = await allocation(true);
+  const [row] = await query<{ participant_party_id: string; organizer_party_id: string }>(
+    `SELECT a.participant_party_id, c.organizer_party_id FROM allocation a JOIN competition_opportunity c ON c.opportunity_id = a.opportunity_id WHERE a.allocation_id = $1`,
+    [a.allocationId]);
+  const good = { cause: "participant", reason: "withdrew without a stated ground", evidenceReference: EVIDENCE, expectedCauseId: null as string | null };
+  const { setPartyTestStandingPort } = await import("../../src/infra/party-test-standing-port");
+  const environment = process.env.HAMSU_APP_ENV;
+  const asked: string[] = [];
+  let listed: Set<string> | "down" = new Set();
+  setPartyTestStandingPort({
+    async isTestParty(partyId) {
+      asked.push(partyId);
+      if (listed === "down") throw new Error("identity is down");
+      return listed.has(partyId);
+    },
+  });
+  try {
+    for (const name of ["stage", undefined, "other"]) {
+      if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+      for (const known of [[], [row.participant_party_id], [row.organizer_party_id]]) {
+        listed = new Set(known);
+        assert.equal(await code(recordReleaseCause(ADMIN, a.allocationId, good)), "SYNTHETIC_ACCOUNT_REQUIRED", `${name} ${known.length}`);
+      }
+      listed = "down";
+      assert.equal(await code(recordReleaseCause(ADMIN, a.allocationId, good)), "SYNTHETIC_STANDING_UNAVAILABLE", String(name));
+    }
+    assert.deepEqual([await count("allocation_release_cause"), await count("invoice_obligation_closure")], [0, 0]);
+    assert.deepEqual([...new Set(asked)].sort(), [row.participant_party_id, row.organizer_party_id].sort());
+    // An unknown allocation names no party: nothing is asked.
+    asked.length = 0;
+    assert.equal(await code(recordReleaseCause(ADMIN, "6f1c0c6e-0000-4000-8000-0000000000aa", good)), "NOT_FOUND");
+    assert.equal(asked.length, 0);
+
+    process.env.HAMSU_APP_ENV = "stage";
+    listed = new Set([row.participant_party_id, row.organizer_party_id]);
+    assert.equal(await code(recordReleaseCause(ADMIN, a.allocationId, good)), "accepted");
+    assert.equal(await count("allocation_release_cause"), 1);
+  } finally {
+    setPartyTestStandingPort(null);
+    if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
+  }
+});

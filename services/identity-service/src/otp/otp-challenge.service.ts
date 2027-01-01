@@ -102,6 +102,8 @@ export type IssueScope = {
   subjectId?: string | null;
   /** Delivery address for this send; not stored raw in destination_hint. */
   deliveryAddress: string;
+  /** A further limit of the caller, asked after the ones here and before the code is stored. It refuses by throwing. */
+  alsoRequire?: (client: PoolClient) => Promise<void>;
 };
 
 /**
@@ -143,6 +145,7 @@ export class OtpChallengeService {
     const stored = await withTransaction(async (client) => {
       await this.lockIssueScope(client, scope);
       await this.assertMayIssue(client, scope);
+      await scope.alsoRequire?.(client);
       const failedAttempts = scope.subjectId ? await this.replaceOpenOfSubject(client, scope) : 0;
       const challenge = await this.storeOpenChallenge(client, scope, { attemptCount: failedAttempts, restrictedUntil: null });
       return { ...challenge, failedAttempts };

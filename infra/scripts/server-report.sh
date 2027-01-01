@@ -16,6 +16,9 @@ ADMIN_PG="${ADMIN_PG:-$COMPOSE exec -T postgres-admin psql -U hamsu_admin}"
 
 fail() { echo "report: FAIL - $*"; exit 1; }
 
+lock="$ROOT/var/release-run.lock"
+if [[ -e "$lock" ]] && ! flock -n "$lock" true; then fail "a release runs; nothing was read"; fi
+
 # Arguments: command that runs psql, database. The query comes from standard input.
 ask() { $1 -d "$2" -X -q -v ON_ERROR_STOP=1 -At -F '|' -c 'SET default_transaction_read_only = on' -f - 2>/dev/null; }
 

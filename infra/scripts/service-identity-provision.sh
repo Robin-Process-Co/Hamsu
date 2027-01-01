@@ -37,6 +37,21 @@ if [[ -z "${VAULT_TOKEN:-}" ]]; then
 fi
 vault_cli() { $VAULT_EXEC env VAULT_TOKEN="$VAULT_TOKEN" vault "$@"; }
 kcadm() { $KC_EXEC /opt/keycloak/bin/kcadm.sh "$@" </dev/null; }
+# Each kcadm call starts a Java program for two to three seconds, and the market is stopped meanwhile. So what
+# exists is read in one list per kind, and only what is missing is written. No secret is among the fields.
+read_scopes() { scope_list=$(kcadm get client-scopes -r "$REALM" --fields 'id,name,protocolMappers(name)' --limit 1000); }
+read_clients() { client_list=$(kcadm get clients -r "$REALM" --fields id,clientId,optionalClientScopes --limit 1000); }
+# Arguments: a list, the field of the name, the name, the field with the parts. Prints the id, then one line per part.
+entry() {
+  python3 -c '
+import json, sys
+field, want, parts = sys.argv[1:]
+for item in json.load(sys.stdin):
+    if item[field] == want:
+        print(item["id"])
+        for part in item.get(parts) or []: print(part if isinstance(part, str) else part["name"])
+        break' "$2" "$3" "$4" <<<"$1"
+}
 # First id of a Keycloak list filtered on one exact field. Arguments: resource, field, value.
 id_of() {
   kcadm get "$1" -r "$REALM" --fields "id,$2" --format csv --noquotes --limit 1000 | tr -d '\r' \
@@ -59,16 +74,18 @@ kcadm update "realms/$REALM" -s enabled=true -s accessTokenLifespan=300 -s regis
 
 # ---- 2. API scopes --------------------------------------------------------------------------
 # Arguments: scope name, audience.
+read_scopes || fail "scopes cannot be read"
 ensure_scope() {
-  local scope
-  scope=$(id_of client-scopes name "$1")
+  local found scope
+  found=$(entry "$scope_list" name "$1" protocolMappers) || return 1
+  scope=$(head -n 1 <<<"$found")
   if [[ -z "$scope" ]]; then
     kcadm create client-scopes -r "$REALM" -s name="$1" -s protocol=openid-connect \
       -s 'attributes."include.in.token.scope"=true' >/dev/null
     scope=$(id_of client-scopes name "$1")
   fi
   [[ -n "$scope" ]] || { echo "service_identity: scope $1 not found after create" >&2; return 1; }
-  if ! kcadm get "client-scopes/$scope/protocol-mappers/models" -r "$REALM" --fields name --format csv --noquotes | tr -d '\r' | grep -qx audience; then
+  if ! tail -n +2 <<<"$found" | grep -qx audience; then
     kcadm create "client-scopes/$scope/protocol-mappers/models" -r "$REALM" -s name=audience -s protocol=openid-connect \
       -s protocolMapper=oidc-audience-mapper -s "config.\"included.custom.audience\"=$2" \
       -s 'config."access.token.claim"=true' -s 'config."id.token.claim"=false' >/dev/null || return 1
@@ -101,13 +118,15 @@ scopes_of() {
 vault_cli secrets enable -path=secret kv-v2 >/dev/null 2>&1 </dev/null || true
 vault_cli auth enable approle >/dev/null 2>&1 </dev/null || true
 umask 077
+read_clients || fail "clients cannot be read"
 for service in "${SERVICES[@]}"; do
   client="svc-$service-service"
   path="secret/services/$service/client"
   fresh="$ROTATE"
   shape=(-s enabled=true -s publicClient=false -s clientAuthenticatorType=client-secret -s serviceAccountsEnabled=true
     -s standardFlowEnabled=false -s implicitFlowEnabled=false -s directAccessGrantsEnabled=false -s fullScopeAllowed=false)
-  id=$(id_of clients clientId "$client")
+  found=$(entry "$client_list" clientId "$client" optionalClientScopes) || fail "the list of clients cannot be understood"
+  id=$(head -n 1 <<<"$found")
   if [[ -z "$id" ]]; then
     kcadm create clients -r "$REALM" -s clientId="$client" "${shape[@]}" >/dev/null
     id=$(id_of clients clientId "$client")
@@ -117,6 +136,9 @@ for service in "${SERVICES[@]}"; do
   kcadm update "clients/$id" -r "$REALM" "${shape[@]}" >/dev/null
   scopes=$(scopes_of "$service") || fail "no scopes are defined for $service"
   for scope in $scopes; do
+    # The client lists its scopes by name, the functions above give the id.
+    name=$(python3 -c 'import json, sys; print(next((s["name"] for s in json.load(sys.stdin) if s["id"] == sys.argv[1]), ""))' "$scope" <<<"$scope_list")
+    if [[ -n "$name" ]] && tail -n +2 <<<"$found" | grep -qxF "$name"; then continue; fi
     kcadm update "clients/$id/optional-client-scopes/$scope" -r "$REALM" -n -b '{}' >/dev/null
   done
 

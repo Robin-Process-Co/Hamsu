@@ -8,6 +8,7 @@ import { ParticipationContextService } from "../participation/participation-cont
 import { holdSigner, partySigner } from "../participation/party-signer";
 import { requireSyntheticAccount } from "../participation/synthetic-only";
 import { sendUndertakingCode, undertakingCodeSmsReady } from "../sms/access-code-sms";
+import { noSmsForTestAccount } from "../sms/test-account-guard";
 import { standingAcceptance, versionInForce } from "./undertaking-version";
 
 export type UndertakingLanguage = "fa" | "en";
@@ -73,7 +74,7 @@ export class UndertakingService {
     await requireSyntheticAccount(userAccountId);
 
     const send = codeSender ?? (undertakingCodeSmsReady() ? sendUndertakingCode : null);
-    if (!send) {
+    if (!send || await noSmsForTestAccount(userAccountId)) {
       throw new ServiceUnavailableException({ code: "SMS_NOT_AVAILABLE", message: "The confirmation code cannot be sent at the moment." });
     }
     const issued = await this.otp.issueThroughSender(

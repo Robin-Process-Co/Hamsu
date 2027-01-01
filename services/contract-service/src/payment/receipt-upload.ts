@@ -6,6 +6,7 @@ import { SYNTHETIC_ACCOUNT_REQUIRED, syntheticOnly } from "../infra/synthetic-on
 import { receiptScanner, receiptStorage } from "../infra/receipt-storage";
 import { receiptRoutesEnabled } from "../infra/receipt-switches";
 import { invoiceFacts, type InvoiceFacts } from "./payment-confirmation";
+import { shownReasonTexts, type ShownReasonText } from "./rejection-reason-text";
 import { payerReceipts, receiptFile, receiptReference, receiptSlot, RECEIPTS_PER_INVOICE, submitReceipt, type PayerReceipt } from "./payment-receipt";
 
 /**
@@ -126,10 +127,24 @@ function uploadState(invoice: InvoiceFacts, receipts: number, maySend: boolean):
 }
 
 /** The payer's own receipts of one invoice: status and standard rejection reason, never a note, reviewer or storage key. */
-export async function ownReceipts(headers: { cookie?: string }, invoiceId: string): Promise<{ invoiceId: string; upload: UploadState; receipts: PayerReceipt[] }> {
+export async function ownReceipts(headers: { cookie?: string }, invoiceId: string): Promise<{
+  invoiceId: string; syntheticTest: boolean; dueAt: string | null; restrictionPaused: boolean | null; feeAccount: { text: string; test: boolean } | null; upload: UploadState;
+  receipts: Array<PayerReceipt & { rejectionReasonText: ShownReasonText | null }>;
+}> {
   const { invoice, maySend } = await ownInvoice(headers, invoiceId);
   const receipts = await payerReceipts(invoice.invoiceId);
-  return { invoiceId: invoice.invoiceId, upload: uploadState(invoice, receipts.length, maySend), receipts };
+  // The entered text of a rejection's reason, per language; null: the page shows the text it carries.
+  const texts = receipts.some((r) => r.rejectionReason !== null) ? await shownReasonTexts() : null;
+  return {
+    invoiceId: invoice.invoiceId,
+    // A test invoice is shown as a test (D-362 item 4). The deadline is the owner's; overdue is never stated:
+    // the page compares dueAt with the server time it has (D-289).
+    syntheticTest: invoice.syntheticTest === true, dueAt: invoice.dueAt ?? null, restrictionPaused: invoice.restrictionPaused ?? null,
+    // Where to pay, as the invoice owner states it; null: nothing is shown and nothing is invented.
+    feeAccount: invoice.feeAccountText ?? null,
+    upload: uploadState(invoice, receipts.length, maySend),
+    receipts: receipts.map((r) => ({ ...r, rejectionReasonText: r.rejectionReason === null ? null : texts?.get(r.rejectionReason) ?? null })),
+  };
 }
 
 export type ReceiptContent = { bytes: Buffer; contentType: string; filename: string };

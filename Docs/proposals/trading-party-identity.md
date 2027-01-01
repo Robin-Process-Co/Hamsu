@@ -175,6 +175,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 ```
 
 - The answer is `{ "channel", "verified", "address" }`. `address` is null exactly when `verified` is false: an address that is not verified is not given out. There is one account and one channel in each call and no list.
+- For `sms` the answer also has `smsAllowed`. It is false for a test account (D-362), whose number is invented and may belong to somebody else. The caller sends only when it is exactly `true`.
 - `purpose` is the key of the template: lower-case parts joined by dots, at most 100 characters. Its form is checked, not its meaning.
 - An unknown and a closed account get the same answer, `404 ACCOUNT_NOT_AVAILABLE`.
 - The read is recorded with caller, account, channel, purpose and outcome, and without the address. The caller neither stores nor logs the address.
@@ -257,6 +258,13 @@ A party may be joined later, so the final party of an id can change. A consumer 
 | Between two codes of one confirmation | 60 seconds |
 | Codes per confirmation | 5 an hour, 10 in 24 hours |
 | Codes per account over all its confirmations (`OTP_ACCOUNT_MAX_SENDS_PER_HOUR`, `OTP_ACCOUNT_MAX_SENDS_PER_DAY`) | 20 an hour, 50 in 24 hours |
+
+**On Stage (D-362).** Where only test accounts act, which is every environment not named exactly `development` or `production`, other rules hold:
+
+- Only a listed and test-verified account gets or uses a code; anyone else gets `403 SYNTHETIC_ACCOUNT_REQUIRED`. Its own number is neither needed nor read, because it is invented and may be a stranger's.
+- Every code goes to the one number in `RESULT_CONFIRMATION_TEST_MOBILE`, on Stage only. Missing, or not exactly one Iranian mobile number: `503 SMS_NOT_AVAILABLE`, and nothing is stored or sent. This service records `test-number` in place of the number. As for every code, notification-service keeps its last four digits in the send record (`sms_access_code_send`), and its retention leaves the records of result codes.
+- At most 3 codes per confirmation and 6 in 24 hours over all accounts, whether or not they were sent (`TEST_CODES_PER_CONFIRMATION`, `TEST_CODES_PER_DAY`), besides the limits above. One organizer and one winner need two.
+- Whoever holds that phone sees the codes of both sides, so such a confirmation proves nothing about who confirmed. The switch stays `"false"`; D-362 does not cover a live SMS, so turning it on needs its own decision entry and a reviewed change.
 
 **Known limit.** A participant confirms each allocation with a code of its own. An account with more than 50 allocations of one result cannot confirm all of them inside a 24-hour window. The organizer is not affected: one code covers the whole set.
 

@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, notFound } from "../infra/errors";
+import { requireTestParties } from "../infra/party-test-standing-port";
 import { dbClock, type ClockFn } from "./store";
 
 /**
@@ -70,6 +71,14 @@ const dispositionOf = (cause: ReleaseCause): ReleaseCauseRecord["participantObli
 export async function recordReleaseCause(actor: ReleaseCauseActor, allocationId: string, input: ReleaseCauseInput, clockFn: ClockFn = dbClock): Promise<ReleaseCauseRecord> {
   if (!actor.operatorId || actor.operatorId.length > 200) throw new Error("An actor is required to record a release cause");
   const { cause, reason, evidenceReference, expectedCauseId } = clean(input);
+  // D-362: where only test accounts may act, a cause is recorded only when identity reports both parties of the
+  // allocation as listed test accounts now. Asked before any lock; an unknown allocation is answered as such inside.
+  const parties = (await query<{ participant_party_id: string; organizer_party_id: string }>(
+    `SELECT a.participant_party_id, c.organizer_party_id FROM allocation a JOIN competition_opportunity c ON c.opportunity_id = a.opportunity_id
+      WHERE a.allocation_id = $1`,
+    [allocationId],
+  ))[0];
+  if (parties) await requireTestParties([parties.participant_party_id, parties.organizer_party_id]);
   return withTransaction(async (db) => {
     const clock = await clockFn(db);
     // The allocation first, then the obligation: the same order as the database guards.

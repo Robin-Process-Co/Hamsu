@@ -1424,8 +1424,9 @@ test("invoice read D-179: a payer reads only its own invoices, with number, titl
   }
   assert.deepEqual(Object.keys(detail).sort(), [
     "allocationId", "confirmations", "currency", "feeAmount", "feeBasisAmount", "feeRatePercent", "history", "invoiceId", "invoiceNumber", "issuedAt",
-    "liableSide", "opportunityId", "opportunityTitle", "outstanding", "outstandingAmount", "settledAt", "status", "statusNotice", "tariffModel",
+    "liableSide", "opportunityId", "opportunityTitle", "outstanding", "outstandingAmount", "settledAt", "status", "statusNotice", "syntheticTest", "tariffModel",
   ]);
+  assert.equal(detail.syntheticTest, false);
   assert.deepEqual(Object.keys(detail.confirmations[0]).sort(), ["confirmedAt", "paidAt", "sequence", "state", "withdrawnAt"]);
   assert.deepEqual(Object.keys(detail.history[0]).sort(), ["cause", "confirmationSequence", "previousStatus", "recordedAt", "resultingStatus"]);
 

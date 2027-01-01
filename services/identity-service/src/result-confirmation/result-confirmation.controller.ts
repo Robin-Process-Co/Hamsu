@@ -54,7 +54,7 @@ const confirmation = (body: ConfirmationCodeDto): Confirmation => ({
 @ApiTags("identity-result-confirmation")
 @ApiBearerAuth("mainService")
 @ApiUnauthorizedResponse({ description: "SERVICE_TOKEN_REJECTED" })
-@ApiForbiddenResponse({ description: "SERVICE_CLIENT_REJECTED, NOT_ACTING_FOR_PARTY, MOBILE_NOT_VERIFIED, or the participation reason" })
+@ApiForbiddenResponse({ description: "SERVICE_CLIENT_REJECTED, NOT_ACTING_FOR_PARTY, MOBILE_NOT_VERIFIED, the participation reason, or on Stage SYNTHETIC_ACCOUNT_REQUIRED" })
 @Controller("internal/identity/result-confirmation")
 export class ResultConfirmationController {
   constructor(private readonly confirmations: ResultConfirmationService) {}
@@ -64,7 +64,7 @@ export class ResultConfirmationController {
   @Header("Cache-Control", "no-store")
   @ApiOperation({
     summary: "Send the code with which a party confirms a competition result",
-    description: "A new code replaces the earlier one. For a confirmation that is already verified nothing is sent and the first result is returned.",
+    description: "A new code replaces the earlier one. For a confirmation that is already verified nothing is sent and the first result is returned. On Stage only listed test accounts confirm, and every code goes to the one test number of that server (D-362).",
   })
   @ApiOkResponse({ schema: { oneOf: [sent, verified] } })
   @ApiConflictResponse({ description: "CONFIRMATION_MISMATCH" })

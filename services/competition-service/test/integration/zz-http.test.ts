@@ -533,6 +533,34 @@ test("http invoice issuance D-205: Super Admin only, own client and audience, op
     const source = require("fs").readFileSync(require("path").join(__dirname, "../../src/competition/invoice-issuance.ts"), "utf8");
     assert.match(source, /export const INVOICE_ISSUANCE_ENABLE_PREREQUISITES_MET: boolean = false;/);
     assert.equal(/process\.env/.test(source), false);
+
+    // D-362 item 4: the environment named exactly "stage" may enable, and no other name can.
+    const named = process.env.HAMSU_APP_ENV;
+    try {
+      for (const name of ["production", "development", undefined, "", "other", "Stage", "stage ", "staging", "production,stage"]) {
+        if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+        const refused = await put(realm.headers(undefined, SUPER), { enabled: true });
+        assert.deepEqual([refused.status, refused.body.code], [409, "INVOICE_ISSUANCE_PREREQUISITES_OPEN"], String(name));
+        assert.equal((await call(PATH, { headers: realm.headers(undefined, SUPER) })).body.enableAvailable, false, String(name));
+      }
+      assert.equal(await changes(), before + 1);
+      process.env.HAMSU_APP_ENV = "stage";
+      const shown = await call(PATH, { headers: realm.headers(undefined, SUPER) });
+      assert.deepEqual([shown.body.enableAvailable, shown.body.testInvoicesOnly, shown.body.state.enabled], [true, true, false]);
+      // Still the Super Admin's command only.
+      assert.equal((await put(realm.headers(), { enabled: true })).body.code, "SUPER_ADMIN_ONLY");
+      const enabled = await put(realm.headers(undefined, SUPER), { enabled: true });
+      assert.deepEqual([enabled.status, enabled.body.changed, enabled.body.state.enabled], [200, true, true]);
+      assert.equal(await changes(), before + 2);
+      // Enabled on Stage, the state is the same row everywhere, and elsewhere it still cannot be enabled again once disabled.
+      process.env.HAMSU_APP_ENV = "production";
+      assert.equal((await put(realm.headers(undefined, SUPER))).body.state.enabled, false);
+      assert.equal((await put(realm.headers(undefined, SUPER), { enabled: true })).body.code, "INVOICE_ISSUANCE_PREREQUISITES_OPEN");
+      const { invoiceIssuanceEnableAllowed } = require("../../src/competition/invoice-issuance");
+      assert.deepEqual(["stage", "production", "development", undefined, "", "Stage"].map((name) => invoiceIssuanceEnableAllowed(name)), [true, false, false, false, false, false]);
+    } finally {
+      if (named === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = named;
+    }
   } finally {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
@@ -620,6 +648,64 @@ test("http release cause D-281: Super Admin only through the finance command cli
     const marked = await call(`${BASE}?earlierRuleOnly=true`, { headers: realm.headers(undefined, SUPER) });
     assert.deepEqual(marked.body.items.map((i: { allocationId: string; underEarlierRule: string }) => [i.allocationId, i.underEarlierRule]), [[allocationId, "held"]]);
     assert.equal((await post(cause, realm.headers(undefined, SUPER), { ...body, expectedCauseId: recorded.body.causeId })).body.code, "RELEASE_CAUSE_FINAL");
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
+test("http fee account text: Super Admin only through the finance command client, the operator token is used once, and the refusals write nothing", async () => {
+  await start();
+  await resetDb();
+  const PATH = "/internal/finance/fee-account-text";
+  const realm = financeRealm();
+  const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "COMPETITION_FINANCE_COMMAND_AUDIENCE", "COMPETITION_FINANCE_COMMAND_CLIENT_ID", "HAMSU_APP_ENV"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const SUPER = { realm_access: { roles: ["super_admin"] } };
+  // Invented test text only.
+  const body = { text: "TEST ONLY: no real account. Invented text.", testContent: true, expectedVersionNo: null as number | null };
+  const put = (headers: Record<string, string> | undefined, sent: unknown = body) => call(PATH, { method: "PUT", headers, body: sent, key: null });
+  try {
+    for (const name of NAMES.slice(3, 5)) delete process.env[name];
+    Object.assign(process.env, realm.environment);
+    process.env.HAMSU_APP_ENV = "stage";
+    assert.deepEqual([(await call(PATH, { headers: realm.headers(undefined, SUPER) })).status, (await put(realm.headers(undefined, SUPER))).status], [503, 503]);
+    process.env.COMPETITION_FINANCE_COMMAND_AUDIENCE = "hamsu-competition-finance-command";
+    process.env.COMPETITION_FINANCE_COMMAND_CLIENT_ID = "hamsu-admin-competition-finance-command";
+
+    assert.deepEqual([(await call(PATH)).status, (await put(undefined)).status], [401, 401]);
+    // A role stated in a header proves nothing.
+    assert.deepEqual([(await call(PATH, { headers: realm.headers("super_admin") })).body.code, (await put(realm.headers("super_admin"))).body.code], ["SUPER_ADMIN_ONLY", "SUPER_ADMIN_ONLY"]);
+    const empty = await call(PATH, { headers: realm.headers(undefined, SUPER) });
+    assert.deepEqual([empty.status, empty.body], [200, { inForce: null, versions: [], testContentOnly: true }]);
+
+    // An unknown field is refused by the pipe; the other faults by the service, each with its code, and nothing is written.
+    assert.equal((await put(realm.headers(undefined, SUPER), { ...body, enteredBy: "someone-else" })).status, 400);
+    const refusals: Array<[unknown, number, string]> = [
+      [{ ...body, text: "" }, 400, "FEE_ACCOUNT_TEXT_INVALID"], [{ ...body, text: "12\u202e34" }, 400, "FEE_ACCOUNT_TEXT_INVALID"],
+      [{ text: body.text, testContent: true }, 400, "VALIDATION_FAILED"], [{ ...body, testContent: false }, 409, "FEE_ACCOUNT_TEST_CONTENT_REQUIRED"],
+      [{ ...body, expectedVersionNo: 3 }, 409, "FEE_ACCOUNT_TEXT_CHANGED"],
+    ];
+    for (const [sent, status, code] of refusals) {
+      const refused = await put(realm.headers(undefined, SUPER), sent);
+      assert.deepEqual([refused.status, refused.body.code], [status, code], JSON.stringify(sent));
+    }
+    assert.equal(await count("fee_account_text_version"), 0);
+
+    const once = realm.headers(undefined, SUPER);
+    const entered = await put(once);
+    assert.deepEqual([entered.status, entered.body.versionNo, entered.body.text, entered.body.testContent, entered.body.enteredBy], [200, 1, body.text, true, "operator-7"]);
+    assert.equal((await put(once, { ...body, expectedVersionNo: 1 })).body.code, "OPERATOR_TOKEN_REPLAYED");
+    const read = await call(PATH, { headers: realm.headers(undefined, SUPER) });
+    assert.deepEqual([read.body.inForce.versionNo, read.body.versions.length, read.body.testContentOnly], [1, 1, true]);
+
+    // Under the name production test content is refused.
+    process.env.HAMSU_APP_ENV = "production";
+    const refused = await put(realm.headers(undefined, SUPER), { ...body, expectedVersionNo: 1 });
+    assert.deepEqual([refused.status, refused.body.code], [409, "FEE_ACCOUNT_TEST_CONTENT_REFUSED"]);
+    assert.equal((await call(PATH, { headers: realm.headers(undefined, SUPER) })).body.testContentOnly, false);
+    assert.equal(await count("fee_account_text_version"), 1);
   } finally {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
@@ -1087,8 +1173,12 @@ test("http invoice facts: a service read for contract-service under its own audi
   await submitOffer(actor(), offerBody(published.opportunityId, "1300", "100"), at(START + 60_000));
   await runCompetitionEnd(await lease(END_JOB, published.opportunityId), "w1", at(END));
   await establishAll(published.opportunityId, END + 3_600_000);
-  const invoices = await query<{ invoice_id: string; allocation_id: string; liable_party_id: string; amount: string; currency: string; status: string }>(
-    "SELECT invoice_id, allocation_id, liable_party_id, fee_amount_irr::text AS amount, currency, status FROM invoice ORDER BY liable_side");
+  const invoices = await query<{ invoice_id: string; invoice_number: string; allocation_id: string; liable_party_id: string; amount: string; currency: string; status: string; synthetic_test: boolean; due_at: Date | null; restriction_paused: boolean | null }>(
+    `SELECT i.invoice_id, i.invoice_number, i.allocation_id, i.liable_party_id, i.fee_amount_irr::text AS amount, i.currency, i.status, i.synthetic_test,
+              CASE WHEN d.closed_as IS NULL THEN d.due_at END AS due_at, CASE WHEN d.closed_as IS NULL THEN d.restriction_paused END AS restriction_paused
+       FROM invoice i LEFT JOIN fee_debt d ON d.allocation_id = i.allocation_id AND d.liable_side = i.liable_side ORDER BY i.liable_side`);
+  // The established transaction has its two debts, so both invoices carry the deadline of their own debt.
+  assert.deepEqual(invoices.map((i) => [i.restriction_paused === null, i.due_at instanceof Date || i.restriction_paused === true]), [[false, true], [false, true]]);
   assert.equal(invoices.length, 2);
 
   const PATH = (id: string) => `/internal/finance/invoices/${id}/facts`;
@@ -1122,8 +1212,10 @@ test("http invoice facts: a service read for contract-service under its own audi
     for (const invoice of invoices) {
       const open = await call(PATH(invoice.invoice_id), { headers: bearer() });
       assert.deepEqual([open.status, open.headers.get("cache-control")], [200, "no-store"]);
-      // Exactly the six facts: no rate, tariff, number or name.
-      assert.deepEqual(open.body, { ...invoice });
+      // Exactly the six facts, the internal number, the test mark and the deadline of the debt: no rate, tariff or name.
+      assert.match(open.body.invoice_number, /^INV-\d{4}-\d{6,}$/);
+      assert.deepEqual(open.body, { ...invoice, due_at: invoice.due_at ? invoice.due_at.toISOString() : null, fee_account_text: null });
+      assert.equal(open.body.synthetic_test, false);
       assert.ok(/^(0|[1-9]\d*)(\.\d+)?$/.test(open.body.amount), open.body.amount);
     }
     const unknown = await call(PATH(randomUUID()), { headers: bearer() });
@@ -1158,7 +1250,7 @@ test("http invoice facts: a service read for contract-service under its own audi
   }
 });
 
-test("http reports D-357: the report routes exist and refuse every request while their permission names are only proposed", async () => {
+test("http reports D-361: each read key opens its own reads and nothing else; export stays refused for every caller", async () => {
   await start();
   await resetDb();
   const realm = financeRealm();
@@ -1180,13 +1272,23 @@ test("http reports D-357: the report routes exist and refuse every request while
   ];
   try {
     Object.assign(process.env, realm.environment, { MARKET_COMMAND_AUDIENCE: aud, MARKET_COMMAND_CLIENT_ID: client.client_id });
-    // The names are proposed, not approved by a recorded decision: every route refuses every request,
-    // whatever permission is stated, the route's own proposed name and the Super Admin's token included.
+    // D-361: the two read keys are active. Every other permission is refused on a read, the other
+    // group's key and the export key included; an export is refused whatever is stated, the Super
+    // Admin's token included, because the export keys are not released.
     for (const [path, key] of routes) {
-      for (const permission of [undefined, key, ...KEYS.filter((k) => k !== key), "competition:monitor", "invoice:view", "*", "super_admin"]) {
+      const isExport = key.endsWith(":export");
+      for (const permission of [undefined, ...KEYS.filter((k) => k !== key), ...(isExport ? [key] : []), "competition:monitor", "invoice:view", "*", "super_admin"]) {
         const refused = await call(path, { headers: headers(permission) });
         assert.deepEqual([refused.status, refused.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
       }
+      // Without both tokens there is no answer about keys.
+      assert.equal((await call(path, { headers: { "x-admin-permission": key } })).status, 401, path);
+      assert.equal((await call(path, { headers: { authorization: headers(key).authorization, "x-admin-permission": key } })).status, 401, path);
+      if (isExport) continue;
+      const read = await call(path, { headers: headers(key) });
+      assert.equal(read.status, 200, `${path} ${JSON.stringify(read.body)}`);
+      // The rules of the read stay: a range is required.
+      assert.equal((await call(path.split("?")[0], { headers: headers(key) })).status, 400, path);
     }
     // Only reads: no route of the group takes a write.
     assert.equal((await call(`${BASE}/allocations?${Q}`, { method: "POST", headers: headers(KEYS[0]), body: {} })).status, 404);

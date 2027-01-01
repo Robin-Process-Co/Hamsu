@@ -292,12 +292,24 @@ async function run() {
     assert.equal(await code(() => service.complete(tester, begun)), "SYNTHETIC_ACCOUNT_REQUIRED", name);
   }
   assert.deepEqual([sent.length, await count("undertaking_acceptance")], before, "nothing was sent or accepted");
-  await query(
+  const list = () => query(
     `INSERT INTO synthetic_test_account (user_account_id, reason, added_by, ends_at) VALUES ($1,'Synthetic','sa',clock_timestamp() + INTERVAL '1 day')`, [tester]);
+  await list();
   Object.assign(process.env, { HAMSU_APP_ENV: "stage", SYNTHETIC_PARTICIPATION_ENABLED: "false" });
   assert.equal(await code(() => service.start(tester, { versionId: now, language: "fa" })), "SYNTHETIC_ACCOUNT_REQUIRED", "the switch is off");
   process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
-  await service.complete(tester, await begin(tester, now));
+  // No code goes to the number of a test account, in any environment. One that it already had is asked about its listing again.
+  for (const name of ["stage", "development"]) {
+    process.env.HAMSU_APP_ENV = name;
+    await passCooldown();
+    assert.equal(await code(() => service.start(tester, { versionId: now, language: "fa" })), "SMS_NOT_AVAILABLE", name);
+  }
+  assert.equal(sent.length, before[0]);
+  process.env.HAMSU_APP_ENV = "stage";
+  await query(`UPDATE synthetic_test_account SET ended_at = clock_timestamp(), ended_by = 'sa', end_reason = 'Synthetic' WHERE user_account_id = $1`, [tester]);
+  assert.equal(await code(() => service.complete(tester, begun)), "SYNTHETIC_ACCOUNT_REQUIRED", "the entry ended after the start");
+  await list();
+  await service.complete(tester, begun);
   assert.equal((await query(`SELECT 1 FROM undertaking_acceptance WHERE trading_party_id = $1`, [testerParty])).rowCount, 1);
   process.env.HAMSU_APP_ENV = "development";
   delete process.env.SYNTHETIC_PARTICIPATION_ENABLED;
