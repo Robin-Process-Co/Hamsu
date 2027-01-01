@@ -18,17 +18,17 @@ dir="$ROOT/var/release-runs/$id"
 
 case "$what" in
   start)
-    umask 077
+    before="$(umask)"; umask 077
     mkdir -p "$ROOT/var/release-runs"
     exec 9>>"$LOCK"
-    flock -n 9 || fail "another release still runs on this host; nothing was started"
+    flock -w 3 9 || fail "another release still runs on this host; nothing was started"
     mkdir "$dir" 2>/dev/null || fail "this run was started before"
     cat >"$dir/job.sh"
     : >"$dir/log"
     # A session of its own: the end of the connection reaches neither the release nor its commands.
     # shellcheck disable=SC2016
-    setsid bash -c 'rc=0; timeout --kill-after="$2" "$1" bash "$3/job.sh" || rc=$?
-      echo "$rc" >"$3/exit.part"; mv "$3/exit.part" "$3/exit"' _ "$LIMIT" "$GRACE" "$dir" </dev/null >>"$dir/log" 2>&1 &
+    setsid bash -c 'rc=0; (umask "$4"; exec timeout --kill-after="$2" "$1" bash "$3/job.sh") || rc=$?
+      echo "$rc" >"$3/exit.part"; mv "$3/exit.part" "$3/exit"' _ "$LIMIT" "$GRACE" "$dir" "$before" </dev/null >>"$dir/log" 2>&1 &
     echo "release_run: started id=$id"
     ;;
   follow)
@@ -39,7 +39,8 @@ case "$what" in
       ended=""; if [[ -f "$dir/exit" ]]; then ended=1; elif flock -n "$LOCK" true; then ended=1; fi
       size="$(stat -c %s "$dir/log")"
       if (( size > printed )); then
-        tail -c "+$((printed + 1))" "$dir/log" | head -c "$((size - printed))"
+        # The log may have grown meanwhile: then head ends first, which is no failure of tail.
+        { tail -c "+$((printed + 1))" "$dir/log" 2>/dev/null || true; } | head -c "$((size - printed))"
         printed=$size; quiet=0
       elif [[ -n "$ended" ]]; then
         break

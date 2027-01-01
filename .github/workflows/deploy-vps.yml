@@ -304,7 +304,7 @@ jobs:
             # A release goes on when its connection is lost. Nothing is copied under one that still runs, nor
             # under a recovery set; the second file is also held by a release of an older workflow.
             for held in /opt/hamsu/var/release-run.lock /opt/hamsu/var/backups/.recovery-set.lock; do
-              if [[ -e "$held" ]] && ! flock -n "$held" true; then
+              if [[ -e "$held" ]] && ! flock -w 3 "$held" true; then
                 echo "FAIL: a release or a recovery set still runs on this host; nothing was copied"; exit 1
               fi
             done
@@ -362,6 +362,10 @@ jobs:
           script: |
             set -euo pipefail
             cd /opt/hamsu
+            # This part needs its connection. If it is lost, the commands go on for some minutes; the lock keeps
+            # the next dispatch away until they have ended.
+            mkdir -p var; exec 9>>var/release-run.lock
+            flock -w 3 9 || { echo "FAIL: a release still runs on this host; nothing was changed"; exit 1; }
             echo "PREVIOUS_REVISION=$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' hamsu-dev-identity-service-1 2>/dev/null || echo unknown)"
             # The files of a stage host need a revision, and a prepared host has none yet.
             grep -q '^HAMSU_DEPLOYED_REVISION=.' .env || export HAMSU_DEPLOYED_REVISION="${{ needs.authorize.outputs.sha }}"
@@ -382,7 +386,7 @@ jobs:
       - name: Bring up identity stack, verify probes, then edge frontends
         id: start
         # The release runs on the host by itself. This step only starts it, the next ones read its log, and
-        # a lost connection leads to the next reader. The last step alone decides.
+        # a lost connection leads to the next reader. The result at the end alone decides.
         continue-on-error: true
         uses: appleboy/ssh-action@v1.2.0
         env:
@@ -632,8 +636,8 @@ jobs:
         continue-on-error: true
         uses: appleboy/ssh-action@v1.2.0
         with:
-          # Longer than the release may take with its hold (release-run.sh).
-          command_timeout: 90m
+          # A dead connection is given up after this; a release that takes longer goes on with the next reader.
+          command_timeout: 45m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
           username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
           password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
@@ -653,8 +657,8 @@ jobs:
         continue-on-error: true
         uses: appleboy/ssh-action@v1.2.0
         with:
-          # Longer than the release may take with its hold (release-run.sh).
-          command_timeout: 90m
+          # A dead connection is given up after this; a release that takes longer goes on with the next reader.
+          command_timeout: 45m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
           username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
           password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
@@ -674,8 +678,8 @@ jobs:
         continue-on-error: true
         uses: appleboy/ssh-action@v1.2.0
         with:
-          # Longer than the release may take with its hold (release-run.sh).
-          command_timeout: 90m
+          # A dead connection is given up after this; a release that takes longer goes on with the next reader.
+          command_timeout: 45m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
           username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
           password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
@@ -695,8 +699,8 @@ jobs:
         continue-on-error: true
         uses: appleboy/ssh-action@v1.2.0
         with:
-          # Longer than the release may take with its hold (release-run.sh).
-          command_timeout: 90m
+          # A dead connection is given up after this; a release that takes longer goes on with the next reader.
+          command_timeout: 45m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
           username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
           password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
@@ -707,6 +711,26 @@ jobs:
             bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}"
 
       - name: Result of the release
+        id: result
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          command_timeout: 2m
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
+          script: |
+            bash /opt/hamsu/infra/scripts/release-run.sh result "${{ github.run_id }}-${{ github.run_attempt }}"
+
+      - name: Wait before asking again
+        if: steps.result.outcome == 'failure'
+        run: sleep 60
+
+      - name: Result of the release (asked again)
+        if: steps.result.outcome == 'failure'
         uses: appleboy/ssh-action@v1.2.0
         with:
           command_timeout: 2m

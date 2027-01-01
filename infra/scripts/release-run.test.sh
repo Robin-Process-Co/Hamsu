@@ -17,13 +17,14 @@ is "the files are for their owner only" "" "$(find "$runs" -perm /077)"
 is "a run is not started twice" 1 "$(code run start 1-1 <<<'touch "$HAMSU_ROOT/again"')"
 is "and did nothing" no "$([[ -e "$HAMSU_ROOT/again" ]] && echo yes || echo no)"
 
-run start 2-1 <<<'echo before; exit 7' >/dev/null
+(umask 022; run start 2-1 <<<'echo before; : >"$HAMSU_ROOT/made"; exit 7' >/dev/null)
 is "following a failed release is no failure" 0 "$(code run follow 2-1)"
 is "its result is that of the release" 7 "$(code run result 2-1)"
+is "the release keeps the file modes of the host" 644 "$(stat -c %a "$HAMSU_ROOT/made")"
 
 # The reader goes away in the middle, as with a lost connection.
 begun=$SECONDS
-run start 3-1 <<<'echo one; sleep 8; echo two' >/dev/null
+run start 3-1 <<<'echo one; sleep 20; echo two' >/dev/null
 is "the start does not wait for the end" yes "$( (( SECONDS - begun < 5 )) && echo yes || echo no)"
 timeout -s KILL 3 bash "$HERE/release-run.sh" follow 3-1 >"$T/cut" 2>&1 || true
 is "the first reader saw the beginning" one "$(cat "$T/cut")"
@@ -55,16 +56,18 @@ text = lambda step: (step.get("with") or {}).get("script", "")
 at = lambda part: [i for i, step in enumerate(steps) if part in text(step)]
 start, follow, result = (at("release-run.sh %s " % word) for word in ("start", "follow", "result"))
 sync = [i for i, step in enumerate(steps) if "scp-action" in step.get("uses", "")]
-assert len(start) == len(result) == len(sync) == 1 and len(follow) == 4
-assert at("# running:begin")[0] < sync[0] < start[0] < follow[0] and follow[-1] < result[0] == len(steps) - 1
-# A cut start or reader goes on to the next reader; only the last step decides.
-for i in start + follow: assert steps[i]["continue-on-error"] is True
-assert "continue-on-error" not in steps[result[0]] and "if" not in steps[result[0]]
-for before, now in zip(follow, follow[1:]): assert steps[now]["if"] == "steps.%s.outcome == 'failure'" % steps[before]["id"]
+assert len(start) == len(sync) == 1 and len(result) == 2 and len(follow) == 4
+assert at("# running:begin")[0] < sync[0] < start[0] < follow[0] and follow[-1] < result[0] and result[1] == len(steps) - 1
+# A cut start or reader goes on to the next reader; only the result decides.
+for i in start + follow + result[:1]: assert steps[i]["continue-on-error"] is True
+assert "continue-on-error" not in steps[result[1]] and "if" not in steps[result[0]]
+backup = at("predeploy-backup.sh")
+assert len(backup) == 1 and "flock -w 3 9 ||" in text(steps[backup[0]]) and sync[0] < backup[0] < start[0]
+for before, now in [*zip(follow, follow[1:]), result]: assert steps[now]["if"] == "steps.%s.outcome == 'failure'" % steps[before]["id"]
 job = text(steps[start[0]]).split("<<'HAMSU_RELEASE'\n")[1].split("\nHAMSU_RELEASE\n")
 assert len(job) == 2 and not job[1].strip()
 for name in ("lock", "hold"): assert "# %s:begin" % name in job[0]
-assert "secrets." not in job[0]
+assert "${{ secrets" not in job[0]
 open(sys.argv[2], "w", encoding="utf-8").write(job[0])
 PY
 echo "ok - the workflow starts once, follows, and lets the last step decide"
