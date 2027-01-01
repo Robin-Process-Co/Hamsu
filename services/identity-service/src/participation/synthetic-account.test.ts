@@ -160,6 +160,18 @@ async function run() {
   await verifyTestAccount("sa", again.id, "Synthetic");
   assert.deepEqual([await reasons(test), (await contexts.forAccount(test)).partyId], [[], party], "and the party stays the same");
 
+  // ---- two at once ----
+  const twice = await account();
+  assert.deepEqual((await Promise.all([code(add(twice)), code(add(twice))])).sort(), ["TEST_ACCOUNT_LISTED", "ok"]);
+  const { id: raced } = (await testAccounts()).entries.find((row) => row.userAccountId === twice)!;
+  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "false";
+  assert.equal(await code(verifyTestAccount("sa", raced, "Synthetic")), "TEST_ACCOUNTS_CLOSED");
+  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
+  const [endedNow, verifiedNow] = await Promise.all([code(endTestAccount("sa", raced, "Done")), code(verifyTestAccount("sa", raced, "Synthetic"))]);
+  assert.equal(endedNow, "ok");
+  assert.ok(["ok", "TEST_ACCOUNT_ENDED"].includes(verifiedNow), verifiedNow);
+  assert.deepEqual(await reasons(twice), ["IDENTITY_NOT_VERIFIED", ...(verifiedNow === "ok" ? [] : ["TRADING_PARTY_NOT_ESTABLISHED"]), ...CLOSED], "the end counts in either order");
+
   // ---- the record ----
   await assert.rejects(query(
     `INSERT INTO synthetic_test_account (user_account_id, reason, added_by, ends_at) VALUES ($1,'Synthetic','sa', clock_timestamp() + INTERVAL '31 days')`, [plain]), /check/);
