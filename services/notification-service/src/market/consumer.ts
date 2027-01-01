@@ -2,7 +2,7 @@
 import { describeUnexpectedError, keepConsumer, logInfo } from "@hamsu/shared";
 import { startAlertConsumer } from "../infra/amqp";
 import { setMarketConsumerConnected } from "../ops/status";
-import { applyMarketEvent, MARKET_EVENTS, MARKET_QUEUE } from "./notices";
+import { applyMarketEvent, INVOICE_EVENT, invoiceNoticesEnabled, MARKET_EVENTS, MARKET_QUEUE } from "./notices";
 import { httpRecipientsPort } from "./recipients";
 
 export const marketNoticesEnabled = (): boolean => process.env.NOTIFICATION_MARKET_NOTICES_ENABLED === "true";
@@ -14,7 +14,7 @@ export function startMarketConsumer(url: string): () => Promise<void> {
     (onClosed) => startAlertConsumer(url, async (envelope) => {
       const result = await applyMarketEvent(envelope, httpRecipientsPort);
       logInfo("notification-service", "market_event_applied", { result });
-    }, { onClosed, queue: MARKET_QUEUE, keys: MARKET_EVENTS, onState: setMarketConsumerConnected, connectionName: `${MARKET_QUEUE} consumer` }),
+    }, { onClosed, queue: MARKET_QUEUE, keys: invoiceNoticesEnabled() ? [...MARKET_EVENTS, INVOICE_EVENT] : MARKET_EVENTS, onState: setMarketConsumerConnected, connectionName: `${MARKET_QUEUE} consumer` }),
     (err) => logInfo("notification-service", "market_consumer_unavailable", describeUnexpectedError(err)),
   );
 }

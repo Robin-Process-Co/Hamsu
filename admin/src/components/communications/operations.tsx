@@ -65,6 +65,8 @@ export const EVENTS: Record<string, string> = {
   "market.offer_invalidated": "متن: ابطال پیشنهاد",
   "market.competition_no_winner": "متن: رقابت بدون برنده",
   "market.remainder_not_published": "متن: منتشرنشدن باقی‌مانده",
+  "invoice.issued": "متن: صدور صورتحساب",
+  "fee.invoice_issued": "صدور صورتحساب",
   "opportunity.approved": "تأیید فرصت",
   "opportunity.rejected": "رد فرصت",
   "competition.closed_no_winner": "بسته‌شدن بدون برنده",

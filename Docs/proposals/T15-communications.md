@@ -414,6 +414,7 @@ The clock is the database server's; the calendar is local to the policy time zon
 | `SUPPORT_DOWNLOAD_SIGNING_KEY_FILE` | file with the key that signs five-minute download links (32+ characters; Vault delivery by Agent1 when attachments are near use) | downloads are refused |
 | `TEMPLATE_PUBLICATION_ENABLED` | activation switch | publication is refused; open on stage only (D-287) |
 | `NOTIFICATION_MARKET_NOTICES_ENABLED` | activation switch | no marketplace consumer and no queue; off in every environment (§ Marketplace notices) |
+| `NOTIFICATION_INVOICE_NOTICES_ENABLED` | activation switch, with the marketplace switch | `fee.invoice_issued` is not bound; off in every environment (§ Issued invoice notice) |
 | `SERVICE_TOKEN_URL`, `SERVICE_CLIENT_ID`, `SERVICE_CLIENT_SECRET_FILE` | service identity (D-163) | the recipients of a party cannot be read and the event is retried |
 | `MAGFA_SMS_ENABLED`, `MAGFA_SETTINGS_FILE` | activation switch and settings file | SMS records are not claimed: they stay pending and expire at their TTL |
 | `NOTIFICATION_ACCESS_CODE_SMS_ENABLED` | activation switch of the access-code send | the send answers `unavailable` |
@@ -618,3 +619,21 @@ here; team recipients are the configured contact groups.
 - `pending_files` counts the waiting identity and marketplace files. `pending_files_partial` (boolean, schema_version 1, in both events) says that the count may leave files out; an event without it counts as partial. The incident log then says «حداقل». The texts to recipients carry no count.
 - Admin in-app, SMS and e-mail to the groups routed for the disruption (`technical-incidents` by default, members chosen in the Panel). Without a recipient the channel is recorded as failed and the Admin Panel warns.
 - The owner's three texts (V32) are drafts until published (D-352); subjects for in-app and e-mail are proposals. SMS and e-mail sending stay behind their switches. The incident log shows the number of waiting files. No file is released by a recovery notice.
+
+## Issued invoice notice (built, switched off)
+
+`fee.invoice_issued` (competition-service; one event per invoice) tells the
+accounts of `liable_party_id`, in the application and by e-mail, that an invoice
+was issued. It names the invoice number only: no amount, no counterparty, no
+deadline, and nothing that reads as paid. Critical (D-080), 24 hours and five
+attempts (D-094).
+
+No address is stored. At each send the account must still act for the party, and
+its verified address is read from identity-service
+(`hamsu-account-contact-read`). An account that no longer acts is cancelled
+(`RECIPIENT_NOT_AUTHORIZED`), an unverified one fails (`CONTACT_UNVERIFIED`).
+
+Needed before it is switched on: owner approval of both texts (drafts),
+`NOTIFICATION_MARKET_NOTICES_ENABLED`, `NOTIFICATION_EMAIL_ENABLED` for the
+e-mail, and issuance itself, which cannot be enabled today. No event announces a
+voided invoice.

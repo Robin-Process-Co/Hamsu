@@ -642,6 +642,8 @@ services:
       # In-app notices of marketplace events: off. Turning it on also needs the client below provisioned
       # on the host (service-identity-provision.sh; its secret comes from Vault) and approved texts.
       NOTIFICATION_MARKET_NOTICES_ENABLED: "false"
+      # In-app and e-mail notice of an issued invoice: off, and it needs the switch above too.
+      NOTIFICATION_INVOICE_NOTICES_ENABLED: "false"
       SERVICE_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
       SERVICE_CLIENT_ID: svc-notification-service
       SMTP_HOST: ${SMTP_HOST:-}

@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { query, withTransaction } from "../infra/db";
 import { openContact } from "../contacts/crypto";
 import { cancelObsoleteAlerts, RECOVERY_EVENTS } from "../alerts/incidents";
+import { httpAccountEmailPort, type AccountEmailPort } from "../market/recipients";
 import { secondMayTry, type Providers, type SendResult } from "./providers";
 
 /** Decision D-094: five attempts including the first, within the record's 24-hour TTL. */
@@ -14,7 +15,9 @@ const LEASE_SECONDS = 120;
 type Claimed = {
   notification_id: string;
   channel: "sms" | "email";
-  contact_id: string;
+  contact_id: string | null;
+  recipient_account_id: string | null;
+  recipient_party_id: string | null;
   subject: string | null;
   body: string;
   attempt_count: number;
@@ -73,7 +76,7 @@ async function claimOne(providers: Providers): Promise<Claimed | undefined> {
            AND next_attempt_at <= clock_timestamp() AND expires_at > clock_timestamp()
          ORDER BY next_attempt_at, created_at
          LIMIT 1 FOR UPDATE SKIP LOCKED)
-      RETURNING notification_id, channel, contact_id, subject, body, attempt_count,
+      RETURNING notification_id, channel, contact_id, recipient_account_id, recipient_party_id, subject, body, attempt_count,
         event_type, COALESCE(template_key, event_type) AS template_key, route_event_type, incident_id, locale, template_version, failover_to`,
     [openChannels(providers), providers.sms.name, providers.email.name], db,
   ))[0]);
@@ -102,13 +105,38 @@ async function revalidate(item: Claimed): Promise<{ code: string; cancel?: boole
   if (!now.approved) return { code: "TEMPLATE_NOT_APPROVED" };
   // A newer publication replaced this text; the queued wording is no longer the approved one.
   if (now.superseded) return { code: "TEMPLATE_SUPERSEDED" };
-  if (!now.routed) return { code: "RECIPIENT_NOT_ROUTED" };
+  // Alert routes name operational contacts; a customer account is checked at its send.
+  if (item.contact_id && !now.routed) return { code: "RECIPIENT_NOT_ROUTED" };
   return undefined;
 }
 
 type Sent = { provider: string | null; result: SendResult; final?: string; cancel?: boolean };
 
-async function send(item: Claimed, providers: Providers): Promise<Sent> {
+/** A customer e-mail goes only to an account that still acts for the party, at its verified address. */
+async function sendToAccount(item: Claimed, account: string, providers: Providers, accounts: AccountEmailPort): Promise<Sent> {
+  const stop = (code: string, cancel = false): Sent =>
+    ({ provider: null, result: { outcome: "unavailable", errorCode: code }, final: code, cancel });
+  const blocked = await revalidate(item);
+  if (blocked) return stop(blocked.code, blocked.cancel);
+  let to: string | null;
+  try {
+    if (!(await accounts.accountsOf(item.recipient_party_id!)).includes(account)) return stop("RECIPIENT_NOT_AUTHORIZED", true);
+    to = await accounts.emailOf(account, item.template_key);
+  } catch {
+    // Nothing was handed to a provider, so it is tried again.
+    return { provider: null, result: { outcome: "unavailable", errorCode: "RECIPIENT_LOOKUP_FAILED" } };
+  }
+  if (!to) return stop("CONTACT_UNVERIFIED");
+  try {
+    const result = await providers.email.send({ to, subject: item.subject, text: item.body, messageKey: item.notification_id });
+    return { provider: providers.email.name, result };
+  } catch {
+    return { provider: providers.email.name, result: { outcome: "unknown", errorCode: "ADAPTER_ERROR" } };
+  }
+}
+
+async function send(item: Claimed, providers: Providers, accounts: AccountEmailPort): Promise<Sent> {
+  if (item.recipient_account_id && item.channel === "email") return sendToAccount(item, item.recipient_account_id, providers, accounts);
   const column = item.channel === "sms" ? "phone" : "email";
   const contact = (await query<{ active: boolean; verified: boolean; cipher: string | null }>(
     `SELECT active, ${column}_verified_at IS NOT NULL AS verified, ${column}_cipher AS cipher
@@ -185,7 +213,9 @@ async function record(item: Claimed, sent: Sent, providers: Providers): Promise<
 }
 
 /** One pass of the delivery worker. Several instances may run; a row is claimed by one. */
-export async function dispatchDue(providers: Providers, limit = 20): Promise<number> {
+export async function dispatchDue(
+  providers: Providers, limit = 20, accounts: AccountEmailPort = httpAccountEmailPort,
+): Promise<number> {
   await settleAbandoned();
   // Also catches a record returned to the queue after its incident recovered.
   await cancelObsoleteAlerts();
@@ -197,7 +227,7 @@ export async function dispatchDue(providers: Providers, limit = 20): Promise<num
   while (handled < limit) {
     const item = await claimOne(providers);
     if (!item) break;
-    await record(item, await send(item, providers), providers);
+    await record(item, await send(item, providers, accounts), providers);
     handled++;
   }
   return handled;

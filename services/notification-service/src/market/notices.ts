@@ -16,7 +16,7 @@ export const MARKET_QUEUE = "notification.marketplace";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Payload = Record<string, unknown>;
-type Notice = { template: string; party: string; variables?: Record<string, string>; asks?: string[] };
+type Notice = { template: string; party: string; variables?: Record<string, string>; asks?: string[]; email?: boolean };
 
 function partyOf(payload: Payload, field: string): string {
   const value = payload[field];
@@ -116,7 +116,22 @@ function released(payload: Payload): Notice[] {
 const bothParties = (template: string, payload: Payload): Notice[] =>
   ["participant_party_id", "organizer_party_id"].map((field) => ({ template, party: partyOf(payload, field) }));
 
+/** Outside MARKET_EVENTS: its queue binding needs the switch of its own. */
+export const INVOICE_EVENT = "fee.invoice_issued";
+export const INVOICE_TEMPLATE = "invoice.issued";
+export const invoiceNoticesEnabled = (): boolean => process.env.NOTIFICATION_INVOICE_NOTICES_ENABLED === "true";
+
+/** The number only: no amount, and nothing that reads as paid (notifications.md §4). */
+function invoiced(payload: Payload): Notice[] {
+  if (!invoiceNoticesEnabled()) return [];
+  if (typeof payload.invoice_number !== "string" || !payload.invoice_number) {
+    throw new ContractViolation("Invalid marketplace event: invoice_number");
+  }
+  return [{ template: INVOICE_TEMPLATE, party: partyOf(payload, "liable_party_id"), variables: { number: payload.invoice_number }, email: true }];
+}
+
 const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
+  [INVOICE_EVENT]: invoiced,
   "allocation.created": (p) => selected("market.allocation_selected", p),
   "reserve.invited": (p) => selected("market.reserve_invited", p),
   "allocation.confirmed": (p) => [{ template: "market.allocation_confirmed", party: partyOf(p, "organizer_party_id") }],
@@ -143,14 +158,14 @@ const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
   "opportunity.remainder_not_published": (p) => [{ template: "market.remainder_not_published", party: partyOf(p, "organizer_party_id") }],
 };
 
-export const MARKET_EVENTS = Object.keys(NOTICES);
+export const MARKET_EVENTS = Object.keys(NOTICES).filter((type) => type !== INVOICE_EVENT);
 
 export type MarketResult = "notified" | "duplicate" | "ignored" | "deferred";
 
 export async function applyMarketEvent(envelope: unknown, recipients: RecipientsPort): Promise<MarketResult> {
   const e = (envelope ?? {}) as Record<string, unknown>;
   const eventType = e.event_type as string;
-  if (!MARKET_EVENTS.includes(eventType)) throw new ContractViolation("Invalid marketplace event: event_type");
+  if (!MARKET_EVENTS.includes(eventType) && eventType !== INVOICE_EVENT) throw new ContractViolation("Invalid marketplace event: event_type");
   const eventId = e.event_id;
   if (typeof eventId !== "string" || !UUID_RE.test(eventId)) throw new ContractViolation("Invalid marketplace event: event_id");
   const payload = (e.payload ?? {}) as Payload;
@@ -213,7 +228,23 @@ async function record(db: PoolClient, eventId: string, eventType: string, notice
         [randomUUID(), notificationId, account],
       );
     }
+    if (notice.email && account) await queueEmail(db, eventId, eventType, notice, account);
   }
+}
+
+/** Queued for the delivery worker. No address is stored: it is read from identity-service at each send. */
+async function queueEmail(db: PoolClient, eventId: string, eventType: string, notice: Notice, account: string): Promise<void> {
+  const message = await renderTemplate(db, notice.template, "email", notice.variables ?? {});
+  await db.query(
+    `INSERT INTO notification_record
+       (notification_id, class, event_type, dedupe_key, recipient_kind, recipient_account_id, recipient_party_id, channel,
+        locale, template_version, subject, body, status, failure_code, expires_at, correlation_event_id, template_key)
+     VALUES ($1, 'critical', $2, $3, 'account', $4, $5, 'email', $6, $7, $8, $9, $10, $11,
+             clock_timestamp() + make_interval(hours => $12), $13, $14)`,
+    [randomUUID(), eventType, `market:${eventId}:${notice.template}:${notice.party}`, account, notice.party,
+      message?.locale ?? DELIVERY_LOCALE, message?.version ?? 0, message?.subject ?? null, message?.body ?? "",
+      message ? "pending" : "failed", message ? null : "TEMPLATE_NOT_APPROVED", DELIVERY_TTL_HOURS, eventId, notice.template],
+  );
 }
 
 async function forget(eventId: string): Promise<void> {

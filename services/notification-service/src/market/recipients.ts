@@ -4,6 +4,7 @@ import { createServiceTokenSource } from "@hamsu/shared";
 export type RecipientsPort = { accountsOf(partyId: string): Promise<string[]> };
 
 const SCOPE = "hamsu-party-recipients-read";
+const CONTACT_SCOPE = "hamsu-account-contact-read";
 const TIMEOUT_MS = 5000; // architecture.md §3.1
 
 const tokens = createServiceTokenSource(() => ({
@@ -28,5 +29,33 @@ export const httpRecipientsPort: RecipientsPort = {
       throw new Error(`The recipients could not be read (${res.status})`);
     }
     return ids;
+  },
+};
+
+export type AccountEmailPort = {
+  /** The accounts that act for the party now. */
+  accountsOf(partyId: string): Promise<string[]>;
+  /** The verified address of an open account, or null. Never stored or logged. */
+  emailOf(accountId: string, purpose: string): Promise<string | null>;
+};
+
+export const httpAccountEmailPort: AccountEmailPort = {
+  accountsOf: (partyId) => httpRecipientsPort.accountsOf(partyId),
+  async emailOf(accountId, purpose) {
+    const base = process.env.IDENTITY_BASE_URL;
+    if (!base) throw new Error("IDENTITY_BASE_URL is not set");
+    const res = await fetch(`${base}/internal/v1/accounts/contact`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${await tokens.get(CONTACT_SCOPE)}`, "content-type": "application/json" },
+      body: JSON.stringify({ accountId, channel: "email", purpose }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (res.status === 401) tokens.forget(CONTACT_SCOPE);
+    const body = (await res.json().catch(() => null)) as { code?: unknown; address?: unknown } | null;
+    if (res.status === 404 && body?.code === "ACCOUNT_NOT_AVAILABLE") return null;
+    if (!res.ok || !body || !(body.address === null || typeof body.address === "string")) {
+      throw new Error(`The address could not be read (${res.status})`);
+    }
+    return body.address;
   },
 };
