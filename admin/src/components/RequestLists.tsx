@@ -25,6 +25,8 @@ export type RequestKind<T extends Row> = {
 
 const STATES = ["open", "closed"] as const;
 const LABELS = { open: "منتظر پاسخ", closed: "بسته‌شده" };
+/** Stands for the records of a page that is held without a session because of typed text. */
+export const SIGNED_OUT_NOTE = "این اطلاعات پس از ورود دوباره نمایش داده می‌شود.";
 export const SUPER_ADMIN_ONLY = "این بخش فقط برای مدیر ارشد است.";
 const WORDS = { forbidden: SUPER_ADMIN_ONLY, missing: "فهرست پیدا نشد." };
 

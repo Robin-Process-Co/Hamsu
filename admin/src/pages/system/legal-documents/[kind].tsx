@@ -17,7 +17,7 @@ import { TabPanel, Tabs } from "../../../components/ui/Tabs";
 import { useKeepsTypedText } from "../../../lib/admin-command";
 import { formatAdminDate } from "../../../lib/admin-date";
 import {
-  DRAFT_LABELS, KIND_LABELS, emptyForm, faNumber, forceState, holdsForm, parseDraft, parseList, parseText, readKind, toTextForm,
+  DRAFT_LABELS, KIND_LABELS, TEST_TEXT_NOTE, emptyForm, faNumber, forceState, holdsForm, isTestKind, parseDraft, parseList, parseText, readKind, toTextForm,
   type DraftForm, type LegalKind, type VersionRef,
 } from "../../../lib/legal-document-view";
 import { useEditedTabs, usePageTab } from "../../../lib/use-page-tab";
@@ -104,6 +104,7 @@ function LegalDocumentView(props: { kind: LegalKind }) {
           <Fact label="پیش‌نویس">{document.draft ? DRAFT_LABELS[document.draft.status] : "ندارد"}</Fact>
         </Facts>
       </RecordView>
+      {isTestKind(kind) ? <StatusBanner tone="warning">{TEST_TEXT_NOTE}</StatusBanner> : null}
       {state.note ? <p>{state.note}</p> : null}
       {done ? <StatusBanner tone="success">{done}</StatusBanner> : null}
       {failed ? (

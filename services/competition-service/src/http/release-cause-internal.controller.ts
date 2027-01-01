@@ -55,7 +55,7 @@ export class InternalReleaseCauseController {
 
   @Post(":allocationId/cause")
   @HttpCode(200)
-  @ApiOperation({ operationId: "recordReleaseCause", summary: "Record the cause of a release (Super Admin only)", description: "Audience: internal (hamsu-competition-finance-command). Needs a new operator token, used once. The cause decides no fee (D-337). A cause outside the participant also closes the participant's obligation without an invoice; that is final." })
+  @ApiOperation({ operationId: "recordReleaseCause", summary: "Record the cause of a release (Super Admin only)", description: "Audience: internal (hamsu-competition-finance-command). Needs a new operator token, used once. The cause decides no fee (D-337). A cause outside the participant also closes the participant's obligation without an invoice; that is final. 403 SYNTHETIC_ACCOUNT_REQUIRED where only listed test accounts may act (D-362) and a party of this command is not one now; 503 SYNTHETIC_STANDING_UNAVAILABLE when identity cannot be read. Both come after the operator token was used: a retry needs a new one." })
   async record(@Headers() headers: HeaderBag, @Param("allocationId") allocationId: string, @Body() body: RecordReleaseCauseDto) {
     const id = requireUuid(allocationId, "allocationId");
     const caller = await authorizeFinanceSuperAdmin(headers, "release_cause.record", "sensitive");

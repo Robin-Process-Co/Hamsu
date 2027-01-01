@@ -16,7 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.status(failed.status === 503 ? 503 : 502).json({ code: failed.body.code ?? "CONFIG_SERVICE_ANSWER_INVALID", message: "The configuration service is unavailable." });
     return;
   }
-  const drafts = await listDrafts("open");
+  const drafts = await listDrafts("open", access);
   const ids = new Set<string>([access.session.keycloakUserId]);
   for (const d of drafts) {
     d.authorIds.forEach((id) => ids.add(id));
@@ -29,6 +29,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     consumers: consumers.body.consumers,
     drafts,
     actors: await actorNames(ids),
-    me: { id: access.session.keycloakUserId, permissions: await heldConfigPermissions(access.session) },
+    me: { id: access.session.keycloakUserId, permissions: await heldConfigPermissions(access.session), superAdmin: access.superAdmin },
   });
 }

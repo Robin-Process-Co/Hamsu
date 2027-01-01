@@ -5,8 +5,9 @@ import { writeAdminAudit } from "./admin-audit";
 import { logoutSession, type AdminSession } from "./admin-auth-service";
 import { adminDbUrl, ensureAdminSchema, query, withAdminTransaction } from "./admin-db";
 import { requireExplicitPermission } from "./admin-permission-gate";
+import { sessionIsSuperAdminSingleton } from "./admin-rbac";
 import {
-  actionDenial, actionPermission, approvalIsValid, CONFIG_PERMISSION_KEYS, CONFIG_PUBLISH, OPEN_DRAFT_STATUSES,
+  actionDenial, actionPermission, approvalIsValid, approvalKind, CONFIG_PERMISSION_KEYS, CONFIG_PUBLISH, OPEN_DRAFT_STATUSES,
   sameConfigValue, statusAfter, type ConfigPermission, type DraftAction, type DraftStatus,
 } from "./config-admin-policy";
 import { CommandOutcomeUnknown, OUTCOME_UNKNOWN_BODY } from "./command-delivery";
@@ -15,7 +16,8 @@ import { forgetOperatorTokens, OperatorTokenRefused } from "./operator-token";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
 import { rejectMainTokenOnAdmin } from "./token-guard";
 
-export type ConfigAccess = { session: AdminSession; permission: ConfigPermission };
+/** `superAdmin`: the recorded single Super Admin, read from the database for this request. */
+export type ConfigAccess = { session: AdminSession; permission: ConfigPermission; superAdmin: boolean };
 export type ConfigOutcome = { status: number; body: Record<string, unknown> };
 
 const fail = (status: number, code: string, message: string, extra: Record<string, unknown> = {}): ConfigOutcome => ({ status, body: { code, message, ...extra } });
@@ -80,7 +82,9 @@ export async function requireConfigAccess(
     res.status(gate.status).json({ code: gate.code, message: gate.message });
     return null;
   }
-  return { session, permission };
+  // Read after the gate, which answers 503 while the database cannot be read. A failure here makes nobody the Super Admin.
+  const superAdmin = await sessionIsSuperAdminSingleton(session).catch(() => false);
+  return { session, permission, superAdmin };
 }
 
 /** The `config:*` keys this operator holds now; used by the screens to explain, never to decide. */
@@ -93,7 +97,7 @@ export async function heldConfigPermissions(session: AdminSession): Promise<Conf
 async function service(access: ConfigAccess, method: "GET" | "POST", path: string, body?: unknown, requestId?: string): Promise<ConfigOutcome> {
   try {
     // Publication is the sensitive command of this API: its operator token is new and used once (Decision D-161).
-    return await dispatchConfigCommand({ method, path, body, requestId, session: access.session, sensitive: path === "/publications", changes: method === "POST" && path !== "/validate", permission: access.permission });
+    return await dispatchConfigCommand({ method, path, body, requestId, session: access.session, sensitive: path === "/publications", changes: method === "POST" && path !== "/validate", permission: access.permission, superAdmin: access.superAdmin });
   } catch (err) {
     if (err instanceof OperatorTokenRefused) {
       // The identity provider no longer lets this operator act (suspended, signed out elsewhere, session revoked).
@@ -141,7 +145,7 @@ export type DraftView = {
   publishedConfigVersionId: string | null;
   /** The latest decision, with the revision it was given on. */
   decision: { approverId: string; decision: "approved" | "rejected"; justification: string | null; decidedAt: string; draftRevision: number } | null;
-  /** True only for an approved draft whose approval was given on its current revision by a non-author. */
+  /** True only for an approved draft whose approval was given on its current revision by a non-author, or by the Super Admin who looks. */
   approvalValid: boolean;
 };
 
@@ -156,7 +160,7 @@ async function latestApprovals(ids: string[], db?: PoolClient): Promise<Map<stri
   return new Map(rows.map((r) => [r.draft_id, r]));
 }
 
-function view(row: DraftRow, approval: ApprovalRow | undefined): DraftView {
+function view(row: DraftRow, approval: ApprovalRow | undefined, access: ConfigAccess): DraftView {
   const decision = approval
     ? { approverId: approval.approver_admin_actor_id, decision: approval.decision, justification: approval.justification, decidedAt: approval.decided_at.toISOString(), draftRevision: approval.draft_revision }
     : null;
@@ -174,18 +178,20 @@ function view(row: DraftRow, approval: ApprovalRow | undefined): DraftView {
     baseVersionNo: Number(row.base_version_no),
     publishedConfigVersionId: row.published_config_version_id,
     decision,
-    approvalValid: approvalIsValid({ status: row.status, revision: row.revision, authorIds: row.author_ids }, decision),
+    approvalValid: approvalIsValid({ status: row.status, revision: row.revision, authorIds: row.author_ids }, decision, readerOf(access)),
   };
 }
 
-export async function listDrafts(scope: "open" | "closed"): Promise<DraftView[]> {
+const readerOf = (access: ConfigAccess) => ({ actorId: access.session.keycloakUserId, superAdmin: access.superAdmin });
+
+export async function listDrafts(scope: "open" | "closed", access: ConfigAccess): Promise<DraftView[]> {
   const rows = (await query<DraftRow>(
     `SELECT ${DRAFT_COLUMNS} FROM admin_config_draft
       WHERE (status = ANY($1::text[])) = $2 ORDER BY updated_at DESC LIMIT 200`,
     [OPEN_DRAFT_STATUSES, scope === "open"],
   )).rows;
   const approvals = await latestApprovals(rows.map((r) => r.draft_id));
-  return rows.map((r) => view(r, approvals.get(r.draft_id)));
+  return rows.map((r) => view(r, approvals.get(r.draft_id), access));
 }
 
 /** Display names of operators, from their own Admin sessions. An unknown id stays an id. */
@@ -302,7 +308,7 @@ export async function actOnDraft(
     if (!row) return fail(404, "NOT_FOUND", "Draft not found");
     if (row.revision !== input.revision) return fail(409, "DRAFT_CHANGED", "The draft was changed by someone else. Reload it first.", { revision: row.revision });
     if (row.publication_id) return fail(409, "PUBLICATION_IN_PROGRESS", "This draft is part of a publication that has not finished");
-    const denial = actionDenial(action, { status: row.status, authorIds: row.author_ids }, actor);
+    const denial = actionDenial(action, { status: row.status, authorIds: row.author_ids }, actor, access.superAdmin);
     if (denial) return { ...fail(denial.status, denial.code, denial.message), denied: denial.code };
     const next = statusAfter(action);
     const base = { settingKey: row.setting_key, fromStatus: row.status, toStatus: next };
@@ -334,7 +340,8 @@ export async function actOnDraft(
     return {
       status: 200,
       body: { draftId, revision: row.revision, status: next },
-      audit: { ...base, revision: row.revision, value: row.draft_payload.value, ...(input.justification ? { justification: input.justification } : {}) },
+      audit: { ...base, revision: row.revision, value: row.draft_payload.value,
+        ...(action === "approve" ? { approval: approvalKind(row.author_ids, actor) } : {}), ...(input.justification ? { justification: input.justification } : {}) },
     };
   });
 
@@ -425,6 +432,7 @@ async function publishLocked(req: NextApiRequest, access: ConfigAccess, draftIds
       const valid = approvalIsValid(
         { status: row.status, revision: row.revision, authorIds: row.author_ids },
         a ? { decision: a.decision, draftRevision: a.draft_revision, approverId: a.approver_admin_actor_id } : null,
+        readerOf(access),
       );
       if (!valid) return fail(409, "APPROVAL_REQUIRED", "Every draft needs a valid approval of its current content", { draftId: row.draft_id });
     }
@@ -494,7 +502,7 @@ async function publishLocked(req: NextApiRequest, access: ConfigAccess, draftIds
       draftIds, publicationId: claim.publicationId, versionNo: version.versionNo, replayed,
       changes: claim.changes.map((c) => ({
         settingKey: c.settingKey, value: c.value, authorId: c.authorId, contributorIds: c.contributorIds, approverId: c.approverId,
-        draftRevision: c.draftRevision, approvedAt: c.approvedAt,
+        approval: approvalKind(c.contributorIds as string[], String(c.approverId)), draftRevision: c.draftRevision, approvedAt: c.approvedAt,
       })),
     });
     return { status: 200, body: { configVersionId: version.configVersionId, versionNo: version.versionNo } };

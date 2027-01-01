@@ -155,6 +155,56 @@ test("http: an account that identity does not allow as organizer is refused on c
   assert.equal((await call("/api/v1/opportunities/mine", { session: "org" })).status, 200);
 });
 
+test("http D-362: where only test accounts may act, create, edit, submit and cancel of another account are refused and change nothing; reads stay", async () => {
+  await fresh();
+  account("org");
+  account("listed");
+  accounts.get("listed")!.context.syntheticTest = true;
+  const create = (session: string) => call("/api/v1/opportunities", { method: "POST", session, key: randomUUID(), body: draftInput() });
+  const created = await create("org");
+  assert.equal(created.status, 201);
+  const id = created.body.opportunityId;
+  const before = await state(id);
+  const environment = process.env.HAMSU_APP_ENV;
+  try {
+    // Stage, an environment without a name and one with an unknown name: the same rule.
+    for (const name of ["stage", undefined, "Production", ""]) {
+      if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+      const opportunities = await count("opportunity");
+      // Allowed as organizer by identity, and still refused; so is anything but the exact boolean.
+      for (const stated of [undefined, false, "true", 1] as unknown[]) {
+        accounts.get("org")!.context.syntheticTest = stated as boolean | undefined;
+        const refused = {
+          create: await create("org"),
+          edit: await call(`/api/v1/opportunities/${id}`, { method: "PATCH", session: "org", key: randomUUID(), body: { title: "Changed" }, headers: { "if-match": "1" } }),
+          submit: await call(`/api/v1/opportunities/${id}/submit`, { method: "POST", session: "org", key: randomUUID(), headers: { "if-match": "1" } }),
+          cancel: await call(`/api/v1/opportunities/${id}/cancel`, { method: "POST", session: "org", key: randomUUID(), body: {} }),
+        };
+        for (const [command, res] of Object.entries(refused)) {
+          assert.deepEqual([res.status, res.body.code], [403, "SYNTHETIC_ACCOUNT_REQUIRED"], `${name} ${String(stated)} ${command}`);
+        }
+      }
+      assert.equal(await count("opportunity"), opportunities);
+      assert.equal(await state(id), before);
+      assert.equal((await call(`/api/v1/opportunities/${id}`, { session: "org" })).status, 200);
+      // A document's download link is a read: it is answered for what it is (here an unknown document), not refused by this rule.
+      assert.notEqual((await call(`/api/v1/opportunities/documents/${randomUUID()}/download`, { method: "POST", session: "org", key: randomUUID() })).body.code, "SYNTHETIC_ACCOUNT_REQUIRED");
+      // A listed account passes in each of these environments.
+      assert.equal((await create("listed")).status, 201, String(name));
+    }
+    // The listing ended: the next command is refused.
+    accounts.get("listed")!.context.syntheticTest = false;
+    assert.equal((await create("listed")).body.code, "SYNTHETIC_ACCOUNT_REQUIRED");
+    // Where the environment's own gates decide, this rule adds nothing.
+    for (const name of ["development", "production"]) {
+      process.env.HAMSU_APP_ENV = name;
+      assert.equal((await create("org")).status, 201, name);
+    }
+  } finally {
+    if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
+  }
+});
+
 test("http internal: no token, a forged token, a wrong audience or a wrong client are refused", async () => {
   await fresh();
   account("org");
@@ -596,16 +646,29 @@ test("http document scan state D-343: a service read for the one listed client o
   }
 });
 
-test("http reports D-357: the report routes exist and refuse every request while their permission names are only proposed", async () => {
+test("http reports D-361: the read key opens the two reads and nothing else; export stays refused for every caller", async () => {
   await fresh();
   const BASE = "/internal/marketplace/reports/opportunities";
   const Q = "from=2026-03-01&to=2026-03-31";
-  for (const path of [`${BASE}?${Q}`, `${BASE}/records?${Q}`, `${BASE}/records?${Q}&export=true`]) {
-    for (const permission of ["report_market:view", "report_market:export", "report_finance:view", "opportunity:review", "*", "super_admin"]) {
+  const READS = [`${BASE}?${Q}`, `${BASE}/records?${Q}`];
+  const EXPORT = `${BASE}/records?${Q}&export=true`;
+  for (const path of [...READS, EXPORT]) {
+    for (const permission of ["report_market:export", "report_finance:view", "opportunity:review", "*", "super_admin", ...(path === EXPORT ? ["report_market:view"] : [])]) {
       const refused = await call(path, { headers: admin(permission) });
       assert.deepEqual([refused.status, refused.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
     }
+    // Without both tokens there is no answer about keys.
+    assert.equal((await call(path, { headers: { "x-admin-permission": "report_market:view" } })).status, 401, path);
+    assert.equal((await call(path, { headers: { "x-admin-permission": "report_market:view", "x-admin-operator-token": realm.operator() } })).status, 401, path);
   }
+  for (const path of READS) {
+    const read = await call(path, { headers: admin("report_market:view") });
+    assert.equal(read.status, 200, `${path} ${JSON.stringify(read.body)}`);
+    // A read does not use up the operator token, and it is still a read: no write route exists.
+    assert.equal((await call(path, { method: "POST", headers: admin("report_market:view"), body: {} })).status, 404);
+  }
+  // The rules of the read stay: a range is required.
+  assert.equal((await call(BASE, { headers: admin("report_market:view") })).status, 400);
 });
 
 test("http: shutdown", async () => {

@@ -18,6 +18,7 @@ import type { AllocationList, CompetitionState, MyOffer, OfferAck, RankingEntry 
 import { isOutcomeUnknown, isRefusal, useLoad } from "@/lib/market/useLoad";
 import { useRankingStream } from "@/lib/market/useRankingStream";
 import { AllocationPanel } from "./AllocationPanel";
+import { ParticipationRefusal } from "./ParticipationRefusal";
 import { Check } from "./MarketFields";
 import { Amount, Countdown, EmptyBlock, ErrorBlock, ErrorText, Instant, LoadingBlock, ModeBadge, Panel, Term } from "./MarketParts";
 import styles from "./market.module.css";
@@ -649,7 +650,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
         </Alert>
       ) : null}
       {state.viewerIsOrganizer ? <Alert tone="info">{t("market:workspace.organizerView")}</Alert> : null}
-      {blocked ? <Alert tone="warning" title={t("market:eligibility.blockedTitle")}>{t(participationActivated(me) ? "market:errors.PARTICIPATION_NOT_ALLOWED" : "market:readOnly.participation")}</Alert> : null}
+      {blocked ? <Alert tone="warning" title={t("market:eligibility.blockedTitle")}>{participationActivated(me) ? <ParticipationRefusal codes={state.viewerParticipationReasons} /> : t("market:readOnly.participation")}</Alert> : null}
       {participant && !blocked && state.complianceRequired && state.viewerComplianceComplete === false && (state.status === "open" || state.status === "scheduled") ? (
         <Alert tone="warning" title={t("market:compliance.title")}>
           {t("market:compliance.beforeOffer")}{" "}

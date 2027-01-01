@@ -16,7 +16,7 @@ export type Ticket = {
   unread?: number; assignments?: { at: string; assigneeId: string }[];
   priority?: Priority; category?: string | null;
   firstResponse?: Target | null; resolution?: Target | null;
-  escalations?: { target: "first_response" | "resolution"; level: "approaching" | "breached"; recordedAt: string; notification: "not_enabled" | "pending" | "delivered" | "failed" }[];
+  escalations?: { target: "first_response" | "resolution"; level: "approaching" | "breached"; recordedAt: string; notification: "not_enabled" | "pending" | "delivered" | "failed" | "accepted" | "unknown" | "cancelled" }[];
   messages: { seq: number; from: "customer" | "operator"; internal: boolean; body: string; createdAt: string }[];
 };
 export type Operator = { id: string; name: string };
@@ -28,7 +28,7 @@ const TARGET_STATE: Record<Target["state"], [string, Tone]> = {
 const ESCALATION_TARGET = { first_response: "اولین پاسخ", resolution: "رفع" } as const;
 const ESCALATION_LEVEL = { approaching: "نزدیک سررسید", breached: "گذشته از مهلت" } as const;
 // A record is not a delivery: each says what happened to its message.
-const ESCALATION_MESSAGE = { not_enabled: "پیامی ارسال نمی‌شود", pending: "پیام در صف ارسال", delivered: "پیام تحویل شد", failed: "ارسال پیام ناموفق" } as const;
+const ESCALATION_MESSAGE = { not_enabled: "پیامی ارسال نمی‌شود", pending: "پیام در صف ارسال", delivered: "پیام تحویل شد", failed: "ارسال پیام ناموفق", accepted: "به سرویس‌دهنده سپرده شد", unknown: "نتیجهٔ ارسال نامعلوم", cancelled: "پیام لغو شد" } as const;
 /** No published policy, no target: nothing is shown as due. */
 const target = (t?: Target | null) =>
   t ? <><Tag tone={TARGET_STATE[t.state][1]}>{TARGET_STATE[t.state][0]}</Tag> {when(t.dueAt)}</> : "—";

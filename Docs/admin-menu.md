@@ -491,8 +491,8 @@ Convention for each row:
 | **Title** | «نظارت بر فرصت‌ها» / Opportunity supervision |
 | **Route** | `/marketplace/opportunities` |
 | **Description** | Supervise opportunities and statuses across the lifecycle; open case detail for authorized actions (approve path, cancel, etc.). |
-| **Roles / permissions** | `opportunity:review` (**D-191**), held by the Super Admin without a grant. Cancelling needs `opportunity:cancel`; approve and reject stay closed for everyone (**D-018**). |
-| **Key rules** | Independent state machines must not be collapsed into one status (`admin-panel.md` §9). |
+| **Roles / permissions** | `opportunity:review` (**D-191**), held by the Super Admin without a grant. Cancelling needs `opportunity:cancel`. Approve and reject are closed for everyone, with one exception: the Super Admin on the Iranian Test/Stage server while its setting is on, for opportunities of listed test accounts (**D-362**, `rbac.md` §15). |
+| **Key rules** | Independent state machines must not be collapsed into one status (`admin-panel.md` §9). A question comes before approve, reject and cancel. |
 | **Status** | **Live**, shown only to a holder of `opportunity:review`. |
 
 #### 3.3.2 Publication approval queues
@@ -680,23 +680,23 @@ Convention for each row:
 
 | Field | Content |
 |---|---|
-| **Title** | «صف تطبیق رسید بانکی» / Bank receipt reconciliation |
-| **Route** | `/finance/receipts` |
-| **Description** | Review bank-transfer receipt evidence and reconciliation information. Reconciliation finding is distinguishable from final confirmation. |
-| **Roles / permissions** | `finance` / authorized reviewers; **final confirm** requires `payment:confirm` (**D-005**). |
-| **Key rules** | Online payment gateways **disabled** in MVP. Participants/organizers cannot confirm their own payments (`admin-panel.md` §6; `fees-invoices-payment.md`). |
-| **Status** | **Proposed** |
+| **Title** | «رسیدهای پرداخت» / Payment receipts (planned as «صف تطبیق رسید بانکی» / Bank receipt reconciliation) |
+| **Route** | `/finance/receipts` with a tab for each review status |
+| **Description** | The receipts that payers sent, oldest first: transaction reference, whether another receipt states the same one, and time. Each opens the receipts of its invoice (3.4.2). |
+| **Roles / permissions** | `invoice:view` (**D-185**) for every read, checked by the Admin backend and again by `contract-service`. |
+| **Key rules** | Online payment gateways **disabled** in MVP. Participants/organizers cannot confirm their own payments (`admin-panel.md` §6; `fees-invoices-payment.md`). Every read is recorded before anything is shown; without that record nothing is shown. |
+| **Status** | Screen built, not live: no sidebar entry while the read client of `contract-service` is set up on no host; the Admin backend route answers `503 FINANCIAL_COMMAND_DISABLED` until then. |
 
 #### 3.4.2 Payment confirmation / rejection
 
 | Field | Content |
 |---|---|
 | **Title** | «تأیید یا رد پرداخت» / Payment confirm / reject |
-| **Route** | `/finance/receipts/:id` (confirm action) |
-| **Description** | Final payment-evidence confirmation or rejection under segregation of duties. |
+| **Route** | `/finance/receipts/{invoiceId}` with the tabs receipts and confirmation |
+| **Description** | The receipts of one invoice: what the payer sent, the file, the record of the review, and the next step (into review, then accepted for confirmation or rejected). The confirmation that the invoice was paid in full is a step of its own. |
 | **Roles / permissions** | `payment:confirm` — day-one `super_admin` and `finance`; custom roles only with explicit grant (**D-005**). |
-| **Key rules** | Screen access alone is insufficient. Partial payment may be recorded (**D-030**) but debt remains until full confirmation. No debt waiver/write-off in MVP (**D-032**). |
-| **Status** | **Proposed** |
+| **Key rules** | Screen access alone is insufficient. Partial payment may be recorded (**D-030**) but debt remains until full confirmation. No debt waiver/write-off in MVP (**D-032**). Accepting a receipt confirms nothing. A rejection takes a standard reason, which the payer reads, and an internal note, which the payer never sees. The operator states the time of the transfer and where the bank evidence is kept; nothing is filled in from the receipt. Both decisions are asked twice. The page shows no invoice number or amount, because no Admin read of an invoice exists yet. |
+| **Status** | Screen built, not live, like 3.4.1. |
 
 #### 3.4.3 Invoices & settlement status
 
@@ -1165,7 +1165,7 @@ Decision D-139 adds **External Services → Finnotech** at `/system/external-ser
 | **Route** | `/system/legal-documents`; one page for each text at `/system/legal-documents/{kind}` with the tabs text, submission and publication, published versions, history of the draft |
 | **Description** | Terms of use, privacy policy and the three consent texts: writing in Persian and English, submitting, returning, publishing, earlier versions, and counts of acceptances. |
 | **Roles / permissions** | `legal_text:view` opens the pages; `legal_text:manage` writes and submits; `legal_text:publish` publishes and returns (**D-347**). Granted to nobody automatically. |
-| **Key rules** | Publication needs the references to the owner's approval and to the legal review and a second question. An author publishes only as the Super Admin while one approver is set (**D-352**, 3.8.5). Published text never changes. Another operator's newer revision never replaces typed text without a choice. Counts name nobody. The service decides every step again. |
+| **Key rules** | Publication needs the references to the owner's approval and to the legal review and a second question. An author publishes only as the Super Admin while one approver is set (**D-352**, 3.8.5). On Test/Stage the two test texts of **D-362** stand in a section of their own with a test mark; they never appear on the public pages. Whoever publishes can also end registration there at once, with a reason and a second question; it opens again when the Super Admin, who alone publishes test texts, publishes both anew. Published text never changes. Another operator's newer revision never replaces typed text without a choice. Counts name nobody. The service decides every step again. |
 | **Status** | **Approved and implementable** |
 
 ---

@@ -33,6 +33,8 @@ for (const name of ["PARTICIPATION_OIDC_ISSUER", "PARTICIPATION_JWKS_URL", "RESU
 for (const name of ["CONFIG_READ_TOKEN_URL", "CONFIG_READ_CLIENT_ID"]) process.env[name] = setting("competition-service", name);
 process.env.CONFIG_READ_CLIENT_SECRET_FILE = secretFile("competition");
 process.env.DATABASE_URL = process.env.IDENTITY_TEST_URL;
+// Real parties with a number of their own; on Stage only listed test accounts confirm (D-362).
+process.env.HAMSU_APP_ENV = "development";
 
 const { httpResultConfirmationPort: port } = require(path.join(competition, "dist/infra/result-confirmation-port.js"));
 const { httpPartyStandingPort } = require(path.join(competition, "dist/infra/party-standing-port.js"));

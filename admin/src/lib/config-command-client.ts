@@ -73,6 +73,8 @@ export type ConfigDispatch = {
   changes: boolean;
   /** The `config:*` key the Admin backend just verified for this operator. */
   permission: string;
+  /** The Admin backend's record says that this session is its single Super Admin. config-service checks the role in the token as well. */
+  superAdmin: boolean;
   body?: unknown;
   requestId?: string;
 };
@@ -102,6 +104,7 @@ export async function dispatchConfigCommand(input: ConfigDispatch): Promise<{ st
         Authorization: `Bearer ${token}`,
         "x-admin-operator-token": operator,
         "x-admin-permission": input.permission,
+        ...(input.superAdmin ? { "x-admin-super-admin": "true" } : {}),
         ...(input.requestId ? { "x-request-id": input.requestId } : {}),
         ...(input.body !== undefined ? { "Content-Type": "application/json" } : {}),
       },

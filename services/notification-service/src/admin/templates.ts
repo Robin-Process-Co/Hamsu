@@ -52,6 +52,7 @@ const SYNTHETIC: Record<string, Record<string, string>> = {
   "confirmation.awaiting_you": DEADLINE,
   "confirmation.established": {},
   "confirmation.lapsed": {},
+  "support.response_overdue": { reference: "T-1024" },
   "confirmation.suspended": {},
   "confirmation.deadline_extended": DEADLINE,
   "market.allocation_selected": DEADLINE,
@@ -129,6 +130,7 @@ const ENGLISH: Record<string, string> = {
 };
 
 ENGLISH.days = "7";
+ENGLISH.reference = "T-1024";
 
 const CHANNELS = ["in_app", "email", "sms"];
 

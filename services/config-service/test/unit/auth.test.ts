@@ -52,7 +52,7 @@ const adminEnv = { ADMIN_OIDC_ISSUER: ISS, ADMIN_SIGNING_KEYS_FILE: keysFile, AD
 const svc = { iss: ISS, azp: "hamsu-admin-config-command", aud: "hamsu-config-command", sub: "svc-1", preferred_username: "service-account-hamsu-admin-config-command" };
 let seq = 0;
 const op = () => ({ iss: ISS, azp: "hamsu-admin-panel", aud: "hamsu-config-command", sub: "operator-1", sid: "sess-1", jti: `jti-${++seq}`, preferred_username: "operator.one" });
-type CallOptions = { service?: string | null; operator?: string | null; permission?: unknown; stated?: unknown; now?: number };
+type CallOptions = { superAdmin?: unknown; service?: string | null; operator?: string | null; permission?: unknown; stated?: unknown; now?: number };
 const call = (o: CallOptions = {}) =>
   requireAdminCaller(
     {
@@ -60,6 +60,7 @@ const call = (o: CallOptions = {}) =>
       operatorToken: o.operator === null ? undefined : o.operator ?? token(op()),
       permission: "permission" in o ? o.permission : "config:publish",
       statedOperatorId: o.stated,
+      statedSuperAdmin: o.superAdmin,
     },
     ["config:publish"],
     o.now,
@@ -85,6 +86,17 @@ test("admin command D-161: both tokens accepted; the operator is the operator to
     assert.equal((await call({ operator: token({ ...op(), aud: ["hamsu-config-command"] }) })).operatorId, "operator-1");
     // Stating the same operator changes nothing; the value is never used.
     assert.equal((await call({ stated: "operator-1" })).operatorId, "operator-1");
+  });
+});
+
+test("admin command D-193: the Super Admin is proven by the token's role and the panel's statement together", async () => {
+  await withEnv(adminEnv, async () => {
+    const as = async (roles: unknown, superAdmin?: unknown) =>
+      (await call({ operator: token({ ...op(), realm_access: roles }), superAdmin })).superAdmin;
+    assert.equal(await as({ roles: ["super_admin", "other"] }, "true"), true);
+    assert.equal(await as({ roles: ["super_admin"] }), false, "the role alone");
+    for (const stated of ["TRUE", "1", "", true, ["true"]]) assert.equal(await as({ roles: ["super_admin"] }, stated), false);
+    for (const roles of [undefined, null, {}, { roles: "super_admin" }, { roles: ["admin", "super_admin_x"] }]) assert.equal(await as(roles, "true"), false, "the statement alone");
   });
 });
 

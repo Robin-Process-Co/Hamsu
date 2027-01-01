@@ -27,6 +27,8 @@ const PERMISSIONS = [
   "audit:view",
   "system_monitoring:view",
   "legal_text:view",
+  "invoice:view",
+  "payment:confirm",
 ];
 
 /** Requests about a person's own data: invented, one in each state. */
@@ -501,6 +503,20 @@ const CONFIG_AUDIT = [
   { at: at(-201), actorId: "author.synthetic", action: "publish.denied", status: "denied", target: null, detail: { reason: "PERMISSION_DENIED" } },
 ];
 
+/** Receipts of payers: one invoice with a receipt in each state of the work, and one with a single new receipt. */
+const receiptStep = (from: string, to: string, hours: number, note: string | null) => ({ from, to, actorId: "reviewer.synthetic", note, reviewedAt: at(hours) });
+const receipt = (n: number, invoice: number, reviewStatus: string, hours: number, more: Record<string, unknown> = {}) => ({
+  receiptId: `00000000-0000-4000-8000-000000000b1${n}`, invoiceId: `00000000-0000-4000-8000-000000000b0${invoice}`, transactionReference: `TRX-SYN-${n}`, reviewStatus, uploadedAt: at(hours),
+  rejectionReason: null, uploaderPartyId: `00000000-0000-4000-8000-00000000010${invoice}`, contentType: "image/jpeg", sizeBytes: 412_300, sameReferenceCount: 0, reviews: [] as ReturnType<typeof receiptStep>[], ...more,
+});
+const RECEIPTS = [
+  receipt(1, 1, "rejected", -72, { rejectionReason: "unreadable", reviews: [receiptStep("uploaded", "under_review", -70, null), receiptStep("under_review", "rejected", -69, "شمارهٔ تراکنش در تصویر دیده نمی‌شود (ساختگی).")] }),
+  receipt(2, 1, "under_review", -48, { sameReferenceCount: 1, reviews: [receiptStep("uploaded", "under_review", -20, null)] }),
+  receipt(3, 2, "uploaded", -30, { contentType: "application/pdf", sizeBytes: 1_870_000 }),
+  receipt(4, 3, "uploaded", -6, { transactionReference: null }),
+  receipt(5, 4, "accepted_for_confirmation", -90, { reviews: [receiptStep("uploaded", "under_review", -88, null), receiptStep("under_review", "accepted_for_confirmation", -87, "مبلغ با گردش حساب نمونه یکی بود (ساختگی).")] }),
+];
+
 const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) => [number, unknown]]> = [
   ["GET", /^health$/, () => [200, { ok: true }]],
   [
@@ -731,6 +747,8 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
       ],
     }],
   ],
+  ["GET", /^finance\/receipts$/, (_m, req) => [200, { items: RECEIPTS.filter((r) => r.reviewStatus === req.query.reviewStatus), nextAfter: null }]],
+  ["GET", /^finance\/invoices\/([0-9a-f-]+)\/receipts$/, (m) => [200, { invoiceId: m[1], receipts: RECEIPTS.filter((r) => r.invoiceId === m[1]) }]],
   ["GET", /^finance\/released-allocations$/, (_m, req) => [200, {
     items: req.query.earlierRuleOnly ? RELEASED.filter((r) => r.underEarlierRule) : RELEASED,
     nextAfter: null,

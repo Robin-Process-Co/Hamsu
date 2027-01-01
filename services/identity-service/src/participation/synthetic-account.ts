@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
-import { query, withTransaction } from "../db";
+import { query, queryOn, withTransaction } from "../db";
+import { registeredWithTestTexts } from "../legal/legal-text";
 import { mayRegister } from "../registration-limit";
 
 export const MAX_TEST_DAYS = 30;
@@ -31,6 +32,20 @@ export async function testStanding(userAccountId: string, on: typeof query = que
      WHERE user_account_id = $1 AND ended_at IS NULL AND ends_at > clock_timestamp()
      ORDER BY added_at DESC LIMIT 1`, [userAccountId]);
   return { listed: rows.length > 0, verified: rows[0]?.verified === true };
+}
+
+/**
+ * Whether the one person who holds this party is a listed test account now. For a command that names a party and not a
+ * session: only `true` lets it go on where it is for test data alone. False for a company, a joined or unknown party and
+ * a holder that is not active or not clear; a failed read throws.
+ */
+export async function isTestParty(partyId: string): Promise<boolean> {
+  if (!syntheticParticipationOpen()) return false;
+  const { rows } = await query<{ id: string; status: string }>(
+    `SELECT u.user_account_id AS id, u.status FROM user_account u
+     JOIN trading_party p ON p.trading_party_id = u.trading_party_id AND p.party_type = 'natural_person'
+     WHERE u.trading_party_id = $1 AND NOT EXISTS (SELECT 1 FROM trading_party_mapping m WHERE m.recorded_id = p.trading_party_id)`, [partyId]);
+  return rows.length === 1 && rows[0].status === "active" && (await testStanding(rows[0].id)).listed;
 }
 
 /** Listed now or ever, whatever the switch says: nothing about such an account is ever sent to an identity provider. */
@@ -81,7 +96,7 @@ export async function testAccounts() {
 
 /**
  * Lists an account. Only one whose mailbox is a test mailbox of this server, as for registration: any other may belong to
- * a real person, also when it was registered before that limit. One that has begun a verification, was asked about at a
+ * a real person, also when it was registered before that limit. It was also registered with the test texts. One that has begun a verification, was asked about at a
  * provider or consented to it is refused too, unless it was listed before.
  */
 export async function addTestAccount(operatorId: string, input: { userAccountId: string; days: number; reason: string }) {
@@ -103,6 +118,9 @@ export async function addTestAccount(operatorId: string, input: { userAccountId:
     if (state.current) throw new ConflictException({ code: "TEST_ACCOUNT_LISTED", message: "This account is already listed" });
     if (!mayRegister(account.rows[0].email)) {
       throw new ConflictException({ code: "TEST_ACCOUNT_REFUSED", message: "The mailbox of this account is not a test mailbox of this server" });
+    }
+    if (!(await registeredWithTestTexts(input.userAccountId, queryOn(client)))) {
+      throw new ConflictException({ code: "TEST_ACCOUNT_REFUSED", message: "This account was not registered with the test texts" });
     }
     if (!state.listed && state.real) {
       throw new ConflictException({ code: "TEST_ACCOUNT_REFUSED", message: "This account has begun an identity verification and may belong to a real person" });

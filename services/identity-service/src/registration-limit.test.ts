@@ -5,7 +5,7 @@ import { query } from "./db";
 import type { StartRegistrationDto } from "./dto/registration.dto";
 import type { KeycloakService } from "./keycloak.service";
 import { LegalTextController } from "./legal/legal.controller";
-import { publishRegistrationTexts } from "./legal/legal-text.test-helper";
+import { publishRegistrationTexts, publishTestTexts } from "./legal/legal-text.test-helper";
 import type { OtpChallengeService } from "./otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests, seedRegistrationRequest } from "./otp/otp-test-harness";
 import { issueRegistrationContinuation } from "./registration-continuation";
@@ -43,13 +43,16 @@ async function run() {
   const service = new RegistrationService(
     { assertRegistrationIdentifiersAvailable: async () => { throw new Error("looked up"); } } as unknown as UniquenessService,
     { isConfigured: () => false } as unknown as KeycloakService, new SessionService(), {} as OtpChallengeService);
-  const start = (email: string) => code(service.start({ ...texts, email, category: "individual", individualOrigin: "iranian" } as unknown as StartRegistrationDto));
+  const start = (email: string, shown: object = texts) => code(service.start({ ...shown, email, category: "individual", individualOrigin: "iranian" } as unknown as StartRegistrationDto));
   const notice = async () => (await new LegalTextController().read({ kind: "terms" })).testRegistrationOnly;
   assert.equal(await notice(), false);
   Object.assign(process.env, { HAMSU_APP_ENV: "stage", REGISTRATION_TEST_MAILBOXES: "box@example.test" });
   assert.equal(await notice(), true, "the page says it before anything is typed");
   assert.equal(await start("anybody@example.test"), "REGISTRATION_TEST_ONLY");
-  assert.equal(await start("box+1@example.test"), "looked up", "an allowed one goes on");
+  assert.equal(await start("box+1@example.test"), "LEGAL_TEXT_NOT_PUBLISHED", "the real texts do not count here");
+  const testTexts = await publishTestTexts();
+  assert.equal(await start("box+1@example.test"), "LEGAL_TEXT_CHANGED", "the same numbers of the real texts do not count for them");
+  assert.equal(await start("box+1@example.test", testTexts), "looked up", "an allowed one goes on with the test texts");
   assert.equal((await query(`SELECT 1 FROM registration_request`)).rowCount, 0);
 
   const { registrationRequestId } = await seedRegistrationRequest("anybody");

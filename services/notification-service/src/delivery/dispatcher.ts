@@ -28,6 +28,7 @@ type Claimed = {
   locale: string;
   template_version: number;
   failover_to: string | null;
+  dedupe_key: string;
 };
 
 /**
@@ -77,7 +78,7 @@ async function claimOne(providers: Providers): Promise<Claimed | undefined> {
          ORDER BY next_attempt_at, created_at
          LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING notification_id, channel, contact_id, recipient_account_id, recipient_party_id, subject, body, attempt_count,
-        event_type, COALESCE(template_key, event_type) AS template_key, route_event_type, incident_id, locale, template_version, failover_to`,
+        event_type, COALESCE(template_key, event_type) AS template_key, route_event_type, incident_id, locale, template_version, failover_to, dedupe_key`,
     [openChannels(providers), providers.sms.name, providers.email.name], db,
   ))[0]);
 }
@@ -87,7 +88,7 @@ async function claimOne(providers: Providers): Promise<Claimed | undefined> {
  * the facts it was made from. Returns why it must not be sent, or nothing.
  */
 async function revalidate(item: Claimed): Promise<{ code: string; cancel?: boolean } | undefined> {
-  const now = (await query<{ recovered: boolean; approved: boolean; superseded: boolean; routed: boolean }>(
+  const now = (await query<{ recovered: boolean; approved: boolean; superseded: boolean; routed: boolean; answered: boolean }>(
     `SELECT EXISTS (SELECT 1 FROM incident WHERE incident_id = $1 AND recovered_at IS NOT NULL) AS recovered,
             EXISTS (SELECT 1 FROM notification_template
                      WHERE template_key = $2 AND channel = $3 AND locale = $4 AND version = $5
@@ -95,13 +96,24 @@ async function revalidate(item: Claimed): Promise<{ code: string; cancel?: boole
             EXISTS (SELECT 1 FROM notification_template
                      WHERE template_key = $2 AND channel = $3 AND locale = $4 AND version = $5
                        AND status <> 'active') AS superseded,
+            -- A support escalation goes to the group of the published policy, not through an alert route.
             EXISTS (SELECT 1 FROM alert_route r
                       JOIN recipient_group g ON g.group_id = r.group_id AND g.active
                       JOIN recipient_group_member m ON m.group_id = g.group_id
-                     WHERE r.event_type = $6 AND r.channel = $3 AND m.contact_id = $7) AS routed`,
-    [item.incident_id, item.template_key, item.channel, item.locale, item.template_version, item.route_event_type, item.contact_id],
+                     WHERE r.event_type = $6 AND r.channel = $3 AND m.contact_id = $7)
+            OR EXISTS (SELECT 1 FROM recipient_group g JOIN recipient_group_member m ON m.group_id = g.group_id
+                        WHERE g.active AND 'support-group:' || g.group_id = $6 AND m.contact_id = $7) AS routed,
+            -- An overdue message is sent only while the ticket is open, unanswered and still has that deadline.
+            $8::text IS NOT NULL AND NOT EXISTS (
+              SELECT 1 FROM customer_ticket t
+               WHERE t.ticket_id::text = split_part($8, ':', 2) AND t.status <> 'closed' AND t.first_responded_at IS NULL
+                 AND date_trunc('milliseconds', t.first_response_due_at) = substring($8 from 'first_response:(.*)$')::timestamptz
+            ) AS answered`,
+    [item.incident_id, item.template_key, item.channel, item.locale, item.template_version, item.route_event_type, item.contact_id,
+      item.event_type === "support.response_overdue" ? item.dedupe_key : null],
   ))[0];
   if (now.recovered && !RECOVERY_EVENTS.includes(item.event_type)) return { code: "SUPERSEDED_BY_RECOVERY", cancel: true };
+  if (now.answered) return { code: "TICKET_NO_LONGER_OVERDUE", cancel: true };
   if (!now.approved) return { code: "TEMPLATE_NOT_APPROVED" };
   // A newer publication replaced this text; the queued wording is no longer the approved one.
   if (now.superseded) return { code: "TEMPLATE_SUPERSEDED" };

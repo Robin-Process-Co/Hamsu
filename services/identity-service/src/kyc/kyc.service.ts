@@ -30,6 +30,7 @@ import { requireIdentityConsent } from "../legal/identity-consent";
 import { inquireWithVideo } from "./identity-inquiry";
 import { inClosedHours, withProviderCall } from "./provider-call";
 import { accessCodeSmsReady, sendAccessCode } from "../sms/access-code-sms";
+import { noSmsForTestAccount } from "../sms/test-account-guard";
 import { foreignCompanyStatus } from "./foreign-company.status";
 import { acceptedFile, beginFile, fileLost, fileStored, giveUpStaleFiles, storeFile, type IdentityFile } from "./identity-documents";
 import { normalizeIranianMobile, toLatinDigits } from "../validation/iran";
@@ -472,6 +473,10 @@ export class KycService {
     }
 
     if (!accessCodeSmsReady()) throw providerUnavailable();
+    // Before a code is stored: a test account's number is invented and gets nothing.
+    if (await noSmsForTestAccount(userAccountId)) {
+      throw new ServiceUnavailableException({ code: "SMS_NOT_SENT", message: "A test account receives no SMS" });
+    }
     const issued = await this.otp.issueThroughSender(
       { purpose: SMS_ACCESS_PURPOSE, userAccountId, deliveryAddress: "" },
       async (code, messageKey) => {

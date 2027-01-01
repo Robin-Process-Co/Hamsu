@@ -254,6 +254,7 @@ export function classifySmtpTransportFailure(err: unknown): string {
   const responseCode = Number(e?.responseCode || 0);
   const msg = String(e?.message || "").toLowerCase();
 
+  if (code === "ETLS") return "SMTP_TLS_REQUIRED";
   if (
     code === "EAUTH" ||
     responseCode === 535 ||
@@ -338,6 +339,8 @@ export async function sendSmtpTestEmail(input: {
       // Match identity-service mail.ts: STARTTLS path (secure false). Port 465
       // providers may require a future Decision to expand the TLS catalog.
       secure: false,
+      // The password goes only over TLS: a server that offers no STARTTLS is refused.
+      requireTLS: Boolean(settings.user),
       connectionTimeout: 20_000,
       greetingTimeout: 20_000,
       socketTimeout: 30_000,
@@ -429,6 +432,13 @@ export function publicSmtpError(err: unknown): {
       message:
         "رمز SMTP از ذخیره‌سازی امن در دسترس نیست. وضعیت Vault/Agent و فایل رمز را بررسی کنید.",
       status: 503,
+    };
+  }
+  if (code === "SMTP_TLS_REQUIRED") {
+    return {
+      code,
+      message: "سرور ایمیل اتصال رمزنگاری‌شده (STARTTLS) نداد؛ رمز فرستاده نشد.",
+      status: 502,
     };
   }
   if (code === "SMTP_AUTH_FAILED") {

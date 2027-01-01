@@ -10,7 +10,8 @@ No financial capability is approved for activation. A release is refused when
   that this was intended. CI runs this on the exact commit; the server does not, because a file that
   a later release removed can still lie there;
 - with --source: a Dockerfile of a service names one of these settings;
-- EVENT_DEDUP_TTL_SECONDS has a value: none is approved, and event consumers start with one.
+- EVENT_DEDUP_TTL_SECONDS has a value, except the approved one in the two services it is approved for (TD-004):
+  event consumers start with it.
 Only names are printed, never a value: the input holds credentials.
 """
 import json
@@ -19,6 +20,7 @@ import sys
 from pathlib import Path
 
 SWITCH = re.compile(r"\bFINANCIAL_(?:[A-Z0-9_]+_)?ENABLED\b")
+RETENTION = {(name, "604800") for name in ("opportunity-service", "competition-service")}
 CODE = {".ts", ".tsx", ".js", ".cjs", ".mjs"}
 
 
@@ -38,8 +40,8 @@ def problems(services: dict, root: "Path | None") -> list[str]:
         for key, value in environment[name].items():
             if key.startswith("FINANCIAL_") and value not in ("", "false"):
                 found.append(f"{name}: {key} is not off")
-            if key == "EVENT_DEDUP_TTL_SECONDS" and value != "":
-                found.append(f"{name}: {key} has a value, and none is approved")
+            if key == "EVENT_DEDUP_TTL_SECONDS" and value != "" and (name, value) not in RETENTION:
+                found.append(f"{name}: {key} has a value that is not approved")
     if root is None:
         return found
     sources = {path.parent.name: path for path in sorted((root / "services").glob("*/src"))}

@@ -22,6 +22,7 @@ export const EVENTS: Record<string, string> = {
   "identity.malware_scan_disrupted": "اختلال اسکنر بدافزار",
   "identity.malware_scan_recovered": "رفع اختلال اسکنر بدافزار",
   "identity.malware_scan_reminder": "یادآوری اختلال اسکنر",
+  "support.response_overdue": "گذشتن مهلت پاسخ پشتیبانی",
   "identity.malware_scan_disrupted.unreachable": "متن: اسکنر پاسخ نمی‌دهد",
   "identity.malware_scan_disrupted.outdated": "متن: بانک اطلاعاتی اسکنر قدیمی",
   "config.sync_blocked.unrestricted": "اختلال پایدار بدون محدودیت (رقابت‌ها)",

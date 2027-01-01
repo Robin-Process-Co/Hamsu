@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useRef, useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
-import { SUPER_ADMIN_ONLY } from "../../../components/RequestLists";
+import { SIGNED_OUT_NOTE, SUPER_ADMIN_ONLY } from "../../../components/RequestLists";
 import styles from "../../../components/legal/legal.module.css";
 import { Button } from "../../../components/ui/Button";
 import { TextArea } from "../../../components/ui/Field";
@@ -11,7 +11,7 @@ import records from "../../../components/ui/Records.module.css";
 import { Beside, Sheet, SheetBody, Strip, Term, Terms } from "../../../components/ui/Sheet";
 import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
-import { useKeepsTypedText } from "../../../lib/admin-command";
+import { useCommandHold, useKeepsTypedText } from "../../../lib/admin-command";
 import { formatAdminDateTime } from "../../../lib/admin-date";
 import { entryState, parseTestAccounts, reasonProblem, REASON_LIMIT, shortId, STALE_CODES, testAccountError, type TestAccount } from "../../../lib/test-account-view";
 import { useAdminAccess } from "../../../lib/use-admin-access";
@@ -25,7 +25,7 @@ const WORDS = { forbidden: SUPER_ADMIN_ONLY, missing: "فهرست پیدا نش�
 type Words = { title: string; note: string; label: string; question: string; effect: string; confirm: string; done: string };
 const VERIFY: Words = {
   title: "تأیید آزمایشی", label: "ثبت تأیید آزمایشی", confirm: "تأیید آزمایشی ثبت شود",
-  note: "با این تأیید، حساب می‌تواند در معاملهٔ آزمایشی شرکت کند. هیچ استعلامی فرستاده نمی‌شود و وضعیت احراز هویت واقعی عوض نمی‌شود.",
+  note: "با این تأیید، حساب می‌تواند در معاملهٔ آزمایشی شرکت کند. هیچ استعلامی فرستاده نمی‌شود و وضعیت احراز هویت واقعی عوض نمی‌شود. برای حساب شرکت پذیرفته نمی‌شود.",
   question: "تأیید آزمایشی این حساب ثبت شود؟", effect: "این تأیید با پایان مدت حساب از اثر می‌افتد.", done: "تأیید آزمایشی ثبت شد.",
 };
 const END: Words = {
@@ -89,6 +89,7 @@ function Entry({ id }: { id: string }) {
   const { data, failed, load } = useAdminRead(API, parseTestAccounts, WORDS);
   const [notice, setNotice] = useState<{ tone: "success" | "warning"; text: string } | null>(null);
   const entry: TestAccount | null = data?.entries.find((item) => item.id === id) ?? null;
+  const signedOut = useCommandHold().phase === "signed_out";
   const step: RequestStep = {
     url: `${API}/${encodeURIComponent(id)}`, staleCode: STALE_CODES, errorOf: testAccountError,
     onSend: () => setNotice(null),
@@ -109,12 +110,14 @@ function Entry({ id }: { id: string }) {
       {data && !entry ? <p>این مورد در فهرست نیست. فهرست فقط موردهای تازه‌تر را دارد.</p> : null}
       {data && entry && state ? (
         <>
-          <Strip>
-            <Term label="وضعیت"><span data-test-account={entry.endedAt ? "ended" : !entry.current ? "expired" : entry.testVerifiedAt ? "verified" : "listed"}><Status tone={state.tone}>{state.text}</Status></span></Term>
-            <Term label="حساب"><Link href={`/identity/parties/users/${entry.userAccountId}`}><bdi dir="ltr">{shortId(entry.userAccountId)}</bdi></Link></Term>
-            <Term label="زمان افزودن">{formatAdminDateTime(entry.addedAt)}</Term>
-            <Term label={entry.current ? "تا" : "زمان پایان"}>{formatAdminDateTime(entry.endedAt ?? entry.endsAt)}</Term>
-          </Strip>
+          {signedOut ? null : (
+            <Strip>
+              <Term label="وضعیت"><span data-test-account={entry.endedAt ? "ended" : !entry.current ? "expired" : entry.testVerifiedAt ? "verified" : "listed"}><Status tone={state.tone}>{state.text}</Status></span></Term>
+              <Term label="حساب"><Link href={`/identity/parties/users/${entry.userAccountId}`}><bdi dir="ltr">{shortId(entry.userAccountId)}</bdi></Link></Term>
+              <Term label="زمان افزودن">{formatAdminDateTime(entry.addedAt)}</Term>
+              <Term label={entry.current ? "تا" : "زمان پایان"}>{formatAdminDateTime(entry.endedAt ?? entry.endsAt)}</Term>
+            </Strip>
+          )}
           {entry.current && !data.open ? <StatusBanner tone="warning">حساب‌های آزمایشی روی این سرور بسته است. این مورد اکنون اثری ندارد و تأیید آزمایشی پذیرفته نمی‌شود.</StatusBanner> : null}
           <Beside aside={entry.current ? (
             <div className={styles.stack}>
@@ -123,9 +126,13 @@ function Entry({ id }: { id: string }) {
             </div>
           ) : null}>
             <div className={styles.stack}>
-              <Written title="افزودن به فهرست" by={entry.addedBy} at={entry.addedAt} why={entry.reason} />
-              {entry.testVerifiedAt !== null && entry.testVerifiedBy !== null ? <Written title="تأیید آزمایشی" by={entry.testVerifiedBy} at={entry.testVerifiedAt} why={entry.testVerifyReason} /> : null}
-              {entry.endedAt !== null && entry.endedBy !== null ? <Written title="پایان" by={entry.endedBy} at={entry.endedAt} why={entry.endReason} /> : null}
+              {signedOut ? <p>{SIGNED_OUT_NOTE}</p> : (
+                <>
+                  <Written title="افزودن به فهرست" by={entry.addedBy} at={entry.addedAt} why={entry.reason} />
+                  {entry.testVerifiedAt !== null && entry.testVerifiedBy !== null ? <Written title="تأیید آزمایشی" by={entry.testVerifiedBy} at={entry.testVerifiedAt} why={entry.testVerifyReason} /> : null}
+                  {entry.endedAt !== null && entry.endedBy !== null ? <Written title="پایان" by={entry.endedBy} at={entry.endedAt} why={entry.endReason} /> : null}
+                </>
+              )}
             </div>
           </Beside>
         </>

@@ -21,6 +21,7 @@ const OPERATIONS: Record<string, Operation> = {
   "POST publish": {
     action: "admin.legal.publish", permission: LEGAL_TEXT_PUBLISH, fields: ["draftId", "revision", "approvalReference", "legalReviewReference"],
   },
+  "POST end-test-texts": { action: "admin.legal.end_test_texts", permission: LEGAL_TEXT_PUBLISH, fields: ["reason"] },
 };
 
 /** Admin route of the legal documents (D-347). Who may publish which draft is decided by identity-service. */
