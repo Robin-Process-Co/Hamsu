@@ -302,7 +302,8 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
   /** Whether `video` was recorded in the page. The panel appears after the account is read, so the browser can be asked here. */
   const [recorded, setRecorded] = useState(false);
   const [choices, setChoices] = useState(0);
-  const [videoHeld, setVideoHeld] = useState(false);
+  /** `held` while sending a video again is closed, `over` once that time has passed. */
+  const [videoWait, setVideoWait] = useState<"held" | "over" | null>(null);
   const [canRecord] = useState(() => recordableKind() !== null);
   /** A new recording takes the place of a chosen file: its input starts empty again. */
   const [fileRound, setFileRound] = useState(0);
@@ -321,10 +322,10 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
   }, [challenge]);
 
   useEffect(() => {
-    if (!videoHeld) return;
-    const id = window.setTimeout(() => setVideoHeld(false), VIDEO_WAIT_MS);
+    if (videoWait !== "held") return;
+    const id = window.setTimeout(() => setVideoWait("over"), VIDEO_WAIT_MS);
     return () => window.clearTimeout(id);
-  }, [videoHeld]);
+  }, [videoWait]);
 
   // The service refused a field: the person is taken to it, once it can be used again.
   useEffect(() => {
@@ -605,7 +606,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
     };
     const onVisual = (event: FormEvent) => {
       event.preventDefault();
-      if (videoHeld) return;
+      if (videoWait === "held") return;
       if (!video) {
         setVideoError(t("verification:error.VIDEO_INVALID"));
         return;
@@ -624,7 +625,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         // The field holds an ISO date in either calendar; the provider contract takes Jalali yyyy/mm/dd.
         await submitVisualKyc({ video, birthDate: isoToJalaliText(birthDate), serialNumber: serial.trim() }).catch((err: unknown) => {
           if (err instanceof VerificationRequestError && err.code === "VISUAL_KYC_NOT_COMPARED") refused.current = { video, birthDate, serial: serial.trim() };
-          if (err instanceof VerificationRequestError && err.code === "OUTCOME_UNKNOWN") setVideoHeld(true);
+          if (err instanceof VerificationRequestError && err.code === "OUTCOME_UNKNOWN") setVideoWait("held");
           throw err;
         });
         setVideo(null);
@@ -691,9 +692,12 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
                 </p>
               ) : null}
               <p className={styles.privacy}>{t("verification:visual.privacy")}</p>
-              {videoHeld ? <p className={styles.privacy}>{t("verification:visual.held")}</p> : null}
+              {/* Always there, so that a screen reader also hears the end of the waiting. */}
+              <p id="video-wait" role="status" className={videoWait ? styles.privacy : "visually-hidden"}>
+                {videoWait ? t(videoWait === "held" ? "verification:visual.held" : "verification:visual.heldOver") : null}
+              </p>
               <div className={styles.actions}>
-                <Button type="submit" loading={busy === "visual"} disabled={disabled || videoHeld}>
+                <Button type="submit" loading={busy === "visual"} disabled={disabled || videoWait === "held"} aria-describedby={videoWait ? "video-wait" : undefined}>
                   {step.state === "correction_required" ? t("verification:journey.resubmit") : t("verification:visual.submit")}
                 </Button>
               </div>

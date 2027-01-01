@@ -122,6 +122,7 @@
     "videoTooLarge": "The video is larger than 5 MB. Record a shorter video or lower the recording quality of your phone camera (for example 720p).",
     "submit": "Submit for review",
     "held": "The result of the last submission is not known, so sending again is closed for about two minutes.",
+    "heldOver": "The waiting time is over. Refresh the page and, if this step is still open, send it again.",
     "temporarilyUnavailable": "Visual verification is temporarily unavailable. This is not a rejection. Try again later.",
     "privacy": "The video is sent to the verification provider to check your identity."
   },
@@ -218,7 +219,7 @@
   "error": {
     "title": "Step not completed",
     "unknownTitle": "The result of this step is not known",
-    "OUTCOME_UNKNOWN": "No answer was received and the result is not known; the request may have been recorded. Wait about two minutes and refresh the page. If this step is still open, try again.",
+    "OUTCOME_UNKNOWN": "No clear answer was received and the result is not known; the request may have been recorded. First wait about two minutes, then refresh the page. If this step is still open, try again.",
     "UNAUTHORIZED": "Your session has ended. Sign in again.",
     "PROVIDER_NOT_ENABLED": "This verification service is not available yet. Nothing was changed.",
     "SMS_NOT_SENT": "The SMS could not be sent. Try again later.",

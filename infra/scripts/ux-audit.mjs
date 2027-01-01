@@ -2356,28 +2356,25 @@ const deadLettersServiceKept = async (page) => {
   await kept("after Back");
   check(JSON.stringify(sent) === JSON.stringify(["competition"]), `sent once, got ${JSON.stringify(sent)}`);
 };
-/** Two choices in one moment, before the page shows the first: both count, in either order. */
-const deadLettersQuickChoices = async (page) => {
-  await admin(DEAD_PAGE)(page);
-  const main = page.locator("main");
-  await main.locator("details:visible").nth(5).waitFor();
-  const both = (order, tab, service) => page.evaluate(([first, at, value]) => {
-    const choose = { tab: () => document.querySelectorAll('main [role="tab"]')[at].click(), service: () => {
+/** Two choices in one moment, before the page shows the first: the tab at `tab`, and `value` in the first list of the page. */
+const quickChoices = async (page, order, tab, value, search) => {
+  await page.evaluate(([first, at, wanted]) => {
+    const choose = { tab: () => document.querySelectorAll('main [role="tab"]')[at].click(), list: () => {
       const select = document.querySelector("main select");
-      select.value = value;
+      select.value = wanted;
       select.dispatchEvent(new Event("change", { bubbles: true }));
     } };
     choose[first]();
-    choose[first === "tab" ? "service" : "tab"]();
-  }, [order, tab, service]);
-  const shown = async (tab, service, search) => {
-    await main.getByRole("tab", { name: tab, selected: true }).waitFor();
-    await page.waitForFunction(([value, wanted]) => document.querySelector("main select")?.value === value && [...new URLSearchParams(window.location.search)].map((pair) => pair.join("=")).sort().join("&") === wanted, [service, search]);
-  };
-  await both("tab", 1, "competition");
-  await shown(/^درخواست‌ها/, "competition", "group=competition&tab=requests");
-  await both("service", 0, "opportunity");
-  await shown(/^رویدادها/, "opportunity", "");
+    choose[first === "tab" ? "list" : "tab"]();
+  }, [order, tab, value]);
+  await page.waitForFunction(([at, chosen, wanted]) => document.querySelectorAll('main [role="tab"]')[at]?.getAttribute("aria-selected") === "true" && document.querySelector("main select")?.value === chosen
+    && [...new URLSearchParams(window.location.search)].map((pair) => pair.join("=")).sort().join("&") === wanted, [tab, value, search]);
+};
+/** Only the tab first: a chosen service starts the page anew at once, without tabs until it is read. */
+const deadLettersQuickChoices = async (page) => {
+  await admin(DEAD_PAGE)(page);
+  await page.locator("main details:visible").nth(5).waitFor();
+  await quickChoices(page, "tab", 1, "competition", "group=competition&tab=requests");
 };
 /** A second Back right after the first overtakes the putting back of the address: the service stays, and can be chosen again once it is free. */
 const deadLettersQuickBack = async (page) => {
@@ -2718,6 +2715,14 @@ const receiptReview = (stop) => async (page) => {
   check(JSON.stringify(sent) === JSON.stringify([["decision", wanted]]), `sent once, got ${JSON.stringify(sent)}`);
 };
 /** What was typed for one receipt is still there after a look at another one, and the choice is in the address. */
+/** Both orders, on a page that stays as it is when another receipt is chosen. */
+const receiptQuickChoices = async (page) => {
+  const [first, second] = ["b11", "b12"].map((end) => `00000000-0000-4000-8000-000000000${end}`);
+  await admin(`${RECEIPTS_PAGE}/00000000-0000-4000-8000-000000000b01?group=${second}`)(page);
+  await page.locator('main [data-receipt="under_review"]:visible').waitFor();
+  await quickChoices(page, "list", 1, first, "tab=payment");
+  await quickChoices(page, "tab", 0, second, `group=${second}`);
+};
 const receiptChoice = async (page) => {
   await admin(`${RECEIPTS_PAGE}/00000000-0000-4000-8000-000000000b01?group=00000000-0000-4000-8000-000000000b12`)(page);
   const main = page.locator("main");
@@ -4035,7 +4040,7 @@ const videoAnswer = (lang, code) => async (page) => {
     if (lost) return r.fulfill({ status: 504, contentType: "text/html", body: "<html><body><h1>504 Gateway Time-out</h1></body></html>" });
     return r.fulfill({ status: code === "VISUAL_KYC_NOT_COMPARED" ? 422 : 503, json: { code, message: "synthetic" } });
   });
-  const answer = page.getByText(lost ? (lang === "fa" ? /پاسخی دریافت نشد و نتیجه معلوم نیست/ : /No answer was received and the result is not known/) : code === "VISUAL_KYC_NOT_COMPARED" ? (lang === "fa" ? /مقایسه‌ای انجام نداد/ : /made no comparison/) : lang === "fa" ? /حدوداً از ساعت ۲۳/ : /from about 23:00/);
+  const answer = page.getByText(lost ? (lang === "fa" ? /پاسخ روشنی دریافت نشد و نتیجه معلوم نیست/ : /No clear answer was received and the result is not known/) : code === "VISUAL_KYC_NOT_COMPARED" ? (lang === "fa" ? /مقایسه‌ای انجام نداد/ : /made no comparison/) : lang === "fa" ? /حدوداً از ساعت ۲۳/ : /from about 23:00/);
   const send = page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true });
   await page.locator("#birth-date").fill(lang === "fa" ? "1370/01/15" : "1991/04/04");
   await page.locator("#card-serial").fill("SYNTHETIC9");
@@ -4046,8 +4051,11 @@ const videoAnswer = (lang, code) => async (page) => {
   if (lost) {
     await page.getByText(lang === "fa" ? /ارسال دوباره تا حدود دو دقیقه بسته است/ : /sending again is closed for about two minutes/).waitFor();
     await page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true, disabled: true }).waitFor();
+    const described = await page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true }).evaluate((button) => document.getElementById(button.getAttribute("aria-describedby"))?.textContent ?? "");
+    check(/دو دقیقه بسته است|closed for about two minutes/.test(described), "the button says why it is closed");
     await page.locator("#card-serial").press("Enter");
     await page.clock.fastForward(121_000);
+    await page.getByRole("status").filter({ hasText: lang === "fa" ? "زمان انتظار تمام شد." : "The waiting time is over." }).waitFor();
     await page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true, disabled: false }).waitFor();
     return check(videos === 1, `nothing sent while it was closed, nor by itself afterwards, got ${videos}`);
   }
@@ -5382,7 +5390,7 @@ const SURFACES = {
     ["approval-mode-question", approvalMode("question")],
     ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["receipts", receiptQueue("")], ["receipts-accepted", receiptQueue("accepted_for_confirmation"), DEEP_WIDTHS], ["receipts-closed", receiptsClosed, DEEP_WIDTHS],
-    ["receipts-not-allowed", receiptsWith(), DEEP_WIDTHS], ["receipt-read-only", receiptsWith("invoice:view"), DEEP_WIDTHS], ["receipt-choice", receiptChoice],
+    ["receipts-not-allowed", receiptsWith(), DEEP_WIDTHS], ["receipt-read-only", receiptsWith("invoice:view"), DEEP_WIDTHS], ["receipt-choice", receiptChoice], ["receipt-quick-choices", receiptQuickChoices, DEEP_WIDTHS],
     ...["unread", "waiting", "mismatch"].map((stop) => [`payment-${stop}`, paymentStatus(stop), stop === "waiting" ? undefined : DEEP_WIDTHS]),
     ["receipt-question", receiptReview("question")], ["receipt-confirm", receiptReview("confirm")], ["receipt-confirm-calendar", receiptReview("confirm-calendar")],
     ...["taken", "file", "missing", "accepted", "rejected", "changed", "unknown", "signed-out", "confirm-missing", "confirm-unread", "confirm-overtaken", "confirm-sending", "confirm-refused", "confirm-recorded", "confirm-repeated", "confirm-signed-out"].map((stop) => [`receipt-${stop}`, receiptReview(stop), DEEP_WIDTHS]),
