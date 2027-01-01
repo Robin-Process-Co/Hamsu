@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagg
 import type { HeaderBag } from "@hamsu/shared";
 import { authorizeCommand } from "../infra/admin-command";
 import { badRequest, notFound, requireUuid } from "../infra/errors";
-import { confirmPayment } from "../payment/payment-confirmation";
+import { confirmPayment, parseInstant } from "../payment/payment-confirmation";
 import { receiptQueue, REJECTION_REASONS, reviewerReceipts, reviewReceipt, type ReceiptReviewStatus } from "../payment/payment-receipt";
 import { receiptContent } from "../payment/receipt-upload";
 import { invoicePaymentState } from "../payment/payment-records";
@@ -107,13 +107,15 @@ export class InternalPaymentsController {
   @ApiResponse({ status: 503, description: "SYNTHETIC_STANDING_UNAVAILABLE: whether that party is a listed test account cannot be read now" })
   @Post("invoices/:invoiceId/confirmation")
   @HttpCode(200)
-  @ApiOperation({ operationId: "confirmPayment", summary: "Confirm that a fee invoice was fully paid (payment:confirm)", description: "Audience: internal (hamsu-contract-command); needs a new operator token. Body: { requestId, paidAt, evidenceReference, justification? }; evidenceReference says where the bank evidence is kept (up to 500 characters). Amount, currency and liable party are read from the invoice owner; the confirmation time is the service clock. The same requestId answers the first result. 409 INVOICE_ALREADY_CONFIRMED or INVOICE_NOT_CONFIRMABLE; 422 PAYMENT_DATED_IN_FUTURE; 503 INVOICE_SOURCE_UNAVAILABLE. The event is published only while the publisher switch is on." })
+  @ApiOperation({ operationId: "confirmPayment", summary: "Confirm that a fee invoice was fully paid (payment:confirm)", description: "Audience: internal (hamsu-contract-command); needs a new operator token. Body: { requestId, paidAt, evidenceReference, justification? }; evidenceReference says where the bank evidence is kept (up to 500 characters). Amount, currency and liable party are read from the invoice owner; the confirmation time is the service clock. The same requestId with the same statement answers the first result; with another invoice, payment time, evidence reference, justification or operator it is 409 REQUEST_ID_REUSED. 409 INVOICE_ALREADY_CONFIRMED or INVOICE_NOT_CONFIRMABLE; 422 PAYMENT_DATED_IN_FUTURE; 503 INVOICE_SOURCE_UNAVAILABLE. The event is published only while the publisher switch is on." })
   async confirm(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string, @Body() body: unknown) {
     // The body is checked before the tokens, so that a malformed command does not use up the operator token.
+    // What only the invoice owner or the clock can decide (a payment dated in the future, an invoice that
+    // cannot be confirmed) is refused after them, and that command has used its token.
     const id = requireUuid(invoiceId, "invoiceId");
     const requestId = requireUuid(field(body, "requestId"), "requestId");
     const paidAt = field(body, "paidAt");
-    if (typeof paidAt !== "string") throw badRequest("VALIDATION_FAILED", "paidAt must be an ISO-8601 time with an offset");
+    if (typeof paidAt !== "string" || !parseInstant(paidAt)) throw badRequest("VALIDATION_FAILED", "paidAt must be an ISO-8601 time with an offset", { field: "paidAt" });
     const justification = optionalText(field(body, "justification"), "justification");
     // Reconciliation against the funds received comes before a confirmation (D-005): the command names where that evidence is kept.
     const evidenceReference = optionalText(field(body, "evidenceReference"), "evidenceReference", 500);
