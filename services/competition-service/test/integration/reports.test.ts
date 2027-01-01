@@ -58,15 +58,21 @@ test("reports D-357: allocations, reserves, established transactions, invoices a
   const range = { from: tehranDay(START), to: tehranDay(stored.released.getTime()) };
 
   const report = await allocationReport(range, at(END + 30 * HOUR));
-  assert.deepEqual([report.from, report.to, report.timeZone, report.filters], [range.from, range.to, "Asia/Tehran", { mode: null }]);
-  const selected = report.selected.map((s) => [s.status, s.reserveInvitation, s.count, Number(s.quantity)]);
-  assert.deepEqual(selected, [["finalized", false, 1, 60], ["provisional", true, 1, 40], ["released", false, 1, 40]]);
-  assert.deepEqual(report.released.map((r) => [r.reason, r.count, Number(r.quantity)]), [["response_deadline_expired", 1, 40]]);
-  assert.deepEqual(report.established.map((e) => [e.currency, e.count, Number(e.quantity), Number(e.value)]), [["IRR", 1, 60, 84000]]);
+  assert.deepEqual([report.from, report.to, report.timeZone, report.filters, report.definition, report.smallGroups],
+    [range.from, range.to, "Asia/Tehran", { mode: null }, "draft", { threshold: 5, status: "proposal" }]);
+  // Every group here is made of one party: the group is named, its count reads "<5" and no other number is shown.
+  assert.deepEqual(report.selected.map((s) => [s.status, s.reserveInvitation, s.count, s.quantity]),
+    [["finalized", false, "<5", "<5"], ["provisional", true, "<5", "<5"], ["released", false, "<5", "<5"]]);
+  assert.deepEqual(report.released.map((r) => [r.reason, r.count, r.quantity]), [["response_deadline_expired", "<5", "<5"]]);
+  assert.deepEqual(report.established.map((e) => [e.currency, e.count, e.quantity, e.value]), [["IRR", "<5", "<5", "<5"]]);
   assert.deepEqual(report.reviewCases, []);
-  assert.deepEqual(
-    [report.days.reduce((n, d) => n + d.selected, 0), report.days.reduce((n, d) => n + d.established, 0), report.days.reduce((n, d) => n + d.released, 0)], [3, 1, 1]);
-  assert.ok(report.days.some((d) => d.day === tehranDay(stored.established.getTime()) && d.established === 1));
+  assert.deepEqual([...new Set(report.days.map((d) => d.measure))].sort(), ["established", "released", "selected"]);
+  assert.ok(report.days.every((d) => d.count === "<5"));
+  assert.ok(report.days.some((d) => d.day === tehranDay(stored.established.getTime()) && d.measure === "established"));
+  // The days of the range are whole Tehran days: the day of the selection alone holds it, the days around it do not.
+  const selectionDay = tehranDay(END);
+  const measures = async (from: string, to: string) => (await allocationReport({ from, to })).days.filter((d) => d.measure === "selected").length;
+  assert.deepEqual([await measures(selectionDay, selectionDay), await measures(tehranDay(END - 24 * HOUR), tehranDay(END - 24 * HOUR)), await measures(tehranDay(END + 24 * HOUR), tehranDay(END + 24 * HOUR))], [1, 0, 0]);
   // Another mode, and the day before the range: nothing.
   assert.deepEqual((await allocationReport({ ...range, mode: "tender" })).selected, []);
   const dayBefore = tehranDay(START - 48 * HOUR);
@@ -86,11 +92,11 @@ test("reports D-357: allocations, reserves, established transactions, invoices a
   const debts = await count("fee_debt");
   const invoices = await count("invoice");
   assert.ok(debts >= 2);
-  assert.deepEqual(
-    [finance.currency, finance.debts.reduce((n, d) => n + d.count, 0), finance.invoicesIssued.reduce((n, i) => n + i.count, 0), finance.paymentsConfirmed.count, finance.confirmationsWithdrawn.count],
-    ["IRR", debts, invoices, 0, 0]);
-  assert.ok(finance.debts.every((d) => ["outstanding", "overdue"].includes(d.state)));
-  assert.equal(finance.debts.reduce((n, d) => n + d.withoutInvoice, 0), debts - invoices);
+  assert.deepEqual([finance.currency, finance.paymentsConfirmed.count, finance.confirmationsWithdrawn.count, finance.definition], ["IRR", 0, 0, "draft"]);
+  // Two liable parties: a small group. The state is named and no number of it is shown.
+  assert.ok(finance.debts.length >= 1 && finance.debts.every((d) => ["outstanding", "overdue"].includes(d.state) && d.count === "<5" && [null, "<5"].includes(d.feeAmount) && d.withoutInvoice === "<5"));
+  assert.ok(finance.invoicesIssued.every((i) => i.count === "<5" && i.feeAmount === "<5"));
+  assert.equal(invoices === 0 ? finance.invoicesOpen.count : "<5", finance.invoicesOpen.count);
   assert.deepEqual([(await debtRecords(range, false)).rows.length, (await debtRecords({ ...range, liableSide: "organizer" }, true)).rows.length, (await invoiceRecords(range, false)).rows.length],
     [debts, 1, invoices]);
 
@@ -98,4 +104,33 @@ test("reports D-357: allocations, reserves, established transactions, invoices a
   const everything = JSON.stringify([report, records, exported, finance, await debtRecords(range, true), await invoiceRecords(range, true)]);
   for (const hidden of [c.organizerPartyId, ...bidders.map((x) => x.partyId)]) assert.equal(everything.includes(hidden), false);
   assert.equal(/party|alias|unit_?price|offerId|offer_id/i.test(everything), false);
+});
+
+test("reports D-357: a group of five parties or more shows its numbers; when a single small group appears beside it, both are hidden so that nothing can be subtracted", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const c = await publish();
+  // Six winners share the 100 on offer.
+  for (const [i, [price, quantity]] of [["1500", "20"], ["1450", "20"], ["1400", "20"], ["1350", "20"], ["1300", "10"], ["1250", "10"]].entries()) {
+    const result = await submitOffer(actor(), offerBody(c.opportunityId, price, quantity), at(START + 60_000 + i));
+    assert.equal((result.body as { status?: string }).status, "accepted", JSON.stringify(result.body));
+  }
+  await runCompetitionEnd(await lease(END_JOB, c.opportunityId), "w1", at(END));
+  assert.equal(await count("allocation"), 6);
+  const range = { from: tehranDay(START), to: tehranDay(END + 48 * HOUR) };
+  const before = await allocationReport(range);
+  assert.deepEqual(before.selected.map((s) => [s.status, s.reserveInvitation, s.count, Number(s.quantity)]), [["provisional", false, 6, 100]]);
+  assert.deepEqual(before.days.map((d) => [d.measure, d.count]), [["selected", 6]]);
+
+  // One winner lapses: five are left in one group and one stands alone in another.
+  const [{ allocation_id: last }] = await query<{ allocation_id: string }>(
+    "SELECT allocation_id FROM allocation WHERE opportunity_id = $1 ORDER BY rank_at_selection DESC LIMIT 1", [c.opportunityId]);
+  await lapseUnconfirmed(c.opportunityId, last, END + HOUR);
+  const after = await allocationReport(range);
+  assert.deepEqual(after.selected.map((s) => [s.status, s.count, s.quantity]), [["provisional", "<5", "<5"], ["released", "<5", "<5"]]);
+  assert.deepEqual(after.released.map((r) => [r.reason, r.count, r.quantity]), [["response_deadline_expired", "<5", "<5"]]);
+  // The day figure of the six selections stays: it is one group of six parties and names no status.
+  assert.deepEqual(after.days.filter((d) => d.measure === "selected").map((d) => d.count), [6]);
+  // A filter does not open a small group.
+  assert.equal((await allocationRecords({ ...range, status: "released" }, false)).rows.length, 1);
 });

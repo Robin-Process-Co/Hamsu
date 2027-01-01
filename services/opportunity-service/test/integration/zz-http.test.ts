@@ -517,9 +517,11 @@ test("http reports D-357: figures and records of opportunities take the report k
   }
   const figures = (await call(routes[0][0], { headers: admin("report_market:view") })).body;
   assert.equal(figures.timeZone, "Asia/Tehran");
-  const submitted = figures.stateChanges.filter((c: { toState: string }) => c.toState === "Pending approval").reduce((n: number, c: { count: number }) => n + c.count, 0);
-  assert.deepEqual([submitted, figures.started, figures.cancelled], [1, [], []]);
-  assert.equal(figures.days.reduce((n: number, d: { count: number }) => n + d.count, 0), figures.stateChanges.reduce((n: number, c: { count: number }) => n + c.count, 0));
+  // One organizer: every group is a small group and shows "<5" in place of its number (a proposal, marked as such).
+  assert.deepEqual([figures.definition, figures.smallGroups], ["draft", { threshold: 5, status: "proposal" }]);
+  assert.ok(figures.stateChanges.some((c: { toState: string }) => c.toState === "Pending approval"));
+  assert.ok(figures.stateChanges.length > 0 && [...figures.stateChanges, ...figures.days].every((c: { count: unknown }) => c.count === "<5"));
+  assert.deepEqual([figures.started, figures.cancelled], [[], []]);
   const records = (await call(routes[1][0], { headers: admin("report_market:view") })).body;
   assert.deepEqual([records.rows.length, records.rows[0].opportunityId, records.rows[0].state, records.limit, records.offset], [1, id, "Pending approval", 200, 0]);
   const exported = (await call(routes[2][0], { headers: admin("report_market:export") })).body;

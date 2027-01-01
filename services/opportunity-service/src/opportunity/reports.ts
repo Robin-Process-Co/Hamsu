@@ -60,7 +60,46 @@ const iso = (value: Date | null) => (value ? value.toISOString() : null);
 
 async function head(range: ReportRange, db: Db) {
   const [now] = await query<{ now: Date }>("SELECT clock_timestamp() AS now", [], db);
-  return { from: range.from, to: range.to, timeZone: REPORT_TIME_ZONE, computedAt: now.now.toISOString() };
+  return { definition: "draft", smallGroups: { threshold: REPORT_SMALL_GROUP, status: "proposal" }, from: range.from, to: range.to, timeZone: REPORT_TIME_ZONE, computedAt: now.now.toISOString() };
+}
+
+/**
+ * KPI rule 6, a proposal to be confirmed with the definitions: a group made of one to four organizers
+ * shows no number, also under a filter, so that a breakdown never singles a party out. The text
+ * "<5" stands in place of each of its numbers (a time becomes null). An empty group is zero. The
+ * form is the one the report reads of `notification-service` use.
+ */
+export const REPORT_SMALL_GROUP = 5;
+export const SMALL = "<5";
+type Figure<T> = { [K in keyof T]: T[K] | typeof SMALL | null };
+const DECIMAL = /^-?\d+(\.\d+)?$/;
+const concealed = (value: unknown) => (typeof value === "number" || (typeof value === "string" && DECIMAL.test(value)) ? SMALL : null);
+function figure<T extends { count: number }>(parties: string | number, values: T): Figure<T> {
+  const n = Number(parties);
+  if (!(n > 0 && n < REPORT_SMALL_GROUP)) return values as Figure<T>;
+  const out = {} as Record<string, unknown>;
+  for (const [key, value] of Object.entries(values)) out[key] = key === "count" ? SMALL : concealed(value);
+  return out as Figure<T>;
+}
+
+/**
+ * No total is answered, but a reader may know one from another breakdown. So a hidden group never
+ * stands alone: when exactly one group of a breakdown is hidden, the shown group with the fewest
+ * parties is hidden as well, and the single number cannot be worked out by subtraction. `part`
+ * splits a list into the breakdowns it holds (the days of one measure, for instance).
+ */
+function breakdown<T extends { count: unknown }>(items: T[], parties: Array<string | number>, numbers: string[], part: (item: T) => string = () => ""): T[] {
+  const parts = new Map<string, number[]>();
+  items.forEach((item, i) => parts.set(part(item), [...(parts.get(part(item)) ?? []), i]));
+  for (const indexes of parts.values()) {
+    if (indexes.length < 2 || indexes.filter((i) => items[i].count === SMALL).length !== 1) continue;
+    const next = indexes.filter((i) => items[i].count !== SMALL).sort((a, b) => Number(parties[a]) - Number(parties[b]) || a - b)[0];
+    const target = items[next] as Record<string, unknown>;
+    for (const key of numbers) target[key] = key === "count" ? SMALL : concealed(target[key]);
+  }
+  return items;
+}
+
 }
 
 const MODES = ["auction", "tender"] as const;
@@ -79,37 +118,42 @@ export async function opportunityReport(input: Input) {
   const FILTER = "($3::text IS NULL OR o.competition_mode = $3) AND ($4::uuid IS NULL OR o.category_id = $4)";
   const HISTORY = "FROM opportunity_state_history h JOIN opportunity o ON o.opportunity_id = h.opportunity_id";
 
-  const changes = await query<{ from_state: string | null; to_state: string; mode: string | null; remainder: boolean; n: string }>(
-    `SELECT h.from_state, h.to_state, o.competition_mode AS mode, o.is_remainder AS remainder, count(*)::text AS n
+  const PARTIES = "count(DISTINCT o.organizer_party_id)::text AS parties";
+  const changes = await query<{ from_state: string | null; to_state: string; mode: string | null; remainder: boolean; n: string; parties: string }>(
+    `SELECT h.from_state, h.to_state, o.competition_mode AS mode, o.is_remainder AS remainder, count(*)::text AS n, ${PARTIES}
        ${HISTORY} WHERE ${within("h.occurred_at")} AND ${FILTER} GROUP BY 1, 2, 3, 4 ORDER BY 2, 1, 3, 4`, args, db);
-  const offered = await query<{ mode: string | null; unit: string | null; currency: string; n: string; quantity: string }>(
-    `SELECT o.competition_mode AS mode, o.quantity_unit AS unit, o.transaction_currency AS currency, count(*)::text AS n, sum(o.qcap)::text AS quantity
+  const offered = await query<{ mode: string | null; unit: string | null; currency: string; n: string; quantity: string; parties: string }>(
+    `SELECT o.competition_mode AS mode, o.quantity_unit AS unit, o.transaction_currency AS currency, count(*)::text AS n, sum(o.qcap)::text AS quantity, ${PARTIES}
        ${HISTORY} WHERE h.to_state = 'Active' AND ${within("h.occurred_at")} AND ${FILTER} GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`, args, db);
-  const noWinner = await query<{ reason: string | null; n: string }>(
-    `SELECT o.closure_reason AS reason, count(*)::text AS n
+  const noWinner = await query<{ reason: string | null; n: string; parties: string }>(
+    `SELECT o.closure_reason AS reason, count(*)::text AS n, ${PARTIES}
        ${HISTORY} WHERE h.to_state = 'Closed, no winner' AND ${within("h.occurred_at")} AND ${FILTER} GROUP BY 1 ORDER BY 1`, args, db);
-  const cancelled = await query<{ cause: string; quota: string; n: string }>(
-    `SELECT c.cause, c.quota_restoration AS quota, count(*)::text AS n
+  const cancelled = await query<{ cause: string; quota: string; n: string; parties: string }>(
+    `SELECT c.cause, c.quota_restoration AS quota, count(*)::text AS n, ${PARTIES}
        FROM opportunity_cancellation c JOIN opportunity o ON o.opportunity_id = c.opportunity_id
       WHERE ${within("c.cancelled_at")} AND ${FILTER} GROUP BY 1, 2 ORDER BY 1, 2`, args, db);
-  const days = await query<{ day: string; to_state: string; n: string }>(
-    `SELECT ${tehranDay("h.occurred_at")} AS day, h.to_state, count(*)::text AS n
+  const days = await query<{ day: string; to_state: string; n: string; parties: string }>(
+    `SELECT ${tehranDay("h.occurred_at")} AS day, h.to_state, count(*)::text AS n, ${PARTIES}
        ${HISTORY} WHERE ${within("h.occurred_at")} AND ${FILTER} GROUP BY 1, 2 ORDER BY 1, 2`, args, db);
 
   return {
     ...(await head(range, db)),
     filters: { mode, categoryId: category },
     /** Changes of state in the range. A resubmission after a rejection counts again. */
-    stateChanges: changes.map((r) => ({ fromState: r.from_state, toState: r.to_state, mode: r.mode, remainder: r.remainder, count: Number(r.n) })),
+    stateChanges: breakdown(changes.map((r) => ({ fromState: r.from_state, toState: r.to_state, mode: r.mode, remainder: r.remainder, ...figure(r.parties, { count: Number(r.n) }) })), changes.map((r) => r.parties), ["count"]),
     /** Competitions that started in the range: count and offered quantity, one line per mode, unit and currency. */
-    started: offered.map((r) => ({ mode: r.mode, quantityUnit: r.unit, currency: r.currency, count: Number(r.n), offeredQuantity: r.quantity })),
-    closedWithoutWinner: noWinner.map((r) => ({ reason: r.reason, count: Number(r.n) })),
-    cancelled: cancelled.map((r) => ({ cause: r.cause, quotaRestoration: r.quota, count: Number(r.n) })),
-    days: days.map((r) => ({ day: r.day, toState: r.to_state, count: Number(r.n) })),
+    started: breakdown(offered.map((r) => ({ mode: r.mode, quantityUnit: r.unit, currency: r.currency, ...figure(r.parties, { count: Number(r.n), offeredQuantity: r.quantity }) })), offered.map((r) => r.parties), ["count", "offeredQuantity"]),
+    closedWithoutWinner: breakdown(noWinner.map((r) => ({ reason: r.reason, ...figure(r.parties, { count: Number(r.n) }) })), noWinner.map((r) => r.parties), ["count"]),
+    cancelled: breakdown(cancelled.map((r) => ({ cause: r.cause, quotaRestoration: r.quota, ...figure(r.parties, { count: Number(r.n) }) })), cancelled.map((r) => r.parties), ["count"]),
+    days: breakdown(days.map((r) => ({ day: r.day, toState: r.to_state, ...figure(r.parties, { count: Number(r.n) }) })), days.map((r) => r.parties), ["count"], (x) => String((x as { measure?: string; toState?: string }).measure ?? (x as { toState?: string }).toState)),
   };
 }
 
-/** The opportunities submitted in the range. No organizer, account, title or free text is part of a row. */
+/**
+ * The opportunities submitted in the range, by the history of their states: `submitted_at` of an
+ * opportunity is overwritten by a resubmission, so it is not what a past period is counted by.
+ * No organizer, account, title or free text is part of a row.
+ */
 export async function opportunityRecords(input: Input, forExport: boolean) {
   const db = getPool();
   const range = reportRange(input);
@@ -130,15 +174,17 @@ export async function opportunityRecords(input: Input, forExport: boolean) {
   }
   const rows = await query<{
     opportunity_id: string; state: string; competition_mode: string | null; category_id: string | null; transaction_currency: string;
-    quantity_unit: string | null; qcap: string; is_remainder: boolean; submitted_at: Date; published_at: Date | null;
+    quantity_unit: string | null; qcap: string; is_remainder: boolean; submitted_in_range: Date; published_at: Date | null;
     start_time: Date | null; end_time: Date | null; closure_reason: string | null;
   }>(
     `SELECT o.opportunity_id, o.state, o.competition_mode, o.category_id, o.transaction_currency, o.quantity_unit, o.qcap::text AS qcap,
-            o.is_remainder, o.submitted_at, o.published_at, o.start_time, o.end_time, o.closure_reason
+            o.is_remainder, s.submitted_in_range, o.published_at, o.start_time, o.end_time, o.closure_reason
        FROM opportunity o
-      WHERE o.submitted_at IS NOT NULL AND ${within("o.submitted_at")} AND ($3::text IS NULL OR o.competition_mode = $3)
+       JOIN (SELECT h.opportunity_id, min(h.occurred_at) AS submitted_in_range FROM opportunity_state_history h
+              WHERE h.to_state = 'Pending approval' AND ${within("h.occurred_at")} GROUP BY 1) s ON s.opportunity_id = o.opportunity_id
+      WHERE ($3::text IS NULL OR o.competition_mode = $3)
         AND ($4::uuid IS NULL OR o.category_id = $4) AND ($5::text IS NULL OR o.state = $5)
-      ORDER BY o.submitted_at, o.opportunity_id LIMIT $6 OFFSET $7`, [range.from, range.to, mode, category, state, limit, offset], db);
+      ORDER BY s.submitted_in_range, o.opportunity_id LIMIT $6 OFFSET $7`, [range.from, range.to, mode, category, state, limit, offset], db);
   if (forExport && rows.length > REPORT_EXPORT_ROWS) {
     throw conflict("REPORT_EXPORT_TOO_LARGE", `An export holds at most ${REPORT_EXPORT_ROWS} rows; narrow the range or the filters`, { maxRows: REPORT_EXPORT_ROWS });
   }
@@ -147,7 +193,7 @@ export async function opportunityRecords(input: Input, forExport: boolean) {
     filters: { mode, state, categoryId: category },
     rows: rows.map((r) => ({
       opportunityId: r.opportunity_id, state: r.state, mode: r.competition_mode, categoryId: r.category_id, currency: r.transaction_currency,
-      quantityUnit: r.quantity_unit, offeredQuantity: r.qcap, remainder: r.is_remainder, submittedAt: r.submitted_at.toISOString(),
+      quantityUnit: r.quantity_unit, offeredQuantity: r.qcap, remainder: r.is_remainder, submittedAt: r.submitted_in_range.toISOString(),
       publishedAt: iso(r.published_at), startTime: iso(r.start_time), endTime: iso(r.end_time), closureReason: r.closure_reason,
     })),
     ...(forExport ? { complete: true } : { limit, offset }),
