@@ -236,7 +236,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 
 ### 4.4 Confirmation of a competition result, version 1 (D-291)
 
-`identity-service` sends and checks the one-time code; `competition-service` keeps the window, the set and the result. Three routes for `svc-competition-service` only, audience `hamsu-result-confirmation`. Kong does not route them. **Built and switched off: without `RESULT_CONFIRMATION_SMS_ENABLED`, a literal `"false"` in Compose, no code is made.**
+`identity-service` sends and checks the one-time code; `competition-service` keeps the window, the set and the result. Three routes for `svc-competition-service` only, audience `hamsu-result-confirmation`. Kong does not route them. **Built and switched off: without `RESULT_CONFIRMATION_SMS_ENABLED`, a literal `"false"` in Compose except in the stage file, no code is made.**
 
 | `POST /internal/identity/result-confirmation/…` | In | Out (200) |
 |---|---|---|
@@ -263,7 +263,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 - Only a listed and test-verified account gets or uses a code; anyone else gets `403 SYNTHETIC_ACCOUNT_REQUIRED`. Its own number is neither needed nor read, because it is invented and may be a stranger's.
 - Every code goes to the one number in `RESULT_CONFIRMATION_TEST_MOBILE`, on Stage only. Missing, or not exactly one Iranian mobile number: `503 SMS_NOT_AVAILABLE`, and nothing is stored or sent. The request records `test-number` in place of the number.
 - At most 3 codes per confirmation and 6 in 24 hours over all accounts, whether or not they were sent (`TEST_CODES_PER_CONFIRMATION`, `TEST_CODES_PER_DAY`), besides the limits above. One organizer and one winner need two.
-- Such a confirmation proves nothing about a person. The switch stays `"false"`; D-362 does not cover a live SMS, so turning it on needs its own decision entry and a reviewed change.
+- Such a confirmation proves nothing about a person. The stage file turns the switch on.
 
 **Known limit.** A participant confirms each allocation with a code of its own. An account with more than 50 allocations of one result cannot confirm all of them inside a 24-hour window. The organizer is not affected: one code covers the whole set.
 

@@ -43,8 +43,9 @@ services:
       REGISTRATION_TEST_MAILBOXES: ${REGISTRATION_TEST_MAILBOXES:-}
       ACCESS_CODE_SMS_ENABLED: "true"
       # The one number that gets the result codes of the test accounts (D-362). Private: deploy-vps writes it into
-      # .env. Empty means that none is sent; it opens nothing without RESULT_CONFIRMATION_SMS_ENABLED.
+      # .env. Empty means that none is sent; it opens nothing without the switch below.
       RESULT_CONFIRMATION_TEST_MOBILE: ${RESULT_CONFIRMATION_TEST_MOBILE:-}
+      RESULT_CONFIRMATION_SMS_ENABLED: "true"
   opportunity-service:
     environment:
       NODE_ENV: production
@@ -65,6 +66,8 @@ services:
       NODE_ENV: production
       MAGFA_SMS_ENABLED: "true"
       NOTIFICATION_ACCESS_CODE_SMS_ENABLED: "true"
+      # The other half of RESULT_CONFIRMATION_SMS_ENABLED. Here the codes go to one test number only.
+      NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED: "true"
       # Team contacts an administrator enters are verified by a real SMS (D-359). Stage only.
       CONTACT_VERIFICATION_ENABLED: "true"
       # Publishing a message text is open on stage only (D-287); the two-person rule still applies.

@@ -129,7 +129,7 @@ for switch in competition-service:RESULT_CONFIRMATION_ENABLED contract-service:C
   pass "$switch together with the record" switched_on "$switch" "$RECORD"
 done
 
-# Real SMS sending and template publication are on for stage only: Magfa, the access code in both services, publishing. The caller
+# Real SMS sending and template publication are on for stage only: Magfa, the access code and the result code in both services, publishing. The caller
 # settings of the two services have to name the same realm, client and scope.
 for pair in "dev false" "stage true" "prod false"; do
   read -r target expected <<<"$pair"
@@ -137,13 +137,12 @@ for pair in "dev false" "stage true" "prod false"; do
 import json, sys
 services = json.load(open(sys.argv[1]))["services"]
 notification, identity = (services[name]["environment"] for name in ("notification-service", "identity-service"))
-for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED"), (notification, "TEMPLATE_PUBLICATION_ENABLED"), (notification, "CONTACT_VERIFICATION_ENABLED")):
+for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED"), (notification, "NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"), (identity, "RESULT_CONFIRMATION_SMS_ENABLED"), (notification, "TEMPLATE_PUBLICATION_ENABLED"), (notification, "CONTACT_VERIFICATION_ENABLED")):
     assert owner[name] == sys.argv[2], name
-for name in ("UNDERTAKING_CODE_SMS_ENABLED", "RESULT_CONFIRMATION_SMS_ENABLED", "PARTY_RESTRICTION_EVENTS_ENABLED", "UNDERTAKING_DUE_EVENTS_ENABLED", "IDENTITY_NOTICE_EVENTS_ENABLED", "MALWARE_SCAN_ALERTS_ENABLED"):
+for name in ("UNDERTAKING_CODE_SMS_ENABLED", "PARTY_RESTRICTION_EVENTS_ENABLED", "UNDERTAKING_DUE_EVENTS_ENABLED", "IDENTITY_NOTICE_EVENTS_ENABLED", "MALWARE_SCAN_ALERTS_ENABLED"):
     assert identity[name] == "false", name
 # The second SMS provider (D-351) is off everywhere until its live gates are met.
 assert notification["FINNOTECH_SMS_ENABLED"] == "false", "FINNOTECH_SMS_ENABLED"
-assert notification["NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"] == "false", "NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"
 assert (identity["RESULT_CONFIRMATION_AUDIENCE"], identity["RESULT_CONFIRMATION_CLIENTS"]) == ("hamsu-result-confirmation", "svc-competition-service"), "RESULT_CONFIRMATION"
 assert (identity["ACCOUNT_CONTACT_AUDIENCE"], identity["ACCOUNT_CONTACT_CLIENTS"]) == ("hamsu-account-contact-read", "svc-notification-service"), "ACCOUNT_CONTACT"
 assert (identity["PARTY_STANDING_AUDIENCE"], identity["PARTY_STANDING_CLIENTS"]) == ("hamsu-party-standing-read", "svc-competition-service"), "PARTY_STANDING"
