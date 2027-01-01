@@ -18,6 +18,11 @@ export type PartyDisclosure = {
   representativeName: string | null;
   /** E.164 of any country; null when no number is verified. */
   contactMobile: string | null;
+  /**
+   * The account behind the party is or was a listed test account (Decision D-362 item 2: shown as a
+   * test everywhere). A label for the reader; it opens nothing.
+   */
+  syntheticTest: boolean;
 };
 
 export type PartyDisclosureReason = { opportunityId: string; allocationId: string; askingPartyId: string };
@@ -38,17 +43,19 @@ const text = (value: unknown): value is string => typeof value === "string" && v
 
 /** Only an answer of the contract is read: a field of the wrong kind makes the whole answer unreadable. */
 function read(body: Record<string, unknown>, partyId: string): PartyDisclosure {
-  const { party_id, party_kind, name, company_name, representative_name, contact_mobile } = body;
+  const { party_id, party_kind, name, company_name, representative_name, contact_mobile, synthetic_test } = body;
   if (typeof party_id !== "string" || party_id.toLowerCase() !== partyId.toLowerCase()) throw unreadable();
   let mobile: string | null;
   if (contact_mobile === null) mobile = null;
   else if (typeof contact_mobile === "string" && E164.test(contact_mobile)) mobile = contact_mobile;
   else throw unreadable();
+  // Never guessed: an answer without the mark, or with anything but a boolean, is not shown at all.
+  if (typeof synthetic_test !== "boolean") throw unreadable();
   if (party_kind === "person" && text(name) && company_name === null && representative_name === null) {
-    return { partyKind: "person", name, companyName: null, representativeName: null, contactMobile: mobile };
+    return { partyKind: "person", name, companyName: null, representativeName: null, contactMobile: mobile, syntheticTest: synthetic_test };
   }
   if (party_kind === "company" && text(company_name) && name === null && (representative_name === null || text(representative_name))) {
-    return { partyKind: "company", name: null, companyName: company_name, representativeName: representative_name as string | null, contactMobile: mobile };
+    return { partyKind: "company", name: null, companyName: company_name, representativeName: representative_name as string | null, contactMobile: mobile, syntheticTest: synthetic_test };
   }
   throw unreadable();
 }
