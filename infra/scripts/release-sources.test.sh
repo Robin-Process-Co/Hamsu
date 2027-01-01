@@ -17,7 +17,7 @@ import re, sys
 text = open(sys.argv[1], encoding="utf-8").read()
 block = re.search(r"# sources:begin\n(.*?)# sources:end", text, re.S)[1]
 print("\n".join(line[10:] for line in block.splitlines()))
-apply, build = text.index("python3 infra/scripts/release-sources.py"), text.index("$COMPOSE build \"$service\"")
+apply, build = text.index("python3 infra/scripts/release-sources.py"), text.index("$COMPOSE build $group")
 sync = text.index("- name: Sync checkout to VPS")
 assert text.index("# sources:begin") < sync < apply < build < text.index("# hold:begin"), "order in deploy-vps.yml"
 PY
@@ -26,10 +26,12 @@ ok "the workflow writes the list before the sync and applies it before the first
 python3 - "$WORKFLOW" <<'PY' || bad "an application image is built a second time"
 import re, sys
 text = open(sys.argv[1], encoding="utf-8").read()
-first = re.search(r'for service in ([^;]+); do\n\s+\$COMPOSE build "\$service" </dev/null\n\s+done\n', text)
+first = re.search(r'for group in ([^;]+); do\n(?:[^\n]*\n){2}\s+\$COMPOSE build \$group </dev/null\n[^\n]*\n\s+done\n', text)
 later = [line for line in text[first.end():].splitlines() if not line.lstrip().startswith("#")]
 assert not [line for line in later if "--build" in line or "$COMPOSE build" in line]
-names = first[1].replace("\\", " ").split()
+groups = re.findall(r'"([^"]+)"', first[1])
+names = " ".join(groups).split()
+assert len(names) == len(set(names)) and max(len(group.split()) for group in groups) <= 2, groups
 for name in ("identity-service", "opportunity-service", "notification-service", "audit-service", "config-service",
              "competition-service", "contract-service", "frontend", "admin-panel", "admin-signing-keys-publisher"):
     assert name in names, name
