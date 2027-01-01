@@ -171,3 +171,19 @@ test("test mailbox: marked, bounded per day, and nothing without a configured bo
   assert.deepEqual(await outcomes(), ["accepted:null", "failed:TEST_EMAIL_LIMIT"]);
   assert.equal((await pass()).length, 0);
 });
+
+test("result notices: a marked or unknown test is labelled, in the application and the SMS; false is not", async () => {
+  process.env.NOTIFICATION_CONFIRMATION_SMS_NOTICES_ENABLED = "true";
+  try {
+    for (const [mark, labelled] of [[true, true], [null, true], [false, false]] as const) {
+      await fresh();
+      const event = announced();
+      await applyMarketEvent({ ...event, payload: { ...event.payload, synthetic_test: mark } }, recipients);
+      const rows = await query<{ body: string }>("SELECT body FROM notification_record");
+      assert.equal(rows.length, 4, String(mark));
+      assert.ok(rows.every((r) => r.body.startsWith("[آزمایشی] ") === labelled), String(mark));
+    }
+  } finally {
+    delete process.env.NOTIFICATION_CONFIRMATION_SMS_NOTICES_ENABLED;
+  }
+});

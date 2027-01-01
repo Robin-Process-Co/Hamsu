@@ -67,7 +67,7 @@ function asking(template: string, payload: Payload, field: string, side: "partic
   const asks = [...idsOf(payload, ["allocation_id", "opportunity_id"]), ...sideOf(payload.allocation_id, side)];
   // Decision D-291: the result is told by SMS too, behind a switch of its own.
   const channels: Notice["channels"] = RESULT_NOTICES.includes(template) && confirmationSmsNoticesEnabled() ? ["sms"] : undefined;
-  return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks, channels, until: expires }];
+  return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks, channels, until: expires, test: isTest(payload) }];
 }
 
 /**
