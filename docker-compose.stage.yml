@@ -49,14 +49,30 @@ services:
     environment:
       NODE_ENV: production
       HAMSU_APP_ENV: stage
+  # The financial calls of the Admin Panel and the invoice read of contract-service (D-205, D-005, D-362 item 4). Their
+  # clients are named here only: without these settings each of them is refused, and production takes them away again.
+  # They switch no financial capability on.
   competition-service:
     environment:
       NODE_ENV: production
       HAMSU_APP_ENV: stage
+      COMPETITION_FINANCE_COMMAND_CLIENT_ID: hamsu-admin-competition-finance-command
+      COMPETITION_FINANCE_COMMAND_AUDIENCE: hamsu-competition-finance-command
+      COMPETITION_INVOICE_READ_OIDC_ISSUER: http://keycloak:8080/realms/hamsu-services
+      COMPETITION_INVOICE_READ_JWKS_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/certs
+      COMPETITION_INVOICE_READ_AUDIENCE: hamsu-competition-invoice-read
+      COMPETITION_INVOICE_READ_CLIENTS: svc-contract-service
   contract-service:
     environment:
       NODE_ENV: production
       HAMSU_APP_ENV: stage
+      ADMIN_OIDC_ISSUER: http://keycloak-admin:8080/realms/hamsu-admin
+      ADMIN_SIGNING_KEYS_FILE: /run/admin-signing-keys/signing-keys.json
+      ADMIN_PANEL_CLIENT_ID: hamsu-admin-panel
+      CONTRACT_FINANCE_READ_CLIENT_ID: hamsu-admin-contract-finance-read
+      CONTRACT_FINANCE_READ_AUDIENCE: hamsu-contract-finance-read
+      CONTRACT_COMMAND_CLIENT_ID: hamsu-admin-contract-command
+      CONTRACT_COMMAND_AUDIENCE: hamsu-contract-command
   # Magfa may be called on stage only (D-139, D-271). Nothing leaves without the credentials and the sender
   # line; then the access code leaves when an applicant asks for it, a test message when the Admin Panel does,
   # and operational SMS once the provider is enabled there. Literals: production switches them off again.
@@ -93,6 +109,17 @@ services:
       HAMSU_APP_ENV: stage
       ADMIN_BOOTSTRAP_DEV_CREDENTIALS: "false"
       ADMIN_COOKIE_SECURE: "true"
+      # One client per audience; the secrets are files that Vault delivers.
+      COMPETITION_FINANCE_COMMAND_CLIENT_ID: hamsu-admin-competition-finance-command
+      COMPETITION_FINANCE_COMMAND_AUDIENCE: hamsu-competition-finance-command
+      COMPETITION_FINANCE_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/competition_finance_command_client_secret
+      CONTRACT_FINANCE_READ_CLIENT_ID: hamsu-admin-contract-finance-read
+      CONTRACT_FINANCE_READ_AUDIENCE: hamsu-contract-finance-read
+      CONTRACT_FINANCE_READ_CLIENT_SECRET_FILE: /run/vault-admin-secrets/contract_finance_read_client_secret
+      CONTRACT_COMMAND_CLIENT_ID: hamsu-admin-contract-command
+      CONTRACT_COMMAND_AUDIENCE: hamsu-contract-command
+      CONTRACT_COMMAND_CLIENT_SECRET_FILE: /run/vault-admin-secrets/contract_command_client_secret
+      CONTRACT_COMMAND_BASE_URL: http://contract-service:3004
   admin-idp-bootstrap:
     environment:
       HAMSU_APP_ENV: stage

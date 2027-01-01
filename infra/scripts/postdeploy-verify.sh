@@ -75,7 +75,8 @@ sign_in_configured() {
 }
 
 # Without these files Admin sign-in or every Admin command is refused.
-for secret in admin_idp_reader_secret admin_idp_singleton_setup_secret kyc_command_client_secret market_command_client_secret config_command_client_secret notification_command_client_secret; do
+for secret in admin_idp_reader_secret admin_idp_singleton_setup_secret kyc_command_client_secret market_command_client_secret config_command_client_secret notification_command_client_secret \
+  competition_finance_command_client_secret contract_finance_read_client_secret contract_command_client_secret; do
   check "admin-panel secret $secret" $COMPOSE exec -T admin-panel test -s "/run/vault-admin-secrets/$secret"
 done
 for service in identity-service opportunity-service competition-service config-service notification-service; do
