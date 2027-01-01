@@ -2,7 +2,8 @@
 # Gives the services a login at RabbitMQ. Authorized Linux host only; idempotent. The log is
 # public: it learns whether the step succeeded, not what had to be done.
 #
-#   broker-provision.sh --check   changes nothing: refuses if the node change below would lose messages
+#   broker-provision.sh --check   changes nothing: refuses if the node change below would lose messages,
+#                                 or if the running broker lacks the feature flag of the policy below
 #   broker-provision.sh           password in .env, broker running, login present and proven
 #
 # The broker loads its queues from definitions.json at boot, and a new node that does so creates no
@@ -34,6 +35,11 @@ ctl_password() {
   timeout 90 $COMPOSE exec -T rabbitmq sh -c 'printf "%s\n" "$RABBITMQ_DEFAULT_PASS" | rabbitmqctl "$@"' sh "$@" </dev/null
 }
 
+# The policy of definitions.json needs this flag; without it the policy would promise what does not happen.
+flag_enabled() {
+  [[ "$(ctl eval 'rabbit_feature_flags:is_enabled(stream_queue).' </dev/null 2>/dev/null | tr -d '\r')" == true ]] || fail "the feature flag stream_queue is not enabled"
+}
+
 # A node of another name is left behind with everything in it.
 if [[ -n "$($COMPOSE ps -q --status running rabbitmq)" ]]; then
   node=$(ctl eval 'atom_to_list(node()).' </dev/null 2>/dev/null | tr -d '"\r') || fail "the broker cannot be read"
@@ -42,6 +48,7 @@ if [[ -n "$($COMPOSE ps -q --status running rabbitmq)" ]]; then
     waiting=$(awk '{ sum += $1 } END { print sum + 0 }' <<<"$queues")
     [[ "$waiting" == 0 ]] || fail "messages=$waiting are waiting on the old node and would be left behind; an owner decision is needed"
   fi
+  flag_enabled
 elif [[ -n "$($COMPOSE ps -aq rabbitmq)" ]]; then
   fail "the broker exists and does not run, so nobody can tell whether messages wait on it"
 fi
@@ -84,12 +91,24 @@ for b in json.load(open(sys.argv[1]))["bindings"]: print(b["source"], b["destina
 while IFS= read -r binding; do
   grep -qxF -- "$binding" <<<"$bound" || fail "a binding of definitions.json is missing on the broker: $(tr '\t' ' ' <<<"$binding")"
 done <<<"$wanted"
-# This way of dead-lettering needs the feature flag; without it the policy would promise what does not happen.
-[[ "$(ctl eval 'rabbit_feature_flags:is_enabled(stream_queue).' </dev/null 2>/dev/null | tr -d '\r')" == true ]] || fail "the feature flag stream_queue is not enabled"
+flag_enabled
 set_policies=$(ctl list_policies --no-table-headers </dev/null) || fail "the policies cannot be read"
 wanted=$(python3 -c 'import json, sys
 for p in json.load(open(sys.argv[1]))["policies"]: print(p["name"])' "$DEFINITIONS") || fail "definitions.json cannot be parsed"
 while IFS= read -r policy; do
   [[ -z "$policy" ]] || awk -F'\t' -v name="$policy" '$2 == name { found = 1 } END { exit !found }' <<<"$set_policies" || fail "a policy of definitions.json is missing on the broker: $policy"
 done <<<"$wanted"
+# One policy decides for a queue: another one of the same or a higher priority could win over this one.
+wanted=$(python3 -c 'import json, sys
+for p in json.load(open(sys.argv[1]))["policies"]:
+    if p["apply-to"] == "quorum_queues": print(p["name"])' "$DEFINITIONS") || fail "definitions.json cannot be parsed"
+if [[ -n "$wanted" ]]; then
+  for _ in 1 2 3 4 5; do
+    queues=$(ctl list_queues --no-table-headers name type policy </dev/null) || fail "the queues cannot be read"
+    uncovered=$(awk -F'\t' -v name="$wanted" '$2 ~ /quorum/ && $3 != name { print $1 }' <<<"$queues")
+    [[ -z "$uncovered" ]] && break
+    sleep 1
+  done
+  [[ -z "$uncovered" ]] || fail "the policy $wanted does not decide for: $(paste -sd' ' <<<"$uncovered")"
+fi
 echo "broker: PASS"
