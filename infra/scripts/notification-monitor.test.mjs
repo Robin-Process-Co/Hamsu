@@ -7,7 +7,7 @@ const main = (messages = 0, consumers = 1) => ({ name: "notification.config-sync
 const dead = (messages = 0) => ({ name: "notification.config-sync.dlq", messages });
 const healthy = {
   queues: [main(), dead()],
-  status: { consumerConnected: true, deliveryHeartbeatAgeSeconds: 10, dueDeliveries: 0, oldestDueSeconds: null, unknownDeliveries: 0 },
+  status: { consumerConnected: true, deliveryHeartbeatAgeSeconds: 10, dueDeliveries: 0, oldestDueSeconds: null, unknownDeliveries: 0, marketConsumerConnected: null },
 };
 
 const run = (answers, consumers) => probe({
@@ -111,3 +111,14 @@ test("a report leaves only signed and over https", () => {
   assert.equal(request.headers["x-monitor-key-id"], "v1");
   assert.equal(signedRequest("https://receiver", key, "{}", "v2").headers["x-monitor-key-id"], "v2");
 });
+
+test("a partial or wrongly typed service answer is unreadable, never fine", async () => {
+  const { oldestDueSeconds, ...noOldest } = healthy.status;
+  for (const status of [
+    { consumerConnected: true }, noOldest, { ...healthy.status, deliveryHeartbeatAgeSeconds: "10" },
+    { ...healthy.status, consumerConnected: "true" }, { ...healthy.status, marketConsumerConnected: undefined },
+  ]) {
+    assert.deepEqual((await run({ ...healthy, status })).failures, ["service_unreachable"]);
+  }
+});
+

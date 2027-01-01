@@ -81,6 +81,12 @@ export async function probe({ serviceUrl, brokerUrl, brokerAuth, consumers = [],
 
   try {
     const status = await read(`${serviceUrl}/internal/v1/ops/status`);
+    // A partial answer is unreadable: a field that is missing is neither null nor 0.
+    const number = (v) => typeof v === "number";
+    const orNull = (v, is) => v === null || is(v);
+    if (!(typeof status.consumerConnected === "boolean" && number(status.dueDeliveries) && number(status.unknownDeliveries)
+      && orNull(status.deliveryHeartbeatAgeSeconds, number) && orNull(status.oldestDueSeconds, number)
+      && orNull(status.marketConsumerConnected, (v) => typeof v === "boolean"))) throw new Error("partial status");
     Object.assign(counts, { dueDeliveries: status.dueDeliveries, unknownDeliveries: status.unknownDeliveries });
     if (!status.consumerConnected) failures.push("consumer_disconnected");
     if (status.marketConsumerConnected === false) failures.push("market_consumer_disconnected");
@@ -152,14 +158,21 @@ async function main() {
   }
   result.failures.push(...unjudged(Object.keys(open), result.failures));
   const incidents = correlate(open, result.failures);
-  if (env.MONITOR_STATE_FILE) writeFileSync(env.MONITOR_STATE_FILE, JSON.stringify(incidents));
+  // A state that cannot be written never hides this run's findings.
+  let stateWritten = true;
+  try {
+    if (env.MONITOR_STATE_FILE) writeFileSync(env.MONITOR_STATE_FILE, JSON.stringify(incidents));
+  } catch {
+    stateWritten = false;
+    console.error("state not written");
+  }
   const report = {
     at: new Date().toISOString(), ...result, ...transitions(Object.keys(open), result.failures),
     incidents: { ...open, ...incidents },
   };
   const body = JSON.stringify(report);
   console.log(body);
-  process.exitCode = exitCode(result.failures);
+  process.exitCode = stateWritten ? exitCode(result.failures) : 2;
   if (env.MONITOR_REPORT_URL) {
     let key = "";
     try {
