@@ -3217,6 +3217,7 @@ const invoiceList = (stop) => (lang) => async (page) => {
   check((await panel.getByText("INV-1405-000003").count()) === 0 && asked.every((value) => value === "true"), "only the unpaid invoices first");
   await page.getByRole("tab", { name: words.all, exact: true }).click();
   await panel.getByText("INV-1405-000003").waitFor();
+  await panel.getByText(lang === "fa" ? /^شناسهٔ فرصت: / : /^Opportunity identifier: /).waitFor();
   check(new URL(page.url()).searchParams.get("show") === "all", "the choice in the address");
 };
 
@@ -3247,6 +3248,12 @@ const invoiceReceipts = (stop) => (lang) => async (page) => {
   if (says) {
     await panel.getByText(says, { exact: false }).first().waitFor();
     const send = panel.getByRole("button", { name: words.send });
+    if (stop === "history") {
+      const text = await page.locator("main").innerText();
+      check(text.includes(lang === "fa" ? "تأیید قبلی پرداخت شما لغو شده" : "Your previous payment confirmation has been withdrawn"), "the withdrawal explained");
+      check(!/مبلغ را به حساب رسمی|Transfer the amount/.test(text), "no request to pay again beside it");
+      check((await page.locator("main").locator('a[href$="/auth/support"]').count()) === 1, "the way to support");
+    }
     check((await send.count()) === (stop === "reviewed" ? 1 : 0), "a form only where the service takes a receipt");
     return check((await panel.getByText(words.notPaid).count()) === (stop === "reviewed" ? 1 : 0), "an accepted receipt never told as a confirmed payment");
   }
@@ -3271,15 +3278,25 @@ const invoiceReceipts = (stop) => (lang) => async (page) => {
   check((await page.locator("#receipt-reference").inputValue()) === "", "an empty form after the answer");
 };
 
-/** A lost answer, then the same receipt again: the same key, so the service records it once. */
+/** A lost answer, then the same receipt twice more, first while the service fails: the same key each time, so it is recorded once. */
 const invoiceSentAgain = (lang) => async (page) => {
   const keys = [];
   page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/receipts")) keys.push(r.headers()["idempotency-key"]); });
   await invoiceReceipts("unknown")(lang)(page);
   const panel = page.getByRole("tabpanel");
-  await panel.getByRole("button", { name: lang === "fa" ? "ارسال رسید" : "Send receipt" }).click();
+  const send = panel.getByRole("button", { name: lang === "fa" ? "ارسال رسید" : "Send receipt" });
+  let failed = 0;
+  await page.route("**/api/v1/payments/invoices/*/receipts", (r) => {
+    if (r.request().method() !== "POST" || failed > 0) return r.fallback();
+    failed += 1;
+    return r.fulfill({ status: 503, json: { code: "RECEIPT_SCAN_UNAVAILABLE" } });
+  });
+  await Promise.all([page.waitForResponse((r) => r.request().method() === "POST" && r.status() === 503), send.click()]);
+  await panel.getByText(lang === "fa" ? "نمی‌دانیم رسید ثبت شد یا نه" : "We cannot tell whether the receipt was recorded").waitFor();
+  check(failed === 1 && (await panel.getByText(lang === "fa" ? /بررسی ایمنی پرونده/ : /safety check/).count()) === 0, "never told as not recorded");
+  await send.click();
   await panel.getByText(lang === "fa" ? "رسید دریافت شد" : "Receipt received").waitFor();
-  check(keys.length === 2 && keys[0] === keys[1], "the same key for the same receipt");
+  check(keys.length === 3 && new Set(keys).size === 1, "the same key for the same receipt");
 };
 
 const ALLOCATION = ["00000000-0000-4000-8000-0000000009b1", "00000000-0000-4000-8000-0000000009b2"];

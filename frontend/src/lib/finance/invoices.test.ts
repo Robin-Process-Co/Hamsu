@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { closedKey, fileProblem, invoiceState, receiptState, receiptUnknown, RECEIPT_MAX_BYTES, rejectionKey } from "./invoices.ts";
+import { closedKey, fileProblem, invoiceState, receiptState, receiptTry, receiptUnknown, RECEIPT_MAX_BYTES, rejectionKey } from "./invoices.ts";
 
 const texts = (locale: string) =>
   JSON.parse(readFileSync(new URL(`../../../public/locales/${locale}/market.json`, import.meta.url), "utf8"));
@@ -40,12 +40,30 @@ test("only a failure that proves nothing leaves the outcome open", () => {
   for (const error of [{ code: "RECEIPT_SCAN_UNAVAILABLE", status: 503 }, { code: "INVOICE_NOT_OPEN", status: 409 }, { code: "DOCUMENT_INFECTED", status: 422 }]) assert.equal(receiptUnknown(error), false, error.code);
 });
 
+test("after a lost answer a failure of the service on the same receipt proves nothing, a refusal does", () => {
+  assert.equal(receiptUnknown({ code: "RECEIPT_SCAN_UNAVAILABLE", status: 503 }, true), true);
+  assert.equal(receiptUnknown({ code: "INVOICE_NOT_OPEN", status: 409 }, true), false);
+});
+
+test("the same file chosen again is the same try; another file or reference is not", () => {
+  const file = (over = {}) => ({ name: "receipt.png", size: 9, lastModified: 1, ...over });
+  assert.equal(receiptTry(file(), "A"), receiptTry(file(), "A"));
+  for (const other of [receiptTry(file(), "B"), receiptTry(file({ size: 8 }), "A"), receiptTry(file({ name: "other.png" }), "A"), receiptTry(file({ lastModified: 2 }), "A")]) {
+    assert.notEqual(other, receiptTry(file(), "A"));
+  }
+});
+
+test("a withdrawn confirmation has the approved explanation, word for word (D-179)", () => {
+  assert.equal(texts("fa").finance.withdrawnNotice, "تأیید قبلی پرداخت شما لغو شده و وضعیت صورتحساب براساس پرداخت‌های معتبر به‌روزرسانی شده است. برای پیگیری بیشتر با پشتیبانی سامانه تماس بگیرید.");
+  assert.equal(texts("en").finance.withdrawnNotice, "Your previous payment confirmation has been withdrawn. The invoice status has been updated based on valid payments. Please contact support for further assistance.");
+});
+
 test("every refusal of the receipt route has its own text", () => {
   for (const locale of ["fa", "en"]) {
     const { errors } = texts(locale);
     for (const code of [
       "INVOICE_NOT_OPEN", "RECEIPT_LIMIT_REACHED", "REQUEST_ID_REUSED", "RECEIPT_ROUTES_NOT_AVAILABLE", "RECEIPT_STORAGE_UNAVAILABLE",
-      "RECEIPT_SCAN_UNAVAILABLE", "RECEIPT_CHECK_UNAVAILABLE", "INVOICE_SOURCE_UNAVAILABLE", "FINANCIAL_READ_DISABLED",
+      "RECEIPT_SCAN_UNAVAILABLE", "RECEIPT_CHECK_UNAVAILABLE", "INVOICE_SOURCE_UNAVAILABLE", "FINANCIAL_READ_DISABLED", "SYNTHETIC_ACCOUNT_REQUIRED",
     ]) assert.ok(errors[code], `${locale} ${code}`);
   }
 });

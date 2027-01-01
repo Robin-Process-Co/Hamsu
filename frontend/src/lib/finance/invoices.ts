@@ -10,8 +10,11 @@ const INVOICE: Record<string, Said> = {
   voided: { key: "voided", tone: "neutral" },
 };
 
+/** The service says so only while a withdrawal is what left the invoice unpaid. */
+export const confirmationWithdrawn = (invoice: { statusNotice?: string | null }): boolean => invoice.statusNotice === "payment_confirmation_withdrawn";
+
 export const invoiceState = (invoice: { status: string; statusNotice?: string | null }): Said =>
-  invoice.statusNotice === "payment_confirmation_withdrawn"
+  confirmationWithdrawn(invoice)
     ? { key: "withdrawn", tone: "warning" }
     : INVOICE[invoice.status] ?? { key: "unknown", tone: "neutral" };
 
@@ -47,6 +50,13 @@ const NOT_RECORDED = [
   "INVOICE_SOURCE_UNAVAILABLE", "IDENTITY_UNAVAILABLE",
 ];
 
-/** Whether nobody can tell from this failure if the receipt was recorded. */
-export const receiptUnknown = (error: { code: string; status: number }): boolean =>
-  error.code === "NETWORK" || (error.status >= 500 && !NOT_RECORDED.includes(error.code));
+/**
+ * Whether nobody can tell from this failure if the receipt was recorded. `before` says that an earlier
+ * try of the same receipt already ended so: a failure of the service then proves nothing about that one.
+ */
+export const receiptUnknown = (error: { code: string; status: number }, before = false): boolean =>
+  error.code === "NETWORK" || (error.status >= 500 && (before || !NOT_RECORDED.includes(error.code)));
+
+/** The same file chosen again is a new object for the browser, so a try is known by what the file and the reference are. */
+export const receiptTry = (file: { name: string; size: number; lastModified: number }, reference: string): string =>
+  JSON.stringify([file.name, file.size, file.lastModified, reference]);

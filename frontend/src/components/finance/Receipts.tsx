@@ -9,7 +9,7 @@ import { FileField, fileFieldLabels } from "@/components/ui/FileField";
 import { TextField } from "@/components/ui/TextField";
 import { useAsksBeforeLeaving } from "@/lib/auth/sessionHold";
 import { financeApi } from "@/lib/finance/api";
-import { closedKey, fileProblem, receiptState, receiptUnknown, RECEIPT_MAX_BYTES, REFERENCE_MAX_LENGTH, rejectionKey } from "@/lib/finance/invoices";
+import { closedKey, fileProblem, receiptState, receiptTry, receiptUnknown, RECEIPT_MAX_BYTES, REFERENCE_MAX_LENGTH, rejectionKey } from "@/lib/finance/invoices";
 import type { OwnReceipts, PayerReceipt } from "@/lib/finance/types";
 import { isMarketApiError, newIdempotencyKey } from "@/lib/market/api";
 import { ACCEPT_ATTRIBUTE, formatBytes, uploadContentType } from "@/lib/market/catalog";
@@ -60,8 +60,9 @@ function ReceiptForm({ invoiceId, onSent, onReload, onEdited }: FormProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [fileMissing, setFileMissing] = useState(false);
+  const [unknown, setUnknown] = useState(false);
   /** One key for one file and reference: sending the same again after a lost answer is never recorded twice. */
-  const attempt = useRef<{ file: File; reference: string; key: string } | null>(null);
+  const tries = useRef(new Map<string, { key: string; unknown: boolean }>());
   /** A new number gives a new file input: the browser reports no change when the same file is chosen again. */
   const [round, setRound] = useState(0);
 
@@ -75,7 +76,6 @@ function ReceiptForm({ invoiceId, onSent, onReload, onEdited }: FormProps) {
 
   const contentType = file ? uploadContentType(file.name) : null;
   const problem = file ? fileProblem(file, contentType) : null;
-  const unknown = isMarketApiError(error) && receiptUnknown(error);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -86,13 +86,16 @@ function ReceiptForm({ invoiceId, onSent, onReload, onEdited }: FormProps) {
       return;
     }
     const said = reference.trim();
-    if (attempt.current?.file !== file || attempt.current.reference !== said) attempt.current = { file, reference: said, key: newIdempotencyKey() };
+    const name = receiptTry(file, said);
+    const attempt = tries.current.get(name) ?? { key: newIdempotencyKey(), unknown: false };
+    tries.current.set(name, attempt);
     setBusy(true);
     setError(null);
+    setUnknown(false);
     onSent(false);
     try {
-      await financeApi.sendReceipt(invoiceId, { file, contentType, reference: said }, attempt.current.key);
-      attempt.current = null;
+      await financeApi.sendReceipt(invoiceId, { file, contentType, reference: said }, attempt.key);
+      tries.current.delete(name);
       setFile(null);
       setReference("");
       setRound((n) => n + 1);
@@ -100,10 +103,14 @@ function ReceiptForm({ invoiceId, onSent, onReload, onEdited }: FormProps) {
       await onReload();
     } catch (err) {
       const code = isMarketApiError(err) ? err.code : null;
-      if (code === "REQUEST_ID_REUSED") attempt.current = null;
+      if (code === "REQUEST_ID_REUSED") tries.current.delete(name);
+      const open = isMarketApiError(err) && receiptUnknown(err, attempt.unknown);
+      // Once open, it stays so for this receipt until the service has answered it.
+      attempt.unknown ||= open;
       // The list is read before the message appears, so that the message can point at it.
-      if ((isMarketApiError(err) && receiptUnknown(err)) || code === "INVOICE_NOT_OPEN" || code === "RECEIPT_LIMIT_REACHED") await onReload();
+      if (open || code === "INVOICE_NOT_OPEN" || code === "RECEIPT_LIMIT_REACHED") await onReload();
       setError(err);
+      setUnknown(open);
     } finally {
       setBusy(false);
     }
@@ -121,7 +128,7 @@ function ReceiptForm({ invoiceId, onSent, onReload, onEdited }: FormProps) {
           label={t("market:finance.fileLabel")}
           labels={fileFieldLabels(t)}
           file={file}
-          onChange={(next) => { setFile(next); setFileMissing(false); setError(null); }}
+          onChange={(next) => { setFile(next); setFileMissing(false); setError(null); setUnknown(false); }}
           accept={ACCEPT_ATTRIBUTE}
           required
           requiredLabel={t("market:required")}

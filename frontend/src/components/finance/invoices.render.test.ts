@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { financeApi } from "@/lib/finance/api";
 import type { PayerInvoiceDetail, PayerReceipt } from "@/lib/finance/types";
 import { invoiceIdProps, marketCommandStaticProps } from "@/lib/market/pageProps";
-import { InvoiceCard, InvoiceHistory } from "./Invoices";
+import { InvoiceCard, InvoiceHistory, InvoiceNotice } from "./Invoices";
 import { ReceiptList } from "./Receipts";
 
 const ID = "00000000-0000-4000-8000-000000000a01";
@@ -25,6 +25,23 @@ test("a card shows the number, the state and what is owed, and links to the invo
   assert.match(html, /INV-1405-000001/);
   assert.match(html, /market:finance\.status\.debt_posted/);
   assert.equal(/market:finance\.test/.test(html), false);
+});
+
+test("an invoice without a title shows the opportunity's identifier, labelled as one (D-179)", () => {
+  const html = renderToStaticMarkup(createElement(InvoiceCard, { invoice: { ...invoice, opportunityTitle: null, opportunityId: ID.replace("a01", "a09") } }));
+  assert.match(html, /market:finance\.opportunityId/);
+  assert.match(html, new RegExp(`>${ID.replace("a01", "a09")}<`));
+  assert.equal(/market:untitled/.test(html), false);
+});
+
+test("a withdrawn confirmation is explained, with the way to support, in place of the request to pay (D-179)", () => {
+  const notice = (over: Partial<PayerInvoiceDetail>) => renderToStaticMarkup(createElement(InvoiceNotice, { invoice: { ...invoice, ...over } }));
+  const withdrawn = notice({ statusNotice: "payment_confirmation_withdrawn" });
+  assert.match(withdrawn, /market:finance\.withdrawnNotice/);
+  assert.match(withdrawn, /href="\/auth\/support"/);
+  assert.equal(/howToPay/.test(withdrawn), false);
+  assert.match(notice({}), /market:finance\.howToPay/);
+  assert.equal(notice({ outstanding: false }), "");
 });
 
 test("an accepted receipt says that the payment is not confirmed yet, only while the invoice is unpaid", () => {

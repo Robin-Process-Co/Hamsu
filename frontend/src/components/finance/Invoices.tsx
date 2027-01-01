@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { TabPanel, Tabs } from "@/components/ui/Tabs";
 import { useSessionMe } from "@/lib/auth/useSessionMe";
 import { financeApi } from "@/lib/finance/api";
-import { invoiceState } from "@/lib/finance/invoices";
+import { confirmationWithdrawn, invoiceState } from "@/lib/finance/invoices";
 import type { PayerInvoice, PayerInvoiceDetail } from "@/lib/finance/types";
 import { isMarketApiError } from "@/lib/market/api";
 import { formatInteger } from "@/lib/market/decimal";
@@ -30,10 +30,27 @@ function InvoiceBadges({ invoice }: { invoice: PayerInvoice }) {
   );
 }
 
-const titleOf = (invoice: PayerInvoice, untitled: string) => invoice.opportunityTitle || untitled;
+/** An invoice whose opportunity has no title is named by the opportunity's identifier, labelled as one (D-179, addition a). */
+const subjectOf = (invoice: PayerInvoice) => (invoice.opportunityTitle
+  ? { label: "market:finance.opportunity", text: <bdi>{invoice.opportunityTitle}</bdi> }
+  : { label: "market:finance.opportunityId", text: <span className="ltr-isolate">{invoice.opportunityId}</span> });
+
+/** The approved explanation of a withdrawn confirmation (D-179, addition c). It stands in place of the request to pay: they may have paid. */
+export function InvoiceNotice({ invoice }: { invoice: PayerInvoice }) {
+  const { t } = useTranslation("market");
+  if (confirmationWithdrawn(invoice)) {
+    return (
+      <Alert tone="warning">
+        {t("market:finance.withdrawnNotice")} <Link href="/auth/support">{t("market:confirmation.support")}</Link>
+      </Alert>
+    );
+  }
+  return invoice.outstanding ? <p className={styles.note}>{t("market:finance.howToPay")}</p> : null;
+}
 
 export function InvoiceCard({ invoice }: { invoice: PayerInvoice }) {
   const { t } = useTranslation("market");
+  const subject = subjectOf(invoice);
   return (
     <article className={styles.card}>
       <div className={styles.cardHeader}>
@@ -41,7 +58,7 @@ export function InvoiceCard({ invoice }: { invoice: PayerInvoice }) {
         <h2 className={styles.cardTitle}>
           <Link href={`/finance/invoices/${invoice.invoiceId}`}><span className="ltr-isolate">{invoice.invoiceNumber}</span></Link>
         </h2>
-        <p className={styles.note}><bdi>{titleOf(invoice, t("market:untitled"))}</bdi></p>
+        <p className={styles.note}>{invoice.opportunityTitle ? null : <>{t(subject.label)}{": "}</>}{subject.text}</p>
       </div>
       <dl className={styles.terms}>
         <Term label={t("market:finance.feeAmount")}><Amount value={invoice.feeAmount} unit={t("market:finance.irr")} /></Term>
@@ -158,6 +175,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   }
   if (!invoice.data) return <LoadingBlock label={t("market:loading")} />;
   const item = invoice.data;
+  const subject = subjectOf(item);
   const irr = t("market:finance.irr");
   const reload = async () => (await Promise.all([receipts.reload(), invoice.reload()])).every(Boolean);
   const notOpened = isMarketApiError(receipts.error) && receipts.error.code === "RECEIPT_ROUTES_NOT_AVAILABLE";
@@ -176,7 +194,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
           <Term label={t("market:finance.issuedAt")}><Instant iso={item.issuedAt} /></Term>
           {item.settledAt ? <Term label={t("market:finance.settledAt")}><Instant iso={item.settledAt} /></Term> : null}
         </dl>
-        {item.outstanding ? <p className={styles.note}>{t("market:finance.howToPay")}</p> : null}
+        <InvoiceNotice invoice={item} />
       </section>
       {invoice.error ? <Alert tone="warning">{t("market:finance.stale")}</Alert> : null}
       <Tabs<TabId>
@@ -206,7 +224,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
       </TabPanel>
       <TabPanel idBase="invoice" id="details" active={tab === "details"}>
         <dl className={styles.terms}>
-          <Term label={t("market:finance.opportunity")}><bdi>{titleOf(item, t("market:untitled"))}</bdi></Term>
+          <Term label={t(subject.label)}>{subject.text}</Term>
           <Term label={t("market:finance.side")}>{t(item.liableSide === "organizer" ? "market:finance.sideOrganizer" : "market:finance.sideWinner")}</Term>
           <Term label={t("market:finance.basis")}><Amount value={item.feeBasisAmount} unit={irr} /></Term>
           <Term label={t("market:finance.rate")}><Amount value={item.feeRatePercent} unit={t("market:finance.percent")} /></Term>
