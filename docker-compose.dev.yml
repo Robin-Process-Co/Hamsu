@@ -523,6 +523,9 @@ services:
     <<: *service-common
     environment:
       NODE_ENV: development
+      # Market commands are for listed test accounts unless this is exactly development or production (D-362).
+      # A literal, like those of the stage and production files: no host variable lifts that rule.
+      HAMSU_APP_ENV: development
       SERVICE_NAME: competition-service
       PORT: "3003"
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/competition
@@ -585,6 +588,9 @@ services:
     <<: *service-common
     environment:
       NODE_ENV: development
+      # Market commands are for listed test accounts unless this is exactly development or production (D-362).
+      # A literal, like those of the stage and production files: no host variable lifts that rule.
+      HAMSU_APP_ENV: development
       SERVICE_NAME: contract-service
       PORT: "3004"
       # No financial capability is approved for activation: the payment publisher does not start.

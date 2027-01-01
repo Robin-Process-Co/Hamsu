@@ -66,7 +66,7 @@ def problems(services: dict, target: str) -> list[str]:
             found.append(f"{name}: HAMSU_APP_ENV is not {expected}")
         if environment(name).get("ADMIN_BOOTSTRAP_DEV_CREDENTIALS") != "false":
             found.append(f"{name}: development sign-in is not switched off")
-    for name in ("identity-service", "opportunity-service"):
+    for name in ("identity-service", "opportunity-service", "competition-service", "contract-service"):
         if environment(name).get("HAMSU_APP_ENV") != expected:
             found.append(f"{name}: HAMSU_APP_ENV is not {expected}")
     for (name, key), words in STAGE_SWITCHES.items():

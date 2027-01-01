@@ -80,8 +80,10 @@ for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-serv
   done
 done
 refused "the fee-debt consumer on stage" "FEE_DEBT_SYNC_ENABLED is missing or holds" setting stage identity-service:FEE_DEBT_SYNC_ENABLED true
-for name in identity-service opportunity-service; do
+for name in identity-service opportunity-service competition-service contract-service; do
   refused "$name that does not know it is on stage" "$name: HAMSU_APP_ENV is not stage" setting stage "$name:HAMSU_APP_ENV"
+  refused "$name that takes stage for development" "$name: HAMSU_APP_ENV is not stage" setting stage "$name:HAMSU_APP_ENV" development
+  refused "$name that does not know it is in production" "$name: HAMSU_APP_ENV is not production" setting prod "$name:HAMSU_APP_ENV"
 done
 # Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do
