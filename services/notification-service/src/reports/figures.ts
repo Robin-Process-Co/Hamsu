@@ -2,10 +2,9 @@
  * Report figures of support and messages (D-357), as `kpi-definitions.md` §9 proposes them while the owner
  * reviews them. Aggregates only: no person, number, address, subject or text is in an answer.
  *
- * Small groups (rule 0.6, applied by a MasterAgent ruling as a proposal the owner may relax): a count from 1
- * to 4 is answered as "<5". Every figure is a breakdown without a total, so that a hidden count cannot be
- * taken from a total minus the other groups; a value that a status filter would give away by subtraction is
- * hidden too. Comparing two overlapping periods is not covered.
+ * Small groups (rule 0.6, applied by a MasterAgent ruling as a proposal the owner may relax): a true count
+ * from 1 to 4 is answered as "<5"; zero and every other count are exact. This does not stop a small count
+ * from being worked out from other figures, filters or overlapping periods.
  */
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "../infra/db";
@@ -46,7 +45,7 @@ function oneOf(value: unknown, allowed: string[], field: string): string | null 
 /** One snapshot for all figures of an answer, and no long-running read. */
 const snapshot = <T>(read: (db: PoolClient) => Promise<T>) => withTransaction(async (db) => {
   await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
-  await db.query("SET LOCAL statement_timeout = '10s'");
+  await db.query("SET LOCAL statement_timeout = '5s'");
   return read(db);
 });
 
@@ -66,16 +65,12 @@ export async function supportFigures(input: Period & { priority?: unknown; categ
     throw badRequest("VALIDATION_FAILED", "unknown category");
   }
   const values = [...range, priority, category, status];
-  const filter = "($3::text IS NULL OR t.priority = $3) AND ($4::text IS NULL OR t.category = $4)";
-  const inStatus = "($5::text IS NULL OR t.status = $5)";
-  /** Per priority and category: how many match, and how many would match without the status filter. */
-  const counted = async (db: PoolClient, source: string, where: string) => (await query<Group & { count: number; any: number }>(
-    `SELECT t.priority, t.category, COUNT(*) FILTER (WHERE ${inStatus})::int AS count, COUNT(*)::int AS "any"
+  const filter = "($3::text IS NULL OR t.priority = $3) AND ($4::text IS NULL OR t.category = $4) AND ($5::text IS NULL OR t.status = $5)";
+  const counted = async (db: PoolClient, source: string, where: string) => (await query<Group & { count: number }>(
+    `SELECT t.priority, t.category, COUNT(*)::int AS count
        FROM ${source} WHERE ${where} AND ${filter} AND $1::date <= $2::date
       GROUP BY t.priority, t.category ORDER BY t.priority, t.category`, values, db,
-  )).filter((row) => row.count > 0).map((row) => ({
-    priority: row.priority, category: row.category, count: small(row.any - row.count) ? "<5" as const : masked(row.count),
-  }));
+  )).map((row) => ({ priority: row.priority, category: row.category, count: masked(row.count) }));
   // Closures and reopenings are read from the history: the ticket keeps only its latest closing time.
   const history = "customer_ticket_history h JOIN customer_ticket t USING (ticket_id)";
 
@@ -89,25 +84,16 @@ export async function supportFigures(input: Period & { priority?: unknown; categ
     );
     // A deadline still ahead is not judged yet. A ticket without one is counted apart.
     const due = `${within("t.first_response_due_at")} AND t.first_response_due_at <= clock_timestamp()`;
-    const response = (await query<Group & Record<"due" | "onTime" | "withoutDeadline" | "anyDue" | "anyOnTime" | "anyWithout", number>>(
+    const response = (await query<Group & Record<"due" | "onTime" | "withoutDeadline", number>>(
       `SELECT t.priority, t.category,
-              COUNT(*) FILTER (WHERE ${inStatus} AND ${due})::int AS due,
-              COUNT(*) FILTER (WHERE ${inStatus} AND ${due} AND t.first_responded_at <= t.first_response_due_at)::int AS "onTime",
-              COUNT(*) FILTER (WHERE ${inStatus} AND t.first_response_due_at IS NULL AND ${within("t.created_at")})::int AS "withoutDeadline",
-              COUNT(*) FILTER (WHERE ${due})::int AS "anyDue",
-              COUNT(*) FILTER (WHERE ${due} AND t.first_responded_at <= t.first_response_due_at)::int AS "anyOnTime",
-              COUNT(*) FILTER (WHERE t.first_response_due_at IS NULL AND ${within("t.created_at")})::int AS "anyWithout"
+              COUNT(*) FILTER (WHERE ${due})::int AS due,
+              COUNT(*) FILTER (WHERE ${due} AND t.first_responded_at <= t.first_response_due_at)::int AS "onTime",
+              COUNT(*) FILTER (WHERE t.first_response_due_at IS NULL AND ${within("t.created_at")})::int AS "withoutDeadline"
          FROM customer_ticket t WHERE ${filter} GROUP BY 1, 2 ORDER BY 1, 2`, values, db,
-    )).filter((r) => r.due + r.withoutDeadline > 0).map((r) => {
-      const hidden = (count: number, any: number) => small(count) || small(any - count);
-      return {
-        priority: r.priority, category: r.category,
-        due: hidden(r.due, r.anyDue) ? "<5" as const : r.due,
-        // The late ones are the difference of the two, so they hide this one as well.
-        onTime: hidden(r.onTime, r.anyOnTime) || small(r.due - r.onTime) || small(r.due) ? "<5" as const : r.onTime,
-        withoutDeadline: hidden(r.withoutDeadline, r.anyWithout) ? "<5" as const : r.withoutDeadline,
-      };
-    });
+    )).filter((r) => r.due + r.withoutDeadline > 0).map((r) => ({
+      priority: r.priority, category: r.category,
+      due: masked(r.due), onTime: masked(r.onTime), withoutDeadline: masked(r.withoutDeadline),
+    }));
     // As the tickets stand now; past states are not rebuilt.
     const waiting = (await query<Group & { status: string; age: string; count: number }>(
       `SELECT t.status, t.priority, t.category,
@@ -116,7 +102,7 @@ export async function supportFigures(input: Period & { priority?: unknown; categ
               COUNT(*)::int AS count
          FROM customer_ticket t
         WHERE t.status <> 'closed' AND t.created_at < ($2::date + 1)::timestamp AT TIME ZONE 'Asia/Tehran' AND $1::date IS NOT NULL
-          AND ${filter} AND ${inStatus}
+          AND ${filter}
         GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4`, values, db,
     )).map((row) => ({ ...row, count: masked(row.count) }));
     return {

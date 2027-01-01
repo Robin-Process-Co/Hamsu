@@ -71,8 +71,8 @@ Magfa credentials are written only by the Super Admin, through the panel route `
 | POST `support/policy/draft` | `support:manage` | `{document,expectedVersion}` → `{version}` | `VALIDATION_FAILED`, `VERSION_CONFLICT` | new version |
 | POST `support/policy/publish` | `support:manage` | `{version}` | `SELF_PUBLICATION`, `ESCALATION_GROUP_UNAVAILABLE`, `VERSION_CONFLICT` | operator token used once; new tickets only |
 | GET `support/reports` | `support:reports_view` | counts by status | — | read |
-| GET `support/reports/figures` | `support:reports_view` | `from`, `to`, `priority`, `category`, `status` â aggregate figures, small counts as `<5` | â | read |
-| GET `reports/messages` | `communications:delivery_view` | `from`, `to`, `channel` â message and code counts, small counts as `<5` | â | read |
+| GET `support/reports/figures` | `support:reports_view` | `from`, `to`, `priority`, `category`, `status` → aggregate figures, small counts as `<5` | — | read |
+| GET `reports/messages` | `communications:delivery_view` | `from`, `to`, `channel` → message and code counts, small counts as `<5` | — | read |
 
 Evidence: REAL for service rules and refusal without tokens; NOT TESTED with a real operator, identity provider or delivered keys.
 

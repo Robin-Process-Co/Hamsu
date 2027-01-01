@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 import { test } from "../harness";
 import { query } from "../../src/infra/db";
 import { messageFigures, supportFigures } from "../../src/reports/figures";
+import * as support from "../../src/support/tickets";
 
 const DAY = { from: "2026-03-02", to: "2026-03-02" };
 const NOON = "2026-03-02T10:00:00Z";
@@ -23,10 +24,6 @@ async function tickets(n: number, over: { createdAt?: string; status?: string; p
   }
   return ids;
 }
-const moved = (id: string, action: string, from: string, to: string, at: string) => query(
-  `INSERT INTO customer_ticket_history (history_id, ticket_id, action, actor_kind, actor_id, from_status, to_status, occurred_at)
-   VALUES ($1, $2, $3, 'operator', $4, $5, $6, $7)`, [randomUUID(), id, action, randomUUID(), from, to, at],
-);
 const counts = (rows: { count: number | string }[]) => rows.map((r) => r.count);
 
 test("report figures: days are Tehran days, and a count from one to four is never exact", async () => {
@@ -44,36 +41,47 @@ test("report figures: days are Tehran days, and a count from one to four is neve
   assert.deepEqual(counts((await supportFigures({ ...DAY, priority: "low" })).opened), ["<5"]);
 });
 
-test("report figures: a status filter cannot give a hidden count away", async () => {
-  await clean();
-  await tickets(6);
-  await tickets(2, { status: "closed" });
-  assert.deepEqual(counts((await supportFigures(DAY)).opened), [8]);
-  assert.deepEqual(counts((await supportFigures({ ...DAY, status: "closed" })).opened), ["<5"]);
-  // Shown exactly, the six would leave the two as eight minus six.
-  assert.deepEqual(counts((await supportFigures({ ...DAY, status: "new" })).opened), ["<5"]);
-});
-
-test("report figures: late responses cannot be worked out from those on time", async () => {
+test("report figures: only a true count from one to four is hidden", async () => {
   await clean();
   await tickets(6, { due: "2026-03-02T11:00:00Z", responded: "2026-03-02T10:30:00Z" });
-  await tickets(2, { due: "2026-03-02T11:00:00Z" });
-  assert.deepEqual((await supportFigures(DAY)).response.map((r) => [r.due, r.onTime, r.withoutDeadline]), [[8, "<5", 0]]);
+  await tickets(2, { status: "closed", due: "2026-03-02T11:00:00Z" });
+  const all = await supportFigures(DAY);
+  assert.deepEqual(all.response.map((r) => [r.due, r.onTime, r.withoutDeadline]), [[8, 6, 0]]);
+  assert.deepEqual(counts(all.waiting), [6]);
+  assert.deepEqual(counts((await supportFigures({ ...DAY, status: "new" })).opened), [6]);
+  const closed = await supportFigures({ ...DAY, status: "closed" });
+  assert.deepEqual(closed.response.map((r) => [r.due, r.onTime]), [["<5", 0]]);
+  await clean();
+  await tickets(5);
+  await tickets(2, { priority: "low" });
+  const figures = await supportFigures(DAY);
+  assert.deepEqual(figures.response.map((r) => r.withoutDeadline), [5, "<5"]);
+  assert.deepEqual(counts(figures.waiting), [5, "<5"]);
 });
 
 test("report figures: every closure and every reopening counts, whoever reopened", async () => {
   await clean();
-  const ids = await tickets(5);
-  for (const id of ids) {
-    await moved(id, "status", "resolved", "closed", "2026-03-02T11:00:00Z");
-    await moved(id, "status", "resolved", "in_progress", "2026-03-02T12:00:00Z");
-    await moved(id, "status", "resolved", "closed", "2026-03-03T11:00:00Z");
-    await moved(id, "reopen", "closed", "new", "2026-03-03T12:00:00Z");
+  await query("TRUNCATE support_escalation CASCADE");
+  const operator = randomUUID();
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Tehran" });
+  for (let i = 0; i < 5; i++) {
+    const customer = randomUUID();
+    const id = await support.createTicket(customer, { subject: "s", body: "b", clientKey: randomUUID() });
+    const version = async () => (await query<{ v: number }>("SELECT row_version AS v FROM customer_ticket WHERE ticket_id = $1", [id]))[0].v;
+    const move = async (to: "in_progress" | "resolved" | "closed") => support.setTicketStatus(operator, id, to, await version());
+    await support.assignTicket(operator, id, operator, await version());
+    await move("resolved");
+    await move("in_progress"); // reopened by the operator
+    await move("resolved");
+    await support.reopenTicket(customer, id, { reason: "again" }); // reopened by the customer
+    await move("resolved");
+    await move("closed");
+    await support.reopenTicket(customer, id, { reason: "after closing" });
+    await move("resolved");
+    await move("closed");
   }
-  for (const day of ["2026-03-02", "2026-03-03"]) {
-    const figures = await supportFigures({ from: day, to: day });
-    assert.deepEqual([counts(figures.closed), counts(figures.reopened)], [[5], [5]]);
-  }
+  const figures = await supportFigures({ from: today, to: today });
+  assert.deepEqual([counts(figures.closed), counts(figures.reopened)], [[10], [15]]);
 });
 
 test("report figures: messages and codes", async () => {
