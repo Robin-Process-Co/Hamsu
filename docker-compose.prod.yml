@@ -35,6 +35,7 @@ services:
     environment:
       HAMSU_APP_ENV: production
       DEAD_LETTER_REPLAY_ENABLED: "false" # Stage only
+      PARTY_RESTRICTION_SYNC_ENABLED: "false" # the stage file switches it on
   contract-service:
     <<: *one-copy
     environment:

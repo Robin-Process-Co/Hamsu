@@ -46,6 +46,7 @@ STAGE_SWITCHES = {("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"): ("fal
                   ("identity-service", "IDENTITY_TEST_WINDOW_ENABLED"): ("false", "true"),
                   # The comparison of fee debts without the event consumer; "true" would start both.
                   ("identity-service", "FEE_DEBT_SYNC_ENABLED"): ("false", "comparison"),
+                  ("competition-service", "PARTY_RESTRICTION_SYNC_ENABLED"): ("false", "true"),
                   ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true"),
                   ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true"),
                   ("opportunity-service", "DEAD_LETTER_REPLAY_ENABLED"): ("false", "true"),
