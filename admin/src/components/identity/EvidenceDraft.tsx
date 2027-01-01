@@ -13,8 +13,11 @@ import { Group, SheetBody } from "../ui/Sheet";
 import { StatusBanner } from "../ui/StatusBanner";
 import { EvidenceRuleForm, EvidenceRules } from "./EvidenceRules";
 
-/** `base` is the newest version when the draft began. A version that somebody prepares meanwhile is never passed over silently. */
-type Draft = { base: number; start: readonly EvidenceRule[]; rules: readonly EvidenceRule[] };
+/**
+ * `from` is the version whose rules the draft began with, and never changes. `base` is the newest version the operator
+ * knows of: a version that somebody prepares meanwhile is never passed over silently.
+ */
+type Draft = { from: number; base: number; start: readonly EvidenceRule[]; rules: readonly EvidenceRule[] };
 const NEW = -1;
 
 /** The next version, written from the rules of the newest one. It is sent whole, and has no effect before its approval. */
@@ -34,7 +37,7 @@ export function EvidenceDraft(props: { newest: number; reload: () => void; onEdi
 
   const edited = editing !== null || note !== "" || (typed !== null && JSON.stringify(typed.rules) !== JSON.stringify(typed.start));
   const read: readonly EvidenceRule[] | null = newest === 0 ? [] : from?.version === newest ? from.rules : null;
-  const draft: Draft | null = edited && typed ? typed : read && { base: newest, start: read, rules: read };
+  const draft: Draft | null = edited && typed ? typed : read && { from: newest, base: newest, start: read, rules: read };
   useKeepsTypedText(edited);
   useEffect(() => onEdited(edited), [onEdited, edited]);
   useEffect(() => { if (asking) question.current?.focus(); }, [asking]);
@@ -51,8 +54,10 @@ export function EvidenceDraft(props: { newest: number; reload: () => void; onEdi
       </SheetBody>
     );
   }
-  const { base, rules } = draft;
+  const { from: began, base, rules } = draft;
   const overtaken = base !== newest;
+  // Going on with the own draft does not bring the colleague's changes into it, so this stays in sight until it is sent.
+  const missing = began === newest ? null : newest - began === 1 ? versionName(newest) : `${versionName(began + 1)} تا ${versionName(newest)}`;
   const problem = checked ? versionProblem(rules, note) : null;
   const locked = asking || busy;
 
@@ -96,15 +101,15 @@ export function EvidenceDraft(props: { newest: number; reload: () => void; onEdi
         <Group title="قاعده‌های پذیرش مدرک">
           <div className={styles.fields}>
             <p ref={heading} tabIndex={-1} className={styles.question}>
-              {base === 0 ? "هنوز نسخه‌ای نیست و این نخستین نسخه است." : `این پیش‌نویس از قاعده‌های ${versionName(base)} شروع شده است.`}
+              {began > 0 ? `این پیش‌نویس از قاعده‌های ${versionName(began)} شروع شده است.` : missing ? "این پیش‌نویس بدون نسخهٔ پیشین شروع شده است." : "هنوز نسخه‌ای نیست و این نخستین نسخه است."}
               {" "}{rules.length === 0 ? "هنوز قاعده‌ای ندارد." : `اکنون ${rules.length.toLocaleString("fa-IR")} قاعده دارد.`}
             </p>
-            {overtaken ? (
+            {missing ? (
               <>
-                <StatusBanner tone="warning">پس از شروع این پیش‌نویس، {versionName(newest)} تهیه شده است. تغییرهای آن در پیش‌نویس شما نیست.</StatusBanner>
+                <StatusBanner tone="warning">پس از شروع این پیش‌نویس، {missing} تهیه شده است. تغییرهای آن در پیش‌نویس شما نیست.</StatusBanner>
                 <div className={records.confirm}>
                   <a href={`${EVIDENCE_PAGE}/${newest}`} target="_blank" rel="noopener">دیدن {versionName(newest)} در پنجرهٔ تازه</a>
-                  <Button variant="secondary" disabled={locked} onClick={() => { setTyped({ ...draft, base: newest }); setError(null); heading.current?.focus(); }}>ادامه با پیش‌نویس خودم</Button>
+                  {overtaken ? <Button variant="secondary" disabled={locked} onClick={() => { setTyped({ ...draft, base: newest }); setError(null); heading.current?.focus(); }}>ادامه با پیش‌نویس خودم</Button> : null}
                 </div>
               </>
             ) : null}
@@ -135,7 +140,7 @@ export function EvidenceDraft(props: { newest: number; reload: () => void; onEdi
           {asking ? (
             <div role="group" aria-label="ثبت نسخهٔ تازه">
               <p ref={question} tabIndex={-1} className={styles.question}>
-                <strong>{versionName(base + 1)} با {rules.length.toLocaleString("fa-IR")} قاعده ثبت شود؟</strong> نسخه پس از ثبت ویرایش نمی‌شود؛ اصلاح آن نسخهٔ بعدی است. تا تأیید نشود هیچ اثری ندارد.
+                <strong>{versionName(base + 1)} با {rules.length.toLocaleString("fa-IR")} قاعده ثبت شود؟</strong> نسخه پس از ثبت ویرایش نمی‌شود؛ اصلاح آن نسخهٔ بعدی است. تا تأیید نشود هیچ اثری ندارد.{missing ? ` تغییرهای ${missing} در آن نیست.` : ""}
               </p>
               <div className={records.confirm}>
                 <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>انصراف</Button>

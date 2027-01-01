@@ -1817,8 +1817,13 @@ const evidencePolicy = (stop) => async (page) => {
     check((await typed.inputValue()) === TYPED && (await button("ثبت نسخه").isDisabled()), "the draft kept, and not sent again by itself");
     sentOnly(first);
     await button("ادامه با پیش‌نویس خودم").click();
+    // Going on does not bring the other version's changes in: the true start and the warning stay.
+    await asked("این پیش‌نویس از قاعده‌های نسخهٔ ۱ شروع شده است.");
+    await main.getByText("پس از شروع این پیش‌نویس، نسخهٔ ۲ تهیه شده است. تغییرهای آن در پیش‌نویس شما نیست.").waitFor();
+    check((await button("ادامه با پیش‌نویس خودم").count()) === 0, "the choice made once");
     await button("ثبت نسخه").click();
     await asked("نسخهٔ ۳ با ۲ قاعده ثبت شود؟");
+    await main.getByText(/تغییرهای نسخهٔ ۲ در آن نیست/).waitFor();
     return sentOnly(first);
   }
   await main.getByText(/به‌صورت پیش‌نویس ثبت شد/).waitFor();
