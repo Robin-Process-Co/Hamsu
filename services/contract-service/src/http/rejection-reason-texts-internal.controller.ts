@@ -1,21 +1,18 @@
 import { Body, Controller, Get, Headers, Param, Put } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from "@nestjs/swagger";
 import type { HeaderBag } from "@hamsu/shared";
-import { Allow } from "class-validator";
 import { authorizeSuperAdmin } from "../infra/admin-command";
 import { enterReasonText, readReasonTexts } from "../payment/rejection-reason-text";
 
+/** Described for OpenAPI only: this service has no validation pipe, and `enterReasonText` checks every field. */
 export class EnterReasonTextDto {
   @ApiProperty({ type: String, nullable: true, description: "Persian text, 1 to 500 characters; null returns this language to the text of the page." })
-  @Allow()
   fa!: unknown;
 
   @ApiProperty({ type: String, nullable: true, description: "English text, 1 to 500 characters; null returns this language to the text of the page." })
-  @Allow()
   en!: unknown;
 
   @ApiProperty({ type: Number, nullable: true, description: "The version number last read for this reason; null when none existed." })
-  @Allow()
   expectedVersionNo!: unknown;
 }
 
