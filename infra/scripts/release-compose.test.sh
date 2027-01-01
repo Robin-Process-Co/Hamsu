@@ -70,7 +70,9 @@ c = json.load(open(sys.argv[1])); service, name = sys.argv[2].split(":"); values
 values.pop(name) if len(sys.argv) < 4 else values.update({name: sys.argv[3]}); print(json.dumps(c))' "$DIR/$1.json" "${@:2}" | python3 infra/security/check-release-compose.py "$1"; }
 # The switches for stage alone: the word that opens each there is refused in production, any other on both.
 for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-service:FEE_DEBT_SYNC_ENABLED=comparison \
-  competition-service:PARTY_RESTRICTION_SYNC_ENABLED=true opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true; do
+  competition-service:PARTY_RESTRICTION_SYNC_ENABLED=true \
+  opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true \
+  identity-service:RESULT_CONFIRMATION_SMS_ENABLED=true notification-service:NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED=true; do
   switch=${entry%=*} word=${entry#*=} name=${entry#*:}; name=${name%=*}
   pass "$switch opened on stage" setting stage "$switch" "$word"
   refused "$switch opened in production" "$name is missing or holds" setting prod "$switch" "$word"
@@ -130,7 +132,7 @@ for switch in competition-service:RESULT_CONFIRMATION_ENABLED contract-service:C
   pass "$switch together with the record" switched_on "$switch" "$RECORD"
 done
 
-# Real SMS sending and template publication are on for stage only: Magfa, the access code in both services, publishing. The caller
+# Real SMS sending and template publication are on for stage only: Magfa, the access code and the result code in both services, publishing. The caller
 # settings of the two services have to name the same realm, client and scope.
 for pair in "dev false" "stage true" "prod false"; do
   read -r target expected <<<"$pair"
@@ -138,13 +140,12 @@ for pair in "dev false" "stage true" "prod false"; do
 import json, sys
 services = json.load(open(sys.argv[1]))["services"]
 notification, identity = (services[name]["environment"] for name in ("notification-service", "identity-service"))
-for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED"), (notification, "TEMPLATE_PUBLICATION_ENABLED"), (notification, "CONTACT_VERIFICATION_ENABLED")):
+for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED"), (notification, "NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"), (identity, "RESULT_CONFIRMATION_SMS_ENABLED"), (notification, "TEMPLATE_PUBLICATION_ENABLED"), (notification, "CONTACT_VERIFICATION_ENABLED")):
     assert owner[name] == sys.argv[2], name
-for name in ("UNDERTAKING_CODE_SMS_ENABLED", "RESULT_CONFIRMATION_SMS_ENABLED", "PARTY_RESTRICTION_EVENTS_ENABLED", "UNDERTAKING_DUE_EVENTS_ENABLED", "IDENTITY_NOTICE_EVENTS_ENABLED", "MALWARE_SCAN_ALERTS_ENABLED"):
+for name in ("UNDERTAKING_CODE_SMS_ENABLED", "PARTY_RESTRICTION_EVENTS_ENABLED", "UNDERTAKING_DUE_EVENTS_ENABLED", "IDENTITY_NOTICE_EVENTS_ENABLED", "MALWARE_SCAN_ALERTS_ENABLED"):
     assert identity[name] == "false", name
 # The second SMS provider (D-351) is off everywhere until its live gates are met.
 assert notification["FINNOTECH_SMS_ENABLED"] == "false", "FINNOTECH_SMS_ENABLED"
-assert notification["NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"] == "false", "NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"
 assert (identity["RESULT_CONFIRMATION_AUDIENCE"], identity["RESULT_CONFIRMATION_CLIENTS"]) == ("hamsu-result-confirmation", "svc-competition-service"), "RESULT_CONFIRMATION"
 assert (identity["ACCOUNT_CONTACT_AUDIENCE"], identity["ACCOUNT_CONTACT_CLIENTS"]) == ("hamsu-account-contact-read", "svc-notification-service"), "ACCOUNT_CONTACT"
 assert (identity["PARTY_STANDING_AUDIENCE"], identity["PARTY_STANDING_CLIENTS"]) == ("hamsu-party-standing-read", "svc-competition-service"), "PARTY_STANDING"
