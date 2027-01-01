@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query } from "@nestjs/common";
+import { requireTestParties } from "../infra/party-test-standing-port";
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { exitOffer } from "../competition/offers";
 import { monitorCompetition, monitorCompetitions } from "../competition/queries";
@@ -51,6 +52,14 @@ export class InternalCompetitionsController {
     const { operatorId } = await authorizeCommand(headers, "offer.invalidate", "sensitive");
     const opportunityId = requireUuid(id, "id");
     requireUuid(offerId, "offerId");
+    // D-362: where only test accounts may act, an offer is invalidated only when identity reports its party and
+    // the organizer as listed test accounts now. Asked before the competition is locked; neither party ever changes.
+    const parties = await query<{ participant_party_id: string; organizer_party_id: string }>(
+      `SELECT o.participant_party_id, c.organizer_party_id FROM offer o JOIN competition_opportunity c ON c.opportunity_id = o.opportunity_id
+        WHERE o.offer_id = $1 AND o.opportunity_id = $2`,
+      [offerId, opportunityId],
+    );
+    if (parties[0]) await requireTestParties([parties[0].participant_party_id, parties[0].organizer_party_id]);
     return withTransaction(async (db) => {
       if (!(await lockCompetition(db, opportunityId))) throw notFound("Competition not found");
       const competition = (await loadCompetition(db, opportunityId))!;

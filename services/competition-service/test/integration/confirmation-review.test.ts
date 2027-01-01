@@ -274,3 +274,53 @@ test("review D-323: an extended window held while no code can be asked for start
     assert.match(await query(`TRUNCATE ${table} CASCADE`).then(() => "ok", (e: Error) => e.message), /cannot be truncated/, table);
   }
 });
+
+test("review D-362: where only test accounts may act, a note, an extension and a cancellation go on only when both parties of the case are listed test accounts now", async () => {
+  const c = await selected();
+  await lapseUnconfirmed(c.opportunityId, c.allocationId);
+  const { setPartyTestStandingPort } = await import("../../src/infra/party-test-standing-port");
+  const environment = process.env.HAMSU_APP_ENV;
+  const asked: string[] = [];
+  let listed: Set<string> | "down" = new Set();
+  setPartyTestStandingPort({
+    async isTestParty(partyId) {
+      asked.push(partyId);
+      if (listed === "down") throw new Error("identity is down");
+      return listed.has(partyId);
+    },
+  });
+  const commands = () => Promise.all([
+    code(recordReviewNote(OPERATOR, c.allocationId, { note: "called both sides" }, at(DEADLINE + HOUR))),
+    code(extendReviewCase(OPERATOR, c.allocationId, { reason: "a documented outage", hours: 1 }, at(DEADLINE + 2 * HOUR))),
+    code(cancelReviewCase(OPERATOR, c.allocationId, { reason: "closed by the operator" })),
+  ]);
+  try {
+    // Stage, an environment without a name and one with an unknown name: the same rule.
+    for (const name of ["stage", undefined, "other"]) {
+      if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+      // Nobody listed, only the winner, only the organizer: one party that is not a test account is enough.
+      for (const known of [[], [c.winnerPartyId], [c.organizerPartyId]]) {
+        listed = new Set(known);
+        assert.deepEqual(await commands(), Array(3).fill("SYNTHETIC_ACCOUNT_REQUIRED"), `${name} ${known.length}`);
+      }
+      listed = "down";
+      assert.deepEqual(await commands(), Array(3).fill("SYNTHETIC_STANDING_UNAVAILABLE"), String(name));
+    }
+    assert.deepEqual(await steps(c.allocationId), ["opened"]);
+    assert.deepEqual([...new Set(asked)].sort(), [c.winnerPartyId, c.organizerPartyId].sort());
+    // The read of the case is not a command.
+    assert.equal((await getReviewCase(c.allocationId, at(DEADLINE + HOUR))).state, "in_review");
+    process.env.HAMSU_APP_ENV = "stage";
+    listed = new Set([c.winnerPartyId, c.organizerPartyId]);
+    assert.equal(await code(recordReviewNote(OPERATOR, c.allocationId, { note: "called both sides" }, at(DEADLINE + HOUR))), "ok");
+    assert.deepEqual(await steps(c.allocationId), ["opened", "noted"]);
+    // Where the environment's own gates decide, nothing is asked.
+    asked.length = 0;
+    process.env.HAMSU_APP_ENV = "development";
+    assert.equal(await code(recordReviewNote(OPERATOR, c.allocationId, { note: "a second note" }, at(DEADLINE + HOUR))), "ok");
+    assert.equal(asked.length, 0);
+  } finally {
+    setPartyTestStandingPort(null);
+    if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
+  }
+});
