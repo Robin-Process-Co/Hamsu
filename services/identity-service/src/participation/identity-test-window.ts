@@ -77,11 +77,13 @@ type Row = {
   id: string; user_account_id: string; reason: string; cost_approval: string; opened_by: string; opened_at: Date; ends_at: Date;
   ended_at: Date | null; ended_by: string | null; end_reason: string | null; current: boolean; asked: Array<{ step: ProviderStep; at: string }>;
 };
+// A question belongs to the last window opened before it: one let through right before the end is stamped a moment after it.
 const COLUMNS = `identity_test_window_id AS id, user_account_id, reason, cost_approval, opened_by, opened_at, ends_at, ended_at, ended_by, end_reason,
   (ended_at IS NULL AND ends_at > clock_timestamp()) AS current,
   (SELECT COALESCE(json_agg(json_build_object('step', a.step, 'at', a.asked_at) ORDER BY a.asked_at), '[]'::json) FROM provider_call_attempt a
    WHERE a.user_account_id = identity_test_window.user_account_id AND a.asked_at >= identity_test_window.opened_at
-     AND a.asked_at <= LEAST(identity_test_window.ended_at, identity_test_window.ends_at)) AS asked`;
+     AND NOT EXISTS (SELECT 1 FROM identity_test_window later WHERE later.user_account_id = a.user_account_id
+       AND later.opened_at > identity_test_window.opened_at AND later.opened_at <= a.asked_at)) AS asked`;
 const entry = (row: Row) => ({
   id: row.id, userAccountId: row.user_account_id, reason: row.reason, costApproval: row.cost_approval, current: row.current,
   openedBy: row.opened_by, openedAt: row.opened_at.toISOString(), endsAt: row.ends_at.toISOString(),

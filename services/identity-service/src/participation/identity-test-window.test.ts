@@ -136,6 +136,12 @@ async function run() {
   assert.deepEqual([await ask(person, "identity_inquiry"), await mayCode(person)], ["IDENTITY_TEST_CLOSED", "IDENTITY_TEST_CLOSED"]);
   const ended = await endIdentityTest("sa", window.id, "Synthetic");
   assert.deepEqual([ended.current, ended.endedBy, ended.asked.length], [false, "sa", 3], "ending works with the switch off");
+  // A question stamped after the end is still named in the record.
+  process.env.HAMSU_APP_ENV = "development";
+  assert.equal(await ask(person, "identity_inquiry"), "ok");
+  process.env.HAMSU_APP_ENV = "stage";
+  const askedIn = async (id: string) => (await identityTests()).entries.find((row) => row.id === id)!.asked.length;
+  assert.equal(await askedIn(window.id), 4);
   process.env.IDENTITY_TEST_WINDOW_ENABLED = "true";
   assert.deepEqual([await code(endIdentityTest("sa", window.id, "Again")), await code(endIdentityTest("sa", uuidv4(), "None"))], ["IDENTITY_TEST_ENDED", "IDENTITY_TEST_NOT_FOUND"]);
   assert.deepEqual([await ask(person), await mayCode(person)], ["IDENTITY_TEST_CLOSED", "IDENTITY_TEST_CLOSED"]);
@@ -146,6 +152,7 @@ async function run() {
   delete process.env.SYNTHETIC_PARTICIPATION_ENABLED;
   assert.equal(await ask(person), "ok");
   await endIdentityTest("sa", again.id, "Synthetic");
+  assert.deepEqual([await askedIn(window.id), await askedIn(again.id)], [4, 1], "each question in one window only");
 
   // ---- it ends by itself ----
   await query(
