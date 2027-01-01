@@ -18,10 +18,11 @@ journalctl -u ssh -u sshd --utc --since '2027-01-01 11:25:00 UTC' --no-pager -o 
 echo "newest images:"; docker images --format '{{.CreatedAt}} {{.Repository}}:{{.Tag}}' | sort -r | head -6 | cut -c1-110
 echo "== containers"
 docker ps -a --filter label=com.docker.compose.project=hamsu-dev --format '{{.Label "com.docker.compose.service"}} | {{.Status}}' | sort | grep -v vault-agent
-for s in identity-service opportunity-service notification-service audit-service config-service admin-panel; do
-  id=$(docker ps -q --filter label=com.docker.compose.project=hamsu-dev --filter label=com.docker.compose.service=$s | head -1)
-  [ -n "$id" ] && echo "$s $(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" | sed -n 's/^HAMSU_DEPLOYED_REVISION=//p' | cut -c1-8) created $(docker inspect -f '{{.Created}}' "$id" | cut -c1-19)"
+for s in identity-service opportunity-service competition-service contract-service notification-service audit-service config-service admin-panel frontend; do
+  id=$(docker ps -aq --filter label=com.docker.compose.project=hamsu-dev --filter label=com.docker.compose.service=$s | head -1)
+  [ -n "$id" ] && docker inspect -f "$s {{ printf \"%.8s\" (index .Config.Labels \"org.opencontainers.image.revision\") }} {{ .State.Status }} created {{ printf \"%.19s\" .Created }} restarts {{ .RestartCount }}" "$id"
 done
+for d in opportunity competition contract notification config audit; do echo "$d migrations: $(q $d "SELECT max(version::int) || ', failed ' || count(*) FILTER (WHERE NOT success) FROM flyway_schema_history WHERE version ~ '^[0-9]+\$'" | tail -1)"; done
 echo "identity migrations, newest: $(q identity "SELECT max(filename) FROM schema_bootstrap" | tail -1)"
 echo "== answers on this host"
 for h in app-hamsu.com/ app-hamsu.com/api/v1/auth/session/me norvex407.site/login; do echo "$h $(curl -sk -m 15 -o /dev/null -w '%{http_code}' --resolve "${h%%/*}:443:127.0.0.1" "https://$h")"; done
