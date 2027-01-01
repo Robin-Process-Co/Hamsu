@@ -16,6 +16,8 @@ APPLICATION = ("identity-service", "opportunity-service", "competition-service",
                "notification-service", "audit-service", "config-service")
 # Alone on their queues, or events are applied out of order (operations-runbooks.md 3.4).
 ONE_COPY = ("opportunity-service", "competition-service", "contract-service")
+# They finish the event in progress before they end (TD-004 item 5); Docker would cut them after 10 s.
+DRAINS = ("identity-service", "opportunity-service", "competition-service", "contract-service", "audit-service")
 # Placeholders that this repository publishes.
 PLACEHOLDER = re.compile(r"change[-_]?me|(?:^|[:=/@ ])(?:dev|test|local)[-_][a-z]", re.IGNORECASE)
 PUBLIC = {"identity-service": ("PUBLIC_APP_URL", "KEYCLOAK_PUBLIC_BASE_URL", "KEYCLOAK_ISSUER", "OIDC_REDIRECT_URI",
@@ -60,6 +62,9 @@ def problems(services: dict, target: str) -> list[str]:
         found.append(f"identity-service: HAMSU_APP_ENV is not {expected}")
     if target == "prod" and environment("identity-service").get("SYNTHETIC_PARTICIPATION_ENABLED") != "false":
         found.append("identity-service: SYNTHETIC_PARTICIPATION_ENABLED is not switched off")
+    for name in DRAINS:
+        if (services.get(name) or {}).get("stop_grace_period") != "30s":
+            found.append(f"{name}: has no stop grace period of 30 s")
     for name in (*APPLICATION, "kong"):
         copies = 2 if target == "prod" and name not in ONE_COPY else 1
         if ((services.get(name, {}).get("deploy") or {}).get("replicas") or 1) != copies:

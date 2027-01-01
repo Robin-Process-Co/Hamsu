@@ -57,6 +57,12 @@ for pair in sys.argv[2:]:
     service, name = pair.split(":"); assert c["services"][service]["environment"][name] == "false", name
     c["services"][service]["environment"][name] = "true"
 print(json.dumps(c))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
+cut_short() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1])); del c["services"][sys.argv[2]]["stop_grace_period"]; print(json.dumps(c))' "$DIR/stage.json" "$1" | python3 infra/security/check-release-compose.py stage; }
+for name in identity-service opportunity-service competition-service contract-service audit-service; do
+  refused "$name without its stop grace period" "$name: has no stop grace period of 30 s" cut_short "$name"
+done
 test_accounts() { python3 -c '
 import json, sys
 c = json.load(open(sys.argv[1])); c["services"]["identity-service"]["environment"]["SYNTHETIC_PARTICIPATION_ENABLED"] = "true"; print(json.dumps(c))' "$DIR/$1.json" | python3 infra/security/check-release-compose.py "$1"; }
