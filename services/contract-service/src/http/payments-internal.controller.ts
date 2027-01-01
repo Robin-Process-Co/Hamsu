@@ -21,17 +21,6 @@ const optionalText = (value: unknown, name: string, max = 1000): string | null =
   return value.trim();
 };
 
-/**
- * Admin commands on payment evidence (Decisions D-005, D-300; contract:
- * `Docs/proposals/payment-receipt-routes.md`). Internal network only; Kong routes nothing here.
- *
- * Caller: the Admin backend with both tokens of D-161: the audience `hamsu-contract-finance-read`
- * for the reads and `hamsu-contract-command` for the commands.
- * The operator is the subject of the operator token; no field of the request can name one. An
- * operator of the Admin realm is never a Main party, and the payer's routes cannot confirm, so
- * nobody confirms their own payment. Withdrawal of a confirmation and the reconciliation of a
- * period have no route; the comparison of one invoice with its payment record is a read.
- */
 /** The answer of `readInvoicePaymentState`, described for OpenAPI; the values come from `invoicePaymentState`. */
 export class PaymentStateInvoiceDto {
   @ApiProperty({ type: String, nullable: true, example: "INV-1405-000001", description: "The invoice number as its owner states it; null when it states none." })
@@ -78,6 +67,17 @@ export class InvoicePaymentStateDto {
   state!: string;
 }
 
+/**
+ * Admin commands on payment evidence (Decisions D-005, D-300; contract:
+ * `Docs/proposals/payment-receipt-routes.md`). Internal network only; Kong routes nothing here.
+ *
+ * Caller: the Admin backend with both tokens of D-161: the audience `hamsu-contract-finance-read`
+ * for the reads and `hamsu-contract-command` for the commands.
+ * The operator is the subject of the operator token; no field of the request can name one. An
+ * operator of the Admin realm is never a Main party, and the payer's routes cannot confirm, so
+ * nobody confirms their own payment. Withdrawal of a confirmation and the reconciliation of a
+ * period have no route; the comparison of one invoice with its payment record is a read.
+ */
 @ApiTags("internal-payments")
 @ApiBearerAuth("bearer")
 @Controller("internal/finance/payments")
