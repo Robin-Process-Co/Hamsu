@@ -7,7 +7,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 FORMER="hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4"
-PINNED="$(sed -n 's/^ *image: \(hashicorp\/vault:.*\)$/\1/p' "$ROOT/docker-compose.vault.yml" | head -n1)"
+PINNED="$(sed -n 's/^ *image: \(ghcr.io\/robin-process-co\/hamsu-vault:.*\)$/\1/p' "$ROOT/docker-compose.vault.yml" | head -n1)"
 version_of() { sed -E 's/^[^:]*:([^@]*)@.*$/\1/' <<<"$1"; }
 P="hamsu-store-$$"; WORK="$(mktemp -d)"; TOKEN=""; UNSEAL=""; NOW=""; OK=0; BAD=0
 pass() { OK=$((OK + 1)); echo "PASS $1"; }

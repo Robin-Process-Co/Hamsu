@@ -72,7 +72,7 @@ pass "stored SMTP secret left unchanged"
   echo
   echo "- verified_at_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "- deployed_revision: \`$DEPLOYED_REV\`"
-  echo "- image: \`hashicorp/vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820\`"
+  echo "- image: \`ghcr.io/robin-process-co/hamsu-vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820\`"
   echo "- checks: KV render, no SMTP_PASSWORD fallback, empty-file fail-closed, stored secret unchanged"
   echo "- note: Admin browser save/test-email and Mailpit delivery recorded separately when run"
 } > "$EVIDENCE_FILE"
