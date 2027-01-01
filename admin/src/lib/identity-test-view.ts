@@ -20,6 +20,8 @@ export type IdentityTestList = { open: boolean; maxHours: number; steps: string[
 /** The server returns no more entries than this, newest first. */
 export const LIST_LIMIT = 50;
 export const COST_LIMIT = 300;
+/** Under every text that is written here: the record is never changed or removed. */
+export const KEPT = "اطلاعات شخصی هیچ‌کس را ننویسید. این متن برای همیشه می‌ماند و بعداً عوض نمی‌شود.";
 const HOURS = [1, 2, 4, 8, 12, 24];
 /** The choices for the duration that this server accepts. */
 export const hourChoices = (maxHours: number): number[] => HOURS.filter((hours) => hours <= maxHours);
@@ -58,8 +60,8 @@ const ERRORS = new Map<string, string>([
   ["SUPER_ADMIN_ONLY", "این بخش فقط برای مدیر ارشد است."],
   ["IDENTITY_TESTS_CLOSED", "این امکان روی این سرور خاموش است و نوبتی باز نشد."],
   ["IDENTITY_TEST_RUNNING", "نوبت دیگری باز است و نوبت تازه‌ای باز نشد. ابتدا آن را ببندید یا تا پایان مهلتش صبر کنید."],
-  ["IDENTITY_TEST_REFUSED", "این حساب پذیرفته نشد. یا حساب شخص ایرانی نیست، یا زمانی در فهرست حساب‌های آزمایشی بوده است."],
-  ["IDENTITY_TEST_NO_SMS", "این حساب پذیرفته نشد. ایمیل آن از ایمیل‌های آزمایشی این سرور است و پیامکی به آن فرستاده نمی‌شود؛ پس احراز هویت کامل نمی‌شد."],
+  ["IDENTITY_TEST_REFUSED", "این حساب پذیرفته نشد. یا حساب شخص ایرانی نیست، یا زمانی در فهرست حساب‌های آزمایشی بوده، یا با متن‌های آزمایشی ثبت‌نام کرده است."],
+  ["IDENTITY_TEST_NO_SMS", "این حساب پذیرفته نشد، چون این سرور به آن پیامک نمی‌فرستد و احراز هویت کامل نمی‌شد. یا ایمیل آن از ایمیل‌های آزمایشی است، یا فهرست ایمیل‌های آزمایشی این سرور خالی یا نادرست است."],
   ["IDENTITY_TEST_ENDED", "این نوبت پیش‌تر پایان یافته است و چیزی عوض نشد."],
   ["IDENTITY_TEST_NOT_FOUND", "این نوبت پیدا نشد و چیزی عوض نشد."],
   ["ACCOUNT_NOT_ACTIVE", "این حساب فعال نیست و نوبتی باز نشد."],

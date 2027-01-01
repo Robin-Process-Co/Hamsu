@@ -15,7 +15,7 @@ import { TabPanel, Tabs } from "../../../components/ui/Tabs";
 import { sendAdminCommand, useCommandHold, useKeepsTypedText } from "../../../lib/admin-command";
 import { formatAdminDateTime } from "../../../lib/admin-date";
 import {
-  askedAt, COST_LIMIT, hourChoices, identityTestError, LIST_LIMIT, openProblems, parseIdentityTests, stepName, testState,
+  askedAt, COST_LIMIT, hourChoices, identityTestError, KEPT, LIST_LIMIT, openProblems, parseIdentityTests, stepName, testState,
   type IdentityTest, type IdentityTestList,
 } from "../../../lib/identity-test-view";
 import { REASON_LIMIT, reasonProblem, shortId } from "../../../lib/test-account-view";
@@ -86,7 +86,7 @@ function End(props: { id: string; onEdited: (edited: boolean) => void; onNotice:
     <Group title="بستن نوبت">
       <div className={styles.fields}>
         <p>پس از بستن، چیز تازه‌ای پرسیده نمی‌شود. پرسشی که همین حالا در راه است برنمی‌گردد.</p>
-        <TextArea label="دلیل بستن" requirement="required" rows={2} maxLength={REASON_LIMIT} value={reason} error={problem} disabled={asking}
+        <TextArea label="دلیل بستن" hint={KEPT} requirement="required" rows={2} maxLength={REASON_LIMIT} value={reason} error={problem} disabled={asking}
           onChange={(event) => { setReason(event.target.value); setProblem(undefined); }} />
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {asking ? (
@@ -155,9 +155,9 @@ function Open(props: { maxHours: number; onEdited: (edited: boolean) => void; on
       <SelectInput label="مدت" requirement="required" value={hours} disabled={asking} onChange={(event) => setHours(event.target.value)}>
         {choices.map((choice) => <option key={choice} value={choice}>{count(choice)} ساعت</option>)}
       </SelectInput>
-      <TextInput label="محل تأیید هزینه" hint="بنویسید قیمت و سقف هزینه کجا تأیید شده است. شمارهٔ کارت یا حساب بانکی ننویسید." requirement="required" autoComplete="off" maxLength={COST_LIMIT}
+      <TextInput label="محل تأیید هزینه" hint={`بنویسید قیمت و سقف هزینه کجا تأیید شده است. ${KEPT}`} requirement="required" autoComplete="off" maxLength={COST_LIMIT}
         value={cost} error={problems.cost} disabled={asking} onChange={(event) => { setCost(event.target.value); setProblems({}); }} />
-      <TextArea label="دلیل" hint="نام، کد ملی یا شمارهٔ تلفن شخص را ننویسید." requirement="required" rows={2} maxLength={REASON_LIMIT}
+      <TextArea label="دلیل" hint={KEPT} requirement="required" rows={2} maxLength={REASON_LIMIT}
         value={reason} error={problems.reason} disabled={asking} onChange={(event) => { setReason(event.target.value); setProblems({}); }} />
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       {asking ? (

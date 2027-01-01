@@ -2040,7 +2040,7 @@ const identityTests = (stop) => async (page) => {
       return check((await panel.locator("textarea").inputValue()) === TYPED, "the typed reason kept");
     }
     if (stop === "refused") {
-      await panel.getByText(/پیامکی به آن فرستاده نمی‌شود/).waitFor();
+      await panel.getByText(/به آن پیامک نمی‌فرستد/).waitFor();
       check((await panel.locator("textarea").inputValue()) === TYPED, "the typed reason kept");
     } else {
       await main.getByText(/نوبت باز شد/).waitFor();

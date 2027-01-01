@@ -33,6 +33,8 @@ assert.deepEqual(view.openProblems(` ${entry.userAccountId} `, "c", "r"), {});
 for (const code of ["IDENTITY_TESTS_CLOSED", "IDENTITY_TEST_RUNNING", "IDENTITY_TEST_REFUSED", "IDENTITY_TEST_NO_SMS", "IDENTITY_TEST_ENDED", "IDENTITY_TEST_NOT_FOUND", "ACCOUNT_NOT_ACTIVE", "ACCOUNT_NOT_FOUND", "VALIDATION", "SUPER_ADMIN_ONLY"]) {
   assert.doesNotMatch(view.identityTestError(code, 409), /409/, code);
 }
+assert.match(view.identityTestError("IDENTITY_TEST_NO_SMS", 409), /از ایمیل‌های آزمایشی است، یا .*خالی یا نادرست/, "both causes are named");
+assert.match(view.identityTestError("IDENTITY_TEST_REFUSED", 409), /شخص ایرانی نیست، یا .*بوده، یا .*ثبت‌نام/, "every cause is named");
 assert.match(view.identityTestError("constructor", 409), /409/);
 assert.match(view.identityTestError(null, 503), /چیزی عوض نشد/);
 console.log("identity-test-view.test.cjs: ok");
