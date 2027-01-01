@@ -79,13 +79,13 @@ for secret in admin_idp_reader_secret admin_idp_singleton_setup_secret kyc_comma
   competition_finance_command_client_secret contract_finance_read_client_secret contract_command_client_secret; do
   check "admin-panel secret $secret" $COMPOSE exec -T admin-panel test -s "/run/vault-admin-secrets/$secret"
 done
-for service in identity-service opportunity-service competition-service config-service notification-service; do
+for service in identity-service opportunity-service competition-service contract-service config-service notification-service; do
   check "$service signing keys" $COMPOSE exec -T "$service" test -s /run/admin-signing-keys/signing-keys.json
 done
 for service in opportunity-service competition-service contract-service identity-service notification-service; do
   check "$service own identity" $COMPOSE exec -T "$service" test -s /run/service-identity/client_secret
 done
-for database in identity opportunity competition; do check "$database operator tokens" has_table "$database" operator_token_use; done
+for database in identity opportunity competition contract; do check "$database operator tokens" has_table "$database" operator_token_use; done
 check "identity migrations" identity_migrated
 check "identity-service ready" ready identity-service 3001
 check "main sign-in settings and flow" sign_in_configured
