@@ -276,12 +276,17 @@ async function getJson<T>(path: string, headers?: Record<string, string>): Promi
   return payload as T;
 }
 
+/** Public. A `document` of null: no text of this kind is published. `testRegistrationOnly`: a test environment, closed to everybody else. */
+export async function readLegalText(kind: LegalKind, version?: string): Promise<{ document: LegalDocument | null; testRegistrationOnly: boolean }> {
+  const earlier = version ? `&version=${encodeURIComponent(version)}` : "";
+  const answer = await getJson<{ version?: LegalDocument | null; testRegistrationOnly?: boolean }>(`/api/v1/auth/legal-text?kind=${kind}${earlier}`);
+  if (answer.version === undefined) throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "The legal text could not be read");
+  return { document: answer.version, testRegistrationOnly: answer.testRegistrationOnly === true };
+}
+
 /** Public. `null`: no text of this kind is published. */
 export async function fetchLegalText(kind: LegalKind, version?: string): Promise<LegalDocument | null> {
-  const earlier = version ? `&version=${encodeURIComponent(version)}` : "";
-  const answer = await getJson<{ version?: LegalDocument | null }>(`/api/v1/auth/legal-text?kind=${kind}${earlier}`);
-  if (answer.version === undefined) throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "The legal text could not be read");
-  return answer.version;
+  return (await readLegalText(kind, version)).document;
 }
 
 export async function startRegistration(

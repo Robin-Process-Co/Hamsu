@@ -3,14 +3,18 @@ import { ForbiddenException } from "@nestjs/common";
 type Environment = Record<string, string | undefined>;
 const MAILBOX = /^[a-z0-9._-]+(\+[a-z0-9._-]+)?@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
+/** Whether only test mailboxes register here. There is no switch for it. A built service that does not know its environment counts as Stage. */
+export function registrationLimited(env: Environment = process.env): boolean {
+  const name = env.HAMSU_APP_ENV ?? (env.NODE_ENV === "production" ? "" : "development");
+  return name !== "production" && name !== "development" && name !== "test";
+}
+
 /**
  * Whether this address may register here (D-362 item 3: no real personal data on Test/Stage). On Stage only the test
- * mailboxes that the deployment names may, each also with a `+tag`; without a list nobody may. There is no switch for it.
- * A built service that does not know its environment counts as Stage.
+ * mailboxes that the deployment names may, each also with a `+tag`; without a list nobody may.
  */
 export function mayRegister(email: string, env: Environment = process.env): boolean {
-  const name = env.HAMSU_APP_ENV ?? (env.NODE_ENV === "production" ? "" : "development");
-  if (name === "production" || name === "development" || name === "test") return true;
+  if (!registrationLimited(env)) return true;
   const address = email.trim().toLowerCase();
   if (!MAILBOX.test(address)) return false;
   const untagged = address.replace(/\+[^@]*@/, "@");

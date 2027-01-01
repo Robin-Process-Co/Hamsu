@@ -84,7 +84,7 @@ export function RegisterWizard() {
   const [ceoLastName, setCeoLastName] = useState("");
   const [ceoNationality, setCeoNationality] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
-  const { documents, state: legalState, reload: reloadLegal } = useLegalDocuments();
+  const { documents, state: legalState, testRegistrationOnly, reload: reloadLegal } = useLegalDocuments();
   /** What was linked beside the box when it was ticked. A text that appears later was not accepted. */
   const [shownVersions, setShownVersions] = useState<ReturnType<typeof acceptedVersions> & { legalLanguage?: "fa" | "en" }>({});
   /** The texts changed after the first step: the person begins again, and the continuation must not lead back to the password. */
@@ -363,7 +363,7 @@ export function RegisterWizard() {
       } else if (isAuthIntegrationError(error) && error.code === "EMAIL_DELIVERY_FAILED") {
         setEmailDeliveryFailed(true);
       } else if (isAuthIntegrationError(error) && error.code === "REGISTRATION_TEST_ONLY") {
-        setFormError(t("auth:registrationTestOnly"));
+        setFieldErrors({ email: t("auth:registrationTestOnly") });
       } else {
         setFormError(t("common:serviceUnavailable"));
       }
@@ -480,6 +480,8 @@ export function RegisterWizard() {
         (error.message || "").toLowerCase().includes("password")
       ) {
         setFieldErrors({ password: t("auth:passwordInvalid") });
+      } else if (isAuthIntegrationError(error) && error.code === "REGISTRATION_TEST_ONLY") {
+        setFormError(t("auth:registrationTestOnly"));
       } else {
         setFormError(t("common:serviceUnavailable"));
       }
@@ -565,6 +567,7 @@ export function RegisterWizard() {
         </p>
       ) : null}
 
+      {testRegistrationOnly && asksForTerms && !held ? <Alert tone="warning">{t("auth:registrationTestNotice")}</Alert> : null}
       {legalNotice && !held ? <Alert tone="warning">{t("auth:legalTextRestart")}</Alert> : null}
       {held && legalState === "loading" ? <p className={fieldStyles.help} role="status">{t("common:loading")}</p> : null}
       {held && legalState === "failed" ? (
