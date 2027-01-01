@@ -210,3 +210,19 @@ test("reports D-357: an invoice with two confirmations is one payment; a withdra
   assert.deepEqual(await confirmed(), [5, rest, 1, 5, rest, "<5"]);
   assert.equal((await financeReport(range)).confirmationsWithdrawn.feeAmount, "hidden");
 });
+
+test("reports D-357: one party with five records is still a small group; its count reads \"hidden\", never \"<5\"", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const one = actor();
+  for (let i = 0; i < 5; i++) {
+    const c = await publish();
+    const result = await submitOffer(one, offerBody(c.opportunityId, "1400", "60"), at(START + 60_000));
+    assert.equal((result.body as { status?: string }).status, "accepted", JSON.stringify(result.body));
+    await runCompetitionEnd(await lease(END_JOB, c.opportunityId), "w1", at(END));
+  }
+  assert.equal(await count("allocation"), 5);
+  const report = await allocationReport({ from: tehranDay(START), to: tehranDay(END + 24 * HOUR) });
+  assert.deepEqual(report.selected.map((s) => [s.status, s.count, s.quantity]), [["provisional", "hidden", "hidden"]]);
+  assert.deepEqual(report.days.map((d) => [d.measure, d.count]), [["selected", "hidden"]]);
+});

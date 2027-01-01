@@ -10,7 +10,7 @@
 
 ## 2. Permissions
 
-Four proposed names (`rbac.md`): `report_market:view`, `report_market:export`, `report_finance:view`, `report_finance:export`. The export name is required instead of the read name when the whole result is asked for; holding one never implies the other. They are **not approved**: Decision D-357 approves the reports, and no recorded owner decision approves these names yet. The services know them only as proposed names outside their map of approved keys, so every route below refuses every request (403 `PERMISSION_KEY_NOT_APPROVED`), whatever the caller states; the integration tests open them through a test-only switch that no setting, header or stored value reaches. A name opens by a recorded owner decision and a change of code.
+Four proposed names (`rbac.md`): `report_market:view`, `report_market:export`, `report_finance:view`, `report_finance:export`. The export name is required instead of the read name when the whole result is asked for; holding one never implies the other. They are **not approved**: Decision D-357 approves the reports, and no recorded owner decision approves these names yet. The services know them only as proposed names outside their map of approved keys, so every route below refuses every request (403 `PERMISSION_KEY_NOT_APPROVED`), whatever the caller states; no setting, header, stored value or function of the services can open them, and the tests call the report functions directly. A name opens by a recorded owner decision and a change of code.
 
 ## 3. Common rules
 

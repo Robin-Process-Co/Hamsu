@@ -17,7 +17,6 @@ import { runReservationExpiry } from "../../src/competition/result-confirmation"
 import { query } from "../../src/infra/db";
 import { setIdentityPort, type IdentityPort, type ParticipationContext } from "../../src/infra/identity";
 import { httpPartyDisclosurePort, setPartyDisclosurePort, type PartyDisclosure, type PartyDisclosureReason } from "../../src/infra/party-disclosure-port";
-import { openProposedKeysForTest } from "../../src/infra/admin-command";
 import { test } from "../harness";
 import { actor, at, confirmAsWinner, confirmSetAsOrganizer, count, DEFAULT_CONFIG, END, lapseUnconfirmed, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
@@ -1014,7 +1013,7 @@ test("http confirmation review D-323: four separate keys of the marketplace comm
   }
 });
 
-test("http reports D-357: market and finance reads take their own keys, and an export takes the export key and not the read key", async () => {
+test("http reports D-357: the report routes exist and refuse every request while their permission names are only proposed", async () => {
   await start();
   await resetDb();
   const realm = financeRealm();
@@ -1036,30 +1035,17 @@ test("http reports D-357: market and finance reads take their own keys, and an e
   ];
   try {
     Object.assign(process.env, realm.environment, { MARKET_COMMAND_AUDIENCE: aud, MARKET_COMMAND_CLIENT_ID: client.client_id });
-    // The names are proposed, not approved: as the service runs, every route refuses even its own name.
+    // The names are proposed, not approved by a recorded decision: every route refuses every request,
+    // whatever permission is stated, the route's own proposed name and the Super Admin's token included.
     for (const [path, key] of routes) {
-      const closed = await call(path, { headers: headers(key) });
-      assert.deepEqual([closed.status, closed.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `closed ${path}`);
-    }
-    openProposedKeysForTest(true);
-    for (const [path, key] of routes) {
-      // Not another report key, not a wildcard, not the Super Admin role by itself, and never without the tokens.
-      for (const permission of [undefined, ...KEYS.filter((k) => k !== key), "competition:monitor", "invoice:view", "*", "super_admin"]) {
+      for (const permission of [undefined, key, ...KEYS.filter((k) => k !== key), "competition:monitor", "invoice:view", "*", "super_admin"]) {
         const refused = await call(path, { headers: headers(permission) });
         assert.deepEqual([refused.status, refused.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
       }
-      const { authorization, ...noBearer } = headers(key);
-      assert.ok(authorization);
-      assert.equal((await call(path, { headers: noBearer })).status, 401, path);
-      const allowed = await call(path, { headers: headers(key) });
-      assert.deepEqual([allowed.status, allowed.body.from, allowed.body.to, allowed.body.timeZone], [200, "2026-03-01", "2026-03-31", "Asia/Tehran"], path);
     }
-    const missing = await call(`${BASE}/finance?from=2026-03-01`, { headers: headers(KEYS[2]) });
-    assert.deepEqual([missing.status, missing.body.code], [400, "REPORT_RANGE_REQUIRED"]);
     // Only reads: no route of the group takes a write.
     assert.equal((await call(`${BASE}/allocations?${Q}`, { method: "POST", headers: headers(KEYS[0]), body: {} })).status, 404);
   } finally {
-    openProposedKeysForTest(false);
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
