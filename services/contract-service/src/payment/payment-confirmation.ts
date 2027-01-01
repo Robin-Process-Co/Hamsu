@@ -168,6 +168,10 @@ export async function confirmPayment(input: ConfirmPaymentInput, clock: () => Da
     throw unprocessable("INVOICE_AMOUNT_INVALID", "The invoice has no positive amount to confirm");
   }
   if (!CONFIRMABLE_INVOICE_STATUS.has(invoice.status)) {
+    // The same request may have been recorded since the first look, and its own confirmation may be what
+    // settled the invoice: then this is its repeat, not a refusal.
+    const meanwhile = await byRequest(requestId);
+    if (meanwhile) return replay(meanwhile, invoiceId, paidAt, actorId, evidenceReference, justification);
     throw conflict("INVOICE_NOT_CONFIRMABLE", "The invoice is not open for confirmation", { status: invoice.status });
   }
   const allocationId = requireUuid(invoice.allocationId, "allocationId");

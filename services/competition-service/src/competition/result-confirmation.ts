@@ -6,7 +6,7 @@ import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, deferJob, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
 import { partyStandingPort } from "../infra/party-standing-port";
-import { testStandingOf } from "../infra/party-test-standing-port";
+import { inGroups, testStandingOf } from "../infra/party-test-standing-port";
 import { syntheticOnly } from "../infra/synthetic-only";
 import { confirmationRetrySeconds, resultConfirmationPort, type IssuedCode, type Verified } from "../infra/result-confirmation-port";
 import { addHours, releaseAllocation, RESERVATION_JOB, settleOutcome } from "./closure";
@@ -157,19 +157,26 @@ function codeView(issued: Extract<IssuedCode, { kind: "code" }>) {
 type Listing = { listed: Set<string>; unread: Set<string> };
 type Hold = { clear: Set<string>; held: Map<string, string>; test: Set<string> | null; listing: Listing | null };
 async function standingNow(partyIds: string[]): Promise<Hold> {
-  const listing = syntheticOnly() ? await testStandingOf(partyIds) : null;
-  const test = listing === null ? null : (await readInvoiceIssuance()).enabled ? listing.listed : new Set<string>();
-  const hold: Hold = { clear: new Set(), held: new Map(), test, listing };
-  for (const partyId of new Set(partyIds)) {
-    try {
-      const answer = await partyStandingPort().standing(partyId);
-      if (answer.standing === "clear") hold.clear.add(partyId);
-      // The order of identity's reasons is not part of its contract: a reason that is referred wins.
-      else hold.held.set(partyId, answer.reasons.find((r) => REFERRED.has(r)) ?? answer.reasons[0]);
-    } catch {
-      // Unreadable counts as not clear: the establishment waits.
-    }
-  }
+  // What identity is asked is asked at the same time, in groups: these readings come before the transaction
+  // of a confirmation, and one after the other an identity that does not answer would cost its wait once
+  // for every party and could carry a confirmation past the end of its window. The two kinds of reading
+  // run side by side, each with its own group size, so at most twice that many calls are open.
+  const hold: Hold = { clear: new Set(), held: new Map(), test: null, listing: null };
+  const [listing] = await Promise.all([
+    syntheticOnly() ? testStandingOf(partyIds) : null,
+    inGroups([...new Set(partyIds)], async (partyId) => {
+      try {
+        const answer = await partyStandingPort().standing(partyId);
+        if (answer.standing === "clear") hold.clear.add(partyId);
+        // The order of identity's reasons is not part of its contract: a reason that is referred wins.
+        else hold.held.set(partyId, answer.reasons.find((r) => REFERRED.has(r)) ?? answer.reasons[0]);
+      } catch {
+        // Unreadable counts as not clear: the establishment waits.
+      }
+    }),
+  ]);
+  hold.listing = listing;
+  hold.test = listing === null ? null : (await readInvoiceIssuance()).enabled ? listing.listed : new Set<string>();
   return hold;
 }
 /**

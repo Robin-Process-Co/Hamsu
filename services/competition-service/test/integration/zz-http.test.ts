@@ -1181,6 +1181,13 @@ test("http invoice facts: a service read for contract-service under its own audi
   // The established transaction has its two debts, so both invoices carry the deadline of their own debt.
   assert.deepEqual(invoices.map((i) => [i.restriction_paused === null, i.due_at instanceof Date || i.restriction_paused === true]), [[false, true], [false, true]]);
   assert.equal(invoices.length, 2);
+  // Once against the table itself: the function above and the route share their SQL, so a wrong column there would agree with itself.
+  const stored = await query<{ invoice_id: string; allocation_id: string; liable_party_id: string; amount: string; currency: string }>(
+    "SELECT invoice_id, allocation_id, liable_party_id, fee_amount_irr::text AS amount, currency FROM invoice ORDER BY liable_side");
+  const [theAllocation] = await query<{ allocation_id: string; participant_party_id: string }>("SELECT allocation_id, participant_party_id FROM allocation WHERE opportunity_id = $1", [published.opportunityId]);
+  assert.deepEqual(invoices.map((i) => [i.invoice_id, i.allocation_id, i.liable_party_id, i.amount, i.currency]), stored.map((r) => [r.invoice_id, r.allocation_id, r.liable_party_id, r.amount, r.currency]));
+  assert.deepEqual([stored.map((r) => r.allocation_id), stored.map((r) => r.amount), stored.map((r) => r.liable_party_id).sort()],
+    [[theAllocation.allocation_id, theAllocation.allocation_id], ["1300", "1300"], [theAllocation.participant_party_id, published.organizerPartyId].sort()]);
 
   const PATH = (id: string) => `/internal/finance/invoices/${id}/facts`;
   const NAMES = ["COMPETITION_INVOICE_READ_OIDC_ISSUER", "COMPETITION_INVOICE_READ_JWKS_URL", "COMPETITION_INVOICE_READ_AUDIENCE", "COMPETITION_INVOICE_READ_CLIENTS"];

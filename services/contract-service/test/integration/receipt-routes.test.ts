@@ -641,6 +641,10 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId: randomUUID(), paidAt, evidenceReference: "E-1" } })).body.code, "INVOICE_ALREADY_CONFIRMED");
     // One confirmation and its one event in the outbox; nothing is published by this test.
     assert.deepEqual([await count("payment_confirmation"), await count("outbox_message WHERE event_type LIKE 'payment.%'"), await count("payment_confirmation_withdrawal")], [1, 1, 0]);
+    // Every event of this test by type, so that one of a type nobody expects cannot pass: two text versions, one confirmation.
+    assert.deepEqual(
+      (await query<{ event_type: string; n: number }>("SELECT event_type, count(*)::int AS n FROM outbox_message GROUP BY event_type ORDER BY event_type")).map((r) => [r.event_type, r.n]),
+      [["contract.rejection_reason_text_changed", 2], ["payment.confirmed", 1]]);
     // The payer's session reaches no command, and a withdrawal has no route.
     assert.equal((await call(confirmation, { session: "payer", json: { requestId: randomUUID(), paidAt, evidenceReference: "E-1" } })).status, 401);
     assert.equal((await call(`${confirmation}/withdrawal`, { headers: realm.headers("payment:confirm", SUPER), json: { requestId: randomUUID() } })).status, 404);

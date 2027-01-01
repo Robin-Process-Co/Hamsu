@@ -74,28 +74,30 @@ export async function requireTestParties(partyIds: readonly string[]): Promise<v
 }
 
 /**
- * Which of these parties identity reports as listed test accounts now. Never throws: a party whose
- * answer cannot be read is not in the set. For a decision that must go on without the party when
- * nothing is known, and never for a refusal shown to a caller.
+ * Which of these parties identity reports as listed test accounts now, with what could not be read
+ * kept apart: `listed` holds the listed ones, `unread` those whose answer could not be read. A party in
+ * neither was read as not listed. Never throws: for a decision that must go on without the party when
+ * nothing is known, and for a statement that must not call "not read" a "no"; never for a refusal shown
+ * to a caller. The parties are asked in groups at the same time, so an identity that does not answer
+ * costs one wait for a group and not one for every party.
  */
-export async function listedTestParties(partyIds: readonly string[]): Promise<Set<string>> {
-  return (await testStandingOf(partyIds)).listed;
+/** How many parties identity is asked about at the same time. A set can hold every winner of a competition. */
+export const IDENTITY_READS_AT_ONCE = 8;
+
+/** Runs `read` for every item, at most `IDENTITY_READS_AT_ONCE` at the same time, group after group. */
+export async function inGroups<T>(items: readonly T[], read: (item: T) => Promise<void>): Promise<void> {
+  for (let i = 0; i < items.length; i += IDENTITY_READS_AT_ONCE) await Promise.all(items.slice(i, i + IDENTITY_READS_AT_ONCE).map(read));
 }
 
-/**
- * The same answers with what could not be read kept apart: `listed` holds the parties identity reports as
- * listed test accounts now, `unread` those whose answer could not be read. A party in neither was read
- * as not listed. Never throws. For a statement that must not call "not read" a "no".
- */
 export async function testStandingOf(partyIds: readonly string[]): Promise<{ listed: Set<string>; unread: Set<string> }> {
   const listed = new Set<string>();
   const unread = new Set<string>();
-  for (const partyId of new Set(partyIds)) {
+  await inGroups([...new Set(partyIds)], async (partyId) => {
     try {
       if ((await port.isTestParty(partyId)) === true) listed.add(partyId);
     } catch {
       unread.add(partyId);
     }
-  }
+  });
   return { listed, unread };
 }
