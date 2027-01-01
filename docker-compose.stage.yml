@@ -49,12 +49,14 @@ services:
     environment:
       NODE_ENV: production
       HAMSU_APP_ENV: stage
+      # Starts the event consumer of this service with the one approved value (TD-004), after the one of
+      # competition-service and after both queues were looked at (runbook 3.4).
+      EVENT_DEDUP_TTL_SECONDS: "604800"
   competition-service:
     environment:
       NODE_ENV: production
       HAMSU_APP_ENV: stage
-      # Starts the event consumer of this service with the one approved value (TD-004). opportunity-service follows
-      # in a change of its own, after this queue was verified.
+      # Starts the event consumer of this service with the one approved value (TD-004).
       EVENT_DEDUP_TTL_SECONDS: "604800"
   contract-service:
     environment:

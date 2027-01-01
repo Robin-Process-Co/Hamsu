@@ -27,6 +27,7 @@ services:
     environment:
       HAMSU_APP_ENV: production
       STAGE_OPPORTUNITY_REVIEW_ENABLED: "false" # Stage only
+      EVENT_DEDUP_TTL_SECONDS: "" # the stage file starts the event consumer
   competition-service:
     <<: *one-copy
     environment:
