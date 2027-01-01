@@ -67,7 +67,7 @@ function asking(template: string, payload: Payload, field: string, side: "partic
   const asks = [...idsOf(payload, ["allocation_id", "opportunity_id"]), ...sideOf(payload.allocation_id, side)];
   // Decision D-291: the result is told by SMS too, behind a switch of its own.
   const channels: Notice["channels"] = RESULT_NOTICES.includes(template) && confirmationSmsNoticesEnabled() ? ["sms"] : undefined;
-  return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks, channels, until: expires, test: isTest(payload) }];
+  return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks, channels, until: expires }];
 }
 
 /**
@@ -140,8 +140,7 @@ function invoiced(payload: Payload): Notice[] {
   if (typeof payload.invoice_number !== "string" || !payload.invoice_number) {
     throw new ContractViolation("Invalid marketplace event: invoice_number");
   }
-  return [{ template: INVOICE_TEMPLATE, party: partyOf(payload, "liable_party_id"), variables: { number: payload.invoice_number }, channels: ["email"],
-    test: isTest(payload) }];
+  return [{ template: INVOICE_TEMPLATE, party: partyOf(payload, "liable_party_id"), variables: { number: payload.invoice_number }, channels: ["email"] }];
 }
 
 export const SETTLEMENT_EVENT = "fee.invoice_settlement_changed";
@@ -154,7 +153,7 @@ function settlementChanged(payload: Payload): Notice[] {
   if (!settled && payload.previous_status !== "settled") return [];
   const party = partyOf(payload, "trading_party_id");
   const notice: Notice = settled ? { template: "payment.confirmed", party } : { template: "payment.withdrawn", party, channels: ["email"] };
-  return [{ ...notice, test: isTest(payload) }];
+  return [notice];
 }
 
 /** The label test texts start with (as the test legal documents), so a test invoice is never read as a real one. */
@@ -174,7 +173,7 @@ const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
   "allocation.confirmation_deadline_extended": extended,
   // N2 (D-336): in the application and by e-mail, without SMS.
   "allocation.established": (p) => bothParties("confirmation.established", p)
-    .map((notice): Notice => ({ ...notice, channels: confirmationEmailNoticesEnabled() ? ["email"] : undefined, test: isTest(p) })),
+    .map((notice): Notice => ({ ...notice, channels: confirmationEmailNoticesEnabled() ? ["email"] : undefined })),
   "allocation.confirmation_suspended": (p) => [{ template: "confirmation.suspended", party: partyOf(p, "organizer_party_id") }],
   // Every release closes the reservation.
   "allocation.released": released,
@@ -205,7 +204,9 @@ export async function applyMarketEvent(envelope: unknown, recipients: Recipients
   const eventId = e.event_id;
   if (typeof eventId !== "string" || !UUID_RE.test(eventId)) throw new ContractViolation("Invalid marketplace event: event_id");
   const payload = (e.payload ?? {}) as Payload;
-  const notices = NOTICES[eventType](payload);
+  // Every notice of a marked event is labelled, whatever its type: one that can reach a test account says so.
+  const test = isTest(payload);
+  const notices = NOTICES[eventType](payload).map((notice): Notice => ({ ...notice, test }));
   // Kept before anything can defer or ignore the event: the selection it answers may still be waiting.
   const closed = CLOSES[eventType] ? idsOf(payload, [CLOSES[eventType]])
     : eventType === "allocation.side_confirmed" ? sideOf(payload.allocation_id, String(payload.side)) : [];

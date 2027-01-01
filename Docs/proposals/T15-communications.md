@@ -699,8 +699,9 @@ stays unpublished until it is. These approvals are recorded as D-363.
   none). `NOTIFICATION_EMAIL_ENABLED` stays off on Stage until both sides exist.
 - The Stage bound is 40 a day (MasterAgent, 2027-01-01), set only in the later
   reviewed change that opens e-mail.
-- Payment and recorded-transaction notices carry the test mark only when the event
-  says `synthetic_test: true`, or `null`, which means "not known, where the test rule
-  applies" (MasterAgent, 2027-01-01); the two fields come from Agent2's change, and these
-  switches stay closed on Stage until it is there.
+- Every notice of a marketplace event carries the test label when the event says
+  `synthetic_test: true`, or `null`, which means "not known, where the test rule
+  applies" (MasterAgent, 2027-01-01: every notice that can reach a test account).
+  The field comes from the producing service; no notice switch opens on Stage until
+  the events behind it carry it. Identity and support notices have no such mark yet.
 
