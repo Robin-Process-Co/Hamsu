@@ -6,7 +6,7 @@ import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, deferJob, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
 import { partyStandingPort } from "../infra/party-standing-port";
-import { listedTestParties } from "../infra/party-test-standing-port";
+import { testStandingOf } from "../infra/party-test-standing-port";
 import { syntheticOnly } from "../infra/synthetic-only";
 import { confirmationRetrySeconds, resultConfirmationPort, type IssuedCode, type Verified } from "../infra/result-confirmation-port";
 import { addHours, releaseAllocation, RESERVATION_JOB, settleOutcome } from "./closure";
@@ -147,13 +147,19 @@ function codeView(issued: Extract<IssuedCode, { kind: "code" }>) {
  * one of identity's reason names (a referred one when there is one). A party that cannot be read is in neither: the establishment waits.
  *
  * `test` is the answer for invoice issuance (D-362 item 4): where only test accounts may act, the
- * parties identity reports as listed test accounts now; null elsewhere. Nobody is asked while
- * issuance is disabled: then the set is empty, and it issues nothing if issuance is enabled meanwhile.
+ * parties identity reports as listed test accounts now; null elsewhere. While issuance is disabled
+ * the set is empty, and it issues nothing if issuance is enabled meanwhile.
+ *
+ * `listing` is the same reading kept whole for the test mark of `allocation.established`: it is read
+ * where only test accounts may act whether or not issuance is enabled, and keeps apart the parties whose
+ * answer could not be read; null elsewhere.
  */
-type Hold = { clear: Set<string>; held: Map<string, string>; test: Set<string> | null };
+type Listing = { listed: Set<string>; unread: Set<string> };
+type Hold = { clear: Set<string>; held: Map<string, string>; test: Set<string> | null; listing: Listing | null };
 async function standingNow(partyIds: string[]): Promise<Hold> {
-  const test = !syntheticOnly() ? null : (await readInvoiceIssuance()).enabled ? await listedTestParties(partyIds) : new Set<string>();
-  const hold: Hold = { clear: new Set(), held: new Map(), test };
+  const listing = syntheticOnly() ? await testStandingOf(partyIds) : null;
+  const test = listing === null ? null : (await readInvoiceIssuance()).enabled ? listing.listed : new Set<string>();
+  const hold: Hold = { clear: new Set(), held: new Map(), test, listing };
   for (const partyId of new Set(partyIds)) {
     try {
       const answer = await partyStandingPort().standing(partyId);
@@ -165,6 +171,17 @@ async function standingNow(partyIds: string[]): Promise<Hold> {
     }
   }
   return hold;
+}
+/**
+ * The test mark of an establishment (D-362). false where the environment's own gates decide. Where only
+ * test accounts may act: true when both parties were read as listed test accounts, false when one was
+ * read as not listed, and null, "not known", when neither of those could be said because an answer could
+ * not be read. null is never a "no": nobody checked.
+ */
+function establishedAsTest(listing: Listing | null, parties: string[]): boolean | null {
+  if (listing === null) return false;
+  if (parties.some((partyId) => !listing.listed.has(partyId) && !listing.unread.has(partyId))) return false;
+  return parties.every((partyId) => listing.listed.has(partyId)) ? true : null;
 }
 /** Holds that do not end by themselves go to the administrator once; an unverified identity only waits. */
 const REFERRED = new Set(["TRADING_PARTY_SUPERSEDED", "PARTY_HOLDER_UNCLEAR"]);
@@ -250,6 +267,10 @@ async function establishOrWait(db: PoolClient, competition: Competition, row: Ro
           allocation_id: row.allocation_id, opportunity_id: competition.opportunityId, established_at: clock.iso,
           // Decision D-151: the owning service discloses delivery details to this counterparty only.
           participant_party_id: row.participant_party_id, organizer_party_id: competition.organizerPartyId,
+          // D-362: true when this transaction was established where only test accounts may act and both parties
+          // were reported as listed test accounts at that moment, the rule that also marks its invoices; it does
+          // not depend on whether invoices are issued. Always stated; null when the listing could not be read.
+          synthetic_test: establishedAsTest(hold.listing, parties),
         },
       });
       await db.query("RELEASE SAVEPOINT establishment");

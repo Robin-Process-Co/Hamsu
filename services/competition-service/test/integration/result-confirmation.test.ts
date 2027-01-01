@@ -85,8 +85,8 @@ test("D-291 success with two winners: each allocation is established by its own 
   const debts = () => query<{ allocation_id: string; established_at: Date; due_at: Date }>("SELECT allocation_id, established_at, due_at FROM fee_debt ORDER BY established_at, liable_side");
   assert.deepEqual((await debts()).map((d) => [d.allocation_id, d.established_at.toISOString(), d.due_at.toISOString()]),
     [[a, iso(END + 2 * HOUR), iso(END + 74 * HOUR)], [a, iso(END + 2 * HOUR), iso(END + 74 * HOUR)]]);
-  assert.deepEqual((await events("allocation.established")).map((e) => [e.allocation_id, e.participant_party_id, e.organizer_party_id, e.established_at]),
-    [[a, c.bidders[0].partyId, c.organizerPartyId, iso(END + 2 * HOUR)]]);
+  assert.deepEqual((await events("allocation.established")).map((e) => [e.allocation_id, e.participant_party_id, e.organizer_party_id, e.established_at, e.synthetic_test]),
+    [[a, c.bidders[0].partyId, c.organizerPartyId, iso(END + 2 * HOUR), false]]);
   assert.equal((await getParticipantConfirmation(c.bidders[1].partyId, c.opportunityId, b, at(END + 2 * HOUR))).state, "awaiting_you");
   assert.equal(await outcomeOf(c.opportunityId), "allocating");
 

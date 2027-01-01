@@ -3,6 +3,7 @@ import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import { confirmAsWinner, confirmSetAsOrganizer, establishAll, lapseUnconfirmed } from "./helpers";
 import { issueEstablishedInvoices, readInvoiceIssuance, setInvoiceIssuance } from "../../src/competition/invoice-issuance";
 import { submitOffer } from "../../src/competition/offers";
+import { recordPaymentConfirmation } from "../../src/competition/volume-ledger";
 import { getPool, query, withTransaction } from "../../src/infra/db";
 import { listMyInvoices } from "../../src/competition/invoice-reads";
 import { setPartyTestStandingPort } from "../../src/infra/party-test-standing-port";
@@ -285,17 +286,29 @@ test("test invoices D-362 item 4: where only test accounts may act, the establis
   const marks = async (opportunityId: string) =>
     (await query<{ synthetic_test: boolean }>("SELECT synthetic_test FROM invoice WHERE opportunity_id = $1 ORDER BY liable_side", [opportunityId])).map((r) => r.synthetic_test);
   const openObligations = (opportunityId: string) => count("invoice_obligation WHERE opportunity_id = $1 AND invoice_id IS NULL", [opportunityId]);
+  const establishedMark = async (opportunityId: string) => (await events("allocation.established", opportunityId)).map((e) => e.synthetic_test);
   const announced = async (opportunityId: string) => (await events("fee.invoice_issued")).filter((e) => e.opportunity_id === opportunityId);
   try {
     // Stage, an environment without a name and one with an unknown name: the same rule.
     for (const name of ["stage", undefined, "other"]) {
       if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
-      // Disabled: nobody is asked and nothing is issued.
+      // Disabled: nothing is issued. The listing is still read, for the mark of the establishment alone.
       await setInvoiceIssuance(SUPER_ADMIN, false, at(START));
       listed = "all";
       asked.length = 0;
       const off = await established();
-      assert.deepEqual([await marks(off.opportunityId), await openObligations(off.opportunityId), asked.length], [[], 2, 0], String(name));
+      assert.deepEqual([await marks(off.opportunityId), await openObligations(off.opportunityId), [...new Set(asked)].sort()], [[], 2, [off.bidder.partyId, off.organizerPartyId].sort()], String(name));
+      assert.deepEqual(await establishedMark(off.opportunityId), [true], String(name));
+      // The same with issuance disabled: one side listed is a "no", an unreadable identity is "not known", never a "no".
+      for (const answer of ["winner", "organizer", "down"] as const) {
+        const c = await withOffer();
+        listed = answer === "down" ? "down" : new Set([answer === "winner" ? c.bidder.partyId : c.organizerPartyId]);
+        await end(c.opportunityId);
+        const [allocation] = await query<{ allocation_id: string }>("SELECT allocation_id FROM allocation WHERE opportunity_id = $1", [c.opportunityId]);
+        await confirmAsWinner(c.bidder, c.opportunityId, allocation.allocation_id, END + HOUR);
+        await confirmSetAsOrganizer(c.opportunityId, END + HOUR);
+        assert.deepEqual([await establishedMark(c.opportunityId), await marks(c.opportunityId)], [[answer === "down" ? null : false], []], `${name} disabled ${answer}`);
+      }
 
       await setInvoiceIssuance(SUPER_ADMIN, true, at(START));
       // Nobody listed, only one side listed, identity unreadable: the transaction is established with its debts, and no invoice exists.
@@ -311,6 +324,7 @@ test("test invoices D-362 item 4: where only test accounts may act, the establis
             await marks(c.opportunityId), await openObligations(c.opportunityId), await count("fee_debt WHERE allocation_id = $1", [allocation.allocation_id]),
             (await announced(c.opportunityId)).length],
           ["finalized", [], 2, 2, 0], `${name} ${answer}`);
+        assert.deepEqual(await establishedMark(c.opportunityId), [answer === "down" ? null : false], `${name} ${answer}`);
         // Without the answer read before the transaction nothing is issued either, whatever identity would say.
         listed = "all";
         assert.deepEqual(await withTransaction((db) => issueEstablishedInvoices(db, allocation.allocation_id, { ms: BigInt(END + 2 * HOUR), iso: new Date(END + 2 * HOUR).toISOString() })), []);
@@ -327,6 +341,11 @@ test("test invoices D-362 item 4: where only test accounts may act, the establis
       assert.deepEqual([await marks(ok.opportunityId), await openObligations(ok.opportunityId)], [[true, true], 0], String(name));
       assert.deepEqual([...new Set(asked)].sort(), [ok.bidder.partyId, ok.organizerPartyId].sort());
       assert.deepEqual((await announced(ok.opportunityId)).map((e) => e.synthetic_test), [true, true]);
+      // The establishment and a settlement of such an invoice say the same, so their notices can carry the mark.
+      assert.deepEqual((await events("allocation.established", ok.opportunityId)).map((e) => e.synthetic_test), [true], String(name));
+      const [testInvoice] = await query<{ invoice_id: string }>("SELECT invoice_id FROM invoice WHERE opportunity_id = $1 ORDER BY liable_side", [ok.opportunityId]);
+      await recordPaymentConfirmation({ invoiceId: testInvoice.invoice_id, paymentConfirmationId: `pc-test-${String(name)}`, confirmedAt: new Date(END + 3 * HOUR).toISOString(), fullySettled: true, eventId: require("crypto").randomUUID() }, at(END + 4 * HOUR));
+      assert.deepEqual((await events("fee.invoice_settlement_changed", testInvoice.invoice_id)).map((e) => [e.resulting_status, e.synthetic_test]), [["settled", true]], String(name));
       assert.deepEqual((await listMyInvoices(ok.bidder.partyId, { limit: undefined, cursor: undefined })).items.map((i) => i.syntheticTest), [true]);
       // The mark never changes.
       await assert.rejects(query("UPDATE invoice SET synthetic_test = FALSE WHERE opportunity_id = $1", [ok.opportunityId]), /test mark of an issued invoice cannot change/);
@@ -353,7 +372,8 @@ test("test invoices D-362 item 4: where only test accounts may act, the establis
     asked.length = 0;
     const real = await established();
     assert.deepEqual([await marks(real.opportunityId), asked.length], [[false, false], 0]);
-    assert.deepEqual((await announced(real.opportunityId)).map((e) => "synthetic_test" in e), [false, false]);
+    assert.deepEqual((await announced(real.opportunityId)).map((e) => e.synthetic_test), [false, false]);
+    assert.deepEqual((await events("allocation.established", real.opportunityId)).map((e) => e.synthetic_test), [false]);
     assert.deepEqual((await listMyInvoices(real.bidder.partyId, { limit: undefined, cursor: undefined })).items.map((i) => i.syntheticTest), [false]);
     await assert.rejects(query("UPDATE invoice SET synthetic_test = TRUE WHERE opportunity_id = $1", [real.opportunityId]), /test mark of an issued invoice cannot change/);
   } finally {

@@ -79,13 +79,23 @@ export async function requireTestParties(partyIds: readonly string[]): Promise<v
  * nothing is known, and never for a refusal shown to a caller.
  */
 export async function listedTestParties(partyIds: readonly string[]): Promise<Set<string>> {
+  return (await testStandingOf(partyIds)).listed;
+}
+
+/**
+ * The same answers with what could not be read kept apart: `listed` holds the parties identity reports as
+ * listed test accounts now, `unread` those whose answer could not be read. A party in neither was read
+ * as not listed. Never throws. For a statement that must not call "not read" a "no".
+ */
+export async function testStandingOf(partyIds: readonly string[]): Promise<{ listed: Set<string>; unread: Set<string> }> {
   const listed = new Set<string>();
+  const unread = new Set<string>();
   for (const partyId of new Set(partyIds)) {
     try {
       if ((await port.isTestParty(partyId)) === true) listed.add(partyId);
     } catch {
-      // Unreadable counts as not listed.
+      unread.add(partyId);
     }
   }
-  return listed;
+  return { listed, unread };
 }
