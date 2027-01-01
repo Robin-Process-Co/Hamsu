@@ -135,7 +135,7 @@ export class CompetitionsController {
   @ApiOperation({ summary: "Competition parameters, state and server time", description: SESSION_NOTE })
   async state(@Headers() headers: HeaderBag, @Param("id") id: string) {
     const { viewer, context } = await requireViewer(headers);
-    return getCompetitionState(requireUuid(id, "id"), viewer.partyId, context.participant.allowed);
+    return getCompetitionState(requireUuid(id, "id"), viewer.partyId, context.participant.allowed, context.participant.reasons);
   }
 
   @Get(":id/ranking")
