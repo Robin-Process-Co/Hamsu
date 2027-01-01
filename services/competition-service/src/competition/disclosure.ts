@@ -51,7 +51,7 @@ export type AllocationCounterparty = {
   /** The side of the asking party. */
   side: "organizer" | "participant";
   /** Null: identity shows nothing about that party at this moment. */
-  counterparty: { party_kind: "person" | "company"; name: string | null; company_name: string | null; representative_name: string | null; contact_mobile: string | null } | null;
+  counterparty: { party_kind: "person" | "company"; name: string | null; company_name: string | null; representative_name: string | null; contact_mobile: string | null; synthetic_test: boolean } | null;
 };
 
 /**
@@ -76,7 +76,7 @@ export async function allocationCounterparty(db: Db, allocationId: string, askin
     allocation_id: found.disclosure.allocation_id, established_at: found.disclosure.established_at, side,
     counterparty: shown && {
       party_kind: shown.partyKind, name: shown.name, company_name: shown.companyName,
-      representative_name: shown.representativeName, contact_mobile: shown.contactMobile,
+      representative_name: shown.representativeName, contact_mobile: shown.contactMobile, synthetic_test: shown.syntheticTest,
     },
   };
 }

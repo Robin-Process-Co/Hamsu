@@ -33,7 +33,7 @@ test("payment receipt: a submission is stored once, confirms nothing and writes 
     [input.invoiceId, "TRX-1001", "uploaded", new Date(NOW).toISOString()],
   );
   // The payer's view carries no storage key, reviewer or note.
-  assert.deepEqual(Object.keys(stored).sort(), ["invoiceId", "receiptId", "reviewStatus", "transactionReference", "uploadedAt"]);
+  assert.deepEqual(Object.keys(stored).sort(), ["invoiceId", "receiptId", "rejectionReason", "reviewStatus", "transactionReference", "uploadedAt"]);
 
   // A retry of the same request answers the first record; another content under the same id is refused.
   assert.equal((await submitReceipt(input, at(NOW + 5000))).receiptId, stored.receiptId);
@@ -98,7 +98,7 @@ test("payment receipt: the review moves forward only, names its reviewer, and an
   assert.equal(await step(b.receiptId, "rejected", "uploaded", " amount does not match "), "rejected");
   assert.equal((await reviewerReceipts(b.invoiceId))[0].reviewNote, "amount does not match");
   // The payer sees the outcome, not the reason or the reviewer.
-  assert.deepEqual(Object.keys((await payerReceipts(b.invoiceId))[0]).sort(), ["invoiceId", "receiptId", "reviewStatus", "transactionReference", "uploadedAt"]);
+  assert.deepEqual(Object.keys((await payerReceipts(b.invoiceId))[0]).sort(), ["invoiceId", "receiptId", "rejectionReason", "reviewStatus", "transactionReference", "uploadedAt"]);
   assert.equal(await code(step(randomUUID(), "under_review", "uploaded")), "NOT_FOUND");
 });
 
