@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res } from "@nestjs/common";
-import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
 import type { HeaderBag } from "@hamsu/shared";
 import { authorizeCommand } from "../infra/admin-command";
 import { badRequest, notFound, requireUuid } from "../infra/errors";
@@ -90,6 +90,8 @@ export class InternalPaymentsController {
     return { receiptId: id, reviewStatus };
   }
 
+  @ApiResponse({ status: 403, description: "SYNTHETIC_ACCOUNT_REQUIRED: only listed test accounts may act here (D-362) and the party of this invoice is not reported as one now" })
+  @ApiResponse({ status: 503, description: "SYNTHETIC_STANDING_UNAVAILABLE: whether that party is a listed test account cannot be read now" })
   @Post("invoices/:invoiceId/confirmation")
   @HttpCode(200)
   @ApiOperation({ operationId: "confirmPayment", summary: "Confirm that a fee invoice was fully paid (payment:confirm)", description: "Audience: internal (hamsu-contract-command); needs a new operator token. Body: { requestId, paidAt, evidenceReference, justification? }; evidenceReference says where the bank evidence is kept (up to 500 characters). Amount, currency and liable party are read from the invoice owner; the confirmation time is the service clock. The same requestId answers the first result. 409 INVOICE_ALREADY_CONFIRMED or INVOICE_NOT_CONFIRMABLE; 422 PAYMENT_DATED_IN_FUTURE; 503 INVOICE_SOURCE_UNAVAILABLE. The event is published only while the publisher switch is on." })

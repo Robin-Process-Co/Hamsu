@@ -53,6 +53,8 @@ function invoice(liablePartyId: string, status = "issued"): string {
   return invoiceId;
 }
 
+/** The accounts identity reports as listed test accounts. */
+const listed = new Set<string>();
 let app: NestExpressApplication | null = null;
 let base = "";
 async function start(): Promise<void> {
@@ -63,6 +65,7 @@ async function start(): Promise<void> {
       return { userAccountId: name };
     },
     async actingParty(userAccountId) { return parties.get(userAccountId) ?? null; },
+    async acting(userAccountId) { return { partyId: parties.get(userAccountId) ?? null, syntheticTest: listed.has(userAccountId) }; },
   });
   setCsrfSource(async (cookie) => `csrf-${sessionName(cookie)}`);
   setInvoiceReadPort({
@@ -237,6 +240,72 @@ test("receipt routes: closed until the switch is on; the payer sends a receipt o
     assert.deepEqual([fullList.body.receipts.length, fullList.body.upload], [RECEIPTS_PER_INVOICE, { open: false, reason: "limit_reached" }]);
   } finally {
     await stop();
+  }
+});
+
+test("receipt routes D-362: where only test accounts may act, the payer's own upload is refused unless the account is listed now; reads stay", async () => {
+  await fresh();
+  await start();
+  const environment = process.env.HAMSU_APP_ENV;
+  const routes = process.env.PAYMENT_RECEIPT_ROUTES_ENABLED;
+  try {
+    stored.clear();
+    listed.clear();
+    const payer = randomUUID();
+    parties.set("payer", payer);
+    parties.set("other", randomUUID());
+    const own = invoice(payer);
+    process.env.PAYMENT_RECEIPT_ROUTES_ENABLED = "true";
+    // Stage, an environment without a name and one with an unknown name: the same rule.
+    for (const name of ["stage", undefined, "other"]) {
+      if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+      const refused = await call(receipts(own), { session: "payer", file: PDF });
+      assert.deepEqual([refused.status, refused.body.code], [403, "SYNTHETIC_ACCOUNT_REQUIRED"], String(name));
+      // Another party learns nothing from the refusal, and the payer still reads.
+      assert.equal((await call(receipts(own), { session: "other", file: PDF })).status, 404);
+      const list = await call(receipts(own), { session: "payer" });
+      assert.deepEqual([list.status, list.body.upload], [200, { open: false, reason: "not_available" }], String(name));
+    }
+    assert.deepEqual([await count("payment_receipt"), stored.size], [0, 0]);
+    process.env.HAMSU_APP_ENV = "stage";
+    listed.add("payer");
+    assert.deepEqual((await call(receipts(own), { session: "payer" })).body.upload, { open: true, reason: null });
+    assert.equal((await call(receipts(own), { session: "payer", file: PDF })).status, 201);
+    // The listing ended: the next upload is refused.
+    listed.delete("payer");
+    assert.equal((await call(receipts(own), { session: "payer", file: PDF })).body.code, "SYNTHETIC_ACCOUNT_REQUIRED");
+    assert.deepEqual([await count("payment_receipt"), stored.size], [1, 1]);
+    // Where the environment's own gates decide, this rule adds nothing.
+    process.env.HAMSU_APP_ENV = "production";
+    assert.equal((await call(receipts(own), { session: "payer", file: PDF })).status, 201);
+  } finally {
+    if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
+    if (routes === undefined) delete process.env.PAYMENT_RECEIPT_ROUTES_ENABLED; else process.env.PAYMENT_RECEIPT_ROUTES_ENABLED = routes;
+    await stop();
+  }
+});
+
+test("identity adapter D-362: a test account only when identity says exactly true; a missing field or the word as text is no", async () => {
+  const { serviceTokens } = await import("../../src/infra/service-token");
+  const tokens = serviceTokens as unknown as { get: (scope: string) => Promise<string> };
+  const [get, fetched, url] = [tokens.get, globalThis.fetch, process.env.IDENTITY_INTERNAL_URL];
+  const party = randomUUID();
+  let answer: Record<string, unknown> = {};
+  try {
+    tokens.get = async () => "unit-test-token";
+    process.env.IDENTITY_INTERNAL_URL = "http://identity.invalid";
+    globalThis.fetch = (async () => new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
+    for (const [stated, expected] of [[undefined, false], ["true", false], [1, false], [null, false], [false, false], [true, true]] as const) {
+      answer = { contractVersion: 1, partyId: party, ...(stated === undefined ? {} : { syntheticTest: stated }) };
+      assert.deepEqual(await httpIdentityPort.acting("account-1"), { partyId: party, syntheticTest: expected }, String(stated));
+      assert.equal(await httpIdentityPort.actingParty("account-1"), party);
+    }
+    answer = { contractVersion: 1, partyId: null, syntheticTest: true };
+    assert.deepEqual(await httpIdentityPort.acting("account-1"), { partyId: null, syntheticTest: true });
+  } finally {
+    tokens.get = get;
+    globalThis.fetch = fetched;
+    if (url === undefined) delete process.env.IDENTITY_INTERNAL_URL; else process.env.IDENTITY_INTERNAL_URL = url;
   }
 });
 

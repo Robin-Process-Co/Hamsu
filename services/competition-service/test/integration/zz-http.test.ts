@@ -390,6 +390,53 @@ test("http: viewerCanParticipate follows the identity decision, and offer comman
   assert.equal(accepted.body.status, "accepted");
 });
 
+test("http D-362: where only test accounts may act, every command of another account is refused and writes nothing; reads stay", async () => {
+  await start();
+  await resetDb();
+  setIdentityPort(httpIdentity);
+  await setConfig(DEFAULT_CONFIG);
+  accounts.clear();
+  const now = Date.now();
+  const { opportunityId } = await publish({ start_time: new Date(now - 60_000).toISOString(), end_time: new Date(now + 3_600_000).toISOString() });
+  account("real");
+  account("listed");
+  accounts.get("listed")!.context.syntheticTest = true;
+  const send = (session: string) => call("/api/v1/offers", { method: "POST", session, body: offer(opportunityId) });
+  const before = process.env.HAMSU_APP_ENV;
+  try {
+    // Stage, an environment without a name and one with an unknown name: the same rule.
+    for (const name of ["stage", undefined, "Production", ""]) {
+      if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+      // Allowed by identity in every other respect, and still refused; so is anything but the exact boolean.
+      for (const stated of [undefined, false, "true", 1] as unknown[]) {
+        accounts.get("real")!.context.syntheticTest = stated as boolean | undefined;
+        const refused = await send("real");
+        assert.deepEqual([refused.status, refused.body.code], [403, "SYNTHETIC_ACCOUNT_REQUIRED"], `${name} ${String(stated)}`);
+      }
+      const leaving = await call("/api/v1/offers/withdraw", { method: "POST", session: "real", body: { opportunityId } });
+      assert.deepEqual([leaving.status, leaving.body.code], [403, "SYNTHETIC_ACCOUNT_REQUIRED"], String(name));
+      assert.equal((await query("SELECT 1 FROM offer")).length, 0);
+      // It may still look.
+      assert.equal((await call(`/api/v1/competitions/${opportunityId}`, { session: "real" })).status, 200);
+      // A listed account passes in each of these environments.
+      assert.notEqual((await call("/api/v1/offers/withdraw", { method: "POST", session: "listed", body: { opportunityId } })).body.code, "SYNTHETIC_ACCOUNT_REQUIRED", String(name));
+    }
+    process.env.HAMSU_APP_ENV = "stage";
+    assert.equal((await send("listed")).body.status, "accepted");
+    // The listing ended: the next command is refused, whatever was accepted before.
+    accounts.get("listed")!.context.syntheticTest = false;
+    assert.equal((await send("listed")).body.code, "SYNTHETIC_ACCOUNT_REQUIRED");
+    assert.equal((await query("SELECT 1 FROM offer")).length, 1);
+    // Where the environment's own gates decide, this rule adds nothing.
+    for (const name of ["development", "production"]) {
+      process.env.HAMSU_APP_ENV = name;
+      assert.notEqual((await send("real")).body.code, "SYNTHETIC_ACCOUNT_REQUIRED", name);
+    }
+  } finally {
+    if (before === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = before;
+  }
+});
+
 /**
  * One realm for every finance command test of this file. The service keeps the signing keys it
  * loaded and replaces them only by a set with a higher serial, so a second realm with new keys

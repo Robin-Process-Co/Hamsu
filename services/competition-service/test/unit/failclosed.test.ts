@@ -111,6 +111,12 @@ test("participation context: the real adapter refuses when identity gives no wel
     const context = await httpIdentityPort.participationContext(ACCOUNT);
     assert.deepEqual([context.partyId, context.organizer.allowed, context.participant.allowed], [null, false, false]);
   });
+  // D-362: a test account only when identity says exactly `true`; a missing field or the word as text is "no".
+  for (const [stated, expected] of [[undefined, false], ["true", false], [1, false], [null, false], [false, false], [true, true]] as const) {
+    await withIdentity({ status: 200, body: JSON.stringify({ ...good, ...(stated === undefined ? {} : { syntheticTest: stated }) }) }, async () => {
+      assert.equal((await httpIdentityPort.participationContext(ACCOUNT)).syntheticTest, expected, String(stated));
+    });
+  }
   // The service proves itself with its own token for this API, and without its identity it does not ask.
   assert.deepEqual([...new Set(seen.scopes)], ["hamsu-participation-read"]);
   assert.deepEqual([...new Set(seen.authorization)], ["Bearer unit-test-token"]);
