@@ -5488,5 +5488,22 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   3. Terms of use and privacy texts clearly labelled as test texts may be published there. This is an exception, for these test texts on this server only, to D-354 item 5 (an unapproved text is not published) and to the legal review required before publication by D-352 item 6. They approve no real text and authorize no processing of real personal data.
   4. Synthetic invoices and a synthetic payment through settlement are allowed there. This is an exception, for this server and synthetic records only, to D-213 item 3 (all financial activation switches stay off) and widens D-299 accordingly. A synthetic payment may be confirmed without receipt of funds, as an exception to `fees-invoices-payment.md` §1. D-213 item 4 is not met by this entry: real invoices, payments and obligations still need a separate activation approval. The invoice issuance control of D-205 stays a Super Admin command.
 - **Not covered:** live SMS or e-mail, any provider call, notification switches, starting event consumers, Production and commercial activation.
+- **Amendment (2027-01-01):** D-363 narrows "live SMS" and "any provider call" for one case only: the result-confirmation code of a listed test account, sent to one test number set by the Owner. Everything else in this line stands.
 - **Effect:** Approved, not yet implemented or switched on. Amends, for this server only, D-191, D-213, D-299, D-352 and D-354.
 - **Technical determination (MasterAgent, 2027-01-01), item 3:** the test texts are kept apart from the real ones. They are shown at registration to a test mailbox only, count only for accounts registered with them, and are never public. An account without such a registration is never asked for them.
+
+### D-363 — Test result-confirmation codes by SMS to one test number; texts editable in the Admin Panel
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (confirmations of 2027-01-01, given in the coordinator's and Agent1's sessions and relayed by the coordinator; the entry holds no phone number, mail address or other personal data)
+- **Scope:** the Iranian Test/Stage server only, listed test accounts only (D-362). Nothing here applies to any other environment.
+- **Decision:**
+  1. The result-confirmation code of a listed test account on that server is sent by SMS to one test number set by the Owner, and to no other number. The number is set outside the repository.
+  2. At most 6 such messages in 24 hours.
+  3. Only this text is approved for it: «همسو: کد آزمایشی تأیید: {{code}} / این کد را به کسی ندهید.» It is a test text. The wording of the code message for real use is not approved.
+  4. The tests do not wait for a confirmation of the SMS provider's tariff: the provider account is charged as needed. This says nothing about Shahkar or any other paid call.
+  5. Every text shown or sent to users is editable in the Admin Panel. The proposed wordings are the defaults: the notices of steps 10 to 16 of the synthetic transaction in Persian and English (`invoice.issued`, `payment.confirmed`, `payment.withdrawn`, `fee.reminder`, `fee.overdue` and the `confirmation.*` notices), the standard reasons of a rejected payment receipt, and the text that tells a payer where the platform fee is paid, which has no default and shows nothing until it is entered.
+- **Owner's words:** on the texts, «متن پیامک تایید هستش.لطفا همه متن ها در ادمنی پنل قابل تنظیم باشه.برای پیش فرض اوکی هستش»; on the SMS route, «بله، همین است»; on the tariff, «متناسب با نیاز شارژ شده مگفا .تست ها رو پند این مورد نکن.سریعتر جلو برو».
+- **Not covered:** any other live SMS or e-mail, any other recipient, real accounts, the wording of real messages, when reminders are sent, external sending of `payment.withdrawn` (D-179), notification switches in general, starting event consumers, Production and commercial activation.
+- **Effect:** Approved, not yet switched on by this entry: it publishes no text and turns on no sending. Narrows, for item 1 only, the "Not covered" line of D-362. Item 5 approves default wordings and the requirement that texts are editable; it does not confirm the list of rejection reasons (D-300 item 4), which stays proposed.
