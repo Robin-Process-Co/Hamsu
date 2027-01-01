@@ -11,6 +11,7 @@ on:
       - docker-compose.dev.yml
       - docker-compose.vault.yml
       - infra/scripts/notification-vault-provision.sh
+      - infra/scripts/vault-smtp-dev-bootstrap.sh
       - infra/scripts/file-store-provision.sh
       - infra/scripts/audit-database-provision.sh
       - infra/postgres/audit-runtime-role*.sql
@@ -89,3 +90,21 @@ jobs:
       - uses: actions/checkout@v4
       - name: Provision the login and check what it may do (synthetic)
         run: bash infra/vault/lab/audit-database.integration.sh
+
+  # A store written by the former Vault version, opened by the pinned one, and the way back.
+  store-upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open the store of the former version with the pinned image (synthetic)
+        run: bash infra/vault/lab/store-upgrade.integration.sh
+
+  # The script a release runs, from the former version to the pinned one, and what it must refuse.
+  release-restart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restart Vault the way a release does (synthetic)
+        run: bash infra/vault/lab/release-restart.integration.sh

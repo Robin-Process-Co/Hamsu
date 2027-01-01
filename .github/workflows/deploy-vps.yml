@@ -357,6 +357,8 @@ jobs:
             bash infra/scripts/admin-public-tls-dev.sh check </dev/null
             bash infra/scripts/main-public-tls-dev.sh ensure </dev/null
             bash infra/scripts/admin-public-tls-dev.sh ensure </dev/null
+            # The Vault images are on the host before the first change as well.
+            bash infra/scripts/vault-smtp-dev-bootstrap.sh images </dev/null
             # Every image is built before the first change, one at a time: a build that fails stops here,
             # and the services wait only seconds for each other afterwards. The builds below find the work done.
             for service in redis identity-service opportunity-service notification-service audit-service config-service \
