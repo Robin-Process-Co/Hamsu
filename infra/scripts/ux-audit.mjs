@@ -1992,7 +1992,7 @@ const opportunityReview = (stop) => async (page) => {
   await admin(`/marketplace/opportunities/${id}`)(page);
   const main = page.locator("main");
   const button = (text) => main.getByRole("button", { name: text, exact: true });
-  const reason = page.getByLabel(/^دلیل/);
+  const reason = page.getByLabel(/^دلیل رد یا لغو/); // the document cards of the other tab have a reason of their own
   if (stop === "rejected") {
     await button(name).click();
     await main.getByText("ثبت دلیل (۳ تا ۲۰۰۰ نویسه) الزامی است.").waitFor();
