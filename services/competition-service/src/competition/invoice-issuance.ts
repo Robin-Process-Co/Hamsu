@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "../infra/db";
 import { enqueueEvent } from "../infra/outbox";
-import { syntheticOnly } from "../infra/synthetic-only";
+import { productionEnvironment, syntheticOnly } from "../infra/synthetic-only";
 import { takeInvoiceNumber } from "./invoice-number";
 import { dbClock, type Clock, type ClockFn } from "./store";
 
@@ -142,11 +142,16 @@ export async function recordInvoiceObligation(db: PoolClient, terms: InvoiceObli
  * identity reported as listed test accounts just before this transaction. Without the set, or with
  * one party missing from it, nothing is issued for the allocation and its obligations stay open;
  * the establishment itself goes on. Elsewhere the set is not looked at and no invoice is a test.
+ *
+ * In the environment named `production` the stored state alone issues nothing: the constant above
+ * must be open as well. A database whose state was enabled on Stage and that is later run under
+ * the name production (a restore, a wrong setting) therefore issues no real invoice.
  */
 export async function issueEstablishedInvoices(
   db: PoolClient, allocationId: string, clock: Clock, listedTestParties: ReadonlySet<string> | null = null,
 ): Promise<string[]> {
   if (!(await invoiceIssuanceEnabled(db))) return [];
+  if (productionEnvironment() && !INVOICE_ISSUANCE_ENABLE_PREREQUISITES_MET) return [];
   const testOnly = syntheticOnly();
   const open = await query<{
     obligation_id: string; liable_party_id: string; liable_side: string; opportunity_id: string; basis: string; fee: string; rate: string;

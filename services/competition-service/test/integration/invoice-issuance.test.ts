@@ -333,17 +333,29 @@ test("test invoices D-362 item 4: where only test accounts may act, the establis
       assert.deepEqual(await marks(ok.opportunityId), [true, true]);
     }
 
-    // Where the environment's own gates decide, nobody is asked and no invoice is a test.
-    for (const name of ["development", "production"]) {
-      process.env.HAMSU_APP_ENV = name;
-      listed = "down";
+    // Production with the state still enabled from Stage (a restored database, a wrong name): nobody is asked and
+    // nothing is issued, also with every party listed and with a set handed in, because real issuance is not open.
+    process.env.HAMSU_APP_ENV = "production";
+    assert.equal((await readInvoiceIssuance()).enabled, true);
+    for (const answer of ["all", "down"] as const) {
+      listed = answer;
       asked.length = 0;
-      const real = await established();
-      assert.deepEqual([await marks(real.opportunityId), asked.length], [[false, false], 0], name);
-      assert.deepEqual((await announced(real.opportunityId)).map((e) => "synthetic_test" in e), [false, false]);
-      assert.deepEqual((await listMyInvoices(real.bidder.partyId, { limit: undefined, cursor: undefined })).items.map((i) => i.syntheticTest), [false]);
-      await assert.rejects(query("UPDATE invoice SET synthetic_test = TRUE WHERE opportunity_id = $1", [real.opportunityId]), /test mark of an issued invoice cannot change/);
+      const p = await established();
+      assert.deepEqual([await marks(p.opportunityId), await openObligations(p.opportunityId), (await announced(p.opportunityId)).length, asked.length], [[], 2, 0, 0], answer);
+      assert.deepEqual(await withTransaction((db) => issueEstablishedInvoices(
+        db, p.allocationId, { ms: BigInt(END + 2 * HOUR), iso: new Date(END + 2 * HOUR).toISOString() }, new Set([p.bidder.partyId, p.organizerPartyId]))), []);
+      assert.equal(await openObligations(p.opportunityId), 2);
     }
+
+    // Development, whose own gates decide (the tests of real-shaped invoices run there): nobody is asked and no invoice is a test.
+    process.env.HAMSU_APP_ENV = "development";
+    listed = "down";
+    asked.length = 0;
+    const real = await established();
+    assert.deepEqual([await marks(real.opportunityId), asked.length], [[false, false], 0]);
+    assert.deepEqual((await announced(real.opportunityId)).map((e) => "synthetic_test" in e), [false, false]);
+    assert.deepEqual((await listMyInvoices(real.bidder.partyId, { limit: undefined, cursor: undefined })).items.map((i) => i.syntheticTest), [false]);
+    await assert.rejects(query("UPDATE invoice SET synthetic_test = TRUE WHERE opportunity_id = $1", [real.opportunityId]), /test mark of an issued invoice cannot change/);
   } finally {
     setPartyTestStandingPort(null);
     if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;

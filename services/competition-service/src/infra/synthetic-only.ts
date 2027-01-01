@@ -12,3 +12,8 @@ export function syntheticOnly(env: Record<string, string | undefined> = process.
 }
 
 export const SYNTHETIC_ACCOUNT_REQUIRED = "SYNTHETIC_ACCOUNT_REQUIRED";
+
+/** Whether the environment is named exactly `production`. There nothing of D-362 applies and no invoice is a test. */
+export function productionEnvironment(env: Record<string, string | undefined> = process.env): boolean {
+  return env.HAMSU_APP_ENV === "production";
+}
