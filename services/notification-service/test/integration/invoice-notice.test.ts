@@ -1,6 +1,9 @@
 import { strict as assert } from "assert";
 import { randomUUID } from "crypto";
+import { readFileSync } from "fs";
+import { join } from "path";
 import { test } from "../harness";
+import { previewTemplate } from "../../src/admin/templates";
 import { listInbox } from "../../src/center/inbox";
 import { dispatchDue } from "../../src/delivery/dispatcher";
 import type { Providers } from "../../src/delivery/providers";
@@ -77,3 +80,10 @@ test("invoice notice: no e-mail to an account that stopped acting or has no veri
     assert.deepEqual([sent.length, await emails()], [0, [expected]]);
   }
 }));
+
+test("invoice notice: the default text is a draft the Admin Panel can preview", () => {
+  const sql = readFileSync(join(__dirname, "../../flyway/sql/V38__invoice_notice_texts.sql"), "utf8");
+  const text = /'draft', '([^']+)',\s*'([^']+)'/.exec(sql);
+  assert.ok(text);
+  assert.doesNotMatch(previewTemplate("invoice.issued", text[1], text[2]).body, /\{\{/);
+});

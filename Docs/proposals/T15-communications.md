@@ -633,7 +633,10 @@ its verified address is read from identity-service
 (`hamsu-account-contact-read`). An account that no longer acts is cancelled
 (`RECIPIENT_NOT_AUTHORIZED`), an unverified one fails (`CONTACT_UNVERIFIED`).
 
-Needed before it is switched on: owner approval of both texts (drafts),
+Texts: the owner approved the default wording of both on 2027-01-01; they are
+edited and published in the Admin Panel (`invoice.issued`, drafts until then).
+
+Needed before it is switched on: both texts published,
 `NOTIFICATION_MARKET_NOTICES_ENABLED`, `NOTIFICATION_EMAIL_ENABLED` for the
 e-mail, and issuance itself, which cannot be enabled today. No event announces a
 voided invoice.
