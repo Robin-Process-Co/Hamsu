@@ -3443,7 +3443,7 @@ const legalChanged = (lang, stop) => async (page) => {
   await page.waitForFunction(() => document.activeElement?.id === "reg-terms");
   await again;
   check(!(await box.isChecked()) && (await page.locator("#reg-email").inputValue()) === "synthetic@example.test", "an empty box and the typed values kept");
-  check(sent.length === 1 && sent[0].termsVersion === "1" && sent[0].privacyVersion === "1" && sent[0].legalLanguage === lang, "the versions and the language that were shown");
+  check(sent.length === 1 && sent[0].termsVersion === "1" && sent[0].privacyVersion === "1" && sent[0].legalLanguage === lang && !("testTexts" in sent[0]), "the versions and the language that were shown");
   await page.locator("#reg-terms-error").waitFor();
   if (stop === "message") return;
   await box.check();
@@ -3534,7 +3534,7 @@ const registrationTestOnly = (lang, stop) => async (page) => {
   }
   await page.locator("[id^='reg-otp']").first().waitFor();
   const [body] = sent;
-  check(sent.length === 1 && body.email === "synthetic@example.test" && body.termsVersion === "1" && body.privacyVersion === "1" && body.legalLanguage === lang && body.termsAccepted === true, "one request with the versions that were shown");
+  check(sent.length === 1 && body.email === "synthetic@example.test" && body.termsVersion === "1" && body.privacyVersion === "1" && body.legalLanguage === lang && body.testTexts === true && body.termsAccepted === true, "one request with the versions that were shown, named as test texts");
 };
 
 /** Without the texts nobody is asked to accept them: no choice, no form, no request (OD-124). SIMULATED. */

@@ -81,6 +81,8 @@ export type RegistrationDraft = {
   privacyVersion?: string;
   /** The language in which both were shown. */
   legalLanguage?: "fa" | "en";
+  /** The versions are those of the test texts (D-362). Both sets count from 1, so the numbers alone do not say which was read. */
+  testTexts?: true;
 };
 
 export type LoginCredentials = {

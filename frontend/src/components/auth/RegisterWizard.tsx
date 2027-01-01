@@ -94,7 +94,7 @@ export function RegisterWizard() {
   const textsRound = useRef(0);
   const documents = testRegistrationOnly ? testTexts ?? NO_LEGAL_DOCUMENTS : published;
   /** What was linked beside the box when it was ticked. A text that appears later was not accepted. */
-  const [shownVersions, setShownVersions] = useState<ReturnType<typeof acceptedVersions> & { legalLanguage?: "fa" | "en" }>({});
+  const [shownVersions, setShownVersions] = useState<ReturnType<typeof acceptedVersions> & { legalLanguage?: "fa" | "en"; testTexts?: true }>({});
   /** The texts changed after the first step: the person begins again, and the continuation must not lead back to the password. */
   const restarted = useRef(false);
   const [legalNotice, setLegalNotice] = useState(false);
@@ -948,7 +948,7 @@ export function RegisterWizard() {
               id="reg-terms"
               label={t(testTexts ? "auth:testTermsLabel" : "auth:termsLabel")}
               checked={termsAccepted}
-              onChange={(on) => { setTermsAccepted(on); setShownVersions({ ...acceptedVersions(documents), legalLanguage: clockLocale }); }}
+              onChange={(on) => { setTermsAccepted(on); setShownVersions({ ...acceptedVersions(documents), legalLanguage: clockLocale, ...(testTexts ? { testTexts: true } : {}) }); }}
               required
               error={fieldErrors.terms}
             />
