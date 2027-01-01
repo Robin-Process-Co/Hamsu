@@ -248,6 +248,7 @@
     "IDENTITY_DATA_CHANGED": "The national code or the mobile number changed in the meantime. Start this step again.",
     "TOO_MANY_ATTEMPTS": "This step was tried too many times. Try again in about 24 hours.",
     "IDENTITY_TEST_CLOSED": "Identity verification is not open for this account now. Nothing was sent and nothing was rejected.",
+    "IDENTITY_TEST_CODES_USED": "All SMS codes for this identity check were used. No new code was sent. Contact support to continue.",
     "IDENTITY_TEST_USED": "This step was asked once and is not repeated automatically. Nothing was sent again. Contact support to repeat it.",
     "ORGANIZATION_REQUIRED": "No company is recorded for this account. Contact support.",
     "CONSENT_REQUIRED": "Read the notice and agree to it before you send anything. What you typed is still on this page.",

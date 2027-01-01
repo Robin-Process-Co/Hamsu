@@ -4,11 +4,11 @@ import { strict as assert } from "assert";
 import { HttpException, Module, ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { v4 as uuidv4 } from "uuid";
-import { query } from "../db";
+import { query, withTransaction } from "../db";
 import { withProviderCall, type ProviderStep } from "../kyc/provider-call";
 import { acceptTestTexts, publishTestTexts } from "../legal/legal-text.test-helper";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
-import { endIdentityTest, identityTestOpen, identityTests, openIdentityTest, requireIdentityTestSetting } from "./identity-test-window";
+import { endIdentityTest, identityTestOpen, identityTests, openIdentityTest, requireIdentityTestCode, requireIdentityTestSetting } from "./identity-test-window";
 import { IdentityTestWindowController } from "./identity-test-window.controller";
 
 const { adminRealm } = require("../../../../packages/shared/test/admin-tokens.cjs");
@@ -85,6 +85,16 @@ async function run() {
   assert.equal(await code(open(earlier)), "IDENTITY_TEST_REFUSED");
   for (const blank of [{ reason: " " }, { costApproval: " " }]) assert.equal(await code(openIdentityTest("sa", { ...input(person), ...blank })), "VALIDATION");
 
+  // ---- three in 30 days for one account, however they ended ----
+  const often = await account();
+  for (const days of [31, 20, 10]) {
+    await query(
+      `INSERT INTO identity_test_window (user_account_id, reason, cost_approval, opened_by, opened_at, ends_at)
+       SELECT $1,'Synthetic','Synthetic','sa', t.at, t.at + INTERVAL '1 hour' FROM (SELECT clock_timestamp() - make_interval(days => $2) AS at) t`, [often, days]);
+  }
+  await endIdentityTest("sa", (await open(often)).id, "Synthetic");
+  assert.equal(await code(open(often)), "IDENTITY_TEST_LIMIT");
+
   // ---- one at a time on the whole server, also when two come at once ----
   const both = await Promise.all([code(open(person)), code(open(other))]);
   assert.deepEqual([...both].sort(), ["IDENTITY_TEST_RUNNING", "ok"]);
@@ -105,15 +115,32 @@ async function run() {
   assert.equal(reached, 4);
   assert.deepEqual((await identityTests()).entries.find((row) => row.id === window.id)!.asked.map((row) => row.step), ["mobile_match", "identity_video", "identity_inquiry"]);
 
+  // ---- two SMS codes, whatever became of them; another purpose, another account and an earlier code do not count ----
+  const mayCode = (user: string) => code(withTransaction((client) => requireIdentityTestCode(client, user, "sms_access")));
+  const stored = (user: string, purpose = "sms_access", ago = "0 seconds") => query(
+    `INSERT INTO auth_challenge (challenge_id, purpose, user_account_id, code_hash, expires_at, created_at, status, attempt_count, send_count)
+     VALUES ($1,$2,$3,'x', clock_timestamp(), clock_timestamp() - $4::interval, 'expired', 0, 1)`, [uuidv4(), purpose, user, ago]);
+  await stored(person, "sms_access", "1 hour");
+  await stored(person, "login");
+  await stored(other);
+  await stored(person);
+  assert.deepEqual([await mayCode(person), await mayCode(other)], ["ok", "IDENTITY_TEST_CLOSED"]);
+  await stored(person);
+  assert.equal(await mayCode(person), "IDENTITY_TEST_CODES_USED");
+  process.env.HAMSU_APP_ENV = "development";
+  assert.equal(await mayCode(person), "ok", "elsewhere the rule does not apply");
+  process.env.HAMSU_APP_ENV = "stage";
+
   // ---- the switch and open test accounts close it at once; the end is final; a new window asks anew ----
   process.env.IDENTITY_TEST_WINDOW_ENABLED = "false";
-  assert.equal(await ask(person, "identity_inquiry"), "IDENTITY_TEST_CLOSED");
+  assert.deepEqual([await ask(person, "identity_inquiry"), await mayCode(person)], ["IDENTITY_TEST_CLOSED", "IDENTITY_TEST_CLOSED"]);
   const ended = await endIdentityTest("sa", window.id, "Synthetic");
   assert.deepEqual([ended.current, ended.endedBy, ended.asked.length], [false, "sa", 3], "ending works with the switch off");
   process.env.IDENTITY_TEST_WINDOW_ENABLED = "true";
   assert.deepEqual([await code(endIdentityTest("sa", window.id, "Again")), await code(endIdentityTest("sa", uuidv4(), "None"))], ["IDENTITY_TEST_ENDED", "IDENTITY_TEST_NOT_FOUND"]);
-  assert.equal(await ask(person), "IDENTITY_TEST_CLOSED");
+  assert.deepEqual([await ask(person), await mayCode(person)], ["IDENTITY_TEST_CLOSED", "IDENTITY_TEST_CLOSED"]);
   const again = await open(person);
+  assert.equal(await mayCode(person), "ok", "a new window has codes of its own");
   process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
   assert.equal(await ask(person), "PROVIDER_CLOSED_FOR_TEST");
   delete process.env.SYNTHETIC_PARTICIPATION_ENABLED;
@@ -159,7 +186,7 @@ async function run() {
     const listed = await send(true);
     assert.deepEqual([listed.status, listed.body.open, listed.body.maxHours, listed.body.entries[0].userAccountId], [200, true, 24, other]);
     assert.equal((await send(true, { reason: "Done" }, `/${listed.body.entries[0].id}/end`)).body.current, false);
-    assert.equal((await send(true, input(person))).body.current, true);
+    assert.equal((await send(true, input(await account()))).body.current, true);
   } finally {
     await app.close();
   }

@@ -269,6 +269,8 @@ async function run() {
   assert.deepEqual([(await smsRows()).length, smsSent.length], [0, 0]);
   process.env.REGISTRATION_TEST_MAILBOXES = "somebody-else@example.test";
   assert.equal(await noSmsForTestAccount(ir), false);
+  await rejectsCode(() => kyc.startMobilePossession(ir), "IDENTITY_TEST_CLOSED");
+  assert.deepEqual([(await smsRows()).length, smsSent.length], [0, 0], "no code on Stage without an open window");
   delete process.env.HAMSU_APP_ENV;
   delete process.env.REGISTRATION_TEST_MAILBOXES;
   const listedBefore = await seedUser("iranian_individual", "sms-listed");
