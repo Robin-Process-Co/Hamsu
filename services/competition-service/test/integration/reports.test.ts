@@ -70,10 +70,18 @@ test("reports D-357: allocations, reserves, established transactions, invoices a
   assert.deepEqual([...new Set(report.days.map((d) => d.measure))].sort(), ["established", "released", "selected"]);
   assert.ok(report.days.every((d) => d.count === "<5"));
   assert.ok(report.days.some((d) => d.day === tehranDay(stored.established.getTime()) && d.measure === "established"));
-  // The days of the range are whole Tehran days: the day of the selection alone holds it, the days around it do not.
+  // The days of the range are whole Tehran days. The two winners are selected on the day of the end. The reserve is
+  // selected when it is invited, which is when the silent winner's time runs out: on the day of that release, here
+  // the next day. So that day holds one selection too, and the day before the end and the day after the release none.
   const selectionDay = tehranDay(END);
-  const measures = async (from: string, to: string) => (await allocationReport({ from, to })).days.filter((d) => d.measure === "selected").length;
-  assert.deepEqual([await measures(selectionDay, selectionDay), await measures(tehranDay(END - 24 * HOUR), tehranDay(END - 24 * HOUR)), await measures(tehranDay(END + 24 * HOUR), tehranDay(END + 24 * HOUR))], [1, 0, 0]);
+  const reserveDay = tehranDay(stored.released.getTime());
+  const [reserve] = await query<{ created_at: Date }>("SELECT created_at FROM allocation WHERE opportunity_id = $1 AND is_reserve_invitation", [c.opportunityId]);
+  assert.deepEqual([tehranDay(reserve.created_at.getTime()), reserveDay === selectionDay], [reserveDay, false]);
+  const measures = async (day: string) => (await allocationReport({ from: day, to: day })).days.filter((d) => d.measure === "selected").length;
+  assert.deepEqual(
+    [await measures(selectionDay), await measures(tehranDay(END - 24 * HOUR)), await measures(reserveDay), await measures(tehranDay(stored.released.getTime() + 24 * HOUR))],
+    [1, 0, 1, 0],
+  );
   // Another mode, and the day before the range: nothing.
   assert.deepEqual((await allocationReport({ ...range, mode: "tender" })).selected, []);
   const dayBefore = tehranDay(START - 48 * HOUR);

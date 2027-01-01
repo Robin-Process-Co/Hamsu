@@ -269,7 +269,7 @@ export async function financeReport(input: Input, clockFn: ClockFn = dbClock) {
     invoicesIssued: issued.map((r) => ({ liableSide: r.liable_side, tariffModel: r.tariff_model, status: r.status, ...figure(r.parties, { count: Number(r.n), feeAmount: r.amount }) })),
     /** Invoices issued up to the end of the range and not settled or voided, as read. */
     invoicesOpen: figure(open.parties, { count: Number(open.n), feeAmount: money(open.amount), oldestIssuedAt: iso(open.oldest) }),
-    /** Invoices with a payment confirmation made in the range that is still in force; each invoice once. */
+    /** Invoices whose first payment confirmation still in force was made in the range; each invoice once. A later withdrawal changes the figure of that past period. */
     paymentsConfirmed: figure(confirmed.parties, { count: Number(confirmed.n), feeAmount: money(confirmed.amount) }),
     /** Invoices with a payment confirmation withdrawn in the range; each invoice once (F-04 and IV-06 count confirmations). No reason and no operator. */
     confirmationsWithdrawn: figure(withdrawn.parties, { count: Number(withdrawn.n), feeAmount: money(withdrawn.amount) }),
