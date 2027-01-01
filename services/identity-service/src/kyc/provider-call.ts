@@ -1,6 +1,6 @@
 import { ConflictException, HttpException, HttpStatus } from "@nestjs/common";
 import { query } from "../db";
-import { isTestAccount } from "../participation/synthetic-account";
+import { isTestAccount, syntheticParticipationOpen } from "../participation/synthetic-account";
 
 export type ProviderStep = "mobile_match" | "company_form" | "identity_video" | "identity_inquiry";
 
@@ -50,6 +50,10 @@ export async function withProviderCall<T>(userAccountId: string, step: ProviderS
     // Asked after the attempt is recorded, so an account cannot be listed in between. An invented person is nobody to ask about.
     if (await isTestAccount(userAccountId)) {
       throw new ConflictException({ code: "TEST_ACCOUNT_NOT_SENT", message: "This is a test account. Nothing is sent to an identity provider." });
+    }
+    // While test accounts may take part, nobody is asked about at all: an account that is not listed yet could be one (D-362).
+    if (syntheticParticipationOpen()) {
+      throw new ConflictException({ code: "PROVIDER_CLOSED_FOR_TEST", message: "Nothing is sent to an identity provider while test accounts are open on this server." });
     }
     return await work(asks);
   } catch (err) {

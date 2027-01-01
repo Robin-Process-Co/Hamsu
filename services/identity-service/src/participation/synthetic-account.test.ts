@@ -107,13 +107,20 @@ async function run() {
   // ---- an account that may belong to somebody is refused ----
   assert.equal(await code(add(plain)), "TEST_ACCOUNT_REFUSED");
   const asked = await account();
+  assert.equal(await code(withProviderCall(asked, "mobile_match", async (asks) => asks())), "PROVIDER_CLOSED_FOR_TEST", "nobody is asked about meanwhile");
+  assert.equal((await query(`SELECT 1 FROM provider_call_attempt WHERE user_account_id = $1`, [asked])).rowCount, 0);
+  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "false";
   await withProviderCall(asked, "mobile_match", async (asks) => asks());
+  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
   assert.equal(await code(add(asked)), "TEST_ACCOUNT_REFUSED");
 
   // ---- no provider is asked about a test account, also after its entry has ended ----
   let reached = 0;
   const ask = () => code(withProviderCall(test, "identity_video", async (asks) => { reached++; await asks(); }));
   assert.equal(await ask(), "TEST_ACCOUNT_NOT_SENT");
+  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "false";
+  assert.equal(await ask(), "TEST_ACCOUNT_NOT_SENT", "the switch does not matter for it");
+  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
   await endTestAccount("sa", first.id, "Done");
   assert.equal(await code(endTestAccount("sa", first.id, "Again")), "TEST_ACCOUNT_ENDED");
   assert.equal(await code(endTestAccount("sa", uuidv4(), "None")), "TEST_ACCOUNT_NOT_FOUND");
