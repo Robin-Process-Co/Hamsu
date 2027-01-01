@@ -520,6 +520,9 @@ function DraftsTab(props: { ctx: Ctx; onReason: (typed: boolean) => void; onEdit
                           <span>{ctx.t("select")}</span>
                         </label>
                       ) : null}
+                      {ctx.can("config:publish") && !draft.approvalValid && draft.status === "approved" && draft.decision && !stale && draft.authorIds.includes(draft.decision.approverId) ? (
+                        <span className={styles.note}>{ctx.t("selfApprovedOther")}</span>
+                      ) : null}
                       {ctx.can("config:approve") && draft.status === "pending_approval" ? (
                         mine && !ctx.overview.me.superAdmin ? (
                           <span className={styles.note}>{ctx.t("selfApproval")}</span>
