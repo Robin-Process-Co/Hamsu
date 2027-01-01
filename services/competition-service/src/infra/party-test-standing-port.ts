@@ -107,6 +107,26 @@ export function testMarkOf(listing: TestListing | null | undefined, parties: rea
   return parties.every((partyId) => listing.listed.has(partyId)) ? true : null;
 }
 
+/** The longest a reading that only marks an event may take as a whole, far below the lease of a job. */
+export const TEST_MARK_READ_LIMIT_MS = 15_000;
+
+/**
+ * `testStandingOf` for a mark alone, with one limit on the whole reading: a job or a confirmation never
+ * waits longer for it, however many parties are asked. When the limit passes every party counts as not
+ * read, so the mark is "not known"; the answers that arrive later are dropped.
+ */
+export async function testStandingForMark(partyIds: readonly string[], limitMs: number = TEST_MARK_READ_LIMIT_MS): Promise<TestListing> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<TestListing>((resolve) => {
+    timer = setTimeout(() => resolve({ listed: new Set(), unread: new Set(partyIds) }), limitMs);
+  });
+  try {
+    return await Promise.race([testStandingOf(partyIds), late]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function testStandingOf(partyIds: readonly string[]): Promise<TestListing> {
   const listed = new Set<string>();
   const unread = new Set<string>();

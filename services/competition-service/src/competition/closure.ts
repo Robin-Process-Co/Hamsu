@@ -7,7 +7,7 @@ import { evaluate } from "../domain/scoring";
 import { query, withTransaction } from "../infra/db";
 import { cancelPendingJobs, deferJob, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
-import { testMarkOf, testStandingOf, type TestListing } from "../infra/party-test-standing-port";
+import { testMarkOf, testStandingForMark, type TestListing } from "../infra/party-test-standing-port";
 import { confirmationRetrySeconds, resultConfirmationPort } from "../infra/result-confirmation-port";
 import { syntheticOnly } from "../infra/synthetic-only";
 import { stopInstructions } from "./offers";
@@ -45,7 +45,8 @@ async function askedBeforeEnd(opportunityId: string): Promise<AskedBefore | unde
      UNION SELECT participant_party_id FROM offer WHERE opportunity_id = $1`,
     [opportunityId]);
   const parties = new Set(rows.map((r) => r.party_id));
-  return { listing: await testStandingOf([...parties]), parties };
+  // One limit on the whole reading: the jobs run one after the other, and this one must stay far inside its lease.
+  return { listing: await testStandingForMark([...parties]), parties };
 }
 export const RESERVATION_JOB = "reservation_expiry";
 export const ALLOCATION_RESUME_JOB = "allocation_resume";

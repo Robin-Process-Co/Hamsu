@@ -6,7 +6,7 @@ import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, deferJob, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
 import { partyStandingPort } from "../infra/party-standing-port";
-import { inGroups, testMarkOf, testStandingOf, type TestListing } from "../infra/party-test-standing-port";
+import { inGroups, testMarkOf, testStandingForMark, testStandingOf, type TestListing } from "../infra/party-test-standing-port";
 import { syntheticOnly } from "../infra/synthetic-only";
 import { confirmationRetrySeconds, resultConfirmationPort, type IssuedCode, type Verified } from "../infra/result-confirmation-port";
 import { addHours, releaseAllocation, RESERVATION_JOB, settleOutcome } from "./closure";
@@ -191,7 +191,7 @@ const establishedAsTest = (listing: Listing | null, parties: string[]): boolean 
  * only where only test accounts may act. `undefined` elsewhere, which `testMarkOf` states as false.
  */
 const listingFor = async (parties: Array<string | undefined>): Promise<TestListing | undefined> =>
-  syntheticOnly() && parties.every((partyId) => typeof partyId === "string") ? testStandingOf(parties as string[]) : undefined;
+  syntheticOnly() && parties.every((partyId) => typeof partyId === "string") ? testStandingForMark(parties as string[]) : undefined;
 /** Holds that do not end by themselves go to the administrator once; an unverified identity only waits. */
 const REFERRED = new Set(["TRADING_PARTY_SUPERSEDED", "PARTY_HOLDER_UNCLEAR"]);
 
@@ -577,7 +577,8 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
   if (competitionBefore && mine(before) && (!open || before.confirmation_window_held_at)) {
     // Set when the limit of an extended review case arrived during the hold: no window is left to give.
     let windowOver = false as boolean;
-    const listing = await listingFor([competitionBefore.organizerPartyId, before.participant_party_id]);
+    // Only the start of a window sends an event here, and a window starts only while the code can be asked for.
+    const listing = open ? await listingFor([competitionBefore.organizerPartyId, before.participant_party_id]) : undefined;
     await withTransaction(async (db) => {
       if (!(await lockCompetition(db, opportunityId))) return finishJob(db, job, workerId);
       const competition = (await loadCompetition(db, opportunityId))!;
