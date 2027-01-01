@@ -80,6 +80,12 @@ Base: `/internal/finance/payments`. Caller: the Admin backend with both tokens o
 
 **Audit.** Each authorized command writes one structured log line (command, permission, operator, session, client, correlation id; never a token). Every review step and every confirmation is an append-only row with its operator and the Admin client it came through. An Admin-side audit record of reads does not exist yet.
 
+### Comparison of one invoice with its payment record (step 15)
+
+`GET /internal/finance/payments/invoices/{invoiceId}/payment-state`, audience `hamsu-contract-finance-read`, permission `invoice:view`. Built, not configured on any host; CI only.
+
+It reads the invoice from its owner at that moment and the confirmations of that invoice here, and answers `state`: `consistent` (a confirmation is in force and the owner states the invoice as settled, or neither), `confirmation_not_applied`, `withdrawal_not_applied` or `settled_without_confirmation`. A confirmation is referred to by its position, with its times, its amount and whether its event was published; no identifier, reason, evidence, justification or operator is part of the answer (D-179). It changes, sends and repairs nothing: a difference is resolved by the owner of the record delivering its event. When the owner cannot be read the answer is an error, never `consistent`. The reconciliation of a period and the withdrawal of a confirmation stay without a route (D-168).
+
 ## 5. Invoice read between the services
 
 `GET /internal/finance/invoices/{invoiceId}/facts` in competition-service, for a service caller with the audience `hamsu-competition-invoice-read` (the name proposed in `FEE-settlement-integration.md`, decided by MasterAgent on 2027-01-01 as a technical decision; the scope of `svc-contract-service` is not provisioned yet). 200 `{ invoice_id, allocation_id, liable_party_id, amount, currency, status }`, `amount` as a decimal string; 404 for an unknown id; `Cache-Control: no-store`. contract-service asks at each request and keeps no copy. A missing or malformed answer is `503 INVOICE_SOURCE_UNAVAILABLE`, never "no invoice" and never an invoice.

@@ -16,12 +16,14 @@ import { getPool } from "./db";
  * - `payment:confirm` (Decision D-005): the decision on payment evidence, which is the review of a
  *   receipt (taken into review, accepted for confirmation, rejected) and the confirmation itself.
  * - `invoice:view`: the reads.
- * Withdrawing a confirmation and reconciliation have no entry: they stay closed (Decision D-168).
+ * Withdrawing a confirmation and the reconciliation of a period have no entry: they stay closed
+ * (Decision D-168). The comparison of one invoice with its payment record is a read of that invoice.
  * A key becomes usable only through a recorded decision and a change to this map; no setting,
  * header or stored value can add one.
  */
 const APPROVED_KEYS: Record<string, string> = {
   "receipt.view": "invoice:view",
+  "invoice.payment_state": "invoice:view",
   "receipt.review": "payment:confirm",
   "payment.confirm": "payment:confirm",
 };

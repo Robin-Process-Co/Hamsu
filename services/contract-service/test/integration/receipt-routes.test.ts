@@ -453,6 +453,16 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     // A token of the commands opens no read, and a token of the reads no command.
     assert.equal((await call(list, { headers: realm.headers("invoice:view") })).status, 401);
     assert.equal((await call(`${BASE}/receipts/${first}/review`, { headers: reads("payment:confirm"), json: { to: "under_review", expectedStatus: "uploaded" } })).status, 401);
+    // The comparison of one invoice with its payment record is a read under invoice:view and nothing else.
+    const paymentState = `${BASE}/invoices/${own}/payment-state`;
+    assert.equal((await call(paymentState, { headers: realm.headers("invoice:view") })).status, 401);
+    for (const permission of [undefined, "payment:confirm", "*", "super_admin"]) {
+      assert.equal((await call(paymentState, { headers: reads(permission) })).status, 403, String(permission));
+    }
+    const compared = await call(paymentState, { headers: reads("invoice:view") });
+    assert.deepEqual([compared.status, compared.body.invoiceId, compared.body.confirmations, compared.body.confirmationInForce, compared.body.state], [200, own, [], false, "consistent"]);
+    assert.equal((await call(`${BASE}/invoices/${randomUUID()}/payment-state`, { headers: reads("invoice:view") })).status, 404);
+    assert.equal((await call(`${BASE}/invoices/not-an-id/payment-state`, { headers: reads("invoice:view") })).status, 400);
 
     // No token, a Main session, a token of another audience or client, another or no permission, the Super Admin role stated.
     const SUPER = { realm_access: { roles: ["super_admin"] } };

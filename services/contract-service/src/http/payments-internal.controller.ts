@@ -6,6 +6,7 @@ import { badRequest, notFound, requireUuid } from "../infra/errors";
 import { confirmPayment } from "../payment/payment-confirmation";
 import { receiptQueue, REJECTION_REASONS, reviewerReceipts, reviewReceipt, type ReceiptReviewStatus } from "../payment/payment-receipt";
 import { receiptContent } from "../payment/receipt-upload";
+import { invoicePaymentState } from "../payment/payment-records";
 
 type Reply = { status(code: number): Reply; set(headers: Record<string, string>): Reply; end(bytes: Buffer): void };
 const OUTCOMES = ["under_review", "accepted_for_confirmation", "rejected"] as const;
@@ -27,7 +28,8 @@ const optionalText = (value: unknown, name: string, max = 1000): string | null =
  * for the reads and `hamsu-contract-command` for the commands.
  * The operator is the subject of the operator token; no field of the request can name one. An
  * operator of the Admin realm is never a Main party, and the payer's routes cannot confirm, so
- * nobody confirms their own payment. Withdrawal of a confirmation and reconciliation have no route.
+ * nobody confirms their own payment. Withdrawal of a confirmation and the reconciliation of a
+ * period have no route; the comparison of one invoice with its payment record is a read.
  */
 @ApiTags("internal-payments")
 @ApiBearerAuth("bearer")
@@ -50,6 +52,14 @@ export class InternalPaymentsController {
     await authorizeCommand(headers, "receipt.view", "read");
     // The storage key stays in the service: the file is read through the content route.
     return { invoiceId: id, receipts: (await reviewerReceipts(id)).map(({ objectKey: _objectKey, ...receipt }) => receipt) };
+  }
+
+  @Get("invoices/:invoiceId/payment-state")
+  @ApiOperation({ operationId: "readInvoicePaymentState", summary: "Whether the payment record of one invoice and the invoice at its owner agree (invoice:view)", description: "Audience: internal (hamsu-contract-finance-read). 200 { invoiceId, invoice { status, amount, currency }, confirmations[], confirmationInForce, state }; state is consistent, confirmation_not_applied, withdrawal_not_applied or settled_without_confirmation. A confirmation is referred to by its position and carries paidAt, confirmedAt, amount, currency, eventPublished, withdrawnAt and withdrawalEventPublished: no identifier, reason, evidence, justification or operator. It changes and sends nothing. 404 when the owner knows no such invoice; 503 INVOICE_SOURCE_UNAVAILABLE when the owner cannot be read: never answered as consistent then." })
+  async paymentState(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string) {
+    const id = requireUuid(invoiceId, "invoiceId");
+    await authorizeCommand(headers, "invoice.payment_state", "read");
+    return invoicePaymentState(id);
   }
 
   @Get("receipts/:receiptId/content")
