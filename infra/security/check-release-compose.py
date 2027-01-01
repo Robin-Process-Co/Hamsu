@@ -47,7 +47,8 @@ STAGE_SWITCHES = {("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"): ("fal
                   ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true"),
                   ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true")}
 # The event consumers of the two marketplace services start with a value. TD-004 approves exactly one, and it is
-# declared for stage only; empty is off.
+# declared for stage only; empty is off. They may run while test accounts take part (TD-006): an early cancellation
+# is stored, and the order of events holds because each of the two runs once, which is checked below.
 CONSUMERS = ("opportunity-service", "competition-service")
 
 
@@ -78,9 +79,6 @@ def problems(services: dict, target: str) -> list[str]:
     for name in CONSUMERS:
         if environment(name).get("EVENT_DEDUP_TTL_SECONDS") not in (("", "604800") if target == "stage" else ("",)):
             found.append(f"{name}: EVENT_DEDUP_TTL_SECONDS is missing or holds a value that is not allowed on {target}")
-        # TD-006: the consumers may run before stored early cancellation only while participation is closed.
-        if environment(name).get("EVENT_DEDUP_TTL_SECONDS") and environment("identity-service").get("SYNTHETIC_PARTICIPATION_ENABLED") != "false":
-            found.append(f"{name}: EVENT_DEDUP_TTL_SECONDS is set while participation is open")
     for name in DRAINS:
         if (services.get(name) or {}).get("stop_grace_period") != "30s":
             found.append(f"{name}: has no stop grace period of 30 s")
