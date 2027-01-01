@@ -164,7 +164,8 @@ for (const file of marketFiles) {
   assert.equal(/from "pg"|identity-read-db|\bINSERT INTO\b|\bUPDATE\s+\w+\s+SET\b|\bDELETE FROM\b/.test(text), false, `${file} must not touch business tables`);
 }
 // Every command route passes the server-side gate before forwarding.
-for (const file of files(path.join(root, "pages/api/marketplace")).filter((f) => !f.endsWith("capabilities.ts"))) {
+const deadLetterRoutes = files(path.join(root, "pages/api/marketplace/dead-letters"));
+for (const file of files(path.join(root, "pages/api/marketplace")).filter((f) => !f.endsWith("capabilities.ts") && !deadLetterRoutes.includes(f))) {
   const text = fs.readFileSync(file, "utf8");
   const gate = text.indexOf("requireMarketCommand(");
   // A document download is relayed by its own audited forwarder.
@@ -172,6 +173,20 @@ for (const file of files(path.join(root, "pages/api/marketplace")).filter((f) =>
   assert.ok(gate > 0 && forward > gate, `${file} must gate before forwarding`);
   assert.equal(/operatorId|x-admin-/.test(text), false, `${file} must not take operator context from the request`);
 }
+// The dead letters have no permission key: their routes only hand over to one module, where every call to the service
+// follows the check for the Super Admin.
+assert.equal(deadLetterRoutes.length, 3);
+for (const file of deadLetterRoutes) {
+  const text = fs.readFileSync(file, "utf8");
+  assert.match(text, /return handleDeadLetter(s|Commands|Confirm)\(req, res\);/, `${file} must hand over to dead-letters-api`);
+  assert.equal(/forward|dispatch|fetch\(|operatorId|x-admin-/.test(text), false, `${file} must not call a service itself`);
+}
+const replay = lib("dead-letters-api.ts").split("await forwardForSuperAdmin(");
+assert.equal(replay.length, 4);
+for (const before of replay.slice(0, -1)) {
+  assert.match(before, /const session = await requireSuperAdmin\([^;]*;\s*if \(!session\) return;(?![^]*\n}\n)/, "dead-letters-api must gate before forwarding");
+}
+assert.equal((lib("dead-letters-api.ts").match(/dispatchMarketCommand\(\{/g) ?? []).length, 3);
 // Each marketplace destination is gated by the key its own read needs.
 assert.deepEqual(lib("admin-nav.ts").match(/"\/marketplace\/[a-z/-]*"/g), ['"/marketplace/opportunities"', '"/marketplace/competitions"', '"/marketplace/result-confirmations"', '"/marketplace/catalog"']);
 
