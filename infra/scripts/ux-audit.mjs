@@ -2267,6 +2267,24 @@ const opportunityPaused = (lang) => async (page) => {
   const text = await page.locator("main").first().innerText();
   check(!(lang === "fa" ? /ورود به رقابت|رقابت باز است/ : /Enter the competition|The competition is open/).test(text), "no invitation into a paused competition");
 };
+/** No account may act yet: every marketplace page says so first, and no sentence below blames the account or invites it. */
+const marketNotActive = (lang) => async (page) => {
+  const [title, closed, wrong] = lang === "fa"
+    ? ["ثبت هنوز برای هیچ حسابی فعال نیست", "شرکت در رقابت فعلاً ممکن نیست.", /رقابت باز است|وضعیت احراز هویت را ببینید/]
+    : ["Submitting is not active for any account yet", "Taking part is not possible for now.", /The competition is open|See your verification status/];
+  await mainForm(page, lang, `/market/${OPPORTUNITY}`, (pathname) =>
+    pathname === `/api/v1/opportunities/${OPPORTUNITY}` ? listed(1, { opportunityId: OPPORTUNITY })
+      : pathname.endsWith("/documents") ? { items: [] }
+      : pathname === `/api/v1/competitions/${OPPORTUNITY}` ? { ...simulatedCompetition("1"), viewerCanParticipate: false } : null);
+  const said = async () => {
+    await page.locator("main").getByText(title, { exact: true }).waitFor();
+    await page.locator("main").getByText(closed, { exact: true }).waitFor();
+    check(!wrong.test(await page.locator("main").first().innerText()), "no sentence against the notice");
+  };
+  await said();
+  await page.goto(`${page.url()}/compete`, { waitUntil: "load" });
+  await said();
+};
 /** Of two running offers only the one in the paused competition says so. */
 const offersPaused = (lang) => async (page) => {
   await mainForm(page, lang, "/offers", (pathname) =>
@@ -3501,6 +3519,7 @@ const SURFACES = {
     ...["alone", "unavailable", "closed", "failed"].flatMap((stop) => both(`counterparty-${stop}`, (lang) => counterparty(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs), ...both("competition-paused", competitionPaused), ...both("competition-paused-first", competitionPausedFirst),
     ...both("opportunity-paused", opportunityPaused), ...both("offers-paused", offersPaused),
+    ...both("market-not-active", marketNotActive).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...[
       ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
       ["draft-signed-out", draftSignedOut], ["offer-revoked", offerRevoked], ["offer-rules-changed-fa", offerRulesChanged("fa")], ["offer-rules-changed-en", offerRulesChanged("en")], ["offer-lost", offerLost], ["offer-lost-recorded", offerLostRecorded],

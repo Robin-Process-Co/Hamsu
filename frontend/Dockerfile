@@ -4,6 +4,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+# "1" builds the marketplace pages with their commands (src/lib/market/flag.ts). Only the stage file of Compose sets it (D-299).
+ARG NEXT_PUBLIC_MARKET_PREVIEW=0
+ENV NEXT_PUBLIC_MARKET_PREVIEW=$NEXT_PUBLIC_MARKET_PREVIEW
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
