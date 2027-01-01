@@ -6,7 +6,8 @@ import { parseTabParam } from "./admin-tabs";
 /**
  * Selected tab kept in a validated `?tab=` query value, so refresh, back and forward keep the
  * view. Only the tab id goes into the URL: never form values or credentials. `name` is for a second
- * choice of the same kind on one page, such as the group of settings shown.
+ * choice of the same kind on one page, such as the group of settings shown. It replaces the entry in the
+ * history: an arrow key passes every choice on its way, and Back must not walk through them again.
  */
 export function usePageTab<T extends string>(allowed: readonly T[], fallback: T, name: "tab" | "group" = "tab"): [T, (next: T) => void] {
   const router = useRouter();
@@ -17,7 +18,7 @@ export function usePageTab<T extends string>(allowed: readonly T[], fallback: T,
       const query = { ...router.query };
       if (next === fallback) delete query[name];
       else query[name] = next;
-      void router.push({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
+      void router[name === "group" ? "replace" : "push"]({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
     },
     [current, fallback, name, router],
   );
