@@ -402,6 +402,7 @@ services:
       NOTIFICATION_INTERNAL_URL: http://notification-service:3005
       # Fee debts of competition-service (D-289), read over the same identity. A literal: it is turned on
       # when that service publishes them. Until then the state is unknown, which closes both roles.
+      # "comparison" compares the snapshot every 60 s and consumes no event.
       FEE_DEBT_SYNC_ENABLED: "false"
       COMPETITION_INTERNAL_URL: http://competition-service:3003
       SERVICE_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
@@ -492,8 +493,9 @@ services:
       CONFIG_READ_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
       CONFIG_READ_CLIENT_ID: svc-opportunity-service
       CONFIG_RECONCILE_SECONDS: "60"
-      # No value is approved yet; without one the event consumers do not start.
-      EVENT_DEDUP_TTL_SECONDS: ${EVENT_DEDUP_TTL_SECONDS:-}
+      # Without a value the event consumers do not start. A literal: a separate, reviewed release opens them with
+      # the one approved value (TD-004), and no host variable does.
+      EVENT_DEDUP_TTL_SECONDS: ""
       # Private file store (D-086, D-148). The secrets come from Vault as files. No CLAMAV_HOST: without a
       # virus scanner no file is accepted.
       DOCUMENT_S3_ENDPOINT: http://files:9000
@@ -522,6 +524,9 @@ services:
     <<: *service-common
     environment:
       NODE_ENV: development
+      # Market commands are for listed test accounts unless this is exactly development or production (D-362).
+      # A literal, like those of the stage and production files: no host variable lifts that rule.
+      HAMSU_APP_ENV: development
       SERVICE_NAME: competition-service
       PORT: "3003"
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/competition
@@ -564,8 +569,9 @@ services:
       # How long a held allocation waits before it is tried again. A technical pace (D-182), not a deadline of
       # anyone; without it a hold cannot be recorded.
       ALLOCATION_HOLD_RETRY_SECONDS: "300"
-      # No value is approved yet; without one the event consumers do not start.
-      EVENT_DEDUP_TTL_SECONDS: ${EVENT_DEDUP_TTL_SECONDS:-}
+      # Without a value the event consumers do not start. A literal: a separate, reviewed release opens them with
+      # the one approved value (TD-004), and no host variable does.
+      EVENT_DEDUP_TTL_SECONDS: ""
       # No financial capability is approved for activation. Literals, so that no host variable can switch one on.
       FINANCIAL_PAYMENT_EVENTS_ENABLED: "false"
       FINANCIAL_INVOICE_DETAIL_READ_ENABLED: "false"
@@ -584,6 +590,9 @@ services:
     <<: *service-common
     environment:
       NODE_ENV: development
+      # Market commands are for listed test accounts unless this is exactly development or production (D-362).
+      # A literal, like those of the stage and production files: no host variable lifts that rule.
+      HAMSU_APP_ENV: development
       SERVICE_NAME: contract-service
       PORT: "3004"
       # No financial capability is approved for activation: the payment publisher does not start.

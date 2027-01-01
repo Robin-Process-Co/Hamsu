@@ -17,6 +17,7 @@ const admin = (headers: HeaderBag, accepted: readonly ConfigPermission[]) =>
       authorization: one(headers, "authorization"), operatorToken: one(headers, "x-admin-operator-token"),
       // Not an input (Decision D-161). Read only to refuse a request that states another operator.
       statedOperatorId: one(headers, "x-admin-operator-id"), permission: one(headers, "x-admin-permission"),
+      statedSuperAdmin: one(headers, "x-admin-super-admin"),
     },
     accepted,
   );
@@ -103,12 +104,15 @@ export class AdminConfigController {
 
   @Post("publications")
   @HttpCode(200)
-  @ApiOperation({ summary: "Publishes approved changes as a new immutable version (needs config:publish)" })
+  @ApiOperation({
+    summary: "Publishes approved changes as a new immutable version (needs config:publish)",
+    description: "403 SELF_APPROVAL_REJECTED when an approver wrote or edited the change, except the Super Admin who approved and publishes it (D-193, D-199). The version records for each change whether the approval was `self` or `independent`.",
+  })
   async publish(@Headers() headers: HeaderBag, @Body() body: unknown) {
     const caller = await admin(headers, ["config:publish"]);
     return publish(object(body), caller.operatorId, {
       tokenId: caller.tokenId, tokenExpiresAt: caller.tokenExpiresAt, sessionId: caller.sessionId, clientId: caller.clientId,
-      permission: caller.permission, requestId: one(headers, "x-request-id") ?? null,
+      permission: caller.permission, superAdmin: caller.superAdmin, requestId: one(headers, "x-request-id") ?? null,
     });
   }
 }

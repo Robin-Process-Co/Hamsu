@@ -33,7 +33,7 @@ test("payment receipt: a submission is stored once, confirms nothing and writes 
     [input.invoiceId, "TRX-1001", "uploaded", new Date(NOW).toISOString()],
   );
   // The payer's view carries no storage key, reviewer or note.
-  assert.deepEqual(Object.keys(stored).sort(), ["invoiceId", "receiptId", "reviewStatus", "transactionReference", "uploadedAt"]);
+  assert.deepEqual(Object.keys(stored).sort(), ["invoiceId", "receiptId", "rejectionReason", "reviewStatus", "transactionReference", "uploadedAt"]);
 
   // A retry of the same request answers the first record; another content under the same id is refused.
   assert.equal((await submitReceipt(input, at(NOW + 5000))).receiptId, stored.receiptId);
@@ -98,7 +98,7 @@ test("payment receipt: the review moves forward only, names its reviewer, and an
   assert.equal(await step(b.receiptId, "rejected", "uploaded", " amount does not match "), "rejected");
   assert.equal((await reviewerReceipts(b.invoiceId))[0].reviewNote, "amount does not match");
   // The payer sees the outcome, not the reason or the reviewer.
-  assert.deepEqual(Object.keys((await payerReceipts(b.invoiceId))[0]).sort(), ["invoiceId", "receiptId", "reviewStatus", "transactionReference", "uploadedAt"]);
+  assert.deepEqual(Object.keys((await payerReceipts(b.invoiceId))[0]).sort(), ["invoiceId", "receiptId", "rejectionReason", "reviewStatus", "transactionReference", "uploadedAt"]);
   assert.equal(await code(step(randomUUID(), "under_review", "uploaded")), "NOT_FOUND");
 });
 
@@ -153,4 +153,44 @@ test("payment receipt: the database itself refuses a changed evidence, a backwar
   await assert.rejects(query("TRUNCATE payment_receipt CASCADE"), /cannot be truncated/);
   assert.equal(await count("payment_receipt_review"), 1);
   assert.equal(await count("payment_receipt"), 1);
+});
+
+test("D-362: where only test accounts may act, a receipt is reviewed only for a party identity reports as a listed test account now", async () => {
+  await fresh();
+  const { setPartyTestStandingPort } = await import("../../src/infra/party-test-standing-port");
+  const environment = process.env.HAMSU_APP_ENV;
+  const asked: string[] = [];
+  let answer: boolean | "down" = false;
+  setPartyTestStandingPort({
+    async isTestParty(partyId) {
+      asked.push(partyId);
+      if (answer === "down") throw new Error("identity is down");
+      return answer;
+    },
+  });
+  try {
+    const input = receipt();
+    const stored = await submitReceipt(input, at(NOW));
+    const step = () => code(reviewReceipt({ receiptId: stored.receiptId, to: "under_review", expectedStatus: "uploaded", actorId: "operator-1" }, at(NOW + 1000)));
+    for (const name of ["stage", undefined, "other"]) {
+      if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+      answer = false;
+      assert.equal(await step(), "SYNTHETIC_ACCOUNT_REQUIRED", String(name));
+      answer = "down";
+      assert.equal(await step(), "SYNTHETIC_STANDING_UNAVAILABLE", String(name));
+    }
+    assert.equal(await count("payment_receipt_review"), 0);
+    assert.deepEqual([...new Set(asked)], [input.uploaderPartyId]);
+    // An unknown receipt is not found before anything is asked.
+    asked.length = 0;
+    assert.equal(await code(reviewReceipt({ receiptId: randomUUID(), to: "under_review", expectedStatus: "uploaded", actorId: "operator-1" })), "NOT_FOUND");
+    assert.equal(asked.length, 0);
+    process.env.HAMSU_APP_ENV = "stage";
+    answer = true;
+    assert.equal(await step(), "ok");
+    assert.equal(await count("payment_receipt_review"), 1);
+  } finally {
+    setPartyTestStandingPort(null);
+    if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
+  }
 });

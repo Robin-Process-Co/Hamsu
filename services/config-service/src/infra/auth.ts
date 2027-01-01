@@ -20,7 +20,7 @@ import { isConsumerService, type ConsumerService } from "../config/registry";
 type Jwk = { kty: string; kid?: string; n?: string; e?: string };
 type Claims = {
   iss?: unknown; exp?: unknown; iat?: unknown; nbf?: unknown; azp?: unknown; client_id?: unknown; aud?: unknown;
-  sub?: unknown; sid?: unknown; jti?: unknown; preferred_username?: unknown;
+  sub?: unknown; sid?: unknown; jti?: unknown; preferred_username?: unknown; realm_access?: unknown;
 };
 
 /** Clock difference tolerated between this service and the issuer. */
@@ -109,12 +109,17 @@ export type AdminCaller = {
   /** The command client that carried the request. */
   clientId: string;
   permission: ConfigPermission;
+  /**
+   * The one Super Admin (D-189, D-193): the realm role inside the verified operator token, and the statement of the
+   * Admin backend that this session is its recorded single Super Admin. Either alone is not enough.
+   */
+  superAdmin: boolean;
   /** The operator token's id and expiry, for single use by sensitive commands. */
   tokenId: string;
   tokenExpiresAt: number;
 };
 
-export type AdminHeaders = { authorization?: string; operatorToken?: string; statedOperatorId?: unknown; permission?: unknown };
+export type AdminHeaders = { authorization?: string; operatorToken?: string; statedOperatorId?: unknown; permission?: unknown; statedSuperAdmin?: unknown };
 
 function verifyAdminSignature(parsed: Parsed, now: number): boolean {
   const key = adminSigningKey(parsed.kid, now);
@@ -184,7 +189,9 @@ export async function requireAdminCaller(headers: AdminHeaders, accepted: readon
   if (typeof permission !== "string" || !(accepted as readonly string[]).includes(permission)) {
     throw forbidden("PERMISSION_KEY_NOT_APPROVED", "The command was not authorized with the permission it needs");
   }
-  return { operatorId: c.sub, sessionId: c.sid, clientId, permission: permission as ConfigPermission, tokenId: c.jti, tokenExpiresAt: (c.exp as number) * 1000 };
+  const roles = (c.realm_access as { roles?: unknown } | null | undefined)?.roles;
+  const superAdmin = headers.statedSuperAdmin === "true" && Array.isArray(roles) && roles.includes("super_admin");
+  return { operatorId: c.sub, sessionId: c.sid, clientId, permission: permission as ConfigPermission, superAdmin, tokenId: c.jti, tokenExpiresAt: (c.exp as number) * 1000 };
 }
 
 /** Verifies a main-plane service token: signature by the realm's own keys, exact issuer, expiry, audience. Returns the client. */

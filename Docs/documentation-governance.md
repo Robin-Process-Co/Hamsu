@@ -5425,6 +5425,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   4. Versions, effective dates, evidence, reasons and audit history are kept.
   5. Because of a disruption a deadline is extended only by the verified overlap with it. No arbitrary extension and no unsupported declaration. The reviewer's extension of D-323 item 3 is a different matter and is unchanged.
   6. No permission is granted by this decision.
+- **Technical determination (MasterAgent):** ending the version in force takes one person who holds the approval key; it only closes approvals. Approving a version follows items 1 and 3.
 - **Effect:** Approved, not yet implemented. Replaces the two-person requirement of D-318 item 2, D-325 item 1 and D-352 item 6 for these two operations when the Super Admin performs them. Conflict-of-interest rules and independent approval for other operations are unchanged. D-320 is unchanged. The naming of two people under D-318 is not needed for a policy of the Super Admin; approval of foreign identities still needs a published policy and D-320.
 
 ### D-357 — Management and operational reports are built while the figures are reviewed
@@ -5488,3 +5489,4 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   4. Synthetic invoices and a synthetic payment through settlement are allowed there. This is an exception, for this server and synthetic records only, to D-213 item 3 (all financial activation switches stay off) and widens D-299 accordingly. A synthetic payment may be confirmed without receipt of funds, as an exception to `fees-invoices-payment.md` §1. D-213 item 4 is not met by this entry: real invoices, payments and obligations still need a separate activation approval. The invoice issuance control of D-205 stays a Super Admin command.
 - **Not covered:** live SMS or e-mail, any provider call, notification switches, starting event consumers, Production and commercial activation.
 - **Effect:** Approved, not yet implemented or switched on. Amends, for this server only, D-191, D-213, D-299, D-352 and D-354.
+- **Technical determination (MasterAgent, 2027-01-01), item 3:** the test texts are kept apart from the real ones. They are shown at registration to a test mailbox only, count only for accounts registered with them, and are never public. An account without such a registration is never asked for them.

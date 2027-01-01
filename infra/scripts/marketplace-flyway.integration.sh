@@ -164,5 +164,15 @@ check "a refused identity is not accepted" no "$(synced)"
 state NULL "now() - interval '10 minutes'" "now()"
 check "an old attempt is not accepted" no "$(synced)"
 
+# The image is built once per Dockerfile; here every build fails.
+mkdir -p "$WORK/bin" "$WORK/other"
+printf '%s\n' '#!/usr/bin/env bash' 'if [[ "$1" == build ]]; then exit 1; fi' "exec $(command -v docker) \"\$@\"" >"$WORK/bin/docker"
+chmod +x "$WORK/bin/docker"
+PATH="$WORK/bin:$PATH" migrate --check >/dev/null
+check "an unchanged Flyway image is not built again" no "$(says "cannot build")"
+{ cat "$ROOT/infra/docker/flyway/Dockerfile"; echo "# another recipe"; } >"$WORK/other/Dockerfile"
+PATH="$WORK/bin:$PATH" FLYWAY_CONTEXT="$WORK/other" migrate --check >/dev/null
+check "another Dockerfile is built" yes "$(says "cannot build")"
+
 echo "results pass=$PASS fail=$FAIL"
 [[ "$FAIL" -eq 0 ]]

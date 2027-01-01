@@ -491,8 +491,8 @@ Convention for each row:
 | **Title** | «نظارت بر فرصت‌ها» / Opportunity supervision |
 | **Route** | `/marketplace/opportunities` |
 | **Description** | Supervise opportunities and statuses across the lifecycle; open case detail for authorized actions (approve path, cancel, etc.). |
-| **Roles / permissions** | `opportunity:review` (**D-191**), held by the Super Admin without a grant. Cancelling needs `opportunity:cancel`; approve and reject stay closed for everyone (**D-018**). |
-| **Key rules** | Independent state machines must not be collapsed into one status (`admin-panel.md` §9). |
+| **Roles / permissions** | `opportunity:review` (**D-191**), held by the Super Admin without a grant. Cancelling needs `opportunity:cancel`. Approve and reject are closed for everyone, with one exception: the Super Admin on the Iranian Test/Stage server while its setting is on, for opportunities of listed test accounts (**D-362**, `rbac.md` §15). |
+| **Key rules** | Independent state machines must not be collapsed into one status (`admin-panel.md` §9). A question comes before approve, reject and cancel. |
 | **Status** | **Live**, shown only to a holder of `opportunity:review`. |
 
 #### 3.3.2 Publication approval queues
@@ -1165,7 +1165,7 @@ Decision D-139 adds **External Services → Finnotech** at `/system/external-ser
 | **Route** | `/system/legal-documents`; one page for each text at `/system/legal-documents/{kind}` with the tabs text, submission and publication, published versions, history of the draft |
 | **Description** | Terms of use, privacy policy and the three consent texts: writing in Persian and English, submitting, returning, publishing, earlier versions, and counts of acceptances. |
 | **Roles / permissions** | `legal_text:view` opens the pages; `legal_text:manage` writes and submits; `legal_text:publish` publishes and returns (**D-347**). Granted to nobody automatically. |
-| **Key rules** | Publication needs the references to the owner's approval and to the legal review and a second question. An author publishes only as the Super Admin while one approver is set (**D-352**, 3.8.5). Published text never changes. Another operator's newer revision never replaces typed text without a choice. Counts name nobody. The service decides every step again. |
+| **Key rules** | Publication needs the references to the owner's approval and to the legal review and a second question. An author publishes only as the Super Admin while one approver is set (**D-352**, 3.8.5). On Test/Stage the two test texts of **D-362** stand in a section of their own with a test mark; they never appear on the public pages. Whoever publishes can also end registration there at once, with a reason and a second question; it opens again when the Super Admin, who alone publishes test texts, publishes both anew. Published text never changes. Another operator's newer revision never replaces typed text without a choice. Counts name nobody. The service decides every step again. |
 | **Status** | **Approved and implementable** |
 
 ---

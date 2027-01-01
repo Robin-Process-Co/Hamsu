@@ -21,6 +21,22 @@ export async function publishRegistrationTexts() {
   return { termsVersion: "1", privacyVersion: "1", legalLanguage: "fa" as const };
 }
 
+/** Both test texts of Stage, as the Super Admin would have published them. */
+export async function publishTestTexts(number = 1, asksAgain = true) {
+  for (const kind of ["privacy", "terms"]) {
+    await query(
+      `INSERT INTO test_legal_text_version (kind, version_number, sections, valid_from, requires_acceptance, published_by, approval_reference)
+       VALUES ($1,$2,$3,(NOW() AT TIME ZONE 'Asia/Tehran')::date,$4,'synthetic','D-362')`,
+      [kind, number, JSON.stringify({ fa: [{ title: `[آزمایشی] ${kind} ${number}`, paragraphs: ["متن آزمایشی"] }], en: [{ title: `[TEST] ${kind} ${number}`, paragraphs: ["Test text"] }] }), asksAgain]);
+  }
+  return { termsVersion: String(number), privacyVersion: String(number), legalLanguage: "fa" as const, testTexts: true as const };
+}
+
+/** An account as registration on Stage leaves it. */
+export async function acceptTestTexts(userAccountId: string): Promise<void> {
+  await query(`INSERT INTO test_legal_text_acceptance (user_account_id, legal_text_version_id, language) SELECT $1, legal_text_version_id, 'fa' FROM test_legal_text_version`, [userAccountId]);
+}
+
 export async function publishConsent(kind: IdentityConsentKind, number: number, privacyId: string, startsIn = 0): Promise<string> {
   const { rows } = await query<{ id: string }>(
     `INSERT INTO identity_consent_version (kind, version_number, text_fa, text_en, checkbox_fa, checkbox_en, privacy_version_id, effective_at, published_by, approval_reference)

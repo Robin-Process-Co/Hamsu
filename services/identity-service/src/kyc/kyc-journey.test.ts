@@ -18,6 +18,7 @@ import { putFinnotechBundle, startFakeVault, type FakeVault } from "../finnotech
 import { OtpChallengeService } from "../otp/otp-challenge.service";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { everyAccountConsents } from "../legal/legal-text.test-helper";
+import { noSmsForTestAccount } from "../sms/test-account-guard";
 import { SupportService } from "../support.service";
 import { VerificationStatusService } from "../verification-status.service";
 import { setFinnotechKycFetch } from "./finnotech-kyc.client";
@@ -256,6 +257,25 @@ async function run() {
   assert.deepEqual([(await smsRows()).length, smsSent.length], [0, 0]);
   process.env.ACCESS_CODE_SMS_ENABLED = "true";
   assert.equal((await status.forUser(ir))?.providers.smsOtp, true);
+
+  // A test account's number is invented, so nothing is stored or sent: on Stage a test mailbox makes one, and so does a
+  // missing list; anywhere a listing does, also one that has ended.
+  const { rows: [{ email }] } = await query<{ email: string }>("SELECT email FROM user_account WHERE user_account_id = $1", [ir]);
+  process.env.HAMSU_APP_ENV = "stage";
+  for (const list of ["", email]) {
+    process.env.REGISTRATION_TEST_MAILBOXES = list;
+    await rejectsCode(() => kyc.startMobilePossession(ir), "SMS_NOT_SENT");
+  }
+  assert.deepEqual([(await smsRows()).length, smsSent.length], [0, 0]);
+  process.env.REGISTRATION_TEST_MAILBOXES = "somebody-else@example.test";
+  assert.equal(await noSmsForTestAccount(ir), false);
+  delete process.env.HAMSU_APP_ENV;
+  delete process.env.REGISTRATION_TEST_MAILBOXES;
+  const listedBefore = await seedUser("iranian_individual", "sms-listed");
+  await query(
+    `INSERT INTO synthetic_test_account (user_account_id, reason, added_by, added_at, ends_at)
+     VALUES ($1, 'synthetic', 'test', NOW() - INTERVAL '3 days', NOW() - INTERVAL '1 day')`, [listedBefore]);
+  assert.equal(await noSmsForTestAccount(listedBefore), true);
 
   // Not sent: said so, the code is closed, and the attempt counts towards the limits.
   smsOutcome = "refused";

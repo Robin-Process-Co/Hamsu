@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
@@ -12,14 +13,14 @@ import { SessionService } from "./session.service";
 import { UniquenessService } from "./uniqueness.service";
 import type { StartRegistrationDto } from "./dto/registration.dto";
 import { isValidPasswordPolicy, normalizeIranianMobile } from "./validation/iran";
-import { recordRegistrationAcceptance, versionsForRegistration } from "./legal/legal-text";
+import { recordRegistrationAcceptance, testTextsForRegistration, versionsForRegistration } from "./legal/legal-text";
 import { OtpChallengeService, type SentOtp } from "./otp/otp-challenge.service";
 import {
   assertActiveContinuation,
   issueRegistrationContinuation,
   revokeRegistrationContinuation,
 } from "./registration-continuation";
-import { requireMayRegister } from "./registration-limit";
+import { registrationLimited, requireMayRegister } from "./registration-limit";
 import { accountCategoryOf, legalEntityColumns, pickRegistrationFields } from "./registration-payload";
 
 /** Purpose binding for registration email OTP (§4.3 / §5.2). */
@@ -45,14 +46,21 @@ export class RegistrationService {
     private readonly otp: OtpChallengeService,
   ) {}
 
+  /** The test texts for an address that may register on Test/Stage (D-362). Nothing about the address is stored. */
+  async texts(email: string) {
+    if (!registrationLimited()) throw new NotFoundException({ code: "LEGAL_TEXT_NOT_FOUND", message: "There are no test texts here" });
+    requireMayRegister(email);
+    return testTextsForRegistration();
+  }
+
   /**
    * Starts registration after uniqueness (§3) and terms; sends purpose-bound email OTP (§4.1).
    * Password is never collected here.
    */
   async start(body: StartRegistrationDto) {
-    const legalVersions = await versionsForRegistration(body);
     const email = body.email.trim().toLowerCase();
     requireMayRegister(email);
+    const legalVersions = await versionsForRegistration(body);
     const isIranian =
       body.category === "individual" && body.individualOrigin === "iranian";
 

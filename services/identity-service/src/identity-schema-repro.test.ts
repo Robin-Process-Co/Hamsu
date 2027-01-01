@@ -207,7 +207,7 @@ async function run() {
       "V30__legal_document_draft.sql", "V31__provider_call_attempt.sql", "V32__identity_inquiry.sql", "V33__privacy_request.sql",
       "V34__category_correction.sql",
       "V35__malware_scan_incident.sql", "V36__evidence_policy_approval.sql",
-      "V37__synthetic_test_account.sql"],
+      "V37__synthetic_test_account.sql", "V38__test_legal_text.sql", "V39__test_registration_end.sql"],
     "only newer forward migrations apply",
   );
   const after = await survivingCounts();

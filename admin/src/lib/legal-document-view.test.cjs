@@ -67,9 +67,18 @@ assert.equal(legal.forceState(entry).tone, "unsure");
 assert.equal(legal.forceState({ ...entry, current, inEffect: true }).tone, "good");
 assert.notEqual(legal.forceState({ ...entry, current }).note, legal.forceState({ ...entry, kind: "passport", current }).note);
 
-for (const code of ["DRAFT_CHANGED", "DRAFT_NOT_OPEN", "DRAFT_INCOMPLETE", "VALID_FROM_PASSED", "VALID_FROM_TOO_EARLY", "FIRST_VERSION_ASKS_EVERYBODY", "DRAFT_NOT_SUBMITTED", "SECOND_PERSON_REQUIRED", "PRIVACY_NOT_PUBLISHED"]) {
+for (const code of ["DRAFT_CHANGED", "DRAFT_NOT_OPEN", "DRAFT_INCOMPLETE", "VALID_FROM_PASSED", "VALID_FROM_TOO_EARLY", "FIRST_VERSION_ASKS_EVERYBODY", "DRAFT_NOT_SUBMITTED", "SECOND_PERSON_REQUIRED", "PRIVACY_NOT_PUBLISHED", "TEST_LABEL_MISSING", "TEST_TEXTS_CLOSED"]) {
   assert.notEqual(legal.legalError(code, 409), legal.legalError(null, 409), code);
 }
+// A test text has the shape of the terms, and words of its own.
+assert.deepEqual(legal.LEGAL_KINDS.filter(legal.isConsentKind), ["identity_video", "passport", "company_documents"]);
+assert.deepEqual(legal.LEGAL_KINDS.filter(legal.isTestKind), ["test_terms", "test_privacy"]);
+assert.deepEqual(legal.parseText({ kind: "test_terms", version: "1", content: sections }), sections);
+assert.equal(legal.forceState({ ...entry, kind: "test_terms", current, ended: true }).label, "پایان‌یافته");
+assert.equal(legal.forceState({ ...entry, kind: "test_terms", current, ended: false }).tone, "wait");
+assert.equal(legal.parseList({ ...list, documents: [{ ...entry, ended: "yes" }] }), null);
+assert.equal(new Set(["terms", "passport", "test_terms"].map((kind) => legal.forceState({ ...entry, kind, current }).note)).size, 3);
+for (const kind of ["test_terms", "test_privacy"]) assert.match(legal.KIND_LABELS[kind], /آزمایشی/);
 assert.match(legal.legalError(null, 503), /چیزی عوض نشد/);
 assert.equal(legal.readKind("toString"), null);
 console.log("legal-document-view.test.cjs: ok");

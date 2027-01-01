@@ -27,6 +27,7 @@ const NOT_EXECUTED = new Set([
   "CONFIGURATION_UNAVAILABLE",
   "CONFIGURATION_INVALID",
   "CONFIRMATION_NOT_AVAILABLE",
+  "SYNTHETIC_STANDING_UNAVAILABLE", // opportunity: asked before the decision begins (D-362)
   // Configuration (lib/config-admin.ts): no lock, so the publication never began; no connection to
   // config-service. A publication that was already claimed answers PUBLICATION_OUTCOME_UNKNOWN instead.
   "PUBLICATION_LOCK_UNAVAILABLE",

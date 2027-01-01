@@ -12,8 +12,8 @@ import { Amount, EmptyBlock, ErrorBlock, Instant, LoadingBlock, ModeBadge, Term,
 import { OpportunityCard } from "./MarketplaceList";
 import styles from "./market.module.css";
 
-/** Cursor-paged list state shared by the two "my" pages. */
-function usePaged<T>(fetchPage: (cursor: string | null) => Promise<Page<T>>, key: string) {
+/** Cursor-paged list state shared by the "my" pages and the invoices. */
+export function usePaged<T>(fetchPage: (cursor: string | null) => Promise<Page<T>>, key: string) {
   const router = useRouter();
   const [items, setItems] = useState<T[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -61,7 +61,7 @@ const OPPORTUNITY_STATES: OpportunityState[] = [
 ];
 
 /** One list filter kept in the address, so a reload or the back button keeps the choice. */
-function useQueryChoice(key: string, allowed: readonly string[]): [string, (value: string) => void] {
+export function useQueryChoice(key: string, allowed: readonly string[]): [string, (value: string) => void] {
   const router = useRouter();
   const raw = router.query[key];
   const value = typeof raw === "string" && allowed.includes(raw) ? raw : "";

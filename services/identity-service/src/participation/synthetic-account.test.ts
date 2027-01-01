@@ -7,11 +7,12 @@ import { v4 as uuidv4 } from "uuid";
 import { query } from "../db";
 import { withProviderCall } from "../kyc/provider-call";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
+import { acceptTestTexts, publishTestTexts } from "../legal/legal-text.test-helper";
 import { VerificationStatusService } from "../verification-status.service";
 import { ParticipationContextService } from "./participation-context.service";
 import { PartyDisclosureService } from "./party-disclosure";
 import { SyntheticAccountController } from "./synthetic-account.controller";
-import { addTestAccount, endTestAccount, isTestAccount, requireSyntheticSetting, syntheticParticipationOpen, testAccounts, testMark, verifyTestAccount } from "./synthetic-account";
+import { addTestAccount, endTestAccount, isTestAccount, isTestParty, requireSyntheticSetting, syntheticParticipationOpen, testAccounts, testMark, verifyTestAccount } from "./synthetic-account";
 
 const { adminRealm } = require("../../../../packages/shared/test/admin-tokens.cjs");
 const CLIENT = "hamsu-admin-kyc-command";
@@ -23,11 +24,12 @@ const code = (work: Promise<unknown>) => work.then(() => "ok", (err) => {
   return (err.getResponse() as { code: string }).code;
 });
 
-async function account(category = "iranian_individual", mailbox = "tester+"): Promise<string> {
+async function account(category = "iranian_individual", mailbox = "tester+", withTestTexts = true): Promise<string> {
   const id = uuidv4();
   await query(
     `INSERT INTO user_account (user_account_id, account_category, email, registration_lifecycle, status, is_foreign, created_at, updated_at)
      VALUES ($1,$3,$2,'active_restricted','active',FALSE,NOW(),NOW())`, [id, `${mailbox}${id}@example.test`, category]);
+  if (withTestTexts) await acceptTestTexts(id);
   return id;
 }
 /** What a really approved person has. */
@@ -62,6 +64,7 @@ async function run() {
   }
 
   await resetIdentitySchemaForTests();
+  await publishTestTexts();
   const [test, plain] = [await account(), await account()];
   assert.equal(await code(add(test)), "TEST_ACCOUNTS_CLOSED");
   Object.assign(process.env, { HAMSU_APP_ENV: "stage", SYNTHETIC_PARTICIPATION_ENABLED: "true" });
@@ -70,6 +73,8 @@ async function run() {
   assert.equal(await code(add(test)), "TEST_ACCOUNT_REFUSED", "no mailbox is named");
   process.env.REGISTRATION_TEST_MAILBOXES = "tester@example.test";
   assert.equal(await code(add(await account("iranian_individual", "somebody-"))), "TEST_ACCOUNT_REFUSED");
+
+  assert.equal(await code(add(await account("iranian_individual", "tester+", false))), "TEST_ACCOUNT_REFUSED", "not registered with the test texts");
 
   // ---- the list opens exactly the two reasons that everybody has ----
   const first = await add(test);
@@ -107,8 +112,12 @@ async function run() {
   const asked_by = (await contexts.forAccount(plain)).partyId!;
   assert.equal((await new PartyDisclosureService().read(party!, { caller: "svc", askingPartyId: asked_by, opportunityId: uuidv4(), allocationId: uuidv4() })).synthetic_test, true);
 
+  // The same question about a party: true for the listed person only.
+  assert.deepEqual(await Promise.all([party!, party!.toUpperCase(), asked_by, uuidv4()].map(isTestParty)), [true, true, false, false]);
+
   // Every other reason still closes.
   await query(`UPDATE user_account SET status = 'disabled' WHERE user_account_id = $1`, [test]);
+  assert.equal(await isTestParty(party!), false, "the holder is not active");
   assert.deepEqual(await reasons(test), ["ACCOUNT_NOT_ACTIVE"]);
   await query(`UPDATE user_account SET status = 'active' WHERE user_account_id = $1`, [test]);
   assert.deepEqual(await reasons(test), []);
@@ -119,6 +128,7 @@ async function run() {
     const now = await contexts.forAccount(test);
     assert.deepEqual([now.syntheticTest, now.participant], [false, { allowed: false, reasons: ["IDENTITY_NOT_VERIFIED", ...CLOSED] }], JSON.stringify(env));
     assert.equal(now.verified, false, "a test verification is worth nothing then");
+    assert.equal(await isTestParty(party!), false, JSON.stringify(env));
     assert.equal((await testMark(test))?.current, false, "and the mark stays");
   }
   process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
@@ -140,7 +150,9 @@ async function run() {
   process.env.SYNTHETIC_PARTICIPATION_ENABLED = "false";
   assert.equal(await ask(), "TEST_ACCOUNT_NOT_SENT", "the switch does not matter for it");
   process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
+  assert.equal(await isTestParty(party!), true);
   await endTestAccount("sa", first.id, "Done");
+  assert.equal(await isTestParty(party!), false, "it ends with the entry");
   assert.equal(await code(endTestAccount("sa", first.id, "Again")), "TEST_ACCOUNT_ENDED");
   assert.equal(await code(endTestAccount("sa", uuidv4(), "None")), "TEST_ACCOUNT_NOT_FOUND");
   assert.deepEqual([await ask(), reached, await isTestAccount(test), await isTestAccount(plain)], ["TEST_ACCOUNT_NOT_SENT", 0, true, false]);
@@ -159,6 +171,18 @@ async function run() {
   assert.deepEqual(await reasons(test), ["IDENTITY_NOT_VERIFIED"], "each entry needs its own test verification");
   await verifyTestAccount("sa", again.id, "Synthetic");
   assert.deepEqual([await reasons(test), (await contexts.forAccount(test)).partyId], [[], party], "and the party stays the same");
+
+  // ---- two at once ----
+  const twice = await account();
+  assert.deepEqual((await Promise.all([code(add(twice)), code(add(twice))])).sort(), ["TEST_ACCOUNT_LISTED", "ok"]);
+  const { id: raced } = (await testAccounts()).entries.find((row) => row.userAccountId === twice)!;
+  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "false";
+  assert.equal(await code(verifyTestAccount("sa", raced, "Synthetic")), "TEST_ACCOUNTS_CLOSED");
+  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
+  const [endedNow, verifiedNow] = await Promise.all([code(endTestAccount("sa", raced, "Done")), code(verifyTestAccount("sa", raced, "Synthetic"))]);
+  assert.equal(endedNow, "ok");
+  assert.ok(["ok", "TEST_ACCOUNT_ENDED"].includes(verifiedNow), verifiedNow);
+  assert.deepEqual(await reasons(twice), ["IDENTITY_NOT_VERIFIED", ...(verifiedNow === "ok" ? [] : ["TRADING_PARTY_NOT_ESTABLISHED"]), ...CLOSED], "the end counts in either order");
 
   // ---- the record ----
   await assert.rejects(query(

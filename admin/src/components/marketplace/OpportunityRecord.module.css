@@ -27,6 +27,20 @@
   color: var(--text-secondary);
 }
 
+.ask {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.part .ask p {
+  color: var(--text-primary);
+}
+
+.ask p:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: var(--focus-outline-offset);
+}
+
 .buttons {
   display: flex;
   flex-wrap: wrap;

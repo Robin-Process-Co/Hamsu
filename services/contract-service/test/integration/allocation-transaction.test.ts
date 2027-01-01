@@ -113,8 +113,8 @@ let disclosureDown = false;
 /** What the double of competition-service gives for the fields: a value, null, or no answer. */
 let details: CounterpartyFields | null | "down" = null;
 const fieldReads: Array<[string, string]> = [];
-const PERSON: CounterpartyFields = { partyKind: "person", name: "Synthetic Person", companyName: null, representativeName: null, contactMobile: "+4915100000000" };
-const COMPANY: CounterpartyFields = { partyKind: "company", name: null, companyName: "Synthetic Co", representativeName: "Synthetic Person", contactMobile: null };
+const PERSON: CounterpartyFields = { partyKind: "person", name: "Synthetic Person", companyName: null, representativeName: null, contactMobile: "+4915100000000", syntheticTest: true };
+const COMPANY: CounterpartyFields = { partyKind: "company", name: null, companyName: "Synthetic Co", representativeName: "Synthetic Person", contactMobile: null, syntheticTest: false };
 function install(): void {
   sessions.clear();
   disclosed.clear();
@@ -131,6 +131,9 @@ function install(): void {
     async actingParty(userAccountId) {
       for (const s of sessions.values()) if (s.accountId === userAccountId) return s.partyId;
       throw new Error("unknown account");
+    },
+    async acting(userAccountId) {
+      return { partyId: await this.actingParty(userAccountId), syntheticTest: false };
     },
   });
   setDisclosurePort({
@@ -267,9 +270,9 @@ test("http D-291 counterparty read: the route needs a session, is never cached, 
     assert.deepEqual([operation.operationId, Object.keys(operation.responses).sort()], ["readCounterparty", ["200", "401", "409", "503"]]);
     const view = document.components?.schemas?.CounterpartyViewDto as { properties: Record<string, unknown>; required?: string[] };
     assert.deepEqual(Object.keys(view.properties).sort(), ["allocationId", "counterparty", "establishedAt", "side"]);
-    // The disclosed fields are the five of D-324 and no other.
+    // The disclosed fields are the five of D-324 and the test mark of D-362, and no other.
     const shownFields = document.components?.schemas?.CounterpartyFieldsDto as { properties: Record<string, unknown> };
-    assert.deepEqual(Object.keys(shownFields.properties).sort(), ["companyName", "contactMobile", "name", "partyKind", "representativeName"]);
+    assert.deepEqual(Object.keys(shownFields.properties).sort(), ["companyName", "contactMobile", "name", "partyKind", "representativeName", "syntheticTest"]);
     assert.deepEqual(Object.keys(document.paths), ["/api/v1/contracts/allocations/{allocationId}/counterparty"]);
   } finally {
     await app.close();
@@ -318,8 +321,8 @@ test("D-291 disclosure adapter: only an answer of the contract is read; 404 is '
 
     // The fields of D-324: the five of the contract are taken, null is an answer, anything else is none.
     const asking = randomUUID();
-    const person = { party_kind: "person", name: "Synthetic Person", company_name: null, representative_name: null, contact_mobile: "+4915100000000" };
-    const company = { party_kind: "company", name: null, company_name: "Synthetic Co", representative_name: null, contact_mobile: null };
+    const person = { party_kind: "person", name: "Synthetic Person", company_name: null, representative_name: null, contact_mobile: "+4915100000000", synthetic_test: true };
+    const company = { party_kind: "company", name: null, company_name: "Synthetic Co", representative_name: null, contact_mobile: null, synthetic_test: false };
     const wrap = (counterparty: unknown) => ({ status: 200, body: { allocation_id: allocationId, established_at: ESTABLISHED, side: "organizer", counterparty } });
     urls.length = 0;
     answer = wrap({ ...person, party_id: randomUUID(), national_id: "0000000000" });
@@ -334,6 +337,8 @@ test("D-291 disclosure adapter: only an answer of the contract is read; 404 is '
       { status: 200, body: { allocation_id: allocationId } }, { status: 200, body: { ...(wrap(person).body), allocation_id: randomUUID() } },
       wrap({ ...person, name: null }), wrap({ ...person, company_name: "Synthetic Co" }), wrap({ ...person, contact_mobile: "09120000000" }),
       wrap({ ...company, company_name: "" }), wrap({ ...company, representative_name: 7 }), wrap({ ...person, party_kind: "other" }), wrap("x"), wrap({}),
+      // D-362: the test mark is never guessed.
+      wrap({ ...person, synthetic_test: undefined }), wrap({ ...person, synthetic_test: "true" }), wrap({ ...company, synthetic_test: null }),
       { status: 200, body: "not json" },
     ];
     for (const next of noFields) {

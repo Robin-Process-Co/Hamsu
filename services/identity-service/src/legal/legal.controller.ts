@@ -3,14 +3,14 @@ import {
   ApiBadRequestResponse, ApiConflictResponse, ApiCookieAuth, ApiHeader, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
-import { Equals, IsIn, IsOptional, IsUUID, Matches } from "class-validator";
+import { Equals, IsBoolean, IsIn, IsOptional, IsUUID, Matches } from "class-validator";
 import { IdentityErrorBodyDto } from "../dto/auth.dto";
 import { assertBrowserMutation, browserSessionId } from "../oidc/browser-session";
 import { registrationLimited } from "../registration-limit";
 import { SessionService } from "../session.service";
 import { IDENTITY_CONSENT_KINDS, IdentityConsentService, type ConsentLanguage, type IdentityConsentKind } from "./identity-consent";
 import {
-  LEGAL_TEXT_KINDS, acceptLegalText, legalAcceptances, legalText, legalTextVersions, type LegalLanguage, type LegalTextKind,
+  LEGAL_TEXT_KINDS, acceptLegalText, legalAcceptances, legalText, legalTextVersions, ownTestText, type LegalLanguage, type LegalTextKind,
 } from "./legal-text";
 
 const VERSION = /^[1-9][0-9]{0,8}$/;
@@ -37,10 +37,26 @@ class AcceptLegalTextDto extends LegalTextKindDto {
   @IsIn(["fa", "en"])
   language!: LegalLanguage;
 
+  @ApiPropertyOptional({ type: Boolean, description: "true for a test text (D-362), as the answer of GET says; left out counts as false" })
+  @IsOptional()
+  // Not typed as a boolean: the application's pipe would turn every word into `true`.
+  @IsBoolean()
+  test?: unknown;
+
   @ApiProperty({ enum: [true], description: "The person ticked the box" })
   // Not typed as a boolean: the application's pipe would turn every word into `true`.
   @Equals(true)
   accepted!: unknown;
+}
+
+class OwnLegalTextQueryDto extends LegalTextKindDto {
+  @ApiProperty({ example: "1" })
+  @Matches(VERSION)
+  version!: string;
+
+  @ApiProperty({ enum: ["true"], description: "Only test texts are read here; a real one is public" })
+  @IsIn(["true"])
+  test!: unknown;
 }
 
 class ConsentQueryDto {
@@ -78,7 +94,7 @@ export class LegalTextController {
   @Get()
   @Header("Cache-Control", "no-store")
   @ApiOperation({ summary: "The published privacy policy or terms in force" })
-  @ApiOkResponse({ description: "{ kind, version: null | { version, validFrom, sections: { fa: [{ title, paragraphs }], en: […] } } }. null: nothing is published. testRegistrationOnly: on Test/Stage only the mailboxes of the test can register (D-362)" })
+  @ApiOkResponse({ description: "{ kind, version: null | { version, validFrom, sections: { fa: [{ title, paragraphs }], en: […] } } }. null: nothing is published. testRegistrationOnly: on Test/Stage only the mailboxes of the test can register, with the test texts of register/texts, which are never shown here (D-362)" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
   @ApiNotFoundResponse({ type: IdentityErrorBodyDto, description: "LEGAL_TEXT_NOT_FOUND: the version that was asked for is not published or not in effect yet" })
   async read(@Query() { kind, version }: LegalTextQueryDto) {
@@ -108,9 +124,21 @@ export class LegalAcceptanceController {
   @Get()
   @Header("Cache-Control", "no-store")
   @ApiOperation({ summary: "The texts this account accepted, and those it still has to accept" })
-  @ApiOkResponse({ description: "{ due: [{ kind, version }], accepted: [{ id, kind, version, language, acceptedAt }] }. due is empty while nothing is published" })
+  @ApiOkResponse({ description: "{ due: [{ kind, version, test }], accepted: [{ id, kind, version, language, test, acceptedAt }] }. due is empty while nothing is published. test: a test text of Test/Stage, asked only of an account that was registered with one (D-362)" })
   async read(@Headers("cookie") cookieHeader?: string) {
     return legalAcceptances(await accountOf(this.sessions, browserSessionId(cookieHeader)));
+  }
+
+  @Get("text")
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({ summary: "The words of a test text that this account accepted or has to accept (D-362)" })
+  @ApiOkResponse({ description: "{ kind, test: true, version: { version, validFrom, sections } }" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiNotFoundResponse({ type: IdentityErrorBodyDto, description: "LEGAL_TEXT_NOT_FOUND" })
+  async text(@Query() { kind, version }: OwnLegalTextQueryDto, @Headers("cookie") cookieHeader?: string) {
+    const text = await ownTestText(await accountOf(this.sessions, browserSessionId(cookieHeader)), kind, version);
+    if (!text) throw new NotFoundException({ code: "LEGAL_TEXT_NOT_FOUND", message: "No such version" });
+    return { kind, test: true as const, version: text };
   }
 
   @Post()
@@ -120,9 +148,9 @@ export class LegalAcceptanceController {
     summary: "Accept a text in force",
     description: "Recorded once per account and version, with the language. While a text is due, the participation context refuses new activity with LEGAL_TEXT_NOT_ACCEPTED; sign-in, support and existing obligations stay open.",
   })
-  @ApiOkResponse({ description: "{ kind, version, acceptedAt }; for a repetition the time of the first acceptance" })
+  @ApiOkResponse({ description: "{ kind, version, test, acceptedAt }; for a repetition the time of the first acceptance" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
-  @ApiConflictResponse({ type: IdentityErrorBodyDto, description: "LEGAL_TEXT_CHANGED: another version is in force" })
+  @ApiConflictResponse({ type: IdentityErrorBodyDto, description: "LEGAL_TEXT_CHANGED: another version is in force, or `test` does not fit the account" })
   async accept(
     @Body() body: AcceptLegalTextDto,
     @Headers("cookie") cookieHeader?: string,
@@ -130,7 +158,8 @@ export class LegalAcceptanceController {
     @Headers("origin") origin?: string,
     @Headers("referer") referer?: string,
   ) {
-    return acceptLegalText(await accountOf(this.sessions, assertBrowserMutation({ cookieHeader, csrfHeader, origin, referer })), body);
+    const account = await accountOf(this.sessions, assertBrowserMutation({ cookieHeader, csrfHeader, origin, referer }));
+    return acceptLegalText(account, { kind: body.kind, version: body.version, language: body.language, test: body.test === true });
   }
 }
 

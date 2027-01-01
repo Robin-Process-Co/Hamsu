@@ -3,15 +3,26 @@ import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module";
+import { getPool } from "./db";
 import { useLegalDocumentParser } from "./legal/legal-document.parser";
 import { corsOrigin } from "./oidc/origins";
 import { requireSyntheticSetting } from "./participation/synthetic-account";
 import { UnexpectedErrorFilter } from "./unexpected-error.filter";
-import { logInfo, setupOpenApi } from "@hamsu/shared";
+import { logError, logInfo, setupOpenApi, stopOnSignals } from "@hamsu/shared";
 
 async function bootstrap() {
   requireSyntheticSetting();
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ["error", "warn", "log"] });
+
+  // The only stop, so no `enableShutdownHooks()`: closing the application ends the workers (`onModuleDestroy`), then the
+  // HTTP server. Registered before anything starts, so a signal during the start stops what has started so far.
+  stopOnSignals(
+    async () => {
+      await app.close();
+      await getPool().end();
+    },
+    (err) => logError("identity-service", "stop_failed", { error: String(err.message).slice(0, 300) }),
+  );
 
   useLegalDocumentParser(app);
   app.useGlobalFilters(new UnexpectedErrorFilter(app.getHttpAdapter()));

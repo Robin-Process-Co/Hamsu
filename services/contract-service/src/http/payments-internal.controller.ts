@@ -1,0 +1,115 @@
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res } from "@nestjs/common";
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
+import type { HeaderBag } from "@hamsu/shared";
+import { authorizeCommand } from "../infra/admin-command";
+import { badRequest, notFound, requireUuid } from "../infra/errors";
+import { confirmPayment } from "../payment/payment-confirmation";
+import { receiptQueue, REJECTION_REASONS, reviewerReceipts, reviewReceipt, type ReceiptReviewStatus } from "../payment/payment-receipt";
+import { receiptContent } from "../payment/receipt-upload";
+
+type Reply = { status(code: number): Reply; set(headers: Record<string, string>): Reply; end(bytes: Buffer): void };
+const OUTCOMES = ["under_review", "accepted_for_confirmation", "rejected"] as const;
+const STATUSES = ["uploaded", "under_review", "accepted_for_confirmation", "rejected"] as const;
+const field = (body: unknown, name: string): unknown => (body && typeof body === "object" ? (body as Record<string, unknown>)[name] : undefined);
+const optionalText = (value: unknown, name: string, max = 1000): string | null => {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" || value.trim() === "" || value.length > max || /[\u0000-\u001f\u007f]/.test(value)) {
+    throw badRequest("VALIDATION_FAILED", `${name} is not valid`, { field: name });
+  }
+  return value.trim();
+};
+
+/**
+ * Admin commands on payment evidence (Decisions D-005, D-300; contract:
+ * `Docs/proposals/payment-receipt-routes.md`). Internal network only; Kong routes nothing here.
+ *
+ * Caller: the Admin backend with both tokens of D-161: the audience `hamsu-contract-finance-read`
+ * for the reads and `hamsu-contract-command` for the commands.
+ * The operator is the subject of the operator token; no field of the request can name one. An
+ * operator of the Admin realm is never a Main party, and the payer's routes cannot confirm, so
+ * nobody confirms their own payment. Withdrawal of a confirmation and reconciliation have no route.
+ */
+@ApiTags("internal-payments")
+@ApiBearerAuth("bearer")
+@Controller("internal/finance/payments")
+export class InternalPaymentsController {
+  @Get("receipts")
+  @ApiOperation({ operationId: "listReceiptsForReview", summary: "The receipts in one review status over all invoices, oldest first (invoice:view)", description: "Audience: internal (hamsu-contract-finance-read). Query: reviewStatus (uploaded by default), after (the last receiptId of the page before). 200 { items[], nextAfter }; at most 100 items. Each item: receiptId, invoiceId, transactionReference, reviewStatus, uploadedAt, sameReferenceCount. No party, file or note." })
+  async queue(@Headers() headers: HeaderBag, @Query("reviewStatus") reviewStatus?: string, @Query("after") after?: string) {
+    const status = reviewStatus === undefined || reviewStatus === "" ? "uploaded" : reviewStatus;
+    if (!(STATUSES as readonly string[]).includes(status)) throw badRequest("VALIDATION_FAILED", "reviewStatus is not valid", { allowed: [...STATUSES] });
+    const from = after === undefined || after === "" ? null : requireUuid(after, "after");
+    await authorizeCommand(headers, "receipt.view", "read");
+    return receiptQueue({ reviewStatus: status as ReceiptReviewStatus, after: from });
+  }
+
+  @Get("invoices/:invoiceId/receipts")
+  @ApiOperation({ operationId: "listInvoiceReceipts", summary: "The receipts of one invoice with their review record (invoice:view)", description: "Audience: internal (hamsu-contract-finance-read). Carries the internal note, the reviewer and sameReferenceCount: how many other receipts, of any invoice and party, state the same transaction reference. No file content and no storage key." })
+  async receipts(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string) {
+    const id = requireUuid(invoiceId, "invoiceId");
+    await authorizeCommand(headers, "receipt.view", "read");
+    // The storage key stays in the service: the file is read through the content route.
+    return { invoiceId: id, receipts: (await reviewerReceipts(id)).map(({ objectKey: _objectKey, ...receipt }) => receipt) };
+  }
+
+  @Get("receipts/:receiptId/content")
+  @ApiOperation({ operationId: "readReceiptContent", summary: "The stored file of one receipt (invoice:view)", description: "Audience: internal (hamsu-contract-finance-read). Served as a download: never rendered, sniffed or cached. 404 for an unknown receipt; 503 RECEIPT_STORAGE_UNAVAILABLE without storage." })
+  async content(@Headers() headers: HeaderBag, @Param("receiptId") receiptId: string, @Res() res: Reply): Promise<void> {
+    const id = requireUuid(receiptId, "receiptId");
+    await authorizeCommand(headers, "receipt.view", "read");
+    const file = await receiptContent(id);
+    if (!file) throw notFound("Receipt not found");
+    res.status(200).set({
+      "Content-Type": file.contentType,
+      "Content-Length": String(file.bytes.length),
+      "Content-Disposition": `attachment; filename="${file.filename}"`,
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cross-Origin-Resource-Policy": "same-origin",
+    });
+    res.end(file.bytes);
+  }
+
+  @Post("receipts/:receiptId/review")
+  @HttpCode(200)
+  @ApiOperation({ operationId: "reviewReceipt", summary: "Move the review of a receipt (payment:confirm)", description: "Audience: internal (hamsu-contract-command); needs a new operator token. Body: { to: under_review | accepted_for_confirmation | rejected, expectedStatus, note?, reasonCode? }. A rejection needs a note (internal, never shown) and a reasonCode from the proposed standard list (shown to the payer). 409 RECEIPT_REVIEW_CHANGED or RECEIPT_REVIEW_FINAL. Accepting a receipt confirms nothing." })
+  async review(@Headers() headers: HeaderBag, @Param("receiptId") receiptId: string, @Body() body: unknown) {
+    const id = requireUuid(receiptId, "receiptId");
+    const to = field(body, "to");
+    const expectedStatus = field(body, "expectedStatus");
+    if (!(OUTCOMES as readonly unknown[]).includes(to)) throw badRequest("VALIDATION_FAILED", "to is not valid", { allowed: [...OUTCOMES] });
+    if (!(STATUSES as readonly unknown[]).includes(expectedStatus)) throw badRequest("VALIDATION_FAILED", "expectedStatus is not valid", { allowed: [...STATUSES] });
+    const note = optionalText(field(body, "note"), "note");
+    const reasonCode = optionalText(field(body, "reasonCode"), "reasonCode");
+    if (to === "rejected" && !reasonCode) throw badRequest("VALIDATION_FAILED", "A rejection needs a reasonCode", { field: "reasonCode", allowed: [...REJECTION_REASONS] });
+    const caller = await authorizeCommand(headers, "receipt.review", "sensitive");
+    const reviewStatus = await reviewReceipt({
+      receiptId: id, to: to as (typeof OUTCOMES)[number], expectedStatus: expectedStatus as ReceiptReviewStatus, actorId: caller.operatorId, note, reasonCode, clientId: caller.clientId,
+    });
+    return { receiptId: id, reviewStatus };
+  }
+
+  @ApiResponse({ status: 403, description: "SYNTHETIC_ACCOUNT_REQUIRED: only listed test accounts may act here (D-362) and the party of this invoice is not reported as one now" })
+  @ApiResponse({ status: 503, description: "SYNTHETIC_STANDING_UNAVAILABLE: whether that party is a listed test account cannot be read now" })
+  @Post("invoices/:invoiceId/confirmation")
+  @HttpCode(200)
+  @ApiOperation({ operationId: "confirmPayment", summary: "Confirm that a fee invoice was fully paid (payment:confirm)", description: "Audience: internal (hamsu-contract-command); needs a new operator token. Body: { requestId, paidAt, evidenceReference, justification? }; evidenceReference says where the bank evidence is kept (up to 500 characters). Amount, currency and liable party are read from the invoice owner; the confirmation time is the service clock. The same requestId answers the first result. 409 INVOICE_ALREADY_CONFIRMED or INVOICE_NOT_CONFIRMABLE; 422 PAYMENT_DATED_IN_FUTURE; 503 INVOICE_SOURCE_UNAVAILABLE. The event is published only while the publisher switch is on." })
+  async confirm(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string, @Body() body: unknown) {
+    // The body is checked before the tokens, so that a malformed command does not use up the operator token.
+    const id = requireUuid(invoiceId, "invoiceId");
+    const requestId = requireUuid(field(body, "requestId"), "requestId");
+    const paidAt = field(body, "paidAt");
+    if (typeof paidAt !== "string") throw badRequest("VALIDATION_FAILED", "paidAt must be an ISO-8601 time with an offset");
+    const justification = optionalText(field(body, "justification"), "justification");
+    // Reconciliation against the funds received comes before a confirmation (D-005): the command names where that evidence is kept.
+    const evidenceReference = optionalText(field(body, "evidenceReference"), "evidenceReference", 500);
+    if (!evidenceReference) throw badRequest("VALIDATION_FAILED", "evidenceReference is required", { field: "evidenceReference" });
+    const caller = await authorizeCommand(headers, "payment.confirm", "sensitive");
+    const requestHeader = headers["x-request-id"];
+    return confirmPayment({
+      requestId, invoiceId: id, paidAt, actorId: caller.operatorId, justification, evidenceReference, clientId: caller.clientId,
+      correlationId: (Array.isArray(requestHeader) ? requestHeader[0] : requestHeader) ?? null,
+    });
+  }
+}

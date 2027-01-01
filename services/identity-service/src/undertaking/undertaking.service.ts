@@ -6,6 +6,7 @@ import { query, queryOn } from "../db";
 import { OtpChallengeService, UNDERTAKING_PURPOSE, type OtpSendOutcome } from "../otp/otp-challenge.service";
 import { ParticipationContextService } from "../participation/participation-context.service";
 import { holdSigner, partySigner } from "../participation/party-signer";
+import { requireSyntheticAccount } from "../participation/synthetic-only";
 import { sendUndertakingCode, undertakingCodeSmsReady } from "../sms/access-code-sms";
 import { standingAcceptance, versionInForce } from "./undertaking-version";
 
@@ -69,6 +70,7 @@ export class UndertakingService {
     const signer = await partySigner(this.contexts, query, userAccountId);
     const standing = await standingAcceptance(query, signer.partyId, version);
     if (standing) return { alreadyAccepted: true as const, acceptedAt: standing.toISOString() };
+    await requireSyntheticAccount(userAccountId);
 
     const send = codeSender ?? (undertakingCodeSmsReady() ? sendUndertakingCode : null);
     if (!send) {
@@ -129,6 +131,7 @@ export class UndertakingService {
       inSameTransaction: async (client) => {
         await holdSigner(client, userAccountId);
         const on = queryOn(client);
+        await requireSyntheticAccount(userAccountId, on);
         const signer = await partySigner(this.contexts, on, userAccountId);
         if (signer.partyId !== request.trading_party_id || signer.authorityId !== request.representative_authority_id
           || signer.mobileE164 !== request.mobile_e164) throw signerChanged();

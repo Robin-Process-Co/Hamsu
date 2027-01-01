@@ -18,6 +18,8 @@ export type CounterpartyFields = {
   representativeName: string | null;
   /** E.164 of any country; null when no number is verified. */
   contactMobile: string | null;
+  /** The account behind the other party is or was a listed test account (Decision D-362 item 2). A label; it opens nothing. */
+  syntheticTest: boolean;
 };
 
 export type DisclosurePort = {
@@ -38,20 +40,24 @@ const unreadable = () => new Error("The disclosure of the allocation cannot be r
 const E164 = /^\+[1-9][0-9]{6,14}$/;
 const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 
-/** Only the five fields of the contract are taken; anything else in the answer is left behind. */
+/**
+ * Only the fields of the contract are taken; anything else in the answer is left behind. The test mark
+ * is never guessed: an answer without it, or with anything but a boolean, is unreadable.
+ */
 function fields(value: unknown): CounterpartyFields | null {
   if (value === null) return null;
   if (typeof value !== "object" || value === undefined) throw unreadable();
-  const { party_kind, name, company_name, representative_name, contact_mobile } = value as Record<string, unknown>;
+  const { party_kind, name, company_name, representative_name, contact_mobile, synthetic_test } = value as Record<string, unknown>;
   let mobile: string | null;
   if (contact_mobile === null) mobile = null;
   else if (typeof contact_mobile === "string" && E164.test(contact_mobile)) mobile = contact_mobile;
   else throw unreadable();
+  if (typeof synthetic_test !== "boolean") throw unreadable();
   if (party_kind === "person" && text(name) && company_name === null && representative_name === null) {
-    return { partyKind: "person", name, companyName: null, representativeName: null, contactMobile: mobile };
+    return { partyKind: "person", name, companyName: null, representativeName: null, contactMobile: mobile, syntheticTest: synthetic_test };
   }
   if (party_kind === "company" && text(company_name) && name === null && (representative_name === null || text(representative_name))) {
-    return { partyKind: "company", name: null, companyName: company_name, representativeName: representative_name as string | null, contactMobile: mobile };
+    return { partyKind: "company", name: null, companyName: company_name, representativeName: representative_name as string | null, contactMobile: mobile, syntheticTest: synthetic_test };
   }
   throw unreadable();
 }

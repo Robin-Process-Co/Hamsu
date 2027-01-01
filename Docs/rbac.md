@@ -786,9 +786,9 @@ Implemented in code, in force with the release that contains it: the registry of
 
 **Order of work.** (1) Safe grant interface. (2) Audit that cannot be changed, with a separate database identity. (3) One registry for all keys. (4) Super Admin resolution of D-189 and approval workflow of §12.2; after this the first publication needs no second person. (5) Role tables and resolver. (6) Role API with preview. (7) Screens. (8) Operator accounts linked to a real person; only then do roles have users.
 
-### 12.2 Approval workflows (Decisions D-193, D-199, D-200; approved, not implemented)
+### 12.2 Approval workflows (Decisions D-193, D-199, D-200; approved, partly implemented)
 
-One shared component of the Admin backend carries the approvals of every module (TD-010). It extends the draft and approval mechanism of configuration (D-153). It covers platform configuration, catalog configuration and templates, message templates, support policies, SLA and undertaking definitions. The service that owns the content checks the stated author, approvals and workflow version again at publication. Until this is released, each module keeps its present rule.
+One shared component of the Admin backend carries the approvals of every module (TD-010). It extends the draft and approval mechanism of configuration (D-153). It covers platform configuration, catalog configuration and templates, message templates, support policies, SLA and undertaking definitions. The service that owns the content checks the stated author, approvals and workflow version again at publication. Until this is released, each module keeps its present rule. Implemented so far for platform configuration: the rule for the Super Admin below. Configurable workflows for other administrators are not built.
 
 - **Super Admin:** writes, approves and publishes alone in all these modules, always. The audit and the version show "self-approved" and never "independently approved".
 - **Others:** the workflow in force says whether an independent approval is needed, which roles give it and who publishes. Until the Super Admin sets one, independent approval is needed (TD-007). Holding several roles does not avoid it.
@@ -890,7 +890,7 @@ Every identifier falls into exactly one category:
 
 | Category | Keys | Effective |
 |---|---|---|
-| Delegable | `catalog:view`, `catalog:manage`, `catalog:publish`, `opportunity_document:review` (D-149), `config:view`, `config:manage`, `config:approve`, `config:publish` (D-154), `legal_text:view`, `legal_text:manage`, `legal_text:publish` (D-347), `kyc:evidence_policy:prepare`, `kyc:evidence_policy:approve` (D-318, D-356), `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review`, `kyc:decide` (D-076) (grant interface available); `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `opportunity:review` (D-191), `competition:monitor` (D-192), `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend` (D-323), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005), `system_monitoring:view` (D-206; the malware scan page) (no grant interface yet); 11 of the 12 `communications:*` and `support:*` keys (D-173; `communications:delivery_retry` is awaiting; grant interface only where `COMMUNICATION_GRANTS_ENABLED=true`) | For `super_admin`, or through an active explicit grant |
+| Delegable | `catalog:view`, `catalog:manage`, `catalog:publish`, `opportunity_document:review` (D-149), `config:view`, `config:manage`, `config:approve`, `config:publish` (D-154), `legal_text:view`, `legal_text:manage`, `legal_text:publish` (D-347), `kyc:evidence_policy:prepare`, `kyc:evidence_policy:approve` (D-318, D-356), `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review`, `kyc:decide` (D-076) (grant interface available); `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `opportunity:review` (D-191), `competition:monitor` (D-192), `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend` (D-323), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005), `invoice:view` (D-185), `system_monitoring:view` (D-206; the malware scan page) (no grant interface yet); 11 of the 12 `communications:*` and `support:*` keys (D-173; `communications:delivery_retry` is awaiting; grant interface only where `COMMUNICATION_GRANTS_ENABLED=true`) | For `super_admin`, or through an active explicit grant |
 | Restricted | `fx:resolve_hold`: the singleton `super_admin` only (D-078) | For the singleton only; never through a grant |
 | Awaiting | Approved names whose function is not released: `communications:delivery_retry` (D-173, no approved retry policy), `opportunity:approve`, `opportunity:reject` (D-191; released on the Iranian Test/Stage server only by D-362 item 1, see §15 note below); for `super_admin` only, never delegable: `system_monitoring:configure` (D-206), `system:maintenance` (D-204), `financial:invoice_issuance` (D-205) | Never, until the function is released |
 | Disabled | `offer:invalidate` (D-192) | Never, `super_admin` included |
@@ -907,8 +907,8 @@ Every identifier falls into exactly one category:
 - The grant service accepts a change only from the Admin Panel's own origin, and grants only to an account that the Admin identity provider confirms and reports as enabled. An account holds at most one active grant of a key; revoking it ends every active row of that key for the account. A refused change by an operator who has completed setup is recorded with status `denied` and its reason.
 - The singleton restriction, explicit audited grants, no self-grant, and Super-Admin-only grant administration are unchanged. For anyone but the Super Admin (D-189), no key becomes effective without a grant.
 - **Open grant workflows (owner input needed, not settled here):**
-  - The grant and revoke interface for `audit:view`, `audit:export`, `opportunity:cancel`, `organizer:clear_under_review`, `organizer:reset_self_cancel_count`, `payment:confirm` and `system_monitoring:view`.
-  - The `finance` day-one default of `payment:confirm`; the Admin plane has no `finance` role model and no payment surface yet.
+  - The grant and revoke interface for `audit:view`, `audit:export`, `opportunity:cancel`, `organizer:clear_under_review`, `organizer:reset_self_cancel_count`, `payment:confirm`, `invoice:view` and `system_monitoring:view`.
+  - The `finance` day-one default of `payment:confirm`; the Admin plane has no `finance` role model and no payment surface yet. contract-service has internal reads that require `invoice:view` and internal commands that require `payment:confirm` (`Docs/proposals/payment-receipt-routes.md`); they grant nothing, and no Admin screen calls them yet. The Super Admin holds the keys by Decision D-189; no other holder exists, and no seed, migration or default grants one.
 - A test checks that every registered key is named in this section. This is supplementary consistency evidence, not the authorization source.
 
 ### Legal texts (Decisions D-347 and D-352)
@@ -919,7 +919,7 @@ Three independent keys for the terms, the privacy policy and the consent texts. 
 |---|---|---|
 | `legal_text:view` | Read published versions, drafts, their history and counts of acceptances | Any change; seeing who accepted |
 | `legal_text:manage` | Write and submit drafts | Publishing |
-| `legal_text:publish` | Publish or return a submitted draft, with the references to the owner's approval and the legal review | Publishing a draft that the same account wrote a revision of or submitted; the `super_admin` may, while the approval mode is one (D-352) |
+| `legal_text:publish` | Publish or return a submitted draft, with the references to the owner's approval and the legal review | Publishing a draft that the same account wrote a revision of or submitted; the `super_admin` may, while the approval mode is one (D-352). A test text of Test/Stage is published by the `super_admin` only (D-362); ending registration there follows this key |
 
 Audit: `admin.legal.*`, one record for each operation and refusal. Where two accounts are required, the system does not prove that they belong to two people.
 
@@ -982,6 +982,13 @@ Ticket and organization access is checked on every request, independently of the
 - **Day-one default holders:** `super_admin` and `finance`. **Grantable** to custom roles; `admin` does not hold by title alone.
 - **Prerequisites:** Reconciliation against actual funds; actor cannot confirm own payment.
 - **Audit:** Confirmation action audited; grant/revoke audited.
+
+### `invoice:view`
+
+- **Description:** Read of fee invoices and of the payment evidence recorded for them (receipts with their review record and file) in the Admin plane. Approved by name in Decision D-185 item 4 and registered without grants.
+- **Day-one default:** none. The Super Admin holds it by Decision D-189; granted to nobody by seed, migration or default.
+- **Prerequisites:** none. It confirms nothing: the review of a receipt and the confirmation of a payment need `payment:confirm`.
+- **Audit:** The service writes one log line for each authorized read (operator, session, client). An Admin-side audit record of reads of payment evidence does not exist yet and is required before the routes open (`Docs/proposals/payment-receipt-routes.md`); grant/revoke audited.
 
 ### `kyc:decide`
 
@@ -1138,12 +1145,12 @@ Possession of a general support role, ticket access, or document view does **not
 |---|---|
 | `config:view` | Read the settings registry, published values, drafts, published versions, the configuration audit history and consumer synchronization status |
 | `config:manage` | Create, edit, submit and withdraw configuration drafts |
-| `config:approve` | Approve or reject a configuration draft written by someone else |
+| `config:approve` | Approve or reject a configuration draft written by someone else; the Super Admin also an own one (D-193) |
 | `config:publish` | Publish approved drafts as a new configuration version |
 
-**Decision D-154:** the four keys are catalogued and independent; no key implies another. The Super Admin holds them without a grant (D-189); any other operator needs an explicit, audited grant (§12.1). **Decision D-153:** an operator who created or edited a draft cannot approve or reject it, whatever keys that operator holds, and an approval is void once the draft is edited. **Decision D-193** (approved, not implemented) lets the Super Admin write, approve and publish platform configuration alone and replaces the fixed rule for others by a workflow that only the Super Admin sets (§12.2).
+**Decision D-154:** the four keys are catalogued and independent; no key implies another. The Super Admin holds them without a grant (D-189); any other operator needs an explicit, audited grant (§12.1). **Decision D-153:** an operator who created or edited a draft cannot approve or reject it, whatever keys that operator holds, and an approval is void once the draft is edited. **Decision D-193** lets the Super Admin write, approve and publish platform configuration alone (implemented) and replaces the fixed rule for others by a workflow that only the Super Admin sets (not implemented; §12.2).
 
-Until D-193 is released, nobody approves a draft that they wrote or edited, the Super Admin included. The first publication therefore still needs a second operator: the Super Admin and one other, who holds `config:manage` or `config:approve` (see `proposals/CFG-operational-configuration.md` §3).
+The Super Admin approves and publishes their own draft alone (D-193 item 1, D-199). `config-service` accepts that only with the role in the verified operator token together with the statement of the Admin backend, and only when the approver publishes in person. The version and the audit then say `self`, otherwise `independent`. Nobody else approves a draft that they wrote or edited (TD-007).
 
 Whether the publisher must differ from the authors and approvers is part of the workflow that the Super Admin sets (D-193).
 
@@ -1164,7 +1171,7 @@ The capability boundaries below exist in `opportunity-service` as internal Admin
 
 Settled by D-191 and D-192. The names are registered as awaiting or disabled and refused for everyone, with the one exception of D-362 stated below:
 
-- `opportunity:approve` and `opportunity:reject` stay closed (D-191). One exception, Decision D-362 item 1: on the Iranian Test/Stage server the Super Admin may decide on publishing a submitted opportunity. In `opportunity-service` the two commands are accepted only when `HAMSU_APP_ENV` is exactly `stage` and `STAGE_OPPORTUNITY_REVIEW_ENABLED` is exactly `true` (the service does not start with the setting on anywhere else; nothing in the repository sets it to `true`), only with the `super_admin` realm role in the verified operator token, and only for an opportunity whose creating account identity reports as a listed synthetic test account acting for its organizer; no answer from identity is a refusal. D-018 stands. Nothing is granted to anyone, and the other uses of `opportunity:approve` (D-255, D-330) are not released.
+- `opportunity:approve` and `opportunity:reject` stay closed (D-191). One exception, Decision D-362 item 1: on the Iranian Test/Stage server the Super Admin may decide on publishing a submitted opportunity. In `opportunity-service` the two commands are accepted only when `HAMSU_APP_ENV` is exactly `stage` and `STAGE_OPPORTUNITY_REVIEW_ENABLED` is exactly `true` (the service does not start with the setting on anywhere else; nothing in the repository sets it to `true`), only with the `super_admin` realm role in the verified operator token, and only for an opportunity whose creating account identity reports as a listed synthetic test account acting for its organizer; no answer from identity is a refusal. D-018 stands. The Admin backend checks the same two settings and the Super Admin itself before it forwards either command (`admin/src/lib/stage-review.ts`); the keys stay awaiting, and a stored grant of them counts nowhere. Nothing is granted to anyone, and the other uses of `opportunity:approve` (D-255, D-330) are not released.
 - `offer:invalidate`: disabled for everyone, the Super Admin included, also after registration, until its rules are approved.
 - Participant evidence is separate from organizer-document review. No administrator has access; it would need a policy of its own.
 

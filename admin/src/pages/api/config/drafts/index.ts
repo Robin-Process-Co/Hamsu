@@ -18,7 +18,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const access = await requireConfigAccess(req, res, CONFIG_VIEW, "GET", "draft.list");
   if (!access) return;
-  const drafts = await listDrafts("closed");
+  const drafts = await listDrafts("closed", access);
   const ids = new Set<string>();
   for (const d of drafts) {
     d.authorIds.forEach((id) => ids.add(id));

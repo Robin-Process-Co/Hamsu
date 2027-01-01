@@ -61,10 +61,36 @@ function publicParameters(c: Competition) {
 }
 
 /**
+ * The codes of identity's refusal that the refused account itself may read: each names something the
+ * account already knows or can act on. Every other code, a restriction and a code this service does
+ * not know included, is shown as `RESTRICTED`, so that a code identity adds later discloses nothing
+ * by accident (technical decision of MasterAgent, 2027-01-01; a wider disclosure is the owner's).
+ *
+ * To be looked at again whenever identity changes what a code covers: `ELIGIBILITY_CHECKS_INCOMPLETE`
+ * passes today because it names no cause. If a manual restriction or Under Review is ever reported
+ * under it, it has to leave this list.
+ */
+const SHOWN_REASONS = new Set([
+  "ACCOUNT_NOT_ACTIVE", "IDENTITY_NOT_VERIFIED", "TRADING_PARTY_NOT_ESTABLISHED", "TRADING_PARTY_SUPERSEDED",
+  "REPRESENTATIVE_NOT_AUTHORIZED", "REPRESENTED_PARTY_AMBIGUOUS", "FEE_DEBT_UNKNOWN", "FEE_DEBT_OVERDUE",
+  "LEGAL_TEXT_NOT_ACCEPTED", "ELIGIBILITY_CHECKS_INCOMPLETE", "PARTICIPATION_NOT_ACTIVATED",
+]);
+
+/** Why the viewer cannot take part here, as codes for the viewer's own account only; empty when it can. */
+export function participationReasons(ownCompetition: boolean, allowed: boolean, reasons: readonly string[]): string[] {
+  if (ownCompetition) return ["OWN_COMPETITION"];
+  if (allowed) return [];
+  const shown = reasons.map((reason) => (SHOWN_REASONS.has(reason) ? reason : "RESTRICTED"));
+  // A refusal always has a reason for the page, also when identity named none this service can show.
+  return shown.length > 0 ? [...new Set(shown)] : ["RESTRICTED"];
+}
+
+/**
  * Competition state for an authorized viewer. `serverTime` is the only clock the client may
  * use for the countdown (competition-rules.md §4.5). No party identifier is returned.
+ * `participantReasons` are the reasons identity gave for the viewer's own account.
  */
-export async function getCompetitionState(opportunityId: string, viewerPartyId: string | null, participantAllowed: boolean) {
+export async function getCompetitionState(opportunityId: string, viewerPartyId: string | null, participantAllowed: boolean, participantReasons: readonly string[] = []) {
   const competition = await loadCompetition(getPool(), opportunityId);
   if (!competition) throw notFound("Competition not found");
   const clock = await dbClock(getPool());
@@ -90,6 +116,8 @@ export async function getCompetitionState(opportunityId: string, viewerPartyId: 
     viewerIsOrganizer: competition.organizerPartyId === viewerPartyId,
     // Feedback only: every offer command checks the identity decision again (state-machines.md §12.1).
     viewerCanParticipate: participantAllowed && competition.organizerPartyId !== viewerPartyId,
+    // Feedback only, like the field above, and about the viewer alone: never another party's reasons.
+    viewerParticipationReasons: participationReasons(competition.organizerPartyId === viewerPartyId, participantAllowed, participantReasons),
     complianceRequired: competition.participantComplianceRequired,
     viewerComplianceComplete: await complianceSatisfied(getPool(), competition, viewerPartyId),
     serverTime: clock.iso,
