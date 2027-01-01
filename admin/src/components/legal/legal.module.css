@@ -56,6 +56,11 @@
   padding-inline-start: var(--space-5);
 }
 
+/* The answers keep a distance from the question, also where the paragraphs of a sheet have no margin. */
+[role="group"] > p.question + div {
+  margin-block-start: var(--space-4);
+}
+
 .question:focus-visible {
   outline: var(--focus-outline-width) solid var(--focus-ring);
   outline-offset: var(--focus-outline-offset);

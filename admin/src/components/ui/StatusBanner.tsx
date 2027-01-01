@@ -10,6 +10,9 @@ const LABELS: Record<Tone, string> = {
   info: "اطلاع",
 };
 
+/** A tick says done; the exclamation mark is for what needs attention. */
+const MARKS = { done: "M6.5 10.5l2.5 2.5 4.5-5.5", attention: "M10 6v5M10 13.5h.01" };
+
 export function StatusBanner(props: {
   tone: Tone;
   children: ReactNode;
@@ -26,11 +29,12 @@ export function StatusBanner(props: {
       >
         <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="1.5" />
         <path
-          d="M10 6v5M10 13.5h.01"
+          d={props.tone === "success" ? MARKS.done : MARKS.attention}
           fill="none"
           stroke="currentColor"
           strokeWidth="1.5"
           strokeLinecap="round"
+          strokeLinejoin="round"
         />
       </svg>
       <p className={styles.body}>
