@@ -70,9 +70,14 @@ Magfa credentials are written only by the Super Admin, through the panel route `
 | GET `support/policy` | `support:manage` | → `{active,draft,defaults}` | — | read |
 | POST `support/policy/draft` | `support:manage` | `{document,expectedVersion}` → `{version}` | `VALIDATION_FAILED`, `VERSION_CONFLICT` | new version |
 | POST `support/policy/publish` | `support:manage` | `{version}` | `SELF_PUBLICATION`, `ESCALATION_GROUP_UNAVAILABLE`, `VERSION_CONFLICT` | operator token used once; new tickets only |
-| GET `support/reports` | `support:reports_view` | counts by status | — | read |
+| GET `support/reports` | `support:reports_view` | counts by status, small counts as `<5` | — | read |
 | GET `support/reports/figures` | `support:reports_view` | `from`, `to`, `priority`, `category`, `status` → aggregate figures, small counts as `<5` | — | read |
 | GET `reports/messages` | `communications:delivery_view` | `from`, `to`, `channel` → message and code counts, small counts as `<5` | — | read |
+| GET `disruptions` | `confirmation_disruption:report` | → `{disruptions}`, newest first, at most 100 | — | read |
+| GET `disruptions/pending` | `confirmation_disruption:validate` | → `{disruptions}` not yet decided | — | read |
+| POST `disruptions` | `confirmation_disruption:report` | `{scope,startedAt,endedAt,reason,evidence,clientKey}` → `{disruptionId}` | `VALIDATION_FAILED`, `CLIENT_KEY_REUSED` | per operator and `clientKey`; operator token used once |
+| POST `disruptions/:id/validate` | `confirmation_disruption:validate` | `{reason}` | `VALIDATION_FAILED`, `NOT_FOUND`, `DISRUPTION_ALREADY_DECIDED`, `SECOND_OPERATOR_REQUIRED` | final; publishes once; operator token used once |
+| POST `disruptions/:id/reject` | `confirmation_disruption:validate` | `{reason}` | `VALIDATION_FAILED`, `NOT_FOUND`, `DISRUPTION_ALREADY_DECIDED` | final; operator token used once |
 
 Evidence: REAL for service rules and refusal without tokens; NOT TESTED with a real operator, identity provider or delivered keys.
 

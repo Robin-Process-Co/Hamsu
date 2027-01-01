@@ -66,3 +66,12 @@ test("disruptions: an event no queue is bound for stays pending and is sent once
     await connection.close();
   }
 });
+
+test("disruptions: the same client key sent at the same time records one report", async () => {
+  await query("TRUNCATE confirmation_disruption, outbox_message");
+  const one = { operatorId: randomUUID() };
+  const input = report();
+  const ids = await Promise.all([reportDisruption(one, input), reportDisruption(one, input), reportDisruption(one, input)]);
+  assert.equal(new Set(ids.map((r) => r.disruptionId)).size, 1);
+  assert.equal((await listDisruptions("reported")).length, 1);
+});
