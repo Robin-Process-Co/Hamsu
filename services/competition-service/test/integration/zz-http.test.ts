@@ -751,8 +751,8 @@ test("http allocation disclosure D-291: a service read for the one listed client
 
     // The fields of D-324: the same caller reads, for one party of the allocation, what identity shows of the other.
     const COUNTERPARTY = (id: string, asking?: string) => `/internal/allocations/${id}/counterparty${asking === undefined ? "" : `?asking_party_id=${asking}`}`;
-    const person: PartyDisclosure = { partyKind: "person", name: "Synthetic Person", companyName: null, representativeName: null, contactMobile: "+4915100000000" };
-    const company: PartyDisclosure = { partyKind: "company", name: null, companyName: "Synthetic Co", representativeName: null, contactMobile: null };
+    const person: PartyDisclosure = { partyKind: "person", name: "Synthetic Person", companyName: null, representativeName: null, contactMobile: "+4915100000000", syntheticTest: true };
+    const company: PartyDisclosure = { partyKind: "company", name: null, companyName: "Synthetic Co", representativeName: null, contactMobile: null, syntheticTest: false };
     const reads: Array<[string, PartyDisclosureReason]> = [];
     let identity: "shows" | "nothing" | "down" = "shows";
     setPartyDisclosurePort({
@@ -768,12 +768,12 @@ test("http allocation disclosure D-291: a service read for the one listed client
       assert.deepEqual([asOrganizer.status, asOrganizer.headers.get("cache-control")], [200, "no-store"]);
       assert.deepEqual(asOrganizer.body, {
         allocation_id: established.allocation_id, established_at: establishedAt, side: "organizer",
-        counterparty: { party_kind: "person", name: "Synthetic Person", company_name: null, representative_name: null, contact_mobile: "+4915100000000" },
+        counterparty: { party_kind: "person", name: "Synthetic Person", company_name: null, representative_name: null, contact_mobile: "+4915100000000", synthetic_test: true },
       });
       const asWinner = await call(COUNTERPARTY(established.allocation_id, established.participant_party_id), { headers: bearer() });
       assert.deepEqual(asWinner.body, {
         allocation_id: established.allocation_id, established_at: establishedAt, side: "participant",
-        counterparty: { party_kind: "company", name: null, company_name: "Synthetic Co", representative_name: null, contact_mobile: null },
+        counterparty: { party_kind: "company", name: null, company_name: "Synthetic Co", representative_name: null, contact_mobile: null, synthetic_test: false },
       });
       // Identity was asked about the other party, for this allocation and for the party that reads.
       const reason = (asking: string) => ({ opportunityId: published.opportunityId, allocationId: established.allocation_id, askingPartyId: asking });
@@ -877,8 +877,8 @@ test("http allocation disclosure D-291: a service read for the one listed client
 test("party disclosure adapter D-324: only an answer of identity's contract is carried; 404 and 409 show nothing, everything else is no answer", async () => {
   const partyId = randomUUID();
   const reason = { opportunityId: randomUUID(), allocationId: randomUUID(), askingPartyId: randomUUID() };
-  const person = { party_id: partyId, party_kind: "person", name: "Synthetic Person", company_name: null, representative_name: null, contact_mobile: "+989120000000" };
-  const company = { party_id: partyId.toUpperCase(), party_kind: "company", name: null, company_name: "Synthetic Co", representative_name: "Synthetic Person", contact_mobile: null };
+  const person = { party_id: partyId, party_kind: "person", name: "Synthetic Person", company_name: null, representative_name: null, contact_mobile: "+989120000000", synthetic_test: false };
+  const company = { party_id: partyId.toUpperCase(), party_kind: "company", name: null, company_name: "Synthetic Co", representative_name: "Synthetic Person", contact_mobile: null, synthetic_test: true };
   let answer: { status: number; body: unknown } = { status: 200, body: person };
   const seen: Array<[string | undefined, string | undefined]> = [];
   const server = createServer((req, res) => {
@@ -901,7 +901,7 @@ test("party disclosure adapter D-324: only an answer of identity's contract is c
     assert.deepEqual(seen, []);
     Object.assign(process.env, { IDENTITY_INTERNAL_URL: origin, CONFIG_READ_TOKEN_URL: `${origin}/token`, CONFIG_READ_CLIENT_ID: "svc-competition-service", CONFIG_READ_CLIENT_SECRET_FILE: secretFile });
     assert.deepEqual(await httpPartyDisclosurePort.disclosure(partyId, reason),
-      { partyKind: "person", name: "Synthetic Person", companyName: null, representativeName: null, contactMobile: "+989120000000" });
+      { partyKind: "person", name: "Synthetic Person", companyName: null, representativeName: null, contactMobile: "+989120000000", syntheticTest: false });
     // The three ids of the reason travel with the question; identity records them.
     assert.equal(seen.length, 1);
     const asked = new URL(origin + seen[0][0]);
@@ -910,10 +910,10 @@ test("party disclosure adapter D-324: only an answer of identity's contract is c
     assert.match(String(seen[0][1]), /^Bearer .+/);
     answer = { status: 200, body: company };
     assert.deepEqual(await httpPartyDisclosurePort.disclosure(partyId, reason),
-      { partyKind: "company", name: null, companyName: "Synthetic Co", representativeName: "Synthetic Person", contactMobile: null });
+      { partyKind: "company", name: null, companyName: "Synthetic Co", representativeName: "Synthetic Person", contactMobile: null, syntheticTest: true });
     // A field outside the contract is not carried.
     answer = { status: 200, body: { ...person, national_id: "0000000000" } };
-    assert.deepEqual(Object.keys((await httpPartyDisclosurePort.disclosure(partyId, reason)) ?? {}).sort(), ["companyName", "contactMobile", "name", "partyKind", "representativeName"]);
+    assert.deepEqual(Object.keys((await httpPartyDisclosurePort.disclosure(partyId, reason)) ?? {}).sort(), ["companyName", "contactMobile", "name", "partyKind", "representativeName", "syntheticTest"]);
     for (const status of [404, 409]) {
       answer = { status, body: { code: "PARTY_HOLDER_UNCLEAR" } };
       assert.equal(await httpPartyDisclosurePort.disclosure(partyId, reason), null);
@@ -925,6 +925,9 @@ test("party disclosure adapter D-324: only an answer of identity's contract is c
       { status: 200, body: { ...person, contact_mobile: "09120000000" } }, { status: 200, body: { ...person, contact_mobile: 989120000000 } },
       { status: 200, body: { ...company, company_name: null } }, { status: 200, body: { ...company, name: "Synthetic Person" } },
       { status: 200, body: { ...company, representative_name: 7 } }, { status: 200, body: {} }, { status: 200, body: "not json" },
+      // D-362: the test mark is never guessed. An answer without it, or with anything but a boolean, is unreadable.
+      { status: 200, body: { ...person, synthetic_test: undefined } }, { status: 200, body: { ...person, synthetic_test: "true" } },
+      { status: 200, body: { ...person, synthetic_test: null } }, { status: 200, body: { ...company, synthetic_test: 1 } },
     ];
     for (const next of noAnswers) {
       answer = next;

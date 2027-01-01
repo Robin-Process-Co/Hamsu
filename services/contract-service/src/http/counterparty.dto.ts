@@ -1,6 +1,9 @@
 import { ApiProperty } from "@nestjs/swagger";
 
-/** The disclosed fields of Decision D-324. No identifier, document, address or banking data is part of them. */
+/**
+ * The disclosed fields of Decision D-324, and the test mark of Decision D-362. No identifier, document,
+ * address or banking data is part of them.
+ */
 export class CounterpartyFieldsDto {
   @ApiProperty({ enum: ["person", "company"] })
   partyKind!: "person" | "company";
@@ -19,6 +22,12 @@ export class CounterpartyFieldsDto {
     description: "A verified mobile number in E.164, of any country: the person's own, or the active representative's for a company. Null when none is verified or the company has no representative now.",
   })
   contactMobile!: string | null;
+
+  @ApiProperty({
+    type: Boolean,
+    description: "True when the account behind the other party is or was a listed test account (D-362); such a party is shown as a test everywhere. It stays true after the listing ended. A label only: it opens nothing, and it is not the `syntheticTest` of the participation context, which means listed now. Always present; when identity does not state it the read fails (503) instead of guessing.",
+  })
+  syntheticTest!: boolean;
 }
 
 /**
