@@ -70,7 +70,7 @@ export class UndertakingController {
   @ApiForbiddenResponse({ type: IdentityErrorBodyDto, description: "IDENTITY_NOT_VERIFIED, REPRESENTATIVE_NOT_AUTHORIZED, MOBILE_NOT_VERIFIED, SYNTHETIC_ACCOUNT_REQUIRED (D-362) and the other reasons of the participation context" })
   @ApiConflictResponse({ type: IdentityErrorBodyDto, description: "UNDERTAKING_VERSION_CHANGED" })
   @ApiTooManyRequestsResponse({ type: IdentityErrorBodyDto, description: "RATE_LIMITED, CHALLENGE_RESTRICTED" })
-  @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto, description: "SMS_NOT_AVAILABLE; SMS_NOT_SENT when it is certain that nothing was sent" })
+  @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto, description: "SMS_NOT_AVAILABLE, always for a test account, whose number is invented (D-362); SMS_NOT_SENT when it is certain that nothing was sent" })
   async start(
     @Body() body: StartAcceptanceDto,
     @Headers("cookie") cookieHeader?: string,
@@ -87,6 +87,7 @@ export class UndertakingController {
   @ApiOperation({ summary: "Confirm the acceptance with the code" })
   @ApiOkResponse({ description: "{ acceptedAt }" })
   @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiForbiddenResponse({ type: IdentityErrorBodyDto, description: "SYNTHETIC_ACCOUNT_REQUIRED (D-362), asked again here, and the reasons of the start" })
   @ApiConflictResponse({ type: IdentityErrorBodyDto, description: "UNDERTAKING_VERSION_CHANGED, UNDERTAKING_SIGNER_CHANGED" })
   @ApiTooManyRequestsResponse({ type: IdentityErrorBodyDto, description: "CHALLENGE_RESTRICTED" })
   async complete(
