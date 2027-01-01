@@ -28,8 +28,8 @@ const TITLE = "نوبت‌های احراز هویت";
 const API = "/api/identity/identity-tests";
 const WORDS = { forbidden: SUPER_ADMIN_ONLY, missing: "فهرست پیدا نشد." };
 const TABS = ["current", "ended", "open"] as const;
-const ONCE = "هر مرحله برای یک حساب در ۳۰ روز فقط یک بار پرسیده می‌شود. پرسشی که پاسخ آن نرسیده هم مصرف‌شده است، چون شاید هزینهٔ آن حساب شود. پس از نخستین پرسش، تا ۳۰ روز نوبت تازه‌ای برای همین حساب باز نمی‌شود.";
-const CODES = "برای تأیید شمارهٔ همراه، هر حساب در ۳۰ روز حداکثر دو کد پیامکی می‌گیرد و بیرون از نوبت هیچ کدی فرستاده نمی‌شود.";
+const ONCE = "هر مرحله برای یک حساب در ۳۰ روز فقط یک بار پرسیده می‌شود. پرسشی که پاسخ آن نرسیده هم مصرف‌شده است، چون شاید هزینهٔ آن حساب شود. تا ۳۰ روز پس از آخرین پرسش، نوبت تازه‌ای برای همین حساب باز نمی‌شود.";
+const CODES = "برای تأیید شمارهٔ همراه، هر حساب در ۳۰ روز حداکثر دو کد پیامکی می‌گیرد و بیرون از نوبت هیچ کدی فرستاده نمی‌شود. تا وقتی هر دو کد مصرف شده‌اند، نوبت تازه‌ای هم باز نمی‌شود.";
 const count = (value: number) => value.toLocaleString("fa-IR");
 
 /** What was asked in one entry. It never says what was answered: that is in the case of the person. */
@@ -92,7 +92,7 @@ function End(props: { id: string; onEdited: (edited: boolean) => void; onNotice:
         {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
         {asking ? (
           <div role="group" aria-label="بستن نوبت">
-            <p ref={question} tabIndex={-1} className={styles.question}><strong>این نوبت بسته شود؟</strong> اگر در ۳۰ روز گذشته چیزی دربارهٔ این حساب پرسیده شده باشد، تا پایان آن مدت نوبت تازه‌ای برایش باز نمی‌شود.</p>
+            <p ref={question} tabIndex={-1} className={styles.question}><strong>این نوبت بسته شود؟</strong> اگر چیزی دربارهٔ این حساب پرسیده شده باشد، تا ۳۰ روز پس از آخرین پرسش نوبت تازه‌ای برایش باز نمی‌شود. نوبت بی‌پرسش هم یکی از سه نوبت این ۳۰ روز است.</p>
             <div className={records.confirm}>
               <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>انصراف</Button>
               <Button variant="danger" disabled={busy} aria-busy={busy}
@@ -155,7 +155,7 @@ function Open(props: { maxHours: number; running: IdentityTest | null; onShow: (
     <div className={styles.fields}>
       <p>نوبت برای احراز هویت واقعی یک شخص ایرانی با حساب خودش است. اطلاعات هویتی را فقط خود شخص و فقط در بخش کاربری وارد می‌کند.</p>
       <p>باز کردن نوبت چیزی نمی‌پرسد و هیچ سرویسی را روشن نمی‌کند. رضایت شخص، روشن بودن سرویس‌ها و بررسی کارشناس همچنان لازم است. {CODES}</p>
-      <p>احراز هویت را عصر شروع نکنید. سرویس ویدیو حدود ساعت ۲۳ تا ۷ صبح به وقت تهران بسته است.</p>
+      <p>احراز هویت را عصر شروع نکنید. سرویس ویدیو احتمالاً حدود ساعت ۲۳ تا ۷ صبح به وقت تهران بسته است.</p>
       <TextInput label="شناسهٔ حساب" hint="شناسهٔ ۳۶ نویسه‌ای را از صفحهٔ همان کاربر در «کاربران و شرکت‌ها» بردارید." requirement="required" ltr autoComplete="off"
         value={account} error={problems.account} disabled={asking} onChange={(event) => { setAccount(event.target.value); setProblems({}); }} />
       <SelectInput label="مدت" requirement="required" value={hours} disabled={asking} onChange={(event) => setHours(event.target.value)}>

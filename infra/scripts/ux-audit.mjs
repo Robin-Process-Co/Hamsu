@@ -2002,11 +2002,12 @@ const identityTests = (stop) => async (page) => {
   let entries = opens ? [] : [fresh("دلیل ساختگی.", "تأیید ساختگی")];
   const over = { current: false, endedBy: operator, endedAt: at(-1), endReason: "پایان ساختگی." };
   if (stop === "signed-out") entries.push({ ...entries[0], id: "00000000-0000-4000-8000-0000000009f2", ...over });
+  // `expired`: nothing ends before the first look is over; then one answer names an end that is near, and the next is after it.
   let ends = null;
   await page.route(/\/api\/identity\/identity-tests(\/|$)/, (r) => {
-    if (r.request().method() === "GET" && stop === "expired") {
-      ends ??= Date.now() + 6000;
-      entries = [{ ...entries[0], endsAt: new Date(ends).toISOString(), current: Date.now() < ends }];
+    if (r.request().method() === "GET" && ends !== null) {
+      entries = [{ ...entries[0], endsAt: new Date(ends || Date.now() + 1500).toISOString(), current: ends === 0 }];
+      ends ||= Date.now() + 1500;
     }
     if (r.request().method() === "GET") return r.fulfill({ json: { open: !["off", "closed"].includes(stop), maxHours: 24, steps: ["mobile_match", "identity_video", "identity_inquiry"], entries } });
     const body = r.request().postDataJSON();
@@ -2071,6 +2072,8 @@ const identityTests = (stop) => async (page) => {
   check((await panel.getByText(/^پرسیده شد، /).count()) === 1 && (await panel.getByText("پرسیده نشده", { exact: true }).count()) === 2, "which step was asked");
   await panel.getByText(/خوانده شده است/).waitFor();
   if (stop === "expired") {
+    ends = 0;
+    await button("خواندن وضعیت تازه").click();
     await state("none");
     return main.getByText("نوبتی باز نیست.").waitFor();
   }

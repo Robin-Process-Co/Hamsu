@@ -38,6 +38,7 @@ for (const code of ["IDENTITY_TESTS_CLOSED", "IDENTITY_TEST_RUNNING", "IDENTITY_
 }
 assert.match(view.identityTestError("IDENTITY_TEST_NO_SMS", 409), /از ایمیل‌های آزمایشی است، یا .*خالی یا نادرست/, "both causes are named");
 assert.match(view.identityTestError("IDENTITY_TEST_REFUSED", 409), /شخص ایرانی نیست، یا .*بوده، یا .*ثبت‌نام/, "every cause is named");
+assert.match(view.identityTestError("IDENTITY_TEST_ASKED", 409), /پرسشی .*یا هر دو کد/, "both causes are named");
 assert.match(view.identityTestError("constructor", 409), /409/);
 assert.match(view.identityTestError(null, 503), /چیزی عوض نشد/);
 console.log("identity-test-view.test.cjs: ok");
