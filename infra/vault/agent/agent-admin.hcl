@@ -60,3 +60,21 @@ template {
   destination = "/run/secrets/notification_command_client_secret"
   perms       = "0400"
 }
+
+template {
+  source      = "/vault/agent/competition-finance-command-client-secret.ctmpl"
+  destination = "/run/secrets/competition_finance_command_client_secret"
+  perms       = "0400"
+}
+
+template {
+  source      = "/vault/agent/contract-finance-read-client-secret.ctmpl"
+  destination = "/run/secrets/contract_finance_read_client_secret"
+  perms       = "0400"
+}
+
+template {
+  source      = "/vault/agent/contract-command-client-secret.ctmpl"
+  destination = "/run/secrets/contract_command_client_secret"
+  perms       = "0400"
+}

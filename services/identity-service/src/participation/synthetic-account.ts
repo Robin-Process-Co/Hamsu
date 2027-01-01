@@ -114,6 +114,7 @@ export async function addTestAccount(operatorId: string, input: { userAccountId:
               EXISTS (SELECT 1 FROM synthetic_test_account WHERE user_account_id = $1 AND ended_at IS NULL AND ends_at > clock_timestamp()) AS current,
               (EXISTS (SELECT 1 FROM verification_case WHERE user_account_id = $1)
                 OR EXISTS (SELECT 1 FROM provider_call_attempt WHERE user_account_id = $1)
+                OR EXISTS (SELECT 1 FROM identity_test_window WHERE user_account_id = $1)
                 OR EXISTS (SELECT 1 FROM identity_consent_acceptance WHERE user_account_id = $1)) AS real`, [input.userAccountId]);
     if (state.current) throw new ConflictException({ code: "TEST_ACCOUNT_LISTED", message: "This account is already listed" });
     if (!mayRegister(account.rows[0].email)) {

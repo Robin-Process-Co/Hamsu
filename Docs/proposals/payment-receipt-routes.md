@@ -59,7 +59,7 @@ D-300 item 4 says a rejection shows the payer one of the standard reasons. No de
 
 ## 4. Admin commands (internal network only, no Kong route)
 
-Base: `/internal/finance/payments`. Caller: the Admin backend with both tokens of D-161 and the header `X-Admin-Permission`. The audiences are those of `Docs/proposals/FEE-settlement-integration.md` (approved by name, not provisioned yet): `hamsu-contract-finance-read` for the reads and `hamsu-contract-command` for the commands. A token of one opens nothing of the other, and the service refuses everything while both settings name one audience. The operator is the subject of the operator token. A sensitive command needs a new operator token.
+Base: `/internal/finance/payments`. Caller: the Admin backend with both tokens of D-161 and the header `X-Admin-Permission`. The audiences are those of `Docs/proposals/FEE-settlement-integration.md` (approved by name; provisioned at each release, named in the settings of stage only): `hamsu-contract-finance-read` for the reads and `hamsu-contract-command` for the commands. A token of one opens nothing of the other, and the service refuses everything while both settings name one audience. The operator is the subject of the operator token. A sensitive command needs a new operator token.
 
 | Route | Permission | Kind |
 |---|---|---|

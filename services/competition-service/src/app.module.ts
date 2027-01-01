@@ -4,6 +4,7 @@ import { HealthModule } from "@hamsu/shared";
 import { CsrfGuard } from "./infra/csrf";
 import { pingDb } from "./infra/db";
 import { InternalCompetitionsController } from "./http/internal.controller";
+import { InternalDeadLettersController } from "./http/dead-letters-internal.controller";
 import { CompetitionsController, InvoicesController, OffersController } from "./http/public.controller";
 import { InternalAllocationDisclosureController } from "./http/allocation-disclosure-internal.controller";
 import { ConfigSyncController } from "./http/config-sync.controller";
@@ -18,7 +19,7 @@ import { InternalReportsController } from "./http/reports-internal.controller";
 
 @Module({
   imports: [HealthModule.forRoot("competition-service", [pingDb])],
-  controllers: [ConfigSyncController, InternalInvoiceFactsController, OffersController, CompetitionsController, InvoicesController, InternalCompetitionsController, InternalConfirmationReviewController, InternalFeesController, InternalFeeDebtController, InternalAllocationDisclosureController, InternalInvoiceIssuanceController, InternalFeeAccountTextController, InternalReleaseCauseController, InternalReportsController],
+  controllers: [ConfigSyncController, InternalInvoiceFactsController, OffersController, CompetitionsController, InvoicesController, InternalDeadLettersController, InternalCompetitionsController, InternalConfirmationReviewController, InternalFeesController, InternalFeeDebtController, InternalAllocationDisclosureController, InternalInvoiceIssuanceController, InternalFeeAccountTextController, InternalReleaseCauseController, InternalReportsController],
   providers: [{ provide: APP_GUARD, useClass: CsrfGuard }],
 })
 export class AppModule {}

@@ -93,6 +93,25 @@ export async function authorizeCommand(headers: HeaderBag, command: string, kind
   if (stageReviewCommand(command) && !caller.realmRoles.includes("super_admin")) {
     throw forbidden("SUPER_ADMIN_ONLY", "This command is limited to the Super Admin");
   }
+  return admit(headers, caller, command, permission, kind);
+}
+
+/**
+ * A command without a permission key: the Super Admin only, so nobody can be granted it. The Admin backend states
+ * that it checked this (`super_admin` in place of a key), and the realm role inside the operator token proves it.
+ */
+export async function authorizeSuperAdminCommand(headers: HeaderBag, command: string, kind: CommandKind): Promise<AdminCommandCaller> {
+  const caller = requireAdminCommandCaller(headers, {
+    audience: process.env.MARKET_COMMAND_AUDIENCE,
+    clientIds: process.env.MARKET_COMMAND_CLIENT_ID,
+  });
+  if (headerValue(headers, "x-admin-permission") !== "super_admin" || !caller.realmRoles.includes("super_admin")) {
+    throw forbidden("SUPER_ADMIN_ONLY", "This command is limited to the Super Admin");
+  }
+  return admit(headers, caller, command, "super_admin", kind);
+}
+
+async function admit(headers: HeaderBag, caller: AdminCommandCaller, command: string, permission: string, kind: CommandKind): Promise<AdminCommandCaller> {
   if (kind === "sensitive") {
     await consumeOperatorToken(caller, async (sql, params) => (await getPool().query(sql, params as never[])).rowCount ?? 0);
   }
