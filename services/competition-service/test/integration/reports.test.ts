@@ -134,3 +134,32 @@ test("reports D-357: a group of five parties or more shows its exact numbers bes
   // A filter does not open a small group.
   assert.equal((await allocationRecords({ ...range, status: "released" }, false)).rows.length, 1);
 });
+
+test("reports D-357: the last moment of a Tehran day is inside that day and the first moment of the next day is outside; 366 days are answered and 367 refused", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  // Tehran is 3 h 30 min ahead of UTC all year. The first moment of the day after the one that holds END:
+  const OFFSET = 3.5 * HOUR;
+  const nextDay = (Math.floor((END + OFFSET) / (24 * HOUR)) + 1) * 24 * HOUR - OFFSET;
+  const [dayOne, dayTwo] = [tehranDay(nextDay - 1), tehranDay(nextDay)];
+  assert.notEqual(dayOne, dayTwo);
+  for (const selectedAt of [nextDay - 1, nextDay]) {
+    const c = await publish();
+    const result = await submitOffer(actor(), offerBody(c.opportunityId, "1400", "60"), at(START + 60_000));
+    assert.equal((result.body as { status?: string }).status, "accepted", JSON.stringify(result.body));
+    await runCompetitionEnd(await lease(END_JOB, c.opportunityId), "w1", at(selectedAt));
+  }
+  assert.deepEqual((await query<{ t: Date }>("SELECT created_at AS t FROM allocation ORDER BY created_at")).map((r) => r.t.getTime()), [nextDay - 1, nextDay]);
+  const selected = async (from: string, to: string) => (await allocationReport({ from, to })).days.filter((d) => d.measure === "selected").map((d) => d.day);
+  assert.deepEqual([await selected(dayOne, dayOne), await selected(dayTwo, dayTwo), await selected(dayOne, dayTwo)], [[dayOne], [dayTwo], [dayOne, dayTwo]]);
+  assert.deepEqual([(await allocationRecords({ from: dayOne, to: dayOne }, false)).rows.length, (await allocationRecords({ from: dayTwo, to: dayTwo }, false)).rows.length], [1, 1]);
+
+  // The longest range: 366 days are answered, one day more is refused, by the figures and by the records.
+  const plus = (days: number) => new Date(Date.parse(`${dayOne}T00:00:00Z`) + days * 24 * HOUR).toISOString().slice(0, 10);
+  assert.equal(REPORT_MAX_DAYS, 366);
+  assert.deepEqual(await selected(dayOne, plus(365)), [dayOne, dayTwo]);
+  assert.equal((await financeReport({ from: dayOne, to: plus(365) })).to, plus(365));
+  for (const work of [() => allocationReport({ from: dayOne, to: plus(366) }), () => financeReport({ from: dayOne, to: plus(366) }), () => allocationRecords({ from: dayOne, to: plus(366) }, false)]) {
+    await assert.rejects(work, (e: DomainError) => e.code === "REPORT_RANGE_INVALID");
+  }
+});
