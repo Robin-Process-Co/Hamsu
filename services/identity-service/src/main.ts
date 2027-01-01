@@ -6,12 +6,14 @@ import { AppModule } from "./app.module";
 import { getPool } from "./db";
 import { useLegalDocumentParser } from "./legal/legal-document.parser";
 import { corsOrigin } from "./oidc/origins";
+import { requireIdentityTestSetting } from "./participation/identity-test-window";
 import { requireSyntheticSetting } from "./participation/synthetic-account";
 import { UnexpectedErrorFilter } from "./unexpected-error.filter";
 import { logError, logInfo, setupOpenApi, stopOnSignals } from "@hamsu/shared";
 
 async function bootstrap() {
   requireSyntheticSetting();
+  requireIdentityTestSetting();
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ["error", "warn", "log"] });
 
   // The only stop, so no `enableShutdownHooks()`: closing the application ends the workers (`onModuleDestroy`), then the

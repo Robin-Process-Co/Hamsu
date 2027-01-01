@@ -59,6 +59,7 @@ export type AdminDestination = {
     | "privacy-requests"
     | "category-corrections"
     | "test-accounts"
+    | "identity-tests"
     | "evidence-policies"
     | "registration-email-delivery"
     | "smtp"
@@ -77,6 +78,7 @@ export type AdminDestination = {
     | "incident-log"
     | "delivery-log"
     | "malware-scanner"
+    | "dead-letters"
     | "legal-documents";
   href: string;
   label: string;
@@ -177,6 +179,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     label: "حساب‌های آزمایشی",
     description: "حساب‌های اشخاص ساختگی برای آزمون معامله.",
     icon: "test",
+    groupId: "identity",
+    access: { type: "singletonSuperAdmin" },
+  },
+  {
+    // kyc-eligibility.md §14.3: the limited time for one person's own identity check on Test/Stage.
+    id: "identity-tests",
+    href: "/identity/identity-tests",
+    label: "نوبت‌های احراز هویت",
+    description: "زمان محدود برای احراز هویت واقعی یک شخص در محیط آزمایشی.",
+    icon: "review",
     groupId: "identity",
     access: { type: "singletonSuperAdmin" },
   },
@@ -350,6 +362,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: "scanner",
     groupId: "system",
     access: { type: "permission", key: "system_monitoring:view" },
+  },
+  {
+    // D-208: the Super Admin only, without a key.
+    id: "dead-letters",
+    href: "/system/dead-letters",
+    label: "رویدادهای ناموفق",
+    description: "رویدادهایی که سرویس اجرا نکرده است و اجرای دوبارهٔ آن‌ها.",
+    icon: "services",
+    groupId: "system",
+    access: { type: "singletonSuperAdmin" },
   },
   {
     // D-347. One page for each text opens from the list.

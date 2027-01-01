@@ -102,6 +102,7 @@ result_confirmation=$(ensure_scope hamsu-result-confirmation hamsu-result-confir
 party_standing=$(ensure_scope hamsu-party-standing-read hamsu-party-standing-read) || fail "scope hamsu-party-standing-read is not complete"
 party_restriction=$(ensure_scope hamsu-party-restriction-read hamsu-party-restriction-read) || fail "scope hamsu-party-restriction-read is not complete"
 allocation_disclosure=$(ensure_scope hamsu-allocation-disclosure-read hamsu-allocation-disclosure-read) || fail "scope hamsu-allocation-disclosure-read is not complete"
+invoice_read=$(ensure_scope hamsu-competition-invoice-read hamsu-competition-invoice-read) || fail "scope hamsu-competition-invoice-read is not complete"
 document_scan=$(ensure_scope hamsu-document-scan-read hamsu-document-scan-read) || fail "scope hamsu-document-scan-read is not complete"
 scopes_of() {
   case "$1" in
@@ -109,7 +110,7 @@ scopes_of() {
     opportunity) echo "$config_read $participation_read $party_restriction" ;;
     competition) echo "$config_read $participation_read $result_confirmation $party_standing $party_restriction" ;;
     identity) echo "$access_code_sms $fee_debt_read $document_scan" ;;
-    contract) echo "$participation_read $allocation_disclosure" ;;
+    contract) echo "$participation_read $allocation_disclosure $invoice_read" ;;
     *) return 1 ;;
   esac
 }

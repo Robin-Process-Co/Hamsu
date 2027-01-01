@@ -25,6 +25,7 @@ COMPOSE="${COMPOSE:-$(HAMSU_ROOT="$ROOT" bash "$(dirname "${BASH_SOURCE[0]}")/co
 ENV_FILE="$ROOT/.env"
 DEFINITIONS="${HAMSU_DEFINITIONS:-$ROOT/infra/rabbitmq/definitions.json}"
 NAME=hamsu
+MONITOR=hamsu-monitor
 NODE_NAME=rabbit@rabbitmq
 fail() { echo "broker: FAIL - $*" >&2; exit 1; }
 # Every call has a limit: a release must stop with a message, never wait for ever.
@@ -56,16 +57,19 @@ if [[ "${1:-}" == --check ]]; then echo "broker: check=PASS"; exit 0; fi
 [[ $# == 0 ]] || fail "unknown option $1"
 
 # The placeholder of the repository is public and counts as no password.
-password=$(sed -n 's/^RABBITMQ_PASSWORD=//p' "$ENV_FILE" | tail -1)
-if [[ -z "$password" || "$password" == dev-rabbit-change-me ]]; then
+# Argument: a name in .env. Sets `password` to its value, and makes one first if there is none.
+take_password() {
+  password=$(sed -n "s/^$1=//p" "$ENV_FILE" | tail -1)
+  [[ -z "$password" || "$password" == dev-rabbit-change-me ]] || return 0
   password=$(openssl rand -hex 24)
   [[ "$password" =~ ^[0-9a-f]{48}$ ]] || fail "no password could be made"
   # The copy has the owner and mode of the file and replaces it in one step, so a cut run leaves it whole.
   trap 'rm -f "$ENV_FILE.next"' EXIT
   cp -p "$ENV_FILE" "$ENV_FILE.next"
-  { grep -v '^RABBITMQ_PASSWORD=' "$ENV_FILE" || true; echo "RABBITMQ_PASSWORD=$password"; } >"$ENV_FILE.next"
+  { grep -v "^$1=" "$ENV_FILE" || true; echo "$1=$password"; } >"$ENV_FILE.next"
   mv -f "$ENV_FILE.next" "$ENV_FILE"
-fi
+}
+take_password RABBITMQ_PASSWORD
 
 # Also gives the container the password above, if it has another one.
 timeout 240 $COMPOSE up -d --no-deps --wait --wait-timeout 180 rabbitmq >/dev/null 2>&1 </dev/null || fail "the broker did not start"
@@ -78,6 +82,23 @@ elif ! ctl_password authenticate_user "$NAME" >/dev/null 2>&1; then
 fi
 ctl set_permissions -p / "$NAME" '.*' '.*' '.*' </dev/null >/dev/null || fail "the permissions could not be set"
 ctl_password authenticate_user "$NAME" >/dev/null 2>&1 || fail "the login does not work"
+
+# A stage host has a second login, for queue-alert.mjs: it sees the queues and their counts, and it can read,
+# write and declare nothing. Its password comes in on the input, as above without -q. Without it only the alert
+# is blind, and the release says so at its end: nothing else may stop for it.
+if [[ "$(cat "$ROOT/var/deploy-target" 2>/dev/null)" == stage ]]; then
+  take_password RABBITMQ_MONITOR_PASSWORD
+  monitor() { printf '%s\n' "$password" | timeout 90 $COMPOSE exec -T rabbitmq rabbitmqctl "$@" >/dev/null 2>&1; }
+  {
+    if awk '{ print $1 }' <<<"$users" | grep -qx "$MONITOR"; then
+      monitor authenticate_user "$MONITOR" || monitor change_password "$MONITOR"
+    else
+      monitor add_user "$MONITOR"
+    fi && ctl set_user_tags "$MONITOR" monitoring </dev/null >/dev/null 2>&1 \
+      && ctl set_permissions -p / "$MONITOR" '^$' '^$' '^$' </dev/null >/dev/null 2>&1 \
+      && monitor authenticate_user "$MONITOR"
+  } || echo "broker: WARN - the monitoring login is not ready, so the queue alert cannot read the broker" >&2
+fi
 
 # Declares what the file holds and removes nothing. The file is sent, not read inside the container:
 # a file mounted singly can still be the one of the release before.

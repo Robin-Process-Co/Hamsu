@@ -61,6 +61,8 @@ type RequestOptions = {
    * of a generic error.
    */
   tooLargeCode?: string;
+  /** Sees the headers of a normal answer. */
+  onHeaders?: (headers: Headers) => void;
   /** A POST that only reads, so it also works while the marketplace is read-only. */
   readsOnly?: boolean;
 };
@@ -105,7 +107,10 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   } catch {
     payload = null;
   }
-  if (response.ok || options.accept?.includes(response.status)) return payload as T;
+  if (response.ok || options.accept?.includes(response.status)) {
+    options.onHeaders?.(response.headers);
+    return payload as T;
+  }
   const body = (payload ?? {}) as { code?: unknown; details?: unknown };
   const code = marketErrorCode(response.status, body, options.tooLargeCode);
   if (code === "UNAUTHORIZED" && method !== "GET") sessionEnded();

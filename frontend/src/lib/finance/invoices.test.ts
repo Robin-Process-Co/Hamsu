@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { closedKey, fileProblem, invoiceState, isTestInvoice, receiptState, receiptTry, receiptUnknown, RECEIPT_MAX_BYTES, rejectionKey } from "./invoices.ts";
+import { closedKey, deadlineState, fileProblem, invoiceState, isTestInvoice, receiptState, receiptTry, receiptUnknown, RECEIPT_MAX_BYTES, rejectionKey } from "./invoices.ts";
 
 const texts = (locale: string) =>
   JSON.parse(readFileSync(new URL(`../../../public/locales/${locale}/market.json`, import.meta.url), "utf8"));
@@ -22,6 +22,17 @@ test("every state has its own text in both languages, and an unknown one a neutr
   }
   assert.equal(invoiceState({ status: "new_state" }).key, "unknown");
   assert.equal(rejectionKey("new_reason"), "other");
+});
+
+test("overdue is said only against the server's time, and a paused deadline without a date (D-289)", () => {
+  const dueAt = "2027-01-04T10:00:00.000Z";
+  const due = Date.parse(dueAt);
+  assert.equal(deadlineState({ dueAt, restrictionPaused: false }, due - 1), "running");
+  assert.equal(deadlineState({ dueAt, restrictionPaused: false }, due), "overdue");
+  assert.equal(deadlineState({ dueAt }, null), "set");
+  for (const time of [null, due + 1]) assert.equal(deadlineState({ dueAt: null, restrictionPaused: true }, time), "paused");
+  for (const read of [null, {}, { dueAt: null, restrictionPaused: null }, { dueAt: "x" }]) assert.equal(deadlineState(read, due + 1), "unknown");
+  for (const locale of ["fa", "en"]) for (const key of ["label", "paused", "unknown", "overdue", "left"]) assert.ok(texts(locale).finance.due[key], `${locale} ${key}`);
 });
 
 test("an accepted receipt is never shown as a success, because it confirms no payment", () => {

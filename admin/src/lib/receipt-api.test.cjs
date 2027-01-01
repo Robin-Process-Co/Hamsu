@@ -73,10 +73,11 @@ const REVIEW_BODY = { to: "rejected", expectedStatus: "under_review", note: "syn
 const CONFIRM_BODY = { requestId: REQUEST, paidAt: "2026-12-20T09:15:00+03:30", evidenceReference: "DOC-1", justification: "synthetic" };
 const queue = { handler: route("receipts/index"), query: { reviewStatus: "uploaded" }, key: "invoice:view", path: "/receipts?reviewStatus=uploaded" };
 const invoice = { handler: route("invoices/[invoiceId]/receipts"), query: { invoiceId: ID }, key: "invoice:view", path: `/invoices/${ID}/receipts` };
+const payment = { handler: route("invoices/[invoiceId]/payment-state"), query: { invoiceId: ID }, key: "invoice:view", path: `/invoices/${ID}/payment-state` };
 const content = { handler: route("receipts/[receiptId]/content"), query: { receiptId: ID }, key: "invoice:view", path: `/receipts/${ID}/content` };
 const review = { handler: route("receipts/[receiptId]/decision"), query: { receiptId: ID }, key: "payment:confirm", path: `/receipts/${ID}/review`, body: REVIEW_BODY };
 const confirm = { handler: route("invoices/[invoiceId]/confirmation"), query: { invoiceId: ID }, key: "payment:confirm", path: `/invoices/${ID}/confirmation`, body: CONFIRM_BODY };
-const READS = [queue, invoice, content];
+const READS = [queue, invoice, payment, content];
 const COMMANDS = [review, confirm];
 
 async function call(target, changes = {}, request = {}, environment = {}) {
@@ -140,7 +141,7 @@ const serviceCalls = () => calls.filter((c) => !c.url.endsWith("/token"));
 
   // Bad input is not sent.
   for (const query of [{}, { reviewStatus: "accepted" }, { reviewStatus: ["uploaded", "rejected"] }, { reviewStatus: "uploaded", after: "x" }, { reviewStatus: "uploaded", after: [ID, ID] }]) assert.equal((await call(queue, {}, { query })).status, 400);
-  for (const target of [invoice, content, review, confirm]) assert.equal((await call(target, {}, { query: { invoiceId: "../x", receiptId: "../x" } })).status, 400);
+  for (const target of [invoice, payment, content, review, confirm]) assert.equal((await call(target, {}, { query: { invoiceId: "../x", receiptId: "../x" } })).status, 400);
   for (const target of COMMANDS) for (const body of ["text", null, []]) assert.equal((await call(target, {}, { body })).status, 400);
   assert.equal((await call(confirm, {}, { body: { ...CONFIRM_BODY, requestId: "1" } })).status, 400);
   assert.equal(calls.length, 0);

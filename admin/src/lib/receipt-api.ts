@@ -26,6 +26,7 @@ type AuditStatus = Parameters<typeof writeAdminAudit>[0]["status"];
 type Operation = { action: string; permission: "invoice:view" | "payment:confirm"; method: "GET" | "POST" };
 const LIST: Operation = { action: "admin.finance.receipts.list", permission: "invoice:view", method: "GET" };
 const VIEW: Operation = { action: "admin.finance.receipts.view", permission: "invoice:view", method: "GET" };
+const STATE: Operation = { action: "admin.finance.invoice_payment_state.view", permission: "invoice:view", method: "GET" };
 const DOWNLOAD: Operation = { action: "admin.finance.receipts.download", permission: "invoice:view", method: "GET" };
 const REVIEW: Operation = { action: "admin.finance.receipts.review", permission: "payment:confirm", method: "POST" };
 const CONFIRM: Operation = { action: "admin.finance.payment.confirm", permission: "payment:confirm", method: "POST" };
@@ -151,6 +152,15 @@ export async function handleInvoiceReceipts(req: NextApiRequest, res: NextApiRes
   if (!session) return;
   if (!id) return invalid(res, "invoiceId must be a UUID");
   await read(req, res, VIEW, session, { path: `/invoices/${id}/receipts`, target: id });
+}
+
+/** One invoice as its owner states it now, compared with the confirmations recorded here. */
+export async function handleInvoicePaymentState(req: NextApiRequest, res: NextApiResponse): Promise<void> {
+  const id = idOf(req.query.invoiceId);
+  const session = await requireOperator(req, res, STATE, id ?? "payment-receipts");
+  if (!session) return;
+  if (!id) return invalid(res, "invoiceId must be a UUID");
+  await read(req, res, STATE, session, { path: `/invoices/${id}/payment-state`, target: id });
 }
 
 export async function handleReceiptContent(req: NextApiRequest, res: NextApiResponse): Promise<void> {
