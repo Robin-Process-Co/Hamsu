@@ -8,8 +8,7 @@ on:
         required: false
         type: string
         default: ""
-  push:
-    branches: [main, master, develop]
+  # A push to main is covered by ci-main.yml, which calls this workflow.
   pull_request:
 
 concurrency:
@@ -160,7 +159,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: maven # Maven Central limits repeated downloads.
+          # Maven Central limits repeated downloads. No cache for a pull request: a release may use this file.
+          cache: ${{ github.event_name != 'pull_request' && 'maven' || '' }}
       - run: mvn -f infra/keycloak/hamsu-login-otp/pom.xml -B -DskipTests package
       # The deploy workflow ships exactly this jar, built from the deployed SHA, into
       # infra/keycloak/providers on the host; the repository tracks no binary provider.
@@ -320,6 +320,8 @@ jobs:
           python3 -m py_compile infra/scripts/network-hardening-manifest.py infra/scripts/network-hardening-ports.py
       - name: Which finished checks a release may use
         run: python3 infra/scripts/deploy-evidence.test.py
+      - name: When a regular window releases the stage host
+        run: python3 infra/scripts/stage-window.test.py
       - name: Synthetic two-instance backup and restore
         run: bash infra/scripts/network-hardening-backup.test.sh
       - name: Sign in to the private registry (pull only)
