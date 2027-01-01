@@ -28,14 +28,18 @@ image_present() {
   docker image inspect --format '{{join .RepoDigests "\n"}}' "$1" 2>/dev/null </dev/null | grep -qx "hashicorp/vault@${1#*@}"
 }
 # A registry that does not answer for a moment does not end a release, and one that hangs does not hold it up.
-PULL_LIMIT="${VAULT_PULL_LIMIT:-300}" PULL_PAUSE="${VAULT_PULL_PAUSE:-20}"
+# All attempts together end at one deadline, because the release has a time limit of its own.
+PULL_LIMIT="${VAULT_PULL_LIMIT:-240}" PULL_PAUSE="${VAULT_PULL_PAUSE:-20}"
+pull_deadline=$((SECONDS + ${VAULT_PULL_TOTAL:-480}))
 for img in $vault_images; do
   [[ "$img" == *@sha256:* ]] || fail "$img is not pinned by digest"
   for attempt in 1 2 3; do
     if image_present "$img"; then break; fi
     [[ "$attempt" == 1 ]] || sleep "$PULL_PAUSE"
-    timeout -k 10 "$PULL_LIMIT" docker pull -q "$img" </dev/null \
-      || echo "vault_smtp_bootstrap: attempt $attempt of 3 to pull $img failed"
+    left=$((pull_deadline - SECONDS))
+    if (( left <= 0 )); then echo "vault_smtp_bootstrap: no time left to pull $img"; break; fi
+    timeout -k 10 "$(( left < PULL_LIMIT ? left : PULL_LIMIT ))" docker pull -q "$img" >/dev/null 2>&1 </dev/null \
+      || echo "vault_smtp_bootstrap: attempt $attempt of 3 to pull $img failed, code $?"
   done
   image_present "$img" || fail "cannot pull $img; the running Vault was not touched"
   echo "vault_smtp_bootstrap: present by digest: $img"

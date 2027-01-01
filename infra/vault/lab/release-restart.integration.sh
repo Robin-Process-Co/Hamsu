@@ -26,6 +26,8 @@ restart() { if bash "$HAMSU_ROOT/infra/scripts/vault-smtp-dev-bootstrap.sh" "$@"
 expect() { local got; got="$(restart "${@:3}")"; check "$1" "$2" "$got"; [[ "$2" == "$got" ]] || tail -n 25 "$OUT"; }
 says() { check "$1" yes "$(grep -qF -- "$2" "$OUT" && echo yes || echo no)"; }
 container() { "${C[@]}" ps -q vault; }
+# The container and its start: a restart keeps the first and changes the second.
+running_since() { docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$(container)"; }
 v() { docker exec -i -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN "$(container)" vault "$@"; }
 version() { { v status -format=json </dev/null || true; } | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])'; }
 number() { sed -E 's/^[^:]*:([^@]*)@.*$/\1/' <<<"$1"; }
@@ -49,7 +51,9 @@ d = json.load(open(sys.argv[1])); out = open(sys.argv[2]).read()
 print(sum(x in out for x in d["unseal_keys_b64"] + d["unseal_keys_hex"] + [d["root_token"]]))' "$INIT" "$OUT")"
 
 # ---- what must stop while the running Vault stays ----
-running="$(container)"
+running="$(running_since)"
+# The tag is here with another digest: that is not the pinned image.
+docker tag "$PINNED" hashicorp/vault:2.2.3
 export VAULT_PULL_PAUSE=1
 absent="hashicorp/vault:2.2.3@sha256:$(printf '0%.0s' {1..64})"
 use "$absent"
@@ -67,7 +71,7 @@ mkdir -p "$RUNNER_TEMP/played"; PULLS="$RUNNER_TEMP/played/pulls"; REAL_DOCKER="
 cat >"$RUNNER_TEMP/played/docker" <<'SH'
 #!/usr/bin/env bash
 case "$1 ${2:-}" in
-  "pull "*) echo x >>"$PULLS"; [[ "$PLAY" != hang ]] || exec sleep 60; [[ "$(wc -l <"$PULLS")" -ge 3 ]] ;;
+  "pull "*) echo x >>"$PULLS"; echo "synthetic-network-detail" >&2; [[ "$PLAY" != hang ]] || exec sleep 60; [[ "$(wc -l <"$PULLS")" -ge 3 ]] ;;
   "image inspect") [[ "$PLAY" != hang && "$(wc -l <"$PULLS")" -ge 3 ]] && exec "$REAL_DOCKER" "$@"; exit 1 ;;
   *) exec "$REAL_DOCKER" "$@" ;;
 esac
@@ -76,17 +80,22 @@ chmod +x "$RUNNER_TEMP/played/docker"
 : >"$PULLS"; PLAY=fail PATH="$RUNNER_TEMP/played:$PATH" expect "two failed pulls are repeated" done images
 check "until the third succeeds" 3 "$(wc -l <"$PULLS")"
 says "and the log names the digest" "present by digest: $PINNED"
+says "and each failure with its code" "attempt 2 of 3 to pull $PINNED failed, code 1"
+check "but not the text of the failure" 0 "$(grep -c synthetic-network-detail "$OUT" || true)"
 : >"$PULLS"; began=$SECONDS
 PLAY=hang VAULT_PULL_LIMIT=2 PATH="$RUNNER_TEMP/played:$PATH" expect "a pull that hangs is ended" stopped images
 check "in time" yes "$( (( SECONDS - began < 40 )) && echo yes || echo no)"
-check "the running Vault was not touched" "$running" "$(use "$PINNED"; container)"
+: >"$PULLS"; began=$SECONDS
+PLAY=hang VAULT_PULL_TOTAL=3 PATH="$RUNNER_TEMP/played:$PATH" expect "all attempts together have one deadline" stopped images
+check "which ends the first one too" "yes 1" "$( (( SECONDS - began < 30 )) && echo yes || echo no) $(wc -l <"$PULLS")"
+check "the running Vault was not touched" "$running" "$(use "$PINNED"; running_since)"
 mv "$INIT" "$INIT.away"
 expect "a missing key file stops it" stopped
 says "and says so" "nothing was changed"
-check "the running Vault was not touched then either" "$running" "$(container)"
+check "the running Vault was not touched then either" "$running" "$(running_since)"
 : >"$INIT"
 expect "an empty key file stops it" stopped
-check "and the running Vault stays" "$running" "$(container)"
+check "and the running Vault stays" "$running" "$(running_since)"
 rm "$INIT"; mv "$INIT.away" "$INIT"
 
 # ---- a key that does not fit ----
