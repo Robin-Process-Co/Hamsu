@@ -212,6 +212,7 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `privacy-requests` | destination | «درخواست‌های حریم خصوصی» | `/identity/privacy-requests` |
 | `category-corrections` | destination | «اصلاح نوع حساب» | `/identity/category-corrections` |
 | `test-accounts` | destination | «حساب‌های آزمایشی» | `/identity/test-accounts` |
+| `evidence-policies` | destination | «مدارک هویتی خارجی» | `/identity/evidence-policies` |
 | `communications` | group (F) | «ارتباطات» | — |
 | `smtp` | destination | «تنظیمات ایمیل» | `/communications/providers/smtp` |
 | `registration-email-delivery` | destination | «گزارش ارسال ایمیل» | `/communications/registration-email-delivery` |
@@ -478,6 +479,17 @@ Convention for each row:
 | **Description** | The accounts of invented people that may take part in a synthetic transaction on Test/Stage. The Super Admin lists an account for a limited time, records a test verification, and ends an entry. |
 | **Roles / permissions** | Singleton Super Admin only (**D-362**). Not a Permission Catalog key; nobody can be granted it. |
 | **Key rules** | The page says whether the list has an effect on this server; while it is closed, an entry can only be read and ended. A second question comes before every step, and every step needs a reason. A refused account gets both possible reasons. The mark of a test account stays after its end, and a test verification never looks like a real one. |
+| **Status** | **Approved and implementable** |
+
+#### 3.2.17 Evidence policy for foreign parties
+
+| Field | Content |
+|---|---|
+| **Title** | «مدارک هویتی خارجی» / Evidence policy for foreign parties |
+| **Route** | `/identity/evidence-policies` with the tabs versions and new version; one version at `/identity/evidence-policies/{version}` |
+| **Description** | The versions of the policy that says which identity documents a reviewer may accept from foreign persons and companies: the version in force, the draft that waits, and the history. |
+| **Roles / permissions** | `kyc:evidence_policy:prepare` or `kyc:evidence_policy:approve` to read; preparing needs the first, approving and ending the second (**D-318**, **D-356**). |
+| **Key rules** | A draft starts from the rules of the newest version and is sent whole with a note on the change; a recorded version is never edited. When somebody else prepared a version meanwhile, the page says so and sends nothing until the operator chooses to go on. Only the newest draft can be approved. Whoever prepared it is told that another person approves, except the Super Admin while one approver is set. A second question comes before every command. Without a version in force no foreign evidence is accepted, and the page says so. |
 | **Status** | **Approved and implementable** |
 
 ---

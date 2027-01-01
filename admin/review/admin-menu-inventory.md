@@ -53,6 +53,7 @@
 | 3.2.14 | درخواست‌های حریم خصوصی | /identity/privacy-requests | standalone-menu | **Approved and implementable** | Singleton Super Admin only (**D-350**). | admin/src/pages/identity/privacy-requests/index.tsx; admin/src/pages/identity/privacy-requests/[id].tsx | Live for the Super Admin. |
 | 3.2.15 | اصلاح نوع حساب | /identity/category-corrections | standalone-menu | **Approved and implementable** | Singleton Super Admin only (**D-348**). | admin/src/pages/identity/category-corrections/index.tsx; admin/src/pages/identity/category-corrections/[id].tsx | Live for the Super Admin. |
 | 3.2.16 | حساب‌های آزمایشی | /identity/test-accounts | standalone-menu | **Approved and implementable** | Singleton Super Admin only (**D-362**). | admin/src/pages/identity/test-accounts/index.tsx; admin/src/pages/identity/test-accounts/[id].tsx | Live for the Super Admin. |
+| 3.2.17 | مدارک هویتی خارجی | /identity/evidence-policies | standalone-menu | **Approved and implementable** | `kyc:evidence_policy:prepare` or `kyc:evidence_policy:approve` (**D-318**, **D-356**). | admin/src/pages/identity/evidence-policies/index.tsx; admin/src/pages/identity/evidence-policies/[version].tsx | Live for holders of either key. |
 ### گروه C — بازار و کاتالوگ
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |

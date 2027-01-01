@@ -182,6 +182,11 @@ assert.equal(parentDestination("/identity/category-corrections/synthetic", build
 assert.equal(hrefs(ready(["kyc:queue:view", "kyc:decide", "identity:users:view"], false)).includes("/identity/test-accounts"), false);
 assert.equal(parentDestination("/identity/test-accounts/synthetic", buildNavTree(ready([], true))).href, "/identity/test-accounts");
 
+// D-318, D-356: either key opens the page, and being the Super Admin alone does not.
+for (const key of ["kyc:evidence_policy:prepare", "kyc:evidence_policy:approve"]) assert.deepEqual(hrefs(ready([key], false)), ["/", "/identity/evidence-policies"]);
+assert.equal(hrefs(ready(["kyc:queue:view", "kyc:decide"], true)).includes("/identity/evidence-policies"), false);
+assert.equal(parentDestination("/identity/evidence-policies/2", buildNavTree(ready(["kyc:evidence_policy:prepare"], false))).href, "/identity/evidence-policies");
+
 const revoked = hrefs(ready(["smtp:manage"], false));
 assert.equal(revoked.includes("/communications/registration-email-delivery"), false);
 
@@ -301,7 +306,7 @@ assert.equal(helpFor("/").path, "/");
 assert.equal(helpFor(CASE).path, "/identity/kyc/cases");
 assert.equal(helpFor("/identity/kyc/queues/").path, "/identity/kyc/queues");
 assert.equal(helpFor("/no-such-page"), null);
-for (const id of ["sms-providers", "message-templates", "recipients", "incident-log", "delivery-log", "audit-search", "malware-scanner", "approval-mode", "legal-documents", "confirmation-reviews", "privacy-requests", "category-corrections", "test-accounts"]) {
+for (const id of ["sms-providers", "message-templates", "recipients", "incident-log", "delivery-log", "audit-search", "malware-scanner", "approval-mode", "legal-documents", "confirmation-reviews", "privacy-requests", "category-corrections", "test-accounts", "evidence-policies"]) {
   const { href } = ADMIN_DESTINATIONS.find((item) => item.id === id);
   assert.equal(helpFor(href).path, href);
 }

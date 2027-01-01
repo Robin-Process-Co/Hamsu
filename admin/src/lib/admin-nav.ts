@@ -21,7 +21,7 @@ export const ADMIN_COPY = {
 } as const;
 
 export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties" | "review" | "settings" | "catalog" | "audit"
-  | "privacy" | "category" | "opportunity" | "competition" | "confirmation" | "scanner" | "test";
+  | "privacy" | "category" | "opportunity" | "competition" | "confirmation" | "scanner" | "test" | "evidence";
 
 export type AdminAccessRule =
   | { type: "activeSession" }
@@ -47,7 +47,7 @@ export type AdminAccessRule =
     }
   | {
       type: "anyPermission";
-      keys: readonly ["identity:users:view", "identity:organizations:view"];
+      keys: readonly ("identity:users:view" | "identity:organizations:view" | "kyc:evidence_policy:prepare" | "kyc:evidence_policy:approve")[];
     }
   | { type: "singletonSuperAdmin" };
 
@@ -59,6 +59,7 @@ export type AdminDestination = {
     | "privacy-requests"
     | "category-corrections"
     | "test-accounts"
+    | "evidence-policies"
     | "registration-email-delivery"
     | "smtp"
     | "permission-grants"
@@ -178,6 +179,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: "test",
     groupId: "identity",
     access: { type: "singletonSuperAdmin" },
+  },
+  {
+    // D-318, D-356: whoever prepares or approves may read. One page for each version opens from the list.
+    id: "evidence-policies",
+    href: "/identity/evidence-policies",
+    label: "مدارک هویتی خارجی",
+    description: "مدارکی که از اشخاص و شرکت‌های خارجی پذیرفته می‌شود.",
+    icon: "evidence",
+    groupId: "identity",
+    access: { type: "anyPermission", keys: ["kyc:evidence_policy:prepare", "kyc:evidence_policy:approve"] },
   },
   {
     // D-191: reading only. Approving and rejecting stay closed.
