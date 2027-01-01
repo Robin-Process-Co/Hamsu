@@ -6,7 +6,7 @@ import { authorizeSuperAdminCommand } from "../admin-command";
 import { endIdentityTest, identityTests, MAX_TEST_HOURS, openIdentityTest } from "./identity-test-window";
 
 class EndIdentityTestDto {
-  @ApiProperty()
+  @ApiProperty({ description: "Kept permanently and never changed: no personal data of anybody" })
   @IsString()
   @MinLength(1)
   @MaxLength(2000)
@@ -24,7 +24,7 @@ class OpenIdentityTestDto extends EndIdentityTestDto {
   @Max(MAX_TEST_HOURS)
   hours!: number;
 
-  @ApiProperty({ description: "Where the price of each question and the limit are approved" })
+  @ApiProperty({ description: "Where the price of each question and the limit are approved. Kept permanently and never changed: no personal data of anybody" })
   @IsString()
   @MinLength(1)
   @MaxLength(300)

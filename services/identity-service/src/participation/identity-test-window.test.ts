@@ -6,6 +6,7 @@ import { NestFactory } from "@nestjs/core";
 import { v4 as uuidv4 } from "uuid";
 import { query } from "../db";
 import { withProviderCall, type ProviderStep } from "../kyc/provider-call";
+import { acceptTestTexts, publishTestTexts } from "../legal/legal-text.test-helper";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { endIdentityTest, identityTestOpen, identityTests, openIdentityTest, requireIdentityTestSetting } from "./identity-test-window";
 import { IdentityTestWindowController } from "./identity-test-window.controller";
@@ -77,6 +78,11 @@ async function run() {
     `INSERT INTO synthetic_test_account (user_account_id, reason, added_by, added_at, ends_at)
      VALUES ($1,'Synthetic','sa', clock_timestamp() - INTERVAL '2 days', clock_timestamp() - INTERVAL '1 day')`, [invented]);
   assert.equal(await code(open(invented)), "IDENTITY_TEST_REFUSED", "also after its entry has ended");
+  // An account of a test mailbox that is no longer on the list: registered with the test texts, so its person is invented.
+  const earlier = await account();
+  await publishTestTexts();
+  await acceptTestTexts(earlier);
+  assert.equal(await code(open(earlier)), "IDENTITY_TEST_REFUSED");
   for (const blank of [{ reason: " " }, { costApproval: " " }]) assert.equal(await code(openIdentityTest("sa", { ...input(person), ...blank })), "VALIDATION");
 
   // ---- one at a time on the whole server, also when two come at once ----

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { query, queryOn, withTransaction } from "../db";
 import type { ProviderStep } from "../kyc/provider-call";
+import { registeredWithTestTexts } from "../legal/legal-text";
 import { registrationLimited } from "../registration-limit";
 import { noSmsForTestAccount } from "../sms/test-account-guard";
 import { isTestAccount, syntheticParticipationOpen } from "./synthetic-account";
@@ -89,8 +90,12 @@ export async function openIdentityTest(operatorId: string, input: { userAccountI
       `SELECT account_category, status FROM user_account WHERE user_account_id = $1 FOR UPDATE`, [input.userAccountId]);
     if (!account) throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND", message: "Account not found" });
     if (account.status !== "active") throw new ConflictException({ code: "ACCOUNT_NOT_ACTIVE", message: "The account is not active" });
-    if (account.account_category !== "iranian_individual" || (await isTestAccount(input.userAccountId, queryOn(client)))) {
-      throw new ConflictException({ code: "IDENTITY_TEST_REFUSED", message: "Only for the own account of an Iranian person, and never for one that was listed as a test account" });
+    if (account.account_category !== "iranian_individual" || (await isTestAccount(input.userAccountId, queryOn(client)))
+      || (await registeredWithTestTexts(input.userAccountId, queryOn(client)))) {
+      throw new ConflictException({
+        code: "IDENTITY_TEST_REFUSED",
+        message: "Only for the own account of an Iranian person, and never for one that was listed as a test account or registered with the test texts",
+      });
     }
     const running = await client.query(`SELECT 1 FROM identity_test_window WHERE ended_at IS NULL AND ends_at > clock_timestamp()`);
     if (running.rowCount) throw new ConflictException({ code: "IDENTITY_TEST_RUNNING", message: "Another identity check is open. End it first." });
