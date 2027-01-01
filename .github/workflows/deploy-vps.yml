@@ -492,6 +492,8 @@ jobs:
             bash infra/scripts/admin-public-tls-dev.sh ensure </dev/null
             # The Vault images are on the host before the first change as well.
             bash infra/scripts/vault-smtp-dev-bootstrap.sh images </dev/null
+            # Without it only the mail smoke is left out, as before.
+            bash infra/scripts/vault-smtp-dev-mailpit-smoke.sh image </dev/null || echo "MAILPIT_IMAGE=MISSING"
             # Every image is built before the first change: a build that fails stops here, and the services
             # wait only seconds for each other afterwards. Nothing below builds them again: every build asks
             # Docker Hub for its base image, for two minutes when the Hub does not answer. A group asks once.
