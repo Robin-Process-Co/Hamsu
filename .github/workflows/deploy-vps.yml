@@ -300,6 +300,15 @@ jobs:
               echo "FAIL: this is not a host of the chosen environment; nothing was copied"; exit 1
             fi
             # host:end
+            # running:begin
+            # A release goes on when its connection is lost. Nothing is copied under one that still runs, nor
+            # under a recovery set; the second file is also held by a release of an older workflow.
+            for held in /opt/hamsu/var/release-run.lock /opt/hamsu/var/backups/.recovery-set.lock; do
+              if [[ -e "$held" ]] && ! flock -n "$held" true; then
+                echo "FAIL: a release or a recovery set still runs on this host; nothing was copied"; exit 1
+              fi
+            done
+            # running:end
 
       - name: Sync checkout to VPS
         uses: appleboy/scp-action@v0.1.7
@@ -371,6 +380,10 @@ jobs:
             if [ -f infra/scripts/access-inventory.sh ]; then bash infra/scripts/access-inventory.sh </dev/null; fi
 
       - name: Bring up identity stack, verify probes, then edge frontends
+        id: start
+        # The release runs on the host by itself. This step only starts it, the next ones read its log, and
+        # a lost connection leads to the next reader. The last step alone decides.
+        continue-on-error: true
         uses: appleboy/ssh-action@v1.2.0
         env:
           # Short-lived job token, read-only packages scope; used once on the host and never stored.
@@ -380,9 +393,7 @@ jobs:
           TEST_MAILBOXES: ${{ inputs.target == 'stage' && secrets.REGISTRATION_TEST_MAILBOXES || '' }}
         with:
           envs: GHCR_TOKEN,GHCR_USER,TEST_MAILBOXES
-          # A first release builds every image from nothing, which alone took 20 minutes.
-          # Slow downloads and the slowest release so far fit in; a cut in the middle costs more than waiting.
-          command_timeout: 75m
+          command_timeout: 2m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
           username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
           password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
@@ -390,6 +401,9 @@ jobs:
           port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
           fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
           script: |
+            set -euo pipefail
+            cd /opt/hamsu
+            bash infra/scripts/release-run.sh start "${{ github.run_id }}-${{ github.run_attempt }}" <<'HAMSU_RELEASE'
             set -euo pipefail
             cd /opt/hamsu
             # lock:begin
@@ -611,3 +625,96 @@ jobs:
             # fails the job, and holds nothing.
             bash infra/scripts/file-store-provision.sh </dev/null \
               || { echo "FILE_STORE=FAILED (the release above is complete; runbook 1.2.5)"; exit 1; }
+            HAMSU_RELEASE
+
+      - name: Follow the release on the host
+        id: reader1
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          # Longer than the release may take with its hold (release-run.sh).
+          command_timeout: 90m
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
+          script: |
+            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}"
+
+      - name: Wait before reader 2
+        if: steps.reader1.outcome == 'failure'
+        run: sleep 60
+
+      - name: Follow the release on the host (reader 2)
+        id: reader2
+        if: steps.reader1.outcome == 'failure'
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          # Longer than the release may take with its hold (release-run.sh).
+          command_timeout: 90m
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
+          script: |
+            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}"
+
+      - name: Wait before reader 3
+        if: steps.reader2.outcome == 'failure'
+        run: sleep 120
+
+      - name: Follow the release on the host (reader 3)
+        id: reader3
+        if: steps.reader2.outcome == 'failure'
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          # Longer than the release may take with its hold (release-run.sh).
+          command_timeout: 90m
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
+          script: |
+            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}"
+
+      - name: Wait before reader 4
+        if: steps.reader3.outcome == 'failure'
+        run: sleep 180
+
+      - name: Follow the release on the host (reader 4)
+        id: reader4
+        if: steps.reader3.outcome == 'failure'
+        continue-on-error: true
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          # Longer than the release may take with its hold (release-run.sh).
+          command_timeout: 90m
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
+          script: |
+            bash /opt/hamsu/infra/scripts/release-run.sh follow "${{ github.run_id }}-${{ github.run_attempt }}"
+
+      - name: Result of the release
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          command_timeout: 2m
+          host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
+          username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
+          password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
+          key: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_SSH_KEY' || 'VPS_SSH_KEY'] }}
+          port: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PORT' || 'VPS_PORT'] || 22 }}
+          fingerprint: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_FINGERPRINT' || 'VPS_FINGERPRINT'] }}
+          script: |
+            bash /opt/hamsu/infra/scripts/release-run.sh result "${{ github.run_id }}-${{ github.run_attempt }}"

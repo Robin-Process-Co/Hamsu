@@ -618,6 +618,8 @@ jobs:
         run: bash infra/scripts/release-readiness.test.sh
       - name: Source files of a release (exact list, archive before removal)
         run: bash infra/scripts/release-sources.test.sh
+      - name: A release goes on without its connection, and only one at a time
+        run: bash infra/scripts/release-run.test.sh
       - name: Every host script follows the environment of the host
         run: bash infra/scripts/compose-files.test.sh
       - name: Read-only server report with real PostgreSQL
