@@ -74,7 +74,7 @@ async function run() {
   const marked = await saveDraft("writer", { kind: "test_terms", draftId: unmarked.draftId, baseRevision: 1, content: texts(), validFrom: today, requiresAcceptance: true, changeNote: "Synthetic" });
   await submitDraft("writer", marked);
   on("production");
-  assert.equal(await code(publishDraft("approver", { ...marked, approvalReference: "D-362", legalReviewReference: "none" })), "TEST_TEXTS_CLOSED");
+  assert.equal(await code(publishDraft("approver", { ...marked, approvalReference: "D-362", legalReviewReference: "none" }, true)), "TEST_TEXTS_CLOSED");
   assert.equal(await code(returnDraft("approver", { ...marked, reason: "Synthetic" })), "TEST_TEXTS_CLOSED");
   on("stage");
   assert.equal(await code(registration.texts("box@example.test")), "LEGAL_TEXT_NOT_PUBLISHED");
