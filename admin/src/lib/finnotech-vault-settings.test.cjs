@@ -62,7 +62,9 @@ function noLeak(value, label) {
   assert.equal(empty.configured, false);
   assert.deepEqual(empty.missingFields, ["environment", "clientId", "clientSecret", "nid"]);
   assert.equal(empty.serviceStatus.smsShahkar.state, "contract_clarification");
-  assert.equal(empty.serviceStatus.shahkar.state, "not_contracted");
+  assert.equal(empty.serviceStatus.authorizedSignatories.state, "not_contracted");
+  // Contracted, and still neither configured nor switched on.
+  assert.equal(empty.serviceStatus.shahkar.state, "not_configured");
   assert.equal(empty.serviceStatus.identificationInquiry.state, "not_configured");
 
   // All four primary credentials in one save: one atomic Vault version.

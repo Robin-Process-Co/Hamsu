@@ -83,6 +83,8 @@ export const FINNOTECH_CONTRACTED_SCOPES: readonly string[] = [
   "kyc:foreigner-id-inquiry:get",
   "kyb:board-members:get",
   "kyb:company-info:get",
+  // D-140 amendment 2027-01-01.
+  "facility:shahkar:get",
 ];
 
 export function finnotechServiceContracted(key: FinnotechServiceKey): boolean {
