@@ -83,6 +83,10 @@ refused "the fee-debt consumer on stage" "FEE_DEBT_SYNC_ENABLED is missing or ho
 for name in identity-service opportunity-service; do
   refused "$name that does not know it is on stage" "$name: HAMSU_APP_ENV is not stage" setting stage "$name:HAMSU_APP_ENV"
 done
+pass "stage opens the test accounts together with the comparison of fee debts (D-362)" python3 -c '
+import json, sys
+identity = json.load(open(sys.argv[1]))["services"]["identity-service"]["environment"]
+assert (identity["SYNTHETIC_PARTICIPATION_ENABLED"], identity["FEE_DEBT_SYNC_ENABLED"]) == ("true", "comparison")' "$DIR/stage.json"
 # Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do
   render "$target" >"$DIR/plain.json"
