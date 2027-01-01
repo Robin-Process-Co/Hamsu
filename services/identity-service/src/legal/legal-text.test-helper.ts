@@ -29,7 +29,7 @@ export async function publishTestTexts(number = 1, asksAgain = true) {
        VALUES ($1,$2,$3,(NOW() AT TIME ZONE 'Asia/Tehran')::date,$4,'synthetic','D-362')`,
       [kind, number, JSON.stringify({ fa: [{ title: `[آزمایشی] ${kind} ${number}`, paragraphs: ["متن آزمایشی"] }], en: [{ title: `[TEST] ${kind} ${number}`, paragraphs: ["Test text"] }] }), asksAgain]);
   }
-  return { termsVersion: String(number), privacyVersion: String(number), legalLanguage: "fa" as const };
+  return { termsVersion: String(number), privacyVersion: String(number), legalLanguage: "fa" as const, testTexts: true as const };
 }
 
 /** An account as registration on Stage leaves it. */

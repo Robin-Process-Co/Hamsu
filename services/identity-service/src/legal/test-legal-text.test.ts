@@ -12,7 +12,7 @@ import { RegistrationService } from "../registration.service";
 import { SessionService } from "../session.service";
 import { requireIdentityConsent } from "./identity-consent";
 import {
-  legalAcceptanceReport, legalDocuments, legalDocumentText, legalDocumentVersions, publishDraft, saveDraft, submitDraft, type LegalDocumentKind,
+  legalAcceptanceReport, legalDocuments, legalDocumentText, legalDocumentVersions, publishDraft, returnDraft, saveDraft, submitDraft, type LegalDocumentKind,
 } from "./legal-document";
 import { LegalAcceptanceController } from "./legal.controller";
 import {
@@ -75,6 +75,7 @@ async function run() {
   await submitDraft("writer", marked);
   on("production");
   assert.equal(await code(publishDraft("approver", { ...marked, approvalReference: "D-362", legalReviewReference: "none" })), "TEST_TEXTS_CLOSED");
+  assert.equal(await code(returnDraft("approver", { ...marked, reason: "Synthetic" })), "TEST_TEXTS_CLOSED");
   on("stage");
   assert.equal(await code(registration.texts("box@example.test")), "LEGAL_TEXT_NOT_PUBLISHED");
   await publishDraft("approver", { ...marked, approvalReference: "D-362", legalReviewReference: "none: test text" });
@@ -88,9 +89,11 @@ async function run() {
   const shown = await registration.texts("Box+1@example.test");
   assert.deepEqual([shown.test, shown.terms.version, shown.privacy.version, shown.terms.sections.en[0].title], [true, "1", "1", "[TEST] Text"]);
   assert.equal(await code(registration.texts("somebody@example.test")), "REGISTRATION_TEST_ONLY");
-  const said = { termsVersion: "1", privacyVersion: "1", legalLanguage: "fa" };
+  const said = { termsVersion: "1", privacyVersion: "1", legalLanguage: "fa", testTexts: true };
   const accepted = await versionsForRegistration(said);
+  assert.deepEqual(accepted, said, "kept with the request, so the password step asks for the same texts");
   assert.equal(await code(versionsForRegistration({ ...said, termsVersion: "2" })), "LEGAL_TEXT_CHANGED");
+  for (const testTexts of [undefined, false, "true"]) assert.equal(await code(versionsForRegistration({ ...said, testTexts })), "LEGAL_TEXT_CHANGED", "a page that showed other texts");
   const tester = await account();
   await withTransaction((client) => recordRegistrationAcceptance(queryOn(client), tester, accepted, new Date()));
   assert.equal((await query(`SELECT 1 FROM legal_text_acceptance`)).rowCount, 0);
@@ -126,8 +129,11 @@ async function run() {
   await publishLegalText("terms", 1);
   assert.deepEqual((await dueLegalTexts(owner)).length, 2, "the real texts are for the others");
   assert.deepEqual(await dueLegalTexts(tester), [], "and a tester has the test texts on Stage");
-  assert.equal(await code(versionsForRegistration({ termsVersion: "1", privacyVersion: "1", legalLanguage: "fa" })), "LEGAL_TEXT_CHANGED", "registration on Stage still names the test texts");
+  const real = { termsVersion: "1", privacyVersion: "1", legalLanguage: "fa" };
+  assert.equal(await code(versionsForRegistration(real)), "LEGAL_TEXT_CHANGED", "registration on Stage still names the test texts");
   on("production");
+  assert.deepEqual(await versionsForRegistration(real), real);
+  assert.equal(await code(versionsForRegistration({ ...real, testTexts: true })), "LEGAL_TEXT_CHANGED");
   assert.equal((await dueLegalTexts(tester)).length, 2, "elsewhere the real ones are due for everybody");
   assert.equal(await code(registration.texts("box@example.test")), "LEGAL_TEXT_NOT_FOUND");
   assert.equal((await legalAcceptances(tester)).accepted.length, 4, "what was accepted stays readable");

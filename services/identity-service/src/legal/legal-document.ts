@@ -201,6 +201,7 @@ export async function returnDraft(operatorId: string, input: { draftId: string; 
   if (!reason) throw invalid("reason");
   return withTransaction(async (client) => {
     const draft = await held(client, input.draftId, input.revision);
+    requireOpen(draft.kind);
     if (draft.status !== "submitted") throw conflict("DRAFT_NOT_SUBMITTED", "Only a submitted draft is returned");
     await move(client, draft, "returned", operatorId, "returned", { reason });
     return { draftId: draft.draft_id, revision: draft.revision, status: "returned" as const };

@@ -61,8 +61,9 @@ export async function legalTextVersions(kind: LegalTextKind): Promise<{ version:
   return rows.map((row) => ({ version: row.version, validFrom: row.valid_from }));
 }
 
-export type ShownTexts = { termsVersion?: string; privacyVersion?: string; legalLanguage?: string };
-export type AcceptedTexts = { termsVersion: string; privacyVersion: string; legalLanguage: LegalLanguage };
+/** `testTexts`: the page showed the test texts. Both sets count from version 1, so the numbers alone do not say which was read. */
+export type ShownTexts = { termsVersion?: string; privacyVersion?: string; legalLanguage?: string; testTexts?: unknown };
+export type AcceptedTexts = { termsVersion: string; privacyVersion: string; legalLanguage: LegalLanguage; testTexts?: true };
 
 const changed = () => new ConflictException({
   code: "LEGAL_TEXT_CHANGED", message: "The terms or the privacy policy have changed. Read the current texts and accept them again.",
@@ -108,11 +109,12 @@ export async function versionsForRegistration(shown: ShownTexts): Promise<Accept
   const termsVersion = version("terms");
   const privacyVersion = version("privacy");
   if (!termsVersion || !privacyVersion) throw notPublished();
+  if ((shown.testTexts === true) !== (set === TEST)) throw changed();
   if (shown.termsVersion !== termsVersion || shown.privacyVersion !== privacyVersion) throw changed();
   if (shown.legalLanguage !== "fa" && shown.legalLanguage !== "en") {
     throw new BadRequestException({ code: "VALIDATION", message: "The language in which the texts were shown is missing" });
   }
-  return { termsVersion, privacyVersion, legalLanguage: shown.legalLanguage };
+  return { termsVersion, privacyVersion, legalLanguage: shown.legalLanguage, ...(set === TEST ? { testTexts: true as const } : {}) };
 }
 
 /** In the transaction that creates the account. `acceptedAt`: when the person sent the ticked box. */
