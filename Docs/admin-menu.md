@@ -710,7 +710,7 @@ Convention for each row:
 | **Description** | The receipts that payers sent, oldest first: transaction reference, whether another receipt states the same one, and time. Each opens the receipts of its invoice (3.4.2). |
 | **Roles / permissions** | `invoice:view` (**D-185**) for every read, checked by the Admin backend and again by `contract-service`. |
 | **Key rules** | Online payment gateways **disabled** in MVP. Participants/organizers cannot confirm their own payments (`admin-panel.md` §6; `fees-invoices-payment.md`). Every read is recorded before anything is shown; without that record nothing is shown. |
-| **Status** | Screen built, not live: no sidebar entry while the read client of `contract-service` is set up on no host; the Admin backend route answers `503 FINANCIAL_COMMAND_DISABLED` until then. |
+| **Status** | Screen built. The stage file names the read client of `contract-service`; elsewhere the Admin backend route answers `503 FINANCIAL_COMMAND_DISABLED`. No sidebar entry yet. |
 
 #### 3.4.2 Payment confirmation / rejection
 
@@ -843,7 +843,7 @@ Convention for each row:
 | **Description** | Released allocations with both fee records, the cause in force and the record of causes. Records the cause of a release (**D-281**). The first view lists all of them; a second one lists the items that were held under the rule before **D-337**, for review. |
 | **Roles / permissions** | Singleton Super Admin only, checked by `competition-service` from the operator token. No Permission Catalog key. |
 | **Key rules** | A decided cause needs a reference to its evidence. The cause decides no fee: none exists before the mutual disclosure (**D-337**). A cause outside the participant closes the participant's fee record for good and is asked twice. The command names the cause last seen. Issues no invoice. |
-| **Status** | Screen built, not live: no sidebar entry while the finance command client is set up on no host; the Admin backend route answers `503 FINANCIAL_COMMAND_DISABLED` until then. |
+| **Status** | Screen built. The stage file names the finance command client; elsewhere the Admin backend route answers `503 FINANCIAL_COMMAND_DISABLED`. No sidebar entry yet. |
 
 #### 3.4.14 Invoice settings
 
@@ -854,7 +854,7 @@ Convention for each row:
 | **Description** | Three tabs: the switch of invoice issuance with its history (**D-205**), the text that says where the fee is paid with its earlier versions, and the texts of the six standard rejection reasons in Persian and English with their earlier versions. |
 | **Roles / permissions** | Singleton Super Admin only, checked by `competition-service` and `contract-service` from the operator token. No Permission Catalog key. |
 | **Key rules** | The state is shown before the command, and every command is asked once more. A text command names the version last seen. The Admin backend passes an account text only when it is stated as invented test content: who may enter a real account, and whether a second person approves it, is an open owner decision. An empty reason text returns to the text of the Main application. Texts are not copied into the Admin audit row. |
-| **Status** | Screen built, not live: no sidebar entry while the finance clients are set up on no host; the Admin backend routes answer `503 FINANCIAL_COMMAND_DISABLED` until then. |
+| **Status** | Screen built. The stage file names the finance clients; elsewhere the Admin backend routes answer `503 FINANCIAL_COMMAND_DISABLED`. No sidebar entry yet. |
 
 ---
 
