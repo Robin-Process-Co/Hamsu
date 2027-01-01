@@ -1,17 +1,8 @@
-# Sets the two name servers that the owner named, with a timer on the host that puts the old files back unless the
-# next connection stops it. Nothing is changed when a check before it fails. No container is touched.
+# Read-only: which way to a registry works from here. Nothing is changed.
 set -uo pipefail
 export LC_ALL=C
-A=185.51.200.1 Z=178.22.122.101
-R=/etc/resolv.conf N=/etc/netplan/99-virt-eth0.yaml
 date -u '+now %F %T'
 cd /opt/hamsu || exit 1
-stop() { echo "NOT CHANGED: $*"; echo "== end"; exit 0; }
-exec 7>>/opt/hamsu/var/release-run.lock 8>>/opt/hamsu/var/backups/.recovery-set.lock
-flock -n 7 && flock -n 8 || stop "a release or a recovery set runs"
-systemctl is-active -q hamsu-dns-back.timer && stop "an earlier change is still open"
-grep -qxF '        addresses: [1.1.1.1, 8.8.8.8, 4.2.2.4]' $N && [ "$(cat $R | grep -v '^#' | paste -sd, )" = "nameserver 1.1.1.1,nameserver 8.8.8.8,nameserver 4.2.2.4" ] || stop "the files are not as they were read"
-C="$(bash infra/scripts/compose-files.sh)"
 d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
 cat >"$d/q.py" <<'P'
 import socket,struct,sys
@@ -39,40 +30,15 @@ hub() { local r=() h tk dg w; if [ "$2" != system ]; then for h in auth.docker.i
   w="$(curl -sL -m 30 "${r[@]}" -H "Authorization: Bearer $tk" -o "$d/b$1" -w '%{http_code} %{size_download} bytes %{time_total}s from %{remote_ip}' "https://registry-1.docker.io/v2/library/alpine/blobs/$dg")"
   echo "$2 layer $w"; [ "sha256:$(sha256sum "$d/b$1" 2>/dev/null | cut -d' ' -f1)" = "$dg" ] && echo "$2 hub GOOD" || echo "$2 hub BAD"; }
 ghcr() { local r=() w; [ "$1" = system ] || r=(--resolve "ghcr.io:443:$1"); w="$(curl -s -o /dev/null -m 15 "${r[@]}" -w '%{http_code}' https://ghcr.io/v2/)"; echo "$1 ghcr $w $([ "$w" = 401 ] && echo GOOD || echo BAD)"; }
-echo "== before the change"
-for s in $A $Z; do for n in registry-1.docker.io ghcr.io app-hamsu.com; do [ -n "$(python3 "$d/q.py" $s $n 2>/dev/null)" ] || stop "$s gives no answer for $n"; done; done
-i=0; for ip in $(python3 "$d/q.py" $A registry-1.docker.io); do i=$((i+1)); hub $i $ip >"$d/1$i" & done
-for ip in $(python3 "$d/q.py" $A ghcr.io); do ghcr $ip >"$d/2$ip" & done; wait
-cat "$d"/1? "$d"/2*
-grep -q 'hub GOOD' "$d"/1? || stop "no way to the registry delivers the right content"
-grep -q BAD "$d"/2* && stop "a way to the private registry does not work"
-base() { echo "address $(ip -4 -br addr show eth0 | wc -l), default route $(ip -4 route show default | wc -l), bridges $(ip -br link show type bridge | grep -c ' UP '), running $(docker ps -q | wc -l)"; }
-inside() { for n in "$@"; do timeout 20 $C exec -T identity-service node -e 'fetch(process.argv[1],{redirect:"manual",signal:AbortSignal.timeout(15000)}).then((r)=>console.log(process.argv[1],r.status),(e)=>console.log(process.argv[1],e.name))' "$n" </dev/null 2>/dev/null; done; }
-base | tee "$d/base1"
-echo "== the change"
-B=/opt/hamsu/var/backups/dns-$(date -u +%Y%m%dT%H%M%SZ); (umask 077; mkdir "$B") && cp -p $R "$B/resolv.conf" && cp -p $N "$B/netplan.yaml" && cmp -s $R "$B/resolv.conf" && cmp -s $N "$B/netplan.yaml" || stop "the old files could not be kept"
-cat >"$B/back.sh" <<X
-#!/bin/bash
-cp -p $B/resolv.conf $R; cp -p $B/netplan.yaml $N
-netplan generate; systemctl restart systemd-networkd
-date -u '+put back %F %T' >>$B/back.log
-X
-systemd-run --quiet --unit=hamsu-dns-back --on-active=12min --timer-property=AccuracySec=5s /bin/bash "$B/back.sh" && systemctl is-active -q hamsu-dns-back.timer || stop "the timer did not start"
-echo "timer runs; old files in $B"
-back() { echo "PUT BACK: $*"; /bin/bash "$B/back.sh"; systemctl stop hamsu-dns-back.timer; grep -v '^#' $R; base; echo "== end"; exit 0; }
-sed -i "s/^        addresses: \[1\.1\.1\.1, 8\.8\.8\.8, 4\.2\.2\.4\]\$/        addresses: [$A, $Z]/" $N
-printf 'nameserver %s\nnameserver %s\n' $A $Z >$R
-netplan generate 2>"$d/np" || back "the network file is not valid"
-systemctl restart systemd-networkd || back "the network service did not start"
-timeout 40 /lib/systemd/systemd-networkd-wait-online -i eth0 || back "the interface did not come back"
-echo "network restarted $(date -u +%T)"; grep -v '^#' $R; grep 'addresses: \[' $N
-base | tee "$d/base2"; cmp -s "$d/base1" "$d/base2" || back "the network is not as before"
-echo "== after the change"
-hub 9 system >"$d/31" & ghcr system >"$d/32" &
-for h in app-hamsu.com norvex407.site; do curl -s -o /dev/null -m 15 -w "$h %{http_code}\n" "https://$h/" >"$d/33$h" & done
-inside http://keycloak:8080/realms/hamsu-main/.well-known/openid-configuration https://app-hamsu.com/ >"$d/34" &
-for p in acme-v02.api.letsencrypt.org/directory api.github.com/ api.finnotech.ir/ sms.magfa.com/; do curl -s -o /dev/null -m 15 -w "$p %{http_code} verify=%{ssl_verify_result}\n" "https://$p" >"$d/35${p%%/*}" & done; wait
-cat "$d"/3*
-grep -q BAD "$d/32" && back "the private registry does not answer"
-echo "timer: $(systemctl is-active hamsu-dns-back.timer)"
+
+curl -s -m 10 https://api.ipify.org >"$d/me"; echo "own address outside is the known one: $([ "$(cat "$d/me")" = "$(ip -4 -o addr show eth0 | awk '{print $4}' | cut -d/ -f1 | head -1)" ] && echo yes || echo no)"
+for ip in 135.181.185.141 142.54.178.211; do for h in registry-1.docker.io ghcr.io; do
+  (curl -v -s -o /dev/null -m 12 --resolve "$h:443:$ip" https://$h/v2/ 2>&1 | grep -E 'Connected|alert|reset|refused|error|closed|subject:|issuer:' | head -4 | sed "s/^/$ip $h /") >"$d/1$ip$h" & done
+  (curl -s -m 12 -i --resolve "registry-1.docker.io:80:$ip" http://registry-1.docker.io/ 2>&1 | tr -d '\r' | head -c 700 | sed "s/^/$ip http: /"; echo) >"$d/2$ip" &
+done; wait; cat "$d"/[12]*
+for s in 178.22.122.100 185.51.200.2; do a="$(timeout 12 python3 "$d/q.py" $s registry-1.docker.io 2>/dev/null)"; g="$(timeout 12 python3 "$d/q.py" $s ghcr.io 2>/dev/null)"; echo "$s registry: ${a:-no answer}; ghcr: ${g:-no answer}"; echo "$a" >"$d/a$s"; echo "$g" >"$d/g$s"; done
+i=0; for ip in $(cat "$d"/a* | tr ' ' '\n' | sort -u | head -8); do i=$((i+1)); hub $i $ip >"$d/3$i" & done
+for ip in $(cat "$d"/g* | tr ' ' '\n' | sort -u | head -8); do ghcr $ip >"$d/4$ip" & done
+hub 9 system >"$d/5" & ghcr system >"$d/6" & wait; cat "$d"/[3456]*
+grep -v '^#' /etc/resolv.conf; echo "timer: $(systemctl is-active hamsu-dns-back.timer), kept folders: $(ls -d /opt/hamsu/var/backups/dns-* 2>/dev/null | wc -l)"
 echo "== end"
