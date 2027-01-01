@@ -51,9 +51,11 @@ export const httpRecipientsPort: RecipientsPort = {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (res.status === 401) tokens.forget(CONTACT_SCOPE);
-      const body = (await res.json().catch(() => null)) as { testAccounts?: unknown } | null;
+      const body = (await res.json().catch(() => null)) as { testAccounts?: unknown; unknown?: unknown } | null;
       const ids = body?.testAccounts;
-      if (!res.ok || !Array.isArray(ids) || !ids.every((id): id is string => typeof id === "string")) {
+      // An account identity does not know is no "no": it would go out without its label.
+      if (!res.ok || !Array.isArray(ids) || !ids.every((id): id is string => typeof id === "string")
+        || !Array.isArray(body?.unknown) || body.unknown.length > 0) {
         throw new Error(`The test marks could not be read (${res.status})`);
       }
       marked.push(...ids);
