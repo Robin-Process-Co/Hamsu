@@ -425,7 +425,6 @@ const scannerUnread = async (page) => {
   await page.getByText("از خواندن قبلی است").waitFor();
   check(await page.getByText("1.5.5").isVisible(), "the last reading kept");
 };
-/** A version opens in its line and shows who wrote and approved the change. */
 /** The reason for a refusal is asked for right below its draft; nothing is sent without one. */
 const configurationRefusal = async (page) => {
   await configurationDrafts(page);
@@ -437,10 +436,37 @@ const configurationRefusal = async (page) => {
   await page.locator("main form textarea[aria-invalid='true']").waitFor();
   check(sent.length === 0, "no refusal without a reason");
 };
+/** A version opens in its line and shows who wrote and approved the change. */
 const configurationVersion = async (page) => {
   await configurationTab("versions", "نسخهٔ ۲")(page);
   await page.locator("main summary").first().click();
   await page.locator("main").getByText("تأییدکنندهٔ نمونه").first().waitFor();
+};
+/** The arrow keys choose a group of settings and keep it in the address; Back leaves the tab, not one group after the other. */
+const configurationGroups = async (page) => {
+  await admin("/system/configuration?tab=drafts")(page);
+  await page.getByRole("tab", { name: /^تنظیمات/ }).click();
+  const groups = page.getByRole("group", { name: "گروه تنظیم‌ها" });
+  await groups.getByRole("radio", { checked: true }).focus();
+  await page.keyboard.press("ArrowDown");
+  await page.waitForURL(/group=competition/);
+  await page.keyboard.press("ArrowDown");
+  await page.waitForURL(/group=fees/);
+  check(await groups.getByRole("radio", { name: /^کارمزد/ }).evaluate((el) => el.checked && el === document.activeElement), "the focus on the chosen group");
+  await page.goBack();
+  await page.waitForURL(/tab=drafts/);
+  await page.goForward();
+  await page.waitForURL(/group=fees/);
+  await page.getByText("fees.synthetic_tariff").waitFor();
+};
+/** The tiered tariff beside its comparison: every field whole, and a further tier in its place. */
+const configurationTariff = async (page) => {
+  await admin("/system/configuration?group=fees")(page);
+  await page.getByRole("row", { name: /تعرفهٔ پله‌ای نمونه/ }).getByRole("button", { name: "پیشنهاد مقدار" }).click();
+  await page.getByRole("button", { name: "استفاده از مقدار مستند" }).click();
+  await page.getByRole("button", { name: "افزودن پله" }).click();
+  check((await page.locator("main form fieldset [role=group]").count()) === 4, "four tiers");
+  check(await page.locator("main form fieldset").evaluate((el) => el.scrollWidth <= el.clientWidth), "the tiers to fit their frame");
 };
 /** One setting opened for a change: the editor takes the focus and shows both values. */
 const configurationEditor = async (page) => {
@@ -1826,6 +1852,20 @@ const opportunityDecision = async (page) => {
   await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")(page);
   await page.getByRole("button", { name: "رفتن به تصمیم", exact: true }).click();
   const heading = page.getByRole("heading", { name: "تصمیم دربارهٔ این فرصت" });
+  check(await heading.evaluate((el) => el === document.activeElement && el.getBoundingClientRect().top < window.innerHeight), "the focus and the view on the decision");
+};
+/** A reviewer who may only read is led to no decision. */
+const opportunityReadOnly = async (page) => {
+  await page.route("**/api/marketplace/capabilities", (r) => r.fulfill({ json: { commands: { "opportunity.review": { keyApproved: true, granted: true } } } }));
+  await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")(page);
+  await page.getByText("در این وضعیت و با مجوزهای شما، اقدامی در دسترس نیست.").waitFor();
+  check((await page.getByRole("button", { name: "رفتن به تصمیم", exact: true }).count()) === 0, "no step to a decision that is not open");
+};
+/** The same step on an identity case. */
+const kycDecision = async (page) => {
+  await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")(page);
+  await page.getByRole("button", { name: "رفتن به اقدام بازبین", exact: true }).click();
+  const heading = page.getByRole("heading", { name: "اقدام بازبین", exact: true });
   check(await heading.evaluate((el) => el === document.activeElement && el.getBoundingClientRect().top < window.innerHeight), "the focus and the view on the decision");
 };
 /** The tab is in the address: it opens directly, survives a reload, and the keyboard moves between tabs. */
@@ -3531,6 +3571,7 @@ const SURFACES = {
     ["kyc-case-history", caseHistory],
     ["organization-record", admin("/identity/parties/organizations/00000000-0000-4000-8000-000000000201")],
     ["kyc-queues", admin("/identity/kyc/queues")],
+    ["kyc-case-decision", kycDecision, new Set([390])],
     ["kyc-case", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
     ["kyc-case-company", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000302")],
     ["kyc-queues-approved", queueApproved],
@@ -3549,7 +3590,7 @@ const SURFACES = {
     ["competitions", admin("/marketplace/competitions")], ["competition", competition], ["competition-paused", competitionPausedAdmin],
     ["review-list", admin("/marketplace/result-confirmations")], ["review-list-closed", admin("/marketplace/result-confirmations?tab=closed"), DEEP_WIDTHS], ["review-limit", reviewLimit], ["review-question", reviewCase("question")],
     ...["note", "sent", "overtaken", "hours", "unknown", "locked"].map((stop) => [`review-${stop}`, reviewCase(stop), DEEP_WIDTHS]),
-    ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument], ["market-opportunity-decision", opportunityDecision, new Set([390])],
+    ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument], ["market-opportunity-decision", opportunityDecision, new Set([390])], ["market-opportunity-read-only", opportunityReadOnly, new Set([390])],
     ["market-opportunity-terms", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=terms")], ["market-opportunity-records", opportunityRecords],
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
     ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")], ["catalog-duplicates", catalogDuplicates],
@@ -3565,6 +3606,7 @@ const SURFACES = {
     ["command-unknown-kyc", unknownOutcome(KYC_FORM, (_s, json) => json(504, { code: "COMMAND_OUTCOME_UNKNOWN" })), DEEP_WIDTHS],
     ["command-unknown-elsewhere", unknownElsewhere, DEEP_WIDTHS], ["command-operator-refused", operatorRefused, DEEP_WIDTHS], ["command-not-sent", notSent, DEEP_WIDTHS],
     ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts], ["configuration-refusal", configurationRefusal, DEEP_WIDTHS], ["configuration-editor", configurationEditor],
+    ["configuration-groups", configurationGroups, DEEP_WIDTHS], ["configuration-tariff", configurationTariff, new Set([390, 768, 1280, 1440])],
     ["configuration-versions", configurationVersion], ["configuration-audit", configurationTab("audit", "انتشار نسخه")], ["configuration-sync", configurationTab("sync", "همگام‌سازی")],
     ["configuration-publication-unknown", publicationUnknown, DEEP_WIDTHS],
     ["configuration-hours-refused", weeklyHours("refused")], ["configuration-hours-filled", weeklyHours("filled")],

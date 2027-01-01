@@ -75,6 +75,15 @@ const CANCELLABLE = ["Pending approval", "Published", "Active"];
 
 const SIGNED_OUT = <SheetBody><p className={styles.muted}>این اطلاعات پس از ورود دوباره نمایش داده می‌شود.</p></SheetBody>;
 
+/** Which decisions this operator may send on this opportunity now. */
+function decisionsOf(item: Detail, capabilities: MarketCapabilities | null) {
+  const pending = item.state === "Pending approval";
+  const mayApprove = pending && canRun(capabilities, "opportunity.approve");
+  const mayReject = pending && canRun(capabilities, "opportunity.reject");
+  const mayCancel = CANCELLABLE.includes(item.state) && canRun(capabilities, "opportunity.cancel");
+  return { mayApprove, mayReject, mayCancel, mayAct: mayApprove || mayReject || mayCancel };
+}
+
 function Actions(props: { item: Detail; openDocuments: number; capabilities: MarketCapabilities | null; onDone: () => void }) {
   const { item, capabilities } = props;
   const [reason, setReason] = useState("");
@@ -82,11 +91,7 @@ function Actions(props: { item: Detail; openDocuments: number; capabilities: Mar
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
-  const pending = item.state === "Pending approval";
-  const mayApprove = pending && canRun(capabilities, "opportunity.approve");
-  const mayReject = pending && canRun(capabilities, "opportunity.reject");
-  const mayCancel = CANCELLABLE.includes(item.state) && canRun(capabilities, "opportunity.cancel");
-  const mayAct = mayApprove || mayReject || mayCancel;
+  const { mayApprove, mayReject, mayCancel, mayAct } = decisionsOf(item, capabilities);
   useEffect(() => {
     if (!mayAct) setReason(""); // the right or the state behind this text is gone
   }, [mayAct]);
@@ -223,7 +228,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
           ) : null}
         </>
       )}
-      <Beside jump={!signedOut && CANCELLABLE.includes(data.state) ? { label: "رفتن به تصمیم", to: decision } : null} aside={(
+      <Beside jump={!signedOut && decisionsOf(data, props.capabilities).mayAct ? { label: "رفتن به تصمیم", to: decision } : null} aside={(
         <Sheet title="تصمیم دربارهٔ این فرصت" headingRef={decision}>
           <Actions item={data} openDocuments={openDocuments} capabilities={props.capabilities} onDone={reload} />
         </Sheet>

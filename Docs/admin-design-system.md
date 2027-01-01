@@ -220,7 +220,7 @@ Added 2026-12-21 (TASK 12B), revised 2026-12-28 (§1.1). These patterns apply th
 A page does not stack all its sections under each other (D-292). When a record or management page is longer than about two screens, its related sections become tabs:
 
 - Above or beside the tabs, always in sight: the facts that identify the record, its state, page-level warnings, and the decision or main action. On a phone the decision follows the open tab.
-- Two to six tabs, named for what the reader looks for, with short Persian labels. One level only: a second choice inside a tab is a select (the group of settings) or a line that opens in place, never a second tab row.
+- Two to six tabs, named for what the reader looks for, with short Persian labels. One level only: a second choice inside a tab is a set of visible choices (radio buttons, the group of settings), a select when there are many, or a line that opens in place, never a second tab row. Such a choice is kept in the address too, but it replaces the entry in the history, so Back leaves the tab and does not walk through the choices.
 - A page that is short enough stays whole. A sequence of steps is a wizard with a step indicator, not tabs. A form that opens over a list takes the place of the list until it is saved or cancelled.
 - The browser audit refuses an Admin page over 2,000 px at 1440 px width.
 

@@ -272,7 +272,7 @@
 
 .tierRow {
   display: grid;
-  grid-template-columns: 5rem minmax(0, 1fr) minmax(0, 10rem) auto;
+  grid-template-columns: 4rem minmax(0, 1fr) minmax(0, 8rem) auto;
   gap: var(--space-3);
   align-items: end;
 }
@@ -308,7 +308,8 @@
 /* One weekday of the operating hours. On wide screens the labels of the first row head the columns. */
 .dayRow {
   display: grid;
-  grid-template-columns: 5rem minmax(0, 14rem) minmax(0, 8rem) minmax(0, 8rem);
+  /* The state of a day is never cut short; the two times give way first. */
+  grid-template-columns: 4.5rem minmax(11rem, 14rem) minmax(0, 8rem) minmax(0, 8rem);
   gap: var(--space-2) var(--space-3);
   align-items: end;
 }
