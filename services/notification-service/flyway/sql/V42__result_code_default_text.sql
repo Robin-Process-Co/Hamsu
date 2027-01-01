@@ -1,5 +1,5 @@
--- The default text of the result-confirmation code (D-291), approved on 2027-01-01, replaces the
--- draft of V26 unless an operator has already worked on that text. A draft: no code is sent until
+-- A proposed default text of the result-confirmation code (D-291), NOT approved by the owner, replaces
+-- the draft of V26 unless an operator has already worked on that text. A draft: no code is sent until
 -- a version is published.
 WITH untouched AS (
   UPDATE notification_template SET status = 'retired'
