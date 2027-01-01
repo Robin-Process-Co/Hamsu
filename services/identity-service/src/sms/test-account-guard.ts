@@ -14,3 +14,12 @@ export async function noSmsForTestAccount(userAccountId: string): Promise<boolea
   const { rows } = await query<{ email: string }>("SELECT email FROM user_account WHERE user_account_id = $1", [userAccountId]);
   return !rows[0] || mayRegister(rows[0].email);
 }
+
+/**
+ * A test account gets e-mail only at a listed test mailbox, and those exist on Test/Stage alone. The doubt
+ * that stops an SMS above counts as a test account here too.
+ */
+export async function emailForAccount(userAccountId: string, address: string | null): Promise<{ emailAllowed: boolean; testAccount: boolean }> {
+  const testAccount = await noSmsForTestAccount(userAccountId);
+  return { testAccount, emailAllowed: !testAccount || (registrationLimited() && address !== null && mayRegister(address)) };
+}
