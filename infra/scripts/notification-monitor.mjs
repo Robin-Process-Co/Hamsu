@@ -25,7 +25,7 @@
  * MONITOR_REPORT_KEY_ID    names that key, so a receiver can hold two during a rotation
  */
 import { createHmac, randomUUID } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 /** Proposed thresholds, not approved. */
@@ -152,6 +152,7 @@ async function main() {
       open = JSON.parse(readFileSync(env.MONITOR_STATE_FILE, "utf8"));
       // A file from before incident ids holds the failure names only.
       if (Array.isArray(open)) open = correlate({}, open);
+      open ??= {};
     } catch {
       // The first run has no state.
     }
@@ -189,7 +190,8 @@ async function main() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// The resolved path: through a symlink the probe would else end with 0 and check nothing.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   // A fixed text: an error's own message can carry a path or an address.
   await main().catch(() => {
     console.error("probe failed");
