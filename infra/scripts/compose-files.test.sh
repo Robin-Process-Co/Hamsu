@@ -74,7 +74,7 @@ is "no secret of the other host stands in for a missing one" "" "$(grep -nE 'sec
 # The variables that entrypoint.sh of appleboy/ssh-action v1.2.0 sets itself. A value sent under one of these
 # names reaches the host as something else.
 sent=$(sed -n 's/^ *envs: //p' .github/workflows/deploy-vps.yml | tr ',' '\n' | sort -u)
-is "the values sent to the host" "DEPLOY_TARGET FIRST_START GHCR_TOKEN GHCR_USER TEST_MAILBOXES" "$(paste -sd' ' <<<"$sent")"
+is "the values sent to the host" "DEPLOY_TARGET FIRST_START GHCR_TOKEN GHCR_USER TEST_MAILBOXES TEST_MOBILE" "$(paste -sd' ' <<<"$sent")"
 is "no value is sent under a name of the action" "" "$(grep -xE 'TARGET|GITHUB.*|DRONE_.*|CLIENT_.*|DOWNLOAD_.*|INPUT_.*' <<<"$sent" || true)"
 is "every value sent is set in the workflow" "" "$(for name in $sent; do grep -q "^          $name: " .github/workflows/deploy-vps.yml || echo "$name"; done)"
 # Before the first release a stage host has no revision, or an empty line; Compose needs one. The line runs
