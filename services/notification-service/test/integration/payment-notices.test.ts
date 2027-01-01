@@ -42,3 +42,26 @@ test("payment notices: confirmed in the application, a withdrawal also by e-mail
     delete process.env.NOTIFICATION_CONFIRMATION_EMAIL_NOTICES_ENABLED;
   }
 });
+
+test("payment notices: a marked settlement and a marked transaction are labelled as a test", async () => {
+  process.env.NOTIFICATION_PAYMENT_NOTICES_ENABLED = "true";
+  try {
+    await clean();
+    await query("TRUNCATE notification_template");
+    await query(
+      `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, published_at)
+       SELECT k, 'in_app', 'fa-IR', 1, 'active', 's', 'text', now()
+         FROM (VALUES ('payment.confirmed'), ('confirmation.established')) AS t(k)`,
+    );
+    const marked = settlement("issued", "settled");
+    await applyMarketEvent({ ...marked, payload: { ...marked.payload, synthetic_test: true } }, recipients);
+    await applyMarketEvent(envelope("allocation.established",
+      { participant_party_id: randomUUID(), organizer_party_id: randomUUID(), synthetic_test: true }), recipients);
+    await applyMarketEvent(settlement("issued", "settled"), recipients);
+    const rows = await query<{ body: string }>("SELECT body FROM notification_record ORDER BY body");
+    assert.deepEqual(rows.map((r) => r.body).sort(), ["[آزمایشی] text", "[آزمایشی] text", "[آزمایشی] text", "text"].sort());
+  } finally {
+    delete process.env.NOTIFICATION_PAYMENT_NOTICES_ENABLED;
+  }
+});
+

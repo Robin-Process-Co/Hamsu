@@ -16,7 +16,7 @@ export const MARKET_QUEUE = "notification.marketplace";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Payload = Record<string, unknown>;
-type Notice = { template: string; party: string; variables?: Record<string, string>; asks?: string[]; channels?: Array<"email" | "sms">; test?: boolean };
+type Notice = { template: string; party: string; variables?: Record<string, string>; asks?: string[]; channels?: Array<"email" | "sms">; test?: boolean; until?: Date };
 
 function partyOf(payload: Payload, field: string): string {
   const value = payload[field];
@@ -28,6 +28,9 @@ function partyOf(payload: Payload, field: string): string {
 function idsOf(payload: Payload, fields: string[]): string[] {
   return fields.map((f) => payload[f]).filter((v): v is string => typeof v === "string" && UUID_RE.test(v));
 }
+
+/** Labelled only on an explicit mark: an event without the field says nothing either way. */
+const isTest = (payload: Payload): boolean => payload.synthetic_test === true;
 
 /** Events after which a reservation, or a whole opportunity, needs no further answer. */
 const CLOSES: Record<string, string> = {
@@ -61,7 +64,7 @@ function asking(template: string, payload: Payload, field: string, side: "partic
   const asks = [...idsOf(payload, ["allocation_id", "opportunity_id"]), ...sideOf(payload.allocation_id, side)];
   // Decision D-291: the result is told by SMS too, behind a switch of its own.
   const channels: Notice["channels"] = RESULT_NOTICES.includes(template) && confirmationSmsNoticesEnabled() ? ["sms"] : undefined;
-  return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks, channels }];
+  return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks, channels, until: expires }];
 }
 
 /**
@@ -135,7 +138,7 @@ function invoiced(payload: Payload): Notice[] {
     throw new ContractViolation("Invalid marketplace event: invoice_number");
   }
   return [{ template: INVOICE_TEMPLATE, party: partyOf(payload, "liable_party_id"), variables: { number: payload.invoice_number }, channels: ["email"],
-    test: payload.synthetic_test === true }];
+    test: isTest(payload) }];
 }
 
 export const SETTLEMENT_EVENT = "fee.invoice_settlement_changed";
@@ -147,7 +150,8 @@ function settlementChanged(payload: Payload): Notice[] {
   const settled = payload.resulting_status === "settled";
   if (!settled && payload.previous_status !== "settled") return [];
   const party = partyOf(payload, "trading_party_id");
-  return [settled ? { template: "payment.confirmed", party } : { template: "payment.withdrawn", party, channels: ["email"] }];
+  const notice: Notice = settled ? { template: "payment.confirmed", party } : { template: "payment.withdrawn", party, channels: ["email"] };
+  return [{ ...notice, test: isTest(payload) }];
 }
 
 /** The label test texts start with (as the test legal documents), so a test invoice is never read as a real one. */
@@ -167,7 +171,7 @@ const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
   "allocation.confirmation_deadline_extended": extended,
   // N2 (D-336): in the application and by e-mail, without SMS.
   "allocation.established": (p) => bothParties("confirmation.established", p)
-    .map((notice): Notice => ({ ...notice, channels: confirmationEmailNoticesEnabled() ? ["email"] : undefined })),
+    .map((notice): Notice => ({ ...notice, channels: confirmationEmailNoticesEnabled() ? ["email"] : undefined, test: isTest(p) })),
   "allocation.confirmation_suspended": (p) => [{ template: "confirmation.suspended", party: partyOf(p, "organizer_party_id") }],
   // Every release closes the reservation.
   "allocation.released": released,
@@ -269,12 +273,13 @@ async function queue(
   await db.query(
     `INSERT INTO notification_record
        (notification_id, class, event_type, dedupe_key, recipient_kind, recipient_account_id, recipient_party_id, channel,
-        locale, template_version, subject, body, status, failure_code, expires_at, correlation_event_id, template_key)
+        locale, template_version, subject, body, status, failure_code, expires_at, correlation_event_id, template_key, asks)
      VALUES ($1, 'critical', $2, $3, 'account', $4, $5, $15, $6, $7, $8, $9, $10, $11,
-             clock_timestamp() + make_interval(hours => $12), $13, $14)`,
+             -- A text that asks for an answer "by" a deadline never leaves after it.
+             LEAST(clock_timestamp() + make_interval(hours => $12), $16::timestamptz), $13, $14, $17::uuid[])`,
     [randomUUID(), eventType, `market:${eventId}:${notice.template}:${notice.party}`, account, notice.party,
       message?.locale ?? DELIVERY_LOCALE, message?.version ?? 0, message?.subject ?? null, message?.body ?? "",
-      message ? "pending" : "failed", message ? null : "TEMPLATE_NOT_APPROVED", DELIVERY_TTL_HOURS, eventId, notice.template, channel],
+      message ? "pending" : "failed", message ? null : "TEMPLATE_NOT_APPROVED", DELIVERY_TTL_HOURS, eventId, notice.template, channel, notice.until ?? null, notice.asks ?? null],
   );
 }
 

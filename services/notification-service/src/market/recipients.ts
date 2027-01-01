@@ -32,19 +32,30 @@ export const httpRecipientsPort: RecipientsPort = {
   },
 };
 
+export type AccountAddress = string | null | false | { testMailbox: string };
+
 export type AccountContactPort = {
   /** The accounts that act for the party now. */
   accountsOf(partyId: string): Promise<string[]>;
   /**
    * The verified address of an open account, or null. Never stored or logged.
-   * False: identity does not allow an SMS to this account (test accounts).
+   * False: identity does not allow this channel to this account. `testMailbox`: a test account
+   * whose e-mail address is a listed test mailbox.
    */
-  addressOf(accountId: string, channel: "email" | "sms", purpose: string): Promise<string | null | false>;
+  addressOf(accountId: string, channel: "email" | "sms", purpose: string): Promise<AccountAddress>;
 };
 
-/** An SMS leaves only on an explicit yes: without the field nobody gets one. */
-export const addressFrom = (channel: "email" | "sms", body: { address: string | null; smsAllowed?: unknown }): string | null | false =>
-  (channel === "sms" && body.smsAllowed !== true ? false : body.address);
+type ContactAnswer = { address: string | null; smsAllowed?: unknown; emailAllowed?: unknown; testAccount?: unknown };
+
+/**
+ * Nothing leaves without an explicit yes. For e-mail identity-service must also say whether the
+ * account is a test account, so that its mail can be marked and bounded: any doubt is a no.
+ */
+export function addressFrom(channel: "email" | "sms", body: ContactAnswer): AccountAddress {
+  if (channel === "sms") return body.smsAllowed === true ? body.address : false;
+  if (body.emailAllowed !== true || typeof body.testAccount !== "boolean") return false;
+  return body.testAccount && body.address ? { testMailbox: body.address } : body.address;
+}
 
 export const httpAccountContactPort: AccountContactPort = {
   accountsOf: (partyId) => httpRecipientsPort.accountsOf(partyId),
@@ -58,11 +69,11 @@ export const httpAccountContactPort: AccountContactPort = {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (res.status === 401) tokens.forget(CONTACT_SCOPE);
-    const body = (await res.json().catch(() => null)) as { code?: unknown; address?: unknown; smsAllowed?: unknown } | null;
+    const body = (await res.json().catch(() => null)) as ({ code?: unknown } & Partial<ContactAnswer>) | null;
     if (res.status === 404 && body?.code === "ACCOUNT_NOT_AVAILABLE") return null;
     if (!res.ok || !body || !(body.address === null || typeof body.address === "string")) {
       throw new Error(`The address could not be read (${res.status})`);
     }
-    return addressFrom(channel, body as { address: string | null; smsAllowed?: unknown });
+    return addressFrom(channel, body as ContactAnswer);
   },
 };
