@@ -533,6 +533,34 @@ test("http invoice issuance D-205: Super Admin only, own client and audience, op
     const source = require("fs").readFileSync(require("path").join(__dirname, "../../src/competition/invoice-issuance.ts"), "utf8");
     assert.match(source, /export const INVOICE_ISSUANCE_ENABLE_PREREQUISITES_MET: boolean = false;/);
     assert.equal(/process\.env/.test(source), false);
+
+    // D-362 item 4: the environment named exactly "stage" may enable, and no other name can.
+    const named = process.env.HAMSU_APP_ENV;
+    try {
+      for (const name of ["production", "development", undefined, "", "other", "Stage", "stage ", "staging", "production,stage"]) {
+        if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+        const refused = await put(realm.headers(undefined, SUPER), { enabled: true });
+        assert.deepEqual([refused.status, refused.body.code], [409, "INVOICE_ISSUANCE_PREREQUISITES_OPEN"], String(name));
+        assert.equal((await call(PATH, { headers: realm.headers(undefined, SUPER) })).body.enableAvailable, false, String(name));
+      }
+      assert.equal(await changes(), before + 1);
+      process.env.HAMSU_APP_ENV = "stage";
+      const shown = await call(PATH, { headers: realm.headers(undefined, SUPER) });
+      assert.deepEqual([shown.body.enableAvailable, shown.body.testInvoicesOnly, shown.body.state.enabled], [true, true, false]);
+      // Still the Super Admin's command only.
+      assert.equal((await put(realm.headers(), { enabled: true })).body.code, "SUPER_ADMIN_ONLY");
+      const enabled = await put(realm.headers(undefined, SUPER), { enabled: true });
+      assert.deepEqual([enabled.status, enabled.body.changed, enabled.body.state.enabled], [200, true, true]);
+      assert.equal(await changes(), before + 2);
+      // Enabled on Stage, the state is the same row everywhere, and elsewhere it still cannot be enabled again once disabled.
+      process.env.HAMSU_APP_ENV = "production";
+      assert.equal((await put(realm.headers(undefined, SUPER))).body.state.enabled, false);
+      assert.equal((await put(realm.headers(undefined, SUPER), { enabled: true })).body.code, "INVOICE_ISSUANCE_PREREQUISITES_OPEN");
+      const { invoiceIssuanceEnableAllowed } = require("../../src/competition/invoice-issuance");
+      assert.deepEqual(["stage", "production", "development", undefined, "", "Stage"].map((name) => invoiceIssuanceEnableAllowed(name)), [true, false, false, false, false, false]);
+    } finally {
+      if (named === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = named;
+    }
   } finally {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;

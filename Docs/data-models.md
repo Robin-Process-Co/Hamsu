@@ -1099,6 +1099,8 @@ Storage only, as in §3.4.
 
 **Added to `allocation`:** `reservation_expires_at` TIMESTAMPTZ NULL (D-038 response deadline in force); `is_reserve_invitation` BOOLEAN NOT NULL DEFAULT FALSE (D-039); `confirmed_at`, `finalized_at`, `released_at` TIMESTAMPTZ NULL; `release_reason` TEXT NULL; `deadline_config_version_id` UUID NULL.
 
+**Added to `invoice` (`V23`, D-362 item 4):** `synthetic_test` BOOLEAN NOT NULL DEFAULT FALSE — true for a test invoice of a listed test account, set at issuance and never changed (trigger).
+
 **Added to `invoice`:** `fee_rate_percent` NUMERIC NOT NULL, `tariff_model` TEXT NOT NULL CHECK (`fixed` | `tiered`), `tariff_config_version_id` UUID NOT NULL — the configured tariff applied, frozen on the row (D-042, D-027, D-070).
 
 **Added by D-152 (migration `V5`):** `hold_reason` TEXT NULL — `compliance_incomplete`, `participation_not_allowed` or `eligibility_unverified`; set only while `status = 'active'`. An active instruction with a hold reason keeps its schedule and submits nothing.

@@ -47,6 +47,8 @@ export class InternalCompetitionsController {
     @Body() body: InvalidateOfferDto,
   ) {
     const { operatorId } = await authorizeCommand(headers, "offer.invalidate", "sensitive");
-    return invalidateOffer(operatorId, requireUuid(id, "id"), requireUuid(offerId, "offerId"), body, one(headers, "x-request-id") ?? null);
+    requireUuid(offerId, "offerId");
+    // The offer id is answered as the caller wrote it, as before.
+    return invalidateOffer(operatorId, requireUuid(id, "id"), offerId, body, one(headers, "x-request-id") ?? null);
   }
 }

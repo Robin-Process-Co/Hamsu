@@ -72,3 +72,20 @@ export async function requireTestParty(partyId: string): Promise<void> {
 export async function requireTestParties(partyIds: readonly string[]): Promise<void> {
   for (const partyId of new Set(partyIds)) await requireTestParty(partyId);
 }
+
+/**
+ * Which of these parties identity reports as listed test accounts now. Never throws: a party whose
+ * answer cannot be read is not in the set. For a decision that must go on without the party when
+ * nothing is known, and never for a refusal shown to a caller.
+ */
+export async function listedTestParties(partyIds: readonly string[]): Promise<Set<string>> {
+  const listed = new Set<string>();
+  for (const partyId of new Set(partyIds)) {
+    try {
+      if ((await port.isTestParty(partyId)) === true) listed.add(partyId);
+    } catch {
+      // Unreadable counts as not listed.
+    }
+  }
+  return listed;
+}

@@ -6,7 +6,7 @@ import { dbClock, loadCompetition, lockCompetition, type ClockFn } from "./store
 
 /**
  * Exceptional invalidation of an offer by an operator (competition-rules.md §15.2). The caller must
- * have authorized the command; the only HTTP path is `InternalCompetitionController`.
+ * have authorized the command; the only HTTP path is `InternalCompetitionsController`.
  *
  * D-362: where only test accounts may act, an offer is invalidated only when identity reports its
  * party and the organizer as listed test accounts now. Asked before the competition is locked;

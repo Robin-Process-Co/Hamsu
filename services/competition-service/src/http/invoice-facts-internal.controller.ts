@@ -25,7 +25,7 @@ export class InternalInvoiceFactsController {
     operationId: "invoiceFacts",
     summary: "Allocation, liable party, amount, currency and status of one fee invoice",
     description:
-      "Audience: internal, service caller (audience hamsu-competition-invoice-read). 200 { invoice_id, allocation_id, liable_party_id, amount, currency, status }; amount is a decimal string. 404 for an unknown id. 503 SERVICE_CALLER_UNCONFIGURED while the settings are missing.",
+      "Audience: internal, service caller (audience hamsu-competition-invoice-read). 200 { invoice_id, allocation_id, liable_party_id, amount, currency, status, synthetic_test }; amount is a decimal string; synthetic_test is true for a test invoice (D-362 item 4). 404 for an unknown id. 503 SERVICE_CALLER_UNCONFIGURED while the settings are missing.",
   })
   async facts(@Headers("authorization") authorization: string | undefined, @Param("invoiceId") invoiceId: string) {
     await requireServiceCaller(
@@ -36,8 +36,8 @@ export class InternalInvoiceFactsController {
       authorization,
     );
     const id = requireUuid(invoiceId, "invoiceId");
-    const found = await getPool().query<{ invoice_id: string; allocation_id: string; liable_party_id: string; amount: string; currency: string; status: string }>(
-      "SELECT invoice_id, allocation_id, liable_party_id, fee_amount_irr::text AS amount, currency, status FROM invoice WHERE invoice_id = $1",
+    const found = await getPool().query<{ invoice_id: string; allocation_id: string; liable_party_id: string; amount: string; currency: string; status: string; synthetic_test: boolean }>(
+      "SELECT invoice_id, allocation_id, liable_party_id, fee_amount_irr::text AS amount, currency, status, synthetic_test FROM invoice WHERE invoice_id = $1",
       [id],
     );
     if (!found.rows[0]) throw notFound("Invoice not found");

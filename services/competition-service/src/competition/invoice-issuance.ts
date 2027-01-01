@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "../infra/db";
 import { enqueueEvent } from "../infra/outbox";
+import { syntheticOnly } from "../infra/synthetic-only";
 import { takeInvoiceNumber } from "./invoice-number";
 import { dbClock, type Clock, type ClockFn } from "./store";
 
@@ -28,6 +29,19 @@ export async function invoiceIssuanceEnabled(db: PoolClient): Promise<boolean> {
  * selection and then released, no longer exists: invoices are issued at establishment, D-326.)
  */
 export const INVOICE_ISSUANCE_ENABLE_PREREQUISITES_MET: boolean = false;
+
+/**
+ * Whether the command may enable issuance in the environment with this name (`HAMSU_APP_ENV`).
+ *
+ * Decision D-362 item 4 allows synthetic invoices on the Iranian Test/Stage server. So the one
+ * environment named exactly `stage` may enable, and what it then issues is test invoices for listed
+ * test accounts only (`issueEstablishedInvoices`). Every other name, a missing name, `production`
+ * and `development` included, is decided by the constant above: real issuance stays refused.
+ * The caller passes the environment; this module reads no setting.
+ */
+export function invoiceIssuanceEnableAllowed(environmentName: string | undefined): boolean {
+  return INVOICE_ISSUANCE_ENABLE_PREREQUISITES_MET || environmentName === "stage";
+}
 
 export type InvoiceIssuanceState = { enabled: boolean; changedAt: string | null; changedBy: string | null };
 
@@ -122,9 +136,18 @@ export async function recordInvoiceObligation(db: PoolClient, terms: InvoiceObli
  * they are (D-205). An obligation that already has its invoice, or that was closed, is left alone,
  * so a repeat issues nothing twice. The amounts are those recorded at selection; nothing is
  * calculated again. The number is taken here, for the year of the instant that becomes `issued_at`.
+ *
+ * Decision D-362 item 4: where only test accounts may act, an invoice is a test invoice and is
+ * issued only when every liable party of the open obligations is in `listedTestParties`, the set
+ * identity reported as listed test accounts just before this transaction. Without the set, or with
+ * one party missing from it, nothing is issued for the allocation and its obligations stay open;
+ * the establishment itself goes on. Elsewhere the set is not looked at and no invoice is a test.
  */
-export async function issueEstablishedInvoices(db: PoolClient, allocationId: string, clock: Clock): Promise<string[]> {
+export async function issueEstablishedInvoices(
+  db: PoolClient, allocationId: string, clock: Clock, listedTestParties: ReadonlySet<string> | null = null,
+): Promise<string[]> {
   if (!(await invoiceIssuanceEnabled(db))) return [];
+  const testOnly = syntheticOnly();
   const open = await query<{
     obligation_id: string; liable_party_id: string; liable_side: string; opportunity_id: string; basis: string; fee: string; rate: string;
     tariff_model: string; tariff_config_version_id: string; tier_determination_id: string | null; tier_index: number | null; volume_irr: string | null;
@@ -139,6 +162,7 @@ export async function issueEstablishedInvoices(db: PoolClient, allocationId: str
     [allocationId],
     db,
   );
+  if (testOnly && !(listedTestParties && open.every((o) => listedTestParties.has(o.liable_party_id)))) return [];
   const issued: string[] = [];
   for (const o of open) {
     const invoiceId = randomUUID();
@@ -147,11 +171,11 @@ export async function issueEstablishedInvoices(db: PoolClient, allocationId: str
       `INSERT INTO invoice
          (invoice_id, allocation_id, liable_party_id, liable_side, opportunity_id, currency, fee_basis_amount,
           fee_amount_irr, fee_rate_percent, tariff_model, tariff_config_version_id, status, issued_at, updated_at, tier_determination_id,
-          number_year, number_seq)
-       VALUES ($1, $2, $3, $4, $5, 'IRR', $6, $7, $8, $9, $10, 'issued', $11, $11, $12, $13, $14)`,
+          number_year, number_seq, synthetic_test)
+       VALUES ($1, $2, $3, $4, $5, 'IRR', $6, $7, $8, $9, $10, 'issued', $11, $11, $12, $13, $14, $15)`,
       [
         invoiceId, allocationId, o.liable_party_id, o.liable_side, o.opportunity_id, o.basis, o.fee, o.rate, o.tariff_model,
-        o.tariff_config_version_id, clock.iso, o.tier_determination_id, number.year, number.seq.toString(),
+        o.tariff_config_version_id, clock.iso, o.tier_determination_id, number.year, number.seq.toString(), testOnly,
       ],
       db,
     );
@@ -166,6 +190,8 @@ export async function issueEstablishedInvoices(db: PoolClient, allocationId: str
         fee_rate_percent: o.rate, tariff_model: o.tariff_model,
         tariff_config_version_id: o.tariff_config_version_id,
         ...(o.tier_determination_id ? { tier_determination_id: o.tier_determination_id, tier_index: o.tier_index, settled_volume_irr: o.volume_irr } : {}),
+        // Present, and true, on a test invoice only (D-362 item 4): every reader shows it as a test.
+        ...(testOnly ? { synthetic_test: true } : {}),
       },
     });
     issued.push(invoiceId);
