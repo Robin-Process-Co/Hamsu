@@ -55,6 +55,8 @@ D-300 item 4 says a rejection shows the payer one of the standard reasons. No de
 
 `unreadable`, `wrong_invoice`, `amount_mismatch`, `payment_not_found`, `duplicate`, `other`
 
+**Texts (built, not merged; Owner 2027-01-01: every text is editable in the Admin panel).** The pages carry the proposed text of each reason as the default. The Super Admin may enter another text per reason and language (fa, en) in the panel: contract-service keeps these as versions (`receipt_rejection_reason_text_version`, `V8`; the newest of a reason is in force, none is changed or removed) and stores overrides only, so no wording is in the service. Routes, internal network only, Super Admin by the realm role of the verified operator token, no key and no grant: `GET /internal/finance/payments/rejection-reason-texts` and `PUT /internal/finance/payments/rejection-reason-texts/{code}` `{ fa, en, expectedVersionNo }`. A rejected receipt in the payer's list carries `rejectionReasonText` `{ fa, en }` or null; for null, or a null language, the page shows its own text. The texts are plain text. Editing a text does not confirm the list of reasons itself, which stays proposed.
+
 ## 4. Admin commands (internal network only, no Kong route)
 
 Base: `/internal/finance/payments`. Caller: the Admin backend with both tokens of D-161 and the header `X-Admin-Permission`. The audiences are those of `Docs/proposals/FEE-settlement-integration.md` (approved by name, not provisioned yet): `hamsu-contract-finance-read` for the reads and `hamsu-contract-command` for the commands. A token of one opens nothing of the other, and the service refuses everything while both settings name one audience. The operator is the subject of the operator token. A sensitive command needs a new operator token.

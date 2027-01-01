@@ -28,7 +28,7 @@ async function fresh(): Promise<void> {
   // The payment tables refuse TRUNCATE. Only the test database is emptied, by its superuser.
   await withTransaction(async (db) => {
     await db.query("SET LOCAL session_replication_role = replica");
-    await db.query("TRUNCATE payment_receipt_review, payment_receipt, payment_confirmation_withdrawal, payment_confirmation, outbox_message, operator_token_use");
+    await db.query("TRUNCATE receipt_rejection_reason_text_version, payment_receipt_review, payment_receipt, payment_confirmation_withdrawal, payment_confirmation, outbox_message, operator_token_use");
   });
 }
 
@@ -548,6 +548,48 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     const mine = await call(receipts(own), { session: "payer" });
     assert.deepEqual(mine.body.receipts.map((r: Record<string, unknown>) => [r.receiptId, r.reviewStatus, r.rejectionReason]), [[first, "rejected", "payment_not_found"], [second, "uploaded", null]]);
     assert.equal(/statement|operator-7|reviewNote/.test(JSON.stringify(mine.body)), false);
+    // No text was entered for the reason: the page shows its own. An entered one is read per language.
+    assert.deepEqual(mine.body.receipts.map((r: Record<string, unknown>) => r.rejectionReasonText), [null, null]);
+    const TEXTS = `${BASE}/rejection-reason-texts`;
+    const superRead = reads(undefined, SUPER);
+    // Super Admin only: a permission stated in a header opens nothing, with either key.
+    for (const headers of [reads("invoice:view"), reads("payment:confirm"), reads()]) {
+      const refused = await call(TEXTS, { headers });
+      assert.deepEqual([refused.status, refused.body.code], [403, "SUPER_ADMIN_ONLY"]);
+    }
+    for (const permission of ["payment:confirm", undefined]) {
+      const refused = await call(`${TEXTS}/payment_not_found`, { method: "PUT", headers: realm.headers(permission), json: { fa: "x", en: null, expectedVersionNo: null } });
+      assert.deepEqual([refused.status, refused.body.code], [403, "SUPER_ADMIN_ONLY"]);
+    }
+    // No token; a token of the other audience on each route.
+    assert.equal((await call(TEXTS, { session: "payer" })).status, 401);
+    assert.equal((await call(TEXTS, { headers: realm.headers(undefined, SUPER) })).status, 401);
+    assert.equal((await call(`${TEXTS}/payment_not_found`, { method: "PUT", headers: superRead, json: { fa: "x", en: null, expectedVersionNo: null } })).status, 401);
+    const empty = await call(TEXTS, { headers: superRead });
+    assert.deepEqual([empty.status, empty.body.items.map((i: { code: string; inForce: unknown }) => [i.code, i.inForce])],
+      [200, [["unreadable", null], ["wrong_invoice", null], ["amount_mismatch", null], ["payment_not_found", null], ["duplicate", null], ["other", null]]]);
+    const put = (code: string, json: object) => call(`${TEXTS}/${code}`, { method: "PUT", headers: realm.headers(undefined, SUPER), json });
+    const codes: string[] = [];
+    for (const [code, json] of [["no_such_reason", { fa: "x", en: null, expectedVersionNo: null }], ["payment_not_found", { fa: "", en: null, expectedVersionNo: null }],
+      ["payment_not_found", { fa: "x".repeat(501), en: null, expectedVersionNo: null }], ["payment_not_found", { fa: "x", en: null }],
+      ["payment_not_found", { fa: "x", en: null, expectedVersionNo: 4 }]] as Array<[string, object]>) codes.push((await put(code, json)).body.code);
+    assert.deepEqual(codes, ["VALIDATION_FAILED", "REASON_TEXT_INVALID", "REASON_TEXT_INVALID", "VALIDATION_FAILED", "REASON_TEXT_CHANGED"]);
+    assert.equal((await query<{ n: string }>("SELECT count(*)::text AS n FROM receipt_rejection_reason_text_version"))[0].n, "0");
+    // Invented test wording only.
+    const entered = await put("payment_not_found", { fa: "  متن آزمایشی دلیل  ", en: null, expectedVersionNo: null });
+    assert.deepEqual([entered.status, entered.body.versionNo, entered.body.fa, entered.body.en, entered.body.enteredBy], [200, 1, "متن آزمایشی دلیل", null, "operator-7"]);
+    const shown = await call(receipts(own), { session: "payer" });
+    assert.deepEqual(shown.body.receipts.map((r: Record<string, unknown>) => r.rejectionReasonText), [{ fa: "متن آزمایشی دلیل", en: null }, null]);
+    assert.equal(/operator-7|enteredBy|versionNo/.test(JSON.stringify(shown.body)), false);
+    // Based on a version that is not in force: nothing is written. Both languages back to null: the page's own text again.
+    assert.equal((await put("payment_not_found", { fa: "y", en: "y", expectedVersionNo: null })).body.code, "REASON_TEXT_CHANGED");
+    assert.equal((await put("payment_not_found", { fa: null, en: null, expectedVersionNo: 1 })).body.versionNo, 2);
+    assert.deepEqual((await call(receipts(own), { session: "payer" })).body.receipts.map((r: Record<string, unknown>) => r.rejectionReasonText), [null, null]);
+    const kept = (await call(TEXTS, { headers: superRead })).body.items.find((i: { code: string }) => i.code === "payment_not_found");
+    assert.deepEqual([kept.inForce.versionNo, kept.versions.map((v: { versionNo: number; fa: string | null }) => [v.versionNo, v.fa])], [2, [[2, null], [1, "متن آزمایشی دلیل"]]]);
+    await assert.rejects(query("UPDATE receipt_rejection_reason_text_version SET text_fa = 'x'"), /cannot be changed or removed/);
+    await assert.rejects(query("DELETE FROM receipt_rejection_reason_text_version"), /cannot be changed or removed/);
+    await assert.rejects(query("TRUNCATE receipt_rejection_reason_text_version"));
     // Accepting a receipt confirms nothing.
     assert.equal((await call(review(second), { headers: realm.headers("payment:confirm"), json: { to: "accepted_for_confirmation", expectedStatus: "uploaded" } })).status, 200);
     assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [0, 0]);
