@@ -80,6 +80,10 @@ export type ConfirmPaymentInput = {
   /** The authenticated operator. Supplied by the authorization layer, never by the request body. */
   actorId: string;
   justification?: string | null;
+  /** Where the bank evidence this confirmation rests on is kept. The Admin command requires it. */
+  evidenceReference?: string | null;
+  /** The Admin client the command came through (D-161 item 6). */
+  clientId?: string | null;
   correlationId?: string | null;
 };
 
@@ -157,12 +161,13 @@ export async function confirmPayment(input: ConfirmPaymentInput, clock: () => Da
       const stored = await query<{ amount: string }>(
         `INSERT INTO payment_confirmation
            (payment_confirmation_id, invoice_id, allocation_id, liable_party_id, status, confirmed_by_actor_id, justification,
-            confirmed_at, paid_at, amount, currency, request_id, correlation_id)
-         VALUES ($1, $2, $3, $4, 'succeeded', $5, $6, $7, $8, $9::numeric, 'IRR', $10, $11)
+            confirmed_at, paid_at, amount, currency, request_id, correlation_id, evidence_reference, confirmed_by_client_id)
+         VALUES ($1, $2, $3, $4, 'succeeded', $5, $6, $7, $8, $9::numeric, 'IRR', $10, $11, $12, $13)
          RETURNING amount::text AS amount`,
         [
           paymentConfirmationId, invoiceId, allocationId, liablePartyId, actorId, input.justification?.trim() || null,
           confirmedAt, paidAt, invoice.amount, requestId, input.correlationId ?? null,
+          input.evidenceReference?.trim() || null, input.clientId ?? null,
         ],
         db,
       );

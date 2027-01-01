@@ -4,10 +4,13 @@ import {
 import { getPool } from "./db";
 
 /**
- * Admin commands of contract-service (Decision D-161): the Admin backend calls with its client
- * token for this service's own audience (`hamsu-contract-command`, never a marketplace audience)
- * and with the operator's own token; it states which permission it verified for the operator.
- * These routes live under `/internal`, which Kong does not route.
+ * Admin reads and commands of contract-service (Decision D-161): the Admin backend calls with its
+ * client token and with the operator's own token, and states which permission it verified for the
+ * operator. Reads and commands have separate audiences, neither a marketplace one
+ * (`Docs/proposals/FEE-settlement-integration.md`): `hamsu-contract-finance-read` for the reads,
+ * `hamsu-contract-command` for the commands. A token of one never opens the other, and while both
+ * settings name the same audience everything is refused. These routes live under `/internal`,
+ * which Kong does not route.
  *
  * The permissions are existing catalog keys (rbac.md §15), granted to nobody by this service:
  * - `payment:confirm` (Decision D-005): the decision on payment evidence, which is the review of a
@@ -27,10 +30,12 @@ export type CommandKind = "read" | "sensitive";
 
 /** Both tokens, then the exact permission, then single use of the operator token for a sensitive command. */
 export async function authorizeCommand(headers: HeaderBag, command: string, kind: CommandKind): Promise<AdminCommandCaller> {
-  const caller = requireAdminCommandCaller(headers, {
-    audience: process.env.CONTRACT_COMMAND_AUDIENCE,
-    clientIds: process.env.CONTRACT_COMMAND_CLIENT_ID,
-  });
+  const read = process.env.CONTRACT_FINANCE_READ_AUDIENCE?.trim();
+  const write = process.env.CONTRACT_COMMAND_AUDIENCE?.trim();
+  if (read && write && read === write) throw new AdminCommandError("ADMIN_COMMAND_UNCONFIGURED", "Admin command API is not configured", 503);
+  const caller = requireAdminCommandCaller(headers, kind === "read"
+    ? { audience: read, clientIds: process.env.CONTRACT_FINANCE_READ_CLIENT_ID }
+    : { audience: write, clientIds: process.env.CONTRACT_COMMAND_CLIENT_ID });
   const required = Object.prototype.hasOwnProperty.call(APPROVED_KEYS, command) ? APPROVED_KEYS[command] : undefined;
   if (!required || headerValue(headers, "x-admin-permission") !== required) {
     throw new AdminCommandError("PERMISSION_KEY_NOT_APPROVED", "Command was not authorized with the required permission", 403);

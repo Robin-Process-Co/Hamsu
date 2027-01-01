@@ -4,11 +4,11 @@ import { serviceTokens } from "./service-token";
 
 /**
  * Read of one fee invoice from its owner, competition-service, with this service's own identity
- * (Decision D-163; audience `hamsu-contract-finance-read`). Asked at request time and never
+ * (Decision D-163; audience `hamsu-competition-invoice-read`). Asked at request time and never
  * cached: amount, status and liable party are the state of that moment. A missing, failing or
  * malformed answer is never read as an invoice and never as "no invoice".
  */
-const SCOPE = "hamsu-contract-finance-read";
+const SCOPE = "hamsu-competition-invoice-read";
 const TIMEOUT_MS = 5000; // architecture.md §3.1
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DECIMAL = /^(0|[1-9]\d*)(\.\d+)?$/;

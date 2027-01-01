@@ -384,6 +384,7 @@ function configuration() {
       setting("competition.synthetic_window", "competition", "بازهٔ نمونهٔ رقابت", "seconds", 60),
       { ...setting("competition.operating_hours_weekly", "competition", "ساعات کاری هفتگی رقابت", null, week), type: "weekly_hours", requires: ["policy.min_duration_minutes"] },
       { ...setting("fees.synthetic_rate", "fees", "نرخ نمونه که هنوز تصمیمی ندارد", "percent", 1), type: "decimal", status: "open", decisions: [], documented: undefined },
+      { ...setting("fees.synthetic_tariff", "fees", "تعرفهٔ پله‌ای نمونه", null, [{ upTo: "1000000000", percent: "1.5" }, { upTo: "5000000000", percent: "1.2" }, { upTo: null, percent: "1" }]), type: "tariff_schedule" },
     ],
     current: { configVersionId: "00000000-0000-4000-8000-000000000912", versionNo: 2, publishedAt: at(-200), publishedBy: "reviewer.synthetic", entries: [{ settingKey: "publishing.daily_limit", value: 5 }, { settingKey: "publishing.platform_timezone", value: "Asia/Tehran" }] },
     consumers: [{ consumer: "opportunity-service", appliedVersionNo: 2, reportedAt: at(-1) }],

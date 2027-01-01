@@ -10,7 +10,7 @@ import { requireServiceCaller } from "../infra/service-caller";
  * Internal network only; Kong routes nothing here.
  *
  * A service read, not a party's and not an operator's: the caller is a listed client of the service
- * realm with a token for the audience `hamsu-contract-finance-read`. Closed for everyone until the
+ * realm with a token for the audience `hamsu-competition-invoice-read`. Closed for everyone until the
  * four settings are given. It is asked at request time, so the answer is the state of that moment.
  * It carries what a confirmation is recorded with and nothing else: no rate, no tariff, no number,
  * no name. It changes nothing and activates no financial operation.
@@ -25,13 +25,13 @@ export class InternalInvoiceFactsController {
     operationId: "invoiceFacts",
     summary: "Allocation, liable party, amount, currency and status of one fee invoice",
     description:
-      "Audience: internal, service caller (audience hamsu-contract-finance-read). 200 { invoice_id, allocation_id, liable_party_id, amount, currency, status }; amount is a decimal string. 404 for an unknown id. 503 SERVICE_CALLER_UNCONFIGURED while the settings are missing.",
+      "Audience: internal, service caller (audience hamsu-competition-invoice-read). 200 { invoice_id, allocation_id, liable_party_id, amount, currency, status }; amount is a decimal string. 404 for an unknown id. 503 SERVICE_CALLER_UNCONFIGURED while the settings are missing.",
   })
   async facts(@Headers("authorization") authorization: string | undefined, @Param("invoiceId") invoiceId: string) {
     await requireServiceCaller(
       {
-        issuer: process.env.CONTRACT_FINANCE_READ_OIDC_ISSUER, jwksUrl: process.env.CONTRACT_FINANCE_READ_JWKS_URL,
-        audience: process.env.CONTRACT_FINANCE_READ_AUDIENCE, clients: process.env.CONTRACT_FINANCE_READ_CLIENTS,
+        issuer: process.env.COMPETITION_INVOICE_READ_OIDC_ISSUER, jwksUrl: process.env.COMPETITION_INVOICE_READ_JWKS_URL,
+        audience: process.env.COMPETITION_INVOICE_READ_AUDIENCE, clients: process.env.COMPETITION_INVOICE_READ_CLIENTS,
       },
       authorization,
     );

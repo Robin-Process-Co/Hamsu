@@ -13,6 +13,7 @@ import { DomainError } from "../../src/infra/errors";
 import { httpIdentityPort, setIdentityPort } from "../../src/infra/identity";
 import { setReceiptScanner, setReceiptStorage } from "../../src/infra/receipt-storage";
 import { setInvoiceReadPort, type InvoiceFacts } from "../../src/payment/payment-confirmation";
+import { RECEIPTS_PER_INVOICE, submitReceipt } from "../../src/payment/payment-receipt";
 import { setReceiptFileCheck } from "../../src/payment/receipt-upload";
 import { test } from "../harness";
 
@@ -179,6 +180,11 @@ test("receipt routes: closed until the switch is on; the payer sends a receipt o
       assert.deepEqual([res.status, res.body.code], [503, "INVOICE_SOURCE_UNAVAILABLE"]);
     }
     invoiceSource = "up";
+    // What the request states is checked before the file is kept.
+    for (const reference of ["a%00b", "x".repeat(101), "%0A"]) {
+      const res = await call(receipts(own), { session: "payer", file: PDF, headers: { "x-transaction-reference": reference } });
+      assert.deepEqual([res.status, res.body.code], [400, "VALIDATION_FAILED"], reference);
+    }
     assert.deepEqual([await count("payment_receipt"), stored.size], [0, 0]);
 
     // The receipt: stored once under a key that names its content, and answered as the payer reads it.
@@ -197,6 +203,10 @@ test("receipt routes: closed until the switch is on; the payer sends a receipt o
     const changed = await call(receipts(own), { session: "payer", file: Buffer.concat([PDF, Buffer.from("\n")]), key });
     assert.deepEqual([changed.status, changed.body.code], [409, "REQUEST_ID_REUSED"]);
     assert.deepEqual([await count("payment_receipt"), stored.size, stored.get(row.object_key)?.bytes.equals(PDF)], [1, 1, true]);
+    // The repeated request is answered with its first record also after the invoice closed; a new one is refused then.
+    invoices.get(own)!.status = "settled";
+    assert.deepEqual([(await call(receipts(own), { session: "payer", file: PDF, key })).body.receiptId, (await call(receipts(own), { session: "payer", file: PDF })).body.code], [sent.body.receiptId, "INVOICE_NOT_OPEN"]);
+    invoices.get(own)!.status = "issued";
     // A second receipt of the same invoice, with the same reference, is accepted (D-300 item 2).
     assert.equal((await call(receipts(own), { session: "payer", file: PDF, headers: { "x-transaction-reference": "TRX-77" } })).status, 201);
 
@@ -210,6 +220,18 @@ test("receipt routes: closed until the switch is on; the payer sends a receipt o
     assert.equal(/objectKey|object_key|reviewNote|reviewedBy|uploaderPartyId|receipts\//.test(JSON.stringify(list.body)), false);
     // Evidence only: no confirmation, no event.
     assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [0, 0]);
+
+    // The technical limit of receipts per invoice: the next one is refused before its file is kept, a repeated one is still answered.
+    const full = invoice(payer);
+    const lastKey = randomUUID();
+    for (let i = 1; i < RECEIPTS_PER_INVOICE; i++) await submitReceipt({ requestId: randomUUID(), invoiceId: full, uploaderPartyId: payer, objectKey: `receipts/${full}/seed-${i}` });
+    assert.equal((await call(receipts(full), { session: "payer", file: PDF, key: lastKey })).status, 201);
+    const before = stored.size;
+    const over = await call(receipts(full), { session: "payer", file: PDF });
+    assert.deepEqual([over.status, over.body.code, stored.size], [409, "RECEIPT_LIMIT_REACHED", before]);
+    assert.equal((await call(receipts(full), { session: "payer", file: PDF, key: lastKey })).status, 201);
+    const fullList = await call(receipts(full), { session: "payer" });
+    assert.deepEqual([fullList.body.receipts.length, fullList.body.upload], [RECEIPTS_PER_INVOICE, { open: false, reason: "limit_reached" }]);
   } finally {
     await stop();
   }
@@ -222,7 +244,15 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
   const aud = "hamsu-contract-command";
   const client = "hamsu-admin-contract-command";
   const realm = adminRealm({ audience: aud, clientId: client });
-  const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "CONTRACT_COMMAND_AUDIENCE", "CONTRACT_COMMAND_CLIENT_ID"];
+  // The reads have their own audience and client; the realm double signs both with one key.
+  const readAud = "hamsu-contract-finance-read";
+  const readClient = "hamsu-admin-contract-finance-read";
+  const reads = (permission?: string, operator: object = {}): Record<string, string> => ({
+    authorization: `Bearer ${realm.service({ aud: readAud, azp: readClient, client_id: readClient, preferred_username: `service-account-${readClient}` })}`,
+    "x-admin-operator-token": realm.operator({ aud: readAud, ...operator }), ...(permission ? { "x-admin-permission": permission } : {}),
+  });
+  const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "CONTRACT_COMMAND_AUDIENCE", "CONTRACT_COMMAND_CLIENT_ID",
+    "CONTRACT_FINANCE_READ_AUDIENCE", "CONTRACT_FINANCE_READ_CLIENT_ID"];
   const saved = NAMES.map((name) => [name, process.env[name]] as const);
   const BASE = "/internal/finance/payments";
   try {
@@ -238,9 +268,17 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
 
     // Not configured: closed for everyone.
     for (const name of NAMES) delete process.env[name];
-    const closed = await call(list, { headers: realm.headers("invoice:view") });
+    const closed = await call(list, { headers: reads("invoice:view") });
     assert.deepEqual([closed.status, closed.body?.code], [503, "ADMIN_COMMAND_UNCONFIGURED"]);
-    Object.assign(process.env, realm.environment, { CONTRACT_COMMAND_AUDIENCE: aud, CONTRACT_COMMAND_CLIENT_ID: client });
+    // One audience for reads and commands is refused as a whole.
+    Object.assign(process.env, realm.environment, { CONTRACT_COMMAND_AUDIENCE: aud, CONTRACT_COMMAND_CLIENT_ID: client, CONTRACT_FINANCE_READ_AUDIENCE: aud, CONTRACT_FINANCE_READ_CLIENT_ID: client });
+    for (const res of [await call(list, { headers: realm.headers("invoice:view") }), await call(`${BASE}/receipts/${first}/review`, { headers: realm.headers("payment:confirm"), json: { to: "under_review", expectedStatus: "uploaded" } })]) {
+      assert.deepEqual([res.status, res.body?.code], [503, "ADMIN_COMMAND_UNCONFIGURED"]);
+    }
+    Object.assign(process.env, { CONTRACT_FINANCE_READ_AUDIENCE: readAud, CONTRACT_FINANCE_READ_CLIENT_ID: readClient });
+    // A token of the commands opens no read, and a token of the reads no command.
+    assert.equal((await call(list, { headers: realm.headers("invoice:view") })).status, 401);
+    assert.equal((await call(`${BASE}/receipts/${first}/review`, { headers: reads("payment:confirm"), json: { to: "under_review", expectedStatus: "uploaded" } })).status, 401);
 
     // No token, a Main session, a token of another audience or client, another or no permission, the Super Admin role stated.
     const SUPER = { realm_access: { roles: ["super_admin"] } };
@@ -248,13 +286,13 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     assert.equal((await call(list)).status, 401);
     assert.equal((await call(list, { session: "payer" })).status, 401);
     assert.equal((await call(list, { headers: { authorization: `Bearer ${realm.service(market)}`, "x-admin-operator-token": realm.operator(market), "x-admin-permission": "invoice:view" } })).status, 401);
-    assert.equal((await call(list, { headers: { authorization: `Bearer ${realm.service({ azp: "hamsu-admin-market-command", client_id: "hamsu-admin-market-command" })}`, "x-admin-operator-token": realm.operator(), "x-admin-permission": "invoice:view" } })).status, 403);
+    assert.equal((await call(list, { headers: { authorization: `Bearer ${realm.service({ aud: readAud, azp: "hamsu-admin-market-command", client_id: "hamsu-admin-market-command" })}`, "x-admin-operator-token": realm.operator({ aud: readAud }), "x-admin-permission": "invoice:view" } })).status, 403);
     for (const permission of [undefined, "payment:confirm", "payment:view", "super_admin", "*"]) {
-      const res = await call(list, { headers: realm.headers(permission, SUPER) });
+      const res = await call(list, { headers: reads(permission, SUPER) });
       assert.deepEqual([res.status, res.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], String(permission));
     }
     for (const permission of [undefined, "invoice:view", "payment:review", "payment_correction:view", "super_admin"]) {
-      for (const [path, json] of [[review(first), { to: "under_review", expectedStatus: "uploaded" }], [confirmation, { requestId: randomUUID(), paidAt: new Date(Date.now() - 60_000).toISOString() }]] as const) {
+      for (const [path, json] of [[review(first), { to: "under_review", expectedStatus: "uploaded" }], [confirmation, { requestId: randomUUID(), evidenceReference: "E-1", paidAt: new Date(Date.now() - 60_000).toISOString() }]] as const) {
         const res = await call(path, { headers: realm.headers(permission, SUPER), json });
         assert.deepEqual([res.status, res.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
       }
@@ -262,7 +300,7 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     assert.deepEqual([await count("payment_receipt_review"), await count("payment_confirmation")], [0, 0]);
 
     // The reviewer's read: the record with the repeated reference flagged, and the file as a download.
-    const read = await call(list, { headers: realm.headers("invoice:view") });
+    const read = await call(list, { headers: reads("invoice:view") });
     assert.equal(read.status, 200, JSON.stringify(read.body));
     assert.deepEqual(read.body.receipts.map((r: Record<string, unknown>) => [r.receiptId, r.sameReferenceCount, r.uploaderPartyId, r.contentType, r.sizeBytes]),
       [[first, 1, payer, "application/pdf", PDF.length], [second, 1, payer, "application/pdf", PDF.length]]);
@@ -270,20 +308,21 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     assert.equal(/objectKey|receipts\//.test(JSON.stringify(read.body)), false);
     // The work list: the receipts of one status over all invoices, oldest first, without party, file or note.
     const queue = `${BASE}/receipts`;
-    const waiting = await call(queue, { headers: realm.headers("invoice:view") });
+    const waiting = await call(queue, { headers: reads("invoice:view") });
     assert.deepEqual([waiting.status, waiting.body.nextAfter, waiting.body.items.map((i: Record<string, unknown>) => [i.receiptId, i.invoiceId, i.reviewStatus, i.sameReferenceCount])],
       [200, null, [[first, own, "uploaded", 1], [second, own, "uploaded", 1]]]);
     assert.deepEqual(Object.keys(waiting.body.items[0]).sort(), ["invoiceId", "receiptId", "reviewStatus", "sameReferenceCount", "transactionReference", "uploadedAt"]);
-    assert.deepEqual((await call(`${queue}?after=${first}`, { headers: realm.headers("invoice:view") })).body.items.map((i: Record<string, unknown>) => i.receiptId), [second]);
-    assert.deepEqual((await call(`${queue}?reviewStatus=rejected`, { headers: realm.headers("invoice:view") })).body.items, []);
-    assert.equal((await call(`${queue}?reviewStatus=paid`, { headers: realm.headers("invoice:view") })).status, 400);
-    assert.equal((await call(queue, { headers: realm.headers("payment:confirm") })).status, 403);
-    const file = await call(`${BASE}/receipts/${first}/content`, { headers: realm.headers("invoice:view") });
+    assert.deepEqual((await call(`${queue}?after=${first}`, { headers: reads("invoice:view") })).body.items.map((i: Record<string, unknown>) => i.receiptId), [second]);
+    assert.deepEqual((await call(`${queue}?reviewStatus=rejected`, { headers: reads("invoice:view") })).body.items, []);
+    assert.equal((await call(`${queue}?reviewStatus=paid`, { headers: reads("invoice:view") })).status, 400);
+    assert.equal((await call(`${queue}?after=${randomUUID()}`, { headers: reads("invoice:view") })).status, 400);
+    assert.equal((await call(queue, { headers: reads("payment:confirm") })).status, 403);
+    const file = await call(`${BASE}/receipts/${first}/content`, { headers: reads("invoice:view") });
     assert.deepEqual([file.status, file.bytes.equals(PDF), file.headers.get("content-type"), file.headers.get("x-content-type-options"), file.headers.get("cache-control")],
       [200, true, "application/pdf", "nosniff", "private, no-store"]);
     assert.ok(/^attachment; filename="receipt-[0-9a-f]{8}\.pdf"$/.test(file.headers.get("content-disposition") ?? ""));
-    assert.equal((await call(`${BASE}/receipts/${randomUUID()}/content`, { headers: realm.headers("invoice:view") })).status, 404);
-    assert.equal((await call(`${BASE}/receipts/${first}/content`, { headers: realm.headers("payment:confirm") })).status, 403);
+    assert.equal((await call(`${BASE}/receipts/${randomUUID()}/content`, { headers: reads("invoice:view") })).status, 404);
+    assert.equal((await call(`${BASE}/receipts/${first}/content`, { headers: reads("payment:confirm") })).status, 403);
 
     // The review: the operator is the subject of the token; an operator token works once.
     const once = realm.headers("payment:confirm");
@@ -305,9 +344,9 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     }
     const rejected = await call(review(first), { headers: realm.headers("payment:confirm", { actorId: "someone-else" }), json: { to: "rejected", expectedStatus: "under_review", note: "no such transfer in the statement of account 12", reasonCode: "payment_not_found", actorId: "someone-else" } });
     assert.deepEqual([rejected.status, rejected.body.reviewStatus], [200, "rejected"]);
-    assert.deepEqual(await query("SELECT to_status, actor_id, rejection_reason_code FROM payment_receipt_review ORDER BY reviewed_at, to_status DESC"), [
-      { to_status: "under_review", actor_id: "operator-7", rejection_reason_code: null },
-      { to_status: "rejected", actor_id: "operator-7", rejection_reason_code: "payment_not_found" },
+    assert.deepEqual(await query("SELECT to_status, actor_id, client_id, rejection_reason_code FROM payment_receipt_review ORDER BY reviewed_at, to_status DESC"), [
+      { to_status: "under_review", actor_id: "operator-7", client_id: client, rejection_reason_code: null },
+      { to_status: "rejected", actor_id: "operator-7", client_id: client, rejection_reason_code: "payment_not_found" },
     ]);
     assert.equal((await call(review(first), { headers: realm.headers("payment:confirm"), json: { to: "accepted_for_confirmation", expectedStatus: "rejected" } })).body.code, "RECEIPT_REVIEW_FINAL");
     // The payer reads the standard reason and nothing of the note or the reviewer.
@@ -321,15 +360,21 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     // The confirmation: amount and liable party from the invoice owner, the operator from the token.
     const requestId = randomUUID();
     const paidAt = new Date(Date.now() - 60_000).toISOString();
-    assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt: new Date(Date.now() + 3_600_000).toISOString() } })).body.code, "PAYMENT_DATED_IN_FUTURE");
-    assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId: "x", paidAt } })).status, 400);
-    const confirmed = await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt, actorId: "someone-else", amount: "1", liablePartyId: randomUUID() } });
+    assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, evidenceReference: "E-1", paidAt: new Date(Date.now() + 3_600_000).toISOString() } })).body.code, "PAYMENT_DATED_IN_FUTURE");
+    assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId: "x", paidAt, evidenceReference: "E-1" } })).status, 400);
+    // Where the bank evidence is kept has to be named.
+    for (const evidenceReference of [undefined, "", " ", "x".repeat(501)]) {
+      assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt, evidenceReference } })).status, 400, String(evidenceReference?.length));
+    }
+    assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt, evidenceReference: "E-1", justification: "x".repeat(1001) } })).status, 400);
+    assert.equal(await count("payment_confirmation"), 0);
+    const confirmed = await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt, evidenceReference: " synthetic, no bank evidence ", actorId: "someone-else", amount: "1", liablePartyId: randomUUID() } });
     assert.deepEqual([confirmed.status, confirmed.body.invoiceId, confirmed.body.replayed], [200, own, false]);
-    assert.deepEqual(await query("SELECT invoice_id, liable_party_id, amount::text AS amount, currency, confirmed_by_actor_id FROM payment_confirmation"),
-      [{ invoice_id: own, liable_party_id: payer, amount: "1250000", currency: "IRR", confirmed_by_actor_id: "operator-7" }]);
-    const repeat = await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt } });
+    assert.deepEqual(await query("SELECT invoice_id, liable_party_id, amount::text AS amount, currency, confirmed_by_actor_id, confirmed_by_client_id, evidence_reference FROM payment_confirmation"),
+      [{ invoice_id: own, liable_party_id: payer, amount: "1250000", currency: "IRR", confirmed_by_actor_id: "operator-7", confirmed_by_client_id: client, evidence_reference: "synthetic, no bank evidence" }]);
+    const repeat = await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt, evidenceReference: "E-1" } });
     assert.deepEqual([repeat.status, repeat.body.paymentConfirmationId, repeat.body.replayed], [200, confirmed.body.paymentConfirmationId, true]);
-    assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId: randomUUID(), paidAt } })).body.code, "INVOICE_ALREADY_CONFIRMED");
+    assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId: randomUUID(), paidAt, evidenceReference: "E-1" } })).body.code, "INVOICE_ALREADY_CONFIRMED");
     // One confirmation and its one event in the outbox; nothing is published by this test.
     assert.deepEqual([await count("payment_confirmation"), await count("outbox_message"), await count("payment_confirmation_withdrawal")], [1, 1, 0]);
     // The payer's session reaches no command, and a withdrawal has no route.

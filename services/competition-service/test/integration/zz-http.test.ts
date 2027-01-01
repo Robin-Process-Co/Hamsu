@@ -1026,7 +1026,7 @@ test("http invoice facts: a service read for contract-service under its own audi
   assert.equal(invoices.length, 2);
 
   const PATH = (id: string) => `/internal/finance/invoices/${id}/facts`;
-  const NAMES = ["CONTRACT_FINANCE_READ_OIDC_ISSUER", "CONTRACT_FINANCE_READ_JWKS_URL", "CONTRACT_FINANCE_READ_AUDIENCE", "CONTRACT_FINANCE_READ_CLIENTS"];
+  const NAMES = ["COMPETITION_INVOICE_READ_OIDC_ISSUER", "COMPETITION_INVOICE_READ_JWKS_URL", "COMPETITION_INVOICE_READ_AUDIENCE", "COMPETITION_INVOICE_READ_CLIENTS"];
   const saved = NAMES.map((name) => [name, process.env[name]] as const);
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const keys = createServer((_req, res) => {
@@ -1039,7 +1039,7 @@ test("http invoice facts: a service read for contract-service under its own audi
   const bearer = (claims: object = {}) => {
     const client = "svc-contract-service";
     const data = `${part({ alg: "RS256", kid: "invoice-facts-test" })}.${part({
-      iss: issuer, aud: "hamsu-contract-finance-read", azp: client, exp: Math.floor(Date.now() / 1000) + 60, preferred_username: `service-account-${client}`, ...claims,
+      iss: issuer, aud: "hamsu-competition-invoice-read", azp: client, exp: Math.floor(Date.now() / 1000) + 60, preferred_username: `service-account-${client}`, ...claims,
     })}`;
     return { authorization: `Bearer ${data}.${sign("RSA-SHA256", Buffer.from(data), privateKey).toString("base64url")}` };
   };
@@ -1049,8 +1049,8 @@ test("http invoice facts: a service read for contract-service under its own audi
     const closed = await call(PATH(invoices[0].invoice_id), { headers: bearer() });
     assert.deepEqual([closed.status, closed.body?.code, closed.body?.liable_party_id], [503, "SERVICE_CALLER_UNCONFIGURED", undefined]);
     Object.assign(process.env, {
-      CONTRACT_FINANCE_READ_OIDC_ISSUER: issuer, CONTRACT_FINANCE_READ_JWKS_URL: `${issuer}/certs`,
-      CONTRACT_FINANCE_READ_AUDIENCE: "hamsu-contract-finance-read", CONTRACT_FINANCE_READ_CLIENTS: "svc-contract-service",
+      COMPETITION_INVOICE_READ_OIDC_ISSUER: issuer, COMPETITION_INVOICE_READ_JWKS_URL: `${issuer}/certs`,
+      COMPETITION_INVOICE_READ_AUDIENCE: "hamsu-competition-invoice-read", COMPETITION_INVOICE_READ_CLIENTS: "svc-contract-service",
     });
 
     for (const invoice of invoices) {
@@ -1086,6 +1086,45 @@ test("http invoice facts: a service read for contract-service under its own audi
   } finally {
     accounts.clear();
     await new Promise((resolve) => keys.close(resolve));
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
+test("http reports D-357: the report routes exist and refuse every request while their permission names are only proposed", async () => {
+  await start();
+  await resetDb();
+  const realm = financeRealm();
+  const NAMES = ["ADMIN_OIDC_ISSUER", "ADMIN_PANEL_CLIENT_ID", "ADMIN_SIGNING_KEYS_FILE", "MARKET_COMMAND_AUDIENCE", "MARKET_COMMAND_CLIENT_ID"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const aud = "hamsu-marketplace-command";
+  const client = { aud, azp: "hamsu-admin-market-command", client_id: "hamsu-admin-market-command" };
+  const SUPER = { aud, realm_access: { roles: ["super_admin"] } };
+  const headers = (permission?: string): Record<string, string> => ({
+    authorization: `Bearer ${realm.service(client)}`, "x-admin-operator-token": realm.operator(SUPER), ...(permission ? { "x-admin-permission": permission } : {}),
+  });
+  const BASE = "/internal/marketplace/reports";
+  const Q = "from=2026-03-01&to=2026-03-31";
+  const KEYS = ["report_market:view", "report_market:export", "report_finance:view", "report_finance:export"];
+  const routes: Array<[string, string]> = [
+    [`${BASE}/allocations?${Q}`, KEYS[0]], [`${BASE}/allocations/records?${Q}`, KEYS[0]], [`${BASE}/allocations/records?${Q}&export=true`, KEYS[1]],
+    [`${BASE}/finance?${Q}`, KEYS[2]], [`${BASE}/finance/invoices?${Q}`, KEYS[2]], [`${BASE}/finance/invoices?${Q}&export=true`, KEYS[3]],
+    [`${BASE}/finance/debts?${Q}`, KEYS[2]], [`${BASE}/finance/debts?${Q}&export=true`, KEYS[3]],
+  ];
+  try {
+    Object.assign(process.env, realm.environment, { MARKET_COMMAND_AUDIENCE: aud, MARKET_COMMAND_CLIENT_ID: client.client_id });
+    // The names are proposed, not approved by a recorded decision: every route refuses every request,
+    // whatever permission is stated, the route's own proposed name and the Super Admin's token included.
+    for (const [path, key] of routes) {
+      for (const permission of [undefined, key, ...KEYS.filter((k) => k !== key), "competition:monitor", "invoice:view", "*", "super_admin"]) {
+        const refused = await call(path, { headers: headers(permission) });
+        assert.deepEqual([refused.status, refused.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
+      }
+    }
+    // Only reads: no route of the group takes a write.
+    assert.equal((await call(`${BASE}/allocations?${Q}`, { method: "POST", headers: headers(KEYS[0]), body: {} })).status, 404);
+  } finally {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }

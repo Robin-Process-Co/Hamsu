@@ -8,6 +8,7 @@ import { TextField } from "@/components/ui/TextField";
 import { TabPanel, Tabs, type TabItem } from "@/components/ui/Tabs";
 import { usePageTab } from "@/lib/ui/usePageTab";
 import { useKeepsTypedText } from "@/lib/auth/sessionHold";
+import { PARTICIPATION_ACTIVATED } from "@/lib/market/flag";
 import { isMarketApiError, marketApi, newIdempotencyKey } from "@/lib/market/api";
 import { compareDecimal, formatDecimal, formatInteger, formatScore, multiplyDecimal, parseDecimal } from "@/lib/market/decimal";
 import { isPaused, nextPrice, offerHints } from "@/lib/market/rules";
@@ -646,7 +647,7 @@ export function CompetitionWorkspace({ opportunityId }: { opportunityId: string 
         </Alert>
       ) : null}
       {state.viewerIsOrganizer ? <Alert tone="info">{t("market:workspace.organizerView")}</Alert> : null}
-      {blocked ? <Alert tone="warning" title={t("market:eligibility.blockedTitle")}>{t("market:errors.PARTICIPATION_NOT_ALLOWED")}</Alert> : null}
+      {blocked ? <Alert tone="warning" title={t("market:eligibility.blockedTitle")}>{t(PARTICIPATION_ACTIVATED ? "market:errors.PARTICIPATION_NOT_ALLOWED" : "market:readOnly.participation")}</Alert> : null}
       {participant && !blocked && state.complianceRequired && state.viewerComplianceComplete === false && (state.status === "open" || state.status === "scheduled") ? (
         <Alert tone="warning" title={t("market:compliance.title")}>
           {t("market:compliance.beforeOffer")}{" "}

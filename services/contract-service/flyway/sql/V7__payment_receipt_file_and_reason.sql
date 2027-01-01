@@ -19,6 +19,16 @@ ALTER TABLE payment_receipt_review
     CHECK (rejection_reason_code IS NULL OR rejection_reason_code IN ('unreadable', 'wrong_invoice', 'amount_mismatch', 'payment_not_found', 'duplicate', 'other')),
   ADD CONSTRAINT payment_receipt_review_rejection_code_chk CHECK (rejection_reason_code IS NULL OR to_status = 'rejected');
 
+-- Who called: the Admin client of each review step and of each confirmation (D-161 item 6), and
+-- where the bank evidence of a confirmation is kept (D-005: reconciliation before confirmation).
+ALTER TABLE payment_receipt_review ADD COLUMN client_id TEXT NULL;
+ALTER TABLE payment_confirmation
+  ADD COLUMN confirmed_by_client_id TEXT NULL,
+  ADD COLUMN evidence_reference TEXT NULL CHECK (evidence_reference IS NULL OR (btrim(evidence_reference) <> '' AND length(evidence_reference) <= 500));
+
+-- The reviewer's work list reads one status, oldest first.
+CREATE INDEX payment_receipt_status_idx ON payment_receipt (review_status, uploaded_at, receipt_id);
+
 -- The same guard as in V5, with the two new evidence columns.
 CREATE OR REPLACE FUNCTION payment_receipt_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

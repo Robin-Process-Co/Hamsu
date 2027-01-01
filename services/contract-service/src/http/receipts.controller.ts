@@ -84,7 +84,7 @@ export class PaymentReceiptsController {
       "Audience: Main, a signed-in session. Each receipt carries its status and, when rejected, one of the standard reasons (a proposed list). Never the internal note, the reviewer, the file or its storage key.",
   })
   @ApiParam({ name: "invoiceId", format: "uuid" })
-  @ApiResponse({ status: 200, description: "{ invoiceId, upload: { open, reason }, receipts[] }; reason is null, invoice_closed or not_available" })
+  @ApiResponse({ status: 200, description: "{ invoiceId, upload: { open, reason }, receipts[] }; reason is null, invoice_closed, limit_reached or not_available" })
   @ApiResponse({ status: 401, type: ErrorDto, description: "UNAUTHORIZED" })
   @ApiResponse({ status: 404, type: ErrorDto, description: "NOT_FOUND, as for the upload" })
   @ApiResponse({ status: 503, type: ErrorDto, description: "RECEIPT_ROUTES_NOT_AVAILABLE, INVOICE_SOURCE_UNAVAILABLE or IDENTITY_UNAVAILABLE" })

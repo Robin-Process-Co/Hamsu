@@ -1,12 +1,11 @@
 import { createHash } from "crypto";
 import { checkFile, FileCheckUnavailable, FileRefused, FILE_REFUSALS, type CheckedFile, type SentFile } from "@hamsu/shared";
-import { query } from "../infra/db";
 import { conflict, notFound, requireUuid, unavailable, unprocessable } from "../infra/errors";
 import { identityPort } from "../infra/identity";
 import { receiptScanner, receiptStorage } from "../infra/receipt-storage";
 import { receiptRoutesEnabled } from "../infra/receipt-switches";
 import { invoiceFacts, type InvoiceFacts } from "./payment-confirmation";
-import { payerReceipts, receiptFile, submitReceipt, type PayerReceipt } from "./payment-receipt";
+import { payerReceipts, receiptFile, receiptReference, receiptSlot, RECEIPTS_PER_INVOICE, submitReceipt, type PayerReceipt } from "./payment-receipt";
 
 /**
  * The payer's side of a payment receipt (Decisions D-005, D-300): the liable party of a fee
@@ -57,8 +56,12 @@ export type UploadReceiptInput = {
 
 export async function uploadReceipt(input: UploadReceiptInput): Promise<PayerReceipt> {
   const { invoice, partyId } = await ownInvoice({ cookie: input.cookie }, input.invoiceId);
+  // Everything the request states is checked before the file is looked at or kept.
   const requestId = requireUuid(input.requestId, "Idempotency-Key");
-  if (!OPEN_INVOICE_STATUS.has(invoice.status)) {
+  const transactionReference = receiptReference(input.transactionReference);
+  const { known } = await receiptSlot(requestId, invoice.invoiceId);
+  // A repeated request is answered with its first record, also after the invoice closed.
+  if (!known && !OPEN_INVOICE_STATUS.has(invoice.status)) {
     throw conflict("INVOICE_NOT_OPEN", "This invoice takes no receipt any more", { status: invoice.status });
   }
   // Both are needed before a byte is read: nothing is kept unscanned or outside the private store.
@@ -85,8 +88,7 @@ export async function uploadReceipt(input: UploadReceiptInput): Promise<PayerRec
   // and the same request id with another file is refused by the record below.
   const digest = createHash("sha256").update(checked.bytes).digest("hex");
   const objectKey = `receipts/${invoice.invoiceId}/${requestId.toLowerCase()}-${digest}`;
-  const known = await query<{ object_key: string }>("SELECT object_key FROM payment_receipt WHERE request_id = $1", [requestId]);
-  if (!known[0]) {
+  if (!known) {
     try {
       await storage.put(objectKey, checked.bytes, checked.contentType);
     } catch {
@@ -95,15 +97,16 @@ export async function uploadReceipt(input: UploadReceiptInput): Promise<PayerRec
   }
   return submitReceipt({
     requestId, invoiceId: invoice.invoiceId, uploaderPartyId: partyId, objectKey,
-    transactionReference: input.transactionReference ?? null, contentType: checked.contentType, sizeBytes: checked.bytes.length,
+    transactionReference, contentType: checked.contentType, sizeBytes: checked.bytes.length,
   });
 }
 
 /** Whether a receipt can be sent for this invoice now, so that a page need not offer a form that will be refused. */
-export type UploadState = { open: boolean; reason: null | "invoice_closed" | "not_available" };
+export type UploadState = { open: boolean; reason: null | "invoice_closed" | "limit_reached" | "not_available" };
 
-function uploadState(invoice: InvoiceFacts): UploadState {
+function uploadState(invoice: InvoiceFacts, receipts: number): UploadState {
   if (!OPEN_INVOICE_STATUS.has(invoice.status)) return { open: false, reason: "invoice_closed" };
+  if (receipts >= RECEIPTS_PER_INVOICE) return { open: false, reason: "limit_reached" };
   try {
     receiptStorage();
     receiptScanner();
@@ -116,7 +119,8 @@ function uploadState(invoice: InvoiceFacts): UploadState {
 /** The payer's own receipts of one invoice: status and standard rejection reason, never a note, reviewer or storage key. */
 export async function ownReceipts(headers: { cookie?: string }, invoiceId: string): Promise<{ invoiceId: string; upload: UploadState; receipts: PayerReceipt[] }> {
   const { invoice } = await ownInvoice(headers, invoiceId);
-  return { invoiceId: invoice.invoiceId, upload: uploadState(invoice), receipts: await payerReceipts(invoice.invoiceId) };
+  const receipts = await payerReceipts(invoice.invoiceId);
+  return { invoiceId: invoice.invoiceId, upload: uploadState(invoice, receipts.length), receipts };
 }
 
 export type ReceiptContent = { bytes: Buffer; contentType: string; filename: string };

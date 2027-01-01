@@ -18,6 +18,7 @@ services:
   identity-service:
     <<: *two-copies
     environment:
+      HAMSU_APP_ENV: production
       ACCESS_CODE_SMS_ENABLED: "false"
   opportunity-service: *one-copy
   competition-service: *one-copy
@@ -33,6 +34,10 @@ services:
   config-service: *two-copies
   kong: *two-copies
 
+  frontend:
+    build:
+      args:
+        NEXT_PUBLIC_MARKET_PREVIEW: "0" # the stage file opens it
   admin-panel:
     environment:
       HAMSU_APP_ENV: production

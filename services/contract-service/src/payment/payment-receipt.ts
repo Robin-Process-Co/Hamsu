@@ -62,8 +62,31 @@ function text(value: unknown, field: string, max: number, required: boolean): st
     if (required) throw badRequest("VALIDATION_FAILED", `${field} is required`, { field });
     return null;
   }
-  if (typeof value !== "string" || value.trim() === "" || value.length > max) throw badRequest("VALIDATION_FAILED", `${field} is not valid`, { field });
+  // No control character: such text cannot be stored or shown reliably.
+  if (typeof value !== "string" || value.trim() === "" || value.length > max || /[\u0000-\u001f\u007f]/.test(value)) {
+    throw badRequest("VALIDATION_FAILED", `${field} is not valid`, { field });
+  }
   return value.trim();
+}
+
+/** The transaction reference as it is stored, or a refusal. For a caller that has to know before it stores a file. */
+export const receiptReference = (value: unknown): string | null => text(value, "transactionReference", REFERENCE_MAX, false);
+
+/**
+ * Technical limit of receipts per invoice (MasterAgent, 2027-01-01): a bound on stored files, not a
+ * payment rule. It also bounds the two lists of one invoice, which are therefore not paged.
+ */
+export const RECEIPTS_PER_INVOICE = 20;
+const limitReached = () => conflict("RECEIPT_LIMIT_REACHED", "This invoice has the largest number of receipts already");
+
+/** What a submission under this request id would meet: the first record, or whether the invoice can take one more. */
+export async function receiptSlot(requestId: string, invoiceId: string): Promise<{ known: boolean }> {
+  const rows = await query<{ known: boolean; n: string }>(
+    "SELECT EXISTS (SELECT 1 FROM payment_receipt WHERE request_id = $1) AS known, (SELECT count(*) FROM payment_receipt WHERE invoice_id = $2)::text AS n",
+    [requireUuid(requestId, "requestId"), requireUuid(invoiceId, "invoiceId")],
+  );
+  if (!rows[0].known && Number(rows[0].n) >= RECEIPTS_PER_INVOICE) throw limitReached();
+  return { known: rows[0].known };
 }
 
 export type SubmitReceiptInput = {
@@ -83,6 +106,13 @@ export async function submitReceipt(input: SubmitReceiptInput, now: () => Date =
   const objectKey = text(input.objectKey, "objectKey", OBJECT_KEY_MAX, true)!;
   const reference = text(input.transactionReference, "transactionReference", REFERENCE_MAX, false);
   return withTransaction(async (db) => {
+    // One submission per invoice at a time, so that the limit holds under parallel requests.
+    await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`payment_receipt:${invoiceId}`]);
+    const state = await query<{ known: boolean; n: string }>(
+      "SELECT EXISTS (SELECT 1 FROM payment_receipt WHERE request_id = $1) AS known, (SELECT count(*) FROM payment_receipt WHERE invoice_id = $2)::text AS n",
+      [requestId, invoiceId], db,
+    );
+    if (!state[0].known && Number(state[0].n) >= RECEIPTS_PER_INVOICE) throw limitReached();
     const inserted = await query<ReceiptRow>(
       `INSERT INTO payment_receipt (receipt_id, invoice_id, uploader_party_id, object_key, transaction_reference, uploaded_at, request_id, content_type, size_bytes)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (request_id) DO NOTHING RETURNING ${COLUMNS}`,
@@ -139,6 +169,9 @@ export const RECEIPT_QUEUE_PAGE = 100;
  */
 export async function receiptQueue(input: { reviewStatus: ReceiptReviewStatus; after?: string | null }): Promise<{ items: ReceiptQueueItem[]; nextAfter: string | null }> {
   const after = input.after ? requireUuid(input.after, "after") : null;
+  if (after && !(await query("SELECT 1 FROM payment_receipt WHERE receipt_id = $1", [after]))[0]) {
+    throw badRequest("VALIDATION_FAILED", "after is not a known receipt", { field: "after" });
+  }
   const rows = await query<ReceiptRow & { same_reference: string }>(
     `SELECT ${COLUMNS.split(",").map((c) => `r.${c.trim()}`).join(", ")},
             (SELECT count(*) FROM payment_receipt o
@@ -178,7 +211,7 @@ const NEXT: Record<ReceiptReviewStatus, readonly ReviewOutcome[]> = {
  * `expectedStatus` is the status the reviewer saw; a receipt that moved meanwhile is refused.
  */
 export async function reviewReceipt(
-  input: { receiptId: string; to: ReviewOutcome; expectedStatus: ReceiptReviewStatus; actorId: string; note?: string | null; reasonCode?: string | null },
+  input: { receiptId: string; to: ReviewOutcome; expectedStatus: ReceiptReviewStatus; actorId: string; note?: string | null; reasonCode?: string | null; clientId?: string | null },
   now: () => Date = () => new Date(),
 ): Promise<ReviewerReceipt["reviewStatus"]> {
   const receiptId = requireUuid(input.receiptId, "receiptId");
@@ -205,8 +238,8 @@ export async function reviewReceipt(
     );
     // The row above keeps only the last step; the history keeps every one.
     await query(
-      "INSERT INTO payment_receipt_review (review_id, receipt_id, from_status, to_status, actor_id, note, reviewed_at, rejection_reason_code) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-      [randomUUID(), receiptId, row.review_status, input.to, actor, note, at, reason], db,
+      "INSERT INTO payment_receipt_review (review_id, receipt_id, from_status, to_status, actor_id, note, reviewed_at, rejection_reason_code, client_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+      [randomUUID(), receiptId, row.review_status, input.to, actor, note, at, reason, input.clientId ?? null], db,
     );
     return input.to;
   });
