@@ -56,13 +56,15 @@ import {
 const code = (promise: Promise<unknown>) => promise.then(() => "ok", (e: DomainError) => e.code ?? String((e as Error).message ?? e));
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const now = () => at(Date.now());
+/** A job is finished only by the worker that holds its lease: the same name takes it and runs it. */
+const WORKER = "journey";
 /** How an offer was answered: `accepted`, or the reason it was refused for. A refusal is an answer, not an error. */
 const answer = async (response: Promise<{ body: unknown }>) => {
   const body = (await response).body as { status?: string; reason?: string };
   return body.reason ?? body.status;
 };
 
-test("connected journey, steps 3 to 16 (PostgreSQL x3 and RabbitMQ): create, approve, publish, admit, offer, several winners, confirmations with one missing, transaction, fee debts, test invoices, a synthetic payment posted early and twice, reconciliation, balances", async () => {
+test("connected journey, steps 3 to 16 (PostgreSQL x3 and RabbitMQ): create, approve, publish, admit, offer, several winners, confirmations with one missing, transaction, fee debts, test invoices, a synthetic payment for an unknown invoice, then posted twice, reconciliation, balances", async () => {
   // A check that cannot run is a failure, not a pass.
   for (const name of ["RABBITMQ_URL", "CONTRACT_DATABASE_URL", "OPPORTUNITY_DATABASE_URL", "REDIS_URL"]) assert.ok(process.env[name], `${name} is required: this test needs the real thing`);
   const SAVED = ["DATABASE_URL", "HAMSU_APP_ENV", "EVENT_DEDUP_TTL_SECONDS", "FINANCIAL_PAYMENT_EVENTS_ENABLED", "FINANCIAL_PAYMENT_REQUIRED_QUEUES", "ALLOCATION_RECORD_CONSUMER_ENABLED"]
@@ -129,6 +131,8 @@ test("connected journey, steps 3 to 16 (PostgreSQL x3 and RabbitMQ): create, app
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const connection = await require("amqplib").connect(process.env.RABBITMQ_URL);
     const admin = await connection.createChannel();
+    // A channel the broker closes says so here and in the step that used it, not as an unhandled error of the process.
+    admin.on("error", () => undefined);
     const stops: Array<() => Promise<unknown>> = [];
     const senders: Array<{ close: () => Promise<void> }> = [];
     try {
@@ -197,7 +201,7 @@ test("connected journey, steps 3 to 16 (PostgreSQL x3 and RabbitMQ): create, app
       const [first, second, third] = [actor(), actor(), actor()];
       assert.equal(await answer(submitOffer(first, offerBody(opportunityId, "1300", "60"), now())), "WINDOW_NOT_OPEN");
       await sleep(Math.max(0, start - Date.now()) + 300);
-      await runActivation(await opportunityTest.lease(ACTIVATE_JOB, opportunityId), "journey");
+      await runActivation(await opportunityTest.lease(ACTIVATE_JOB, opportunityId, WORKER), WORKER);
       assert.equal(await opportunityState(opportunityId), "Active");
       await until("the activation reaches competition-service", async () => (await count("competition_opportunity WHERE opportunity_id = $1 AND activated_at IS NOT NULL", [opportunityId])) === 1);
       assert.equal(await count("offer_version"), 0);
@@ -211,7 +215,7 @@ test("connected journey, steps 3 to 16 (PostgreSQL x3 and RabbitMQ): create, app
       // Step 8, winners. The competition ends at its real end; two winners share the quantity.
       await sleep(Math.max(0, end - Date.now()) + 300);
       assert.equal(await answer(submitOffer(third, offerBody(opportunityId, "1350", "40"), now())), "WINDOW_CLOSED");
-      await runCompetitionEnd(await lease(END_JOB, opportunityId), "journey");
+      await runCompetitionEnd(await lease(END_JOB, opportunityId, WORKER), WORKER);
       const winners = await query<{ allocation_id: string; participant_party_id: string; accepted_quantity: string; status: string }>(
         "SELECT allocation_id, participant_party_id, accepted_quantity::text, status FROM allocation WHERE opportunity_id = $1 ORDER BY rank_at_selection", [opportunityId]);
       assert.deepEqual(winners.map((w) => [w.participant_party_id, Number(w.accepted_quantity), w.status]), [[first.partyId, 60, "provisional"], [second.partyId, 40, "provisional"]]);
@@ -302,7 +306,17 @@ test("connected journey, steps 3 to 16 (PostgreSQL x3 and RabbitMQ): create, app
       const [released] = await query<{ status: string }>("SELECT status FROM allocation WHERE allocation_id = $1", [silent.allocation_id]);
       assert.ok(!["provisional", "finalized"].includes(released.status), `the silent winner's allocation is ${released.status}`);
       assert.deepEqual([await count("fee_debt WHERE allocation_id = $1", [silent.allocation_id]), await count("invoice WHERE allocation_id = $1", [silent.allocation_id])], [0, 0]);
-      await send();
+      // What the release sent must have left the three outboxes and be answered by the consumers before the
+      // failures are counted, or a late one would pass.
+      const pending = async () => {
+        const own = await count("outbox_message WHERE status = 'pending'");
+        const others = await Promise.all([contractPool, opportunityPool].map(async (pool) => Number((await pool.query("SELECT count(*)::int AS n FROM outbox_message WHERE status = 'pending'")).rows[0].n)));
+        return own + others[0] + others[1];
+      };
+      await until("the three outboxes are empty", async () => (await pending()) === 0);
+      await until("the two inboxes are empty", async () =>
+        (await admin.checkQueue(competitionInbox)).messageCount === 0 && (await admin.checkQueue(opportunityInbox)).messageCount === 0);
+      await sleep(3000);
 
       // The events of the run, in the order the broker delivered them: each step after the one it follows.
       const order = (a: string, b: string) => assert.ok(seen.indexOf(a) >= 0 && seen.indexOf(a) < seen.indexOf(b), `${a} before ${b}; seen: ${[...new Set(seen)].join(", ")}`);
