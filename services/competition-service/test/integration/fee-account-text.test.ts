@@ -36,6 +36,7 @@ test("fee account text: nothing is shown until a version with a text is in force
     const events = await query<{ actor_id: string; payload: Record<string, unknown> }>("SELECT headers->>'actor_id' AS actor_id, payload FROM outbox_message WHERE event_type = 'fee.account_text_changed'");
     assert.deepEqual(events.map((e) => [e.actor_id, e.payload.version_no, e.payload.previous_version_no, e.payload.has_text, e.payload.test_content]), [[ADMIN, 1, null, true, true]]);
     assert.equal(JSON.stringify(events).includes("Invented"), false);
+    assert.equal(events[0].payload.text_sha256, require("crypto").createHash("sha256").update(TEST_TEXT, "utf8").digest("hex"));
     // A test text is shown on a test invoice only.
     assert.equal(await shownFeeAccountText(false), null);
     // ZWNJ is kept: Persian needs it.

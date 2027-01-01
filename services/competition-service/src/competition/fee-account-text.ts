@@ -1,4 +1,4 @@
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { query, withTransaction, type Db } from "../infra/db";
 import { enqueueEvent } from "../infra/outbox";
 import { badRequest, conflict } from "../infra/errors";
@@ -100,12 +100,12 @@ export async function enterFeeAccountText(actorId: string, input: FeeAccountText
       [body, input.testContent, actorId, clock.iso], db,
     ))[0];
     // The record for the audit trail (D-199 item 3): who entered which version, and of which kind. The text itself
-    // stays in this service's table and is not part of the event.
+    // stays in this service's table; the event carries its SHA-256 digest, so a record can be matched to a version.
     await enqueueEvent(db, {
       eventType: "fee.account_text_changed",
       aggregateId: randomUUID(),
       actorId,
-      payload: { version_no: Number(row.version_no), previous_version_no: current, has_text: body !== null, test_content: row.test_content, entered_at: clock.iso },
+      payload: { version_no: Number(row.version_no), previous_version_no: current, has_text: body !== null, text_sha256: body === null ? null : createHash("sha256").update(body, "utf8").digest("hex"), test_content: row.test_content, entered_at: clock.iso },
     });
     return versionOf(row);
   });
