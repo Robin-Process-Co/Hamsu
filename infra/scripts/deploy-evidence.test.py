@@ -3,7 +3,6 @@
 import copy
 import importlib.util
 import itertools
-import json
 import re
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -40,7 +39,7 @@ class Evidence(unittest.TestCase):
             "artifacts": {"artifacts": artifacts},
         }
         get = lambda path: copy.deepcopy(next(v for k, v in answers.items() if f"/{k}" in path.split("?")[0]))
-        return evidence.decide(get, REPO, "ci.yml", SHA, changes.get("workflow_sha", SHA), ["jar"], NOW, changes.get("exceptions", ()))
+        return evidence.decide(get, REPO, "ci.yml", SHA, changes.get("workflow_sha", SHA), ["jar"], NOW)
 
     def refused(self, text, **case):
         with self.assertRaisesRegex(evidence.NotProven, text):
@@ -80,21 +79,6 @@ class Evidence(unittest.TestCase):
         self.refused("artifact jar", artifacts=[])
         self.refused("artifact jar", artifacts=[{"name": "jar", "expired": True}])
 
-    def test_an_exception_that_has_ended(self):
-        ends = lambda hours, **more: [("x.json", {"expires_at": stamp(hours), **more})]
-        self.assertEqual(self.decide(exceptions=ends(-1)), 7)
-        self.refused("x.json has ended", exceptions=ends(0))
-        self.refused("x.json has ended", exceptions=ends(-1, allowed_findings=[{"cve": "one"}, {"cve": "two", "expires_at": stamp(1)}]))
-        self.refused("names no end", exceptions=[("x.json", {})])
-
-    def test_the_exceptions_of_this_repository_can_be_read(self):
-        files = sorted((HERE.parent / "security").glob("*exception*.json"))
-        for file in files:
-            content = json.loads(file.read_text(encoding="utf-8"))
-            evidence.check_exceptions([(file.name, content)], evidence.when(content["expires_at"]) - timedelta(days=1))
-            with self.assertRaises(evidence.NotProven):
-                evidence.check_exceptions([(file.name, content)], evidence.when(content["expires_at"]))
-
     def test_an_older_commit_is_tested_in_full(self):
         self.refused("not the head of main", workflow_sha="b" * 40)
 
@@ -112,18 +96,17 @@ class Conditions(unittest.TestCase):
 
     def test_every_outcome(self):
         results = ("success", "failure", "cancelled", "skipped")
-        for authorize, found, ci, security, gate, ci_run, security_run, cancelled in itertools.product(
-                results, results, results, results, results, ("", "7"), ("", "8"), (False, True)):
+        for authorize, found, ci, security, gate, ci_run, cancelled in itertools.product(
+                results, results, results, results, results, ("", "7"), (False, True)):
             values = {"authorize.result": authorize, "evidence.result": found, "ci.result": ci, "security.result": security,
-                      "approval-gate.result": gate, "evidence.ci_run": ci_run, "evidence.security_run": security_run}
+                      "approval-gate.result": gate, "evidence.ci_run": ci_run}
             ok = authorize == "success" and not cancelled
-            proven = lambda result, number: result == "success" or (result == "skipped" and found == "success" and number != "")
-            gate_opens = ok and proven(ci, ci_run) and proven(security, security_run)
+            ci_passed = ci == "success" or (ci == "skipped" and found == "success" and ci_run != "")
+            gate_opens = ok and ci_passed and security == "success"
             self.assertEqual(self.holds("approval-gate", values, cancelled), gate_opens, values)
             self.assertEqual(self.holds("deploy", values, cancelled), gate_opens and gate == "success", values)
             # Whatever is not proven is run.
             self.assertEqual(self.holds("ci", values, cancelled), ok and not (found == "success" and ci_run), values)
-            self.assertEqual(self.holds("security", values, cancelled), ok and not (found == "success" and security_run), values)
 
     def test_the_provider_file_comes_from_the_run_that_passed(self):
         steps = [s for s in self.jobs["deploy"]["steps"] if "download-artifact" in s.get("uses", "")]
@@ -135,8 +118,13 @@ class Conditions(unittest.TestCase):
         self.assertEqual(self.jobs["evidence"]["permissions"], {"contents": "read", "actions": "read"})
         self.assertEqual(self.jobs["deploy"]["permissions"], {"contents": "read", "deployments": "read", "packages": "read", "actions": "read"})
 
+    def test_the_security_checks_run_with_every_release(self):
+        self.assertNotIn("if", self.jobs["security"])
+        self.assertEqual(self.jobs["security"]["needs"], "authorize")
+        self.assertEqual(self.jobs["security"]["uses"], "./.github/workflows/dependency-security.yml")
+
     def test_the_jobs_wait_for_what_they_read(self):
-        for name in ("ci", "security", "approval-gate", "deploy"):
+        for name in ("ci", "approval-gate", "deploy"):
             self.assertLessEqual(set(re.findall(r"needs\.([a-z-]+)\.", self.jobs[name]["if"])), set(self.jobs[name]["needs"]), name)
 
 

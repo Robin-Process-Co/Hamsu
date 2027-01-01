@@ -617,7 +617,7 @@ No external alert channel exists yet, so these events are visible in container l
 ### 1.15 Release and rollback on the development server
 
 **Release.** `deploy-vps`, dispatched from `main` with one exact commit SHA:
-1. CI and dependency checks of that SHA, then the environment policy. A finished main run of either is used instead of a second one if it belongs to exactly this SHA, the SHA is the head of `main`, it is the newest run, every job succeeded, no job result is older than 24 hours and no security exception has ended (`infra/scripts/deploy-evidence.py`). In every other case, also when this cannot be read, the release runs the checks in full. The summary of the run names which of the two happened. The proof is checked again directly before the first step on the server; if it no longer holds, dispatch the release again.
+1. CI and dependency checks of that SHA, then the environment policy. The dependency checks run with every release. A finished main run of CI is used instead of a second one if it belongs to exactly this SHA, the SHA is the head of `main`, it is the newest run, every job succeeded and no job result is older than 24 hours (`infra/scripts/deploy-evidence.py`). In every other case, also when this cannot be read, CI runs in full. The summary of the run names which of the two happened. The proof is checked again directly before the first step on the server; if it no longer holds, dispatch the release again.
 2. File sync, then `infra/scripts/release-readiness.sh` (see "Financial hold" below). It refuses the release if a running service or the new configuration has a `FINANCIAL_*` value other than `false` or an `EVENT_DEDUP_TTL_SECONDS`, because none is approved, or if a database or the broker cannot be read. It prints database states, row counts and queue lengths. Then read-only checks that every database can be migrated (`marketplace-flyway-dev.sh --check`) and that the Admin realm can take the clients (`admin-idp-clients-provision.sh --check`), then `infra/scripts/predeploy-backup.sh`: encrypted dump of both PostgreSQL servers, integrity check, and a restore into throw-away containers. A failure stops the release before any container changes.
    - `infra/scripts/access-inventory.sh` then records roles, owners and grants in `var/backups/access-inventory.txt` (root only); the log shows counts.
    - Backups are kept as `var/backups/predeploy-<UTC time>`; nothing deletes them. The passphrase is created once on the host and never printed. Its custody follows Decision D-194.
@@ -960,7 +960,7 @@ The temporary password is cryptographically random in every environment, develop
    - Keycloak tracing guard: `infra/security/check-keycloak-tracing.py` (CI `compose-config`) fails if `keycloak` or `keycloak-admin` could run with tracing on.
    - Asserts image pin log / exception register exist and that `docker-compose.dev.yml` does not use floating `:latest` without digest.
 2. **Schedule:** weekly Monday 06:00 UTC (`cron: "0 6 * * 1"`), plus push/PR/`workflow_dispatch`.
-3. **Promotion:** `deploy-vps` requires this workflow in addition to `ci`: run by the release itself, or its finished main run under the conditions of §1.15.
+3. **Promotion:** `deploy-vps` requires the `security` job (this workflow) in addition to `ci`.
 
 ### 6.2 Operator notes
 

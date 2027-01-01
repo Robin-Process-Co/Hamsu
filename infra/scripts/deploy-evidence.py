@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decides whether a release may use the finished main run of CI or of the dependency checks for its commit.
+"""Decides whether a release may use the finished main run of CI for its commit. Never for the security checks.
 
   deploy-evidence.py <workflow file> [artifact ...]
 
@@ -12,9 +12,8 @@ import os
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
-# New advisories appear daily, so an older result is not used (D-132).
+# CI also depends on things outside the commit, such as base images and the runner.
 MAX_AGE = timedelta(hours=24)
 # Runs for pull requests only: it reads a server and is skipped on main and in a release alike.
 MAY_BE_SKIPPED = {"verify-vps-otp-schema-readonly"}
@@ -48,24 +47,6 @@ def newest_run(listing, repository, workflow, sha):
     return max(runs, key=lambda r: (when(r["run_started_at"]), r["id"]))
 
 
-def check_exceptions(files, now):
-    """An exception that ended after the scan would fail a scan of today, so the older result is not used."""
-    def dates(node):
-        if isinstance(node, dict):
-            for key, value in node.items():
-                if key == "expires_at":
-                    yield value
-                else:
-                    yield from dates(value)
-        elif isinstance(node, list):
-            for value in node:
-                yield from dates(value)
-
-    for name, content in files:
-        need("expires_at" in content, f"{name} names no end")
-        need(all(when(value) > now for value in dates(content)), f"an exception in {name} has ended")
-
-
 def check_run(run, jobs, artifacts, wanted, now):
     need(run["status"] == "completed", "the newest run is not finished")
     need(run["conclusion"] == "success", "the newest run did not succeed")
@@ -83,10 +64,9 @@ def check_run(run, jobs, artifacts, wanted, now):
     return run["id"]
 
 
-def decide(get, repository, workflow, sha, workflow_sha, wanted, now, exceptions=()):
+def decide(get, repository, workflow, sha, workflow_sha, wanted, now):
     # An older commit would be tested with other workflow files than those of its own run.
     need(sha == workflow_sha, "the commit is not the head of main")
-    check_exceptions(exceptions, now)
     run = newest_run(get(f"actions/workflows/{workflow}/runs?head_sha={sha}&per_page=100"), repository, workflow, sha)
     jobs = get(f"actions/runs/{run['id']}/jobs?filter=latest&per_page=100")
     artifacts = get(f"actions/runs/{run['id']}/artifacts?per_page=100") if wanted else {"artifacts": []}
@@ -95,6 +75,8 @@ def decide(get, repository, workflow, sha, workflow_sha, wanted, now, exceptions
 
 def main():
     workflow, *wanted = sys.argv[1:]
+    if workflow == "dependency-security.yml":
+        sys.exit("the security checks run with every release")
     repository = os.environ["REPOSITORY"]
 
     def get(path):
@@ -102,9 +84,7 @@ def main():
         return json.loads(answer.stdout)
 
     try:
-        security = Path(__file__).resolve().parents[1] / "security"
-        exceptions = [(f.name, json.loads(f.read_text(encoding="utf-8"))) for f in sorted(security.glob("*exception*.json"))]
-        found = decide(get, repository, workflow, os.environ["RELEASE_SHA"], os.environ["GITHUB_SHA"], wanted, datetime.now(timezone.utc), exceptions)
+        found = decide(get, repository, workflow, os.environ["RELEASE_SHA"], os.environ["GITHUB_SHA"], wanted, datetime.now(timezone.utc))
         print(f"proven {int(found)}")
     except NotProven as reason:
         print(f"run {reason}")

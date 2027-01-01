@@ -83,8 +83,9 @@ jobs:
           echo "sha=${REQUESTED_SHA}" >> "${GITHUB_OUTPUT}"
           echo "authorized_sha=${REQUESTED_SHA}"
 
-  # A finished main run of exactly this commit, not older than 24 hours and with every job successful, is not
-  # repeated. Whatever is missing or unclear leaves the output empty, and the workflow below runs in full.
+  # A finished main run of CI for exactly this commit, not older than 24 hours and with every job successful, is
+  # not repeated. Whatever is missing or unclear leaves the output empty, and CI runs in full. The dependency
+  # checks always run with the release: their result changes with the advisories, not only with the commit.
   evidence:
     needs: authorize
     runs-on: ubuntu-latest
@@ -94,10 +95,9 @@ jobs:
       actions: read
     outputs:
       ci_run: ${{ steps.check.outputs.ci_run }}
-      security_run: ${{ steps.check.outputs.security_run }}
     steps:
       - uses: actions/checkout@v4
-      - name: Look for finished runs of this commit
+      - name: Look for a finished CI run of this commit
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -105,14 +105,9 @@ jobs:
           RELEASE_SHA: ${{ needs.authorize.outputs.sha }}
         run: |
           set -euo pipefail
-          look() {
-            local name="$1" answer; shift
-            answer="$(python3 infra/scripts/deploy-evidence.py "$@")"
-            echo "$name: $answer" | tee -a "$GITHUB_STEP_SUMMARY"
-            if [[ "$answer" =~ ^proven\ ([0-9]+)$ ]]; then echo "$name=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"; fi
-          }
-          look ci_run ci.yml keycloak-login-provider
-          look security_run dependency-security.yml
+          answer="$(python3 infra/scripts/deploy-evidence.py ci.yml keycloak-login-provider)"
+          echo "CI of this commit: $answer" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$answer" =~ ^proven\ ([0-9]+)$ ]]; then echo "ci_run=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"; fi
 
   ci:
     needs: [authorize, evidence]
@@ -123,14 +118,13 @@ jobs:
     secrets: inherit
 
   security:
-    needs: [authorize, evidence]
-    if: ${{ !cancelled() && needs.authorize.result == 'success' && (needs.evidence.result != 'success' || needs.evidence.outputs.security_run == '') }}
+    needs: authorize
     uses: ./.github/workflows/dependency-security.yml
     with:
       ref: ${{ needs.authorize.outputs.sha }}
     secrets: inherit
 
-  # Each of the two is either successful in this run or proven by its finished main run.
+  # CI is either successful in this run or proven by its finished main run.
   approval-gate:
     needs: [authorize, evidence, ci, security]
     if: >-
@@ -138,8 +132,7 @@ jobs:
       !cancelled() && needs.authorize.result == 'success'
       && (needs.ci.result == 'success'
         || (needs.ci.result == 'skipped' && needs.evidence.result == 'success' && needs.evidence.outputs.ci_run != ''))
-      && (needs.security.result == 'success'
-        || (needs.security.result == 'skipped' && needs.evidence.result == 'success' && needs.evidence.outputs.security_run != ''))
+      && needs.security.result == 'success'
       }}
     runs-on: ubuntu-latest
     steps:
@@ -187,8 +180,7 @@ jobs:
       !cancelled() && needs.authorize.result == 'success'
       && (needs.ci.result == 'success'
         || (needs.ci.result == 'skipped' && needs.evidence.result == 'success' && needs.evidence.outputs.ci_run != ''))
-      && (needs.security.result == 'success'
-        || (needs.security.result == 'skipped' && needs.evidence.result == 'success' && needs.evidence.outputs.security_run != ''))
+      && needs.security.result == 'success'
       && needs.approval-gate.result == 'success'
       }}
     runs-on: ubuntu-latest
@@ -216,23 +208,17 @@ jobs:
           fi
 
       # Asked again directly before the release: a repeated part of an older run keeps its first answer.
-      - name: The finished runs still prove this commit
+      - name: The finished CI run still proves this commit
+        if: needs.ci.result == 'skipped'
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           RELEASE_SHA: ${{ needs.authorize.outputs.sha }}
-          CI_RUN: ${{ needs.ci.result == 'skipped' && needs.evidence.outputs.ci_run || '' }}
-          SECURITY_RUN: ${{ needs.security.result == 'skipped' && needs.evidence.outputs.security_run || '' }}
+          CI_RUN: ${{ needs.evidence.outputs.ci_run }}
         run: |
           set -euo pipefail
-          still() {
-            local run="$1" answer; shift
-            [[ -n "$run" ]] || return 0
-            answer="$(python3 infra/scripts/deploy-evidence.py "$@")"
-            [[ "$answer" == "proven $run" ]] || { echo "FAIL: $1: $answer; dispatch the release again"; exit 1; }
-          }
-          still "$CI_RUN" ci.yml keycloak-login-provider
-          still "$SECURITY_RUN" dependency-security.yml
+          answer="$(python3 infra/scripts/deploy-evidence.py ci.yml keycloak-login-provider)"
+          [[ -n "$CI_RUN" && "$answer" == "proven $CI_RUN" ]] || { echo "FAIL: $answer; dispatch the release again"; exit 1; }
 
       - name: Fetch the Keycloak login provider built by CI for this SHA
         if: needs.ci.result == 'success'
