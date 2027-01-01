@@ -1192,7 +1192,7 @@ Six keys are approved by name. The four `result_confirmation` keys are checked b
 | `result_confirmation:extend` | Extend a confirmation window once, with a reason, by at most 24 hours |
 | `result_confirmation:cancel` | Close a case in review without confirmation, disclosure, fee or penalty, and release the winner |
 | `confirmation_disruption:report` | Record a platform or SMS-provider disruption with its interval and evidence |
-| `confirmation_disruption:validate` | Validate a reported disruption. The validator is a different operator from the reporter; with one operator the validation is refused |
+| `confirmation_disruption:validate` | Validate or reject a reported disruption. The Super Admin may confirm their own report (D-356); anybody else confirms only the report of another operator |
 
 ### Reports (Decisions D-357, D-361)
 

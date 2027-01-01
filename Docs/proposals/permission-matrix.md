@@ -179,8 +179,8 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | `result_confirmation:review` | none | delegable; no holder suggested | yes | never confirms for a party | no | exact key in Admin and competition | yes | yes | yes | no | key, refusals, fields of the answer | second owner directive of 2026-12-30; D-323 |
 | `result_confirmation:extend` | none | delegable; no holder suggested | yes | once; at most 24 hours; inside the 48-hour limit | no | exact key in Admin and competition | yes | yes | yes | no | key, refusals, fields of the answer | second owner directive of 2026-12-30; D-323 |
 | `result_confirmation:cancel` | none | delegable; no holder suggested | no | releases the winner; other allocations untouched | no | refused for everyone | no | awaiting | no | no | no | second owner directive of 2026-12-30; D-323 |
-| `confirmation_disruption:report` | none | delegable; no holder suggested | no | extends nothing by itself | no | planned: competition | no | no | no | no | no | second owner directive of 2026-12-30; D-325 |
-| `confirmation_disruption:validate` | none | delegable; no holder suggested | no | extension is the real overlap, counted once | yes: not the reporter | planned: competition | no | no | no | no | no | second owner directive of 2026-12-30; D-325 |
+| `confirmation_disruption:report` | none | delegable; no holder suggested | yes | extends nothing by itself | no | exact key in Admin and notification-service | no | yes | yes (no screen) | no | record and refusals | second owner directive of 2026-12-30; D-325 |
+| `confirmation_disruption:validate` | none | delegable; no holder suggested | yes | extension is the real overlap, counted once | yes: not the reporter; the Super Admin may confirm their own (D-356) | exact key in Admin and notification-service | no | yes | yes (no screen) | no | record and refusals | second owner directive of 2026-12-30; D-325 |
 
 ### Publication of opportunities
 
