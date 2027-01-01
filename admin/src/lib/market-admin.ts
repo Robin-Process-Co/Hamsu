@@ -4,11 +4,13 @@ import { writeAdminAudit } from "./admin-audit";
 import type { AdminSession } from "./admin-auth-service";
 import { OUTCOME_UNKNOWN_BODY } from "./command-delivery";
 import { requireExplicitPermission } from "./admin-permission-gate";
+import { sessionIsSuperAdminSingleton } from "./admin-rbac";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
-import { marketCommandService, marketPermissionKey, type MarketCommand } from "./market-admin-policy";
+import { marketCommandService, marketPermissionKey, stageReviewKey, type MarketCommand } from "./market-admin-policy";
 import { MarketCommandUnavailable, dispatchMarketCommand, fetchMarketContent } from "./market-command-client";
 import { endRefusedOperatorSession, OPERATOR_REFUSED_BODY } from "./operator-refusal";
 import { OperatorTokenRefused, OperatorTokenUnavailable } from "./operator-token";
+import { stageReviewOpen } from "./stage-review";
 import { rejectMainTokenOnAdmin } from "./token-guard";
 
 function bearerClaims(req: NextApiRequest): { iss?: string; azp?: string } | null {
@@ -50,7 +52,8 @@ export type MarketAccess = { session: AdminSession; permission: string };
 /**
  * Server-side gate for one marketplace command: active Admin session, no Main token,
  * same-origin for writes, an approved permission key for the command, and that key granted
- * to this operator now. A command whose key is still OPEN is refused for every operator.
+ * to this operator now. A command whose key is still OPEN is refused for every operator; the two of
+ * D-362 item 1 are then open to the Super Admin alone, on Stage with the setting on.
  */
 export async function requireMarketCommand(
   req: NextApiRequest,
@@ -85,6 +88,22 @@ export async function requireMarketCommand(
     await audit(session.keycloakUserId, `${action}.denied`, "denied", req, target, { reason: "origin_rejected" });
     res.status(403).json({ code: "FORBIDDEN", message: "Cross-origin request rejected" });
     return null;
+  }
+  const stageKey = stageReviewOpen() ? stageReviewKey(command) : null;
+  if (stageKey) {
+    let superAdmin = false;
+    try {
+      superAdmin = await sessionIsSuperAdminSingleton(session);
+    } catch {
+      res.status(503).json({ code: "PERMISSION_LOOKUP_FAILED", message: "Permission lookup failed" });
+      return null;
+    }
+    if (!superAdmin) {
+      await audit(session.keycloakUserId, `${action}.denied`, "denied", req, target, { reason: "not_super_admin_singleton" });
+      res.status(403).json({ code: "SUPER_ADMIN_ONLY", message: "Only the Super Admin may use this function" });
+      return null;
+    }
+    return { session, permission: stageKey };
   }
   const permission = marketPermissionKey(command);
   if (!permission) {

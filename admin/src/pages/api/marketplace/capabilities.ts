@@ -1,7 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { resolveAdminPermissions } from "../../../lib/admin-rbac";
+import { resolveAdminPermissions, sessionIsSuperAdminSingleton } from "../../../lib/admin-rbac";
 import { requireSession } from "../../../lib/http";
-import { MARKET_COMMANDS, marketPermissionKey } from "../../../lib/market-admin-policy";
+import { MARKET_COMMANDS, marketPermissionKey, stageReviewKey } from "../../../lib/market-admin-policy";
+import { stageReviewOpen } from "../../../lib/stage-review";
 
 /**
  * What this operator can do in the marketplace section right now. Presentation only:
@@ -18,14 +19,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
   let permissions: readonly string[];
+  let stageReviewer = false;
   try {
     permissions = await resolveAdminPermissions(session);
+    stageReviewer = stageReviewOpen() && (await sessionIsSuperAdminSingleton(session));
   } catch {
     res.status(503).json({ code: "PERMISSION_LOOKUP_FAILED", message: "Permission lookup failed" });
     return;
   }
   const commands: Record<string, { keyApproved: boolean; granted: boolean }> = {};
   for (const command of MARKET_COMMANDS) {
+    if (stageReviewer && stageReviewKey(command)) {
+      commands[command] = { keyApproved: true, granted: true };
+      continue;
+    }
     const key = marketPermissionKey(command);
     commands[command] = { keyApproved: key !== null, granted: key !== null && permissions.includes(key) };
   }

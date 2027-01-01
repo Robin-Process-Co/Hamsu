@@ -232,7 +232,7 @@ const NOTICE = {
 const STILL_UNKNOWN = "نتیجه‌ی درخواست قبلی همچنان مشخص نیست و ممکن است ثبت شده باشد. ";
 const HELD_AGAIN = "این درخواست ارسال نشد. ابتدا پیام بالای صفحه را بررسی کنید.";
 const check = (ok, what) => { if (!ok) throw new Error(`EXPECTED ${what}`); };
-const MARKET_FORM = { route: "/marketplace/opportunities/00000000-0000-4000-8000-000000000503", resource: "/api/marketplace/opportunities/", send: ["لغو مدیریتی فرصت"] };
+const MARKET_FORM = { route: "/marketplace/opportunities/00000000-0000-4000-8000-000000000503", resource: "/api/marketplace/opportunities/", send: ["لغو مدیریتی فرصت", "لغو شود"] };
 const KYC_FORM = { route: "/identity/kyc/cases/00000000-0000-4000-8000-000000000301", resource: "/api/identity/kyc/cases/", send: ["درخواست اصلاح از متقاضی", "ارسال درخواست"] };
 
 /**
@@ -289,6 +289,20 @@ const endSession = (server, json) => { server.signedIn = false; return json(401,
 const RECORDS = "main dl, main table, main details";
 const recordsHidden = async (page) => {
   check((await page.locator(RECORDS).count()) === 0, "no records on an ended session");
+};
+
+/** The session ends with the next command, and every check of it after that says so. */
+const endsWithCommand = async (page) => {
+  let ended = false;
+  await page.route("**/api/auth/me", (r) => (ended ? r.fulfill({ status: 401, json: { code: "UNAUTHORIZED" } }) : r.fallback()));
+  return (r) => { ended = true; return r.fulfill({ status: 401, json: { code: "UNAUTHORIZED" } }); };
+};
+/** The page is held: the typed text stays, and no record it is about. */
+const heldWithoutRecords = async (page, field) => {
+  await page.locator('[data-command-hold="signed_out"]').waitFor();
+  await recordsHidden(page);
+  await page.locator("main").getByText("این اطلاعات پس از ورود دوباره نمایش داده می‌شود.").first().waitFor();
+  check((await field.inputValue()) === TYPED, "the typed text to be kept");
 };
 
 /** Session ended: held page, sign-in path, and no command leaves while it is held. */
@@ -1533,6 +1547,7 @@ const PRIVACY_PAGE = "/identity/privacy-requests";
 const PRIVACY_ID = "00000000-0000-4000-8000-0000000009f1";
 /** One request from its arrival to its answer (D-350): a small server in memory, every answer SIMULATED. */
 const adminPrivacy = (stop) => async (page) => {
+  const endSessionWith = await endsWithCommand(page);
   let status = "received";
   const sent = [];
   const event = (state, answer = null, authorityCheck = null) => ({ status: state, operatorId: "synthetic-operator", answer, authorityCheck, at: at(0) });
@@ -1543,6 +1558,7 @@ const adminPrivacy = (stop) => async (page) => {
     const body = r.request().postDataJSON();
     sent.push([step, body]);
     if (step === "take") { status = "in_review"; events = [event("in_review")]; return r.fulfill({ json: { id: PRIVACY_ID, status } }); }
+    if (stop === "signed-out") return endSessionWith(r);
     if (stop === "changed") { status = "declined"; events = [...events, event("declined", "پاسخ همکار (نمونه)")]; return r.fulfill({ status: 409, json: { code: "PRIVACY_REQUEST_CHANGED" } }); }
     if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
     status = step === "answer" ? "answered" : "declined";
@@ -1573,6 +1589,7 @@ const adminPrivacy = (stop) => async (page) => {
   check(sent.length === 1, "nothing but the first step before the question");
   if (stop === "question") return;
   await main.getByRole("button", { name: "ثبت شود", exact: true }).dblclick();
+  if (stop === "signed-out") return heldWithoutRecords(page, fields.first());
   if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
   else await state(stop === "answered" ? "answered" : "declined");
   if (stop === "unknown") check((await fields.first().inputValue()) === TYPED && (await main.getByText("بررسی شروع شد.").count()) === 0, "the typed answer kept, and no success of an earlier step beside it");
@@ -1592,6 +1609,7 @@ const CATEGORY_PAGE = "/identity/category-corrections";
 const CATEGORY_ID = "00000000-0000-4000-8000-0000000009c1";
 /** One request to correct the account type (D-348): a small server in memory, every answer SIMULATED. */
 const adminCategory = (stop) => async (page) => {
+  const endSessionWith = await endsWithCommand(page);
   const sent = [];
   let status = "received";
   let moved = false;
@@ -1610,6 +1628,7 @@ const adminCategory = (stop) => async (page) => {
     const body = r.request().postDataJSON();
     sent.push([step, body]);
     if (step === "take") { status = "in_review"; events = [event("in_review")]; return r.fulfill({ json: { id: CATEGORY_ID, status } }); }
+    if (stop === "signed-out") return endSessionWith(r);
     if (stop === "moved") { moved = true; return r.fulfill({ status: 409, json: { code: "CATEGORY_CHANGED" } }); }
     if (stop === "iranian") return r.fulfill({ status: 409, json: { code: "IRANIAN_PATH_REQUIRED" } });
     if (stop === "changed") { status = "declined"; events = [...events, event("declined", "پاسخ همکار (نمونه)")]; return r.fulfill({ status: 409, json: { code: "CATEGORY_REQUEST_CHANGED" } }); }
@@ -1645,6 +1664,7 @@ const adminCategory = (stop) => async (page) => {
   check(sent.length === 1, "nothing but the first step before the question");
   if (stop === "question") return;
   await button(refusal ? "پذیرفته نشود" : "نوع حساب عوض شود").dblclick();
+  if (stop === "signed-out") return heldWithoutRecords(page, fields.first());
   if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
   else if (stop === "iranian") await main.getByText(/حساب او ایرانی می‌ماند/).waitFor();
   else if (stop === "moved") {
@@ -1665,19 +1685,21 @@ const TEST_PAGE = "/identity/test-accounts";
 const TEST_ENTRY = "00000000-0000-4000-8000-0000000009e9";
 /** The list of test accounts (D-362): a small server in memory, every answer SIMULATED. */
 const testAccounts = (stop) => async (page) => {
+  const endSessionWith = await endsWithCommand(page);
   const sent = [];
   const operator = "00000000-0000-4000-8000-0000000000a1";
   const fresh = (id, reason) => ({
     id, userAccountId: "00000000-0000-4000-8000-000000000101", reason, current: true, addedBy: operator, addedAt: at(-2), endsAt: at(166),
     testVerifiedBy: null, testVerifiedAt: null, testVerifyReason: null, endedBy: null, endedAt: null, endReason: null,
   });
-  const adds = ["empty", "add", "added", "refused"].includes(stop);
+  const adds = ["empty", "add", "added", "refused", "add-signed-out"].includes(stop);
   let entries = adds ? [] : [fresh(TEST_ENTRY, "شرکت‌کنندهٔ ساختگی.")];
   await page.route(/\/api\/identity\/test-accounts(\/|$)/, (r) => {
     if (r.request().method() === "GET") return r.fulfill({ json: { open: stop !== "closed", maxDays: 30, entries } });
     const step = new URL(r.request().url()).pathname.split("/test-accounts")[1];
     const body = r.request().postDataJSON();
     sent.push([step, body]);
+    if (stop.endsWith("signed-out")) return endSessionWith(r);
     if (stop === "refused") return r.fulfill({ status: 409, json: { code: "TEST_ACCOUNT_REFUSED" } });
     if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
     const ending = { endedBy: operator, endedAt: at(0), endReason: body.reason, current: false };
@@ -1702,6 +1724,13 @@ const testAccounts = (stop) => async (page) => {
     check(sent.length === 0, "nothing sent before the question");
     if (stop === "add") return;
     await button("آزمایشی شود").dblclick();
+    if (stop === "add-signed-out") {
+      const typed = main.locator('[role="tabpanel"]:visible textarea');
+      await page.locator('[data-command-hold="signed_out"]').waitFor();
+      await recordsHidden(page);
+      check((await typed.inputValue()) === TYPED, "the typed reason kept");
+      return;
+    }
     if (stop === "refused") {
       await main.getByText(/ایمیل‌های آزمایشی این سرور نیست، یا/).waitFor();
       check((await main.locator('[role="tabpanel"]:visible textarea').inputValue()) === TYPED, "the typed reason kept");
@@ -1730,12 +1759,22 @@ const testAccounts = (stop) => async (page) => {
   check(sent.length === 0, "nothing sent before the question");
   if (stop === "question") return;
   await button(end ? "پایان داده شود" : "تأیید آزمایشی ثبت شود").dblclick();
+  if (stop === "signed-out") return heldWithoutRecords(page, sheet.locator("textarea"));
   if (stop === "unknown") {
     await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
     check((await sheet.locator("textarea").inputValue()) === TYPED, "the typed reason kept");
   } else await state(stop === "verified" ? "verified" : "ended");
   if (stop === "changed") await main.getByText(/پیش‌تر پایان یافته است/).waitFor();
   check(JSON.stringify(sent) === JSON.stringify([[`/${TEST_ENTRY}/${end ? "end" : "verify"}`, { reason: TYPED }]]), `sent once, got ${JSON.stringify(sent)}`);
+};
+/** Another operator who opens the address gets one sentence, and the list is not asked for. */
+const testAccountsNotAllowed = async (page) => {
+  let reads = 0;
+  await page.route(/\/api\/identity\/test-accounts/, (r) => { reads += 1; return r.fulfill({ status: 403, json: { code: "SUPER_ADMIN_ONLY" } }); });
+  await page.route("**/api/auth/me", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), isSuperAdmin: false } }));
+  await admin(TEST_PAGE)(page);
+  await page.locator("main").getByText("این بخش فقط برای مدیر ارشد است.").first().waitFor();
+  check(reads === 0 && (await page.locator(RECORDS).count()) === 0, "no list and no request for it");
 };
 const LEGAL_PAGE = "/system/legal-documents";
 const legalServer = async (page, { status = "draft", author = false, alone = false, lost = false, overtaken = false } = {}) => {
@@ -1933,6 +1972,51 @@ const opportunityDecision = async (page) => {
   await page.getByRole("button", { name: "رفتن به تصمیم", exact: true }).click();
   const heading = page.getByRole("heading", { name: "تصمیم دربارهٔ این فرصت" });
   check(await heading.evaluate((el) => el === document.activeElement && el.getBoundingClientRect().top < window.innerHeight), "the focus and the view on the decision");
+};
+/**
+ * Approve and reject, which are open on Test/Stage only (D-362): a question comes first, and each is sent once.
+ * Every answer is SIMULATED.
+ */
+const opportunityReview = (stop) => async (page) => {
+  const sent = [];
+  const id = "00000000-0000-4000-8000-000000000501";
+  const [name, question, confirm] = stop === "rejected" ? ["رد درخواست", "این درخواست رد شود؟", "رد شود"]
+    : stop === "cancel" ? ["لغو مدیریتی فرصت", "این فرصت لغو شود؟", "لغو شود"] : ["تأیید انتشار", "انتشار این فرصت تأیید شود؟", "تأیید شود"];
+  await page.route(`**/api/marketplace/opportunities/${id}/*`, (r) => {
+    if (r.request().method() !== "POST") return r.fallback();
+    sent.push([new URL(r.request().url()).pathname.split("/").pop(), r.request().postDataJSON()]);
+    if (stop === "other-account") return r.fulfill({ status: 403, json: { code: "SYNTHETIC_ACCOUNT_REQUIRED" } });
+    if (stop === "unread") return r.fulfill({ status: 503, json: { code: "SYNTHETIC_STANDING_UNAVAILABLE" } });
+    return r.fulfill({ json: stop === "rejected" ? { state: "Draft" } : { state: "Pending approval", approvals: 1, requiredApprovals: stop === "first" ? 2 : 1 } });
+  });
+  await admin(`/marketplace/opportunities/${id}`)(page);
+  const main = page.locator("main");
+  const button = (text) => main.getByRole("button", { name: text, exact: true });
+  const reason = page.getByLabel(/^دلیل/);
+  if (stop === "rejected") {
+    await button(name).click();
+    await main.getByText("ثبت دلیل (۳ تا ۲۰۰۰ نویسه) الزامی است.").waitFor();
+  }
+  await reason.fill(TYPED);
+  await button(name).click();
+  const asked = () => page.waitForFunction((text) => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes(text), question);
+  await asked();
+  check(sent.length === 0 && (await reason.isDisabled()), "nothing sent and nothing changed under the question");
+  if (stop === "question" || stop === "cancel") {
+    // Taking it back keeps the text and leaves the focus at the decision.
+    await button("انصراف").click();
+    await page.waitForFunction(() => document.activeElement?.textContent === "تصمیم دربارهٔ این فرصت");
+    check((await reason.inputValue()) === TYPED, "the typed reason kept");
+    await button(name).click();
+    await asked();
+    return;
+  }
+  await button(confirm).dblclick();
+  const words = { approved: "تأیید ثبت شد.", first: /۱ تأیید از ۲ تأیید لازم/, rejected: "درخواست رد شد.", "other-account": /را حساب آزمایشی جاری نساخته است/, unread: /تصمیم ثبت نشد/ };
+  await main.getByText(words[stop]).waitFor();
+  check((await page.locator("[data-command-hold]").count()) === 0, "a known outcome does not hold the page");
+  if (stop === "other-account" || stop === "unread") check((await reason.inputValue()) === TYPED, "the typed reason kept");
+  check(JSON.stringify(sent) === JSON.stringify([stop === "rejected" ? ["reject", { reason: TYPED }] : ["approve", {}]]), `sent once, got ${JSON.stringify(sent)}`);
 };
 /** A reviewer who may only read is led to no decision. */
 const opportunityReadOnly = async (page) => {
@@ -3736,6 +3820,8 @@ const SURFACES = {
     ...["note", "sent", "overtaken", "hours", "unknown", "locked"].map((stop) => [`review-${stop}`, reviewCase(stop), DEEP_WIDTHS]),
     ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument], ["market-opportunity-decision", opportunityDecision, new Set([390])], ["market-opportunity-read-only", opportunityReadOnly, new Set([390])],
     ["market-opportunity-terms", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=terms")], ["market-opportunity-records", opportunityRecords],
+    ["opportunity-review-question", opportunityReview("question")],
+    ...["approved", "first", "rejected", "other-account", "unread", "cancel"].map((stop) => [`opportunity-review-${stop}`, opportunityReview(stop), DEEP_WIDTHS]),
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
     ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")], ["catalog-duplicates", catalogDuplicates],
     ["catalog-category", admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601")],
@@ -3779,15 +3865,16 @@ const SURFACES = {
     ["privacy-list", async (page) => { await admin(PRIVACY_PAGE)(page); await page.locator("main table").waitFor(); }],
     ["privacy-list-closed", async (page) => { await admin(`${PRIVACY_PAGE}?tab=closed`)(page); await page.locator("main table").waitFor(); }, DEEP_WIDTHS],
     ["privacy-received", adminPrivacy("received")], ["privacy-question", adminPrivacy("question")],
-    ...["answered", "declined", "changed", "unknown"].map((stop) => [`privacy-${stop}`, adminPrivacy(stop), DEEP_WIDTHS]), ["privacy-unread", adminPrivacyUnread, DEEP_WIDTHS],
+    ...["answered", "declined", "changed", "unknown", "signed-out"].map((stop) => [`privacy-${stop}`, adminPrivacy(stop), DEEP_WIDTHS]), ["privacy-unread", adminPrivacyUnread, DEEP_WIDTHS],
     ["category-list", async (page) => { await admin(CATEGORY_PAGE)(page); await page.locator("main table").waitFor(); }],
     ["category-list-closed", async (page) => { await admin(`${CATEGORY_PAGE}?tab=closed`)(page); await page.locator("main table").waitFor(); }, DEEP_WIDTHS],
     ["category-received", adminCategory("received")], ["category-question", adminCategory("question")],
-    ...["approved", "declined", "changed", "moved", "iranian", "unknown"].map((stop) => [`category-${stop}`, adminCategory(stop), DEEP_WIDTHS]),
+    ...["approved", "declined", "changed", "moved", "iranian", "unknown", "signed-out"].map((stop) => [`category-${stop}`, adminCategory(stop), DEEP_WIDTHS]),
     ["test-accounts", async (page) => { await admin(TEST_PAGE)(page); await page.locator("main table").first().waitFor(); }],
     ["test-accounts-ended", async (page) => { await admin(`${TEST_PAGE}?tab=ended`)(page); await page.locator("main table:visible").waitFor(); }, DEEP_WIDTHS],
     ["test-account-add", testAccounts("add")], ["test-account-listed", testAccounts("listed")],
-    ...["empty", "added", "refused", "closed", "question", "verified", "ended", "changed", "unknown"].map((stop) => [`test-account-${stop}`, testAccounts(stop), DEEP_WIDTHS]),
+    ...["empty", "added", "refused", "closed", "question", "verified", "ended", "changed", "unknown", "signed-out", "add-signed-out"].map((stop) => [`test-account-${stop}`, testAccounts(stop), DEEP_WIDTHS]),
+    ["test-accounts-not-allowed", testAccountsNotAllowed, DEEP_WIDTHS],
     ["approval-mode-question", approvalMode("question")],
     ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],

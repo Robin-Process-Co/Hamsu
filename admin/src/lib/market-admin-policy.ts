@@ -12,6 +12,9 @@
  * closing a review case is not released, because what follows it is not decided. The remaining commands are not released and stay refused
  * for everyone. A key becomes usable only through a recorded owner decision and a change to
  * `APPROVED_KEYS`; no configuration value can add one.
+ *
+ * One exception, D-362 item 1: approve and reject are open to the Super Admin alone on the Iranian Test/Stage
+ * server (`lib/stage-review.ts`). Their keys stay unapproved here, and no grant of them counts anywhere.
  */
 
 export type MarketCommand =
@@ -52,6 +55,16 @@ const APPROVED_KEYS: Partial<Record<MarketCommand, string>> = {
 /** The approved Permission Catalog key for a command, or null while it is still OPEN. */
 export function marketPermissionKey(command: MarketCommand): string | null {
   return Object.prototype.hasOwnProperty.call(APPROVED_KEYS, command) ? APPROVED_KEYS[command] ?? null : null;
+}
+
+const STAGE_REVIEW_KEYS: Partial<Record<MarketCommand, string>> = {
+  "opportunity.approve": "opportunity:approve",
+  "opportunity.reject": "opportunity:reject",
+};
+
+/** The key that names a command of D-362 item 1 to the service, or null. It authorizes nobody by itself. */
+export function stageReviewKey(command: MarketCommand): string | null {
+  return Object.prototype.hasOwnProperty.call(STAGE_REVIEW_KEYS, command) ? STAGE_REVIEW_KEYS[command] ?? null : null;
 }
 
 export type MarketService = "opportunity" | "competition";
