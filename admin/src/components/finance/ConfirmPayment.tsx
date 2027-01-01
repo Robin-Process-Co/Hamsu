@@ -55,6 +55,8 @@ export function ConfirmPayment(props: {
   const needless = confirmed ? "پرداخت این صورتحساب پیش‌تر تأیید شده است. تأیید دیگری لازم نیست."
     : closed ? "این صورتحساب تسویه یا ابطال شده است و پرداخت آن را نمی‌توان در این صفحه تأیید کرد." : null;
   const open = asking && payment !== null && needless === null;
+  // Once closed by a later reading, the question comes back only when it is asked for again.
+  if (asking && !open) setAsking(false);
   const instant = tehranInstant(form.day, form.time);
 
   /** The amount and status are read again at this moment, and without them nothing is asked. */
@@ -88,12 +90,12 @@ export function ConfirmPayment(props: {
       <p>پیش از تأیید، واریز را در گردش حساب رسمی پیدا کنید و مبلغ آن را با مبلغ صورتحساب در بالای همین صفحه مقایسه کنید. پرداخت بخشی از مبلغ تأیید نمی‌شود.</p>
       {props.accepted === 0 && phase !== "signed_out" ? <StatusBanner tone="info">هیچ رسیدی از این صورتحساب برای تأیید پذیرفته نشده است. تأیید پرداخت بدون رسید هم ممکن است، اگر مدرک بانکی دارید.</StatusBanner> : null}
       <FieldGrid>
-        <DateField label="روز واریز در مدرک بانکی" requirement="required" value={form.day} error={problems.day} disabled={open} onChange={(day) => change({ day })} />
-        <TimeField label="ساعت واریز" requirement="required" value={form.time} error={problems.time} disabled={open} onChange={(time) => change({ time })} />
+        <DateField label="روز واریز در مدرک بانکی" requirement="required" value={form.day} error={problems.day} disabled={open || reading} onChange={(day) => change({ day })} />
+        <TimeField label="ساعت واریز" requirement="required" value={form.time} error={problems.time} disabled={open || reading} onChange={(time) => change({ time })} />
       </FieldGrid>
       <TextInput label="نشانی مدرک بانکی" hint="بنویسید گردش حساب یا سند بانکی کجا نگهداری می‌شود. شمارهٔ کارت یا حساب کسی را ننویسید." requirement="required" autoComplete="off" maxLength={EVIDENCE_LIMIT}
-        value={form.evidence} error={problems.evidence} disabled={open} onChange={(event) => change({ evidence: event.target.value })} />
-      <TextArea label="توضیح" requirement="optional" rows={2} maxLength={NOTE_LIMIT} value={form.note} disabled={open} onChange={(event) => change({ note: event.target.value })} />
+        value={form.evidence} error={problems.evidence} disabled={open || reading} onChange={(event) => change({ evidence: event.target.value })} />
+      <TextArea label="توضیح" requirement="optional" rows={2} maxLength={NOTE_LIMIT} value={form.note} disabled={open || reading} onChange={(event) => change({ note: event.target.value })} />
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       {tried && (phase === "unknown" || phase === "review") ? <p>اگر همین درخواست را با همین اطلاعات دوباره بفرستید، تأیید دومی ثبت نمی‌شود.</p> : null}
       {unread ? <StatusBanner tone="error">مبلغ و وضعیت تازهٔ صورتحساب خوانده نشد و چیزی فرستاده نشد. کمی بعد دوباره تلاش کنید.</StatusBanner> : null}

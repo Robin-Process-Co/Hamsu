@@ -2152,24 +2152,32 @@ const paymentStatus = (stop) => async (page) => {
 /** Receipts of payers and the confirmation of a payment: a small server in memory, every answer SIMULATED. */
 const receiptReview = (stop) => async (page) => {
   const endSessionWith = await endsWithCommand(page);
-  const payment = { reads: 0, answer: paymentState() };
+  const payment = { reads: 0, answer: paymentState(), gates: [] };
+  /** The next reading of the payment state waits until the scene lets it go. */
+  const gate = () => {
+    let open;
+    payment.gates.push(new Promise((go) => { open = go; }));
+    return open;
+  };
   const sent = [];
   const id = "00000000-0000-4000-8000-000000000b19";
   const confirms = stop.startsWith("confirm");
   let receipt = {
-    receiptId: id, invoiceId: RECEIPT_INVOICE, transactionReference: "TRX-SYN-9", reviewStatus: stop === "taken" ? "uploaded" : confirms ? "accepted_for_confirmation" : "under_review", uploadedAt: at(-5),
+    receiptId: id, invoiceId: RECEIPT_INVOICE, transactionReference: "TRX-SYN-9", reviewStatus: stop === "taken" || stop === "confirm-overtaken" ? "uploaded" : confirms ? "accepted_for_confirmation" : "under_review", uploadedAt: at(-5),
     rejectionReason: null, uploaderPartyId: "00000000-0000-4000-8000-000000000109", contentType: "image/png", sizeBytes: 90_000, sameReferenceCount: 0, reviews: [],
   };
   const move = (to, note = null, rejectionReason = null) => {
     receipt = { ...receipt, reviewStatus: to, rejectionReason, reviews: [...receipt.reviews, { from: receipt.reviewStatus, to, actorId: "reviewer.synthetic", note, reviewedAt: at(0) }] };
   };
-  await page.route(/\/api\/finance\/(receipts|invoices)\//, (r) => {
+  await page.route(/\/api\/finance\/(receipts|invoices)\//, async (r) => {
     const name = new URL(r.request().url()).pathname.split("/").at(-1);
     if (r.request().method() === "GET") {
       if (name === "content") return r.fulfill({ status: 503, json: { code: "RECEIPT_STORAGE_UNAVAILABLE" } });
       if (name === "payment-state") {
+        const json = payment.answer;
+        await payment.gates.shift();
         if (stop === "confirm-unread" && payment.reads++ > 0) return r.fulfill({ status: 503, json: { code: "INVOICE_SOURCE_UNAVAILABLE" } });
-        return r.fulfill({ json: payment.answer });
+        return r.fulfill({ json });
       }
       return r.fulfill({ json: { invoiceId: RECEIPT_INVOICE, receipts: [receipt] } });
     }
@@ -2250,13 +2258,37 @@ const receiptReview = (stop) => async (page) => {
       check((await evidence.inputValue()) === "SYNTHETIC-STATEMENT-9", "the typed reference kept");
       // The first reading agreed. Since a later one failed that is no longer said, also while and after it is tried again.
       await main.getByRole("tab", { name: /وضعیت پرداخت/ }).click();
-      for (const again of [false, true]) {
-        if (again) await button("خواندن دوباره").click();
+      const unknownNow = async (when) => {
         await panel.getByText("وضعیت پرداخت این صورتحساب اکنون معلوم نیست.").waitFor();
-        await button("خواندن دوباره").waitFor();
-        check(!/با هم می‌خوانند/.test(await main.innerText()), "no agreement claimed after a failed reading");
-      }
-      return;
+        check(!/با هم می‌خوانند/.test(await main.innerText()), `no agreement claimed ${when}`);
+      };
+      await unknownNow("after a failed reading");
+      const go = gate();
+      await button("خواندن دوباره").click();
+      await button("خواندن دوباره").waitFor({ state: "detached" }); // the reading has started and waits
+      await unknownNow("while it is read again");
+      go();
+      await button("خواندن دوباره").waitFor();
+      return unknownNow("after the second failure");
+    }
+    if (stop === "confirm-overtaken") {
+      // A review begins while the question waits for its reading, so a newer reading starts. The older answer must not open the question.
+      const [first, second] = [gate(), gate()];
+      const answered = page.waitForResponse((r) => r.url().endsWith("/payment-state"));
+      await button("تأیید پرداخت").click();
+      await panel.locator("textarea:disabled").waitFor();
+      payment.answer = paymentState({ invoice: { amount: "187000000" } });
+      await main.getByRole("tab", { name: /^رسیدها/ }).click();
+      await button("شروع بررسی").click();
+      await main.getByText("بررسی رسید شروع شد.").waitFor();
+      await main.getByRole("tab", { name: /تأیید پرداخت/ }).click();
+      first();
+      await (await answered).finished();
+      await page.waitForTimeout(300);
+      check((await page.getByText("پرداخت کامل این صورتحساب تأیید شود؟").count()) === 0, "nothing asked with the older answer");
+      second();
+      await asked("پرداخت کامل این صورتحساب تأیید شود؟");
+      return check(/۱۸۷٬۰۰۰٬۰۰۰ ریال/.test(await panel.innerText()), "the newer amount in the question");
     }
     await send();
     check(/آزمایشی است.*۱۸۶٬۰۰۰٬۰۰۰ ریال/.test(await panel.innerText()), "the amount and the test mark in the question");
@@ -4979,7 +5011,7 @@ const SURFACES = {
     ["receipts-not-allowed", receiptsWith(), DEEP_WIDTHS], ["receipt-read-only", receiptsWith("invoice:view"), DEEP_WIDTHS], ["receipt-choice", receiptChoice],
     ...["unread", "waiting", "mismatch"].map((stop) => [`payment-${stop}`, paymentStatus(stop), stop === "waiting" ? undefined : DEEP_WIDTHS]),
     ["receipt-question", receiptReview("question")], ["receipt-confirm", receiptReview("confirm")], ["receipt-confirm-calendar", receiptReview("confirm-calendar")],
-    ...["taken", "file", "missing", "accepted", "rejected", "changed", "unknown", "signed-out", "confirm-missing", "confirm-unread", "confirm-refused", "confirm-recorded", "confirm-repeated", "confirm-signed-out"].map((stop) => [`receipt-${stop}`, receiptReview(stop), DEEP_WIDTHS]),
+    ...["taken", "file", "missing", "accepted", "rejected", "changed", "unknown", "signed-out", "confirm-missing", "confirm-unread", "confirm-overtaken", "confirm-refused", "confirm-recorded", "confirm-repeated", "confirm-signed-out"].map((stop) => [`receipt-${stop}`, receiptReview(stop), DEEP_WIDTHS]),
     ...["issuance", "account", "reasons"].map((tab) => [`invoice-${tab}`, async (page) => { await admin(`${SETTINGS_PAGE}?tab=${tab}`)(page); await page.locator("main h2:visible").first().waitFor(); }]),
     ["invoice-issuance-question", invoiceSettings("issuance", "question")], ["invoice-account-question", invoiceSettings("account", "question")], ["invoice-reasons-question", invoiceSettings("reasons", "question")],
     ...["closed", "unavailable", "on", "off"].map((stop) => [`invoice-issuance-${stop}`, invoiceSettings("issuance", stop), DEEP_WIDTHS]),
