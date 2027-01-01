@@ -2243,7 +2243,7 @@ const deadLetters = (stop) => async (page) => {
     await panel.getByText(/همین حالا مشغول است و خوانده نشد/).waitFor();
     await panel.getByText(/نتیجهٔ اجرای پیشین این رویداد روشن نیست/).first().waitFor();
     // The line under the title says what the page lists («… اجرا نکرده است»), so only a sentence about a run counts here.
-    check(!/چیزی (را )?(اجرا|عوض) (نشد|نکرد)/.test(await main.innerText()), "no word that nothing was applied");
+    check(!/چیزی (را )?(اجرا|عوض) (نشد|نکرد)|رویداد (دوباره )?اجرا نشد|چیزی در \S+ عوض نشد/.test(await main.innerText()), "no word that nothing was applied");
   } else {
     const state = { applied: "اجرا شد", stays: "اجرا شد", already: "پیش‌تر اجرا شده بود", "no-effect": "بی‌اثر بود", "not-applied": "اجرا نشد", expired: "مهلت تأیید گذشت", unknown: "نتیجه نامشخص" }[stop];
     await panel.locator("summary").getByText(state, { exact: true }).waitFor();
@@ -2356,6 +2356,55 @@ const deadLettersServiceKept = async (page) => {
   await kept("after Back");
   check(JSON.stringify(sent) === JSON.stringify(["competition"]), `sent once, got ${JSON.stringify(sent)}`);
 };
+/** Two choices in one moment, before the page shows the first: the tab at `tab`, and `value` in the first list of the page. */
+const quickChoices = async (page, order, tab, value, search) => {
+  await page.evaluate(([first, at, wanted]) => {
+    const choose = { tab: () => document.querySelectorAll('main [role="tab"]')[at].click(), list: () => {
+      const select = document.querySelector("main select");
+      select.value = wanted;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    } };
+    choose[first]();
+    choose[first === "tab" ? "list" : "tab"]();
+  }, [order, tab, value]);
+  await page.waitForFunction(([at, chosen, wanted]) => document.querySelectorAll('main [role="tab"]')[at]?.getAttribute("aria-selected") === "true" && document.querySelector("main select")?.value === chosen
+    && [...new URLSearchParams(window.location.search)].map((pair) => pair.join("=")).sort().join("&") === wanted, [tab, value, search]);
+};
+/** Only the tab first: a chosen service starts the page anew at once, without tabs until it is read. */
+const deadLettersQuickChoices = async (page) => {
+  await admin(DEAD_PAGE)(page);
+  await page.locator("main details:visible").nth(5).waitFor();
+  await quickChoices(page, "tab", 1, "competition", "group=competition&tab=requests");
+};
+/** A second Back right after the first overtakes the putting back of the address: the service stays, and can be chosen again once it is free. */
+const deadLettersQuickBack = async (page) => {
+  await admin(DEAD_PAGE)(page);
+  const main = page.locator("main");
+  const entries = main.locator("details:visible");
+  await entries.nth(5).waitFor();
+  // Two entries of the first service, then one of the other.
+  await main.getByRole("tab", { name: /^درخواست‌ها/ }).click();
+  await main.getByRole("tab", { name: /^درخواست‌ها/, selected: true }).waitFor();
+  await main.getByRole("tab", { name: /^رویدادها/ }).click();
+  await main.getByRole("tab", { name: /^رویدادها/, selected: true }).waitFor();
+  await main.locator("select").selectOption("competition");
+  await entries.locator("summary").filter({ hasText: "لغو فرصت" }).click();
+  await main.getByRole("button", { name: "انتخاب این رویداد", exact: true }).click();
+  await main.locator("textarea").fill(TYPED);
+  await main.locator("select:disabled").waitFor();
+  await page.evaluate(() => {
+    window.backs = 0;
+    window.addEventListener("popstate", () => { if ((window.backs += 1) === 1) window.history.back(); });
+    window.history.back();
+  });
+  await page.waitForFunction(() => window.backs === 2 && window.location.search === "?group=competition");
+  await main.getByRole("tab", { name: /^رویدادها/, selected: true }).waitFor();
+  check((await main.locator("select").inputValue()) === "competition" && (await main.locator("textarea").inputValue()) === TYPED, "the service and the typed text kept");
+  await main.locator("textarea").fill("");
+  await main.locator("select:enabled").selectOption("opportunity");
+  await entries.nth(5).waitFor();
+  await page.waitForFunction(() => window.location.search === "" && document.querySelector("main select").value === "opportunity");
+};
 /** Each service has its own setting: one that is switched off says so, and its queue is not read. */
 const deadLettersCompetitionClosed = async (page) => {
   let queueReads = 0;
@@ -2435,7 +2484,11 @@ const paymentStatus = (stop) => async (page) => {
 /** Receipts of payers and the confirmation of a payment: a small server in memory, every answer SIMULATED. */
 const receiptReview = (stop) => async (page) => {
   const endSessionWith = await endsWithCommand(page);
-  const payment = { reads: 0, answer: paymentState(), gates: [] };
+  const payment = { reads: 0, answer: paymentState(), gates: [], broken: false };
+  // `confirm-sending`: the list of receipts fails after the first time, and the confirmation waits for its answer.
+  let lists = 0;
+  let answer;
+  const answered = new Promise((go) => { answer = go; });
   /** The next reading of the payment state waits until the scene lets it go. */
   const gate = () => {
     let open;
@@ -2446,7 +2499,7 @@ const receiptReview = (stop) => async (page) => {
   const id = "00000000-0000-4000-8000-000000000b19";
   const confirms = stop.startsWith("confirm");
   let receipt = {
-    receiptId: id, invoiceId: RECEIPT_INVOICE, transactionReference: "TRX-SYN-9", reviewStatus: stop === "taken" || stop === "confirm-overtaken" ? "uploaded" : confirms ? "accepted_for_confirmation" : "under_review", uploadedAt: at(-5),
+    receiptId: id, invoiceId: RECEIPT_INVOICE, transactionReference: "TRX-SYN-9", reviewStatus: stop === "taken" || stop === "confirm-overtaken" || stop === "confirm-sending" ? "uploaded" : confirms ? "accepted_for_confirmation" : "under_review", uploadedAt: at(-5),
     rejectionReason: null, uploaderPartyId: "00000000-0000-4000-8000-000000000109", contentType: "image/png", sizeBytes: 90_000, sameReferenceCount: 0, reviews: [],
   };
   const move = (to, note = null, rejectionReason = null) => {
@@ -2459,13 +2512,15 @@ const receiptReview = (stop) => async (page) => {
       if (name === "payment-state") {
         const json = payment.answer;
         await payment.gates.shift();
-        if (stop === "confirm-unread" && payment.reads++ > 0) return r.fulfill({ status: 503, json: { code: "INVOICE_SOURCE_UNAVAILABLE" } });
+        if (payment.broken || (stop === "confirm-unread" && payment.reads++ > 0)) return r.fulfill({ status: 503, json: { code: "INVOICE_SOURCE_UNAVAILABLE" } });
         return r.fulfill({ json });
       }
+      if (stop === "confirm-sending" && (lists += 1) > 1) return r.fulfill({ status: 503, json: { code: "SYNTHETIC" } });
       return r.fulfill({ json: { invoiceId: RECEIPT_INVOICE, receipts: [receipt] } });
     }
     const body = r.request().postDataJSON();
     sent.push([name, body]);
+    if (stop === "confirm-sending" && name === "confirmation") await answered;
     if (stop.endsWith("signed-out")) return endSessionWith(r);
     if (stop === "unknown" || (stop === "confirm-repeated" && sent.length === 1)) return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
     if (stop === "confirm-refused") return r.fulfill({ status: 403, json: { code: "SYNTHETIC_ACCOUNT_REQUIRED" } });
@@ -2573,6 +2628,23 @@ const receiptReview = (stop) => async (page) => {
       await asked("پرداخت کامل این صورتحساب تأیید شود؟");
       return check(/۱۸۷٬۰۰۰٬۰۰۰ ریال/.test(await panel.innerText()), "the newer amount in the question");
     }
+    if (stop === "confirm-sending") {
+      // A reading that fails while the confirmation is on its way takes neither the question nor the closed fields.
+      await main.getByRole("tab", { name: /^رسیدها/ }).click();
+      await button("شروع بررسی").click();
+      await button("خواندن دوباره").waitFor();
+      await main.getByRole("tab", { name: /تأیید پرداخت/ }).click();
+      await send();
+      await button("پرداخت تأیید شود").click();
+      await panel.locator('button[aria-busy="true"]').waitFor();
+      payment.broken = true;
+      await button("خواندن دوباره").click();
+      await main.getByText(/شماره و مبلغ از خواندن پیشین است/).waitFor();
+      check(/پرداخت کامل این صورتحساب تأیید شود؟.*۱۸۶٬۰۰۰٬۰۰۰ ریال/.test(await panel.innerText()) && (await panel.locator("textarea").isDisabled()), "the question and the closed fields stay");
+      answer();
+      await main.getByText(/تأیید پرداخت ثبت شد/).waitFor();
+      return check(sent.filter(([name]) => name === "confirmation").length === 1, "confirmed once");
+    }
     await send();
     check(/آزمایشی است.*۱۸۶٬۰۰۰٬۰۰۰ ریال/.test(await panel.innerText()), "the amount and the test mark in the question");
     check(sent.length === 0, "nothing sent before the question");
@@ -2643,6 +2715,14 @@ const receiptReview = (stop) => async (page) => {
   check(JSON.stringify(sent) === JSON.stringify([["decision", wanted]]), `sent once, got ${JSON.stringify(sent)}`);
 };
 /** What was typed for one receipt is still there after a look at another one, and the choice is in the address. */
+/** Both orders, on a page that stays as it is when another receipt is chosen. */
+const receiptQuickChoices = async (page) => {
+  const [first, second] = ["b11", "b12"].map((end) => `00000000-0000-4000-8000-000000000${end}`);
+  await admin(`${RECEIPTS_PAGE}/00000000-0000-4000-8000-000000000b01?group=${second}`)(page);
+  await page.locator('main [data-receipt="under_review"]:visible').waitFor();
+  await quickChoices(page, "list", 1, first, "tab=payment");
+  await quickChoices(page, "tab", 0, second, `group=${second}`);
+};
 const receiptChoice = async (page) => {
   await admin(`${RECEIPTS_PAGE}/00000000-0000-4000-8000-000000000b01?group=00000000-0000-4000-8000-000000000b12`)(page);
   const main = page.locator("main");
@@ -3946,6 +4026,8 @@ const identityConsent = (lang, stop) => async (page) => {
 
 /** The provider refused the details, or is closed for the night: no rejection, the typed values stay, and unchanged details are not sent again. Every answer is SIMULATED. */
 const videoAnswer = (lang, code) => async (page) => {
+  const lost = code === "LOST"; // the CDN gave up first: a page of its own, and the video may have been sent on
+  if (lost) await page.clock.install();
   const kase = (caseKind, status) => ({ caseKind, status, correctionReason: null, updatedAt: at(-3) });
   await mainForm(page, lang, "/verification", (pathname) => (pathname === CONSENT_PATH ? consentOf("identity_video", 1, at(-1)) : null), {
     accountCategory: "legal_entity_operator", companyIdentifiersRecorded: true, representative: { boardListingFinished: true, identityEvidenceRecorded: false },
@@ -3955,9 +4037,10 @@ const videoAnswer = (lang, code) => async (page) => {
   let videos = 0;
   await page.route("**/verification/iranian/visual-kyc", (r) => {
     videos += 1;
+    if (lost) return r.fulfill({ status: 504, contentType: "text/html", body: "<html><body><h1>504 Gateway Time-out</h1></body></html>" });
     return r.fulfill({ status: code === "VISUAL_KYC_NOT_COMPARED" ? 422 : 503, json: { code, message: "synthetic" } });
   });
-  const answer = page.getByText(code === "VISUAL_KYC_NOT_COMPARED" ? (lang === "fa" ? /مقایسه‌ای انجام نداد/ : /made no comparison/) : lang === "fa" ? /حدوداً از ساعت ۲۳/ : /from about 23:00/);
+  const answer = page.getByText(lost ? (lang === "fa" ? /پاسخ روشنی دریافت نشد و نتیجه معلوم نیست/ : /No clear answer was received and the result is not known/) : code === "VISUAL_KYC_NOT_COMPARED" ? (lang === "fa" ? /مقایسه‌ای انجام نداد/ : /made no comparison/) : lang === "fa" ? /حدوداً از ساعت ۲۳/ : /from about 23:00/);
   const send = page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true });
   await page.locator("#birth-date").fill(lang === "fa" ? "1370/01/15" : "1991/04/04");
   await page.locator("#card-serial").fill("SYNTHETIC9");
@@ -3965,6 +4048,17 @@ const videoAnswer = (lang, code) => async (page) => {
   await send.click();
   await answer.waitFor();
   check((await page.locator("#card-serial").inputValue()) === "SYNTHETIC9" && videos === 1, "typed values kept after one request");
+  if (lost) {
+    await page.getByText(lang === "fa" ? /ارسال دوباره تا حدود دو دقیقه بسته است/ : /sending again is closed for about two minutes/).waitFor();
+    await page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true, disabled: true }).waitFor();
+    const described = await page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true }).evaluate((button) => document.getElementById(button.getAttribute("aria-describedby"))?.textContent ?? "");
+    check(/دو دقیقه بسته است|closed for about two minutes/.test(described), "the button says why it is closed");
+    await page.locator("#card-serial").press("Enter");
+    await page.clock.fastForward(121_000);
+    await page.getByRole("status").filter({ hasText: lang === "fa" ? "زمان انتظار تمام شد." : "The waiting time is over." }).waitFor();
+    await page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true, disabled: false }).waitFor();
+    return check(videos === 1, `nothing sent while it was closed, nor by itself afterwards, got ${videos}`);
+  }
   if (code !== "VISUAL_KYC_NOT_COMPARED") return;
   await send.click();
   await answer.waitFor();
@@ -5139,6 +5233,7 @@ const SURFACES = {
     ...both("representative-number", (lang) => representative(lang, "number")),
     ...both("representative-video", (lang) => representative(lang, "video")),
     ...both("video-not-compared", (lang) => videoAnswer(lang, "VISUAL_KYC_NOT_COMPARED")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...both("video-lost-answer", (lang) => videoAnswer(lang, "LOST")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("video-closed-hours", (lang) => videoAnswer(lang, "VISUAL_KYC_CLOSED_HOURS")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["live", "counting", "done", "dark", "hidden", "chosen", "chosen-large", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["list", "sent"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))),
@@ -5285,7 +5380,7 @@ const SURFACES = {
     ...["empty", "added", "refused", "closed", "question", "verified", "ended", "changed", "unknown", "signed-out", "add-signed-out"].map((stop) => [`test-account-${stop}`, testAccounts(stop), DEEP_WIDTHS]),
     ["test-accounts-not-allowed", testAccountsNotAllowed, DEEP_WIDTHS],
     ["dead-letters", async (page) => { await admin(DEAD_PAGE)(page); await page.locator("main details").nth(5).waitFor(); await page.locator("main summary").nth(2).click(); }],
-    ["dead-letters-requests", deadLetterRequests], ["dead-letters-competition", deadLettersCompetition], ["dead-letter-publication", deadLetterPublication, DEEP_WIDTHS], ["dead-letters-service-kept", deadLettersServiceKept, DEEP_WIDTHS], ["dead-letters-competition-closed", deadLettersCompetitionClosed, DEEP_WIDTHS], ["dead-letter-form", deadLetters("form")], ["dead-letter-asked", deadLetters("asked")],
+    ["dead-letters-requests", deadLetterRequests], ["dead-letters-competition", deadLettersCompetition], ["dead-letter-publication", deadLetterPublication, DEEP_WIDTHS], ["dead-letters-service-kept", deadLettersServiceKept, DEEP_WIDTHS], ["dead-letters-quick-choices", deadLettersQuickChoices, DEEP_WIDTHS], ["dead-letters-quick-back", deadLettersQuickBack, DEEP_WIDTHS], ["dead-letters-competition-closed", deadLettersCompetitionClosed, DEEP_WIDTHS], ["dead-letter-form", deadLetters("form")], ["dead-letter-asked", deadLetters("asked")],
     ...["empty", "closed", "busy", "changed", "applied", "stays", "already", "no-effect", "not-applied", "expired", "deadline", "of-another", "not-checked", "again", "unknown", "unknown-busy", "request-unknown", "signed-out", "confirm-signed-out"].map((stop) => [`dead-letter-${stop}`, deadLetters(stop), DEEP_WIDTHS]),
     ["dead-letters-not-allowed", deadLettersNotAllowed, DEEP_WIDTHS],
     ["identity-tests", async (page) => { await admin(IDENTITY_TEST_PAGE)(page); await page.locator('[data-identity-test="current"]').waitFor(); }],
@@ -5295,10 +5390,10 @@ const SURFACES = {
     ["approval-mode-question", approvalMode("question")],
     ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["receipts", receiptQueue("")], ["receipts-accepted", receiptQueue("accepted_for_confirmation"), DEEP_WIDTHS], ["receipts-closed", receiptsClosed, DEEP_WIDTHS],
-    ["receipts-not-allowed", receiptsWith(), DEEP_WIDTHS], ["receipt-read-only", receiptsWith("invoice:view"), DEEP_WIDTHS], ["receipt-choice", receiptChoice],
+    ["receipts-not-allowed", receiptsWith(), DEEP_WIDTHS], ["receipt-read-only", receiptsWith("invoice:view"), DEEP_WIDTHS], ["receipt-choice", receiptChoice], ["receipt-quick-choices", receiptQuickChoices, DEEP_WIDTHS],
     ...["unread", "waiting", "mismatch"].map((stop) => [`payment-${stop}`, paymentStatus(stop), stop === "waiting" ? undefined : DEEP_WIDTHS]),
     ["receipt-question", receiptReview("question")], ["receipt-confirm", receiptReview("confirm")], ["receipt-confirm-calendar", receiptReview("confirm-calendar")],
-    ...["taken", "file", "missing", "accepted", "rejected", "changed", "unknown", "signed-out", "confirm-missing", "confirm-unread", "confirm-overtaken", "confirm-refused", "confirm-recorded", "confirm-repeated", "confirm-signed-out"].map((stop) => [`receipt-${stop}`, receiptReview(stop), DEEP_WIDTHS]),
+    ...["taken", "file", "missing", "accepted", "rejected", "changed", "unknown", "signed-out", "confirm-missing", "confirm-unread", "confirm-overtaken", "confirm-sending", "confirm-refused", "confirm-recorded", "confirm-repeated", "confirm-signed-out"].map((stop) => [`receipt-${stop}`, receiptReview(stop), DEEP_WIDTHS]),
     ...["issuance", "account", "reasons"].map((tab) => [`invoice-${tab}`, async (page) => { await admin(`${SETTINGS_PAGE}?tab=${tab}`)(page); await page.locator("main h2:visible").first().waitFor(); }]),
     ["invoice-issuance-question", invoiceSettings("issuance", "question")], ["invoice-account-question", invoiceSettings("account", "question")], ["invoice-reasons-question", invoiceSettings("reasons", "question")],
     ...["closed", "unavailable", "on", "off"].map((stop) => [`invoice-issuance-${stop}`, invoiceSettings("issuance", stop), DEEP_WIDTHS]),

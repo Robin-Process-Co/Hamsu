@@ -1,24 +1,41 @@
-import { useRouter } from "next/router";
+import { useRouter, type NextRouter } from "next/router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isLeavingForSession, leaveForSession } from "./admin-command";
 import { parseTabParam } from "./admin-tabs";
+
+/** The address that the last choice asked for, until the page shows it. Both choices of a page share it. */
+let wanted: Pick<NextRouter, "pathname" | "query"> | null = null;
 
 /**
  * Selected tab kept in a validated `?tab=` query value, so refresh, back and forward keep the
  * view. Only the tab id goes into the URL: never form values or credentials. `name` is for a second
  * choice of the same kind on one page, such as the group of settings shown. It replaces the entry in the
  * history: an arrow key passes every choice on its way, and Back must not walk through them again.
+ *
+ * The page shows a choice a moment after it was made. A second one in that moment builds on the first and not on what
+ * is still shown, so neither is lost.
  */
 export function usePageTab<T extends string>(allowed: readonly T[], fallback: T, name: "tab" | "group" = "tab"): [T, (next: T) => void] {
   const router = useRouter();
   const current = parseTabParam(router.query[name], allowed, fallback);
+  // Back and Forward lead to an address of their own: what was asked for before counts no longer.
+  useEffect(() => {
+    const drop = () => { wanted = null; };
+    window.addEventListener("popstate", drop);
+    return () => window.removeEventListener("popstate", drop);
+  }, []);
   const select = useCallback(
     (next: T) => {
-      if (next === current) return;
-      const query = { ...router.query };
+      const ahead = wanted?.pathname === router.pathname ? wanted.query : null;
+      // A choice of the second kind makes no entry in the history, so asking for the same one again is harmless.
+      if (name === "tab" && next === (ahead ? ahead[name] ?? fallback : current)) return;
+      const query = { ...(ahead ?? router.query) };
       if (next === fallback) delete query[name];
       else query[name] = next;
-      void router[name === "group" ? "replace" : "push"]({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
+      const mine = { pathname: router.pathname, query };
+      wanted = mine;
+      const shown = () => { if (wanted === mine) wanted = null; };
+      router[name === "group" ? "replace" : "push"](mine, undefined, { shallow: true, scroll: false }).then(shown, shown);
     },
     [current, fallback, name, router],
   );
