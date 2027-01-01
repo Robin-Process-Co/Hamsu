@@ -478,6 +478,8 @@
       "awaiting_you": "The organizer has confirmed the result. Your confirmation is needed to establish the transaction."
     },
     "effect": "The code is not a contract signature. When both sides have confirmed, the transaction is established, the two sides see each other's details, and each side's fee debt is recorded.",
+    "testResult": "Test result",
+    "testEffect": "This is a test result. The transaction and the fee debt are recorded with test data only and create no real commitment.",
     "requestCode": "Get a confirmation code",
     "resend": "Send a new code",
     "resendIn": "Send a code in {{seconds}} s",
@@ -553,6 +555,7 @@
     "representativeName": "Representative's name",
     "contactMobile": "Verified mobile number",
     "representativeMobile": "Representative's verified mobile number",
+    "testAccount": "Test account",
     "missing": "Not available now",
     "unavailable": "The other side's details are not available now. The transaction is still established. Look again later.",
     "notDisclosed": "The other side's details are not open to you for this allocation.",
@@ -713,7 +716,26 @@
   "eligibility": {
     "title": "Taking part in this opportunity",
     "open": "The competition is open. Your account's standing is checked when you submit an offer.",
-    "blockedTitle": "You cannot submit an offer now"
+    "blockedTitle": "You cannot submit an offer now",
+    "reason": {
+      "ACCOUNT_NOT_ACTIVE": "Your account is not active.",
+      "IDENTITY_NOT_VERIFIED": "Your identity verification is not complete.",
+      "TRADING_PARTY_NOT_ESTABLISHED": "Your details, or those of your company, are not finally recorded for trading yet.",
+      "TRADING_PARTY_SUPERSEDED": "The trading details of this account were replaced by others.",
+      "REPRESENTATIVE_NOT_AUTHORIZED": "Your authority to represent the company is not confirmed now.",
+      "REPRESENTED_PARTY_AMBIGUOUS": "It is not clear for which company this account trades.",
+      "FEE_DEBT_UNKNOWN": "Your fee debt could not be read now. Look again in a little while.",
+      "FEE_DEBT_OVERDUE": "You have an overdue fee debt.",
+      "LEGAL_TEXT_NOT_ACCEPTED": "Legal texts are waiting for your acceptance.",
+      "ELIGIBILITY_CHECKS_INCOMPLETE": "The checks of your account are not complete yet.",
+      "PARTICIPATION_NOT_ACTIVATED": "Taking part in transactions is not activated for your account.",
+      "RESTRICTED": "The reason is not shown here."
+    },
+    "goTo": {
+      "support": "Contact support",
+      "verification": "See your verification",
+      "legal": "Read and accept"
+    }
   },
   "rules": {
     "title": "Rules of this competition",

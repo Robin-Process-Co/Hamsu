@@ -190,8 +190,12 @@ export const marketApi = {
     request<ResultConfirmation>(`/api/v1/competitions/${id}/result-confirmation`, { method: "POST", body: input }),
 
   /** D-324: read anew each time and recorded by the server, so it is asked for only when the user wants to see it. */
-  getCounterparty: (allocationId: string) =>
-    request<CounterpartyView>(`/api/v1/contracts/allocations/${allocationId}/counterparty`),
+  getCounterparty: async (allocationId: string) => {
+    const view = await request<CounterpartyView>(`/api/v1/contracts/allocations/${allocationId}/counterparty`);
+    // A party whose test mark is unknown is not shown without one (D-362).
+    if (view.counterparty && typeof view.counterparty.syntheticTest !== "boolean") throw new MarketApiError("UNEXPECTED", 0);
+    return view;
+  },
 
   listMyOffers: (query: { status?: string; cursor?: string | null; limit?: number }) =>
     request<Page<MyOfferRow>>(`/api/v1/offers${queryString(query)}`),
