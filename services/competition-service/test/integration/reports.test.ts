@@ -89,8 +89,11 @@ test("reports D-357: allocations, reserves, established transactions, invoices a
   assert.deepEqual([empty.selected, empty.released, empty.established, empty.days], [[], [], [], []]);
 
   const records = await allocationRecords(range, false);
-  assert.deepEqual(records.rows.map((r) => [r.status, r.reserveInvitation, Number(r.quantity), r.releaseReason]),
-    [["finalized", false, 60, null], ["released", false, 40, "response_deadline_expired"], ["provisional", true, 40, null]]);
+  // The two winners are selected at the same instant, so their order among themselves is by id and means nothing:
+  // they are compared as a set. The reserve is selected later and comes last.
+  const shown = records.rows.map((r) => JSON.stringify([r.status, r.reserveInvitation, Number(r.quantity), r.releaseReason]));
+  assert.deepEqual(shown.slice(0, 2).sort(), [JSON.stringify(["finalized", false, 60, null]), JSON.stringify(["released", false, 40, "response_deadline_expired"])]);
+  assert.equal(shown[2], JSON.stringify(["provisional", true, 40, null]));
   assert.deepEqual([(await allocationRecords({ ...range, status: "released" }, false)).rows.length, (await allocationRecords({ ...range, reserve: "true" }, false)).rows.length,
     (await allocationRecords({ ...range, limit: "2" }, false)).rows.length, (await allocationRecords({ ...range, limit: "2", offset: "2" }, false)).rows.length], [1, 1, 2, 1]);
   const exported = await allocationRecords(range, true) as { rows: unknown[]; complete?: boolean };
