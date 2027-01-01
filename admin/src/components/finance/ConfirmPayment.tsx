@@ -5,11 +5,12 @@ import { confirmationBody, confirmationProblems, EVIDENCE_LIMIT, NOTE_LIMIT, rec
 import { useRequestStep } from "../../lib/use-request-step";
 import styles from "../legal/legal.module.css";
 import { Button } from "../ui/Button";
-import { TextArea, TextInput } from "../ui/Field";
+import { DateField, TimeField } from "../ui/DateField";
+import { FieldGrid, TextArea, TextInput } from "../ui/Field";
 import records from "../ui/Records.module.css";
 import { StatusBanner } from "../ui/StatusBanner";
 
-const START: Confirmation = { paidAt: "", evidence: "", note: "" };
+const START: Confirmation = { day: "", time: "", evidence: "", note: "" };
 
 /**
  * Confirms that the invoice was paid in full, from the bank evidence and not from a receipt (D-005).
@@ -37,12 +38,12 @@ export function ConfirmPayment(props: {
     onSend: () => onNotice(null),
     onDone: (text) => { onNotice({ tone: "success", text }); reload(); },
   });
-  const typed = form.paidAt !== "" || form.evidence !== "" || form.note !== "";
+  const typed = Object.values(form).some((value) => value !== "");
   useKeepsTypedText(typed);
   useEffect(() => onEdited(typed), [onEdited, typed]);
   useEffect(() => { if (asking) question.current?.focus(); }, [asking]);
   const change = (next: Partial<Confirmation>) => { setForm({ ...form, ...next }); setProblems({}); };
-  const instant = tehranInstant(form.paidAt);
+  const instant = tehranInstant(form.day, form.time);
 
   function ask() {
     const found = confirmationProblems(form);
@@ -65,9 +66,10 @@ export function ConfirmPayment(props: {
     <div className={styles.fields}>
       <p>پیش از تأیید، واریز را در گردش حساب رسمی پیدا کنید و مبلغ آن را با مبلغ صورتحساب مقایسه کنید. این صفحه هنوز مبلغ و شمارهٔ صورتحساب را نشان نمی‌دهد. پرداخت بخشی از مبلغ تأیید نمی‌شود.</p>
       {props.accepted === 0 && phase !== "signed_out" ? <StatusBanner tone="info">هیچ رسیدی از این صورتحساب برای تأیید پذیرفته نشده است. تأیید پرداخت بدون رسید هم ممکن است، اگر مدرک بانکی دارید.</StatusBanner> : null}
-      <TextInput label="زمان واریز در مدرک بانکی" type="datetime-local" ltr requirement="required" value={form.paidAt} error={problems.paidAt} disabled={asking}
-        hint={instant ? `به تقویم شمسی: ${formatAdminDateTime(instant)}، به وقت تهران.` : "تاریخ میلادی و ساعت تهران را وارد کنید؛ برابر شمسی آن همین‌جا نشان داده می‌شود."}
-        onChange={(event) => change({ paidAt: event.target.value })} />
+      <FieldGrid>
+        <DateField label="روز واریز در مدرک بانکی" requirement="required" value={form.day} error={problems.day} disabled={asking} onChange={(day) => change({ day })} />
+        <TimeField label="ساعت واریز" requirement="required" value={form.time} error={problems.time} disabled={asking} onChange={(time) => change({ time })} />
+      </FieldGrid>
       <TextInput label="نشانی مدرک بانکی" hint="بنویسید گردش حساب یا سند بانکی کجا نگهداری می‌شود. شمارهٔ کارت یا حساب کسی را ننویسید." requirement="required" autoComplete="off" maxLength={EVIDENCE_LIMIT}
         value={form.evidence} error={problems.evidence} disabled={asking} onChange={(event) => change({ evidence: event.target.value })} />
       <TextArea label="توضیح" requirement="optional" rows={2} maxLength={NOTE_LIMIT} value={form.note} disabled={asking} onChange={(event) => change({ note: event.target.value })} />

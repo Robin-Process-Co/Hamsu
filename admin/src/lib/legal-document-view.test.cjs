@@ -30,6 +30,8 @@ assert.equal("draftId" in legal.saveBody("terms", null, 0, form), false, "a new 
 assert.equal(legal.saveBody("passport", null, 0, { ...form, text: consent }).requiresAcceptance, true, "a consent text always asks again");
 assert.equal(legal.saveProblem(form), null);
 assert.equal(legal.saveProblem({ ...form, changeNote: "  " }).field, "changeNote");
+assert.equal(legal.saveProblem({ ...form, validFrom: "1405/12/30" }).field, "validFrom", "a day that does not exist is not saved as no day");
+assert.equal(legal.saveProblem({ ...form, validFrom: "2027-01-10" }), null);
 assert.equal(legal.saveProblem({ ...form, text: { fa: [{ id: 1, title: "x", body: "x".repeat(200_001) }], en: [] } }).field, "text");
 
 const draft = {

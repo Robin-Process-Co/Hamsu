@@ -39,10 +39,11 @@ assert.deepEqual(view.decisionBody(form("rejected", "duplicate", " one\r\ntwo ")
 assert.deepEqual(view.decisionBody(form("accepted_for_confirmation", "duplicate")), { to: "accepted_for_confirmation", expectedStatus: "under_review" });
 
 // The time is Tehran time, and only a whole one counts.
-assert.equal(new Date(view.tehranInstant("2026-12-20T09:15")).toISOString(), "2026-12-20T05:45:00.000Z");
-for (const value of ["", "2026-12-20", "2026-13-20T09:15", "2026-12-20T09:15:00Z"]) assert.equal(view.tehranInstant(value), null, value);
-assert.deepEqual(Object.keys(view.confirmationProblems({ paidAt: "", evidence: " ", note: "" })), ["paidAt", "evidence"]);
-assert.deepEqual(view.confirmationBody("id", { paidAt: "2026-12-20T09:15", evidence: " DOC\t1 ", note: "" }), { requestId: "id", paidAt: "2026-12-20T09:15:00+03:30", evidenceReference: "DOC 1" });
+assert.equal(new Date(view.tehranInstant("2026-12-20", "۹:۱۵")).toISOString(), "2026-12-20T05:45:00.000Z");
+for (const [day, time] of [["", ""], ["2026-12-20", ""], ["", "09:15"], ["1405/12/30", "09:15"], ["2026-12-20", "24:00"]]) assert.equal(view.tehranInstant(day, time), null, `${day} ${time}`);
+assert.deepEqual(Object.keys(view.confirmationProblems({ day: "", time: "", evidence: " ", note: "" })), ["day", "time", "evidence"]);
+assert.match(view.confirmationProblems({ day: "1405/12/30", time: "09:15", evidence: "DOC", note: "" }).day, /تقویم شمسی/);
+assert.deepEqual(view.confirmationBody("id", { day: "2026-12-20", time: "09:15", evidence: " DOC\t1 ", note: "" }), { requestId: "id", paidAt: "2026-12-20T09:15:00+03:30", evidenceReference: "DOC 1" });
 
 // Words for what the service can answer; never another code's text for an unknown one.
 for (const code of ["SYNTHETIC_ACCOUNT_REQUIRED", "SYNTHETIC_STANDING_UNAVAILABLE", "INVOICE_ALREADY_CONFIRMED", "INVOICE_SOURCE_UNAVAILABLE", ...view.STALE_CODES]) assert.match(view.receiptError(code, 409), /ثبت نشد/, code);

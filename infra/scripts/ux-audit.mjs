@@ -1819,8 +1819,34 @@ const receiptReview = (stop) => async (page) => {
     await main.getByText("نشانی مدرک بانکی را بنویسید.").waitFor();
     check((await panel.locator("input").evaluateAll((fields) => fields.map((field) => field.value).join(""))) === "", "nothing filled in beforehand");
     if (stop === "confirm-missing") return;
-    const [paidAt, evidence] = [panel.locator("input").nth(0), panel.locator("input").nth(1)];
-    await paidAt.fill("2026-12-20T09:15");
+    const [day, time, evidence] = [0, 1, 2].map((at) => panel.locator("input").nth(at));
+    // Key by key: the 2nd is a whole date on the way to the 29th and must not be rewritten before the 9.
+    await day.pressSequentially("1405/09/29");
+    await time.fill("۹:۱۵");
+    await evidence.focus();
+    check((await day.inputValue()) === "۱۴۰۵/۰۹/۲۹" && (await time.inputValue()) === "۰۹:۱۵", `the day and the time in Persian digits, got ${await day.inputValue()} ${await time.inputValue()}`);
+    if (stop === "confirm-calendar") {
+      const focused = (name) => page.waitForFunction((label) => document.activeElement?.getAttribute("aria-label") === label, name);
+      await button("باز کردن تقویم").click();
+      await focused("۲۹ آذر ۱۴۰۵");
+      await page.keyboard.press("ArrowRight");
+      await focused("۲۸ آذر ۱۴۰۵");
+      await page.keyboard.press("Enter");
+      await focused("باز کردن تقویم");
+      check((await day.inputValue()) === "۱۴۰۵/۰۹/۲۸", "the day chosen with the keyboard");
+      await button("باز کردن تقویم").click();
+      await page.keyboard.press("Escape");
+      await focused("باز کردن تقویم");
+      check((await page.getByRole("dialog").count()) === 0, "closed with Escape");
+      await day.fill("1405/12/30");
+      await time.fill("25:00");
+      await button("تأیید پرداخت").click();
+      await main.getByText(/این تاریخ در تقویم شمسی وجود ندارد/).waitFor();
+      await main.getByText(/ساعت و دقیقهٔ واریز را وارد کنید/).waitFor();
+      await day.fill("1405/09/29");
+      await button("باز کردن تقویم").click();
+      return focused("۲۹ آذر ۱۴۰۵");
+    }
     await evidence.fill("SYNTHETIC-STATEMENT-9");
     await panel.locator("textarea").fill(TYPED);
     const send = async () => {
@@ -1998,6 +2024,13 @@ const legalEdit = (stop) => async (page) => {
   check(sent.length === 0, "nothing sent without a note");
   if (stop === "typed") return;
   await page.locator("#legal-note").fill("تغییر نمونه");
+  if (stop === "saved") {
+    await main.getByLabel("روز شروع").fill("1405/12/30");
+    await main.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
+    await legalShown(page, /این تاریخ در تقویم شمسی وجود ندارد/);
+    check(sent.length === 0, "a day that does not exist is not saved");
+    await main.getByLabel("روز شروع").fill("۱۴۰۵/۱۰/۲۵");
+  }
   await main.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
   if (stop === "overtaken") {
     await legalShown(page, /پیش‌نویس در این میان تغییر کرده و اکنون ویرایش/);
@@ -2011,6 +2044,7 @@ const legalEdit = (stop) => async (page) => {
   check(bases === (stop === "overtaken" ? "save 2,save 3" : "save 2"), `each save once, got ${bases}`);
   const { content } = sent.at(-1)[1];
   check(JSON.stringify(content.fa) === JSON.stringify([{ title: "عنوان نمونه", paragraphs: [TYPED, "بند دوم نمونه"] }]) && content.en.length === 1, "the text as typed");
+  check(sent.at(-1)[1].validFrom === (stop === "saved" ? "2027-01-15" : "2027-01-10"), `the first day as an ISO day, got ${sent.at(-1)[1].validFrom}`);
 };
 /** Nothing written yet: a first draft in one language can be started and says what is missing. */
 const legalFirst = async (page) => {
@@ -4042,7 +4076,7 @@ const SURFACES = {
     ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["receipts", receiptQueue("")], ["receipts-accepted", receiptQueue("accepted_for_confirmation"), DEEP_WIDTHS], ["receipts-closed", receiptsClosed, DEEP_WIDTHS],
     ["receipts-not-allowed", receiptsWith(), DEEP_WIDTHS], ["receipt-read-only", receiptsWith("invoice:view"), DEEP_WIDTHS], ["receipt-choice", receiptChoice],
-    ["receipt-question", receiptReview("question")], ["receipt-confirm", receiptReview("confirm")],
+    ["receipt-question", receiptReview("question")], ["receipt-confirm", receiptReview("confirm")], ["receipt-confirm-calendar", receiptReview("confirm-calendar")],
     ...["taken", "file", "missing", "accepted", "rejected", "changed", "unknown", "signed-out", "confirm-missing", "confirm-refused", "confirm-recorded", "confirm-repeated", "confirm-signed-out"].map((stop) => [`receipt-${stop}`, receiptReview(stop), DEEP_WIDTHS]),
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
     ["released-earlier", releasedEarlier], ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],

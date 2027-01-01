@@ -1,4 +1,5 @@
 import type { StatusTone } from "../components/ui/Status";
+import { INVALID_DAY, isDay, parseTimeInput } from "./date-input";
 
 /**
  * Receipts of payers in the panel: types, words and the checks before a command is sent
@@ -71,10 +72,9 @@ export const EVIDENCE_LIMIT = 500;
 export const oneLine = (value: string): string => value.replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
 
 /** The time of a bank record as it was typed: Tehran has had one offset all year since 2022. */
-export function tehranInstant(value: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
-  const instant = `${value}:00+03:30`;
-  return Number.isNaN(Date.parse(instant)) ? null : instant;
+export function tehranInstant(day: string, time: string): string | null {
+  const clock = parseTimeInput(time);
+  return isDay(day) && clock !== null ? `${day}T${clock}:00+03:30` : null;
 }
 
 export type Decision = { to: "" | "accepted_for_confirmation" | "rejected"; reasonCode: "" | RejectionReason; note: string };
@@ -92,16 +92,17 @@ export const decisionBody = (form: Decision): Record<string, string> => ({
   ...(form.to === "rejected" ? { reasonCode: form.reasonCode } : {}),
 });
 
-export type Confirmation = { paidAt: string; evidence: string; note: string };
-export function confirmationProblems(form: Confirmation): { paidAt?: string; evidence?: string } {
+export type Confirmation = { day: string; time: string; evidence: string; note: string };
+export function confirmationProblems(form: Confirmation): { day?: string; time?: string; evidence?: string } {
   return {
-    ...(tehranInstant(form.paidAt) === null ? { paidAt: "روز و ساعت واریز را کامل وارد کنید." } : {}),
+    ...(form.day === "" ? { day: "روز واریز را وارد کنید." } : isDay(form.day) ? {} : { day: INVALID_DAY }),
+    ...(parseTimeInput(form.time) === null ? { time: "ساعت و دقیقهٔ واریز را وارد کنید، مانند ۰۹:۱۵." } : {}),
     ...(oneLine(form.evidence) === "" ? { evidence: "نشانی مدرک بانکی را بنویسید." } : {}),
   };
 }
 /** `requestId` stays the same until the confirmation is recorded, so a repeat never makes a second one. */
 export const confirmationBody = (requestId: string, form: Confirmation): Record<string, string> => ({
-  requestId, paidAt: tehranInstant(form.paidAt) ?? "", evidenceReference: oneLine(form.evidence), ...(oneLine(form.note) ? { justification: oneLine(form.note) } : {}),
+  requestId, paidAt: tehranInstant(form.day, form.time) ?? "", evidenceReference: oneLine(form.evidence), ...(oneLine(form.note) ? { justification: oneLine(form.note) } : {}),
 });
 
 /** The codes that say that somebody else moved the receipt meanwhile. */

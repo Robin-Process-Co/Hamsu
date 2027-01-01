@@ -1,3 +1,5 @@
+import { INVALID_DAY, isDay } from "./date-input";
+
 /**
  * The legal documents of the Admin panel (Decision D-347): what the service answers, the form that is typed and the words
  * for both. identity-service checks and decides everything again; nothing here allows an operation.
@@ -158,9 +160,10 @@ export function missingParts(content: LegalContent): string[] {
 export const sectionsDiffer = (content: LegalContent): boolean =>
   !isConsentText(content) && content.fa.length > 0 && content.en.length > 0 && content.fa.length !== content.en.length;
 
-export function saveProblem(form: DraftForm): { field: "changeNote" | "text"; message: string } | null {
+export function saveProblem(form: DraftForm): { field: "changeNote" | "text" | "validFrom"; message: string } | null {
   if (typed(form.changeNote) === "") return { field: "changeNote", message: "بنویسید چه چیزی را تغییر داده‌اید." };
   if (JSON.stringify(toContent(form.text)).length > CONTENT_LIMIT) return { field: "text", message: "متن طولانی‌تر از اندازهٔ مجاز است و ذخیره نمی‌شود." };
+  if (form.validFrom !== "" && !isDay(form.validFrom)) return { field: "validFrom", message: INVALID_DAY };
   return null;
 }
 

@@ -515,7 +515,7 @@ Some security items are tracked outside this public document.
 | UI-088 | Released allocations: cause and queue | D-281 | pages/finance/released-allocations.tsx; release-cause.test.cjs, release-cause-api.test.cjs; ux-audit released-* | IN PROGRESS | SIMULATED; live NOT TESTED | Closed while the command client is configured on no host (OD-069) |
 | UI-089 | Invoice issuance switch | D-205 | GET/PUT internal/finance/invoice-issuance | NOT STARTED | NOT TESTED | Service ready, no screen; stays off (owner) |
 | UI-090 | Withdraw a payment confirmation | D-005, J5 | BFF route finance/payment-confirmations/withdraw | NOT STARTED | NOT TESTED | Route without a screen |
-| UI-091 | Receipts, payment confirmation, invoices, volume ledger | admin-menu 3.4.1 to 3.4.5 | - | NOT STARTED | NOT TESTED | No screen |
+| UI-091 | Receipts, payment confirmation, invoices, volume ledger | admin-menu 3.4.1 to 3.4.5 | admin/src/pages/finance/receipts/* | IN PROGRESS | NOT TESTED | Receipts and confirmation built (PLT-024); no screen for invoices and volume ledger |
 | UI-092 | FX sources, fallback, hold resolution | J8; admin-menu 3.4.7 to 3.4.11 | permission fx:resolve_hold only | NOT STARTED | NOT TESTED | No screen |
 | UI-093 | Tariff screens | admin-menu 3.4.4 | configuration keys fees.* | IN PROGRESS | SIMULATED; live NOT TESTED | Values can be set in the operational configuration; no screen of its own |
 | UI-094 | Obligations, deadlines, external contracts, exceptions | admin-menu 3.5.1, 3.5.2, 3.5.5, 3.5.6 | - | NOT STARTED | NOT TESTED | No screen. 3.5.4 (signature provider) is withdrawn by D-288 and not counted |
@@ -536,7 +536,7 @@ Some security items are tracked outside this public document.
 | UI-109 | One monochrome icon family, no emoji | design-system §8 | MaterialIcon.tsx, navIcons.tsx | IMPLEMENTED | REAL (signed out) on public pages | - |
 | UI-110 | fa is RTL, en is LTR, language on the document | design-system §7.1 | pages/_document.tsx | IMPLEMENTED | REAL (signed out) | - |
 | UI-111 | Values are left-to-right in RTL forms; Persian digits accepted | design-system §11.3 | ltr-field-regression.e2e.mjs | IMPLEMENTED | SIMULATED (CI, main green); phone keyboards and password managers NOT TESTED | - |
-| UI-112 | Jalali on fa, Gregorian on en, shared date field | design-system §§7.5, 11.5 | DateField.tsx, lib/date/calendar.ts, admin-date.ts | IMPLEMENTED | SIMULATED; live NOT TESTED | No Admin DateField yet; needed by the calendar editor |
+| UI-112 | Jalali on fa, Gregorian on en, shared date field | design-system §§7.5, 11.5 | DateField.tsx, lib/date/calendar.ts, admin-date.ts; admin/src/components/ui/DateField.tsx, date-input.test.cjs | IMPLEMENTED | Main SIMULATED, Admin NOT TESTED; live NOT TESTED | The calendar editor does not use the Admin field yet |
 | UI-113 | Tabs, dialogs, focus return, unknown outcome, held text after session end | design-system §§11, 13, 14; D-181 | ux-audit states, admin-unknown-outcome.e2e | IMPLEMENTED | SIMULATED; live NOT TESTED | - |
 | UI-114 | No page-level sideways scroll from 320 up | design-system §3, §15 | ux-audit at 7 widths | IMPLEMENTED | REAL for home, register, sign-in pages and Admin sign-in at 320 or 390; others SIMULATED | - |
 | UI-115 | Contrast, names, roles (axe) | design-system §15 | ux-audit at 390 and 1440 | IMPLEMENTED | SIMULATED (CI). No claim of full WCAG conformance | - |
