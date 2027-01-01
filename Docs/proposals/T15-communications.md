@@ -703,5 +703,7 @@ stays unpublished until it is. These approvals are recorded as D-363.
   `synthetic_test: true`, or `null`, which means "not known, where the test rule
   applies" (MasterAgent, 2027-01-01: every notice that can reach a test account).
   The field comes from the producing service; no notice switch opens on Stage until
-  the events behind it carry it. Identity and support notices have no such mark yet.
+  the events behind it carry it. Known limit: identity and support notices carry no
+  mark. They are about an account, not a synthetic transaction (MasterAgent, 2027-01-01:
+  not built now).
 
