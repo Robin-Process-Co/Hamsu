@@ -67,7 +67,7 @@ export class UndertakingController {
     description: "Nothing is accepted until the code is confirmed. No other code confirms it, and the code is never sent by e-mail.",
   })
   @ApiOkResponse({ description: "{ alreadyAccepted: false, sendOutcome, requestId, expiresAt, resendAvailableAt } or { alreadyAccepted: true, acceptedAt }. sendOutcome is accepted or unknown; after unknown the code is valid if it arrives." })
-  @ApiForbiddenResponse({ type: IdentityErrorBodyDto, description: "IDENTITY_NOT_VERIFIED, REPRESENTATIVE_NOT_AUTHORIZED, MOBILE_NOT_VERIFIED and the other reasons of the participation context" })
+  @ApiForbiddenResponse({ type: IdentityErrorBodyDto, description: "IDENTITY_NOT_VERIFIED, REPRESENTATIVE_NOT_AUTHORIZED, MOBILE_NOT_VERIFIED, SYNTHETIC_ACCOUNT_REQUIRED (D-362) and the other reasons of the participation context" })
   @ApiConflictResponse({ type: IdentityErrorBodyDto, description: "UNDERTAKING_VERSION_CHANGED" })
   @ApiTooManyRequestsResponse({ type: IdentityErrorBodyDto, description: "RATE_LIMITED, CHALLENGE_RESTRICTED" })
   @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto, description: "SMS_NOT_AVAILABLE; SMS_NOT_SENT when it is certain that nothing was sent" })
