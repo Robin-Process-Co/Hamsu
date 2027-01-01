@@ -496,6 +496,18 @@ test("http document scan state D-343: a service read for the one listed client o
   }
 });
 
+test("http reports D-357: the report routes exist and refuse every request while their permission names are only proposed", async () => {
+  await fresh();
+  const BASE = "/internal/marketplace/reports/opportunities";
+  const Q = "from=2026-03-01&to=2026-03-31";
+  for (const path of [`${BASE}?${Q}`, `${BASE}/records?${Q}`, `${BASE}/records?${Q}&export=true`]) {
+    for (const permission of ["report_market:view", "report_market:export", "report_finance:view", "opportunity:review", "*", "super_admin"]) {
+      const refused = await call(path, { headers: admin(permission) });
+      assert.deepEqual([refused.status, refused.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
+    }
+  }
+});
+
 test("http: shutdown", async () => {
   await app?.close();
 });

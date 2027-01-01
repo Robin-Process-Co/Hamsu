@@ -1176,6 +1176,17 @@ Six keys are approved by name. The four `result_confirmation` keys are checked b
 | `confirmation_disruption:report` | Record a platform or SMS-provider disruption with its interval and evidence |
 | `confirmation_disruption:validate` | Validate a reported disruption. The validator is a different operator from the reporter; with one operator the validation is refused |
 
+### Reports (Decision D-357) — proposed names
+
+Four names are **proposed** and wait for the owner's confirmation with the review of `Docs/proposals/kpi-definitions.md`. They are not active in the services yet: not registered, granted to nobody by seed, migration or default, and stated by no screen. The report reads of `competition-service` and `opportunity-service` accept none of them (`Docs/proposals/report-reads.md`), so every request to those reads is refused until a change of code that follows the recorded owner decision on these names makes a name active.
+
+| Key (proposed) | Allows |
+|---|---|
+| `report_market:view` | Read the figures and the detail records of opportunities, competitions, offers, allocations and established transactions, without identity data |
+| `report_market:export` | Export those records as a file. Not included in the read |
+| `report_finance:view` | Read the figures and the detail records of fees, invoices, payment confirmations, debts and receipts, without identity data, evidence or correction reasons |
+| `report_finance:export` | Export those records as a file. Not included in the read |
+
 No key lets an operator confirm for a party, select a winner or change an amount. `opportunity:approve` also covers the continuation of a paused deadline after identity clearance (D-330) and the resumption of a frozen competition (D-255), when those commands exist. `competition_hold:view` keeps its meaning.
 
 ## Approved requirements pending implementation (reconciled 2026-12-26)
