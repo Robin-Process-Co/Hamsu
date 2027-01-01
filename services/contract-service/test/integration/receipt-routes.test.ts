@@ -201,7 +201,12 @@ test("receipt routes: closed until the switch is on; the payer sends a receipt o
     assert.equal((await call(receipts(own), { session: "payer", file: PDF, headers: { "x-transaction-reference": "TRX-77" } })).status, 201);
 
     const list = await call(receipts(own), { session: "payer" });
-    assert.deepEqual([list.status, list.body.invoiceId, list.body.receipts.length], [200, own, 2]);
+    assert.deepEqual([list.status, list.body.invoiceId, list.body.receipts.length, list.body.upload], [200, own, 2, { open: true, reason: null }]);
+    // The page learns before the form whether sending is possible.
+    assert.deepEqual((await call(receipts(invoice(payer, "settled")), { session: "payer" })).body.upload, { open: false, reason: "invoice_closed" });
+    setReceiptScanner(null);
+    assert.deepEqual((await call(receipts(own), { session: "payer" })).body.upload, { open: false, reason: "not_available" });
+    setReceiptScanner({ async scan(bytes) { return { clean: !bytes.includes("EICAR") }; } });
     assert.equal(/objectKey|object_key|reviewNote|reviewedBy|uploaderPartyId|receipts\//.test(JSON.stringify(list.body)), false);
     // Evidence only: no confirmation, no event.
     assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [0, 0]);
@@ -260,7 +265,19 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     const read = await call(list, { headers: realm.headers("invoice:view") });
     assert.equal(read.status, 200, JSON.stringify(read.body));
     assert.deepEqual(read.body.receipts.map((r: Record<string, unknown>) => [r.receiptId, r.sameReferenceCount, r.uploaderPartyId, r.contentType, r.sizeBytes]),
-      [[first, 2, payer, "application/pdf", PDF.length], [second, 2, payer, "application/pdf", PDF.length]]);
+      [[first, 1, payer, "application/pdf", PDF.length], [second, 1, payer, "application/pdf", PDF.length]]);
+    // The storage key never leaves the service.
+    assert.equal(/objectKey|receipts\//.test(JSON.stringify(read.body)), false);
+    // The work list: the receipts of one status over all invoices, oldest first, without party, file or note.
+    const queue = `${BASE}/receipts`;
+    const waiting = await call(queue, { headers: realm.headers("invoice:view") });
+    assert.deepEqual([waiting.status, waiting.body.nextAfter, waiting.body.items.map((i: Record<string, unknown>) => [i.receiptId, i.invoiceId, i.reviewStatus, i.sameReferenceCount])],
+      [200, null, [[first, own, "uploaded", 1], [second, own, "uploaded", 1]]]);
+    assert.deepEqual(Object.keys(waiting.body.items[0]).sort(), ["invoiceId", "receiptId", "reviewStatus", "sameReferenceCount", "transactionReference", "uploadedAt"]);
+    assert.deepEqual((await call(`${queue}?after=${first}`, { headers: realm.headers("invoice:view") })).body.items.map((i: Record<string, unknown>) => i.receiptId), [second]);
+    assert.deepEqual((await call(`${queue}?reviewStatus=rejected`, { headers: realm.headers("invoice:view") })).body.items, []);
+    assert.equal((await call(`${queue}?reviewStatus=paid`, { headers: realm.headers("invoice:view") })).status, 400);
+    assert.equal((await call(queue, { headers: realm.headers("payment:confirm") })).status, 403);
     const file = await call(`${BASE}/receipts/${first}/content`, { headers: realm.headers("invoice:view") });
     assert.deepEqual([file.status, file.bytes.equals(PDF), file.headers.get("content-type"), file.headers.get("x-content-type-options"), file.headers.get("cache-control")],
       [200, true, "application/pdf", "nosniff", "private, no-store"]);

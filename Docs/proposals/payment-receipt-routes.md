@@ -24,7 +24,8 @@ Who asks is the session's account and the party identity reports for it at that 
 - Body: the file itself. `Content-Type` is `application/pdf`, `image/jpeg` or `image/png`. At most 5,242,880 bytes; the transport limit of the route is 6 MiB.
 - Headers: `X-Hamsu-CSRF`; `Idempotency-Key` (UUID); `X-File-Name` (percent-encoded name with its extension); optional `X-Transaction-Reference` (percent-encoded, up to 100 characters).
 - 201: `{ receiptId, invoiceId, transactionReference, reviewStatus, uploadedAt, rejectionReason }`.
-- The same `Idempotency-Key` with the same file answers the first record. With another file it is `409 REQUEST_ID_REUSED`, and the stored file is not replaced.
+- The same `Idempotency-Key` with the same file and the same transaction reference answers the first record. With another file or another reference it is `409 REQUEST_ID_REUSED`, and the stored file is not replaced.
+- No rule limits a further receipt while an earlier one is under review or accepted; D-300 accepts several and states no such limit.
 - Several receipts for one invoice are accepted. A repeated transaction reference is accepted and flagged for the reviewer (D-300 item 2).
 - The file is stored exactly as sent, after the shared file check and a clean scan.
 
@@ -40,7 +41,7 @@ Who asks is the session's account and the party identity reports for it at that 
 
 ### `GET /api/v1/payments/invoices/{invoiceId}/receipts`
 
-200 `{ invoiceId, receipts: [...] }`, oldest first, each as above. `reviewStatus` is `uploaded`, `under_review`, `accepted_for_confirmation` or `rejected`. `rejectionReason` is set only for a rejected receipt. The payer never reads the internal note, the reviewer, the file or its storage key. `accepted_for_confirmation` is not a confirmed payment; the invoice status is read from the invoice (`/api/v1/invoices`, competition-service).
+200 `{ invoiceId, upload: { open, reason }, receipts: [...] }`, oldest first, each as above. `upload.open` says whether a receipt can be sent now; `reason` is `invoice_closed` (settled or voided) or `not_available` (no store or no scanner), else null. The file name is not kept and not shown. `reviewStatus` is `uploaded`, `under_review`, `accepted_for_confirmation` or `rejected`. `rejectionReason` is set only for a rejected receipt. The payer never reads the internal note, the reviewer, the file or its storage key. `accepted_for_confirmation` is not a confirmed payment; the invoice status is read from the invoice (`/api/v1/invoices`, competition-service).
 
 The payer has no route that confirms, and none will be added here.
 
@@ -56,12 +57,15 @@ Base: `/internal/finance/payments`. Caller: the Admin backend with both tokens o
 
 | Route | Permission | Kind |
 |---|---|---|
+| `GET /receipts?reviewStatus=&after=` | `invoice:view` | read |
 | `GET /invoices/{invoiceId}/receipts` | `invoice:view` | read |
 | `GET /receipts/{receiptId}/content` | `invoice:view` | read |
 | `POST /receipts/{receiptId}/review` | `payment:confirm` | sensitive |
 | `POST /invoices/{invoiceId}/confirmation` | `payment:confirm` | sensitive |
 
-- The list carries, besides the payer's fields: `uploaderPartyId`, `objectKey`, `contentType`, `sizeBytes`, the last reviewer, time and internal note, every review step, and `sameReferenceCount` (how many receipts carry the same transaction reference).
+- The work list answers the receipts of one status (`uploaded` by default) over all invoices, oldest first, at most 100, with `nextAfter` for the next page: `receiptId`, `invoiceId`, `transactionReference`, `reviewStatus`, `uploadedAt`, `sameReferenceCount`. Invoice number and amount are not in this service; an Admin invoice read in competition-service is not built yet.
+- The list of one invoice carries, besides the payer's fields: `uploaderPartyId`, `contentType`, `sizeBytes`, the last reviewer, time and internal note, every review step, and `sameReferenceCount`: how many **other** receipts, of any invoice and any party, state the same transaction reference (0 when none). The storage key is never answered.
+- Lengths: `note` up to 1000 characters, required for a rejection; `justification` is optional free text; transaction reference up to 100.
 - The content is served as a download with `nosniff`, `no-store` and a sandboxing policy.
 - Review body: `{ to, expectedStatus, note?, reasonCode? }`. `to` is `under_review`, `accepted_for_confirmation` or `rejected`. A rejection needs `note` (internal) and `reasonCode` (§3). `409 RECEIPT_REVIEW_CHANGED` when the status is not the expected one; `409 RECEIPT_REVIEW_FINAL` after an outcome. Accepting a receipt confirms nothing.
 - Confirmation body: `{ requestId, paidAt, justification? }`. Amount, currency, allocation and liable party are read from the invoice owner. The confirmation time is the service clock; `paidAt` later than it is `422 PAYMENT_DATED_IN_FUTURE` (D-174). The same `requestId` answers the first result. `409 INVOICE_ALREADY_CONFIRMED`, `409 INVOICE_NOT_CONFIRMABLE`, `503 INVOICE_SOURCE_UNAVAILABLE`. A receipt is not required for a confirmation (D-005: the receipt is evidence only).

@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Res } from "@nestjs/common";
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { HeaderBag } from "@hamsu/shared";
 import { authorizeCommand } from "../infra/admin-command";
 import { badRequest, notFound, requireUuid } from "../infra/errors";
 import { confirmPayment } from "../payment/payment-confirmation";
-import { REJECTION_REASONS, reviewerReceipts, reviewReceipt, type ReceiptReviewStatus } from "../payment/payment-receipt";
+import { receiptQueue, REJECTION_REASONS, reviewerReceipts, reviewReceipt, type ReceiptReviewStatus } from "../payment/payment-receipt";
 import { receiptContent } from "../payment/receipt-upload";
 
 type Reply = { status(code: number): Reply; set(headers: Record<string, string>): Reply; end(bytes: Buffer): void };
@@ -30,12 +30,23 @@ const optionalText = (value: unknown, name: string): string | null => {
 @ApiBearerAuth("bearer")
 @Controller("internal/finance/payments")
 export class InternalPaymentsController {
+  @Get("receipts")
+  @ApiOperation({ operationId: "listReceiptsForReview", summary: "The receipts in one review status over all invoices, oldest first (invoice:view)", description: "Audience: internal (hamsu-contract-command). Query: reviewStatus (uploaded by default), after (the last receiptId of the page before). 200 { items[], nextAfter }; at most 100 items. Each item: receiptId, invoiceId, transactionReference, reviewStatus, uploadedAt, sameReferenceCount. No party, file or note." })
+  async queue(@Headers() headers: HeaderBag, @Query("reviewStatus") reviewStatus?: string, @Query("after") after?: string) {
+    const status = reviewStatus === undefined || reviewStatus === "" ? "uploaded" : reviewStatus;
+    if (!(STATUSES as readonly string[]).includes(status)) throw badRequest("VALIDATION_FAILED", "reviewStatus is not valid", { allowed: [...STATUSES] });
+    const from = after === undefined || after === "" ? null : requireUuid(after, "after");
+    await authorizeCommand(headers, "receipt.view", "read");
+    return receiptQueue({ reviewStatus: status as ReceiptReviewStatus, after: from });
+  }
+
   @Get("invoices/:invoiceId/receipts")
-  @ApiOperation({ operationId: "listInvoiceReceipts", summary: "The receipts of one invoice with their review record (invoice:view)", description: "Audience: internal (hamsu-contract-command). Carries the internal note, the reviewer and how often the same transaction reference occurs. No file content." })
+  @ApiOperation({ operationId: "listInvoiceReceipts", summary: "The receipts of one invoice with their review record (invoice:view)", description: "Audience: internal (hamsu-contract-command). Carries the internal note, the reviewer and sameReferenceCount: how many other receipts, of any invoice and party, state the same transaction reference. No file content and no storage key." })
   async receipts(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string) {
     const id = requireUuid(invoiceId, "invoiceId");
     await authorizeCommand(headers, "receipt.view", "read");
-    return { invoiceId: id, receipts: await reviewerReceipts(id) };
+    // The storage key stays in the service: the file is read through the content route.
+    return { invoiceId: id, receipts: (await reviewerReceipts(id)).map(({ objectKey: _objectKey, ...receipt }) => receipt) };
   }
 
   @Get("receipts/:receiptId/content")

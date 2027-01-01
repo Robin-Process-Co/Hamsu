@@ -99,10 +99,24 @@ export async function uploadReceipt(input: UploadReceiptInput): Promise<PayerRec
   });
 }
 
+/** Whether a receipt can be sent for this invoice now, so that a page need not offer a form that will be refused. */
+export type UploadState = { open: boolean; reason: null | "invoice_closed" | "not_available" };
+
+function uploadState(invoice: InvoiceFacts): UploadState {
+  if (!OPEN_INVOICE_STATUS.has(invoice.status)) return { open: false, reason: "invoice_closed" };
+  try {
+    receiptStorage();
+    receiptScanner();
+  } catch {
+    return { open: false, reason: "not_available" };
+  }
+  return { open: true, reason: null };
+}
+
 /** The payer's own receipts of one invoice: status and standard rejection reason, never a note, reviewer or storage key. */
-export async function ownReceipts(headers: { cookie?: string }, invoiceId: string): Promise<{ invoiceId: string; receipts: PayerReceipt[] }> {
+export async function ownReceipts(headers: { cookie?: string }, invoiceId: string): Promise<{ invoiceId: string; upload: UploadState; receipts: PayerReceipt[] }> {
   const { invoice } = await ownInvoice(headers, invoiceId);
-  return { invoiceId: invoice.invoiceId, receipts: await payerReceipts(invoice.invoiceId) };
+  return { invoiceId: invoice.invoiceId, upload: uploadState(invoice), receipts: await payerReceipts(invoice.invoiceId) };
 }
 
 export type ReceiptContent = { bytes: Buffer; contentType: string; filename: string };

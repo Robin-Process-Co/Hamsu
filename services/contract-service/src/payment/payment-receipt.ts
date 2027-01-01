@@ -126,6 +126,39 @@ export async function reviewerReceipts(invoiceId: string): Promise<ReviewerRecei
   }));
 }
 
+export type ReceiptQueueItem = {
+  receiptId: string; invoiceId: string; transactionReference: string | null; reviewStatus: ReceiptReviewStatus; uploadedAt: string;
+  /** Other receipts, of any invoice and party, that state the same transaction reference. 0 when none does. */
+  sameReferenceCount: number;
+};
+export const RECEIPT_QUEUE_PAGE = 100;
+
+/**
+ * The receipts in one review status over all invoices, oldest first: the reviewer's work list.
+ * `after` is the last receiptId of the page before. No party, file or note is part of a row.
+ */
+export async function receiptQueue(input: { reviewStatus: ReceiptReviewStatus; after?: string | null }): Promise<{ items: ReceiptQueueItem[]; nextAfter: string | null }> {
+  const after = input.after ? requireUuid(input.after, "after") : null;
+  const rows = await query<ReceiptRow & { same_reference: string }>(
+    `SELECT ${COLUMNS.split(",").map((c) => `r.${c.trim()}`).join(", ")},
+            (SELECT count(*) FROM payment_receipt o
+              WHERE r.transaction_reference IS NOT NULL AND o.transaction_reference = r.transaction_reference AND o.receipt_id <> r.receipt_id)::text AS same_reference
+       FROM payment_receipt r
+      WHERE r.review_status = $1
+        AND ($2::uuid IS NULL OR (r.uploaded_at, r.receipt_id) > (SELECT p.uploaded_at, p.receipt_id FROM payment_receipt p WHERE p.receipt_id = $2))
+      ORDER BY r.uploaded_at, r.receipt_id LIMIT $3`,
+    [input.reviewStatus, after, RECEIPT_QUEUE_PAGE + 1],
+  );
+  const page = rows.slice(0, RECEIPT_QUEUE_PAGE);
+  return {
+    items: page.map((r) => ({
+      receiptId: r.receipt_id, invoiceId: r.invoice_id, transactionReference: r.transaction_reference, reviewStatus: r.review_status,
+      uploadedAt: r.uploaded_at.toISOString(), sameReferenceCount: Number(r.same_reference),
+    })),
+    nextAfter: rows.length > RECEIPT_QUEUE_PAGE ? page[page.length - 1].receipt_id : null,
+  };
+}
+
 /** Where the file of one receipt is stored, for the reviewer's download. Null for an unknown receipt. */
 export async function receiptFile(receiptId: string): Promise<{ receiptId: string; invoiceId: string; objectKey: string; contentType: string | null } | null> {
   const rows = await query<ReceiptRow>(`SELECT ${COLUMNS} FROM payment_receipt WHERE receipt_id = $1`, [requireUuid(receiptId, "receiptId")]);
