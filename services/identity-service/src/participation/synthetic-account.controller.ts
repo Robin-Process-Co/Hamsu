@@ -43,7 +43,7 @@ export class SyntheticAccountController {
   @HttpCode(200)
   @ApiOperation({
     summary: "List an account as a test account for a limited time",
-    description: "409 TEST_ACCOUNTS_CLOSED: not Stage, or switched off. TEST_ACCOUNT_LISTED: already listed. TEST_ACCOUNT_REFUSED: it has begun an identity verification.",
+    description: "409 TEST_ACCOUNTS_CLOSED: not Stage, or switched off. TEST_ACCOUNT_LISTED: already listed. TEST_ACCOUNT_REFUSED: its mailbox is not a test mailbox of this server, or it has begun an identity verification.",
   })
   async add(@Req() req: Request, @Body() body: AddTestAccountDto) {
     const { operatorId } = await authorizeSuperAdminCommand(req.headers, "test_account.add", "sensitive");

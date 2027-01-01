@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from "@nestjs/common";
 import {
-  ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiHeader, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiProperty, ApiTags,
+  ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiForbiddenResponse, ApiHeader, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiProperty,
+  ApiTags, ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
 import { headerValue } from "@hamsu/shared";
 import { IsArray, IsInt, IsString, Max, MaxLength, Min, MinLength } from "class-validator";
@@ -59,6 +60,34 @@ class RetireDto extends VersionDto {
   reason!: string;
 }
 
+class EvidenceVersionDto {
+  @ApiProperty() version!: number;
+  @ApiProperty({ enum: ["draft", "approved", "retired"] }) status!: string;
+  @ApiProperty() ruleCount!: number;
+  @ApiProperty({ description: "Whether the operator who asks prepared it" }) isAuthor!: boolean;
+  @ApiProperty() preparedBy!: string;
+  @ApiProperty({ format: "date-time" }) preparedAt!: string;
+  @ApiProperty({ type: String, nullable: true }) changeNote!: string | null;
+  @ApiProperty({ type: String, nullable: true }) approvedBy!: string | null;
+  @ApiProperty({ type: String, nullable: true }) approvalReference!: string | null;
+  @ApiProperty({ type: Boolean, nullable: true, description: "Prepared and approved by the same person; null for a draft" }) soleApproval!: boolean | null;
+  @ApiProperty({ type: String, format: "date-time", nullable: true }) effectiveFrom!: string | null;
+  @ApiProperty({ type: String, format: "date-time", nullable: true }) effectiveUntil!: string | null;
+  @ApiProperty({ type: String, nullable: true }) retiredBy!: string | null;
+  @ApiProperty({ type: String, nullable: true }) retireReason!: string | null;
+}
+
+class EvidenceVersionsDto {
+  @ApiProperty({ description: "0 when there is none" }) newest!: number;
+  @ApiProperty({ type: Number, nullable: true }) inForce!: number | null;
+  @ApiProperty({ type: [EvidenceVersionDto] }) versions!: EvidenceVersionDto[];
+}
+
+class EvidenceVersionWithRulesDto extends EvidenceVersionDto {
+  @ApiProperty({ type: "array", items: { type: "object" }, description: "As in prepare; characters, minLength and maxLength are null where a rule was not described by them" })
+  rules!: unknown[];
+}
+
 /** Whoever may prepare or approve may read; the Admin backend states the key that it checked. */
 const authorizeRead = (req: Request) => authorizeKeyedCommand(
   req.headers, headerValue(req.headers, "x-admin-permission") === "kyc:evidence_policy:approve" ? "evidence_policy.approve" : "evidence_policy.prepare", "read");
@@ -69,10 +98,13 @@ const authorizeRead = (req: Request) => authorizeKeyedCommand(
 @ApiHeader({ name: "x-admin-operator-token", required: true, description: "Operator token from the Admin backend (D-161)" })
 @ApiHeader({ name: "x-admin-permission", required: true })
 @ApiHeader({ name: "x-admin-super-admin", required: false, description: "'true' from the Admin backend when the session is its recorded Super Admin; counts only with the realm role in the operator token (D-352)" })
+@ApiUnauthorizedResponse({ type: IdentityErrorBodyDto })
+@ApiForbiddenResponse({ type: IdentityErrorBodyDto })
 @Controller("internal/identity/evidence-policies")
 export class EvidencePolicyController {
   @Get()
   @ApiOperation({ summary: "Every version of the evidence policy, newest first", description: "kyc:evidence_policy:prepare or kyc:evidence_policy:approve." })
+  @ApiOkResponse({ type: EvidenceVersionsDto })
   async list(@Req() req: Request) {
     const { operatorId } = await authorizeRead(req);
     return evidencePolicies(operatorId);
@@ -80,6 +112,8 @@ export class EvidencePolicyController {
 
   @Get(":version")
   @ApiOperation({ summary: "One version with its rules", description: "kyc:evidence_policy:prepare or kyc:evidence_policy:approve." })
+  @ApiOkResponse({ type: EvidenceVersionWithRulesDto })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
   @ApiNotFoundResponse({ type: IdentityErrorBodyDto })
   async one(@Req() req: Request, @Param() input: VersionDto) {
     const { operatorId } = await authorizeRead(req);
@@ -109,6 +143,7 @@ export class EvidencePolicyController {
       "except the Super Admin while the approval mode of evidence_policy is one (D-356), EVIDENCE_POLICY_NOT_OPEN, EVIDENCE_POLICY_CHANGED.",
   })
   @ApiOkResponse({ description: "{ version, status }" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
   @ApiNotFoundResponse({ type: IdentityErrorBodyDto })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
   async approve(@Req() req: Request, @Body() body: ApproveDto) {
@@ -123,6 +158,7 @@ export class EvidencePolicyController {
     description: "kyc:evidence_policy:approve. No further foreign evidence is accepted; what was verified stays. 409 EVIDENCE_POLICY_NOT_IN_FORCE.",
   })
   @ApiOkResponse({ description: "{ version, status }" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
   @ApiNotFoundResponse({ type: IdentityErrorBodyDto })
   @ApiConflictResponse({ type: IdentityErrorBodyDto })
   async retire(@Req() req: Request, @Body() body: RetireDto) {

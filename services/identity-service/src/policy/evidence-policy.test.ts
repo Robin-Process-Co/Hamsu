@@ -3,8 +3,10 @@ import "reflect-metadata";
 import { strict as assert } from "assert";
 import { HttpException, Module, ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { setApprovalMode } from "../approval-mode";
 import { query } from "../db";
+import { useLegalDocumentParser } from "../legal/legal-document.parser";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { approveEvidencePolicy, evidencePolicies, evidencePolicy, prepareEvidencePolicy, retireEvidencePolicy, type EvidenceRule } from "./evidence-policy";
 import { EvidencePolicyController } from "./evidence-policy.controller";
@@ -125,7 +127,8 @@ class OnlyEvidencePolicy {}
 async function overHttp() {
   const realm = adminRealm({ audience: AUDIENCE, clientId: CLIENT });
   Object.assign(process.env, realm.environment, { KYC_COMMAND_CLIENT_ID: CLIENT, KYC_COMMAND_AUDIENCE: AUDIENCE });
-  const app = await NestFactory.create(OnlyEvidencePolicy, { logger: false });
+  const app = await NestFactory.create<NestExpressApplication>(OnlyEvidencePolicy, { logger: false });
+  useLegalDocumentParser(app);
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, transformOptions: { enableImplicitConversion: true } }));
   await app.listen(0, "127.0.0.1");
   const [PREPARE, APPROVE] = ["kyc:evidence_policy:prepare", "kyc:evidence_policy:approve"];
@@ -151,6 +154,14 @@ async function overHttp() {
     assert.deepEqual((await send(APPROVE, "/approve", approval, true)).body, { version: 7, status: "approved" });
     assert.equal((await send(PREPARE, "/retire", { version: 7, reason: "Synthetic" })).status, 403);
     assert.equal((await send(APPROVE, "/retire", { version: 7, reason: "Synthetic" })).status, 200);
+
+    // The largest version is above the usual body limit and still accepted, on this route only.
+    const most = Array.from({ length: 500 }, (_, at) => ({ ...COMPANY, issuingAuthority: `SYNTHETIC-REGISTER-WITH-A-LONG-NAME-${at}` }));
+    const largest = { basedOn: 7, rules: most, changeNote: "Synthetic" };
+    assert.ok(JSON.stringify(largest).length > 100 * 1024);
+    assert.deepEqual((await send(PREPARE, "/prepare", largest)).body, { version: 8, status: "draft" });
+    assert.equal((await evidencePolicy("reader", 8)).rules.length, 500);
+    assert.equal((await send(APPROVE, "/approve", { version: 8, approvalReference: "x".repeat(101 * 1024) }, true)).status, 413);
   } finally {
     await app.close();
   }
