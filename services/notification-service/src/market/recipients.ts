@@ -35,8 +35,10 @@ export const httpRecipientsPort: RecipientsPort = {
 export type AccountContactPort = {
   /** The accounts that act for the party now. */
   accountsOf(partyId: string): Promise<string[]>;
-  /** The verified address of an open account, or null. Never stored or logged. */
-  /** False: identity does not allow an SMS to this account (test accounts). */
+  /**
+   * The verified address of an open account, or null. Never stored or logged.
+   * False: identity does not allow an SMS to this account (test accounts).
+   */
   addressOf(accountId: string, channel: "email" | "sms", purpose: string): Promise<string | null | false>;
 };
 

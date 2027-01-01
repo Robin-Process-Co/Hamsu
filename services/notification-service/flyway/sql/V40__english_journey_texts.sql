@@ -21,4 +21,5 @@ VALUES
   ('invoice.issued', 'email', 'en-US', 1, 'draft', 'Fee invoice issued', 'Fee invoice number {{number}} was issued to you. Sign in to your account to see it.'),
   ('payment.confirmed', 'in_app', 'en-US', 1, 'draft', 'Your payment was confirmed', 'Your fee payment was confirmed. See the invoice status in your account.'),
   ('payment.withdrawn', 'in_app', 'en-US', 1, 'draft', 'Payment confirmation withdrawn', 'Your previous payment confirmation has been withdrawn. The invoice status has been updated based on valid payments. Please contact support for further assistance.'),
-  ('payment.withdrawn', 'email', 'en-US', 1, 'draft', 'Payment confirmation withdrawn', 'Your previous payment confirmation has been withdrawn. The invoice status has been updated based on valid payments. Please contact support for further assistance.');
+  ('payment.withdrawn', 'email', 'en-US', 1, 'draft', 'Payment confirmation withdrawn', 'Your previous payment confirmation has been withdrawn. The invoice status has been updated based on valid payments. Please contact support for further assistance.')
+ON CONFLICT DO NOTHING;

@@ -9,4 +9,5 @@ VALUES
   ('fee.overdue', 'in_app', 'fa-IR', 1, 'draft', 'مهلت پرداخت کارمزد گذشته است', 'مهلت پرداخت کارمزد یکی از معاملات شما گذشته است. تا تسویهٔ همهٔ بدهی‌های سررسیدگذشته، فعالیت تجاری تازه ممکن نیست. وضعیت آن را در حساب خود ببینید.'),
   ('fee.overdue', 'email', 'fa-IR', 1, 'draft', 'مهلت پرداخت کارمزد گذشته است', 'مهلت پرداخت کارمزد یکی از معاملات شما گذشته است. تا تسویهٔ همهٔ بدهی‌های سررسیدگذشته، فعالیت تجاری تازه ممکن نیست. وضعیت آن را در حساب خود ببینید.'),
   ('fee.overdue', 'in_app', 'en-US', 1, 'draft', 'Fee payment is overdue', 'The payment period for the fee of one of your transactions has passed. New commercial activity is not possible until all overdue fees are settled. See its status in your account.'),
-  ('fee.overdue', 'email', 'en-US', 1, 'draft', 'Fee payment is overdue', 'The payment period for the fee of one of your transactions has passed. New commercial activity is not possible until all overdue fees are settled. See its status in your account.');
+  ('fee.overdue', 'email', 'en-US', 1, 'draft', 'Fee payment is overdue', 'The payment period for the fee of one of your transactions has passed. New commercial activity is not possible until all overdue fees are settled. See its status in your account.')
+ON CONFLICT DO NOTHING;
