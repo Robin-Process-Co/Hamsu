@@ -35,7 +35,7 @@ Who asks is the session's account and the party identity reports for it at that 
 | 400 `VALIDATION_FAILED` | An id, key, header or reference is not valid |
 | 401 `UNAUTHORIZED` | No valid session |
 | 403 `CSRF_TOKEN_INVALID` | |
-| 403 `SYNTHETIC_ACCOUNT_REQUIRED` | Only listed test accounts may act here (D-362) and the payer's account is not one now. Asked after the ownership, so it discloses no invoice of another party. The list then says `upload.open` false with `not_available` |
+| 403 `SYNTHETIC_ACCOUNT_REQUIRED` | Only listed test accounts may act here (D-362) and the payer's account is not one now. Asked after the ownership, so it discloses no invoice of another party. The list then says `upload.open` false with `not_available`. After a lost answer this refusal does not tell whether the earlier try was recorded, so the page keeps the outcome open |
 | 404 `NOT_FOUND` | Unknown invoice, invoice of another party, account that acts for no party; no difference |
 | 409 `INVOICE_NOT_OPEN` | The invoice is settled or voided |
 | 409 `RECEIPT_LIMIT_REACHED` | The invoice has 20 receipts |

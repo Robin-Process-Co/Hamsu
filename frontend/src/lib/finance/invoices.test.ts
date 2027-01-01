@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { closedKey, fileProblem, invoiceState, receiptState, receiptTry, receiptUnknown, RECEIPT_MAX_BYTES, rejectionKey } from "./invoices.ts";
+import { closedKey, fileProblem, invoiceState, isTestInvoice, receiptState, receiptTry, receiptUnknown, RECEIPT_MAX_BYTES, rejectionKey } from "./invoices.ts";
 
 const texts = (locale: string) =>
   JSON.parse(readFileSync(new URL(`../../../public/locales/${locale}/market.json`, import.meta.url), "utf8"));
@@ -43,6 +43,15 @@ test("only a failure that proves nothing leaves the outcome open", () => {
 test("after a lost answer a failure of the service on the same receipt proves nothing, a refusal does", () => {
   assert.equal(receiptUnknown({ code: "RECEIPT_SCAN_UNAVAILABLE", status: 503 }, true), true);
   assert.equal(receiptUnknown({ code: "INVOICE_NOT_OPEN", status: 409 }, true), false);
+  // Its text says that nothing was recorded, which only holds for a first try.
+  for (const before of [true, false]) assert.equal(receiptUnknown({ code: "SYNTHETIC_ACCOUNT_REQUIRED", status: 403 }, before), before);
+});
+
+test("an invoice is a test by its own word, and by its account only where it says nothing (D-362)", () => {
+  const account = { syntheticTest: { current: false } };
+  for (const said of [true, false]) for (const who of [account, { syntheticTest: null }, null]) assert.equal(isTestInvoice({ syntheticTest: said }, who), said);
+  assert.equal(isTestInvoice({}, account), true);
+  for (const who of [{ syntheticTest: null }, {}, null]) assert.equal(isTestInvoice({}, who), false);
 });
 
 test("the same file chosen again is the same try; another file or reference is not", () => {
