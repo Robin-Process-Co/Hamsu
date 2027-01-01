@@ -29,4 +29,18 @@ echo "== local base images"
 docker image ls --digests --format '{{.Repository}}:{{.Tag}} {{.Digest}} {{.CreatedSince}}' | grep -vE '^hamsu-dev-' | sort | cut -c1-170
 echo "flyway by digest: $(docker image inspect -f '{{join .RepoDigests " "}}' $(docker image ls -q flyway/flyway) 2>/dev/null | sort -u | tr '\n' ' ')"
 echo "docker hub answers: $(curl -s -m 20 -o /dev/null -w '%{http_code} in %{time_total}s' https://registry-1.docker.io/v2/)"
+echo "== lost connection (UTC)"
+mask() { sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/IP/g; s/([0-9a-f]{0,4}:){3,}[0-9a-f]{0,4}/IP6/g; s/port [0-9]+/port N/g'; }
+for w in "11:28:00 11:38:00" "12:13:00 12:20:00"; do set -- $w
+  echo "-- window $1 to $2"
+  echo "kernel:"; TZ=UTC journalctl -k --utc --since "2027-01-01 $1 UTC" --until "2027-01-01 $2 UTC" --no-pager -o short-iso 2>/dev/null | grep -viE 'veth|br-[0-9a-f]+: port|entered (blocking|forwarding|disabled|promiscuous)|UFW' | tail -12 | cut -c1-200 | mask
+  echo "blocked by the firewall: $(journalctl -k --since "2027-01-01 $1 UTC" --until "2027-01-01 $2 UTC" --no-pager 2>/dev/null | grep -c 'UFW BLOCK')"
+  echo "units:"; journalctl --utc --since "2027-01-01 $1 UTC" --until "2027-01-01 $2 UTC" --no-pager -o short-iso _PID=1 2>/dev/null | grep -iE 'ssh|network|ufw|firewall|nftables|fail2ban|resolved|docker|oom' | tail -10 | cut -c1-180 | mask
+  echo "sshd other than normal closings:"; journalctl --utc --since "2027-01-01 $1 UTC" --until "2027-01-01 $2 UTC" --no-pager -o short-iso -t sshd 2>/dev/null | grep -iE 'timeout|reset|error|broken|fatal|lost|exceeded|not responding|closed by' | tail -10 | cut -c1-170 | mask
+  echo "network services:"; journalctl --utc --since "2027-01-01 $1 UTC" --until "2027-01-01 $2 UTC" --no-pager -o short-iso -u systemd-networkd -u NetworkManager 2>/dev/null | grep -v veth | tail -6 | cut -c1-170 | mask
+done
+echo "== load and memory now"; uptime; free -m | head -2; df -h / | tail -1
+[ -d /var/log/sysstat ] && { echo "sar:"; LC_ALL=C TZ=UTC sar -q -s 11:20:00 -e 12:25:00 2>/dev/null | tail -12; } || echo "no sar records"
+echo "== interface"; D=$(ip -o route show default | awk '{print $5; exit}'); ip -s link show dev "$D" | tail -4; echo "tcp: $(nstat -az TcpRetransSegs TcpExtTCPTimeouts TcpExtTCPAbortOnTimeout 2>/dev/null | awk 'NR>1{printf "%s=%s ",$1,$2}')"
+echo "== sshd keepalive"; sshd -T 2>/dev/null | grep -iE '^(clientalive|tcpkeepalive|logingracetime)'; echo "systemd-run: $(command -v systemd-run || echo none) ($(systemctl --version | head -1))"
 echo "== end"
