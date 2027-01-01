@@ -301,7 +301,8 @@ const endsWithCommand = async (page) => {
 const heldWithoutRecords = async (page, field) => {
   await page.locator('[data-command-hold="signed_out"]').waitFor();
   await recordsHidden(page);
-  await page.locator("main").getByText("این اطلاعات پس از ورود دوباره نمایش داده می‌شود.").first().waitFor();
+  // A closed tab holds its own copy of the note: the one in sight counts.
+  await page.locator("main").getByText("این اطلاعات پس از ورود دوباره نمایش داده می‌شود.").locator("visible=true").first().waitFor();
   check((await field.inputValue()) === TYPED, "the typed text to be kept");
 };
 
