@@ -70,7 +70,7 @@ export function outboxSender(
 }
 
 /** Broker access of the consumer. amqplib is loaded lazily so unit tests never need a broker. */
-function access(): BrokerAccess {
+export function brokerAccess(): BrokerAccess {
   const url = process.env.RABBITMQ_URL;
   if (!url) throw new Error("RABBITMQ_URL missing");
   // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -107,5 +107,5 @@ export async function startConsumer(opts: EventConsumerOptions<Envelope>): Promi
   // Without its settings the consumer does not start, so events wait in the queue
   // instead of being dead-lettered for a reason that is not theirs.
   dedupTtlSeconds();
-  return startEventConsumer<Envelope>(access(), handleOnce, opts);
+  return startEventConsumer<Envelope>(brokerAccess(), handleOnce, opts);
 }

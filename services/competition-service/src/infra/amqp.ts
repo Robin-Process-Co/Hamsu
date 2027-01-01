@@ -70,7 +70,7 @@ export function outboxSender(
 }
 
 /** Broker access of the consumer. amqplib is loaded lazily so unit tests never need a broker. */
-function access(): BrokerAccess {
+export function brokerAccess(): BrokerAccess {
   const url = process.env.RABBITMQ_URL;
   if (!url) throw new Error("RABBITMQ_URL missing");
   // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -118,7 +118,7 @@ export async function startConsumer(
   dedupTtlSeconds();
   const own = new Set(opts.appliedByOwnRecord ?? []);
   return startEventConsumer<Envelope>(
-    access(),
+    brokerAccess(),
     (consumer, envelope, handler) => (own.has(envelope.event_type) ? handler(envelope) : handleOnce(consumer, envelope, handler)),
     opts,
   );

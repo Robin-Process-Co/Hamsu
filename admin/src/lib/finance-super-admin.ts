@@ -8,11 +8,13 @@ import { commandOutcome } from "./command-outcome";
 import { FinanceCommandDisabled, FinanceCommandUnavailable } from "./finance-command-client";
 import { adminMutationOriginAllowed, clientIp, requireSession } from "./http";
 import { marketObject } from "./market-admin-policy";
+import { MarketCommandUnavailable } from "./market-command-client";
 import { endRefusedOperatorSession, OPERATOR_REFUSED_BODY } from "./operator-refusal";
 import { OperatorTokenRefused, OperatorTokenUnavailable } from "./operator-token";
 
 /**
- * The financial functions of the singleton Super Admin (Decisions D-205, D-281), checked on the current session for
+ * Functions of the singleton Super Admin in the marketplace services: the financial ones (Decisions D-205, D-281)
+ * and the dead letters (`dead-letters-api.ts`), checked on the current session for
  * every request. It is not a Permission Catalog key: nobody can be granted it. The service checks the authority again
  * from the operator's own token. The Admin backend writes no financial data itself.
  */
@@ -77,7 +79,7 @@ export async function forwardForSuperAdmin(req: NextApiRequest, res: NextApiResp
       res.status(503).json({ code: err.code, message: "This financial function is not set up on this server. Nothing was changed." });
       return;
     }
-    if (command === null || err instanceof FinanceCommandUnavailable || err instanceof OperatorTokenUnavailable) {
+    if (command === null || err instanceof FinanceCommandUnavailable || err instanceof MarketCommandUnavailable || err instanceof OperatorTokenUnavailable) {
       await record("failure", { reason: "command_unavailable" });
       res.status(503).json({ code: "MARKET_COMMAND_UNAVAILABLE", message: "The service is unavailable. Nothing was changed." });
       return;

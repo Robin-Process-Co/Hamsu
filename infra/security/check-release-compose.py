@@ -48,6 +48,8 @@ STAGE_SWITCHES = {("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"): ("fal
                   ("identity-service", "FEE_DEBT_SYNC_ENABLED"): ("false", "comparison"),
                   ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true"),
                   ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true"),
+                  ("opportunity-service", "DEAD_LETTER_REPLAY_ENABLED"): ("false", "true"),
+                  ("competition-service", "DEAD_LETTER_REPLAY_ENABLED"): ("false", "true"),
                   # The result codes go to one test number, so production never has them on this way.
                   ("identity-service", "RESULT_CONFIRMATION_SMS_ENABLED"): ("false", "true"),
                   ("notification-service", "NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"): ("false", "true")}
