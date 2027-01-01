@@ -88,13 +88,13 @@ async function run() {
     assert.deepEqual((await post(sms)).body, { channel: "sms", verified: true, address: MOBILE, smsAllowed: true });
     // On Stage no SMS goes to an account of a test mailbox, and to nobody while the list is empty.
     process.env.HAMSU_APP_ENV = "stage";
-    for (const [list, allowed] of [["", false], [EMAIL, false], ["another@example.test", true]] as const) {
+    for (const [list, allowed] of [["", false], [",", false], ["no-address", false], [EMAIL, false], ["another@example.test", true]] as const) {
       process.env.REGISTRATION_TEST_MAILBOXES = list;
       assert.equal((await post(sms)).body.smsAllowed, allowed, list);
     }
     // E-mail: a test mailbox may get it and is named as one; without the list nobody gets any.
     const mail = async () => { const { body } = await post(email); return [body.emailAllowed, body.testAccount]; };
-    for (const [list, expected] of [["", [false, true]], [EMAIL, [true, true]], ["another@example.test", [true, false]]] as const) {
+    for (const [list, expected] of [["", [false, true]], [",", [false, true]], [EMAIL, [true, true]], ["another@example.test", [true, false]]] as const) {
       process.env.REGISTRATION_TEST_MAILBOXES = list;
       assert.deepEqual(await mail(), expected, list);
     }
