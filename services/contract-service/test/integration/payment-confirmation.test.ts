@@ -131,6 +131,8 @@ test("duplicates: a repeated command is replayed, a second confirmation of an in
   assert.equal(await code(confirmPayment({ ...cmd, invoiceId: invoice().invoiceId }, at(NOW))), "REQUEST_ID_REUSED");
   assert.equal(await code(confirmPayment({ ...cmd, paidAt: iso(NOW - 1) }, at(NOW))), "REQUEST_ID_REUSED");
   assert.equal(await code(confirmPayment({ ...cmd, actorId: "operator-2" }, at(NOW))), "REQUEST_ID_REUSED");
+  assert.equal(await code(confirmPayment({ ...cmd, evidenceReference: "another place" }, at(NOW))), "REQUEST_ID_REUSED");
+  assert.equal(await code(confirmPayment({ ...cmd, justification: "another reason" }, at(NOW))), "REQUEST_ID_REUSED");
   // Another command for the confirmed invoice (Decision D-110).
   assert.equal(await code(confirmPayment(command(inv.invoiceId), at(NOW))), "INVOICE_ALREADY_CONFIRMED");
   assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [1, 1]);
@@ -145,6 +147,19 @@ test("duplicates: a repeated command is replayed, a second confirmation of an in
   assert.equal(new Set(results.map((r) => r.paymentConfirmationId)).size, 1);
   assert.equal(results.filter((r) => !r.replayed).length, 1);
   assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [3, 3]);
+
+  // One identifier at once with two different statements: one is recorded, and the other caller is told that
+  // its statement was not, whichever of the two arrived first. It is never answered with the other's result.
+  const split = command(invoice().invoiceId, { evidenceReference: "E-1", justification: "first" });
+  const variants = [split, { ...split, evidenceReference: "E-2" }, split, { ...split, justification: "second" }, split, { ...split, evidenceReference: "E-2" }];
+  const mixed = await Promise.all(variants.map((v) => code(confirmPayment(v, at(NOW)))));
+  const written = await query<{ evidence_reference: string; justification: string }>("SELECT evidence_reference, justification FROM payment_confirmation WHERE request_id = $1", [split.requestId]);
+  assert.equal(written.length, 1);
+  variants.forEach((v, i) => {
+    const same = v.evidenceReference === written[0].evidence_reference && v.justification === written[0].justification;
+    assert.equal(mixed[i], same ? "ok" : "REQUEST_ID_REUSED", `caller ${i}`);
+  });
+  assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [4, 4]);
 });
 
 test("rollback: when the event cannot be written the confirmation does not exist, and the command can be repeated", async () => {

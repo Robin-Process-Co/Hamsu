@@ -365,6 +365,13 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     const paidAt = new Date(Date.now() - 60_000).toISOString();
     assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, evidenceReference: "E-1", paidAt: new Date(Date.now() + 3_600_000).toISOString() } })).body.code, "PAYMENT_DATED_IN_FUTURE");
     assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId: "x", paidAt, evidenceReference: "E-1" } })).status, 400);
+    // A payment time that is text but no time is refused with the body, before the operator token is used:
+    // the same token then still opens a well-formed command (here refused later, for its date).
+    const spared = realm.headers("payment:confirm");
+    for (const bad of ["yesterday", "2027-01-01", "2027-01-01T10:00:00", 1767261600000]) {
+      assert.equal((await call(confirmation, { headers: spared, json: { requestId, paidAt: bad, evidenceReference: "E-1" } })).status, 400, String(bad));
+    }
+    assert.equal((await call(confirmation, { headers: spared, json: { requestId, evidenceReference: "E-1", paidAt: new Date(Date.now() + 3_600_000).toISOString() } })).body.code, "PAYMENT_DATED_IN_FUTURE");
     // Where the bank evidence is kept has to be named.
     for (const evidenceReference of [undefined, "", " ", "x".repeat(501)]) {
       assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt, evidenceReference } })).status, 400, String(evidenceReference?.length));
@@ -378,6 +385,8 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     // The same request again is answered with the first result; with another evidence reference it is refused.
     const other = await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt, evidenceReference: "E-1" } });
     assert.deepEqual([other.status, other.body.code], [409, "REQUEST_ID_REUSED"]);
+    const reworded = await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt, evidenceReference: "synthetic, no bank evidence", justification: "added later" } });
+    assert.deepEqual([reworded.status, reworded.body.code], [409, "REQUEST_ID_REUSED"]);
     const repeat = await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt, evidenceReference: "synthetic, no bank evidence" } });
     assert.deepEqual([repeat.status, repeat.body.paymentConfirmationId, repeat.body.replayed], [200, confirmed.body.paymentConfirmationId, true]);
     assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId: randomUUID(), paidAt, evidenceReference: "E-1" } })).body.code, "INVOICE_ALREADY_CONFIRMED");
