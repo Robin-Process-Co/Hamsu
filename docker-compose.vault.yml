@@ -2,11 +2,11 @@
 # Usage (authorized remote Linux only):
 #   docker compose -f docker-compose.dev.yml -f docker-compose.vault.yml up -d
 # Do not enable SMTP_SECURE_STORAGE_READY until synthetic verification + enable-ready.
-# Image pin + separate D-132 exception: SE-132-VAULT-2.2.2-18c03dcc
+# Image pinned by digest (infra/security/IMAGE_PINS.md).
 
 # Delivers the identity of one main-plane service (D-163); see infra/scripts/service-identity-provision.sh.
 x-service-identity-agent: &service-identity-agent
-  image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+  image: hashicorp/vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820
   user: "0:0"
   restart: unless-stopped
   depends_on:
@@ -25,7 +25,7 @@ x-service-identity-agent: &service-identity-agent
 
 services:
   vault:
-    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    image: hashicorp/vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820
     # Development overlay only: avoid file-volume ownership races with image uid 100.
     user: "0:0"
     cap_add:
@@ -45,7 +45,7 @@ services:
       - backend-net
 
   vault-agent-identity:
-    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    image: hashicorp/vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820
     # Development overlay: write Agent-rendered secret into a Docker volume that
     # may be root-owned (same rationale as vault user 0:0 on this host).
     user: "0:0"
@@ -73,7 +73,7 @@ services:
   # dedicated AppRole (policy notification-runtime-read). Provisioned by
   # infra/scripts/notification-vault-provision.sh; only its own AppRole files are mounted.
   vault-agent-notification:
-    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    image: hashicorp/vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820
     user: "0:0"
     restart: unless-stopped
     depends_on:
@@ -113,7 +113,7 @@ services:
   # Vault by a dedicated AppRole (policy admin-runtime-read). Provisioned by
   # infra/scripts/admin-runtime-provision.sh; waits until its AppRole files exist.
   vault-agent-admin:
-    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    image: hashicorp/vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820
     user: "0:0"
     depends_on:
       - vault
@@ -158,7 +158,7 @@ services:
 
   # Renders the key document for the services that accept Admin commands. They hold no Vault token for it.
   vault-agent-signing-keys:
-    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    image: hashicorp/vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820
     user: "0:0"
     restart: unless-stopped
     depends_on:
@@ -184,7 +184,7 @@ services:
   # Credentials of the private file store, provisioned by infra/scripts/file-store-provision.sh. One volume
   # for the store, one for each consumer.
   vault-agent-files:
-    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    image: hashicorp/vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820
     user: "0:0"
     restart: unless-stopped
     depends_on:
@@ -283,7 +283,7 @@ services:
   # The database login of audit-service, provisioned by infra/scripts/audit-database-provision.sh. It adds and
   # reads audit records and can do nothing else.
   vault-agent-audit:
-    image: hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4
+    image: hashicorp/vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820
     user: "0:0"
     restart: unless-stopped
     depends_on:
