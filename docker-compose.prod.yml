@@ -31,10 +31,12 @@ services:
     <<: *one-copy
     environment:
       HAMSU_APP_ENV: production
+      FINANCIAL_PAYMENT_EVENTS_ENABLED: "false" # Stage only, for synthetic invoices
   contract-service:
     <<: *one-copy
     environment:
       HAMSU_APP_ENV: production
+      FINANCIAL_PAYMENT_PUBLISHER_ENABLED: "false" # Stage only, for synthetic invoices
   notification-service:
     <<: *two-copies
     environment:

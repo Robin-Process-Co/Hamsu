@@ -142,6 +142,28 @@ refused "the approved value in another service" "service=contract-service financ
 release "$B"; for s in opportunity-service competition-service; do define "$s" "$B" false 'export EVENT_DEDUP_TTL_SECONDS=604800; '; up "$s"; done
 config '{"FINANCIAL_ONE_ENABLED":"false","EVENT_DEDUP_TTL_SECONDS":"604800"}' '{}'
 passes "the approved value in its two services" "after=PASS services=8 revision=$B" --after "$B"; good
+# The payment of a synthetic invoice (D-362 item 4): three exact settings, each in its service, on stage only.
+PUBLISH='export FINANCIAL_PAYMENT_PUBLISHER_ENABLED=true FINANCIAL_PAYMENT_REQUIRED_QUEUES=competition-service.inbox; '
+APPLY='export FINANCIAL_PAYMENT_EVENTS_ENABLED=true; '
+payment() { # competition environment name, contract environment name, further contract settings
+  config "{\"HAMSU_APP_ENV\":\"$1\",\"FINANCIAL_ONE_ENABLED\":\"false\",\"FINANCIAL_PAYMENT_EVENTS_ENABLED\":\"true\"}" \
+    "{\"HAMSU_APP_ENV\":\"$2\",\"FINANCIAL_PAYMENT_PUBLISHER_ENABLED\":\"true\",\"FINANCIAL_PAYMENT_REQUIRED_QUEUES\":\"${3:-competition-service.inbox}\"}"; }
+release "$B"; define competition-service "$B" false "export HAMSU_APP_ENV=stage; $APPLY"; define contract-service "$B" false "export HAMSU_APP_ENV=stage; $PUBLISH"; up competition-service contract-service
+payment stage stage; passes "the synthetic payment on stage" "after=PASS services=8 revision=$B" --after "$B"
+ARGS=()
+payment production stage; refused "the payment events in production" "competition-service: FINANCIAL_PAYMENT_EVENTS_ENABLED is not off"
+release "$B"; payment stage development; refused "the payment publisher in development" "contract-service: FINANCIAL_PAYMENT_PUBLISHER_ENABLED is not off"
+payment stage stage other-secret-ci; refused "another queue for the payment publisher" "contract-service: FINANCIAL_PAYMENT_REQUIRED_QUEUES is not off"
+config '{"HAMSU_APP_ENV":"stage","FINANCIAL_PAYMENT_EVENTS_ENABLED":"TRUE-secret-ci"}' '{}'; refused "another word for the payment events" "competition-service: FINANCIAL_PAYMENT_EVENTS_ENABLED is not off"
+config '{"HAMSU_APP_ENV":"stage","FINANCIAL_PAYMENT_PUBLISHER_ENABLED":"true"}' '{}'; refused "the payment publisher in another service" "competition-service: FINANCIAL_PAYMENT_PUBLISHER_ENABLED is not off"
+config '{"HAMSU_APP_ENV":"stage","FINANCIAL_INVOICE_DETAIL_READ_ENABLED":"true"}' '{}'; refused "another financial switch on stage" "competition-service: FINANCIAL_INVOICE_DETAIL_READ_ENABLED is not off"
+good
+for name in '' 'export HAMSU_APP_ENV=production; '; do
+  release "$B"; define competition-service "$B" false "$name$APPLY"; up competition-service
+  refused "a process that applies payments and is not on stage (${name:-no name})" "service=competition-service financial=on=FINANCIAL_PAYMENT_EVENTS_ENABLED"; stopped "after that"
+done
+release "$B"; define opportunity-service "$B" false "export HAMSU_APP_ENV=stage; $APPLY"; up opportunity-service
+refused "the payment events in another process" "service=opportunity-service financial=on=FINANCIAL_PAYMENT_EVENTS_ENABLED"
 # A second container of the same service, outside the current definition.
 ARGS=(); release "$B"
 docker run -d --label "com.docker.compose.project=$PROJECT" --label com.docker.compose.service=competition-service \

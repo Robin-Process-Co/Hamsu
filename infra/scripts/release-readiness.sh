@@ -11,6 +11,8 @@
 # service, containers left over from an earlier release included, not only the intended configuration.
 # "Off" means that no FINANCIAL_* value is set, "false" excepted, and no EVENT_DEDUP_TTL_SECONDS, except the
 # approved 604800 in the two services it is approved for (TD-004): event consumers move no money by themselves.
+# One more exception, the payment of a synthetic invoice (D-362 item 4): three exact settings, and only in a process
+# whose own HAMSU_APP_ENV is "stage". The list is the one of check-financial-switches.py.
 #
 # Containing a service stops its containers and nothing else: no container, record, message or queue is
 # removed, nothing is replayed, and "restart: unless-stopped" keeps it stopped. Work it had not finished
@@ -71,9 +73,11 @@ hold() {
 # Runs in the container and prints the names that are not off; the values stay there. It reads the
 # environment of each process (argument: the service): a start command can set what the container configuration does not show.
 NOT_OFF='const fs=require("fs"),on=new Set();let main=false;
+const PAY={"contract-service":["FINANCIAL_PAYMENT_PUBLISHER_ENABLED=true","FINANCIAL_PAYMENT_REQUIRED_QUEUES=competition-service.inbox"],"competition-service":["FINANCIAL_PAYMENT_EVENTS_ENABLED=true"]}[process.argv[1]]||[];
 for(const p of fs.readdirSync("/proc")){if(!/^[0-9]+$/.test(p))continue;let t;try{t=fs.readFileSync("/proc/"+p+"/environ","utf8")}catch{continue}
-for(const l of t.split("\0")){const i=l.indexOf("="),k=l.slice(0,i),v=l.slice(i+1);if(p==="1"&&k==="PATH")main=true;
-if(k.startsWith("FINANCIAL_")?!["","false"].includes(v):k==="EVENT_DEDUP_TTL_SECONDS"&&v!==""&&!(v==="604800"&&["opportunity-service","competition-service"].includes(process.argv[1])))on.add(k)}}
+const all=t.split("\0"),env=all.filter(l=>l.startsWith("HAMSU_APP_ENV=")),stage=env.length===1&&env[0]==="HAMSU_APP_ENV=stage";
+for(const l of all){const i=l.indexOf("="),k=l.slice(0,i),v=l.slice(i+1);if(p==="1"&&k==="PATH")main=true;
+if(k.startsWith("FINANCIAL_")?!["","false"].includes(v)&&!(stage&&PAY.includes(l)):k==="EVENT_DEDUP_TTL_SECONDS"&&v!==""&&!(v==="604800"&&["opportunity-service","competition-service"].includes(process.argv[1])))on.add(k)}}
 if(!main)process.exit(1);process.stdout.write("on="+[...on].sort().join(","))'
 effective() {
   local i answer
