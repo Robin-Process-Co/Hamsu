@@ -18,7 +18,7 @@ test("fee account text: nothing is shown until a version with a text is in force
     assert.deepEqual([await shownFeeAccountText(true), (await readFeeAccountTextVersions()).inForce], [null, null]);
 
     // What is not a text, a flag or a version number.
-    for (const text of [undefined, "", "   ", 7, "x".repeat(2001), "a\u0000b", "a\tb", "12\u202e34", "12\u206634", "a\u0085b", "a\u2028b", "12\u200b34", "12\u200d34", "12\u200e34", "a\ufeffb"]) {
+    for (const text of [undefined, "", "   ", 7, "x".repeat(2001), "a\u0000b", "a\tb", "12\u202e34", "12\u206634", "a\u0085b", "a\u2028b", "12\u200b34", "12\u200d34", "12\u200e34", "a\ufeffb", "12\u00ad34", "12\u061c34"]) {
       assert.equal(await code(enterFeeAccountText(ADMIN, { text, testContent: true, expectedVersionNo: null }, at(START))), "FEE_ACCOUNT_TEXT_INVALID", JSON.stringify(text));
     }
     for (const testContent of [undefined, "true", 1, null]) {

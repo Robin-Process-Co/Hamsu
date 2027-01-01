@@ -349,6 +349,44 @@ test("event order TD-006: opportunity.cancelled before opportunity.published is 
   assert.equal(Number((await query<{ n: string }>("SELECT count(*)::text AS n FROM opportunity_cancellation_ahead"))[0].n), 1);
 });
 
+test("event order TD-006: a cancellation waits for a publication of the same opportunity that has not committed, and then finds the competition", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const opportunityId = randomUUID();
+  // Another session holds the table, so the publication has taken its lock for this opportunity, has written its
+  // uncommitted lock row and waits. Without the lock of the pair the cancellation would see no competition now,
+  // keep itself ahead, and the publication would then commit an open competition.
+  const blocker = await getPool().connect();
+  let publication: Promise<unknown>;
+  let cancellation: Promise<unknown>;
+  const waitingFor = async (condition: string) => {
+    for (let i = 0; i < 100; i++) {
+      if ((await blocker.query(`SELECT 1 FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid() AND ${condition}`)).rows.length > 0) return true;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return false;
+  };
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query("LOCK TABLE competition_opportunity IN ACCESS EXCLUSIVE MODE");
+    publication = onOpportunityPublished(publishedEvent(opportunityId, randomUUID()));
+    assert.equal(await waitingFor("locktype = 'relation' AND relation = 'competition_opportunity'::regclass"), true, "the publication waits for the table");
+    cancellation = onOpportunityCancelled(event("opportunity.cancelled", opportunityId));
+    assert.equal(await waitingFor("locktype = 'advisory'"), true, "the cancellation waits for the publication");
+    // It has kept nothing while it waits.
+    assert.equal((await blocker.query("SELECT 1 FROM opportunity_cancellation_ahead")).rows.length, 0);
+  } finally {
+    await blocker.query("ROLLBACK");
+    blocker.release();
+  }
+  await publication!;
+  await cancellation!;
+  assert.equal((await readModel(opportunityId)).phase, "cancelled");
+  assert.equal(await pendingJobs(opportunityId), 0);
+  // Applied in the ordinary order after the wait: nothing was kept ahead.
+  assert.equal(Number((await query<{ n: string }>("SELECT count(*)::text AS n FROM opportunity_cancellation_ahead"))[0].n), 0);
+});
+
 test("event order TD-006: a cancellation and a publication applied at the same moment never leave an open competition", async () => {
   await resetDb();
   await setConfig(DEFAULT_CONFIG);

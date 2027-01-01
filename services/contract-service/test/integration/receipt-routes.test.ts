@@ -571,9 +571,9 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     const put = (code: string, json: object) => call(`${TEXTS}/${code}`, { method: "PUT", headers: realm.headers(undefined, SUPER), json });
     const codes: string[] = [];
     for (const [code, json] of [["no_such_reason", { fa: "x", en: null, expectedVersionNo: null }], ["payment_not_found", { fa: "", en: null, expectedVersionNo: null }],
-      ["payment_not_found", { fa: "x".repeat(501), en: null, expectedVersionNo: null }], ["payment_not_found", { fa: "x", en: "12\u202e34", expectedVersionNo: null }], ["payment_not_found", { fa: "x", en: null }],
+      ["payment_not_found", { fa: "x".repeat(501), en: null, expectedVersionNo: null }], ["payment_not_found", { fa: "x", en: "12\u202e34", expectedVersionNo: null }], ["payment_not_found", { fa: "12\u00ad34", en: null, expectedVersionNo: null }], ["payment_not_found", { fa: "12\u061c34", en: null, expectedVersionNo: null }], ["payment_not_found", { fa: "x", en: null }],
       ["payment_not_found", { fa: "x", en: null, expectedVersionNo: 4 }]] as Array<[string, object]>) codes.push((await put(code, json)).body.code);
-    assert.deepEqual(codes, ["VALIDATION_FAILED", "REASON_TEXT_INVALID", "REASON_TEXT_INVALID", "REASON_TEXT_INVALID", "VALIDATION_FAILED", "REASON_TEXT_CHANGED"]);
+    assert.deepEqual(codes, ["VALIDATION_FAILED", "REASON_TEXT_INVALID", "REASON_TEXT_INVALID", "REASON_TEXT_INVALID", "REASON_TEXT_INVALID", "REASON_TEXT_INVALID", "VALIDATION_FAILED", "REASON_TEXT_CHANGED"]);
     assert.equal((await query<{ n: string }>("SELECT count(*)::text AS n FROM receipt_rejection_reason_text_version"))[0].n, "0");
     // Invented test wording only.
     const entered = await put("payment_not_found", { fa: "  متن آزمایشی دلیل  ", en: null, expectedVersionNo: null });
@@ -583,7 +583,10 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     assert.equal(/operator-7|enteredBy|versionNo/.test(JSON.stringify(shown.body)), false);
     // Based on a version that is not in force: nothing is written. Both languages back to null: the page's own text again.
     assert.equal((await put("payment_not_found", { fa: "y", en: "y", expectedVersionNo: null })).body.code, "REASON_TEXT_CHANGED");
-    assert.equal((await put("payment_not_found", { fa: null, en: null, expectedVersionNo: 1 })).body.versionNo, 2);
+    // The operator token of an entry is used once.
+    const once = realm.headers(undefined, SUPER);
+    assert.equal((await call(`${TEXTS}/payment_not_found`, { method: "PUT", headers: once, json: { fa: null, en: null, expectedVersionNo: 1 } })).body.versionNo, 2);
+    assert.equal((await call(`${TEXTS}/payment_not_found`, { method: "PUT", headers: once, json: { fa: "y", en: null, expectedVersionNo: 2 } })).body.code, "OPERATOR_TOKEN_REPLAYED");
     assert.deepEqual((await call(receipts(own), { session: "payer" })).body.receipts.map((r: Record<string, unknown>) => r.rejectionReasonText), [null, null]);
     const kept = (await call(TEXTS, { headers: superRead })).body.items.find((i: { code: string }) => i.code === "payment_not_found");
     assert.deepEqual([kept.inForce.versionNo, kept.versions.map((v: { versionNo: number; fa: string | null }) => [v.versionNo, v.fa])], [2, [[2, null], [1, "متن آزمایشی دلیل"]]]);

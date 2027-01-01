@@ -8,7 +8,7 @@
 |---|---|
 | The payer sends a receipt for an own fee invoice and reads own receipts | Implemented. Closed until `PAYMENT_RECEIPT_ROUTES_ENABLED` is exactly `true`. Nothing in the repository sets it. |
 | Storing the file | Implemented. Refused until private storage (`DOCUMENT_S3_ENDPOINT`, `DOCUMENT_S3_BUCKET`, `DOCUMENT_S3_ACCESS_KEY`, `DOCUMENT_S3_SECRET_KEY_FILE`) and an antivirus scanner are configured for contract-service. Neither is configured in any deployment today. |
-| Admin: read receipts and the file, review a receipt, confirm a payment | Implemented. Closed until the read and command clients of contract-service are configured (`CONTRACT_FINANCE_READ_AUDIENCE`, `CONTRACT_FINANCE_READ_CLIENT_ID`, `CONTRACT_COMMAND_AUDIENCE`, `CONTRACT_COMMAND_CLIENT_ID`, with the Admin signing keys). No Admin screen calls them yet. |
+| Admin: read receipts and the file, review a receipt, confirm a payment | Implemented. Closed until the read and command clients of contract-service are configured (`CONTRACT_FINANCE_READ_AUDIENCE`, `CONTRACT_FINANCE_READ_CLIENT_ID`, `CONTRACT_COMMAND_AUDIENCE`, `CONTRACT_COMMAND_CLIENT_ID`, with the Admin signing keys). The Admin screens are Agent4's work and are not part of this document; none is on `main` with these routes yet. |
 | The invoice read contract-service needs | Implemented in competition-service. Closed until its four `COMPETITION_INVOICE_READ_*` settings are given and the service client has the scope. |
 | Publishing `payment.confirmed` | Unchanged: only while `FINANCIAL_PAYMENT_PUBLISHER_ENABLED` is `true`. A confirmation recorded before keeps its event in the outbox. |
 | Withdrawing a confirmation, reconciliation, partial payment, refund, non-IRR | No route. Unchanged. |

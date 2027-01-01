@@ -248,7 +248,17 @@ export const onOpportunityCancelled: EventHandler = async (envelope) => {
          ON CONFLICT (opportunity_id) DO NOTHING RETURNING opportunity_id`,
         [opportunityId, envelope.event_id, envelope.timestamp], db,
       );
-      if (kept.length === 1) console.log(JSON.stringify({ service: "competition-service", event: "cancellation_kept_ahead_of_publication", opportunityId }));
+      if (kept.length === 1) {
+        // Before, such an event reached the dead-letter queue and was seen there. It stays visible here: each new one
+        // logs how many kept cancellations still wait for their publication, the oldest first in time.
+        const waiting = (await query<{ n: string; oldest: Date | null }>(
+          "SELECT count(*)::text AS n, min(recorded_at) AS oldest FROM opportunity_cancellation_ahead WHERE applied_at IS NULL", [], db,
+        ))[0];
+        console.log(JSON.stringify({
+          service: "competition-service", event: "cancellation_kept_ahead_of_publication", opportunityId,
+          waiting: Number(waiting.n), oldestWaitingSince: waiting.oldest ? waiting.oldest.toISOString() : null,
+        }));
+      }
       return;
     }
     const changed = await query<{ closed_at: Date }>(
