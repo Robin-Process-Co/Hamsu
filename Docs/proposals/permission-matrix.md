@@ -193,8 +193,8 @@ Compiled 2026-12-25 from `main` 76a0db2, the finance work (PR #44), communicatio
 | Key | Needs also | Who may hold it | Super Admin in code today | Business restriction | Second person | Backend check | Screen | Registered | Built | Deployed | Tested | Origin and record |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `opportunity:review` | none | delegable; suggested: Marketplace officer | yes | none | no | exact key | yes | yes | yes | no | key and refusals | derived from an approved operation; `opportunity-publishing.md`, D-191 |
-| `opportunity:approve` | `opportunity:review` | delegable, closed until operators are linked to persons; suggested: Marketplace officer | no | D-018: never one's own; needs the operator's link to a person | yes, never one's own (D-018) | refused for everyone | yes | no | yes | yes, refused | rules and refusal | derived from an approved operation; `opportunity-publishing.md`, D-191 |
-| `opportunity:reject` | `opportunity:review` | delegable, closed until operators are linked to persons; suggested: Marketplace officer | no | as approval | yes, never one's own (D-018) | refused for everyone | yes | no | yes | yes, refused | rules and refusal | derived from an approved operation; `opportunity-publishing.md`, D-191 |
+| `opportunity:approve` | `opportunity:review` | delegable, closed (D-191; on the Iranian Test/Stage server the Super Admin only, D-362 item 1); suggested: Marketplace officer | no | D-018: never one's own (the operator's link to a person is no longer a software requirement, D-345) | yes, never one's own (D-018) | refused for everyone | yes | no | yes | yes, refused | rules and refusal | derived from an approved operation; `opportunity-publishing.md`, D-191 |
+| `opportunity:reject` | `opportunity:review` | delegable, closed (D-191; on the Iranian Test/Stage server the Super Admin only, D-362 item 1); suggested: Marketplace officer | no | as approval | yes, never one's own (D-018) | refused for everyone | yes | no | yes | yes, refused | rules and refusal | derived from an approved operation; `opportunity-publishing.md`, D-191 |
 
 ### Identity support and operators
 
