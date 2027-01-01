@@ -5457,3 +5457,15 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   1. `CONTACT_VERIFICATION_ENABLED` is `true` on Test/Stage only. A real SMS with a verification code is sent to a team number that an administrator enters.
   2. E-mail sending and the malware scanner alerts stay off. Every other environment stays off.
 - **Effect:** Amends D-178 (delivery of team-contact verification stays off) for Test/Stage only.
+
+### D-361 — Permissions for the market and finance reports
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (answer to the coordinator's question of 2027-01-01, on the report reads of D-357)
+- **Decision:**
+  1. Four permissions are approved: `report_market:view`, `report_market:export`, `report_finance:view`, `report_finance:export`.
+  2. They are for the Super Admin only, who holds them by D-189. No other holder is approved now and nothing is granted automatically.
+  3. They go through the existing central authorization and registry (D-189 item 3). No service gets a role bypass.
+  4. No existing export control is loosened, D-192 item 3 included.
+- **Effect:** Approved, not yet implemented. Extends D-357. Creates no financial activation.
