@@ -350,7 +350,8 @@ Recovery evidence must demonstrate the documented RPO/RTO scope and monthly rest
 |---|---|---|---|
 | Server in Iran (IranAccess restrictions) | Not provisioned; owner provisions it when the project is ready | Live Iranian provider calls and live identity acceptance | Implementation, deployment preparation, simulated tests, unrelated releases |
 | Independent backup server (D-187) | Owner provides it before production | Remote backup verification and production recovery acceptance | Backup and restore implementation and isolated tests |
-| Finnotech services for mobile ownership match, SMS and company signing authority | Not contracted | Those operations only | As above |
+| Finnotech service for mobile ownership match | Contracted (D-140 amendment of 2027-01-01); switched off until the identity consent is published | Live mobile ownership checks | As above |
+| Finnotech services for SMS and company signing authority | Not contracted | Those operations only | As above |
 | Finnotech capabilities pending written confirmation (D-140) | Unverified | Those operations only | Everything else |
 | Magfa live connectivity and delivery acceptance | Waits for the Iranian server | Live Magfa sending | Adapter, Admin configuration, simulated tests, deployment with sending off Role of that server: D-271. |
 

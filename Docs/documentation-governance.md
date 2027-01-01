@@ -2089,6 +2089,7 @@ This section records explicit product-owner decisions that amend documentation a
 
 - **Amendment 2026-12-25 (owner instruction):** The HTTP 403 of amendment 2026-12-21 item 5 is a network restriction. It is not evidence about any contracted scope. The three states are kept apart: **not contracted** (the list in item 2 of that amendment), **blocked by network restrictions** (all Iranian provider hosts until the Iranian server exists), and **unverified provider capability** (the items pending provider confirmation).
 - **Amendment (2026-12-30, second directive, D-342):** each case of the company check calls only its own provider service. A service that is not available is named for that case and does not stop the others. Eligibility is unchanged.
+- **Amendment (2027-01-01, owner confirmation):** `facility:shahkar:get` (mobile ownership) is a contracted scope; it leaves the list in item 2 of the amendment of 2026-12-21. The owner confirmed that the service is part of the contract and active, and a credential check of the same day returned a token that names the scope. The other three operations of that item stay not contracted. This switches nothing on: the service stays off in the Admin Panel, and a real check needs the published identity consent, a known price with a limit, and the owner's go-ahead right before it.
 
 ### D-141 — Final KYC decide: Admin checks `kyc:decide`; identity applies the case
 
