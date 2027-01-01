@@ -70,7 +70,7 @@ c = json.load(open(sys.argv[1])); service, name = sys.argv[2].split(":"); values
 values.pop(name) if len(sys.argv) < 4 else values.update({name: sys.argv[3]}); print(json.dumps(c))' "$DIR/$1.json" "${@:2}" | python3 infra/security/check-release-compose.py "$1"; }
 # The switches for stage alone: the word that opens each there is refused in production, any other on both.
 for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-service:FEE_DEBT_SYNC_ENABLED=comparison \
-  opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true \
+  opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true opportunity-service:DEAD_LETTER_REPLAY_ENABLED=true \
   identity-service:RESULT_CONFIRMATION_SMS_ENABLED=true notification-service:NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED=true; do
   switch=${entry%=*} word=${entry#*=} name=${entry#*:}; name=${name%=*}
   pass "$switch opened on stage" setting stage "$switch" "$word"
@@ -102,12 +102,13 @@ refused "a consumer while participation is open (TD-006)" "competition-service: 
 # Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do
   render "$target" >"$DIR/plain.json"
-  SYNTHETIC_PARTICIPATION_ENABLED=host FEE_DEBT_SYNC_ENABLED=host STAGE_OPPORTUNITY_REVIEW_ENABLED=host EVENT_DEDUP_TTL_SECONDS=604800 render "$target" >"$DIR/host.json"
+  SYNTHETIC_PARTICIPATION_ENABLED=host FEE_DEBT_SYNC_ENABLED=host STAGE_OPPORTUNITY_REVIEW_ENABLED=host DEAD_LETTER_REPLAY_ENABLED=host EVENT_DEDUP_TTL_SECONDS=604800 render "$target" >"$DIR/host.json"
   pass "the host changes no switch on $target" python3 -c '
 import json, sys
 plain, host = ([json.load(open(path))["services"][name]["environment"][key] for name, key in
                 (("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"), ("identity-service", "FEE_DEBT_SYNC_ENABLED"),
                  ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"), ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"),
+                 ("opportunity-service", "DEAD_LETTER_REPLAY_ENABLED"),
                  ("opportunity-service", "EVENT_DEDUP_TTL_SECONDS"), ("competition-service", "EVENT_DEDUP_TTL_SECONDS"))] for path in sys.argv[1:3])
 assert plain == host
 assert sys.argv[3] != "dev" or set(plain) == {"false", ""}' "$DIR/plain.json" "$DIR/host.json" "$target"

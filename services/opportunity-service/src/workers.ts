@@ -10,6 +10,7 @@ const SYNC_ALERT_AGGREGATE = "00000000-0000-4000-8000-000000000157";
 import { EVENT_HANDLERS, REMAINDER_JOB, runActivation, runEnd, runRemainder } from "./opportunity/lifecycle";
 import { ACTIVATE_JOB, END_JOB } from "./opportunity/store";
 import { runDocumentScan, SCAN_JOB } from "./documents/documents";
+import { INBOX } from "./opportunity/dead-letter-replay";
 
 const EVENT_BINDINGS = Object.keys(EVENT_HANDLERS);
 
@@ -43,8 +44,6 @@ function loop(name: string, pauseMs: number, tick: () => Promise<unknown>): () =
     if (timer) clearTimeout(timer);
   };
 }
-
-const INBOX = "opportunity-service.inbox";
 
 /**
  * Background work of the service: leased jobs (D-082), the outbox publisher and the event

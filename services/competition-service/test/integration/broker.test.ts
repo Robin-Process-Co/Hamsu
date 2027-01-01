@@ -305,6 +305,19 @@ test("dead letters, real broker: a reading names every event in order, shows no 
     await assert.rejects(readDeadLetters(access, source), /DEAD_LETTER_QUEUE_EXPECTED/);
     await assert.rejects(readDeadLetters(access, `missing-${randomUUID()}.dlq`), /DEAD_LETTER_QUEUE_ABSENT/);
     assert.equal((await admin.checkQueue(queue)).messageCount, 3);
+    // A field that has not its form is not shown, whatever it holds, and a reading declares nothing.
+    admin.sendToQueue(queue, Buffer.from(JSON.stringify({ event_id: "content-not-shown", event_type: "Content Not Shown", aggregate_id: 7, timestamp: "content-not-shown" })));
+    await admin.waitForConfirms();
+    await back(4);
+    const exchange = `missing-${randomUUID()}`;
+    const last = (await readDeadLetters({ ...access, exchange }, queue)).slice(-1)[0];
+    assert.deepEqual([last.eventId, last.eventType, last.aggregateId, last.eventTime], [null, null, null, null]);
+    const probe = await connection.createChannel();
+    probe.on("error", () => undefined);
+    await assert.rejects(probe.checkExchange(exchange));
+    await back(4);
+    await assert.rejects(readDeadLetters(access, queue, { readMs: -1 }), /DEAD_LETTERS_INCOMPLETE/);
+    await back(4);
   } finally {
     for (const name of [source, queue]) await admin.deleteQueue(name).catch(() => undefined);
     await connection.close().catch(() => undefined);
