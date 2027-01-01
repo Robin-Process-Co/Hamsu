@@ -83,22 +83,64 @@ jobs:
           echo "sha=${REQUESTED_SHA}" >> "${GITHUB_OUTPUT}"
           echo "authorized_sha=${REQUESTED_SHA}"
 
-  ci:
+  # A finished main run of exactly this commit, not older than 24 hours and with every job successful, is not
+  # repeated. Whatever is missing or unclear leaves the output empty, and the workflow below runs in full.
+  evidence:
     needs: authorize
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Read-only: the runs, jobs and artifacts of this repository.
+      actions: read
+    outputs:
+      ci_run: ${{ steps.check.outputs.ci_run }}
+      security_run: ${{ steps.check.outputs.security_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look for finished runs of this commit
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_SHA: ${{ needs.authorize.outputs.sha }}
+        run: |
+          set -euo pipefail
+          look() {
+            local name="$1" answer; shift
+            answer="$(python3 infra/scripts/deploy-evidence.py "$@")"
+            echo "$name: $answer" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [[ "$answer" =~ ^proven\ ([0-9]+)$ ]]; then echo "$name=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"; fi
+          }
+          look ci_run ci.yml keycloak-login-provider
+          look security_run dependency-security.yml
+
+  ci:
+    needs: [authorize, evidence]
+    if: ${{ !cancelled() && needs.authorize.result == 'success' && (needs.evidence.result != 'success' || needs.evidence.outputs.ci_run == '') }}
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.authorize.outputs.sha }}
     secrets: inherit
 
   security:
-    needs: authorize
+    needs: [authorize, evidence]
+    if: ${{ !cancelled() && needs.authorize.result == 'success' && (needs.evidence.result != 'success' || needs.evidence.outputs.security_run == '') }}
     uses: ./.github/workflows/dependency-security.yml
     with:
       ref: ${{ needs.authorize.outputs.sha }}
     secrets: inherit
 
+  # Each of the two is either successful in this run or proven by its finished main run.
   approval-gate:
-    needs: [authorize, ci, security]
+    needs: [authorize, evidence, ci, security]
+    if: >-
+      ${{
+      !cancelled() && needs.authorize.result == 'success'
+      && (needs.ci.result == 'success'
+        || (needs.ci.result == 'skipped' && needs.evidence.result == 'success' && needs.evidence.outputs.ci_run != ''))
+      && (needs.security.result == 'success'
+        || (needs.security.result == 'skipped' && needs.evidence.result == 'success' && needs.evidence.outputs.security_run != ''))
+      }}
     runs-on: ubuntu-latest
     steps:
       - name: Require a protected deployment environment
@@ -139,8 +181,23 @@ jobs:
           PY
 
   deploy:
-    needs: [authorize, ci, security, approval-gate]
+    needs: [authorize, evidence, ci, security, approval-gate]
+    if: >-
+      ${{
+      !cancelled() && needs.authorize.result == 'success'
+      && (needs.ci.result == 'success'
+        || (needs.ci.result == 'skipped' && needs.evidence.result == 'success' && needs.evidence.outputs.ci_run != ''))
+      && (needs.security.result == 'success'
+        || (needs.security.result == 'skipped' && needs.evidence.result == 'success' && needs.evidence.outputs.security_run != ''))
+      && needs.approval-gate.result == 'success'
+      }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: read
+      packages: read
+      # Read-only: the provider file of the finished CI run.
+      actions: read
     environment: ${{ inputs.target == 'stage' && 'vps-stage' || 'vps-development' }}
     steps:
       - uses: actions/checkout@v4
@@ -159,10 +216,20 @@ jobs:
           fi
 
       - name: Fetch the Keycloak login provider built by CI for this SHA
+        if: needs.ci.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: keycloak-login-provider
           path: infra/keycloak/providers
+
+      - name: Fetch the same file from the finished CI run of this SHA
+        if: needs.ci.result == 'skipped'
+        uses: actions/download-artifact@v4
+        with:
+          name: keycloak-login-provider
+          path: infra/keycloak/providers
+          run-id: ${{ needs.evidence.outputs.ci_run }}
+          github-token: ${{ github.token }}
 
       - name: Confirm the provider jar is present
         run: |
