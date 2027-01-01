@@ -450,6 +450,41 @@ const configurationRefusal = async (page) => {
   await page.locator("main form textarea[aria-invalid='true']").waitFor();
   check(sent.length === 0, "no refusal without a reason");
 };
+/**
+ * Who may decide on an own draft (D-193, D-199): the Super Admin before and after the approval, and another administrator,
+ * who can neither approve an own draft nor publish what its author approved.
+ */
+const configurationApproval = (stop) => async (page) => {
+  const superAdmin = stop !== "other";
+  let approved = false;
+  const sent = [];
+  await page.route("**/api/config/overview", async (r) => {
+    const body = await (await r.fetch()).json();
+    const me = { ...body.me, superAdmin };
+    const drafts = body.drafts.map((draft) => {
+      if (draft.status === "pending_approval") {
+        const mine = { ...draft, createdBy: me.id, authorIds: [me.id] };
+        return approved ? { ...mine, status: "approved", approvalValid: true, decision: { approverId: me.id, decision: "approved", justification: null, decidedAt: at(0), draftRevision: draft.revision } } : mine;
+      }
+      return superAdmin ? draft : { ...draft, authorIds: [draft.decision.approverId], approvalValid: false };
+    });
+    return r.fulfill({ json: { ...body, me, drafts } });
+  });
+  await page.route("**/api/config/drafts/*/approve", (r) => { sent.push(r.request().postDataJSON().revision); approved = true; return r.fulfill({ json: {} }); });
+  await admin("/system/configuration?tab=drafts")(page);
+  const main = page.locator("main");
+  const approve = main.getByRole("button", { name: "تأیید", exact: true });
+  if (!superAdmin) {
+    await main.getByText(/نمی‌توانید دربارهٔ آن تصمیم بگیرید/).waitFor();
+    await main.getByText(/فقط خود او می‌تواند آن را منتشر کند/).waitFor();
+    return check((await approve.count()) === 0 && (await main.getByRole("checkbox").count()) === 0, "neither approval nor publication");
+  }
+  await main.getByText(/این پیش‌نویس را خودتان نوشته‌اید/).waitFor();
+  if (stop === "own") return check((await main.getByText("تأیید توسط نویسنده", { exact: true }).count()) === 0, "no mark before the approval");
+  await approve.click();
+  await main.getByText("تأیید توسط نویسنده", { exact: true }).waitFor();
+  check((await main.getByRole("checkbox", { name: "انتخاب برای انتشار" }).count()) === 2 && sent.join() === "2", `approved once and ready to publish, got ${sent.join()}`);
+};
 /** A version opens in its line and shows who wrote and approved the change. */
 const configurationVersion = async (page) => {
   await configurationTab("versions", "نسخهٔ ۲")(page);
@@ -1305,6 +1340,15 @@ const dashboardFigure = async (page) => {
   await page.reload({ waitUntil: "networkidle" });
   await page.getByText(`از ${n} پرونده`).waitFor();
 };
+/** Registration rests on the test texts where there are some: the service line says so and never calls it the real one. */
+const dashboardTestTexts = async (page) => {
+  const text = (kind, inEffect) => ({ kind, current: inEffect ? { version: "1", validFrom: "2026-12-01" } : null, next: null, inEffect, draft: null });
+  const documents = [...["terms", "privacy", "identity_video", "passport", "company_documents"].map((kind) => text(kind, false)), text("test_terms", true), text("test_privacy", true)];
+  await dashboardPage({ "/api/legal-documents": [200, { documents, mayWrite: true, mayPublish: true, approvesAlone: true }] })(page);
+  const services = await unfold(page, "سلامت سامانه");
+  await services.getByText("فقط ثبت‌نام آزمایشی").waitFor();
+  check((await services.getByText("ثبت‌نام بسته است").count()) === 0, "open for the test");
+};
 const dashboardUnread = async (page) => {
   await dashboardPage(Object.fromEntries([...Object.keys(NOTHING), "/api/config/overview", "/api/legal-documents", "/api/system/malware-scanner", "/api/system/finnotech"].map((path) => [path, [503, { code: "SYNTHETIC" }]])))(page);
   await page.getByText("وضعیت سامانه خوانده نشد").waitFor();
@@ -1777,7 +1821,9 @@ const testAccountsNotAllowed = async (page) => {
   check(reads === 0 && (await page.locator(RECORDS).count()) === 0, "no list and no request for it");
 };
 const LEGAL_PAGE = "/system/legal-documents";
-const legalServer = async (page, { status = "draft", author = false, alone = false, lost = false, overtaken = false } = {}) => {
+/** `text`: the kind with the draft. `tests`: also the two texts of Test/Stage, "running" or "waiting" for the second one. `refuse`: the code that answers a publication. */
+const legalServer = async (page, { status = "draft", author = false, alone = false, lost = false, overtaken = false, text = "terms", tests = null, refuse = null } = {}) => {
+  let ended = false;
   const id = "00000000-0000-4000-8000-00000000a001";
   const words = { fa: [{ title: "عنوان نمونه", paragraphs: ["بند نمونه."] }], en: [{ title: "Sample heading", paragraphs: ["Sample paragraph."] }] };
   let draft = status && { status, revision: 2, content: words, validFrom: "2027-01-10", requiresAcceptance: true, changeNote: "یادداشت نمونه" };
@@ -1789,6 +1835,12 @@ const legalServer = async (page, { status = "draft", author = false, alone = fal
     if (r.request().method() === "POST") {
       const body = r.request().postDataJSON();
       sent.push([name, body]);
+      if (name === "end-test-texts") {
+        if (lost) return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+        ended = true;
+        return r.fulfill({ json: { ended: true } });
+      }
+      if (name === "publish" && refuse) return r.fulfill({ status: 403, json: { code: refuse } });
       if (name === "publish") { published = true; draft = null; return r.fulfill({ json: { draftId: id, revision: body.revision, status: "published", version: "1", validFrom: "2027-01-10" } }); }
       if (name === "submit" || name === "return") draft = { ...draft, status: name === "submit" ? "submitted" : "returned" };
       if (name === "save") {
@@ -1800,16 +1852,17 @@ const legalServer = async (page, { status = "draft", author = false, alone = fal
       return r.fulfill({ json: { draftId: id, revision: draft.revision, status: draft.status } });
     }
     const first = { version: "1", validFrom: "2027-01-10" };
-    if (name === "") return r.fulfill({ json: { mayWrite: true, mayPublish: true, approvesAlone: alone, documents: ["privacy", "terms", "identity_video", "passport", "company_documents"].map((kind) => ({
-      kind, current: null, next: published && kind === "terms" ? first : null, inEffect: false,
-      draft: draft && kind === "terms" ? { draftId: id, status: draft.status, revision: draft.revision, updatedAt: at(-1), isAuthor: author } : null,
+    if (name === "") return r.fulfill({ json: { mayWrite: true, mayPublish: true, approvesAlone: alone, documents: ["privacy", "terms", "identity_video", "passport", "company_documents", ...(tests ? ["test_terms", "test_privacy"] : [])].map((kind) => ({
+      kind, next: published && kind === text ? first : null,
+      ...(kind === "test_terms" || (kind === "test_privacy" && tests === "running") ? { current: { version: "1", validFrom: "2026-12-01" }, inEffect: tests === "running" && !ended, ended } : { current: null, inEffect: false }),
+      draft: draft && kind === text ? { draftId: id, status: draft.status, revision: draft.revision, updatedAt: at(-1), isAuthor: author } : null,
     })) } });
-    if (name === "text") return r.fulfill({ json: { kind: "terms", version: "1", content: words } });
-    if (name === "versions") return r.fulfill({ json: { kind: "terms", versions: [] } });
+    if (name === "text") return r.fulfill({ json: { kind: text, version: "1", content: words } });
+    if (name === "versions") return r.fulfill({ json: { kind: text, versions: [] } });
     if (name === "acceptance-report") return r.fulfill({ json: { texts: [] } });
     if (!draft) return r.fulfill({ status: 404, json: { code: "LEGAL_DOCUMENT_NOT_FOUND" } });
     return r.fulfill({ json: {
-      draftId: id, kind: "terms", status: draft.status, revision: draft.revision, isAuthor: author,
+      draftId: id, kind: text, status: draft.status, revision: draft.revision, isAuthor: author,
       shown: { revision: draft.revision, content: draft.content, validFrom: draft.validFrom, requiresAcceptance: draft.requiresAcceptance, complete: true },
       revisions: [{ revision: draft.revision, changeNote: draft.changeNote, writtenBy: "synthetic-operator", writtenAt: at(-1) }], events: [],
     } });
@@ -1862,8 +1915,9 @@ const legalFirst = async (page) => {
 };
 /** Publishing needs both references and an answer to a second question. An author without that right gets no button. */
 const legalPublish = (stop) => async (page) => {
-  const sent = await legalServer(page, { status: "submitted", author: stop === "author" });
-  await admin(`${LEGAL_PAGE}/terms?tab=decision`)(page);
+  const test = stop === "test-refused";
+  const sent = await legalServer(page, { status: "submitted", author: stop === "author", ...(test ? { text: "test_terms", tests: "waiting", refuse: "SUPER_ADMIN_ONLY" } : {}) });
+  await admin(`${LEGAL_PAGE}/${test ? "test_terms" : "terms"}?tab=decision`)(page);
   const main = page.locator("main");
   if (stop === "author") {
     await legalShown(page, /شخص دیگری باید آن را منتشر کند/);
@@ -1880,6 +1934,11 @@ const legalPublish = (stop) => async (page) => {
   check(sent.length === 0, "nothing sent before the question");
   if (stop === "question") return;
   await main.getByRole("button", { name: "منتشر شود" }).dblclick();
+  if (test) {
+    await legalShown(page, /متن آزمایشی را فقط مدیر ارشد منتشر می‌کند/);
+    check(sent.length === 1 && (await main.getByLabel("شماره یا نشانی تأیید مالک").inputValue()) === "SAMPLE-1", `sent once and the references kept, got ${sent.length}`);
+    return;
+  }
   await legalShown(page, /منتشر شد و از .* شروع می‌شود/);
   check(sent.length === 1 && sent[0][1].approvalReference === "SAMPLE-1" && sent[0][1].legalReviewReference === "SAMPLE-2" && sent[0][1].revision === 2, `one publication, got ${JSON.stringify(sent)}`);
   // Leaving now loses nothing, so nothing is asked.
@@ -1888,6 +1947,37 @@ const legalPublish = (stop) => async (page) => {
   await main.getByRole("tab", { name: "نسخه‌های منتشرشده" }).click();
   await page.goto(BASE + LEGAL_PAGE, { waitUntil: "networkidle" });
   check(!asked, "no question about typed text after the publication");
+};
+/** The test texts of Test/Stage (D-362): a table of their own, and ending registration with a reason and a question. */
+const legalTests = (stop) => async (page) => {
+  const sent = await legalServer(page, { status: null, tests: stop === "waiting" ? "waiting" : "running", lost: stop === "unknown" });
+  await admin(LEGAL_PAGE)(page);
+  const main = page.locator("main");
+  const table = main.getByRole("table", { name: "متن‌های آزمایشی" });
+  await table.waitFor();
+  const end = main.locator("summary", { hasText: "بستن ثبت‌نام آزمایشی" });
+  if (stop === "waiting") {
+    await legalShown(page, /تا هر دو متن آزمایشی منتشر و شروع نشوند/);
+    return check((await end.count()) === 0, "nothing to end while registration is closed");
+  }
+  check((await main.getByText(/تا هر دو متن آزمایشی|تا شرایط استفاده و سیاست حریم خصوصی هر دو منتشر/).count()) === 0, "the unpublished real texts do not close the test registration");
+  if (stop === "list") return;
+  await end.click();
+  await main.getByRole("button", { name: "بستن ثبت‌نام", exact: true }).click();
+  await legalShown(page, "این مورد لازم است.");
+  await main.locator("textarea").fill(TYPED);
+  await main.getByRole("button", { name: "بستن ثبت‌نام", exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes("همین حالا بسته شود؟"));
+  check(sent.length === 0, "nothing sent before the question");
+  if (stop === "question") return;
+  await main.getByRole("button", { name: "بسته شود", exact: true }).dblclick();
+  if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+  else {
+    await legalShown(page, /ثبت‌نام آزمایشی بسته شد/);
+    await table.getByText("پایان‌یافته").first().waitFor();
+    check((await table.getByText("پایان‌یافته").count()) === 2 && (await end.count()) === 0, "both texts ended and nothing left to end");
+  }
+  check(JSON.stringify(sent) === JSON.stringify([["end-test-texts", { reason: TYPED }]]), `sent once, got ${JSON.stringify(sent)}`);
 };
 const legalRefused = async (page) => {
   await page.route(/\/api\/legal-documents(\/|\?|$)/, (r) => r.fulfill({ status: 403, json: { code: "FORBIDDEN" } }));
@@ -3962,7 +4052,7 @@ const SURFACES = {
   "admin-review": () => [
     ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS], ["menu-current", menuCurrent, new Set([1440])],
     ["dashboard", dashboardReady], ["dashboard-filter", dashboardFilter, DEEP_WIDTHS], ["dashboard-empty", dashboardEmpty], ["dashboard-partial", dashboardPartial], ["dashboard-gap", dashboardGap], ["dashboard-stale", dashboardStale], ["dashboard-retry", dashboardRetry, DEEP_WIDTHS], ["dashboard-open", dashboardOpen, new Set([1440])], ["dashboard-cut", dashboardCut, DEEP_WIDTHS], ["dashboard-session", dashboardSession, new Set([1440])],
-    ["dashboard-figure", dashboardFigure, DEEP_WIDTHS],
+    ["dashboard-figure", dashboardFigure, DEEP_WIDTHS], ["dashboard-test-texts", dashboardTestTexts, DEEP_WIDTHS],
     ["dashboard-unread", dashboardUnread, DEEP_WIDTHS], ["dashboard-limited", dashboardLimited], ["dashboard-no-work", dashboardNoWork, DEEP_WIDTHS], ["dashboard-loading", dashboardLoading, DEEP_WIDTHS],
     ["parties", partyUsers],
     ["parties-organizations", partyOrganizations], ["parties-filters", partyFilters], ["parties-none", partyNone, DEEP_WIDTHS], ["parties-many", partyMany, new Set([320, 390, 768, 1440])],
@@ -4010,7 +4100,7 @@ const SURFACES = {
     ["command-unknown-market", unknownOutcome(MARKET_FORM, (_s, _json, r) => r.abort()), DEEP_WIDTHS],
     ["command-unknown-kyc", unknownOutcome(KYC_FORM, (_s, json) => json(504, { code: "COMMAND_OUTCOME_UNKNOWN" })), DEEP_WIDTHS],
     ["command-unknown-elsewhere", unknownElsewhere, DEEP_WIDTHS], ["command-operator-refused", operatorRefused, DEEP_WIDTHS], ["command-not-sent", notSent, DEEP_WIDTHS],
-    ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts], ["configuration-refusal", configurationRefusal, DEEP_WIDTHS], ["configuration-editor", configurationEditor],
+    ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts], ["configuration-refusal", configurationRefusal, DEEP_WIDTHS], ...["own", "approved", "other"].map((stop) => [`configuration-approval-${stop}`, configurationApproval(stop), DEEP_WIDTHS]), ["configuration-editor", configurationEditor],
     ["configuration-groups", configurationGroups, DEEP_WIDTHS], ["configuration-tariff", configurationTariff, new Set([390, 768, 1280, 1440])],
     ["configuration-versions", configurationVersion], ["configuration-audit", configurationTab("audit", "انتشار نسخه")], ["configuration-sync", configurationTab("sync", "همگام‌سازی")],
     ["configuration-publication-unknown", publicationUnknown, DEEP_WIDTHS],
@@ -4034,7 +4124,8 @@ const SURFACES = {
     ["legal-history", async (page) => { await admin(`${LEGAL_PAGE}/terms?tab=history`)(page); await page.locator("main summary").locator("visible=true").last().click(); await page.locator('main [role="region"]').locator("visible=true").waitFor(); }],
     ["legal-edit-typed", legalEdit("typed")], ...["saved", "lost", "overtaken"].map((stop) => [`legal-edit-${stop}`, legalEdit(stop), DEEP_WIDTHS]),
     ["legal-first", legalFirst], ["legal-publish-question", legalPublish("question")], ["legal-publish-sent", legalPublish("sent"), DEEP_WIDTHS],
-    ["legal-publish-author", legalPublish("author"), DEEP_WIDTHS], ["legal-refused", legalRefused, DEEP_WIDTHS],
+    ["legal-publish-author", legalPublish("author"), DEEP_WIDTHS], ["legal-publish-test-refused", legalPublish("test-refused"), DEEP_WIDTHS],
+    ["legal-tests", legalTests("list")], ...["waiting", "question", "done", "unknown"].map((stop) => [`legal-tests-${stop}`, legalTests(stop), DEEP_WIDTHS]), ["legal-refused", legalRefused, DEEP_WIDTHS],
     ["scanner", admin("/system/malware-scanner")], ["scanner-absent", scannerAbsent], ["scanner-unread", scannerUnread, DEEP_WIDTHS],
     ["approval-mode", async (page) => { await admin("/security/approvals")(page); await page.locator("main summary").first().click(); }],
     ["privacy-list", async (page) => { await admin(PRIVACY_PAGE)(page); await page.locator("main table").waitFor(); }],

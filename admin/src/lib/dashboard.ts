@@ -10,7 +10,7 @@ import type { ReviewCase } from "./confirmation-review-view";
 import { OPENING_REASON_LABELS } from "./confirmation-review-view";
 import type { ConfigOverview } from "./config-types";
 import { KYC_KIND_LABELS, label } from "./kyc-labels";
-import { KIND_LABELS, type LegalList } from "./legal-document-view";
+import { KIND_LABELS, isTestKind, type LegalList } from "./legal-document-view";
 import { MODE_LABELS, labelOf } from "./market-admin-labels";
 import { PRIVACY_TYPE_LABELS, type PrivacyRow } from "./privacy-request-view";
 import { scanAlerts, type ScanStatus } from "./scan-status";
@@ -210,6 +210,13 @@ export function configHealth({ current, consumers }: ConfigOverview): Health {
 
 export function legalHealth({ documents }: LegalList): Health {
   const base = { id: "legal", label: "متن‌های حقوقی", href: "/system/legal-documents" };
+  // Where the service lists test texts, people register with those and never with the real ones (D-362).
+  const tests = documents.filter((d) => isTestKind(d.kind));
+  if (tests.length > 0) {
+    return tests.every((d) => d.inEffect)
+      ? { ...base, tone: "good", state: "فقط ثبت‌نام آزمایشی", detail: "ثبت‌نام فقط با نشانی آزمایشی و متن‌های آزمایشی باز است." }
+      : { ...base, tone: "bad", state: "ثبت‌نام بسته است", detail: "دو متن آزمایشی اکنون با هم در حال اجرا نیستند." };
+  }
   const both = (["terms", "privacy"] as const).every((kind) => documents.some((d) => d.kind === kind && d.inEffect));
   const missing = documents.filter((d) => !d.current).length;
   if (!both) return { ...base, tone: "bad", state: "ثبت‌نام بسته است", detail: "شرایط استفاده و سیاست حریم خصوصی هنوز با هم اجرا نشده‌اند." };
