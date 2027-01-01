@@ -32,6 +32,7 @@ import { ScannerAlertWorker } from "./kyc/scanner-alert";
 import { ParticipationContextController } from "./participation/participation-context.controller";
 import { ParticipationContextService } from "./participation/participation-context.service";
 import { IdentityConsentService } from "./legal/identity-consent";
+import { EvidencePolicyController } from "./policy/evidence-policy.controller";
 import { LegalDocumentController } from "./legal/legal-document.controller";
 import { IdentityConsentController, LegalAcceptanceController, LegalTextController } from "./legal/legal.controller";
 import { CategoryCorrectionService } from "./category/category-correction";
@@ -68,6 +69,7 @@ import { PartyRestrictionWorker } from "./participation/party-restriction.worker
     UndertakingController,
     LegalTextController,
     LegalDocumentController,
+    EvidencePolicyController,
     LegalAcceptanceController,
     IdentityConsentController,
     PrivacyRequestController,

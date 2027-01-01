@@ -418,9 +418,9 @@ The verified evidence of a party, with its history. Kinds and their rules: `prop
 
 UNIQUE (`identifier_scheme`, `issuing_country`, `jurisdiction`, `issuing_authority`, `identifier_value`). Rows of both tables cannot be updated or deleted. A linked record keeps its party, and a linked Iranian record its national identifier.
 
-### 2.2G Evidence policy (D-172)
+### 2.2G Evidence policy (D-172, D-318, D-356)
 
-`identity_policy_version`: `policy_version` INT PK; `status` (`draft` | `approved` | `retired`, forward only, one approved at a time); `prepared_by`; `approved_by` (another person), `approval_reference` and `approved_at`, NULL while draft.
+`identity_policy_version`: `policy_version` INT PK; `status` (`draft` | `approved` | `retired`, forward only, one approved at a time); `prepared_by`; `change_note`; `approved_by`, `approval_reference` and `approved_at`, NULL while draft; `sole_approval` (V36), true only when the person who prepared the version approved it, which the Super Admin may while the approval mode of `evidence_policy` is one (D-356); `retired_by`, `retired_at`, `retire_reason` (V36). A version is in force from `approved_at` until `retired_at`. Rows are never removed, and only the move to the next status changes them.
 
 `identity_evidence_rule`: PK; `policy_version` FK; `party_type`; `identifier_scheme`; `issuing_country`; `jurisdiction`; `issuing_authority`; `value_pattern`; `can_establish_party`. UNIQUE per version and target. Rules are added to a draft only and never changed. The migration creates no version.
 
@@ -541,7 +541,7 @@ Case container for review/decision; **not** a substitute for granular `verificat
 
 Indexes: `(party_type, party_id)`; `(user_account_id, case_kind)`; `(status, updated_at)`.
 
-Whether an approval takes one or two people is the newest row of `approval_mode_change` for its process (V28, D-352): `process` (`company_approval`, `legal_text`), `approvers` (1 or 2), `reason`, `changed_by`, `changed_at`. Without a row it is one. Rows are never changed or removed.
+Whether an approval takes one or two people is the newest row of `approval_mode_change` for its process (V28, D-352): `process` (`company_approval`, `legal_text`, `evidence_policy` since V36), `approvers` (1 or 2), `reason`, `changed_by`, `changed_at`. Without a row it is one. Rows are never changed or removed.
 
 Every decision, return and status change is one row of `verification_decision_audit`. Its rows are never changed or removed (V23, trigger). `sole_approval` (V29) says whether one person completed the approval alone; if another person's first approval still stands, it is false. It is empty for entries that the setting of D-352 does not cover and for earlier rows.
 

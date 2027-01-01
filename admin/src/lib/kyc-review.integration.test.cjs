@@ -626,6 +626,33 @@ async function run() {
     assert.equal(await adminAuditCount("admin.legal.publish", "failure"), 1);
   }
 
+  // Evidence policy for foreign parties: two keys, each command has its own, either one may read, and only known fields pass.
+  {
+    const policyHandler = require("../pages/api/identity/evidence-policies/[[...path]]").default;
+    const send = async (sessionId, method, path, body) => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await policyHandler(mockReq({ sessionId, method, query: { path }, body }), res);
+      return res;
+    };
+    identityReply = { status: 200, body: { newest: 0, inForce: null, versions: [] } };
+    assert.deepEqual([(await send(undefined, "GET")).statusCode, (await send(prelimSession, "GET")).statusCode, (await send(prelimSession, "POST", ["prepare"], {})).statusCode], [401, 403, 403]);
+    for (const [method, path] of [["GET", ["prepare"]], ["GET", ["0"]], ["GET", ["1", "x"]], ["POST", ["1"]], ["POST", undefined], ["POST", ["constructor"]]]) {
+      assert.equal((await send(saSession, method, path, {})).statusCode, 404, `${method} ${path}`);
+    }
+    assert.equal(identityCalls.length, 0);
+    assert.deepEqual((await send(saSession, "GET")).body, { newest: 0, inForce: null, versions: [], mayPrepare: true, mayApprove: true, approvesAlone: true });
+    assert.equal(identityCalls.at(-1).init.headers["x-admin-permission"], "kyc:evidence_policy:prepare");
+    await send(saSession, "GET", ["3"]);
+    assert.ok(identityCalls.at(-1).url.endsWith("/internal/identity/evidence-policies/3"));
+    identityReply = { status: 409, body: { code: "SECOND_PERSON_REQUIRED" } };
+    const own = await send(saSession, "POST", ["approve"], { version: 3, approvalReference: "a", operatorId: "forged" });
+    assert.deepEqual([own.statusCode, own.body], [409, { code: "SECOND_PERSON_REQUIRED" }]);
+    assert.equal(identityCalls.at(-1).init.headers["x-admin-permission"], "kyc:evidence_policy:approve");
+    assert.deepEqual(JSON.parse(identityCalls.at(-1).init.body), { version: 3, approvalReference: "a" });
+    assert.equal(await adminAuditCount("admin.evidence_policy.approve", "failure"), 1);
+  }
+
   // Checking an approved representative again: kyc:decide only, own internal path.
   {
     const activateHandler = require("../pages/api/identity/kyc/cases/[caseId]/activate-representative").default;

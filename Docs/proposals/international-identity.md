@@ -7,7 +7,7 @@ Owner of the topic: `identity-service`. Decision D-172 holds the identity policy
 | Class | Content |
 |---|---|
 | Approved architecture | D-172: one generated, permanent party id per verified person or entity of any nationality; identity is the only authority; nothing merges automatically; D-141 human final decision; D-138 inactive |
-| Implemented, not merged or deployed | Party and evidence history; versioned evidence policy with maker-checker and no version in it; append-only resolution records and mapping; read of the canonical party for the market services |
+| Implemented, not merged or deployed | Party and evidence history; versioned evidence policy with its approval (D-356) and no version in it; append-only resolution records and mapping; read of the canonical party for the market services |
 | Proposed here | Registry content (§2), foreign KYC and KYB procedure (§3, §4), review states (§5), resolution procedure (§6), permissions (§7) |
 | Approved policy, not built | Manual review of foreign persons and companies (D-209, D-210): §3, §4, §10 |
 | Pending owner decisions | The items §10 marks open |
@@ -151,9 +151,9 @@ For foreign cases D-209 uses the existing view and decide keys. The keys propose
 | Open a document image | None | No route shows documents | `kyc:document:view`, each view audited |
 | Propose a resolution | None | – | `identity:resolution:propose` |
 | Decide a resolution | None | – | `identity:resolution:decide`, never the same person |
-| Prepare, approve an evidence policy | None | – | `identity:policy:prepare`, `identity:policy:approve` |
+| Prepare, approve an evidence policy | `kyc:evidence_policy:prepare`, `kyc:evidence_policy:approve` | Approved (D-318, D-356), `rbac.md` §15 | None |
 
-The names are suggestions. None is in the catalog. The singleton Super Admin receives none automatically, and with one operator no resolution or policy can be approved.
+The names in the last column are suggestions and not in the catalog. With one operator no resolution can be decided. A policy version can: the Super Admin may prepare and approve it alone unless the approval mode asks for two people (D-356).
 
 ## 8. Work with the other areas
 
