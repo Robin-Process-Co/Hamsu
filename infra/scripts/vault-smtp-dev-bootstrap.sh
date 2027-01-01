@@ -21,13 +21,16 @@ fail() { echo "vault_smtp_bootstrap: FAIL — $*" >&2; exit 1; }
 # The running Vault is removed only when its successor is on this host.
 vault_images="$("${COMPOSE[@]}" config --format json </dev/null | python3 -c '
 import json, sys
-print("\n".join(sorted({s["image"] for s in json.load(sys.stdin)["services"].values() if s.get("image", "").startswith("hashicorp/vault:")})))')" \
+print("\n".join(sorted({s["image"] for s in json.load(sys.stdin)["services"].values() if s.get("image", "").startswith(("hashicorp/vault:", "ghcr.io/robin-process-co/hamsu-vault:"))})))')" \
   && [[ -n "$vault_images" ]] || fail "the Vault image could not be read from Compose"
 # Here under exactly the pinned digest, not only under the same tag.
 image_present() {
-  docker image inspect --format '{{join .RepoDigests "\n"}}' "$1" 2>/dev/null </dev/null | grep -qx "hashicorp/vault@${1#*@}"
+  local name="${1%%@*}"
+  docker image inspect --format '{{join .RepoDigests "\n"}}' "$1" 2>/dev/null </dev/null | grep -qxF "${name%:*}@${1#*@}"
 }
-# A registry that does not answer for a moment does not end a release, and one that hangs does not hold it up.
+# A release pulls an image of the private registry before it comes here, with its sign-in; then nothing is
+# pulled. A registry that does not answer for a moment does not end a release, and one that hangs does not
+# hold it up.
 # All attempts together end at one deadline, because the release has a time limit of its own.
 PULL_LIMIT="${VAULT_PULL_LIMIT:-240}" PULL_PAUSE="${VAULT_PULL_PAUSE:-20}"
 pull_deadline=$((SECONDS + ${VAULT_PULL_TOTAL:-480}))
@@ -141,7 +144,7 @@ sealed=""
 for _ in $(seq 1 30); do sealed="$(vault_state sealed || true)"; [[ "$sealed" != false ]] || break; sleep 1; done
 [[ "$sealed" == false ]] || fail "Vault is still sealed"
 version="$(vault_state version)" || fail "Vault does not tell its version"
-[[ "$vault_image" == "hashicorp/vault:$version@"* ]] || fail "Vault runs $version, not the pinned image"
+[[ "${vault_image%%@*}" == *"vault:$version" ]] || fail "Vault runs $version, not the pinned image"
 echo "vault_smtp_bootstrap: unsealed, version $version"
 
 vault_cli() {
