@@ -11,6 +11,7 @@ import { NestFactory } from "@nestjs/core";
 import { AppModule } from "../../src/app.module";
 import { END_JOB, RESERVATION_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import { setInvoiceIssuance } from "../../src/competition/invoice-issuance";
+import { readInvoiceFacts, type InvoiceFactsRow } from "../../src/competition/invoice-facts";
 import { submitOffer } from "../../src/competition/offers";
 import { rankingHub } from "../../src/competition/ranking-hub";
 import { runReservationExpiry } from "../../src/competition/result-confirmation";
@@ -1173,10 +1174,10 @@ test("http invoice facts: a service read for contract-service under its own audi
   await submitOffer(actor(), offerBody(published.opportunityId, "1300", "100"), at(START + 60_000));
   await runCompetitionEnd(await lease(END_JOB, published.opportunityId), "w1", at(END));
   await establishAll(published.opportunityId, END + 3_600_000);
-  const invoices = await query<{ invoice_id: string; invoice_number: string; allocation_id: string; liable_party_id: string; amount: string; currency: string; status: string; synthetic_test: boolean; due_at: Date | null; restriction_paused: boolean | null }>(
-    `SELECT i.invoice_id, i.invoice_number, i.allocation_id, i.liable_party_id, i.fee_amount_irr::text AS amount, i.currency, i.status, i.synthetic_test,
-              CASE WHEN d.closed_as IS NULL THEN d.due_at END AS due_at, CASE WHEN d.closed_as IS NULL THEN d.restriction_paused END AS restriction_paused
-       FROM invoice i LEFT JOIN fee_debt d ON d.allocation_id = i.allocation_id AND d.liable_side = i.liable_side ORDER BY i.liable_side`);
+  // Read with the function of the service itself, so the expectation cannot drift from its SQL.
+  const ids = await query<{ invoice_id: string }>("SELECT invoice_id FROM invoice ORDER BY liable_side");
+  const invoices: InvoiceFactsRow[] = [];
+  for (const { invoice_id } of ids) invoices.push((await readInvoiceFacts(invoice_id))!);
   // The established transaction has its two debts, so both invoices carry the deadline of their own debt.
   assert.deepEqual(invoices.map((i) => [i.restriction_paused === null, i.due_at instanceof Date || i.restriction_paused === true]), [[false, true], [false, true]]);
   assert.equal(invoices.length, 2);

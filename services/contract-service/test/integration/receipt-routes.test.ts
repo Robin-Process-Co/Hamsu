@@ -234,7 +234,7 @@ test("receipt routes: closed until the switch is on; the payer sends a receipt o
     setReceiptScanner({ async scan(bytes) { return { clean: !bytes.includes("EICAR") }; } });
     assert.equal(/objectKey|object_key|reviewNote|reviewedBy|uploaderPartyId|receipts\//.test(JSON.stringify(list.body)), false);
     // Evidence only: no confirmation, no event.
-    assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [0, 0]);
+    assert.deepEqual([await count("payment_confirmation"), await count("outbox_message WHERE event_type LIKE 'payment.%'")], [0, 0]);
 
     // The technical limit of receipts per invoice: the next one is refused before its file is kept, a repeated one is still answered.
     const full = invoice(payer);
@@ -501,6 +501,7 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
       [[first, 1, payer, "application/pdf", PDF.length], [second, 1, payer, "application/pdf", PDF.length]]);
     // The storage key never leaves the service.
     assert.equal(/objectKey|receipts\//.test(JSON.stringify(read.body)), false);
+    assert.deepEqual(read.body.rejectionReasonTexts, {});
     // The work list: the receipts of one status over all invoices, oldest first, without party, file or note.
     const queue = `${BASE}/receipts`;
     const waiting = await call(queue, { headers: reads("invoice:view") });
@@ -581,6 +582,9 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     const shown = await call(receipts(own), { session: "payer" });
     assert.deepEqual(shown.body.receipts.map((r: Record<string, unknown>) => r.rejectionReasonText), [{ fa: "متن آزمایشی دلیل", en: null }, null]);
     assert.equal(/operator-7|enteredBy|versionNo/.test(JSON.stringify(shown.body)), false);
+    // The operator's read of the receipts carries the same text, and neither version nor author.
+    const forOperator = (await call(list, { headers: reads("invoice:view") })).body.rejectionReasonTexts;
+    assert.deepEqual(forOperator, { payment_not_found: { fa: "متن آزمایشی دلیل", en: null } });
     // Based on a version that is not in force: nothing is written. Both languages back to null: the page's own text again.
     assert.equal((await put("payment_not_found", { fa: "y", en: "y", expectedVersionNo: null })).body.code, "REASON_TEXT_CHANGED");
     // The operator token of an entry is used once.
@@ -588,14 +592,22 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     assert.equal((await call(`${TEXTS}/payment_not_found`, { method: "PUT", headers: textToken, json: { fa: null, en: null, expectedVersionNo: 1 } })).body.versionNo, 2);
     assert.equal((await call(`${TEXTS}/payment_not_found`, { method: "PUT", headers: textToken, json: { fa: "y", en: null, expectedVersionNo: 2 } })).body.code, "OPERATOR_TOKEN_REPLAYED");
     assert.deepEqual((await call(receipts(own), { session: "payer" })).body.receipts.map((r: Record<string, unknown>) => r.rejectionReasonText), [null, null]);
+    assert.deepEqual((await call(list, { headers: reads("invoice:view") })).body.rejectionReasonTexts, {});
     const kept = (await call(TEXTS, { headers: superRead })).body.items.find((i: { code: string }) => i.code === "payment_not_found");
     assert.deepEqual([kept.inForce.versionNo, kept.versions.map((v: { versionNo: number; fa: string | null }) => [v.versionNo, v.fa])], [2, [[2, null], [1, "متن آزمایشی دلیل"]]]);
+    // One event per entered version and none for a refusal: reason, versions, operator and digests, never a text.
+    const sent = await query<{ actor: string; payload: Record<string, unknown> }>(
+      "SELECT headers->>'actor_id' AS actor, payload FROM outbox_message WHERE event_type = 'contract.rejection_reason_text_changed' ORDER BY (payload->>'version_no')::int");
+    assert.deepEqual(sent.map((e) => [e.actor, e.payload.reason_code, e.payload.version_no, e.payload.previous_version_no, e.payload.text_sha256_fa === null, e.payload.text_sha256_en]),
+      [["operator-7", "payment_not_found", 1, null, false, null], ["operator-7", "payment_not_found", 2, 1, true, null]]);
+    assert.equal(sent[0].payload.text_sha256_fa, require("crypto").createHash("sha256").update("متن آزمایشی دلیل", "utf8").digest("hex"));
+    assert.equal(JSON.stringify(sent).includes("متن"), false);
     await assert.rejects(query("UPDATE receipt_rejection_reason_text_version SET text_fa = 'x'"), /cannot be changed or removed/);
     await assert.rejects(query("DELETE FROM receipt_rejection_reason_text_version"), /cannot be changed or removed/);
     await assert.rejects(query("TRUNCATE receipt_rejection_reason_text_version"));
     // Accepting a receipt confirms nothing.
     assert.equal((await call(review(second), { headers: realm.headers("payment:confirm"), json: { to: "accepted_for_confirmation", expectedStatus: "uploaded" } })).status, 200);
-    assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [0, 0]);
+    assert.deepEqual([await count("payment_confirmation"), await count("outbox_message WHERE event_type LIKE 'payment.%'")], [0, 0]);
 
     // The confirmation: amount and liable party from the invoice owner, the operator from the token.
     const requestId = randomUUID();
@@ -628,7 +640,7 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     assert.deepEqual([repeat.status, repeat.body.paymentConfirmationId, repeat.body.replayed], [200, confirmed.body.paymentConfirmationId, true]);
     assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId: randomUUID(), paidAt, evidenceReference: "E-1" } })).body.code, "INVOICE_ALREADY_CONFIRMED");
     // One confirmation and its one event in the outbox; nothing is published by this test.
-    assert.deepEqual([await count("payment_confirmation"), await count("outbox_message"), await count("payment_confirmation_withdrawal")], [1, 1, 0]);
+    assert.deepEqual([await count("payment_confirmation"), await count("outbox_message WHERE event_type LIKE 'payment.%'"), await count("payment_confirmation_withdrawal")], [1, 1, 0]);
     // The payer's session reaches no command, and a withdrawal has no route.
     assert.equal((await call(confirmation, { session: "payer", json: { requestId: randomUUID(), paidAt, evidenceReference: "E-1" } })).status, 401);
     assert.equal((await call(`${confirmation}/withdrawal`, { headers: realm.headers("payment:confirm", SUPER), json: { requestId: randomUUID() } })).status, 404);

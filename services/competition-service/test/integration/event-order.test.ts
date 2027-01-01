@@ -378,6 +378,8 @@ test("event order TD-006: a cancellation waits for a publication of the same opp
   } finally {
     await blocker.query("ROLLBACK");
     blocker.release();
+    // Also when an assertion above failed: no started handler is left running into the next test.
+    await Promise.allSettled([publication!, cancellation!]);
   }
   await publication!;
   await cancellation!;
