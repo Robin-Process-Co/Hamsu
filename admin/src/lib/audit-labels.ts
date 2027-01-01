@@ -103,6 +103,7 @@ const ACTIONS: LabelMap = {
   "admin.legal.submit": "ارسال متن حقوقی برای تأیید",
   "admin.legal.return": "برگرداندن متن حقوقی برای اصلاح",
   "admin.legal.publish": "انتشار متن حقوقی",
+  "admin.legal.end_test_texts": "بستن ثبت‌نام آزمایشی",
   "admin.parties.users.list": "دیدن فهرست کاربران",
   "admin.parties.users.detail": "دیدن اطلاعات کاربر",
   "admin.parties.organizations.list": "دیدن فهرست شرکت‌ها",

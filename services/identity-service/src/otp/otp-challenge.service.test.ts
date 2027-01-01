@@ -8,6 +8,7 @@ import { strict as assert } from "assert";
 import { createServer, type Socket } from "net";
 import { HttpException, HttpStatus } from "@nestjs/common";
 import { query, withTransaction } from "../db";
+import { recordRegistrationEmailDeliveryAttempt } from "../registration-email-delivery";
 import { OtpChallengeService } from "./otp-challenge.service";
 import { RegistrationService } from "../registration.service";
 import {
@@ -725,6 +726,35 @@ async function run() {
       `SELECT challenge_id FROM auth_challenge JOIN registration_request USING (registration_request_id) WHERE email = 'again+4@example.test' LIMIT 1`);
     await assert.rejects(otp.resend(last.challenge_id), (err: unknown) => isHttp(err, 429, "RATE_LIMITED"));
     assert.equal((await otp.loadById(last.challenge_id))?.status, "open");
+
+    // An attempt that failed leaves no challenge and counts all the same; a message that was never handed over does not.
+    const attempt = (recipientEmail: string, status: "smtp_send_failed" | "smtp_unconfigured" | "smtp_accepted") =>
+      recordRegistrationEmailDeliveryAttempt({ challengeId: null, registrationRequestId: null, recipientEmail, status });
+    await sentBefore("failed@example.test", 3, 5);
+    for (const status of ["smtp_unconfigured", "smtp_unconfigured", "smtp_accepted", "smtp_send_failed"] as const) await attempt("failed@example.test", status);
+    assert.equal(await allowed("failed@example.test"), true, "three sent and one failed; an accepted one is counted by its challenge");
+    await attempt("Failed@example.test", "smtp_send_failed");
+    assert.equal(await allowed("failed@example.test"), false, "three sent and two failed");
+
+    // On Stage a code is sent again only while the mailbox is on the list and the test texts are in force.
+    {
+      await sentBefore("listed@example.test", 1, 5);
+      const { rows: [open] } = await query<{ challenge_id: string }>(
+        `SELECT challenge_id FROM auth_challenge JOIN registration_request USING (registration_request_id) WHERE email = 'listed@example.test'`);
+      const before = { HAMSU_APP_ENV: process.env.HAMSU_APP_ENV, REGISTRATION_TEST_MAILBOXES: process.env.REGISTRATION_TEST_MAILBOXES };
+      try {
+        Object.assign(process.env, { HAMSU_APP_ENV: "stage", REGISTRATION_TEST_MAILBOXES: "somebody@example.test" });
+        await assert.rejects(otp.resend(open.challenge_id), (err: unknown) => isHttp(err, 403, "REGISTRATION_TEST_ONLY"));
+        process.env.REGISTRATION_TEST_MAILBOXES = "listed@example.test";
+        await assert.rejects(otp.resend(open.challenge_id), (err: unknown) => isHttp(err, 503, "LEGAL_TEXT_NOT_PUBLISHED"), "no test texts are in force");
+      } finally {
+        for (const [key, value] of Object.entries(before)) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+      assert.equal((await otp.loadById(open.challenge_id))?.status, "open", "nothing was replaced or sent");
+    }
 
     // While one message to the mailbox is being sent, the next request is refused at once.
     await withTransaction(async (client) => {

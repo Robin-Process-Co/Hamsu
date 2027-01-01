@@ -654,6 +654,12 @@ async function run() {
     assert.equal(sent.init.headers["x-admin-permission"], "legal_text:publish");
     assert.deepEqual(JSON.parse(sent.init.body), { draftId: cases.kyb, revision: 2, approvalReference: "a", legalReviewReference: "b" });
     assert.equal(await adminAuditCount("admin.legal.publish", "failure"), 1);
+    assert.equal((await send(prelimSession, "POST", ["end-test-texts"], { body: { reason: "x" } })).statusCode, 403);
+    identityReply = { status: 200, body: { endedAt: "2027-01-01T00:00:00.000Z" } };
+    assert.equal((await send(saSession, "POST", ["end-test-texts"], { body: { reason: "Synthetic", operatorId: "forged" } })).statusCode, 200);
+    assert.deepEqual(JSON.parse(identityCalls.at(-1).init.body), { reason: "Synthetic" });
+    assert.equal(identityCalls.at(-1).init.headers["x-admin-permission"], "legal_text:publish");
+    assert.equal(await adminAuditCount("admin.legal.end_test_texts", "success"), 1);
   }
 
   // Evidence policy for foreign parties: two keys, each command has its own, either one may read, and only known fields pass.

@@ -1,6 +1,8 @@
 import Head from "next/head";
 import Link from "next/link";
+import { useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
+import { EndTestTexts } from "../../../components/legal/EndTestTexts";
 import styles from "../../../components/legal/legal.module.css";
 import { useLegalRead } from "../../../components/legal/use-legal";
 import { Button } from "../../../components/ui/Button";
@@ -77,6 +79,7 @@ function DocumentTable({ label, documents }: { label: string; documents: LegalDo
 
 function Documents() {
   const { data, failed, load } = useLegalRead("", parseList);
+  const [done, setDone] = useState<string | null>(null);
   const tests = data?.documents.filter((document) => isTestKind(document.kind)) ?? [];
   const real = data?.documents.filter((document) => !isTestKind(document.kind)) ?? [];
   // Where there are test texts, people register with those and not with the real ones.
@@ -90,6 +93,7 @@ function Documents() {
         </>
       ) : null}
       {!data && !failed ? <p role="status">در حال بارگذاری…</p> : null}
+      {done ? <StatusBanner tone="success">{done}</StatusBanner> : null}
       {data ? (
         <>
           {closed ? <StatusBanner tone="warning">{tests.length > 0 ? "اینجا فقط با نشانی آزمایشی و متن‌های آزمایشی ثبت‌نام می‌شود. تا هر دو متن آزمایشی منتشر و شروع نشوند، ثبت‌نام بسته است." : "تا شرایط استفاده و سیاست حریم خصوصی هر دو منتشر و شروع نشوند، ثبت‌نام بسته است."}</StatusBanner> : null}
@@ -97,6 +101,9 @@ function Documents() {
           {tests.length > 0 ? (
             <RecordSection title="متن‌های آزمایشی" note={TEST_TEXT_NOTE}>
               <DocumentTable label="متن‌های آزمایشی" documents={tests} />
+              {data.mayPublish && tests.every((document) => document.inEffect) ? (
+                <EndTestTexts onSend={() => setDone(null)} onDone={(text) => { setDone(text); void load(); }} onStale={() => void load()} />
+              ) : null}
             </RecordSection>
           ) : null}
           <Acceptance />
