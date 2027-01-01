@@ -1,0 +1,51 @@
+name: stage-look
+
+# A read-only look at the stage host: services, revisions, readiness, queue counts (operations-runbooks.md 1.12c). Started by hand, from main only, without any input: it runs infra/scripts/stage-look.sh and nothing else.
+# It writes nothing on the host, restarts nothing and deploys nothing. This log is public: see the script for
+# what it prints.
+
+on:
+  workflow_dispatch:
+
+# A group of its own. In the group of the releases, a look that waits would replace a release that waits.
+# The script itself refuses while a release runs.
+concurrency:
+  group: stage-look
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: vps-stage
+    steps:
+      - name: Require main
+        run: '[[ "$GITHUB_REF" == refs/heads/main ]] || { echo "FAIL: dispatch from the main branch only"; exit 1; }'
+      # Without the fingerprint the connection would trust any host.
+      - name: Require the settings of the host
+        env:
+          COMPLETE: ${{ secrets.IRAN_VPS_HOST != '' && secrets.IRAN_VPS_USER != '' && secrets.IRAN_VPS_FINGERPRINT != '' }}
+        run: '[[ "$COMPLETE" == true ]] || { echo "FAIL: the connection settings are not complete"; exit 1; }'
+      - uses: actions/checkout@v4
+      - name: Pack the script
+        run: echo "LOOK_SCRIPT=$(base64 -w0 <infra/scripts/stage-look.sh)" >>"$GITHUB_ENV"
+      - name: Look
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          envs: LOOK_SCRIPT
+          host: ${{ secrets.IRAN_VPS_HOST }}
+          username: ${{ secrets.IRAN_VPS_USER }}
+          password: ${{ secrets.IRAN_VPS_PASSWORD }}
+          key: ${{ secrets.IRAN_VPS_SSH_KEY }}
+          port: ${{ secrets.IRAN_VPS_PORT || 22 }}
+          fingerprint: ${{ secrets.IRAN_VPS_FINGERPRINT }}
+          command_timeout: 5m
+          script: |
+            set -euo pipefail
+            # In two steps: a script that did not arrive whole ends the run instead of an empty one that succeeds.
+            look="$(base64 -d <<<"$LOOK_SCRIPT")"
+            [[ "$look" == *"look: COMPLETE"* ]] || { echo "look: FAIL - the script did not arrive"; exit 1; }
+            bash -c "$look"

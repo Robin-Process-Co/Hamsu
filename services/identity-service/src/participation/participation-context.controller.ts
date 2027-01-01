@@ -8,6 +8,7 @@ import { PartyRecipientsService } from "./party-recipients";
 import { PartyDisclosureService } from "./party-disclosure";
 import { partyRestrictionSnapshot } from "./party-restriction";
 import { PartyStandingService } from "./party-standing";
+import { isTestParty } from "./synthetic-account";
 import { requireParticipationCaller, requirePartyRecipientsCaller, requirePartyRestrictionCaller, requirePartyStandingCaller } from "./service-caller";
 
 const role = {
@@ -61,6 +62,35 @@ export class ParticipationContextController {
       caller, partyResolved: context.partyId !== null, participantAllowed: context.participant.allowed,
     });
     return context;
+  }
+
+  @Get("internal/identity/party-test-standing/:partyId")
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({
+    summary: "Whether the person behind a party is a listed test account now",
+    description:
+      "For commands that name a party and may touch test data only (D-362). Only `true` lets such a command go on; false, any other answer and no answer stop it. " +
+      "An unknown party is false. It says nothing about verification or permission. Read it for every command and never cache it.",
+  })
+  @ApiOkResponse({
+    schema: {
+      type: "object",
+      required: ["contractVersion", "partyId", "syntheticTest"],
+      properties: {
+        contractVersion: { type: "integer", enum: [1] },
+        partyId: { type: "string", format: "uuid" },
+        syntheticTest: { type: "boolean", description: "Never true outside Stage" },
+      },
+    },
+  })
+  @ApiUnauthorizedResponse({ description: "SERVICE_TOKEN_REJECTED" })
+  @ApiForbiddenResponse({ description: "SERVICE_CLIENT_REJECTED" })
+  @ApiServiceUnavailableResponse({ description: "PARTICIPATION_CALLER_UNCONFIGURED, SERVICE_KEYS_UNAVAILABLE" })
+  async testStanding(@Req() req: Request, @Param("partyId", ParseUUIDPipe) partyId: string) {
+    const caller = await requireParticipationCaller(req.headers.authorization);
+    const syntheticTest = await isTestParty(partyId);
+    logInfo("identity-service", "party_test_standing_read", { caller, syntheticTest });
+    return { contractVersion: 1, partyId: partyId.toLowerCase(), syntheticTest };
   }
 
   @Get("internal/identity/trading-party-resolution/:recordedId")

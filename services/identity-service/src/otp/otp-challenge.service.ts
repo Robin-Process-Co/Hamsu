@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { v4 as uuidv4 } from "uuid";
 import type { PoolClient } from "pg";
-import { query, withTransaction } from "../db";
+import { query, queryOn, withTransaction } from "../db";
 import { generateOtpCode, hashOtp } from "../crypto";
 import { sendOtpEmail } from "../mail";
 import {
@@ -29,6 +29,8 @@ import {
   isChallengeExpired,
   isRestricted,
 } from "./otp-policy";
+import { requireTestRegistrationOpen } from "../legal/legal-text";
+import { requireMayRegister } from "../registration-limit";
 import { countedMailbox } from "../validation/mailbox";
 
 /** `refused` and `unavailable`: nothing was sent. `unknown`: the code may still arrive. */
@@ -100,6 +102,8 @@ export type IssueScope = {
   subjectId?: string | null;
   /** Delivery address for this send; not stored raw in destination_hint. */
   deliveryAddress: string;
+  /** A further limit of the caller, asked after the ones here and before the code is stored. It refuses by throwing. */
+  alsoRequire?: (client: PoolClient) => Promise<void>;
 };
 
 /**
@@ -141,6 +145,7 @@ export class OtpChallengeService {
     const stored = await withTransaction(async (client) => {
       await this.lockIssueScope(client, scope);
       await this.assertMayIssue(client, scope);
+      await scope.alsoRequire?.(client);
       const failedAttempts = scope.subjectId ? await this.replaceOpenOfSubject(client, scope) : 0;
       const challenge = await this.storeOpenChallenge(client, scope, { attemptCount: failedAttempts, restrictedUntil: null });
       return { ...challenge, failedAttempts };
@@ -358,6 +363,11 @@ export class OtpChallengeService {
     const deliveryAddress = await this.resolveDeliveryAddress(client, prior);
     if (!deliveryAddress) {
       throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
+    }
+    // Since the first message the list of test mailboxes may have changed, or registration on Stage was ended.
+    if (prior.purpose === "registration_email_otp") {
+      requireMayRegister(deliveryAddress);
+      await requireTestRegistrationOpen(queryOn(client));
     }
 
     const scope: IssueScope = {
@@ -633,12 +643,16 @@ export class OtpChallengeService {
       `SELECT pg_try_advisory_xact_lock(hashtext('registration_mailbox'), hashtext($1)) AS free`, [asked.mailbox]);
     if (!lock.free) throw refuse();
     // The database finds the same name at any domain; which of them is the same mailbox is decided here.
+    // A failed attempt leaves no challenge, but the message may have arrived: its delivery record counts as well.
     const { rows } = await client.query<{ email: string; hour: number; day: number }>(
-      `SELECT r.email, COUNT(*) FILTER (WHERE c.created_at > NOW() - INTERVAL '1 hour')::int AS hour, COUNT(*)::int AS day
-       FROM auth_challenge c JOIN registration_request r USING (registration_request_id)
-       WHERE c.purpose = $1 AND c.created_at > NOW() - INTERVAL '24 hours'
-         AND replace(split_part(split_part(lower(r.email), '@', 1), '+', 1), '.', '') = $2
-       GROUP BY r.email`,
+      `SELECT email, COUNT(*) FILTER (WHERE at > NOW() - INTERVAL '1 hour')::int AS hour, COUNT(*)::int AS day
+       FROM (
+         SELECT r.email, c.created_at AS at FROM auth_challenge c JOIN registration_request r USING (registration_request_id) WHERE c.purpose = $1
+         UNION ALL
+         SELECT recipient_email, attempted_at FROM registration_email_delivery_attempt WHERE status = 'smtp_send_failed'
+       ) attempts
+       WHERE at > NOW() - INTERVAL '24 hours' AND replace(split_part(split_part(lower(email), '@', 1), '+', 1), '.', '') = $2
+       GROUP BY email`,
       ["registration_email_otp", asked.name]);
     const sent = { address: { hour: 0, day: 0 }, mailbox: { hour: 0, day: 0 } };
     for (const row of rows) {

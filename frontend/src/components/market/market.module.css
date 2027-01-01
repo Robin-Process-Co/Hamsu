@@ -1427,3 +1427,12 @@
     padding-inline: 0;
   }
 }
+
+.refusal {
+  margin: 0;
+}
+
+.reasons {
+  margin: var(--space-1) 0 0;
+  padding-inline-start: var(--space-4);
+}

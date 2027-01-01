@@ -10,6 +10,7 @@
  *
  * `operatorId` must come from a verified operator token (D-161); no Admin route is open yet.
  */
+import { masked } from "../reports/figures";
 import { randomUUID } from "crypto";
 import type { PoolClient } from "pg";
 import { query, withTransaction, type Db } from "../infra/db";
@@ -454,8 +455,10 @@ export async function operatorConversation(operatorId: string, ticketId: string)
 
 /** Counts only: a report never carries ticket content. */
 export async function ticketCounts() {
-  return query(
+  const rows = await query<{ status: string; count: number; unassigned: number }>(
     `SELECT status, COUNT(*)::int AS count, COUNT(*) FILTER (WHERE assignee_operator_id IS NULL)::int AS unassigned
        FROM customer_ticket GROUP BY status ORDER BY status`,
   );
+  // Small groups as in the report figures (D-357): one to four is answered as "<5".
+  return rows.map((row) => ({ status: row.status, count: masked(row.count), unassigned: masked(row.unassigned) }));
 }

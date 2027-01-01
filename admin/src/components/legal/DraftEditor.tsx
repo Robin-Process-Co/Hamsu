@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { formatAdminDate } from "../../lib/admin-date";
 import {
   LANGUAGES, LANGUAGE_LABELS, NOTE_LIMIT, faNumber, isConsentKind, missingParts, saveBody, saveProblem, sectionsDiffer, toContent,
   type DraftForm, type Language, type LegalKind, type SectionForm,
@@ -7,6 +6,7 @@ import {
 import { usePageTab } from "../../lib/use-page-tab";
 import { CheckField } from "../marketplace/CatalogControls";
 import { Button } from "../ui/Button";
+import { DateField } from "../ui/DateField";
 import { TextArea, TextInput } from "../ui/Field";
 import { Openable, RecordSection } from "../ui/Record";
 import records from "../ui/Records.module.css";
@@ -101,6 +101,7 @@ export function DraftEditor(props: {
     setProblem(found);
     if (found) {
       if (found.field === "changeNote") document.getElementById("legal-note")?.focus();
+      if (found.field === "validFrom") document.getElementById("legal-day")?.focus();
       return;
     }
     if (await send("save", saveBody(kind, props.draftId, props.base, form))) props.onSaved();
@@ -143,13 +144,13 @@ export function DraftEditor(props: {
         {sectionsDiffer(content) ? <StatusBanner tone="warning">تعداد بخش‌های فارسی و انگلیسی یکی نیست. بررسی کنید چیزی جا نمانده باشد.</StatusBanner> : null}
       </RecordSection>
       <RecordSection title="شروع و پذیرش">
-        <TextInput
+        <DateField
+          id="legal-day"
           label="روز شروع"
-          type="date"
-          ltr
           value={form.validFrom}
-          hint={form.validFrom ? `به تقویم شمسی: ${formatAdminDate(form.validFrom)}، از ابتدای روز به وقت تهران.` : "تاریخ میلادی را انتخاب کنید؛ برابر شمسی آن همین‌جا نشان داده می‌شود. تا پیش از ارسال می‌تواند خالی بماند."}
-          onChange={(event) => onChange({ ...form, validFrom: event.target.value })}
+          hint="متن از ابتدای این روز به وقت تهران شروع می‌شود. تا پیش از ارسال می‌تواند خالی بماند."
+          error={problem?.field === "validFrom" ? problem.message : null}
+          onChange={(validFrom) => { setProblem(null); onChange({ ...form, validFrom }); }}
         />
         {isConsentKind(kind) ? <p>هر نسخهٔ تازهٔ این متن دوباره از کاربر پرسیده می‌شود.</p>
           : props.first ? <p>این نخستین نسخه است و همهٔ کاربران باید آن را بپذیرند.</p> : (

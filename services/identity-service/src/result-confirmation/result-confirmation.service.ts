@@ -8,6 +8,7 @@ import { OTP_MAX_FAILED_ATTEMPTS } from "../otp/otp-policy";
 import { ParticipationContextService } from "../participation/participation-context.service";
 import { holdSigner, partySigner } from "../participation/party-signer";
 import { resultConfirmationSmsReady, sendResultConfirmationCode } from "../sms/access-code-sms";
+import { codesGoToTestNumber, requireTestCodeLeft, testNumber, testSigner } from "./test-number";
 
 export type ConfirmationRole = "organizer" | "winner";
 /** `accountId` is the signed-in account, as competition-service took it from the session. */
@@ -58,7 +59,9 @@ export class ResultConfirmationService {
     const signer = await this.signerOf(input);
 
     const send = codeSender ?? (resultConfirmationSmsReady() ? sendResultConfirmationCode : null);
-    if (!send) {
+    const onTest = codesGoToTestNumber();
+    const recipient = onTest ? testNumber() : signer.mobileE164;
+    if (!send || !recipient) {
       throw new ServiceUnavailableException({ code: "SMS_NOT_AVAILABLE", message: "The confirmation code cannot be sent at the moment." });
     }
     await query(
@@ -69,8 +72,9 @@ export class ResultConfirmationService {
     await this.sameConfirmation(input);
 
     const issued = await this.otp.issueThroughSender(
-      { purpose: RESULT_CONFIRMATION_PURPOSE, userAccountId: input.accountId, subjectId: input.confirmationId, deliveryAddress: "" },
-      (code, messageKey) => send({ messageKey, mobileE164: signer.mobileE164, code }),
+      { purpose: RESULT_CONFIRMATION_PURPOSE, userAccountId: input.accountId, subjectId: input.confirmationId, deliveryAddress: "",
+        alsoRequire: onTest ? (client) => requireTestCodeLeft(client, input.confirmationId) : undefined },
+      (code, messageKey) => send({ messageKey, mobileE164: recipient, code }),
     ).catch(async (err) => { throw await this.refusal(err, input.confirmationId); });
     if (issued.outcome === "refused" || issued.outcome === "unavailable") {
       throw new ServiceUnavailableException({
@@ -175,7 +179,7 @@ export class ResultConfirmationService {
 
   /** Exactly the party that was named. The accounts of a joined party act for nobody (D-172). */
   private async signerOf(input: Confirmation, on: typeof query = query) {
-    const signer = await partySigner(this.contexts, on, input.accountId);
+    const signer = await (codesGoToTestNumber() ? testSigner : partySigner)(this.contexts, on, input.accountId);
     if (signer.partyId !== input.partyId.toLowerCase()) {
       throw new ForbiddenException({ code: "NOT_ACTING_FOR_PARTY", message: "This account does not act for the party" });
     }

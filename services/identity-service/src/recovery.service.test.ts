@@ -31,6 +31,7 @@ function mailRecorder() {
       deliverChanged = false;
     },
     mail: {
+      ready: () => true,
       sendResetLink: async (_to: string, resetUrl: string) => {
         links.push(resetUrl);
         return { delivered: true };
@@ -41,6 +42,13 @@ function mailRecorder() {
       },
     },
   };
+}
+
+/** Asks for a link and waits until it is sent, which the person who asks does not. */
+async function ask(service: RecoveryService, email: string) {
+  const answer = await service.requestPasswordReset(email);
+  await service.settled();
+  return answer;
 }
 
 async function run() {
@@ -66,7 +74,7 @@ async function run() {
     ["resetuser@example.test", userAccountId],
   );
 
-  const accepted = await recovery.requestPasswordReset("resetuser@example.test");
+  const accepted = await ask(recovery, "resetuser@example.test");
   assert.equal(accepted.accepted, true);
   assert.equal(recorded.links.length, 1);
   assert.equal(recorded.links[0].startsWith(`${DEV_ORIGIN}/auth/recover/password/complete#token=`), true);
@@ -123,7 +131,7 @@ async function run() {
      WHERE user_account_id = $2`,
     ["helduser@example.test", held.userAccountId],
   );
-  await recovery.requestPasswordReset("helduser@example.test");
+  await ask(recovery, "helduser@example.test");
   const heldChallenge = await query<{ challenge_id: string }>(
     `SELECT challenge_id FROM auth_challenge
      WHERE user_account_id = $1 AND purpose = $2 AND status = 'open'`,
@@ -191,7 +199,7 @@ async function run() {
      WHERE user_account_id = $2`,
     ["otherhold@example.test", other.userAccountId],
   );
-  await recovery.requestPasswordReset("otherhold@example.test");
+  await ask(recovery, "otherhold@example.test");
   const otherChallenge = await query<{ challenge_id: string }>(
     `SELECT challenge_id FROM auth_challenge
      WHERE user_account_id = $1 AND purpose = $2 AND status = 'open'`,
@@ -215,7 +223,7 @@ async function run() {
     `UPDATE user_account SET email = $1, email_verified_at = NOW() WHERE user_account_id = $2`,
     ["expiredreset@example.test", expired.userAccountId],
   );
-  await recovery.requestPasswordReset("expiredreset@example.test");
+  await ask(recovery, "expiredreset@example.test");
   const expiredRow = await query<{ challenge_id: string }>(
     `SELECT challenge_id FROM auth_challenge
      WHERE user_account_id = $1 AND purpose = $2 AND status = 'open'`,
@@ -240,7 +248,7 @@ async function run() {
     `UPDATE user_account SET email = $1, email_verified_at = NOW() WHERE user_account_id = $2`,
     ["replacedlink@example.test", replacedLink.userAccountId],
   );
-  await recovery.requestPasswordReset("replacedlink@example.test");
+  await ask(recovery, "replacedlink@example.test");
   const firstLink = await query<{ challenge_id: string }>(
     `SELECT challenge_id FROM auth_challenge
      WHERE user_account_id = $1 AND purpose = $2 AND status = 'open'`,
@@ -250,7 +258,7 @@ async function run() {
     `UPDATE auth_challenge SET created_at = NOW() - INTERVAL '2 minutes' WHERE challenge_id = $1`,
     [firstLink.rows[0].challenge_id],
   );
-  await recovery.requestPasswordReset("replacedlink@example.test");
+  await ask(recovery, "replacedlink@example.test");
   const firstStatus = await query<{ status: string }>(
     `SELECT status FROM auth_challenge WHERE challenge_id = $1`,
     [firstLink.rows[0].challenge_id],
@@ -261,7 +269,7 @@ async function run() {
   const atOnce = await seedUserAccount("atonce");
   await query(`UPDATE user_account SET email = 'atonce@example.test', email_verified_at = NOW() WHERE user_account_id = $1`, [atOnce.userAccountId]);
   const linksBefore = recorded.links.length;
-  await Promise.all(Array.from({ length: 6 }, () => recovery.requestPasswordReset("atonce@example.test")));
+  await Promise.all(Array.from({ length: 6 }, () => ask(recovery, "atonce@example.test")));
   assert.equal(recorded.links.length, linksBefore + 1);
 
   // An account keeps its recovery whatever form its address has; only registration asks for a plain one.
@@ -270,7 +278,7 @@ async function run() {
   await query(`UPDATE user_account SET email = $2, email_verified_at = NOW() WHERE user_account_id = $1`, [olderForm.userAccountId, olderAddress]);
   assert.deepEqual(validateSync(plainToInstance(PasswordRecoveryDto, { email: olderAddress })), []);
   const linksSoFar = recorded.links.length;
-  await recovery.requestPasswordReset(olderAddress);
+  await ask(recovery, olderAddress);
   assert.equal(recorded.links.length, linksSoFar + 1);
 
   const revokeUser = await seedUserAccount("revokefail");
@@ -289,7 +297,7 @@ async function run() {
   }
   const revokeRecovery = new RecoveryService(new RevokeFails());
   revokeRecovery.mail = recorded.mail;
-  await revokeRecovery.requestPasswordReset("revokefail@example.test");
+  await ask(revokeRecovery, "revokefail@example.test");
   const revokeChallenge = await query<{ challenge_id: string }>(
     `SELECT challenge_id FROM auth_challenge
      WHERE user_account_id = $1 AND purpose = $2 AND status = 'open'`,
@@ -334,7 +342,7 @@ async function run() {
   } as unknown as KeycloakService;
   const offlineRecovery = new RecoveryService(sessions, offlineKeycloak);
   offlineRecovery.mail = recorded.mail;
-  await offlineRecovery.requestPasswordReset("kcoffline@example.test");
+  await ask(offlineRecovery, "kcoffline@example.test");
   const offlineChallenge = await query<{ challenge_id: string }>(
     `SELECT challenge_id FROM auth_challenge
      WHERE user_account_id = $1 AND purpose = $2 AND status = 'open'`,
@@ -361,20 +369,31 @@ async function run() {
     ["undelivered@example.test", undeliveredUser.userAccountId],
   );
   const undelivered = new RecoveryService(sessions);
+  let release = () => {};
+  const silent = new Promise<void>((done) => { release = done; });
   undelivered.mail = {
-    sendResetLink: async () => ({ delivered: false }),
+    ready: () => true,
+    sendResetLink: async () => { await silent; return { delivered: false }; },
     sendChanged: async () => ({ delivered: true }),
   };
-  await assert.rejects(
-    () => undelivered.requestPasswordReset("undelivered@example.test"),
-    (err: unknown) => err instanceof HttpException,
-  );
+  // The answer is the same with and without an account, and waits for no mail server.
+  assert.deepEqual(await undelivered.requestPasswordReset("undelivered@example.test"), await undelivered.requestPasswordReset("nobody@example.test"));
+  release();
+  await undelivered.settled();
+  // An error while sending reaches nobody who asked.
+  undelivered.mail = { ...undelivered.mail, sendResetLink: async () => { throw new Error("no answer"); } };
+  await query(`UPDATE auth_challenge SET created_at = NOW() - INTERVAL '2 minutes' WHERE user_account_id = $1`, [undeliveredUser.userAccountId]);
+  assert.deepEqual(await ask(undelivered, "undelivered@example.test"), { accepted: true });
+  // Without a mail server both are told that it is not available.
+  undelivered.mail = { ...undelivered.mail, ready: () => false };
+  for (const email of ["undelivered@example.test", "nobody@example.test"]) {
+    await assert.rejects(undelivered.requestPasswordReset(email), (err: unknown) => err instanceof HttpException && err.getStatus() === 503);
+  }
   const undeliveredRows = await query<{ status: string }>(
     `SELECT status FROM auth_challenge WHERE user_account_id = $1 AND purpose = $2`,
     [undeliveredUser.userAccountId, PURPOSE_PASSWORD_RESET_LINK],
   );
-  assert.equal(undeliveredRows.rows.length, 1);
-  assert.equal(undeliveredRows.rows[0].status, "superseded");
+  assert.deepEqual(undeliveredRows.rows.map((row) => row.status), ["superseded", "superseded"]);
 
   // eslint-disable-next-line no-console
   console.log("identity-service recovery.service (§7.2) tests passed");

@@ -151,6 +151,7 @@ async function changes(accepted: string) {
 async function run() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for undertaking.test.ts");
   await resetIdentitySchemaForTests();
+  process.env.HAMSU_APP_ENV = "development";
   const sent: Array<Parameters<UndertakingCodeSender>[0]> = [];
   const answering = (outcome: OtpSendOutcome): UndertakingCodeSender => async (m) => { sent.push(m); return outcome; };
   const begin = async (user: string, versionId: string, language: "fa" | "en" = "fa") => {
@@ -278,6 +279,40 @@ async function run() {
   await service.complete(user, await begin(user, second));
   assert.equal(await count("undertaking_acceptance"), kept + 1);
   await changes(user);
+
+  // On Stage, and where the environment has no name, only a listed test account accepts (D-362). Each step asks again.
+  const { user: tester, party: testerParty } = await person("0076543210");
+  const now = (await service.current(tester)).undertaking!.versionId;
+  const begun = await begin(tester, now);
+  const before = [sent.length, await count("undertaking_acceptance")];
+  for (const name of ["stage", "", "Production", undefined]) {
+    if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+    await passCooldown();
+    assert.equal(await code(() => service.start(tester, { versionId: now, language: "fa" })), "SYNTHETIC_ACCOUNT_REQUIRED", name);
+    assert.equal(await code(() => service.complete(tester, begun)), "SYNTHETIC_ACCOUNT_REQUIRED", name);
+  }
+  assert.deepEqual([sent.length, await count("undertaking_acceptance")], before, "nothing was sent or accepted");
+  const list = () => query(
+    `INSERT INTO synthetic_test_account (user_account_id, reason, added_by, ends_at) VALUES ($1,'Synthetic','sa',clock_timestamp() + INTERVAL '1 day')`, [tester]);
+  await list();
+  Object.assign(process.env, { HAMSU_APP_ENV: "stage", SYNTHETIC_PARTICIPATION_ENABLED: "false" });
+  assert.equal(await code(() => service.start(tester, { versionId: now, language: "fa" })), "SYNTHETIC_ACCOUNT_REQUIRED", "the switch is off");
+  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
+  // No code goes to the number of a test account, in any environment. One that it already had is asked about its listing again.
+  for (const name of ["stage", "development"]) {
+    process.env.HAMSU_APP_ENV = name;
+    await passCooldown();
+    assert.equal(await code(() => service.start(tester, { versionId: now, language: "fa" })), "SMS_NOT_AVAILABLE", name);
+  }
+  assert.equal(sent.length, before[0]);
+  process.env.HAMSU_APP_ENV = "stage";
+  await query(`UPDATE synthetic_test_account SET ended_at = clock_timestamp(), ended_by = 'sa', end_reason = 'Synthetic' WHERE user_account_id = $1`, [tester]);
+  assert.equal(await code(() => service.complete(tester, begun)), "SYNTHETIC_ACCOUNT_REQUIRED", "the entry ended after the start");
+  await list();
+  await service.complete(tester, begun);
+  assert.equal((await query(`SELECT 1 FROM undertaking_acceptance WHERE trading_party_id = $1`, [testerParty])).rowCount, 1);
+  process.env.HAMSU_APP_ENV = "development";
+  delete process.env.SYNTHETIC_PARTICIPATION_ENABLED;
 
   // The database keeps every record as it was written.
   for (const table of ["undertaking_version", "undertaking_acceptance_request", "undertaking_acceptance"]) {

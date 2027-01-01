@@ -23,7 +23,9 @@ for (const [, verb, route, permission, sensitive] of found) {
   assert.ok(relayed, `not relayed: ${verb} ${route}`);
   assert.strictEqual(relayed.permission, permission, route);
   assert.strictEqual(relayed.sensitive, !!sensitive, route);
-  assert.ok(rbac.COMMUNICATION_PERMISSIONS.includes(permission), permission);
+  // The two disruption keys (D-325) have no grant page, so they stay out of the grantable communication keys.
+  const withoutPage = ["confirmation_disruption:report", "confirmation_disruption:validate"];
+  assert.ok(rbac.COMMUNICATION_PERMISSIONS.includes(permission) || withoutPage.includes(permission), permission);
 }
 for (const bad of ["../internal/v1/ops/status", "incidents/", "contacts/x/active", "support/policy/publish/x", ""]) {
   assert.strictEqual(communicationsRoute("POST", bad), null, bad);

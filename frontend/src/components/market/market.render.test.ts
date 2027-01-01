@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Allocation, CompetitionState, CounterpartyFields, MyOfferRow, Opportunity, RankingEntry } from "@/lib/market/types";
 import { AllocationPanel } from "./AllocationPanel";
 import { CounterpartyTerms } from "./Counterparty";
+import { ParticipationRefusal } from "./ParticipationRefusal";
+import { PARTICIPATION_REASONS } from "@/lib/market/rules";
+import { marketApi } from "@/lib/market/api";
 import { RankingTable } from "./CompetitionWorkspace";
 import { RejectionNotice, StateBadge } from "./MarketParts";
 import { SessionMeProvider, type SessionMeState } from "@/lib/auth/useSessionMe";
@@ -192,6 +196,20 @@ test("the result panel offers no confirmation before the service stated who has 
     assert.match(html, /market:loading/);
     assert.equal(/<button|confirmation\.(requestCode|submit)/.test(html), false);
   }
+  // Every result of a test account says that it is a test, also after its listing ended (D-362); no other result does.
+  const testPanel = (syntheticTest: unknown, state: Partial<SessionMeState> = {}) => renderToStaticMarkup(createElement(SessionMeProvider, {
+    value: { me: { syntheticTest }, ...state } as SessionMeState,
+    children: createElement(AllocationPanel, {
+      competition: { opportunityId: "p", viewerIsOrganizer: false, transactionCurrency: "IRR", priceUnit: "IRR/kg", quantityUnit: "kg" } as CompetitionState,
+      list: { opportunityId: "p", outcome: "allocating", outcomeReason: null, onHold: false, items: [{ ...row, mine: true, status: "finalized", finalizedAt: "2027-01-01T12:00:00.000Z" }] },
+      onChanged: async () => undefined,
+    }),
+  }));
+  for (const current of [true, false]) assert.match(testPanel({ current, endsAt: "2027-01-02T00:00:00.000Z", testVerifiedAt: null }), /confirmation\.testResult/);
+  for (const none of [null, undefined]) assert.equal(/confirmation\.test/.test(testPanel(none)), false);
+  // An account that could not be read leaves it open, and the panel says so; while it is being read nothing is said.
+  for (const unread of [{ failed: true }, { offline: true }]) assert.match(testPanel(null, { me: null, ...unread }), /confirmation\.testUnread/);
+  assert.equal(testPanel(null, { me: null, loading: true }).includes("confirmation.testUnread"), false);
   assert.match(panel(false, { status: "released", releaseReason: "response_deadline_expired" }), /confirmation\.note\.participant\.lapsed/);
   assert.match(panel(false, { status: "released", releaseReason: "declined_by_participant" }), /confirmation\.note\.participant\.released/);
   assert.match(panel(false, { status: "finalized", finalizedAt: "2027-01-01T12:00:00.000Z" }), /confirmation\.note\.participant\.established/);
@@ -203,7 +221,7 @@ test("the result panel offers no confirmation before the service stated who has 
 
 test("the other side is shown with its disclosed fields only, and a missing one is said to be missing (D-324)", () => {
   const show = (fields: CounterpartyFields | null) => renderToStaticMarkup(createElement(CounterpartyTerms, { fields }));
-  const none = { name: null, companyName: null, representativeName: null, contactMobile: null };
+  const none = { name: null, companyName: null, representativeName: null, contactMobile: null, syntheticTest: false };
   const person = show({ ...none, partyKind: "person", name: "Synthetic Person", contactMobile: "+4915100000000" });
   assert.match(person, /Synthetic Person/);
   assert.match(person, /ltr-isolate">\+4915100000000/);
@@ -213,4 +231,42 @@ test("the other side is shown with its disclosed fields only, and a missing one 
   const alone = show({ ...none, partyKind: "company", companyName: "Synthetic Co" });
   assert.equal((alone.match(/counterparty\.missing/g) ?? []).length, 2);
   assert.match(show(null), /counterparty\.unavailable/);
+  // The mark stands beside the name of either kind, and its absence claims nothing (D-362).
+  for (const html of [person, company, alone]) assert.equal(html.includes("testAccount"), false);
+  for (const fields of [{ ...none, partyKind: "person", name: "Synthetic Person" }, { ...none, partyKind: "company", companyName: "Synthetic Co" }] as const) {
+    assert.match(show({ ...fields, syntheticTest: true }), /Synthetic (Person|Co).*counterparty\.testAccount/);
+  }
+});
+
+test("a party whose test mark is not stated is not shown", async () => {
+  const original = globalThis.fetch;
+  const answer = (counterparty: unknown) => { globalThis.fetch = async () => new Response(JSON.stringify({ counterparty })); };
+  try {
+    answer({ partyKind: "person", name: "Synthetic Person" });
+    await assert.rejects(marketApi.getCounterparty("a"));
+    answer({ partyKind: "person", name: "Synthetic Person", syntheticTest: true });
+    assert.equal((await marketApi.getCounterparty("a")).counterparty?.syntheticTest, true);
+    answer(null);
+    assert.equal((await marketApi.getCounterparty("a")).counterparty, null);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("a refusal names the reasons it was given, and no cause for any other code", () => {
+  const show = (codes?: string[]) => renderToStaticMarkup(createElement(ParticipationRefusal, { codes }));
+  const items = (html: string) => html.match(/<li/g)?.length;
+  const two = show(["LEGAL_TEXT_NOT_ACCEPTED", "FEE_DEBT_OVERDUE"]);
+  assert.match(two, /LEGAL_TEXT_NOT_ACCEPTED.*href="\/account\/legal".*FEE_DEBT_OVERDUE/);
+  assert.equal(items(two), 2);
+  for (const codes of [undefined, [], ["SYNTHETIC_NEW_CODE"], ["RESTRICTED", "SYNTHETIC_NEW_CODE"], ["constructor"]]) {
+    const html = show(codes);
+    assert.equal(items(html), 1);
+    assert.match(html, /reason\.RESTRICTED/);
+  }
+  for (const lang of ["fa", "en"]) {
+    const words = JSON.parse(readFileSync(new URL(`../../../public/locales/${lang}/market.json`, import.meta.url), "utf8")).eligibility;
+    assert.deepEqual(Object.keys(words.reason).sort(), Object.keys(PARTICIPATION_REASONS).sort());
+    for (const to of Object.values(PARTICIPATION_REASONS)) if (to) assert.ok(words.goTo[to.split("/").pop() ?? ""]);
+  }
 });

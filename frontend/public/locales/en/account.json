@@ -201,6 +201,7 @@
       "UNDERTAKING_VERSION_CHANGED": "The text of the undertaking has changed. Read the new text and decide again.",
       "UNDERTAKING_SIGNER_CHANGED": "Your account, authority or mobile number changed. Nothing was accepted; start again.",
       "IDENTITY_NOT_VERIFIED": "Your identity must be verified before you can accept the undertaking.",
+      "SYNTHETIC_ACCOUNT_REQUIRED": "Only test accounts can accept the undertaking on this server.",
       "MOBILE_NOT_VERIFIED": "Your mobile number must be verified before you can accept the undertaking.",
       "REPRESENTATIVE_NOT_AUTHORIZED": "Only the authorized representative of the company can accept this undertaking.",
       "REPRESENTED_PARTY_AMBIGUOUS": "This account represents more than one company, so it is not clear for which one the undertaking would be accepted. Nothing was accepted.",

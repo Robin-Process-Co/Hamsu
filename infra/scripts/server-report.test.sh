@@ -20,6 +20,10 @@ refused() { local out; if out=$("${@:3}" 2>&1); then echo "FAIL $1: accepted"; F
 state() { docker exec "$P" pg_dumpall -U hamsu | grep -v '^.\(un\)\?restrict' | sha256sum; }
 
 refused "a server without the databases" "cannot be read" report
+busy="$(mktemp -d)"; mkdir -p "$busy/var"; : >"$busy/var/release-run.lock"
+exec 9>"$busy/var/release-run.lock"; flock 9
+refused "while a release runs" "a release runs; nothing was read" env HAMSU_ROOT="$busy" bash "$ROOT/infra/scripts/server-report.sh" 9>&-
+exec 9>&-; rm -rf "$busy"
 
 # 1. The schemas that the services really have.
 for d in admin opportunity competition; do db -c "CREATE DATABASE $d"; done

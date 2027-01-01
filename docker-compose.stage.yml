@@ -42,12 +42,21 @@ services:
       # Who may register here (D-362). Private: deploy-vps writes it into .env. Empty means nobody.
       REGISTRATION_TEST_MAILBOXES: ${REGISTRATION_TEST_MAILBOXES:-}
       ACCESS_CODE_SMS_ENABLED: "true"
+      # The one number that gets the result codes of the test accounts (D-362). Private: deploy-vps writes it into
+      # .env. Empty means that none is sent; it opens nothing without RESULT_CONFIRMATION_SMS_ENABLED.
+      RESULT_CONFIRMATION_TEST_MOBILE: ${RESULT_CONFIRMATION_TEST_MOBILE:-}
   opportunity-service:
     environment:
       NODE_ENV: production
       HAMSU_APP_ENV: stage
-  competition-service: *production-mode
-  contract-service: *production-mode
+  competition-service:
+    environment:
+      NODE_ENV: production
+      HAMSU_APP_ENV: stage
+  contract-service:
+    environment:
+      NODE_ENV: production
+      HAMSU_APP_ENV: stage
   # Magfa may be called on stage only (D-139, D-271). Nothing leaves without the credentials and the sender
   # line; then the access code leaves when an applicant asks for it, a test message when the Admin Panel does,
   # and operational SMS once the provider is enabled there. Literals: production switches them off again.

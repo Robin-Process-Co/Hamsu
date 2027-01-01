@@ -30,9 +30,10 @@ export type ActionDenial = { status: 403 | 409 | 422; code: string; message: str
 
 /**
  * Whether `action` may run on a draft in `status` by `actorId`.
- * An author is anyone who created or edited the draft; an author never decides on it.
+ * An author is anyone who created or edited the draft; an author never decides on it, except the
+ * Super Admin (D-193, D-199; for everybody else TD-007).
  */
-export function actionDenial(action: DraftAction, draft: { status: DraftStatus; authorIds: readonly string[] }, actorId: string): ActionDenial | null {
+export function actionDenial(action: DraftAction, draft: { status: DraftStatus; authorIds: readonly string[] }, actorId: string, superAdmin = false): ActionDenial | null {
   const closed = !OPEN_DRAFT_STATUSES.includes(draft.status);
   if (closed) return { status: 409, code: "DRAFT_CLOSED", message: "This draft can no longer be changed" };
   switch (action) {
@@ -44,7 +45,7 @@ export function actionDenial(action: DraftAction, draft: { status: DraftStatus; 
     case "approve":
     case "reject":
       if (draft.status !== "pending_approval") return { status: 409, code: "DRAFT_NOT_PENDING", message: "The draft is not waiting for approval" };
-      if (draft.authorIds.includes(actorId)) return { status: 403, code: "SELF_APPROVAL_REJECTED", message: "An author of a draft cannot decide on it" };
+      if (draft.authorIds.includes(actorId) && !superAdmin) return { status: 403, code: "SELF_APPROVAL_REJECTED", message: "An author of a draft cannot decide on it" };
       return null;
   }
 }
@@ -54,17 +55,25 @@ export function statusAfter(action: DraftAction): DraftStatus {
   return ({ edit: "draft", submit: "pending_approval", withdraw: "withdrawn", approve: "approved", reject: "rejected" } as const)[action];
 }
 
-/** An approval counts only for the revision it was given on. */
+/** `self`: the approver also wrote or edited the draft. Only the Super Admin can give such an approval. */
+export const approvalKind = (authorIds: readonly string[], approverId: string): "self" | "independent" =>
+  authorIds.includes(approverId) ? "self" : "independent";
+
+/**
+ * An approval counts only for the revision it was given on. One of an own draft counts only for the Super Admin who gave
+ * it: `reader` is the person who publishes or looks.
+ */
 export function approvalIsValid(
   draft: { status: DraftStatus; revision: number; authorIds: readonly string[] },
   approval: { decision: string; draftRevision: number; approverId: string } | null,
+  reader?: { actorId: string; superAdmin: boolean },
 ): boolean {
   return (
     draft.status === "approved" &&
     approval !== null &&
     approval.decision === "approved" &&
     approval.draftRevision === draft.revision &&
-    !draft.authorIds.includes(approval.approverId)
+    (approvalKind(draft.authorIds, approval.approverId) === "independent" || (reader?.superAdmin === true && reader.actorId === approval.approverId))
   );
 }
 

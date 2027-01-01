@@ -74,6 +74,12 @@ export class StartRegistrationDto {
   @IsIn(["fa", "en"])
   legalLanguage?: "fa" | "en";
 
+  @ApiPropertyOptional({ type: Boolean, description: "true when the test texts of register/texts were shown (Test/Stage, D-362). Left out counts as false; if it does not fit the server: 409 LEGAL_TEXT_CHANGED" })
+  @IsOptional()
+  // Not typed as a boolean: the application's pipe would turn every word into `true`.
+  @IsBoolean()
+  testTexts?: unknown;
+
   @ApiPropertyOptional({ maxLength: 100 })
   @ValidateIf(
     (o: StartRegistrationDto) =>
@@ -184,6 +190,14 @@ export class StartRegistrationDto {
   @ValidateIf((o: StartRegistrationDto) => o.category === "legal_entity")
   @IsCountryCode()
   ceoNationality?: string;
+}
+
+export class RegistrationTextsDto {
+  @ApiProperty({ maxLength: 254, example: "user@example.com" })
+  @IsEmail()
+  @IsPlainAddress()
+  @MaxLength(254)
+  email!: string;
 }
 
 export class StartRegistrationResponseDto {

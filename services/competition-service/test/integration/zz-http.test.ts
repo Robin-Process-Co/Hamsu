@@ -1251,7 +1251,7 @@ test("http invoice facts: a service read for contract-service under its own audi
   }
 });
 
-test("http reports D-357: the report routes exist and refuse every request while their permission names are only proposed", async () => {
+test("http reports D-361: each read key opens its own reads and nothing else; export stays refused for every caller", async () => {
   await start();
   await resetDb();
   const realm = financeRealm();
@@ -1273,13 +1273,23 @@ test("http reports D-357: the report routes exist and refuse every request while
   ];
   try {
     Object.assign(process.env, realm.environment, { MARKET_COMMAND_AUDIENCE: aud, MARKET_COMMAND_CLIENT_ID: client.client_id });
-    // The names are proposed, not approved by a recorded decision: every route refuses every request,
-    // whatever permission is stated, the route's own proposed name and the Super Admin's token included.
+    // D-361: the two read keys are active. Every other permission is refused on a read, the other
+    // group's key and the export key included; an export is refused whatever is stated, the Super
+    // Admin's token included, because the export keys are not released.
     for (const [path, key] of routes) {
-      for (const permission of [undefined, key, ...KEYS.filter((k) => k !== key), "competition:monitor", "invoice:view", "*", "super_admin"]) {
+      const isExport = key.endsWith(":export");
+      for (const permission of [undefined, ...KEYS.filter((k) => k !== key), ...(isExport ? [key] : []), "competition:monitor", "invoice:view", "*", "super_admin"]) {
         const refused = await call(path, { headers: headers(permission) });
         assert.deepEqual([refused.status, refused.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
       }
+      // Without both tokens there is no answer about keys.
+      assert.equal((await call(path, { headers: { "x-admin-permission": key } })).status, 401, path);
+      assert.equal((await call(path, { headers: { authorization: headers(key).authorization, "x-admin-permission": key } })).status, 401, path);
+      if (isExport) continue;
+      const read = await call(path, { headers: headers(key) });
+      assert.equal(read.status, 200, `${path} ${JSON.stringify(read.body)}`);
+      // The rules of the read stay: a range is required.
+      assert.equal((await call(path.split("?")[0], { headers: headers(key) })).status, 400, path);
     }
     // Only reads: no route of the group takes a write.
     assert.equal((await call(`${BASE}/allocations?${Q}`, { method: "POST", headers: headers(KEYS[0]), body: {} })).status, 404);

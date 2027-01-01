@@ -646,16 +646,29 @@ test("http document scan state D-343: a service read for the one listed client o
   }
 });
 
-test("http reports D-357: the report routes exist and refuse every request while their permission names are only proposed", async () => {
+test("http reports D-361: the read key opens the two reads and nothing else; export stays refused for every caller", async () => {
   await fresh();
   const BASE = "/internal/marketplace/reports/opportunities";
   const Q = "from=2026-03-01&to=2026-03-31";
-  for (const path of [`${BASE}?${Q}`, `${BASE}/records?${Q}`, `${BASE}/records?${Q}&export=true`]) {
-    for (const permission of ["report_market:view", "report_market:export", "report_finance:view", "opportunity:review", "*", "super_admin"]) {
+  const READS = [`${BASE}?${Q}`, `${BASE}/records?${Q}`];
+  const EXPORT = `${BASE}/records?${Q}&export=true`;
+  for (const path of [...READS, EXPORT]) {
+    for (const permission of ["report_market:export", "report_finance:view", "opportunity:review", "*", "super_admin", ...(path === EXPORT ? ["report_market:view"] : [])]) {
       const refused = await call(path, { headers: admin(permission) });
       assert.deepEqual([refused.status, refused.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `${path} ${permission}`);
     }
+    // Without both tokens there is no answer about keys.
+    assert.equal((await call(path, { headers: { "x-admin-permission": "report_market:view" } })).status, 401, path);
+    assert.equal((await call(path, { headers: { "x-admin-permission": "report_market:view", "x-admin-operator-token": realm.operator() } })).status, 401, path);
   }
+  for (const path of READS) {
+    const read = await call(path, { headers: admin("report_market:view") });
+    assert.equal(read.status, 200, `${path} ${JSON.stringify(read.body)}`);
+    // A read does not use up the operator token, and it is still a read: no write route exists.
+    assert.equal((await call(path, { method: "POST", headers: admin("report_market:view"), body: {} })).status, 404);
+  }
+  // The rules of the read stay: a range is required.
+  assert.equal((await call(BASE, { headers: admin("report_market:view") })).status, 400);
 });
 
 test("http: shutdown", async () => {

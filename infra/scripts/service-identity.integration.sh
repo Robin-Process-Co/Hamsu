@@ -48,6 +48,18 @@ provision
 first=$(sum opportunity)
 provision
 check "a second run keeps the secret" "$first" "$(sum opportunity)"
+# What an unchanged release costs, and that a part taken away comes back.
+printf '#!/usr/bin/env bash\n[[ "$*" != *kcadm.sh* ]] || echo "$*" >>"%s/calls"\nexec docker exec -i "%s-keycloak" "$@"\n' "$WORK" "$P" >"$WORK/kc"
+chmod +x "$WORK/kc"
+KC_EXEC="$WORK/kc" provision
+check "an unchanged run asks Keycloak ten times" "10 5" "$(grep -c kcadm.sh "$WORK/calls") $(grep -c ' update clients/' "$WORK/calls")"
+kc() { docker exec -i "$P-keycloak" /opt/keycloak/bin/kcadm.sh "$@" -r hamsu-services </dev/null; }
+field() { python3 -c 'import json, sys; print(next(i["id"] for i in json.load(sys.stdin) if i[sys.argv[1]] == sys.argv[2]))' "$1" "$2"; }
+scope=$(kc get client-scopes | field name hamsu-config-read); client=$(kc get clients --limit 1000 | field clientId svc-opportunity-service)
+mapper() { kc get "client-scopes/$scope/protocol-mappers/models" | field name audience; }
+kc delete "client-scopes/$scope/protocol-mappers/models/$(mapper)"; kc delete "clients/$client/optional-client-scopes/$scope"
+provision
+check "a removed audience and a removed scope come back" "yes yes" "$([[ -n "$(mapper)" ]] && echo yes) $(kc get "clients/$client/optional-client-scopes" | field name hamsu-config-read >/dev/null && echo yes)"
 provision --rotate-secrets
 check "rotation replaces the secret" 1 "$([[ "$(sum opportunity)" != "$first" ]] && echo 1)"
 

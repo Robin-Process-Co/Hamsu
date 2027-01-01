@@ -16,7 +16,7 @@ export function useLegalRead<T>(path: string | null, parse: (body: unknown) => T
 export function useLegalCommand({ onSend, onStale }: { onSend: () => void; onStale: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  async function send(name: "save" | "submit" | "return" | "publish", body: unknown): Promise<Record<string, unknown> | null> {
+  async function send(name: "save" | "submit" | "return" | "publish" | "end-test-texts", body: unknown): Promise<Record<string, unknown> | null> {
     setBusy(true);
     setError(null);
     onSend();

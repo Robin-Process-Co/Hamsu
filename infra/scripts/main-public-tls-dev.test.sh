@@ -851,8 +851,8 @@ else fail "a host without a CDN has no rules of one"; fi
 
 # The workflow names must be ready before images are built (the frontend takes its origin at build time).
 workflow="$ROOT_DIR/.github/workflows/deploy-vps.yml"
-order="$(grep -nE '(main|admin)-public-tls-dev.sh (check|ensure)|COMPOSE build "\$service"|# hold:begin' "$workflow" | sed -E 's/^[0-9]+: *//; s/ <.*//' | paste -sd'|')"
-if [[ "$order" == 'bash infra/scripts/main-public-tls-dev.sh check|bash infra/scripts/admin-public-tls-dev.sh check|bash infra/scripts/main-public-tls-dev.sh ensure|bash infra/scripts/admin-public-tls-dev.sh ensure|$COMPOSE build "$service"|# hold:begin' ]]; then
+order="$(grep -nE '(main|admin)-public-tls-dev.sh (check|ensure)|COMPOSE build \$group|# hold:begin' "$workflow" | sed -E 's/^[0-9]+: *//; s/ <.*//' | paste -sd'|')"
+if [[ "$order" == 'bash infra/scripts/main-public-tls-dev.sh check|bash infra/scripts/admin-public-tls-dev.sh check|bash infra/scripts/main-public-tls-dev.sh ensure|bash infra/scripts/admin-public-tls-dev.sh ensure|$COMPOSE build $group|# hold:begin' ]]; then
   pass "a release checks both names, then settles both, before it builds or changes a service"
 else
   fail "a release checks both names, then settles both, before it builds or changes a service"; printf '%s\n' "$order"

@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { OtpField } from "@/components/ui/OtpField";
 import { OTP_DIGIT_COUNT } from "@/lib/auth/password";
+import { useSessionMe } from "@/lib/auth/useSessionMe";
 import { isMarketApiError, marketApi } from "@/lib/market/api";
 import { canConfirm, endsRequest, isWaiting, nextCodeAt, noteVariant, outcomeUnknown, setKey, stateOfRow } from "@/lib/market/confirmation";
 import { formatInteger } from "@/lib/market/decimal";
@@ -239,9 +240,26 @@ function Deadline({ iso, offsetMs }: { iso: string; offsetMs: number }) {
   );
 }
 
+/** A result of a test account is no real transaction (D-362), and is never shown without saying so. */
+const TestBadge = ({ test }: { test: boolean }) => {
+  const { t } = useTranslation("market");
+  return test ? <span className={`${styles.badge} ${styles.tone_info}`}>{t("market:confirmation.testResult")}</span> : null;
+};
+
+/** What the confirmation brings about, and for a test account that all of it is test data. */
+function Effect({ test }: { test: boolean }) {
+  const { t } = useTranslation("market");
+  return (
+    <>
+      <p className={styles.note}>{t("market:confirmation.effect")}</p>
+      {test ? <p className={styles.note}><strong>{t("market:confirmation.testEffect")}</strong></p> : null}
+    </>
+  );
+}
+
 /** The organizer confirms every allocation still open with one code, bound to exactly the list shown here. */
-function OrganizerConfirmation({ competition, rows, read, onChanged, onConfirmed }: {
-  competition: CompetitionState; rows: Allocation[]; read: LoadState<Read<ResultConfirmation>>; onChanged: () => Promise<void>; onConfirmed: () => void;
+function OrganizerConfirmation({ competition, rows, test, read, onChanged, onConfirmed }: {
+  competition: CompetitionState; rows: Allocation[]; test: boolean; read: LoadState<Read<ResultConfirmation>>; onChanged: () => Promise<void>; onConfirmed: () => void;
 }) {
   const { t } = useTranslation("market");
   const id = competition.opportunityId;
@@ -264,7 +282,10 @@ function OrganizerConfirmation({ competition, rows, read, onChanged, onConfirmed
   const reload = () => Promise.all([read.reload(), onChanged()]);
   return (
     <section className={styles.confirmBox} aria-labelledby="confirm-set-title">
-      <h3 id="confirm-set-title" className={styles.confirmTitle}>{t("market:confirmation.organizerTitle")}</h3>
+      <div className={styles.badges}>
+        <h3 id="confirm-set-title" className={styles.confirmTitle}>{t("market:confirmation.organizerTitle")}</h3>
+        <TestBadge test={test} />
+      </div>
       <p className={styles.note}>{t("market:confirmation.organizerLead")}</p>
       {missing ? <LoadingBlock label={t("market:loading")} /> : (
         <>
@@ -293,13 +314,13 @@ function OrganizerConfirmation({ competition, rows, read, onChanged, onConfirmed
           />
         </>
       )}
-      <p className={styles.note}>{t("market:confirmation.effect")}</p>
+      <Effect test={test} />
     </section>
   );
 }
 
-function AllocationCard({ competition, row, organizerView, onChanged }: {
-  competition: CompetitionState; row: Allocation; organizerView: AllocationConfirmation | null; onChanged: () => Promise<void>;
+function AllocationCard({ competition, row, test, organizerView, onChanged }: {
+  competition: CompetitionState; row: Allocation; test: boolean; organizerView: AllocationConfirmation | null; onChanged: () => Promise<void>;
 }) {
   const { t } = useTranslation("market");
   const id = competition.opportunityId;
@@ -324,6 +345,7 @@ function AllocationCard({ competition, row, organizerView, onChanged }: {
           {t(state ? `market:confirmation.state.${state}` : `market:allocationStatus.${row.status}`)}
         </span>
         {row.reserveInvitation ? <span className={`${styles.badge} ${styles.tone_info}`}>{t("market:allocation.reserve")}</span> : null}
+        <TestBadge test={test} />
         {row.mine ? <span className={`${styles.badge} ${styles.tone_brand}`}>{t("market:ranking.you")}</span> : null}
       </div>
       <dl className={styles.terms}>
@@ -354,7 +376,7 @@ function AllocationCard({ competition, row, organizerView, onChanged }: {
               window.requestAnimationFrame(() => note.current?.focus());
             }}
           />
-          <p className={styles.note}>{t("market:confirmation.effect")}</p>
+          <Effect test={test} />
           {/* No way to decline: the winner confirms, or the allocation lapses at the deadline (OD-100). */}
           <p className={styles.note}>
             {t("market:confirmation.noAnswer")} <Link href="/auth/support">{t("market:confirmation.support")}</Link>
@@ -373,6 +395,9 @@ function AllocationCard({ competition, row, organizerView, onChanged }: {
 export function AllocationPanel({ competition, list, onChanged }: { competition: CompetitionState; list: AllocationList; onChanged: () => Promise<void> }): ReactNode {
   const { t } = useTranslation("market");
   const id = competition.opportunityId;
+  const { me, failed, offline } = useSessionMe();
+  // Also after the listing ended: what was begun with a test account stays a test.
+  const test = Boolean(me?.syntheticTest);
   const organizer = competition.viewerIsOrganizer;
   const asked = organizer && list.items.length > 0;
   const result = useConfirmation<ResultConfirmation>(
@@ -385,6 +410,8 @@ export function AllocationPanel({ competition, list, onChanged }: { competition:
   const views = new Map(result.data?.value.allocations.map((view) => [view.allocationId, view]));
   return (
     <div className={styles.stack}>
+      {/* Without the account nobody can tell a test from a real result, and a missing mark would read as real. */}
+      {!me && (failed || offline) && list.items.length > 0 ? <Alert tone="warning">{t("market:confirmation.testUnread")}</Alert> : null}
       {list.onHold ? <Alert tone="warning">{t("market:allocation.onHold")}</Alert> : null}
       {list.items.length === 0 ? (
         <EmptyBlock title={t(organizer ? "market:allocation.noneOrganizer" : "market:allocation.noneParticipant")} />
@@ -392,10 +419,10 @@ export function AllocationPanel({ competition, list, onChanged }: { competition:
         <>
           {/* The form is gone after its set was confirmed; the receipt takes its place and the focus. */}
           {confirmed ? <div ref={receipt} tabIndex={-1} className={styles.stateNote}><Alert tone="success">{t("market:confirmation.recorded")}</Alert></div> : null}
-          {organizer ? <OrganizerConfirmation competition={competition} rows={list.items} read={result} onChanged={onChanged} onConfirmed={() => setConfirmed(true)} /> : null}
+          {organizer ? <OrganizerConfirmation competition={competition} rows={list.items} test={test} read={result} onChanged={onChanged} onConfirmed={() => setConfirmed(true)} /> : null}
           <ul className={styles.allocationList}>
             {list.items.map((row) => (
-              <AllocationCard key={row.allocationId} competition={competition} row={row} organizerView={views.get(row.allocationId) ?? null} onChanged={onChanged} />
+              <AllocationCard key={row.allocationId} competition={competition} row={row} test={test} organizerView={views.get(row.allocationId) ?? null} onChanged={onChanged} />
             ))}
           </ul>
         </>

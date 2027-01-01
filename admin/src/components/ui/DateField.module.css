@@ -1,0 +1,131 @@
+/* A day and its calendar (design-system.md §11.5). The input is dir="ltr" while its button follows the page. */
+.wrap {
+  position: relative;
+}
+
+.input {
+  padding-left: calc(var(--touch-min) + var(--space-2));
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--action-primary);
+  cursor: pointer;
+}
+
+.icon:disabled {
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+
+.trigger {
+  position: absolute;
+  inset-block-start: 50%;
+  left: 0;
+  translate: 0 -50%;
+}
+
+.calendar {
+  position: absolute;
+  z-index: 30;
+  inset-block-start: calc(100% + var(--space-1));
+  left: 0;
+  display: grid;
+  gap: var(--space-2);
+  width: min(100%, 22rem);
+  padding-block: var(--space-2);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-default);
+  box-shadow: var(--shadow-overlay);
+  scroll-margin-block: var(--space-4);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-1);
+}
+
+.choice {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--touch-min);
+  padding-inline: var(--space-2);
+  appearance: auto;
+}
+
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.weekday {
+  padding-block: var(--space-1);
+  text-align: center;
+  font: var(--font-caption);
+  color: var(--text-secondary);
+}
+
+.day {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  font: var(--font-support);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.day:hover {
+  background: var(--surface-subtle);
+}
+
+.day[aria-current] {
+  box-shadow: inset 0 0 0 var(--border-width) var(--action-primary);
+}
+
+[aria-selected="true"] > .day {
+  background: var(--action-primary);
+  color: var(--text-inverse);
+}
+
+.close {
+  justify-self: end;
+  min-height: var(--touch-min);
+  margin-inline: var(--space-2);
+  padding-inline: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--action-primary);
+  font: var(--font-support);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.icon:focus-visible,
+.day:focus-visible,
+.close:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-outline-width));
+}
+
+[aria-selected="true"] > .day:focus-visible {
+  outline-color: var(--text-inverse);
+  outline-offset: calc(-2 * var(--focus-outline-width));
+}

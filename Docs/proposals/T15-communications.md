@@ -53,7 +53,7 @@ Authorized administrators manage contacts, verification, groups (create, enable,
 | History | each ticket stores its policy version and due instants; a later version changes no existing ticket; a priority change recounts from creation under the ticket's own version |
 | Waiting for the customer, reopening | the clock does not pause and due instants do not move (pausing is not approved) |
 | Customer | sees no target. Operators see them only once a version is published |
-| Not built | escalation messages: no text is approved and nothing is sent; lists show *at risk* and *breached* |
+| Built, off | the message of an overdue first response (`SUPPORT_ESCALATION_MESSAGES_ENABLED`); lists show *at risk* and *breached*. No other escalation level sends a message |
 
 The settings live in `notification-service` as versioned rows with two-person publication, the pattern of the approved configuration platform. That platform's registry holds scalar marketplace settings for two other services, so it was not extended.
 
@@ -311,7 +311,11 @@ Taken over from an earlier requirements note; only what §3A does not already sa
 | adapter duties | per-provider rate limits; health from real outcomes, not from a stored credential; delivery as `delivered`, `undelivered` or `not_reported`, only from what the provider documents |
 | alerts | two services report on their own, so one cause can raise two incidents. If the reporting service, broker or notification service is down, no alert leaves: that needs a monitor outside this path |
 
-**Report reads (D-357).** `GET support/reports/figures` (`support:reports_view`; priority, category and status filters) gives P-01 to P-03 of the KPI draft, `GET reports/messages` (`communications:delivery_view`; channel filter) P-04 and P-05. `from` and `to` are Tehran days, at most 366. Aggregates only, marked `draft`, with the filters echoed. A true count from 1 to 4 is answered as "<5" (rule 0.6, threshold five, by MasterAgent ruling as a proposal the owner may relax); zero and every other count are exact. A small count can still be worked out from other figures, filters or overlapping periods, and the older `support/reports` counts by status are exact. Closures and reopenings are counted from the ticket history, so those from before it existed (V8) are not counted. An unknown category gives empty figures. Waiting tickets are as they stand when read; notification records removed by retention are no longer counted (those with an unknown outcome are kept and counted). The definitions are still under the owner's review. Screens, charts and export are not built.
+**Report reads (D-357).** `GET support/reports/figures` (`support:reports_view`; priority, category and status filters) gives P-01 to P-03 of the KPI draft, `GET reports/messages` (`communications:delivery_view`; channel filter) P-04 and P-05. `from` and `to` are Tehran days, at most 366. Aggregates only, marked `draft`, with the filters echoed. A true count from 1 to 4 is answered as "<5" (rule 0.6, threshold five, by MasterAgent ruling as a proposal the owner may relax); zero and every other count are exact. A small count can still be worked out from other figures, filters or overlapping periods, and the older `support/reports` counts by status are answered the same way. Closures and reopenings are counted from the ticket history, so those from before it existed (V8) are not counted. An unknown category gives empty figures. Waiting tickets are as they stand when read; notification records removed by retention are no longer counted (those with an unknown outcome are kept and counted). The definitions are still under the owner's review. Screens, charts and export are not built.
+
+## Documented disruptions (D-325, D-356)
+
+`notification-service` keeps each report (`platform` or `sms`, a closed interval in the past, reason, evidence) and its confirmation or rejection (V36); a decided record does not change and there is no correction or withdrawal. The Super Admin may confirm their own report, anybody else only another operator's. A confirmation publishes `confirmation.disruption_validated` once, through the outbox, with `disruption_id`, `scope`, `started_at`, `ended_at`, `validated_at`: no evidence, reason or operator. Deadlines are moved by `competition-service`. Only the consumer in `competition-service` binds the event. Until it does, the broker returns it: it stays pending in the outbox, a log entry says so after five minutes, and it goes out by itself once the consumer is bound. Until then a confirmed disruption moves no deadline. Admin screens are not built.
 
 ## 3B. Keys of TASK 15 (90-day baseline approved; nothing is rotated)
 
@@ -383,7 +387,9 @@ The three critical cases are categories of one priority. A support ticket is not
 
 The clock is the database server's; the calendar is local to the policy time zone.
 
-**Escalation states.** *Approaching* (the at-risk share is used up) and *breached* are recorded once per ticket, target and due instant in `support_escalation`, with the policy version and escalation group. A record is not a message: its message state is `not_enabled`; `pending`, `delivered` and `failed` are reserved for a delivery that is not built. Nothing is sent, assigned or added as a recipient.
+**Overdue message (OD-114, V37).** Text `support.response_overdue`, a draft until published (D-352): «مهلت پاسخ یک درخواست پشتیبانی ({reference}) گذشته است. در پنل مدیریت بررسی کنید.», as relayed by MasterAgent; the subject is a proposal. While `SUPPORT_ESCALATION_MESSAGES_ENABLED` is `true`, a first response still missing after its deadline is announced once: the Admin feed and e-mail to the members of the policy's escalation group, SMS only for a `critical` ticket. Breaches recorded more than 24 hours earlier are not announced. The message is queued, and each send made, only while the ticket is open, unanswered and still has the deadline of the recorded breach; otherwise what has not left is cancelled (`TICKET_NO_LONGER_OVERDUE`). The Admin feed item is written when queued and stays. The state shown follows the e-mail and SMS records: `pending`, then `accepted` (the provider's answer, not a delivery), `unknown`, `cancelled` or `failed`. A missing or unverified recipient and an unpublished text are recorded as failures; no ticket content is included.
+
+**Escalation states.** *Approaching* (the at-risk share is used up) and *breached* are recorded once per ticket, target and due instant in `support_escalation`, with the policy version and escalation group. A record is not a message: its message state is `not_enabled` while nothing was queued for it. Only an overdue first response has a message, switched off (OD-114 below): queuing it sets the state to `pending` or, if nothing could be queued, `failed`; what is shown afterwards follows its records (OD-114 below). Nothing is assigned or added as a recipient.
 
 ## 3F. Support ticket policy (proposal)
 
@@ -409,6 +415,7 @@ The clock is the database server's; the calendar is local to the policy time zon
 | `SMTP_PASSWORD` | development fallback only | — |
 | `NOTIFICATION_CENTER_ENABLED`, `CUSTOMER_SUPPORT_ENABLED` | activation switches | the routes answer 404 |
 | `NOTIFICATION_EMAIL_ENABLED` | activation switch, default off | email records are not claimed: they stay pending and expire at their TTL; those still within it are sent when the switch is turned on |
+| `SUPPORT_ESCALATION_MESSAGES_ENABLED` | activation switch of the overdue first response message; set nowhere | nothing is queued; breaches are still recorded |
 | `CONTACT_VERIFICATION_ENABLED` | activation switch | no code is sent |
 | `RETENTION_CLEANUP_ENABLED` | activation switch | nothing is deleted |
 | `SUPPORT_DOWNLOAD_SIGNING_KEY_FILE` | file with the key that signs five-minute download links (32+ characters; Vault delivery by Agent1 when attachments are near use) | downloads are refused |

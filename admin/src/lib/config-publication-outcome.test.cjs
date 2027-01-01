@@ -13,12 +13,14 @@ let draft;
 let audits;
 let sent;
 let answers;
+let approver = "approver";
+let superAdmin = false;
 /** The statements publishDrafts uses; any other statement fails the test. */
 async function run(sql, params = []) {
   const rows = (list) => ({ rows: list, rowCount: list.length });
   if (/FROM admin_config_draft WHERE draft_id = ANY/.test(sql)) return rows([{ ...draft }]);
   if (/FROM admin_config_approval/.test(sql)) {
-    return rows([{ draft_id: ID, approver_admin_actor_id: "approver", decision: "approved", justification: null, decided_at: new Date(0), draft_revision: 2 }]);
+    return rows([{ draft_id: ID, approver_admin_actor_id: approver, decision: "approved", justification: null, decided_at: new Date(0), draft_revision: 2 }]);
   }
   if (/SELECT 1 FROM admin_config_draft WHERE publication_id/.test(sql) || /FROM admin_config_draft_event/.test(sql)) return rows([]);
   if (/SET publication_id = \$1/.test(sql)) draft.publication_id = params[0];
@@ -36,6 +38,7 @@ const stubs = {
   "./admin-audit": { writeAdminAudit: async (entry) => void audits.push(entry) },
   "./admin-auth-service": { logoutSession: async () => undefined },
   "./admin-permission-gate": {},
+  "./admin-rbac": {},
   "./http": { clientIp: () => null },
   "./token-guard": {},
   "./operator-token": { OperatorTokenRefused: class extends Error {}, forgetOperatorTokens() {} },
@@ -61,7 +64,7 @@ const publish = (...list) => {
   answers = list;
   sent = [];
   audits = [];
-  return publishDrafts({ headers: {} }, { session: { keycloakUserId: "publisher", sessionId: "s" }, permission: "config:publish" }, [ID]);
+  return publishDrafts({ headers: {} }, { session: { keycloakUserId: "publisher", sessionId: "s" }, permission: "config:publish", superAdmin }, [ID]);
 };
 const reset = () => {
   draft = {
@@ -139,6 +142,23 @@ const posts = () => sent.filter((c) => c.method === "POST");
   result = await publish(CURRENT, [502, {}]);
   assert.equal(result.body.code, "PUBLICATION_OUTCOME_UNKNOWN");
   assert.ok(draft.publication_id);
+
+  // An approval of an own draft counts only for the Super Admin who gave it, and is recorded as such (D-193, D-199).
+  for (const [by, asSuperAdmin, code] of [["publisher", false, "APPROVAL_REQUIRED"], ["another", true, "APPROVAL_REQUIRED"], ["publisher", true, undefined]]) {
+    reset();
+    draft.author_ids = ["author", "publisher", "another"];
+    approver = by;
+    superAdmin = asSuperAdmin;
+    result = await publish(CURRENT, [200, VERSION]);
+    assert.equal(result.body.code, code);
+    assert.equal(posts().length, code ? 0 : 1);
+  }
+  assert.equal(sent.every((input) => input.superAdmin === true), true, "config-service is told and checks the role itself");
+  assert.equal(audits.at(-1).detail.changes[0].approval, "self");
+  approver = "approver";
+  reset();
+  await publish(CURRENT, [200, VERSION]);
+  assert.equal(audits.at(-1).detail.changes[0].approval, "independent");
 
   console.log("config-publication-outcome.test.cjs: ok");
 })().catch((err) => {

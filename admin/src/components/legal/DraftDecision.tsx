@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { formatAdminDate } from "../../lib/admin-date";
 import {
-  DRAFT_LABELS, REASON_LIMIT, REFERENCE_LIMIT, faNumber, isConsentKind, missingParts, type LegalDraft, type LegalList,
+  DRAFT_LABELS, REASON_LIMIT, REFERENCE_LIMIT, faNumber, isConsentKind, isTestKind, missingParts, type LegalDraft, type LegalList,
 } from "../../lib/legal-document-view";
 import { Button } from "../ui/Button";
 import { FieldGrid, TextArea, TextInput } from "../ui/Field";
@@ -40,16 +40,16 @@ function Publish(props: { draft: LegalDraft; onTyped: (typed: boolean) => void; 
       <FieldGrid>
         <TextInput label="شماره یا نشانی تأیید مالک" hint="جایی که تأیید مالک برای همین متن ثبت شده است." requirement="required" maxLength={REFERENCE_LIMIT} value={approval}
           disabled={asking} error={checked && !approval.trim() ? NEEDED : null} onChange={(event) => setApproval(event.target.value)} />
-        <TextInput label="شماره یا نشانی بررسی حقوقی" hint="جایی که نتیجهٔ بررسی حقوقی همین متن ثبت شده است." requirement="required" maxLength={REFERENCE_LIMIT} value={review}
+        <TextInput label="شماره یا نشانی بررسی حقوقی" hint={isTestKind(draft.kind) ? "متن آزمایشی بررسی حقوقی ندارد؛ همین را بنویسید." : "جایی که نتیجهٔ بررسی حقوقی همین متن ثبت شده است."} requirement="required" maxLength={REFERENCE_LIMIT} value={review}
           disabled={asking} error={checked && !review.trim() ? NEEDED : null} onChange={(event) => setReview(event.target.value)} />
       </FieldGrid>
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       {asking ? (
         <div role="group" aria-label="تأیید انتشار">
           <p ref={question} tabIndex={-1} className={styles.question}>
-            <strong>این متن منتشر شود؟</strong> از {day} برای کاربران نمایش داده می‌شود و پس از انتشار قابل تغییر یا بازگشت نیست.{" "}
+            <strong>{isTestKind(draft.kind) ? "این متن آزمایشی منتشر شود؟" : "این متن منتشر شود؟"}</strong> از {day} {isTestKind(draft.kind) ? "فقط هنگام ثبت‌نام با نشانی آزمایشی" : "برای کاربران"} نمایش داده می‌شود و پس از انتشار قابل تغییر یا بازگشت نیست.{" "}
             {isConsentKind(draft.kind) ? "از همان روز، پیش از این مرحله از کاربر پرسیده می‌شود."
-              : draft.shown.requiresAcceptance ? "همهٔ کاربران باید این نسخه را بپذیرند." : "پذیرش‌های قبلی معتبر می‌ماند و دوباره پرسیده نمی‌شود."}
+              : draft.shown.requiresAcceptance ? isTestKind(draft.kind) ? "حساب‌هایی که با متن آزمایشی ثبت‌نام کرده‌اند باید این نسخه را بپذیرند." : "همهٔ کاربران باید این نسخه را بپذیرند." : "پذیرش‌های قبلی معتبر می‌ماند و دوباره پرسیده نمی‌شود."}
           </p>
           <div className={records.confirm}>
             <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>انصراف</Button>
