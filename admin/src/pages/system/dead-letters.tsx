@@ -188,7 +188,7 @@ function Confirm(props: { service: DeadLetterService; send: Send; request: Repla
         {props.lookFirst ? <LookFirst service={props.service} opportunityId={request.aggregateId} /> : null}
         {needsOpportunityLook(props.service, request.eventType) ? (
           <StatusBanner tone="warning">
-            پیش از تأیید، <Link href={`/marketplace/opportunities/${request.aggregateId}`}>صفحهٔ فرصت</Link> را ببینید. اگر فرصت لغو شده است، این رویداد را اجرا نکنید.
+            پیش از تأیید، <Link href={`/marketplace/opportunities/${request.aggregateId}`}>صفحهٔ فرصت</Link> را ببینید. اگر فرصت لغو شده است، این رویداد را اجرا نکنید. پیامی از صف که خوانا نیست هم شاید لغو همین فرصت باشد.
           </StatusBanner>
         ) : null}
         <p>با تأیید، سرویس این رویداد را یک بار روی {PLACES[props.service].record} اجرا می‌کند و پیام را از صف برمی‌دارد. این کار برگشت ندارد. فقط درخواست‌کننده می‌تواند تأیید کند.</p>
@@ -246,7 +246,7 @@ function useReadAtDeadline(requests: ReplayRequestList | null, load: () => Promi
 }
 
 /** One service. Another one is a page of its own state: nothing that was read or chosen here stays. */
-function DeadLetters({ service, onService }: { service: DeadLetterService; onService: (service: DeadLetterService) => void }) {
+function DeadLetters({ service, onService, onLocked }: { service: DeadLetterService; onService: (service: DeadLetterService) => void; onLocked: (locked: boolean) => void }) {
   const query = `?service=${service}`;
   const [tab, setTab] = usePageTab(TABS, "events");
   const hold = useCommandHold().phase;
@@ -265,6 +265,10 @@ function DeadLetters({ service, onService }: { service: DeadLetterService; onSer
   const [edited, mark] = useEditedTabs();
   const onEdited = useCallback((on: boolean) => mark("events", on), [mark]);
 
+  // What was typed, sent or left unknown belongs to this service, and only its own state shows what became of it.
+  const locked = hold !== "none" || sending || Boolean(edited.events);
+  useEffect(() => onLocked(locked), [onLocked, locked]);
+
   async function readEvents() {
     setReading(true);
     await events.load();
@@ -282,8 +286,7 @@ function DeadLetters({ service, onService }: { service: DeadLetterService; onSer
   const list = requests.data;
   return (
     <div className={styles.stack}>
-      {/* What was typed, sent or left unknown belongs to this service, and only its own state shows what became of it. */}
-      <SelectInput label="سرویس" value={service} disabled={hold !== "none" || sending || Boolean(edited.events)}
+      <SelectInput label="سرویس" value={service} disabled={locked}
         hint={edited.events ? "برای دیدن سرویس دیگر، نخست درخواست را ثبت کنید یا نوشتهٔ خود را پاک کنید." : undefined}
         onChange={(event) => onService(event.target.value as DeadLetterService)}>
         {DEAD_LETTER_SERVICES.map((id) => <option key={id} value={id}>{PLACES[id].service}</option>)}
@@ -341,9 +344,25 @@ function DeadLetters({ service, onService }: { service: DeadLetterService; onSer
   );
 }
 
+/**
+ * The address names the service, and Back or the menu entry of this page can change it at any time. A change that
+ * comes while the shown service is locked is not followed, neither then nor later: the address is put back.
+ */
 function Services() {
-  const [service, setService] = usePageTab(DEAD_LETTER_SERVICES, "opportunity", "group");
-  return <DeadLetters key={service} service={service} onService={setService} />;
+  const [asked, ask] = usePageTab(DEAD_LETTER_SERVICES, "opportunity", "group");
+  const [seen, setSeen] = useState(asked);
+  const [shown, setShown] = useState(asked);
+  const [locked, setLocked] = useState(false);
+  if (asked !== seen) {
+    setSeen(asked);
+    if (!locked) setShown(asked);
+  }
+  const putBack = useRef(ask);
+  putBack.current = ask;
+  useEffect(() => {
+    if (asked !== shown) putBack.current(shown);
+  }, [asked, shown]);
+  return <DeadLetters key={shown} service={shown} onService={ask} onLocked={setLocked} />;
 }
 
 /** Events that a service could not apply. It checks the authority, the event and both steps itself. */

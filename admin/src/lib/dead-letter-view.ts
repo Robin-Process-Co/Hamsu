@@ -95,7 +95,7 @@ const EVENTS = new Map<string, string>([
   ["opportunity.published", "انتشار فرصت"],
   ["opportunity.activated", "فعال شدن فرصت"],
   ["opportunity.cancelled", "لغو فرصت"],
-  ["opportunity.participant_compliance_changed", "تغییر وضعیت احراز شرکت‌کننده"],
+  ["opportunity.participant_compliance_changed", "تغییر وضعیت الزامات شرکت‌کننده"],
   ["config.published", "انتشار پیکربندی"],
 ]);
 /** The types whose record is an opportunity, when the service could read it. */
