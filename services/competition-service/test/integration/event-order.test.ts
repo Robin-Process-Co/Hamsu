@@ -309,18 +309,95 @@ test("admission TD-014: a competition never activated is not closed by its end j
   assert.equal((await state(tooLate.opportunityId)).activated_at?.getTime(), END - 1);
 });
 
-test("event order: opportunity.cancelled before opportunity.published", async () => {
+test("event order TD-006: opportunity.cancelled before opportunity.published is kept, and the publication creates the competition as cancelled", async () => {
   await resetDb();
   await setConfig(DEFAULT_CONFIG);
   const opportunityId = randomUUID();
-  // The early event is refused, so that the broker delivers it again. Acknowledging it would lose it,
-  // and the publication would then open the competition.
+  const kept = () => query<{ source_event_id: string; applied: boolean }>(
+    "SELECT source_event_id, applied_at IS NOT NULL AS applied FROM opportunity_cancellation_ahead WHERE opportunity_id = $1", [opportunityId]);
+  // The early event is kept and acknowledged: refused, it would end in the dead-letter queue and leave nothing behind.
   const early = event("opportunity.cancelled", opportunityId);
-  await assert.rejects(onOpportunityCancelled(early), /not known yet/);
+  await onOpportunityCancelled(early);
   assert.equal(await readModel(opportunityId), undefined);
+  assert.deepEqual(await kept(), [{ source_event_id: early.event_id, applied: false }]);
+  // Delivered again, or a second cancellation: still one record, of the first.
+  await onOpportunityCancelled(early);
+  await onOpportunityCancelled(event("opportunity.cancelled", opportunityId));
+  assert.deepEqual(await kept(), [{ source_event_id: early.event_id, applied: false }]);
+  // An activation ahead of the publication is still refused: nothing is known to activate.
+  await assert.rejects(onOpportunityActivated(event("opportunity.activated", opportunityId, { rule_version: "competition-v1", activated_at: new Date(START).toISOString() })), /not known yet/);
+
+  // The publication arrives: the competition never opens, no end job waits, and no offer is taken.
   await publish({ opportunity_id: opportunityId });
-  assert.equal((await readModel(opportunityId)).phase, "open");
+  assert.equal((await readModel(opportunityId)).phase, "cancelled");
+  assert.equal(await pendingJobs(opportunityId), 0);
+  assert.deepEqual(await kept(), [{ source_event_id: early.event_id, applied: true }]);
+  assert.equal((await events("competition.cancellation_recipients")).length, 0);
+  await activate(opportunityId, START);
+  assert.equal((await readModel(opportunityId)).phase, "cancelled");
+  assert.notEqual(((await submitOffer(actor(), offerBody(opportunityId, "1300", "60"), at(MID))).body as { status?: string }).status, "accepted");
+  // The publication or the cancellation delivered again changes nothing.
+  await publish({ opportunity_id: opportunityId });
   await onOpportunityCancelled(early);
   assert.equal((await readModel(opportunityId)).phase, "cancelled");
   assert.equal(await pendingJobs(opportunityId), 0);
+
+  // In the ordinary order nothing is kept.
+  const ordinary = await publish();
+  await onOpportunityCancelled(event("opportunity.cancelled", ordinary.opportunityId));
+  assert.equal((await readModel(ordinary.opportunityId)).phase, "cancelled");
+  assert.equal(Number((await query<{ n: string }>("SELECT count(*)::text AS n FROM opportunity_cancellation_ahead"))[0].n), 1);
+});
+
+test("event order TD-006: a cancellation waits for a publication of the same opportunity that has not committed, and then finds the competition", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const opportunityId = randomUUID();
+  // Another session holds the table, so the publication has taken its lock for this opportunity, has written its
+  // uncommitted lock row and waits. Without the lock of the pair the cancellation would see no competition now,
+  // keep itself ahead, and the publication would then commit an open competition.
+  const blocker = await getPool().connect();
+  let publication: Promise<unknown>;
+  let cancellation: Promise<unknown>;
+  const waitingFor = async (condition: string) => {
+    for (let i = 0; i < 100; i++) {
+      if ((await blocker.query(`SELECT 1 FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid() AND ${condition}`)).rows.length > 0) return true;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return false;
+  };
+  try {
+    await blocker.query("BEGIN");
+    await blocker.query("LOCK TABLE competition_opportunity IN ACCESS EXCLUSIVE MODE");
+    publication = onOpportunityPublished(publishedEvent(opportunityId, randomUUID()));
+    assert.equal(await waitingFor("locktype = 'relation' AND relation = 'competition_opportunity'::regclass"), true, "the publication waits for the table");
+    cancellation = onOpportunityCancelled(event("opportunity.cancelled", opportunityId));
+    assert.equal(await waitingFor("locktype = 'advisory'"), true, "the cancellation waits for the publication");
+    // It has kept nothing while it waits.
+    assert.equal((await blocker.query("SELECT 1 FROM opportunity_cancellation_ahead")).rows.length, 0);
+  } finally {
+    await blocker.query("ROLLBACK");
+    blocker.release();
+    // Also when an assertion above failed: no started handler is left running into the next test.
+    await Promise.allSettled([publication!, cancellation!]);
+  }
+  await publication!;
+  await cancellation!;
+  assert.equal((await readModel(opportunityId)).phase, "cancelled");
+  assert.equal(await pendingJobs(opportunityId), 0);
+  // Applied in the ordinary order after the wait: nothing was kept ahead.
+  assert.equal(Number((await query<{ n: string }>("SELECT count(*)::text AS n FROM opportunity_cancellation_ahead"))[0].n), 0);
+});
+
+test("event order TD-006: a cancellation and a publication applied at the same moment never leave an open competition", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  for (let round = 0; round < 8; round += 1) {
+    const opportunityId = randomUUID();
+    const cancellation = onOpportunityCancelled(event("opportunity.cancelled", opportunityId));
+    const publication = onOpportunityPublished(publishedEvent(opportunityId, randomUUID()));
+    await Promise.all(round % 2 ? [publication, cancellation] : [cancellation, publication]);
+    assert.equal((await readModel(opportunityId)).phase, "cancelled", `round ${round}`);
+    assert.equal(await pendingJobs(opportunityId), 0, `round ${round}`);
+  }
 });

@@ -9,7 +9,7 @@ import { test } from "../harness";
 import { actor, count, DEFAULT_CONFIG, envelope, forceEndNow, lease, pendingOpportunity, resetDb, setConfig, shiftSchedule, state } from "./helpers";
 
 // Decision D-357 (Docs/proposals/report-reads.md). Synthetic data only. The report functions are
-// called directly: their routes refuse every request while the permission names are only proposed.
+// called directly; the routes and their keys (D-361) are tested in zz-http.test.ts.
 const DAY = 86_400_000;
 const tehran = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran" }).format(new Date(ms));
 const code = (work: Promise<unknown>) => work.then(() => "ok", (e: DomainError) => e.code);

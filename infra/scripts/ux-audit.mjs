@@ -1710,7 +1710,8 @@ const evidencePolicy = (stop) => async (page) => {
     const body = r.request().postDataJSON();
     sent.push([name, body]);
     if (stop.endsWith("signed-out")) return endSessionWith(r);
-    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    if (stop === "recorded") versions = [written(body.basedOn + 1, { rules: body.rules, changeNote: body.changeNote, preparedAt: at(0) }), ...versions];
+    if (stop === "unknown" || stop === "recorded") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
     if ((stop === "overtaken" && sent.length === 1) || stop === "moved") {
       versions = [written((versions[0]?.version ?? 0) + 1, { isAuthor: false }), ...versions];
       return r.fulfill({ status: 409, json: { code: "EVIDENCE_POLICY_CHANGED" } });
@@ -1806,9 +1807,14 @@ const evidencePolicy = (stop) => async (page) => {
   await button("نسخه ثبت شود").dblclick();
   const first = ["prepare", { basedOn: stop === "first" ? 0 : 1, rules, changeNote: TYPED }];
   if (stop === "prepare-signed-out") return heldWithoutRecords(page, typed);
-  if (stop === "unknown") {
+  if (stop === "unknown" || stop === "recorded") {
     await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
     check((await typed.inputValue()) === TYPED, "the typed text kept");
+    if (stop === "recorded") {
+      // It was recorded after all: the operator's own version is not called somebody else's changes.
+      await main.getByText(/نسخهٔ ۲ به نام خودتان ثبت شده است/).waitFor();
+      check((await main.getByText(/تغییرهای آن در پیش‌نویس شما نیست/).count()) === 0, "no missing changes of somebody else");
+    }
     return sentOnly(first);
   }
   if (stop === "overtaken") {
@@ -1934,6 +1940,208 @@ const testAccountsNotAllowed = async (page) => {
   await page.locator("main").getByText("این بخش فقط برای مدیر ارشد است.").first().waitFor();
   check(reads === 0 && (await page.locator(RECORDS).count()) === 0, "no list and no request for it");
 };
+const RECEIPTS_PAGE = "/finance/receipts";
+const RECEIPT_INVOICE = "00000000-0000-4000-8000-000000000b09";
+/** Receipts of payers and the confirmation of a payment: a small server in memory, every answer SIMULATED. */
+const receiptReview = (stop) => async (page) => {
+  const endSessionWith = await endsWithCommand(page);
+  const sent = [];
+  const id = "00000000-0000-4000-8000-000000000b19";
+  const confirms = stop.startsWith("confirm");
+  let receipt = {
+    receiptId: id, invoiceId: RECEIPT_INVOICE, transactionReference: "TRX-SYN-9", reviewStatus: stop === "taken" ? "uploaded" : confirms ? "accepted_for_confirmation" : "under_review", uploadedAt: at(-5),
+    rejectionReason: null, uploaderPartyId: "00000000-0000-4000-8000-000000000109", contentType: "image/png", sizeBytes: 90_000, sameReferenceCount: 0, reviews: [],
+  };
+  const move = (to, note = null, rejectionReason = null) => {
+    receipt = { ...receipt, reviewStatus: to, rejectionReason, reviews: [...receipt.reviews, { from: receipt.reviewStatus, to, actorId: "reviewer.synthetic", note, reviewedAt: at(0) }] };
+  };
+  await page.route(/\/api\/finance\/(receipts|invoices)\//, (r) => {
+    const name = new URL(r.request().url()).pathname.split("/").at(-1);
+    if (r.request().method() === "GET") {
+      if (name === "content") return r.fulfill({ status: 503, json: { code: "RECEIPT_STORAGE_UNAVAILABLE" } });
+      return r.fulfill({ json: { invoiceId: RECEIPT_INVOICE, receipts: [receipt] } });
+    }
+    const body = r.request().postDataJSON();
+    sent.push([name, body]);
+    if (stop.endsWith("signed-out")) return endSessionWith(r);
+    if (stop === "unknown" || (stop === "confirm-repeated" && sent.length === 1)) return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    if (stop === "confirm-refused") return r.fulfill({ status: 403, json: { code: "SYNTHETIC_ACCOUNT_REQUIRED" } });
+    if (stop === "changed") { move("accepted_for_confirmation"); return r.fulfill({ status: 409, json: { code: "RECEIPT_REVIEW_CHANGED" } }); }
+    if (name === "confirmation") return r.fulfill({ json: { paymentConfirmationId: id, invoiceId: RECEIPT_INVOICE, confirmedAt: at(0), replayed: false } });
+    move(body.to, body.note ?? null, body.reasonCode ?? null);
+    return r.fulfill({ json: { receiptId: id, reviewStatus: body.to } });
+  });
+  await admin(`${RECEIPTS_PAGE}/${RECEIPT_INVOICE}${confirms ? "?tab=confirm" : ""}`)(page);
+  const main = page.locator("main");
+  const panel = main.locator('[role="tabpanel"]:visible');
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  const asked = (text) => page.waitForFunction((words) => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes(words), text);
+  const state = (name) => main.locator(`[data-receipt="${name}"]`).waitFor();
+  const unknown = () => page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+  if (confirms) {
+    await button("تأیید پرداخت").click();
+    await main.getByText("نشانی مدرک بانکی را بنویسید.").waitFor();
+    check((await panel.locator("input").evaluateAll((fields) => fields.map((field) => field.value).join(""))) === "", "nothing filled in beforehand");
+    if (stop === "confirm-missing") return;
+    const [day, time, evidence] = [0, 1, 2].map((at) => panel.locator("input").nth(at));
+    // Key by key: the 2nd is a whole date on the way to the 29th and must not be rewritten before the 9.
+    await day.pressSequentially("1405/09/29");
+    await time.fill("۹:۱۵");
+    await evidence.focus();
+    check((await day.inputValue()) === "۱۴۰۵/۰۹/۲۹" && (await time.inputValue()) === "۰۹:۱۵", `the day and the time in Persian digits, got ${await day.inputValue()} ${await time.inputValue()}`);
+    if (stop === "confirm-calendar") {
+      // A failure names what holds the focus instead: nothing, the calendar that opened again, or another element.
+      const focused = (name) => page.waitForFunction((label) => document.activeElement?.getAttribute("aria-label") === label, name).catch(async (cause) => {
+        const now = await page.evaluate(() => `${document.activeElement?.outerHTML.slice(0, 200)}; calendars open: ${document.querySelectorAll('[role="dialog"]').length}`);
+        throw new Error(`the focus is not on "${name}" but on ${now}; the day is ${await day.inputValue()}`, { cause });
+      });
+      await button("باز کردن تقویم").click();
+      await focused("۲۹ آذر ۱۴۰۵");
+      await page.keyboard.press("ArrowRight");
+      await focused("۲۸ آذر ۱۴۰۵");
+      await page.keyboard.press("Enter");
+      await focused("باز کردن تقویم");
+      check((await day.inputValue()) === "۱۴۰۵/۰۹/۲۸", "the day chosen with the keyboard");
+      await button("باز کردن تقویم").click();
+      await page.keyboard.press("Escape");
+      await focused("باز کردن تقویم");
+      check((await page.getByRole("dialog").count()) === 0, "closed with Escape");
+      await day.fill("1405/12/30");
+      await time.fill("25:00");
+      await button("تأیید پرداخت").click();
+      await main.getByText(/این تاریخ در تقویم شمسی وجود ندارد/).waitFor();
+      await main.getByText(/ساعت و دقیقهٔ واریز را وارد کنید/).waitFor();
+      // With dashes the same kind of day looks like an ISO day; it must be refused too, without a question.
+      await time.fill("09:15");
+      await evidence.fill("SYNTHETIC-STATEMENT-9");
+      for (const text of ["1405-12-30", "1405-07-31"]) {
+        await day.fill(text);
+        await button("تأیید پرداخت").click();
+        await main.getByText(/این تاریخ در تقویم شمسی وجود ندارد/).waitFor();
+        check((await page.getByText("پرداخت کامل این صورتحساب تأیید شود؟").count()) === 0 && sent.length === 0, `${text} is refused`);
+      }
+      await day.fill("1405/09/29");
+      await button("باز کردن تقویم").click();
+      return focused("۲۹ آذر ۱۴۰۵");
+    }
+    await evidence.fill("SYNTHETIC-STATEMENT-9");
+    await panel.locator("textarea").fill(TYPED);
+    const send = async () => {
+      await button("تأیید پرداخت").click();
+      await asked("پرداخت کامل این صورتحساب تأیید شود؟");
+    };
+    await send();
+    check(sent.length === 0, "nothing sent before the question");
+    if (stop === "confirm") return;
+    await button("پرداخت تأیید شود").dblclick();
+    if (stop === "confirm-signed-out") {
+      await page.locator('[data-command-hold="signed_out"]').waitFor();
+      await recordsHidden(page);
+      check((await panel.locator("textarea").inputValue()) === TYPED, "the typed text kept");
+      return;
+    }
+    if (stop === "confirm-refused") {
+      await main.getByText(/طرف این صورتحساب یکی از آن‌ها نیست/).waitFor();
+      check((await evidence.inputValue()) === "SYNTHETIC-STATEMENT-9", "the typed reference kept");
+    } else {
+      if (stop === "confirm-repeated") {
+        await unknown();
+        await main.getByText(/تأیید دومی ثبت نمی‌شود/).waitFor();
+        await page.getByRole("button", { name: "بررسی کردم", exact: true }).click();
+        await send();
+        await button("پرداخت تأیید شود").click();
+      }
+      await main.getByText(/تأیید پرداخت ثبت شد/).waitFor();
+      check((await button("تأیید پرداخت").count()) === 0, "no second confirmation offered");
+    }
+    const requestId = sent[0][1].requestId;
+    check(/^[0-9a-f-]{36}$/.test(requestId), "an identifier of the confirmation");
+    const wanted = ["confirmation", { requestId, paidAt: "2026-12-20T09:15:00+03:30", evidenceReference: "SYNTHETIC-STATEMENT-9", justification: TYPED }];
+    check(JSON.stringify(sent) === JSON.stringify(stop === "confirm-repeated" ? [wanted, wanted] : [wanted]), `the same confirmation each time, got ${JSON.stringify(sent)}`);
+    return;
+  }
+  if (stop === "taken") {
+    await state("uploaded");
+    await button("شروع بررسی").click();
+    await state("under_review");
+    await main.getByText("بررسی رسید شروع شد.").waitFor();
+    check(JSON.stringify(sent) === JSON.stringify([["decision", { to: "under_review", expectedStatus: "uploaded" }]]), `one step sent, got ${JSON.stringify(sent)}`);
+    return;
+  }
+  await state("under_review");
+  if (stop === "file") {
+    await button("دریافت فایل رسید").click();
+    await main.getByText(/محل نگهداری فایل‌ها در دسترس نیست/).waitFor();
+    return;
+  }
+  const accepts = stop === "accepted";
+  await panel.locator("select").first().selectOption(accepts ? "accepted_for_confirmation" : "rejected");
+  if (!accepts) {
+    await button("ثبت نتیجه").click();
+    await main.getByText("برای رد رسید، یادداشت داخلی لازم است.").waitFor();
+    await panel.locator("select").nth(1).selectOption("unreadable");
+    if (stop === "missing") return;
+    await panel.locator("textarea").fill(TYPED);
+  }
+  await button("ثبت نتیجه").click();
+  await asked(accepts ? "این کار پرداخت را تأیید نمی‌کند" : "رسید خوانا نیست.");
+  check(sent.length === 0, "nothing sent before the question");
+  if (stop === "question") return;
+  await button(accepts ? "رسید پذیرفته شود" : "رسید رد شود").dblclick();
+  if (stop === "signed-out") return heldWithoutRecords(page, panel.locator("textarea"));
+  if (stop === "unknown") {
+    await unknown();
+    check((await panel.locator("textarea").inputValue()) === TYPED, "the typed note kept");
+  } else await state(stop === "rejected" ? "rejected" : "accepted_for_confirmation");
+  if (stop === "changed") await main.getByText(/در این میان عوض شده و چیزی ثبت نشد/).waitFor();
+  if (accepts) await main.getByText(/خود پرداخت هنوز تأیید نشده است/).waitFor();
+  const wanted = accepts ? { to: "accepted_for_confirmation", expectedStatus: "under_review" } : { to: "rejected", expectedStatus: "under_review", note: TYPED, reasonCode: "unreadable" };
+  check(JSON.stringify(sent) === JSON.stringify([["decision", wanted]]), `sent once, got ${JSON.stringify(sent)}`);
+};
+/** What was typed for one receipt is still there after a look at another one, and the choice is in the address. */
+const receiptChoice = async (page) => {
+  await admin(`${RECEIPTS_PAGE}/00000000-0000-4000-8000-000000000b01?group=00000000-0000-4000-8000-000000000b12`)(page);
+  const main = page.locator("main");
+  const note = main.locator("textarea:visible");
+  await note.fill(TYPED);
+  const choice = main.locator("select:visible").first();
+  await choice.selectOption({ index: 0 });
+  await main.locator('[data-receipt="rejected"]').waitFor();
+  check((await note.count()) === 0, "a decided receipt without a form");
+  await choice.selectOption({ index: 1 });
+  await main.locator('[data-receipt="under_review"]').waitFor();
+  check((await note.inputValue()) === TYPED && page.url().includes("group="), "the typed note kept and the receipt in the address");
+};
+const receiptQueue = (status) => async (page) => {
+  await admin(`${RECEIPTS_PAGE}${status ? `?tab=${status}` : ""}`)(page);
+  await page.locator("main table:visible").waitFor();
+};
+/** Closed on this server: one sentence, no list. */
+const receiptsClosed = async (page) => {
+  await page.route("**/api/finance/receipts*", (r) => r.fulfill({ status: 503, json: { code: "FINANCIAL_COMMAND_DISABLED" } }));
+  await admin(RECEIPTS_PAGE)(page);
+  await page.locator("main").getByText(/هنوز راه‌اندازی نشده است/).waitFor();
+  check((await page.locator(RECORDS).count()) === 0, "no list");
+};
+/** With the reading key alone the receipts are shown and nothing can be decided; without it nothing is asked for. */
+const receiptsWith = (...keys) => async (page) => {
+  let reads = 0;
+  await page.route("**/api/finance/**", (r) => { reads += 1; return r.fallback(); });
+  await page.route("**/api/auth/me", async (r) => {
+    const me = await (await r.fetch()).json();
+    return r.fulfill({ json: { ...me, isSuperAdmin: false, permissions: [...me.permissions.filter((key) => !["invoice:view", "payment:confirm"].includes(key)), ...keys] } });
+  });
+  await admin(keys.length ? `${RECEIPTS_PAGE}/00000000-0000-4000-8000-000000000b02?tab=confirm` : RECEIPTS_PAGE)(page);
+  const main = page.locator("main");
+  if (keys.length === 0) {
+    await main.getByText(/مجوز جداگانه‌ای می‌خواهد/).first().waitFor();
+    check(reads === 0 && (await page.locator(RECORDS).count()) === 0, "no list and no request for it");
+    return;
+  }
+  await main.locator('[data-receipt="uploaded"]').waitFor();
+  check((await main.getByRole("button", { name: /شروع بررسی|ثبت نتیجه|^تأیید پرداخت$/ }).count()) === 0, "nothing to decide");
+  check((await main.getByRole("tab", { name: /تأیید پرداخت/ }).getAttribute("aria-disabled")) === "true", "the confirmation closed, with its reason");
+};
 const LEGAL_PAGE = "/system/legal-documents";
 const legalServer = async (page, { status = "draft", author = false, alone = false, lost = false, overtaken = false } = {}) => {
   const id = "00000000-0000-4000-8000-00000000a001";
@@ -1993,6 +2201,13 @@ const legalEdit = (stop) => async (page) => {
   check(sent.length === 0, "nothing sent without a note");
   if (stop === "typed") return;
   await page.locator("#legal-note").fill("تغییر نمونه");
+  if (stop === "saved") {
+    await main.getByLabel("روز شروع").fill("1405-12-30");
+    await main.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
+    await legalShown(page, /این تاریخ در تقویم شمسی وجود ندارد/);
+    check(sent.length === 0, "a day that does not exist is not saved");
+    await main.getByLabel("روز شروع").fill("۱۴۰۵/۱۰/۲۵");
+  }
   await main.getByRole("button", { name: "ذخیرهٔ پیش‌نویس" }).click();
   if (stop === "overtaken") {
     await legalShown(page, /پیش‌نویس در این میان تغییر کرده و اکنون ویرایش/);
@@ -2006,6 +2221,7 @@ const legalEdit = (stop) => async (page) => {
   check(bases === (stop === "overtaken" ? "save 2,save 3" : "save 2"), `each save once, got ${bases}`);
   const { content } = sent.at(-1)[1];
   check(JSON.stringify(content.fa) === JSON.stringify([{ title: "عنوان نمونه", paragraphs: [TYPED, "بند دوم نمونه"] }]) && content.en.length === 1, "the text as typed");
+  check(sent.at(-1)[1].validFrom === (stop === "saved" ? "2027-01-15" : "2027-01-10"), `the first day as an ISO day, got ${sent.at(-1)[1].validFrom}`);
 };
 /** Nothing written yet: a first draft in one language can be started and says what is missing. */
 const legalFirst = async (page) => {
@@ -2052,6 +2268,160 @@ const legalRefused = async (page) => {
   await admin(`${LEGAL_PAGE}/terms`)(page);
   await legalShown(page, /مجوز «دیدن متن‌های حقوقی» را ندارد/);
   check((await page.locator("main").getByRole("tab").count()) === 0, "no part of the text");
+};
+const SETTINGS_PAGE = "/finance/invoice-settings";
+/** Invoice issuance, the fee account text and the rejection reason texts: a small server in memory, every answer SIMULATED. */
+const invoiceSettings = (tab, stop) => async (page) => {
+  const endSessionWith = await endsWithCommand(page);
+  const sent = [];
+  const by = { enteredBy: "reviewer.synthetic", enteredAt: at(-30) };
+  const issuance = { state: { enabled: stop === "off", changedAt: null, changedBy: null }, history: [], enableAvailable: stop !== "unavailable", testInvoicesOnly: true };
+  const OLD = "متن ساختگی پیشین\nحساب آزمایشی";
+  const NEW = stop === "signed-out" ? TYPED : "متن ساختگی تازه\nحساب آزمایشی دوم";
+  const account = { inForce: stop === "empty" ? null : { versionNo: 1, text: OLD, testContent: true, ...by }, versions: [], testContentOnly: stop !== "real" };
+  if (stop === "real") account.inForce.testContent = false;
+  if (account.inForce) account.versions = [account.inForce];
+  const reasons = ["unreadable", "wrong_invoice", "amount_mismatch", "payment_not_found", "duplicate", "other"].map((code) => ({ code, inForce: null, versions: [] }));
+  const enter = (item, version) => { item.inForce = { versionNo: (item.inForce?.versionNo ?? 0) + 1, ...version, enteredBy: "operator.two", enteredAt: at(0) }; item.versions = [item.inForce, ...item.versions]; };
+  await page.route(/\/api\/finance\/(invoice-issuance|fee-account-text|rejection-reason-texts)/, (r) => {
+    const name = new URL(r.request().url()).pathname.split("/api/finance/")[1];
+    if (stop === "closed") return r.fulfill({ status: 503, json: { code: "FINANCIAL_COMMAND_DISABLED" } });
+    if (r.request().method() === "GET") return r.fulfill({ json: name === "invoice-issuance" ? issuance : name === "fee-account-text" ? account : { items: reasons } });
+    const body = r.request().postDataJSON();
+    sent.push([name, body]);
+    if (stop === "signed-out") return endSessionWith(r);
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    if (stop === "changed") { enter(account, { text: "متن ساختگی همکار", testContent: true }); return r.fulfill({ status: 409, json: { code: "FEE_ACCOUNT_TEXT_CHANGED" } }); }
+    if (name === "invoice-issuance") {
+      issuance.history = [{ changeId: "00000000-0000-4000-8000-000000000c09", enabled: body.enabled, previousEnabled: !body.enabled, actorId: "reviewer.synthetic", changedAt: at(0) }];
+      issuance.state = { enabled: body.enabled, changedAt: at(0), changedBy: "reviewer.synthetic" };
+      return r.fulfill({ json: { changed: true, state: issuance.state } });
+    }
+    if (name === "fee-account-text") { enter(account, { text: body.text, testContent: body.testContent }); return r.fulfill({ json: account.inForce }); }
+    const item = reasons.find((reason) => name.endsWith(`/${reason.code}`));
+    if (body.expectedVersionNo !== (item.inForce?.versionNo ?? null)) return r.fulfill({ status: 409, json: { code: "REASON_TEXT_CHANGED" } });
+    enter(item, { fa: body.fa, en: body.en });
+    return r.fulfill({ json: item.inForce });
+  });
+  await admin(`${SETTINGS_PAGE}${tab === "issuance" ? "" : `?tab=${tab}`}`)(page);
+  const main = page.locator("main");
+  const panel = main.locator('[role="tabpanel"]:visible');
+  const button = (name) => panel.getByRole("button", { name, exact: true });
+  const asked = (text) => page.waitForFunction((words) => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes(words), text);
+  const sentOnce = (name, body) => check(JSON.stringify(sent) === JSON.stringify([[name, body]]), `sent once, got ${JSON.stringify(sent)}`);
+  if (stop === "closed") {
+    await panel.getByText(/هنوز راه‌اندازی نشده است/).waitFor();
+    check((await panel.getByRole("button").count()) === 1 && (await page.locator(RECORDS).count()) === 0, "only the button that reads again");
+    return;
+  }
+  if (tab === "issuance") {
+    await panel.locator(`[data-issuance="${stop === "off" ? "on" : "off"}"]`).waitFor();
+    if (stop === "unavailable") {
+      await panel.getByText(/پیش‌نیازهای آن کامل نشده است/).waitFor();
+      check((await panel.getByRole("button").count()) === 0, "no command where issuance cannot be enabled");
+      return;
+    }
+    const on = stop !== "off";
+    await button(on ? "روشن کردن" : "خاموش کردن").click();
+    await asked(on ? "صدور صورتحساب روشن شود؟" : "صدور صورتحساب خاموش شود؟");
+    check(sent.length === 0, "nothing sent before the question");
+    if (stop === "question") return;
+    await button(on ? "روشن شود" : "خاموش شود").dblclick();
+    await panel.locator(`[data-issuance="${on ? "on" : "off"}"]`).waitFor();
+    await panel.getByText(on ? "صدور صورتحساب روشن است." : "صدور صورتحساب خاموش است.").waitFor();
+    return sentOnce("invoice-issuance", { enabled: on });
+  }
+  if (tab === "account") {
+    await panel.locator(`[data-account="${stop === "empty" ? "none" : "text"}"]`).waitFor();
+    if (stop === "empty") return panel.getByText(/روی صورتحساب حسابی نمی‌بیند/).waitFor();
+    if (stop === "real") {
+      await panel.getByText(/متن حساب واقعی از این صفحه ثبت یا عوض نمی‌شود/).waitFor();
+      check((await panel.locator("textarea, button").count()) === 0, "a real text is only shown");
+      return;
+    }
+    if (stop === "removed") {
+      await button("برداشتن متن").click();
+      await asked("متن فعلی برداشته شود؟");
+      await button("متن برداشته شود").dblclick();
+      await panel.locator('[data-account="none"]').waitFor();
+      return sentOnce("fee-account-text", { text: null, testContent: true, expectedVersionNo: 1 });
+    }
+    const field = panel.locator("textarea");
+    await field.fill(stop === "hidden" ? `12\u202e34` : NEW);
+    await button("ثبت متن").click();
+    await panel.getByText(/تا تأیید نکنید که متن ساختگی است/).waitFor();
+    if (stop === "hidden") return panel.getByText(/نویسهٔ نامرئی دارد/).waitFor();
+    await panel.locator('input[type="checkbox"]').check();
+    await button("ثبت متن").click();
+    await asked("این متن جای متن فعلی را بگیرد؟");
+    check(sent.length === 0, "nothing sent before the question");
+    if (stop === "question") return;
+    await button("متن ثبت شود").dblclick();
+    if (stop === "signed-out") {
+      await heldWithoutRecords(page, field);
+      check((await main.getByText("متن ساختگی پیشین").count()) === 0, "the text in force hidden");
+      return;
+    }
+    if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+    else if (stop === "changed") {
+      await panel.getByText(/متن دیگری ثبت شده و متن شما ثبت نشد/).waitFor();
+      await panel.getByText("متن ساختگی همکار").first().waitFor();
+    } else {
+      await panel.getByText("متن آزمایشی ثبت شد.").waitFor();
+      await panel.locator("p", { hasText: "حساب آزمایشی دوم" }).waitFor();
+    }
+    check((await field.inputValue()) === NEW, "the written text in its field");
+    return sentOnce("fee-account-text", { text: NEW, testContent: true, expectedVersionNo: 1 });
+  }
+  const chosen = panel.locator("select");
+  const typed = panel.locator("textarea:visible").first();
+  await panel.locator('[data-reason="own"]:visible').waitFor();
+  await typed.fill("تصویر رسید واضح نیست.");
+  await chosen.selectOption("duplicate");
+  await page.waitForURL(/group=duplicate/);
+  await panel.locator('[data-code="duplicate"]:visible').waitFor();
+  check((await typed.inputValue()) === "", "a field of its own for each reason");
+  if (stop === "overtaken") {
+    // A colleague writes the first reason; saving the second one reads that, and the draft still knows what it began with.
+    enter(reasons[0], { fa: "متن ساختگی همکار", en: null });
+    await typed.fill("این رسید تکراری است.");
+    await button("ثبت متن").click();
+    await asked("این رسید تکراری است.");
+    await button("متن ثبت شود").click();
+    await panel.locator('[data-code="duplicate"] [data-reason="entered"]').waitFor();
+  }
+  await chosen.selectOption("unreadable");
+  await panel.locator('[data-code="unreadable"]:visible').waitFor();
+  check((await typed.inputValue()) === "تصویر رسید واضح نیست.", "the typed text kept");
+  await button("ثبت متن").click();
+  await asked("The receipt is not readable.");
+  check(sent.length === (stop === "overtaken" ? 1 : 0), "nothing of this reason sent before the question");
+  if (stop === "question") return;
+  if (stop === "overtaken") {
+    const first = panel.locator('[data-code="unreadable"]');
+    await first.getByText("متن ساختگی همکار").first().waitFor();
+    await button("متن ثبت شود").click();
+    await first.getByText(/متن دیگری ثبت شده و متن شما ثبت نشد/).waitFor();
+    check((await typed.inputValue()) === "تصویر رسید واضح نیست.", "the typed text kept beside the colleague's");
+    await button("ثبت متن").click();
+    await asked("تصویر رسید واضح نیست.");
+    await button("متن ثبت شود").click();
+    await first.getByText("متن این دلیل ثبت شد.").waitFor();
+    const versions = JSON.stringify(sent.map(([name, body]) => [name.split("/").at(-1), body.expectedVersionNo]));
+    return check(versions === '[["duplicate",null],["unreadable",null],["unreadable",1]]', `the version of each draft, got ${versions}`);
+  }
+  await button("متن ثبت شود").dblclick();
+  await panel.locator('[data-reason="entered"]:visible').waitFor();
+  return sentOnce("rejection-reason-texts/unreadable", { fa: "تصویر رسید واضح نیست.", en: null, expectedVersionNo: null });
+};
+/** Another operator who opens the address gets one sentence, and none of the settings is asked for. */
+const invoiceSettingsNotAllowed = async (page) => {
+  let reads = 0;
+  await page.route(/\/api\/finance\//, (r) => { reads += 1; return r.fulfill({ status: 403, json: { code: "SUPER_ADMIN_ONLY" } }); });
+  await page.route("**/api/auth/me", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), isSuperAdmin: false } }));
+  await admin(SETTINGS_PAGE)(page);
+  await page.locator("main").getByText("این بخش فقط برای مدیر ارشد است.").first().waitFor();
+  check(reads === 0 && (await page.locator("main").getByRole("tab").count()) === 0, "no tab and no request");
 };
 const RELEASED_PAGE = "/finance/released-allocations";
 /** Beside a long state the name keeps at least half of its row, at every width. */
@@ -2205,6 +2575,82 @@ const opportunityRecords = async (page) => {
   check(await selected.evaluate((el) => el === document.activeElement), "the focus on the selected tab");
 };
 /** A new attribute opens by itself and takes the typed name into its line. */
+/** The title of a notice text (e-mail and in-app); every answer SIMULATED, nothing is sent to anybody. */
+const noticeTitle = (stop) => async (page) => {
+  const OLD = "عنوان نمونهٔ پیشین", NOW_TITLE = "عنوان نمونهٔ کنونی", NEW = "عنوان نمونهٔ تازه", BODY = "همسو: متن نمونهٔ اعلان.";
+  const text = (channel, more) => ({ templateKey: "config.sync_stale", channel, locale: "fa-IR", version: 2, status: "draft", subject: channel === "sms" ? null : NOW_TITLE, body: BODY, ownDraft: true, ...more });
+  let email = text("email");
+  const sent = [];
+  await page.route("**/api/auth/me", async (r) => { const me = await (await r.fetch()).json(); return r.fulfill({ json: { ...me, permissions: [...me.permissions, "communications:view", "communications:templates_manage", "communications:templates_publish"] } }); });
+  await page.route(/\/api\/communications\/service\/templates(\/|\?|$)/, (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (r.request().method() === "POST") {
+      const body = r.request().postDataJSON();
+      sent.push([path.split("/templates/")[1], body]);
+      email = text("email", { version: 3, subject: body.subject, body: body.body });
+      return r.fulfill({ json: { version: 3 } });
+    }
+    if (path.endsWith("/publication")) return r.fulfill({ json: { open: true, twoPerson: false, superAdmin: true, version: 1 } });
+    if (path.endsWith("/history")) return r.fulfill({ json: [{ version: 2, status: "draft", subject: NOW_TITLE, body: BODY, createdAt: at(-1) }, { version: 1, status: "retired", subject: OLD, body: BODY, createdAt: at(-30) }] });
+    return r.fulfill({ json: [text("sms"), email, text("in_app")] });
+  });
+  await admin(`/communications/message-templates?tab=${stop === "sms" ? "sms" : "email"}`)(page);
+  const main = page.locator("main");
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  const title = main.getByLabel("عنوان پیش‌نویس تازه"), words = main.getByLabel("متن پیش‌نویس تازه");
+  await main.locator("summary").first().click();
+  if (stop === "history") {
+    await button("تاریخچه").click();
+    const versions = main.getByRole("list", { name: "تاریخچهٔ متن" }).getByRole("listitem");
+    await versions.nth(1).waitFor();
+    check((await versions.nth(0).innerText()).includes(NOW_TITLE) && (await versions.nth(1).innerText()).includes(OLD), "each version with its own title");
+    return;
+  }
+  await button("ویرایش در پیش‌نویس").click();
+  await words.waitFor();
+  const save = button("ذخیره پیش‌نویس");
+  if (stop === "sms") {
+    check((await title.count()) === 0 && (await save.isEnabled()), "no title for an SMS, and none asked for");
+    return;
+  }
+  check((await title.inputValue()) === NOW_TITLE, "the title in force to start from");
+  if (stop === "blank" || stop === "hidden") {
+    await title.fill(stop === "blank" ? "   " : `عنوان\u202eنمونه`);
+    if (stop === "hidden") await main.getByText(/این متن نویسهٔ نامرئی دارد/).waitFor();
+    check(await save.isDisabled(), "no save with such a title");
+    await title.fill(NEW);
+    check((await save.isEnabled()) && (await main.getByText(/این متن نویسهٔ نامرئی دارد/).count()) === 0, "a right title to open the save again");
+    await title.fill(stop === "blank" ? "   " : `عنوان\u202eنمونه`);
+    return check(sent.length === 0, "nothing sent");
+  }
+  await title.fill(NEW);
+  if (stop === "leave") {
+    // Only the title differs: that alone is unsaved text, for a tab and for another page.
+    let asked = 0;
+    page.on("dialog", (dialog) => { asked += 1; return dialog.dismiss(); });
+    await page.evaluate(() => { window.next.router.push("/").catch(() => {}); });
+    await page.waitForFunction(() => location.pathname.endsWith("/message-templates"));
+    await page.waitForTimeout(300);
+    check(asked === 1 && page.url().includes("/message-templates"), "another page to ask first, and to stay when refused");
+    await main.getByRole("tab", { name: "ایمیل" }).waitFor();
+    await main.getByRole("tab", { name: "پیامک" }).click();
+    const question = main.getByRole("alertdialog", { name: "حذف متن" });
+    await question.waitFor();
+    await question.getByRole("button", { name: "ادامهٔ ویرایش", exact: true }).click();
+    check((await title.inputValue()) === NEW && sent.length === 0, "the typed title kept, nothing sent");
+    await main.getByRole("tab", { name: "پیامک" }).click();
+    return question.waitFor();
+  }
+  await save.click();
+  await main.getByText("پیش‌نویس ذخیره شد.").waitFor();
+  await main.locator("details[open] strong", { hasText: NEW }).waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([["config.sync_stale/email/draft", { locale: "fa-IR", body: BODY, expectedVersion: 2, subject: NEW }]]), `one save with the title, got ${JSON.stringify(sent)}`);
+  if (stop === "saved") return;
+  await button("انتشار").click();
+  const question = main.getByRole("alertdialog", { name: "انتشار" });
+  await question.waitFor();
+  check((await question.innerText()).includes(NEW) && sent.length === 1, "the question to show the title, before anything is published");
+};
 const templateEditor = async (page) => {
   await admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601?tab=draft")(page);
   await page.getByRole("button", { name: "افزودن ویژگی" }).click();
@@ -2870,9 +3316,18 @@ const identityConsent = (lang, stop) => async (page) => {
       served = consentOf("identity_video", 2, null);
       return r.fulfill({ status: 409, json: { code: "CONSENT_REQUIRED", message: "synthetic" } });
     });
-    await page.locator("#birth-date").fill(lang === "fa" ? "1370/01/15" : "1991/04/04");
+    // Key by key: the 1st is a whole date on the way to the 15th and must not be rewritten before the 5.
+    await page.locator("#birth-date").pressSequentially(lang === "fa" ? "1370/01/15" : "1991/04/14");
+    check(/^(۱۳۷۰\/۰۱\/۱۵|1370\/01\/15|1991\/04\/14)$/.test(await page.locator("#birth-date").inputValue()), "the date as it was typed");
     await page.locator("#card-serial").fill("SYNTHETIC9");
     await video.setInputFiles({ name: "sample.mp4", mimeType: "video/mp4", buffer: Buffer.from("synthetic") });
+    // With dashes a day that does not exist looks like an ISO day; it must be refused and never sent.
+    const birthDay = await page.locator("#birth-date").inputValue();
+    await page.locator("#birth-date").fill(lang === "fa" ? "1370-07-31" : "1991-02-30");
+    await page.getByRole("button", { name: words.send, exact: true }).click();
+    await page.locator('#birth-date[aria-invalid="true"]').waitFor();
+    check(videos === 0, "a day that does not exist is not sent");
+    await page.locator("#birth-date").fill(birthDay);
     await page.getByRole("button", { name: words.send, exact: true }).click();
     await box.waitFor();
     check(videos === 1 && (await video.count()) === 0 && !(await box.isChecked()), "the form closed and an empty box after the refusal");
@@ -3439,7 +3894,7 @@ const INVOICE = "00000000-0000-4000-8000-000000000a11";
 const payerInvoice = (n, over = {}) => ({
   invoiceId: `00000000-0000-4000-8000-000000000a1${n}`, invoiceNumber: `INV-1405-00000${n}`, allocationId: ALLOCATION[0], opportunityId: OPPORTUNITY,
   opportunityTitle: n === 3 ? null : "Synthetic base oil SN-150", liableSide: "organizer", currency: "IRR", feeBasisAmount: "18600000000", feeAmount: "186000000", feeRatePercent: "1",
-  tariffModel: "fixed", status: "debt_posted", outstanding: true, outstandingAmount: "186000000", issuedAt: at(-20), settledAt: null, statusNotice: null, ...over,
+  tariffModel: "fixed", status: "debt_posted", outstanding: true, outstandingAmount: "186000000", issuedAt: at(-20), settledAt: null, statusNotice: null, syntheticTest: true, ...over,
 });
 const paid = () => ({ status: "settled", outstanding: false, outstandingAmount: "0", settledAt: at(-2) });
 
@@ -3452,7 +3907,7 @@ const invoiceList = (stop) => (lang) => async (page) => {
     asked.push(query.get("outstanding"));
     if (stop === "off") return r.fulfill({ status: 503, json: { code: "FINANCIAL_READ_DISABLED" } });
     const unpaid = [payerInvoice(1), payerInvoice(2, { status: "issued", statusNotice: "payment_confirmation_withdrawn" })];
-    return r.fulfill({ json: { items: stop === "empty" ? [] : query.get("outstanding") === "true" ? unpaid : [...unpaid, payerInvoice(3, paid())], nextCursor: null } });
+    return r.fulfill({ json: { items: stop === "empty" ? [] : query.get("outstanding") === "true" ? unpaid : [...unpaid, payerInvoice(3, { ...paid(), syntheticTest: false })], nextCursor: null } });
   });
   await page.reload({ waitUntil: "load" });
   const words = lang === "fa" ? { all: "همه", none: "صورتحساب پرداخت‌نشده‌ای ندارید", off: "هنوز باز نشده است" } : { all: "All", none: "You have no unpaid invoices", off: "cannot be viewed yet" };
@@ -3464,6 +3919,7 @@ const invoiceList = (stop) => (lang) => async (page) => {
   await panel.getByText("INV-1405-000003").waitFor();
   await panel.getByText(lang === "fa" ? /^شناسهٔ فرصت: / : /^Opportunity identifier: /).waitFor();
   check(new URL(page.url()).searchParams.get("show") === "all", "the choice in the address");
+  check((await panel.getByText(lang === "fa" ? "آزمایشی" : "Test", { exact: true }).count()) === 2, "the mark on the two test invoices, not on every invoice of a test account");
 };
 
 /** One invoice and its receipts. The service alone says whether a receipt can be sent. */
@@ -3475,7 +3931,7 @@ const invoiceReceipts = (stop) => (lang) => async (page) => {
   const receipts = stop === "reviewed" ? [receipt(3, "rejected", { rejectionReason: "unreadable" }), receipt(2, "accepted_for_confirmation"), receipt(1, "under_review", { transactionReference: null })] : stop === "settled" ? [receipt(1, "accepted_for_confirmation")] : [];
   const upload = { limit: "limit_reached", settled: "invoice_closed" }[stop] ?? null;
   const withdrawn = { statusNotice: "payment_confirmation_withdrawn", confirmations: [{ sequence: 1, paidAt: at(-12), confirmedAt: at(-10), state: "withdrawn", withdrawnAt: at(-4) }], history: [{ previousStatus: "debt_posted", resultingStatus: "settled", cause: "payment_confirmed", confirmationSequence: 1, recordedAt: at(-10) }, { previousStatus: "settled", resultingStatus: "debt_posted", cause: "confirmation_withdrawn", confirmationSequence: 1, recordedAt: at(-4) }] };
-  const detail = { ...payerInvoice(1, stop === "settled" ? paid() : {}), confirmations: [], history: [], ...(stop === "history" ? withdrawn : {}) };
+  const detail = { ...payerInvoice(1, stop === "settled" ? paid() : { syntheticTest: stop !== "reviewed" }), confirmations: [], history: [], ...(stop === "history" ? withdrawn : {}) };
   const posts = [];
   await mainForm(page, lang, `/finance/invoices/${INVOICE}${stop === "history" ? "?tab=history" : ""}`, (pathname) => (pathname === `/api/v1/invoices/${INVOICE}` ? detail : null), TEST_ACCOUNT());
   await page.route("**/api/v1/payments/invoices/*/receipts", (r) => {
@@ -3489,6 +3945,10 @@ const invoiceReceipts = (stop) => (lang) => async (page) => {
   });
   await page.reload({ waitUntil: "load" });
   const panel = page.getByRole("tabpanel");
+  await panel.waitFor();
+  const asks = await page.locator("main").innerText();
+  check(/پولی واریز نکنید|Do not transfer money/.test(asks) === !["settled", "reviewed"].includes(stop), "an unpaid test invoice says that no money is due");
+  check(/مبلغ را به حساب رسمی|Transfer the amount/.test(asks) === (stop === "reviewed"), "only a real unpaid invoice asks for a transfer");
   const says = { limit: words.limit, off: words.off, settled: words.closed, reviewed: words.reason, history: words.withdrawn }[stop];
   if (says) {
     await panel.getByText(says, { exact: false }).first().waitFor();
@@ -3523,7 +3983,7 @@ const invoiceReceipts = (stop) => (lang) => async (page) => {
   check((await page.locator("#receipt-reference").inputValue()) === "", "an empty form after the answer");
 };
 
-/** A lost answer, then the same receipt twice more, first while the service fails: the same key each time, so it is recorded once. */
+/** A lost answer, then the same receipt three times more, first while the service fails and then refuses the account: the same key each time, so it is recorded once. */
 const invoiceSentAgain = (lang) => async (page) => {
   const keys = [];
   page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/receipts")) keys.push(r.headers()["idempotency-key"]); });
@@ -3532,16 +3992,19 @@ const invoiceSentAgain = (lang) => async (page) => {
   const send = panel.getByRole("button", { name: lang === "fa" ? "ارسال رسید" : "Send receipt" });
   let failed = 0;
   await page.route("**/api/v1/payments/invoices/*/receipts", (r) => {
-    if (r.request().method() !== "POST" || failed > 0) return r.fallback();
+    if (r.request().method() !== "POST" || failed > 1) return r.fallback();
     failed += 1;
-    return r.fulfill({ status: 503, json: { code: "RECEIPT_SCAN_UNAVAILABLE" } });
+    return failed === 1 ? r.fulfill({ status: 503, json: { code: "RECEIPT_SCAN_UNAVAILABLE" } }) : r.fulfill({ status: 403, json: { code: "SYNTHETIC_ACCOUNT_REQUIRED" } });
   });
   await Promise.all([page.waitForResponse((r) => r.request().method() === "POST" && r.status() === 503), send.click()]);
   await panel.getByText(lang === "fa" ? "نمی‌دانیم رسید ثبت شد یا نه" : "We cannot tell whether the receipt was recorded").waitFor();
   check(failed === 1 && (await panel.getByText(lang === "fa" ? /بررسی ایمنی پرونده/ : /safety check/).count()) === 0, "never told as not recorded");
+  await Promise.all([page.waitForResponse((r) => r.request().method() === "POST" && r.status() === 403), send.click()]);
+  await panel.getByText(lang === "fa" ? "نمی‌دانیم رسید ثبت شد یا نه" : "We cannot tell whether the receipt was recorded").waitFor();
+  check(failed === 2 && (await panel.getByText(/چیزی ثبت نشد|Nothing was recorded/).count()) === 0, "a refused account says nothing about the earlier try");
   await send.click();
   await panel.getByText(lang === "fa" ? "رسید دریافت شد" : "Receipt received").waitFor();
-  check(keys.length === 3 && new Set(keys).size === 1, "the same key for the same receipt");
+  check(keys.length === 4 && new Set(keys).size === 1, "the same key for the same receipt");
 };
 
 const ALLOCATION = ["00000000-0000-4000-8000-0000000009b1", "00000000-0000-4000-8000-0000000009b2"];
@@ -4132,6 +4595,7 @@ const SURFACES = {
     ["command-switched-account", switchedAccount, DEEP_WIDTHS], ["command-signed-out", signedOut, DEEP_WIDTHS], ["sign-out-unconfirmed", signOutUnconfirmed, DEEP_WIDTHS],
     ["permissions", admin("/security/permissions")], ["permissions-revoke", revokeQuestion], ["permissions-decide", decisionGrant], ["smtp", admin("/communications/providers/smtp")],
     ["email-delivery", admin("/communications/registration-email-delivery")],
+    ...["sms", "blank", "hidden", "leave", "saved", "publish", "history"].map((stop) => [`notice-title-${stop}`, noticeTitle(stop), DEEP_WIDTHS]),
     ["setup-password", setupStep("password")], ["setup-totp", setupStep("totp")],
     ["finnotech", admin("/system/external-services/finnotech")], ["finnotech-check-failed", finnotechCheckFailed],
     ...["tokens", "services", "sms", "history"].map((tab) => [`finnotech-${tab}`, admin(`/system/external-services/finnotech?tab=${tab}`)]),
@@ -4156,7 +4620,7 @@ const SURFACES = {
     ["evidence-versions", async (page) => { await admin(EVIDENCE_PAGE)(page); await page.locator("main table:visible").waitFor(); }],
     ["evidence-version", async (page) => { await admin(`${EVIDENCE_PAGE}/3`)(page); await page.locator('main [data-evidence-state="draft"]').waitFor(); await page.locator("main table").waitFor(); }],
     ["evidence-prepare", evidencePolicy("prepare")], ["evidence-rule", evidencePolicy("rule")],
-    ...["empty", "first", "prepared", "overtaken", "unknown", "prepare-signed-out", "draft", "question", "approved", "second", "behind", "retired", "moved", "signed-out"].map((stop) => [`evidence-${stop}`, evidencePolicy(stop), DEEP_WIDTHS]),
+    ...["empty", "first", "prepared", "overtaken", "unknown", "recorded", "prepare-signed-out", "draft", "question", "approved", "second", "behind", "retired", "moved", "signed-out"].map((stop) => [`evidence-${stop}`, evidencePolicy(stop), DEEP_WIDTHS]),
     ["evidence-not-allowed", evidenceNotAllowed, DEEP_WIDTHS],
     ["test-accounts", async (page) => { await admin(TEST_PAGE)(page); await page.locator("main table").first().waitFor(); }],
     ["test-accounts-ended", async (page) => { await admin(`${TEST_PAGE}?tab=ended`)(page); await page.locator("main table:visible").waitFor(); }, DEEP_WIDTHS],
@@ -4165,6 +4629,15 @@ const SURFACES = {
     ["test-accounts-not-allowed", testAccountsNotAllowed, DEEP_WIDTHS],
     ["approval-mode-question", approvalMode("question")],
     ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
+    ["receipts", receiptQueue("")], ["receipts-accepted", receiptQueue("accepted_for_confirmation"), DEEP_WIDTHS], ["receipts-closed", receiptsClosed, DEEP_WIDTHS],
+    ["receipts-not-allowed", receiptsWith(), DEEP_WIDTHS], ["receipt-read-only", receiptsWith("invoice:view"), DEEP_WIDTHS], ["receipt-choice", receiptChoice],
+    ["receipt-question", receiptReview("question")], ["receipt-confirm", receiptReview("confirm")], ["receipt-confirm-calendar", receiptReview("confirm-calendar")],
+    ...["taken", "file", "missing", "accepted", "rejected", "changed", "unknown", "signed-out", "confirm-missing", "confirm-refused", "confirm-recorded", "confirm-repeated", "confirm-signed-out"].map((stop) => [`receipt-${stop}`, receiptReview(stop), DEEP_WIDTHS]),
+    ...["issuance", "account", "reasons"].map((tab) => [`invoice-${tab}`, async (page) => { await admin(`${SETTINGS_PAGE}?tab=${tab}`)(page); await page.locator("main h2:visible").first().waitFor(); }]),
+    ["invoice-issuance-question", invoiceSettings("issuance", "question")], ["invoice-account-question", invoiceSettings("account", "question")], ["invoice-reasons-question", invoiceSettings("reasons", "question")],
+    ...["closed", "unavailable", "on", "off"].map((stop) => [`invoice-issuance-${stop}`, invoiceSettings("issuance", stop), DEEP_WIDTHS]),
+    ...["closed", "empty", "real", "hidden", "entered", "removed", "changed", "unknown", "signed-out"].map((stop) => [`invoice-account-${stop}`, invoiceSettings("account", stop), DEEP_WIDTHS]),
+    ...["closed", "entered", "overtaken"].map((stop) => [`invoice-reasons-${stop}`, invoiceSettings("reasons", stop), DEEP_WIDTHS]), ["invoice-settings-not-allowed", invoiceSettingsNotAllowed, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
     ["released-earlier", releasedEarlier], ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],
     ["released-changed", releaseChanged, DEEP_WIDTHS], ["released-disabled", releaseDisabled, DEEP_WIDTHS],

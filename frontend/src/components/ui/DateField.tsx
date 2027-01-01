@@ -21,6 +21,16 @@ import styles from "./Field.module.css";
 import pickerStyles from "./DateField.module.css";
 
 /**
+ * The value for what a person typed: the ISO day, empty, or the text itself when it is no day of the calendar.
+ * `1370-07-31` is no Jalali day but reads as an ISO day of the year 1370, so such a text is given back with slashes.
+ */
+export function typedDate(raw: string, calendar: CalendarSystem): string {
+  const parsed = parseDateInput(raw, calendar);
+  if (parsed.kind === "valid") return parsed.iso;
+  return raw.trim().replace(/-/g, "/");
+}
+
+/**
  * Text the date field needs from the page's translations.
  * Keys live in `common.json` under `date.*`.
  */
@@ -120,9 +130,13 @@ export function DateField({
   const gridRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  /** What typing last reported. That value keeps its text: day 2 is a whole date on the way to day 23. */
+  const typed = useRef<string | null>(null);
 
   // Keep the text in step when the value changes from outside or the locale switches.
   useEffect(() => {
+    if (typed.current === `${locale} ${calendar} ${value}`) return;
+    typed.current = null;
     if (isoValue) setText(formatDateInput(isoValue, locale, calendar));
     else if (value === "") setText("");
   }, [isoValue, value, locale, calendar]);
@@ -163,10 +177,9 @@ export function DateField({
   }, [calendar, min, max]);
 
   const commitText = (raw: string) => {
-    const parsed = parseDateInput(raw, calendar);
-    if (parsed.kind === "empty") onChange("");
-    else if (parsed.kind === "valid") onChange(parsed.iso);
-    else onChange(raw.trim());
+    const next = typedDate(raw, calendar);
+    typed.current = `${locale} ${calendar} ${next}`;
+    onChange(next);
   };
 
   const pick = (day: number) => {

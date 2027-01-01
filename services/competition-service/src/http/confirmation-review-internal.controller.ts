@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query } from "@nestjs/common";
-import { ApiBearerAuth, ApiHeader, ApiOperation, ApiProperty, ApiTags } from "@nestjs/swagger";
+import { ApiBearerAuth, ApiHeader, ApiOperation, ApiProperty, ApiResponse, ApiTags } from "@nestjs/swagger";
 import type { HeaderBag } from "@hamsu/shared";
 import { Allow } from "class-validator";
 import { cancelReviewCase, extendReviewCase, getReviewCase, listReviewCases, recordReviewNote } from "../competition/confirmation-review";
@@ -59,6 +59,8 @@ export class InternalConfirmationReviewController {
 
   @Post(":allocationId/notes")
   @HttpCode(200)
+  @ApiResponse({ status: 403, description: "SYNTHETIC_ACCOUNT_REQUIRED: only listed test accounts may act here (D-362) and a party of this case is not one now. The operator token was used: a retry needs a new one." })
+  @ApiResponse({ status: 503, description: "SYNTHETIC_STANDING_UNAVAILABLE: identity could not be read. The operator token was used: a retry needs a new one." })
   @ApiOperation({ operationId: "recordConfirmationReviewNote", summary: "Record a reviewer's note", description: "Permission result_confirmation:review. Needs a new operator token, used once. Changes nothing but the record of the case. 400 NOTE_REQUIRED." })
   async note(@Headers() headers: HeaderBag, @Param("allocationId") allocationId: string, @Body() body: ReviewNoteDto) {
     const caller = await authorizeCommand(headers, "result_confirmation.review", "sensitive");
@@ -67,6 +69,8 @@ export class InternalConfirmationReviewController {
 
   @Post(":allocationId/extension")
   @HttpCode(200)
+  @ApiResponse({ status: 403, description: "SYNTHETIC_ACCOUNT_REQUIRED: only listed test accounts may act here (D-362) and a party of this case is not one now. The operator token was used: a retry needs a new one." })
+  @ApiResponse({ status: 503, description: "SYNTHETIC_STANDING_UNAVAILABLE: identity could not be read. The operator token was used: a retry needs a new one." })
   @ApiOperation({ operationId: "extendConfirmationReview", summary: "Extend the confirmation window once", description: "Permission result_confirmation:extend. Needs a new operator token, used once. 400 REASON_REQUIRED, EXTENSION_HOURS_INVALID. 409 REVIEW_NOT_OPEN, REVIEW_ALREADY_EXTENDED, REVIEW_LIMIT_PASSED. 503 CONFIRMATION_NOT_AVAILABLE while no code can be asked for; CONFIGURATION_UNAVAILABLE or CONFIGURATION_INVALID without a usable published limit." })
   async extend(@Headers() headers: HeaderBag, @Param("allocationId") allocationId: string, @Body() body: ReviewExtensionDto) {
     const caller = await authorizeCommand(headers, "result_confirmation.extend", "sensitive");
@@ -75,6 +79,8 @@ export class InternalConfirmationReviewController {
 
   @Post(":allocationId/cancellation")
   @HttpCode(200)
+  @ApiResponse({ status: 403, description: "SYNTHETIC_ACCOUNT_REQUIRED: only listed test accounts may act here (D-362) and a party of this case is not one now. The operator token was used: a retry needs a new one." })
+  @ApiResponse({ status: 503, description: "SYNTHETIC_STANDING_UNAVAILABLE: identity could not be read. The operator token was used: a retry needs a new one." })
   @ApiOperation({ operationId: "cancelConfirmationReview", summary: "Close a review case administratively (not available yet)", description: "Permission result_confirmation:cancel. Needs a new operator token, used once. 400 REASON_REQUIRED, 409 REVIEW_NOT_OPEN. Otherwise 503 REVIEW_CLOSE_NOT_AVAILABLE: what follows the release for the freed quantity is not decided, so nothing is released and nothing is recorded." })
   async cancel(@Headers() headers: HeaderBag, @Param("allocationId") allocationId: string, @Body() body: ReviewCancellationDto) {
     const caller = await authorizeCommand(headers, "result_confirmation.cancel", "sensitive");

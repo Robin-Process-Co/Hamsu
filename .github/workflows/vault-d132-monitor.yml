@@ -27,8 +27,10 @@ jobs:
           set -euo pipefail
           pins=$(grep -oE 'ghcr\.io/robin-process-co/hamsu-vault:[0-9.]+@sha256:[0-9a-f]{64}' docker-compose.vault.yml | sort -u)
           [ "$(printf '%s\n' "$pins" | grep -c .)" = 1 ] || { echo "One Vault pin expected, found: $pins"; exit 1; }
-          latest=$(curl -fsS https://releases.hashicorp.com/vault/ | grep -oE 'vault_[0-9]+\.[0-9]+\.[0-9]+/' | tr -d '/' | cut -d_ -f2 | sort -uV | tail -1)
-          [ -n "$latest" ] || { echo "The list of releases could not be read"; exit 1; }
+          # The release interface of HashiCorp. The links of its web page changed once, and the pattern found nothing.
+          latest=$(curl -fsS --retry 3 --max-time 30 'https://api.releases.hashicorp.com/v1/releases/vault?license_class=oss&limit=20' \
+            | jq -r '.[] | select(.is_prerelease == false) | .version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sort -V | tail -1) || latest=""
+          [ -n "$latest" ] || { echo "::error::The list of Vault releases could not be read; nothing is known about a newer one"; exit 1; }
           # Our copy has the digest of the official image, which is read without a sign-in.
           echo "image=hashicorp/vault:${pins##*/hamsu-vault:}" >> "$GITHUB_OUTPUT"
           printf '| Pinned | Latest stable |\n|---|---|\n| `%s` | `%s` |\n' "$pins" "$latest" | tee -a "$GITHUB_STEP_SUMMARY"

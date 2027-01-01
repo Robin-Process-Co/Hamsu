@@ -48,6 +48,15 @@ export type InvoiceFacts = {
   amount: string;
   currency: string;
   status: string;
+  /** The internal reference `INV-<year>-<number>` (D-180). Absent when the owner does not state it. Never a credential. */
+  invoiceNumber?: string | null;
+  /** True for a test invoice of a listed test account (D-362 item 4). Absent when the owner does not state it. */
+  syntheticTest?: boolean;
+  /** Payment deadline of the fee debt, ISO-8601; null while none is recorded or the restriction is paused (D-289). */
+  dueAt?: string | null;
+  restrictionPaused?: boolean | null;
+  /** The text in force that tells the payer where the fee is paid, and whether it is a test. Null or absent: none is shown. */
+  feeAccountText?: { text: string; test: boolean } | null;
 };
 
 /** Read of the invoice from its owner. This service keeps no copy of invoice amounts. */
@@ -96,22 +105,25 @@ export type ConfirmPaymentResult = {
   replayed: boolean;
 };
 
-type Row = { payment_confirmation_id: string; invoice_id: string; paid_at: Date; confirmed_at: Date; confirmed_by_actor_id: string; evidence_reference: string | null };
+type Row = {
+  payment_confirmation_id: string; invoice_id: string; paid_at: Date; confirmed_at: Date; confirmed_by_actor_id: string;
+  evidence_reference: string | null; justification: string | null;
+};
 
 async function byRequest(requestId: string): Promise<Row | null> {
   const rows = await query<Row>(
-    `SELECT payment_confirmation_id, invoice_id, paid_at, confirmed_at, confirmed_by_actor_id, evidence_reference
+    `SELECT payment_confirmation_id, invoice_id, paid_at, confirmed_at, confirmed_by_actor_id, evidence_reference, justification
        FROM payment_confirmation WHERE request_id = $1`,
     [requestId],
   );
   return rows[0] ?? null;
 }
 
-function replay(existing: Row, invoiceId: string, paidAt: Date, actorId: string, evidenceReference: string | null): ConfirmPaymentResult {
-  // A repeat says the same thing again. Another evidence reference under the same identifier is another statement,
-  // and answering it with the first result would hide that it was not recorded.
+function replay(existing: Row, invoiceId: string, paidAt: Date, actorId: string, evidenceReference: string | null, justification: string | null): ConfirmPaymentResult {
+  // A repeat says the same thing again. Another evidence reference or another justification under the same
+  // identifier is another statement, and answering it with the first result would hide that it was not recorded.
   if (existing.invoice_id !== invoiceId || existing.paid_at.getTime() !== paidAt.getTime() || existing.confirmed_by_actor_id !== actorId ||
-    existing.evidence_reference !== evidenceReference) {
+    existing.evidence_reference !== evidenceReference || existing.justification !== justification) {
     throw conflict("REQUEST_ID_REUSED", "This request identifier was used for another confirmation");
   }
   return {
@@ -139,8 +151,9 @@ export async function confirmPayment(input: ConfirmPaymentInput, clock: () => Da
   if (!paidAt) throw badRequest("VALIDATION_FAILED", "paidAt must be an ISO-8601 time with an offset");
 
   const evidenceReference = input.evidenceReference?.trim() || null;
+  const justification = input.justification?.trim() || null;
   const earlier = await byRequest(requestId);
-  if (earlier) return replay(earlier, invoiceId, paidAt, actorId, evidenceReference);
+  if (earlier) return replay(earlier, invoiceId, paidAt, actorId, evidenceReference, justification);
 
   const confirmedAt = clock();
   if (paidAt.getTime() > confirmedAt.getTime()) {
@@ -172,7 +185,7 @@ export async function confirmPayment(input: ConfirmPaymentInput, clock: () => Da
          VALUES ($1, $2, $3, $4, 'succeeded', $5, $6, $7, $8, $9::numeric, 'IRR', $10, $11, $12, $13)
          RETURNING amount::text AS amount`,
         [
-          paymentConfirmationId, invoiceId, allocationId, liablePartyId, actorId, input.justification?.trim() || null,
+          paymentConfirmationId, invoiceId, allocationId, liablePartyId, actorId, justification,
           confirmedAt, paidAt, invoice.amount, requestId, input.correlationId ?? null,
           evidenceReference, input.clientId ?? null,
         ],
@@ -204,7 +217,7 @@ export async function confirmPayment(input: ConfirmPaymentInput, clock: () => Da
     if (pg.code !== "23505") throw err;
     // The same command arrived twice at once: the other one wrote the row.
     const winner = await byRequest(requestId);
-    if (winner) return replay(winner, invoiceId, paidAt, actorId, evidenceReference);
+    if (winner) return replay(winner, invoiceId, paidAt, actorId, evidenceReference, justification);
     if (pg.constraint === "payment_confirmation_one_effective") {
       throw conflict("INVOICE_ALREADY_CONFIRMED", "This invoice already has a confirmation in force");
     }
@@ -280,6 +293,8 @@ export async function withdrawPaymentConfirmation(input: WithdrawConfirmationInp
   );
   const confirmation = confirmations[0];
   if (!confirmation) throw notFound("Payment confirmation not found");
+  // D-362: the same gate as the confirmation it withdraws. A repeat of a finished withdrawal was answered above.
+  await requireTestParty(confirmation.liable_party_id);
   if (confirmation.status !== "succeeded") throw conflict("CONFIRMATION_NOT_WITHDRAWABLE", "Only a successful confirmation can be withdrawn");
 
   const withdrawalId = randomUUID();

@@ -79,8 +79,8 @@
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |
 |---|---|---|---|---|---|---|---|
-| 3.4.1 | صف تطبیق رسید بانکی | /finance/receipts | standalone-menu | **Proposed** | `finance` / authorized reviewers; **final confirm** requires `payment:confirm` (**D-005**). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
-| 3.4.2 | تأیید یا رد پرداخت | /finance/receipts/:id (confirm action) | workflow | **Proposed** | `payment:confirm` — day-one `super_admin` and `finance`; custom roles only with explicit grant (**D-005**). | none — route is a workflow pattern, no page file | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
+| 3.4.1 | رسیدهای پرداخت | /finance/receipts | standalone-menu | Screen built, not live | `invoice:view` (**D-185**). | admin/src/pages/finance/receipts/index.tsx | Omitted while the contract-service read client is set up on no host. |
+| 3.4.2 | تأیید یا رد پرداخت | /finance/receipts/{invoiceId} | workflow | Screen built, not live | `payment:confirm` — day-one `super_admin` and `finance`; custom roles only with explicit grant (**D-005**). | admin/src/pages/finance/receipts/[invoiceId].tsx | Omitted: opened from 3.4.1. |
 | 3.4.3 | صورتحساب‌ها و تسویه | /finance/invoices | standalone-menu | **Proposed** | `finance` / authorized finance readers (**OPEN keys** for non-confirm actions). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.4.4 | مدل تعرفه کارمزد | /finance/tariffs/model | standalone-menu | **Proposed** (config draft/publish) | `admin` / `finance` / `super_admin` config affinity (`rbac.md` §6.9). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.4.5 | دفتر حجم و سطح تعرفه | /finance/tariffs/volume-ledger | standalone-menu | **Proposed** | `finance` / `admin` affinity (**OPEN keys**). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
@@ -92,6 +92,7 @@
 | 3.4.11 | رفع تعلیق و اصلاح نرخ ارز | /finance/fx/holds | standalone-menu | **Proposed** | `fx:resolve_hold` (day-one `super_admin`) (**D-078**); corrections `super_admin` or `finance` with justification (**D-034**). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.4.12 | none | — | excluded-action | **Excluded** | — | none | Omitted. Excluded from live navigation. |
 | 3.4.13 | تخصیص‌های آزادشده | /finance/released-allocations | standalone-menu | Screen built, not live | Singleton Super Admin (**D-281**). | none | Omitted while the finance command client is set up on no host. |
+| 3.4.14 | تنظیمات صورتحساب کارمزد | /finance/invoice-settings | standalone-menu | Screen built, not live | Singleton Super Admin (**D-205**). | admin/src/pages/finance/invoice-settings.tsx | Omitted while the finance clients are set up on no host. |
 ### گروه E — تعهدات و قراردادها
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |

@@ -9,9 +9,10 @@ name: server-report
 on:
   workflow_dispatch:
 
-# Never during a release.
+# A group of its own. In the group of the releases, a report that waits would replace a release that waits.
+# The script itself refuses while a release runs.
 concurrency:
-  group: deploy-vps
+  group: server-report
   cancel-in-progress: false
 
 permissions:
@@ -45,4 +46,7 @@ jobs:
           script: |
             set -euo pipefail
             export QUANTITY_STEP_REPORT PARTIAL_TERMS_REPORT
-            bash -c "$(base64 -d <<<"$REPORT_SCRIPT")"
+            # In two steps: a script that did not arrive whole ends the run instead of an empty one that succeeds.
+            report="$(base64 -d <<<"$REPORT_SCRIPT")"
+            [[ "$report" == *"report: PASS"* ]] || { echo "report: FAIL - the script did not arrive"; exit 1; }
+            bash -c "$report"

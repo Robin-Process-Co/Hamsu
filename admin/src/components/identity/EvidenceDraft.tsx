@@ -58,6 +58,8 @@ export function EvidenceDraft(props: { newest: number; reload: () => void; onEdi
   const overtaken = base !== newest;
   // Going on with the own draft does not bring the colleague's changes into it, so this stays in sight until it is sent.
   const missing = began === newest ? null : newest - began === 1 ? versionName(newest) : `${versionName(began + 1)} تا ${versionName(newest)}`;
+  // Sent before, with a result that was never learned: then it is the operator's own version.
+  const own = newest - began === 1 && from?.version === newest && from.isAuthor;
   const problem = checked ? versionProblem(rules, note) : null;
   const locked = asking || busy;
 
@@ -106,7 +108,7 @@ export function EvidenceDraft(props: { newest: number; reload: () => void; onEdi
             </p>
             {missing ? (
               <>
-                <StatusBanner tone="warning">پس از شروع این پیش‌نویس، {missing} تهیه شده است. تغییرهای آن در پیش‌نویس شما نیست.</StatusBanner>
+                <StatusBanner tone="warning">پس از شروع این پیش‌نویس، {missing} {own ? "به نام خودتان ثبت شده است. پیش از ثبت دوباره آن را ببینید؛ شاید همان ثبت پیشین شما باشد." : "تهیه شده است. تغییرهای آن در پیش‌نویس شما نیست."}</StatusBanner>
                 <div className={records.confirm}>
                   <a href={`${EVIDENCE_PAGE}/${newest}`} target="_blank" rel="noopener">دیدن {versionName(newest)} در پنجرهٔ تازه</a>
                   {overtaken ? <Button variant="secondary" disabled={locked} onClick={() => { setTyped({ ...draft, base: newest }); setError(null); heading.current?.focus(); }}>ادامه با پیش‌نویس خودم</Button> : null}
@@ -140,7 +142,7 @@ export function EvidenceDraft(props: { newest: number; reload: () => void; onEdi
           {asking ? (
             <div role="group" aria-label="ثبت نسخهٔ تازه">
               <p ref={question} tabIndex={-1} className={styles.question}>
-                <strong>{versionName(base + 1)} با {rules.length.toLocaleString("fa-IR")} قاعده ثبت شود؟</strong> نسخه پس از ثبت ویرایش نمی‌شود؛ اصلاح آن نسخهٔ بعدی است. تا تأیید نشود هیچ اثری ندارد.{missing ? ` تغییرهای ${missing} در آن نیست.` : ""}
+                <strong>{versionName(base + 1)} با {rules.length.toLocaleString("fa-IR")} قاعده ثبت شود؟</strong> نسخه پس از ثبت ویرایش نمی‌شود؛ اصلاح آن نسخهٔ بعدی است. تا تأیید نشود هیچ اثری ندارد.{own ? ` ${missing} هم به نام خودتان ثبت شده است.` : missing ? ` تغییرهای ${missing} در آن نیست.` : ""}
               </p>
               <div className={records.confirm}>
                 <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>انصراف</Button>

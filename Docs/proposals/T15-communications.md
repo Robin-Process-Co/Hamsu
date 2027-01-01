@@ -53,7 +53,7 @@ Authorized administrators manage contacts, verification, groups (create, enable,
 | History | each ticket stores its policy version and due instants; a later version changes no existing ticket; a priority change recounts from creation under the ticket's own version |
 | Waiting for the customer, reopening | the clock does not pause and due instants do not move (pausing is not approved) |
 | Customer | sees no target. Operators see them only once a version is published |
-| Not built | escalation messages: no text is approved and nothing is sent; lists show *at risk* and *breached* |
+| Built, off | the message of an overdue first response (`SUPPORT_ESCALATION_MESSAGES_ENABLED`); lists show *at risk* and *breached*. No other escalation level sends a message |
 
 The settings live in `notification-service` as versioned rows with two-person publication, the pattern of the approved configuration platform. That platform's registry holds scalar marketplace settings for two other services, so it was not extended.
 
@@ -311,7 +311,11 @@ Taken over from an earlier requirements note; only what §3A does not already sa
 | adapter duties | per-provider rate limits; health from real outcomes, not from a stored credential; delivery as `delivered`, `undelivered` or `not_reported`, only from what the provider documents |
 | alerts | two services report on their own, so one cause can raise two incidents. If the reporting service, broker or notification service is down, no alert leaves: that needs a monitor outside this path |
 
-**Report reads (D-357).** `GET support/reports/figures` (`support:reports_view`; priority, category and status filters) gives P-01 to P-03 of the KPI draft, `GET reports/messages` (`communications:delivery_view`; channel filter) P-04 and P-05. `from` and `to` are Tehran days, at most 366. Aggregates only, marked `draft`, with the filters echoed. A true count from 1 to 4 is answered as "<5" (rule 0.6, threshold five, by MasterAgent ruling as a proposal the owner may relax); zero and every other count are exact. A small count can still be worked out from other figures, filters or overlapping periods, and the older `support/reports` counts by status are exact. Closures and reopenings are counted from the ticket history, so those from before it existed (V8) are not counted. An unknown category gives empty figures. Waiting tickets are as they stand when read; notification records removed by retention are no longer counted (those with an unknown outcome are kept and counted). The definitions are still under the owner's review. Screens, charts and export are not built.
+**Report reads (D-357).** `GET support/reports/figures` (`support:reports_view`; priority, category and status filters) gives P-01 to P-03 of the KPI draft, `GET reports/messages` (`communications:delivery_view`; channel filter) P-04 and P-05. `from` and `to` are Tehran days, at most 366. Aggregates only, marked `draft`, with the filters echoed. A true count from 1 to 4 is answered as "<5" (rule 0.6, threshold five, by MasterAgent ruling as a proposal the owner may relax); zero and every other count are exact. A small count can still be worked out from other figures, filters or overlapping periods, and the older `support/reports` counts by status are answered the same way. Closures and reopenings are counted from the ticket history, so those from before it existed (V8) are not counted. An unknown category gives empty figures. Waiting tickets are as they stand when read; notification records removed by retention are no longer counted (those with an unknown outcome are kept and counted). The definitions are still under the owner's review. Screens, charts and export are not built.
+
+## Documented disruptions (D-325, D-356)
+
+`notification-service` keeps each report (`platform` or `sms`, a closed interval in the past, reason, evidence) and its confirmation or rejection (V36); a decided record does not change and there is no correction or withdrawal. The Super Admin may confirm their own report, anybody else only another operator's. A confirmation publishes `confirmation.disruption_validated` once, through the outbox, with `disruption_id`, `scope`, `started_at`, `ended_at`, `validated_at`: no evidence, reason or operator. Deadlines are moved by `competition-service`. Only the consumer in `competition-service` binds the event. Until it does, the broker returns it: it stays pending in the outbox, a log entry says so after five minutes, and it goes out by itself once the consumer is bound. Until then a confirmed disruption moves no deadline. Admin screens are not built.
 
 ## 3B. Keys of TASK 15 (90-day baseline approved; nothing is rotated)
 
@@ -383,7 +387,9 @@ The three critical cases are categories of one priority. A support ticket is not
 
 The clock is the database server's; the calendar is local to the policy time zone.
 
-**Escalation states.** *Approaching* (the at-risk share is used up) and *breached* are recorded once per ticket, target and due instant in `support_escalation`, with the policy version and escalation group. A record is not a message: its message state is `not_enabled`; `pending`, `delivered` and `failed` are reserved for a delivery that is not built. Nothing is sent, assigned or added as a recipient.
+**Overdue message (OD-114, V37).** Text `support.response_overdue`, a draft until published (D-352): «مهلت پاسخ یک درخواست پشتیبانی ({reference}) گذشته است. در پنل مدیریت بررسی کنید.», as relayed by MasterAgent; the subject is a proposal. While `SUPPORT_ESCALATION_MESSAGES_ENABLED` is `true`, a first response still missing after its deadline is announced once: the Admin feed and e-mail to the members of the policy's escalation group, SMS only for a `critical` ticket. Breaches recorded more than 24 hours earlier are not announced. The message is queued, and each send made, only while the ticket is open, unanswered and still has the deadline of the recorded breach; otherwise what has not left is cancelled (`TICKET_NO_LONGER_OVERDUE`). The Admin feed item is written when queued and stays. The state shown follows the e-mail and SMS records: `pending`, then `accepted` (the provider's answer, not a delivery), `unknown`, `cancelled` or `failed`. A missing or unverified recipient and an unpublished text are recorded as failures; no ticket content is included.
+
+**Escalation states.** *Approaching* (the at-risk share is used up) and *breached* are recorded once per ticket, target and due instant in `support_escalation`, with the policy version and escalation group. A record is not a message: its message state is `not_enabled` while nothing was queued for it. Only an overdue first response has a message, switched off (OD-114 below): queuing it sets the state to `pending` or, if nothing could be queued, `failed`; what is shown afterwards follows its records (OD-114 below). Nothing is assigned or added as a recipient.
 
 ## 3F. Support ticket policy (proposal)
 
@@ -409,11 +415,16 @@ The clock is the database server's; the calendar is local to the policy time zon
 | `SMTP_PASSWORD` | development fallback only | — |
 | `NOTIFICATION_CENTER_ENABLED`, `CUSTOMER_SUPPORT_ENABLED` | activation switches | the routes answer 404 |
 | `NOTIFICATION_EMAIL_ENABLED` | activation switch, default off | email records are not claimed: they stay pending and expire at their TTL; those still within it are sent when the switch is turned on |
+| `SUPPORT_ESCALATION_MESSAGES_ENABLED` | activation switch of the overdue first response message; set nowhere | nothing is queued; breaches are still recorded |
 | `CONTACT_VERIFICATION_ENABLED` | activation switch | no code is sent |
 | `RETENTION_CLEANUP_ENABLED` | activation switch | nothing is deleted |
 | `SUPPORT_DOWNLOAD_SIGNING_KEY_FILE` | file with the key that signs five-minute download links (32+ characters; Vault delivery by Agent1 when attachments are near use) | downloads are refused |
 | `TEMPLATE_PUBLICATION_ENABLED` | activation switch | publication is refused; open on stage only (D-287) |
 | `NOTIFICATION_MARKET_NOTICES_ENABLED` | activation switch | no marketplace consumer and no queue; off in every environment (§ Marketplace notices) |
+| `NOTIFICATION_INVOICE_NOTICES_ENABLED` | activation switch, with the marketplace switch | `fee.invoice_issued` is not bound; off in every environment (§ Issued invoice notice) |
+| `NOTIFICATION_CONFIRMATION_SMS_NOTICES_ENABLED` | activation switch, with the marketplace switch | an announced result is told in the application only |
+| `NOTIFICATION_CONFIRMATION_EMAIL_NOTICES_ENABLED` | activation switch, with the marketplace switch | a recorded transaction is told in the application only |
+| `NOTIFICATION_PAYMENT_NOTICES_ENABLED` | activation switch, with the marketplace switch | `fee.invoice_settlement_changed` is not bound |
 | `SERVICE_TOKEN_URL`, `SERVICE_CLIENT_ID`, `SERVICE_CLIENT_SECRET_FILE` | service identity (D-163) | the recipients of a party cannot be read and the event is retried |
 | `MAGFA_SMS_ENABLED`, `MAGFA_SETTINGS_FILE` | activation switch and settings file | SMS records are not claimed: they stay pending and expire at their TTL |
 | `NOTIFICATION_ACCESS_CODE_SMS_ENABLED` | activation switch of the access-code send | the send answers `unavailable` |
@@ -583,7 +594,8 @@ here; team recipients are the configured contact groups.
 - D-291 is today known from the coordinator; the decision register records it separately.
 - V25 adds drafts for `confirmation.*`: result announced (organizer, winner), other side confirmed, transaction established, winner lapsed, suspended for review, deadline extended; each as SMS and in-app. They are edited and published in the Admin Panel under the two-person rule. No text names a counterparty. An SMS takes no link and two parts at most.
 - Code send (V26): `POST /internal/v1/sms/result-confirmation-code` for identity-service, switch `NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED` (absent means off), 6 digits, published `confirmation.code` only; the code is never stored. "accepted" is not delivery and no delivery report is read for codes yet. Its send records are not deleted by retention.
-- Nothing sends the notices yet. Still to come: account SMS notices, verified disruption records. An automatic SMS detection is evidence only and moves no deadline; "accepted" is never reported as delivered; D-291 evidence is not deleted automatically.
+- The announced result is also queued as an SMS to each side (D-291), while `NOTIFICATION_CONFIRMATION_SMS_NOTICES_ENABLED` is `true` (off): published SMS text, the account must still act for the party, verified mobile read at each send, Iranian numbers only. A retry is not withdrawn when that side has meanwhile confirmed. A recorded transaction (N2) also goes by e-mail, while `NOTIFICATION_CONFIRMATION_EMAIL_NOTICES_ENABLED` is `true` (off). The other notices stay in the application. An SMS to an account leaves only when identity-service answers `smsAllowed: true` with the number (test accounts get none). identity-service adds that field in a change of its own, after #415; without it none leaves.
+- Still to come: verified disruption records. An automatic SMS detection is evidence only and moves no deadline; "accepted" is never reported as delivered; D-291 evidence is not deleted automatically.
 
 ## Marketplace notices (PLT-073; built, switched off)
 
@@ -618,3 +630,76 @@ here; team recipients are the configured contact groups.
 - `pending_files` counts the waiting identity and marketplace files. `pending_files_partial` (boolean, schema_version 1, in both events) says that the count may leave files out; an event without it counts as partial. The incident log then says «حداقل». The texts to recipients carry no count.
 - Admin in-app, SMS and e-mail to the groups routed for the disruption (`technical-incidents` by default, members chosen in the Panel). Without a recipient the channel is recorded as failed and the Admin Panel warns.
 - The owner's three texts (V32) are drafts until published (D-352); subjects for in-app and e-mail are proposals. SMS and e-mail sending stay behind their switches. The incident log shows the number of waiting files. No file is released by a recovery notice.
+
+## Issued invoice notice (built, switched off)
+
+`fee.invoice_issued` (competition-service; one event per invoice) tells the
+accounts of `liable_party_id`, in the application and by e-mail, that an invoice
+was issued; one marked `synthetic_test: true` starts with «[آزمایشی]». It names the invoice number only: no amount, no counterparty, no
+deadline, and nothing that reads as paid. Critical (D-080), 24 hours and five
+attempts (D-094).
+
+No address is stored. At each send the account must still act for the party, and
+its verified address is read from identity-service
+(`hamsu-account-contact-read`). An account that no longer acts is cancelled
+(`RECIPIENT_NOT_AUTHORIZED`), an unverified one fails (`CONTACT_UNVERIFIED`).
+
+Texts: the owner approved the default wording of both on 2027-01-01; they are
+edited and published in the Admin Panel (`invoice.issued`, drafts until then).
+
+Needed before it is switched on: both texts published,
+`NOTIFICATION_MARKET_NOTICES_ENABLED`, `NOTIFICATION_EMAIL_ENABLED` for the
+e-mail, and issuance itself, which cannot be enabled today. No event announces a
+voided invoice.
+
+## Payment notices (built, switched off)
+
+`fee.invoice_settlement_changed` tells the liable party (`trading_party_id`):
+settled, `payment.confirmed` in the application; settled no longer,
+`payment.withdrawn` in the application and by e-mail, with the fixed text of
+D-179. No amount, reason or invoice number. The D-179 approval was for the invoice
+view and authorizes no external notification: the e-mail needs the owner's approval
+before it is published. The owner approved the default text of `payment.confirmed`
+on 2027-01-01. Registering a payment receipt publishes no event, so
+nothing can be told about it.
+
+## English drafts of the journey notices
+
+V40 adds `en-US` drafts beside the Persian texts of `confirmation.*` (except the
+code), `invoice.issued` and `payment.*`. The owner approved them as defaults on 2027-01-01. Delivery is still Persian: no recipient language is
+stored (D-230 item 3).
+
+## Fee-payment reminder and overdue texts (drafts only)
+
+V41 adds `fee.reminder` and `fee.overdue` (in-app and e-mail, Persian and
+English); the owner approved them as defaults on 2027-01-01. Nothing sends them. Still open: when a
+reminder is sent (D-033 decides no schedule) and the pause of D-251. The due
+time is on `fee.debt_posted` (`due_at`, empty while paused).
+
+## Editing these texts in the Admin Panel
+
+Title and text of every notice are edited as a draft under message templates
+and published there. `confirmation.code` stays Persian SMS only. Approval of a
+default publishes nothing and switches nothing on; the reminder schedule and
+external sending of `payment.withdrawn` (D-179) stay open.
+
+The result-confirmation code: on 2027-01-01 the owner approved only the test
+text «همسو: کد آزمایشی تأیید: {{code}}» / «این کد را به کسی ندهید.», for the
+test run. The default draft of V42, worded for real use, is not approved and
+stays unpublished until it is. These approvals are recorded as D-363.
+
+## Conditions before a sending switch is opened
+
+- A result SMS expires at the deadline it names, and is cancelled when the side has
+  answered or the reservation or opportunity has closed (V43).
+- E-mail to a customer account needs `emailAllowed: true` and a `testAccount` field
+  from identity-service; without both, none leaves. For a
+  test account identity allows only a listed test mailbox; the mail carries the test
+  mark and at most `NOTIFICATION_TEST_EMAIL_DAILY_LIMIT` leave in 24 hours (unset:
+  none). `NOTIFICATION_EMAIL_ENABLED` stays off on Stage until both sides exist.
+- The Stage bound is 40 a day (MasterAgent, 2027-01-01), set only in the later
+  reviewed change that opens e-mail.
+- Payment and recorded-transaction notices carry the test mark only when the event
+  says `synthetic_test: true`; the two fields come from Agent2's change, and these
+  switches stay closed on Stage until it is there.
+

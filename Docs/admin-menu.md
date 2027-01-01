@@ -692,23 +692,23 @@ Convention for each row:
 
 | Field | Content |
 |---|---|
-| **Title** | «صف تطبیق رسید بانکی» / Bank receipt reconciliation |
-| **Route** | `/finance/receipts` |
-| **Description** | Review bank-transfer receipt evidence and reconciliation information. Reconciliation finding is distinguishable from final confirmation. |
-| **Roles / permissions** | `finance` / authorized reviewers; **final confirm** requires `payment:confirm` (**D-005**). |
-| **Key rules** | Online payment gateways **disabled** in MVP. Participants/organizers cannot confirm their own payments (`admin-panel.md` §6; `fees-invoices-payment.md`). |
-| **Status** | **Proposed** |
+| **Title** | «رسیدهای پرداخت» / Payment receipts (planned as «صف تطبیق رسید بانکی» / Bank receipt reconciliation) |
+| **Route** | `/finance/receipts` with a tab for each review status |
+| **Description** | The receipts that payers sent, oldest first: transaction reference, whether another receipt states the same one, and time. Each opens the receipts of its invoice (3.4.2). |
+| **Roles / permissions** | `invoice:view` (**D-185**) for every read, checked by the Admin backend and again by `contract-service`. |
+| **Key rules** | Online payment gateways **disabled** in MVP. Participants/organizers cannot confirm their own payments (`admin-panel.md` §6; `fees-invoices-payment.md`). Every read is recorded before anything is shown; without that record nothing is shown. |
+| **Status** | Screen built, not live: no sidebar entry while the read client of `contract-service` is set up on no host; the Admin backend route answers `503 FINANCIAL_COMMAND_DISABLED` until then. |
 
 #### 3.4.2 Payment confirmation / rejection
 
 | Field | Content |
 |---|---|
 | **Title** | «تأیید یا رد پرداخت» / Payment confirm / reject |
-| **Route** | `/finance/receipts/:id` (confirm action) |
-| **Description** | Final payment-evidence confirmation or rejection under segregation of duties. |
+| **Route** | `/finance/receipts/{invoiceId}` with the tabs receipts and confirmation |
+| **Description** | The receipts of one invoice: what the payer sent, the file, the record of the review, and the next step (into review, then accepted for confirmation or rejected). The confirmation that the invoice was paid in full is a step of its own. |
 | **Roles / permissions** | `payment:confirm` — day-one `super_admin` and `finance`; custom roles only with explicit grant (**D-005**). |
-| **Key rules** | Screen access alone is insufficient. Partial payment may be recorded (**D-030**) but debt remains until full confirmation. No debt waiver/write-off in MVP (**D-032**). |
-| **Status** | **Proposed** |
+| **Key rules** | Screen access alone is insufficient. Partial payment may be recorded (**D-030**) but debt remains until full confirmation. No debt waiver/write-off in MVP (**D-032**). Accepting a receipt confirms nothing. A rejection takes a standard reason, which the payer reads, and an internal note, which the payer never sees. The operator states the time of the transfer and where the bank evidence is kept; nothing is filled in from the receipt. Both decisions are asked twice. The page shows no invoice number or amount, because no Admin read of an invoice exists yet. |
+| **Status** | Screen built, not live, like 3.4.1. |
 
 #### 3.4.3 Invoices & settlement status
 
@@ -831,6 +831,17 @@ Convention for each row:
 | **Roles / permissions** | Singleton Super Admin only, checked by `competition-service` from the operator token. No Permission Catalog key. |
 | **Key rules** | A decided cause needs a reference to its evidence. The cause decides no fee: none exists before the mutual disclosure (**D-337**). A cause outside the participant closes the participant's fee record for good and is asked twice. The command names the cause last seen. Issues no invoice. |
 | **Status** | Screen built, not live: no sidebar entry while the finance command client is set up on no host; the Admin backend route answers `503 FINANCIAL_COMMAND_DISABLED` until then. |
+
+#### 3.4.14 Invoice settings
+
+| Field | Content |
+|---|---|
+| **Title** | «تنظیمات صورتحساب کارمزد» / Fee invoice settings |
+| **Route** | `/finance/invoice-settings` |
+| **Description** | Three tabs: the switch of invoice issuance with its history (**D-205**), the text that says where the fee is paid with its earlier versions, and the texts of the six standard rejection reasons in Persian and English with their earlier versions. |
+| **Roles / permissions** | Singleton Super Admin only, checked by `competition-service` and `contract-service` from the operator token. No Permission Catalog key. |
+| **Key rules** | The state is shown before the command, and every command is asked once more. A text command names the version last seen. The Admin backend passes an account text only when it is stated as invented test content: who may enter a real account, and whether a second person approves it, is an open owner decision. An empty reason text returns to the text of the Main application. Texts are not copied into the Admin audit row. |
+| **Status** | Screen built, not live: no sidebar entry while the finance clients are set up on no host; the Admin backend routes answer `503 FINANCIAL_COMMAND_DISABLED` until then. |
 
 ---
 

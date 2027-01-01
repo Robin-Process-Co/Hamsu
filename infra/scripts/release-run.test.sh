@@ -41,6 +41,19 @@ is "but not while a recovery set is made" 1 "$(code bash -euo pipefail -c "$chec
 exec 8>&-
 mv "$HAMSU_ROOT" "$T/away"; is "a host without the application passes" 0 "$(code bash -euo pipefail -c "$check")"; mv "$T/away" "$HAMSU_ROOT"
 
+# In parts: each repeats the one before and goes on, so that one reader whose lines were lost leaves no gap.
+run start 8-1 <<<'echo one; sleep 6; echo two; sleep 6; echo three; sleep 8; echo four; exit 3' >/dev/null
+more="release_run: still running, the next reader goes on"
+is "a part ends by itself" 75 "$(RELEASE_PART=3 code run follow 8-1 part)"
+is "and says so" "one $more" "$(paste -sd' ' "$T/out")"
+timeout -s KILL 1 env RELEASE_PART=60 bash "$HERE/release-run.sh" follow 8-1 part >/dev/null 2>&1 || true
+is "a reader that was cut changes no place" "0 4" "$(cat "$runs/8-1/read")"
+is "the second part repeats the first" "one two $more" "$(RELEASE_PART=4 run follow 8-1 part | paste -sd' ')"
+is "the third part begins where the first left" "two three $more" "$(RELEASE_PART=6 run follow 8-1 part | paste -sd' ')"
+is "the last part ends with the release" "three four release_run: ended exit=3" "$(run follow 8-1 part | paste -sd' ')"
+is "without parts the whole log is shown" $'one\ntwo\nthree\nfour\nrelease_run: ended exit=3' "$(run follow 8-1)"
+is "the result names the times" 1 "$(run result 8-1 | grep -cE '^release_run: ran from [0-9:]{8}Z to [0-9:]{8}Z$' || true)"
+
 RELEASE_LIMIT=2 run start 5-1 <<<'trap "echo held" EXIT; echo begun; sleep 60; echo too late' >/dev/null
 is "a release over its limit is ended and still holds" $'begun\nheld\nrelease_run: ended exit=124' "$(run follow 5-1 | grep -v Terminated)"
 run start 6-1 <<<'echo begun; kill -KILL $(ps -o ppid= $PPID) $PPID' >/dev/null
@@ -49,18 +62,24 @@ is "a release that was killed has no result" "1 release_run: FAIL - the release 
 is "a run that never started is none either" "0 1" "$(code run follow 7-1) $(code run result 7-1)"
 is "a number that is a path is refused" 1 "$(code run start ../x <<<'true')"
 
-python3 - "$WORKFLOW" "$T/job.sh" <<'PY'
-import sys, yaml
+python3 - "$WORKFLOW" "$T/job.sh" "$HERE/release-run.sh" <<'PY'
+import re, sys, yaml
 steps = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["jobs"]["deploy"]["steps"]
 text = lambda step: (step.get("with") or {}).get("script", "")
 at = lambda part: [i for i, step in enumerate(steps) if part in text(step)]
 start, follow, result = (at("release-run.sh %s " % word) for word in ("start", "follow", "result"))
 sync = [i for i, step in enumerate(steps) if "scp-action" in step.get("uses", "")]
-assert len(start) == len(sync) == 1 and len(result) == 2 and len(follow) == 4
+assert len(start) == len(sync) == 1 and len(result) == 2 and len(follow) == 9
 assert at("# running:begin")[0] < sync[0] < start[0] < follow[0] and follow[-1] < result[0] and result[1] == len(steps) - 1
 # A cut start or reader goes on to the next reader; only the result decides.
 for i in start + follow + result[:1]: assert steps[i]["continue-on-error"] is True
 assert "continue-on-error" not in steps[result[1]] and "if" not in steps[result[0]]
+# The readers together last longer than the longest release, and each outlives its own part.
+minutes = lambda step: int(step["with"]["command_timeout"].rstrip("m"))
+script = open(sys.argv[3], encoding="utf-8").read(); value = lambda name: int(re.search(name + r":-(\d+)m?\}", script)[1])
+part = value("RELEASE_PART") / 60
+assert part * len(follow) > value("RELEASE_LIMIT") + value("RELEASE_GRACE")
+for i in follow: assert text(steps[i]).strip().endswith('" part') and part < minutes(steps[i]) <= part + 3
 backup = at("predeploy-backup.sh")
 assert len(backup) == 1 and "flock -w 3 9 ||" in text(steps[backup[0]]) and sync[0] < backup[0] < start[0]
 for before, now in [*zip(follow, follow[1:]), result]: assert steps[now]["if"] == "steps.%s.outcome == 'failure'" % steps[before]["id"]

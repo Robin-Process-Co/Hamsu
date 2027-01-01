@@ -16,7 +16,7 @@ export const MARKET_QUEUE = "notification.marketplace";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Payload = Record<string, unknown>;
-type Notice = { template: string; party: string; variables?: Record<string, string>; asks?: string[] };
+type Notice = { template: string; party: string; variables?: Record<string, string>; asks?: string[]; channels?: Array<"email" | "sms">; test?: boolean; until?: Date };
 
 function partyOf(payload: Payload, field: string): string {
   const value = payload[field];
@@ -28,6 +28,9 @@ function partyOf(payload: Payload, field: string): string {
 function idsOf(payload: Payload, fields: string[]): string[] {
   return fields.map((f) => payload[f]).filter((v): v is string => typeof v === "string" && UUID_RE.test(v));
 }
+
+/** Labelled only on an explicit mark: an event without the field says nothing either way. */
+const isTest = (payload: Payload): boolean => payload.synthetic_test === true;
 
 /** Events after which a reservation, or a whole opportunity, needs no further answer. */
 const CLOSES: Record<string, string> = {
@@ -46,6 +49,11 @@ function sideOf(allocationId: unknown, side: string): string[] {
   return [`${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`];
 }
 
+const RESULT_NOTICES = ["confirmation.result_organizer", "confirmation.result_winner"];
+export const confirmationSmsNoticesEnabled = (): boolean => process.env.NOTIFICATION_CONFIRMATION_SMS_NOTICES_ENABLED === "true";
+
+export const confirmationEmailNoticesEnabled = (): boolean => process.env.NOTIFICATION_CONFIRMATION_EMAIL_NOTICES_ENABLED === "true";
+
 /** A notice that asks `side` to answer. A deadline that has passed is not announced, however late. */
 function asking(template: string, payload: Payload, field: string, side: "participant" | "organizer"): Notice[] {
   const expires = new Date(String(payload[field]));
@@ -54,7 +62,9 @@ function asking(template: string, payload: Payload, field: string, side: "partic
   if (expires.getTime() <= Date.now()) return [];
   // Shown only while the reservation, its opportunity and this side's answer are open.
   const asks = [...idsOf(payload, ["allocation_id", "opportunity_id"]), ...sideOf(payload.allocation_id, side)];
-  return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks }];
+  // Decision D-291: the result is told by SMS too, behind a switch of its own.
+  const channels: Notice["channels"] = RESULT_NOTICES.includes(template) && confirmationSmsNoticesEnabled() ? ["sms"] : undefined;
+  return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks, channels, until: expires }];
 }
 
 /**
@@ -116,14 +126,52 @@ function released(payload: Payload): Notice[] {
 const bothParties = (template: string, payload: Payload): Notice[] =>
   ["participant_party_id", "organizer_party_id"].map((field) => ({ template, party: partyOf(payload, field) }));
 
+/** Outside MARKET_EVENTS: its queue binding needs the switch of its own. */
+export const INVOICE_EVENT = "fee.invoice_issued";
+export const INVOICE_TEMPLATE = "invoice.issued";
+export const invoiceNoticesEnabled = (): boolean => process.env.NOTIFICATION_INVOICE_NOTICES_ENABLED === "true";
+
+/** The number only: no amount, and nothing that reads as paid (notifications.md §4). */
+function invoiced(payload: Payload): Notice[] {
+  if (!invoiceNoticesEnabled()) return [];
+  if (typeof payload.invoice_number !== "string" || !payload.invoice_number) {
+    throw new ContractViolation("Invalid marketplace event: invoice_number");
+  }
+  return [{ template: INVOICE_TEMPLATE, party: partyOf(payload, "liable_party_id"), variables: { number: payload.invoice_number }, channels: ["email"],
+    test: isTest(payload) }];
+}
+
+export const SETTLEMENT_EVENT = "fee.invoice_settlement_changed";
+export const paymentNoticesEnabled = (): boolean => process.env.NOTIFICATION_PAYMENT_NOTICES_ENABLED === "true";
+
+/** To the liable party: payment confirmed, or an earlier confirmation withdrawn (D-179). No amount and no reason. */
+function settlementChanged(payload: Payload): Notice[] {
+  if (!paymentNoticesEnabled()) return [];
+  const settled = payload.resulting_status === "settled";
+  if (!settled && payload.previous_status !== "settled") return [];
+  const party = partyOf(payload, "trading_party_id");
+  const notice: Notice = settled ? { template: "payment.confirmed", party } : { template: "payment.withdrawn", party, channels: ["email"] };
+  return [{ ...notice, test: isTest(payload) }];
+}
+
+/** The label test texts start with (as the test legal documents), so a test invoice is never read as a real one. */
+const labelled = <T extends { subject: string | null; body: string }>(message: T | null, test?: boolean): T | null =>
+  (message && test
+    ? { ...message, subject: message.subject === null ? null : `[آزمایشی] ${message.subject}`, body: `[آزمایشی] ${message.body}` }
+    : message);
+
 const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
+  [SETTLEMENT_EVENT]: settlementChanged,
+  [INVOICE_EVENT]: invoiced,
   "allocation.created": (p) => selected("market.allocation_selected", p),
   "reserve.invited": (p) => selected("market.reserve_invited", p),
   "allocation.confirmed": (p) => [{ template: "market.allocation_confirmed", party: partyOf(p, "organizer_party_id") }],
   "allocation.finalized": (p) => bothParties("market.allocation_finalized", p),
   "allocation.side_confirmed": sideConfirmed,
   "allocation.confirmation_deadline_extended": extended,
-  "allocation.established": (p) => bothParties("confirmation.established", p),
+  // N2 (D-336): in the application and by e-mail, without SMS.
+  "allocation.established": (p) => bothParties("confirmation.established", p)
+    .map((notice): Notice => ({ ...notice, channels: confirmationEmailNoticesEnabled() ? ["email"] : undefined, test: isTest(p) })),
   "allocation.confirmation_suspended": (p) => [{ template: "confirmation.suspended", party: partyOf(p, "organizer_party_id") }],
   // Every release closes the reservation.
   "allocation.released": released,
@@ -143,14 +191,14 @@ const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
   "opportunity.remainder_not_published": (p) => [{ template: "market.remainder_not_published", party: partyOf(p, "organizer_party_id") }],
 };
 
-export const MARKET_EVENTS = Object.keys(NOTICES);
+export const MARKET_EVENTS = Object.keys(NOTICES).filter((type) => type !== INVOICE_EVENT && type !== SETTLEMENT_EVENT);
 
 export type MarketResult = "notified" | "duplicate" | "ignored" | "deferred";
 
 export async function applyMarketEvent(envelope: unknown, recipients: RecipientsPort): Promise<MarketResult> {
   const e = (envelope ?? {}) as Record<string, unknown>;
   const eventType = e.event_type as string;
-  if (!MARKET_EVENTS.includes(eventType)) throw new ContractViolation("Invalid marketplace event: event_type");
+  if (!MARKET_EVENTS.includes(eventType) && eventType !== INVOICE_EVENT && eventType !== SETTLEMENT_EVENT) throw new ContractViolation("Invalid marketplace event: event_type");
   const eventId = e.event_id;
   if (typeof eventId !== "string" || !UUID_RE.test(eventId)) throw new ContractViolation("Invalid marketplace event: event_id");
   const payload = (e.payload ?? {}) as Payload;
@@ -193,7 +241,7 @@ export async function applyMarketEvent(envelope: unknown, recipients: Recipients
 
 /** One record per account. Without an approved text or a recipient nothing is shown, and the record says why. */
 async function record(db: PoolClient, eventId: string, eventType: string, notice: Notice & { accounts: string[] }): Promise<void> {
-  const message = await renderTemplate(db, notice.template, "in_app", notice.variables ?? {});
+  const message = labelled(await renderTemplate(db, notice.template, "in_app", notice.variables ?? {}), notice.test);
   for (const account of notice.accounts.length ? notice.accounts : [null]) {
     const failure = !account ? "NO_RECIPIENT" : !message ? "TEMPLATE_NOT_APPROVED" : null;
     const notificationId = randomUUID();
@@ -213,7 +261,26 @@ async function record(db: PoolClient, eventId: string, eventType: string, notice
         [randomUUID(), notificationId, account],
       );
     }
+    for (const channel of account ? notice.channels ?? [] : []) await queue(db, eventId, eventType, notice, account!, channel);
   }
+}
+
+/** Queued for the delivery worker. No address is stored: it is read from identity-service at each send. */
+async function queue(
+  db: PoolClient, eventId: string, eventType: string, notice: Notice, account: string, channel: "email" | "sms",
+): Promise<void> {
+  const message = labelled(await renderTemplate(db, notice.template, channel, notice.variables ?? {}), notice.test);
+  await db.query(
+    `INSERT INTO notification_record
+       (notification_id, class, event_type, dedupe_key, recipient_kind, recipient_account_id, recipient_party_id, channel,
+        locale, template_version, subject, body, status, failure_code, expires_at, correlation_event_id, template_key, asks)
+     VALUES ($1, 'critical', $2, $3, 'account', $4, $5, $15, $6, $7, $8, $9, $10, $11,
+             -- A text that asks for an answer "by" a deadline never leaves after it.
+             LEAST(clock_timestamp() + make_interval(hours => $12), $16::timestamptz), $13, $14, $17::uuid[])`,
+    [randomUUID(), eventType, `market:${eventId}:${notice.template}:${notice.party}`, account, notice.party,
+      message?.locale ?? DELIVERY_LOCALE, message?.version ?? 0, message?.subject ?? null, message?.body ?? "",
+      message ? "pending" : "failed", message ? null : "TEMPLATE_NOT_APPROVED", DELIVERY_TTL_HOURS, eventId, notice.template, channel, notice.until ?? null, notice.asks ?? null],
+  );
 }
 
 async function forget(eventId: string): Promise<void> {

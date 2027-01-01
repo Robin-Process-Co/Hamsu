@@ -8,6 +8,7 @@ import type { Request } from "express";
 import { logInfo } from "@hamsu/shared";
 import { query } from "../db";
 import { requireAccountContactCaller } from "../participation/service-caller";
+import { emailForAccount, noSmsForTestAccount } from "../sms/test-account-guard";
 
 export type ContactChannel = "email" | "sms";
 
@@ -21,7 +22,10 @@ export class AccountContactDto {
   @Matches(/^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/) purpose!: string;
 }
 
-export type AccountContact = { channel: ContactChannel; verified: boolean; address: string | null };
+/** `smsAllowed` stands in every answer about a number, `emailAllowed` and `testAccount` in every one about an e-mail address. */
+export type AccountContact = {
+  channel: ContactChannel; verified: boolean; address: string | null; smsAllowed?: boolean; emailAllowed?: boolean; testAccount?: boolean;
+};
 
 /** The address of one open account on one channel. An address that is not verified is not given out. */
 export async function accountContact(accountId: string, channel: ContactChannel): Promise<AccountContact | null> {
@@ -35,7 +39,10 @@ export async function accountContact(accountId: string, channel: ContactChannel)
     [accountId, channel],
   );
   if (!rows[0]) return null;
-  return { channel, verified: rows[0].address !== null, address: rows[0].address };
+  const contact = { channel, verified: rows[0].address !== null, address: rows[0].address };
+  return channel === "sms"
+    ? { ...contact, smsAllowed: !(await noSmsForTestAccount(accountId)) }
+    : { ...contact, ...(await emailForAccount(accountId, contact.address)) };
 }
 
 /** Internal contract for notification-service. Kong does not route `internal/`. */
@@ -59,6 +66,9 @@ export class AccountContactController {
         channel: { type: "string", enum: ["email", "sms"] },
         verified: { type: "boolean" },
         address: { type: "string", nullable: true, description: "Null exactly when no verified address exists" },
+        smsAllowed: { type: "boolean", description: "For sms only: false for a test account (D-362). The caller sends only on true" },
+        emailAllowed: { type: "boolean", description: "For email only: false for a test account whose address is not a listed test mailbox. The caller sends only on true" },
+        testAccount: { type: "boolean", description: "For email only: a test account (D-362), or one that cannot be told apart from it" },
       },
     },
   })

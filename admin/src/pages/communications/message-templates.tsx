@@ -58,10 +58,10 @@ export default function MessageTemplatesPage() {
                 await service("templates/publication", { twoPerson, version: publication.version });
                 await refresh();
               }}
-              onSaveDraft={async (templateKey, channel, locale, body) => {
+              onSaveDraft={async (templateKey, channel, locale, body, subject) => {
                 await service(`${textPath({ templateKey, channel })}/draft`, {
                   locale, body, expectedVersion: draftVersion(templateKey, channel, locale),
-                  subject: templates?.find((t) => t.templateKey === templateKey && t.channel === channel && t.locale === locale)?.subject ?? undefined,
+                  subject: channel === "sms" ? undefined : subject,
                 });
                 await refresh();
               }}

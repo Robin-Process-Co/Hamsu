@@ -21,7 +21,7 @@ export type Period = { from?: unknown; to?: unknown };
 export type Count = number | "<5";
 
 const small = (n: number) => n > 0 && n < SMALL_BELOW;
-const masked = (n: number): Count => (small(n) ? "<5" : n);
+export const masked = (n: number): Count => (small(n) ? "<5" : n);
 const MARKS = { definition: "draft", smallGroups: { threshold: SMALL_BELOW, status: "proposal" } } as const;
 
 /** Both days are included and are calendar days in Tehran. */

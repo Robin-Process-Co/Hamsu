@@ -395,7 +395,7 @@ function AllocationCard({ competition, row, test, organizerView, onChanged }: {
 export function AllocationPanel({ competition, list, onChanged }: { competition: CompetitionState; list: AllocationList; onChanged: () => Promise<void> }): ReactNode {
   const { t } = useTranslation("market");
   const id = competition.opportunityId;
-  const { me } = useSessionMe();
+  const { me, failed, offline } = useSessionMe();
   // Also after the listing ended: what was begun with a test account stays a test.
   const test = Boolean(me?.syntheticTest);
   const organizer = competition.viewerIsOrganizer;
@@ -410,6 +410,8 @@ export function AllocationPanel({ competition, list, onChanged }: { competition:
   const views = new Map(result.data?.value.allocations.map((view) => [view.allocationId, view]));
   return (
     <div className={styles.stack}>
+      {/* Without the account nobody can tell a test from a real result, and a missing mark would read as real. */}
+      {!me && (failed || offline) && list.items.length > 0 ? <Alert tone="warning">{t("market:confirmation.testUnread")}</Alert> : null}
       {list.onHold ? <Alert tone="warning">{t("market:allocation.onHold")}</Alert> : null}
       {list.items.length === 0 ? (
         <EmptyBlock title={t(organizer ? "market:allocation.noneOrganizer" : "market:allocation.noneParticipant")} />
