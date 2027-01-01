@@ -35,8 +35,15 @@ const INDIRECT = {
  */
 const BOUND_BY_CONSUMER = ["payment.confirmed", "payment.confirmation_withdrawn"];
 
-/** Services that only take events. Their `eventType` names a notice or an alert route, not an emission. */
+/** Services that take events. Their `eventType` names a notice or an alert route, not an emission. */
 const CONSUMERS_ONLY = ["notification-service"];
+/** What such a service does send, and the only files that send. */
+const OWN_EVENTS = {
+  "notification-service": {
+    files: ["disruptions/disruptions.ts", "infra/outbox.ts", "workers.ts"],
+    types: ["confirmation.disruption_validated"],
+  },
+};
 const SENDS = /outbox|\.publish\(|sendToQueue/i;
 
 function sources(dir) {
@@ -63,8 +70,12 @@ test("every emitted event type is bound to a queue", () => {
   const services = fs.readdirSync(path.join(ROOT, "services")).filter((name) => fs.existsSync(path.join(ROOT, "services", name, "src")));
   for (const service of services) {
     if (CONSUMERS_ONLY.includes(service)) {
-      const sending = sources(path.join(ROOT, "services", service, "src")).filter((file) => SENDS.test(fs.readFileSync(file, "utf8")));
-      assert.deepEqual(sending, [], `${service} sends events now: take it out of CONSUMERS_ONLY`);
+      const root = path.join(ROOT, "services", service, "src");
+      const sending = sources(root).filter((file) => SENDS.test(fs.readFileSync(file, "utf8")))
+        .map((file) => path.relative(root, file).replace(/\\/g, "/")).sort();
+      const own = OWN_EVENTS[service] ?? { files: [], types: [] };
+      assert.deepEqual(sending, own.files, `${service} sends events from other files: list them in OWN_EVENTS`);
+      for (const type of own.types) emitted.set(type, `services/${service}`);
       continue;
     }
     for (const file of sources(path.join(ROOT, "services", service, "src"))) {
