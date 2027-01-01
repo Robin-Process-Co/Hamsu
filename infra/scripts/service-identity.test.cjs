@@ -201,6 +201,13 @@ test("contract-service: identity accepts it for the participation context, and t
   await assert.rejects(requirePartyStandingCaller(`Bearer ${reading}`), (err) => err.getStatus() === 401);
 });
 
+test("contract-service: the invoice read has a token of its own, and no other read takes it", async () => {
+  const { token: invoices } = await own("contract", { scope: "hamsu-competition-invoice-read" });
+  const claims = JSON.parse(Buffer.from(invoices.split(".")[1], "base64url"));
+  assert.deepEqual([[claims.aud].flat(), claims.azp], [["hamsu-competition-invoice-read"], "svc-contract-service"]);
+  await assert.rejects(requireParticipationCaller(`Bearer ${invoices}`), (err) => err.getStatus() === 401);
+});
+
 test("no service gets the scope of an API that it does not call", async () => {
   for (const [service, scope] of [
     ["opportunity", "hamsu-notification-sms"], ["competition", "hamsu-notification-sms"],
@@ -211,6 +218,7 @@ test("no service gets the scope of an API that it does not call", async () => {
     ["opportunity", "hamsu-party-standing-read"], ["notification", "hamsu-party-standing-read"], ["identity", "hamsu-party-standing-read"],
     ["opportunity", "hamsu-allocation-disclosure-read"], ["competition", "hamsu-allocation-disclosure-read"],
     ["notification", "hamsu-allocation-disclosure-read"], ["identity", "hamsu-allocation-disclosure-read"],
+    ...["opportunity", "competition", "notification", "identity"].map((service) => [service, "hamsu-competition-invoice-read"]),
     ["contract", "hamsu-party-standing-read"], ["contract", "hamsu-party-recipients-read"], ["contract", "hamsu-result-confirmation"],
     ["contract", "hamsu-party-restriction-read"], ["notification", "hamsu-party-restriction-read"], ["identity", "hamsu-party-restriction-read"],
     ["contract", "hamsu-fee-debt-read"], ["contract", "hamsu-notification-sms"], ["contract", "hamsu-config-read"],

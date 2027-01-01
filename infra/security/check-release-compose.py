@@ -30,7 +30,7 @@ PUBLIC = {"identity-service": ("PUBLIC_APP_URL", "KEYCLOAK_PUBLIC_BASE_URL", "KE
 ADMIN_IDP = "http://keycloak-admin:8080"
 ADMIN_ISSUER = f"{ADMIN_IDP}/realms/hamsu-admin"
 INTERNAL = {**{(name, "ADMIN_OIDC_ISSUER"): ADMIN_ISSUER for name in
-               ("identity-service", "opportunity-service", "competition-service", "config-service", "admin-panel")},
+               ("identity-service", "opportunity-service", "competition-service", "contract-service", "config-service", "admin-panel")},
             ("admin-panel", "ADMIN_IDP_URL"): ADMIN_IDP,
             ("admin-panel", "ADMIN_OIDC_JWKS_URL"): f"{ADMIN_ISSUER}/protocol/openid-connect/certs"}
 
@@ -46,6 +46,17 @@ STAGE_SWITCHES = {("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"): ("fal
                   ("identity-service", "FEE_DEBT_SYNC_ENABLED"): ("false", "comparison"),
                   ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true"),
                   ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true")}
+# The clients of the financial calls: named on stage only (D-362 item 4), and there by exactly these names on both
+# sides. Without them a service refuses every such call.
+FINANCE_CLIENTS = {"COMPETITION_FINANCE_COMMAND": ("competition-service", "competition-finance-command"),
+                   "CONTRACT_FINANCE_READ": ("contract-service", "contract-finance-read"),
+                   "CONTRACT_COMMAND": ("contract-service", "contract-command")}
+STAGE_NAMES = {("competition-service", "COMPETITION_INVOICE_READ_AUDIENCE"): "hamsu-competition-invoice-read",
+               ("competition-service", "COMPETITION_INVOICE_READ_CLIENTS"): "svc-contract-service",
+               **{(name, f"{prefix}_CLIENT_ID"): f"hamsu-admin-{client}"
+                  for prefix, (service, client) in FINANCE_CLIENTS.items() for name in (service, "admin-panel")},
+               **{(name, f"{prefix}_AUDIENCE"): f"hamsu-{client}"
+                  for prefix, (service, client) in FINANCE_CLIENTS.items() for name in (service, "admin-panel")}}
 # The event consumers of the two marketplace services start with a value. TD-004 approves exactly one, and it is
 # declared for stage only; empty is off.
 CONSUMERS = ("opportunity-service", "competition-service")
@@ -75,6 +86,9 @@ def problems(services: dict, target: str) -> list[str]:
     for (name, key), words in STAGE_SWITCHES.items():
         if environment(name).get(key) not in (words if target == "stage" else ("false",)):
             found.append(f"{name}: {key} is missing or holds a word that is not allowed on {target}")
+    for (name, key), value in STAGE_NAMES.items():
+        if (environment(name).get(key) or "") != (value if target == "stage" else ""):
+            found.append(f"{name}: {key} does not hold what {target} requires")
     for name in CONSUMERS:
         if environment(name).get("EVENT_DEDUP_TTL_SECONDS") not in (("", "604800") if target == "stage" else ("",)):
             found.append(f"{name}: EVENT_DEDUP_TTL_SECONDS is missing or holds a value that is not allowed on {target}")
