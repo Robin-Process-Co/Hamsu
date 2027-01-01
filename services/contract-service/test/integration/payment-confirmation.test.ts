@@ -507,3 +507,48 @@ test("database outage: connections ended by the server, idle or inside a transac
     await outside.end().catch(() => undefined);
   }
 });
+
+test("D-362: where only test accounts may act, a payment is confirmed only for a party identity reports as a listed test account now", async () => {
+  await fresh();
+  const { setPartyTestStandingPort } = await import("../../src/infra/party-test-standing-port");
+  const environment = process.env.HAMSU_APP_ENV;
+  const asked: string[] = [];
+  let answer: boolean | "down" = false;
+  setPartyTestStandingPort({
+    async isTestParty(partyId) {
+      asked.push(partyId);
+      if (answer === "down") throw new Error("identity is down");
+      return answer;
+    },
+  });
+  try {
+    const inv = invoice();
+    // Stage, an environment without a name and one with an unknown name: the same rule.
+    for (const name of ["stage", undefined, "other"]) {
+      if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+      answer = false;
+      assert.equal(await code(confirmPayment(command(inv.invoiceId), at(NOW))), "SYNTHETIC_ACCOUNT_REQUIRED", String(name));
+      answer = "down";
+      assert.equal(await code(confirmPayment(command(inv.invoiceId), at(NOW))), "SYNTHETIC_STANDING_UNAVAILABLE", String(name));
+    }
+    assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [0, 0]);
+    // The party asked about is the liable party of the invoice owner's answer, never a value of the command.
+    assert.deepEqual([...new Set(asked)], [inv.liablePartyId]);
+    process.env.HAMSU_APP_ENV = "stage";
+    answer = true;
+    const cmd = command(inv.invoiceId);
+    assert.equal(await code(confirmPayment(cmd, at(NOW))), "ok");
+    // A repeat answers the first result and writes nothing, whatever the standing is by then.
+    answer = false;
+    assert.equal((await confirmPayment(cmd, at(NOW))).replayed, true);
+    assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [1, 1]);
+    // Where the environment's own gates decide, nothing is asked.
+    asked.length = 0;
+    process.env.HAMSU_APP_ENV = "development";
+    assert.equal(await code(confirmPayment(command(invoice().invoiceId), at(NOW))), "ok");
+    assert.equal(asked.length, 0);
+  } finally {
+    setPartyTestStandingPort(null);
+    if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
+  }
+});

@@ -14,17 +14,18 @@ export function CounterpartyTerms({ fields }: { fields: CounterpartyFields | nul
   if (!fields) return <Alert tone="info">{t("market:counterparty.unavailable")}</Alert>;
   const words = (value: string | null) => (value ? <bdi>{value}</bdi> : t("market:counterparty.missing"));
   const mobile = fields.contactMobile ? <span className="ltr-isolate">{fields.contactMobile}</span> : t("market:counterparty.missing");
+  const mark = fields.syntheticTest ? <>{" "}<span className={`${styles.badge} ${styles.tone_warning}`}>{t("market:counterparty.testAccount")}</span></> : null;
   return (
     <dl className={styles.terms}>
       {fields.partyKind === "company" ? (
         <>
-          <Term label={t("market:counterparty.companyName")}>{words(fields.companyName)}</Term>
+          <Term label={t("market:counterparty.companyName")}>{words(fields.companyName)}{mark}</Term>
           <Term label={t("market:counterparty.representativeName")}>{words(fields.representativeName)}</Term>
           <Term label={t("market:counterparty.representativeMobile")}>{mobile}</Term>
         </>
       ) : (
         <>
-          <Term label={t("market:counterparty.name")}>{words(fields.name)}</Term>
+          <Term label={t("market:counterparty.name")}>{words(fields.name)}{mark}</Term>
           <Term label={t("market:counterparty.contactMobile")}>{mobile}</Term>
         </>
       )}

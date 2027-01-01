@@ -1,7 +1,8 @@
 import { createHash } from "crypto";
 import { checkFile, FileCheckUnavailable, FileRefused, FILE_REFUSALS, type CheckedFile, type SentFile } from "@hamsu/shared";
-import { conflict, notFound, requireUuid, unavailable, unprocessable } from "../infra/errors";
+import { conflict, forbidden, notFound, requireUuid, unavailable, unprocessable } from "../infra/errors";
 import { identityPort } from "../infra/identity";
+import { SYNTHETIC_ACCOUNT_REQUIRED, syntheticOnly } from "../infra/synthetic-only";
 import { receiptScanner, receiptStorage } from "../infra/receipt-storage";
 import { receiptRoutesEnabled } from "../infra/receipt-switches";
 import { invoiceFacts, type InvoiceFacts } from "./payment-confirmation";
@@ -36,15 +37,21 @@ export function setReceiptFileCheck(next: FileCheck | null): void {
 
 const closed = () => unavailable("RECEIPT_ROUTES_NOT_AVAILABLE", "Receipts cannot be sent or read now");
 
-/** The invoice, only when the session's acting party is its liable party. */
-async function ownInvoice(headers: { cookie?: string }, invoiceId: string): Promise<{ invoice: InvoiceFacts; partyId: string }> {
+/**
+ * The invoice, only when the session's acting party is its liable party. For a command (`sending`), where only
+ * test accounts may act (D-362) the account must also be a listed one now; asked after the ownership, so
+ * that nobody learns from the refusal whether an invoice of another party exists.
+ */
+async function ownInvoice(headers: { cookie?: string }, invoiceId: string, sending = false): Promise<{ invoice: InvoiceFacts; partyId: string; maySend: boolean }> {
   if (!receiptRoutesEnabled()) throw closed();
   const { userAccountId } = await identityPort().resolveSession(headers);
   const id = requireUuid(invoiceId, "invoiceId");
-  const partyId = await identityPort().actingParty(userAccountId);
+  const { partyId, syntheticTest } = await identityPort().acting(userAccountId);
   const invoice = partyId ? await invoiceFacts(id) : null;
   if (!partyId || !invoice || invoice.invoiceId !== id.toLowerCase() || invoice.liablePartyId !== partyId) throw notFound("Invoice not found");
-  return { invoice, partyId };
+  const maySend = !syntheticOnly() || syntheticTest === true;
+  if (sending && !maySend) throw forbidden(SYNTHETIC_ACCOUNT_REQUIRED, "Only listed test accounts can act here");
+  return { invoice, partyId, maySend };
 }
 
 export type UploadReceiptInput = {
@@ -55,7 +62,7 @@ export type UploadReceiptInput = {
 };
 
 export async function uploadReceipt(input: UploadReceiptInput): Promise<PayerReceipt> {
-  const { invoice, partyId } = await ownInvoice({ cookie: input.cookie }, input.invoiceId);
+  const { invoice, partyId } = await ownInvoice({ cookie: input.cookie }, input.invoiceId, true);
   // Everything the request states is checked before the file is looked at or kept.
   const requestId = requireUuid(input.requestId, "Idempotency-Key");
   const transactionReference = receiptReference(input.transactionReference);
@@ -104,8 +111,10 @@ export async function uploadReceipt(input: UploadReceiptInput): Promise<PayerRec
 /** Whether a receipt can be sent for this invoice now, so that a page need not offer a form that will be refused. */
 export type UploadState = { open: boolean; reason: null | "invoice_closed" | "limit_reached" | "not_available" };
 
-function uploadState(invoice: InvoiceFacts, receipts: number): UploadState {
+function uploadState(invoice: InvoiceFacts, receipts: number, maySend: boolean): UploadState {
   if (!OPEN_INVOICE_STATUS.has(invoice.status)) return { open: false, reason: "invoice_closed" };
+  // An account whose upload would be refused (D-362) is not offered the form; the page needs no reason of its own for it.
+  if (!maySend) return { open: false, reason: "not_available" };
   if (receipts >= RECEIPTS_PER_INVOICE) return { open: false, reason: "limit_reached" };
   try {
     receiptStorage();
@@ -118,9 +127,9 @@ function uploadState(invoice: InvoiceFacts, receipts: number): UploadState {
 
 /** The payer's own receipts of one invoice: status and standard rejection reason, never a note, reviewer or storage key. */
 export async function ownReceipts(headers: { cookie?: string }, invoiceId: string): Promise<{ invoiceId: string; upload: UploadState; receipts: PayerReceipt[] }> {
-  const { invoice } = await ownInvoice(headers, invoiceId);
+  const { invoice, maySend } = await ownInvoice(headers, invoiceId);
   const receipts = await payerReceipts(invoice.invoiceId);
-  return { invoiceId: invoice.invoiceId, upload: uploadState(invoice, receipts.length), receipts };
+  return { invoiceId: invoice.invoiceId, upload: uploadState(invoice, receipts.length, maySend), receipts };
 }
 
 export type ReceiptContent = { bytes: Buffer; contentType: string; filename: string };

@@ -72,6 +72,20 @@ assert.ok(!policy.approvalIsValid({ status: "approved", revision: 2, authorIds: 
 assert.ok(!policy.approvalIsValid({ status: "approved", revision: 2, authorIds: ["a"] }, { ...ok, decision: "rejected" }));
 assert.ok(!policy.approvalIsValid({ status: "approved", revision: 2, authorIds: ["a"] }, null));
 
+// The Super Admin alone decides on an own draft, and only that approval of theirs counts, for them (D-193, D-199).
+const own = { status: "pending_approval", authorIds: ["root"] };
+for (const action of ["approve", "reject"]) {
+  assert.strictEqual(policy.actionDenial(action, own, "root", true), null);
+  assert.strictEqual(policy.actionDenial(action, own, "root", false).code, "SELF_APPROVAL_REJECTED");
+}
+assert.strictEqual(policy.actionDenial("approve", { ...own, status: "draft" }, "root", true).code, "DRAFT_NOT_PENDING", "every other rule stays");
+const self = { decision: "approved", draftRevision: 2, approverId: "root" };
+const approved = { status: "approved", revision: 2, authorIds: ["root"] };
+assert.ok(policy.approvalIsValid(approved, self, { actorId: "root", superAdmin: true }));
+for (const reader of [undefined, { actorId: "root", superAdmin: false }, { actorId: "b", superAdmin: true }]) assert.ok(!policy.approvalIsValid(approved, self, reader));
+assert.ok(!policy.approvalIsValid({ ...approved, revision: 3 }, self, { actorId: "root", superAdmin: true }), "edited after approval");
+assert.deepStrictEqual([policy.approvalKind(["root"], "root"), policy.approvalKind(["a"], "root")], ["self", "independent"]);
+
 // Input shapes.
 const id = "11111111-1111-4111-8111-111111111111";
 const id2 = "22222222-2222-4222-8222-222222222222";

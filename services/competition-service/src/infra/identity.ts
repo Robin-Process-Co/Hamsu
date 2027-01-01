@@ -1,4 +1,5 @@
 import { forbidden, unauthorized, unavailable } from "./errors";
+import { SYNTHETIC_ACCOUNT_REQUIRED, syntheticOnly } from "./synthetic-only";
 import { forgetServiceToken, serviceToken } from "./service-token";
 
 export type Session = { userAccountId: string };
@@ -15,6 +16,8 @@ export type ParticipationContext = {
   partyType: "natural_person" | "legal_entity";
   /** Identity verified, with membership and authority for a company. Absent counts as not verified. */
   verified?: boolean;
+  /** A listed test account now (D-362), as identity states it. Absent counts as not one. */
+  syntheticTest?: boolean;
   organizer: RoleDecision;
   participant: RoleDecision;
 };
@@ -120,6 +123,7 @@ export const httpIdentityPort: IdentityPort = {
       partyId: body.partyId?.toLowerCase() ?? null,
       partyType: body.partyType,
       verified: (body as { verified?: unknown }).verified === true,
+      syntheticTest: (body as { syntheticTest?: unknown }).syntheticTest === true,
       organizer: { allowed: body.organizer.allowed, reasons: body.organizer.reasons },
       participant: { allowed: body.participant.allowed, reasons: body.participant.reasons },
     };
@@ -175,6 +179,10 @@ export async function requireViewer(headers: HeaderBag): Promise<{ viewer: Viewe
 /** A viewer whose trading party is established; does not yet decide whether a role is allowed. */
 export async function requireParty(headers: HeaderBag): Promise<{ actor: Actor; context: ParticipationContext }> {
   const { viewer, context } = await requireViewer(headers);
+  // Every command of a signed-in account passes here; reads do not. Decided again for each command.
+  if (syntheticOnly() && context.syntheticTest !== true) {
+    throw forbidden(SYNTHETIC_ACCOUNT_REQUIRED, "Only listed test accounts can act here");
+  }
   if (viewer.partyId === null) throw forbidden("TRADING_PARTY_NOT_ESTABLISHED", "This account cannot act in the marketplace yet");
   return { actor: { ...viewer, partyId: viewer.partyId }, context };
 }

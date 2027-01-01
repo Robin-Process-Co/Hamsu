@@ -11,9 +11,12 @@ export type LegalText = { version: string; validFrom: string; sections: { fa: Se
 const TODAY = "(NOW() AT TIME ZONE 'Asia/Tehran')::date";
 
 /** The real texts, and the test texts of Test/Stage (D-362 item 3). The tables have the same columns and share no row. */
-type TextSet = { versions: string; acceptances: string };
+type TextSet = { versions: string; acceptances: string; notEnded?: string };
 const REAL: TextSet = { versions: "legal_text_version", acceptances: "legal_text_acceptance" };
-const TEST: TextSet = { versions: "test_legal_text_version", acceptances: "test_legal_text_acceptance" };
+const TEST: TextSet = { versions: "test_legal_text_version", acceptances: "test_legal_text_acceptance",
+  // Registration on Stage can be ended at once; only test texts published after that count (`endTestRegistration`).
+  notEnded: "published_at > COALESCE((SELECT max(ended_at) FROM test_registration_end), '-infinity')",
+};
 
 /** Test texts exist on Stage only. A service that does not know its environment has none. */
 export const testTextsOpen = (env: Record<string, string | undefined> = process.env): boolean => env.HAMSU_APP_ENV === "stage";
@@ -23,8 +26,8 @@ export const testTextsOpen = (env: Record<string, string | undefined> = process.
  * count only together (D-347); while one of them is missing this is empty, so nothing is asked, accepted or built on the other.
  */
 const inForce = (set: TextSet) => `SELECT DISTINCT ON (kind) legal_text_version_id, kind, version_number, valid_from, sections
-  FROM ${set.versions} WHERE valid_from <= ${TODAY}
-    AND (SELECT count(DISTINCT b.kind) FROM ${set.versions} b WHERE b.valid_from <= ${TODAY}) = ${LEGAL_TEXT_KINDS.length}
+  FROM ${set.versions} WHERE valid_from <= ${TODAY} AND ${set.notEnded ?? "TRUE"}
+    AND (SELECT count(DISTINCT b.kind) FROM ${set.versions} b WHERE b.valid_from <= ${TODAY} AND ${set.notEnded ?? "TRUE"}) = ${LEGAL_TEXT_KINDS.length}
   ORDER BY kind, version_number DESC`;
 export const LEGAL_TEXT_IN_FORCE = inForce(REAL);
 export const TEST_TEXT_IN_FORCE = inForce(TEST);
@@ -72,6 +75,21 @@ const changed = () => new ConflictException({
 const notPublished = () => new ServiceUnavailableException({
   code: "LEGAL_TEXT_NOT_PUBLISHED", message: "Registration is not open yet: the terms and the privacy policy are not published",
 });
+
+/** Stop control of Test/Stage: refuses a registration code while the test texts are not in force. Nothing is checked elsewhere. */
+export async function requireTestRegistrationOpen(on: typeof query = query): Promise<void> {
+  if (!registrationLimited()) return;
+  const open = testTextsOpen() && ((await on(`SELECT 1 FROM (${TEST_TEXT_IN_FORCE}) t`)).rowCount ?? 0) > 0;
+  if (!open) throw notPublished();
+}
+
+/** Ends every test text published so far. Registration on Stage opens again only when both are published anew. */
+export async function endTestRegistration(operatorId: string, reason: string): Promise<{ endedAt: string }> {
+  if (!testTextsOpen()) throw new ConflictException({ code: "TEST_TEXTS_CLOSED", message: "Test texts exist on Test/Stage only" });
+  const { rows: [row] } = await query<{ ended_at: Date }>(
+    `INSERT INTO test_registration_end (ended_by, reason) VALUES ($1, $2) RETURNING ended_at`, [operatorId, reason]);
+  return { endedAt: row.ended_at.toISOString() };
+}
 
 /** Both test texts for the registration page. The caller has checked that the address is a test mailbox. */
 export async function testTextsForRegistration(): Promise<{ test: true; terms: LegalText; privacy: LegalText }> {

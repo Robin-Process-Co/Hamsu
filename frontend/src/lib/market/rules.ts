@@ -26,6 +26,19 @@ function improvement(mode: Params["mode"], price: string, reference: string): st
 /** Decision D-242: while it is paused nothing can be submitted, changed or withdrawn. The server decides; this only closes the controls. */
 export const isPaused = (state: Pick<CompetitionState, "status" | "paused">): boolean => state.status === "open" && state.paused === true;
 
+/** The reasons the page has words for, each with the page where the account can act on it, when there is one. */
+export const PARTICIPATION_REASONS: Readonly<Record<string, string | null>> = {
+  ACCOUNT_NOT_ACTIVE: "/auth/support", IDENTITY_NOT_VERIFIED: "/verification", TRADING_PARTY_NOT_ESTABLISHED: "/verification", TRADING_PARTY_SUPERSEDED: "/auth/support",
+  REPRESENTATIVE_NOT_AUTHORIZED: "/verification", REPRESENTED_PARTY_AMBIGUOUS: "/auth/support", FEE_DEBT_UNKNOWN: null, FEE_DEBT_OVERDUE: "/auth/support",
+  LEGAL_TEXT_NOT_ACCEPTED: "/account/legal", ELIGIBILITY_CHECKS_INCOMPLETE: null, PARTICIPATION_NOT_ACTIVATED: null, RESTRICTED: "/auth/support",
+};
+
+/** What the page says about a refusal. A code without words, and a refusal without a code, is said as `RESTRICTED`: no cause is guessed. */
+export function participationReasons(codes: readonly string[] | undefined): string[] {
+  const known = (codes ?? []).map((code) => (Object.hasOwn(PARTICIPATION_REASONS, code) ? code : "RESTRICTED"));
+  return known.length ? [...new Set(known)] : ["RESTRICTED"];
+}
+
 export function offerHints(params: Params, current: Current, price: string, quantity: string): OfferHint[] {
   const hints: OfferHint[] = [];
   if (compareDecimal(quantity, params.quantityCap) > 0) hints.push("QUANTITY_ABOVE_CAP");

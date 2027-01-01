@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, notFound, requireUuid, unavailable, unprocessable } from "../infra/errors";
 import { enqueueEvent } from "../infra/outbox";
+import { requireTestParty } from "../infra/party-test-standing-port";
 
 /**
  * Authoritative payment confirmation (Decisions D-063, D-110, D-174 to D-176).
@@ -158,6 +159,8 @@ export async function confirmPayment(input: ConfirmPaymentInput, clock: () => Da
   }
   const allocationId = requireUuid(invoice.allocationId, "allocationId");
   const liablePartyId = requireUuid(invoice.liablePartyId, "liablePartyId");
+  // D-362: where only test accounts may act, a payment is confirmed only for a party identity reports as one now.
+  await requireTestParty(liablePartyId);
 
   const paymentConfirmationId = randomUUID();
   try {

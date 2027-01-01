@@ -132,6 +132,9 @@ function install(): void {
       for (const s of sessions.values()) if (s.accountId === userAccountId) return s.partyId;
       throw new Error("unknown account");
     },
+    async acting(userAccountId) {
+      return { partyId: await this.actingParty(userAccountId), syntheticTest: false };
+    },
   });
   setDisclosurePort({
     async disclosure(allocationId) {

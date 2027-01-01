@@ -1,8 +1,9 @@
-import { BadRequestException, Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, Injectable, OnModuleDestroy, ServiceUnavailableException } from "@nestjs/common";
+import { logError } from "@hamsu/shared";
 import { v4 as uuidv4 } from "uuid";
 import { query, withTransaction } from "./db";
 import { generateResetToken, hashPassword, hashToken } from "./crypto";
-import { sendPasswordChangedEmail, sendPasswordResetLinkEmail } from "./mail";
+import { mailConfigured, sendPasswordChangedEmail, sendPasswordResetLinkEmail } from "./mail";
 import { SessionService } from "./session.service";
 import { KeycloakService } from "./keycloak.service";
 import { isValidPasswordPolicy } from "./validation/iran";
@@ -19,6 +20,8 @@ export const PURPOSE_PASSWORD_RESET_LINK = "password_reset_link";
 const RESET_TTL_MS = 15 * 60 * 1000;
 
 export type RecoveryMail = {
+  /** Without a mail server nobody gets a link, and everybody is told so. */
+  ready: () => boolean;
   sendResetLink: (to: string, resetUrl: string) => Promise<{ delivered: boolean }>;
   sendChanged: (to: string) => Promise<{ delivered: boolean }>;
 };
@@ -46,6 +49,7 @@ export function recoveryPublicOrigin(env: NodeJS.ProcessEnv = process.env): stri
 }
 
 const defaultMail: RecoveryMail = {
+  ready: mailConfigured,
   sendResetLink: async (to, resetUrl) => {
     const result = await sendPasswordResetLinkEmail(to, resetUrl);
     return { delivered: result.delivered };
@@ -58,7 +62,7 @@ const defaultMail: RecoveryMail = {
  * Limited per account here and per network address at the edge (§5.2).
  */
 @Injectable()
-export class RecoveryService {
+export class RecoveryService implements OnModuleDestroy {
   constructor(
     private readonly sessions: SessionService,
     private readonly keycloak?: KeycloakService,
@@ -66,10 +70,26 @@ export class RecoveryService {
 
   mail: RecoveryMail = defaultMail;
 
+  private readonly sending = new Set<Promise<void>>();
+
+  /** Ends when every link that was asked for so far is sent or given up. */
+  async settled(): Promise<void> {
+    while (this.sending.size > 0) await Promise.all(this.sending);
+  }
+
+  onModuleDestroy(): Promise<void> {
+    return this.settled();
+  }
+
   /**
-   * Always returns accepted (enumeration-safe). Issues §7.2 single-use email link when account exists.
+   * The same answer at the same point for an address with an account and for one without (§7.2): the link is made and sent
+   * after it. What keeps everybody from a link is answered 503 before anything is looked up.
    */
   async requestPasswordReset(emailRaw: string): Promise<{ accepted: true }> {
+    const appBase = recoveryPublicOrigin();
+    if (!this.mail.ready()) {
+      throw new ServiceUnavailableException({ code: "AUTH_SERVICE_UNAVAILABLE", message: "Password recovery is unavailable" });
+    }
     const email = emailRaw.trim().toLowerCase();
     const { rows } = await query<{ user_account_id: string }>(
       `SELECT user_account_id FROM user_account
@@ -81,8 +101,15 @@ export class RecoveryService {
       return { accepted: true as const };
     }
 
-    const userAccountId = rows[0].user_account_id;
-    const appBase = recoveryPublicOrigin();
+    const work: Promise<void> = this.sendResetLink(rows[0].user_account_id, email, appBase)
+      // No address and no text of the error, which may carry one.
+      .catch((err: unknown) => logError("identity-service", "password_reset_link_failed", { reason: err instanceof Error ? err.name : "unknown" }))
+      .finally(() => this.sending.delete(work));
+    this.sending.add(work);
+    return { accepted: true as const };
+  }
+
+  private async sendResetLink(userAccountId: string, email: string, appBase: string): Promise<void> {
     const token = generateResetToken();
     const challengeId = uuidv4();
     const stored = await withTransaction(async (client) => {
@@ -131,7 +158,7 @@ export class RecoveryService {
       return true;
     });
     // Enumeration-safe: a limit that is reached shows in no answer; the send is left out.
-    if (!stored) return { accepted: true as const };
+    if (!stored) return;
 
     // Fragment so the token is not sent to the edge, Next.js, or access logs.
     const resetPath = `${appBase}/auth/recover/password/complete#token=${encodeURIComponent(token)}`;
@@ -147,12 +174,7 @@ export class RecoveryService {
          WHERE challenge_id = $1 AND status = 'open'`,
         [challengeId],
       );
-      throw new ServiceUnavailableException({
-        code: "AUTH_SERVICE_UNAVAILABLE",
-        message: "Password recovery is unavailable",
-      });
     }
-    return { accepted: true as const };
   }
 
   /**

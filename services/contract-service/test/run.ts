@@ -2,6 +2,9 @@ import { readdirSync } from "fs";
 import { join } from "path";
 import { runAll } from "./harness";
 
+// The tests of the commands run as an environment whose own gates decide; the synthetic-only rule has tests of its own.
+process.env.HAMSU_APP_ENV ??= "development";
+
 const suite = "integration";
 const dir = join(__dirname, suite);
 for (const file of readdirSync(dir).sort()) {
