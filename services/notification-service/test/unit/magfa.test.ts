@@ -16,7 +16,7 @@ const message = { to: "+989000000000", subject: null, text: "sample", messageKey
 type Call = { url: string; method: string; body: string };
 /** Runs `fn` with the adapter enabled and a fake that answers by path. */
 async function withFake(
-  answer: (path: string) => string | Error,
+  answer: (path: string) => string | Error | [number, string],
   fn: (adapter: ReturnType<typeof createMagfaSms>, calls: Call[]) => Promise<void>,
 ): Promise<void> {
   const calls: Call[] = [];
@@ -24,7 +24,7 @@ async function withFake(
     calls.push({ url, method: String(init.method), body: String(init.body ?? "") });
     const result = answer(url.split("/sms/v2/")[1]);
     if (result instanceof Error) throw result;
-    return new Response(result);
+    return Array.isArray(result) ? new Response(result[1], { status: result[0] }) : new Response(result);
   }) as unknown as typeof fetch;
   process.env.MAGFA_SMS_ENABLED = "true";
   process.env.MAGFA_SETTINGS_FILE = file;
@@ -55,7 +55,12 @@ test("magfa: accepted keeps the whole message id and sends a stable uid", () =>
   }));
 
 test("magfa: a definite error is refused; code 15, a lost answer and a timeout are unknown", async () => {
-  const cases: Array<[string | Error, string, string]> = [
+  const cases: Array<[string | Error | [number, string], string, string]> = [
+    [[500, sent(19)], "unknown", "MAGFA_NO_ANSWER"],
+    [[503, sent(0, '{"status":1}')], "unknown", "MAGFA_NO_ANSWER"],
+    [[401, sent(18)], "refused", "MAGFA_18"],
+    [sent(999), "unknown", "MAGFA_999"],
+    [sent(0, '{"status":24}'), "unknown", "MAGFA_24"],
     [sent(19), "refused", "MAGFA_19"],
     [sent(0, '{"status":1}'), "refused", "MAGFA_1"],
     [sent(23), "refused", "MAGFA_23"],

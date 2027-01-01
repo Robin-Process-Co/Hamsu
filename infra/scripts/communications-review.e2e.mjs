@@ -286,7 +286,7 @@ for (const width of WIDTHS) {
     await step(`admin-sms-providers-${slug}`, width, async (page) => {
       await page.goto(`${admin}/api/auth/review-enter`, { waitUntil: "networkidle" });
       await page.goto(`${admin}/communications/provider-states`, { waitUntil: "networkidle" });
-      await must(page.getByText("ارسال پیامک اعلان‌ها خاموش است.", { exact: false }));
+      await must(page.getByText("ارسال پیامک اعلان‌ها با سرویس‌دهندهٔ پیش‌فرض خاموش است.", { exact: false }));
       // The review switches are at the foot, which the review badge may cover: used from script.
       if (slug === "no-permission") {
         await page.locator("[data-review-keys] label").filter({ hasText: "communications:channels_manage" }).locator("input").evaluate((e) => e.click());
@@ -338,7 +338,7 @@ for (const width of WIDTHS) {
         const post = route.request().method() === "POST";
         reads.push(path);
         const json = (status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-        if (path.endsWith("/sms-providers")) return json(200, { providers: [{ ...PROVIDER, sendingSwitch: state !== "off" }] });
+        if (path.endsWith("/sms-providers")) return json(200, { providers: [{ ...PROVIDER, sendingSwitch: state !== "off" }], failover: { enabled: false, version: 1 } });
         if (path.endsWith("/check")) return json(200, { ...tests[0], answered: false });
         if (!path.endsWith("/sms-tests")) return json(404, { code: "NOT_FOUND" });
         if (!post) return json(200, { tests });

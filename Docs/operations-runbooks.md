@@ -482,6 +482,8 @@ Notification email is off unless `NOTIFICATION_EMAIL_ENABLED=true`, even with SM
 
 **Magfa setup, in order.** (1) Deploy: provisioning creates an empty Magfa entry and the `hamsu-admin-notification-command` client. (2) In Admin, `سرویس‌دهندهٔ پیامک`: the Super Admin enters domain, user name and service password; set the sender line; keep the provider **disabled**; check the balance (sends nothing). (3) In a reviewed change, set `MAGFA_SMS_ENABLED` to `"true"` and deploy. On stage it is already on (§1.1a), so steps 1 to 3 are one deployment there: leave the provider **disabled**. While the provider stays disabled no operational SMS is sent. (4) Send the test message to your own number and use `بررسی تحویل`. (5) Before enabling the provider for operational SMS, read how many SMS records are pending (delivery monitor): queued, unexpired records are sent as soon as it is enabled.
 
+**Before a return to a version without SMS failover (before `notification-service` `V35`).** An older image ignores where a record was moved and could send it again through the first provider. Turn failover off in the Panel first, and return only when no moved record is still pending: `SELECT count(*) FROM notification_record WHERE failover_to IS NOT NULL AND status IN ('pending', 'sending');` must be 0.
+
 **Magfa live acceptance checklist.** Not run; sending stays off until every line passes, on the Iranian server, with owner authorization. Simulated tests are not delivery.
 
 1. The server's address is allowed in the Magfa panel if the account restricts sources (else code 29).
