@@ -7,6 +7,7 @@ import {
   confirmPayment, parseInstant, PAYMENT_CONFIRMATION_WITHDRAWN, PAYMENT_CONFIRMED, setInvoiceReadPort, withdrawPaymentConfirmation,
   type ConfirmPaymentInput, type InvoiceFacts, type WithdrawConfirmationInput,
 } from "../../src/payment/payment-confirmation";
+import { invoicePaymentState } from "../../src/payment/payment-records";
 import { test } from "../harness";
 
 /**
@@ -594,4 +595,60 @@ test("D-362: where only test accounts may act, a confirmation is withdrawn only 
     setPartyTestStandingPort(null);
     if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
   }
+});
+
+test("payment state of one invoice (step 15): the record here and the invoice at its owner are compared, nothing is changed, and nothing is consistent without the owner's answer", async () => {
+  await fresh();
+  const inv = invoice();
+  const state = async () => (await invoicePaymentState(inv.invoiceId)).state;
+  const stored = invoices.get(inv.invoiceId)!;
+  // Nothing confirmed.
+  assert.deepEqual(await invoicePaymentState(inv.invoiceId), {
+    invoiceId: inv.invoiceId, invoice: { status: "issued", amount: "600", currency: "IRR" }, confirmations: [], confirmationInForce: false, state: "consistent",
+  });
+  stored.status = "settled";
+  assert.equal(await state(), "settled_without_confirmation");
+  stored.status = "issued";
+
+  // Confirmed here; the owner has not applied it yet, then has.
+  const confirmed = await confirmPayment(command(inv.invoiceId), at(NOW));
+  const before = [await count("payment_confirmation"), await count("payment_confirmation_withdrawal"), await count("outbox_message")];
+  const open = await invoicePaymentState(inv.invoiceId);
+  assert.deepEqual([open.state, open.confirmationInForce, open.confirmations.length], ["confirmation_not_applied", true, 1]);
+  assert.deepEqual(open.confirmations[0], {
+    position: 1, paidAt: iso(NOW - 3_600_000), confirmedAt: iso(NOW), amount: open.confirmations[0].amount, currency: "IRR", eventPublished: false,
+    withdrawnAt: null, withdrawalEventPublished: null,
+  });
+  await query("UPDATE outbox_message SET status = 'published' WHERE event_type = 'payment.confirmed'");
+  assert.equal((await invoicePaymentState(inv.invoiceId)).confirmations[0].eventPublished, true);
+  stored.status = "settled";
+  assert.equal(await state(), "consistent");
+
+  // Withdrawn here; the owner still states it as settled, then follows.
+  await withdrawPaymentConfirmation(withdrawal(confirmed.paymentConfirmationId), at(NOW + 1000));
+  const withdrawn = await invoicePaymentState(inv.invoiceId);
+  assert.deepEqual([withdrawn.state, withdrawn.confirmationInForce, withdrawn.confirmations[0].withdrawnAt, withdrawn.confirmations[0].withdrawalEventPublished],
+    ["withdrawal_not_applied", false, iso(NOW + 1000), false]);
+  stored.status = "issued";
+  assert.equal(await state(), "consistent");
+  // A second confirmation is the second position.
+  await confirmPayment(command(inv.invoiceId), at(NOW + 5000));
+  const again = await invoicePaymentState(inv.invoiceId);
+  assert.deepEqual([again.state, again.confirmations.map((c) => [c.position, c.withdrawnAt !== null])], ["confirmation_not_applied", [[1, true], [2, false]]]);
+
+  // Nothing confidential and no identifier of a record is part of the answer (D-179).
+  const text = JSON.stringify(again);
+  for (const secret of [confirmed.paymentConfirmationId, "operator-1", "corr-1", inv.liablePartyId, inv.allocationId]) assert.equal(text.includes(secret), false, secret);
+  assert.equal(/reason|evidence|justification|actor|operator|requestId|request_id/i.test(text), false);
+  // The read wrote nothing.
+  assert.deepEqual([await count("payment_confirmation"), await count("payment_confirmation_withdrawal")], [before[0] + 1, before[1] + 1]);
+
+  // An invoice the owner does not know, and an owner that cannot be read.
+  assert.equal(await code(invoicePaymentState(randomUUID())), "NOT_FOUND");
+  assert.equal(await code(invoicePaymentState("not-an-id")), "VALIDATION_FAILED");
+  setInvoiceReadPort({ invoice: async () => { throw new Error("the owner is down"); } });
+  await assert.rejects(invoicePaymentState(inv.invoiceId), /the owner is down/);
+  setInvoiceReadPort(null);
+  assert.equal(await code(invoicePaymentState(inv.invoiceId)), "INVOICE_SOURCE_UNAVAILABLE");
+  setInvoiceReadPort({ invoice: async (id) => invoices.get(id) ?? null });
 });

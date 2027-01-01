@@ -93,3 +93,10 @@ Base: `/internal/finance/payments`. Caller: the Admin backend with both tokens o
 3. The scope `hamsu-competition-invoice-read` for `svc-contract-service`, and the `COMPETITION_INVOICE_READ_*` settings of competition-service (Agent1).
 4. The Admin clients for `hamsu-contract-finance-read` and `hamsu-contract-command` with their settings (Agent1), and the Admin screens (Agent4).
 5. The Owner's activation for the environment (D-213) before any switch is set.
+
+## Comparison of one invoice with its payment record (step 15)
+
+`GET /internal/finance/payments/invoices/{invoiceId}/payment-state`, audience `hamsu-contract-finance-read`, permission `invoice:view`. Built, not configured on any host; CI only.
+
+It reads the invoice from its owner at that moment and the confirmations of that invoice here, and answers `state`: `consistent` (a confirmation is in force and the owner states the invoice as settled, or neither), `confirmation_not_applied`, `withdrawal_not_applied` or `settled_without_confirmation`. A confirmation is referred to by its position, with its times, its amount and whether its event was published; no identifier, reason, evidence, justification or operator is part of the answer (D-179). It changes, sends and repairs nothing: a difference is resolved by the owner of the record delivering its event. When the owner cannot be read the answer is an error, never `consistent`. The reconciliation of a period and the withdrawal of a confirmation stay without a route (D-168).
+
