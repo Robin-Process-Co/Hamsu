@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { requireTestParty } from "../infra/party-test-standing-port";
 import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, notFound, requireUuid } from "../infra/errors";
 
@@ -224,6 +225,11 @@ export async function reviewReceipt(
   if (reason !== null && (input.to !== "rejected" || !(REJECTION_REASONS as readonly string[]).includes(reason))) {
     throw badRequest("VALIDATION_FAILED", "reasonCode is not valid", { field: "reasonCode", allowed: [...REJECTION_REASONS] });
   }
+  // D-362: where only test accounts may act, only the receipt of a party identity reports as one now is decided.
+  // Asked before the row is locked: the uploader of a receipt never changes, and identity is not called inside the lock.
+  const uploader = (await query<{ uploader_party_id: string }>("SELECT uploader_party_id FROM payment_receipt WHERE receipt_id = $1", [receiptId]))[0];
+  if (!uploader) throw notFound("Receipt not found");
+  await requireTestParty(uploader.uploader_party_id);
   return withTransaction(async (db) => {
     const row = (await query<ReceiptRow>(`SELECT ${COLUMNS} FROM payment_receipt WHERE receipt_id = $1 FOR UPDATE`, [receiptId], db))[0];
     if (!row) throw notFound("Receipt not found");

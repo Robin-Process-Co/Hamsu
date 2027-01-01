@@ -179,12 +179,21 @@ export async function requireViewer(headers: HeaderBag): Promise<{ viewer: Viewe
 /** A viewer whose trading party is established; does not yet decide whether a role is allowed. */
 export async function requireParty(headers: HeaderBag): Promise<{ actor: Actor; context: ParticipationContext }> {
   const { viewer, context } = await requireViewer(headers);
-  // Every command of a signed-in account passes here; reads do not. Decided again for each command.
-  if (syntheticOnly() && context.syntheticTest !== true) {
-    throw forbidden(SYNTHETIC_ACCOUNT_REQUIRED, "Only listed test accounts can act here");
-  }
   if (viewer.partyId === null) throw forbidden("TRADING_PARTY_NOT_ESTABLISHED", "This account cannot act in the marketplace yet");
   return { actor: { ...viewer, partyId: viewer.partyId }, context };
+}
+
+/**
+ * The party of a command. Where only test accounts may act (D-362) the account must be a listed one now;
+ * decided again for each command. Reads, a document's content and its download link included, use
+ * `requireParty` and are not affected.
+ */
+async function requireCommandParty(headers: HeaderBag): Promise<{ actor: Actor; context: ParticipationContext }> {
+  const found = await requireParty(headers);
+  if (syntheticOnly() && found.context.syntheticTest !== true) {
+    throw forbidden(SYNTHETIC_ACCOUNT_REQUIRED, "Only listed test accounts can act here");
+  }
+  return found;
 }
 
 /**
@@ -192,7 +201,7 @@ export async function requireParty(headers: HeaderBag): Promise<{ actor: Actor; 
  * may still leave; while participation is not activated for anyone (D-138) these are closed too.
  */
 export async function requireLeaving(headers: HeaderBag): Promise<Actor> {
-  const { actor, context } = await requireParty(headers);
+  const { actor, context } = await requireCommandParty(headers);
   if ([...context.organizer.reasons, ...context.participant.reasons].includes("PARTICIPATION_NOT_ACTIVATED")) {
     throw forbidden("PARTICIPATION_NOT_ALLOWED", "The marketplace is not open for actions yet");
   }
@@ -202,7 +211,7 @@ export async function requireLeaving(headers: HeaderBag): Promise<Actor> {
 
 /** Organizer command gate (kyc-eligibility.md; Decision D-049 Under Review). Fails closed. */
 export async function requireOrganizer(headers: HeaderBag): Promise<Actor> {
-  const { actor, context } = await requireParty(headers);
+  const { actor, context } = await requireCommandParty(headers);
   if (!context.organizer.allowed) {
     throw forbidden("ORGANIZER_NOT_ALLOWED", "This account cannot create or publish opportunities now");
   }
@@ -211,7 +220,7 @@ export async function requireOrganizer(headers: HeaderBag): Promise<Actor> {
 
 /** Offer evidence and declarations: only for an account that may submit an offer now. Fails closed. */
 export async function requireParticipant(headers: HeaderBag): Promise<Actor> {
-  const { actor, context } = await requireParty(headers);
+  const { actor, context } = await requireCommandParty(headers);
   if (!context.participant.allowed) {
     throw forbidden("PARTICIPATION_NOT_ALLOWED", "This account cannot take part in opportunities now");
   }

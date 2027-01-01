@@ -154,3 +154,43 @@ test("payment receipt: the database itself refuses a changed evidence, a backwar
   assert.equal(await count("payment_receipt_review"), 1);
   assert.equal(await count("payment_receipt"), 1);
 });
+
+test("D-362: where only test accounts may act, a receipt is reviewed only for a party identity reports as a listed test account now", async () => {
+  await fresh();
+  const { setPartyTestStandingPort } = await import("../../src/infra/party-test-standing-port");
+  const environment = process.env.HAMSU_APP_ENV;
+  const asked: string[] = [];
+  let answer: boolean | "down" = false;
+  setPartyTestStandingPort({
+    async isTestParty(partyId) {
+      asked.push(partyId);
+      if (answer === "down") throw new Error("identity is down");
+      return answer;
+    },
+  });
+  try {
+    const input = receipt();
+    const stored = await submitReceipt(input, at(NOW));
+    const step = () => code(reviewReceipt({ receiptId: stored.receiptId, to: "under_review", expectedStatus: "uploaded", actorId: "operator-1" }, at(NOW + 1000)));
+    for (const name of ["stage", undefined, "other"]) {
+      if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+      answer = false;
+      assert.equal(await step(), "SYNTHETIC_ACCOUNT_REQUIRED", String(name));
+      answer = "down";
+      assert.equal(await step(), "SYNTHETIC_STANDING_UNAVAILABLE", String(name));
+    }
+    assert.equal(await count("payment_receipt_review"), 0);
+    assert.deepEqual([...new Set(asked)], [input.uploaderPartyId]);
+    // An unknown receipt is not found before anything is asked.
+    asked.length = 0;
+    assert.equal(await code(reviewReceipt({ receiptId: randomUUID(), to: "under_review", expectedStatus: "uploaded", actorId: "operator-1" })), "NOT_FOUND");
+    assert.equal(asked.length, 0);
+    process.env.HAMSU_APP_ENV = "stage";
+    answer = true;
+    assert.equal(await step(), "ok");
+    assert.equal(await count("payment_receipt_review"), 1);
+  } finally {
+    setPartyTestStandingPort(null);
+    if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
+  }
+});

@@ -1,0 +1,69 @@
+import { forbidden, unavailable } from "./errors";
+import { serviceTokens } from "./service-token";
+import { SYNTHETIC_ACCOUNT_REQUIRED, syntheticOnly } from "./synthetic-only";
+
+/**
+ * Whether the person behind a trading party is a listed test account now (identity-service,
+ * `Docs/proposals/trading-party-identity.md` §4.10; Decision D-362). For a command that names a party and
+ * not a session. Identity answers false for a company, a joined party and an unknown one.
+ */
+export type PartyTestStandingPort = {
+  /** Throws when identity cannot be read or answers anything but the contract. */
+  isTestParty(partyId: string): Promise<boolean>;
+};
+
+const SCOPE = "hamsu-participation-read";
+const TIMEOUT_MS = 5000; // architecture.md §3.1
+const unreadable = () => new Error("The test standing of the party cannot be read");
+
+/** Never cached: every command reads the standing of that moment. */
+export const httpPartyTestStandingPort: PartyTestStandingPort = {
+  async isTestParty(partyId) {
+    const base = process.env.IDENTITY_INTERNAL_URL;
+    if (!base) throw unreadable();
+    let res: Response;
+    try {
+      res = await fetch(`${base}/internal/identity/party-test-standing/${encodeURIComponent(partyId)}`, {
+        headers: { authorization: `Bearer ${await serviceTokens.get(SCOPE)}` },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch {
+      throw unreadable();
+    }
+    if (res.status === 401) serviceTokens.forget(SCOPE);
+    if (res.status !== 200) throw unreadable();
+    let body: Record<string, unknown>;
+    try {
+      body = ((await res.json()) ?? {}) as Record<string, unknown>;
+    } catch {
+      throw unreadable();
+    }
+    // An answer for another party, or without the exact boolean, is not an answer of the contract.
+    if (body.contractVersion !== 1 || typeof body.partyId !== "string" || body.partyId.toLowerCase() !== partyId.toLowerCase() || typeof body.syntheticTest !== "boolean") {
+      throw unreadable();
+    }
+    return body.syntheticTest;
+  },
+};
+
+let port: PartyTestStandingPort = httpPartyTestStandingPort;
+/** Replaces the adapter in tests; `null` returns to the HTTP adapter. */
+export function setPartyTestStandingPort(next: PartyTestStandingPort | null): void {
+  port = next ?? httpPartyTestStandingPort;
+}
+
+/**
+ * The gate of a command that names a party. Where only test accounts may act (D-362) the command goes on
+ * only when identity says `true` for that party at this moment; an unreadable answer stops it as well.
+ * Elsewhere it asks nothing.
+ */
+export async function requireTestParty(partyId: string): Promise<void> {
+  if (!syntheticOnly()) return;
+  let listed: boolean;
+  try {
+    listed = await port.isTestParty(partyId);
+  } catch {
+    throw unavailable("SYNTHETIC_STANDING_UNAVAILABLE", "Whether this party is a listed test account cannot be read now");
+  }
+  if (listed !== true) throw forbidden(SYNTHETIC_ACCOUNT_REQUIRED, "Only listed test accounts can act here");
+}
