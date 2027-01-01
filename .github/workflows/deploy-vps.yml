@@ -492,12 +492,17 @@ jobs:
             bash infra/scripts/admin-public-tls-dev.sh ensure </dev/null
             # The Vault images are on the host before the first change as well.
             bash infra/scripts/vault-smtp-dev-bootstrap.sh images </dev/null
-            # Every image is built before the first change, one at a time: a build that fails stops here,
-            # and the services wait only seconds for each other afterwards. Nothing below builds them
-            # again: every build asks Docker Hub for its base image, for two minutes when the Hub does not answer.
-            for service in redis identity-service opportunity-service notification-service audit-service config-service \
-              competition-service contract-service frontend admin-panel admin-signing-keys-publisher; do
-              $COMPOSE build "$service" </dev/null
+            # Every image is built before the first change: a build that fails stops here, and the services
+            # wait only seconds for each other afterwards. Nothing below builds them again: every build asks
+            # Docker Hub for its base image, for two minutes when the Hub does not answer. A group asks once.
+            # Two services at a time, because the host has to carry their installs beside what is running.
+            for group in "redis identity-service" "opportunity-service notification-service" \
+              "audit-service config-service" "competition-service contract-service" \
+              "frontend" "admin-panel admin-signing-keys-publisher"; do
+              begun=$SECONDS
+              # shellcheck disable=SC2086
+              $COMPOSE build $group </dev/null
+              echo "build: ${group// /+} seconds=$((SECONDS - begun))"
             done
             # hold:begin
             # From the first change until the last check no financial service runs an older revision, and
