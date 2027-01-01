@@ -184,7 +184,7 @@ export class ParticipationContextController {
   @ApiOkResponse({
     schema: {
       type: "object",
-      required: ["party_id", "party_kind", "name", "company_name", "representative_name", "contact_mobile"],
+      required: ["party_id", "party_kind", "name", "company_name", "representative_name", "contact_mobile", "synthetic_test"],
       properties: {
         party_id: { type: "string", format: "uuid", description: "The id that was asked for" },
         party_kind: { type: "string", enum: ["person", "company"] },
@@ -192,6 +192,7 @@ export class ParticipationContextController {
         company_name: { type: "string", nullable: true, description: "Null for a person" },
         representative_name: { type: "string", nullable: true, description: "Null for a person and for a company without a representative now" },
         contact_mobile: { type: "string", nullable: true, description: "E.164" },
+        synthetic_test: { type: "boolean", description: "A test account of Test/Stage (D-362); to be shown to the other side" },
       },
     },
   })

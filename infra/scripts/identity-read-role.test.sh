@@ -15,6 +15,7 @@ grep -oE "'public\.[a-z_]+'" "$SQL" | tr -d "'" | while read -r t; do echo "CREA
 root <"$ROOT/services/identity-service/flyway/sql/V5__registration_email_delivery_attempt.sql"
 root -c "CREATE TABLE unlisted (id INT)"
 root -c "CREATE TABLE identity_inquiry_result (verification_check_id INT, national_code TEXT, birth_date TEXT, registry_first_name TEXT, registry_last_name TEXT, life_status TEXT)"
+root -c "CREATE TABLE synthetic_test_account (user_account_id INT, added_at INT, ends_at INT, ended_at INT, test_verified_at INT, reason TEXT, added_by TEXT)"
 for _ in 1 2; do root -v read_role=reader_ci -v read_password=reader-ci <"$SQL" >/dev/null; done
 
 FAIL=0
@@ -32,6 +33,8 @@ denied "the request identifiers are not readable" "SELECT challenge_id FROM $T"
 allowed "the answer of the registry is readable" "SELECT verification_check_id, registry_first_name, registry_last_name, life_status FROM identity_inquiry_result"
 denied "the birth date that was asked is not readable" "SELECT birth_date FROM identity_inquiry_result"
 denied "nor the national code" "SELECT national_code FROM identity_inquiry_result"
+allowed "the mark of a test account is readable" "SELECT user_account_id, added_at, ends_at, ended_at, test_verified_at FROM synthetic_test_account"
+denied "its reason is not readable" "SELECT reason FROM synthetic_test_account"
 denied "an unlisted table is not readable" "SELECT * FROM unlisted"
 denied "no insert" "INSERT INTO $T (attempt_id) VALUES (gen_random_uuid())"
 denied "no update" "UPDATE $T SET status = 'x'"

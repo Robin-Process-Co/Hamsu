@@ -360,11 +360,12 @@ The standing (section 4.5) and the participation context give the reasons `IDENT
 `GET /internal/identity/party-disclosure/{partyId}?opportunity_id=…&allocation_id=…&asking_party_id=…`, for `svc-competition-service` only, with the audience of section 4.5. The caller decides before the call that the disclosure is allowed; this service does not know the competition. The three ids are required and are the reason that is recorded.
 
 ```json
-{ "party_id": "22222222-2222-4222-8222-222222222222", "party_kind": "company", "name": null, "company_name": "Synthetic Co", "representative_name": "Synthetic Person", "contact_mobile": "+989120000000" }
+{ "party_id": "22222222-2222-4222-8222-222222222222", "party_kind": "company", "name": null, "company_name": "Synthetic Co", "representative_name": "Synthetic Person", "contact_mobile": "+989120000000", "synthetic_test": false }
 ```
 
 - A person has `name`, a company has `company_name` and `representative_name`. Nothing else about the party is given.
 - **The representative is the one active at the time of the read**, not the one who confirmed the result (OD-106). Without one now, `representative_name` and `contact_mobile` are null.
+- `synthetic_test` is true when the account behind the answer is or was a test account (D-362). The other side is shown that.
 - `contact_mobile` is a verified number. Null with status 200 means that none is verified.
 - `400 SAME_PARTY` when a party asks about itself. `404 PARTY_NOT_FOUND`, `409 PARTY_HOLDER_UNCLEAR` (also for a person whose account is disabled), any other status and no answer mean that nothing is shown.
 - Every answer leaves one permanent row in `party_disclosure_access`, written in the same transaction: no record, no answer. The row holds neither name nor number.

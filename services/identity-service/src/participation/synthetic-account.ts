@@ -33,10 +33,24 @@ export async function testStanding(userAccountId: string, on: typeof query = que
 }
 
 /** Listed now or ever, whatever the switch says: nothing about such an account is ever sent to an identity provider. */
-export async function isTestAccount(userAccountId: string): Promise<boolean> {
-  const { rows } = await query<{ known: boolean }>(
+export async function isTestAccount(userAccountId: string, on: typeof query = query): Promise<boolean> {
+  const { rows } = await on<{ known: boolean }>(
     `SELECT EXISTS (SELECT 1 FROM synthetic_test_account WHERE user_account_id = $1) AS known`, [userAccountId]);
   return rows[0].known;
+}
+
+/** What a page shows beside the real status of such an account. */
+export type TestMark = { current: boolean; endsAt: string; testVerifiedAt: string | null };
+
+/** Null for an account that was never listed. The mark stays after the end, and with the switch off it is not current. */
+export async function testMark(userAccountId: string): Promise<TestMark | null> {
+  const { rows: [row] } = await query<{ current: boolean; ends_at: Date; test_verified_at: Date | null }>(
+    `SELECT ended_at IS NULL AND ends_at > clock_timestamp() AS current, LEAST(ended_at, ends_at) AS ends_at, test_verified_at
+     FROM synthetic_test_account WHERE user_account_id = $1
+     ORDER BY current DESC, synthetic_test_account.added_at DESC LIMIT 1`, [userAccountId]);
+  return row ? {
+    current: row.current && syntheticParticipationOpen(), endsAt: row.ends_at.toISOString(), testVerifiedAt: row.test_verified_at?.toISOString() ?? null,
+  } : null;
 }
 
 type Row = {

@@ -7,9 +7,11 @@ import { v4 as uuidv4 } from "uuid";
 import { query } from "../db";
 import { withProviderCall } from "../kyc/provider-call";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
+import { VerificationStatusService } from "../verification-status.service";
 import { ParticipationContextService } from "./participation-context.service";
+import { PartyDisclosureService } from "./party-disclosure";
 import { SyntheticAccountController } from "./synthetic-account.controller";
-import { addTestAccount, endTestAccount, isTestAccount, requireSyntheticSetting, syntheticParticipationOpen, testAccounts, verifyTestAccount } from "./synthetic-account";
+import { addTestAccount, endTestAccount, isTestAccount, requireSyntheticSetting, syntheticParticipationOpen, testAccounts, testMark, verifyTestAccount } from "./synthetic-account";
 
 const { adminRealm } = require("../../../../packages/shared/test/admin-tokens.cjs");
 const CLIENT = "hamsu-admin-kyc-command";
@@ -89,6 +91,14 @@ async function run() {
   const closed = await contexts.forAccount(plain);
   assert.deepEqual([closed.syntheticTest, closed.organizer.allowed, closed.participant.reasons], [false, false, CLOSED]);
 
+  // The mark stands beside the real status, and the other side of a transaction gets it.
+  const shown = await new VerificationStatusService().forUser(test);
+  assert.deepEqual([shown?.syntheticTest?.current, typeof shown?.syntheticTest?.testVerifiedAt, shown?.verificationCases], [true, "string", []]);
+  assert.equal((await new VerificationStatusService().forUser(plain))?.syntheticTest, null);
+  await query(`UPDATE user_account SET first_name = 'Synthetic', last_name = 'Person' WHERE user_account_id = $1`, [test]);
+  const asked_by = (await contexts.forAccount(plain)).partyId!;
+  assert.equal((await new PartyDisclosureService().read(party!, { caller: "svc", askingPartyId: asked_by, opportunityId: uuidv4(), allocationId: uuidv4() })).synthetic_test, true);
+
   // Every other reason still closes.
   await query(`UPDATE user_account SET status = 'disabled' WHERE user_account_id = $1`, [test]);
   assert.deepEqual(await reasons(test), ["ACCOUNT_NOT_ACTIVE"]);
@@ -101,6 +111,7 @@ async function run() {
     const now = await contexts.forAccount(test);
     assert.deepEqual([now.syntheticTest, now.participant], [false, { allowed: false, reasons: ["IDENTITY_NOT_VERIFIED", ...CLOSED] }], JSON.stringify(env));
     assert.equal(now.verified, false, "a test verification is worth nothing then");
+    assert.equal((await testMark(test))?.current, false, "and the mark stays");
   }
   process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
 
@@ -127,6 +138,8 @@ async function run() {
   assert.deepEqual([await ask(), reached, await isTestAccount(test), await isTestAccount(plain)], ["TEST_ACCOUNT_NOT_SENT", 0, true, false]);
   assert.equal((await query(`SELECT 1 FROM provider_call_attempt WHERE user_account_id = $1`, [test])).rowCount, 0);
   assert.deepEqual(await reasons(test), ["IDENTITY_NOT_VERIFIED", ...CLOSED], "an ended entry has no effect, and its test verification neither");
+  const ended = (await testMark(test))!;
+  assert.deepEqual([ended.current, new Date(ended.endsAt).getTime() <= Date.now()], [false, true], "it shows when it really ended");
 
   // ---- an entry ends by itself, and a known test account may be listed again ----
   await query(

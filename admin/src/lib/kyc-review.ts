@@ -132,6 +132,8 @@ export async function requireKycCapability(
   return { session, capabilities };
 }
 
+const SYNTHETIC_TEST = "EXISTS (SELECT 1 FROM synthetic_test_account s WHERE s.user_account_id = c.user_account_id) AS synthetic_test";
+
 export type KycQueueItem = {
   verificationCaseId: string;
   caseKind: string;
@@ -142,6 +144,8 @@ export type KycQueueItem = {
   userAccountId: string | null;
   /** One reviewer has approved and another one is needed. */
   awaitingSecondApproval: boolean;
+  /** The account is or was a test account (D-362), not a real person. */
+  syntheticTest: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -200,6 +204,7 @@ export async function listKycQueue(query: Record<string, unknown>): Promise<KycQ
     last_name: string | null;
     email: string | null;
     awaiting_second: boolean;
+    synthetic_test: boolean;
     created_at: Date;
     updated_at: Date;
   }>(
@@ -208,7 +213,8 @@ export async function listKycQueue(query: Record<string, unknown>): Promise<KycQ
             COALESCE(a.outcome IN ('first_approval', 'first_activation_approval') AND a.decided_at >= c.updated_at
               AND NOT ((c.case_kind = 'ceo_kyc' OR a.outcome = 'first_activation_approval') AND EXISTS (
                 SELECT 1 FROM organization_operator op
-                WHERE op.user_account_id = c.user_account_id AND op.ceo_identity_evidence_at > a.decided_at)), FALSE) AS awaiting_second
+                WHERE op.user_account_id = c.user_account_id AND op.ceo_identity_evidence_at > a.decided_at)), FALSE) AS awaiting_second,
+            ${SYNTHETIC_TEST}
      FROM verification_case c
      LEFT JOIN LATERAL (SELECT outcome, decided_at FROM verification_decision_audit
        WHERE verification_case_id = c.verification_case_id ORDER BY decided_at DESC LIMIT 1) a ON TRUE
@@ -233,6 +239,7 @@ export async function listKycQueue(query: Record<string, unknown>): Promise<KycQ
       emailMasked: maskEmail(r.email),
       userAccountId: r.user_account_id,
       awaitingSecondApproval: r.awaiting_second,
+      syntheticTest: r.synthetic_test,
       createdAt: new Date(r.created_at).toISOString(),
       updatedAt: new Date(r.updated_at).toISOString(),
     })),
@@ -244,6 +251,8 @@ export async function listKycQueue(query: Record<string, unknown>): Promise<KycQ
 }
 
 export type KycCaseDetail = {
+  /** The account is or was a test account (D-362), not a real person. */
+  syntheticTest: boolean;
   verificationCaseId: string;
   caseKind: string;
   status: string;
@@ -316,10 +325,11 @@ export async function getKycCase(caseId: string, viewerId?: string): Promise<Kyc
     first_name: string | null;
     last_name: string | null;
     email: string | null;
+    synthetic_test: boolean;
   }>(
     `SELECT c.verification_case_id, c.case_kind, c.status, c.party_type, c.party_id, c.provider, c.decision_reason,
             c.created_at, c.updated_at, c.user_account_id,
-            u.account_category, u.first_name, u.last_name, u.email
+            u.account_category, u.first_name, u.last_name, u.email, ${SYNTHETIC_TEST}
      FROM verification_case c
      LEFT JOIN user_account u ON u.user_account_id = c.user_account_id
      WHERE c.verification_case_id = $1`,
@@ -420,6 +430,7 @@ export async function getKycCase(caseId: string, viewerId?: string): Promise<Kyc
     : null;
 
   return {
+    syntheticTest: c.synthetic_test,
     verificationCaseId: c.verification_case_id,
     caseKind: c.case_kind,
     status: c.status,
