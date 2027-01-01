@@ -86,6 +86,8 @@ function createTransport(cfg: SmtpResolved) {
     host: cfg.host,
     port: cfg.port,
     secure: false,
+    // The password goes only over TLS: a relay that offers no STARTTLS is refused.
+    requireTLS: Boolean(cfg.user),
     ...SMTP_TIMEOUTS,
     auth: cfg.user
       ? {
