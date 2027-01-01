@@ -87,3 +87,13 @@ test("invoice notice: the default text is a draft the Admin Panel can preview", 
   assert.ok(text);
   assert.doesNotMatch(previewTemplate("invoice.issued", text[1], text[2]).body, /\{\{/);
 });
+
+test("invoice notice: a test invoice says so in the application and in the e-mail", () => switchedOn(async () => {
+  await fresh();
+  const event = issued();
+  await applyMarketEvent({ ...event, payload: { ...event.payload, synthetic_test: true } }, recipients);
+  assert.equal((await listInbox(account)).items[0].body, "[آزمایشی] number INV-1405-000007");
+  await dispatchDue(providers, 20, port("payer@example.test"));
+  assert.deepEqual(sent.map((m) => m.text), ["[آزمایشی] number INV-1405-000007"]);
+}));
+

@@ -16,7 +16,7 @@ export const MARKET_QUEUE = "notification.marketplace";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Payload = Record<string, unknown>;
-type Notice = { template: string; party: string; variables?: Record<string, string>; asks?: string[]; channels?: Array<"email" | "sms"> };
+type Notice = { template: string; party: string; variables?: Record<string, string>; asks?: string[]; channels?: Array<"email" | "sms">; test?: boolean };
 
 function partyOf(payload: Payload, field: string): string {
   const value = payload[field];
@@ -134,7 +134,8 @@ function invoiced(payload: Payload): Notice[] {
   if (typeof payload.invoice_number !== "string" || !payload.invoice_number) {
     throw new ContractViolation("Invalid marketplace event: invoice_number");
   }
-  return [{ template: INVOICE_TEMPLATE, party: partyOf(payload, "liable_party_id"), variables: { number: payload.invoice_number }, channels: ["email"] }];
+  return [{ template: INVOICE_TEMPLATE, party: partyOf(payload, "liable_party_id"), variables: { number: payload.invoice_number }, channels: ["email"],
+    test: payload.synthetic_test === true }];
 }
 
 export const SETTLEMENT_EVENT = "fee.invoice_settlement_changed";
@@ -148,6 +149,12 @@ function settlementChanged(payload: Payload): Notice[] {
   const party = partyOf(payload, "trading_party_id");
   return [settled ? { template: "payment.confirmed", party } : { template: "payment.withdrawn", party, channels: ["email"] }];
 }
+
+/** The label test texts start with (as the test legal documents), so a test invoice is never read as a real one. */
+const labelled = <T extends { subject: string | null; body: string }>(message: T | null, test?: boolean): T | null =>
+  (message && test
+    ? { ...message, subject: message.subject === null ? null : `[آزمایشی] ${message.subject}`, body: `[آزمایشی] ${message.body}` }
+    : message);
 
 const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
   [SETTLEMENT_EVENT]: settlementChanged,
@@ -230,7 +237,7 @@ export async function applyMarketEvent(envelope: unknown, recipients: Recipients
 
 /** One record per account. Without an approved text or a recipient nothing is shown, and the record says why. */
 async function record(db: PoolClient, eventId: string, eventType: string, notice: Notice & { accounts: string[] }): Promise<void> {
-  const message = await renderTemplate(db, notice.template, "in_app", notice.variables ?? {});
+  const message = labelled(await renderTemplate(db, notice.template, "in_app", notice.variables ?? {}), notice.test);
   for (const account of notice.accounts.length ? notice.accounts : [null]) {
     const failure = !account ? "NO_RECIPIENT" : !message ? "TEMPLATE_NOT_APPROVED" : null;
     const notificationId = randomUUID();
@@ -258,7 +265,7 @@ async function record(db: PoolClient, eventId: string, eventType: string, notice
 async function queue(
   db: PoolClient, eventId: string, eventType: string, notice: Notice, account: string, channel: "email" | "sms",
 ): Promise<void> {
-  const message = await renderTemplate(db, notice.template, channel, notice.variables ?? {});
+  const message = labelled(await renderTemplate(db, notice.template, channel, notice.variables ?? {}), notice.test);
   await db.query(
     `INSERT INTO notification_record
        (notification_id, class, event_type, dedupe_key, recipient_kind, recipient_account_id, recipient_party_id, channel,

@@ -628,7 +628,7 @@ here; team recipients are the configured contact groups.
 
 `fee.invoice_issued` (competition-service; one event per invoice) tells the
 accounts of `liable_party_id`, in the application and by e-mail, that an invoice
-was issued. It names the invoice number only: no amount, no counterparty, no
+was issued; one marked `synthetic_test: true` starts with «[آزمایشی]». It names the invoice number only: no amount, no counterparty, no
 deadline, and nothing that reads as paid. Critical (D-080), 24 hours and five
 attempts (D-094).
 
