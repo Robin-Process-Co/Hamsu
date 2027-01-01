@@ -183,7 +183,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 
 ### 4.3 Fee debts of a party, version 1 (D-289)
 
-`competition-service` holds the fee ledger and publishes the state of each debt. `identity-service` keeps a read model of it and answers from there. Nothing here carries an amount or a name. **The reading side is built and switched off (`FEE_DEBT_SYNC_ENABLED`, a literal `"false"` in Compose; `"true"` takes the events and compares, `"comparison"` only compares the snapshot, without a consumer or a queue). The publishing side is built; it records no debt until the establishment of a transaction is built, and its read answers `svc-identity-service` only.**
+`competition-service` holds the fee ledger and publishes the state of each debt. `identity-service` keeps a read model of it and answers from there. Nothing here carries an amount or a name. **The reading side is built (`FEE_DEBT_SYNC_ENABLED`, a literal: `"comparison"` in the stage file, `"false"` in every other Compose file; `"true"` takes the events and compares, `"comparison"` only compares the snapshot, without a consumer or a queue). The publishing side is built; it records no debt until the establishment of a transaction is built, and its read answers `svc-identity-service` only.**
 
 **Events**, on the exchange `hamsu.domain`, routing key equal to the event name, in the envelope of `architecture.md` §3.3:
 
@@ -374,7 +374,7 @@ The standing (section 4.5) and the participation context give the reasons `IDENT
 
 - A person has `name`, a company has `company_name` and `representative_name`. Nothing else about the party is given.
 - **The representative is the one active at the time of the read**, not the one who confirmed the result (OD-106). Without one now, `representative_name` and `contact_mobile` are null.
-- `synthetic_test` is true when the account behind the answer is or was a test account (D-362). The other side has to be shown that: `competition-service`, `contract-service` and the pages do not pass it on yet, and the switch for test accounts stays off until they do.
+- `synthetic_test` is true when the account behind the answer is or was a test account (D-362). The other side is shown that: `competition-service`, `contract-service` and the page of the allocation pass it on.
 - `contact_mobile` is a verified number. Null with status 200 means that none is verified.
 - `400 SAME_PARTY` when a party asks about itself. `404 PARTY_NOT_FOUND`, `409 PARTY_HOLDER_UNCLEAR` (also for a person whose account is disabled), any other status and no answer mean that nothing is shown.
 - Every answer leaves one permanent row in `party_disclosure_access`, written in the same transaction: no record, no answer. The row holds neither name nor number.

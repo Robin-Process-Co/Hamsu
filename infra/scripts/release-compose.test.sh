@@ -99,10 +99,11 @@ for name in opportunity-service competition-service; do
   refused "$name without the setting" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting stage "$key"
 done
 refused "a consumer while participation is open (TD-006)" "competition-service: EVENT_DEDUP_TTL_SECONDS is set while participation is open" consumer true competition-service
-pass "stage opens the test accounts together with the comparison of fee debts (D-362)" python3 -c '
+# Both or neither, so that closing them needs no change here.
+pass "stage holds the test accounts and the comparison of fee debts together (D-362)" python3 -c '
 import json, sys
 identity = json.load(open(sys.argv[1]))["services"]["identity-service"]["environment"]
-assert (identity["SYNTHETIC_PARTICIPATION_ENABLED"], identity["FEE_DEBT_SYNC_ENABLED"]) == ("true", "comparison")' "$DIR/stage.json"
+assert (identity["SYNTHETIC_PARTICIPATION_ENABLED"], identity["FEE_DEBT_SYNC_ENABLED"]) in (("true", "comparison"), ("false", "false"))' "$DIR/stage.json"
 # Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do
   render "$target" >"$DIR/plain.json"
