@@ -592,8 +592,11 @@ export class VerificationRequestError extends Error {
   }
 }
 
-/** `tooLarge`: the code for a body that the edge refused before the service saw it. */
-async function verificationPost<T>(path: string, body: BodyInit | null, json: boolean, tooLarge = "VIDEO_TOO_LARGE"): Promise<T> {
+/**
+ * `tooLarge`: the code for a body that the edge refused before the service saw it. `charged`: the service asks a provider
+ * and the answer takes long, so whatever did not come from the service itself leaves the result open.
+ */
+async function verificationPost<T>(path: string, body: BodyInit | null, json: boolean, tooLarge = "VIDEO_TOO_LARGE", charged = false): Promise<T> {
   let session: BrowserSession;
   try {
     session = await fetchBrowserSession();
@@ -619,13 +622,16 @@ async function verificationPost<T>(path: string, body: BodyInit | null, json: bo
     // The request may have arrived: a lost answer says nothing about what the server did.
     throw new VerificationRequestError(0, "OUTCOME_UNKNOWN", "No answer received");
   }
-  const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const read: unknown = await response.json().catch(() => null);
+  const payload = (read ?? {}) as Record<string, unknown>;
+  if (response.ok && charged && read === null) throw new VerificationRequestError(response.status, "OUTCOME_UNKNOWN", "Unreadable answer");
   if (!response.ok) {
     const err = unwrapErrorBody(payload);
+    const unclear = response.status >= 500 || (charged && response.status !== 401);
     throw new VerificationRequestError(
       response.status,
       // A server error without a code comes from the gateway or the CDN; the service may still finish.
-      err.code || (response.status === 413 ? tooLarge : response.status >= 500 ? "OUTCOME_UNKNOWN" : "REQUEST_FAILED"),
+      err.code || (response.status === 413 ? tooLarge : unclear ? "OUTCOME_UNKNOWN" : "REQUEST_FAILED"),
       err.message || "Request failed",
       err.field,
     );
@@ -672,7 +678,7 @@ export function submitVisualKyc(input: {
   form.append("birthDate", input.birthDate);
   form.append("serialNumber", input.serialNumber);
   form.append("video", input.video, sentName("video", input.video));
-  return verificationPost(`${V}/iranian/visual-kyc`, form, false);
+  return verificationPost(`${V}/iranian/visual-kyc`, form, false, "VIDEO_TOO_LARGE", true);
 }
 
 export type PassportSubmission = {

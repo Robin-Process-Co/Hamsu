@@ -46,6 +46,9 @@ const UNAVAILABLE_CODES = new Set([
   "CONSENT_NOT_AVAILABLE", "IDENTITY_TEST_CLOSED", "IDENTITY_TEST_USED", "IDENTITY_TEST_CODES_USED",
 ]);
 
+/** After an answer that leaves the result of a video open, the text asks for about two minutes: so long it is not sent again. */
+const VIDEO_WAIT_MS = 120_000;
+
 type Message = { tone: "error" | "warning" | "success"; text: string; title?: string };
 /** `uncertain`: an answer that stays on the step without a success; shown neither as success nor under the error title. */
 type Done = { text: string; advance: boolean; uncertain?: boolean };
@@ -299,6 +302,8 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
   /** Whether `video` was recorded in the page. The panel appears after the account is read, so the browser can be asked here. */
   const [recorded, setRecorded] = useState(false);
   const [choices, setChoices] = useState(0);
+  /** `held` while sending a video again is closed, `over` once that time has passed. */
+  const [videoWait, setVideoWait] = useState<"held" | "over" | null>(null);
   const [canRecord] = useState(() => recordableKind() !== null);
   /** A new recording takes the place of a chosen file: its input starts empty again. */
   const [fileRound, setFileRound] = useState(0);
@@ -315,6 +320,12 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [challenge]);
+
+  useEffect(() => {
+    if (videoWait !== "held") return;
+    const id = window.setTimeout(() => setVideoWait("over"), VIDEO_WAIT_MS);
+    return () => window.clearTimeout(id);
+  }, [videoWait]);
 
   // The service refused a field: the person is taken to it, once it can be used again.
   useEffect(() => {
@@ -595,6 +606,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
     };
     const onVisual = (event: FormEvent) => {
       event.preventDefault();
+      if (videoWait === "held") return;
       if (!video) {
         setVideoError(t("verification:error.VIDEO_INVALID"));
         return;
@@ -608,11 +620,13 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         setMessage({ tone: "warning", text: t("verification:error.VISUAL_KYC_NOT_COMPARED"), title: t("verification:error.title") });
         return;
       }
+      setVideoWait(null);
       void run("visual", async () => {
         // Finnotech and the national card use the Jalali yyyy/mm/dd form.
         // The field holds an ISO date in either calendar; the provider contract takes Jalali yyyy/mm/dd.
         await submitVisualKyc({ video, birthDate: isoToJalaliText(birthDate), serialNumber: serial.trim() }).catch((err: unknown) => {
           if (err instanceof VerificationRequestError && err.code === "VISUAL_KYC_NOT_COMPARED") refused.current = { video, birthDate, serial: serial.trim() };
+          if (err instanceof VerificationRequestError && err.code === "OUTCOME_UNKNOWN") setVideoWait("held");
           throw err;
         });
         setVideo(null);
@@ -679,8 +693,12 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
                 </p>
               ) : null}
               <p className={styles.privacy}>{t("verification:visual.privacy")}</p>
+              {/* Always there, so that a screen reader also hears the end of the waiting. */}
+              <p id="video-wait" role="status" className={videoWait ? styles.privacy : "visually-hidden"}>
+                {videoWait ? t(videoWait === "held" ? "verification:visual.held" : "verification:visual.heldOver") : null}
+              </p>
               <div className={styles.actions}>
-                <Button type="submit" loading={busy === "visual"} disabled={disabled}>
+                <Button type="submit" loading={busy === "visual"} disabled={disabled || videoWait === "held"} aria-describedby={videoWait ? "video-wait" : undefined}>
                   {step.state === "correction_required" ? t("verification:journey.resubmit") : t("verification:visual.submit")}
                 </Button>
               </div>

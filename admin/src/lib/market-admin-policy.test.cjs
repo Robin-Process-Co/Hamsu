@@ -182,6 +182,9 @@ for (const part of deadLetterHandlers) {
   assert.match(part, /const session = await requireSuperAdmin\(req, res,[^;]*;\s*if \(!session\) return;[\s\S]*forwardForSuperAdmin\(req, res, session,/, "the gate comes first");
   assert.equal(/(?:forwardForSuperAdmin|dispatchMarketCommand)\(/.test(part.split("requireSuperAdmin(")[0]), false, "nothing is sent before the gate");
 }
+// Every call to a service stands inside the audited forwarder: an extra one beside it would leave no record.
+assert.equal(deadLetterApi.match(/dispatchMarketCommand\(/g).length, 3);
+assert.equal(deadLetterApi.match(/call: \(requestId\) => dispatchMarketCommand\(\{/g).length, 3);
 assert.equal(deadLetterRoutes.length, 3);
 for (const file of deadLetterRoutes) {
   const text = fs.readFileSync(file, "utf8");

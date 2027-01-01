@@ -1,5 +1,6 @@
 import Head from "next/head";
 import Link from "next/link";
+import { useRouter } from "next/router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AdminShell } from "../../components/AdminShell";
 import { SIGNED_OUT_NOTE, SUPER_ADMIN_ONLY } from "../../components/RequestLists";
@@ -357,12 +358,17 @@ function Services() {
     setSeen(asked);
     if (!locked) setShown(asked);
   }
-  const putBack = useRef(ask);
-  putBack.current = ask;
+  const putBack = useRef(() => undefined as void);
+  putBack.current = () => { if (asked !== shown) ask(shown); };
+  useEffect(() => putBack.current(), [asked, shown]);
+  // A second quick Back can overtake the putting back, without another change of the service in the address.
+  const { events } = useRouter();
   useEffect(() => {
-    if (asked !== shown) putBack.current(shown);
-  }, [asked, shown]);
-  return <DeadLetters key={shown} service={shown} onService={ask} onLocked={setLocked} />;
+    const settled = () => putBack.current();
+    events.on("routeChangeComplete", settled);
+    return () => events.off("routeChangeComplete", settled);
+  }, [events]);
+  return <DeadLetters key={shown} service={shown} onService={(next) => { setShown(next); ask(next); }} onLocked={setLocked} />;
 }
 
 /** Events that a service could not apply. It checks the authority, the event and both steps itself. */
