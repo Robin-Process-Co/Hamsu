@@ -15,6 +15,11 @@ export type ParticipationContext = {
   partyType: "natural_person" | "legal_entity";
   organizer: RoleDecision;
   participant: RoleDecision;
+  /**
+   * True only when identity reports the account as a listed synthetic test account now (D-299,
+   * D-362). An answer without the field is read as "not a test account".
+   */
+  syntheticTest?: boolean;
 };
 
 export type IdentityPort = {
@@ -119,6 +124,7 @@ export const httpIdentityPort: IdentityPort = {
       partyType: body.partyType,
       organizer: { allowed: body.organizer.allowed, reasons: body.organizer.reasons },
       participant: { allowed: body.participant.allowed, reasons: body.participant.reasons },
+      syntheticTest: (body as { syntheticTest?: unknown }).syntheticTest === true,
     };
   },
 };

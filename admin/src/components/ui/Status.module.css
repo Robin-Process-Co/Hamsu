@@ -18,6 +18,10 @@
   color: var(--status-error-text);
 }
 
+.status[data-tone="plain"] {
+  color: var(--text-secondary);
+}
+
 .status[data-tone="wait"] {
   color: var(--text-primary);
 }

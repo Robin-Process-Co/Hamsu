@@ -406,6 +406,11 @@ export type SessionMeResponse = {
   limitedDashboard: true;
   verificationRequired: true;
   participationBlocked: true;
+  /**
+   * A test account of Test/Stage (D-362). `current` ends with its entry and with the switch of the server; `testVerifiedAt`
+   * stays. Null or absent for every other account. It never replaces the real status.
+   */
+  syntheticTest?: { current: boolean; endsAt: string; testVerifiedAt: string | null } | null;
   mobile: {
     recorded: boolean;
     e164Masked: string | null;

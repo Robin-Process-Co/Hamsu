@@ -8,7 +8,7 @@ import { applySyncAlert, escalateUnacknowledged, sendDueReminders } from "./aler
 import { dispatchDue } from "./delivery/dispatcher";
 import { smtpEmail } from "./delivery/email";
 import { finnotechSms } from "./delivery/finnotech";
-import { reconcileSms, selectedSms } from "./delivery/sms-providers";
+import { fallbackSms, reconcileSms, selectedSms } from "./delivery/sms-providers";
 import { attachmentPorts, rescanDue } from "./attachments/support-attachments";
 import { permittedCleanups } from "./retention/retention";
 import { beat } from "./ops/status";
@@ -68,7 +68,7 @@ export function startWorkers(): () => Promise<void> {
     // Delivery first. The heartbeat says that delivery ran, so it is not written when it failed.
     await step("delivery", async () => {
       // Read on every pass: a change in the Admin Panel applies without a restart.
-      await dispatchDue({ sms: await selectedSms(), email: smtpEmail });
+      await dispatchDue({ sms: await selectedSms(), email: smtpEmail, smsFallback: await fallbackSms() });
       await beat("delivery");
     });
     await step("reminders", sendDueReminders);

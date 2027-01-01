@@ -72,6 +72,17 @@ test("a new applicant gets exactly one primary verification action", () => {
   assert.match(html, /href="\/verification"/);
 });
 
+test("a test account is named beside its real status, and no other account is (D-362)", () => {
+  const at = "2027-01-01T10:00:00.000Z";
+  assert.equal(render(me()).includes("dashboard:testAccount"), false);
+  assert.equal(render(me({ syntheticTest: null })).includes("dashboard:testAccount"), false);
+  for (const [current, testVerifiedAt, state] of [[true, at, "verified"], [true, null, "listed"], [false, at, "inactive"]] as const) {
+    const html = render(me({ syntheticTest: { current, endsAt: at, testVerifiedAt } }));
+    assert.match(html, new RegExp(`dashboard:testAccount\\.${state}`));
+    assert.match(html, /dashboard:lifecycleValue\.active_restricted/, "the real status stays");
+  }
+});
+
 test("unconnected commercial sections and the public support page are not rendered", () => {
   const html = render(me());
   for (const absent of ["dashboard:market.title", "dashboard:activeWork.title", "dashboard:activity.title", "dashboard:summaries.label", "dashboard:restriction.title", "/auth/support"]) {

@@ -468,7 +468,10 @@ services:
     <<: *service-common
     environment:
       NODE_ENV: development
+      HAMSU_APP_ENV: ${HAMSU_APP_ENV:-development}
       SERVICE_NAME: opportunity-service
+      # Publishing decisions of the Super Admin (D-362). A literal: turned on by a reviewed change in the stage file only.
+      STAGE_OPPORTUNITY_REVIEW_ENABLED: "false"
       PORT: "3002"
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/opportunity
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/1
@@ -749,6 +752,7 @@ services:
       # Override container hostname so Next listens on all dual-network interfaces.
       HOSTNAME: "0.0.0.0"
       HAMSU_APP_ENV: ${HAMSU_APP_ENV:-development}
+      STAGE_OPPORTUNITY_REVIEW_ENABLED: "false" # as in opportunity-service
       # The panel's login of its own database cannot change an audit record (D-190). It is a delivered
       # file (Vault); the owner's password never reaches this container. Empty fails closed.
       ADMIN_DB_URL_FILE: ${ADMIN_DB_URL_FILE:-}
