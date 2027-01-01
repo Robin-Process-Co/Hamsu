@@ -3477,7 +3477,7 @@ const confirmation = (lang, side, stop) => async (page) => {
   if (stop === "changed") {
     await panel.getByText(words.changed, { exact: false }).waitFor();
     await page.waitForFunction(() => document.querySelectorAll('#allocation input').length === 0);
-    return check((await panel.locator("#confirm-set-title ~ ul li").count()) === 1, "only the allocation still open in the new list");
+    return check((await panel.locator('section[aria-labelledby="confirm-set-title"] ul li').count()) === 1, "only the allocation still open in the new list");
   }
   if (stop === "lost") {
     await panel.getByText(words.lost, { exact: false }).waitFor();
