@@ -49,7 +49,7 @@ STAGE_SWITCHES = {("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"): ("fal
 # The event consumers of the two marketplace services start with a value. TD-004 approves exactly one, and it is
 # declared for stage only; empty is off. They may run while test accounts take part (TD-006): an early cancellation
 # is stored, and the order of events holds because each of the two runs once, which is checked below. That covers
-# stage alone, and not one of the two without the other: an event sent before a queue exists is not kept for it.
+# stage alone, and test accounts only beside both of them: an event sent before a queue exists is not kept for it.
 CONSUMERS = ("opportunity-service", "competition-service")
 
 
@@ -81,8 +81,8 @@ def problems(services: dict, target: str) -> list[str]:
         if environment(name).get("EVENT_DEDUP_TTL_SECONDS") not in (("", "604800") if target == "stage" else ("",)):
             found.append(f"{name}: EVENT_DEDUP_TTL_SECONDS is missing or holds a value that is not allowed on {target}")
     running = [name for name in CONSUMERS if environment(name).get("EVENT_DEDUP_TTL_SECONDS")]
-    if environment("identity-service").get("SYNTHETIC_PARTICIPATION_ENABLED") != "false" and len(running) == 1:
-        found.append(f"identity-service: SYNTHETIC_PARTICIPATION_ENABLED is on while only the consumer of {running[0]} runs")
+    if environment("identity-service").get("SYNTHETIC_PARTICIPATION_ENABLED") != "false" and len(running) < len(CONSUMERS):
+        found.append(f"identity-service: SYNTHETIC_PARTICIPATION_ENABLED is on without both event consumers")
     for name in DRAINS:
         if (services.get(name) or {}).get("stop_grace_period") != "30s":
             found.append(f"{name}: has no stop grace period of 30 s")

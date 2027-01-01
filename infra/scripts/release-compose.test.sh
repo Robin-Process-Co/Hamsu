@@ -101,8 +101,9 @@ for name in ("competition-service", "opportunity-service"): c[name]["environment
 c["competition-service"].setdefault("deploy", {})["replicas"] = int(sys.argv[2]); print(json.dumps({"services": c}))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
 pass "both consumers, each once, while test accounts take part (TD-006)" both 1 competition-service opportunity-service
 for name in competition-service opportunity-service; do
-  refused "test accounts take part while only $name consumes" "is on while only the consumer of $name runs" both 1 "$name"
+  refused "test accounts take part while only $name consumes" "is on without both event consumers" both 1 "$name"
 done
+refused "test accounts take part while nothing consumes" "is on without both event consumers" both 1
 refused "a second one beside it" "competition-service: does not run 1 time(s)" both 2 competition-service opportunity-service
 # Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do
