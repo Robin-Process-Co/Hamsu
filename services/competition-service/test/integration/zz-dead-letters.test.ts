@@ -6,6 +6,7 @@ import { Module, ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { resetAdminSigningKeys } from "@hamsu/shared";
 import { INBOX, REPLAY_RULES } from "../../src/competition/dead-letter-replay";
+import { onOpportunityActivated } from "../../src/competition/events";
 import { InternalDeadLettersController } from "../../src/http/dead-letters-internal.controller";
 import { query } from "../../src/infra/db";
 import type { Envelope } from "../../src/infra/outbox";
@@ -251,6 +252,24 @@ test("dead letters of competition-service, over HTTP with a real broker: the Sup
           for (const request of requests) assert.deepEqual(codeOf(await send(`/commands/${request.body.commandId}/confirm`, {})), [409, "DEAD_LETTER_ORDER"]);
           assert.deepEqual([await phaseOf(raced.opportunityId), await phaseOf(newcomer), await queue.size()], [["open", false], null, before + 2]);
           assert.equal(await count("dead_letter_command_step WHERE command_id = ANY($1::uuid[]) AND step IN ('applied', 'no_effect', 'already_applied', 'removed')", [requests.map((r) => r.body.commandId)]), 0);
+
+          // ---- a late commit: the handler committed and the process ended before any end was recorded ----
+          // The command shows as unknown and cannot be used again; the message is still there; a new request
+          // applies the same event to what it already did, changes nothing, and takes the message out.
+          const cut = await publish(soon(), false);
+          const cutActivation = envelope("opportunity.activated", cut.opportunityId, { rule_version: "competition-v1", activated_at: activatedAt });
+          await queue.put(cutActivation);
+          const begun = await ask(cutActivation);
+          assert.equal(begun.status, 200, JSON.stringify(begun.body));
+          await onOpportunityActivated(cutActivation);
+          await query("INSERT INTO dead_letter_command_step (command_id, step, recorded_by, recorded_at) VALUES ($1, 'started', $2, clock_timestamp())", [begun.body.commandId, begun.body.requestedBy]);
+          const held = await queue.size();
+          assert.deepEqual(codeOf(await send(`/commands/${begun.body.commandId}/confirm`, {})), [409, "DEAD_LETTER_COMMAND_USED"]);
+          const shown = (await send("/commands")).body.commands.find((c: { commandId: string }) => c.commandId === begun.body.commandId);
+          assert.deepEqual([shown.state, shown.removed, await queue.size(), await phaseOf(cut.opportunityId)], ["unknown", false, held, ["open", true]]);
+          assert.deepEqual(await replay(cutActivation), [200, "no_effect", true]);
+          assert.deepEqual(await phaseOf(cut.opportunityId), ["open", true]);
+          await queue.settle(held - 1);
           // No payment was applied by any of this.
           assert.equal(await count("invoice_settlement"), 0);
         });
