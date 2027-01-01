@@ -16,7 +16,7 @@ export const MARKET_QUEUE = "notification.marketplace";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Payload = Record<string, unknown>;
-type Notice = { template: string; party: string; variables?: Record<string, string>; asks?: string[]; channels?: Array<"email" | "sms">; test?: boolean };
+type Notice = { template: string; party: string; variables?: Record<string, string>; asks?: string[]; channels?: Array<"email" | "sms">; test?: boolean; until?: Date };
 
 function partyOf(payload: Payload, field: string): string {
   const value = payload[field];
@@ -61,7 +61,7 @@ function asking(template: string, payload: Payload, field: string, side: "partic
   const asks = [...idsOf(payload, ["allocation_id", "opportunity_id"]), ...sideOf(payload.allocation_id, side)];
   // Decision D-291: the result is told by SMS too, behind a switch of its own.
   const channels: Notice["channels"] = RESULT_NOTICES.includes(template) && confirmationSmsNoticesEnabled() ? ["sms"] : undefined;
-  return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks, channels }];
+  return [{ template, party, variables: { deadline: tehranTime.format(expires) }, asks, channels, until: expires }];
 }
 
 /**
@@ -269,12 +269,13 @@ async function queue(
   await db.query(
     `INSERT INTO notification_record
        (notification_id, class, event_type, dedupe_key, recipient_kind, recipient_account_id, recipient_party_id, channel,
-        locale, template_version, subject, body, status, failure_code, expires_at, correlation_event_id, template_key)
+        locale, template_version, subject, body, status, failure_code, expires_at, correlation_event_id, template_key, asks)
      VALUES ($1, 'critical', $2, $3, 'account', $4, $5, $15, $6, $7, $8, $9, $10, $11,
-             clock_timestamp() + make_interval(hours => $12), $13, $14)`,
+             -- A text that asks for an answer "by" a deadline never leaves after it.
+             LEAST(clock_timestamp() + make_interval(hours => $12), $16::timestamptz), $13, $14, $17::uuid[])`,
     [randomUUID(), eventType, `market:${eventId}:${notice.template}:${notice.party}`, account, notice.party,
       message?.locale ?? DELIVERY_LOCALE, message?.version ?? 0, message?.subject ?? null, message?.body ?? "",
-      message ? "pending" : "failed", message ? null : "TEMPLATE_NOT_APPROVED", DELIVERY_TTL_HOURS, eventId, notice.template, channel],
+      message ? "pending" : "failed", message ? null : "TEMPLATE_NOT_APPROVED", DELIVERY_TTL_HOURS, eventId, notice.template, channel, notice.until ?? null, notice.asks ?? null],
   );
 }
 

@@ -113,6 +113,7 @@ const FAILURES: Record<string, string> = {
   SMS_SENDING_DISABLED: "ارسال پیامک خاموش است", TTL_EXPIRED: "مهلت ارسال گذشته است", INTERRUPTED: "ارسال نیمه‌کاره ماند",
   SMTP_NOT_CONFIGURED: "ایمیل پیکربندی نشده است",
   RECIPIENT_NOT_AUTHORIZED: "حساب دیگر اختیار این طرف را ندارد", RECIPIENT_LOOKUP_FAILED: "گیرنده خوانده نشد", SMS_NOT_ALLOWED_FOR_ACCOUNT: "ارسال پیامک به این حساب مجاز نیست",
+  EMAIL_NOT_ALLOWED_FOR_ACCOUNT: "ارسال ایمیل به این حساب مجاز نیست", TEST_EMAIL_LIMIT: "سقف روزانهٔ ایمیل آزمایشی", CONFIRMATION_NO_LONGER_OPEN: "تأیید دیگر باز نیست",
 };
 
 const OPERATIONS: Record<string, string> = { "opportunity.publication": "انتشار فرصت", "competition.activation": "فعال‌سازی رقابت" };

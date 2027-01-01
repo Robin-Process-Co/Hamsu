@@ -688,3 +688,13 @@ text «همسو: کد آزمایشی تأیید: {{code}}» / «این کد را
 test run. The default draft of V42, worded for real use, is not approved and
 stays unpublished until it is. These approvals are recorded as D-363.
 
+## Conditions before a sending switch is opened
+
+- A result SMS expires at the deadline it names, and is cancelled when the side has
+  answered or the reservation or opportunity has closed (V43).
+- E-mail to a customer account needs `emailAllowed: true` and a `testAccount` field
+  from identity-service, which does not send them yet: until then none leaves. For a
+  test account identity allows only a listed test mailbox; the mail carries the test
+  mark and at most `NOTIFICATION_TEST_EMAIL_DAILY_LIMIT` leave in 24 hours (unset:
+  none). `NOTIFICATION_EMAIL_ENABLED` stays off on Stage until both sides exist.
+
