@@ -2089,6 +2089,7 @@ This section records explicit product-owner decisions that amend documentation a
 
 - **Amendment 2026-12-25 (owner instruction):** The HTTP 403 of amendment 2026-12-21 item 5 is a network restriction. It is not evidence about any contracted scope. The three states are kept apart: **not contracted** (the list in item 2 of that amendment), **blocked by network restrictions** (all Iranian provider hosts until the Iranian server exists), and **unverified provider capability** (the items pending provider confirmation).
 - **Amendment (2026-12-30, second directive, D-342):** each case of the company check calls only its own provider service. A service that is not available is named for that case and does not stop the others. Eligibility is unchanged.
+- **Amendment (2027-01-01):** `facility:shahkar:get` (mobile ownership) is a contracted scope and leaves the list in item 2 of the amendment of 2026-12-21. This switches nothing on.
 
 ### D-141 — Final KYC decide: Admin checks `kyc:decide`; identity applies the case
 
@@ -5496,7 +5497,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
 
 - **Date:** 2027-01-01
 - **Status:** Confirmed
-- **Approver:** Product owner (confirmations of 2027-01-01, given in the coordinator's and Agent1's sessions and relayed by the coordinator; the entry holds no phone number, mail address or other personal data)
+- **Approver:** Product owner (2027-01-01)
 - **Scope:** the Iranian Test/Stage server only, listed test accounts only (D-362). Nothing here applies to any other environment.
 - **Decision:**
   1. The result-confirmation code of a listed test account on that server is sent by SMS to one test number set by the Owner, and to no other number. No other live SMS is sent. The number is a secret: it is held in the settings file of the Stage host, and so in that host's recovery sets, and never in the repository. The send record keeps its last four digits only.
@@ -5505,6 +5506,5 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   4. The tests do not wait for a confirmation of the SMS provider's tariff: the provider account is charged as needed. This says nothing about Shahkar or any other paid call.
   5. Every text shown or sent to users is editable in the Admin Panel. The proposed wordings are the defaults: the notices of steps 10 to 16 of the synthetic transaction in Persian and English (`invoice.issued`, `payment.confirmed`, `payment.withdrawn`, `fee.reminder`, `fee.overdue` and the `confirmation.*` notices), the standard reasons of a rejected payment receipt, and the text that tells a payer where the platform fee is paid, which has no default and shows nothing until it is entered.
 - **What such a run shows:** the codes of both sides arrive on one phone. The run tests the path of the code; it does not prove who confirmed. D-291 is unchanged for real parties.
-- **Owner's words:** on the texts, «متن پیامک تایید هستش.لطفا همه متن ها در ادمنی پنل قابل تنظیم باشه.برای پیش فرض اوکی هستش»; on the SMS route, «بله، همین است»; on the tariff, «متناسب با نیاز شارژ شده مگفا .تست ها رو پند این مورد نکن.سریعتر جلو برو».
 - **Not covered:** any other live SMS or e-mail, any other recipient, real accounts, the wording of real messages, when reminders are sent, external sending of `payment.withdrawn` (D-179), notification switches in general, starting event consumers, Production and commercial activation.
 - **Effect:** Approved, not yet switched on by this entry: it publishes no text and turns on no sending. Narrows, for item 1 only, the "Not covered" line of D-362. Item 5 approves default wordings and the requirement that texts are editable; it does not confirm the list of rejection reasons (D-300 item 4), which stays proposed.

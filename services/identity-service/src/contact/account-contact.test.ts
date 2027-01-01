@@ -82,19 +82,38 @@ async function run() {
 
     // The asked channel only, and an unverified number is not given out.
     const answer = await post(email);
-    assert.deepEqual([answer.status, answer.cache, answer.body], [200, "no-store", { channel: "email", verified: true, address: EMAIL }]);
+    assert.deepEqual([answer.status, answer.cache, answer.body], [200, "no-store", { channel: "email", verified: true, address: EMAIL, emailAllowed: true, testAccount: false }]);
     assert.deepEqual((await post(sms)).body, { channel: "sms", verified: false, address: null, smsAllowed: true });
     await query(`UPDATE mobile_contact SET access_verified_at = NOW() WHERE user_account_id = $1`, [account]);
     assert.deepEqual((await post(sms)).body, { channel: "sms", verified: true, address: MOBILE, smsAllowed: true });
     // On Stage no SMS goes to an account of a test mailbox, and to nobody while the list is empty.
     process.env.HAMSU_APP_ENV = "stage";
-    for (const [list, allowed] of [["", false], [EMAIL, false], ["another@example.test", true]] as const) {
+    for (const [list, allowed] of [["", false], [",", false], ["no-address", false], [EMAIL, false], ["another@example.test", true]] as const) {
       process.env.REGISTRATION_TEST_MAILBOXES = list;
       assert.equal((await post(sms)).body.smsAllowed, allowed, list);
     }
+    // E-mail: a test mailbox may get it and is named as one; without the list nobody gets any.
+    const mail = async () => { const { body } = await post(email); return [body.emailAllowed, body.testAccount]; };
+    for (const [list, expected] of [["", [false, true]], [",", [false, true]], [EMAIL, [true, true]], ["another@example.test", [true, false]]] as const) {
+      process.env.REGISTRATION_TEST_MAILBOXES = list;
+      assert.deepEqual(await mail(), expected, list);
+    }
     process.env.HAMSU_APP_ENV = "development";
     await query(`UPDATE user_account SET email_verified_at = NULL WHERE user_account_id = $1`, [account]);
-    assert.deepEqual((await post(email)).body, { channel: "email", verified: false, address: null });
+    assert.deepEqual((await post(email)).body, { channel: "email", verified: false, address: null, emailAllowed: true, testAccount: false });
+    // An account that was ever listed: no e-mail at an address that is no test mailbox, here or on Stage.
+    await query(`UPDATE user_account SET email_verified_at = NOW() WHERE user_account_id = $1`, [account]);
+    await query(
+      `INSERT INTO synthetic_test_account (user_account_id, reason, added_by, ends_at) VALUES ($1,'Synthetic','sa',clock_timestamp() + INTERVAL '1 day')`,
+      [account]);
+    assert.deepEqual(await mail(), [false, true]);
+    process.env.HAMSU_APP_ENV = "stage";
+    assert.deepEqual(await mail(), [false, true]);
+    process.env.REGISTRATION_TEST_MAILBOXES = EMAIL;
+    assert.deepEqual(await mail(), [true, true]);
+    await query(`UPDATE user_account SET email_verified_at = NULL WHERE user_account_id = $1`, [account]);
+    assert.deepEqual(await mail(), [false, true], "no verified address");
+    process.env.HAMSU_APP_ENV = "development";
 
     // Unknown and closed: one answer.
     const unknown = await post({ ...email, accountId: uuidv4() });

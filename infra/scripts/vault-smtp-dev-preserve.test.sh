@@ -32,3 +32,12 @@ pass "verify and Mailpit smoke never write the SMTP secret"
 # Smoke: never touches the live settings file mounted into identity-service.
 if grep -n 'infra/runtime/smtp/settings.json' "$smoke"; then fail "smoke references the live SMTP settings file"; fi
 pass "Mailpit smoke uses a temporary settings overlay"
+
+# One pinned image, fetched before the first change of a release and never while services are stopped.
+workflow=.github/workflows/deploy-vps.yml
+if grep -nE 'mailpit:latest' "$smoke"; then fail "the smoke uses a floating tag"; fi
+[[ "$(grep -cE 'docker pull' "$smoke")" == 1 && "$(grep -c -- '--pull never' "$smoke")" == 1 ]] || fail "the smoke pulls its image while it runs"
+[[ "$(grep -cE 'axllent/mailpit:[0-9a-z.]+@sha256:[0-9a-f]{64}' infra/vault/lab/docker-compose.vault-smtp-lab.yml)" == 1 ]] || fail "the lab has no single pinned mailpit image"
+fetched="$(grep -n 'mailpit-smoke.sh image' "$workflow" | cut -d: -f1)"; held="$(grep -n '# hold:begin' "$workflow" | cut -d: -f1)"
+[[ -n "$fetched" && -n "$held" && "$fetched" -lt "$held" ]] || fail "the mailpit image is not fetched before the first change"
+pass "the smoke runs one pinned image that is fetched before the first change"

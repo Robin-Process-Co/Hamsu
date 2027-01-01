@@ -53,6 +53,7 @@
 | 3.2.14 | درخواست‌های حریم خصوصی | /identity/privacy-requests | standalone-menu | **Approved and implementable** | Singleton Super Admin only (**D-350**). | admin/src/pages/identity/privacy-requests/index.tsx; admin/src/pages/identity/privacy-requests/[id].tsx | Live for the Super Admin. |
 | 3.2.15 | اصلاح نوع حساب | /identity/category-corrections | standalone-menu | **Approved and implementable** | Singleton Super Admin only (**D-348**). | admin/src/pages/identity/category-corrections/index.tsx; admin/src/pages/identity/category-corrections/[id].tsx | Live for the Super Admin. |
 | 3.2.16 | حساب‌های آزمایشی | /identity/test-accounts | standalone-menu | **Approved and implementable** | Singleton Super Admin only (**D-362**). | admin/src/pages/identity/test-accounts/index.tsx; admin/src/pages/identity/test-accounts/[id].tsx | Live for the Super Admin. |
+| 3.2.17 | مدارک هویتی خارجی | /identity/evidence-policies | standalone-menu | **Approved and implementable** | `kyc:evidence_policy:prepare` or `kyc:evidence_policy:approve` (**D-318**, **D-356**). | admin/src/pages/identity/evidence-policies/index.tsx; admin/src/pages/identity/evidence-policies/[version].tsx | Live for holders of either key. |
 ### گروه C — بازار و کاتالوگ
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |
@@ -91,6 +92,7 @@
 | 3.4.11 | رفع تعلیق و اصلاح نرخ ارز | /finance/fx/holds | standalone-menu | **Proposed** | `fx:resolve_hold` (day-one `super_admin`) (**D-078**); corrections `super_admin` or `finance` with justification (**D-034**). | none | Omitted. Status is Proposed or the permission/workflow is still OPEN. Not a live destination. |
 | 3.4.12 | none | — | excluded-action | **Excluded** | — | none | Omitted. Excluded from live navigation. |
 | 3.4.13 | تخصیص‌های آزادشده | /finance/released-allocations | standalone-menu | Screen built, not live | Singleton Super Admin (**D-281**). | none | Omitted while the finance command client is set up on no host. |
+| 3.4.14 | تنظیمات صورتحساب کارمزد | /finance/invoice-settings | standalone-menu | Screen built, not live | Singleton Super Admin (**D-205**). | admin/src/pages/finance/invoice-settings.tsx | Omitted while the finance clients are set up on no host. |
 ### گروه E — تعهدات و قراردادها
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |

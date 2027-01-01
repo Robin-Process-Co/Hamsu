@@ -170,7 +170,7 @@ const serviceCalls = () => calls.filter((c) => !c.url.endsWith("/token"));
   }
 
   // No key stands for this authority.
-  const source = ["release-cause-api.ts", "finance-command-client.ts"].map((f) => fs.readFileSync(path.join(__dirname, f), "utf8")).join("\n");
+  const source = ["release-cause-api.ts", "finance-super-admin.ts", "invoice-settings-api.ts", "finance-command-client.ts"].map((f) => fs.readFileSync(path.join(__dirname, f), "utf8")).join("\n");
   assert.equal(/requireExplicitPermission|sessionHasPermission|x-admin-permission|console\./.test(source), false);
   fs.rmSync(path.dirname(secretFile), { recursive: true });
   console.log("release-cause-api.test.cjs: ok");

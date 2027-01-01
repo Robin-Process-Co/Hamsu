@@ -1,4 +1,6 @@
+import { createHash, randomUUID } from "crypto";
 import { query, withTransaction } from "../infra/db";
+import { enqueueEvent } from "../infra/outbox";
 import { badRequest, conflict } from "../infra/errors";
 import { REJECTION_REASONS, type RejectionReason } from "./payment-receipt";
 
@@ -15,6 +17,8 @@ export type ShownReasonText = { fa: string | null; en: string | null };
 
 type Row = { version_no: string; reason_code: RejectionReason; text_fa: string | null; text_en: string | null; entered_by: string; entered_at: Date };
 const COLUMNS = "version_no::text, reason_code, text_fa, text_en, entered_by, entered_at";
+const digest = (text: string | null) => (text === null ? null : createHash("sha256").update(text, "utf8").digest("hex"));
+
 const versionOf = (r: Row): ReasonTextVersion => ({
   versionNo: Number(r.version_no), fa: r.text_fa, en: r.text_en, enteredBy: r.entered_by, enteredAt: r.entered_at.toISOString(),
 });
@@ -85,6 +89,19 @@ export async function enterReasonText(actorId: string, code: unknown, input: Rea
       `INSERT INTO receipt_rejection_reason_text_version (reason_code, text_fa, text_en, entered_by, entered_at) VALUES ($1, $2, $3, $4, $5) RETURNING ${COLUMNS}`,
       [code, fa, en, actorId, clock()], db,
     ))[0];
+    // An event per version: which reason, which version, who and when, and the digest of each text. The texts stay
+    // in this table. It waits in the outbox of this service, which is sent only while the payment publisher is on, and
+    // no service reads it yet: it is not the audit record of D-199 item 3.
+    await enqueueEvent(db, {
+      // Written here as a literal: the test of the broker bindings reads the type at the place of emission.
+      eventType: "contract.rejection_reason_text_changed",
+      aggregateId: randomUUID(),
+      actorId,
+      payload: {
+        reason_code: row.reason_code, version_no: Number(row.version_no), previous_version_no: current,
+        text_sha256_fa: digest(row.text_fa), text_sha256_en: digest(row.text_en), entered_at: row.entered_at.toISOString(),
+      },
+    });
     return versionOf(row);
   });
 }

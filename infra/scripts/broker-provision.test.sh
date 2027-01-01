@@ -80,6 +80,33 @@ is "the new binding is there" 1 "$(bindings '^hamsu.domain competition.events ad
 is "the login still works" ok "$(login "$first")"
 is "a file that cannot be read stops the run" "fail broker: FAIL - definitions.json cannot be read" "$(HAMSU_DEFINITIONS="$DIR/none.json" run)"
 
+# A refused event is not lost while its dead-letter queue cannot take it. The queue has the arguments the
+# consumers declare; here the message expires instead of being refused, and the wait for a new attempt is short.
+ctl eval 'application:set_env(rabbit, dead_letter_worker_publisher_confirm_timeout, 2000).' >/dev/null
+erl_queue() { echo "rabbit_misc:r(<<\"/\">>, queue, <<\"$1\">>)"; }
+inbox() { # $1: queue, declared new, with a .dlq that does not exist
+  ctl eval "{new, _} = rabbit_amqqueue:declare($(erl_queue "$1"), true, false, [{<<\"x-queue-type\">>, longstr, <<\"quorum\">>}, {<<\"x-dead-letter-exchange\">>, longstr, <<>>}, {<<\"x-dead-letter-routing-key\">>, longstr, <<\"$1.dlq\">>}, {<<\"x-message-ttl\">>, long, 200}], none, <<\"ci\">>), ok." >/dev/null
+}
+dead_letter() { # $1: queue that exists. One message dies in it while its .dlq does not exist; then the .dlq is declared.
+  ctl eval "X = rabbit_misc:r(<<\"/\">>, exchange, <<>>), M = rabbit_basic:message(X, <<\"$1\">>, [{delivery_mode, 2}], <<\"content-ci\">>), ok = rabbit_queue_type:publish_at_most_once(X, mc_amqpl:from_basic_message(M)), ok." >/dev/null
+  sleep 6
+  ctl eval "{new, _} = rabbit_amqqueue:declare($(erl_queue "$1.dlq"), true, false, [], none, <<\"ci\">>), ok." >/dev/null
+  for _ in $(seq 1 15); do [[ "$(ctl list_queues --no-table-headers name messages | awk -v q="$1.dlq" '$1 == q { print $2 }')" == 1 ]] && break; sleep 1; done
+  ctl list_queues --no-table-headers name messages | awk -v q="$1.dlq" '$1 == q { print $2 }'
+}
+inbox with-policy.inbox
+is "the policy covers a consumer's queue: the event reaches a dead-letter queue that came later" 1 "$(dead_letter with-policy.inbox)"
+ctl clear_policy -p / consumer-queues >/dev/null
+inbox older.inbox
+is "without the policy it does not, so the check above can fail" 0 "$(dead_letter older.inbox)"
+is "the run sets the policy on the running broker" "pass broker: PASS" "$(run)"
+ctl delete_queue older.inbox.dlq >/dev/null
+is "and it works for a queue that existed before" 1 "$(dead_letter older.inbox)"
+ctl set_policy -p / --priority 5 --apply-to quorum_queues another '^older' '{"delivery-limit":20}' >/dev/null
+is "another policy that wins over it stops the run" "fail broker: FAIL - the policy consumer-queues does not decide for: older.inbox" "$(run)"
+ctl clear_policy -p / another >/dev/null
+is "without that one the run passes" "pass broker: PASS" "$(run)"
+
 # A new container keeps login, queues and messages.
 publish='rabbit_amqqueue:declare(rabbit_misc:r(<<"/">>, queue, <<"kept">>), true, false, [], none, <<"ci">>), X = rabbit_misc:r(<<"/">>, exchange, <<>>), M = rabbit_basic:message(X, <<"kept">>, [{delivery_mode, 2}], <<"content-ci">>), ok = rabbit_queue_type:publish_at_most_once(X, mc_amqpl:from_basic_message(M)), ok.'
 ctl eval "$publish" >/dev/null

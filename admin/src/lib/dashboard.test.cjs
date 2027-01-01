@@ -45,6 +45,12 @@ assert.equal(d.configHealth({ current: { configVersionId: null, versionNo: 0 }, 
 assert.equal(d.configHealth({ current: { configVersionId: "v", versionNo: 2 }, consumers: [{ appliedVersionNo: 1 }] }).tone, "unsure");
 const legal = (terms, privacy) => d.legalHealth({ documents: [{ kind: "terms", current: {}, inEffect: terms }, { kind: "privacy", current: {}, inEffect: privacy }] }).tone;
 assert.deepEqual([legal(true, true), legal(true, false)], ["good", "bad"]);
+// On Test/Stage registration rests on the two test texts, whatever the state of the real ones.
+const legalTest = (real, terms, privacy) => d.legalHealth({ documents: [
+  ...["terms", "privacy"].map((kind) => ({ kind, current: real ? {} : null, inEffect: real })), { kind: "test_terms", current: {}, inEffect: terms }, { kind: "test_privacy", current: {}, inEffect: privacy },
+] });
+assert.deepEqual([legalTest(false, true, true), legalTest(true, true, true), legalTest(true, true, false), legalTest(true, false, false)].map((health) => health.tone), ["good", "good", "bad", "bad"]);
+assert.match(legalTest(true, true, true).state, /آزمایشی/, "test registration is never shown as the real one");
 
 // The two bases of the case numbers: `counts` also holds what waits for the applicant.
 const split = (items, total, counts) => d.splitCases({ items: items.map((caseKind) => ({ caseKind })), total, counts });

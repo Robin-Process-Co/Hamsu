@@ -212,6 +212,7 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `privacy-requests` | destination | «درخواست‌های حریم خصوصی» | `/identity/privacy-requests` |
 | `category-corrections` | destination | «اصلاح نوع حساب» | `/identity/category-corrections` |
 | `test-accounts` | destination | «حساب‌های آزمایشی» | `/identity/test-accounts` |
+| `evidence-policies` | destination | «مدارک هویتی خارجی» | `/identity/evidence-policies` |
 | `communications` | group (F) | «ارتباطات» | — |
 | `smtp` | destination | «تنظیمات ایمیل» | `/communications/providers/smtp` |
 | `registration-email-delivery` | destination | «گزارش ارسال ایمیل» | `/communications/registration-email-delivery` |
@@ -478,6 +479,17 @@ Convention for each row:
 | **Description** | The accounts of invented people that may take part in a synthetic transaction on Test/Stage. The Super Admin lists an account for a limited time, records a test verification, and ends an entry. |
 | **Roles / permissions** | Singleton Super Admin only (**D-362**). Not a Permission Catalog key; nobody can be granted it. |
 | **Key rules** | The page says whether the list has an effect on this server; while it is closed, an entry can only be read and ended. A second question comes before every step, and every step needs a reason. A refused account gets both possible reasons. The mark of a test account stays after its end, and a test verification never looks like a real one. |
+| **Status** | **Approved and implementable** |
+
+#### 3.2.17 Evidence policy for foreign parties
+
+| Field | Content |
+|---|---|
+| **Title** | «مدارک هویتی خارجی» / Evidence policy for foreign parties |
+| **Route** | `/identity/evidence-policies` with the tabs versions and new version; one version at `/identity/evidence-policies/{version}` |
+| **Description** | The versions of the policy that says which identity documents a reviewer may accept from foreign persons and companies: the version in force, the draft that waits, and the history. |
+| **Roles / permissions** | `kyc:evidence_policy:prepare` or `kyc:evidence_policy:approve` to read; preparing needs the first, approving and ending the second (**D-318**, **D-356**). |
+| **Key rules** | A draft starts from the rules of the newest version and is sent whole with a note on the change; a recorded version is never edited. When somebody else prepared a version meanwhile, the page says so and sends nothing until the operator chooses to go on. Only the newest draft can be approved. Whoever prepared it is told that another person approves, except the Super Admin while one approver is set. A second question comes before every command. Without a version in force no foreign evidence is accepted, and the page says so. |
 | **Status** | **Approved and implementable** |
 
 ---
@@ -819,6 +831,17 @@ Convention for each row:
 | **Roles / permissions** | Singleton Super Admin only, checked by `competition-service` from the operator token. No Permission Catalog key. |
 | **Key rules** | A decided cause needs a reference to its evidence. The cause decides no fee: none exists before the mutual disclosure (**D-337**). A cause outside the participant closes the participant's fee record for good and is asked twice. The command names the cause last seen. Issues no invoice. |
 | **Status** | Screen built, not live: no sidebar entry while the finance command client is set up on no host; the Admin backend route answers `503 FINANCIAL_COMMAND_DISABLED` until then. |
+
+#### 3.4.14 Invoice settings
+
+| Field | Content |
+|---|---|
+| **Title** | «تنظیمات صورتحساب کارمزد» / Fee invoice settings |
+| **Route** | `/finance/invoice-settings` |
+| **Description** | Three tabs: the switch of invoice issuance with its history (**D-205**), the text that says where the fee is paid with its earlier versions, and the texts of the six standard rejection reasons in Persian and English with their earlier versions. |
+| **Roles / permissions** | Singleton Super Admin only, checked by `competition-service` and `contract-service` from the operator token. No Permission Catalog key. |
+| **Key rules** | The state is shown before the command, and every command is asked once more. A text command names the version last seen. The Admin backend passes an account text only when it is stated as invented test content: who may enter a real account, and whether a second person approves it, is an open owner decision. An empty reason text returns to the text of the Main application. Texts are not copied into the Admin audit row. |
+| **Status** | Screen built, not live: no sidebar entry while the finance clients are set up on no host; the Admin backend routes answer `503 FINANCIAL_COMMAND_DISABLED` until then. |
 
 ---
 

@@ -122,6 +122,8 @@ The texts are shown at `/privacy` and `/terms` in Persian and English. The pages
 
 The page `/account/legal` shows a signed-in person what is still to be accepted, with the full text, an empty box and one request for each text, and what was accepted, with the words of that time. While something is due, every signed-in page says so and links there; no page is covered.
 
+On Test/Stage the registration page asks for the address first and sends it in the body of a request. For a test mailbox the server answers with the two test texts; the page marks them as test texts and shows their words beside the box, because they have no public page. The address is then fixed until the person changes it; a change drops the texts and the tick and keeps the other fields. If the two test texts are not both there, the page says so and nobody registers. `/account/legal` marks the test texts of a signed-in account in the same way. An entry that does not say whether it is a test text is not shown at all.
+
 Identity-document uploads shall be collected at the stage required by the applicable checklist. Uploading all verification documents shall not become an initial-registration prerequisite without an approved requirement.
 
 ## 3. Uniqueness and Duplicate-Account Prevention

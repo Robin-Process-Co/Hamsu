@@ -195,8 +195,9 @@ export async function issueEstablishedInvoices(
         fee_rate_percent: o.rate, tariff_model: o.tariff_model,
         tariff_config_version_id: o.tariff_config_version_id,
         ...(o.tier_determination_id ? { tier_determination_id: o.tier_determination_id, tier_index: o.tier_index, settled_volume_irr: o.volume_irr } : {}),
-        // Present, and true, on a test invoice only (D-362 item 4): every reader shows it as a test.
-        ...(testOnly ? { synthetic_test: true } : {}),
+        // Always stated (D-362 item 4): true on a test invoice, which every reader shows as a test, false on any other.
+        // An event sent before this field was always stated has none; a reader takes that as unknown.
+        synthetic_test: testOnly,
       },
     });
     issued.push(invoiceId);

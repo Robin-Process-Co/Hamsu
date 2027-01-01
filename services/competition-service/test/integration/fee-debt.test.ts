@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
 import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
+import { readInvoiceFacts } from "../../src/competition/invoice-facts";
 import { feeDebtSnapshot, postEstablishedDebts, type EstablishmentInput, type SnapshotDebt } from "../../src/competition/fee-debt";
 import { setInvoiceIssuance } from "../../src/competition/invoice-issuance";
 import { submitOffer } from "../../src/competition/offers";
@@ -171,6 +172,46 @@ test("fee debt D-289: a settled invoice closes its debt, a withdrawn confirmatio
   // Nothing can be paid before the establishment: no invoice exists then (D-326), and no debt.
   const early = await allocated();
   assert.deepEqual([await count("invoice WHERE allocation_id = $1", [early.allocationId]), await count("fee_debt WHERE allocation_id = $1", [early.allocationId])], [0, 0]);
+});
+
+test("invoice facts D-289: the deadline is stated only for an open debt that runs; a paused, a closed and a missing debt state none", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const c = await allocated();
+  await establishAll(c.opportunityId, ESTABLISHED);
+  const participant = await invoiceOf(c.allocationId, "winning_participant");
+  const organizer = await invoiceOf(c.allocationId, "organizer");
+  const facts = async (invoiceId: string) => {
+    const row = await readInvoiceFacts(invoiceId);
+    return [row?.status, row?.due_at?.getTime() ?? null, row?.restriction_paused ?? null];
+  };
+  // Nothing in this service pauses or removes a debt yet, so the record is put into those states directly, in the
+  // test database only and with the guards set aside, as the reset of these tests does.
+  const put = (sql: string, values: unknown[]) => withTransaction(async (db) => {
+    await db.query("SET LOCAL session_replication_role = replica");
+    await db.query(sql, values as never[]);
+  });
+
+  // Open and running: the deadline of its own debt.
+  assert.deepEqual([await facts(participant), await facts(organizer)], [["issued", DUE, false], ["issued", DUE, false]]);
+  // Paused while the record keeps a time (the table allows it): no deadline is stated, and the pause is.
+  await put("UPDATE fee_debt SET restriction_paused = TRUE WHERE allocation_id = $1 AND liable_side = 'organizer'", [c.allocationId]);
+  assert.deepEqual([(await debtsOf(c.allocationId))[0].due_at?.getTime(), await facts(organizer)], [DUE, ["issued", null, true]]);
+  // Paused with no time in the record.
+  await put("UPDATE fee_debt SET due_at = NULL WHERE allocation_id = $1 AND liable_side = 'organizer'", [c.allocationId]);
+  assert.deepEqual(await facts(organizer), ["issued", null, true]);
+  // Closed by a settlement: the record keeps its deadline, the read states none, so a paid invoice never reads as late.
+  await recordPaymentConfirmation({ invoiceId: participant, paymentConfirmationId: "pc-facts", confirmedAt: iso(ESTABLISHED + HOUR - 1000), fullySettled: true, eventId: randomUUID() }, at(ESTABLISHED + HOUR));
+  assert.deepEqual([(await debtsOf(c.allocationId))[1].closed_as, (await debtsOf(c.allocationId))[1].due_at?.getTime(), await facts(participant)], ["settled", DUE, ["settled", null, null]]);
+  // A closed debt that is also paused states neither.
+  await put("UPDATE fee_debt SET restriction_paused = TRUE WHERE allocation_id = $1 AND liable_side = 'winning_participant'", [c.allocationId]);
+  assert.deepEqual(await facts(participant), ["settled", null, null]);
+  // No debt recorded for the invoice: none.
+  await put("DELETE FROM fee_debt_revision WHERE debt_id IN (SELECT debt_id FROM fee_debt WHERE allocation_id = $1 AND liable_side = 'organizer')", [c.allocationId]);
+  await put("DELETE FROM fee_debt WHERE allocation_id = $1 AND liable_side = 'organizer'", [c.allocationId]);
+  assert.deepEqual(await facts(organizer), ["issued", null, null]);
+  // An unknown invoice is no row.
+  assert.equal(await readInvoiceFacts(randomUUID()), null);
 });
 
 test("fee debt snapshot D-289: every debt once with its revision at one instant; pages of one snapshot do not move when a debt changes between them", async () => {

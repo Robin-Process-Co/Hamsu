@@ -9,6 +9,10 @@ export function registrationLimited(env: Environment = process.env): boolean {
   return name !== "production" && name !== "development" && name !== "test";
 }
 
+/** The entries of the list that are addresses. A list without one is as good as none. */
+export const testMailboxes = (env: Environment = process.env): string[] =>
+  (env.REGISTRATION_TEST_MAILBOXES ?? "").toLowerCase().split(",").map((entry) => entry.trim()).filter((entry) => MAILBOX.test(entry));
+
 /**
  * Whether this address may register here (D-362 item 3: no real personal data on Test/Stage). On Stage only the test
  * mailboxes that the deployment names may, each also with a `+tag`; without a list nobody may.
@@ -18,8 +22,7 @@ export function mayRegister(email: string, env: Environment = process.env): bool
   const address = email.trim().toLowerCase();
   if (!MAILBOX.test(address)) return false;
   const untagged = address.replace(/\+[^@]*@/, "@");
-  return (env.REGISTRATION_TEST_MAILBOXES ?? "").toLowerCase().split(",").map((entry) => entry.trim())
-    .some((entry) => MAILBOX.test(entry) && (entry === address || entry === untagged));
+  return testMailboxes(env).some((entry) => entry === address || entry === untagged);
 }
 
 /** Asked before anything about the person is looked up, stored or sent, and again before the account is created. */

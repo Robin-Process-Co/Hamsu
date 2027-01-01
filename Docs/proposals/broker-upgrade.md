@@ -21,7 +21,7 @@ The versions are checked again on the day of the change (D-132). The final image
 
 ## 2. What we have
 
-- One node, `rabbit@rabbitmq`, on the volume `rabbitmq-data`. No cluster, no policies, no mirrored queues.
+- One node, `rabbit@rabbitmq`, on the volume `rabbitmq-data`. No cluster, no mirrored queues, one policy: `consumer-queues` for the quorum queues (`infra/rabbitmq/definitions.json`). Its keys `dead-letter-strategy` and `overflow` are read again in the documentation of each target version before the step.
 - One topic exchange, `hamsu.domain`. Seven durable classic queues come from `definitions.json`.
 - Consumers declare quorum queues with a delivery limit and a classic dead-letter queue `<queue>.dlq`.
 - Every client uses `amqplib` 2.4.5. RabbitMQ 4.1 and later need at least 0.10.7.

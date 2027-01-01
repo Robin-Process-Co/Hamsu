@@ -432,6 +432,9 @@ jobs:
             if [[ "$(cat var/deploy-target 2>/dev/null)" == stage ]]; then
               boxes="${TEST_MAILBOXES:-}"; boxes="${boxes//$'\n'/,}"; boxes="${boxes//[[:space:]]/}"
               [[ "$boxes" =~ ^[A-Za-z0-9@._,+-]*$ ]] || { echo "FAIL: the list of test mailboxes has a character that is not allowed"; exit 1; }
+              # The same form as in identity-service: a list that names nobody must not look like one that does.
+              address='[a-z0-9._-]+(\+[a-z0-9._-]+)?@[a-z0-9-]+(\.[a-z0-9-]+)+'
+              [[ -z "$boxes" || ",${boxes,,}," =~ ,${address}, ]] || { echo "FAIL: the list of test mailboxes has no valid address"; exit 1; }
               mobile="${TEST_MOBILE:-}"; mobile="${mobile//[[:space:]]/}"
               [[ -z "$mobile" || "$mobile" =~ ^(\+98|0)9[0-9]{9}$ ]] || { echo "FAIL: the test number is not one Iranian mobile number"; exit 1; }
               sed -i '/^REGISTRATION_TEST_MAILBOXES=/d' .env
@@ -492,6 +495,8 @@ jobs:
             bash infra/scripts/admin-public-tls-dev.sh ensure </dev/null
             # The Vault images are on the host before the first change as well.
             bash infra/scripts/vault-smtp-dev-bootstrap.sh images </dev/null
+            # Without it only the mail smoke is left out, as before.
+            bash infra/scripts/vault-smtp-dev-mailpit-smoke.sh image </dev/null || echo "MAILPIT_IMAGE=MISSING"
             # Every image is built before the first change: a build that fails stops here, and the services
             # wait only seconds for each other afterwards. Nothing below builds them again: every build asks
             # Docker Hub for its base image, for two minutes when the Hub does not answer. A group asks once.
@@ -601,13 +606,14 @@ jobs:
             # Explicit final probes (no || true). Print status fields only.
             echo "FINAL_PROBE_HEALTH=$($COMPOSE exec -T identity-service node -e "fetch('http://127.0.0.1:3001/health').then(async (r)=>{if(!r.ok) process.exit(1); process.stdout.write(await r.text())}).catch(()=>process.exit(1))")"
             echo "FINAL_PROBE_READY=$($COMPOSE exec -T identity-service node -e "fetch('http://127.0.0.1:3001/ready').then(async (r)=>{if(!r.ok) process.exit(1); process.stdout.write(await r.text())}).catch(()=>process.exit(1))")"
+            # Asked inside the container: its port is not reachable from the host (the edge listens on its own loopback).
+            admin_health=""
             for i in $(seq 1 30); do
-              if curl -fsS --max-time 5 http://127.0.0.1:3100/api/health >/tmp/admin-health.json 2>/dev/null; then
-                break
-              fi
-              sleep 2
+              admin_health="$($COMPOSE exec -T admin-panel node -e "fetch('http://127.0.0.1:3100/api/health',{signal:AbortSignal.timeout(5000)}).then(async (r)=>{if(!r.ok) process.exit(1); process.stdout.write(await r.text())}).catch(()=>process.exit(1))" </dev/null 2>/dev/null)" && break
+              admin_health=""; sleep 2
             done
-            echo "FINAL_PROBE_ADMIN_HEALTH=$(cat /tmp/admin-health.json 2>/dev/null || echo unavailable)"
+            echo "FINAL_PROBE_ADMIN_HEALTH=${admin_health:-unavailable}"
+            [[ -n "$admin_health" ]] || { echo "FAIL: the Admin panel does not answer"; exit 1; }
             ADMIN_PUBLIC_URL="$(grep -E '^ADMIN_PUBLIC_URL=' .env 2>/dev/null | cut -d= -f2- || true)"
             if [[ -n "$ADMIN_PUBLIC_URL" ]]; then
               echo "FINAL_PROBE_ADMIN_HTTPS_HEALTH=$(curl -fsS --max-time 10 "${ADMIN_PUBLIC_URL}/api/health" || echo unavailable)"
