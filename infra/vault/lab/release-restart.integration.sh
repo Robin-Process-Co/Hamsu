@@ -14,13 +14,13 @@ cp -r "$REPO"/infra/{vault,nginx,docker,postgres,scripts} "$HAMSU_ROOT/infra/"
 C=(docker compose -f "$HAMSU_ROOT/docker-compose.dev.yml" -f "$HAMSU_ROOT/docker-compose.vault.yml")
 OVERLAY="$HAMSU_ROOT/docker-compose.vault.yml"; INIT="$HAMSU_ROOT/var/vault/keys/init.json"; OUT="$RUNNER_TEMP/release-restart.out"
 FORMER="$(sed -n 's/^FORMER="\(.*\)"$/\1/p' "$REPO/infra/vault/lab/store-upgrade.integration.sh")"
-PINNED="$(sed -n 's/^ *image: \(hashicorp\/vault:.*\)$/\1/p' "$OVERLAY" | head -n1)"
+PINNED="$(sed -n 's/^ *image: \(ghcr.io\/robin-process-co\/hamsu-vault:.*\)$/\1/p' "$OVERLAY" | head -n1)"
 [[ -n "$FORMER" && -n "$PINNED" && "$FORMER" != "$PINNED" ]]
 trap '"${C[@]}" down -v >/dev/null 2>&1 || true' EXIT
 trap 'echo "failed at line $LINENO" >&2' ERR
 FAIL=0
 check() { if [[ "$2" == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1: expected [$2], got [$3]"; FAIL=1; fi; }
-use() { sed -E "s#hashicorp/vault:[^ ]+#$1#" "$REPO/docker-compose.vault.yml" >"$OVERLAY"; }
+use() { sed -E "s#ghcr.io/robin-process-co/hamsu-vault:[^ ]+#$1#" "$REPO/docker-compose.vault.yml" >"$OVERLAY"; }
 # The answer of the script; its output is shown only when the answer is not the expected one.
 restart() { if bash "$HAMSU_ROOT/infra/scripts/vault-smtp-dev-bootstrap.sh" "$@" >"$OUT" 2>&1 </dev/null; then echo done; else echo stopped; fi; }
 expect() { local got; got="$(restart "${@:3}")"; check "$1" "$2" "$got"; [[ "$2" == "$got" ]] || tail -n 25 "$OUT"; }
@@ -53,18 +53,22 @@ print(sum(x in out for x in d["unseal_keys_b64"] + d["unseal_keys_hex"] + [d["ro
 # ---- what must stop while the running Vault stays ----
 running="$(running_since)"
 # The tag is here with another digest: that is not the pinned image.
-docker tag "$PINNED" hashicorp/vault:2.2.3
+docker tag "$FORMER" "${PINNED%@*}"
 export VAULT_PULL_PAUSE=1
-absent="hashicorp/vault:2.2.3@sha256:$(printf '0%.0s' {1..64})"
+absent="${PINNED%@*}@sha256:$(printf '0%.0s' {1..64})"
 use "$absent"
 expect "an image that cannot be fetched stops the release early" stopped images
 check "after three attempts" 3 "$(grep -c 'of 3 to pull' "$OUT")"
 says "and says that Vault was not touched" "the running Vault was not touched"
 expect "and the restart" stopped
 says "for the same reason" "cannot pull $absent"
-use "hashicorp/vault:2.2.3"
+use "${PINNED%@*}"
 expect "an image without a digest is refused" stopped images
 says "and named" "is not pinned by digest"
+# The release signs in only for its own pull; afterwards the image is here and the registry is not asked.
+use "$PINNED"
+DOCKER_CONFIG="$(mktemp -d)" expect "an image that is here needs no sign-in" done images
+check "and no pull" 0 "$(grep -c 'to pull' "$OUT" || true)"
 # A registry that fails or hangs: `docker pull` is played, and the image counts as absent until a pull succeeds.
 use "$PINNED"
 mkdir -p "$RUNNER_TEMP/played"; PULLS="$RUNNER_TEMP/played/pulls"; REAL_DOCKER="$(command -v docker)"; export PULLS REAL_DOCKER

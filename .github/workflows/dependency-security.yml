@@ -141,7 +141,8 @@ jobs:
           - name: vault
             build_context: ""
             image_tag: hashicorp/vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820
-            # Strict path: any fixable finding fails.
+            # The official image; the private copy that releases pull has the same digest (vault-image.yml,
+            # pin-manifest-present). Strict path: any fixable finding fails.
           - name: seaweedfs
             # The private file store of docker-compose.dev.yml. Strict path: any fixable finding fails.
             build_context: ""
