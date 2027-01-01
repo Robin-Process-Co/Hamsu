@@ -509,7 +509,9 @@ async function fillFreeQuantity(db: PoolClient, competition: Competition, clock:
   const allocations = await loadAllocations(db, competition.opportunityId);
   const live = allocations.filter((a) => a.status === "provisional" || a.status === "finalized");
   let free = live.reduce((left, a) => left.sub(mustNumeric(a.accepted_quantity)), competition.conditions.qcap.sub(withheldQuantity(allocations)));
-  let liveCount = live.length;
+  // A winner whose quantity is withheld under D-353 keeps its place under the limit of winners: otherwise
+  // quantity that was free only because of that limit would reach a reserve through the organizer's silence.
+  let liveCount = live.length + allocations.filter((a) => a.status === "released" && a.release_reason === ORGANIZER_NOT_CONFIRMED_RELEASE).length;
   const tried = new Set(allocations.map((a) => a.offer_id));
 
   const offers = await loadEffectiveOffers(db, competition.opportunityId);

@@ -256,6 +256,46 @@ test("review D-353: closing a case does not drop quantity that another allocatio
   assert.equal((await events("reserve.invited", c.opportunityId)).length, 1);
 });
 
+test("review D-353: under a limit of winners a closed case keeps its place, so quantity left free by the limit reaches no reserve; a reserve owed to an ordinary release is still invited", async () => {
+  const start = async (winners: number, offers: Array<[string, string]>) => {
+    await resetDb();
+    await setConfig(DEFAULT_CONFIG);
+    const c = await publish({ max_winner_count: winners });
+    for (const [i, [price, quantity]] of offers.entries()) {
+      const result = await submitOffer(actor(), offerBody(c.opportunityId, price, quantity), at(START + 60_000 + i));
+      assert.equal((result.body as { status?: string }).status, "accepted", JSON.stringify(result.body));
+    }
+    await runCompetitionEnd(await lease(END_JOB, c.opportunityId), "w1", at(END));
+    const rows = () => query<{ allocation_id: string; status: string; release_reason: string | null; reserve: boolean }>(
+      `SELECT allocation_id, status, release_reason, is_reserve_invitation AS reserve
+         FROM allocation WHERE opportunity_id = $1 ORDER BY created_at, rank_at_selection`, [c.opportunityId]);
+    return { c, rows };
+  };
+
+  // One winner allowed: 50 of the 100 are free only because of the limit. Closing the winner's case invites nobody.
+  const one = await start(1, [["1400", "50"], ["1300", "50"]]);
+  const [only] = await one.rows();
+  assert.equal((await one.rows()).length, 1);
+  await lapseUnconfirmed(one.c.opportunityId, only.allocation_id);
+  await cancelReviewCase(OPERATOR, only.allocation_id, { reason: "the organizer cannot be reached" }, at(DEADLINE + HOUR));
+  assert.deepEqual((await one.rows()).map((r) => [r.status, r.release_reason]), [["released", "organizer_not_confirmed"]]);
+  assert.deepEqual([(await events("reserve.invited")).length, await count("fee_debt"), await count("invoice")], [0, 0, 0]);
+
+  // Two winners allowed. The first case is closed (D-353); afterwards the second winner alone stays silent,
+  // an ordinary release: its 50 go to the next reserve, and only to one, because the closed case keeps its place.
+  const two = await start(2, [["1400", "50"], ["1300", "50"], ["1200", "50"], ["1100", "50"]]);
+  const [a, b] = await two.rows();
+  assert.equal((await two.rows()).length, 2);
+  await lapseUnconfirmed(two.c.opportunityId, a.allocation_id);
+  await cancelReviewCase(OPERATOR, a.allocation_id, { reason: "the organizer cannot be reached" }, at(DEADLINE));
+  assert.deepEqual([(await two.rows()).length, (await events("reserve.invited")).length], [2, 0]);
+  await lapseUnconfirmed(two.c.opportunityId, b.allocation_id, DEADLINE - HOUR);
+  const after = await two.rows();
+  assert.deepEqual(after.map((r) => [r.status, r.reserve]), [["released", false], ["released", false], ["provisional", true]]);
+  assert.deepEqual([after[0].release_reason, after[1].release_reason === "organizer_not_confirmed"], ["organizer_not_confirmed", false]);
+  assert.equal((await events("reserve.invited")).length, 1);
+});
+
 test("review D-323: only the winner silent at the end of the extension is the ordinary release; without a usable published limit nothing is suspended; the record cannot be rewritten", async () => {
   const c = await selected();
   await lapseUnconfirmed(c.opportunityId, c.allocationId);
