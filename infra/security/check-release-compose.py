@@ -83,6 +83,12 @@ def problems(services: dict, target: str) -> list[str]:
     running = [name for name in CONSUMERS if environment(name).get("EVENT_DEDUP_TTL_SECONDS")]
     if environment("identity-service").get("SYNTHETIC_PARTICIPATION_ENABLED") != "false" and len(running) < len(CONSUMERS):
         found.append("identity-service: SYNTHETIC_PARTICIPATION_ENABLED is on without both event consumers")
+    # The panel and the service open the decision together, and an approval sent before a queue exists is lost for it.
+    review = {environment(name).get("STAGE_OPPORTUNITY_REVIEW_ENABLED") for name in ("opportunity-service", "admin-panel")}
+    if len(review) > 1:
+        found.append("admin-panel: STAGE_OPPORTUNITY_REVIEW_ENABLED differs from the one of opportunity-service")
+    if "true" in review and len(running) < len(CONSUMERS):
+        found.append("opportunity-service: STAGE_OPPORTUNITY_REVIEW_ENABLED is on without both event consumers")
     for name in DRAINS:
         if (services.get(name) or {}).get("stop_grace_period") != "30s":
             found.append(f"{name}: has no stop grace period of 30 s")

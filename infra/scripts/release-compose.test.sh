@@ -72,8 +72,8 @@ values.pop(name) if len(sys.argv) < 4 else values.update({name: sys.argv[3]}); p
 for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-service:FEE_DEBT_SYNC_ENABLED=comparison \
   opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true; do
   switch=${entry%=*} word=${entry#*=} name=${entry#*:}; name=${name%=*}
-  # Test accounts take part only beside both event consumers: tested below.
-  [[ "$name" == SYNTHETIC_PARTICIPATION_ENABLED ]] || pass "$switch opened on stage" setting stage "$switch" "$word"
+  # These two open only beside both event consumers, and the decision in both services together: tested below.
+  [[ "$name" =~ ^(SYNTHETIC_PARTICIPATION|STAGE_OPPORTUNITY_REVIEW)_ENABLED$ ]] || pass "$switch opened on stage" setting stage "$switch" "$word"
   refused "$switch opened in production" "$name is missing or holds" setting prod "$switch" "$word"
   for target in stage prod; do
     refused "$switch missing on $target" "$name is missing or holds" setting "$target" "$switch"
@@ -104,6 +104,20 @@ for name in competition-service opportunity-service; do
   refused "test accounts take part while only $name consumes" "is on without both event consumers" both 1 "$name"
 done
 refused "test accounts take part while nothing consumes" "is on without both event consumers" both 1
+# The decision on publishing (D-362 item 1): the service's word, the panel's word, then the services that consume.
+review() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1]))["services"]
+for name, word in zip(("opportunity-service", "admin-panel"), sys.argv[2:4]): c[name]["environment"]["STAGE_OPPORTUNITY_REVIEW_ENABLED"] = word
+for name in ("competition-service", "opportunity-service"): c[name]["environment"]["EVENT_DEDUP_TTL_SECONDS"] = "604800" if name in sys.argv[4:] else ""
+print(json.dumps({"services": c}))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
+pass "the decision on publishing beside both consumers" review true true competition-service opportunity-service
+pass "the decision on publishing closed in both" review false false competition-service opportunity-service
+pass "the decision on publishing closed, and nothing consumes" review false false
+refused "the decision in the service alone" "differs from the one of opportunity-service" review true false competition-service opportunity-service
+refused "the decision in the panel alone" "differs from the one of opportunity-service" review false true competition-service opportunity-service
+refused "the decision on publishing with one consumer" "STAGE_OPPORTUNITY_REVIEW_ENABLED is on without both event consumers" review true true competition-service
+refused "the decision on publishing while nothing consumes" "STAGE_OPPORTUNITY_REVIEW_ENABLED is on without both event consumers" review true true
 refused "a second one beside it" "competition-service: does not run 1 time(s)" both 2 competition-service opportunity-service
 # Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do

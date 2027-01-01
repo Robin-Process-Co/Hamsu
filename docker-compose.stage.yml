@@ -52,6 +52,9 @@ services:
       # Starts the event consumer of this service with the one approved value (TD-004), after the one of
       # competition-service and after both queues were looked at (runbook 3.4).
       EVENT_DEDUP_TTL_SECONDS: "604800"
+      # The Super Admin decides on publishing an opportunity of a listed test account (D-362 item 1). The Admin
+      # Panel below holds the same setting; the release check refuses one without the other.
+      STAGE_OPPORTUNITY_REVIEW_ENABLED: "true"
   competition-service:
     environment:
       NODE_ENV: production
@@ -98,6 +101,7 @@ services:
       HAMSU_APP_ENV: stage
       ADMIN_BOOTSTRAP_DEV_CREDENTIALS: "false"
       ADMIN_COOKIE_SECURE: "true"
+      STAGE_OPPORTUNITY_REVIEW_ENABLED: "true" # as in opportunity-service
   admin-idp-bootstrap:
     environment:
       HAMSU_APP_ENV: stage
