@@ -12,6 +12,7 @@ export * from "./admin-command";
 export * from "./keep-consumer";
 export * from "./shutdown";
 export * from "./event-consumer";
+export * from "./dead-letters";
 export * from "./event-sender";
 export * from "./competition-rules";
 export * from "./object-storage";
