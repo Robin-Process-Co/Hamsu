@@ -72,7 +72,8 @@ values.pop(name) if len(sys.argv) < 4 else values.update({name: sys.argv[3]}); p
 for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-service:FEE_DEBT_SYNC_ENABLED=comparison \
   opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true; do
   switch=${entry%=*} word=${entry#*=} name=${entry#*:}; name=${name%=*}
-  pass "$switch opened on stage" setting stage "$switch" "$word"
+  # Test accounts take part only beside both event consumers: tested below.
+  [[ "$name" == SYNTHETIC_PARTICIPATION_ENABLED ]] || pass "$switch opened on stage" setting stage "$switch" "$word"
   refused "$switch opened in production" "$name is missing or holds" setting prod "$switch" "$word"
   for target in stage prod; do
     refused "$switch missing on $target" "$name is missing or holds" setting "$target" "$switch"
