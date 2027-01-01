@@ -29,6 +29,7 @@ import {
   isChallengeExpired,
   isRestricted,
 } from "./otp-policy";
+import { requireMayRegister } from "../registration-limit";
 import { countedMailbox } from "../validation/mailbox";
 
 /** `refused` and `unavailable`: nothing was sent. `unknown`: the code may still arrive. */
@@ -359,6 +360,8 @@ export class OtpChallengeService {
     if (!deliveryAddress) {
       throw new BadRequestException({ code: "VALIDATION", message: "Challenge invalid" });
     }
+    // The list of test mailboxes may have changed since the first message.
+    if (prior.purpose === "registration_email_otp") requireMayRegister(deliveryAddress);
 
     const scope: IssueScope = {
       purpose: prior.purpose,
@@ -633,12 +636,16 @@ export class OtpChallengeService {
       `SELECT pg_try_advisory_xact_lock(hashtext('registration_mailbox'), hashtext($1)) AS free`, [asked.mailbox]);
     if (!lock.free) throw refuse();
     // The database finds the same name at any domain; which of them is the same mailbox is decided here.
+    // A failed attempt leaves no challenge, but the message may have arrived: its delivery record counts as well.
     const { rows } = await client.query<{ email: string; hour: number; day: number }>(
-      `SELECT r.email, COUNT(*) FILTER (WHERE c.created_at > NOW() - INTERVAL '1 hour')::int AS hour, COUNT(*)::int AS day
-       FROM auth_challenge c JOIN registration_request r USING (registration_request_id)
-       WHERE c.purpose = $1 AND c.created_at > NOW() - INTERVAL '24 hours'
-         AND replace(split_part(split_part(lower(r.email), '@', 1), '+', 1), '.', '') = $2
-       GROUP BY r.email`,
+      `SELECT email, COUNT(*) FILTER (WHERE at > NOW() - INTERVAL '1 hour')::int AS hour, COUNT(*)::int AS day
+       FROM (
+         SELECT r.email, c.created_at AS at FROM auth_challenge c JOIN registration_request r USING (registration_request_id) WHERE c.purpose = $1
+         UNION ALL
+         SELECT recipient_email, attempted_at FROM registration_email_delivery_attempt WHERE status = 'smtp_send_failed'
+       ) attempts
+       WHERE at > NOW() - INTERVAL '24 hours' AND replace(split_part(split_part(lower(email), '@', 1), '+', 1), '.', '') = $2
+       GROUP BY email`,
       ["registration_email_otp", asked.name]);
     const sent = { address: { hour: 0, day: 0 }, mailbox: { hour: 0, day: 0 } };
     for (const row of rows) {
