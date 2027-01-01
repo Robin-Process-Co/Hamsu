@@ -12,7 +12,7 @@ import { v4 as uuidv4 } from "uuid";
 import { query, withTransaction } from "../db";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
 import { compareFeeDebts, FEE_DEBT_POLICY, feeDebtReason, readFeeDebt, recordFeeDebts } from "./fee-debt";
-import { fetchFeeDebtSnapshot, startFeeDebtWorkers } from "./fee-debt.worker";
+import { FeeDebtWorker, fetchFeeDebtSnapshot, startFeeDebtWorkers } from "./fee-debt.worker";
 import { decideResolution, proposeResolution } from "./identity-resolution";
 import { ParticipationContextService } from "./participation-context.service";
 import { createParty } from "./trading-party";
@@ -246,6 +246,28 @@ async function broker(p: string, known: string) {
     channel.publish("hamsu.domain", event_type, Buffer.from(JSON.stringify({ event_id: uuidv4(), event_type, payload })), { persistent: true });
     await channel.waitForConfirms();
   };
+  const queueExists = async () => {
+    const probe = await connection.createChannel();
+    probe.on("error", () => undefined);
+    const found = await probe.checkQueue(inbox).then(() => true, () => false);
+    await (async () => probe.close())().catch(() => undefined);
+    return found;
+  };
+  for (const [setting, compares] of [["false", false], ["TRUE", false], ["comparison", true]] as const) {
+    await query(`UPDATE fee_debt_sync SET compared_at = NULL`);
+    process.env.FEE_DEBT_SYNC_ENABLED = setting;
+    const worker = new FeeDebtWorker();
+    worker.onApplicationBootstrap();
+    try {
+      if (compares) await waitFor("the comparison alone", async () => (await sync()).compared_at !== null);
+      await new Promise((r) => setTimeout(r, 1500));
+      assert.equal((await sync()).compared_at !== null, compares, setting);
+      assert.equal(await queueExists(), false, `${setting} makes no queue`);
+    } finally {
+      await worker.onModuleDestroy();
+    }
+  }
+
   await query(`UPDATE fee_debt_sync SET compared_at = NULL`);
   const stop = startFeeDebtWorkers();
   try {
