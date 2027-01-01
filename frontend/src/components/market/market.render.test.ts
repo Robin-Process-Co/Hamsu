@@ -197,8 +197,8 @@ test("the result panel offers no confirmation before the service stated who has 
     assert.equal(/<button|confirmation\.(requestCode|submit)/.test(html), false);
   }
   // Every result of a test account says that it is a test, also after its listing ended (D-362); no other result does.
-  const testPanel = (syntheticTest: unknown) => renderToStaticMarkup(createElement(SessionMeProvider, {
-    value: { me: { syntheticTest } } as SessionMeState,
+  const testPanel = (syntheticTest: unknown, state: Partial<SessionMeState> = {}) => renderToStaticMarkup(createElement(SessionMeProvider, {
+    value: { me: { syntheticTest }, ...state } as SessionMeState,
     children: createElement(AllocationPanel, {
       competition: { opportunityId: "p", viewerIsOrganizer: false, transactionCurrency: "IRR", priceUnit: "IRR/kg", quantityUnit: "kg" } as CompetitionState,
       list: { opportunityId: "p", outcome: "allocating", outcomeReason: null, onHold: false, items: [{ ...row, mine: true, status: "finalized", finalizedAt: "2027-01-01T12:00:00.000Z" }] },
@@ -206,7 +206,10 @@ test("the result panel offers no confirmation before the service stated who has 
     }),
   }));
   for (const current of [true, false]) assert.match(testPanel({ current, endsAt: "2027-01-02T00:00:00.000Z", testVerifiedAt: null }), /confirmation\.testResult/);
-  for (const none of [null, undefined]) assert.equal(testPanel(none).includes("confirmation.testResult"), false);
+  for (const none of [null, undefined]) assert.equal(/confirmation\.test/.test(testPanel(none)), false);
+  // An account that could not be read leaves it open, and the panel says so; while it is being read nothing is said.
+  for (const unread of [{ failed: true }, { offline: true }]) assert.match(testPanel(null, { me: null, ...unread }), /confirmation\.testUnread/);
+  assert.equal(testPanel(null, { me: null, loading: true }).includes("confirmation.testUnread"), false);
   assert.match(panel(false, { status: "released", releaseReason: "response_deadline_expired" }), /confirmation\.note\.participant\.lapsed/);
   assert.match(panel(false, { status: "released", releaseReason: "declined_by_participant" }), /confirmation\.note\.participant\.released/);
   assert.match(panel(false, { status: "finalized", finalizedAt: "2027-01-01T12:00:00.000Z" }), /confirmation\.note\.participant\.established/);

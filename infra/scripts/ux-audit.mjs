@@ -2918,9 +2918,18 @@ const identityConsent = (lang, stop) => async (page) => {
       served = consentOf("identity_video", 2, null);
       return r.fulfill({ status: 409, json: { code: "CONSENT_REQUIRED", message: "synthetic" } });
     });
-    await page.locator("#birth-date").fill(lang === "fa" ? "1370/01/15" : "1991/04/04");
+    // Key by key: the 1st is a whole date on the way to the 15th and must not be rewritten before the 5.
+    await page.locator("#birth-date").pressSequentially(lang === "fa" ? "1370/01/15" : "1991/04/14");
+    check(/^(۱۳۷۰\/۰۱\/۱۵|1370\/01\/15|1991\/04\/14)$/.test(await page.locator("#birth-date").inputValue()), "the date as it was typed");
     await page.locator("#card-serial").fill("SYNTHETIC9");
     await video.setInputFiles({ name: "sample.mp4", mimeType: "video/mp4", buffer: Buffer.from("synthetic") });
+    // With dashes a day that does not exist looks like an ISO day; it must be refused and never sent.
+    const birthDay = await page.locator("#birth-date").inputValue();
+    await page.locator("#birth-date").fill(lang === "fa" ? "1370-07-31" : "1991-02-30");
+    await page.getByRole("button", { name: words.send, exact: true }).click();
+    await page.locator('#birth-date[aria-invalid="true"]').waitFor();
+    check(videos === 0, "a day that does not exist is not sent");
+    await page.locator("#birth-date").fill(birthDay);
     await page.getByRole("button", { name: words.send, exact: true }).click();
     await box.waitFor();
     check(videos === 1 && (await video.count()) === 0 && !(await box.isChecked()), "the form closed and an empty box after the refusal");
@@ -3487,7 +3496,7 @@ const INVOICE = "00000000-0000-4000-8000-000000000a11";
 const payerInvoice = (n, over = {}) => ({
   invoiceId: `00000000-0000-4000-8000-000000000a1${n}`, invoiceNumber: `INV-1405-00000${n}`, allocationId: ALLOCATION[0], opportunityId: OPPORTUNITY,
   opportunityTitle: n === 3 ? null : "Synthetic base oil SN-150", liableSide: "organizer", currency: "IRR", feeBasisAmount: "18600000000", feeAmount: "186000000", feeRatePercent: "1",
-  tariffModel: "fixed", status: "debt_posted", outstanding: true, outstandingAmount: "186000000", issuedAt: at(-20), settledAt: null, statusNotice: null, ...over,
+  tariffModel: "fixed", status: "debt_posted", outstanding: true, outstandingAmount: "186000000", issuedAt: at(-20), settledAt: null, statusNotice: null, syntheticTest: true, ...over,
 });
 const paid = () => ({ status: "settled", outstanding: false, outstandingAmount: "0", settledAt: at(-2) });
 
@@ -3500,7 +3509,7 @@ const invoiceList = (stop) => (lang) => async (page) => {
     asked.push(query.get("outstanding"));
     if (stop === "off") return r.fulfill({ status: 503, json: { code: "FINANCIAL_READ_DISABLED" } });
     const unpaid = [payerInvoice(1), payerInvoice(2, { status: "issued", statusNotice: "payment_confirmation_withdrawn" })];
-    return r.fulfill({ json: { items: stop === "empty" ? [] : query.get("outstanding") === "true" ? unpaid : [...unpaid, payerInvoice(3, paid())], nextCursor: null } });
+    return r.fulfill({ json: { items: stop === "empty" ? [] : query.get("outstanding") === "true" ? unpaid : [...unpaid, payerInvoice(3, { ...paid(), syntheticTest: false })], nextCursor: null } });
   });
   await page.reload({ waitUntil: "load" });
   const words = lang === "fa" ? { all: "همه", none: "صورتحساب پرداخت‌نشده‌ای ندارید", off: "هنوز باز نشده است" } : { all: "All", none: "You have no unpaid invoices", off: "cannot be viewed yet" };
@@ -3512,6 +3521,7 @@ const invoiceList = (stop) => (lang) => async (page) => {
   await panel.getByText("INV-1405-000003").waitFor();
   await panel.getByText(lang === "fa" ? /^شناسهٔ فرصت: / : /^Opportunity identifier: /).waitFor();
   check(new URL(page.url()).searchParams.get("show") === "all", "the choice in the address");
+  check((await panel.getByText(lang === "fa" ? "آزمایشی" : "Test", { exact: true }).count()) === 2, "the mark on the two test invoices, not on every invoice of a test account");
 };
 
 /** One invoice and its receipts. The service alone says whether a receipt can be sent. */
@@ -3523,7 +3533,7 @@ const invoiceReceipts = (stop) => (lang) => async (page) => {
   const receipts = stop === "reviewed" ? [receipt(3, "rejected", { rejectionReason: "unreadable" }), receipt(2, "accepted_for_confirmation"), receipt(1, "under_review", { transactionReference: null })] : stop === "settled" ? [receipt(1, "accepted_for_confirmation")] : [];
   const upload = { limit: "limit_reached", settled: "invoice_closed" }[stop] ?? null;
   const withdrawn = { statusNotice: "payment_confirmation_withdrawn", confirmations: [{ sequence: 1, paidAt: at(-12), confirmedAt: at(-10), state: "withdrawn", withdrawnAt: at(-4) }], history: [{ previousStatus: "debt_posted", resultingStatus: "settled", cause: "payment_confirmed", confirmationSequence: 1, recordedAt: at(-10) }, { previousStatus: "settled", resultingStatus: "debt_posted", cause: "confirmation_withdrawn", confirmationSequence: 1, recordedAt: at(-4) }] };
-  const detail = { ...payerInvoice(1, stop === "settled" ? paid() : {}), confirmations: [], history: [], ...(stop === "history" ? withdrawn : {}) };
+  const detail = { ...payerInvoice(1, stop === "settled" ? paid() : { syntheticTest: stop !== "reviewed" }), confirmations: [], history: [], ...(stop === "history" ? withdrawn : {}) };
   const posts = [];
   await mainForm(page, lang, `/finance/invoices/${INVOICE}${stop === "history" ? "?tab=history" : ""}`, (pathname) => (pathname === `/api/v1/invoices/${INVOICE}` ? detail : null), TEST_ACCOUNT());
   await page.route("**/api/v1/payments/invoices/*/receipts", (r) => {
@@ -3537,6 +3547,10 @@ const invoiceReceipts = (stop) => (lang) => async (page) => {
   });
   await page.reload({ waitUntil: "load" });
   const panel = page.getByRole("tabpanel");
+  await panel.waitFor();
+  const asks = await page.locator("main").innerText();
+  check(/پولی واریز نکنید|Do not transfer money/.test(asks) === !["settled", "reviewed"].includes(stop), "an unpaid test invoice says that no money is due");
+  check(/مبلغ را به حساب رسمی|Transfer the amount/.test(asks) === (stop === "reviewed"), "only a real unpaid invoice asks for a transfer");
   const says = { limit: words.limit, off: words.off, settled: words.closed, reviewed: words.reason, history: words.withdrawn }[stop];
   if (says) {
     await panel.getByText(says, { exact: false }).first().waitFor();
@@ -3571,7 +3585,7 @@ const invoiceReceipts = (stop) => (lang) => async (page) => {
   check((await page.locator("#receipt-reference").inputValue()) === "", "an empty form after the answer");
 };
 
-/** A lost answer, then the same receipt twice more, first while the service fails: the same key each time, so it is recorded once. */
+/** A lost answer, then the same receipt three times more, first while the service fails and then refuses the account: the same key each time, so it is recorded once. */
 const invoiceSentAgain = (lang) => async (page) => {
   const keys = [];
   page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/receipts")) keys.push(r.headers()["idempotency-key"]); });
@@ -3580,16 +3594,19 @@ const invoiceSentAgain = (lang) => async (page) => {
   const send = panel.getByRole("button", { name: lang === "fa" ? "ارسال رسید" : "Send receipt" });
   let failed = 0;
   await page.route("**/api/v1/payments/invoices/*/receipts", (r) => {
-    if (r.request().method() !== "POST" || failed > 0) return r.fallback();
+    if (r.request().method() !== "POST" || failed > 1) return r.fallback();
     failed += 1;
-    return r.fulfill({ status: 503, json: { code: "RECEIPT_SCAN_UNAVAILABLE" } });
+    return failed === 1 ? r.fulfill({ status: 503, json: { code: "RECEIPT_SCAN_UNAVAILABLE" } }) : r.fulfill({ status: 403, json: { code: "SYNTHETIC_ACCOUNT_REQUIRED" } });
   });
   await Promise.all([page.waitForResponse((r) => r.request().method() === "POST" && r.status() === 503), send.click()]);
   await panel.getByText(lang === "fa" ? "نمی‌دانیم رسید ثبت شد یا نه" : "We cannot tell whether the receipt was recorded").waitFor();
   check(failed === 1 && (await panel.getByText(lang === "fa" ? /بررسی ایمنی پرونده/ : /safety check/).count()) === 0, "never told as not recorded");
+  await Promise.all([page.waitForResponse((r) => r.request().method() === "POST" && r.status() === 403), send.click()]);
+  await panel.getByText(lang === "fa" ? "نمی‌دانیم رسید ثبت شد یا نه" : "We cannot tell whether the receipt was recorded").waitFor();
+  check(failed === 2 && (await panel.getByText(/چیزی ثبت نشد|Nothing was recorded/).count()) === 0, "a refused account says nothing about the earlier try");
   await send.click();
   await panel.getByText(lang === "fa" ? "رسید دریافت شد" : "Receipt received").waitFor();
-  check(keys.length === 3 && new Set(keys).size === 1, "the same key for the same receipt");
+  check(keys.length === 4 && new Set(keys).size === 1, "the same key for the same receipt");
 };
 
 const ALLOCATION = ["00000000-0000-4000-8000-0000000009b1", "00000000-0000-4000-8000-0000000009b2"];

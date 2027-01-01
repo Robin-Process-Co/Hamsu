@@ -10,14 +10,14 @@ import { Button } from "@/components/ui/Button";
 import { TabPanel, Tabs } from "@/components/ui/Tabs";
 import { useSessionMe } from "@/lib/auth/useSessionMe";
 import { financeApi } from "@/lib/finance/api";
-import { confirmationWithdrawn, invoiceState } from "@/lib/finance/invoices";
+import { confirmationWithdrawn, invoiceState, isTestInvoice } from "@/lib/finance/invoices";
 import type { PayerInvoice, PayerInvoiceDetail } from "@/lib/finance/types";
 import { isMarketApiError } from "@/lib/market/api";
 import { formatInteger } from "@/lib/market/decimal";
 import { isRefusal, useLoad } from "@/lib/market/useLoad";
 import { ReceiptPanel } from "./Receipts";
 
-/** The state in the approved words (D-179), and the mark of a test account beside it (D-362). */
+/** The state in the approved words (D-179), and the mark of a test invoice beside it (D-362). */
 function InvoiceBadges({ invoice }: { invoice: PayerInvoice }) {
   const { t } = useTranslation("market");
   const { me } = useSessionMe();
@@ -25,7 +25,7 @@ function InvoiceBadges({ invoice }: { invoice: PayerInvoice }) {
   return (
     <div className={styles.badges}>
       <span className={`${styles.badge} ${styles[`tone_${state.tone}`]}`}>{t(`market:finance.status.${state.key}`)}</span>
-      {me?.syntheticTest ? <span className={`${styles.badge} ${styles.tone_warning}`}>{t("market:finance.test")}</span> : null}
+      {isTestInvoice(invoice, me) ? <span className={`${styles.badge} ${styles.tone_warning}`}>{t("market:finance.test")}</span> : null}
     </div>
   );
 }
@@ -35,17 +35,29 @@ const subjectOf = (invoice: PayerInvoice) => (invoice.opportunityTitle
   ? { label: "market:finance.opportunity", text: <bdi>{invoice.opportunityTitle}</bdi> }
   : { label: "market:finance.opportunityId", text: <span className="ltr-isolate">{invoice.opportunityId}</span> });
 
-/** The approved explanation of a withdrawn confirmation (D-179, addition c). It stands in place of the request to pay: they may have paid. */
+/**
+ * The approved explanation of a withdrawn confirmation (D-179, addition c) stands in place of the request to pay:
+ * they may have paid. So does the word about a test invoice: nobody is to transfer money for one (D-362).
+ */
 export function InvoiceNotice({ invoice }: { invoice: PayerInvoice }) {
   const { t } = useTranslation("market");
-  if (confirmationWithdrawn(invoice)) {
-    return (
-      <Alert tone="warning">
-        {t("market:finance.withdrawnNotice")} <Link href="/auth/support">{t("market:confirmation.support")}</Link>
-      </Alert>
-    );
-  }
-  return invoice.outstanding ? <p className={styles.note}>{t("market:finance.howToPay")}</p> : null;
+  const { me, failed, offline } = useSessionMe();
+  const withdrawn = confirmationWithdrawn(invoice);
+  const test = invoice.outstanding && isTestInvoice(invoice, me);
+  // Neither the invoice nor the account says whether this is a test: no request to pay, which would read as a real one.
+  const unread = invoice.outstanding && invoice.syntheticTest === undefined && !me && Boolean(failed || offline);
+  return (
+    <>
+      {withdrawn ? (
+        <Alert tone="warning">
+          {t("market:finance.withdrawnNotice")} <Link href="/auth/support">{t("market:confirmation.support")}</Link>
+        </Alert>
+      ) : null}
+      {test ? <p className={styles.note}><strong>{t("market:finance.testNotice")}</strong></p> : null}
+      {unread ? <Alert tone="warning">{t("market:finance.testUnread")}</Alert> : null}
+      {invoice.outstanding && !withdrawn && !test && !unread ? <p className={styles.note}>{t("market:finance.howToPay")}</p> : null}
+    </>
+  );
 }
 
 export function InvoiceCard({ invoice }: { invoice: PayerInvoice }) {

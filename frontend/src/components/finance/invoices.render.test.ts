@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { financeApi } from "@/lib/finance/api";
 import type { PayerInvoiceDetail, PayerReceipt } from "@/lib/finance/types";
+import { SessionMeProvider, type SessionMeState } from "@/lib/auth/useSessionMe";
 import { invoiceIdProps, marketCommandStaticProps } from "@/lib/market/pageProps";
 import { InvoiceCard, InvoiceHistory, InvoiceNotice } from "./Invoices";
 import { ReceiptList } from "./Receipts";
@@ -32,6 +33,33 @@ test("an invoice without a title shows the opportunity's identifier, labelled as
   assert.match(html, /market:finance\.opportunityId/);
   assert.match(html, new RegExp(`>${ID.replace("a01", "a09")}<`));
   assert.equal(/market:untitled/.test(html), false);
+});
+
+test("the mark follows the invoice, and a test invoice never asks for a transfer (D-362)", () => {
+  const show = (part: typeof InvoiceCard | typeof InvoiceNotice, over: Partial<PayerInvoiceDetail>, syntheticTest: unknown = null) => renderToStaticMarkup(
+    createElement(SessionMeProvider, { value: { me: { syntheticTest } } as SessionMeState, children: createElement(part, { invoice: { ...invoice, ...over } }) }));
+  const account = { current: true, endsAt: "2027-01-02T00:00:00.000Z", testVerifiedAt: null };
+  assert.match(show(InvoiceCard, { syntheticTest: true }), /market:finance\.test</);
+  assert.equal(/market:finance\.test</.test(show(InvoiceCard, { syntheticTest: false }, account)), false);
+  assert.match(show(InvoiceCard, {}, account), /market:finance\.test</);
+  const notice = show(InvoiceNotice, { syntheticTest: true });
+  assert.match(notice, /market:finance\.testNotice/);
+  assert.equal(/howToPay/.test(notice), false);
+  assert.match(show(InvoiceNotice, { syntheticTest: true, statusNotice: "payment_confirmation_withdrawn" }), /withdrawnNotice.*testNotice/);
+  assert.equal(show(InvoiceNotice, { syntheticTest: true, outstanding: false }), "");
+  assert.match(show(InvoiceNotice, { syntheticTest: false }, account), /market:finance\.howToPay/);
+});
+
+test("while the account is unread and the invoice has no mark of its own, no transfer is asked for", () => {
+  const show = (over: Partial<PayerInvoiceDetail>, state: Partial<SessionMeState>) => renderToStaticMarkup(
+    createElement(SessionMeProvider, { value: { me: null, ...state } as SessionMeState, children: createElement(InvoiceNotice, { invoice: { ...invoice, ...over } }) }));
+  for (const state of [{ failed: true }, { offline: true }]) {
+    assert.match(show({}, state), /market:finance\.testUnread/);
+    assert.equal(/howToPay/.test(show({}, state)), false);
+    assert.equal(show({ outstanding: false }, state), "");
+    assert.match(show({ syntheticTest: false }, state), /market:finance\.howToPay/);
+    assert.equal(/testUnread/.test(show({ syntheticTest: true }, state)), false);
+  }
 });
 
 test("a withdrawn confirmation is explained, with the way to support, in place of the request to pay (D-179)", () => {
