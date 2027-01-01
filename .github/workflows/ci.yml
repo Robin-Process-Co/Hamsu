@@ -303,6 +303,9 @@ jobs:
 
   network-backup-drill:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -319,6 +322,10 @@ jobs:
         run: python3 infra/scripts/deploy-evidence.test.py
       - name: Synthetic two-instance backup and restore
         run: bash infra/scripts/network-hardening-backup.test.sh
+      - name: Sign in to the private registry (pull only)
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
       - name: Complete recovery set, total loss and recovery
         run: |
           bash -n infra/scripts/recovery-set.sh

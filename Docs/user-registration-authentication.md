@@ -112,6 +112,8 @@ An organizational email is recommended, but ownership of a dedicated email domai
 
 Applicants shall accept the terms of use and privacy notice. The accepted versions and acceptance timestamp shall be recorded. The published texts are read from identity-service. While the terms or the privacy policy is not published, registration is closed (`LEGAL_TEXT_NOT_PUBLISHED`) and the page says so; no acceptance is recorded for a text that does not exist. A registration that shows another version than the one in force is refused (`LEGAL_TEXT_CHANGED`), also when a text changes before the password is set, and the current texts are shown again. Each acceptance names the account, the text, its version, the language and the time, and is never changed.
 
+On Test/Stage only the test mailboxes that the deployment names can register, each also with a `+tag` (D-362). Any other address is refused (`REGISTRATION_TEST_ONLY`) before anything is looked up, stored or sent, and again before the account is created. The registration page says so above its first step. Without a list nobody registers there. No setting lifts this on Test/Stage, and it does not exist in production.
+
 The earlier versions `mvp-terms-1` and `mvp-privacy-1` had no text. Their records stay as history and are not an acceptance of any published text. Once the texts are in force, an account that has not accepted them is asked after its next sign-in; until then it starts no new commercial activity (`LEGAL_TEXT_NOT_ACCEPTED`, checked by the server), while sign-in, support and existing obligations stay open. A new version asks again only if its publisher says so; a correction of wording does not. This acceptance is not opportunity-rule acceptance (`kyc-eligibility.md` §4), not a platform commitment signature (`commitment-contract-tracking.md`), and not the unresolved Agreement signed baseline in `access-policy-management.md`. A participation-agreement predicate is proposed only in that file §10.5 and is not created here.
 
 The texts are shown at `/privacy` and `/terms` in Persian and English. The pages read them from identity-service. While a text is not published, its page says that it does not exist and asks not to be indexed. While one of the two is missing, the home page and the registration page link to neither, and the registration page takes no new registration and says why (OD-124). A person whose texts changed before the password was set begins again. Once both are published, the registration form links to them and sends the versions and the language that were shown when the box was ticked.
@@ -253,7 +255,12 @@ Resending shall not reset failed-attempt counters or active restrictions.
 
 Codes shall be bound to the relevant account or registration request, purpose, and challenge. A code for one purpose shall not be accepted for another.
 
-Additional destination-based and network-address-based throttling shall apply. **Numerical limits and exact enforcement parameters for destination-based and network-address-based throttling remain unresolved and unapproved** (do not invent values; implemented challenge limits in §5.2 table above are distinct from these still-OPEN parameters).
+Additional destination-based and network-address-based throttling applies. The values are technical, determined by MasterAgent on 2027-01-01 (D-182):
+
+- **Registration codes by destination:** the limits above also hold for one email address over all its registration requests. All `+tag` forms of an address together get at most 20 codes per hour and 50 per 24 hours. While one is being sent, the next request for the same mailbox is refused. Different written forms of one mailbox count as one; the address is stored and used as it was typed. Registration refuses an address with quotes or special characters.
+- **By network address:** the Main edge accepts 10 requests per minute, with a burst of 10, from one client address over all public routes that send a code or a link. The answer is 429 `RATE_LIMITED`. People behind one shared address, as in some mobile networks, share this limit.
+- **What counts:** the limits count per mailbox or account, whoever asks. Password recovery shows no message when a limit is reached.
+- **SMS by destination number** over several accounts has no value yet; each account has the limits above.
 
 Code values shall not be written to application logs or audit records.
 
@@ -1193,7 +1200,7 @@ Acceptance criteria in this document describe expected behavior and future verif
 | Limited dashboard + session `X-Session-Id` (DB `auth_session`, idle/absolute checks) | **Implemented** | Session load rejects revoked/expired/idle rows; does not accept unverified Keycloak claims as product session proof |
 | Iranian ownership-match / SMS access / Visual KYC handoff displays | **Handoff status only** | `GET /api/v1/auth/session/me` + PWA `/verification`; Finnotech not executed without credentials/enablement |
 | §10 incomplete-registration deactivation | **Blocked / unavailable** | Always `DEACTIVATION_UNAVAILABLE` until obligation/contract/finance eligibility + D-124 key enforceable; Admin UI does not offer a successful-action form; Admin scenarios unwritten |
-| Destination-based / network-address OTP throttling parameters | **Unresolved / unapproved** | Spec requires them (§5.2); no approved numeric policy |
+| Destination-based / network-address OTP throttling parameters | **Email and network address: implemented** with technical values (§5.2). SMS by number: open | §5.2 |
 | Admin support command JWT authenticity | **Fail-closed** | Requires `ADMIN_OIDC_ISSUER` + `ADMIN_OIDC_JWKS_URL`; unsigned decode is not accepted; JWKS verify wiring still pending (`ADMIN_TOKEN_VERIFY_UNAVAILABLE`) |
 | Development deployment on push to `main` | **Authorized for development server** per architecture §9.2 and owner scope | Observing a green push is not by itself proof that a specific deploy finished—check the deploy workflow run |
 

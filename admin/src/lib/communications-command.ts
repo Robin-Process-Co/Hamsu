@@ -62,6 +62,8 @@ const ROUTES = [
   write("support:manage", "support/policy/draft"),
   write("support:manage", "support/policy/publish", true),
   read("support:reports_view", "support/reports"),
+  read("support:reports_view", "support/reports/figures"),
+  read("communications:delivery_view", "reports/messages"),
 ].map(([method, path, permission, sensitive]) => ({ method, pattern: new RegExp(`^${path}$`), permission, sensitive }));
 
 export function communicationsRoute(method: string | undefined, path: string): CommunicationsRoute | null {
@@ -69,7 +71,7 @@ export function communicationsRoute(method: string | undefined, path: string): C
   return found ? { permission: found.permission, sensitive: found.sensitive, changes: found.method === "POST" } : null;
 }
 
-const QUERY = ["limit", "before", "openOnly", "status", "incidentId", "locale"];
+const QUERY = ["limit", "before", "openOnly", "status", "incidentId", "locale", "from", "to", "channel", "priority", "category"];
 
 function required(name: string): string {
   const value = process.env[name]?.trim();

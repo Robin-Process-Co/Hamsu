@@ -38,6 +38,9 @@ services:
   identity-service:
     environment:
       NODE_ENV: production
+      HAMSU_APP_ENV: stage
+      # Who may register here (D-362). Private: deploy-vps writes it into .env. Empty means nobody.
+      REGISTRATION_TEST_MAILBOXES: ${REGISTRATION_TEST_MAILBOXES:-}
       ACCESS_CODE_SMS_ENABLED: "true"
   opportunity-service: *production-mode
   competition-service: *production-mode
