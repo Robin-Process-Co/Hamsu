@@ -3204,12 +3204,12 @@ const notFound = (lang) => async (page) => {
 };
 
 /** The legal texts come from identity-service. Links and registration wait for both; the words here are samples (SIMULATED). */
-const legalTexts = (page, versions) => page.route("**/api/v1/auth/legal-text*", (r) => {
+const legalTexts = (page, versions, testRegistrationOnly = false) => page.route("**/api/v1/auth/legal-text*", (r) => {
   const kind = new URL(r.request().url()).searchParams.get("kind");
   if (versions === null) return r.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
   const section = (words) => [{ title: words, paragraphs: [words] }];
   const version = versions[kind] ? { version: versions[kind], validFrom: "2026-12-21", sections: { fa: section("متن نمونه"), en: section("Sample text") } } : null;
-  return r.fulfill({ json: { kind, version } });
+  return r.fulfill({ json: { kind, version, testRegistrationOnly } });
 });
 const legalPage = (lang, stop) => async (page) => {
   const prefix = lang === "en" ? "/en" : "";
@@ -3286,6 +3286,29 @@ const legalRestart = (lang) => async (page) => {
   await page.getByText(lang === "fa" ? "ثبت‌نام را از ابتدا انجام دهید" : "register again from the start").waitFor();
   await page.locator("#reg-question").waitFor();
   check(sent === 1 && (await page.locator("#reg-password").count()) === 0, "one request, and no way back to the password step");
+};
+
+/** A test environment (D-362): the notice before anything is typed, and the refusal at the e-mail field with the values kept. SIMULATED. */
+const registrationTestOnly = (lang, stop) => async (page) => {
+  await legalTexts(page, { terms: "1", privacy: "1" }, true);
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  const notice = page.getByText(lang === "fa" ? "اطلاعات واقعی وارد نکنید" : "Do not enter real information");
+  await page.locator("#reg-question").waitFor();
+  await notice.waitFor();
+  if (stop === "notice") return;
+  let sent = 0;
+  await page.route("**/api/v1/auth/register/start", (r) => {
+    sent += 1;
+    return r.fulfill({ status: 403, json: { code: "REGISTRATION_TEST_ONLY", message: "synthetic" } });
+  });
+  for (const choice of [0, 1]) await page.locator('[role="group"][aria-labelledby="reg-question"]').getByRole("button").nth(choice).click();
+  await page.locator("#reg-nationality").selectOption("DE");
+  await page.locator("#reg-email").fill("synthetic@example.test");
+  await page.locator("#reg-terms").check();
+  await page.locator('form button[type="submit"]').click();
+  await page.locator("#reg-email-error").waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === "reg-email");
+  check(sent === 1 && (await page.locator("#reg-email").inputValue()) === "synthetic@example.test" && (await notice.count()) === 1, "one request, the typed value and the notice kept");
 };
 
 /** Without the texts nobody is asked to accept them: no choice, no form, no request (OD-124). SIMULATED. */
@@ -3418,7 +3441,7 @@ const SURFACES = {
     ["home", "/"], ["register", "/auth/register"], ["recover-password", "/auth/recover/password"],
     ["recover-username", "/auth/recover/username"], ["access-support", "/auth/support"],
   ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))).concat(
-    both("not-found", notFound), ["closed", "open", "failed"].flatMap((stop) => both(`legal-${stop}`, (lang) => legalPage(lang, stop))).map(([name, go]) => [name, go, new Set([390])]), ["message", "sent"].flatMap((stop) => both(`register-legal-${stop}`, (lang) => legalChanged(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("register-legal-restart", legalRestart).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["closed", "failed"].flatMap((stop) => both(`register-${stop}`, (lang) => registrationClosed(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
+    both("not-found", notFound), ["closed", "open", "failed"].flatMap((stop) => both(`legal-${stop}`, (lang) => legalPage(lang, stop))).map(([name, go]) => [name, go, new Set([390])]), ["message", "sent"].flatMap((stop) => both(`register-legal-${stop}`, (lang) => legalChanged(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["notice", "refused"].flatMap((stop) => both(`register-test-only-${stop}`, (lang) => registrationTestOnly(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("register-legal-restart", legalRestart).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["closed", "failed"].flatMap((stop) => both(`register-${stop}`, (lang) => registrationClosed(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
     ...[["market-list", "/market"], ["market-detail", `/market/${LISTED[0].opportunityId}`], ["market-my-opportunities", "/opportunities"], ["market-my-offers", "/offers"]]
       .map(([name, route]) => both(name, (lang) => readOnlyMarket(lang, route))),
     [
