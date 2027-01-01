@@ -619,7 +619,7 @@ async function run() {
   const ctx = await contexts.forAccount(rep);
   assert.deepEqual(ctx, {
     contractVersion: 1, userAccountId: rep, accountActive: true, partyType: "legal_entity", partyId: party, organizationId: org,
-    representative: { required: true, authorized: true }, verified: true,
+    representative: { required: true, authorized: true }, verified: true, syntheticTest: false,
     organizer: { allowed: false, reasons: CLOSED }, participant: { allowed: false, reasons: CLOSED },
   });
   assert.equal(JSON.stringify(ctx).includes(COMPANY) || JSON.stringify(ctx).includes(CEO), false, "no national identifier leaves identity");

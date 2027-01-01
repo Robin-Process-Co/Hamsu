@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "crypto";
-import { withTransaction } from "../db";
+import { type query, withTransaction } from "../db";
 import { resolveRecordedParty } from "./identity-resolution";
+import { isTestAccount } from "./synthetic-account";
 
 /** Who a party is and how to reach it, for the other side of an established transaction (D-324). Nothing else is given. */
 export type PartyDisclosure = {
@@ -14,6 +15,8 @@ export type PartyDisclosure = {
   representative_name: string | null;
   /** E.164. `null`: no verified number, which is an answer and not a failure. */
   contact_mobile: string | null;
+  /** The account behind the answer is or was a test account (D-362); the other side has to see that. */
+  synthetic_test: boolean;
 };
 
 /** Why the party is read. The caller decided before that it may be. */
@@ -85,6 +88,7 @@ export class PartyDisclosureService {
         company_name: holder.company_name,
         representative_name: company ? holder.name : null,
         contact_mobile: holder.mobile,
+        synthetic_test: holder.account_id !== null && await isTestAccount(holder.account_id, client.query.bind(client) as typeof query),
       };
     });
   }
