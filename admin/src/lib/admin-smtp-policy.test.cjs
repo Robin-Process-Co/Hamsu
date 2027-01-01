@@ -276,3 +276,7 @@ assert.equal(
   false,
 );
 console.log("admin-smtp-policy + readiness gate tests passed");
+
+// The test send never gives the password to a server without TLS.
+const transportSource = require("fs").readFileSync(require("path").join(__dirname, "admin-smtp.ts"), "utf8");
+assert.ok(/requireTLS: Boolean\(settings\.user\)/.test(transportSource), "the SMTP test requires STARTTLS with a password");
