@@ -2257,6 +2257,82 @@ const opportunityRecords = async (page) => {
   check(await selected.evaluate((el) => el === document.activeElement), "the focus on the selected tab");
 };
 /** A new attribute opens by itself and takes the typed name into its line. */
+/** The title of a notice text (e-mail and in-app); every answer SIMULATED, nothing is sent to anybody. */
+const noticeTitle = (stop) => async (page) => {
+  const OLD = "عنوان نمونهٔ پیشین", NOW_TITLE = "عنوان نمونهٔ کنونی", NEW = "عنوان نمونهٔ تازه", BODY = "همسو: متن نمونهٔ اعلان.";
+  const text = (channel, more) => ({ templateKey: "config.sync_stale", channel, locale: "fa-IR", version: 2, status: "draft", subject: channel === "sms" ? null : NOW_TITLE, body: BODY, ownDraft: true, ...more });
+  let email = text("email");
+  const sent = [];
+  await page.route("**/api/auth/me", async (r) => { const me = await (await r.fetch()).json(); return r.fulfill({ json: { ...me, permissions: [...me.permissions, "communications:view", "communications:templates_manage", "communications:templates_publish"] } }); });
+  await page.route(/\/api\/communications\/service\/templates(\/|\?|$)/, (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (r.request().method() === "POST") {
+      const body = r.request().postDataJSON();
+      sent.push([path.split("/templates/")[1], body]);
+      email = text("email", { version: 3, subject: body.subject, body: body.body });
+      return r.fulfill({ json: { version: 3 } });
+    }
+    if (path.endsWith("/publication")) return r.fulfill({ json: { open: true, twoPerson: false, superAdmin: true, version: 1 } });
+    if (path.endsWith("/history")) return r.fulfill({ json: [{ version: 2, status: "draft", subject: NOW_TITLE, body: BODY, createdAt: at(-1) }, { version: 1, status: "retired", subject: OLD, body: BODY, createdAt: at(-30) }] });
+    return r.fulfill({ json: [text("sms"), email, text("in_app")] });
+  });
+  await admin(`/communications/message-templates?tab=${stop === "sms" ? "sms" : "email"}`)(page);
+  const main = page.locator("main");
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  const title = main.getByLabel("عنوان پیش‌نویس تازه"), words = main.getByLabel("متن پیش‌نویس تازه");
+  await main.locator("summary").first().click();
+  if (stop === "history") {
+    await button("تاریخچه").click();
+    const versions = main.getByRole("list", { name: "تاریخچهٔ متن" }).getByRole("listitem");
+    await versions.nth(1).waitFor();
+    check((await versions.nth(0).innerText()).includes(NOW_TITLE) && (await versions.nth(1).innerText()).includes(OLD), "each version with its own title");
+    return;
+  }
+  await button("ویرایش در پیش‌نویس").click();
+  await words.waitFor();
+  const save = button("ذخیره پیش‌نویس");
+  if (stop === "sms") {
+    check((await title.count()) === 0 && (await save.isEnabled()), "no title for an SMS, and none asked for");
+    return;
+  }
+  check((await title.inputValue()) === NOW_TITLE, "the title in force to start from");
+  if (stop === "blank" || stop === "hidden") {
+    await title.fill(stop === "blank" ? "   " : `عنوان\u202eنمونه`);
+    if (stop === "hidden") await main.getByText(/این متن نویسهٔ نامرئی دارد/).waitFor();
+    check(await save.isDisabled(), "no save with such a title");
+    await title.fill(NEW);
+    check((await save.isEnabled()) && (await main.getByText(/این متن نویسهٔ نامرئی دارد/).count()) === 0, "a right title to open the save again");
+    await title.fill(stop === "blank" ? "   " : `عنوان\u202eنمونه`);
+    return check(sent.length === 0, "nothing sent");
+  }
+  await title.fill(NEW);
+  if (stop === "leave") {
+    // Only the title differs: that alone is unsaved text, for a tab and for another page.
+    let asked = 0;
+    page.on("dialog", (dialog) => { asked += 1; return dialog.dismiss(); });
+    await page.evaluate(() => { window.next.router.push("/").catch(() => {}); });
+    await page.waitForFunction(() => location.pathname.endsWith("/message-templates"));
+    await page.waitForTimeout(300);
+    check(asked === 1 && page.url().includes("/message-templates"), "another page to ask first, and to stay when refused");
+    await main.getByRole("tab", { name: "ایمیل" }).waitFor();
+    await main.getByRole("tab", { name: "پیامک" }).click();
+    const question = main.getByRole("alertdialog", { name: "حذف متن" });
+    await question.waitFor();
+    await question.getByRole("button", { name: "ادامهٔ ویرایش", exact: true }).click();
+    check((await title.inputValue()) === NEW && sent.length === 0, "the typed title kept, nothing sent");
+    await main.getByRole("tab", { name: "پیامک" }).click();
+    return question.waitFor();
+  }
+  await save.click();
+  await main.getByText("پیش‌نویس ذخیره شد.").waitFor();
+  await main.locator("details[open] strong", { hasText: NEW }).waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([["config.sync_stale/email/draft", { locale: "fa-IR", body: BODY, expectedVersion: 2, subject: NEW }]]), `one save with the title, got ${JSON.stringify(sent)}`);
+  if (stop === "saved") return;
+  await button("انتشار").click();
+  const question = main.getByRole("alertdialog", { name: "انتشار" });
+  await question.waitFor();
+  check((await question.innerText()).includes(NEW) && sent.length === 1, "the question to show the title, before anything is published");
+};
 const templateEditor = async (page) => {
   await admin("/marketplace/catalog/categories/00000000-0000-4000-8000-000000000601?tab=draft")(page);
   await page.getByRole("button", { name: "افزودن ویژگی" }).click();
@@ -4201,6 +4277,7 @@ const SURFACES = {
     ["command-switched-account", switchedAccount, DEEP_WIDTHS], ["command-signed-out", signedOut, DEEP_WIDTHS], ["sign-out-unconfirmed", signOutUnconfirmed, DEEP_WIDTHS],
     ["permissions", admin("/security/permissions")], ["permissions-revoke", revokeQuestion], ["permissions-decide", decisionGrant], ["smtp", admin("/communications/providers/smtp")],
     ["email-delivery", admin("/communications/registration-email-delivery")],
+    ...["sms", "blank", "hidden", "leave", "saved", "publish", "history"].map((stop) => [`notice-title-${stop}`, noticeTitle(stop), DEEP_WIDTHS]),
     ["setup-password", setupStep("password")], ["setup-totp", setupStep("totp")],
     ["finnotech", admin("/system/external-services/finnotech")], ["finnotech-check-failed", finnotechCheckFailed],
     ...["tokens", "services", "sms", "history"].map((tab) => [`finnotech-${tab}`, admin(`/system/external-services/finnotech?tab=${tab}`)]),
