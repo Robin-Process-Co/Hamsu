@@ -890,6 +890,7 @@
       "left": "Time left to pay:"
     },
     "account": "Account to pay to",
+    "accountUnread": "The official account could not be read now. Open the page again before you pay.",
     "noAccount": "The official account is not written on this page yet.",
     "back": "All invoices",
     "stale": "The latest state could not be read. What you see may be out of date.",

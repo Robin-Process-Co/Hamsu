@@ -51,7 +51,7 @@ test("the mark follows the invoice, and a test invoice never asks for a transfer
 });
 
 test("where to pay is the entered text as it is, a test text with its mark, and nothing is invented", () => {
-  const show = (over: Partial<PayerInvoiceDetail>, account?: { text: string; test: boolean } | null) =>
+  const show = (over: Partial<PayerInvoiceDetail>, account?: { text: string; test: boolean } | "unread" | null) =>
     renderToStaticMarkup(createElement(InvoiceNotice, { invoice: { ...invoice, ...over }, account }));
   const text = "Synthetic bank\n<b>account</b> https://pay.invalid";
   const real = show({ syntheticTest: false }, { text, test: false });
@@ -59,6 +59,9 @@ test("where to pay is the entered text as it is, a test text with its mark, and 
   assert.equal(/<a |market:finance\.test<|noAccount/.test(real), false);
   assert.match(show({ syntheticTest: true }, { text, test: true }), /testNotice[\s\S]*market:finance\.test<[\s\S]*Synthetic bank/);
   assert.match(show({ syntheticTest: false }, null), /howToPay.*noAccount/);
+  const unread = show({ syntheticTest: false }, "unread");
+  assert.match(unread, /howToPay.*accountUnread/);
+  assert.equal(/noAccount/.test(unread), false, "a failed reading does not say that there is none");
   assert.equal(/noAccount/.test(show({ syntheticTest: false })), false, "nothing is said before the answer");
   // Nobody who may have paid is asked again, and nobody who owes nothing.
   for (const over of [{ statusNotice: "payment_confirmation_withdrawn" }, { outstanding: false }]) assert.equal(/Synthetic bank/.test(show({ syntheticTest: false, ...over }, { text, test: false })), false);

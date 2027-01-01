@@ -4,7 +4,7 @@ import { useRouter } from "next/router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
 import { ConfirmPayment } from "../../../components/finance/ConfirmPayment";
-import { PaymentRecord, PaymentTerms } from "../../../components/finance/PaymentState";
+import { PaymentDifference, PaymentRecord, PaymentTerms } from "../../../components/finance/PaymentState";
 import { ReceiptReview } from "../../../components/finance/ReceiptReview";
 import { SIGNED_OUT_NOTE } from "../../../components/RequestLists";
 import styles from "../../../components/legal/legal.module.css";
@@ -53,7 +53,9 @@ function Receipts(props: { receipts: InvoiceReceipt[]; reasonTexts: ReasonTexts 
 
 function Invoice({ id, mayDecide }: { id: string; mayDecide: boolean }) {
   const { data, failed, load } = useAdminRead(`/api/finance/invoices/${encodeURIComponent(id)}/receipts`, parseInvoiceReceipts, READ_WORDS);
-  const { data: payment, failed: unread, load: readPayment } = useAdminRead(`/api/finance/invoices/${encodeURIComponent(id)}/payment-state`, parsePaymentState, PAYMENT_WORDS);
+  const { data: payment, fresh, failed: unread, load: readPayment } = useAdminRead(`/api/finance/invoices/${encodeURIComponent(id)}/payment-state`, parsePaymentState, PAYMENT_WORDS);
+  // Only the newest answer says how the records compare: an earlier one is not shown as if it were true now.
+  const known = fresh ? payment : null;
   const [tab, setTab] = usePageTab(mayDecide ? TABS : TABS.slice(0, 2), "receipts");
   const [edited, mark] = useEditedTabs();
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -80,19 +82,20 @@ function Invoice({ id, mayDecide }: { id: string; mayDecide: boolean }) {
         <>
           {unread ? (
             <>
-              <StatusBanner tone="error">{unread}{payment ? " مبلغ و وضعیتی که می‌بینید شاید تازه نباشد." : ""}</StatusBanner>
+              <StatusBanner tone="error">{unread}{payment ? " شماره و مبلغ از خواندن پیشین است." : ""}</StatusBanner>
               {failed ? null : <div><Button variant="secondary" onClick={reload}>خواندن دوباره</Button></div>}
             </>
           ) : null}
           {signedOut ? null : (
             <Strip>
-              {payment ? <PaymentTerms payment={payment} /> : null}
+              {payment ? <PaymentTerms payment={payment} fresh={fresh} /> : null}
               <Term label="شناسهٔ صورتحساب" code wide>{data.invoiceId}</Term>
               <Term label="رسیدها">{count(receipts.length)}</Term>
               <Term label="بدون تصمیم">{count(open)}</Term>
               <Term label="پذیرفته برای تأیید">{count(accepted)}</Term>
             </Strip>
           )}
+          {known && !signedOut ? <PaymentDifference payment={known} /> : null}
           {mayDecide ? null : <StatusBanner tone="info">{NOT_ALLOWED}</StatusBanner>}
           <Folder>
             <Tabs
@@ -109,13 +112,13 @@ function Invoice({ id, mayDecide }: { id: string; mayDecide: boolean }) {
               {receipts.length > 0 ? <Receipts receipts={receipts} reasonTexts={data.rejectionReasonTexts} mayDecide={mayDecide} onNotice={setNotice} onEdited={mark} reload={reload} /> : null}
             </TabPanel>
             <TabPanel idBase="invoice-receipts" id="payment" active={tab === "payment"}>
-              {signedOut ? <SheetBody><p>{SIGNED_OUT_NOTE}</p></SheetBody> : payment ? <PaymentRecord payment={payment} />
-                : <SheetBody><p>{unread ? "وضعیت پرداخت این صورتحساب اکنون معلوم نیست." : "در حال بارگذاری…"}</p></SheetBody>}
+              {signedOut ? <SheetBody><p>{SIGNED_OUT_NOTE}</p></SheetBody> : known ? <PaymentRecord payment={known} />
+                : <SheetBody><p>{unread || payment ? "وضعیت پرداخت این صورتحساب اکنون معلوم نیست." : "در حال بارگذاری…"}</p></SheetBody>}
             </TabPanel>
             <TabPanel idBase="invoice-receipts" id="confirm" active={tab === "confirm"}>
               {mayDecide ? (
                 <Group title="تأیید پرداخت کامل صورتحساب">
-                  <ConfirmPayment invoiceId={data.invoiceId} accepted={accepted} payment={payment} readPayment={readPayment} onNotice={setNotice} onEdited={confirmEdited} reload={reload} />
+                  <ConfirmPayment invoiceId={data.invoiceId} accepted={accepted} payment={known} readPayment={readPayment} onNotice={setNotice} onEdited={confirmEdited} reload={reload} />
                 </Group>
               ) : null}
             </TabPanel>

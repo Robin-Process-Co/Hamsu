@@ -73,9 +73,10 @@ export function PaymentDeadline({ read }: { read: OwnReceipts | null }) {
 /**
  * The approved explanation of a withdrawn confirmation (D-179, addition c) stands in place of the request to pay:
  * they may have paid. So does the word about a test invoice: nobody is to transfer money for one (D-362).
- * `account` is null where the service gives no account to pay to, and undefined until it has answered.
+ * `account` is null where the service gives no account to pay to, undefined until it has answered, and "unread" where the
+ * reading failed: that says nothing about whether there is one.
  */
-export function InvoiceNotice({ invoice, account }: { invoice: PayerInvoice; account?: FeeAccount | null }) {
+export function InvoiceNotice({ invoice, account }: { invoice: PayerInvoice; account?: FeeAccount | "unread" | null }) {
   const { t } = useTranslation("market");
   const { me, failed, offline } = useSessionMe();
   const withdrawn = confirmationWithdrawn(invoice);
@@ -92,8 +93,8 @@ export function InvoiceNotice({ invoice, account }: { invoice: PayerInvoice; acc
       ) : null}
       {test ? <p className={styles.note}><strong>{t("market:finance.testNotice")}</strong></p> : null}
       {unread ? <Alert tone="warning">{t("market:finance.testUnread")}</Alert> : null}
-      {toPay ? <p className={styles.note}>{t("market:finance.howToPay")}{account === null ? <> {t("market:finance.noAccount")}</> : null}</p> : null}
-      {account && (toPay || (test && !withdrawn)) ? <AccountText account={account} /> : null}
+      {toPay ? <p className={styles.note}>{t("market:finance.howToPay")}{account === null ? <> {t("market:finance.noAccount")}</> : account === "unread" ? <> {t("market:finance.accountUnread")}</> : null}</p> : null}
+      {account && account !== "unread" && (toPay || (test && !withdrawn)) ? <AccountText account={account} /> : null}
     </>
   );
 }
@@ -233,6 +234,8 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   const answered = Boolean(receipts.data || receipts.error);
   const notOpened = isMarketApiError(receipts.error) && receipts.error.code === "RECEIPT_ROUTES_NOT_AVAILABLE";
 
+  const account = !answered ? undefined : payment ? payment.feeAccount ?? null : notOpened ? null : "unread";
+
   return (
     <div className={styles.stack}>
       {back}
@@ -248,7 +251,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
           <Term label={t("market:finance.issuedAt")}><Instant iso={item.issuedAt} /></Term>
           {item.settledAt ? <Term label={t("market:finance.settledAt")}><Instant iso={item.settledAt} /></Term> : null}
         </dl>
-        <InvoiceNotice invoice={item} account={answered ? payment?.feeAccount ?? null : undefined} />
+        <InvoiceNotice invoice={item} account={account} />
       </section>
       {invoice.error ? <Alert tone="warning">{t("market:finance.stale")}</Alert> : null}
       <Tabs<TabId>

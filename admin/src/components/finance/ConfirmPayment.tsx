@@ -20,7 +20,7 @@ export function ConfirmPayment(props: {
   invoiceId: string;
   /** How many receipts of the invoice were accepted for confirmation. */
   accepted: number;
-  /** The invoice as it was last read; null while it could not be. */
+  /** The invoice as the last read gave it; null before the first answer and since a read failed. */
   payment: PaymentState | null;
   /** Reads the invoice again; true when an answer came. */
   readPayment: () => Promise<boolean>;
@@ -50,7 +50,11 @@ export function ConfirmPayment(props: {
   useEffect(() => { if (asking) question.current?.focus(); }, [asking]);
   const change = (next: Partial<Confirmation>) => { setForm({ ...form, ...next }); setProblems({}); setUnread(false); };
   const confirmed = payment?.confirmationInForce === true;
-  const open = asking && payment !== null && !confirmed;
+  const closed = payment?.invoice.status === "settled" || payment?.invoice.status === "voided";
+  // The service refuses both. A settled invoice without a confirmation is a difference to examine, not one to confirm here.
+  const needless = confirmed ? "پرداخت این صورتحساب پیش‌تر تأیید شده است. تأیید دیگری لازم نیست."
+    : closed ? "این صورتحساب تسویه یا ابطال شده است و پرداخت آن را نمی‌توان در این صفحه تأیید کرد." : null;
+  const open = asking && payment !== null && needless === null;
   const instant = tehranInstant(form.day, form.time);
 
   /** The amount and status are read again at this moment, and without them nothing is asked. */
@@ -78,7 +82,7 @@ export function ConfirmPayment(props: {
   }
 
   if (recorded) return <p>تأیید پرداخت این صورتحساب ثبت شد. در این صفحه کار دیگری لازم نیست.</p>;
-  if (confirmed && !typed && phase !== "signed_out") return <p>پرداخت این صورتحساب پیش‌تر تأیید شده است. تأیید دیگری لازم نیست.</p>;
+  if (needless && !typed && phase !== "signed_out") return <p>{needless}</p>;
   return (
     <div className={styles.fields}>
       <p>پیش از تأیید، واریز را در گردش حساب رسمی پیدا کنید و مبلغ آن را با مبلغ صورتحساب در بالای همین صفحه مقایسه کنید. پرداخت بخشی از مبلغ تأیید نمی‌شود.</p>
@@ -93,7 +97,7 @@ export function ConfirmPayment(props: {
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       {tried && (phase === "unknown" || phase === "review") ? <p>اگر همین درخواست را با همین اطلاعات دوباره بفرستید، تأیید دومی ثبت نمی‌شود.</p> : null}
       {unread ? <StatusBanner tone="error">مبلغ و وضعیت تازهٔ صورتحساب خوانده نشد و چیزی فرستاده نشد. کمی بعد دوباره تلاش کنید.</StatusBanner> : null}
-      {confirmed && phase !== "signed_out" ? <StatusBanner tone="info">پرداخت این صورتحساب پیش‌تر تأیید شده است. تأیید دیگری لازم نیست.</StatusBanner> : null}
+      {needless && phase !== "signed_out" ? <StatusBanner tone="info">{needless}</StatusBanner> : null}
       {open ? (
         <div role="group" aria-label="تأیید پرداخت">
           <p ref={question} tabIndex={-1} className={styles.question}>
@@ -104,7 +108,7 @@ export function ConfirmPayment(props: {
             <Button variant="primary" disabled={busy} aria-busy={busy} onClick={() => void confirm()}>پرداخت تأیید شود</Button>
           </div>
         </div>
-      ) : confirmed ? null : <div><Button variant="primary" aria-busy={reading} onClick={() => void ask()}>تأیید پرداخت</Button></div>}
+      ) : needless ? null : <div><Button variant="primary" aria-busy={reading} onClick={() => void ask()}>تأیید پرداخت</Button></div>}
     </div>
   );
 }

@@ -2004,7 +2004,11 @@ const paymentStatus = (stop) => async (page) => {
   check(!/با هم می‌خوانند/.test(text), "no agreement claimed");
   check(text.includes("INV-1405-000009") === (stop !== "unread") && /۱۸۶٬۰۰۰٬۰۰۰/.test(text) === (stop !== "unread"), "the number and amount only where they were read");
   await main.getByRole("tab", { name: /تأیید پرداخت/ }).click();
-  if (stop === "waiting") check((await main.getByRole("button", { name: "تأیید پرداخت", exact: true }).count()) === 0, "no second confirmation offered");
+  if (stop !== "unread") check((await main.getByRole("button", { name: "تأیید پرداخت", exact: true }).count()) === 0, "no confirmation offered");
+  if (stop === "mismatch") {
+    await main.getByText(/نمی‌توان در این صفحه تأیید کرد/).waitFor();
+    check((await main.locator('[data-tone="good"]').filter({ hasText: "تسویه" }).count()) === 0, "no mark of success beside a difference");
+  }
 };
 /** Receipts of payers and the confirmation of a payment: a small server in memory, every answer SIMULATED. */
 const receiptReview = (stop) => async (page) => {
@@ -2105,6 +2109,14 @@ const receiptReview = (stop) => async (page) => {
       await main.getByText(/وضعیت تازهٔ صورتحساب خوانده نشد و چیزی فرستاده نشد/).waitFor();
       check((await page.getByText("پرداخت کامل این صورتحساب تأیید شود؟").count()) === 0 && sent.length === 0, "nothing asked and nothing sent");
       check((await evidence.inputValue()) === "SYNTHETIC-STATEMENT-9", "the typed reference kept");
+      // The first reading agreed. Since a later one failed that is no longer said, also while and after it is tried again.
+      await main.getByRole("tab", { name: /وضعیت پرداخت/ }).click();
+      for (const again of [false, true]) {
+        if (again) await button("خواندن دوباره").click();
+        await panel.getByText("وضعیت پرداخت این صورتحساب اکنون معلوم نیست.").waitFor();
+        await button("خواندن دوباره").waitFor();
+        check(!/با هم می‌خوانند/.test(await main.innerText()), "no agreement claimed after a failed reading");
+      }
       return;
     }
     await send();
@@ -4060,13 +4072,14 @@ const invoiceReceipts = (stop) => (lang) => async (page) => {
   const receipts = stop === "reviewed" ? [receipt(4, "rejected", { rejectionReason: "duplicate", rejectionReasonText: { fa: "متن نمونهٔ دلیل رد", en: null } }), receipt(3, "rejected", { rejectionReason: "unreadable" }), receipt(2, "accepted_for_confirmation"), receipt(1, "under_review", { transactionReference: null })] : stop === "settled" ? [receipt(1, "accepted_for_confirmation")] : [];
   const upload = { limit: "limit_reached", settled: "invoice_closed" }[stop] ?? null;
   const withdrawn = { statusNotice: "payment_confirmation_withdrawn", confirmations: [{ sequence: 1, paidAt: at(-12), confirmedAt: at(-10), state: "withdrawn", withdrawnAt: at(-4) }], history: [{ previousStatus: "debt_posted", resultingStatus: "settled", cause: "payment_confirmed", confirmationSequence: 1, recordedAt: at(-10) }, { previousStatus: "settled", resultingStatus: "debt_posted", cause: "confirmation_withdrawn", confirmationSequence: 1, recordedAt: at(-4) }] };
-  const detail = { ...payerInvoice(1, stop === "settled" ? paid() : { syntheticTest: stop !== "reviewed" }), confirmations: [], history: [], ...(stop === "history" ? withdrawn : {}) };
+  const detail = { ...payerInvoice(1, stop === "settled" ? paid() : { syntheticTest: !["reviewed", "unread"].includes(stop) }), confirmations: [], history: [], ...(stop === "history" ? withdrawn : {}) };
   const due = { dueAt: at(48), restrictionPaused: false, ...{ overdue: { dueAt: at(-3) }, paused: { dueAt: null, restrictionPaused: true }, settled: { dueAt: null, restrictionPaused: null } }[stop] };
   const feeAccount = stop === "sent" || stop === "overdue" ? { text: "متن ساختگی\nبانک نمونه <b>", test: true } : null;
   const posts = [];
   await mainForm(page, lang, `/finance/invoices/${INVOICE}${stop === "history" ? "?tab=history" : ""}`, (pathname) => (pathname === `/api/v1/invoices/${INVOICE}` ? detail : null), TEST_ACCOUNT());
   await page.route("**/api/v1/payments/invoices/*/receipts", (r) => {
     if (stop === "off") return r.fulfill({ status: 503, json: { code: "RECEIPT_ROUTES_NOT_AVAILABLE" } });
+    if (stop === "unread") return r.fulfill({ status: 500, json: { code: "INTERNAL_ERROR" } });
     if (r.request().method() === "GET") return r.fulfill({ headers: { date: new Date(at(0)).toUTCString() }, json: { invoiceId: INVOICE, ...due, feeAccount, upload: { open: upload === null, reason: upload }, receipts } });
     const headers = r.request().headers();
     posts.push([headers["idempotency-key"], headers["x-file-name"], headers["x-transaction-reference"], headers["content-type"]]);
@@ -4078,11 +4091,15 @@ const invoiceReceipts = (stop) => (lang) => async (page) => {
   const panel = page.getByRole("tabpanel");
   await panel.waitFor();
   const asks = await page.locator("main").innerText();
-  check(/پولی واریز نکنید|Do not transfer money/.test(asks) === !["settled", "reviewed"].includes(stop), "an unpaid test invoice says that no money is due");
-  check(/مبلغ را به حساب رسمی|Transfer the amount/.test(asks) === (stop === "reviewed"), "only a real unpaid invoice asks for a transfer");
+  check(/پولی واریز نکنید|Do not transfer money/.test(asks) === !["settled", "reviewed", "unread"].includes(stop), "an unpaid test invoice says that no money is due");
+  check(/مبلغ را به حساب رسمی|Transfer the amount/.test(asks) === ["reviewed", "unread"].includes(stop), "only a real unpaid invoice asks for a transfer");
   const header = page.locator('section[aria-labelledby="invoice-number"]');
-  const deadline = { overdue: lang === "fa" ? "سررسید گذشته" : "Overdue", paused: lang === "fa" ? "فعلاً متوقف است" : "Paused for now", off: lang === "fa" ? "اینجا نشان داده نمی‌شود" : "Not shown here", settled: null }[stop];
+  const deadline = { overdue: lang === "fa" ? "سررسید گذشته" : "Overdue", paused: lang === "fa" ? "فعلاً متوقف است" : "Paused for now", off: lang === "fa" ? "اینجا نشان داده نمی‌شود" : "Not shown here", settled: null }[stop === "unread" ? "off" : stop];
   if (deadline !== null) await header.getByText(deadline ?? (lang === "fa" ? "مانده تا پایان مهلت:" : "Time left to pay:"), { exact: false }).waitFor();
+  if (stop === "unread") {
+    await header.getByText(lang === "fa" ? "متن حساب رسمی اکنون خوانده نشد" : "The official account could not be read now", { exact: false }).waitFor();
+    return check(!/هنوز در این صفحه نوشته نشده|not written on this page/.test(await header.innerText()), "a failed reading is not told as an account that does not exist");
+  }
   const said = await header.innerText();
   check(/سررسید گذشته|Overdue/.test(said) === (stop === "overdue"), "overdue only after the deadline");
   check((await header.locator('section[aria-labelledby="fee-account"]').count()) === (feeAccount ? 1 : 0), "an account only where the service gives one");
@@ -4689,7 +4706,7 @@ const SURFACES = {
     ...both("invoices", invoiceList()),
     ...["empty", "off"].flatMap((stop) => both(`invoices-${stop}`, invoiceList(stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["sent", "reviewed"].flatMap((stop) => both(`invoice-${stop}`, invoiceReceipts(stop))),
-    ...["unknown", "limit", "off", "settled", "history", "overdue", "paused"].flatMap((stop) => both(`invoice-${stop}`, invoiceReceipts(stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...["unknown", "limit", "off", "settled", "history", "overdue", "paused", "unread"].flatMap((stop) => both(`invoice-${stop}`, invoiceReceipts(stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("invoice-sent-again", invoiceSentAgain).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("market-not-active", marketNotActive).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("market-test-account", (lang) => marketTestAccount(lang)).map(([name, go]) => [name, go, DEEP_WIDTHS]),
