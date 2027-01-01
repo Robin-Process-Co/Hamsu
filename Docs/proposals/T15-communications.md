@@ -679,5 +679,5 @@ external sending of `payment.withdrawn` (D-179) stay open.
 The result-confirmation code: on 2027-01-01 the owner approved only the test
 text «همسو: کد آزمایشی تأیید: {{code}}» / «این کد را به کسی ندهید.», for the
 test run. The default draft of V42, worded for real use, is not approved and
-stays unpublished until it is.
+stays unpublished until it is. These approvals are recorded as D-363.
 
