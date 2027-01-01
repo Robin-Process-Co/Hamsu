@@ -8,6 +8,11 @@
   gap: var(--space-5);
 }
 
+.frame button[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .frame ul {
   margin: 0;
   padding: 0;
@@ -571,6 +576,11 @@ a.service:hover .serviceName {
   gap: var(--space-3);
   padding: var(--space-4) var(--space-5);
   font: var(--font-support);
+}
+
+.unread > span,
+.partial > span {
+  display: inline-flex;
 }
 
 .unread + .rows {

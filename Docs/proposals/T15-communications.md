@@ -12,7 +12,7 @@ Nothing below is active or operationally accepted. "Tested" means automated test
 
 | # | Policy | State | Missing before use |
 |---|---|---|---|
-| 1 | Contact verification | implemented, tested, off (`CONTACT_VERIFICATION_ENABLED`); parameters approved | published text, SMS adapter (§3A), operator authorization |
+| 1 | Contact verification | implemented, tested; on for stage only (D-359, `CONTACT_VERIFICATION_ENABLED`), off elsewhere; parameters approved | published text, SMS adapter (§3A), operator authorization |
 | 2 | 60-minute reminder | implemented, tested | publication of the approved text |
 | 3 | Recovery on three channels | implemented, tested | recipients, publication, providers |
 | 4 | Cancel obsolete alerts | implemented, tested, always on | — |
