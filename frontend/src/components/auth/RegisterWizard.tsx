@@ -291,7 +291,7 @@ export function RegisterWizard() {
     } catch (error) {
       const code = isAuthIntegrationError(error) ? error.code : null;
       if (code === "REGISTRATION_TEST_ONLY") setFieldErrors({ email: t("auth:registrationTestOnly") });
-      else if (isAuthIntegrationError(error) && code === "VALIDATION" && (error.field === "email" || error.fieldErrors?.email)) setFieldErrors({ email: t("auth:emailInvalid") });
+      else if (code === "VALIDATION") setFieldErrors({ email: t("auth:emailInvalid") });
       else if (code === "LEGAL_TEXT_NOT_PUBLISHED") setTestTextsMissing(true);
       else if (code === "RATE_LIMITED" || code === "CHALLENGE_RESTRICTED") setFieldErrors({ email: t("auth:testAddressLimited") });
       else setFormError(t("common:serviceUnavailable"));

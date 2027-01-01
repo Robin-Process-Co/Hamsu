@@ -245,7 +245,6 @@ async function postJson<T>(path: string, body: unknown, init?: RequestInit): Pro
     }
     throw new AuthIntegrationError("VALIDATION", err.message || "Request failed", {
       fieldErrors: err.fieldErrors,
-      field: err.field,
     });
   }
 
