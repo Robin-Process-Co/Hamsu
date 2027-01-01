@@ -26,6 +26,8 @@ const DEEP_WIDTHS = new Set([390, 1440]); // axe and keyboard checks: one phone 
 const WORKERS = 4;
 // ONLY=<page>,<page> REPEAT=<n> runs these scenarios n times per width, without the measurements, to show that it is repeatable.
 const ONLY = process.env.ONLY || null;
+// SHARE=1of2 takes every second page, 2of2 the others; together they are all pages. Without it one run takes all.
+const SHARE = process.env.SHARE || "1of1";
 const REPEAT = Number(process.env.REPEAT || 1);
 // The policy PR 48 adds at the Admin edge. Applying it here shows whether a page breaks on it.
 const ADMIN_CSP = "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
@@ -5123,7 +5125,10 @@ const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP * ~NOT
 const elsewhere = (url) => /^(https?|wss?):$/.test(url.protocol) && !["127.0.0.1", "localhost"].includes(url.hostname);
 /** The log and the summary of a run are public, like its files: a text that looks like real data is withheld. */
 const publicText = (text) => { const kinds = confidential(text); return kinds.length ? `details withheld, they hold what looks like real data: ${kinds.join(", ")}` : text; };
-const queue = Array.from({ length: REPEAT }, () => SURFACES[SURFACE]().filter(([name]) => !ONLY || ONLY.split(",").includes(name))).flat().flatMap(([name, go, only]) => WIDTHS.filter((width) => !only || only.has(width)).map((width) => ({ name, go, width })));
+const every = Array.from({ length: REPEAT }, () => SURFACES[SURFACE]().filter(([name]) => !ONLY || ONLY.split(",").includes(name))).flat().flatMap(([name, go, only]) => WIDTHS.filter((width) => !only || only.has(width)).map((width) => ({ name, go, width })));
+const [, share, shares] = (/^([1-9])of([1-9])$/.exec(SHARE) ?? []).map(Number);
+if (!(share <= shares)) throw new Error("SHARE is not a share such as 1of2");
+const queue = every.filter((_, i) => i % shares === share - 1);
 const total = queue.length;
 if (!total) throw new Error(`no scenario named ${ONLY}`);
 const results = [];
@@ -5272,13 +5277,15 @@ async function capture({ name, go, width }) {
     console.log(`FAILURE ${name} ${width}: ${publicText(String(error.message))}`);
   }
   results.push(result);
+  // A run that is cut at its limit leaves no result: these lines tell how far it came.
+  if (results.length % 50 === 0) console.log(`progress ${results.length}/${total} ${new Date().toISOString().slice(11, 19)}`);
 }
 await Promise.all(Array.from({ length: WORKERS }, async () => { while (queue.length) await capture(queue.shift()); }));
 await within(STUCK_MS, browser.close(), () => "closing the browser").catch((error) => { console.log(`FAILURE ${publicText(String(error.message))}`); process.exitCode = 1; });
 
 results.sort((a, b) => a.page.localeCompare(b.page) || a.width - b.width);
 const captured = results.filter((r) => r.captured).length; // a page that was never opened has no result and is missing here
-const lines = [`### UX audit: ${SURFACE}`, "", `Revision \`${process.env.TESTED_SHA || "unknown"}\`, ${captured}/${total} captured. Synthetic or backend-less build, not the deployed environment.`, "", "| Page | Width | Overflow px | Targets under 44px | Text under 12px | Wordmarks | axe | Button or link contrast under 4.5 | No focus indicator | Focus covered | Target covered after scrolling to it | Page or CSP errors |", "|---|---|---|---|---|---|---|---|---|---|---|---|"];
+const lines = [`### UX audit: ${SURFACE}${shares > 1 ? ` ${SHARE}` : ""}`, "", `Revision \`${process.env.TESTED_SHA || "unknown"}\`, ${captured}/${total} captured. Synthetic or backend-less build, not the deployed environment.`, "", "| Page | Width | Overflow px | Targets under 44px | Text under 12px | Wordmarks | axe | Button or link contrast under 4.5 | No focus indicator | Focus covered | Target covered after scrolling to it | Page or CSP errors |", "|---|---|---|---|---|---|---|---|---|---|---|---|"];
 for (const r of results) {
   if (!r.captured) { lines.push(`| ${r.page} | ${r.width} | NOT CAPTURED: ${publicText(r.error)} | | | | | | | | | |`); continue; }
   const phone = r.width <= 768; // the 44px target is required on touch layouts

@@ -14,6 +14,9 @@ export function providerCallsPerDay(): number {
   return /^([1-9]\d?|100)$/.test(set) ? Number(set) : 10;
 }
 
+/** Given only before anything about the person was sent: the service is off or has no grant, or the case has changed meanwhile. */
+const NOT_SENT = new Set(["PROVIDER_NOT_ENABLED", "IDENTITY_INQUIRY_NOT_POSSIBLE"]);
+
 /** Longer than the longest step can take with its timeouts. An attempt that is still open then belongs to a process that ended. */
 const ABANDONED_AFTER = "5 minutes";
 
@@ -38,11 +41,14 @@ export async function withProviderCall<T>(userAccountId: string, step: ProviderS
   const asks = async () => {
     await requireIdentityTest(userAccountId, step);
     const counted = await query(
-      `UPDATE provider_call_attempt SET asked_at = clock_timestamp() WHERE provider_call_attempt_id = $1 AND (
+      `UPDATE provider_call_attempt SET asked_at = clock_timestamp() WHERE provider_call_attempt_id = $1 AND finished_at IS NULL AND (
          SELECT count(*) FROM provider_call_attempt
          WHERE user_account_id = $2 AND step = $3 AND asked_at > clock_timestamp() - INTERVAL '24 hours') < $4`,
       [id, userAccountId, step, providerCallsPerDay()]);
     if (!counted.rowCount) {
+      // Held up for so long that this attempt was closed as abandoned: another one may be asking by now.
+      const open = await query(`SELECT 1 FROM provider_call_attempt WHERE provider_call_attempt_id = $1 AND finished_at IS NULL`, [id]);
+      if (!open.rowCount) throw new ConflictException({ code: "SUBMISSION_IN_PROGRESS", message: "This step is already being processed" });
       throw new HttpException(
         { code: "TOO_MANY_ATTEMPTS", message: "This step was tried too often today. Try again tomorrow." }, HttpStatus.TOO_MANY_REQUESTS);
     }
@@ -59,8 +65,7 @@ export async function withProviderCall<T>(userAccountId: string, step: ProviderS
     }
     return await work(asks);
   } catch (err) {
-    // The service is switched off or has no grant: nothing was sent to it.
-    if (err instanceof HttpException && (err.getResponse() as { code?: string }).code === "PROVIDER_NOT_ENABLED") asked = false;
+    if (err instanceof HttpException && NOT_SENT.has((err.getResponse() as { code?: string }).code ?? "")) asked = false;
     throw err;
   } finally {
     // The step is done either way. An attempt that could not be closed here is closed as abandoned.
