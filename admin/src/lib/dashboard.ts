@@ -168,7 +168,7 @@ export function orderWork(items: WorkItem[]): WorkItem[] {
 
 // ---- Services ----
 
-export type Health = { id: string; label: string; tone: StatusTone; state: string; detail: string | null; href: string };
+export type Health = { id: string; label: string; tone: Exclude<StatusTone, "plain">; state: string; detail: string | null; href: string };
 const fa = (value: number) => value.toLocaleString("fa-IR", { useGrouping: false });
 
 export function emailHealth({ items }: Emails): Health {

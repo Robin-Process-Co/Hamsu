@@ -137,6 +137,8 @@
   .name {
     display: inline-flex;
     align-items: center;
+    /* A flex box drops the space between a word and the identifier after it. */
+    column-gap: 0.25em;
     min-height: var(--touch-min);
   }
 }

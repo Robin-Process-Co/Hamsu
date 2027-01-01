@@ -3,7 +3,7 @@
 این فایل فقط برای بازبینی مالک است. سند حاکم نیست، منوی دوم تولید نیست، و توسط برنامه وارد نمی‌شود.
 مرجع وضعیت هر مورد همچنان `Docs/admin-menu.md` است. گروه‌های A تا H همان گروه‌بندی پذیرفته‌شده در بخش ۳.۱ همان سند هستند؛ وضعیت Proposed یا Excluded هر مورد جدا از پذیرش گروه‌بندی است.
 
-تعداد ردیف‌های بخش ۴: 74
+تعداد ردیف‌های بخش ۴: 81
 
 ## مقصدهای زنده در کد فعلی
 
@@ -52,6 +52,7 @@
 | 3.2.13 | none | — | excluded-action | **Excluded** | — | none | Omitted. Excluded from live navigation. |
 | 3.2.14 | درخواست‌های حریم خصوصی | /identity/privacy-requests | standalone-menu | **Approved and implementable** | Singleton Super Admin only (**D-350**). | admin/src/pages/identity/privacy-requests/index.tsx; admin/src/pages/identity/privacy-requests/[id].tsx | Live for the Super Admin. |
 | 3.2.15 | اصلاح نوع حساب | /identity/category-corrections | standalone-menu | **Approved and implementable** | Singleton Super Admin only (**D-348**). | admin/src/pages/identity/category-corrections/index.tsx; admin/src/pages/identity/category-corrections/[id].tsx | Live for the Super Admin. |
+| 3.2.16 | حساب‌های آزمایشی | /identity/test-accounts | standalone-menu | **Approved and implementable** | Singleton Super Admin only (**D-362**). | admin/src/pages/identity/test-accounts/index.tsx; admin/src/pages/identity/test-accounts/[id].tsx | Live for the Super Admin. |
 ### گروه C — بازار و کاتالوگ
 
 | ID | برچسب فارسی | مسیر | نوع | وضعیت | مجوز | شاهد مخزن | تصمیم زنده |

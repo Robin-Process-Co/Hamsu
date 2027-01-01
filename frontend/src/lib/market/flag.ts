@@ -1,3 +1,5 @@
+import type { SessionMeResponse } from "@/lib/auth/api";
+
 /**
  * The marketplace pages (M02–M04) are read-only (Decision D-195). Creating an opportunity, the
  * competition workspace and every other command exist only in a build made with
@@ -8,8 +10,9 @@
 export const MARKET_COMMANDS_ENABLED = process.env.NEXT_PUBLIC_MARKET_PREVIEW === "1";
 
 /**
- * Whether any account may complete a marketplace command. identity-service still answers
- * PARTICIPATION_NOT_ACTIVATED for every one, so a page that shows the forms says so first. It becomes true in
- * the change that opens participation for the listed test accounts on Test/Stage. Text only; it decides nothing.
+ * Whether the pages may speak as if this account could complete a marketplace command: only a current test account with a
+ * test verification can (D-362). Without an answer, or for any other account, they say that it is not active. Text only;
+ * it decides nothing.
  */
-export const PARTICIPATION_ACTIVATED: boolean = false;
+export const participationActivated = (me: Pick<SessionMeResponse, "syntheticTest"> | null): boolean =>
+  me?.syntheticTest?.current === true && typeof me.syntheticTest.testVerifiedAt === "string";
