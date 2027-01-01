@@ -16,7 +16,7 @@ export const MARKET_QUEUE = "notification.marketplace";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Payload = Record<string, unknown>;
-type Notice = { template: string; party: string; variables?: Record<string, string>; asks?: string[]; channels?: Array<"email" | "sms">; test?: boolean; until?: Date };
+type Notice = { template: string; party: string; variables?: Record<string, string>; asks?: string[]; channels?: Array<"email" | "sms">; test?: boolean; testers?: string[]; until?: Date };
 
 function partyOf(payload: Payload, field: string): string {
   const value = payload[field];
@@ -218,7 +218,15 @@ export async function applyMarketEvent(envelope: unknown, recipients: Recipients
   // Read before the transaction: no database lock is held while another service answers.
   const addressed: Array<Notice & { accounts: string[] }> = [];
   try {
-    for (const notice of notices) addressed.push({ ...notice, accounts: await recipients.accountsOf(notice.party) });
+    for (const notice of notices) {
+      const accounts = await recipients.accountsOf(notice.party);
+      // Where the event says nothing about a test, each recipient is asked about.
+      const testers: string[] = [];
+      for (const account of payload.synthetic_test === undefined ? accounts : []) {
+        if (await recipients.isTestAccount?.(account, notice.template)) testers.push(account);
+      }
+      addressed.push({ ...notice, accounts, testers });
+    }
   } catch (err) {
     // Whatever the cause, the event leaves the queue and is applied again later.
     logInfo("notification-service", "market_event_deferred", describeUnexpectedError(err));
@@ -245,8 +253,10 @@ export async function applyMarketEvent(envelope: unknown, recipients: Recipients
 
 /** One record per account. Without an approved text or a recipient nothing is shown, and the record says why. */
 async function record(db: PoolClient, eventId: string, eventType: string, notice: Notice & { accounts: string[] }): Promise<void> {
-  const message = labelled(await renderTemplate(db, notice.template, "in_app", notice.variables ?? {}), notice.test);
+  const rendered = await renderTemplate(db, notice.template, "in_app", notice.variables ?? {});
   for (const account of notice.accounts.length ? notice.accounts : [null]) {
+    const test = notice.test || (!!account && !!notice.testers?.includes(account));
+    const message = labelled(rendered, test);
     const failure = !account ? "NO_RECIPIENT" : !message ? "TEMPLATE_NOT_APPROVED" : null;
     const notificationId = randomUUID();
     await db.query(
@@ -265,7 +275,7 @@ async function record(db: PoolClient, eventId: string, eventType: string, notice
         [randomUUID(), notificationId, account],
       );
     }
-    for (const channel of account ? notice.channels ?? [] : []) await queue(db, eventId, eventType, notice, account!, channel);
+    for (const channel of account ? notice.channels ?? [] : []) await queue(db, eventId, eventType, { ...notice, test }, account!, channel);
   }
 }
 

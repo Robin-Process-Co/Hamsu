@@ -225,3 +225,26 @@ test("test notices: every path of a marked event is labelled; an event without t
   }
 });
 
+test("test notices: an event without a mark is labelled by its recipient, and waits when that cannot be read", async () => {
+  await fresh();
+  await query("TRUNCATE notification_template");
+  await query(
+    `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, published_at)
+     VALUES ('market.opportunity_approved', 'in_app', 'fa-IR', 1, 'active', 's', 'text', now())`,
+  );
+  const approved = () => ({
+    event_id: randomUUID(), event_type: "opportunity.approved", schema_version: 1,
+    payload: { organizer_party_id: organizer, approvals: 1, required_approvals: 1 },
+  });
+  for (const [isTest, expected] of [[true, "[آزمایشی] text"], [false, "text"]] as const) {
+    await query("TRUNCATE in_app_inbox_item, delivery_attempt, notification_record");
+    await applyMarketEvent(approved(), { ...recipients, isTestAccount: async () => isTest });
+    assert.deepEqual((await query<{ body: string }>("SELECT body FROM notification_record")).map((r) => r.body), [expected]);
+  }
+  await query("TRUNCATE in_app_inbox_item, delivery_attempt, notification_record");
+  const unread = { ...recipients, isTestAccount: async () => { throw new Error("no answer"); } };
+  assert.equal(await applyMarketEvent(approved(), unread), "deferred");
+  assert.equal((await query("SELECT 1 FROM notification_record")).length, 0);
+  await query("TRUNCATE market_deferred_event");
+});
+
