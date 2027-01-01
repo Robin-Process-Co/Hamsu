@@ -40,6 +40,10 @@ jobs:
         run: |
           set -euo pipefail
           found="$(docker buildx imagetools inspect --raw "ghcr.io/${PACKAGE}:${VERSION}" 2>/dev/null | sha256sum | cut -d' ' -f1)" || found=""
+          # A version never gets another image: a new digest needs a new version.
+          if [[ -n "$found" && "sha256:${found}" != "${DIGEST}" ]]; then
+            echo "FAIL: ${VERSION} is already published with another digest"; exit 1
+          fi
           if [[ "sha256:${found}" == "${DIGEST}" ]]; then echo "published=true"; else echo "published=false"; fi | tee -a "$GITHUB_OUTPUT"
 
       - name: Trivy fixable scan of the image about to be copied (strict, fails on any fixable finding)

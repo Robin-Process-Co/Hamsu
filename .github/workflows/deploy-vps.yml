@@ -57,6 +57,7 @@ jobs:
           REQUESTED_SHA: ${{ inputs.commit_sha }}
           TARGET: ${{ inputs.target }}
           FIRST_START: ${{ inputs.first_start }}
+          REGISTRATION_LIMIT: fc890a18db6ec7c1d4bf08f3a135d43d0564c758
         run: |
           set -euo pipefail
           if [[ "$FIRST_START" == true && "$TARGET" != stage ]]; then
@@ -80,6 +81,13 @@ jobs:
             echo "FAIL: commit_sha does not belong to main"
             exit 1
           fi
+          # registration-limit:begin
+          # Only listed test mailboxes register on stage (D-362): no revision without that limit goes there.
+          if [[ "$TARGET" == stage ]] && ! git merge-base --is-ancestor "$REGISTRATION_LIMIT" "$REQUESTED_SHA"; then
+            echo "FAIL: this revision does not limit registration on stage (runbook 1.1a)"
+            exit 1
+          fi
+          # registration-limit:end
           echo "sha=${REQUESTED_SHA}" >> "${GITHUB_OUTPUT}"
           echo "authorized_sha=${REQUESTED_SHA}"
 
@@ -373,7 +381,8 @@ jobs:
         with:
           envs: GHCR_TOKEN,GHCR_USER,TEST_MAILBOXES
           # A first release builds every image from nothing, which alone took 20 minutes.
-          command_timeout: 50m
+          # Slow downloads and the slowest release so far fit in; a cut in the middle costs more than waiting.
+          command_timeout: 75m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
           username: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_USER' || 'VPS_USER'] }}
           password: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_PASSWORD' || 'VPS_SSH_PASSWORD'] }}
@@ -422,8 +431,12 @@ jobs:
             # 1) Dependencies first (postgres/redis healthy before identity listens). No host builds.
             # Build once, scan once: pull the exact Keycloak digest CI scanned; never build it on the host.
             KC_IMAGE="$($COMPOSE config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; a=s["keycloak"]["image"]; assert a == s["keycloak-admin"]["image"] and "@sha256:" in a; print(a)')"
+            # pulls:begin
             GHCR_CFG="$(mktemp -d)"
-            echo "${GHCR_TOKEN}" | DOCKER_CONFIG="${GHCR_CFG}" docker login ghcr.io -u "${GHCR_USER}" --password-stdin >/dev/null
+            # The sign-in leaves the host in every case, also when this part fails.
+            trap 'rm -rf "$GHCR_CFG"' EXIT
+            echo "${GHCR_TOKEN}" | DOCKER_CONFIG="${GHCR_CFG}" docker login ghcr.io -u "${GHCR_USER}" --password-stdin >/dev/null 2>&1 \
+              || { echo "FAIL: the private registry refused the sign-in or did not answer"; exit 1; }
             # One deadline for all pulls: a slow registry ends the release here, not later during its changes.
             pull_deadline=$((SECONDS + 600))
             for img in "${KC_IMAGE}" ${MORE_PULL}; do
@@ -434,12 +447,15 @@ jobs:
                 if DOCKER_CONFIG="${GHCR_CFG}" timeout -k 10 "$(( left < 240 ? left : 240 ))" docker pull -q "${img}" >/dev/null 2>&1 </dev/null; then pulled=1; break; fi
                 echo "attempt ${attempt} of 3 to pull ${img} failed"; sleep 10
               done
-              [[ -n "$pulled" ]] || { rm -rf "${GHCR_CFG}"; echo "FAIL: cannot pull ${img}"; exit 1; }
+              [[ -n "$pulled" ]] || { echo "FAIL: cannot pull ${img}"; exit 1; }
               # A name may carry a version before the digest; the host records name and digest only.
               name="${img%%@*}"
-              docker image inspect --format '{{join .RepoDigests "\n"}}' "${img}" | grep -qxF "${name%:*}@${img#*@}"
+              docker image inspect --format '{{join .RepoDigests "\n"}}' "${img}" | grep -qxF "${name%:*}@${img#*@}" \
+                || { echo "FAIL: ${img} is not here under its digest"; exit 1; }
             done
             rm -rf "${GHCR_CFG}"
+            trap - EXIT
+            # pulls:end
             echo "keycloak_image=${KC_IMAGE} also_pulled=${MORE_PULL:-none}"
             # The src directories hold exactly the files of this revision before an image is built from them.
             python3 infra/scripts/release-sources.py "${{ needs.authorize.outputs.sha }}" </dev/null
