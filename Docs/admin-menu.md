@@ -212,6 +212,7 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `privacy-requests` | destination | «درخواست‌های حریم خصوصی» | `/identity/privacy-requests` |
 | `category-corrections` | destination | «اصلاح نوع حساب» | `/identity/category-corrections` |
 | `test-accounts` | destination | «حساب‌های آزمایشی» | `/identity/test-accounts` |
+| `identity-tests` | destination | «نوبت‌های احراز هویت» | `/identity/identity-tests` |
 | `evidence-policies` | destination | «مدارک هویتی خارجی» | `/identity/evidence-policies` |
 | `communications` | group (F) | «ارتباطات» | — |
 | `smtp` | destination | «تنظیمات ایمیل» | `/communications/providers/smtp` |
@@ -223,6 +224,7 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `system` | group (H) | «تنظیمات سامانه» | — |
 | `finnotech` | destination | «سرویس‌های فینوتک»; page title stays «تنظیمات فینوتک» | `/system/external-services/finnotech` |
 | `malware-scanner` | destination | «بررسی بدافزار» | `/system/malware-scanner` |
+| `dead-letters` | destination | «رویدادهای ناموفق» | `/system/dead-letters` |
 | `legal-documents` | destination | «متن‌های حقوقی» | `/system/legal-documents` |
 
 Presentation rules that follow from this amendment:
@@ -492,6 +494,17 @@ Convention for each row:
 | **Key rules** | A draft starts from the rules of the newest version and is sent whole with a note on the change; a recorded version is never edited. When somebody else prepared a version meanwhile, the page says so and sends nothing until the operator chooses to go on. Only the newest draft can be approved. Whoever prepared it is told that another person approves, except the Super Admin while one approver is set. A second question comes before every command. Without a version in force no foreign evidence is accepted, and the page says so. |
 | **Status** | **Approved and implementable** |
 
+#### 3.2.18 Time for a real identity check
+
+| Field | Content |
+|---|---|
+| **Title** | «نوبت‌های احراز هویت» / Time for a real identity check |
+| **Route** | `/identity/identity-tests` with the tabs current, ended and open |
+| **Description** | The limited time in which one person's own identity may be checked at the provider on Test/Stage (`kyc-eligibility.md` §14.3). The Super Admin opens it for one account and ends it. |
+| **Roles / permissions** | Singleton Super Admin only. Not a Permission Catalog key; nobody can be granted it. |
+| **Key rules** | The page says that opening asks nothing and switches no provider service on, that each step is asked once for an account in 30 days, that a lost answer counts as used, and that no new entry opens for the account until 30 days after the last question, nor while both SMS codes of these 30 days are used. It shows which steps were asked, never what was answered, with the time of the reading; it reads again when the operator returns and when the entry ends. After an opening with an unknown result it says that an entry is open for this account and leads to it. While the setting is off it says so, offers no form and can still end an entry. One entry is open at a time. Every step needs a reason and a second question; opening also needs where price and limit are approved. |
+| **Status** | **Implementable**; without effect while the server setting is off |
+
 ---
 
 ### 3.3 Marketplace & Catalog — «بازار و کاتالوگ»
@@ -704,10 +717,10 @@ Convention for each row:
 | Field | Content |
 |---|---|
 | **Title** | «تأیید یا رد پرداخت» / Payment confirm / reject |
-| **Route** | `/finance/receipts/{invoiceId}` with the tabs receipts and confirmation |
+| **Route** | `/finance/receipts/{invoiceId}` with the tabs receipts, payment state and confirmation |
 | **Description** | The receipts of one invoice: what the payer sent, the file, the record of the review, and the next step (into review, then accepted for confirmation or rejected). The confirmation that the invoice was paid in full is a step of its own. |
 | **Roles / permissions** | `payment:confirm` — day-one `super_admin` and `finance`; custom roles only with explicit grant (**D-005**). |
-| **Key rules** | Screen access alone is insufficient. Partial payment may be recorded (**D-030**) but debt remains until full confirmation. No debt waiver/write-off in MVP (**D-032**). Accepting a receipt confirms nothing. A rejection takes a standard reason, which the payer reads, and an internal note, which the payer never sees. The operator states the time of the transfer and where the bank evidence is kept; nothing is filled in from the receipt. Both decisions are asked twice. The page shows no invoice number or amount, because no Admin read of an invoice exists yet. |
+| **Key rules** | Screen access alone is insufficient. Partial payment may be recorded (**D-030**) but debt remains until full confirmation. No debt waiver/write-off in MVP (**D-032**). Accepting a receipt confirms nothing. A rejection takes a standard reason, which the payer reads, and an internal note, which the payer never sees. The operator states the time of the transfer and where the bank evidence is kept; nothing is filled in from the receipt. Both decisions are asked twice. The number, amount, status, test mark and deadline come from `payment-state` (`Docs/proposals/payment-receipt-routes.md` §4) and stand above the tabs. They are read again before the confirmation is asked; when that read fails nothing is asked. An invoice that cannot be read is called unknown, never consistent, also after an earlier answer. A difference between the invoice and its confirmations stands above the tabs, and a settled invoice then has no mark of success. A settled or voided invoice gets no question. |
 | **Status** | Screen built, not live, like 3.4.1. |
 
 #### 3.4.3 Invoices & settlement status
@@ -1190,6 +1203,19 @@ Decision D-139 adds **External Services → Finnotech** at `/system/external-ser
 | **Roles / permissions** | `legal_text:view` opens the pages; `legal_text:manage` writes and submits; `legal_text:publish` publishes and returns (**D-347**). Granted to nobody automatically. |
 | **Key rules** | Publication needs the references to the owner's approval and to the legal review and a second question. An author publishes only as the Super Admin while one approver is set (**D-352**, 3.8.5). On Test/Stage the two test texts of **D-362** stand in a section of their own with a test mark; they never appear on the public pages. Whoever publishes can also end registration there at once, with a reason and a second question; it opens again when the Super Admin, who alone publishes test texts, publishes both anew. Published text never changes. Another operator's newer revision never replaces typed text without a choice. Counts name nobody. The service decides every step again. |
 | **Status** | **Approved and implementable** |
+
+---
+
+#### 3.9.6 Events that a service could not apply
+
+| Field | Content |
+|---|---|
+| **Title** | «رویدادهای ناموفق» / Dead letters |
+| **Route** | `/system/dead-letters` with a choice of service and the tabs events and requests |
+| **Description** | The dead letters of `opportunity-service` or `competition-service` and the replay of one of them (`operations-runbooks.md` §3.4). Each service has its own queue, requests and setting, and is read only when it is chosen. The choice is closed while text is typed, a command is on its way or its result is not known; Back or the menu entry does not change the service then either, and the address is put back. |
+| **Roles / permissions** | Singleton Super Admin only. Not a Permission Catalog key; nobody can be granted it. |
+| **Key rules** | Two steps: a request with a reason, which applies nothing, then its confirmation by the same person within 15 minutes. A financial event, and every other event that the service refuses, is shown with the cause and without a button. The page never shows the content of an event or a number of attempts. The queue is read when its tab is opened, after a step and on request, never by a timer. A request that waits is not offered a second time. An event that changed nothing is shown as an outcome of its own. A result that is not known is shown as not known and points to the state of the opportunity or its competition, beside the event and before a new confirmation too, until a later run has a known end. Before a publication or an activation is confirmed for the competitions, the page asks to look at the opportunity itself: a cancellation that never arrived is not known there. A failed reading of the queue never says what became of a command. While the setting is off the queue is not read; the earlier requests stay readable. |
+| **Status** | **Implementable**; without effect while the server setting is off |
 
 ---
 

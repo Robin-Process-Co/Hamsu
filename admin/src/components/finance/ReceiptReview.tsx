@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { readUnauthenticated, useCommandHold, useKeepsTypedText } from "../../lib/admin-command";
 import { formatAdminDateTime } from "../../lib/admin-date";
 import {
-  decisionBody, decisionProblems, fileKind, fileName, fileSize, NOTE_LIMIT, REASON_LABELS, receiptError, REJECTION_REASONS, REVIEW_LABELS, REVIEW_TONES, shortId, STALE_CODES,
-  type Decision, type InvoiceReceipt,
+  decisionBody, decisionProblems, fileKind, fileName, fileSize, NOTE_LIMIT, reasonText, receiptError, REJECTION_REASONS, REVIEW_LABELS, REVIEW_TONES, shortId, STALE_CODES,
+  type Decision, type InvoiceReceipt, type ReasonTexts,
 } from "../../lib/receipt-view";
 import { useRequestStep } from "../../lib/use-request-step";
 import styles from "../legal/legal.module.css";
@@ -48,13 +48,14 @@ const START: Decision = { to: "", reasonCode: "", note: "" };
 
 type Props = {
   receipt: InvoiceReceipt; mayDecide: boolean;
+  reasonTexts: ReasonTexts | undefined;
   onNotice: (notice: { tone: "success" | "warning"; text: string } | null) => void;
   onEdited: (name: string, edited: boolean) => void;
   reload: () => void;
 };
 
 /** Takes the receipt into review, then decides about it. A decision is final, so its question comes first. */
-function Steps({ receipt, onNotice, onEdited, reload }: Props) {
+function Steps({ receipt, reasonTexts, onNotice, onEdited, reload }: Props) {
   const [form, setForm] = useState(START);
   const [problems, setProblems] = useState<ReturnType<typeof decisionProblems>>({});
   const [asking, setAsking] = useState(false);
@@ -104,7 +105,7 @@ function Steps({ receipt, onNotice, onEdited, reload }: Props) {
         <SelectInput label="دلیلی که پرداخت‌کننده می‌بیند" requirement="required" value={form.reasonCode} error={problems.reasonCode} disabled={asking}
           onChange={(event) => change({ reasonCode: event.target.value as Decision["reasonCode"] })}>
           <option value="">انتخاب کنید</option>
-          {REJECTION_REASONS.map((reason) => <option key={reason} value={reason}>{REASON_LABELS[reason]}</option>)}
+          {REJECTION_REASONS.map((reason) => <option key={reason} value={reason}>{reasonText(reason, reasonTexts)}</option>)}
         </SelectInput>
       ) : null}
       <TextArea label="یادداشت داخلی" hint="پرداخت‌کننده این یادداشت را نمی‌بیند." requirement={rejects ? "required" : "optional"} rows={2} maxLength={NOTE_LIMIT}
@@ -114,7 +115,7 @@ function Steps({ receipt, onNotice, onEdited, reload }: Props) {
         <div role="group" aria-label="ثبت نتیجهٔ بررسی">
           <p ref={question} tabIndex={-1} className={styles.question}>
             <strong>{rejects ? "این رسید رد شود؟" : "این رسید برای تأیید پرداخت پذیرفته شود؟"}</strong>{" "}
-            {rejects && form.reasonCode ? `پرداخت‌کننده این متن را می‌بیند: «${REASON_LABELS[form.reasonCode]}»` : "این کار پرداخت را تأیید نمی‌کند."} نتیجه دیگر عوض نمی‌شود.
+            {rejects && form.reasonCode ? `پرداخت‌کننده این متن را می‌بیند: «${reasonText(form.reasonCode, reasonTexts)}»` : "این کار پرداخت را تأیید نمی‌کند."} نتیجه دیگر عوض نمی‌شود.
           </p>
           <div className={records.confirm}>
             <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>انصراف</Button>
@@ -144,7 +145,7 @@ export function ReceiptReview(props: Props) {
               <Term label="زمان ارسال">{formatAdminDateTime(receipt.uploadedAt)}</Term>
               <Term label="شمارهٔ تراکنش">{receipt.transactionReference ? <bdi dir="ltr">{receipt.transactionReference}</bdi> : "نوشته نشده"}</Term>
               <Term label="فایل">{receipt.contentType ? <>{fileKind(receipt.contentType)}{receipt.sizeBytes === null ? null : <>، {fileSize(receipt.sizeBytes)}</>}</> : "فایلی ثبت نشده"}</Term>
-              <Term label="دلیل اعلام‌شده به پرداخت‌کننده" wide>{receipt.rejectionReason ? REASON_LABELS[receipt.rejectionReason] : null}</Term>
+              <Term label="دلیل اعلام‌شده به پرداخت‌کننده" wide>{receipt.rejectionReason ? reasonText(receipt.rejectionReason, props.reasonTexts) : null}</Term>
               <Term label="طرف فرستنده" code wide>{receipt.uploaderPartyId}</Term>
               <Term label="شناسهٔ رسید" code wide>{receipt.receiptId}</Term>
             </Terms>

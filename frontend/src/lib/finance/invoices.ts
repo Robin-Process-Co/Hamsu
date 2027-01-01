@@ -22,6 +22,18 @@ export const invoiceState = (invoice: { status: string; statusNotice?: string | 
 export const isTestInvoice = (invoice: { syntheticTest?: boolean }, account: { syntheticTest?: unknown } | null): boolean =>
   invoice.syntheticTest ?? Boolean(account?.syntheticTest);
 
+/**
+ * What can be said about the deadline of an unpaid invoice. Overdue is said only against the server's time (D-289);
+ * without that time the deadline stands alone.
+ */
+export function deadlineState(read: { dueAt?: string | null; restrictionPaused?: boolean | null } | null, serverNowMs: number | null): "paused" | "unknown" | "set" | "overdue" | "running" {
+  if (read?.restrictionPaused === true) return "paused";
+  const due = Date.parse(read?.dueAt ?? "");
+  if (Number.isNaN(due)) return "unknown";
+  if (serverNowMs === null) return "set";
+  return serverNowMs >= due ? "overdue" : "running";
+}
+
 const RECEIPT: Record<string, Said> = {
   uploaded: { key: "uploaded", tone: "info" },
   under_review: { key: "under_review", tone: "info" },

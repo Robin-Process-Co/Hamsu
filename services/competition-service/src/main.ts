@@ -4,10 +4,13 @@ import { NestFactory } from "@nestjs/core";
 import { setupOpenApi, stopOnSignals } from "@hamsu/shared";
 import { AppModule } from "./app.module";
 import { rankingHub } from "./competition/ranking-hub";
+import { requireDeadLetterReplaySetting } from "./competition/dead-letter-replay";
 import { closePool } from "./infra/db";
 import { startWorkers } from "./workers";
 
 async function bootstrap() {
+  // A wrong word, or the setting on outside Stage, stops the start.
+  requireDeadLetterReplaySetting();
   const app = await NestFactory.create(AppModule, { logger: ["error", "warn", "log"] });
   // Bodies are validated against DTOs; unknown fields are refused, values are not coerced
   // (decimal strings must stay strings).

@@ -176,14 +176,14 @@ Identifiers only; no name, contact detail, code or mobile number. All under the 
 
 | Event | Payload | Note |
 |---|---|---|
-| `allocation.created` | existing fields, plus `confirm_deadline` | the announcement; `reservation_expires_at` stays, equal to `confirm_deadline` |
-| `reserve.invited` | existing fields, plus `confirm_deadline` | the same window for a reserve; the organizer gets a new set for it |
-| `allocation.side_confirmed` | `allocation_id`, `opportunity_id`, `side` (`organizer`, `participant`), `confirmed_at`, `organizer_party_id`, `participant_party_id` | replaces `allocation.confirmed` |
-| `allocation.established` | `allocation_id`, `opportunity_id`, `organizer_party_id`, `participant_party_id`, `established_at` | replaces `allocation.finalized` |
-| `allocation.released` | existing fields; reason `response_deadline_expired` | the participant did not confirm |
-| `allocation.confirmation_suspended` | `allocation_id`, `opportunity_id`, `reason` (`organizer_not_confirmed`, `both_not_confirmed`), `organizer_party_id`, `participant_party_id` | referred to the administrator |
-| `allocation.confirmation_deadline_extended` | `allocation_id`, `opportunity_id`, `previous_deadline`, `confirm_deadline`, `disruption_id` (null with `reason` = `confirmation_not_available` for a held window), `organizer_party_id`, `participant_party_id` | section 7; a held window that starts (section 2) |
-| `allocation.establishment_referred` | `allocation_id`, `opportunity_id`, `reason` (`party_held`), `identity_reason` (identity's reason name for the party: `TRADING_PARTY_SUPERSEDED`, `PARTY_HOLDER_UNCLEAR`; a name only), `referred_at`, `organizer_party_id`, `participant_party_id` | a waiting establishment referred to the administrator (section 2) |
+| `allocation.created` | existing fields, plus `confirm_deadline` and `synthetic_test` (boolean or null, D-362; `T14-marketplace-integration-contracts.md`) | the announcement; `reservation_expires_at` stays, equal to `confirm_deadline` |
+| `reserve.invited` | existing fields, plus `confirm_deadline` and `synthetic_test` (boolean or null, D-362; `T14-marketplace-integration-contracts.md`) | the same window for a reserve; the organizer gets a new set for it |
+| `allocation.side_confirmed` | `allocation_id`, `opportunity_id`, `side` (`organizer`, `participant`), `confirmed_at`, `organizer_party_id`, `participant_party_id`, `synthetic_test` (boolean or null, D-362; `T14-marketplace-integration-contracts.md`) | replaces `allocation.confirmed` |
+| `allocation.established` | `allocation_id`, `opportunity_id`, `organizer_party_id`, `participant_party_id`, `established_at`, `synthetic_test` (boolean or null, D-362; `T14-marketplace-integration-contracts.md`) | replaces `allocation.finalized` |
+| `allocation.released` | existing fields and `synthetic_test` (boolean or null, D-362; `T14-marketplace-integration-contracts.md`); reason `response_deadline_expired` | the participant did not confirm |
+| `allocation.confirmation_suspended` | `allocation_id`, `opportunity_id`, `reason` (`organizer_not_confirmed`, `both_not_confirmed`), `organizer_party_id`, `participant_party_id`, `synthetic_test` (boolean or null, D-362; `T14-marketplace-integration-contracts.md`) | referred to the administrator |
+| `allocation.confirmation_deadline_extended` | `allocation_id`, `opportunity_id`, `previous_deadline`, `confirm_deadline`, `disruption_id` (null with `reason` = `confirmation_not_available` for a held window), `organizer_party_id`, `participant_party_id`, `synthetic_test` (boolean or null, D-362; `T14-marketplace-integration-contracts.md`) | section 7; a held window that starts (section 2) |
+| `allocation.establishment_referred` | `allocation_id`, `opportunity_id`, `reason` (`party_held`), `identity_reason` (identity's reason name for the party: `TRADING_PARTY_SUPERSEDED`, `PARTY_HOLDER_UNCLEAR`; a name only), `referred_at`, `organizer_party_id`, `participant_party_id`, `synthetic_test` (boolean or null, D-362; `T14-marketplace-integration-contracts.md`) | a waiting establishment referred to the administrator (section 2) |
 | `fee.debt_posted` | as in `trading-party-identity.md` §4.3 | one per side, at establishment |
 
 `allocation.confirmed` (with `signature_deadline`) and `allocation.finalized` are no longer published from the release that carries this change; `commitment.signed` is no longer read.

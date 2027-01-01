@@ -28,6 +28,7 @@ const NOT_EXECUTED = new Set([
   "CONFIGURATION_INVALID",
   "CONFIRMATION_NOT_AVAILABLE",
   "SYNTHETIC_STANDING_UNAVAILABLE", // opportunity and contract: asked before the decision begins (D-362)
+  "DEAD_LETTERS_UNAVAILABLE", // opportunity: the queue was not read, so no event was applied
   "INVOICE_SOURCE_UNAVAILABLE", // contract: the invoice is read before a confirmation is stored
   // Configuration (lib/config-admin.ts): no lock, so the publication never began; no connection to
   // config-service. A publication that was already claimed answers PUBLICATION_OUTCOME_UNKNOWN instead.

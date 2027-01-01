@@ -23,6 +23,26 @@ for (const change of [{ rejectionReason: "new" }, { uploaderPartyId: null }, { s
   assert.equal(view.parseInvoiceReceipts({ invoiceId: "i1", receipts: [{ ...receipt, ...change }] }), null, JSON.stringify(change));
 }
 
+// The entered text of a reason stands in for the page's own, language by language.
+const texts = { unreadable: { fa: "متن نمونه", en: null }, other: { fa: null, en: "Synthetic" } };
+assert.ok(view.parseInvoiceReceipts({ invoiceId: "i1", receipts: [receipt], rejectionReasonTexts: texts }));
+assert.equal(view.parseInvoiceReceipts({ invoiceId: "i1", receipts: [receipt], rejectionReasonTexts: { other: { fa: 1, en: null } } }), null);
+assert.deepEqual(["unreadable", "other", "duplicate"].map((reason) => view.reasonText(reason, texts)), ["متن نمونه", view.REASON_LABELS.other, view.REASON_LABELS.duplicate]);
+assert.equal(view.reasonText("other", undefined), view.REASON_LABELS.other);
+
+// The payment state: whole or not at all, and a name the page does not know is never agreement.
+const confirmed = { position: 1, paidAt: at, confirmedAt: at, amount: "780", currency: "IRR", eventPublished: null, withdrawnAt: null, withdrawalEventPublished: null };
+const payment = { invoiceId: "i1", invoice: { number: null, status: "debt_posted", amount: "780", currency: "IRR", syntheticTest: true, dueAt: null }, confirmations: [confirmed], confirmationInForce: true, state: "confirmation_not_applied" };
+assert.ok(view.parsePaymentState(payment));
+for (const change of [{ state: "new_state" }, { state: undefined }, { confirmationInForce: null }, { confirmations: null }, { confirmations: [{ ...confirmed, amount: 780 }] }, { confirmations: [null] }, { invoice: null },
+  ...[{ amount: "1e3" }, { amount: "-1" }, { syntheticTest: undefined }, { dueAt: "x" }, { status: "" }].map((part) => ({ invoice: { ...payment.invoice, ...part } }))]) assert.equal(view.parsePaymentState({ ...payment, ...change }), null, JSON.stringify(change));
+for (const body of [null, {}, "x"]) assert.equal(view.parsePaymentState(body), null);
+assert.equal(view.COMPARISON_WORDS.consistent, null);
+assert.ok(Object.entries(view.COMPARISON_WORDS).every(([name, words]) => name === "consistent" || words));
+assert.equal(view.amountText("12345678901234567890.0500", "IRR").replace(/[٬,]/g, ""), "۱۲۳۴۵۶۷۸۹۰۱۲۳۴۵۶۷۸۹۰٫۰۵ ریال");
+assert.equal(view.amountText("780.00", "IRR"), "۷۸۰ ریال");
+for (const text of view.PAYMENT_WORDS.codes.values()) assert.ok(text);
+
 // Every status and reason has words; an accepted receipt never reads as a payment.
 for (const status of view.REVIEW_STATUSES) assert.ok(view.REVIEW_LABELS[status] && view.REVIEW_TONES[status]);
 for (const reason of view.REJECTION_REASONS) assert.ok(view.REASON_LABELS[reason]);

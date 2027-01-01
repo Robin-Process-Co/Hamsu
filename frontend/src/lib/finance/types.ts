@@ -40,10 +40,22 @@ export type PayerReceipt = {
   reviewStatus: string;
   uploadedAt: string;
   rejectionReason: string | null;
+  /** The entered text of that reason in each language. Absent or null where none was entered: the page has its own. */
+  rejectionReasonText?: { fa: string | null; en: string | null } | null;
 };
+
+/** Where the fee is paid, as entered in the Admin panel. Plain text, and never shown without the mark of a test. */
+export type FeeAccount = { text: string; test: boolean };
 
 export type OwnReceipts = {
   invoiceId: string;
+  /** The deadline of the open debt; null while it is paused and where none is stated. */
+  dueAt?: string | null;
+  /** True while the deadline is not running. The payer is told that, and nothing about why. */
+  restrictionPaused?: boolean | null;
+  feeAccount?: FeeAccount | null;
+  /** The server clock less this browser's when the answer arrived; null where the answer carried no time. */
+  offsetMs?: number | null;
   upload: { open: boolean; reason: string | null };
   receipts: PayerReceipt[];
 };
