@@ -50,8 +50,8 @@ export class FeeAccountTextDto {
 }
 
 const UNAUTHENTICATED = "COMMAND_AUTH_REQUIRED or OPERATOR_TOKEN_INVALID: no valid client token or operator token for the finance command audience";
-const NOT_ALLOWED = "SUPER_ADMIN_ONLY: the operator token does not carry the Super Admin role; COMMAND_CLIENT_REJECTED: the client is not the finance command client";
-const DISABLED = "FINANCIAL_COMMAND_DISABLED while the finance command client is not configured: nothing is read or stored";
+const NOT_ALLOWED = "SUPER_ADMIN_ONLY: the operator token does not carry the Super Admin role; OPERATOR_MISMATCH: an operator was stated who is not the one of the operator token; COMMAND_CLIENT_REJECTED: the client is not the finance command client";
+const DISABLED = "FINANCIAL_COMMAND_DISABLED while the finance command client is not configured: nothing is read or stored; SIGNING_KEYS_STALE: the keys that prove an operator token are missing or too old, so no operator can be verified";
 
 /**
  * The text that tells a payer where the platform fee is paid. Internal network only; Kong routes

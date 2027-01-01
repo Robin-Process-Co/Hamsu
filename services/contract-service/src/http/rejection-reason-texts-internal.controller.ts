@@ -50,8 +50,8 @@ export class ReasonTextsDto {
 }
 
 const UNAUTHENTICATED = "COMMAND_AUTH_REQUIRED or OPERATOR_TOKEN_INVALID: no valid client token or operator token for the audience of this route";
-const NOT_ALLOWED = "SUPER_ADMIN_ONLY: the operator token does not carry the Super Admin role; COMMAND_CLIENT_REJECTED: the client is not a client of this audience";
-const UNCONFIGURED = "ADMIN_COMMAND_UNCONFIGURED while the Admin clients of this service are not configured: nothing is read or stored";
+const NOT_ALLOWED = "SUPER_ADMIN_ONLY: the operator token does not carry the Super Admin role; OPERATOR_MISMATCH: an operator was stated who is not the one of the operator token; COMMAND_CLIENT_REJECTED: the client is not a client of this audience";
+const UNCONFIGURED = "ADMIN_COMMAND_UNCONFIGURED while the Admin clients of this service are not configured: nothing is read or stored; SIGNING_KEYS_STALE: the keys that prove an operator token are missing or too old, so no operator can be verified";
 
 /**
  * Texts of the standard rejection reasons, entered in the Admin panel (D-363 item 5). Internal

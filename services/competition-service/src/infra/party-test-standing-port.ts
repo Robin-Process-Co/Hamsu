@@ -78,18 +78,26 @@ export async function requireTestParties(partyIds: readonly string[]): Promise<v
  * kept apart: `listed` holds the listed ones, `unread` those whose answer could not be read. A party in
  * neither was read as not listed. Never throws: for a decision that must go on without the party when
  * nothing is known, and for a statement that must not call "not read" a "no"; never for a refusal shown
- * to a caller. The parties are asked at the same time, so an identity that does not answer costs one
- * wait and not one for every party.
+ * to a caller. The parties are asked in groups at the same time, so an identity that does not answer
+ * costs one wait for a group and not one for every party.
  */
+/** How many parties identity is asked about at the same time. A set can hold every winner of a competition. */
+export const IDENTITY_READS_AT_ONCE = 8;
+
+/** Runs `read` for every item, at most `IDENTITY_READS_AT_ONCE` at the same time, group after group. */
+export async function inGroups<T>(items: readonly T[], read: (item: T) => Promise<void>): Promise<void> {
+  for (let i = 0; i < items.length; i += IDENTITY_READS_AT_ONCE) await Promise.all(items.slice(i, i + IDENTITY_READS_AT_ONCE).map(read));
+}
+
 export async function testStandingOf(partyIds: readonly string[]): Promise<{ listed: Set<string>; unread: Set<string> }> {
   const listed = new Set<string>();
   const unread = new Set<string>();
-  await Promise.all([...new Set(partyIds)].map(async (partyId) => {
+  await inGroups([...new Set(partyIds)], async (partyId) => {
     try {
       if ((await port.isTestParty(partyId)) === true) listed.add(partyId);
     } catch {
       unread.add(partyId);
     }
-  }));
+  });
   return { listed, unread };
 }

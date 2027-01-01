@@ -46,6 +46,49 @@ const outbox = () =>
     "SELECT event_id, event_type, aggregate_id, schema_version, payload, headers, status FROM outbox_message ORDER BY created_at, outbox_id",
   );
 
+test("a repeat that loses the race: the same request recorded while the invoice is read is answered as its repeat, a changed statement as reuse, and a settled invoice without it is refused", async () => {
+  await fresh();
+  const plain = { invoice: async (id: string) => invoices.get(id) ?? null };
+  /** The owner's read during which the same command is recorded by another call; it then answers what the owner would: settled. */
+  const overtaken = (recorded: ConfirmPaymentInput) => {
+    let first = true;
+    setInvoiceReadPort({
+      invoice: async (id) => {
+        const facts = invoices.get(id) ?? null;
+        if (!first || !facts) return facts;
+        first = false;
+        setInvoiceReadPort(plain);
+        await confirmPayment(recorded, at(NOW));
+        return { ...facts, status: "settled" };
+      },
+    });
+  };
+  try {
+    // The same statement: the answer of the first, marked as a repeat, and nothing more is written.
+    const a = invoice();
+    const same = command(a.invoiceId, { evidenceReference: "E-1", justification: "line 12" });
+    overtaken(same);
+    const repeated = await confirmPayment(same, at(NOW));
+    const [stored] = await query<{ payment_confirmation_id: string }>("SELECT payment_confirmation_id FROM payment_confirmation WHERE invoice_id = $1", [a.invoiceId]);
+    assert.deepEqual([repeated.replayed, repeated.paymentConfirmationId, await count("payment_confirmation"), await count("outbox_message")], [true, stored.payment_confirmation_id, 1, 1]);
+
+    // The same identifier with other evidence is another statement: it is not answered with the first result.
+    const b = invoice();
+    const recorded = command(b.invoiceId, { evidenceReference: "E-1" });
+    overtaken(recorded);
+    assert.equal(await code(confirmPayment({ ...recorded, evidenceReference: "E-2" }, at(NOW))), "REQUEST_ID_REUSED");
+    assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [2, 2]);
+
+    // An invoice settled by another request stays a refusal.
+    setInvoiceReadPort(plain);
+    const c = invoice({ status: "settled" });
+    assert.equal(await code(confirmPayment(command(c.invoiceId), at(NOW))), "INVOICE_NOT_CONFIRMABLE");
+    assert.deepEqual([await count("payment_confirmation"), await count("outbox_message")], [2, 2]);
+  } finally {
+    setInvoiceReadPort(plain);
+  }
+});
+
 test("payment.confirmed v1: the confirmation and its event are one transaction, and the event repeats the stored row", async () => {
   await fresh();
   const inv = invoice({ amount: "600.00" });

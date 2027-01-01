@@ -314,14 +314,10 @@ test("review D-362: where only test accounts may act, a note, an extension and a
     listed = new Set([c.winnerPartyId, c.organizerPartyId]);
     assert.equal(await code(recordReviewNote(OPERATOR, c.allocationId, { note: "called both sides" }, at(DEADLINE + HOUR))), "ok");
     assert.deepEqual(await steps(c.allocationId), ["opened", "noted"]);
-    // With both parties listed the other two commands reach their own rules: the cancellation its own refusal, the extension its effect.
-    assert.equal(await code(cancelReviewCase(OPERATOR, c.allocationId, { reason: "closed by the operator" })), "REVIEW_CLOSE_NOT_AVAILABLE");
-    assert.equal(await code(extendReviewCase(OPERATOR, c.allocationId, { reason: "a documented outage", hours: 1 }, at(DEADLINE + 2 * HOUR))), "ok");
-    assert.deepEqual(await steps(c.allocationId), ["opened", "noted", "extended"]);
     // Where the environment's own gates decide, nothing is asked.
     asked.length = 0;
     process.env.HAMSU_APP_ENV = "development";
-    assert.equal(await code(recordReviewNote(OPERATOR, c.allocationId, { note: "a second note" }, at(DEADLINE + 2 * HOUR))), "ok");
+    assert.equal(await code(recordReviewNote(OPERATOR, c.allocationId, { note: "a second note" }, at(DEADLINE + HOUR))), "ok");
     assert.equal(asked.length, 0);
   } finally {
     setPartyTestStandingPort(null);

@@ -6,7 +6,7 @@ import type { Actor } from "../infra/identity";
 import { cancelPendingJobs, deferJob, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
 import { partyStandingPort } from "../infra/party-standing-port";
-import { testStandingOf } from "../infra/party-test-standing-port";
+import { inGroups, testStandingOf } from "../infra/party-test-standing-port";
 import { syntheticOnly } from "../infra/synthetic-only";
 import { confirmationRetrySeconds, resultConfirmationPort, type IssuedCode, type Verified } from "../infra/result-confirmation-port";
 import { addHours, releaseAllocation, RESERVATION_JOB, settleOutcome } from "./closure";
@@ -157,13 +157,14 @@ function codeView(issued: Extract<IssuedCode, { kind: "code" }>) {
 type Listing = { listed: Set<string>; unread: Set<string> };
 type Hold = { clear: Set<string>; held: Map<string, string>; test: Set<string> | null; listing: Listing | null };
 async function standingNow(partyIds: string[]): Promise<Hold> {
-  // Everything identity is asked is asked at the same time: these readings come before the transaction of
-  // a confirmation, and one after the other an identity that does not answer would cost its wait once for
-  // every party and could carry a confirmation past the end of its window.
+  // What identity is asked is asked at the same time, in groups: these readings come before the transaction
+  // of a confirmation, and one after the other an identity that does not answer would cost its wait once
+  // for every party and could carry a confirmation past the end of its window. The two kinds of reading
+  // run side by side, each with its own group size, so at most twice that many calls are open.
   const hold: Hold = { clear: new Set(), held: new Map(), test: null, listing: null };
   const [listing] = await Promise.all([
     syntheticOnly() ? testStandingOf(partyIds) : null,
-    ...[...new Set(partyIds)].map(async (partyId) => {
+    inGroups([...new Set(partyIds)], async (partyId) => {
       try {
         const answer = await partyStandingPort().standing(partyId);
         if (answer.standing === "clear") hold.clear.add(partyId);
@@ -172,7 +173,6 @@ async function standingNow(partyIds: string[]): Promise<Hold> {
       } catch {
         // Unreadable counts as not clear: the establishment waits.
       }
-      return null;
     }),
   ]);
   hold.listing = listing;
