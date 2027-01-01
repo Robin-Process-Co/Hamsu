@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "crypto";
 import type { AddressInfo } from "net";
 import { Module, ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { resetAdminSigningKeys } from "@hamsu/shared";
 import { INBOX, REPLAY_RULES } from "../../src/competition/dead-letter-replay";
 import { InternalDeadLettersController } from "../../src/http/dead-letters-internal.controller";
 import { query } from "../../src/infra/db";
@@ -91,6 +92,8 @@ test("dead letters of competition-service, over HTTP with a real broker: the Sup
   await setConfig(DEFAULT_CONFIG);
   const access = { ...realm.environment, MARKET_COMMAND_CLIENT_ID: "market-command", MARKET_COMMAND_AUDIENCE: "hamsu-market-command" };
   await withSettings(access, async () => {
+    // The process keeps the key set it read first. This realm is of this file alone, so its keys go before and after.
+    resetAdminSigningKeys();
     const app = await NestFactory.create(OnlyDeadLetters, { logger: false });
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
     await app.listen(0, "127.0.0.1");
@@ -254,6 +257,7 @@ test("dead letters of competition-service, over HTTP with a real broker: the Sup
       });
     } finally {
       await app.close();
+      resetAdminSigningKeys();
     }
   });
 });
