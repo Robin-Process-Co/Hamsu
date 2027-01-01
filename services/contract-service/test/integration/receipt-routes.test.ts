@@ -198,14 +198,17 @@ test("receipt routes: closed until the switch is on; the payer sends a receipt o
     assert.ok(row.object_key.startsWith(`receipts/${own}/${key}-`));
 
     // A retry answers the first record; the same key with another file is refused and replaces nothing.
-    const again = await call(receipts(own), { session: "payer", file: PDF, key });
+    const again = await call(receipts(own), { session: "payer", file: PDF, key, headers: { "x-transaction-reference": "TRX-77" } });
     assert.deepEqual([again.status, again.body.receiptId], [201, sent.body.receiptId]);
-    const changed = await call(receipts(own), { session: "payer", file: Buffer.concat([PDF, Buffer.from("\n")]), key });
+    // The same key stating another reference, or none, is another request too.
+    const unstated = await call(receipts(own), { session: "payer", file: PDF, key });
+    assert.deepEqual([unstated.status, unstated.body.code], [409, "REQUEST_ID_REUSED"]);
+    const changed = await call(receipts(own), { session: "payer", file: Buffer.concat([PDF, Buffer.from("\n")]), key, headers: { "x-transaction-reference": "TRX-77" } });
     assert.deepEqual([changed.status, changed.body.code], [409, "REQUEST_ID_REUSED"]);
     assert.deepEqual([await count("payment_receipt"), stored.size, stored.get(row.object_key)?.bytes.equals(PDF)], [1, 1, true]);
     // The repeated request is answered with its first record also after the invoice closed; a new one is refused then.
     invoices.get(own)!.status = "settled";
-    assert.deepEqual([(await call(receipts(own), { session: "payer", file: PDF, key })).body.receiptId, (await call(receipts(own), { session: "payer", file: PDF })).body.code], [sent.body.receiptId, "INVOICE_NOT_OPEN"]);
+    assert.deepEqual([(await call(receipts(own), { session: "payer", file: PDF, key, headers: { "x-transaction-reference": "TRX-77" } })).body.receiptId, (await call(receipts(own), { session: "payer", file: PDF })).body.code], [sent.body.receiptId, "INVOICE_NOT_OPEN"]);
     invoices.get(own)!.status = "issued";
     // A second receipt of the same invoice, with the same reference, is accepted (D-300 item 2).
     assert.equal((await call(receipts(own), { session: "payer", file: PDF, headers: { "x-transaction-reference": "TRX-77" } })).status, 201);
@@ -372,13 +375,16 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     assert.deepEqual([confirmed.status, confirmed.body.invoiceId, confirmed.body.replayed], [200, own, false]);
     assert.deepEqual(await query("SELECT invoice_id, liable_party_id, amount::text AS amount, currency, confirmed_by_actor_id, confirmed_by_client_id, evidence_reference FROM payment_confirmation"),
       [{ invoice_id: own, liable_party_id: payer, amount: "1250000", currency: "IRR", confirmed_by_actor_id: "operator-7", confirmed_by_client_id: client, evidence_reference: "synthetic, no bank evidence" }]);
-    const repeat = await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt, evidenceReference: "E-1" } });
+    // The same request again is answered with the first result; with another evidence reference it is refused.
+    const other = await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt, evidenceReference: "E-1" } });
+    assert.deepEqual([other.status, other.body.code], [409, "REQUEST_ID_REUSED"]);
+    const repeat = await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId, paidAt, evidenceReference: "synthetic, no bank evidence" } });
     assert.deepEqual([repeat.status, repeat.body.paymentConfirmationId, repeat.body.replayed], [200, confirmed.body.paymentConfirmationId, true]);
     assert.equal((await call(confirmation, { headers: realm.headers("payment:confirm"), json: { requestId: randomUUID(), paidAt, evidenceReference: "E-1" } })).body.code, "INVOICE_ALREADY_CONFIRMED");
     // One confirmation and its one event in the outbox; nothing is published by this test.
     assert.deepEqual([await count("payment_confirmation"), await count("outbox_message"), await count("payment_confirmation_withdrawal")], [1, 1, 0]);
     // The payer's session reaches no command, and a withdrawal has no route.
-    assert.equal((await call(confirmation, { session: "payer", json: { requestId: randomUUID(), paidAt } })).status, 401);
+    assert.equal((await call(confirmation, { session: "payer", json: { requestId: randomUUID(), paidAt, evidenceReference: "E-1" } })).status, 401);
     assert.equal((await call(`${confirmation}/withdrawal`, { headers: realm.headers("payment:confirm", SUPER), json: { requestId: randomUUID() } })).status, 404);
     assert.equal((await call(`/api/v1/payments/invoices/${own}/confirmation`, { session: "payer", json: { requestId: randomUUID(), paidAt } })).status, 404);
   } finally {

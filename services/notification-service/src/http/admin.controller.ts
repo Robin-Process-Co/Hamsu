@@ -9,7 +9,7 @@ import {
 import { createContact, createGroup, setGroupActive, listContacts, listGroups, listRoutes, setContactActive, setMembership, setRoute, updateContactAddress } from "../contacts/registry";
 import { confirmVerification, requestVerification } from "../contacts/verification";
 import { smtpEmail } from "../delivery/email";
-import { listProviders, providerBalance, selectedSms, updateProvider } from "../delivery/sms-providers";
+import { failoverSetting, listProviders, providerBalance, selectedSms, setFailover, updateProvider } from "../delivery/sms-providers";
 import { checkSmsTest, listSmsTests, sendTestSms } from "../delivery/sms-test";
 import { conflict } from "../infra/errors";
 import { publishPolicy, readPolicy, savePolicyDraft } from "../support/policy";
@@ -78,7 +78,14 @@ export class AdminController {
   @Get("sms-providers")
   async smsProviders(@Req() req: Request) {
     await operator(req, "communications:view");
-    return { providers: await listProviders() };
+    return { providers: await listProviders(), failover: await failoverSetting() };
+  }
+
+  @Post("sms-failover")
+  @ApiOperation({ summary: "Turn failover to the second SMS provider on or off" })
+  async smsFailover(@Req() req: Request, @Body() body: Fields) {
+    const id = await operator(req, "communications:channels_manage", { sensitive: true });
+    await setFailover(id, { enabled: body?.enabled, version: body?.version });
   }
 
   @Post("sms-providers/:key")

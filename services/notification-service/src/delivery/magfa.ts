@@ -11,8 +11,12 @@ import type { ChannelProvider, DeliveryReport, SendResult } from "./providers";
 
 const BASE_URL = "https://sms.magfa.com/api/http/sms/v2";
 const TIMEOUT_MS = 20_000;
-/** "Internal fault while sending": the guide does not say the message was not taken. */
-const AMBIGUOUS_CODE = 15;
+/**
+ * The guide's codes that say the message was not taken (proposals/T15-communications.md §3A.1).
+ * Any other code, 15 among them, and any answer with a server error leave the outcome unknown.
+ */
+const NOT_TAKEN = new Set([1, 2, 3, 4, 6, 8, 13, 14, 16, 17, 18, 19, 20, 22, 23, 25, 27, 28, 29, 30, 31, 33, 34, 35,
+  101, 102, 103, 104, 105, 106, 107, 108, 109, 110]);
 const NEVER_CONNECTED = ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"];
 
 type Credentials = { domain: string; username: string; password: string };
@@ -68,11 +72,13 @@ export function createMagfaSms(fetchImpl: typeof fetch = fetch, senderLine: () =
     });
     const answer = parseAnswer(await response.text());
     if (typeof answer?.status !== "number") throw new Error("unreadable answer");
+    // A server error says nothing about whether the message was taken, whatever its body states.
+    if (response.status >= 500 && body) throw new Error("server error");
     return answer;
   }
 
   const refusal = (code: number): SendResult =>
-    ({ outcome: code === AMBIGUOUS_CODE ? "unknown" : "refused", errorCode: `MAGFA_${code}` });
+    ({ outcome: NOT_TAKEN.has(code) ? "refused" : "unknown", errorCode: `MAGFA_${code}` });
 
   return {
     name: "magfa",

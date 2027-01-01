@@ -20,7 +20,13 @@ services:
     environment:
       HAMSU_APP_ENV: production
       ACCESS_CODE_SMS_ENABLED: "false"
-  opportunity-service: *one-copy
+      SYNTHETIC_PARTICIPATION_ENABLED: "false" # Stage only
+      FEE_DEBT_SYNC_ENABLED: "false"
+  opportunity-service:
+    <<: *one-copy
+    environment:
+      HAMSU_APP_ENV: production
+      STAGE_OPPORTUNITY_REVIEW_ENABLED: "false" # Stage only
   competition-service: *one-copy
   contract-service: *one-copy
   notification-service:
@@ -41,6 +47,7 @@ services:
   admin-panel:
     environment:
       HAMSU_APP_ENV: production
+      STAGE_OPPORTUNITY_REVIEW_ENABLED: "false" # Stage only
   admin-idp-bootstrap:
     environment:
       HAMSU_APP_ENV: production

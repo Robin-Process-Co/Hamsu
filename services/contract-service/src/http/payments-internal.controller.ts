@@ -94,6 +94,7 @@ export class InternalPaymentsController {
   @HttpCode(200)
   @ApiOperation({ operationId: "confirmPayment", summary: "Confirm that a fee invoice was fully paid (payment:confirm)", description: "Audience: internal (hamsu-contract-command); needs a new operator token. Body: { requestId, paidAt, evidenceReference, justification? }; evidenceReference says where the bank evidence is kept (up to 500 characters). Amount, currency and liable party are read from the invoice owner; the confirmation time is the service clock. The same requestId answers the first result. 409 INVOICE_ALREADY_CONFIRMED or INVOICE_NOT_CONFIRMABLE; 422 PAYMENT_DATED_IN_FUTURE; 503 INVOICE_SOURCE_UNAVAILABLE. The event is published only while the publisher switch is on." })
   async confirm(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string, @Body() body: unknown) {
+    // The body is checked before the tokens, so that a malformed command does not use up the operator token.
     const id = requireUuid(invoiceId, "invoiceId");
     const requestId = requireUuid(field(body, "requestId"), "requestId");
     const paidAt = field(body, "paidAt");

@@ -63,7 +63,7 @@ class OnlyApprovalMode {}
 async function run() {
   await resetIdentitySchemaForTests();
   assert.deepEqual(await approvalModes(), {
-    modes: ["company_approval", "legal_text"].map((process) => ({ process, approvers: 1, isDefault: true, history: [] })),
+    modes: ["company_approval", "legal_text", "evidence_policy"].map((process) => ({ process, approvers: 1, isDefault: true, history: [] })),
   });
 
   // Default: the Super Admin alone, everybody else with a second person.

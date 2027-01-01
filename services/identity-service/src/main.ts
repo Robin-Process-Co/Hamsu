@@ -5,10 +5,12 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module";
 import { useLegalDocumentParser } from "./legal/legal-document.parser";
 import { corsOrigin } from "./oidc/origins";
+import { requireSyntheticSetting } from "./participation/synthetic-account";
 import { UnexpectedErrorFilter } from "./unexpected-error.filter";
 import { logInfo, setupOpenApi } from "@hamsu/shared";
 
 async function bootstrap() {
+  requireSyntheticSetting();
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ["error", "warn", "log"] });
 
   useLegalDocumentParser(app);

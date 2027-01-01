@@ -21,7 +21,7 @@ export const ADMIN_COPY = {
 } as const;
 
 export type AdminIconId = "home" | "mail" | "smtp" | "permissions" | "services" | "parties" | "review" | "settings" | "catalog" | "audit"
-  | "privacy" | "category" | "opportunity" | "competition" | "confirmation" | "scanner";
+  | "privacy" | "category" | "opportunity" | "competition" | "confirmation" | "scanner" | "test";
 
 export type AdminAccessRule =
   | { type: "activeSession" }
@@ -58,6 +58,7 @@ export type AdminDestination = {
     | "kyc-queues"
     | "privacy-requests"
     | "category-corrections"
+    | "test-accounts"
     | "registration-email-delivery"
     | "smtp"
     | "permission-grants"
@@ -165,6 +166,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     label: "اصلاح نوع حساب",
     description: "درخواست‌های اصلاح ایرانی یا غیرایرانی بودن حساب.",
     icon: "category",
+    groupId: "identity",
+    access: { type: "singletonSuperAdmin" },
+  },
+  {
+    // D-362: accounts of invented people on Test/Stage. One page for each entry opens from the list.
+    id: "test-accounts",
+    href: "/identity/test-accounts",
+    label: "حساب‌های آزمایشی",
+    description: "حساب‌های اشخاص ساختگی برای آزمون معامله.",
+    icon: "test",
     groupId: "identity",
     access: { type: "singletonSuperAdmin" },
   },

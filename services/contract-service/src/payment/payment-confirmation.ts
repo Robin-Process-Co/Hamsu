@@ -95,19 +95,22 @@ export type ConfirmPaymentResult = {
   replayed: boolean;
 };
 
-type Row = { payment_confirmation_id: string; invoice_id: string; paid_at: Date; confirmed_at: Date; confirmed_by_actor_id: string };
+type Row = { payment_confirmation_id: string; invoice_id: string; paid_at: Date; confirmed_at: Date; confirmed_by_actor_id: string; evidence_reference: string | null };
 
 async function byRequest(requestId: string): Promise<Row | null> {
   const rows = await query<Row>(
-    `SELECT payment_confirmation_id, invoice_id, paid_at, confirmed_at, confirmed_by_actor_id
+    `SELECT payment_confirmation_id, invoice_id, paid_at, confirmed_at, confirmed_by_actor_id, evidence_reference
        FROM payment_confirmation WHERE request_id = $1`,
     [requestId],
   );
   return rows[0] ?? null;
 }
 
-function replay(existing: Row, invoiceId: string, paidAt: Date, actorId: string): ConfirmPaymentResult {
-  if (existing.invoice_id !== invoiceId || existing.paid_at.getTime() !== paidAt.getTime() || existing.confirmed_by_actor_id !== actorId) {
+function replay(existing: Row, invoiceId: string, paidAt: Date, actorId: string, evidenceReference: string | null): ConfirmPaymentResult {
+  // A repeat says the same thing again. Another evidence reference under the same identifier is another statement,
+  // and answering it with the first result would hide that it was not recorded.
+  if (existing.invoice_id !== invoiceId || existing.paid_at.getTime() !== paidAt.getTime() || existing.confirmed_by_actor_id !== actorId ||
+    existing.evidence_reference !== evidenceReference) {
     throw conflict("REQUEST_ID_REUSED", "This request identifier was used for another confirmation");
   }
   return {
@@ -134,8 +137,9 @@ export async function confirmPayment(input: ConfirmPaymentInput, clock: () => Da
   const paidAt = parseInstant(input.paidAt);
   if (!paidAt) throw badRequest("VALIDATION_FAILED", "paidAt must be an ISO-8601 time with an offset");
 
+  const evidenceReference = input.evidenceReference?.trim() || null;
   const earlier = await byRequest(requestId);
-  if (earlier) return replay(earlier, invoiceId, paidAt, actorId);
+  if (earlier) return replay(earlier, invoiceId, paidAt, actorId, evidenceReference);
 
   const confirmedAt = clock();
   if (paidAt.getTime() > confirmedAt.getTime()) {
@@ -167,7 +171,7 @@ export async function confirmPayment(input: ConfirmPaymentInput, clock: () => Da
         [
           paymentConfirmationId, invoiceId, allocationId, liablePartyId, actorId, input.justification?.trim() || null,
           confirmedAt, paidAt, invoice.amount, requestId, input.correlationId ?? null,
-          input.evidenceReference?.trim() || null, input.clientId ?? null,
+          evidenceReference, input.clientId ?? null,
         ],
         db,
       );
@@ -197,7 +201,7 @@ export async function confirmPayment(input: ConfirmPaymentInput, clock: () => Da
     if (pg.code !== "23505") throw err;
     // The same command arrived twice at once: the other one wrote the row.
     const winner = await byRequest(requestId);
-    if (winner) return replay(winner, invoiceId, paidAt, actorId);
+    if (winner) return replay(winner, invoiceId, paidAt, actorId, evidenceReference);
     if (pg.constraint === "payment_confirmation_one_effective") {
       throw conflict("INVOICE_ALREADY_CONFIRMED", "This invoice already has a confirmation in force");
     }

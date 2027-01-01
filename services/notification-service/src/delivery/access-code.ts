@@ -4,14 +4,17 @@
  * never stored, logged or published.
  * It needs its own switch, the Magfa switch, the credentials and the sender line, but not the Panel
  * enable of operational SMS, so it releases no queued message. One message key sends once.
+ * While failover is off a code goes through Magfa only. With failover on (D-358) it follows the
+ * default provider while that one can send (else Magfa), and a definite failure there sends the same code once through the second; an unknown outcome never does.
  *
  * The code that confirms an announced result (D-291) goes the same way, with its own switch and
  * kind. It is sent only with a published `confirmation.code`: no other text stands in for it.
  */
 import { getPool, query } from "../infra/db";
 import { badRequest, conflict } from "../infra/errors";
-import { magfaSms, storedSender, type MagfaAdapter } from "./magfa";
-import type { ChannelProvider } from "./providers";
+import { storedSender, type MagfaAdapter } from "./magfa";
+import { secondMayTry, type ChannelProvider, type SendResult } from "./providers";
+import { codeSmsAdapter, fallbackSms } from "./sms-providers";
 import { renderTemplate } from "./templates";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -54,8 +57,9 @@ export function setAccessCodeProvider(provider: (ChannelProvider & Partial<Magfa
 
 export async function sendAccessCode(
   input: { message_key?: unknown; recipient?: unknown; code?: unknown },
-  provider: ChannelProvider & Partial<MagfaAdapter> = replacement ?? magfaSms,
+  first?: ChannelProvider & Partial<MagfaAdapter>,
   kind: CodeKind = "access_code",
+  fallback: () => Promise<(ChannelProvider & Partial<MagfaAdapter>) | null> = fallbackSms,
 ): Promise<AccessCodeAnswer> {
   const rules = KINDS[kind];
   const { message_key: key, recipient, code } = input ?? {};
@@ -77,13 +81,17 @@ export async function sendAccessCode(
   const known = await stored();
   if (known) return repeat(known);
 
+  const provider = first ?? replacement ?? (await codeSmsAdapter());
   // Nothing is recorded while sending is not possible, so the same key can be used later.
   if (process.env[rules.setting] !== "true" || provider.enabled?.() === false) {
     return { outcome: "unavailable", errorCode: "SMS_SENDING_DISABLED" };
   }
-  if (provider.hasCredentials?.() === false || !(await storedSender())) {
-    return { outcome: "unavailable", errorCode: "SMS_PROVIDER_NOT_CONFIGURED" };
-  }
+  const second = await fallback();
+  const ready = provider.hasCredentials?.() !== false
+    && !!(await storedSender(provider.name === "finnotech" ? "finnotech" : "magfa"));
+  const route = [ready ? provider : null, second && second.name !== provider.name ? second : null]
+    .filter((p): p is NonNullable<typeof p> => p !== null);
+  if (route.length === 0) return { outcome: "unavailable", errorCode: "SMS_PROVIDER_NOT_CONFIGURED" };
   // Read before the key is claimed: a failing read records nothing, and the key can be used again.
   const template = await renderTemplate(getPool(), rules.template, "sms", { code });
   const text = template?.body ?? (kind === "access_code" ? accessCodeText(code) : null);
@@ -94,15 +102,26 @@ export async function sendAccessCode(
   );
   if (claimed.length === 0) return repeat(await stored());
 
-  const result = await provider.send({ to: `+98${recipient.slice(1)}`, subject: null, text, messageKey: key });
+  const message = { to: `+98${recipient.slice(1)}`, subject: null, text, messageKey: key };
+  let used = route[0];
+  // A send that throws stays recorded as `sending`, which is unknown: nothing follows it.
+  let result: SendResult = await used.send(message);
+  // Also set when the first provider could not be asked at all and the second was used in its place.
+  let failoverReason: string | null = ready ? null : "SMS_PROVIDER_NOT_CONFIGURED";
+  if (route[1] && secondMayTry(result)) {
+    failoverReason = "errorCode" in result ? result.errorCode : null;
+    used = route[1];
+    result = await used.send(message);
+  }
   const row = {
     outcome: result.outcome,
     errorCode: "errorCode" in result ? result.errorCode : null,
     providerMessageId: result.outcome === "accepted" ? result.providerMessageId : null,
   };
   await query(
-    "UPDATE sms_access_code_send SET outcome = $2, error_code = $3, provider_message_id = $4 WHERE message_key = $1",
-    [key, row.outcome, row.errorCode, row.providerMessageId],
+    `UPDATE sms_access_code_send SET outcome = $2, error_code = $3, provider_message_id = $4, provider = $5, failover_reason = $6
+      WHERE message_key = $1`,
+    [key, row.outcome, row.errorCode, row.providerMessageId, used.name, failoverReason],
   );
   return answer(row);
 }

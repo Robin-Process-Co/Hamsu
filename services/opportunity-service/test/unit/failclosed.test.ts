@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
@@ -113,6 +114,12 @@ test("participation context: the real adapter refuses when identity gives no wel
     const context = await httpIdentityPort.participationContext(ACCOUNT);
     assert.deepEqual([context.partyId, context.organizer.allowed, context.participant.allowed], [null, false, false]);
   });
+  // D-362: a test account only when identity says exactly `true`; a missing field or the word as text is "no".
+  for (const [stated, expected] of [[undefined, false], ["true", false], [1, false], [null, false], [false, false], [true, true]] as const) {
+    await withIdentity({ status: 200, body: JSON.stringify({ ...good, ...(stated === undefined ? {} : { syntheticTest: stated }) }) }, async () => {
+      assert.equal((await httpIdentityPort.participationContext(ACCOUNT)).syntheticTest, expected, String(stated));
+    });
+  }
   // The service proves itself with its own token for this API, and without its identity it does not ask.
   assert.deepEqual([...new Set(seen.scopes)], ["hamsu-participation-read"]);
   assert.deepEqual([...new Set(seen.authorization)], ["Bearer unit-test-token"]);
@@ -121,6 +128,19 @@ test("participation context: the real adapter refuses when identity gives no wel
     await assert.rejects(httpIdentityPort.participationContext(ACCOUNT), unavailable);
   }, false);
   assert.equal(seen.authorization.length, asked);
+});
+
+test("start D-362: the service does not start with the Stage review setting on outside Stage, or with another word", () => {
+  const root = join(__dirname, "..", "..");
+  for (const env of [{ HAMSU_APP_ENV: "production", STAGE_OPPORTUNITY_REVIEW_ENABLED: "true" }, { HAMSU_APP_ENV: "stage", STAGE_OPPORTUNITY_REVIEW_ENABLED: "yes" }]) {
+    // The refusal is the first thing the start does, so nothing is opened and the process ends by itself.
+    const run = spawnSync(process.execPath, ["--require", "ts-node/register/transpile-only", "src/main.ts"], {
+      cwd: root, env: { ...process.env, ...env }, encoding: "utf8", timeout: 120_000,
+    });
+    assert.notEqual(run.status, 0, JSON.stringify(env));
+    assert.match(run.stderr, /STAGE_OPPORTUNITY_REVIEW_ENABLED may be true on Stage only/);
+    assert.doesNotMatch(run.stdout, /listening/);
+  }
 });
 
 test("documents: without a complete storage or scanner configuration nothing is stored or released (TASK 14N)", () => {

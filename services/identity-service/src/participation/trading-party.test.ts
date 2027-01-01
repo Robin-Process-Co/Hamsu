@@ -321,7 +321,7 @@ async function foreignParties() {
   assertClosed(waiting, "IDENTITY_NOT_VERIFIED");
 
   // A retired policy accepts nothing new, and its history stays.
-  await query(`UPDATE identity_policy_version SET status = 'retired' WHERE policy_version = 1`);
+  await query(`UPDATE identity_policy_version SET status = 'retired', retired_by = 'checker', retired_at = NOW(), retire_reason = 'synthetic' WHERE policy_version = 1`);
   assert.equal(await code(() => create("natural_person", passport("NEW00002"))), refused);
   assert.equal((await evidenceOf(person)).length, 4);
 }
@@ -619,7 +619,7 @@ async function run() {
   const ctx = await contexts.forAccount(rep);
   assert.deepEqual(ctx, {
     contractVersion: 1, userAccountId: rep, accountActive: true, partyType: "legal_entity", partyId: party, organizationId: org,
-    representative: { required: true, authorized: true }, verified: true,
+    representative: { required: true, authorized: true }, verified: true, syntheticTest: false,
     organizer: { allowed: false, reasons: CLOSED }, participant: { allowed: false, reasons: CLOSED },
   });
   assert.equal(JSON.stringify(ctx).includes(COMPANY) || JSON.stringify(ctx).includes(CEO), false, "no national identifier leaves identity");

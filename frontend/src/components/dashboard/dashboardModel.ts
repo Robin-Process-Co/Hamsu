@@ -1,4 +1,5 @@
 import type { CapabilityId } from "@/lib/access/capabilities";
+import type { SessionMeResponse } from "@/lib/auth/api";
 
 /** Statuses stored on verification_case. Unknown values stay visible as server text. */
 export const VERIFICATION_CASE_STATUSES = [
@@ -25,6 +26,13 @@ export function isKnownLifecycle(value: string): boolean {
 
 export function isKnownCaseStatus(value: string): boolean {
   return (VERIFICATION_CASE_STATUSES as readonly string[]).includes(value);
+}
+
+/** What is said about a test account beside its real status; null for every other account. */
+export function testAccountState(me: Pick<SessionMeResponse, "syntheticTest">): "verified" | "listed" | "inactive" | null {
+  if (!me.syntheticTest) return null;
+  if (!me.syntheticTest.current) return "inactive";
+  return me.syntheticTest.testVerifiedAt ? "verified" : "listed";
 }
 
 /** Presentation only. Does not change the stored instant. */

@@ -1,7 +1,9 @@
+import type { PoolClient } from "pg";
 import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, notFound, unavailable } from "../infra/errors";
 import { audit } from "../admin/audit";
 import { finnotechSms } from "./finnotech";
+import { MAX_ATTEMPTS } from "./dispatcher";
 import { magfaSms, type MagfaAdapter } from "./magfa";
 import type { ChannelProvider } from "./providers";
 
@@ -10,7 +12,7 @@ const PROVIDERS: Record<string, { available: boolean }> = {
   magfa: { available: true },
   finnotech: { available: true },
 };
-type SmsAdapter = ChannelProvider & { hasCredentials(): boolean };
+export type SmsAdapter = ChannelProvider & { hasCredentials(): boolean };
 const SMS_ADAPTERS: Record<string, SmsAdapter> = { magfa: magfaSms, finnotech: finnotechSms };
 const SENDER = /^\+?\d{4,20}$/;
 /** The guide answers delivery statuses for 24 hours after sending. */
@@ -25,8 +27,8 @@ const off: ChannelProvider = {
 };
 
 /**
- * The provider SMS is sent through: the default one, when the Admin Panel enables it and the
- * deployment switch is on. There is no fallback to another provider.
+ * The provider SMS is sent through first: the default one, when the Admin Panel enables it and the
+ * deployment switch is on. `fallbackSms` names the one that may follow a definite failure.
  */
 export async function selectedSms(
   adapters: Record<string, ChannelProvider> = { magfa: magfaSms, finnotech: finnotechSms },
@@ -36,6 +38,66 @@ export async function selectedSms(
   ))[0];
   const adapter = row && adapters[row.key];
   return adapter && adapter.enabled?.() !== false ? adapter : off;
+}
+
+/** A missing row means off: codes must not fail over a setting that is not there. */
+export async function failoverSetting(): Promise<{ enabled: boolean; version: number }> {
+  return (await query<{ enabled: boolean; version: number }>("SELECT enabled, row_version AS version FROM sms_failover"))[0]
+    ?? { enabled: false, version: 0 };
+}
+
+/** The provider that is not the default, when it could send now. */
+async function secondReady(adapters: Record<string, SmsAdapter>, db?: PoolClient): Promise<SmsAdapter | null> {
+  const row = (await query<{ key: string }>(
+    "SELECT provider_key AS key FROM sms_provider WHERE NOT is_default AND enabled AND sender IS NOT NULL", [], db,
+  ))[0];
+  const adapter = row && adapters[row.key];
+  return adapter && adapter.enabled?.() === true && adapter.hasCredentials() ? adapter : null;
+}
+
+/** It is turned on only while the second provider is ready; it can always be turned off. */
+export async function setFailover(
+  operatorId: string, input: { enabled?: unknown; version?: unknown }, adapters: Record<string, SmsAdapter> = SMS_ADAPTERS,
+): Promise<void> {
+  const { enabled } = input;
+  if (typeof enabled !== "boolean" || !Number.isInteger(Number(input.version))) {
+    throw badRequest("VALIDATION_FAILED", "enabled and version are required");
+  }
+  await withTransaction(async (db) => {
+    const changed = await query(
+      `UPDATE sms_failover SET enabled = $1, row_version = row_version + 1, updated_by = $2, updated_at = clock_timestamp()
+        WHERE row_version = $3 RETURNING row_version`,
+      [enabled, operatorId, Number(input.version)], db,
+    );
+    if (!changed.length) throw conflict("VERSION_CONFLICT", "The settings changed; read them again");
+    if (enabled && !(await secondReady(adapters, db))) {
+      throw conflict("SECOND_PROVIDER_NOT_READY", "The second provider cannot send yet");
+    }
+    await audit(db, operatorId, "sms_failover.update", "sms_provider", "failover", { enabled });
+  });
+}
+
+/**
+ * The second provider (D-358): only while failover is on, and only when it is enabled in the Panel,
+ * switched on, has credentials and a sender line. A caller uses it after a definite failure of the
+ * first, never after an outcome that is unknown.
+ */
+export async function fallbackSms(adapters: Record<string, SmsAdapter> = SMS_ADAPTERS): Promise<SmsAdapter | null> {
+  return (await failoverSetting()).enabled ? secondReady(adapters) : null;
+}
+
+/**
+ * The provider of one-time codes. While failover is off it is Magfa, whatever the default is; with
+ * failover on, codes follow the default, whether or not operational SMS is enabled for it (D-358), as
+ * long as it is switched on and has credentials and a sender line; otherwise they stay on Magfa.
+ */
+export async function codeSmsAdapter(adapters: Record<string, SmsAdapter> = SMS_ADAPTERS): Promise<SmsAdapter> {
+  if (!(await failoverSetting()).enabled) return magfaSms;
+  const row = (await query<{ key: string }>(
+    "SELECT provider_key AS key FROM sms_provider WHERE is_default AND sender IS NOT NULL",
+  ))[0];
+  const adapter = row && adapters[row.key];
+  return adapter && adapter.enabled?.() === true && adapter.hasCredentials() ? adapter : magfaSms;
 }
 
 export async function listProviders(adapters: Record<string, SmsAdapter> = SMS_ADAPTERS) {
@@ -113,7 +175,10 @@ export async function providerBalance(
  * Asks the provider what became of accepted and unknown SMS records. It only reads at the
  * provider and never sends: a message that is not found stays `unknown`.
  */
-export async function reconcileSms(adapter: ChannelProvider = magfaSms, limit = 50, budgetMs = 30_000): Promise<number> {
+export async function reconcileSms(
+  adapter: ChannelProvider = magfaSms, limit = 50, budgetMs = 30_000,
+  fallback: () => Promise<ChannelProvider | null> = fallbackSms,
+): Promise<number> {
   if (!adapter.report) return 0;
   const attempt = `JOIN LATERAL (SELECT provider, provider_message_id, attempted_at FROM delivery_attempt d
       WHERE d.notification_id = n.notification_id ORDER BY attempt_no DESC LIMIT 1) a ON TRUE`;
@@ -152,6 +217,24 @@ export async function reconcileSms(adapter: ChannelProvider = magfaSms, limit = 
         WHERE notification_id = $1 AND status = $2`,
       [record.id, record.status, found ? state : null],
     );
+    if (state === "failed") await sendOnceMore(record.id, adapter.name, await fallback());
   }
   return due.length;
+}
+
+/**
+ * A confirmed non-delivery by the first provider: the message cannot arrive any more, so it goes
+ * once to the second (D-358), within its own lifetime and attempt limit.
+ */
+async function sendOnceMore(notificationId: string, first: string, second: ChannelProvider | null): Promise<void> {
+  if (!second || second.name === first) return;
+  await query(
+    `UPDATE notification_record
+        SET status = 'pending', failover_to = $3, failover_reason = 'NOT_DELIVERED', failure_code = 'NOT_DELIVERED',
+            delivery_state = NULL, delivery_checked_at = NULL, next_attempt_at = clock_timestamp(), updated_at = clock_timestamp()
+      WHERE notification_id = $1 AND status = 'accepted' AND delivery_state = 'failed' AND failover_to IS NULL
+        AND attempt_count < $4 AND expires_at > clock_timestamp()
+        AND EXISTS (SELECT 1 FROM sms_provider WHERE provider_key = $2 AND is_default)`,
+    [notificationId, first, second.name, MAX_ATTEMPTS],
+  );
 }
