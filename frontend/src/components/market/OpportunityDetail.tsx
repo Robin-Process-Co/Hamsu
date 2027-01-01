@@ -9,7 +9,7 @@ import { TextAreaField } from "@/components/ui/TextField";
 import { marketApi } from "@/lib/market/api";
 import { labelOf } from "@/lib/market/catalog";
 import { formatInteger } from "@/lib/market/decimal";
-import { MARKET_COMMANDS_ENABLED } from "@/lib/market/flag";
+import { MARKET_COMMANDS_ENABLED, PARTICIPATION_ACTIVATED } from "@/lib/market/flag";
 import { isPaused } from "@/lib/market/rules";
 import type { CompetitionState, DocumentLimits, MarketDocument, Opportunity } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
@@ -259,7 +259,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
         <Alert tone="info" title={t("market:eligibility.title")}>
           <span className={styles.eligibility}>
             <span>
-              {t(!MARKET_COMMANDS_ENABLED ? "market:readOnly.participation"
+              {t(!MARKET_COMMANDS_ENABLED || !PARTICIPATION_ACTIVATED ? "market:readOnly.participation"
                 : item.viewerIsOrganizer ? "market:errors.ORGANIZER_CANNOT_PARTICIPATE"
                 : item.state === "Published" ? "market:detail.notStarted" : "market:eligibility.open")}
             </span>

@@ -828,5 +828,9 @@
     "participation": "Taking part is not possible for now.",
     "opportunitiesEmpty": "Creating opportunities is not active yet."
   },
+  "testNotActive": {
+    "title": "Submitting is not active for any account yet",
+    "body": "The forms are open for viewing only. An opportunity, offer or confirmation that you send is not accepted, whatever your verification status is."
+  },
   "testEnvironment": "This is a test environment. Enter synthetic data only; nothing here creates a real commitment or has a financial effect."
 }
