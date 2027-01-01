@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { query, withTransaction } from "../infra/db";
 import { badRequest, conflict, notFound, unavailable } from "../infra/errors";
 import { audit } from "../admin/audit";
@@ -39,11 +40,25 @@ export async function selectedSms(
   return adapter && adapter.enabled?.() !== false ? adapter : off;
 }
 
+/** A missing row means off: codes must not fail over a setting that is not there. */
 export async function failoverSetting(): Promise<{ enabled: boolean; version: number }> {
-  return (await query<{ enabled: boolean; version: number }>("SELECT enabled, row_version AS version FROM sms_failover"))[0];
+  return (await query<{ enabled: boolean; version: number }>("SELECT enabled, row_version AS version FROM sms_failover"))[0]
+    ?? { enabled: false, version: 0 };
 }
 
-export async function setFailover(operatorId: string, input: { enabled?: unknown; version?: unknown }): Promise<void> {
+/** The provider that is not the default, when it could send now. */
+async function secondReady(adapters: Record<string, SmsAdapter>, db?: PoolClient): Promise<SmsAdapter | null> {
+  const row = (await query<{ key: string }>(
+    "SELECT provider_key AS key FROM sms_provider WHERE NOT is_default AND enabled AND sender IS NOT NULL", [], db,
+  ))[0];
+  const adapter = row && adapters[row.key];
+  return adapter && adapter.enabled?.() === true && adapter.hasCredentials() ? adapter : null;
+}
+
+/** It is turned on only while the second provider is ready; it can always be turned off. */
+export async function setFailover(
+  operatorId: string, input: { enabled?: unknown; version?: unknown }, adapters: Record<string, SmsAdapter> = SMS_ADAPTERS,
+): Promise<void> {
   const { enabled } = input;
   if (typeof enabled !== "boolean" || !Number.isInteger(Number(input.version))) {
     throw badRequest("VALIDATION_FAILED", "enabled and version are required");
@@ -55,6 +70,9 @@ export async function setFailover(operatorId: string, input: { enabled?: unknown
       [enabled, operatorId, Number(input.version)], db,
     );
     if (!changed.length) throw conflict("VERSION_CONFLICT", "The settings changed; read them again");
+    if (enabled && !(await secondReady(adapters, db))) {
+      throw conflict("SECOND_PROVIDER_NOT_READY", "The second provider cannot send yet");
+    }
     await audit(db, operatorId, "sms_failover.update", "sms_provider", "failover", { enabled });
   });
 }
@@ -65,23 +83,21 @@ export async function setFailover(operatorId: string, input: { enabled?: unknown
  * first, never after an outcome that is unknown.
  */
 export async function fallbackSms(adapters: Record<string, SmsAdapter> = SMS_ADAPTERS): Promise<SmsAdapter | null> {
-  const row = (await query<{ key: string }>(
-    `SELECT p.provider_key AS key FROM sms_provider p
-      WHERE NOT p.is_default AND p.enabled AND p.sender IS NOT NULL
-        AND EXISTS (SELECT 1 FROM sms_failover WHERE enabled)`,
-  ))[0];
-  const adapter = row && adapters[row.key];
-  return adapter && adapter.enabled?.() === true && adapter.hasCredentials() ? adapter : null;
+  return (await failoverSetting()).enabled ? secondReady(adapters) : null;
 }
 
 /**
  * The provider of one-time codes. While failover is off it is Magfa, whatever the default is; with
- * failover on, codes follow the default, whether or not operational SMS is enabled for it (D-358).
+ * failover on, codes follow the default, whether or not operational SMS is enabled for it (D-358), as
+ * long as it is switched on and has credentials and a sender line; otherwise they stay on Magfa.
  */
-export async function codeSmsAdapter(): Promise<SmsAdapter> {
+export async function codeSmsAdapter(adapters: Record<string, SmsAdapter> = SMS_ADAPTERS): Promise<SmsAdapter> {
   if (!(await failoverSetting()).enabled) return magfaSms;
-  const row = (await query<{ key: string }>("SELECT provider_key AS key FROM sms_provider WHERE is_default"))[0];
-  return (row && SMS_ADAPTERS[row.key]) || magfaSms;
+  const row = (await query<{ key: string }>(
+    "SELECT provider_key AS key FROM sms_provider WHERE is_default AND sender IS NOT NULL",
+  ))[0];
+  const adapter = row && adapters[row.key];
+  return adapter && adapter.enabled?.() === true && adapter.hasCredentials() ? adapter : magfaSms;
 }
 
 export async function listProviders(adapters: Record<string, SmsAdapter> = SMS_ADAPTERS) {
