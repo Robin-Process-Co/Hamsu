@@ -1,5 +1,6 @@
 import { ConflictException, HttpException, HttpStatus } from "@nestjs/common";
 import { query } from "../db";
+import { requireIdentityTest } from "../participation/identity-test-window";
 import { isTestAccount, syntheticParticipationOpen } from "../participation/synthetic-account";
 
 export type ProviderStep = "mobile_match" | "company_form" | "identity_video" | "identity_inquiry";
@@ -35,6 +36,7 @@ export async function withProviderCall<T>(userAccountId: string, step: ProviderS
 
   let asked = false;
   const asks = async () => {
+    await requireIdentityTest(userAccountId, step);
     const counted = await query(
       `UPDATE provider_call_attempt SET asked_at = clock_timestamp() WHERE provider_call_attempt_id = $1 AND (
          SELECT count(*) FROM provider_call_attempt

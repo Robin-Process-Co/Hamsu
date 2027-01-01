@@ -40,7 +40,7 @@ import { toAsciiDigits } from "@/lib/auth/otpInput";
 /** D-118 maximum. The server enforces it; this only avoids a doomed upload. */
 const VIDEO_MAX_BYTES = 5 * 1024 * 1024;
 /** Provider-side unavailability is a warning, never a rejection (D-120). */
-const UNAVAILABLE_CODES = new Set(["VISUAL_KYC_TEMPORARILY_UNAVAILABLE", "VISUAL_KYC_CLOSED_HOURS", "VISUAL_KYC_NOT_COMPARED", "SUBMISSION_IN_PROGRESS", "KYB_TEMPORARILY_UNAVAILABLE", "PROVIDER_NOT_ENABLED", "OUTCOME_UNKNOWN", "CONSENT_REQUIRED", "CONSENT_NOT_AVAILABLE"]);
+const UNAVAILABLE_CODES = new Set(["VISUAL_KYC_TEMPORARILY_UNAVAILABLE", "VISUAL_KYC_CLOSED_HOURS", "VISUAL_KYC_NOT_COMPARED", "SUBMISSION_IN_PROGRESS", "KYB_TEMPORARILY_UNAVAILABLE", "PROVIDER_NOT_ENABLED", "OUTCOME_UNKNOWN", "CONSENT_REQUIRED", "CONSENT_NOT_AVAILABLE", "IDENTITY_TEST_CLOSED", "IDENTITY_TEST_USED"]);
 
 type Message = { tone: "error" | "warning" | "success"; text: string; title?: string };
 /** `uncertain`: an answer that stays on the step without a success; shown neither as success nor under the error title. */

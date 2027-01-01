@@ -42,6 +42,8 @@ NEEDS = {("competition-service", "RESULT_CONFIRMATION_ENABLED"): RECORD, ("contr
 # Switched on for stage alone, each by a reviewed change of the stage file (D-299, D-362, D-363), with the words it
 # may hold there. Production holds "false", and a missing setting is refused on both.
 STAGE_SWITCHES = {("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"): ("false", "true"),
+                  # One person's own identity check, never beside open test accounts.
+                  ("identity-service", "IDENTITY_TEST_WINDOW_ENABLED"): ("false", "true"),
                   # The comparison of fee debts without the event consumer; "true" would start both.
                   ("identity-service", "FEE_DEBT_SYNC_ENABLED"): ("false", "comparison"),
                   ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true"),
@@ -78,6 +80,8 @@ def problems(services: dict, target: str) -> list[str]:
     for (name, key), words in STAGE_SWITCHES.items():
         if environment(name).get(key) not in (words if target == "stage" else ("false",)):
             found.append(f"{name}: {key} is missing or holds a word that is not allowed on {target}")
+    if all(environment("identity-service").get(key) == "true" for key in ("IDENTITY_TEST_WINDOW_ENABLED", "SYNTHETIC_PARTICIPATION_ENABLED")):
+        found.append("identity-service: IDENTITY_TEST_WINDOW_ENABLED is on while participation is open")
     for name in CONSUMERS:
         if environment(name).get("EVENT_DEDUP_TTL_SECONDS") not in (("", "604800") if target == "stage" else ("",)):
             found.append(f"{name}: EVENT_DEDUP_TTL_SECONDS is missing or holds a value that is not allowed on {target}")
