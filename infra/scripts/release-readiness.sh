@@ -9,7 +9,8 @@
 #
 # What counts is what runs: the environment of the processes in every container of every application
 # service, containers left over from an earlier release included, not only the intended configuration.
-# "Off" means that no FINANCIAL_* value and no EVENT_DEDUP_TTL_SECONDS is set, "false" excepted.
+# "Off" means that no FINANCIAL_* value is set, "false" excepted, and no EVENT_DEDUP_TTL_SECONDS, except the
+# approved 604800 in the two services it is approved for (TD-004): event consumers move no money by themselves.
 #
 # Containing a service stops its containers and nothing else: no container, record, message or queue is
 # removed, nothing is replayed, and "restart: unless-stopped" keeps it stopped. Work it had not finished
@@ -68,16 +69,16 @@ hold() {
 }
 
 # Runs in the container and prints the names that are not off; the values stay there. It reads the
-# environment of each process: a start command can set what the container configuration does not show.
+# environment of each process (argument: the service): a start command can set what the container configuration does not show.
 NOT_OFF='const fs=require("fs"),on=new Set();let main=false;
 for(const p of fs.readdirSync("/proc")){if(!/^[0-9]+$/.test(p))continue;let t;try{t=fs.readFileSync("/proc/"+p+"/environ","utf8")}catch{continue}
 for(const l of t.split("\0")){const i=l.indexOf("="),k=l.slice(0,i),v=l.slice(i+1);if(p==="1"&&k==="PATH")main=true;
-if(k.startsWith("FINANCIAL_")?!["","false"].includes(v):k==="EVENT_DEDUP_TTL_SECONDS"&&v!=="")on.add(k)}}
+if(k.startsWith("FINANCIAL_")?!["","false"].includes(v):k==="EVENT_DEDUP_TTL_SECONDS"&&v!==""&&!(v==="604800"&&["opportunity-service","competition-service"].includes(process.argv[1])))on.add(k)}}
 if(!main)process.exit(1);process.stdout.write("on="+[...on].sort().join(","))'
 effective() {
   local i answer
   for i in 1 2 3; do
-    if answer=$($DOCKER exec "$1" node -e "$NOT_OFF" </dev/null 2>/dev/null); then echo "$answer"; return; fi
+    if answer=$($DOCKER exec "$1" node -e "$NOT_OFF" "$2" </dev/null 2>/dev/null); then echo "$answer"; return; fi
     sleep 1
   done
   echo unreadable
@@ -92,7 +93,7 @@ look() {
     ids=$(containers "$service") || fail "the containers of $service cannot be listed"
     if [[ -z "$ids" ]]; then MISSING+=("$service"); echo "readiness: running service=$service state=not_running"; continue; fi
     for id in $ids; do
-      state=$(effective "$id")
+      state=$(effective "$id" "$service")
       revision=$($DOCKER inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$id")
       REVISIONS["${revision:-none}"]=1
       case "$state" in
