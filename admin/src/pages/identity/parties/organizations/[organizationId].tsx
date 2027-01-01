@@ -5,7 +5,7 @@ import { AdminShell } from "../../../../components/AdminShell";
 import { Entries, Fact, Facts, Record as RecordView, RecordSection, TabbedRecord } from "../../../../components/ui/Record";
 import { StatusBanner } from "../../../../components/ui/StatusBanner";
 import { TabPanel, Tabs } from "../../../../components/ui/Tabs";
-import { formatAdminDate } from "../../../../lib/admin-date";
+import { formatAdminDate, formatAdminDateTime } from "../../../../lib/admin-date";
 import { ACCOUNT_CATEGORY_LABELS, AUTHORITY_STATUS_LABELS, CEO_LINK_STATUS_LABELS, KYC_CHECK_LABELS, KYC_KIND_LABELS, KYC_RESULT_LABELS, KYC_STATUS_LABELS, MEMBERSHIP_STATUS_LABELS, ORGANIZATION_STATUS_LABELS, SIGNING_AUTHORITY_LABELS, adminLabel, auditHistoryNotice, type AuditHistorySection } from "../../../../lib/admin-labels";
 import { usePageTab } from "../../../../lib/use-page-tab";
 
@@ -124,6 +124,7 @@ export default function OrganizationPartyDetailPage() {
                         : COMPANY_TYPE_LABELS[String(detail.companyType)] ?? missing(detail.companyType)}
                     </Fact>
                     <Fact label="تاریخ ثبت">{detail.registrationDate ? formatAdminDate(String(detail.registrationDate)) : "ثبت نشده"}</Fact>
+                    <Fact label="زمان ثبت در همسو">{detail.createdAt ? formatAdminDateTime(String(detail.createdAt)) : "ثبت نشده"}</Fact>
                     <Fact label="کشور محل ثبت">{missing(detail.countryOfIncorporation)}</Fact>
                     <Fact label="شرکت خارجی">{missing(detail.isForeign)}</Fact>
                     <Fact label="شکل اطلاعات ثبت">

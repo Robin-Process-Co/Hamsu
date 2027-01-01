@@ -141,6 +141,16 @@ const ORGS = [
   { organizationId: "00000000-0000-4000-8000-000000000203", legalName: "Sample Gulf Trading FZE (synthetic)", countryOfIncorporation: "AE", registrationNumber: null, status: "active", isForeign: true, kybStatus: "not_started", registeringOperatorId: null, registeringOperatorEmailMasked: null, createdAt: at(-60) },
 ];
 
+/** One page of a directory, narrowed the way the real lists are: search and every filter together, newest first. */
+function partyPage<T extends { createdAt: string }>(rows: readonly T[], req: NextApiRequest, found: (row: T, q: string) => boolean, filters: Record<string, (row: T) => string>) {
+  const q = String(req.query.q ?? "");
+  const kept = rows.filter((row) => (!q || found(row, q)) && Object.entries(filters).every(([name, of]) => !req.query[name] || of(row) === req.query[name]))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const limit = Number(req.query.limit) || 25;
+  const offset = Number(req.query.offset) || 0;
+  return { items: kept.slice(offset, offset + limit), total: kept.length, limit, offset };
+}
+
 const QUEUE = [
   { verificationCaseId: "00000000-0000-4000-8000-000000000301", caseKind: "iranian_individual_kyc", status: "under_review", applicantName: "کاربر نمونه دو", emailMasked: "u***2@example.test", createdAt: at(-26), updatedAt: at(-6) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000302", caseKind: "company_kyb", status: "under_review", applicantName: "شرکت نمونه پالایش آرین", emailMasked: "o***3@example.test", createdAt: at(-50), updatedAt: at(-20) },
@@ -519,8 +529,13 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
   ],
   ["POST", /^auth\/setup\/totp\/start$/, () => [200, { secret: "SAMPLE KEY FOR REVIEW ONLY", otpauthUrl: "otpauth://totp/Sample:review?secret=SAMPLEONLY&issuer=Sample" }]],
   ["POST", /^auth\/logout$/, () => [200, { ok: true }]],
-  ["GET", /^identity\/parties\/users$/, () => [200, { items: USERS, total: USERS.length }]],
-  ["GET", /^identity\/parties\/organizations$/, () => [200, { items: ORGS, total: ORGS.length }]],
+  ["GET", /^identity\/parties\/users$/, (_m, req) => [200, partyPage(USERS, req, (row, q) => [row.displayName ?? "", row.emailMasked].some((text) => text.startsWith(q)), {
+    accountCategory: (row) => row.accountCategory, status: (row) => row.status, kycCaseStatus: (row) => row.kycCaseStatus,
+    registrationLifecycle: (row) => row.registrationLifecycle, emailVerified: (row) => String(row.emailVerified),
+  })]],
+  ["GET", /^identity\/parties\/organizations$/, (_m, req) => [200, partyPage(ORGS, req, (row, q) => row.legalName.startsWith(q) || row.registrationNumber === q, {
+    status: (row) => row.status, kybStatus: (row) => row.kybStatus, isForeign: (row) => String(row.isForeign),
+  })]],
   [
     "GET",
     /^identity\/parties\/users\/([^/]+)$/,
