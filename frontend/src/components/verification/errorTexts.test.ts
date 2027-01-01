@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const service = path.join(frontendRoot, "../services/identity-service/src");
+/** What answers the steps of the verification page. */
+const SOURCES = ["kyc/kyc.service.ts", "kyc/provider-call.ts", "kyc/upload.guard.ts", "legal/identity-consent.ts"];
+/** The consent panel has its own sentence for this one. */
+const SHOWN_ELSEWHERE = new Set(["CONSENT_VERSION_CHANGED"]);
+
+test("every refusal of a verification step has its own sentence in both languages", () => {
+  const codes = new Set(SOURCES.flatMap((file) =>
+    [...readFileSync(path.join(service, file), "utf8").matchAll(/\bcode: "([A-Z_]+)"/g)].map((match) => match[1])));
+  assert.ok(codes.has("TEST_ACCOUNT_NOT_SENT") && codes.has("CONSENT_NOT_AVAILABLE") && codes.size > 20, "the codes are read from the service");
+  for (const locale of ["fa", "en"]) {
+    const texts = JSON.parse(readFileSync(path.join(frontendRoot, `public/locales/${locale}/verification.json`), "utf8")).error as Record<string, string>;
+    assert.deepEqual([...codes].filter((code) => !SHOWN_ELSEWHERE.has(code) && !texts[code]), [], locale);
+  }
+});
