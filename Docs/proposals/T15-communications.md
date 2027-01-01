@@ -698,7 +698,8 @@ stays unpublished until it is. These approvals are recorded as D-363.
   mark and at most `NOTIFICATION_TEST_EMAIL_DAILY_LIMIT` leave in 24 hours (unset:
   none). `NOTIFICATION_EMAIL_ENABLED` stays off on Stage until both sides exist.
 - The Stage bound is 40 a day (MasterAgent, 2027-01-01), set only in the later
-  reviewed change that opens e-mail.- Payment and recorded-transaction notices carry the test mark only when the event
+  reviewed change that opens e-mail.
+- Payment and recorded-transaction notices carry the test mark only when the event
   says `synthetic_test: true`; the two fields come from Agent2's change, and these
   switches stay closed on Stage until it is there.
 
