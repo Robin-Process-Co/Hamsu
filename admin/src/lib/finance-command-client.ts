@@ -19,34 +19,39 @@ export class FinanceCommandUnavailable extends Error {
   readonly code = "MARKET_COMMAND_UNAVAILABLE";
 }
 
-type Settings = { clientId: string; audience: string; secret: string; baseUrl: string; tokenUrl: string };
+/** One client of the panel for financial calls: its own credentials, and the address it calls. */
+export type FinanceClientSettings = { clientId: string; audience: string; secret: string; baseUrl: string; tokenUrl: string };
 
-function settings(): Settings {
+/**
+ * Reads the settings that begin with `prefix`. A client that repeats the client or the audience of one of `others`
+ * counts as not set up: each of them opens one thing only.
+ */
+export function financeClientSettings(prefix: string, baseUrlName: string, others: readonly string[]): FinanceClientSettings {
   const value = (name: string): string => {
     const text = process.env[name]?.trim();
     if (!text) throw new FinanceCommandDisabled(`${name} is not configured`);
     return text;
   };
-  const clientId = value("COMPETITION_FINANCE_COMMAND_CLIENT_ID");
-  const audience = value("COMPETITION_FINANCE_COMMAND_AUDIENCE");
-  if (clientId === process.env.MARKET_COMMAND_CLIENT_ID?.trim() || audience === process.env.MARKET_COMMAND_AUDIENCE?.trim()) {
-    throw new FinanceCommandDisabled("The financial commands repeat the marketplace command settings");
+  const clientId = value(`${prefix}_CLIENT_ID`);
+  const audience = value(`${prefix}_AUDIENCE`);
+  if (others.some((other) => clientId === process.env[`${other}_CLIENT_ID`]?.trim() || audience === process.env[`${other}_AUDIENCE`]?.trim())) {
+    throw new FinanceCommandDisabled(`${prefix} repeats the settings of another command client`);
   }
   let secret = "";
   try {
-    secret = readFileSync(value("COMPETITION_FINANCE_COMMAND_CLIENT_SECRET_FILE"), "utf8").trim();
+    secret = readFileSync(value(`${prefix}_CLIENT_SECRET_FILE`), "utf8").trim();
   } catch (err) {
     if (err instanceof FinanceCommandDisabled) throw err;
   }
   if (!secret) throw new FinanceCommandDisabled("The secret file of the financial command client is unreadable or empty");
   return {
     clientId, audience, secret,
-    baseUrl: value("COMPETITION_COMMAND_BASE_URL").replace(/\/$/, ""),
-    tokenUrl: process.env.COMPETITION_FINANCE_COMMAND_TOKEN_URL?.trim() || `${value("ADMIN_OIDC_ISSUER").replace(/\/$/, "")}/protocol/openid-connect/token`,
+    baseUrl: value(baseUrlName).replace(/\/$/, ""),
+    tokenUrl: process.env[`${prefix}_TOKEN_URL`]?.trim() || `${value("ADMIN_OIDC_ISSUER").replace(/\/$/, "")}/protocol/openid-connect/token`,
   };
 }
 
-async function serviceToken(s: Settings): Promise<string> {
+export async function serviceToken(s: FinanceClientSettings): Promise<string> {
   let response: Response;
   try {
     response = await fetch(s.tokenUrl, {
@@ -76,7 +81,7 @@ export async function dispatchFinanceCommand(input: {
   body?: unknown;
   requestId: string;
 }): Promise<{ status: number; body: unknown }> {
-  const s = settings();
+  const s = financeClientSettings("COMPETITION_FINANCE_COMMAND", "COMPETITION_COMMAND_BASE_URL", ["MARKET_COMMAND"]);
   const write = input.method !== "GET";
   const token = await serviceToken(s);
   const operator = await operatorToken(input.session, { audience: s.audience, scope: `${s.audience}-aud`, fresh: write });
