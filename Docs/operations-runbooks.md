@@ -519,6 +519,16 @@ The workflow `server-report` answers four questions about the development server
 - `report: PASS` means that all four were read, not that they are empty. A line with a count has to be looked at. `FAIL` means that the answer is unknown.
 - The result counts for the moment of the run (§1.12a: run it again immediately before a publication).
 
+### 1.12c Read-only look at the stage host
+
+The workflow `stage-look` shows what runs on the stage host without a session on it: each container with its state, image ID and revision, its health, the readiness of each service, and every queue with its waiting messages and consumers. It runs `infra/scripts/stage-look.sh`.
+
+- It is started by hand from `main`, takes no input and uses the connection settings of the environment `vps-stage`. It can run nothing else: another question needs a reviewed change of the script.
+- It only asks. Nothing is written, started or restarted, and no message is taken from a queue. While a release or a recovery set runs it refuses and reads nothing. A recovery set that starts in the very instant of this question refuses and is started again.
+- The log is public. It holds names from this repository, state, health, readiness, queue counts, image IDs and revisions only. Anything else about the host stays out of it and is asked privately.
+- GitHub lists each run as a deployment of `vps-stage`. It is none.
+- `look: COMPLETE` means that everything was read, not that everything is well: read the lines. `FAIL` means that a part is unknown.
+
 ### 1.13 Document upload body limit (D-148, D-156; owner authorization 2026-12-24)
 
 **Status 2026-12-24.**
