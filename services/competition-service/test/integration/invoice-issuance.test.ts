@@ -3,7 +3,7 @@ import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import { confirmAsWinner, confirmSetAsOrganizer, establishAll, lapseUnconfirmed } from "./helpers";
 import { issueEstablishedInvoices, readInvoiceIssuance, setInvoiceIssuance } from "../../src/competition/invoice-issuance";
 import { submitOffer } from "../../src/competition/offers";
-import { recordPaymentConfirmation } from "../../src/competition/volume-ledger";
+import { recordConfirmationWithdrawal, recordPaymentConfirmation } from "../../src/competition/volume-ledger";
 import { getPool, query, withTransaction } from "../../src/infra/db";
 import { listMyInvoices } from "../../src/competition/invoice-reads";
 import { setPartyTestStandingPort } from "../../src/infra/party-test-standing-port";
@@ -425,6 +425,19 @@ test("test invoices D-362 item 4: where only test accounts may act, the establis
     process.env.HAMSU_APP_ENV = "stage";
     assert.notEqual((await recordPaymentConfirmation({ ...payment, eventId: require("crypto").randomUUID() as string }, at(END + 4 * HOUR))).outcome, "conflict");
     assert.deepEqual([await settledNow(), (await events("fee.settlement_conflict", unmarked.invoice_id)).length], [[true, 1], 1]);
+    // A withdrawal of a confirmation that was refused this way: it is kept as one that came before its
+    // confirmation, and settles, reverses and credits nothing.
+    const [, other] = await query<{ invoice_id: string }>("SELECT invoice_id FROM invoice WHERE opportunity_id = $1 ORDER BY liable_side", [real.opportunityId]);
+    const refusedOne = { ...payment, invoiceId: other.invoice_id, paymentConfirmationId: "pc-unmarked-refused", eventId: require("crypto").randomUUID() as string };
+    assert.equal((await recordPaymentConfirmation(refusedOne, at(END + 4 * HOUR))).outcome, "conflict");
+    const withdrawal = await recordConfirmationWithdrawal({
+      withdrawalId: "wd-unmarked-refused", paymentConfirmationId: refusedOne.paymentConfirmationId, invoiceId: other.invoice_id,
+      withdrawnAt: new Date(END + 5 * HOUR).toISOString(), actorId: "operator-1", eventId: require("crypto").randomUUID() as string,
+    }, at(END + 5 * HOUR));
+    assert.deepEqual([withdrawal.outcome, withdrawal.reversalEntryId], ["recorded_before_confirmation", null]);
+    assert.deepEqual(
+      [(await query<{ status: string }>("SELECT status FROM invoice WHERE invoice_id = $1", [other.invoice_id]))[0].status === "settled", await count("invoice_settlement WHERE invoice_id = $1", [other.invoice_id])],
+      [false, 0]);
   } finally {
     setPartyTestStandingPort(null);
     if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
