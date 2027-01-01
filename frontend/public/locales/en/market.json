@@ -478,6 +478,8 @@
       "awaiting_you": "The organizer has confirmed the result. Your confirmation is needed to establish the transaction."
     },
     "effect": "The code is not a contract signature. When both sides have confirmed, the transaction is established, the two sides see each other's details, and each side's fee debt is recorded.",
+    "testResult": "Test result",
+    "testEffect": "This is a test result. The transaction and the fee debt are recorded with test data only and create no real commitment.",
     "requestCode": "Get a confirmation code",
     "resend": "Send a new code",
     "resendIn": "Send a code in {{seconds}} s",

@@ -3217,7 +3217,7 @@ const confirmation = (lang, side, stop) => async (page) => {
     if (pathname.endsWith("/allocations")) return { opportunityId: OPPORTUNITY, outcome: "allocating", outcomeReason: null, onHold: false, items: organizer ? [row(0), row(1)] : [row(0)] };
     if (pathname.endsWith("/result-confirmation")) return result();
     return pathname.endsWith(`/${ALLOCATION[0]}/confirmation`) ? { ...views[0], serverTime: at(0) } : null;
-  });
+  }, TEST_ACCOUNT());
   const sent = [];
   await page.route(/confirmation(\/code)?$/, (r) => {
     if (r.request().method() === "GET") return r.fallback();
@@ -3243,6 +3243,9 @@ const confirmation = (lang, side, stop) => async (page) => {
     return r.fulfill({ json: organizer ? result() : views[0] });
   });
   const panel = page.locator("#allocation");
+  const mark = panel.getByText(lang === "fa" ? "نتیجهٔ آزمایشی" : "Test result", { exact: true });
+  await mark.first().waitFor();
+  check((await mark.count()) === (organizer ? 2 + (open.length ? 1 : 0) : 1), "every result of a test account marked as a test");
   if (stop === "suspended") {
     await panel.getByText(words.suspended, { exact: false }).first().waitFor();
     return check((await panel.getByRole("button").count()) === 0, "nothing to confirm or decline in a suspended result");
@@ -3256,6 +3259,7 @@ const confirmation = (lang, side, stop) => async (page) => {
   await ask.waitFor();
   await panel.scrollIntoViewIfNeeded();
   check((await panel.getByRole("button").count()) === 1, "nothing but the code request offered: a result is confirmed or lapses");
+  check(await panel.getByText(lang === "fa" ? "این نتیجه آزمایشی است." : "This is a test result.", { exact: false }).isVisible(), "what the confirmation brings about named as test data");
   if (stop === "open") return check(sent.length === 0, "no code asked for by itself");
   await ask.dblclick();
   if (stop === "unsent") {
