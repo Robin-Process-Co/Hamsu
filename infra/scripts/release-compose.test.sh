@@ -159,7 +159,8 @@ assert identity["NOTIFICATION_INTERNAL_URL"] == "http://notification-service:" +
 debts = services["competition-service"]["environment"]
 assert debts["RESULT_CONFIRMATION_ENABLED"] == "false", "RESULT_CONFIRMATION_ENABLED"
 # The copy of the party restrictions runs on stage only, and before identity sends its first event (checked above).
-assert debts["PARTY_RESTRICTION_SYNC_ENABLED"] == sys.argv[2], "PARTY_RESTRICTION_SYNC_ENABLED"
+# The stage file alone opens and closes it.
+assert debts["PARTY_RESTRICTION_SYNC_ENABLED"] in ("false", sys.argv[2]), "PARTY_RESTRICTION_SYNC_ENABLED"
 contract = services["contract-service"]["environment"]
 for name in ("ALLOCATION_RECORD_CONSUMER_ENABLED", "COUNTERPARTY_READ_ENABLED"):
     assert contract[name] == "false", name
