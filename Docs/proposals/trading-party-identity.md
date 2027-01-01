@@ -122,7 +122,7 @@ Errors: 401 `SERVICE_TOKEN_REJECTED`, 403 `SERVICE_CLIENT_REJECTED`, 404 `ACCOUN
 
 **Rules for the consumer.** Send the service token. Read the answer for every decision and never cache it. Treat any other status and an unknown `contractVersion` as "cannot be established" and answer 503. A null `partyId` is a valid answer: the account may read what every registered user may read (`kyc-eligibility.md` §4 and §9), its own lists are empty, and every command is refused with 403 `TRADING_PARTY_NOT_ESTABLISHED`. Send both roles to the same `partyId`.
 
-**Test accounts (D-299, D-362).** `SYNTHETIC_PARTICIPATION_ENABLED` is `"false"` in Compose. It counts only as exactly `"true"` with `HAMSU_APP_ENV=stage`; `identity-service` does not start with it anywhere else. It opens nothing by itself: the Super Admin lists an account for at most 30 days and verifies it as a test. Only an account whose mailbox is a test mailbox of the server can be listed. For such an account the two reasons that everybody has are left out and every other reason stays (`FEE_DEBT_UNKNOWN` too, so the fee-debt comparison has to run before such an account can take part). An account that has begun an identity verification cannot be listed, and no provider is ever asked about an account that was listed once. While the switch is on, no provider is asked about any account. With the switch off, or after its end, an entry and its test verification have no effect. Only persons can be verified as a test.
+**Test accounts (D-299, D-362).** `SYNTHETIC_PARTICIPATION_ENABLED` is `"true"` in the stage file, together with `FEE_DEBT_SYNC_ENABLED: comparison`, and `"false"` in every other Compose file. It counts only as exactly `"true"` with `HAMSU_APP_ENV=stage`; `identity-service` does not start with it anywhere else. It opens nothing by itself: the Super Admin lists an account for at most 30 days and verifies it as a test. Only an account whose mailbox is a test mailbox of the server can be listed. For such an account the two reasons that everybody has are left out and every other reason stays (`FEE_DEBT_UNKNOWN` too, so the fee-debt comparison has to run before such an account can take part). An account that has begun an identity verification cannot be listed, and no provider is ever asked about an account that was listed once. While the switch is on, no provider is asked about any account. With the switch off, or after its end, an entry and its test verification have no effect. Only persons can be verified as a test.
 
 ### 4.1 Resolution of a recorded id, version 1
 
@@ -183,7 +183,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 
 ### 4.3 Fee debts of a party, version 1 (D-289)
 
-`competition-service` holds the fee ledger and publishes the state of each debt. `identity-service` keeps a read model of it and answers from there. Nothing here carries an amount or a name. **The reading side is built and switched off (`FEE_DEBT_SYNC_ENABLED`, a literal `"false"` in Compose; `"true"` takes the events and compares, `"comparison"` only compares the snapshot, without a consumer or a queue). The publishing side is built; it records no debt until the establishment of a transaction is built, and its read answers `svc-identity-service` only.**
+`competition-service` holds the fee ledger and publishes the state of each debt. `identity-service` keeps a read model of it and answers from there. Nothing here carries an amount or a name. **The reading side is built (`FEE_DEBT_SYNC_ENABLED`, a literal: `"comparison"` in the stage file, `"false"` in every other Compose file; `"true"` takes the events and compares, `"comparison"` only compares the snapshot, without a consumer or a queue). The publishing side is built; it records no debt until the establishment of a transaction is built, and its read answers `svc-identity-service` only.**
 
 **Events**, on the exchange `hamsu.domain`, routing key equal to the event name, in the envelope of `architecture.md` §3.3:
 
@@ -238,7 +238,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 
 ### 4.4 Confirmation of a competition result, version 1 (D-291)
 
-`identity-service` sends and checks the one-time code; `competition-service` keeps the window, the set and the result. Three routes for `svc-competition-service` only, audience `hamsu-result-confirmation`. Kong does not route them. **Built and switched off: without `RESULT_CONFIRMATION_SMS_ENABLED`, a literal `"false"` in Compose, no code is made.**
+`identity-service` sends and checks the one-time code; `competition-service` keeps the window, the set and the result. Three routes for `svc-competition-service` only, audience `hamsu-result-confirmation`. Kong does not route them. **Built; on for Test/Stage only (D-363). Without `RESULT_CONFIRMATION_SMS_ENABLED`, a literal `"false"` everywhere except in the stage file, no code is made.**
 
 | `POST /internal/identity/result-confirmation/…` | In | Out (200) |
 |---|---|---|
@@ -265,7 +265,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 - Only a listed and test-verified account gets or uses a code; anyone else gets `403 SYNTHETIC_ACCOUNT_REQUIRED`. Its own number is neither needed nor read, because it is invented and may be a stranger's.
 - Every code goes to the one number in `RESULT_CONFIRMATION_TEST_MOBILE`, on Stage only. Missing, or not exactly one Iranian mobile number: `503 SMS_NOT_AVAILABLE`, and nothing is stored or sent. This service records `test-number` in place of the number. As for every code, notification-service keeps its last four digits in the send record (`sms_access_code_send`), and its retention leaves the records of result codes.
 - At most 3 codes per confirmation and 6 in 24 hours over all accounts, whether or not they were sent (`TEST_CODES_PER_CONFIRMATION`, `TEST_CODES_PER_DAY`), besides the limits above. One organizer and one winner need two.
-- Whoever holds that phone sees the codes of both sides, so such a confirmation proves nothing about who confirmed. The switch stays `"false"`; D-362 does not cover a live SMS, so turning it on needs its own decision entry and a reviewed change.
+- Whoever holds that phone sees the codes of both sides, so such a confirmation proves nothing about who confirmed. The stage file turns the switch on (D-363).
 
 **Known limit.** A participant confirms each allocation with a code of its own. An account with more than 50 allocations of one result cannot confirm all of them inside a 24-hour window. The organizer is not affected: one code covers the whole set.
 
@@ -374,7 +374,7 @@ The standing (section 4.5) and the participation context give the reasons `IDENT
 
 - A person has `name`, a company has `company_name` and `representative_name`. Nothing else about the party is given.
 - **The representative is the one active at the time of the read**, not the one who confirmed the result (OD-106). Without one now, `representative_name` and `contact_mobile` are null.
-- `synthetic_test` is true when the account behind the answer is or was a test account (D-362). The other side has to be shown that: `competition-service`, `contract-service` and the pages do not pass it on yet, and the switch for test accounts stays off until they do.
+- `synthetic_test` is true when the account behind the answer is or was a test account (D-362). The other side is shown that: `competition-service`, `contract-service` and the page of the allocation pass it on.
 - `contact_mobile` is a verified number. Null with status 200 means that none is verified.
 - `400 SAME_PARTY` when a party asks about itself. `404 PARTY_NOT_FOUND`, `409 PARTY_HOLDER_UNCLEAR` (also for a person whose account is disabled), any other status and no answer mean that nothing is shown.
 - Every answer leaves one permanent row in `party_disclosure_access`, written in the same transaction: no record, no answer. The row holds neither name nor number.

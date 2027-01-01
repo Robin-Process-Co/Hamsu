@@ -69,18 +69,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        surface: [main-public, main-forms, main-review, admin-review]
+        surface: [main-public, main-forms, main-review]
         only: [""]
         repeat: [1]
+        share: [""]
         include:
+          # The Admin pages are shared between two jobs: one alone came close to the limit of time.
+          - { surface: admin-review, only: "", repeat: 1, share: 1of2 }
+          - { surface: admin-review, only: "", repeat: 1, share: 2of2 }
           # The first timed out once in run 51681915793, the second opens a page the same way; both must hold every time.
           - surface: admin-review
             only: command-switched-account,signed-out-elsewhere
             repeat: 100
+            share: ""
     env:
       SURFACE: ${{ matrix.surface }}
       ONLY: ${{ matrix.only }}
       REPEAT: ${{ matrix.repeat }}
+      SHARE: ${{ matrix.share }}
       BASE_URL: http://127.0.0.1:3000
       TESTED_SHA: ${{ inputs.commit_sha || github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -136,6 +142,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && steps.evidence.outcome == 'success'
         with:
-          name: ux-audit-${{ matrix.surface }}${{ matrix.only && '-repeated' || '' }}
+          name: ux-audit-${{ matrix.surface }}${{ matrix.only && '-repeated' || '' }}${{ matrix.share && format('-{0}', matrix.share) || '' }}
           path: ux-audit-evidence
           retention-days: 2

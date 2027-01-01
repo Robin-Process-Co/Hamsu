@@ -17,6 +17,7 @@ import { ACCEPT_ATTRIBUTE, formatBytes, uploadContentType } from "@/lib/market/c
 /** The receipts already sent, newest first. A new receipt never changes an earlier one (D-300). */
 export function ReceiptList({ receipts, outstanding }: { receipts: readonly PayerReceipt[]; outstanding: boolean }) {
   const { t } = useTranslation("market");
+  const { locale = "fa" } = useRouter();
   if (receipts.length === 0) return <p className={styles.note}>{t("market:finance.noReceipts")}</p>;
   return (
     <ul className={styles.documentList}>
@@ -30,7 +31,11 @@ export function ReceiptList({ receipts, outstanding }: { receipts: readonly Paye
                 {t("market:finance.reference")}{": "}
                 {receipt.transactionReference ? <bdi>{receipt.transactionReference}</bdi> : t("market:finance.noReference")}
               </small>
-              {receipt.reviewStatus === "rejected" ? <p className={styles.fieldError}>{t(`market:finance.rejection.${rejectionKey(receipt.rejectionReason)}`)}</p> : null}
+              {receipt.reviewStatus === "rejected" ? (
+                <p className={`${styles.fieldError} ${styles.reviewReason}`} dir="auto">
+                  {receipt.rejectionReasonText?.[locale === "en" ? "en" : "fa"] || t(`market:finance.rejection.${rejectionKey(receipt.rejectionReason)}`)}
+                </p>
+              ) : null}
               {receipt.reviewStatus === "accepted_for_confirmation" && outstanding ? <p className={styles.note}>{t("market:finance.acceptedNotPaid")}</p> : null}
             </div>
             <div className={styles.badges}>

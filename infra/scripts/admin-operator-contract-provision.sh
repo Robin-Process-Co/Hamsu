@@ -25,7 +25,7 @@ VAULT_EXEC="${VAULT_EXEC:-$COMPOSE exec -T -e VAULT_ADDR=http://127.0.0.1:8200 v
 APPROLE_DIR="${APPROLE_DIR:-$ROOT/var/vault/approle-signing-keys}"
 POLICY_DIR="${POLICY_DIR:-$ROOT/infra/vault/policies}"
 START="${START:-$COMPOSE up -d --build --force-recreate admin-signing-keys-publisher vault-agent-signing-keys}"
-COMMAND_AUDIENCES="${COMMAND_AUDIENCES:-hamsu-identity-kyc-command hamsu-marketplace-command hamsu-config-command hamsu-notification-command}"
+COMMAND_AUDIENCES="${COMMAND_AUDIENCES:-hamsu-identity-kyc-command hamsu-marketplace-command hamsu-config-command hamsu-notification-command hamsu-competition-finance-command hamsu-contract-finance-read hamsu-contract-command}"
 REALM="hamsu-admin"
 PANEL="hamsu-admin-panel"
 DOCUMENT="secret/hamsu/admin-idp/signing-keys"

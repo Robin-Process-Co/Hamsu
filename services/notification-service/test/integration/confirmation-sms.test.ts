@@ -171,3 +171,57 @@ test("test mailbox: marked, bounded per day, and nothing without a configured bo
   assert.deepEqual(await outcomes(), ["accepted:null", "failed:TEST_EMAIL_LIMIT"]);
   assert.equal((await pass()).length, 0);
 });
+
+test("result notices: a marked or unknown test is labelled, in the application and the SMS; false is not", async () => {
+  process.env.NOTIFICATION_CONFIRMATION_SMS_NOTICES_ENABLED = "true";
+  try {
+    for (const [mark, labelled] of [[true, true], [null, true], [false, false]] as const) {
+      await fresh();
+      const event = announced();
+      await applyMarketEvent({ ...event, payload: { ...event.payload, synthetic_test: mark } }, recipients);
+      const rows = await query<{ body: string }>("SELECT body FROM notification_record");
+      assert.equal(rows.length, 4, String(mark));
+      assert.ok(rows.every((r) => r.body.startsWith("[آزمایشی] ") === labelled), String(mark));
+    }
+  } finally {
+    delete process.env.NOTIFICATION_CONFIRMATION_SMS_NOTICES_ENABLED;
+  }
+});
+
+test("test notices: every path of a marked event is labelled; an event without the field is not", async () => {
+  const parties = { participant_party_id: participant, organizer_party_id: organizer };
+  const deadline = new Date(Date.now() + 86_400_000).toISOString();
+  const held = { ...parties, confirm_deadline: deadline };
+  const paths: Array<[string, Record<string, unknown>, number]> = [
+    ["allocation.created", held, 2],
+    ["reserve.invited", held, 2],
+    ["allocation.side_confirmed", { ...held, side: "participant" }, 1],
+    ["allocation.confirmation_deadline_extended", { ...held, disruption_id: randomUUID() }, 2],
+    ["allocation.confirmed", parties, 1],
+    ["allocation.finalized", parties, 2],
+    ["allocation.released", { ...parties, reason: "response_deadline_expired" }, 1],
+    ["allocation.released", { ...parties, reason: "cancelled_by_organizer" }, 1],
+    ["allocation.confirmation_suspended", parties, 1],
+  ];
+  await fresh();
+  await query("TRUNCATE notification_template");
+  await query(
+    `INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body, published_at)
+     SELECT k, 'in_app', 'fa-IR', 1, 'active', 's', 'text', now() FROM unnest($1::text[]) AS t(k)`,
+    [["confirmation.result_winner", "confirmation.result_organizer", "confirmation.awaiting_you",
+      "confirmation.deadline_extended", "market.allocation_confirmed", "market.allocation_finalized",
+      "confirmation.lapsed", "market.allocation_released", "confirmation.suspended"]],
+  );
+  for (const [type, payload, count] of paths) {
+    for (const [mark, expected] of [[{ synthetic_test: true }, "[آزمایشی] text"], [{}, "text"]] as const) {
+      await query("TRUNCATE in_app_inbox_item, delivery_attempt, notification_record");
+      await applyMarketEvent({
+        event_id: randomUUID(), event_type: type, schema_version: 1,
+        payload: { ...payload, allocation_id: randomUUID(), opportunity_id: randomUUID(), ...mark },
+      }, recipients);
+      const rows = await query<{ body: string }>("SELECT body FROM notification_record");
+      assert.deepEqual(rows.map((r) => r.body), Array(count).fill(expected), `${type} ${JSON.stringify(mark)}`);
+    }
+  }
+});
+

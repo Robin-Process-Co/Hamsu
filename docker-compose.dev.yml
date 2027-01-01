@@ -395,6 +395,8 @@ services:
       MALWARE_SCAN_ALERTS_ENABLED: "false"
       # Test accounts for acceptance sessions (D-299, D-362). A literal: turned on by a reviewed change in the stage file only.
       SYNTHETIC_PARTICIPATION_ENABLED: "false"
+      # The window for one person's own identity check. A literal: turned on by a reviewed change in the stage file only.
+      IDENTITY_TEST_WINDOW_ENABLED: "false"
       # Its waiting marketplace files, read over the same identity.
       OPPORTUNITY_INTERNAL_URL: http://opportunity-service:3002
       # Questions to the identity provider per account and step within 24 hours (D-344).
@@ -472,6 +474,8 @@ services:
       SERVICE_NAME: opportunity-service
       # Publishing decisions of the Super Admin (D-362). A literal: turned on by a reviewed change in the stage file only.
       STAGE_OPPORTUNITY_REVIEW_ENABLED: "false"
+      # Reading and replaying dead letters (runbook 3.4). A literal, as above.
+      DEAD_LETTER_REPLAY_ENABLED: "false"
       PORT: "3002"
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/opportunity
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/1
@@ -528,6 +532,7 @@ services:
       # A literal, like those of the stage and production files: no host variable lifts that rule.
       HAMSU_APP_ENV: development
       SERVICE_NAME: competition-service
+      DEAD_LETTER_REPLAY_ENABLED: "false" # as in opportunity-service
       PORT: "3003"
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/competition
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/2

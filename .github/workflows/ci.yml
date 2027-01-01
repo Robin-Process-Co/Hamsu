@@ -8,8 +8,7 @@ on:
         required: false
         type: string
         default: ""
-  push:
-    branches: [main, master, develop]
+  # A push to main is covered by ci-main.yml, which calls this workflow.
   pull_request:
 
 concurrency:
@@ -160,7 +159,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: maven # Maven Central limits repeated downloads.
+          # Maven Central limits repeated downloads. No cache for a pull request: a release may use this file.
+          cache: ${{ github.event_name != 'pull_request' && 'maven' || '' }}
       - run: mvn -f infra/keycloak/hamsu-login-otp/pom.xml -B -DskipTests package
       # The deploy workflow ships exactly this jar, built from the deployed SHA, into
       # infra/keycloak/providers on the host; the repository tracks no binary provider.
@@ -320,6 +320,8 @@ jobs:
           python3 -m py_compile infra/scripts/network-hardening-manifest.py infra/scripts/network-hardening-ports.py
       - name: Which finished checks a release may use
         run: python3 infra/scripts/deploy-evidence.test.py
+      - name: When a regular window releases the stage host
+        run: python3 infra/scripts/stage-window.test.py
       - name: Synthetic two-instance backup and restore
         run: bash infra/scripts/network-hardening-backup.test.sh
       - name: Sign in to the private registry (pull only)
@@ -534,7 +536,7 @@ jobs:
             fly validate
             docker exec "$pg" psql -U hamsu -d "$db" -At -c "SELECT 'integrated sequence ${service}: ' || string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success AND version IS NOT NULL"
           done
-          docker exec "$pg" psql -U hamsu -d competition_baseline -At -c "SELECT string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success" | grep -qx "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25"
+          docker exec "$pg" psql -U hamsu -d competition_baseline -At -c "SELECT string_agg(version, ',' ORDER BY installed_rank) FROM flyway_schema_history WHERE success" | grep -qx "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26"
           docker exec -i "$pg" psql -U hamsu -d competition_baseline -v ON_ERROR_STOP=1 -At < services/competition-service/test/integration/v10-verify.sql | grep -q "v10 verified"
       - name: The competition-service image has a usable Solar Hijri calendar (D-180)
         run: |
@@ -570,6 +572,8 @@ jobs:
           DATABASE_URL: postgres://hamsu:test@localhost:5432/competition
           # The real producer-to-consumer test runs contract-service's code against its own database.
           CONTRACT_DATABASE_URL: postgres://hamsu:test@localhost:5432/contract
+          # The connected journey test runs opportunity-service's code against its own database as well.
+          OPPORTUNITY_DATABASE_URL: postgres://hamsu:test@localhost:5432/opportunity
           RABBITMQ_URL: amqp://hamsu:test@localhost:5672
           RABBITMQ_MANAGEMENT_URL: http://localhost:15672
       - name: Contract service integration tests
@@ -921,3 +925,5 @@ jobs:
       - run: npm run build -w @hamsu/notification-service
       - name: Independent monitor evaluation (synthetic answers)
         run: node --test infra/scripts/notification-monitor.test.mjs
+      - name: Queue alert by mail, through the compiled sender
+        run: node --test infra/scripts/queue-alert.test.mjs

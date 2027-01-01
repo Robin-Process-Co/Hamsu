@@ -83,7 +83,7 @@ export interface OpenChannel {
  */
 export async function openBrokerChannel(
   access: BrokerAccess,
-  opts: { connectionName?: string; signal?: AbortSignal; limits?: Partial<BrokerLimits> } = {},
+  opts: { connectionName?: string; signal?: AbortSignal; limits?: Partial<BrokerLimits>; /** False for a caller that only reads: nothing is declared. */ declareExchange?: boolean } = {},
 ): Promise<OpenChannel> {
   const limits = { ...DEFAULT_BROKER_LIMITS, ...opts.limits };
   if (opts.signal?.aborted) throw new Error("the connection was cancelled before it was opened");
@@ -115,7 +115,7 @@ export async function openBrokerChannel(
       (async () => {
         channel = await connection.createConfirmChannel();
         channel.on("error", () => undefined);
-        await channel.assertExchange(access.exchange, "topic", { durable: true });
+        if (opts.declareExchange !== false) await channel.assertExchange(access.exchange, "topic", { durable: true });
       })(),
       limits.setupMs,
       "opening the channel",
