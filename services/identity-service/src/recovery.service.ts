@@ -55,7 +55,7 @@ const defaultMail: RecoveryMail = {
 
 /**
  * Username / password recovery (§7.1–§7.2).
- * Destination/network throttle parameters remain OPEN (requirement still in force).
+ * Limited per account here and per network address at the edge (§5.2).
  */
 @Injectable()
 export class RecoveryService {

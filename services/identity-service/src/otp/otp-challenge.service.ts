@@ -29,6 +29,7 @@ import {
   isChallengeExpired,
   isRestricted,
 } from "./otp-policy";
+import { countedMailbox } from "../validation/mailbox";
 
 /** `refused` and `unavailable`: nothing was sent. `unknown`: the code may still arrive. */
 export type OtpSendOutcome = "accepted" | "refused" | "unavailable" | "unknown";
@@ -624,23 +625,32 @@ export class OtpChallengeService {
 
   /** Limits by destination (§5.2): every registration request is a subject of its own, the mailbox behind them is one. */
   private async assertMailboxMayIssue(client: PoolClient, deliveryAddress: string): Promise<void> {
-    const address = deliveryAddress.trim().toLowerCase();
-    const mailbox = address.replace(/\+[^@]*@/, "@");
+    const asked = countedMailbox(deliveryAddress);
+    if (!asked) throw new BadRequestException({ code: "VALIDATION", message: "Invalid email address" });
     const refuse = () => tooManyRequests({ code: "RATE_LIMITED", message: "Too many verification codes requested. Try again later." });
     // The message is sent inside this transaction, so a second request is refused and does not wait with its connection.
     const { rows: [lock] } = await client.query<{ free: boolean }>(
-      `SELECT pg_try_advisory_xact_lock(hashtext('registration_mailbox'), hashtext($1)) AS free`, [mailbox]);
+      `SELECT pg_try_advisory_xact_lock(hashtext('registration_mailbox'), hashtext($1)) AS free`, [asked.mailbox]);
     if (!lock.free) throw refuse();
-    const { rows: [sent] } = await client.query<Record<"address_hour" | "address_day" | "mailbox_hour" | "mailbox_day", number>>(
-      `SELECT COUNT(*) FILTER (WHERE same_address AND this_hour)::int AS address_hour, COUNT(*) FILTER (WHERE same_address)::int AS address_day,
-              COUNT(*) FILTER (WHERE this_hour)::int AS mailbox_hour, COUNT(*)::int AS mailbox_day
-       FROM (SELECT lower(r.email) = $2 AS same_address, c.created_at > NOW() - INTERVAL '1 hour' AS this_hour
-             FROM auth_challenge c JOIN registration_request r USING (registration_request_id)
-             WHERE c.purpose = $1 AND c.created_at > NOW() - INTERVAL '24 hours'
-               AND regexp_replace(lower(r.email), '[+][^@]*@', '@') = $3) recent`,
-      ["registration_email_otp", address, mailbox]);
-    if (sent.address_hour >= OTP_MAX_SENDS_PER_HOUR || sent.address_day >= OTP_MAX_SENDS_PER_DAY
-      || sent.mailbox_hour >= OTP_MAILBOX_MAX_SENDS_PER_HOUR || sent.mailbox_day >= OTP_MAILBOX_MAX_SENDS_PER_DAY) throw refuse();
+    // The database finds the same name at any domain; which of them is the same mailbox is decided here.
+    const { rows } = await client.query<{ email: string; hour: number; day: number }>(
+      `SELECT r.email, COUNT(*) FILTER (WHERE c.created_at > NOW() - INTERVAL '1 hour')::int AS hour, COUNT(*)::int AS day
+       FROM auth_challenge c JOIN registration_request r USING (registration_request_id)
+       WHERE c.purpose = $1 AND c.created_at > NOW() - INTERVAL '24 hours'
+         AND replace(split_part(split_part(lower(r.email), '@', 1), '+', 1), '.', '') = $2
+       GROUP BY r.email`,
+      ["registration_email_otp", asked.name]);
+    const sent = { address: { hour: 0, day: 0 }, mailbox: { hour: 0, day: 0 } };
+    for (const row of rows) {
+      const earlier = countedMailbox(row.email);
+      for (const by of ["address", "mailbox"] as const) {
+        if (earlier?.[by] !== asked[by]) continue;
+        sent[by].hour += row.hour;
+        sent[by].day += row.day;
+      }
+    }
+    if (sent.address.hour >= OTP_MAX_SENDS_PER_HOUR || sent.address.day >= OTP_MAX_SENDS_PER_DAY
+      || sent.mailbox.hour >= OTP_MAILBOX_MAX_SENDS_PER_HOUR || sent.mailbox.day >= OTP_MAILBOX_MAX_SENDS_PER_DAY) throw refuse();
   }
 
   /** Limits that count per subject would let an account with many subjects ask for any number of messages. */

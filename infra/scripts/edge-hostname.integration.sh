@@ -163,7 +163,7 @@ direct="$(docker exec "$P-apps" curl -s -o /dev/null -D - -H 'Origin: https://ex
 check "Kong itself does not echo a foreign origin" 1 "$([[ "$direct" != "*" && "$direct" != "https://example.com" ]] && echo 1)"
 
 echo "== requests that send a code"
-# The checks above used two of the eleven at once. The rest and more go to all routes together.
+# The checks above used one of the eleven at once. The rest and more go to all routes together.
 SEND=(register/start Login/Start/ challenge/resend recovery/password recovery/username)
 statuses=""
 for i in $(seq 0 14); do statuses+="$(code reqs -X POST "https://$MAIN/api/v1/auth/${SEND[i % 5]}") "; done
@@ -174,6 +174,10 @@ check "with an answer that the pages know" RATE_LIMITED "$(reqs -X POST "https:/
 check "a refused one is not framed either" DENY "$(header x-frame-options reqs -X POST "https://$MAIN/api/v1/auth/register/start")"
 check "checking a code is not counted" 200 "$(code reqs -X POST "https://$MAIN/api/v1/auth/register/verify-email-otp")"
 check "nor is any other path" 200 "$(code reqs "$API")"
+check "nor a request that only reads" 200 "$(code reqs "https://$MAIN/api/v1/auth/register/start")"
+for _ in $(seq 1 15); do code reqs -X POST -H 'Origin: https://example.com' "$START" >/dev/null; done
+sleep 13
+check "after a while the sender may ask again, and refused requests of another site used nothing up" 200 "$(code reqs -X POST "https://$MAIN/api/v1/auth/register/start")"
 
 echo "== framing"
 for path in /login / /health /robots.txt; do

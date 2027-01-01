@@ -255,8 +255,9 @@ Codes shall be bound to the relevant account or registration request, purpose, a
 
 Additional destination-based and network-address-based throttling applies. The values are technical, determined by MasterAgent on 2027-01-01 (D-182):
 
-- **Registration codes by destination:** the limits above also hold for one email address over all its registration requests. All `+tag` forms of an address together get at most 20 codes per hour and 50 per 24 hours. While one is being sent, the next request for the same mailbox is refused.
-- **By network address:** the Main edge accepts 10 requests per minute, with a burst of 10, from one client address over all public routes that send a code or a link. The answer is 429 `RATE_LIMITED`.
+- **Registration codes by destination:** the limits above also hold for one email address over all its registration requests. All `+tag` forms of an address together get at most 20 codes per hour and 50 per 24 hours. While one is being sent, the next request for the same mailbox is refused. Different written forms of one mailbox count as one; the address is stored and used as it was typed. An address with quotes or special characters is refused.
+- **By network address:** the Main edge accepts 10 requests per minute, with a burst of 10, from one client address over all public routes that send a code or a link. The answer is 429 `RATE_LIMITED`. People behind one shared address, as in some mobile networks, share this limit.
+- **Known limit:** requests count for the address or account they name, whoever makes them. At the limit its owner waits too, up to an hour or a day; password recovery behaves the same and shows no message.
 - **SMS by destination number** over several accounts has no value yet; each account has the limits above.
 
 Code values shall not be written to application logs or audit records.

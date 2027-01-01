@@ -31,10 +31,10 @@ map $uri $main_frame_options {
 }
 
 # Public routes that send a code or a link share one limit per sender (registration document 5.2). Every other
-# path has an empty key, which nginx does not count. The application also accepts other letter case and a last slash.
-map $uri $main_code_sender {
+# request has an empty key, which nginx does not count; one that another site makes is refused before it counts. The application also accepts other letter case and a last slash.
+map "$request_method:$uri" $main_code_sender {
     default "";
-    "~*^/api/v1/(auth/(register/start|login/start|challenge/resend|recovery/(password|username))|registration/start)/?$" $binary_remote_addr;
+    "~*^POST:/api/v1/(auth/(register/start|login/start|challenge/resend|recovery/(password|username))|registration/start)/?$" $binary_remote_addr;
 }
 limit_req_zone $main_code_sender zone=main_codes:1m rate=10r/m;
 

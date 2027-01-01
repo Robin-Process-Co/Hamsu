@@ -432,6 +432,18 @@ async function run() {
       const attempts = await query<{ status: string }>(`SELECT status FROM registration_email_delivery_attempt WHERE recipient_email LIKE 'slowstart%'`);
       assert.deepEqual(attempts.rows.map((r) => r.status), Array(10).fill("smtp_send_failed"));
 
+      // Several starts for one address at the same moment: one sends, the others are refused while it does.
+      let refusedStarts = 0;
+      const sameTime = Array.from({ length: 4 }, () => settled(registration.start({
+        category: "individual", individualOrigin: "non_iranian", email: "sametime@example.test", termsAccepted: true, nationality: "Testland", ...texts,
+      })));
+      await inTime(new Promise<void>((done) => {
+        for (const start of sameTime) void start.then((err) => { if (isHttp(err, 429, "RATE_LIMITED") && ++refusedStarts === 3) done(); });
+      }), "the refused starts");
+      await connected(1);
+      hangUp();
+      assert.equal((await inTime(Promise.all(sameTime), "the start that sent")).filter((err) => isHttp(err, 503, "EMAIL_DELIVERY_FAILED")).length, 1);
+
       // A registration code that could not be sent again leaves the earlier one valid, and the failure is on record.
       const { registrationRequestId } = await seedRegistrationRequest("slowresend");
       const earlier = await insertOpenChallengeFixture({ purpose: PURPOSE, registrationRequestId, plaintextCode: "666666", issuedAt: new Date(Date.now() - 61_000) });
@@ -692,6 +704,27 @@ async function run() {
     assert.equal(await allowed("tags+new@example.test"), false, "twenty in an hour for the mailbox");
     for (let i = 0; i < 5; i += 1) await sentBefore(`tagday+${i}@example.test`, 10, 120);
     assert.equal(await allowed("tagday@example.test"), false, "fifty in a day for the mailbox");
+
+    // Every written form of a mailbox counts for the same one, and the stored address stays as it was typed.
+    await sentBefore("d.o.t@gmail.com", 3, 5);
+    await sentBefore("do.t@googlemail.com", 2, 5);
+    assert.equal(await allowed("dot@gmail.com"), false);
+    assert.equal(await allowed("dot@example.test"), true);
+    await sentBefore("idn@b\u00fccher.test", 5, 5);
+    assert.equal(await allowed("idn@xn--bcher-kva.test"), false);
+    assert.equal((await query(`SELECT 1 FROM registration_request WHERE email = 'd.o.t@gmail.com'`)).rowCount, 3);
+    {
+      const { registrationRequestId } = await seedRegistrationRequest("limit-plain");
+      const quoted = withTransaction((client) => otp.insertChallengeInTransaction(client, { purpose: PURPOSE, registrationRequestId, deliveryAddress: '"hour"@example.test' }, "test"));
+      await assert.rejects(quoted, (err: unknown) => isHttp(err, 400, "VALIDATION"));
+    }
+
+    // Sending a code again counts for the mailbox too.
+    for (let i = 0; i < 5; i += 1) await sentBefore(`again+${i}@example.test`, 4, 5);
+    const { rows: [last] } = await query<{ challenge_id: string }>(
+      `SELECT challenge_id FROM auth_challenge JOIN registration_request USING (registration_request_id) WHERE email = 'again+4@example.test' LIMIT 1`);
+    await assert.rejects(otp.resend(last.challenge_id), (err: unknown) => isHttp(err, 429, "RATE_LIMITED"));
+    assert.equal((await otp.loadById(last.challenge_id))?.status, "open");
 
     // While one message to the mailbox is being sent, the next request is refused at once.
     await withTransaction(async (client) => {
