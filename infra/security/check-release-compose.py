@@ -44,6 +44,9 @@ NEEDS = {("competition-service", "RESULT_CONFIRMATION_ENABLED"): RECORD, ("contr
 STAGE_SWITCHES = {("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"): ("false", "true"),
                   # The comparison of fee debts without the event consumer; "true" would start both.
                   ("identity-service", "FEE_DEBT_SYNC_ENABLED"): ("false", "comparison"),
+                  # The payment of a synthetic invoice (D-362 item 4); what else it needs is checked below.
+                  ("contract-service", "FINANCIAL_PAYMENT_PUBLISHER_ENABLED"): ("false", "true"),
+                  ("competition-service", "FINANCIAL_PAYMENT_EVENTS_ENABLED"): ("false", "true"),
                   ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true"),
                   ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true")}
 # The event consumers of the two marketplace services start with a value. TD-004 approves exactly one, and it is
@@ -81,6 +84,15 @@ def problems(services: dict, target: str) -> list[str]:
         # TD-006: the consumers may run before stored early cancellation only while participation is closed.
         if environment(name).get("EVENT_DEDUP_TTL_SECONDS") and environment("identity-service").get("SYNTHETIC_PARTICIPATION_ENABLED") != "false":
             found.append(f"{name}: EVENT_DEDUP_TTL_SECONDS is set while participation is open")
+    # A confirmed payment is applied by the consumer of competition-service, and is sent only when that applies it.
+    applies, sends = environment("competition-service"), environment("contract-service")
+    if applies.get("FINANCIAL_PAYMENT_EVENTS_ENABLED") == "true" and not applies.get("EVENT_DEDUP_TTL_SECONDS"):
+        found.append("competition-service: FINANCIAL_PAYMENT_EVENTS_ENABLED is on without its event consumer")
+    if sends.get("FINANCIAL_PAYMENT_PUBLISHER_ENABLED") == "true":
+        if applies.get("FINANCIAL_PAYMENT_EVENTS_ENABLED") != "true":
+            found.append("contract-service: FINANCIAL_PAYMENT_PUBLISHER_ENABLED is on without FINANCIAL_PAYMENT_EVENTS_ENABLED")
+        if sends.get("FINANCIAL_PAYMENT_REQUIRED_QUEUES") != "competition-service.inbox":
+            found.append("contract-service: FINANCIAL_PAYMENT_PUBLISHER_ENABLED is on without the queue it needs")
     for name in DRAINS:
         if (services.get(name) or {}).get("stop_grace_period") != "30s":
             found.append(f"{name}: has no stop grace period of 30 s")
