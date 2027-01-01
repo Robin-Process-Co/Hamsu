@@ -23,10 +23,10 @@ for s in identity-service opportunity-service competition-service contract-servi
   [ -n "$id" ] && docker inspect -f "$s {{ printf \"%.8s\" (index .Config.Labels \"org.opencontainers.image.revision\") }} {{ .State.Status }} created {{ printf \"%.19s\" .Created }} restarts {{ .RestartCount }}" "$id"
 done
 for d in opportunity competition contract notification config audit; do echo "$d migrations: $(q $d "SELECT max(version::int) || ', failed ' || count(*) FILTER (WHERE NOT success) FROM flyway_schema_history WHERE version ~ '^[0-9]+\$'" | tail -1)"; done
-echo "identity migrations, newest: $(q identity "SELECT max(filename) FROM schema_bootstrap" | tail -1)"
-echo "== answers on this host"
-for h in app-hamsu.com/ app-hamsu.com/api/v1/auth/session/me norvex407.site/login; do echo "$h $(curl -sk -m 15 -o /dev/null -w '%{http_code}' --resolve "${h%%/*}:443:127.0.0.1" "https://$h")"; done
-echo "== scheduled"
-ls /etc/cron.d | tr '\n' ' '; echo; grep -hvE '^\s*(#|$)|^[A-Z]+=' /etc/cron.d/hamsu* 2>/dev/null | cut -c1-150; echo "root crontab lines: $(crontab -l 2>/dev/null | grep -cvE '^\s*(#|$)')"
-systemctl list-timers --all --no-pager --no-legend 2>/dev/null | awk '{print $(NF-1)}' | tr '\n' ' '; echo
+echo "identity migrations, newest: $(q identity "SELECT filename FROM schema_bootstrap WHERE filename ~ '^V[0-9]+__' ORDER BY substring(filename from '^V([0-9]+)')::int DESC LIMIT 1" | tail -1)"
+echo "release children:"; for p in $(pgrep -f 'marketplace-flyway-dev|broker-provision|vault-smtp-dev|finnotech-vault|admin-runtime|admin-operator-contract|service-identity|notification-vault|audit-database|public-tls-dev|runtime-secrets|postdeploy-verify|file-store-provision|release-readiness' || true); do tr '\0' ' ' </proc/$p/cmdline 2>/dev/null | grep -oE 'infra/scripts/[a-z0-9.-]+' | head -1; done | sort | uniq -c
+echo "== local base images"
+docker image ls --digests --format '{{.Repository}}:{{.Tag}} {{.Digest}} {{.CreatedSince}}' | grep -vE '^hamsu-dev-' | sort | cut -c1-170
+echo "flyway by digest: $(docker image inspect -f '{{join .RepoDigests " "}}' $(docker image ls -q flyway/flyway) 2>/dev/null | sort -u | tr '\n' ' ')"
+echo "docker hub answers: $(curl -s -m 20 -o /dev/null -w '%{http_code} in %{time_total}s' https://registry-1.docker.io/v2/)"
 echo "== end"
