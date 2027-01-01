@@ -1115,8 +1115,11 @@ test("http invoice facts: a service read for contract-service under its own audi
   await submitOffer(actor(), offerBody(published.opportunityId, "1300", "100"), at(START + 60_000));
   await runCompetitionEnd(await lease(END_JOB, published.opportunityId), "w1", at(END));
   await establishAll(published.opportunityId, END + 3_600_000);
-  const invoices = await query<{ invoice_id: string; allocation_id: string; liable_party_id: string; amount: string; currency: string; status: string; synthetic_test: boolean }>(
-    "SELECT invoice_id, allocation_id, liable_party_id, fee_amount_irr::text AS amount, currency, status, synthetic_test FROM invoice ORDER BY liable_side");
+  const invoices = await query<{ invoice_id: string; allocation_id: string; liable_party_id: string; amount: string; currency: string; status: string; synthetic_test: boolean; due_at: Date | null; restriction_paused: boolean | null }>(
+    `SELECT i.invoice_id, i.allocation_id, i.liable_party_id, i.fee_amount_irr::text AS amount, i.currency, i.status, i.synthetic_test, d.due_at, d.restriction_paused
+       FROM invoice i LEFT JOIN fee_debt d ON d.allocation_id = i.allocation_id AND d.liable_side = i.liable_side ORDER BY i.liable_side`);
+  // The established transaction has its two debts, so both invoices carry the deadline of their own debt.
+  assert.deepEqual(invoices.map((i) => i.restriction_paused === null), [false, false]);
   assert.equal(invoices.length, 2);
 
   const PATH = (id: string) => `/internal/finance/invoices/${id}/facts`;
@@ -1150,8 +1153,8 @@ test("http invoice facts: a service read for contract-service under its own audi
     for (const invoice of invoices) {
       const open = await call(PATH(invoice.invoice_id), { headers: bearer() });
       assert.deepEqual([open.status, open.headers.get("cache-control")], [200, "no-store"]);
-      // Exactly the six facts and the test mark: no rate, tariff, number or name.
-      assert.deepEqual(open.body, { ...invoice });
+      // Exactly the six facts, the test mark and the deadline of the debt: no rate, tariff, number or name.
+      assert.deepEqual(open.body, { ...invoice, due_at: invoice.due_at ? invoice.due_at.toISOString() : null });
       assert.equal(open.body.synthetic_test, false);
       assert.ok(/^(0|[1-9]\d*)(\.\d+)?$/.test(open.body.amount), open.body.amount);
     }

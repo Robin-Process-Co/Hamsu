@@ -218,6 +218,12 @@ test("receipt routes: closed until the switch is on; the payer sends a receipt o
 
     const list = await call(receipts(own), { session: "payer" });
     assert.deepEqual([list.status, list.body.invoiceId, list.body.receipts.length, list.body.upload], [200, own, 2, { open: true, reason: null }]);
+    // The owner stated no deadline and no test mark for this invoice: none is invented.
+    assert.deepEqual([list.body.syntheticTest, list.body.dueAt, list.body.restrictionPaused], [false, null, null]);
+    Object.assign(invoices.get(own)!, { syntheticTest: true, dueAt: "2027-03-13T08:30:00.000Z", restrictionPaused: false });
+    const marked = await call(receipts(own), { session: "payer" });
+    assert.deepEqual([marked.body.syntheticTest, marked.body.dueAt, marked.body.restrictionPaused], [true, "2027-03-13T08:30:00.000Z", false]);
+    assert.deepEqual(Object.keys(marked.body).sort(), ["dueAt", "invoiceId", "receipts", "restrictionPaused", "syntheticTest", "upload"]);
     // The page learns before the form whether sending is possible.
     assert.deepEqual((await call(receipts(invoice(payer, "settled")), { session: "payer" })).body.upload, { open: false, reason: "invoice_closed" });
     setReceiptScanner(null);
@@ -306,6 +312,38 @@ test("identity adapter D-362: a test account only when identity says exactly tru
     tokens.get = get;
     globalThis.fetch = fetched;
     if (url === undefined) delete process.env.IDENTITY_INTERNAL_URL; else process.env.IDENTITY_INTERNAL_URL = url;
+  }
+});
+
+test("invoice read adapter: the test mark and the deadline are taken as the owner states them; absent they are no and none, and a wrong value is no answer", async () => {
+  const { serviceTokens } = await import("../../src/infra/service-token");
+  const { httpInvoiceRead } = await import("../../src/infra/invoice-read");
+  const tokens = serviceTokens as unknown as { get: (scope: string) => Promise<string> };
+  const [get, fetched, url] = [tokens.get, globalThis.fetch, process.env.COMPETITION_INTERNAL_URL];
+  const id = randomUUID();
+  const six = { invoice_id: id, allocation_id: randomUUID(), liable_party_id: randomUUID(), amount: "1300", currency: "IRR", status: "issued" };
+  let answer: Record<string, unknown> = six;
+  try {
+    tokens.get = async () => "unit-test-token";
+    process.env.COMPETITION_INTERNAL_URL = "http://competition.invalid";
+    globalThis.fetch = (async () => new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
+    const read = async () => { const f = await httpInvoiceRead.invoice(id); return [f?.syntheticTest, f?.dueAt, f?.restrictionPaused]; };
+    // An owner of an earlier release states none of the three.
+    assert.deepEqual(await read(), [false, null, null]);
+    answer = { ...six, synthetic_test: true, due_at: "2027-03-13T12:00:00+03:30", restriction_paused: false };
+    assert.deepEqual(await read(), [true, "2027-03-13T08:30:00.000Z", false]);
+    answer = { ...six, synthetic_test: false, due_at: null, restriction_paused: true };
+    assert.deepEqual(await read(), [false, null, true]);
+    answer = { ...six, synthetic_test: false, due_at: null, restriction_paused: null };
+    assert.deepEqual(await read(), [false, null, null]);
+    for (const wrong of [{ synthetic_test: "true" }, { synthetic_test: 1 }, { synthetic_test: null }, { due_at: "soon" }, { due_at: 7 }, { restriction_paused: "no" }]) {
+      answer = { ...six, ...wrong };
+      await assert.rejects(httpInvoiceRead.invoice(id), undefined, JSON.stringify(wrong));
+    }
+  } finally {
+    tokens.get = get;
+    globalThis.fetch = fetched;
+    if (url === undefined) delete process.env.COMPETITION_INTERNAL_URL; else process.env.COMPETITION_INTERNAL_URL = url;
   }
 });
 

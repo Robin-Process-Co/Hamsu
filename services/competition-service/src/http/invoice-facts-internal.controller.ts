@@ -25,7 +25,7 @@ export class InternalInvoiceFactsController {
     operationId: "invoiceFacts",
     summary: "Allocation, liable party, amount, currency and status of one fee invoice",
     description:
-      "Audience: internal, service caller (audience hamsu-competition-invoice-read). 200 { invoice_id, allocation_id, liable_party_id, amount, currency, status, synthetic_test }; amount is a decimal string; synthetic_test is true for a test invoice (D-362 item 4). 404 for an unknown id. 503 SERVICE_CALLER_UNCONFIGURED while the settings are missing.",
+      "Audience: internal, service caller (audience hamsu-competition-invoice-read). 200 { invoice_id, allocation_id, liable_party_id, amount, currency, status, synthetic_test }; amount is a decimal string; synthetic_test is true for a test invoice (D-362 item 4). due_at is the payment deadline of the fee debt of this invoice as an ISO-8601 time, null while no debt is recorded or its restriction is paused; restriction_paused is that pause, null without a debt. Whether it is overdue is never stated: the reader compares due_at with its clock (D-289). 404 for an unknown id. 503 SERVICE_CALLER_UNCONFIGURED while the settings are missing.",
   })
   async facts(@Headers("authorization") authorization: string | undefined, @Param("invoiceId") invoiceId: string) {
     await requireServiceCaller(
@@ -36,11 +36,14 @@ export class InternalInvoiceFactsController {
       authorization,
     );
     const id = requireUuid(invoiceId, "invoiceId");
-    const found = await getPool().query<{ invoice_id: string; allocation_id: string; liable_party_id: string; amount: string; currency: string; status: string; synthetic_test: boolean }>(
-      "SELECT invoice_id, allocation_id, liable_party_id, fee_amount_irr::text AS amount, currency, status, synthetic_test FROM invoice WHERE invoice_id = $1",
+    const found = await getPool().query<{ invoice_id: string; allocation_id: string; liable_party_id: string; amount: string; currency: string; status: string; synthetic_test: boolean; due_at: Date | null; restriction_paused: boolean | null }>(
+      `SELECT i.invoice_id, i.allocation_id, i.liable_party_id, i.fee_amount_irr::text AS amount, i.currency, i.status, i.synthetic_test, d.due_at, d.restriction_paused
+         FROM invoice i LEFT JOIN fee_debt d ON d.allocation_id = i.allocation_id AND d.liable_side = i.liable_side
+        WHERE i.invoice_id = $1`,
       [id],
     );
     if (!found.rows[0]) throw notFound("Invoice not found");
-    return found.rows[0];
+    const row = found.rows[0];
+    return { ...row, due_at: row.due_at ? row.due_at.toISOString() : null };
   }
 }

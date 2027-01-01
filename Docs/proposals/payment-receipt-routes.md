@@ -86,6 +86,8 @@ Base: `/internal/finance/payments`. Caller: the Admin backend with both tokens o
 
 **Known limits.** The body of an upload is read into memory (at most 6 MiB) before the session is checked; the limit of the route in Kong and at the edge is the bound. The two lists of one invoice are not paged; the limit of 20 receipts bounds them.
 
+The read also states `synthetic_test` (a test invoice, D-362 item 4), `due_at` (the payment deadline of the fee debt of that invoice; null while no debt is recorded or its restriction is paused) and `restriction_paused`. contract-service passes them to the payer in the receipt list as `syntheticTest`, `dueAt` and `restrictionPaused`. Overdue is never stated: the page compares `dueAt` with the server time (D-289). An owner of an earlier release states none of them; they then read as no test mark and no deadline, so both services are released together before a page relies on them.
+
 ## 6. What a deployment needs before anything works
 
 1. Storage bucket and key of contract-service, and a scanner (Agent1; no scanner exists for the Iran environment today, so every upload there is refused).

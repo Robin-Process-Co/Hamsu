@@ -126,10 +126,18 @@ function uploadState(invoice: InvoiceFacts, receipts: number, maySend: boolean):
 }
 
 /** The payer's own receipts of one invoice: status and standard rejection reason, never a note, reviewer or storage key. */
-export async function ownReceipts(headers: { cookie?: string }, invoiceId: string): Promise<{ invoiceId: string; upload: UploadState; receipts: PayerReceipt[] }> {
+export async function ownReceipts(headers: { cookie?: string }, invoiceId: string): Promise<{
+  invoiceId: string; syntheticTest: boolean; dueAt: string | null; restrictionPaused: boolean | null; upload: UploadState; receipts: PayerReceipt[];
+}> {
   const { invoice, maySend } = await ownInvoice(headers, invoiceId);
   const receipts = await payerReceipts(invoice.invoiceId);
-  return { invoiceId: invoice.invoiceId, upload: uploadState(invoice, receipts.length, maySend), receipts };
+  return {
+    invoiceId: invoice.invoiceId,
+    // A test invoice is shown as a test (D-362 item 4). The deadline is the owner's; overdue is never stated:
+    // the page compares dueAt with the server time it has (D-289).
+    syntheticTest: invoice.syntheticTest === true, dueAt: invoice.dueAt ?? null, restrictionPaused: invoice.restrictionPaused ?? null,
+    upload: uploadState(invoice, receipts.length, maySend), receipts,
+  };
 }
 
 export type ReceiptContent = { bytes: Buffer; contentType: string; filename: string };
