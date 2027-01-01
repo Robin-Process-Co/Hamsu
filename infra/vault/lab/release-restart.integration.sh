@@ -50,9 +50,35 @@ print(sum(x in out for x in d["unseal_keys_b64"] + d["unseal_keys_hex"] + [d["ro
 
 # ---- what must stop while the running Vault stays ----
 running="$(container)"
-use "hashicorp/vault:0.0.0-none"
+export VAULT_PULL_PAUSE=1
+absent="hashicorp/vault:2.2.3@sha256:$(printf '0%.0s' {1..64})"
+use "$absent"
 expect "an image that cannot be fetched stops the release early" stopped images
+check "after three attempts" 3 "$(grep -c 'of 3 to pull' "$OUT")"
+says "and says that Vault was not touched" "the running Vault was not touched"
 expect "and the restart" stopped
+says "for the same reason" "cannot pull $absent"
+use "hashicorp/vault:2.2.3"
+expect "an image without a digest is refused" stopped images
+says "and named" "is not pinned by digest"
+# A registry that fails or hangs: `docker pull` is played, and the image counts as absent until a pull succeeds.
+use "$PINNED"
+mkdir -p "$RUNNER_TEMP/played"; PULLS="$RUNNER_TEMP/played/pulls"; REAL_DOCKER="$(command -v docker)"; export PULLS REAL_DOCKER
+cat >"$RUNNER_TEMP/played/docker" <<'SH'
+#!/usr/bin/env bash
+case "$1 ${2:-}" in
+  "pull "*) echo x >>"$PULLS"; [[ "$PLAY" != hang ]] || exec sleep 60; [[ "$(wc -l <"$PULLS")" -ge 3 ]] ;;
+  "image inspect") [[ "$PLAY" != hang && "$(wc -l <"$PULLS")" -ge 3 ]] && exec "$REAL_DOCKER" "$@"; exit 1 ;;
+  *) exec "$REAL_DOCKER" "$@" ;;
+esac
+SH
+chmod +x "$RUNNER_TEMP/played/docker"
+: >"$PULLS"; PLAY=fail PATH="$RUNNER_TEMP/played:$PATH" expect "two failed pulls are repeated" done images
+check "until the third succeeds" 3 "$(wc -l <"$PULLS")"
+says "and the log names the digest" "present by digest: $PINNED"
+: >"$PULLS"; began=$SECONDS
+PLAY=hang VAULT_PULL_LIMIT=2 PATH="$RUNNER_TEMP/played:$PATH" expect "a pull that hangs is ended" stopped images
+check "in time" yes "$( (( SECONDS - began < 40 )) && echo yes || echo no)"
 check "the running Vault was not touched" "$running" "$(use "$PINNED"; container)"
 mv "$INIT" "$INIT.away"
 expect "a missing key file stops it" stopped

@@ -23,10 +23,23 @@ vault_images="$("${COMPOSE[@]}" config --format json </dev/null | python3 -c '
 import json, sys
 print("\n".join(sorted({s["image"] for s in json.load(sys.stdin)["services"].values() if s.get("image", "").startswith("hashicorp/vault:")})))')" \
   && [[ -n "$vault_images" ]] || fail "the Vault image could not be read from Compose"
+# Here under exactly the pinned digest, not only under the same tag.
+image_present() {
+  docker image inspect --format '{{join .RepoDigests "\n"}}' "$1" 2>/dev/null </dev/null | grep -qx "hashicorp/vault@${1#*@}"
+}
+# A registry that does not answer for a moment does not end a release, and one that hangs does not hold it up.
+PULL_LIMIT="${VAULT_PULL_LIMIT:-300}" PULL_PAUSE="${VAULT_PULL_PAUSE:-20}"
 for img in $vault_images; do
-  docker image inspect "$img" >/dev/null 2>&1 || docker pull -q "$img" </dev/null || fail "cannot pull $img"
+  [[ "$img" == *@sha256:* ]] || fail "$img is not pinned by digest"
+  for attempt in 1 2 3; do
+    if image_present "$img"; then break; fi
+    [[ "$attempt" == 1 ]] || sleep "$PULL_PAUSE"
+    timeout -k 10 "$PULL_LIMIT" docker pull -q "$img" </dev/null \
+      || echo "vault_smtp_bootstrap: attempt $attempt of 3 to pull $img failed"
+  done
+  image_present "$img" || fail "cannot pull $img; the running Vault was not touched"
+  echo "vault_smtp_bootstrap: present by digest: $img"
 done
-echo "vault_smtp_bootstrap: images present"
 case "${1:-}" in
   "") ;;
   images) exit 0 ;;
