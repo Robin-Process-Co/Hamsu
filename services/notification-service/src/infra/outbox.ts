@@ -2,7 +2,7 @@
  * The service's published events: written in the transaction of the change, sent after it and marked
  * published only once the broker took them. At-least-once: consumers are idempotent.
  */
-import { closeBrokerConnection, eventPublisher, keepSender } from "@hamsu/shared";
+import { closeBrokerConnection, eventPublisher, keepSender, logError } from "@hamsu/shared";
 import { query, withTransaction } from "./db";
 
 const EXCHANGE = "hamsu.domain";
@@ -47,7 +47,23 @@ export async function publishPending(publish: (envelope: Envelope) => Promise<vo
   return sent;
 }
 
-async function createPublisher(url: string) {
+const OVERDUE_MINUTES = 5;
+let warnedAt = 0;
+
+/** Says in the log, every few minutes, that published events are still waiting for a queue or the broker. */
+export async function warnOverdueEvents(): Promise<number> {
+  const [{ waiting }] = await query<{ waiting: number }>(
+    "SELECT COUNT(*)::int AS waiting FROM outbox_message WHERE status = 'pending' AND created_at < clock_timestamp() - make_interval(mins => $1)",
+    [OVERDUE_MINUTES],
+  );
+  if (waiting && Date.now() - warnedAt >= OVERDUE_MINUTES * 60_000) {
+    warnedAt = Date.now();
+    logError("notification-service", "outbox_events_waiting", { waiting });
+  }
+  return waiting;
+}
+
+export async function createPublisher(url: string) {
   // Loaded lazily so unit tests never need a broker.
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const connection = await require("amqplib").connect(url, { timeout: CONNECT_TIMEOUT_MS, clientProperties: { connection_name: "notification outbox" } });

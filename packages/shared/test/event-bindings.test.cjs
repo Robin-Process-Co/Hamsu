@@ -33,7 +33,9 @@ const INDIRECT = {
  * one as sent unless a queue took it and its required queues exist. A catch-all binding here would make
  * every payment event "routed" while its consumer is not bound, and so switch that refusal off.
  */
-const BOUND_BY_CONSUMER = ["payment.confirmed", "payment.confirmation_withdrawn"];
+// A confirmed disruption moves deadlines only in competition-service: until its consumer has bound the key, the
+// broker returns the event and it stays in the outbox of notification-service, never in a queue nobody reads.
+const BOUND_BY_CONSUMER = ["payment.confirmed", "payment.confirmation_withdrawn", "confirmation.disruption_validated"];
 
 /** Services that take events. Their `eventType` names a notice or an alert route, not an emission. */
 const CONSUMERS_ONLY = ["notification-service"];
