@@ -58,8 +58,10 @@ test("payment notices: a marked settlement and a marked transaction are labelled
     await applyMarketEvent(envelope("allocation.established",
       { participant_party_id: randomUUID(), organizer_party_id: randomUUID(), synthetic_test: true }), recipients);
     await applyMarketEvent(settlement("issued", "settled"), recipients);
+    await applyMarketEvent(envelope("allocation.established",
+      { participant_party_id: randomUUID(), organizer_party_id: randomUUID(), synthetic_test: null }), recipients);
     const rows = await query<{ body: string }>("SELECT body FROM notification_record ORDER BY body");
-    assert.deepEqual(rows.map((r) => r.body).sort(), ["[آزمایشی] text", "[آزمایشی] text", "[آزمایشی] text", "text"].sort());
+    assert.deepEqual(rows.map((r) => r.body).sort(), [...Array(5).fill("[آزمایشی] text"), "text"].sort());
   } finally {
     delete process.env.NOTIFICATION_PAYMENT_NOTICES_ENABLED;
   }

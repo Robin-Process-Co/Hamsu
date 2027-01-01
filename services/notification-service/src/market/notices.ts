@@ -29,8 +29,11 @@ function idsOf(payload: Payload, fields: string[]): string[] {
   return fields.map((f) => payload[f]).filter((v): v is string => typeof v === "string" && UUID_RE.test(v));
 }
 
-/** Labelled only on an explicit mark: an event without the field says nothing either way. */
-const isTest = (payload: Payload): boolean => payload.synthetic_test === true;
+/**
+ * `null` means "not known, where the test rule applies" (allocation.established), so it is labelled
+ * too. An event without the field says nothing either way.
+ */
+const isTest = (payload: Payload): boolean => payload.synthetic_test === true || payload.synthetic_test === null;
 
 /** Events after which a reservation, or a whole opportunity, needs no further answer. */
 const CLOSES: Record<string, string> = {

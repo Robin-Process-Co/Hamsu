@@ -700,6 +700,7 @@ stays unpublished until it is. These approvals are recorded as D-363.
 - The Stage bound is 40 a day (MasterAgent, 2027-01-01), set only in the later
   reviewed change that opens e-mail.
 - Payment and recorded-transaction notices carry the test mark only when the event
-  says `synthetic_test: true`; the two fields come from Agent2's change, and these
+  says `synthetic_test: true`, or `null`, which means "not known, where the test rule
+  applies" (MasterAgent, 2027-01-01); the two fields come from Agent2's change, and these
   switches stay closed on Stage until it is there.
 
