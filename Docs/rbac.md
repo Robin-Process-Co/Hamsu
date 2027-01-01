@@ -1176,16 +1176,16 @@ Six keys are approved by name. The four `result_confirmation` keys are checked b
 | `confirmation_disruption:report` | Record a platform or SMS-provider disruption with its interval and evidence |
 | `confirmation_disruption:validate` | Validate a reported disruption. The validator is a different operator from the reporter; with one operator the validation is refused |
 
-### Reports (Decision D-357) — proposed names
+### Reports (Decisions D-357, D-361)
 
-Four names are **proposed** and wait for the owner's confirmation with the review of `Docs/proposals/kpi-definitions.md`. They are not active in the services yet: not registered, granted to nobody by seed, migration or default, and stated by no screen. The report reads of `competition-service` and `opportunity-service` accept none of them (`Docs/proposals/report-reads.md`), so every request to those reads is refused until a change of code that follows the recorded owner decision on these names makes a name active.
+Decision D-361 approves the four names for the Super Admin only, who holds them by D-189; no other holder is approved and nothing is granted by seed, migration or default. The report reads of `competition-service` and `opportunity-service` accept the two read keys, `report_market:view` and `report_finance:view` (`Docs/proposals/report-reads.md`). The two export keys are approved by name and **not released**: the services refuse every export read for every caller until the Admin-side export file, its limits and its audit record exist (D-361 item 4, D-192 item 3). The services give no role a way past a key; who holds one is decided by the central authorization of the Admin plane. No Admin screen states these keys yet, and their entry in the Admin registry belongs to the Admin side.
 
-| Key (proposed) | Allows |
+| Key | Allows |
 |---|---|
 | `report_market:view` | Read the figures and the detail records of opportunities, competitions, offers, allocations and established transactions, without identity data |
-| `report_market:export` | Export those records as a file. Not included in the read |
+| `report_market:export` | Export those records as a file. Not included in the read. Not released |
 | `report_finance:view` | Read the figures and the detail records of fees, invoices, payment confirmations, debts and receipts, without identity data, evidence or correction reasons |
-| `report_finance:export` | Export those records as a file. Not included in the read |
+| `report_finance:export` | Export those records as a file. Not included in the read. Not released |
 
 No key lets an operator confirm for a party, select a winner or change an amount. `opportunity:approve` also covers the continuation of a paused deadline after identity clearance (D-330) and the resumption of a frozen competition (D-255), when those commands exist. `competition_hold:view` keeps its meaning.
 

@@ -25,12 +25,15 @@ const APPROVED_KEYS: Record<string, string> = {
   "catalog.manage": "catalog:manage",
   "catalog.publish_template": "catalog:publish",
   "document.review": "opportunity_document:review",
+  // Decision D-361: the report read. Export has its own key, which is not released.
+  "report_market.view": "report_market:view",
 };
 
 /**
- * The report reads (Decision D-357) have no entry above: the names proposed for them
- * (`report_market:view|export`, `report_finance:view|export`, rbac.md) are not active in the
- * services yet, so those commands are refused for everyone.
+ * Report reads (Decisions D-357, D-361): the two read keys are in the map above. The two export
+ * keys are approved by name only and have no entry, so every export read is refused for everyone
+ * until the Admin-side export controls exist (D-361 item 4, D-192 item 3). The service gives no
+ * role a way past the key: who holds it is decided by the central authorization of the Admin plane.
  */
 
 /**
