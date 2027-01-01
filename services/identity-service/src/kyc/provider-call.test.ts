@@ -51,6 +51,7 @@ async function run() {
   const quiet = await account();
   assert.equal(await withProviderCall(quiet, "company_form", async () => "nothing to ask"), "nothing to ask");
   assert.equal(await code(ask(quiet, "company_form", async () => { throw new HttpException({ code: "PROVIDER_NOT_ENABLED" }, 503); })), "PROVIDER_NOT_ENABLED");
+  assert.equal(await code(ask(quiet, "identity_inquiry", async () => { throw new HttpException({ code: "IDENTITY_INQUIRY_NOT_POSSIBLE" }, 409); })), "IDENTITY_INQUIRY_NOT_POSSIBLE");
   assert.deepEqual(await attempts(quiet), []);
 
   // A failure after the question counts: the provider may have charged it. The step is free again.
@@ -72,6 +73,16 @@ async function run() {
   await query(`UPDATE provider_call_attempt SET started_at = started_at - INTERVAL '2 minutes' WHERE user_account_id = $1`, [left]);
   assert.equal(await code(ask(left, "identity_video")), "ok");
   assert.deepEqual(await attempts(left), [{ asked: true, open: false }, { asked: true, open: false }]);
+
+  // An attempt that was closed as abandoned before its question does not ask any more.
+  const slow = await account();
+  reached = false;
+  assert.equal(await code(withProviderCall(slow, "mobile_match", async (asks) => {
+    await query(`UPDATE provider_call_attempt SET finished_at = NOW() WHERE user_account_id = $1`, [slow]);
+    await asks();
+    reached = true;
+  })), "SUBMISSION_IN_PROGRESS");
+  assert.deepEqual([reached, await attempts(slow)], [false, []]);
 }
 
 run().then(() => console.log("provider-call.test.ts OK")).catch((err) => { console.error(err); process.exitCode = 1; }).finally(() => closePool());
