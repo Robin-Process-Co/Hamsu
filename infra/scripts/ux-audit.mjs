@@ -2242,7 +2242,8 @@ const deadLetters = (stop) => async (page) => {
     await main.getByRole("tab", { name: /^رویدادها/ }).click();
     await panel.getByText(/همین حالا مشغول است و خوانده نشد/).waitFor();
     await panel.getByText(/نتیجهٔ اجرای پیشین این رویداد روشن نیست/).first().waitFor();
-    check(!/چیزی اجرا نشد|اجرا نکرد/.test(await main.innerText()), "no word that nothing was applied");
+    // The line under the title says what the page lists («… اجرا نکرده است»), so only a sentence about a run counts here.
+    check(!/چیزی (را )?(اجرا|عوض) (نشد|نکرد)/.test(await main.innerText()), "no word that nothing was applied");
   } else {
     const state = { applied: "اجرا شد", stays: "اجرا شد", already: "پیش‌تر اجرا شده بود", "no-effect": "بی‌اثر بود", "not-applied": "اجرا نشد", expired: "مهلت تأیید گذشت", unknown: "نتیجه نامشخص" }[stop];
     await panel.locator("summary").getByText(state, { exact: true }).waitFor();
@@ -2299,7 +2300,7 @@ const deadLettersCompetition = async (page) => {
   check((await entries.nth(0).getByRole("link").getAttribute("href")) === `/marketplace/competitions/${OPPORTUNITY}`, "the way to the competition");
   await main.getByRole("button", { name: "انتخاب این رویداد", exact: true }).click();
   await main.locator("textarea").fill(TYPED);
-  check(await main.locator("select").isDisabled(), "the choice closed while text is typed");
+  await main.locator("select:disabled").waitFor(); // the choice is closed while text is typed
   await main.getByRole("button", { name: "ثبت درخواست", exact: true }).click();
   await main.getByText(/این تلاش چیزی را اجرا نکرد/).waitFor();
   check(JSON.stringify(sent) === JSON.stringify([["/commands", "competition"]]) && (await main.locator("textarea").inputValue()) === TYPED, `sent once to the chosen service, got ${JSON.stringify(sent)}`);
@@ -2319,15 +2320,19 @@ const deadLettersServiceKept = async (page) => {
   const main = page.locator("main");
   const entries = main.locator("details:visible");
   await entries.nth(5).waitFor();
+  // The address changes before the page does: each step waits for what the page shows.
+  const shownTab = (name) => main.getByRole("tab", { name, selected: true }).waitFor();
   // Three entries in the history: the first service, then the two tabs of the other one.
   await main.getByRole("tab", { name: /^درخواست‌ها/ }).click();
-  await page.waitForFunction(() => window.location.search.includes("tab=requests"));
+  await shownTab(/^درخواست‌ها/);
   await main.locator("select").selectOption("competition");
-  await page.waitForFunction(() => window.location.search.includes("group=competition"));
+  await main.getByText("هنوز درخواستی ثبت نشده است.").waitFor();
   await main.getByRole("tab", { name: /^رویدادها/ }).click();
+  await shownTab(/^رویدادها/);
   await entries.locator("summary").filter({ hasText: "لغو فرصت" }).click();
   await main.getByRole("button", { name: "انتخاب این رویداد", exact: true }).click();
   await main.locator("textarea").fill(TYPED);
+  await main.locator("select:disabled").waitFor();
   const kept = async (when) => check((await main.locator("select").inputValue()) === "competition" && (await main.locator("textarea").inputValue()) === TYPED, `the service and the typed text kept ${when}`);
   const menuEntry = async () => {
     const before = await page.evaluate(() => window.history.length);
@@ -2343,9 +2348,10 @@ const deadLettersServiceKept = async (page) => {
   answer();
   await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
   await kept("with an unknown result");
-  for (let back = 0; back < 3; back += 1) await page.goBack();
-  await page.waitForFunction(() => window.location.search.includes("tab=requests"));
-  await page.goBack(); // the entry of the first service
+  await page.evaluate(() => window.history.go(-3)); // past both menu entries, to the requests of this service
+  await shownTab(/^درخواست‌ها/);
+  await page.evaluate(() => window.history.back()); // the entry of the first service
+  await shownTab(/^رویدادها/);
   await page.waitForFunction(() => window.location.search === "?group=competition");
   await kept("after Back");
   check(JSON.stringify(sent) === JSON.stringify(["competition"]), `sent once, got ${JSON.stringify(sent)}`);

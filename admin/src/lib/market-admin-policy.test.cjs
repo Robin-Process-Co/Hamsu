@@ -164,13 +164,30 @@ for (const file of marketFiles) {
   assert.equal(/from "pg"|identity-read-db|\bINSERT INTO\b|\bUPDATE\s+\w+\s+SET\b|\bDELETE FROM\b/.test(text), false, `${file} must not touch business tables`);
 }
 // Every command route passes the server-side gate before forwarding.
-for (const file of files(path.join(root, "pages/api/marketplace")).filter((f) => !f.endsWith("capabilities.ts"))) {
+const deadLetterRoutes = files(path.join(root, "pages/api/marketplace/dead-letters"));
+for (const file of files(path.join(root, "pages/api/marketplace")).filter((f) => !f.endsWith("capabilities.ts") && !deadLetterRoutes.includes(f))) {
   const text = fs.readFileSync(file, "utf8");
   const gate = text.indexOf("requireMarketCommand(");
   // A document download is relayed by its own audited forwarder.
   const forward = Math.max(text.indexOf("forwardMarketCommand(req"), text.indexOf("forwardMarketContent(req"));
   assert.ok(gate > 0 && forward > gate, `${file} must gate before forwarding`);
   assert.equal(/operatorId|x-admin-/.test(text), false, `${file} must not take operator context from the request`);
+}
+// The dead letters are for the Super Admin and not for a permission key, so their gate is another one. A route there only
+// names its handler, and every handler that sends something passes that gate first. dead-letters-api.test.cjs calls them.
+const deadLetterApi = lib("dead-letters-api.ts");
+const deadLetterHandlers = deadLetterApi.split(/^(?=(?:export )?(?:async )?(?:function|const) )/m).filter((part) => /forwardForSuperAdmin\(|dispatchMarketCommand\(/.test(part));
+assert.equal(deadLetterHandlers.length, 3, "the reads, the request and the confirmation");
+for (const part of deadLetterHandlers) {
+  assert.match(part, /const session = await requireSuperAdmin\(req, res,[^;]*;\s*if \(!session\) return;[\s\S]*forwardForSuperAdmin\(req, res, session,/, "the gate comes first");
+  assert.equal(/(?:forwardForSuperAdmin|dispatchMarketCommand)\(/.test(part.split("requireSuperAdmin(")[0]), false, "nothing is sent before the gate");
+}
+assert.equal(deadLetterRoutes.length, 3);
+for (const file of deadLetterRoutes) {
+  const text = fs.readFileSync(file, "utf8");
+  const [, handler] = /\): Promise<void> \{\s*return (handleDeadLetter\w*)\(req, res\);\s*\}\s*$/.exec(text) ?? [];
+  assert.ok(handler && new RegExp(`import \\{ ${handler} \\} from "[./]*lib/dead-letters-api"`).test(text), `${file} must only call its gated handler`);
+  assert.equal(/operatorId|x-admin-|fetch\(|dispatch|forward/.test(text), false, `${file} must not send anything itself`);
 }
 // Each marketplace destination is gated by the key its own read needs.
 assert.deepEqual(lib("admin-nav.ts").match(/"\/marketplace\/[a-z/-]*"/g), ['"/marketplace/opportunities"', '"/marketplace/competitions"', '"/marketplace/result-confirmations"', '"/marketplace/catalog"']);
