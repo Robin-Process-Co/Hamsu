@@ -44,6 +44,11 @@ const cancellationWaits = (item: HeldDeadLetter, all: readonly HeldDeadLetter[])
  * publication then creates the competition as cancelled (TD-006). One whose own end has passed is not
  * replayed: it would open a competition that can admit nobody. Whether the opportunity is still published is
  * not asked of opportunity-service (D-061); a cancellation reaches this service as its own event.
+ *
+ * The handler does not look at the end again, as it does not for an ordinary delivery. A publication applied
+ * in the moment after its end leaves a competition that is open and unactivated: it admits nothing, the end
+ * job decides no outcome for it (TD-014), and it ends with its cancellation or with an activation dated
+ * before the end.
  */
 const publication: ReplayRule = async (item, all) => {
   const wrong = ofItsRecord(item);

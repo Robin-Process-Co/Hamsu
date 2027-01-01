@@ -234,6 +234,20 @@ test("dead letters of competition-service, over HTTP with a real broker: the Sup
           assert.deepEqual(await replay(itsCancellation), [200, "applied", true]);
           assert.deepEqual(codeOf(await ask(itsActivation)), [409, "DEAD_LETTER_TOO_LATE"]);
           assert.deepEqual(await phaseOf(stopped.opportunityId), ["cancelled", false]);
+
+          // ---- the queue changes between the request and its confirmation: the rule is asked again, and nothing is applied ----
+          const raced = await publish(soon(), false);
+          const newcomer = randomUUID();
+          const lateActivation = envelope("opportunity.activated", raced.opportunityId, { rule_version: "competition-v1", activated_at: activatedAt });
+          const latePublication = publishedEvent(newcomer, randomUUID(), soon()) as Envelope;
+          await queue.put(lateActivation, latePublication);
+          const requests = [await ask(lateActivation), await ask(latePublication)];
+          assert.deepEqual(requests.map((r) => [r.status, r.body.state]), [[200, "requested"], [200, "requested"]]);
+          const before = await queue.size();
+          await queue.put(envelope("opportunity.cancelled", raced.opportunityId), envelope("opportunity.cancelled", newcomer));
+          for (const request of requests) assert.deepEqual(codeOf(await send(`/commands/${request.body.commandId}/confirm`, {})), [409, "DEAD_LETTER_ORDER"]);
+          assert.deepEqual([await phaseOf(raced.opportunityId), await phaseOf(newcomer), await queue.size()], [["open", false], null, before + 2]);
+          assert.equal(await count("dead_letter_command_step WHERE command_id = ANY($1::uuid[]) AND step IN ('applied', 'no_effect', 'already_applied', 'removed')", [requests.map((r) => r.body.commandId)]), 0);
           // No payment was applied by any of this.
           assert.equal(await count("invoice_settlement"), 0);
         });
