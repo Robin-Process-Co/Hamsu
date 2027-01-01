@@ -315,7 +315,7 @@ Taken over from an earlier requirements note; only what §3A does not already sa
 
 ## Documented disruptions (D-325, D-356)
 
-`notification-service` keeps each report (`platform` or `sms`, a closed interval in the past, evidence) and its confirmation or rejection (V36); a decided record does not change and there is no correction or withdrawal. The Super Admin may confirm their own report, anybody else only another operator's. A confirmation publishes `confirmation.disruption_validated` once, through the outbox, with `disruption_id`, `scope`, `started_at`, `ended_at`, `validated_at`: no evidence, reason or operator. Deadlines are moved by `competition-service`. Only the consumer in `competition-service` binds the event. Until it does, the broker returns it: it stays pending in the outbox, a log entry says so after five minutes, and it goes out by itself once the consumer is bound. Until then a confirmed disruption moves no deadline. Admin screens are not built.
+`notification-service` keeps each report (`platform` or `sms`, a closed interval in the past, reason, evidence) and its confirmation or rejection (V36); a decided record does not change and there is no correction or withdrawal. The Super Admin may confirm their own report, anybody else only another operator's. A confirmation publishes `confirmation.disruption_validated` once, through the outbox, with `disruption_id`, `scope`, `started_at`, `ended_at`, `validated_at`: no evidence, reason or operator. Deadlines are moved by `competition-service`. Only the consumer in `competition-service` binds the event. Until it does, the broker returns it: it stays pending in the outbox, a log entry says so after five minutes, and it goes out by itself once the consumer is bound. Until then a confirmed disruption moves no deadline. Admin screens are not built.
 
 ## 3B. Keys of TASK 15 (90-day baseline approved; nothing is rotated)
 
@@ -387,9 +387,9 @@ The three critical cases are categories of one priority. A support ticket is not
 
 The clock is the database server's; the calendar is local to the policy time zone.
 
-**Overdue message (OD-114, V37).** Text `support.response_overdue`, a draft until published (D-352): «مهلت پاسخ یک درخواست پشتیبانی ({reference}) گذشته است. در پنل مدیریت بررسی کنید.», as relayed by MasterAgent; the subject is a proposal. While `SUPPORT_ESCALATION_MESSAGES_ENABLED` is `true`, a first response still missing after its deadline is announced once: the Admin feed and e-mail to the members of the policy's escalation group, SMS only for a `critical` ticket. Breaches recorded more than 24 hours earlier are not announced. A missing or unverified recipient and an unpublished text are recorded as failures; no ticket content is included.
+**Overdue message (OD-114, V37).** Text `support.response_overdue`, a draft until published (D-352): «مهلت پاسخ یک درخواست پشتیبانی ({reference}) گذشته است. در پنل مدیریت بررسی کنید.», as relayed by MasterAgent; the subject is a proposal. While `SUPPORT_ESCALATION_MESSAGES_ENABLED` is `true`, a first response still missing after its deadline is announced once: the Admin feed and e-mail to the members of the policy's escalation group, SMS only for a `critical` ticket. Breaches recorded more than 24 hours earlier are not announced. The response and the ticket's state are checked when the message is queued, not again when it is sent: a message already queued still goes out after a response. The deadline of the recorded breach is not compared with the ticket's present one, so a ticket whose priority was lowered can still be announced. Both are to be corrected before the switch is turned on. A missing or unverified recipient and an unpublished text are recorded as failures; no ticket content is included.
 
-**Escalation states.** *Approaching* (the at-risk share is used up) and *breached* are recorded once per ticket, target and due instant in `support_escalation`, with the policy version and escalation group. A record is not a message: its message state is `not_enabled`; `pending`, `delivered` and `failed` are reserved for a delivery that is not built. Nothing is sent, assigned or added as a recipient.
+**Escalation states.** *Approaching* (the at-risk share is used up) and *breached* are recorded once per ticket, target and due instant in `support_escalation`, with the policy version and escalation group. A record is not a message: its message state is `not_enabled` while nothing was queued for it. Only an overdue first response has a message, switched off (OD-114 below): queuing it sets the state to `pending` or, if nothing could be queued, `failed`; the state is not updated after the send. Nothing is assigned or added as a recipient.
 
 ## 3F. Support ticket policy (proposal)
 
@@ -415,6 +415,7 @@ The clock is the database server's; the calendar is local to the policy time zon
 | `SMTP_PASSWORD` | development fallback only | — |
 | `NOTIFICATION_CENTER_ENABLED`, `CUSTOMER_SUPPORT_ENABLED` | activation switches | the routes answer 404 |
 | `NOTIFICATION_EMAIL_ENABLED` | activation switch, default off | email records are not claimed: they stay pending and expire at their TTL; those still within it are sent when the switch is turned on |
+| `SUPPORT_ESCALATION_MESSAGES_ENABLED` | activation switch of the overdue first response message; set nowhere | nothing is queued; breaches are still recorded |
 | `CONTACT_VERIFICATION_ENABLED` | activation switch | no code is sent |
 | `RETENTION_CLEANUP_ENABLED` | activation switch | nothing is deleted |
 | `SUPPORT_DOWNLOAD_SIGNING_KEY_FILE` | file with the key that signs five-minute download links (32+ characters; Vault delivery by Agent1 when attachments are near use) | downloads are refused |

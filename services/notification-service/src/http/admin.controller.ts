@@ -114,11 +114,11 @@ export class AdminController {
   }
 
   @Post("disruptions")
-  @ApiOperation({ summary: "Report a disruption that is over, with its interval and evidence" })
+  @ApiOperation({ summary: "Report a disruption that is over, with its interval, reason and evidence" })
   async reportDisruption(@Req() req: Request, @Body() body: Fields) {
     const by = await caller(req, "confirmation_disruption:report", { sensitive: true });
     return reportDisruption(by, {
-      scope: body?.scope, startedAt: body?.startedAt, endedAt: body?.endedAt, evidence: body?.evidence, clientKey: body?.clientKey,
+      scope: body?.scope, startedAt: body?.startedAt, endedAt: body?.endedAt, evidence: body?.evidence, reason: body?.reason, clientKey: body?.clientKey,
     });
   }
 
