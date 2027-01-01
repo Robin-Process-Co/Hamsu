@@ -1,0 +1,75 @@
+import type { StatusTone } from "../components/ui/Status";
+import { addProblems } from "./test-account-view";
+
+/**
+ * The limited time in which one person's own identity may be checked on Test/Stage (kyc-eligibility.md §14.3): types, words
+ * and the checks before a command is sent. identity-service decides who may have one and whether it has an effect.
+ */
+export type IdentityTest = {
+  id: string; userAccountId: string; reason: string;
+  /** Where price and limit are approved, in the words of the operator. */
+  costApproval: string;
+  /** Neither ended nor expired. Whether it has an effect depends on `open` too. */
+  current: boolean;
+  openedBy: string; openedAt: string; endsAt: string;
+  endedBy: string | null; endedAt: string | null; endReason: string | null;
+  asked: Array<{ step: string; at: string }>;
+};
+export type IdentityTestList = { open: boolean; maxHours: number; steps: string[]; entries: IdentityTest[] };
+
+/** The server returns no more entries than this, newest first. */
+export const LIST_LIMIT = 50;
+export const COST_LIMIT = 300;
+const HOURS = [1, 2, 4, 8, 12, 24];
+/** The choices for the duration that this server accepts. */
+export const hourChoices = (maxHours: number): number[] => HOURS.filter((hours) => hours <= maxHours);
+
+const STEPS = new Map<string, string>([
+  ["mobile_match", "تطبیق شمارهٔ همراه با کد ملی"],
+  ["identity_video", "ویدئوی هویت"],
+  ["identity_inquiry", "استعلام هویت"],
+]);
+export const stepName = (step: string): string => STEPS.get(step) ?? "مرحلهٔ دیگر";
+
+const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
+const isTime = (value: unknown): value is string => isText(value) && !Number.isNaN(Date.parse(value));
+
+/** Null when anything cannot be read for certain: a question that was asked must never look as if it was not. */
+export function parseIdentityTests(body: unknown): IdentityTestList | null {
+  const list = body as Partial<IdentityTestList> | null;
+  if (!list || typeof list.open !== "boolean" || !Number.isInteger(list.maxHours)) return null;
+  if (!Array.isArray(list.steps) || !list.steps.every(isText) || !Array.isArray(list.entries)) return null;
+  const readable = list.entries.every((entry: Partial<IdentityTest> | null) =>
+    entry && isText(entry.id) && isText(entry.userAccountId) && isText(entry.reason) && isText(entry.costApproval) && typeof entry.current === "boolean" &&
+    isText(entry.openedBy) && isTime(entry.openedAt) && isTime(entry.endsAt) &&
+    (entry.endedAt === null ? entry.endedBy === null && entry.endReason === null : isTime(entry.endedAt) && isText(entry.endedBy) && isText(entry.endReason)) &&
+    Array.isArray(entry.asked) && entry.asked.every((question) => question && isText(question.step) && isTime(question.at)));
+  return readable ? (list as IdentityTestList) : null;
+}
+
+export function testState(entry: IdentityTest): { text: string; tone: StatusTone } {
+  if (entry.endedAt !== null) return { text: "بسته شد", tone: "plain" };
+  return entry.current ? { text: "باز است", tone: "wait" } : { text: "مهلت تمام شد", tone: "plain" };
+}
+/** When the step was first asked in this entry, or null. It says nothing about the answer. */
+export const askedAt = (entry: IdentityTest, step: string): string | null => entry.asked.find((question) => question.step === step)?.at ?? null;
+
+const ERRORS = new Map<string, string>([
+  ["SUPER_ADMIN_ONLY", "این بخش فقط برای مدیر ارشد است."],
+  ["IDENTITY_TESTS_CLOSED", "این امکان روی این سرور خاموش است و نوبتی باز نشد."],
+  ["IDENTITY_TEST_RUNNING", "نوبت دیگری باز است و نوبت تازه‌ای باز نشد. ابتدا آن را ببندید یا تا پایان مهلتش صبر کنید."],
+  ["IDENTITY_TEST_REFUSED", "این حساب پذیرفته نشد. یا حساب شخص ایرانی نیست، یا زمانی در فهرست حساب‌های آزمایشی بوده است."],
+  ["IDENTITY_TEST_NO_SMS", "این حساب پذیرفته نشد. ایمیل آن از ایمیل‌های آزمایشی این سرور است و پیامکی به آن فرستاده نمی‌شود؛ پس احراز هویت کامل نمی‌شد."],
+  ["IDENTITY_TEST_ENDED", "این نوبت پیش‌تر پایان یافته است و چیزی عوض نشد."],
+  ["IDENTITY_TEST_NOT_FOUND", "این نوبت پیدا نشد و چیزی عوض نشد."],
+  ["ACCOUNT_NOT_ACTIVE", "این حساب فعال نیست و نوبتی باز نشد."],
+  ["ACCOUNT_NOT_FOUND", "حسابی با این شناسه پیدا نشد."],
+  ["VALIDATION", "درخواست پذیرفته نشد. شناسه، مدت، محل تأیید هزینه و دلیل را بررسی کنید."],
+]);
+/** For an answer that proves that nothing was changed; an unknown outcome has the notice of the page. */
+export const identityTestError = (code: string | null, status: number): string =>
+  (code !== null && ERRORS.get(code)) || (status === 503 ? "سرویس در دسترس نیست و چیزی عوض نشد. کمی بعد دوباره تلاش کنید." : `درخواست پذیرفته نشد (${status}).`);
+
+export function openProblems(account: string, cost: string, reason: string): { account?: string; cost?: string; reason?: string } {
+  return { ...addProblems(account, reason), ...(cost.trim() === "" ? { cost: "محل تأیید هزینه را بنویسید." } : {}) };
+}

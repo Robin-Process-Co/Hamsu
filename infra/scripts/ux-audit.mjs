@@ -1985,6 +1985,112 @@ const testAccountsNotAllowed = async (page) => {
   await page.locator("main").getByText("این بخش فقط برای مدیر ارشد است.").first().waitFor();
   check(reads === 0 && (await page.locator(RECORDS).count()) === 0, "no list and no request for it");
 };
+const IDENTITY_TEST_PAGE = "/identity/identity-tests";
+/** The limited time for one person's identity check: a small server in memory, every answer SIMULATED. No provider is asked. */
+const identityTests = (stop) => async (page) => {
+  const endSessionWith = await endsWithCommand(page);
+  const sent = [];
+  const operator = "00000000-0000-4000-8000-0000000000a1";
+  const account = "00000000-0000-4000-8000-000000000101";
+  const id = "00000000-0000-4000-8000-0000000009f1";
+  const fresh = (reason, costApproval) => ({
+    id, userAccountId: account, reason, costApproval, current: true, openedBy: operator, openedAt: at(-1), endsAt: at(1), endedBy: null, endedAt: null, endReason: null, asked: [{ step: "mobile_match", at: at(-0.5) }],
+  });
+  const opens = ["empty", "open", "opened", "refused", "off", "open-signed-out"].includes(stop);
+  let entries = opens ? [] : [fresh("دلیل ساختگی.", "تأیید ساختگی")];
+  await page.route(/\/api\/identity\/identity-tests(\/|$)/, (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { open: !["off", "closed"].includes(stop), maxHours: 24, steps: ["mobile_match", "identity_video", "identity_inquiry"], entries } });
+    const body = r.request().postDataJSON();
+    const step = new URL(r.request().url()).pathname.split("/identity-tests")[1];
+    sent.push([step, body]);
+    if (stop.endsWith("signed-out")) return endSessionWith(r);
+    if (stop === "refused") return r.fulfill({ status: 409, json: { code: "IDENTITY_TEST_NO_SMS" } });
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    if (step === "") entries = [{ ...fresh(body.reason, body.costApproval), asked: [] }];
+    else entries = [{ ...entries[0], current: false, endedBy: operator, endedAt: at(0), endReason: body.reason }];
+    return stop === "changed" ? r.fulfill({ status: 409, json: { code: "IDENTITY_TEST_ENDED" } }) : r.fulfill({ json: entries[0] });
+  });
+  const main = page.locator("main");
+  const panel = main.locator('[role="tabpanel"]:visible');
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  const asked = (text) => page.waitForFunction((words) => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes(words), text);
+  const state = (name) => main.locator(`[data-identity-test="${name}"]`).waitFor();
+  if (opens) {
+    await admin(stop === "empty" ? IDENTITY_TEST_PAGE : `${IDENTITY_TEST_PAGE}?tab=open`)(page);
+    await state("none");
+    if (stop === "empty") return main.getByText("نوبتی باز نیست.").waitFor();
+    if (stop === "off") {
+      await panel.getByText(/نوبتی باز نمی‌شود/).waitFor();
+      return check((await panel.locator("input, textarea").count()) === 0, "no form while it is switched off");
+    }
+    await button("باز کردن نوبت").click();
+    await panel.getByText("محل تأیید هزینه را بنویسید.").waitFor();
+    check(sent.length === 0, "nothing sent without its texts");
+    await panel.locator("input").nth(0).fill(account);
+    await panel.locator("input").nth(1).fill("تأیید ساختگی");
+    await panel.locator("textarea").fill(TYPED);
+    await button("باز کردن نوبت").click();
+    await asked("برای ۲ ساعت باز شود؟");
+    check(sent.length === 0, "nothing sent before the question");
+    if (stop === "open") return;
+    await button("باز شود").dblclick();
+    if (stop === "open-signed-out") {
+      await page.locator('[data-command-hold="signed_out"]').waitFor();
+      await recordsHidden(page);
+      return check((await panel.locator("textarea").inputValue()) === TYPED, "the typed reason kept");
+    }
+    if (stop === "refused") {
+      await panel.getByText(/پیامکی به آن فرستاده نمی‌شود/).waitFor();
+      check((await panel.locator("textarea").inputValue()) === TYPED, "the typed reason kept");
+    } else {
+      await main.getByText(/نوبت باز شد/).waitFor();
+      await state("current");
+      await panel.getByText("پرسیده نشده", { exact: true }).first().waitFor();
+      check(!page.url().includes("tab=open") && (await panel.getByText("پرسیده نشده", { exact: true }).count()) === 3, "the new entry, with nothing asked");
+    }
+    return check(JSON.stringify(sent) === JSON.stringify([["", { userAccountId: account, hours: 2, costApproval: "تأیید ساختگی", reason: TYPED }]]), `sent once, got ${JSON.stringify(sent)}`);
+  }
+  await admin(IDENTITY_TEST_PAGE)(page);
+  await state("current");
+  check((await panel.getByText(/^پرسیده شد، /).count()) === 1 && (await panel.getByText("پرسیده نشده", { exact: true }).count()) === 2, "which step was asked");
+  if (stop === "running") {
+    await main.getByRole("tab", { name: /باز کردن نوبت/ }).click();
+    await panel.getByText(/یک نوبت باز است/).waitFor();
+    return check((await panel.locator("input, textarea").count()) === 0, "no second entry beside an open one");
+  }
+  if (stop === "closed") await main.getByText(/روی این سرور خاموش است/).first().waitFor();
+  await panel.locator("textarea").fill(TYPED);
+  await button("بستن این نوبت").click();
+  await asked("این نوبت بسته شود؟");
+  check(sent.length === 0, "nothing sent before the question");
+  if (stop === "question" || stop === "closed") return;
+  await button("بسته شود").dblclick();
+  if (stop === "signed-out") return heldWithoutRecords(page, panel.locator("textarea"));
+  if (stop === "unknown") {
+    await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+    check((await panel.locator("textarea").inputValue()) === TYPED, "the typed reason kept");
+  } else {
+    await state("none");
+    await main.getByText(stop === "changed" ? /پیش‌تر پایان یافته است/ : "نوبت بسته شد.").waitFor();
+  }
+  check(JSON.stringify(sent) === JSON.stringify([[`/${id}/end`, { reason: TYPED }]]), `sent once, got ${JSON.stringify(sent)}`);
+};
+const identityTestsEnded = async (page) => {
+  await admin(`${IDENTITY_TEST_PAGE}?tab=ended`)(page);
+  const entry = page.locator("main details:visible").first();
+  await entry.locator("summary").click();
+  await entry.getByText("پایان آزمون ساختگی.").waitFor();
+  check((await page.locator("main details:visible").count()) === 2, "both ended entries");
+};
+/** Another operator who opens the address gets one sentence, and the list is not asked for. */
+const identityTestsNotAllowed = async (page) => {
+  let reads = 0;
+  await page.route(/\/api\/identity\/identity-tests/, (r) => { reads += 1; return r.fulfill({ status: 403, json: { code: "SUPER_ADMIN_ONLY" } }); });
+  await page.route("**/api/auth/me", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), isSuperAdmin: false } }));
+  await admin(IDENTITY_TEST_PAGE)(page);
+  await page.locator("main").getByText("این بخش فقط برای مدیر ارشد است.").first().waitFor();
+  check(reads === 0 && (await page.locator(RECORDS).count()) === 0, "no list and no request for it");
+};
 const RECEIPTS_PAGE = "/finance/receipts";
 const RECEIPT_INVOICE = "00000000-0000-4000-8000-000000000b09";
 /** Receipts of payers and the confirmation of a payment: a small server in memory, every answer SIMULATED. */
@@ -4769,6 +4875,10 @@ const SURFACES = {
     ["test-account-add", testAccounts("add")], ["test-account-listed", testAccounts("listed")],
     ...["empty", "added", "refused", "closed", "question", "verified", "ended", "changed", "unknown", "signed-out", "add-signed-out"].map((stop) => [`test-account-${stop}`, testAccounts(stop), DEEP_WIDTHS]),
     ["test-accounts-not-allowed", testAccountsNotAllowed, DEEP_WIDTHS],
+    ["identity-tests", async (page) => { await admin(IDENTITY_TEST_PAGE)(page); await page.locator('[data-identity-test="current"]').waitFor(); }],
+    ["identity-tests-ended", identityTestsEnded], ["identity-test-open", identityTests("open")],
+    ...["empty", "opened", "refused", "off", "running", "closed", "question", "ended", "changed", "unknown", "signed-out", "open-signed-out"].map((stop) => [`identity-test-${stop}`, identityTests(stop), DEEP_WIDTHS]),
+    ["identity-tests-not-allowed", identityTestsNotAllowed, DEEP_WIDTHS],
     ["approval-mode-question", approvalMode("question")],
     ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["receipts", receiptQueue("")], ["receipts-accepted", receiptQueue("accepted_for_confirmation"), DEEP_WIDTHS], ["receipts-closed", receiptsClosed, DEEP_WIDTHS],
