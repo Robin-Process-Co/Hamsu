@@ -588,9 +588,9 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
     // Based on a version that is not in force: nothing is written. Both languages back to null: the page's own text again.
     assert.equal((await put("payment_not_found", { fa: "y", en: "y", expectedVersionNo: null })).body.code, "REASON_TEXT_CHANGED");
     // The operator token of an entry is used once.
-    const once = realm.headers(undefined, SUPER);
-    assert.equal((await call(`${TEXTS}/payment_not_found`, { method: "PUT", headers: once, json: { fa: null, en: null, expectedVersionNo: 1 } })).body.versionNo, 2);
-    assert.equal((await call(`${TEXTS}/payment_not_found`, { method: "PUT", headers: once, json: { fa: "y", en: null, expectedVersionNo: 2 } })).body.code, "OPERATOR_TOKEN_REPLAYED");
+    const textToken = realm.headers(undefined, SUPER);
+    assert.equal((await call(`${TEXTS}/payment_not_found`, { method: "PUT", headers: textToken, json: { fa: null, en: null, expectedVersionNo: 1 } })).body.versionNo, 2);
+    assert.equal((await call(`${TEXTS}/payment_not_found`, { method: "PUT", headers: textToken, json: { fa: "y", en: null, expectedVersionNo: 2 } })).body.code, "OPERATOR_TOKEN_REPLAYED");
     assert.deepEqual((await call(receipts(own), { session: "payer" })).body.receipts.map((r: Record<string, unknown>) => r.rejectionReasonText), [null, null]);
     assert.deepEqual((await call(list, { headers: reads("invoice:view") })).body.rejectionReasonTexts, {});
     const kept = (await call(TEXTS, { headers: superRead })).body.items.find((i: { code: string }) => i.code === "payment_not_found");
