@@ -14,7 +14,9 @@ import { query, withTransaction } from "../../src/infra/db";
 import { applyMarketEvent } from "../../src/market/notices";
 import type { AccountContactPort } from "../../src/market/recipients";
 
-const SWITCHES = ["CONFIRMATION_SMS", "CONFIRMATION_EMAIL", "INVOICE", "PAYMENT"].map((name) => `NOTIFICATION_${name}_NOTICES_ENABLED`);
+const SWITCHES = ["CONFIRMATION_SMS", "CONFIRMATION_EMAIL", "INVOICE", "PAYMENT"].map((name) => `NOTIFICATION_${name}_NOTICES_ENABLED`)
+  // Without it the worker claims no e-mail at all.
+  .concat("NOTIFICATION_EMAIL_ENABLED");
 const TEXTS = ["V25__confirmation_texts", "V27__approved_market_texts", "V38__invoice_notice_texts", "V39__established_email_and_payment_texts"];
 const MOBILE = "+989120000000";
 const FEE = "125000000";
