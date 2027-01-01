@@ -704,10 +704,10 @@ Convention for each row:
 | Field | Content |
 |---|---|
 | **Title** | «تأیید یا رد پرداخت» / Payment confirm / reject |
-| **Route** | `/finance/receipts/{invoiceId}` with the tabs receipts and confirmation |
+| **Route** | `/finance/receipts/{invoiceId}` with the tabs receipts, payment state and confirmation |
 | **Description** | The receipts of one invoice: what the payer sent, the file, the record of the review, and the next step (into review, then accepted for confirmation or rejected). The confirmation that the invoice was paid in full is a step of its own. |
 | **Roles / permissions** | `payment:confirm` — day-one `super_admin` and `finance`; custom roles only with explicit grant (**D-005**). |
-| **Key rules** | Screen access alone is insufficient. Partial payment may be recorded (**D-030**) but debt remains until full confirmation. No debt waiver/write-off in MVP (**D-032**). Accepting a receipt confirms nothing. A rejection takes a standard reason, which the payer reads, and an internal note, which the payer never sees. The operator states the time of the transfer and where the bank evidence is kept; nothing is filled in from the receipt. Both decisions are asked twice. The page shows no invoice number or amount, because no Admin read of an invoice exists yet. |
+| **Key rules** | Screen access alone is insufficient. Partial payment may be recorded (**D-030**) but debt remains until full confirmation. No debt waiver/write-off in MVP (**D-032**). Accepting a receipt confirms nothing. A rejection takes a standard reason, which the payer reads, and an internal note, which the payer never sees. The operator states the time of the transfer and where the bank evidence is kept; nothing is filled in from the receipt. Both decisions are asked twice. The number, amount, status, test mark and deadline come from `payment-state` (`Docs/proposals/payment-receipt-routes.md` §4) and stand above the tabs. They are read again before the confirmation is asked; when that read fails nothing is asked. An invoice that cannot be read is called unknown, never consistent. |
 | **Status** | Screen built, not live, like 3.4.1. |
 
 #### 3.4.3 Invoices & settlement status

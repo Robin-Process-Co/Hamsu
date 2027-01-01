@@ -86,7 +86,7 @@ for (const [file, labels] of [
   ["pages/communications/recipients.tsx", ["گیرندگان", "گروه‌ها", "مسیر هشدارها"]],
   ["pages/identity/test-accounts/index.tsx", ["جاری", "پایان‌یافته", "افزودن حساب"]],
   ["pages/identity/evidence-policies/index.tsx", ["نسخه‌ها", "تهیهٔ نسخهٔ تازه"]],
-  ["pages/finance/receipts/[invoiceId].tsx", ["رسیدها", "تأیید پرداخت"]],
+  ["pages/finance/receipts/[invoiceId].tsx", ["رسیدها", "وضعیت پرداخت", "تأیید پرداخت"]],
   ["pages/finance/invoice-settings.tsx", ["صدور صورتحساب", "متن حساب کارمزد", "دلایل رد رسید"]],
   ["pages/communications/sms-providers.tsx", ["سرویس‌دهنده", "اعتبارنامه", "پیامک آزمایشی"]],
 ]) {

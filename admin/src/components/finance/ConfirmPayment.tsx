@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useCommandHold, useKeepsTypedText } from "../../lib/admin-command";
 import { formatAdminDateTime } from "../../lib/admin-date";
-import { confirmationBody, confirmationProblems, EVIDENCE_LIMIT, NOTE_LIMIT, receiptError, tehranInstant, type Confirmation } from "../../lib/receipt-view";
+import { amountText, confirmationBody, confirmationProblems, EVIDENCE_LIMIT, NOTE_LIMIT, receiptError, tehranInstant, type Confirmation, type PaymentState } from "../../lib/receipt-view";
 import { useRequestStep } from "../../lib/use-request-step";
 import styles from "../legal/legal.module.css";
 import { Button } from "../ui/Button";
@@ -20,14 +20,20 @@ export function ConfirmPayment(props: {
   invoiceId: string;
   /** How many receipts of the invoice were accepted for confirmation. */
   accepted: number;
+  /** The invoice as it was last read; null while it could not be. */
+  payment: PaymentState | null;
+  /** Reads the invoice again; true when an answer came. */
+  readPayment: () => Promise<boolean>;
   onNotice: (notice: { tone: "success" | "warning"; text: string } | null) => void;
   onEdited: (edited: boolean) => void;
   reload: () => void;
 }) {
-  const { onEdited, onNotice, reload } = props;
+  const { onEdited, onNotice, payment, reload } = props;
   const [form, setForm] = useState(START);
   const [problems, setProblems] = useState<ReturnType<typeof confirmationProblems>>({});
   const [asking, setAsking] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [unread, setUnread] = useState(false);
   const [tried, setTried] = useState(false);
   const [recorded, setRecorded] = useState(false);
   const question = useRef<HTMLParagraphElement>(null);
@@ -42,13 +48,23 @@ export function ConfirmPayment(props: {
   useKeepsTypedText(typed);
   useEffect(() => onEdited(typed), [onEdited, typed]);
   useEffect(() => { if (asking) question.current?.focus(); }, [asking]);
-  const change = (next: Partial<Confirmation>) => { setForm({ ...form, ...next }); setProblems({}); };
+  const change = (next: Partial<Confirmation>) => { setForm({ ...form, ...next }); setProblems({}); setUnread(false); };
+  const confirmed = payment?.confirmationInForce === true;
+  const open = asking && payment !== null && !confirmed;
   const instant = tehranInstant(form.day, form.time);
 
-  function ask() {
+  /** The amount and status are read again at this moment, and without them nothing is asked. */
+  async function ask() {
+    if (reading) return;
     const found = confirmationProblems(form);
     setProblems(found);
-    if (Object.keys(found).length === 0) setAsking(true);
+    if (Object.keys(found).length > 0) return;
+    setReading(true);
+    setUnread(false);
+    const read = await props.readPayment();
+    setReading(false);
+    setUnread(!read);
+    setAsking(read);
   }
   async function confirm() {
     // One identifier until the confirmation is recorded: a repeat after a lost answer is recorded once.
@@ -62,30 +78,33 @@ export function ConfirmPayment(props: {
   }
 
   if (recorded) return <p>تأیید پرداخت این صورتحساب ثبت شد. در این صفحه کار دیگری لازم نیست.</p>;
+  if (confirmed && !typed && phase !== "signed_out") return <p>پرداخت این صورتحساب پیش‌تر تأیید شده است. تأیید دیگری لازم نیست.</p>;
   return (
     <div className={styles.fields}>
-      <p>پیش از تأیید، واریز را در گردش حساب رسمی پیدا کنید و مبلغ آن را با مبلغ صورتحساب مقایسه کنید. این صفحه هنوز مبلغ و شمارهٔ صورتحساب را نشان نمی‌دهد. پرداخت بخشی از مبلغ تأیید نمی‌شود.</p>
+      <p>پیش از تأیید، واریز را در گردش حساب رسمی پیدا کنید و مبلغ آن را با مبلغ صورتحساب در بالای همین صفحه مقایسه کنید. پرداخت بخشی از مبلغ تأیید نمی‌شود.</p>
       {props.accepted === 0 && phase !== "signed_out" ? <StatusBanner tone="info">هیچ رسیدی از این صورتحساب برای تأیید پذیرفته نشده است. تأیید پرداخت بدون رسید هم ممکن است، اگر مدرک بانکی دارید.</StatusBanner> : null}
       <FieldGrid>
-        <DateField label="روز واریز در مدرک بانکی" requirement="required" value={form.day} error={problems.day} disabled={asking} onChange={(day) => change({ day })} />
-        <TimeField label="ساعت واریز" requirement="required" value={form.time} error={problems.time} disabled={asking} onChange={(time) => change({ time })} />
+        <DateField label="روز واریز در مدرک بانکی" requirement="required" value={form.day} error={problems.day} disabled={open} onChange={(day) => change({ day })} />
+        <TimeField label="ساعت واریز" requirement="required" value={form.time} error={problems.time} disabled={open} onChange={(time) => change({ time })} />
       </FieldGrid>
       <TextInput label="نشانی مدرک بانکی" hint="بنویسید گردش حساب یا سند بانکی کجا نگهداری می‌شود. شمارهٔ کارت یا حساب کسی را ننویسید." requirement="required" autoComplete="off" maxLength={EVIDENCE_LIMIT}
-        value={form.evidence} error={problems.evidence} disabled={asking} onChange={(event) => change({ evidence: event.target.value })} />
-      <TextArea label="توضیح" requirement="optional" rows={2} maxLength={NOTE_LIMIT} value={form.note} disabled={asking} onChange={(event) => change({ note: event.target.value })} />
+        value={form.evidence} error={problems.evidence} disabled={open} onChange={(event) => change({ evidence: event.target.value })} />
+      <TextArea label="توضیح" requirement="optional" rows={2} maxLength={NOTE_LIMIT} value={form.note} disabled={open} onChange={(event) => change({ note: event.target.value })} />
       {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
       {tried && (phase === "unknown" || phase === "review") ? <p>اگر همین درخواست را با همین اطلاعات دوباره بفرستید، تأیید دومی ثبت نمی‌شود.</p> : null}
-      {asking ? (
+      {unread ? <StatusBanner tone="error">مبلغ و وضعیت تازهٔ صورتحساب خوانده نشد و چیزی فرستاده نشد. کمی بعد دوباره تلاش کنید.</StatusBanner> : null}
+      {confirmed && phase !== "signed_out" ? <StatusBanner tone="info">پرداخت این صورتحساب پیش‌تر تأیید شده است. تأیید دیگری لازم نیست.</StatusBanner> : null}
+      {open ? (
         <div role="group" aria-label="تأیید پرداخت">
           <p ref={question} tabIndex={-1} className={styles.question}>
-            <strong>پرداخت کامل این صورتحساب تأیید شود؟</strong> زمان واریز {instant ? formatAdminDateTime(instant) : ""} است. با این تأیید، بدهی این صورتحساب تسویه می‌شود و از این صفحه نمی‌توان آن را پس گرفت.
+            <strong>پرداخت کامل این صورتحساب تأیید شود؟</strong> {payment.invoice.syntheticTest ? "این صورتحساب آزمایشی است. " : ""}مبلغ آن {amountText(payment.invoice.amount, payment.invoice.currency)} و زمان واریز {instant ? formatAdminDateTime(instant) : ""} است. با این تأیید، بدهی این صورتحساب تسویه می‌شود و از این صفحه نمی‌توان آن را پس گرفت.
           </p>
           <div className={records.confirm}>
             <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>انصراف</Button>
             <Button variant="primary" disabled={busy} aria-busy={busy} onClick={() => void confirm()}>پرداخت تأیید شود</Button>
           </div>
         </div>
-      ) : <div><Button variant="primary" onClick={ask}>تأیید پرداخت</Button></div>}
+      ) : confirmed ? null : <div><Button variant="primary" aria-busy={reading} onClick={() => void ask()}>تأیید پرداخت</Button></div>}
     </div>
   );
 }

@@ -778,6 +778,11 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
   ],
   ["GET", /^finance\/receipts$/, (_m, req) => [200, { items: RECEIPTS.filter((r) => r.reviewStatus === req.query.reviewStatus), nextAfter: null }]],
   ["GET", /^finance\/invoices\/([0-9a-f-]+)\/receipts$/, (m) => [200, { invoiceId: m[1], receipts: RECEIPTS.filter((r) => r.invoiceId === m[1]) }]],
+  ["GET", /^finance\/invoices\/([0-9a-f-]+)\/payment-state$/, (m) => [200, {
+    invoiceId: m[1], invoice: { number: "INV-1405-000007", status: "debt_posted", amount: "186000000", currency: "IRR", syntheticTest: true, dueAt: at(30) },
+    confirmations: [{ position: 1, paidAt: at(-60), confirmedAt: at(-58), amount: "186000000", currency: "IRR", eventPublished: true, withdrawnAt: at(-40), withdrawalEventPublished: true }],
+    confirmationInForce: false, state: "consistent",
+  }]],
   ["GET", /^finance\/invoice-issuance$/, () => [200, {
     state: { enabled: false, changedAt: at(-20), changedBy: "reviewer.synthetic" }, enableAvailable: true, testInvoicesOnly: true,
     history: [[2, false, -20], [1, true, -44]].map(([n, enabled, hours]) => ({ changeId: `00000000-0000-4000-8000-000000000c0${n}`, enabled: Boolean(enabled), previousEnabled: !enabled, actorId: "reviewer.synthetic", changedAt: at(Number(hours)) })),

@@ -133,6 +133,7 @@ const ACTIONS: LabelMap = {
   "admin.finance.rejection_reason_text.enter": "ثبت متن دلیل رد رسید",
   "admin.finance.receipts.list": "دیدن فهرست رسیدهای پرداخت",
   "admin.finance.receipts.view": "دیدن رسیدهای یک صورتحساب",
+  "admin.finance.invoice_payment_state.view": "دیدن وضعیت پرداخت یک صورتحساب",
   "admin.finance.receipts.download": "دریافت فایل رسید پرداخت",
   "admin.finance.receipts.review": "بررسی رسید پرداخت",
   "admin.finance.payment.confirm": "تأیید پرداخت صورتحساب",

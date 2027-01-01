@@ -20,7 +20,9 @@ export type ReviewStep = { from: ReviewStatus; to: ReviewStatus; actorId: string
 export type InvoiceReceipt = QueuedReceipt & {
   rejectionReason: RejectionReason | null; uploaderPartyId: string; contentType: string | null; sizeBytes: number | null; reviews: ReviewStep[];
 };
-export type InvoiceReceipts = { invoiceId: string; receipts: InvoiceReceipt[] };
+/** The texts entered for the rejection reasons. A reason or language without one has the text of the payer's page. */
+export type ReasonTexts = Partial<Record<RejectionReason, { fa: string | null; en: string | null }>>;
+export type InvoiceReceipts = { invoiceId: string; receipts: InvoiceReceipt[]; rejectionReasonTexts?: ReasonTexts };
 
 const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
 const isTextOrNull = (value: unknown): boolean => value === null || isText(value);
@@ -45,7 +47,9 @@ export function parseInvoiceReceipts(body: unknown): InvoiceReceipts | null {
     isQueued(item) && isText(item!.uploaderPartyId) && isTextOrNull(item!.contentType) && (item!.sizeBytes === null || Number.isInteger(item!.sizeBytes)) &&
     (item!.rejectionReason === null || (REJECTION_REASONS as readonly unknown[]).includes(item!.rejectionReason)) &&
     Array.isArray(item!.reviews) && item!.reviews.every(isStep));
-  return readable ? (page as InvoiceReceipts) : null;
+  const texts = page.rejectionReasonTexts ?? {};
+  const known = typeof texts === "object" && Object.values(texts).every((text) => isTextOrNull(text?.fa) && isTextOrNull(text?.en));
+  return readable && known ? (page as InvoiceReceipts) : null;
 }
 
 /** An accepted receipt is evidence and no payment, so its words say what it was accepted for. */
@@ -53,11 +57,13 @@ export const REVIEW_LABELS: Record<ReviewStatus, string> = {
   uploaded: "در انتظار بررسی", under_review: "در حال بررسی", accepted_for_confirmation: "پذیرفته برای تأیید پرداخت", rejected: "ردشده",
 };
 export const REVIEW_TONES: Record<ReviewStatus, StatusTone> = { uploaded: "wait", under_review: "wait", accepted_for_confirmation: "good", rejected: "bad" };
-/** What the payer reads on their own page, word for word. */
+/** What the payer reads on their own page, word for word, where no text was entered for the reason. */
 export const REASON_LABELS: Record<RejectionReason, string> = {
   unreadable: "رسید خوانا نیست.", wrong_invoice: "رسید به این صورتحساب مربوط نیست.", amount_mismatch: "مبلغ رسید با صورتحساب یکی نیست.",
   payment_not_found: "این پرداخت در حساب رسمی پیدا نشد.", duplicate: "این رسید پیش‌تر فرستاده شده است.", other: "رسید پذیرفته نشد.",
 };
+
+export const reasonText = (reason: RejectionReason, texts: ReasonTexts | undefined): string => texts?.[reason]?.fa || REASON_LABELS[reason];
 
 const FILES = new Map([["image/jpeg", ["تصویر JPEG", "jpg"]], ["image/png", ["تصویر PNG", "png"]], ["image/webp", ["تصویر WebP", "webp"]], ["application/pdf", ["فایل PDF", "pdf"]]]);
 export const fileKind = (contentType: string): string => FILES.get(contentType)?.[0] ?? contentType;
@@ -138,6 +144,59 @@ const ERRORS = new Map<string, string>([
 /** For an answer that proves that nothing was changed; an unknown outcome has the notice of the page. */
 export const receiptError = (code: string | null, status: number): string =>
   (code !== null && ERRORS.get(code)) || (status === 503 ? "سرویس در دسترس نیست و چیزی عوض نشد. کمی بعد دوباره تلاش کنید." : `درخواست پذیرفته نشد (${status}).`);
+const COMPARISONS = ["consistent", "confirmation_not_applied", "withdrawal_not_applied", "settled_without_confirmation", "settled_unverified_after_withdrawal", "confirmation_on_voided_invoice"] as const;
+export type PaymentState = {
+  invoiceId: string;
+  /** As the invoice service states it at this moment. */
+  invoice: { number: string | null; status: string; amount: string; currency: string; syntheticTest: boolean; dueAt: string | null };
+  confirmations: Array<{
+    position: number; paidAt: string; confirmedAt: string; amount: string; currency: string; eventPublished: boolean | null;
+    withdrawnAt: string | null; withdrawalEventPublished: boolean | null;
+  }>;
+  confirmationInForce: boolean;
+  state: (typeof COMPARISONS)[number];
+};
+
+const isAmount = (value: unknown): boolean => typeof value === "string" && /^\d+(\.\d+)?$/.test(value);
+const isTimeOrNull = (value: unknown): boolean => value === null || isTime(value);
+const isFlagOrNull = (value: unknown): boolean => value === null || typeof value === "boolean";
+
+/** Null when any part cannot be read for certain, a comparison with an unknown name included: that is never shown as agreement. */
+export function parsePaymentState(body: unknown): PaymentState | null {
+  const page = body as Partial<PaymentState> | null;
+  const invoice = page?.invoice as Partial<PaymentState["invoice"]> | null | undefined;
+  const readable = Boolean(page) && isText(page!.invoiceId) && Boolean(invoice) &&
+    isTextOrNull(invoice!.number) && isText(invoice!.status) && isAmount(invoice!.amount) && isText(invoice!.currency) && typeof invoice!.syntheticTest === "boolean" && isTimeOrNull(invoice!.dueAt) &&
+    typeof page!.confirmationInForce === "boolean" && (COMPARISONS as readonly unknown[]).includes(page!.state) &&
+    Array.isArray(page!.confirmations) && page!.confirmations.every((item: Partial<PaymentState["confirmations"][number]> | null) =>
+      Boolean(item) && Number.isInteger(item!.position) && isTime(item!.paidAt) && isTime(item!.confirmedAt) && isAmount(item!.amount) && isText(item!.currency) &&
+      isFlagOrNull(item!.eventPublished) && isTimeOrNull(item!.withdrawnAt) && isFlagOrNull(item!.withdrawalEventPublished));
+  return readable ? (page as PaymentState) : null;
+}
+
+/** What a difference between the two records means. Null while they agree. */
+export const COMPARISON_WORDS: Record<PaymentState["state"], string | null> = {
+  consistent: null,
+  confirmation_not_applied: "تأیید پرداخت ثبت شده است، ولی سرویس مالی هنوز این صورتحساب را تسویه‌شده نشان نمی‌دهد. کمی بعد دوباره بخوانید.",
+  withdrawal_not_applied: "تأیید پرداخت پس گرفته شده است، ولی سرویس مالی هنوز این صورتحساب را تسویه‌شده نشان می‌دهد. کمی بعد دوباره بخوانید.",
+  settled_without_confirmation: "سرویس مالی این صورتحساب را تسویه‌شده نشان می‌دهد، ولی هیچ تأیید پرداختی برای آن ثبت نشده است. این اختلاف باید بررسی شود.",
+  settled_unverified_after_withdrawal: "یک تأیید پرداخت برقرار است و یکی پیش‌تر پس گرفته شده. معلوم نیست سرویس مالی این صورتحساب را با کدام‌یک تسویه کرده است. این مورد باید بررسی شود.",
+  confirmation_on_voided_invoice: "این صورتحساب ابطال شده است، ولی یک تأیید پرداخت برای آن برقرار مانده. این اختلاف باید بررسی شود.",
+};
+
+/** An exact amount in Persian digits. It is never turned into a floating number. */
+export function amountText(amount: string, currency: string): string {
+  const [whole, part = ""] = amount.split(".");
+  const rest = part.replace(/0+$/, "");
+  const digits = [...rest].map((digit) => Number(digit).toLocaleString("fa-IR")).join("");
+  return `${BigInt(whole).toLocaleString("fa-IR")}${digits ? `٫${digits}` : ""} ${currency === "IRR" ? "ریال" : currency}`;
+}
+
+const NO_STATE = "صورتحساب اکنون از سرویس مالی خوانده نمی‌شود. مبلغ و وضعیت آن معلوم نیست.";
+export const PAYMENT_WORDS = {
+  forbidden: "دیدن وضعیت پرداخت مجوز جداگانه‌ای می‌خواهد که حساب شما ندارد.", missing: "سرویس مالی چنین صورتحسابی ندارد.",
+  codes: new Map<string, string>([["INVOICE_SOURCE_UNAVAILABLE", NO_STATE], ["MARKET_COMMAND_UNAVAILABLE", NO_STATE], ...["FINANCIAL_COMMAND_DISABLED", "ADMIN_COMMAND_UNCONFIGURED", "AUDIT_UNAVAILABLE"].map((code) => [code, ERRORS.get(code)!] as [string, string])]),
+};
 /** The words of a read that failed for a reason the operator can act on. */
 export const READ_WORDS = {
   forbidden: "دیدن رسیدهای پرداخت مجوز جداگانه‌ای می‌خواهد که حساب شما ندارد.", missing: "این مورد پیدا نشد.",
