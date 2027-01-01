@@ -663,3 +663,10 @@ code), `invoice.issued` and `payment.*`. They are proposals awaiting the owner,
 except the words of D-179. Delivery is still Persian: no recipient language is
 stored (D-230 item 3).
 
+## Fee-payment reminder and overdue texts (drafts only)
+
+V41 adds `fee.reminder` and `fee.overdue` (in-app and e-mail, Persian and
+English) as proposals for the owner. Nothing sends them. Still open: when a
+reminder is sent (D-033 decides no schedule) and the pause of D-251. The due
+time is on `fee.debt_posted` (`due_at`, empty while paused).
+

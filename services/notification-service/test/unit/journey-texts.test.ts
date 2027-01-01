@@ -14,3 +14,13 @@ test("journey notices: every English draft renders, and an SMS takes no more tha
     if (channel === "sms") assert.ok(smsLength(shown.body).segments <= 2, key);
   }
 });
+
+test("journey notices: every fee reminder and overdue draft renders in its language", () => {
+  const sql = readFileSync(join(__dirname, "../../flyway/sql/V41__fee_reminder_texts.sql"), "utf8");
+  const rows = [...sql.matchAll(/\('(fee\.[a-z]+)', '([a-z_]+)', '(fa-IR|en-US)', 1, 'draft', '([^']+)', '([^']+)'\)/g)];
+  assert.equal(rows.length, 8);
+  for (const [, key, , locale, subject, body] of rows) {
+    assert.doesNotMatch(previewTemplate(key, subject, body, locale as "fa-IR" | "en-US").body, /\{\{/);
+  }
+});
+

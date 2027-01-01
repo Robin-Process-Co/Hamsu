@@ -68,6 +68,8 @@ export const EVENTS: Record<string, string> = {
   "invoice.issued": "متن: صدور صورتحساب",
   "fee.invoice_issued": "صدور صورتحساب",
   "payment.confirmed": "متن: تأیید پرداخت",
+  "fee.reminder": "متن: یادآوری پرداخت کارمزد",
+  "fee.overdue": "متن: سررسید گذشتهٔ کارمزد",
   "payment.withdrawn": "متن: لغو تأیید پرداخت",
   "fee.invoice_settlement_changed": "تغییر وضعیت پرداخت",
   "opportunity.approved": "تأیید فرصت",

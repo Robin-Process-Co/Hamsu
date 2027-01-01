@@ -70,6 +70,8 @@ const SYNTHETIC: Record<string, Record<string, string>> = {
   "market.competition_no_winner": {},
   "invoice.issued": { number: "INV-1405-000001" },
   "payment.confirmed": {},
+  "fee.reminder": DEADLINE,
+  "fee.overdue": {},
   "payment.withdrawn": {},
 };
 
