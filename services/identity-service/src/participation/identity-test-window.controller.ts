@@ -49,7 +49,7 @@ export class IdentityTestWindowController {
   @HttpCode(200)
   @ApiOperation({
     summary: "Open the window of one account for a limited time",
-    description: "Asks nothing and switches no provider service on. Each of the mobile match, the video and the inquiry is asked once in it. 404 ACCOUNT_NOT_FOUND. 409 IDENTITY_TESTS_CLOSED: not Stage, or switched off. IDENTITY_TEST_RUNNING: another one is open. ACCOUNT_NOT_ACTIVE. IDENTITY_TEST_REFUSED: no Iranian person, or ever listed as a test account. IDENTITY_TEST_NO_SMS: the account gets no SMS on this server.",
+    description: "Asks nothing and switches no provider service on. Each of the mobile match, the video and the inquiry is asked once in 30 days. 404 ACCOUNT_NOT_FOUND. 409 IDENTITY_TESTS_CLOSED: not Stage, or switched off. IDENTITY_TEST_RUNNING: another one is open. ACCOUNT_NOT_ACTIVE. IDENTITY_TEST_REFUSED: no Iranian person, ever listed as a test account, or registered with the test texts. IDENTITY_TEST_ASKED: the provider was asked about the account in the last 30 days, or both SMS codes of that time were used. IDENTITY_TEST_LIMIT: three in 30 days for one account, all unused. IDENTITY_TEST_NO_SMS: the account gets no SMS on this server.",
   })
   async open(@Req() req: Request, @Body() body: OpenIdentityTestDto) {
     const { operatorId } = await authorizeSuperAdminCommand(req.headers, "identity_test.open", "sensitive");

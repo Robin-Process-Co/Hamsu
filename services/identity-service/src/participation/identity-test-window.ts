@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
+import type { PoolClient } from "pg";
 import { query, queryOn, withTransaction } from "../db";
 import type { ProviderStep } from "../kyc/provider-call";
 import { registeredWithTestTexts } from "../legal/legal-text";
@@ -7,8 +8,14 @@ import { noSmsForTestAccount } from "../sms/test-account-guard";
 import { isTestAccount, syntheticParticipationOpen } from "./synthetic-account";
 
 export const MAX_TEST_HOURS = 24;
+/** Windows of one account in these days while nothing was asked. After the first question there is no further one. */
+export const MAX_TESTS_PER_ACCOUNT = 3;
+/** The questions and the SMS codes of an account are counted over these days, whatever window they were in. */
+const PERIOD = "INTERVAL '30 days'";
+/** The code that proves possession of the mobile number: a first one and one more. */
+export const MAX_TEST_CODES = 2;
 type Environment = Record<string, string | undefined>;
-/** What one window allows, each once. The company form is not part of it. */
+/** What may be asked, each once. The company form is not part of it. */
 const STEPS: readonly ProviderStep[] = ["mobile_match", "identity_video", "identity_inquiry"];
 
 /** Whether windows have an effect: on Stage only, and only with the exact word. */
@@ -30,21 +37,40 @@ const closed = () => new ConflictException({
 
 /**
  * Asked right before every question to the provider. Where only test mailboxes register, a question needs an open window of
- * this very account, and each step is asked once in it. A question whose answer never arrived is used up too, because it
- * may be charged: asking again takes a new window. An environment that cannot be named counts as such a server.
+ * this very account, and each step is asked once in 30 days. A question whose answer never arrived is used up too, because
+ * it may be charged. An environment that cannot be named counts as such a server.
  */
 export async function requireIdentityTest(userAccountId: string, step: ProviderStep): Promise<void> {
   if (!registrationLimited()) return;
   if (!identityTestOpen() || !STEPS.includes(step)) throw closed();
   const { rows: [window] } = await query<{ used: boolean }>(
     `SELECT EXISTS (SELECT 1 FROM provider_call_attempt a
-       WHERE a.user_account_id = w.user_account_id AND a.step = $2 AND a.asked_at >= w.opened_at) AS used
+       WHERE a.user_account_id = w.user_account_id AND a.step = $2 AND a.asked_at > clock_timestamp() - ${PERIOD}) AS used
      FROM identity_test_window w WHERE w.user_account_id = $1 AND w.ended_at IS NULL AND w.ends_at > clock_timestamp()
      ORDER BY w.opened_at DESC LIMIT 1`, [userAccountId, step]);
   if (!window) throw closed();
   if (window.used) {
     throw new ConflictException({
-      code: "IDENTITY_TEST_USED", message: "This step was already asked once in this identity check. Nothing was sent. Asking again needs a new approval.",
+      code: "IDENTITY_TEST_USED", message: "This step was already asked once. Nothing was sent, and it is not repeated.",
+    });
+  }
+}
+
+/**
+ * The same for the SMS code of the mobile step, asked while the account is locked and before a code is stored. Every stored
+ * code of the 30 days counts, whatever became of it. A code that was sent before the end stays valid for its few minutes.
+ */
+export async function requireIdentityTestCode(client: PoolClient, userAccountId: string, purpose: string): Promise<void> {
+  if (!registrationLimited()) return;
+  if (!identityTestOpen()) throw closed();
+  const { rows: [window] } = await client.query<{ codes: number }>(
+    `SELECT (SELECT count(*) FROM auth_challenge c WHERE c.user_account_id = w.user_account_id AND c.purpose = $2 AND c.created_at > clock_timestamp() - ${PERIOD})::int AS codes
+     FROM identity_test_window w WHERE w.user_account_id = $1 AND w.ended_at IS NULL AND w.ends_at > clock_timestamp()
+     ORDER BY w.opened_at DESC LIMIT 1`, [userAccountId, purpose]);
+  if (!window) throw closed();
+  if (window.codes >= MAX_TEST_CODES) {
+    throw new ConflictException({
+      code: "IDENTITY_TEST_CODES_USED", message: "All SMS codes of this identity check were used. Nothing was sent.",
     });
   }
 }
@@ -53,11 +79,13 @@ type Row = {
   id: string; user_account_id: string; reason: string; cost_approval: string; opened_by: string; opened_at: Date; ends_at: Date;
   ended_at: Date | null; ended_by: string | null; end_reason: string | null; current: boolean; asked: Array<{ step: ProviderStep; at: string }>;
 };
+// A question belongs to the last window opened before it: one let through right before the end is stamped a moment after it.
 const COLUMNS = `identity_test_window_id AS id, user_account_id, reason, cost_approval, opened_by, opened_at, ends_at, ended_at, ended_by, end_reason,
   (ended_at IS NULL AND ends_at > clock_timestamp()) AS current,
   (SELECT COALESCE(json_agg(json_build_object('step', a.step, 'at', a.asked_at) ORDER BY a.asked_at), '[]'::json) FROM provider_call_attempt a
    WHERE a.user_account_id = identity_test_window.user_account_id AND a.asked_at >= identity_test_window.opened_at
-     AND a.asked_at <= LEAST(identity_test_window.ended_at, identity_test_window.ends_at)) AS asked`;
+     AND NOT EXISTS (SELECT 1 FROM identity_test_window later WHERE later.user_account_id = a.user_account_id
+       AND later.opened_at > identity_test_window.opened_at AND later.opened_at <= a.asked_at)) AS asked`;
 const entry = (row: Row) => ({
   id: row.id, userAccountId: row.user_account_id, reason: row.reason, costApproval: row.cost_approval, current: row.current,
   openedBy: row.opened_by, openedAt: row.opened_at.toISOString(), endsAt: row.ends_at.toISOString(),
@@ -99,6 +127,17 @@ export async function openIdentityTest(operatorId: string, input: { userAccountI
     }
     const running = await client.query(`SELECT 1 FROM identity_test_window WHERE ended_at IS NULL AND ends_at > clock_timestamp()`);
     if (running.rowCount) throw new ConflictException({ code: "IDENTITY_TEST_RUNNING", message: "Another identity check is open. End it first." });
+    const { rows: [earlier] } = await client.query<{ count: number; asked: boolean; codes: number }>(
+      `SELECT (SELECT count(*) FROM identity_test_window WHERE user_account_id = $1 AND opened_at > clock_timestamp() - ${PERIOD})::int AS count,
+         EXISTS (SELECT 1 FROM provider_call_attempt WHERE user_account_id = $1 AND asked_at > clock_timestamp() - ${PERIOD}) AS asked,
+         (SELECT count(*) FROM auth_challenge WHERE user_account_id = $1 AND purpose = 'sms_access' AND created_at > clock_timestamp() - ${PERIOD})::int AS codes`, [input.userAccountId]);
+    // Without a code left the match would be asked, and may be charged, for a check that cannot be finished.
+    if (earlier.asked || earlier.codes >= MAX_TEST_CODES) {
+      throw new ConflictException({ code: "IDENTITY_TEST_ASKED", message: "The provider was already asked about this account in the last 30 days, or all its SMS codes of that time were used. None was opened." });
+    }
+    if (earlier.count >= MAX_TESTS_PER_ACCOUNT) {
+      throw new ConflictException({ code: "IDENTITY_TEST_LIMIT", message: `This account already had ${MAX_TESTS_PER_ACCOUNT} identity checks in 30 days. None was opened.` });
+    }
     if (await noSmsForTestAccount(input.userAccountId)) {
       throw new ConflictException({ code: "IDENTITY_TEST_NO_SMS", message: "This account gets no SMS on this server, because its mailbox is a test mailbox. The check could not be finished." });
     }

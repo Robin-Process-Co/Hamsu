@@ -4,11 +4,11 @@ import { strict as assert } from "assert";
 import { HttpException, Module, ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { v4 as uuidv4 } from "uuid";
-import { query } from "../db";
+import { query, withTransaction } from "../db";
 import { withProviderCall, type ProviderStep } from "../kyc/provider-call";
 import { acceptTestTexts, publishTestTexts } from "../legal/legal-text.test-helper";
 import { closePool, resetIdentitySchemaForTests } from "../otp/otp-test-harness";
-import { endIdentityTest, identityTestOpen, identityTests, openIdentityTest, requireIdentityTestSetting } from "./identity-test-window";
+import { endIdentityTest, identityTestOpen, identityTests, openIdentityTest, requireIdentityTestCode, requireIdentityTestSetting } from "./identity-test-window";
 import { IdentityTestWindowController } from "./identity-test-window.controller";
 
 const { adminRealm } = require("../../../../packages/shared/test/admin-tokens.cjs");
@@ -85,6 +85,16 @@ async function run() {
   assert.equal(await code(open(earlier)), "IDENTITY_TEST_REFUSED");
   for (const blank of [{ reason: " " }, { costApproval: " " }]) assert.equal(await code(openIdentityTest("sa", { ...input(person), ...blank })), "VALIDATION");
 
+  // ---- three unused ones in 30 days for one account, however they ended ----
+  const often = await account();
+  for (const days of [31, 20, 10]) {
+    await query(
+      `INSERT INTO identity_test_window (user_account_id, reason, cost_approval, opened_by, opened_at, ends_at)
+       SELECT $1,'Synthetic','Synthetic','sa', t.at, t.at + INTERVAL '1 hour' FROM (SELECT clock_timestamp() - make_interval(days => $2) AS at) t`, [often, days]);
+  }
+  await endIdentityTest("sa", (await open(often)).id, "Synthetic");
+  assert.equal(await code(open(often)), "IDENTITY_TEST_LIMIT");
+
   // ---- one at a time on the whole server, also when two come at once ----
   const both = await Promise.all([code(open(person)), code(open(other))]);
   assert.deepEqual([...both].sort(), ["IDENTITY_TEST_RUNNING", "ok"]);
@@ -105,20 +115,80 @@ async function run() {
   assert.equal(reached, 4);
   assert.deepEqual((await identityTests()).entries.find((row) => row.id === window.id)!.asked.map((row) => row.step), ["mobile_match", "identity_video", "identity_inquiry"]);
 
-  // ---- the switch and open test accounts close it at once; the end is final; a new window asks anew ----
+  // ---- two SMS codes, whatever became of them; another purpose, another account and a code of more than 30 days ago do not count ----
+  const mayCode = (user: string) => code(withTransaction((client) => requireIdentityTestCode(client, user, "sms_access")));
+  const stored = (user: string, purpose = "sms_access", ago = "0 seconds") => query(
+    `INSERT INTO auth_challenge (challenge_id, purpose, user_account_id, code_hash, expires_at, created_at, status, attempt_count, send_count)
+     VALUES ($1,$2,$3,'x', clock_timestamp(), clock_timestamp() - $4::interval, 'expired', 0, 1)`, [uuidv4(), purpose, user, ago]);
+  await stored(person, "sms_access", "31 days");
+  await stored(person, "login");
+  await stored(other);
+  await stored(person);
+  assert.deepEqual([await mayCode(person), await mayCode(other)], ["ok", "IDENTITY_TEST_CLOSED"]);
+  await stored(person);
+  assert.equal(await mayCode(person), "IDENTITY_TEST_CODES_USED");
+  process.env.HAMSU_APP_ENV = "development";
+  assert.equal(await mayCode(person), "ok", "elsewhere the rule does not apply");
+  process.env.HAMSU_APP_ENV = "stage";
+
+  // ---- the switch and open test accounts close it at once; the end is final; after a question there is no further window ----
   process.env.IDENTITY_TEST_WINDOW_ENABLED = "false";
-  assert.equal(await ask(person, "identity_inquiry"), "IDENTITY_TEST_CLOSED");
+  assert.deepEqual([await ask(person, "identity_inquiry"), await mayCode(person)], ["IDENTITY_TEST_CLOSED", "IDENTITY_TEST_CLOSED"]);
   const ended = await endIdentityTest("sa", window.id, "Synthetic");
   assert.deepEqual([ended.current, ended.endedBy, ended.asked.length], [false, "sa", 3], "ending works with the switch off");
+  // A question stamped after the end is still named in the record.
+  process.env.HAMSU_APP_ENV = "development";
+  assert.equal(await ask(person, "identity_inquiry"), "ok");
+  process.env.HAMSU_APP_ENV = "stage";
+  const askedIn = async (id: string) => (await identityTests()).entries.find((row) => row.id === id)!.asked.length;
+  assert.equal(await askedIn(window.id), 4);
   process.env.IDENTITY_TEST_WINDOW_ENABLED = "true";
   assert.deepEqual([await code(endIdentityTest("sa", window.id, "Again")), await code(endIdentityTest("sa", uuidv4(), "None"))], ["IDENTITY_TEST_ENDED", "IDENTITY_TEST_NOT_FOUND"]);
-  assert.equal(await ask(person), "IDENTITY_TEST_CLOSED");
-  const again = await open(person);
-  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
-  assert.equal(await ask(person), "PROVIDER_CLOSED_FOR_TEST");
-  delete process.env.SYNTHETIC_PARTICIPATION_ENABLED;
-  assert.equal(await ask(person), "ok");
+  assert.deepEqual([await ask(person), await mayCode(person)], ["IDENTITY_TEST_CLOSED", "IDENTITY_TEST_CLOSED"]);
+  assert.equal(await code(open(person)), "IDENTITY_TEST_ASKED");
+  // An unused one may be opened again, and the codes of both are counted together.
+  const fresh = await account();
+  const unused = await open(fresh);
+  await stored(fresh);
+  await endIdentityTest("sa", unused.id, "Synthetic");
+  const again = await open(fresh);
+  assert.equal(await mayCode(fresh), "ok");
+  await stored(fresh);
+  assert.equal(await mayCode(fresh), "IDENTITY_TEST_CODES_USED");
+  // With no code left the check could not be finished, so none is opened, although nothing was asked; one code left is enough.
+  const codesUsed = await account();
+  await stored(codesUsed);
+  await stored(codesUsed, "sms_access", "31 days");
   await endIdentityTest("sa", again.id, "Synthetic");
+  const oneLeft = await open(codesUsed);
+  await endIdentityTest("sa", oneLeft.id, "Synthetic");
+  await stored(codesUsed);
+  assert.deepEqual([await code(open(codesUsed)), await attempts(codesUsed)], ["IDENTITY_TEST_ASKED", 0]);
+  assert.equal(await code(open(fresh)), "IDENTITY_TEST_ASKED");
+  const asking = await account();
+  const spare = await open(asking);
+  await endIdentityTest("sa", spare.id, "Synthetic");
+  const last = await open(asking);
+  process.env.SYNTHETIC_PARTICIPATION_ENABLED = "true";
+  assert.equal(await ask(asking), "PROVIDER_CLOSED_FOR_TEST");
+  delete process.env.SYNTHETIC_PARTICIPATION_ENABLED;
+  assert.equal(await ask(asking), "ok");
+  await endIdentityTest("sa", last.id, "Synthetic");
+  assert.deepEqual([await askedIn(spare.id), await askedIn(last.id), await code(open(asking))], [0, 1, "IDENTITY_TEST_ASKED"]);
+  // Two windows of one account: a question is named in the last one opened before it, and a step asked in the first is used up in the second.
+  const twice = await account();
+  for (const [opened, ends] of [["3 hours", "2 hours"], ["1 hour", "-1 hour"]]) {
+    await query(
+      `INSERT INTO identity_test_window (user_account_id, reason, cost_approval, opened_by, opened_at, ends_at)
+       VALUES ($1,'Synthetic','Synthetic','sa', clock_timestamp() - $2::interval, clock_timestamp() - $3::interval)`, [twice, opened, ends]);
+  }
+  await query(
+    `INSERT INTO provider_call_attempt (user_account_id, step, asked_at, finished_at)
+     VALUES ($1,'mobile_match', clock_timestamp() - INTERVAL '119 minutes', clock_timestamp())`, [twice]);
+  assert.equal(await ask(twice), "IDENTITY_TEST_USED");
+  const twoWindows = (await identityTests()).entries.filter((row) => row.userAccountId === twice);
+  assert.deepEqual(twoWindows.map((row) => [row.current, row.asked.length]), [[true, 0], [false, 1]]);
+  await endIdentityTest("sa", twoWindows[0].id, "Synthetic");
 
   // ---- it ends by itself ----
   await query(
@@ -159,7 +229,7 @@ async function run() {
     const listed = await send(true);
     assert.deepEqual([listed.status, listed.body.open, listed.body.maxHours, listed.body.entries[0].userAccountId], [200, true, 24, other]);
     assert.equal((await send(true, { reason: "Done" }, `/${listed.body.entries[0].id}/end`)).body.current, false);
-    assert.equal((await send(true, input(person))).body.current, true);
+    assert.equal((await send(true, input(await account()))).body.current, true);
   } finally {
     await app.close();
   }
