@@ -330,32 +330,32 @@ async function run() {
   };
   const [organizer, buyer] = [await tester(), await tester()];
   const before = sent.length;
-  const first = winner({ ...organizer, role: "organizer" });
-  assert.equal(await code(service.sendCode(first)), "SMS_NOT_AVAILABLE", "without the number nothing is sent");
+  const ofOrganizer = winner({ ...organizer, role: "organizer" });
+  assert.equal(await code(service.sendCode(ofOrganizer)), "SMS_NOT_AVAILABLE", "without the number nothing is sent");
   process.env.RESULT_CONFIRMATION_TEST_MOBILE = ONE;
   assert.equal(await code(service.sendCode(winner())), "SYNTHETIC_ACCOUNT_REQUIRED", "a verified account that is not listed");
-  assert.equal(await code(service.sendCode({ ...first, accountId: buyer.accountId })), "NOT_ACTING_FOR_PARTY");
+  assert.equal(await code(service.sendCode({ ...ofOrganizer, accountId: buyer.accountId })), "NOT_ACTING_FOR_PARTY");
   assert.equal(sent.length, before);
 
   // The organizer, then the winner: two codes, both to the one number, and the number stands in no record.
-  const askedFirst = await ask(first);
-  const second = winner(buyer);
-  const askedSecond = await ask(second);
+  const askedFirst = await ask(ofOrganizer);
+  const ofBuyer = winner(buyer);
+  const askedSecond = await ask(ofBuyer);
   assert.deepEqual(sent.slice(before).map((m) => m.mobileE164), [ONE, ONE]);
-  assert.ok((await check(first, askedFirst, askedFirst.code)).evidence_id);
-  assert.equal(await code(check(second, askedSecond, other(askedSecond.code))), "CODE_INVALID");
-  assert.ok((await check(second, askedSecond, askedSecond.code)).evidence_id);
+  assert.ok((await check(ofOrganizer, askedFirst, askedFirst.code)).evidence_id);
+  assert.equal(await code(check(ofBuyer, askedSecond, other(askedSecond.code))), "CODE_INVALID");
+  assert.ok((await check(ofBuyer, askedSecond, askedSecond.code)).evidence_id);
   assert.equal(await count(`result_confirmation_request WHERE mobile_e164 = '${ONE}'`), 0);
   assert.equal(await count(`auth_challenge a WHERE a::text LIKE '%9120009999%'`), 0);
 
   // Two are used. One confirmation has its own limit, and a try that sent nothing counts as well.
-  const third = winner(buyer);
+  const limited = winner(buyer);
   setConfirmationCodeSender(answering("unavailable"));
-  assert.equal(await code(service.sendCode(third)), "SMS_NOT_SENT");
+  assert.equal(await code(service.sendCode(limited)), "SMS_NOT_SENT");
   setConfirmationCodeSender(answering("accepted"));
-  for (let i = 1; i < TEST_CODES_PER_CONFIRMATION; i += 1) { await pass(); await ask(third); }
+  for (let i = 1; i < TEST_CODES_PER_CONFIRMATION; i += 1) { await pass(); await ask(limited); }
   await pass();
-  assert.equal(await code(service.sendCode(third)), "CODE_SEND_LIMIT");
+  assert.equal(await code(service.sendCode(limited)), "CODE_SEND_LIMIT");
   // One is left for all accounts: of two at once, one gets it.
   assert.equal(await count(`auth_challenge WHERE created_at > NOW() - INTERVAL '24 hours'`), TEST_CODES_PER_DAY - 1);
   const atOnce = await Promise.all([organizer, buyer].map((who) => code(service.sendCode(winner(who)))));
