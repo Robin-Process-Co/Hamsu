@@ -5447,3 +5447,14 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. Provider choice, delivery state, failure reason and failover result are recorded without codes or credentials.
   6. Finnotech is enabled as a live fallback only after service availability, contract and technical fit are verified. No paid service or expenditure is authorized.
 - **Effect:** Approved, not yet implemented; nothing is switched on. Replaces D-351 item 2.
+
+### D-361 — Permissions for the market and finance reports
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (answer to the coordinator's question of 2027-01-01, on the report reads of D-357)
+- **Decision:**
+  1. Four permissions are approved: `report_market:view`, `report_market:export`, `report_finance:view`, `report_finance:export`.
+  2. They are for the Super Admin only, who holds them by D-189. No other holder is approved and nothing is granted automatically.
+  3. They go through the existing central authorization and registry (D-189 item 3). No service gets a role bypass.
+- **Effect:** Approved, not yet implemented. Extends D-357. Creates no financial activation.
