@@ -236,4 +236,4 @@ The cancellation needs a case in review. While an extended window is open it is 
 
 **Not built here.** Authorized pauses and a verified outage do not yet stop the limit of a case (D-325, D-330). No conflict-of-interest check is made between a reviewer and the parties.
 
-**Record.** `confirmation_review` holds the case; its opening and limit never change, the extension and the passing of the limit are written once, and no case is removed. `confirmation_review_step` is the ordered record (`opened`, `noted`, `extended`, `window_restarted`, `returned`, `limit_passed`, `cancelled`) and only grows; `cancelled` (`V23`) carries the reviewer's reason. Neither table can be truncated (`V22`).
+**Record.** `confirmation_review` holds the case; its opening and limit never change, the extension and the passing of the limit are written once, and no case is removed. `confirmation_review_step` is the ordered record (`opened`, `noted`, `extended`, `window_restarted`, `returned`, `limit_passed`, `cancelled`) and only grows; `cancelled` (`V24`) carries the reviewer's reason. Neither table can be truncated (`V22`).
