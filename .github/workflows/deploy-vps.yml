@@ -296,8 +296,10 @@ jobs:
           # Short-lived job token, read-only packages scope; used once on the host and never stored.
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
+          # Who may register on the stage host (D-362), separated by commas. Private; empty means nobody.
+          TEST_MAILBOXES: ${{ inputs.target == 'stage' && secrets.REGISTRATION_TEST_MAILBOXES || '' }}
         with:
-          envs: GHCR_TOKEN,GHCR_USER
+          envs: GHCR_TOKEN,GHCR_USER,TEST_MAILBOXES
           # A first release builds every image from nothing, which alone took 20 minutes.
           command_timeout: 50m
           host: ${{ secrets[inputs.target == 'stage' && 'IRAN_VPS_HOST' || 'VPS_HOST'] }}
@@ -325,6 +327,14 @@ jobs:
             else
               sed -i "s|^HAMSU_DEPLOYED_REVISION=.*|HAMSU_DEPLOYED_REVISION=${HAMSU_DEPLOYED_REVISION}|" .env
             fi
+            # mailboxes:begin
+            if [[ "$(cat var/deploy-target 2>/dev/null)" == stage ]]; then
+              boxes="${TEST_MAILBOXES:-}"; boxes="${boxes//$'\n'/,}"; boxes="${boxes//[[:space:]]/}"
+              [[ "$boxes" =~ ^[A-Za-z0-9@._,+-]*$ ]] || { echo "FAIL: the list of test mailboxes has a character that is not allowed"; exit 1; }
+              sed -i '/^REGISTRATION_TEST_MAILBOXES=/d' .env
+              echo "REGISTRATION_TEST_MAILBOXES=$boxes" >> .env
+            fi
+            # mailboxes:end
             # Development Vault SMTP overlay (authorized). Credential gate stays closed until enable-ready.
             # The files of the environment of this host (runbook 1.1a).
             COMPOSE="$(bash infra/scripts/compose-files.sh)"
@@ -332,9 +342,9 @@ jobs:
             #    .env from its container and data volume; only postgres_upgrade_authorized moves existing data
             #    to the configured target. Uncertain database state stops the deployment here.
             python3 infra/scripts/postgres-upgrade-gate.py --env-file .env --authorized "${{ inputs.postgres_upgrade_authorized && 'true' || 'false' }}" -- $COMPOSE
-            # The gateway image comes from the same private registry; an older revision names a public one.
+            # The gateway and Vault images come from the same private registry; an older revision names public ones.
             MORE_PULL=""
-            for img in $($COMPOSE config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; k=s["kong"]["image"]; print(s["postgres"]["image"], s["postgres-admin"]["image"], k if k.startswith("ghcr.io/") else "")'); do
+            for img in $($COMPOSE config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; print(s["postgres"]["image"], s["postgres-admin"]["image"], *(s[n]["image"] for n in ("kong", "vault") if s[n]["image"].startswith("ghcr.io/")))'); do
               docker image inspect "$img" >/dev/null 2>&1 || MORE_PULL="$MORE_PULL $img"
             done
             # 1) Dependencies first (postgres/redis healthy before identity listens). No host builds.
@@ -342,9 +352,20 @@ jobs:
             KC_IMAGE="$($COMPOSE config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; a=s["keycloak"]["image"]; assert a == s["keycloak-admin"]["image"] and "@sha256:" in a; print(a)')"
             GHCR_CFG="$(mktemp -d)"
             echo "${GHCR_TOKEN}" | DOCKER_CONFIG="${GHCR_CFG}" docker login ghcr.io -u "${GHCR_USER}" --password-stdin >/dev/null
+            # One deadline for all pulls: a slow registry ends the release here, not later during its changes.
+            pull_deadline=$((SECONDS + 600))
             for img in "${KC_IMAGE}" ${MORE_PULL}; do
-              if ! DOCKER_CONFIG="${GHCR_CFG}" docker pull -q "${img}"; then rm -rf "${GHCR_CFG}"; echo "FAIL: cannot pull ${img}"; exit 1; fi
-              docker image inspect --format '{{join .RepoDigests "\n"}}' "${img}" | grep -qx "${img}"
+              pulled=""
+              for attempt in 1 2 3; do
+                left=$((pull_deadline - SECONDS)); (( left > 0 )) || break
+                # The answer of the registry stays out of the log.
+                if DOCKER_CONFIG="${GHCR_CFG}" timeout -k 10 "$(( left < 240 ? left : 240 ))" docker pull -q "${img}" >/dev/null 2>&1 </dev/null; then pulled=1; break; fi
+                echo "attempt ${attempt} of 3 to pull ${img} failed"; sleep 10
+              done
+              [[ -n "$pulled" ]] || { rm -rf "${GHCR_CFG}"; echo "FAIL: cannot pull ${img}"; exit 1; }
+              # A name may carry a version before the digest; the host records name and digest only.
+              name="${img%%@*}"
+              docker image inspect --format '{{join .RepoDigests "\n"}}' "${img}" | grep -qxF "${name%:*}@${img#*@}"
             done
             rm -rf "${GHCR_CFG}"
             echo "keycloak_image=${KC_IMAGE} also_pulled=${MORE_PULL:-none}"
@@ -357,6 +378,8 @@ jobs:
             bash infra/scripts/admin-public-tls-dev.sh check </dev/null
             bash infra/scripts/main-public-tls-dev.sh ensure </dev/null
             bash infra/scripts/admin-public-tls-dev.sh ensure </dev/null
+            # The Vault images are on the host before the first change as well.
+            bash infra/scripts/vault-smtp-dev-bootstrap.sh images </dev/null
             # Every image is built before the first change, one at a time: a build that fails stops here,
             # and the services wait only seconds for each other afterwards. The builds below find the work done.
             for service in redis identity-service opportunity-service notification-service audit-service config-service \

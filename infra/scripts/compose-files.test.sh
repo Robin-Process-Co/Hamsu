@@ -74,7 +74,7 @@ is "no secret of the other host stands in for a missing one" "" "$(grep -nE 'sec
 # The variables that entrypoint.sh of appleboy/ssh-action v1.2.0 sets itself. A value sent under one of these
 # names reaches the host as something else.
 sent=$(sed -n 's/^ *envs: //p' .github/workflows/deploy-vps.yml | tr ',' '\n' | sort -u)
-is "the values sent to the host" "DEPLOY_TARGET FIRST_START GHCR_TOKEN GHCR_USER" "$(paste -sd' ' <<<"$sent")"
+is "the values sent to the host" "DEPLOY_TARGET FIRST_START GHCR_TOKEN GHCR_USER TEST_MAILBOXES" "$(paste -sd' ' <<<"$sent")"
 is "no value is sent under a name of the action" "" "$(grep -xE 'TARGET|GITHUB.*|DRONE_.*|CLIENT_.*|DOWNLOAD_.*|INPUT_.*' <<<"$sent" || true)"
 is "every value sent is set in the workflow" "" "$(for name in $sent; do grep -q "^          $name: " .github/workflows/deploy-vps.yml || echo "$name"; done)"
 # Before the first release a stage host has no revision, or an empty line; Compose needs one. The line runs
@@ -83,4 +83,15 @@ line=$(grep -F '|| export HAMSU_DEPLOYED_REVISION=' .github/workflows/deploy-vps
 is "the workflow has that line once" 1 "$(grep -c . <<<"$line")"
 revision() { (cd "$DIR"; printf '%s\n' "$1" >.env; unset HAMSU_DEPLOYED_REVISION; eval "$line"; echo "${HAMSU_DEPLOYED_REVISION:-from the file}"); }
 is "no revision, an empty one, a real one" "new new from the file" "$(revision A=b) $(revision HAMSU_DEPLOYED_REVISION=) $(revision HAMSU_DEPLOYED_REVISION=old)"
+# Who may register on a stage host (D-362). The lines run here as they stand in the workflow.
+boxes=$(sed -n '/# mailboxes:begin/,/# mailboxes:end/p' .github/workflows/deploy-vps.yml)
+is "the workflow has the mailboxes once" 1 "$(grep -c '# mailboxes:begin' .github/workflows/deploy-vps.yml)"
+register() { (cd "$DIR"; mkdir -p var; printf '%s\n' "$1" >var/deploy-target; printf 'A=b\nREGISTRATION_TEST_MAILBOXES=old@example.test\n' >.env
+  TEST_MAILBOXES="$2" bash -euo pipefail -c "$boxes" >"$DIR/out" 2>&1 || echo refused; paste -sd' ' .env); }
+is "a stage host gets the list" "A=b REGISTRATION_TEST_MAILBOXES=box@example.test,b+1@example.test," "$(register stage $'box@example.test, b+1@example.test\n')"
+is "one address per line is a list too" "A=b REGISTRATION_TEST_MAILBOXES=box@example.test,b+1@example.test" "$(register stage $'box@example.test\r\nb+1@example.test')"
+is "without a list nobody is left on it" "A=b REGISTRATION_TEST_MAILBOXES=" "$(register stage "")"
+is "another host keeps its file" "A=b REGISTRATION_TEST_MAILBOXES=old@example.test" "$(register production box@example.test)"
+is "anything else is refused" "refused A=b REGISTRATION_TEST_MAILBOXES=old@example.test" "$(register stage 'box@example.test$(id)' | paste -sd' ')"
+is "a refused list is not printed" 0 "$(grep -c example.test "$DIR/out" || true)"
 exit "$FAIL"

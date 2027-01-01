@@ -1,0 +1,572 @@
+/*
+ * The directory of users and companies only (owner directive of 2026-12-31): the new direction stays in this file until
+ * the owner has accepted it, so that the other lists do not change with it.
+ */
+/*
+ * One frame for the tabs and the list they choose. The open tab is the same white sheet as the list below it, the other
+ * one stays on the grey strip behind: it shows what a tab controls, which a thin line above a separate panel did not.
+ */
+.folder {
+  min-width: 0;
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--surface-default);
+}
+
+.folder > [role="tablist"] {
+  gap: 0;
+  border-block-end: 0;
+  border-start-start-radius: calc(var(--radius-panel) - var(--border-width));
+  border-start-end-radius: calc(var(--radius-panel) - var(--border-width));
+  background: var(--surface-subtle);
+  /* Drawn inside the strip, so that the open tab can cover it. */
+  box-shadow: inset 0 calc(-1 * var(--border-width)) 0 var(--border-subtle);
+}
+
+.folder > [role="tablist"] > [role="tab"] {
+  min-height: var(--space-9);
+  margin: 0;
+  padding-inline: var(--space-6);
+  border: 0;
+  border-inline-end: var(--border-width) solid transparent;
+}
+
+.folder > [role="tablist"] > [role="tab"]:hover {
+  color: var(--brand-navy);
+  text-decoration: underline;
+  text-underline-offset: 6px;
+}
+
+.folder > [role="tablist"] > [role="tab"][aria-selected="true"] {
+  border-inline-end-color: var(--border-subtle);
+  background: var(--surface-default);
+  box-shadow: inset 0 3px 0 var(--action-primary);
+  color: var(--brand-navy);
+  text-decoration: none;
+}
+
+.page {
+  min-width: 0;
+}
+
+.page p {
+  margin: 0;
+}
+
+/* ---- What the list is narrowed by: one line on a desk ---- */
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+}
+
+.search {
+  position: relative;
+  flex: 1 1 15rem;
+  min-width: 0;
+}
+
+.search input {
+  padding-inline-end: var(--touch-min);
+}
+
+.searchGo {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: var(--touch-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--action-primary);
+  cursor: pointer;
+}
+
+.searchGo:hover {
+  background: var(--surface-selected);
+}
+
+/* It takes what the line has left; the search grows only when it stands alone on its line. */
+.filters {
+  display: flex;
+  flex: 100 1 32rem;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.filter {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 13rem;
+}
+
+/* The first choice of the control says its name; this one is for a reader of the screen. */
+.filter label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The arrow of the browser sits on the border in a right-to-left page; this one stands where the text ends. */
+.filter select {
+  appearance: none;
+  padding-inline-end: var(--space-7);
+  text-overflow: ellipsis;
+}
+
+.filter::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: var(--space-4);
+  inset-block-start: calc(50% - 6px);
+  width: 8px;
+  height: 8px;
+  border: solid var(--text-secondary);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.filter[data-on] select {
+  border-color: var(--action-primary);
+  background-color: var(--surface-selected);
+  font-weight: 600;
+}
+
+/* On a phone the filters would push the list off the screen, so they open on request. */
+.toggle {
+  display: none;
+  align-items: center;
+  min-height: var(--touch-min);
+  padding-inline: var(--space-4);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-default);
+  color: var(--text-primary);
+  font: var(--font-nav);
+  cursor: pointer;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-5);
+  min-height: var(--space-8);
+  padding: var(--space-1) var(--space-5);
+  border-block-start: var(--border-width) solid var(--border-subtle);
+  font: var(--font-support);
+}
+
+/* A list that was not read has no number to show here; the message below says what happened. */
+.summary[data-empty] {
+  display: none;
+}
+
+.summary b {
+  color: var(--brand-navy);
+}
+
+.order {
+  margin-inline-start: var(--space-3);
+  font: var(--font-caption);
+  color: var(--text-secondary);
+}
+
+.applied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  max-width: 100%;
+  padding-inline: var(--space-3);
+  border: var(--border-width) solid var(--action-primary);
+  border-radius: var(--radius-control);
+  background: var(--surface-selected);
+  color: var(--action-primary-pressed);
+  font: var(--font-nav);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.chip b {
+  color: inherit;
+}
+
+.chip svg {
+  flex: none;
+}
+
+.chip:hover {
+  background: var(--surface-default);
+}
+
+.message {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+/* ---- The records ---- */
+.wrap {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* The last thing in the panel keeps its corners. */
+.wrap:last-child {
+  border-end-start-radius: var(--radius-panel);
+  border-end-end-radius: var(--radius-panel);
+}
+
+/* The rows of the last answer stay, but quieter, until the next one is there. */
+.wrap[data-stale] {
+  opacity: 0.55;
+}
+
+.wrap:focus-visible {
+  outline-offset: -2px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--font-table);
+}
+
+.table th {
+  padding: var(--space-1) var(--space-3);
+  border-block: var(--border-width) solid var(--border-subtle);
+  background: var(--surface-page);
+  color: var(--text-secondary);
+  font: var(--font-caption);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.table td {
+  padding: var(--space-1) var(--space-3);
+  text-align: start;
+  vertical-align: middle;
+}
+
+.table th:first-child,
+.table td:first-child {
+  padding-inline-start: var(--space-5);
+}
+
+/* Room for the arrow at the end of each row. */
+.table th:last-child,
+.table td:last-child {
+  padding-inline-end: calc(var(--space-9) + var(--space-1));
+}
+
+.table td:first-child {
+  padding-inline-start: calc(var(--space-5) + var(--space-9));
+}
+
+.row {
+  position: relative;
+  height: 3.5rem;
+}
+
+.row + .row {
+  border-block-start: var(--border-width) solid var(--border-subtle);
+}
+
+.row:hover {
+  background: var(--surface-selected);
+}
+
+.mark {
+  position: absolute;
+  inset-inline-start: var(--space-5);
+  inset-block-start: calc(50% - 18px);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  color: var(--brand-navy);
+}
+
+.row:hover .mark {
+  background: var(--surface-default);
+}
+
+.go {
+  position: absolute;
+  inset-inline-end: var(--space-5);
+  inset-block-start: calc(50% - 9px);
+  color: var(--text-secondary);
+}
+
+.row:hover .go {
+  color: var(--action-primary);
+}
+
+.who {
+  min-width: 0;
+}
+
+.quiet {
+  color: var(--text-secondary);
+}
+
+.quietTag {
+  font: var(--font-caption);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.name {
+  color: var(--action-primary);
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+/* The link covers its row, so a click anywhere on it opens the record. */
+.name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.name:focus-visible {
+  outline: none;
+}
+
+.name:focus-visible::after {
+  outline: var(--focus-outline-width) solid var(--focus-ring);
+  outline-offset: -3px;
+  border-radius: var(--radius-control);
+}
+
+.row:hover .name {
+  text-decoration: underline;
+}
+
+.sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  font: var(--font-caption);
+  color: var(--text-secondary);
+}
+
+.sub b {
+  font-weight: 500;
+  color: var(--status-warning-text);
+}
+
+.phoneLabel,
+.phoneOnly {
+  display: none;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  padding: var(--space-3) var(--space-5);
+  border-block-start: var(--border-width) solid var(--border-subtle);
+  font: var(--font-support);
+}
+
+.foot select {
+  min-height: var(--control-height);
+  padding-inline: var(--space-2);
+  border: var(--border-width) solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface-default);
+  color: var(--text-primary);
+}
+
+.pages {
+  display: flex;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.pages button[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* With room for it, the short facts stay in one line and only a long name takes a second one. */
+@media (min-width: 721px) {
+  .row > td:nth-child(4) {
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 1280px) {
+  .row > td + td {
+    white-space: nowrap;
+  }
+
+  .row > td + td .sub {
+    white-space: normal;
+  }
+}
+
+@media (min-width: 1400px) {
+  .row > td + td .sub {
+    white-space: nowrap;
+  }
+}
+
+/* Five filters beside the search: the name of each one needs the room that its edges leave. */
+@media (min-width: 1280px) and (max-width: 1399px) {
+  .filter select {
+    padding-inline: 10px var(--space-6);
+  }
+
+  .filter::after {
+    inset-inline-end: 10px;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .chip,
+  .foot select {
+    min-height: var(--touch-min);
+  }
+
+  /* A full target for the finger, without a taller row. */
+  .name {
+    display: inline-block;
+    margin-block: -11px;
+    padding-block: 11px;
+  }
+}
+
+@media (max-width: 720px) {
+  .tools {
+    padding: var(--space-3);
+  }
+
+  .search {
+    flex-basis: 0;
+  }
+
+  .toggle {
+    display: inline-flex;
+  }
+
+  .filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    flex: 1 0 100%;
+  }
+
+  .filter {
+    max-width: none;
+  }
+
+  .filters[data-open="false"] {
+    display: none;
+  }
+
+  .summary,
+  .message,
+  .foot {
+    padding-inline: var(--space-4);
+  }
+
+  .summary {
+    padding-block: var(--space-2);
+    border-block-end: var(--border-width) solid var(--border-subtle);
+    background: var(--surface-page);
+  }
+
+  .message {
+    border-block-start: 0;
+  }
+
+  .wrap {
+    overflow-x: visible;
+  }
+
+  .table,
+  .table tbody {
+    display: block;
+  }
+
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* Three lines for a record: who, what kind, and the two states it can be in. */
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    height: auto;
+    gap: 2px var(--space-3);
+    padding-block: var(--space-3);
+    padding-inline: 60px var(--space-8);
+  }
+
+  .table .row > td {
+    padding: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .row > td:first-child {
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+
+  .row > td[data-wide],
+  .row > td + td .sub {
+    display: none;
+  }
+
+  .mark {
+    inset-inline-start: var(--space-3);
+    inset-block-start: var(--space-3);
+  }
+
+  .go {
+    inset-inline-end: var(--space-3);
+  }
+
+  .phoneOnly {
+    display: inline;
+  }
+
+  .phoneLabel {
+    display: inline;
+    margin-inline-end: var(--space-1);
+    font: var(--font-caption);
+    color: var(--text-secondary);
+  }
+}

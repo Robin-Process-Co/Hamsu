@@ -751,6 +751,30 @@ const caseHistory = async (page) => {
   check((await page.getByLabel("دلیل").inputValue()) === "بررسی نمونه", "the typed reason after a tab switch");
   check(await page.getByRole("button", { name: "تأیید نهایی", exact: true }).isEnabled(), "the decision beside the open tab");
 };
+/** The users: the open tab is one sheet with its list, the tools stay low, and the whole of a row opens the record. */
+const partyUsers = async (page) => {
+  await admin("/identity/parties")(page);
+  const table = page.getByRole("region", { name: "جدول کاربران" });
+  await table.waitFor();
+  const phone = page.viewportSize().width <= 720;
+  const row = table.getByRole("row").filter({ hasText: "کاربر نمونه یک" });
+  await row.scrollIntoViewIfNeeded();
+  const box = await row.boundingBox();
+  await page.mouse.click(box.x + box.width / 4, box.y + box.height - 6);
+  await page.waitForURL("**/identity/parties/users/*");
+  await page.mouse.move(0, 0);
+  await admin("/identity/parties")(page);
+  await table.waitFor();
+  const tab = await page.getByRole("tab", { name: "کاربران" }).boundingBox();
+  const panel = await page.getByRole("tabpanel").boundingBox();
+  check(Math.abs(tab.y + tab.height - panel.y) <= 1, "no gap between the open tab and its list");
+  const tools = (await table.boundingBox()).y - panel.y;
+  check(page.viewportSize().width < 1280 || tools <= 110, `search, filters and count in two low lines, got ${Math.round(tools)}px`);
+  if (phone) {
+    const tallest = Math.max(...await table.locator("tbody tr").evaluateAll((rows) => rows.map((el) => el.getBoundingClientRect().height)));
+    check(tallest <= (page.viewportSize().width < 390 ? 120 : 100), `at most three lines for an account, got ${Math.round(tallest)}px`);
+  }
+};
 /** The companies in the directory. On a phone the filters open on request. */
 const partyOrganizations = async (page) => {
   await admin("/identity/parties")(page);
@@ -759,6 +783,156 @@ const partyOrganizations = async (page) => {
   const toggle = page.getByRole("button", { name: "فیلترها" });
   if (await toggle.isVisible()) await toggle.click();
   await page.getByLabel("محل ثبت").waitFor();
+};
+/** A filter narrows at once and stands in the address; what was searched for does not. Each choice has its own way back. */
+const partyFilters = async (page) => {
+  await admin("/identity/parties")(page);
+  const table = page.getByRole("region", { name: "جدول کاربران" });
+  await table.waitFor();
+  const toggle = page.getByRole("button", { name: /^فیلترها/ });
+  if (await toggle.isVisible()) await toggle.click();
+  await page.getByRole("combobox", { name: "وضعیت حساب" }).selectOption("disabled");
+  await page.waitForURL((url) => url.search === "?status=disabled");
+  await page.getByRole("button", { name: "پاک کردن همه" }).click();
+  await page.waitForURL((url) => url.search === "");
+  // Two choices before the address has followed the first one: both have to count.
+  await page.evaluate((choices) => {
+    for (const [name, value] of choices) {
+      const select = [...document.querySelectorAll("select")].find((el) => el.labels[0]?.textContent.trim() === name);
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }, [["نوع حساب", "iranian_individual"], ["وضعیت حساب", "active"]]);
+  await page.getByText("۲ کاربر").waitFor();
+  check(new URL(page.url()).search === "?type=iranian_individual&status=active", `both filters in the address, got ${new URL(page.url()).search}`);
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByText("۲ کاربر").waitFor();
+  await page.getByLabel("جست‌وجوی کاربر").fill("کاربر");
+  await page.getByRole("button", { name: "جست‌وجو", exact: true }).click();
+  await page.getByText("۱ کاربر").waitFor();
+  check(!decodeURIComponent(page.url()).includes("کاربر"), "nothing searched for in the address");
+  await page.getByRole("button", { name: /^برداشتن وضعیت حساب/ }).click();
+  await page.waitForURL((url) => url.search === "?type=iranian_individual");
+  await page.getByRole("button", { name: /^برداشتن نوع حساب/ }).waitFor();
+};
+/** Nothing found says so beside the choices that led there, and one button takes them all back. */
+const partyNone = async (page) => {
+  await admin("/identity/parties?tab=organizations&status=disabled")(page);
+  await page.getByText("موردی با این جست‌وجو و فیلترها نیست").waitFor();
+  await page.getByRole("button", { name: "پاک کردن همه" }).click();
+  await page.getByText("۳ شرکت").waitFor();
+  check(new URL(page.url()).search === "?tab=organizations", "only the tab is left in the address");
+  await admin("/identity/parties?tab=organizations&status=disabled")(page);
+  await page.getByText("موردی با این جست‌وجو و فیلترها نیست").waitFor();
+};
+/** Several pages, with the longest words a record can bring. */
+const partyMany = async (page) => {
+  await page.route("**/api/identity/parties/users?*", (r) => {
+    const query = new URL(r.request().url()).searchParams;
+    const offset = Number(query.get("offset"));
+    const items = Array.from({ length: 25 }, (_, i) => ({
+      userAccountId: `00000000-0000-4000-8000-0000000${String(10000 + offset + i)}`, accountCategory: i % 3 ? "iranian_individual" : "legal_entity_operator",
+      displayName: i % 4 ? `کاربر نمونهٔ ${offset + i}` : "نام نمونهٔ بسیار بلند برای کاربری با چند نام خانوادگی پیوسته که باید کامل خوانده شود",
+      emailMasked: `u***${offset + i}@long-synthetic-company-name.example.test`, registrationLifecycle: "active_restricted", status: "active", emailVerified: i % 5 !== 0,
+      passwordConfigured: true, kycCaseStatus: i % 2 ? "correction_required" : "technical_failure", createdAt: "2026-12-20T07:30:00.000Z",
+    }));
+    return r.fulfill({ json: { items: items.slice(0, 137 - offset), total: 137, limit: 25, offset } });
+  });
+  await admin("/identity/parties")(page);
+  await page.getByText("۱ تا ۲۵ از ۱۳۷").waitFor();
+  await page.getByRole("button", { name: "بعدی" }).click();
+  await page.getByText("۲۶ تا ۵۰ از ۱۳۷").waitFor();
+  check(new URL(page.url()).search === "?page=2", "the page in the address");
+};
+/** Until its own answer comes, a choice shows no number, no range and no word about nothing found; and it is asked for once. */
+const partyWaits = async (page) => {
+  const asked = [];
+  let gate = Promise.resolve();
+  let release = () => {};
+  const hold = () => { gate = new Promise((done) => { release = done; }); };
+  await page.route("**/api/identity/parties/users?*", async (r) => {
+    const query = new URL(r.request().url()).searchParams;
+    asked.push(query);
+    await gate;
+    const offset = Number(query.get("offset"));
+    const total = query.get("status") === "disabled" ? 0 : 137;
+    const items = Array.from({ length: Math.min(25, Math.max(0, total - offset)) }, (_, i) => ({
+      userAccountId: `00000000-0000-4000-8000-0000000${String(10000 + offset + i)}`, accountCategory: "iranian_individual", displayName: `کاربر نمونهٔ ${offset + i}`, emailMasked: `u***${offset + i}@example.test`,
+      registrationLifecycle: "active", status: "active", emailVerified: true, passwordConfigured: true, kycCaseStatus: "approved", createdAt: "2026-12-20T07:30:00.000Z",
+    }));
+    // A request that the page itself gave up has nobody to answer.
+    await r.fulfill({ json: { items, total, limit: 25, offset } }).catch(() => {});
+  });
+  await admin("/identity/parties")(page);
+  const status = page.getByRole("tabpanel").getByRole("status");
+  const next = page.getByRole("button", { name: "بعدی" });
+  const quiet = async (what) => {
+    await status.filter({ hasText: "در حال بارگذاری…" }).waitFor();
+    const said = await page.getByRole("tabpanel").innerText();
+    check(!/۱۳۷|۰ کاربر|هنوز کاربری|موردی با این/.test(said), `${what}: nothing of the earlier answer is said about the new choice`);
+  };
+  await page.getByText("۱ تا ۲۵ از ۱۳۷").waitFor();
+  hold();
+  await next.press("Enter");
+  await quiet("the next page");
+  check(await next.isDisabled() && await next.evaluate((button) => button === document.activeElement), "closed meanwhile, and the keyboard stays on it");
+  release();
+  await page.getByText("۲۶ تا ۵۰ از ۱۳۷").waitFor();
+  // A search from the second page goes back to the first one in the same request.
+  asked.length = 0;
+  hold();
+  await page.getByLabel("جست‌وجوی کاربر").fill("کاربر");
+  await page.getByLabel("جست‌وجوی کاربر").press("Enter");
+  await quiet("a search");
+  release();
+  await status.filter({ hasText: "۱۳۷ کاربر با این انتخاب" }).waitFor();
+  await page.waitForURL((url) => url.search === "");
+  const toggle = page.getByRole("button", { name: /^فیلترها/ });
+  if (await toggle.isVisible()) await toggle.click();
+  hold();
+  await page.getByRole("combobox", { name: "وضعیت حساب" }).selectOption("disabled");
+  await quiet("a filter");
+  release();
+  await status.filter({ hasText: "۰ کاربر با این انتخاب" }).waitFor();
+  await page.waitForURL((url) => url.search === "?status=disabled");
+  hold();
+  await page.getByRole("button", { name: "پاک کردن همه" }).press("Enter");
+  await quiet("all choices taken back");
+  check(await status.evaluate((line) => line === document.activeElement), "the keyboard goes to the count when its button leaves");
+  release();
+  await status.filter({ hasText: "۱۳۷ کاربر" }).waitFor();
+  await page.waitForURL((url) => url.search === "");
+  // The other list and the way back: its search does not follow.
+  await page.getByRole("tab", { name: "شرکت‌ها" }).click();
+  await status.filter({ hasText: "۳ شرکت" }).waitFor();
+  check(asked.length === 3, `one request for each choice, got ${asked.length}`);
+  await page.getByLabel("جست‌وجوی شرکت").fill("شرکت");
+  await page.getByLabel("جست‌وجوی شرکت").press("Enter");
+  await page.getByRole("button", { name: /^برداشتن جست‌وجو/ }).waitFor();
+  await page.goBack();
+  await status.filter({ hasText: "۱۳۷ کاربر" }).waitFor();
+  check(asked.length === 4 && !asked[3].has("q"), "the search for a company is not applied to the users");
+  check(await page.getByRole("button", { name: /^برداشتن/ }).count() === 0 && await page.getByLabel("جست‌وجوی کاربر").inputValue() === "", "nor shown there");
+  hold();
+  await next.click();
+  await quiet("the picture");
+};
+/** A list that was not read is neither empty nor zero. */
+const partyFailed = async (page) => {
+  await page.route("**/api/identity/parties/users?*", (r) => r.fulfill({ status: 503, json: { code: "SYNTHETIC" } }));
+  await admin("/identity/parties")(page);
+  await page.getByText("خواندن فهرست ممکن نشد").waitFor();
+  await page.getByRole("button", { name: "تلاش مجدد" }).waitFor();
+  check(await page.getByText("هنوز کاربری ثبت نشده است").count() === 0 && await page.getByText("۰ کاربر").count() === 0, "no word that nobody is there");
+};
+/** An account that may see only the companies gets that list alone, and nothing asks for the other. */
+const partyOneList = async (page) => {
+  const asked = [];
+  page.on("request", (r) => { if (r.url().includes("/parties/users")) asked.push(r.url()); });
+  await page.route("**/api/auth/me", (r) => r.fulfill({ json: { username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: false, permissions: ["identity:organizations:view"] } }));
+  await admin("/identity/parties?tab=users")(page);
+  await page.getByRole("region", { name: "جدول شرکت‌ها" }).waitFor();
+  check(await page.getByRole("tab").count() === 0 && asked.length === 0, "one list, and no request for the other");
 };
 /** Revoking asks first: the focus goes to the question and comes back when it is dropped; nothing is sent. */
 const revokeQuestion = async (page) => {
@@ -960,11 +1134,15 @@ const dashboardRetry = async (page) => {
   const before = await time.getAttribute("datetime");
   let answer = null;
   const held = [];
-  await page.route(/\/api\/(identity|marketplace)\//, (r) => (answer ? r.fulfill(answer) : void held.push(r)));
+  let reads = 0;
+  await page.route(/\/api\/(identity|marketplace)\//, (r) => {
+    reads += 1;
+    return answer ? r.fulfill(answer) : void held.push(r);
+  });
   const down = { status: 503, json: { code: "SYNTHETIC" } };
   const again = page.getByRole("button", { name: "خواندن دوباره" });
   await again.click();
-  await page.getByRole("button", { name: "در حال خواندن…" }).waitFor();
+  await page.getByRole("button", { name: "در حال خواندن…" }).first().waitFor();
   answer = down;
   await Promise.all(held.splice(0).map((r) => r.fulfill(down)));
   await page.getByText("فهرست کارها تازه نیست").waitFor();
@@ -972,9 +1150,54 @@ const dashboardRetry = async (page) => {
   check(await time.getAttribute("datetime") === before, "a failed reading does not move the time of reading");
   answer = null;
   await again.click();
-  await page.getByRole("button", { name: "در حال خواندن…" }).waitFor();
+  await page.getByRole("button", { name: "در حال خواندن…" }).first().waitFor();
   check(await page.getByText("فهرست کارها تازه نیست").isVisible(), "not calmer while the answer is awaited");
   check(await page.getByText("کاری منتظر اقدام نیست").count() === 0, "nor in the queue");
+  answer = down;
+  await Promise.all(held.splice(0).map((r) => r.fulfill(down)));
+  const retry = work(page).getByRole("button", { name: "تلاش مجدد" });
+  await retry.waitFor();
+  check(await page.getByText("فهرست کارها تازه نیست").isVisible() && await time.getAttribute("datetime") === before, "a second failure changes neither the words nor the time");
+  answer = null;
+  const earlier = reads;
+  await retry.press("Enter");
+  const busy = work(page).getByRole("button", { name: "در حال خواندن…" });
+  await busy.waitFor();
+  check(await busy.isDisabled(), "closed while an answer is awaited");
+  await busy.press("Enter");
+  await page.getByText("خواندن دوباره آغاز شد.").waitFor({ state: "attached" });
+  answer = down;
+  await Promise.all(held.splice(0).map((r) => r.fulfill(down)));
+  await retry.waitFor();
+  check(reads === earlier + 3, `the three lists are read once, got ${reads - earlier}`);
+  check(await retry.evaluate((button) => button === document.activeElement), "the keyboard stays on the button");
+  await page.getByText("خواندن دوباره تمام شد؛ ۳ بخش بی‌پاسخ ماند.").waitFor({ state: "attached" });
+};
+/** The keyboard keeps a place when a good answer takes the button away, and an open page keeps counting without a read. */
+const dashboardOpen = async (page) => {
+  await page.clock.install();
+  await dashboardPage()(page);
+  await work(page).locator("li a").first().waitFor();
+  let fails = true;
+  let reads = 0;
+  await page.route(/\/api\/(identity|marketplace)\//, (r) => {
+    reads += 1;
+    return fails ? r.fulfill({ status: 503, json: { code: "SYNTHETIC" } }) : r.fallback();
+  });
+  await page.getByRole("button", { name: "خواندن دوباره" }).click();
+  const retry = work(page).getByRole("button", { name: "تلاش مجدد" });
+  await retry.waitFor();
+  fails = false;
+  await retry.press("Enter");
+  await retry.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.tagName === "H2" && document.activeElement.textContent === "کارهای منتظر اقدام");
+  const rows = page.getByRole("region", { name: "رقابت‌های در جریان" }).locator("li");
+  await rows.first().getByText("۱۱ ساعت تا پایان").waitFor();
+  const earlier = reads;
+  await page.clock.fastForward("13:00:00");
+  await rows.last().getByText("زمان پایان رسیده است").waitFor();
+  await rows.first().getByText("۱۷ ساعت تا پایان").waitFor();
+  check(reads === earlier, "counting the time reads nothing");
 };
 /** More cases wait than the list gives: the filter says so, as the count above it does. */
 const dashboardCut = async (page) => {
@@ -1005,7 +1228,11 @@ const dashboardSession = async (page) => {
   fails = false;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await work(page).locator("li a").first().waitFor();
-  check(reads() === before, `no read repeated, got ${reads() - before} more`);
+  // A read asked for now comes after every one that the returned rows could have started.
+  const last = page.waitForResponse("**/api/audit/search");
+  await page.getByRole("button", { name: "خواندن سوابق" }).click();
+  await last;
+  check(reads() === before + 1, `no read repeated, got ${reads() - before - 1} more`);
 };
 /** A count opens a list of exactly what it counts. */
 const dashboardFigure = async (page) => {
@@ -2977,12 +3204,12 @@ const notFound = (lang) => async (page) => {
 };
 
 /** The legal texts come from identity-service. Links and registration wait for both; the words here are samples (SIMULATED). */
-const legalTexts = (page, versions) => page.route("**/api/v1/auth/legal-text*", (r) => {
+const legalTexts = (page, versions, testRegistrationOnly = false) => page.route("**/api/v1/auth/legal-text*", (r) => {
   const kind = new URL(r.request().url()).searchParams.get("kind");
   if (versions === null) return r.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
   const section = (words) => [{ title: words, paragraphs: [words] }];
   const version = versions[kind] ? { version: versions[kind], validFrom: "2026-12-21", sections: { fa: section("متن نمونه"), en: section("Sample text") } } : null;
-  return r.fulfill({ json: { kind, version } });
+  return r.fulfill({ json: { kind, version, testRegistrationOnly } });
 });
 const legalPage = (lang, stop) => async (page) => {
   const prefix = lang === "en" ? "/en" : "";
@@ -3059,6 +3286,29 @@ const legalRestart = (lang) => async (page) => {
   await page.getByText(lang === "fa" ? "ثبت‌نام را از ابتدا انجام دهید" : "register again from the start").waitFor();
   await page.locator("#reg-question").waitFor();
   check(sent === 1 && (await page.locator("#reg-password").count()) === 0, "one request, and no way back to the password step");
+};
+
+/** A test environment (D-362): the notice before anything is typed, and the refusal at the e-mail field with the values kept. SIMULATED. */
+const registrationTestOnly = (lang, stop) => async (page) => {
+  await legalTexts(page, { terms: "1", privacy: "1" }, true);
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  const notice = page.getByText(lang === "fa" ? "اطلاعات واقعی وارد نکنید" : "Do not enter real information");
+  await page.locator("#reg-question").waitFor();
+  await notice.waitFor();
+  if (stop === "notice") return;
+  let sent = 0;
+  await page.route("**/api/v1/auth/register/start", (r) => {
+    sent += 1;
+    return r.fulfill({ status: 403, json: { code: "REGISTRATION_TEST_ONLY", message: "synthetic" } });
+  });
+  for (const choice of [0, 1]) await page.locator('[role="group"][aria-labelledby="reg-question"]').getByRole("button").nth(choice).click();
+  await page.locator("#reg-nationality").selectOption("DE");
+  await page.locator("#reg-email").fill("synthetic@example.test");
+  await page.locator("#reg-terms").check();
+  await page.locator('form button[type="submit"]').click();
+  await page.locator("#reg-email-error").waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === "reg-email");
+  check(sent === 1 && (await page.locator("#reg-email").inputValue()) === "synthetic@example.test" && (await notice.count()) === 1, "one request, the typed value and the notice kept");
 };
 
 /** Without the texts nobody is asked to accept them: no choice, no form, no request (OD-124). SIMULATED. */
@@ -3191,7 +3441,7 @@ const SURFACES = {
     ["home", "/"], ["register", "/auth/register"], ["recover-password", "/auth/recover/password"],
     ["recover-username", "/auth/recover/username"], ["access-support", "/auth/support"],
   ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))).concat(
-    both("not-found", notFound), ["closed", "open", "failed"].flatMap((stop) => both(`legal-${stop}`, (lang) => legalPage(lang, stop))).map(([name, go]) => [name, go, new Set([390])]), ["message", "sent"].flatMap((stop) => both(`register-legal-${stop}`, (lang) => legalChanged(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("register-legal-restart", legalRestart).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["closed", "failed"].flatMap((stop) => both(`register-${stop}`, (lang) => registrationClosed(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
+    both("not-found", notFound), ["closed", "open", "failed"].flatMap((stop) => both(`legal-${stop}`, (lang) => legalPage(lang, stop))).map(([name, go]) => [name, go, new Set([390])]), ["message", "sent"].flatMap((stop) => both(`register-legal-${stop}`, (lang) => legalChanged(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["notice", "refused"].flatMap((stop) => both(`register-test-only-${stop}`, (lang) => registrationTestOnly(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("register-legal-restart", legalRestart).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["closed", "failed"].flatMap((stop) => both(`register-${stop}`, (lang) => registrationClosed(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
     ...[["market-list", "/market"], ["market-detail", `/market/${LISTED[0].opportunityId}`], ["market-my-opportunities", "/opportunities"], ["market-my-offers", "/offers"]]
       .map(([name, route]) => both(name, (lang) => readOnlyMarket(lang, route))),
     [
@@ -3273,11 +3523,12 @@ const SURFACES = {
   ],
   "admin-review": () => [
     ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS], ["menu-current", menuCurrent, new Set([1440])],
-    ["dashboard", dashboardReady], ["dashboard-filter", dashboardFilter, DEEP_WIDTHS], ["dashboard-empty", dashboardEmpty], ["dashboard-partial", dashboardPartial], ["dashboard-gap", dashboardGap], ["dashboard-stale", dashboardStale], ["dashboard-retry", dashboardRetry, DEEP_WIDTHS], ["dashboard-cut", dashboardCut, DEEP_WIDTHS], ["dashboard-session", dashboardSession, new Set([1440])],
+    ["dashboard", dashboardReady], ["dashboard-filter", dashboardFilter, DEEP_WIDTHS], ["dashboard-empty", dashboardEmpty], ["dashboard-partial", dashboardPartial], ["dashboard-gap", dashboardGap], ["dashboard-stale", dashboardStale], ["dashboard-retry", dashboardRetry, DEEP_WIDTHS], ["dashboard-open", dashboardOpen, new Set([1440])], ["dashboard-cut", dashboardCut, DEEP_WIDTHS], ["dashboard-session", dashboardSession, new Set([1440])],
     ["dashboard-figure", dashboardFigure, DEEP_WIDTHS],
     ["dashboard-unread", dashboardUnread, DEEP_WIDTHS], ["dashboard-limited", dashboardLimited], ["dashboard-no-work", dashboardNoWork, DEEP_WIDTHS], ["dashboard-loading", dashboardLoading, DEEP_WIDTHS],
-    ["parties", admin("/identity/parties")],
-    ["parties-organizations", partyOrganizations],
+    ["parties", partyUsers],
+    ["parties-organizations", partyOrganizations], ["parties-filters", partyFilters], ["parties-none", partyNone, DEEP_WIDTHS], ["parties-many", partyMany, new Set([320, 390, 768, 1440])],
+    ["parties-failed", partyFailed, DEEP_WIDTHS], ["parties-waits", partyWaits, DEEP_WIDTHS], ["parties-one-list", partyOneList, DEEP_WIDTHS],
     ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],
     ["user-record-verification", recordTab("/identity/parties/users/00000000-0000-4000-8000-000000000103", "verification", "احراز هویت")],
     ["user-record-companies", recordTab("/identity/parties/users/00000000-0000-4000-8000-000000000103", "companies", "شرکت‌ها")],
