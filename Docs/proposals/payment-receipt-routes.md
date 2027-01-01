@@ -91,3 +91,7 @@ Base: `/internal/finance/payments`. Caller: the Admin backend with both tokens o
 3. The scope `hamsu-competition-invoice-read` for `svc-contract-service`, and the `COMPETITION_INVOICE_READ_*` settings of competition-service (Agent1).
 4. The Admin clients for `hamsu-contract-finance-read` and `hamsu-contract-command` with their settings (Agent1), and the Admin screens (Agent4).
 5. The Owner's activation for the environment (D-213) before any switch is set.
+
+## 7. The payer's screens (Main)
+
+`/finance/invoices/{invoiceId}` shows the receipts of one invoice and takes a new one only while `upload.open` is true. The same file and reference keep their `Idempotency-Key` until an answer arrives, so a repeated send after a lost answer is recorded once. An accepted receipt is shown with the note that the payment is not confirmed yet. A rejection reason outside the proposed list (§3) has a neutral text. The pages do not show two things the payer needs, because no read gives them: the payment deadline (and so whether a debt is overdue, D-289) and the details of the official bank account.

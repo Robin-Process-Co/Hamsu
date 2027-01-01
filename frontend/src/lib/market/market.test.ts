@@ -125,7 +125,7 @@ test("every text key used by the market components exists in both locales", () =
   const fa = JSON.parse(readFileSync(join(root, "public/locales/fa/market.json"), "utf8"));
   const has = (key: string) => key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], fa) !== undefined;
   const dir = join(root, "src/components/market");
-  const files = ["MarketParts.tsx", "MarketplaceList.tsx", "OpportunityTerms.tsx", "OpportunityDetail.tsx", "OpportunityForm.tsx", "MyLists.tsx", "MarketPage.tsx", "MarketNotice.tsx", "CompetitionWorkspace.tsx", "AllocationPanel.tsx", "Counterparty.tsx"];
+  const files = ["MarketParts.tsx", "MarketplaceList.tsx", "OpportunityTerms.tsx", "OpportunityDetail.tsx", "OpportunityForm.tsx", "MyLists.tsx", "MarketPage.tsx", "MarketNotice.tsx", "CompetitionWorkspace.tsx", "AllocationPanel.tsx", "Counterparty.tsx", "../finance/Invoices.tsx", "../finance/Receipts.tsx"];
   const missing: string[] = [];
   for (const file of files) {
     const source = readFileSync(join(dir, file), "utf8");

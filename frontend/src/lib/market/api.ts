@@ -65,7 +65,7 @@ type RequestOptions = {
   readsOnly?: boolean;
 };
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method ?? "GET";
   const headers: Record<string, string> = { Accept: "application/json" };
   if (method !== "GET") {
@@ -112,7 +112,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   throw new MarketApiError(code, response.status, body.details as Record<string, unknown> | undefined);
 }
 
-function queryString(params: Record<string, string | number | null | undefined>): string {
+export function queryString(params: Record<string, string | number | null | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== null && value !== undefined && value !== "") search.set(key, String(value));
