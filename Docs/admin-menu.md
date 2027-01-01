@@ -491,8 +491,8 @@ Convention for each row:
 | **Title** | «نظارت بر فرصت‌ها» / Opportunity supervision |
 | **Route** | `/marketplace/opportunities` |
 | **Description** | Supervise opportunities and statuses across the lifecycle; open case detail for authorized actions (approve path, cancel, etc.). |
-| **Roles / permissions** | `opportunity:review` (**D-191**), held by the Super Admin without a grant. Cancelling needs `opportunity:cancel`; approve and reject stay closed for everyone (**D-018**). |
-| **Key rules** | Independent state machines must not be collapsed into one status (`admin-panel.md` §9). |
+| **Roles / permissions** | `opportunity:review` (**D-191**), held by the Super Admin without a grant. Cancelling needs `opportunity:cancel`. Approve and reject are closed for everyone, with one exception: the Super Admin on the Iranian Test/Stage server while its setting is on, for opportunities of listed test accounts (**D-362**, `rbac.md` §15). |
+| **Key rules** | Independent state machines must not be collapsed into one status (`admin-panel.md` §9). A question comes before approve, reject and cancel. |
 | **Status** | **Live**, shown only to a holder of `opportunity:review`. |
 
 #### 3.3.2 Publication approval queues

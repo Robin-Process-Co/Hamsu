@@ -1,6 +1,6 @@
 import Head from "next/head";
 import { useRouter } from "next/router";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState, type RefObject } from "react";
 import { AdminShell } from "../../../components/AdminShell";
 import { MarketGate, canRun } from "../../../components/marketplace/MarketGate";
 import {
@@ -84,17 +84,38 @@ function decisionsOf(item: Detail, capabilities: MarketCapabilities | null) {
   return { mayApprove, mayReject, mayCancel, mayAct: mayApprove || mayReject || mayCancel };
 }
 
-function Actions(props: { item: Detail; openDocuments: number; capabilities: MarketCapabilities | null; onDone: () => void }) {
+type Decision = "approve" | "reject" | "cancel";
+const QUESTIONS: Record<Decision, { question: string; effect: string; confirm: string }> = {
+  approve: { question: "انتشار این فرصت تأیید شود؟", effect: "با آخرین تأیید لازم، فرصت همان لحظه در محیط آزمایشی منتشر می‌شود.", confirm: "تأیید شود" },
+  reject: { question: "این درخواست رد شود؟", effect: "فرصت به پیش‌نویس برمی‌گردد و برگزارکننده این دلیل را می‌بیند.", confirm: "رد شود" },
+  cancel: { question: "این فرصت لغو شود؟", effect: "فرصت لغوشده دوباره باز نمی‌شود.", confirm: "لغو شود" },
+};
+const DONE = { reject: "درخواست رد شد.", cancel: "فرصت لغو شد." };
+
+/** What an accepted approval did: more than one person may have to approve (D-018). */
+function approvalWords(answer: { approvals?: unknown; requiredApprovals?: unknown }): string {
+  const { approvals, requiredApprovals } = answer;
+  return typeof approvals === "number" && typeof requiredApprovals === "number" && approvals < requiredApprovals
+    ? `تأیید شما ثبت شد، ولی فرصت هنوز منتشر نشده است. ${marketNumber(approvals)} تأیید از ${marketNumber(requiredApprovals)} تأیید لازم ثبت شده است.`
+    : "تأیید ثبت شد.";
+}
+
+function Actions(props: { item: Detail; heading: RefObject<HTMLHeadingElement | null>; openDocuments: number; capabilities: MarketCapabilities | null; onDone: () => void }) {
   const { item, capabilities } = props;
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [asked, setAsked] = useState<Decision | null>(null);
+  const question = useRef<HTMLParagraphElement>(null);
 
   const { mayApprove, mayReject, mayCancel, mayAct } = decisionsOf(item, capabilities);
   useEffect(() => {
     if (!mayAct) setReason(""); // the right or the state behind this text is gone
   }, [mayAct]);
+  // A question about a step that is no longer open goes with it.
+  const asking = (asked === "approve" && mayApprove) || (asked === "reject" && mayReject) || (asked === "cancel" && mayCancel) ? asked : null;
+  useEffect(() => { if (asking) question.current?.focus(); }, [asking]);
   useKeepsTypedText(reason !== "");
   if (!mayAct) {
     return (
@@ -106,28 +127,48 @@ function Actions(props: { item: Detail; openDocuments: number; capabilities: Mar
     );
   }
 
-  async function run(action: "approve" | "reject" | "cancel", success: string) {
+  function ask(action: Decision) {
     const text = reason.trim();
+    setDone(null);
     if (action !== "approve" && (text.length < 3 || text.length > 2000)) {
       setError("ثبت دلیل (۳ تا ۲۰۰۰ نویسه) الزامی است.");
       return;
     }
+    setError(null);
+    setAsked(action);
+  }
+
+  async function run(action: Decision) {
+    const text = reason.trim();
     setBusy(true);
     setError(null);
     setDone(null);
-    const result = await marketFetch(`/opportunities/${item.opportunityId}/${action}`, {
+    const result = await marketFetch<{ approvals?: unknown; requiredApprovals?: unknown }>(`/opportunities/${item.opportunityId}/${action}`, {
       method: "POST",
       body: action === "approve" ? {} : { reason: text },
     });
     setBusy(false);
+    setAsked(null);
+    // The question is gone with its focus. A held page takes the focus to its own notice instead.
+    if (result.ok || result.status !== 0) props.heading.current?.focus();
     if (!result.ok) {
       setError(result.message);
       return;
     }
     setReason("");
-    setDone(success);
+    setDone(action === "approve" ? approvalWords(result.data) : DONE[action]);
     props.onDone();
   }
+
+  const confirmation = asking ? (
+    <div role="group" aria-label="پرسش پیش از ثبت" className={page.ask}>
+      <p ref={question} tabIndex={-1}><strong>{QUESTIONS[asking].question}</strong> {QUESTIONS[asking].effect}</p>
+      <div className={page.buttons}>
+        <Button variant="ghost" disabled={busy} onClick={() => { setAsked(null); props.heading.current?.focus(); }}>انصراف</Button>
+        <Button variant={asking === "approve" ? "primary" : "danger"} disabled={busy} aria-busy={busy} onClick={() => void run(asking)}>{QUESTIONS[asking].confirm}</Button>
+      </div>
+    </div>
+  ) : null;
 
   return (
     <form className={page.decision} onSubmit={(event: FormEvent) => event.preventDefault()}>
@@ -142,9 +183,13 @@ function Actions(props: { item: Detail; openDocuments: number; capabilities: Mar
           {props.openDocuments > 0 ? (
             <p>برای تأیید انتشار، ابتدا {marketNumber(props.openDocuments)} سند باقی‌مانده را در زبانهٔ «اسناد پیوست» بررسی کنید.</p>
           ) : null}
-          <Button block disabled={busy} onClick={() => void run("approve", "تأیید ثبت شد.")}>
-            تأیید انتشار
-          </Button>
+          {/* Approve and reject are open on Test/Stage only (D-362). */}
+          <p>تأیید و رد فقط برای فرصتی ثبت می‌شود که حساب آزمایشی ساخته است.</p>
+          {asking === "approve" ? confirmation : (
+            <Button block disabled={asking !== null} onClick={() => ask("approve")}>
+              تأیید انتشار
+            </Button>
+          )}
         </div>
       ) : null}
       {mayReject || mayCancel ? (
@@ -155,20 +200,23 @@ function Actions(props: { item: Detail; openDocuments: number; capabilities: Mar
             value={reason}
             maxLength={2000}
             rows={3}
+            disabled={asking !== null}
             onChange={(event) => setReason(event.target.value)}
           />
-          <div className={page.buttons}>
-            {mayReject ? (
-              <Button variant="secondary" disabled={busy} onClick={() => void run("reject", "درخواست رد شد.")}>
-                رد درخواست
-              </Button>
-            ) : null}
-            {mayCancel ? (
-              <Button variant="danger" disabled={busy} onClick={() => void run("cancel", "فرصت لغو شد.")}>
-                لغو مدیریتی فرصت
-              </Button>
-            ) : null}
-          </div>
+          {asking === "reject" || asking === "cancel" ? confirmation : (
+            <div className={page.buttons}>
+              {mayReject ? (
+                <Button variant="secondary" disabled={asking !== null} onClick={() => ask("reject")}>
+                  رد درخواست
+                </Button>
+              ) : null}
+              {mayCancel ? (
+                <Button variant="danger" disabled={asking !== null} onClick={() => ask("cancel")}>
+                  لغو مدیریتی فرصت
+                </Button>
+              ) : null}
+            </div>
+          )}
         </div>
       ) : null}
     </form>
@@ -230,7 +278,7 @@ function DetailView(props: { id: string; capabilities: MarketCapabilities | null
       )}
       <Beside jump={!signedOut && decisionsOf(data, props.capabilities).mayAct ? { label: "رفتن به تصمیم", to: decision } : null} aside={(
         <Sheet title="تصمیم دربارهٔ این فرصت" headingRef={decision}>
-          <Actions item={data} openDocuments={openDocuments} capabilities={props.capabilities} onDone={reload} />
+          <Actions item={data} heading={decision} openDocuments={openDocuments} capabilities={props.capabilities} onDone={reload} />
         </Sheet>
       )}>
         <Folder>

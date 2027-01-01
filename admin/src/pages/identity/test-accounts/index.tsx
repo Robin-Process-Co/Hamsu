@@ -2,7 +2,7 @@ import Head from "next/head";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
-import { SUPER_ADMIN_ONLY } from "../../../components/RequestLists";
+import { SIGNED_OUT_NOTE, SUPER_ADMIN_ONLY } from "../../../components/RequestLists";
 import styles from "../../../components/legal/legal.module.css";
 import { Button } from "../../../components/ui/Button";
 import { SelectInput, TextArea, TextInput } from "../../../components/ui/Field";
@@ -11,7 +11,7 @@ import { Flush, Folder, SheetBody, Strip, Term } from "../../../components/ui/Sh
 import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { TabPanel, Tabs } from "../../../components/ui/Tabs";
-import { sendAdminCommand, useKeepsTypedText } from "../../../lib/admin-command";
+import { sendAdminCommand, useCommandHold, useKeepsTypedText } from "../../../lib/admin-command";
 import { formatAdminDateTime } from "../../../lib/admin-date";
 import {
   addProblems, dayChoices, entryState, LIST_LIMIT, parseTestAccounts, REASON_LIMIT, shortId, testAccountError,
@@ -29,6 +29,8 @@ const LASTING = "نشان «حساب آزمایشی» پس از پایان مد�
 const count = (value: number) => value.toLocaleString("fa-IR");
 
 function Entries({ entries, ended }: { entries: TestAccount[]; ended: boolean }) {
+  const signedOut = useCommandHold().phase === "signed_out";
+  if (signedOut) return <SheetBody><p>{SIGNED_OUT_NOTE}</p></SheetBody>;
   if (entries.length === 0) return <SheetBody><p>{ended ? "هنوز موردی پایان نیافته است." : "حساب آزمایشی جاری وجود ندارد."}</p></SheetBody>;
   return (
     <Flush>
@@ -130,17 +132,20 @@ function Add(props: { maxDays: number; onEdited: (edited: boolean) => void; onSe
 
 function Lists({ list, reload, onNotice }: { list: TestAccountList; reload: () => void; onNotice: (text: string | null) => void }) {
   const [tab, setTab] = usePageTab(TABS, "current");
+  const signedOut = useCommandHold().phase === "signed_out";
   const [edited, mark] = useEditedTabs();
   const onEdited = useCallback((on: boolean) => mark("add", on), [mark]);
   const current = list.entries.filter((entry) => entry.current);
   const ended = list.entries.filter((entry) => !entry.current);
   return (
     <>
-      <Strip>
-        <Term label="روی این سرور">{list.open ? "باز" : "بسته"}</Term>
-        <Term label="حساب جاری">{count(current.length)}</Term>
-        <Term label="با تأیید آزمایشی">{count(current.filter((entry) => entry.testVerifiedAt !== null).length)}</Term>
-      </Strip>
+      {signedOut ? null : (
+        <Strip>
+          <Term label="روی این سرور">{list.open ? "باز" : "بسته"}</Term>
+          <Term label="حساب جاری">{count(current.length)}</Term>
+          <Term label="با تأیید آزمایشی">{count(current.filter((entry) => entry.testVerifiedAt !== null).length)}</Term>
+        </Strip>
+      )}
       {list.open ? null : (
         <StatusBanner tone="warning">حساب‌های آزمایشی روی این سرور بسته است. فهرست اثری ندارد و حساب تازه‌ای پذیرفته نمی‌شود. پایان دادن به حساب‌های جاری همچنان ممکن است.</StatusBanner>
       )}
