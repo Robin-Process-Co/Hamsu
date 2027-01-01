@@ -35,9 +35,23 @@ export async function recordEscalations(): Promise<number> {
 }
 
 export async function ticketEscalations(ticketId: string) {
+  // A queued message is followed in its records: once none waits, a provider has taken one or all of them failed.
+  // "accepted" is the provider's answer and not a delivery.
   return query(
-    `SELECT target, level, due_at AS "dueAt", recorded_at AS "recordedAt", notification_status AS "notification"
-       FROM support_escalation WHERE ticket_id = $1 ORDER BY recorded_at, target, level LIMIT 50`,
+    `SELECT e.target, e.level, e.due_at AS "dueAt", e.recorded_at AS "recordedAt",
+            CASE WHEN e.notification_status <> 'pending' OR m.waiting THEN e.notification_status
+                 WHEN m.accepted THEN 'accepted' WHEN m.unsure THEN 'unknown'
+                 WHEN m.cancelled THEN 'cancelled' ELSE 'failed' END AS "notification"
+       FROM support_escalation e
+       CROSS JOIN LATERAL (
+         SELECT COALESCE(bool_or(n.status IN ('pending', 'sending')), false) AS waiting,
+                COALESCE(bool_or(n.status = 'accepted'), false) AS accepted,
+                COALESCE(bool_or(n.status = 'unknown'), false) AS unsure,
+                COALESCE(bool_and(n.status = 'cancelled'), false) AS cancelled
+           FROM notification_record n
+          WHERE n.event_type = '${OVERDUE}' AND n.channel <> 'in_app' AND n.dedupe_key = 'support:' || e.ticket_id || ':first_response:'
+                || to_char(e.due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) m
+      WHERE e.ticket_id = $1 ORDER BY e.recorded_at, e.target, e.level LIMIT 50`,
     [ticketId],
   );
 }
@@ -61,6 +75,8 @@ export async function sendEscalations(): Promise<number> {
         WHERE e.target = 'first_response' AND e.level = 'breached' AND e.notification_status = 'not_enabled'
           AND e.recorded_at > clock_timestamp() - make_interval(hours => $1)
           AND t.status <> 'closed' AND t.first_responded_at IS NULL
+          -- Not a deadline the ticket no longer has, as after its priority was lowered.
+          AND t.first_response_due_at = e.due_at
         ORDER BY e.recorded_at LIMIT 20 FOR UPDATE OF e SKIP LOCKED`,
       [ANNOUNCE_WITHIN_HOURS], db,
     );
@@ -102,11 +118,12 @@ export async function sendEscalations(): Promise<number> {
         for (const r of recipients) await insert(channel, "operational_contact", r.id, r.verified ? null : "CONTACT_UNVERIFIED");
       }
       // A Date keeps milliseconds only; the row is found by the instant as the database wrote it.
-      await db.query(
+      const marked = await db.query(
         `UPDATE support_escalation SET notification_status = $3
           WHERE ticket_id = $1 AND due_at = $2 AND target = 'first_response' AND level = 'breached'`,
         [item.ticketId, item.dueExact, queued ? "pending" : "failed"],
       );
+      if (marked.rowCount !== 1) throw new Error("the breach of an overdue message was not found again");
     }
     return due.length;
   });
