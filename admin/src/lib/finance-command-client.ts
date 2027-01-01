@@ -5,7 +5,7 @@ import { operatorToken } from "./operator-token";
 
 /**
  * Internal command client: Admin backend to the financial commands of competition-service
- * (D-205, D-281). It has its own client, secret file and audience. The marketplace command client
+ * (D-205, D-281, D-363). It has its own client, secret file and audience. The marketplace command client
  * is not accepted in its place, here or in the service.
  *
  * Without its settings every call is refused before anything is sent. That is the state of every
@@ -75,7 +75,7 @@ export async function serviceToken(s: FinanceClientSettings): Promise<string> {
  * tokens are never logged or returned. `path` is built by the server from validated identifiers.
  */
 export async function dispatchFinanceCommand(input: {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PUT";
   path: string;
   session: AdminSession;
   body?: unknown;

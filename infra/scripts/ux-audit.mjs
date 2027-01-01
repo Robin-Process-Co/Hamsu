@@ -2105,6 +2105,160 @@ const legalRefused = async (page) => {
   await legalShown(page, /مجوز «دیدن متن‌های حقوقی» را ندارد/);
   check((await page.locator("main").getByRole("tab").count()) === 0, "no part of the text");
 };
+const SETTINGS_PAGE = "/finance/invoice-settings";
+/** Invoice issuance, the fee account text and the rejection reason texts: a small server in memory, every answer SIMULATED. */
+const invoiceSettings = (tab, stop) => async (page) => {
+  const endSessionWith = await endsWithCommand(page);
+  const sent = [];
+  const by = { enteredBy: "reviewer.synthetic", enteredAt: at(-30) };
+  const issuance = { state: { enabled: stop === "off", changedAt: null, changedBy: null }, history: [], enableAvailable: stop !== "unavailable", testInvoicesOnly: true };
+  const OLD = "متن ساختگی پیشین\nحساب آزمایشی";
+  const NEW = stop === "signed-out" ? TYPED : "متن ساختگی تازه\nحساب آزمایشی دوم";
+  const account = { inForce: stop === "empty" ? null : { versionNo: 1, text: OLD, testContent: true, ...by }, versions: [], testContentOnly: stop !== "real" };
+  if (stop === "real") account.inForce.testContent = false;
+  if (account.inForce) account.versions = [account.inForce];
+  const reasons = ["unreadable", "wrong_invoice", "amount_mismatch", "payment_not_found", "duplicate", "other"].map((code) => ({ code, inForce: null, versions: [] }));
+  const enter = (item, version) => { item.inForce = { versionNo: (item.inForce?.versionNo ?? 0) + 1, ...version, enteredBy: "operator.two", enteredAt: at(0) }; item.versions = [item.inForce, ...item.versions]; };
+  await page.route(/\/api\/finance\/(invoice-issuance|fee-account-text|rejection-reason-texts)/, (r) => {
+    const name = new URL(r.request().url()).pathname.split("/api/finance/")[1];
+    if (stop === "closed") return r.fulfill({ status: 503, json: { code: "FINANCIAL_COMMAND_DISABLED" } });
+    if (r.request().method() === "GET") return r.fulfill({ json: name === "invoice-issuance" ? issuance : name === "fee-account-text" ? account : { items: reasons } });
+    const body = r.request().postDataJSON();
+    sent.push([name, body]);
+    if (stop === "signed-out") return endSessionWith(r);
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    if (stop === "changed") { enter(account, { text: "متن ساختگی همکار", testContent: true }); return r.fulfill({ status: 409, json: { code: "FEE_ACCOUNT_TEXT_CHANGED" } }); }
+    if (name === "invoice-issuance") {
+      issuance.history = [{ changeId: "00000000-0000-4000-8000-000000000c09", enabled: body.enabled, previousEnabled: !body.enabled, actorId: "reviewer.synthetic", changedAt: at(0) }];
+      issuance.state = { enabled: body.enabled, changedAt: at(0), changedBy: "reviewer.synthetic" };
+      return r.fulfill({ json: { changed: true, state: issuance.state } });
+    }
+    if (name === "fee-account-text") { enter(account, { text: body.text, testContent: body.testContent }); return r.fulfill({ json: account.inForce }); }
+    const item = reasons.find((reason) => name.endsWith(`/${reason.code}`));
+    if (body.expectedVersionNo !== (item.inForce?.versionNo ?? null)) return r.fulfill({ status: 409, json: { code: "REASON_TEXT_CHANGED" } });
+    enter(item, { fa: body.fa, en: body.en });
+    return r.fulfill({ json: item.inForce });
+  });
+  await admin(`${SETTINGS_PAGE}${tab === "issuance" ? "" : `?tab=${tab}`}`)(page);
+  const main = page.locator("main");
+  const panel = main.locator('[role="tabpanel"]:visible');
+  const button = (name) => panel.getByRole("button", { name, exact: true });
+  const asked = (text) => page.waitForFunction((words) => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes(words), text);
+  const sentOnce = (name, body) => check(JSON.stringify(sent) === JSON.stringify([[name, body]]), `sent once, got ${JSON.stringify(sent)}`);
+  if (stop === "closed") {
+    await panel.getByText(/هنوز راه‌اندازی نشده است/).waitFor();
+    check((await panel.getByRole("button").count()) === 1 && (await page.locator(RECORDS).count()) === 0, "only the button that reads again");
+    return;
+  }
+  if (tab === "issuance") {
+    await panel.locator(`[data-issuance="${stop === "off" ? "on" : "off"}"]`).waitFor();
+    if (stop === "unavailable") {
+      await panel.getByText(/پیش‌نیازهای آن کامل نشده است/).waitFor();
+      check((await panel.getByRole("button").count()) === 0, "no command where issuance cannot be enabled");
+      return;
+    }
+    const on = stop !== "off";
+    await button(on ? "روشن کردن" : "خاموش کردن").click();
+    await asked(on ? "صدور صورتحساب روشن شود؟" : "صدور صورتحساب خاموش شود؟");
+    check(sent.length === 0, "nothing sent before the question");
+    if (stop === "question") return;
+    await button(on ? "روشن شود" : "خاموش شود").dblclick();
+    await panel.locator(`[data-issuance="${on ? "on" : "off"}"]`).waitFor();
+    await panel.getByText(on ? "صدور صورتحساب روشن است." : "صدور صورتحساب خاموش است.").waitFor();
+    return sentOnce("invoice-issuance", { enabled: on });
+  }
+  if (tab === "account") {
+    await panel.locator(`[data-account="${stop === "empty" ? "none" : "text"}"]`).waitFor();
+    if (stop === "empty") return panel.getByText(/روی صورتحساب حسابی نمی‌بیند/).waitFor();
+    if (stop === "real") {
+      await panel.getByText(/متن حساب واقعی از این صفحه ثبت یا عوض نمی‌شود/).waitFor();
+      check((await panel.locator("textarea, button").count()) === 0, "a real text is only shown");
+      return;
+    }
+    if (stop === "removed") {
+      await button("برداشتن متن").click();
+      await asked("متن فعلی برداشته شود؟");
+      await button("متن برداشته شود").dblclick();
+      await panel.locator('[data-account="none"]').waitFor();
+      return sentOnce("fee-account-text", { text: null, testContent: true, expectedVersionNo: 1 });
+    }
+    const field = panel.locator("textarea");
+    await field.fill(stop === "hidden" ? `12\u202e34` : NEW);
+    await button("ثبت متن").click();
+    await panel.getByText(/تا تأیید نکنید که متن ساختگی است/).waitFor();
+    if (stop === "hidden") return panel.getByText(/نویسهٔ نامرئی دارد/).waitFor();
+    await panel.locator('input[type="checkbox"]').check();
+    await button("ثبت متن").click();
+    await asked("این متن جای متن فعلی را بگیرد؟");
+    check(sent.length === 0, "nothing sent before the question");
+    if (stop === "question") return;
+    await button("متن ثبت شود").dblclick();
+    if (stop === "signed-out") {
+      await heldWithoutRecords(page, field);
+      check((await main.getByText("متن ساختگی پیشین").count()) === 0, "the text in force hidden");
+      return;
+    }
+    if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+    else if (stop === "changed") {
+      await panel.getByText(/متن دیگری ثبت شده و متن شما ثبت نشد/).waitFor();
+      await panel.getByText("متن ساختگی همکار").first().waitFor();
+    } else {
+      await panel.getByText("متن آزمایشی ثبت شد.").waitFor();
+      await panel.locator("p", { hasText: "حساب آزمایشی دوم" }).waitFor();
+    }
+    check((await field.inputValue()) === NEW, "the written text in its field");
+    return sentOnce("fee-account-text", { text: NEW, testContent: true, expectedVersionNo: 1 });
+  }
+  const chosen = panel.locator("select");
+  const typed = panel.locator("textarea:visible").first();
+  await panel.locator('[data-reason="own"]:visible').waitFor();
+  await typed.fill("تصویر رسید واضح نیست.");
+  await chosen.selectOption("duplicate");
+  await page.waitForURL(/group=duplicate/);
+  await panel.locator('[data-code="duplicate"]:visible').waitFor();
+  check((await typed.inputValue()) === "", "a field of its own for each reason");
+  if (stop === "overtaken") {
+    // A colleague writes the first reason; saving the second one reads that, and the draft still knows what it began with.
+    enter(reasons[0], { fa: "متن ساختگی همکار", en: null });
+    await typed.fill("این رسید تکراری است.");
+    await button("ثبت متن").click();
+    await asked("این رسید تکراری است.");
+    await button("متن ثبت شود").click();
+    await panel.locator('[data-code="duplicate"] [data-reason="entered"]').waitFor();
+  }
+  await chosen.selectOption("unreadable");
+  await panel.locator('[data-code="unreadable"]:visible').waitFor();
+  check((await typed.inputValue()) === "تصویر رسید واضح نیست.", "the typed text kept");
+  await button("ثبت متن").click();
+  await asked("The receipt is not readable.");
+  check(sent.length === (stop === "overtaken" ? 1 : 0), "nothing of this reason sent before the question");
+  if (stop === "question") return;
+  if (stop === "overtaken") {
+    const first = panel.locator('[data-code="unreadable"]');
+    await first.getByText("متن ساختگی همکار").first().waitFor();
+    await button("متن ثبت شود").click();
+    await first.getByText(/متن دیگری ثبت شده و متن شما ثبت نشد/).waitFor();
+    check((await typed.inputValue()) === "تصویر رسید واضح نیست.", "the typed text kept beside the colleague's");
+    await button("ثبت متن").click();
+    await asked("تصویر رسید واضح نیست.");
+    await button("متن ثبت شود").click();
+    await first.getByText("متن این دلیل ثبت شد.").waitFor();
+    const versions = JSON.stringify(sent.map(([name, body]) => [name.split("/").at(-1), body.expectedVersionNo]));
+    return check(versions === '[["duplicate",null],["unreadable",null],["unreadable",1]]', `the version of each draft, got ${versions}`);
+  }
+  await button("متن ثبت شود").dblclick();
+  await panel.locator('[data-reason="entered"]:visible').waitFor();
+  return sentOnce("rejection-reason-texts/unreadable", { fa: "تصویر رسید واضح نیست.", en: null, expectedVersionNo: null });
+};
+/** Another operator who opens the address gets one sentence, and none of the settings is asked for. */
+const invoiceSettingsNotAllowed = async (page) => {
+  let reads = 0;
+  await page.route(/\/api\/finance\//, (r) => { reads += 1; return r.fulfill({ status: 403, json: { code: "SUPER_ADMIN_ONLY" } }); });
+  await page.route("**/api/auth/me", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), isSuperAdmin: false } }));
+  await admin(SETTINGS_PAGE)(page);
+  await page.locator("main").getByText("این بخش فقط برای مدیر ارشد است.").first().waitFor();
+  check(reads === 0 && (await page.locator("main").getByRole("tab").count()) === 0, "no tab and no request");
+};
 const RELEASED_PAGE = "/finance/released-allocations";
 /** Beside a long state the name keeps at least half of its row, at every width. */
 const releasedList = async (page) => {
@@ -4233,6 +4387,11 @@ const SURFACES = {
     ["receipts-not-allowed", receiptsWith(), DEEP_WIDTHS], ["receipt-read-only", receiptsWith("invoice:view"), DEEP_WIDTHS], ["receipt-choice", receiptChoice],
     ["receipt-question", receiptReview("question")], ["receipt-confirm", receiptReview("confirm")], ["receipt-confirm-calendar", receiptReview("confirm-calendar")],
     ...["taken", "file", "missing", "accepted", "rejected", "changed", "unknown", "signed-out", "confirm-missing", "confirm-refused", "confirm-recorded", "confirm-repeated", "confirm-signed-out"].map((stop) => [`receipt-${stop}`, receiptReview(stop), DEEP_WIDTHS]),
+    ...["issuance", "account", "reasons"].map((tab) => [`invoice-${tab}`, async (page) => { await admin(`${SETTINGS_PAGE}?tab=${tab}`)(page); await page.locator("main h2:visible").first().waitFor(); }]),
+    ["invoice-issuance-question", invoiceSettings("issuance", "question")], ["invoice-account-question", invoiceSettings("account", "question")], ["invoice-reasons-question", invoiceSettings("reasons", "question")],
+    ...["closed", "unavailable", "on", "off"].map((stop) => [`invoice-issuance-${stop}`, invoiceSettings("issuance", stop), DEEP_WIDTHS]),
+    ...["closed", "empty", "real", "hidden", "entered", "removed", "changed", "unknown", "signed-out"].map((stop) => [`invoice-account-${stop}`, invoiceSettings("account", stop), DEEP_WIDTHS]),
+    ...["closed", "entered", "overtaken"].map((stop) => [`invoice-reasons-${stop}`, invoiceSettings("reasons", stop), DEEP_WIDTHS]), ["invoice-settings-not-allowed", invoiceSettingsNotAllowed, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
     ["released-earlier", releasedEarlier], ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],
     ["released-changed", releaseChanged, DEEP_WIDTHS], ["released-disabled", releaseDisabled, DEEP_WIDTHS],
