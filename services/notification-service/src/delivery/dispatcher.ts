@@ -118,7 +118,7 @@ async function sendToAccount(item: Claimed, account: string, providers: Provider
     ({ provider: null, result: { outcome: "unavailable", errorCode: code }, final: code, cancel });
   const blocked = await revalidate(item);
   if (blocked) return stop(blocked.code, blocked.cancel);
-  let to: string | null;
+  let to: string | null | false;
   try {
     if (!(await accounts.accountsOf(item.recipient_party_id!)).includes(account)) return stop("RECIPIENT_NOT_AUTHORIZED", true);
     to = await accounts.addressOf(account, item.channel, item.template_key);
@@ -126,6 +126,7 @@ async function sendToAccount(item: Claimed, account: string, providers: Provider
     // Nothing was handed to a provider, so it is tried again.
     return { provider: null, result: { outcome: "unavailable", errorCode: "RECIPIENT_LOOKUP_FAILED" } };
   }
+  if (to === false) return stop("SMS_NOT_ALLOWED_FOR_ACCOUNT");
   if (!to) return stop("CONTACT_UNVERIFIED");
   return deliver(item, to, providers);
 }

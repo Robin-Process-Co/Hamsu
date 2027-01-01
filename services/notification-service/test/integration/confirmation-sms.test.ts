@@ -5,7 +5,7 @@ import { dispatchDue } from "../../src/delivery/dispatcher";
 import type { Providers } from "../../src/delivery/providers";
 import { query } from "../../src/infra/db";
 import { applyMarketEvent } from "../../src/market/notices";
-import type { AccountContactPort, RecipientsPort } from "../../src/market/recipients";
+import { addressFrom, type AccountContactPort, type RecipientsPort } from "../../src/market/recipients";
 
 const participant = randomUUID();
 const organizer = randomUUID();
@@ -58,3 +58,13 @@ test("result SMS: each side once, at its verified Iranian number", async () => {
     delete process.env.NOTIFICATION_CONFIRMATION_SMS_NOTICES_ENABLED;
   }
 });
+
+test("result SMS: an account identity does not allow, or an answer without the field, gets none", () => {
+  assert.deepEqual(
+    [{ address: "+989120000000" }, { address: "+989120000000", smsAllowed: false }, { address: "+989120000000", smsAllowed: true }]
+      .map((body) => addressFrom("sms", body)),
+    [false, false, "+989120000000"],
+  );
+  assert.equal(addressFrom("email", { address: "a@example.test" }), "a@example.test");
+});
+

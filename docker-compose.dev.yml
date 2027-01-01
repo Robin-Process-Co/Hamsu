@@ -646,6 +646,9 @@ services:
       NOTIFICATION_INVOICE_NOTICES_ENABLED: "false"
       # SMS of an announced result to each side (D-291): off, and it needs the marketplace switch too.
       NOTIFICATION_CONFIRMATION_SMS_NOTICES_ENABLED: "false"
+      # E-mail of a recorded transaction, and payment notices to the liable party: off.
+      NOTIFICATION_CONFIRMATION_EMAIL_NOTICES_ENABLED: "false"
+      NOTIFICATION_PAYMENT_NOTICES_ENABLED: "false"
       SERVICE_TOKEN_URL: http://keycloak:8080/realms/hamsu-services/protocol/openid-connect/token
       SERVICE_CLIENT_ID: svc-notification-service
       SMTP_HOST: ${SMTP_HOST:-}

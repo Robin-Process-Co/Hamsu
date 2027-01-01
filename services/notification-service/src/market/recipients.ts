@@ -36,8 +36,13 @@ export type AccountContactPort = {
   /** The accounts that act for the party now. */
   accountsOf(partyId: string): Promise<string[]>;
   /** The verified address of an open account, or null. Never stored or logged. */
-  addressOf(accountId: string, channel: "email" | "sms", purpose: string): Promise<string | null>;
+  /** False: identity does not allow an SMS to this account (test accounts). */
+  addressOf(accountId: string, channel: "email" | "sms", purpose: string): Promise<string | null | false>;
 };
+
+/** An SMS leaves only on an explicit yes: without the field nobody gets one. */
+export const addressFrom = (channel: "email" | "sms", body: { address: string | null; smsAllowed?: unknown }): string | null | false =>
+  (channel === "sms" && body.smsAllowed !== true ? false : body.address);
 
 export const httpAccountContactPort: AccountContactPort = {
   accountsOf: (partyId) => httpRecipientsPort.accountsOf(partyId),
@@ -51,11 +56,11 @@ export const httpAccountContactPort: AccountContactPort = {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (res.status === 401) tokens.forget(CONTACT_SCOPE);
-    const body = (await res.json().catch(() => null)) as { code?: unknown; address?: unknown } | null;
+    const body = (await res.json().catch(() => null)) as { code?: unknown; address?: unknown; smsAllowed?: unknown } | null;
     if (res.status === 404 && body?.code === "ACCOUNT_NOT_AVAILABLE") return null;
     if (!res.ok || !body || !(body.address === null || typeof body.address === "string")) {
       throw new Error(`The address could not be read (${res.status})`);
     }
-    return body.address;
+    return addressFrom(channel, body as { address: string | null; smsAllowed?: unknown });
   },
 };

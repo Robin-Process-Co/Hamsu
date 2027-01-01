@@ -69,6 +69,8 @@ const SYNTHETIC: Record<string, Record<string, string>> = {
   "market.allocation_released": {},
   "market.competition_no_winner": {},
   "invoice.issued": { number: "INV-1405-000001" },
+  "payment.confirmed": {},
+  "payment.withdrawn": {},
 };
 
 /** A part of a Persian SMS holds 67 characters: two parts at most, with the longest code. */

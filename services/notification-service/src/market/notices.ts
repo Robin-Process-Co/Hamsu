@@ -49,6 +49,8 @@ function sideOf(allocationId: unknown, side: string): string[] {
 const RESULT_NOTICES = ["confirmation.result_organizer", "confirmation.result_winner"];
 export const confirmationSmsNoticesEnabled = (): boolean => process.env.NOTIFICATION_CONFIRMATION_SMS_NOTICES_ENABLED === "true";
 
+export const confirmationEmailNoticesEnabled = (): boolean => process.env.NOTIFICATION_CONFIRMATION_EMAIL_NOTICES_ENABLED === "true";
+
 /** A notice that asks `side` to answer. A deadline that has passed is not announced, however late. */
 function asking(template: string, payload: Payload, field: string, side: "participant" | "organizer"): Notice[] {
   const expires = new Date(String(payload[field]));
@@ -135,7 +137,20 @@ function invoiced(payload: Payload): Notice[] {
   return [{ template: INVOICE_TEMPLATE, party: partyOf(payload, "liable_party_id"), variables: { number: payload.invoice_number }, channels: ["email"] }];
 }
 
+export const SETTLEMENT_EVENT = "fee.invoice_settlement_changed";
+export const paymentNoticesEnabled = (): boolean => process.env.NOTIFICATION_PAYMENT_NOTICES_ENABLED === "true";
+
+/** To the liable party: payment confirmed, or an earlier confirmation withdrawn (D-179). No amount and no reason. */
+function settlementChanged(payload: Payload): Notice[] {
+  if (!paymentNoticesEnabled()) return [];
+  const settled = payload.resulting_status === "settled";
+  if (!settled && payload.previous_status !== "settled") return [];
+  const party = partyOf(payload, "trading_party_id");
+  return [settled ? { template: "payment.confirmed", party } : { template: "payment.withdrawn", party, channels: ["email"] }];
+}
+
 const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
+  [SETTLEMENT_EVENT]: settlementChanged,
   [INVOICE_EVENT]: invoiced,
   "allocation.created": (p) => selected("market.allocation_selected", p),
   "reserve.invited": (p) => selected("market.reserve_invited", p),
@@ -143,7 +158,9 @@ const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
   "allocation.finalized": (p) => bothParties("market.allocation_finalized", p),
   "allocation.side_confirmed": sideConfirmed,
   "allocation.confirmation_deadline_extended": extended,
-  "allocation.established": (p) => bothParties("confirmation.established", p),
+  // N2 (D-336): in the application and by e-mail, without SMS.
+  "allocation.established": (p) => bothParties("confirmation.established", p)
+    .map((notice): Notice => ({ ...notice, channels: confirmationEmailNoticesEnabled() ? ["email"] : undefined })),
   "allocation.confirmation_suspended": (p) => [{ template: "confirmation.suspended", party: partyOf(p, "organizer_party_id") }],
   // Every release closes the reservation.
   "allocation.released": released,
@@ -163,14 +180,14 @@ const NOTICES: Record<string, (payload: Payload) => Notice[]> = {
   "opportunity.remainder_not_published": (p) => [{ template: "market.remainder_not_published", party: partyOf(p, "organizer_party_id") }],
 };
 
-export const MARKET_EVENTS = Object.keys(NOTICES).filter((type) => type !== INVOICE_EVENT);
+export const MARKET_EVENTS = Object.keys(NOTICES).filter((type) => type !== INVOICE_EVENT && type !== SETTLEMENT_EVENT);
 
 export type MarketResult = "notified" | "duplicate" | "ignored" | "deferred";
 
 export async function applyMarketEvent(envelope: unknown, recipients: RecipientsPort): Promise<MarketResult> {
   const e = (envelope ?? {}) as Record<string, unknown>;
   const eventType = e.event_type as string;
-  if (!MARKET_EVENTS.includes(eventType) && eventType !== INVOICE_EVENT) throw new ContractViolation("Invalid marketplace event: event_type");
+  if (!MARKET_EVENTS.includes(eventType) && eventType !== INVOICE_EVENT && eventType !== SETTLEMENT_EVENT) throw new ContractViolation("Invalid marketplace event: event_type");
   const eventId = e.event_id;
   if (typeof eventId !== "string" || !UUID_RE.test(eventId)) throw new ContractViolation("Invalid marketplace event: event_id");
   const payload = (e.payload ?? {}) as Payload;
