@@ -786,9 +786,9 @@ Implemented in code, in force with the release that contains it: the registry of
 
 **Order of work.** (1) Safe grant interface. (2) Audit that cannot be changed, with a separate database identity. (3) One registry for all keys. (4) Super Admin resolution of D-189 and approval workflow of §12.2; after this the first publication needs no second person. (5) Role tables and resolver. (6) Role API with preview. (7) Screens. (8) Operator accounts linked to a real person; only then do roles have users.
 
-### 12.2 Approval workflows (Decisions D-193, D-199, D-200; approved, not implemented)
+### 12.2 Approval workflows (Decisions D-193, D-199, D-200; approved, partly implemented)
 
-One shared component of the Admin backend carries the approvals of every module (TD-010). It extends the draft and approval mechanism of configuration (D-153). It covers platform configuration, catalog configuration and templates, message templates, support policies, SLA and undertaking definitions. The service that owns the content checks the stated author, approvals and workflow version again at publication. Until this is released, each module keeps its present rule.
+One shared component of the Admin backend carries the approvals of every module (TD-010). It extends the draft and approval mechanism of configuration (D-153). It covers platform configuration, catalog configuration and templates, message templates, support policies, SLA and undertaking definitions. The service that owns the content checks the stated author, approvals and workflow version again at publication. Until this is released, each module keeps its present rule. Implemented so far for platform configuration: the rule for the Super Admin below. Configurable workflows for other administrators are not built.
 
 - **Super Admin:** writes, approves and publishes alone in all these modules, always. The audit and the version show "self-approved" and never "independently approved".
 - **Others:** the workflow in force says whether an independent approval is needed, which roles give it and who publishes. Until the Super Admin sets one, independent approval is needed (TD-007). Holding several roles does not avoid it.
@@ -1143,7 +1143,7 @@ Possession of a general support role, ticket access, or document view does **not
 
 **Decision D-154:** the four keys are catalogued and independent; no key implies another. The Super Admin holds them without a grant (D-189); any other operator needs an explicit, audited grant (§12.1). **Decision D-153:** an operator who created or edited a draft cannot approve or reject it, whatever keys that operator holds, and an approval is void once the draft is edited. **Decision D-193** (approved, not implemented) lets the Super Admin write, approve and publish platform configuration alone and replaces the fixed rule for others by a workflow that only the Super Admin sets (§12.2).
 
-Until D-193 is released, nobody approves a draft that they wrote or edited, the Super Admin included. The first publication therefore still needs a second operator: the Super Admin and one other, who holds `config:manage` or `config:approve` (see `proposals/CFG-operational-configuration.md` §3).
+The Super Admin approves and publishes their own draft alone (D-193 item 1, D-199). `config-service` accepts that only with the role in the verified operator token together with the statement of the Admin backend, and only when the approver publishes in person. The version and the audit then say `self`, otherwise `independent`. Nobody else approves a draft that they wrote or edited (TD-007).
 
 Whether the publisher must differ from the authors and approvers is part of the workflow that the Super Admin sets (D-193).
 

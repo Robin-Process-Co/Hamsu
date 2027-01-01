@@ -496,6 +496,7 @@ function DraftsTab(props: { ctx: Ctx; onReason: (typed: boolean) => void; onEdit
                       <>
                         <span className={records.sub}>{ctx.t("reviewer")}: {ctx.name(draft.decision.approverId)}</span>
                         <span className={records.sub}>{configDate(ctx.lang, draft.decision.decidedAt)}</span>
+                        {draft.decision.decision === "approved" && draft.authorIds.includes(draft.decision.approverId) ? <span className={records.sub}>{ctx.t("selfApproved")}</span> : null}
                         {draft.decision.justification ? <p className={styles.note}>{draft.decision.justification}</p> : null}
                       </>
                     ) : stale ? (
@@ -520,10 +521,11 @@ function DraftsTab(props: { ctx: Ctx; onReason: (typed: boolean) => void; onEdit
                         </label>
                       ) : null}
                       {ctx.can("config:approve") && draft.status === "pending_approval" ? (
-                        mine ? (
+                        mine && !ctx.overview.me.superAdmin ? (
                           <span className={styles.note}>{ctx.t("selfApproval")}</span>
                         ) : (
                           <>
+                            {mine ? <span className={styles.note}>{ctx.t("selfApprovalSuperAdmin")}</span> : null}
                             <Button disabled={busy} onClick={() => void act(draft, "approve")}>{ctx.t("approve")}</Button>
                             <Button variant="danger" disabled={busy} onClick={() => { setRejecting(draft.draftId); setReason(""); setReasonError(null); }}>{ctx.t("reject")}</Button>
                           </>
@@ -660,6 +662,7 @@ function VersionDetail(props: { ctx: Ctx; head: ConfigVersionHead; onRestore: (t
                   <td role="cell"><PhoneLabel>{ctx.t("author")}</PhoneLabel><Contributors ctx={ctx} evidence={evidence.get(change.settingKey)} actors={data.actors} /></td>
                   <td role="cell"><PhoneLabel>{ctx.t("approver")}</PhoneLabel>
                     {ctx.name(evidence.get(change.settingKey)?.approverId, data.actors)}
+                    {evidence.get(change.settingKey)?.approval === "self" ? <span className={records.sub}>{ctx.t("selfApproved")}</span> : null}
                     {evidence.get(change.settingKey)?.draftRevision ? (
                       <span className={records.sub}>
                         {ctx.t("approvedRevision")}: {configNumber(ctx.lang, evidence.get(change.settingKey)!.draftRevision!)}

@@ -44,7 +44,7 @@ export type ConfigOverview = {
   consumers: ConfigConsumer[];
   drafts: ConfigDraft[];
   actors: Record<string, string>;
-  me: { id: string; permissions: string[] };
+  me: { id: string; permissions: string[]; superAdmin?: boolean };
 };
 
 /** The days of the week in the order they are shown; also the keys of a `weekly_hours` value (Decision D-262). */
@@ -63,6 +63,8 @@ export type ConfigEvidence = {
   authorId: string;
   approverId: string;
   contributorIds?: string[];
+  /** `self`: approved by a person who also wrote it, which only the Super Admin may do (D-193). Absent in older versions, where every approval was independent. */
+  approval?: "self" | "independent";
   draftRevision?: number | null;
   approvedAt?: string | null;
   publisherId?: string;

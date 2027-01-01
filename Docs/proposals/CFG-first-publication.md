@@ -10,7 +10,7 @@ Compiled 2026-12-25 from `origin/main` 76a0db2016ba56bc403234905c4949d4d16f548a.
 
 **Outstanding for the owner:** nothing. The number of approvers per opportunity is settled by D-218: one independent approver, changeable by the Super Admin (D-200).
 
-**Who publishes:** D-193 lets the Super Admin write, approve and publish alone. The first publication therefore waits for the release of D-189 and D-193, not for a second person. The findings below describe the code of today.
+**Who publishes:** D-193 lets the Super Admin write, approve and publish alone. With that release the first publication needs no second person. The findings below were written before it.
 
 ## How to read the table
 
@@ -27,7 +27,7 @@ These answers are the same for all 22 settings:
 
 - **Permission (column "Perm." = P).** Draft, edit, submit, withdraw: `config:manage`. Approve or reject: `config:approve`, by someone who neither wrote nor edited the draft. Publish: `config:publish`. Seeing the screen: `config:view`. No key implies another. Sources: D-154, D-153 item 8, `admin/src/lib/config-admin-policy.ts:22-24,48-51`.
 - **Place in the Admin Panel.** System Configuration → Operational configuration (`/system/configuration`), for all 22 settings.
-- **Workflow.** Super Admin: alone, marked as self-approved. Others: independent approval until the Super Admin sets another workflow (D-193, D-199, TD-007, TD-010; `rbac.md` §12.2). Not implemented yet.
+- **Workflow.** Super Admin: alone, marked as self-approved. Others: independent approval until the Super Admin sets another workflow (D-193, D-199, TD-007, TD-010; `rbac.md` §12.2). The part for the Super Admin is implemented, other workflows are not.
 - **Default = none.** No service contains a fallback value. The registry only repeats the documented value so that the screen can fill a draft with it (D-153 item 6; `opp/infra/config.ts:11-13`; `comp/infra/config.ts:11-12`).
 - **Names.** The Persian and English setting names come from the registry (`labelFa`, `labelEn`), which the screen displays (`ConfigScreen.tsx:792`). The locale file `admin/src/lib/config-i18n.ts` holds the other screen texts, not the setting names. No name is missing.
 - **When a change takes effect.** A consumer applies a new version on the `config.published` event, at start, or at the 60-second reconciliation (D-157). The timing column states what happens to objects that already exist.

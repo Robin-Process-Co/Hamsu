@@ -120,14 +120,15 @@ function actorId(value: unknown, field: string): string {
  * `publicationId` returns the version that request created.
  *
  * The Admin backend owns drafts and approvals. This service still refuses a change whose
- * stated author and approver are the same person, a setting that is unknown or not yet
+ * stated approver also wrote or edited it, unless that person is the Super Admin and publishes
+ * it in person (D-193 item 1, D-199; for everybody else TD-007), a setting that is unknown or not yet
  * open for publication, an invalid value, and a snapshot with a missing dependency.
  */
 /**
  * How the publisher was authenticated (Decision D-161). `tokenId` makes the operator token
  * single use; the rest is stored with the version as evidence. No token is stored.
  */
-export type PublicationAuth = { tokenId: string; tokenExpiresAt: number; sessionId: string; clientId: string; permission: string; requestId: string | null };
+export type PublicationAuth = { tokenId: string; tokenExpiresAt: number; sessionId: string; clientId: string; permission: string; superAdmin: boolean; requestId: string | null };
 
 export async function publish(input: PublicationInput, operatorId: string, auth?: PublicationAuth): Promise<VersionHead & { replayed: boolean; changedKeys: ChangedKey[] }> {
   const publicationId = requireUuid(input.publicationId, "publicationId");
@@ -149,12 +150,15 @@ export async function publish(input: PublicationInput, operatorId: string, auth?
     const listed = c.contributorIds === undefined ? [] : c.contributorIds;
     if (!Array.isArray(listed) || listed.length > 50) throw badRequest("VALIDATION_FAILED", "contributorIds must be a list");
     const contributorIds = [...new Set([authorId, ...listed.map((id) => actorId(id, "contributorIds"))])];
-    if (contributorIds.includes(approverId)) throw forbidden("SELF_APPROVAL_REJECTED", "An author or editor of a change cannot be its approver");
+    const approval = contributorIds.includes(approverId) ? "self" : "independent";
+    if (approval === "self" && !(auth?.superAdmin === true && approverId === operatorId)) {
+      throw forbidden("SELF_APPROVAL_REJECTED", "An author or editor of a change cannot be its approver");
+    }
     const draftRevision = c.draftRevision === undefined ? null : Number(c.draftRevision);
     if (draftRevision !== null && (!Number.isSafeInteger(draftRevision) || draftRevision < 1)) throw badRequest("VALIDATION_FAILED", "draftRevision must be a positive whole number");
     const approvedAt = typeof c.approvedAt === "string" && !Number.isNaN(Date.parse(c.approvedAt)) ? new Date(c.approvedAt).toISOString() : null;
     return {
-      settingKey: setting.key, value: checked.value, draftId: requireUuid(c.draftId, "draftId"), authorId, approverId,
+      settingKey: setting.key, value: checked.value, draftId: requireUuid(c.draftId, "draftId"), authorId, approverId, approval,
       contributorIds, draftRevision, approvedAt, history: historyOf(c.history),
     };
   });
@@ -219,7 +223,7 @@ export async function publish(input: PublicationInput, operatorId: string, auth?
       [
         versionId, versionNo, operatorId, JSON.stringify(changes.map((c) => c.draftId)), publicationId,
         JSON.stringify(changes.map((c) => ({
-          settingKey: c.settingKey, draftId: c.draftId, authorId: c.authorId, contributorIds: c.contributorIds, approverId: c.approverId,
+          settingKey: c.settingKey, draftId: c.draftId, authorId: c.authorId, contributorIds: c.contributorIds, approverId: c.approverId, approval: c.approval,
           draftRevision: c.draftRevision, approvedAt: c.approvedAt, publisherId: operatorId,
           previous: changedKeys.find((k) => k.settingKey === c.settingKey)?.previous ?? null, value: c.value, history: c.history,
         }))),

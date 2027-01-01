@@ -253,6 +253,27 @@ test("evidence D-160: an approver who wrote or edited the draft is refused, whoe
   assert.equal(await p({ contributorIds: ["author-1", "editor-2"] }), "ok");
 });
 
+test("publish D-193/D-199: the Super Admin publishes what only they wrote and approved; the version says so; nobody else does", async () => {
+  await reset();
+  const auth = (superAdmin: boolean) => ({
+    tokenId: randomUUID(), tokenExpiresAt: Date.now() + 60_000, sessionId: "s", clientId: "c", permission: "config:publish", superAdmin, requestId: null,
+  });
+  const own = { authorId: "root", approverId: "root", contributorIds: ["root"] };
+  const body = (extra: Record<string, unknown>) => ({
+    publicationId: randomUUID(), expectedVersionNo: 0, changes: [change("fees.tariff_model", "fixed"), change("fees.fixed_percent", "1.0", extra)],
+  });
+  const refused = "403 SELF_APPROVAL_REJECTED";
+  assert.equal(await code(publish(body(own), "root")), refused, "no proof of the caller");
+  assert.equal(await code(publish(body(own), "root", auth(false))), refused, "an ordinary operator (TD-007)");
+  assert.equal(await code(publish(body(own), "another", auth(true))), refused, "the approval of a person who does not publish it");
+  assert.equal(await code(publish(body({ contributorIds: ["author-1", "approver-1"] }), "root", auth(true))), refused, "the self-approval of somebody else");
+  assert.equal((await query("SELECT 1 FROM published_config_version")).length, 0);
+  const version = await publish(body(own), "root", auth(true));
+  const stored = await getVersion(version.versionNo);
+  const kinds = Object.fromEntries((stored.approvalEvidence as Array<{ settingKey: string; approval: string }>).map((e) => [e.settingKey, e.approval]));
+  assert.deepEqual(kinds, { "fees.tariff_model": "independent", "fees.fixed_percent": "self" });
+});
+
 test("publish D-158: the approved initial values form one consistent first version", async () => {
   await reset();
   const { SETTINGS } = await import("../../src/config/registry");
@@ -274,7 +295,7 @@ test("publish D-158: the approved initial values form one consistent first versi
 
 test("publish D-161: an operator token is used once; a replay publishes nothing; the version records how its publisher was authenticated", async () => {
   await reset();
-  const auth = (tokenId: string, expiresIn = 60_000) => ({ tokenId, tokenExpiresAt: Date.now() + expiresIn, sessionId: "sess-9", clientId: "hamsu-admin-config-command", permission: "config:publish", requestId: "req-1" });
+  const auth = (tokenId: string, expiresIn = 60_000) => ({ tokenId, tokenExpiresAt: Date.now() + expiresIn, sessionId: "sess-9", clientId: "hamsu-admin-config-command", permission: "config:publish", superAdmin: false, requestId: "req-1" });
   const body = (value: string, expectedVersionNo: number) => ({ publicationId: randomUUID(), expectedVersionNo, changes: [change("publishing.min_start_lead_hours", value)] });
   const v1 = await publish(body("4", 0), "operator-1", auth("jti-a"));
   assert.equal(v1.versionNo, 1);
