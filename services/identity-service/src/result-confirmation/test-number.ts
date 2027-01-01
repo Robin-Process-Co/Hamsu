@@ -10,7 +10,7 @@ import { syntheticOnly } from "../participation/synthetic-only";
 export const TEST_CODES_PER_CONFIRMATION = 3;
 export const TEST_CODES_PER_DAY = 6;
 
-/** Stands in the records in place of the number, which is a real person's and is kept nowhere. */
+/** Stands in the records of this service in place of the number, which is a real person's. */
 const RECORDED = "test-number";
 
 /**
