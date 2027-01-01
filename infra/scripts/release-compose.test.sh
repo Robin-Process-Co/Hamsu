@@ -121,13 +121,14 @@ both() { python3 -c '
 import json, sys
 c = json.load(open(sys.argv[1]))["services"]; c["identity-service"]["environment"]["SYNTHETIC_PARTICIPATION_ENABLED"] = "true"
 for name in ("competition-service", "opportunity-service"): c[name]["environment"].update(EVENT_DEDUP_TTL_SECONDS="604800" if name in sys.argv[3:] else "", DEAD_LETTER_REPLAY_ENABLED="true")
-c["competition-service"].setdefault("deploy", {})["replicas"] = int(sys.argv[2]); print(json.dumps({"services": c}))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
+c[sys.argv[3] if len(sys.argv) > 3 else "competition-service"].setdefault("deploy", {})["replicas"] = int(sys.argv[2]); print(json.dumps({"services": c}))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
 pass "both consumers, each once, while test accounts take part (TD-006)" both 1 competition-service opportunity-service
 for name in competition-service opportunity-service; do
   refused "test accounts take part while only $name consumes" "is on without both event consumers" both 1 "$name"
 done
 refused "test accounts take part while nothing consumes" "is on without both event consumers" both 1
-refused "a second one beside it" "competition-service: does not run 1 time(s)" both 2 competition-service opportunity-service
+refused "a second competition-service beside it" "competition-service: does not run 1 time(s)" both 2 competition-service opportunity-service
+refused "a second opportunity-service beside it" "opportunity-service: does not run 1 time(s)" both 2 opportunity-service competition-service
 window() { python3 -c '
 import json, sys
 c = json.load(open(sys.argv[1]))["services"]; c["identity-service"]["environment"].update(SYNTHETIC_PARTICIPATION_ENABLED="true", IDENTITY_TEST_WINDOW_ENABLED="true")
