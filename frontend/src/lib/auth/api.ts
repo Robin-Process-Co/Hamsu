@@ -4,7 +4,7 @@
  */
 
 import { resolveBrowserApiBase } from "@/lib/auth/api-base";
-import type { LegalDocument, LegalKind } from "@/lib/legal/documents";
+import type { LegalDocument, LegalDocuments, LegalKind } from "@/lib/legal/documents";
 
 export type AuthIntegrationErrorCode =
   | "AUTH_SERVICE_UNAVAILABLE"
@@ -81,6 +81,8 @@ export type RegistrationDraft = {
   privacyVersion?: string;
   /** The language in which both were shown. */
   legalLanguage?: "fa" | "en";
+  /** The versions are those of the test texts (D-362). Both sets count from 1, so the numbers alone do not say which was read. */
+  testTexts?: true;
 };
 
 export type LoginCredentials = {
@@ -287,6 +289,18 @@ export async function readLegalText(kind: LegalKind, version?: string): Promise<
 /** Public. `null`: no text of this kind is published. */
 export async function fetchLegalText(kind: LegalKind, version?: string): Promise<LegalDocument | null> {
   return (await readLegalText(kind, version)).document;
+}
+
+/**
+ * The two test texts of a test mailbox, where only those register (D-362). They are no published texts and are answered to
+ * nobody else. The address goes in the body, so that no address of a person stands in a URL.
+ */
+export async function readTestTexts(email: string): Promise<LegalDocuments> {
+  const answer = await postJson<{ test?: unknown; terms?: LegalDocument; privacy?: LegalDocument }>("/api/v1/auth/register/texts", { email });
+  if (answer.test !== true || !answer.terms?.version || !answer.privacy?.version) {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "The test texts could not be read");
+  }
+  return { terms: answer.terms, privacy: answer.privacy };
 }
 
 export async function startRegistration(
@@ -744,18 +758,30 @@ export async function fetchAcceptedConsents(): Promise<AcceptedConsent[]> {
   return (await getJson<{ accepted: AcceptedConsent[] }>(`${V}/identity-consent/accepted`)).accepted;
 }
 
+/** `test`: a text of the test environment (D-362). It has no legal effect and is never an acceptance of a published text. */
 export type LegalAcceptance = {
   /** Empty while nothing is published. */
-  due: { kind: LegalKind; version: string }[];
-  accepted: { id: string; kind: LegalKind; version: string; language: "fa" | "en"; acceptedAt: string }[];
+  due: { kind: LegalKind; version: string; test: boolean }[];
+  accepted: { id: string; kind: LegalKind; version: string; test: boolean; language: "fa" | "en"; acceptedAt: string }[];
 };
 
-export function fetchLegalAcceptance(): Promise<LegalAcceptance> {
-  return getJson("/api/v1/auth/legal-acceptance");
+/** An entry that does not say whether it is a test text is never shown as a real one: the whole answer counts as unread. */
+export async function fetchLegalAcceptance(): Promise<LegalAcceptance> {
+  const answer = await getJson<LegalAcceptance>("/api/v1/auth/legal-acceptance");
+  if (![...answer.due, ...answer.accepted].every((entry) => typeof entry.test === "boolean")) {
+    throw new AuthIntegrationError("AUTH_SERVICE_UNAVAILABLE", "The acceptances could not be read");
+  }
+  return answer;
 }
 
-/** `version` and `language` name the text the person read. The server refuses any version but the one in force. */
-export function acceptLegalText(input: { kind: LegalKind; version: string; language: "fa" | "en" }): Promise<{ acceptedAt: string }> {
+/** The words of a test text that this account has to accept or accepted. Nobody else can read them. */
+export async function fetchOwnTestText(kind: LegalKind, version: string): Promise<LegalDocument | null> {
+  const answer = await getJson<{ version?: LegalDocument; test?: unknown }>(`/api/v1/auth/legal-acceptance/text?kind=${kind}&version=${encodeURIComponent(version)}&test=true`);
+  return answer.test === true && answer.version ? answer.version : null;
+}
+
+/** `version`, `test` and `language` name the text the person read. The server refuses any version but the one in force. */
+export function acceptLegalText(input: { kind: LegalKind; version: string; language: "fa" | "en"; test?: true }): Promise<{ acceptedAt: string }> {
   return verificationPost("/api/v1/auth/legal-acceptance", JSON.stringify({ ...input, accepted: true }), true);
 }
 
