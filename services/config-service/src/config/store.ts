@@ -120,9 +120,9 @@ function actorId(value: unknown, field: string): string {
  * `publicationId` returns the version that request created.
  *
  * The Admin backend owns drafts and approvals. This service still refuses a change whose
- * stated approver also wrote or edited it, unless that person is the Super Admin and publishes
- * it in person (D-193 item 1, D-199; for everybody else TD-007), a setting that is unknown or not yet
- * open for publication, an invalid value, and a snapshot with a missing dependency.
+ * stated approver also wrote or edited it (TD-007), a setting that is unknown or not yet open
+ * for publication, an invalid value, and a snapshot with a missing dependency. One exception:
+ * the Super Admin may approve an own change and must then publish it in person (D-193, D-199).
  */
 /**
  * How the publisher was authenticated (Decision D-161). `tokenId` makes the operator token
