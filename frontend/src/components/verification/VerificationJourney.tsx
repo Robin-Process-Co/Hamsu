@@ -620,6 +620,7 @@ function StepPanel({ me, step, journey, reload, onAdvance, onGoTo, foreignDraft,
         setMessage({ tone: "warning", text: t("verification:error.VISUAL_KYC_NOT_COMPARED"), title: t("verification:error.title") });
         return;
       }
+      setVideoWait(null);
       void run("visual", async () => {
         // Finnotech and the national card use the Jalali yyyy/mm/dd form.
         // The field holds an ISO date in either calendar; the provider contract takes Jalali yyyy/mm/dd.
