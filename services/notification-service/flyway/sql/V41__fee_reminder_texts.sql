@@ -1,4 +1,4 @@
--- Proposed texts of the fee-payment reminder and the overdue notice (D-033, D-289). Drafts only:
+-- Default texts, approved on 2027-01-01, of the fee-payment reminder and the overdue notice (D-033, D-289). Drafts only:
 -- nothing sends them, and no reminder schedule is decided.
 INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body)
 VALUES

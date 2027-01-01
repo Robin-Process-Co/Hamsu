@@ -1,4 +1,4 @@
--- Proposed English texts beside the Persian ones of the journey notices (D-230 item 3). Drafts:
+-- English texts, approved as defaults on 2027-01-01, beside the Persian ones of the journey notices (D-230 item 3). Drafts:
 -- delivery is still Persian, and nothing is shown or sent with these.
 INSERT INTO notification_template (template_key, channel, locale, version, status, subject, body)
 VALUES

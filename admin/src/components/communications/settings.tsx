@@ -206,7 +206,7 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
   can: Can; templates: Template[]; publicationOpen: boolean;
   publication?: Publication;
   onPublicationMode?: (twoPerson: boolean) => Promise<unknown>;
-  onSaveDraft: (templateKey: string, channel: Template["channel"], locale: Template["locale"], body: string) => Promise<unknown>;
+  onSaveDraft: (templateKey: string, channel: Template["channel"], locale: Template["locale"], body: string, subject: string) => Promise<unknown>;
   onPublish: (template: Template) => Promise<unknown>;
   onHistory?: (template: Template) => Promise<TemplateVersion[]>;
   onRestore?: (template: Template, version: number) => Promise<unknown>;
@@ -214,8 +214,9 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
   onReload?: () => Promise<unknown>;
 }) {
   const [channel, setChannel] = usePageTab<Template["channel"]>(TEMPLATE_CHANNELS, "sms");
-  const [editing, setEditing] = useState<{ text: string; status: Template["status"]; body: string; saved: string } | null>(null);
-  useUnsavedChangesGuard(editing !== null && editing.body !== editing.saved);
+  const [editing, setEditing] = useState<{ text: string; status: Template["status"]; body: string; saved: string; subject: string; savedSubject: string } | null>(null);
+  const dirty = editing !== null && (editing.body !== editing.saved || editing.subject !== editing.savedSubject);
+  useUnsavedChangesGuard(dirty);
   const [publishing, setPublishing] = useState<string | null>(null);
   // The editor belongs to a text, not to a version: a re-read never drops what was typed.
   const textOf = (t: Template) => `${t.templateKey}-${t.channel}-${t.locale}`;
@@ -267,7 +268,7 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
   const leave = (next: () => void) => {
     if (command.busy) return;
     command.reset();
-    if (editing && editing.body !== editing.saved) setDiscard(() => next);
+    if (dirty) setDiscard(() => next);
     else next();
   };
   return (
@@ -296,7 +297,7 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
               <Openable key={rowOf(t)} name={`${EVENTS[t.templateKey] ?? NAMES[t.templateKey] ?? t.templateKey} (${LOCALES[t.locale].label})`}
                 state={(
                   <span className={styles.row}>
-                    {editorHost === t && editing && editing.body !== editing.saved ? <Tag tone="warn">متن ذخیره‌نشده</Tag> : null}
+                    {editorHost === t && dirty ? <Tag tone="warn">متن ذخیره‌نشده</Tag> : null}
                     <span className={styles.muted}>
                       <Tag tone={t.status === "active" ? "good" : "warn"}>{t.status === "active" ? "فعال" : "پیش‌نویس"}</Tag> نسخه {num(t.version)}
                     </span>
@@ -311,16 +312,18 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
                     <>
                       {t.templateKey === "registration.access_code" || t.templateKey === "confirmation.code" ? <p className={styles.muted}>{"{{code}}"} دقیقاً یک بار، بدون پیوند، حداکثر دو بخش پیامک.</p> : null}
                       {t.templateKey.startsWith("confirmation.") && t.templateKey !== "confirmation.code" ? <p className={styles.muted}>تنها متغیر مجاز {"{{deadline}}"} است و فقط در متنی که مهلت دارد. پیامک: بدون پیوند، حداکثر دو بخش.</p> : null}
+                      {channel === "sms" ? null : <TextInput label="عنوان پیش‌نویس تازه" maxLength={200} value={editing.subject} readOnly={command.busy} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}
+                        onChange={(e) => setEditing({ ...editing, subject: e.target.value })} />}
                       <TextArea label="متن پیش‌نویس تازه" rows={4} maxLength={channel === "sms" ? 500 : 4000} value={editing.body} readOnly={command.busy} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}
                         onChange={(e) => setEditing({ ...editing, body: e.target.value })} />
                       <div className={styles.row}>
-                        <Button disabled={command.busy || !editing.body.trim()} onClick={() => void attempt(() => onSaveDraft(t.templateKey, channel, t.locale, editing.body), () => { setEditing(null); setOpened(rowOf({ ...t, status: "draft" })); })}>ذخیره پیش‌نویس</Button>
+                        <Button disabled={command.busy || !editing.body.trim() || (channel !== "sms" && !editing.subject.trim())} onClick={() => void attempt(() => onSaveDraft(t.templateKey, channel, t.locale, editing.body, editing.subject), () => { setEditing(null); setOpened(rowOf({ ...t, status: "draft" })); })}>ذخیره پیش‌نویس</Button>
                         <Button variant="ghost" onClick={() => leave(() => setEditing(null))}>انصراف</Button>
                       </div>
                     </>
                   ) : (
                     <div className={styles.row}>
-                      {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => leave(() => { setHistory(null); setEditing({ text: textOf(t), status: t.status, body: t.body, saved: t.body }); })}>ویرایش در پیش‌نویس</Button> : null}
+                      {can("communications:templates_manage") ? <Button variant="secondary" onClick={() => leave(() => { setHistory(null); setEditing({ text: textOf(t), status: t.status, body: t.body, saved: t.body, subject: t.subject ?? "", savedSubject: t.subject ?? "" }); })}>ویرایش در پیش‌نویس</Button> : null}
                       {t.status === "draft" && can("communications:templates_publish") ? (
                         <Button disabled={command.busy || !publicationOpen || (!alone && (t.ownDraft || t.needsWriter))} onClick={() => setPublishing(textKey(t))}>انتشار</Button>
                       ) : null}
@@ -330,7 +333,7 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
                   )}
                   {publishing === textKey(t) ? (
                     <Confirm action="انتشار" keep="انصراف" busy={command.busy}
-                      text={<>از این پس نسخهٔ {num(t.version)} فرستاده می‌شود:<br /><span className={styles.sent} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</span></>}
+                      text={<>از این پس نسخهٔ {num(t.version)} فرستاده می‌شود:<br />{t.subject ? <><strong lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.subject}</strong><br /></> : null}<span className={styles.sent} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{t.body}</span></>}
                       onConfirm={() => { setPublishing(null); void attempt(() => onPublish(t), () => setOpened(rowOf({ ...t, status: "active" }))); }} onCancel={() => setPublishing(null)} />
                   ) : null}
                   {history?.key === textKey(t) && editing?.text !== textOf(t) ? (
@@ -339,6 +342,7 @@ export function Templates({ can, templates, publicationOpen, publication, onPubl
                         {history.versions.map((v) => (
                           <li key={v.version}>
                             <span className={styles.muted}>نسخه {num(v.version)} · {VERSION_STATES[v.status]}</span>
+                            {v.subject ? <strong lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{v.subject}</strong> : null}
                             <p className={styles.sent} lang={LOCALES[t.locale].lang} dir={LOCALES[t.locale].dir}>{v.body}</p>
                             {onRestore && v.status === "retired" && can("communications:templates_manage") ? (
                               <Button variant="ghost" disabled={command.busy} onClick={() => void attempt(() => onRestore(t, v.version), () => { setHistory(null); setOpened(rowOf({ ...t, status: "draft" })); })}>بازگرداندن به پیش‌نویس</Button>

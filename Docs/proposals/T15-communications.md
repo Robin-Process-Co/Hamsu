@@ -652,21 +652,27 @@ settled, `payment.confirmed` in the application; settled no longer,
 `payment.withdrawn` in the application and by e-mail, with the fixed text of
 D-179. No amount, reason or invoice number. The D-179 approval was for the invoice
 view and authorizes no external notification: the e-mail needs the owner's approval
-before it is published. The text of `payment.confirmed` is a proposal awaiting the
-owner. Registering a payment receipt publishes no event, so
+before it is published. The owner approved the default text of `payment.confirmed`
+on 2027-01-01. Registering a payment receipt publishes no event, so
 nothing can be told about it.
 
 ## English drafts of the journey notices
 
 V40 adds `en-US` drafts beside the Persian texts of `confirmation.*` (except the
-code), `invoice.issued` and `payment.*`. They are proposals awaiting the owner,
-except the words of D-179. Delivery is still Persian: no recipient language is
+code), `invoice.issued` and `payment.*`. The owner approved them as defaults on 2027-01-01. Delivery is still Persian: no recipient language is
 stored (D-230 item 3).
 
 ## Fee-payment reminder and overdue texts (drafts only)
 
 V41 adds `fee.reminder` and `fee.overdue` (in-app and e-mail, Persian and
-English) as proposals for the owner. Nothing sends them. Still open: when a
+English); the owner approved them as defaults on 2027-01-01. Nothing sends them. Still open: when a
 reminder is sent (D-033 decides no schedule) and the pause of D-251. The due
 time is on `fee.debt_posted` (`due_at`, empty while paused).
+
+## Editing these texts in the Admin Panel
+
+Title and text of every notice are edited as a draft under message templates
+and published there. `confirmation.code` stays Persian SMS only. Approval of a
+default publishes nothing and switches nothing on; the reminder schedule and
+external sending of `payment.withdrawn` (D-179) stay open.
 
