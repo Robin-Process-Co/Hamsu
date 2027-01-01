@@ -93,6 +93,11 @@ for name in opportunity-service competition-service; do
   refused "$name with the retention in production" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting prod "$key" 604800
   refused "$name without the setting" "$name: EVENT_DEDUP_TTL_SECONDS is missing or holds" setting stage "$key"
 done
+both() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1]))["services"]; c["identity-service"]["environment"]["SYNTHETIC_PARTICIPATION_ENABLED"] = "true"
+c["competition-service"]["environment"]["EVENT_DEDUP_TTL_SECONDS"] = "604800"; print(json.dumps({"services": c}))' "$DIR/stage.json" | python3 infra/security/check-release-compose.py stage; }
+refused "a consumer while participation is open (TD-006)" "competition-service: EVENT_DEDUP_TTL_SECONDS is set while participation is open" both
 # Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do
   render "$target" >"$DIR/plain.json"

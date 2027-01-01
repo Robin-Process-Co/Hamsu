@@ -141,7 +141,7 @@ release "$B"; define contract-service "$B" false 'export EVENT_DEDUP_TTL_SECONDS
 refused "the approved value in another service" "service=contract-service financial=on=EVENT_DEDUP_TTL_SECONDS"
 release "$B"; for s in opportunity-service competition-service; do define "$s" "$B" false 'export EVENT_DEDUP_TTL_SECONDS=604800; '; up "$s"; done
 config '{"FINANCIAL_ONE_ENABLED":"false","EVENT_DEDUP_TTL_SECONDS":"604800"}' '{}'
-passes "the approved value in its two services" "after=PASS services=8 revision=$B"; good
+passes "the approved value in its two services" "after=PASS services=8 revision=$B" --after "$B"; good
 # A second container of the same service, outside the current definition.
 ARGS=(); release "$B"
 docker run -d --label "com.docker.compose.project=$PROJECT" --label com.docker.compose.service=competition-service \
