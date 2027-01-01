@@ -12,6 +12,7 @@ export type CountedMailbox = {
 };
 
 const PLAIN = /^[^\s"\\()<>[\]:;,@]+@[^\s"\\()<>[\]:;,@]+$/u;
+/** Aliases that other mail providers offer in their own way are not merged. */
 const DOTS_MEAN_NOTHING = new Set(["gmail.com", "googlemail.com"]);
 
 /** Null for an address that is not written plainly: quotes, escapes, comments, invisible or compatibility characters. */

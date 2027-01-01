@@ -1,7 +1,11 @@
 /**
  * Password-reset link lifecycle (§7.2) on disposable DATABASE_URL.
  */
+import "reflect-metadata";
 import { strict as assert } from "assert";
+import { plainToInstance } from "class-transformer";
+import { validateSync } from "class-validator";
+import { PasswordRecoveryDto } from "./dto/auth.dto";
 import { HttpException } from "@nestjs/common";
 import { query } from "./db";
 import { hashToken } from "./crypto";
@@ -259,6 +263,15 @@ async function run() {
   const linksBefore = recorded.links.length;
   await Promise.all(Array.from({ length: 6 }, () => recovery.requestPasswordReset("atonce@example.test")));
   assert.equal(recorded.links.length, linksBefore + 1);
+
+  // An account keeps its recovery whatever form its address has; only registration asks for a plain one.
+  const olderForm = await seedUserAccount("olderform");
+  const olderAddress = '"older form"@example.test';
+  await query(`UPDATE user_account SET email = $2, email_verified_at = NOW() WHERE user_account_id = $1`, [olderForm.userAccountId, olderAddress]);
+  assert.deepEqual(validateSync(plainToInstance(PasswordRecoveryDto, { email: olderAddress })), []);
+  const linksSoFar = recorded.links.length;
+  await recovery.requestPasswordReset(olderAddress);
+  assert.equal(recorded.links.length, linksSoFar + 1);
 
   const revokeUser = await seedUserAccount("revokefail");
   await query(

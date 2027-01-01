@@ -1,6 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { IsEmail, IsString, IsUUID, Matches, MaxLength, MinLength } from "class-validator";
-import { IsPlainAddress } from "../validation/mailbox";
 import { IsPasswordPolicy } from "../validation/validators";
 
 /** Login start — email + password; OTP challenge follows (user-registration-authentication.md §5.1). */
@@ -74,7 +73,6 @@ export class ChallengeResendResponseDto {
 export class PasswordRecoveryDto {
   @ApiProperty({ maxLength: 254, example: "user@example.com" })
   @IsEmail()
-  @IsPlainAddress()
   @MaxLength(254)
   email!: string;
 }
