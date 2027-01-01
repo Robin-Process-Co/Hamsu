@@ -30,16 +30,25 @@ services:
       HAMSU_APP_ENV: production
       STAGE_OPPORTUNITY_REVIEW_ENABLED: "false" # Stage only
       DEAD_LETTER_REPLAY_ENABLED: "false" # Stage only
+  # The clients of the financial calls are named on stage only.
   competition-service:
     <<: *one-copy
     environment:
       HAMSU_APP_ENV: production
       DEAD_LETTER_REPLAY_ENABLED: "false" # Stage only
       PARTY_RESTRICTION_SYNC_ENABLED: "false" # the stage file switches it on
+      COMPETITION_FINANCE_COMMAND_CLIENT_ID: ""
+      COMPETITION_FINANCE_COMMAND_AUDIENCE: ""
+      COMPETITION_INVOICE_READ_AUDIENCE: ""
+      COMPETITION_INVOICE_READ_CLIENTS: ""
   contract-service:
     <<: *one-copy
     environment:
       HAMSU_APP_ENV: production
+      CONTRACT_FINANCE_READ_CLIENT_ID: ""
+      CONTRACT_FINANCE_READ_AUDIENCE: ""
+      CONTRACT_COMMAND_CLIENT_ID: ""
+      CONTRACT_COMMAND_AUDIENCE: ""
   notification-service:
     <<: *two-copies
     environment:
@@ -66,6 +75,12 @@ services:
     environment:
       HAMSU_APP_ENV: production
       STAGE_OPPORTUNITY_REVIEW_ENABLED: "false" # Stage only
+      COMPETITION_FINANCE_COMMAND_CLIENT_ID: ""
+      COMPETITION_FINANCE_COMMAND_AUDIENCE: ""
+      CONTRACT_FINANCE_READ_CLIENT_ID: ""
+      CONTRACT_FINANCE_READ_AUDIENCE: ""
+      CONTRACT_COMMAND_CLIENT_ID: ""
+      CONTRACT_COMMAND_AUDIENCE: ""
   admin-idp-bootstrap:
     environment:
       HAMSU_APP_ENV: production

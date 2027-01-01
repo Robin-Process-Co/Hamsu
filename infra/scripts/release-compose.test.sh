@@ -89,6 +89,20 @@ for name in identity-service opportunity-service competition-service contract-se
   refused "$name that takes stage for development" "$name: HAMSU_APP_ENV is not stage" setting stage "$name:HAMSU_APP_ENV" development
   refused "$name that does not know it is in production" "$name: HAMSU_APP_ENV is not production" setting prod "$name:HAMSU_APP_ENV"
 done
+# The clients of the financial calls: exactly the named ones on stage, none in production.
+for entry in competition-service:COMPETITION_INVOICE_READ_AUDIENCE=hamsu-competition-invoice-read competition-service:COMPETITION_INVOICE_READ_CLIENTS=svc-contract-service \
+  {competition-service,admin-panel}:COMPETITION_FINANCE_COMMAND_CLIENT_ID=hamsu-admin-competition-finance-command \
+  {competition-service,admin-panel}:COMPETITION_FINANCE_COMMAND_AUDIENCE=hamsu-competition-finance-command \
+  {contract-service,admin-panel}:CONTRACT_FINANCE_READ_CLIENT_ID=hamsu-admin-contract-finance-read \
+  {contract-service,admin-panel}:CONTRACT_FINANCE_READ_AUDIENCE=hamsu-contract-finance-read \
+  {contract-service,admin-panel}:CONTRACT_COMMAND_CLIENT_ID=hamsu-admin-contract-command \
+  {contract-service,admin-panel}:CONTRACT_COMMAND_AUDIENCE=hamsu-contract-command; do
+  key=${entry%=*}
+  pass "$key as named on stage" setting stage "$key" "${entry#*=}"
+  refused "$key of another name on stage" "${key#*:} does not hold what stage requires" setting stage "$key" hamsu-marketplace-command
+  refused "$key missing on stage" "${key#*:} does not hold what stage requires" setting stage "$key"
+  refused "$key in production" "${key#*:} does not hold what prod requires" setting prod "$key" "${entry#*=}"
+done
 # The event consumers (TD-004): off, or the one approved value, and that on stage only.
 for name in opportunity-service competition-service; do
   key="$name:EVENT_DEDUP_TTL_SECONDS"
