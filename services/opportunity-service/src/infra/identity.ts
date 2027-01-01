@@ -1,5 +1,6 @@
 import { forbidden, unauthorized, unavailable } from "./errors";
 import { forgetServiceToken, serviceToken } from "./service-token";
+import { SYNTHETIC_ACCOUNT_REQUIRED, syntheticOnly } from "./synthetic-only";
 
 export type Session = { userAccountId: string };
 
@@ -178,6 +179,10 @@ export async function requireViewer(headers: HeaderBag): Promise<{ viewer: Viewe
 /** A viewer whose trading party is established; does not yet decide whether a role is allowed. */
 export async function requireParty(headers: HeaderBag): Promise<{ actor: Actor; context: ParticipationContext }> {
   const { viewer, context } = await requireViewer(headers);
+  // Every command of a signed-in account passes here; reads do not. Decided again for each command.
+  if (syntheticOnly() && context.syntheticTest !== true) {
+    throw forbidden(SYNTHETIC_ACCOUNT_REQUIRED, "Only listed test accounts can act here");
+  }
   if (viewer.partyId === null) throw forbidden("TRADING_PARTY_NOT_ESTABLISHED", "This account cannot act in the marketplace yet");
   return { actor: { ...viewer, partyId: viewer.partyId }, context };
 }

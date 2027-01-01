@@ -1,5 +1,5 @@
 /**
- * Synthetic-only operation (Decision D-362 and the ruling of 2027-01-01 on it): where market and finance
+ * Synthetic-only operation (Decision D-362): where market and finance
  * steps are open for test accounts only, every command of a signed-in account is refused unless identity
  * reports that account as a listed test account now.
  *

@@ -418,6 +418,8 @@ test("http D-362: where only test accounts may act, every command of another acc
       assert.equal((await query("SELECT 1 FROM offer")).length, 0);
       // It may still look.
       assert.equal((await call(`/api/v1/competitions/${opportunityId}`, { session: "real" })).status, 200);
+      // A listed account passes in each of these environments.
+      assert.notEqual((await call("/api/v1/offers/withdraw", { method: "POST", session: "listed", body: { opportunityId } })).body.code, "SYNTHETIC_ACCOUNT_REQUIRED", String(name));
     }
     process.env.HAMSU_APP_ENV = "stage";
     assert.equal((await send("listed")).body.status, "accepted");
