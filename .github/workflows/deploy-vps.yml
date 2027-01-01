@@ -1,4 +1,6 @@
 name: deploy-vps
+# stage-window.py reads the target and the commit of a release from here.
+run-name: deploy-vps ${{ inputs.target }} ${{ inputs.commit_sha }}
 
 # Shared VPS deployment is independent of merge.
 # Ordinary pushes to main/master do not deploy.
@@ -30,6 +32,23 @@ on:
         required: false
         default: false
         type: boolean
+  # The two regular windows of the stage host (stage-window.yml): the same gates and the same steps.
+  workflow_call:
+    inputs:
+      commit_sha:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+      first_start:
+        required: false
+        default: false
+        type: boolean
+      postgres_upgrade_authorized:
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: deploy-vps
@@ -44,12 +63,30 @@ permissions:
 jobs:
   authorize:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Read-only: the earlier releases, for a regular window.
+      actions: read
     outputs:
       sha: ${{ steps.check.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      # Asked again now that no other release can begin: one may have been started and ended since.
+      - name: The window still has this commit to release
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          STAGE_WINDOW: ${{ vars.STAGE_WINDOW }}
+          WINDOW_SHA: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          answer="$(python3 infra/scripts/stage-window.py)" || { echo "$answer"; exit 1; }
+          echo "$answer"
+          [[ "$answer" == "release $WINDOW_SHA" ]] || { echo "FAIL: nothing is released"; exit 1; }
 
       - name: Require an exact main commit SHA
         id: check
@@ -91,16 +128,17 @@ jobs:
           echo "sha=${REQUESTED_SHA}" >> "${GITHUB_OUTPUT}"
           echo "authorized_sha=${REQUESTED_SHA}"
 
-  # A finished main run of CI for exactly this commit, not older than 24 hours and with every job successful, is
-  # not repeated. Whatever is missing or unclear leaves the output empty, and CI runs in full. The dependency
+  # A finished run of CI for exactly the files of this commit (on main or of the merged pull request), not older than
+  # 24 hours and with every job successful, is not repeated. Whatever is missing or unclear leaves the output empty, and CI runs in full. The dependency
   # checks always run with the release: their result changes with the advisories, not only with the commit.
   evidence:
     needs: authorize
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # Read-only: the runs, jobs and artifacts of this repository.
+      # Read-only: the runs, jobs and artifacts of this repository, and where its pull requests came from.
       actions: read
+      pull-requests: read
     outputs:
       ci_run: ${{ steps.check.outputs.ci_run }}
     steps:
@@ -132,7 +170,7 @@ jobs:
       ref: ${{ needs.authorize.outputs.sha }}
     secrets: inherit
 
-  # CI is either successful in this run or proven by its finished main run.
+  # CI is either successful in this run or proven by its finished run.
   approval-gate:
     needs: [authorize, evidence, ci, security]
     if: >-
@@ -196,8 +234,9 @@ jobs:
       contents: read
       deployments: read
       packages: read
-      # Read-only: the provider file of the finished CI run.
+      # Read-only: the provider file of the finished CI run, and the same question once more.
       actions: read
+      pull-requests: read
     environment: ${{ inputs.target == 'stage' && 'vps-stage' || 'vps-development' }}
     steps:
       - uses: actions/checkout@v4

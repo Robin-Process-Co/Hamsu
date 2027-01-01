@@ -1,0 +1,52 @@
+name: stage-window
+
+# Two regular releases of the stage host a day. The commit is the head of main when the window opens; merges after
+# that wait for the next window. infra/scripts/stage-window.py decides whether there is anything to release.
+# Every gate and every step is the one of deploy-vps.yml. A release by hand stays possible there.
+on:
+  schedule:
+    - cron: "30 6 * * *"
+    - cron: "30 18 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  window:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Read-only: the earlier releases and what they reached.
+      actions: read
+    outputs:
+      go: ${{ steps.decide.outputs.go }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is there something to release
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          # Only the value `open` lets a window release anything.
+          STAGE_WINDOW: ${{ vars.STAGE_WINDOW }}
+        run: |
+          set -euo pipefail
+          answer="$(python3 infra/scripts/stage-window.py)" || { echo "$answer"; exit 1; }
+          echo "$answer" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$answer" == "release "* ]]; then echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+
+  release:
+    needs: window
+    # A repeated run would release the commit of an old window.
+    if: ${{ needs.window.outputs.go == 'yes' && github.run_attempt == 1 }}
+    permissions:
+      contents: read
+      deployments: read
+      packages: read
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/deploy-vps.yml
+    with:
+      commit_sha: ${{ github.sha }}
+      target: stage
+    secrets: inherit
