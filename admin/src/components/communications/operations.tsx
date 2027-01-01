@@ -106,6 +106,7 @@ const FAILURES: Record<string, string> = {
   RECIPIENT_NOT_ROUTED: "گیرنده دیگر در مسیر نیست", CONTACT_INACTIVE: "گیرنده غیرفعال است",
   SMS_SENDING_DISABLED: "ارسال پیامک خاموش است", TTL_EXPIRED: "مهلت ارسال گذشته است", INTERRUPTED: "ارسال نیمه‌کاره ماند",
   SMTP_NOT_CONFIGURED: "ایمیل پیکربندی نشده است",
+  RECIPIENT_NOT_AUTHORIZED: "حساب دیگر اختیار این طرف را ندارد", RECIPIENT_LOOKUP_FAILED: "گیرنده خوانده نشد",
 };
 
 const OPERATIONS: Record<string, string> = { "opportunity.publication": "انتشار فرصت", "competition.activation": "فعال‌سازی رقابت" };
