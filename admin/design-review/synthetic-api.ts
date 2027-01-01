@@ -62,6 +62,27 @@ const IDENTITY_TESTS = [
     endedBy: TEST_ACCOUNT.addedBy, endedAt: at(-29), endReason: "پایان آزمون ساختگی.", asked: [{ step: "mobile_match", at: at(-29.8) }, { step: "identity_video", at: at(-29.5) }, { step: "identity_inquiry", at: at(-29.5) }] },
   { ...IDENTITY_TEST, id: "00000000-0000-4000-8000-0000000009f3", userAccountId: "00000000-0000-4000-8000-000000000102", current: false, openedAt: at(-60), endsAt: at(-58), asked: [] },
 ];
+/** Events a service could not apply, and the requests to apply one again: invented, one of each kind. */
+const DEAD_LETTER = {
+  eventId: "00000000-0000-4000-8000-0000000009d1", eventType: "competition.closed_no_winner", aggregateId: "00000000-0000-4000-8000-0000000007c1", eventTime: at(-5), deadAt: at(-4),
+  deadReason: "delivery_limit", sha256: "a".repeat(64), copies: 1, refusal: null as string | null,
+};
+const DEAD_LETTERS = [
+  DEAD_LETTER,
+  { ...DEAD_LETTER, eventId: "00000000-0000-4000-8000-0000000009d2", eventType: "competition.allocation_started", sha256: "b".repeat(64), copies: 2 },
+  { ...DEAD_LETTER, eventId: "00000000-0000-4000-8000-0000000009d3", eventType: "payment.confirmed", sha256: "c".repeat(64), deadReason: "rejected", refusal: "DEAD_LETTER_FINANCIAL" },
+  { ...DEAD_LETTER, eventId: "00000000-0000-4000-8000-0000000009d4", eventType: "competition.remainder_requested", sha256: "d".repeat(64), refusal: "DEAD_LETTER_NOT_ALLOWED" },
+  { ...DEAD_LETTER, eventId: "00000000-0000-4000-8000-0000000009d5", eventType: "competition.closed_allocated", sha256: "9".repeat(3) + "f".repeat(61), refusal: "DEAD_LETTER_NOT_CHECKED" },
+  { ...DEAD_LETTER, eventId: null, eventType: null, aggregateId: null, eventTime: null, sha256: "e".repeat(64), deadAt: null, deadReason: null, refusal: "DEAD_LETTER_UNREADABLE" },
+];
+const REPLAY = {
+  eventType: DEAD_LETTER.eventType, aggregateId: DEAD_LETTER.aggregateId, eventTime: at(-80), sha256: "f".repeat(64), reason: "دلیل ساختگی برای دیدن چیدمان صفحه.",
+  requestedBy: TEST_ACCOUNT.addedBy, requestedAt: at(-72), confirmBy: at(-71.75), confirmedAt: at(-71.9) as string | null, endedAt: at(-71.9) as string | null, removed: false,
+};
+const REPLAYS = ["applied", "already_applied", "refused", "unknown", "expired", "no_effect"].map((state, i) => ({
+  ...REPLAY, commandId: `00000000-0000-4000-8000-0000000009b${i + 1}`, eventId: `00000000-0000-4000-8000-0000000009a${i + 1}`, state, removed: i < 2 || i === 5,
+  ...(state === "unknown" ? { endedAt: null } : state === "expired" ? { confirmedAt: null, endedAt: null } : {}),
+}));
 /** The evidence policy for foreign parties: invented rules, one version in each state. */
 const EVIDENCE_RULE = { jurisdiction: "", issuingAuthority: "", characters: "letters_digits", canEstablishParty: true };
 const EVIDENCE_RULES = [
@@ -676,6 +697,8 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
   }],
   ["GET", /^identity\/test-accounts$/, () => [200, { open: true, maxDays: 30, entries: TEST_ACCOUNTS }]],
   ["GET", /^identity\/identity-tests$/, () => [200, { open: true, maxHours: 24, steps: ["mobile_match", "identity_video", "identity_inquiry"], entries: IDENTITY_TESTS }]],
+  ["GET", /^marketplace\/dead-letters$/, () => [200, { queue: "synthetic.dlq", readAt: at(0), letters: DEAD_LETTERS }]],
+  ["GET", /^marketplace\/dead-letters\/commands$/, () => [200, { open: true, commands: REPLAYS }]],
   ["GET", /^identity\/evidence-policies$/, () => [200, { ...EVIDENCE_RIGHTS, newest: 3, inForce: 2, versions: EVIDENCE_VERSIONS }]],
   ["GET", /^identity\/evidence-policies\/(\d+)$/, (m) => {
     const found = EVIDENCE_VERSIONS.find((entry) => String(entry.version) === m[1]);

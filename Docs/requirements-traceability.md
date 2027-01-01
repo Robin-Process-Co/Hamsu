@@ -418,7 +418,7 @@ Some security items are tracked outside this public document.
 | PLT-106 | UTC storage, Asia/Tehran display | PRD §12 | A/lib/admin-date.ts; frontend/src/lib/date | IMPLEMENTED | SIMULATED | - |
 | PLT-107 | Health checks, structured logs with trace id | architecture §9.3, §6 | packages/shared/src/health.ts, logging.ts; kong correlation-id | IMPLEMENTED | NOT TESTED | - |
 | PLT-108 | OpenAPI documentation of APIs | architecture §10 | packages/shared/src/openapi.ts | IMPLEMENTED | NOT TESTED | Contract alignment not audited |
-| PLT-109 | Queue classes, dead-letter replay, accumulation alerts | D-208, TD-017 | durable queues, DLQ, packages/shared/src/keep-consumer.ts; runbook §3.4 | IN PROGRESS | SIMULATED | Tracked outside this document |
+| PLT-109 | Queue classes, dead-letter replay, accumulation alerts | D-208, TD-017 | durable queues, DLQ, packages/shared/src/keep-consumer.ts; runbook §3.4; Admin screen `system/dead-letters.tsx` (ux-audit `dead-letter-*`) | IN PROGRESS | SIMULATED | Tracked outside this document |
 | PLT-110 | End-to-end journey and the twelve acceptance demonstrations | PRD §13 | coordination §5.1 stage 4 | BLOCKED | NOT TESTED | PLT-018, PLT-036, identity and payment gaps |
 
 ## User interface

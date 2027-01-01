@@ -224,6 +224,7 @@ Ten flat groups are hard to scan. This revision recommends **eight** top-level g
 | `system` | group (H) | «تنظیمات سامانه» | — |
 | `finnotech` | destination | «سرویس‌های فینوتک»; page title stays «تنظیمات فینوتک» | `/system/external-services/finnotech` |
 | `malware-scanner` | destination | «بررسی بدافزار» | `/system/malware-scanner` |
+| `dead-letters` | destination | «رویدادهای ناموفق» | `/system/dead-letters` |
 | `legal-documents` | destination | «متن‌های حقوقی» | `/system/legal-documents` |
 
 Presentation rules that follow from this amendment:
@@ -1202,6 +1203,19 @@ Decision D-139 adds **External Services → Finnotech** at `/system/external-ser
 | **Roles / permissions** | `legal_text:view` opens the pages; `legal_text:manage` writes and submits; `legal_text:publish` publishes and returns (**D-347**). Granted to nobody automatically. |
 | **Key rules** | Publication needs the references to the owner's approval and to the legal review and a second question. An author publishes only as the Super Admin while one approver is set (**D-352**, 3.8.5). On Test/Stage the two test texts of **D-362** stand in a section of their own with a test mark; they never appear on the public pages. Whoever publishes can also end registration there at once, with a reason and a second question; it opens again when the Super Admin, who alone publishes test texts, publishes both anew. Published text never changes. Another operator's newer revision never replaces typed text without a choice. Counts name nobody. The service decides every step again. |
 | **Status** | **Approved and implementable** |
+
+---
+
+#### 3.9.6 Events that a service could not apply
+
+| Field | Content |
+|---|---|
+| **Title** | «رویدادهای ناموفق» / Dead letters |
+| **Route** | `/system/dead-letters` with the tabs events and requests |
+| **Description** | The dead letters of `opportunity-service` and the replay of one of them (`operations-runbooks.md` §3.4). Another service is added with its own part. |
+| **Roles / permissions** | Singleton Super Admin only. Not a Permission Catalog key; nobody can be granted it. |
+| **Key rules** | Two steps: a request with a reason, which applies nothing, then its confirmation by the same person within 15 minutes. A financial event, and every other event that the service refuses, is shown with the cause and without a button. The page never shows the content of an event or a number of attempts. The queue is read when its tab is opened, after a step and on request, never by a timer. A request that waits is not offered a second time. An event that changed nothing is shown as an outcome of its own. A result that is not known is shown as not known and points to the state of the opportunity, beside the event and before a new confirmation too, until a later run has a known end. A failed reading of the queue never says what became of a command. While the setting is off the queue is not read; the earlier requests stay readable. |
+| **Status** | **Implementable**; without effect while the server setting is off |
 
 ---
 

@@ -2124,6 +2124,164 @@ const identityTestsNotAllowed = async (page) => {
   await page.locator("main").getByText("این بخش فقط برای مدیر ارشد است.").first().waitFor();
   check(reads === 0 && (await page.locator(RECORDS).count()) === 0, "no list and no request for it");
 };
+const DEAD_PAGE = "/system/dead-letters";
+/** Events that a service could not apply, and one applied again in two steps: a small server in memory, every answer SIMULATED. */
+const deadLetters = (stop) => async (page) => {
+  const endSessionWith = await endsWithCommand(page);
+  const sent = [];
+  let queueReads = 0;
+  const event = { eventId: "00000000-0000-4000-8000-0000000009d1", eventType: "competition.closed_no_winner", aggregateId: OPPORTUNITY, eventTime: at(-5), sha256: "a".repeat(64) };
+  const letter = { ...event, deadAt: at(-4), deadReason: "delivery_limit", copies: 1, refusal: stop === "not-checked" ? "DEAD_LETTER_NOT_CHECKED" : null };
+  const financial = { ...letter, eventId: "00000000-0000-4000-8000-0000000009d2", eventType: "payment.confirmed", sha256: "b".repeat(64), refusal: "DEAD_LETTER_FINANCIAL" };
+  const id = "00000000-0000-4000-8000-0000000009b1";
+  const request = (reason) => ({
+    ...event, commandId: id, reason, requestedBy: "00000000-0000-4000-8000-0000000000a1", requestedAt: at(0), confirmBy: at(0.25), confirmedAt: null, state: "requested", endedAt: null, removed: false,
+  });
+  let letters = stop === "empty" ? [] : [letter, financial];
+  // `again`: an earlier run of the same event has no known end.
+  let commands = stop === "again" ? [{ ...request("دلیل پیشین ساختگی."), commandId: "00000000-0000-4000-8000-0000000009b2", requestedAt: at(-1), confirmBy: at(-0.75), confirmedAt: at(-0.9), state: "unknown" }] : [];
+  let waitingReads = 0;
+  const ended = (state, removed) => { commands = [{ ...commands[0], confirmedAt: at(0), endedAt: state === "unknown" ? null : at(0), state, removed }]; if (removed) letters = [financial]; };
+  const refusedWith = (r, status, code) => r.fulfill({ status, json: { code } });
+  await page.route(/\/api\/marketplace\/dead-letters(\/|\?|$)/, (r) => {
+    const url = new URL(r.request().url());
+    const step = url.pathname.split("/dead-letters")[1];
+    check(url.searchParams.get("service") === "opportunity", "the service named in every call");
+    if (r.request().method() === "GET") {
+      if (step === "/commands") {
+        // `deadline`: only the page's own reading at the deadline can be the second one of the waiting request.
+        if (stop === "deadline" && commands.length > 0 && (waitingReads += 1) === 2) commands = [{ ...commands[0], state: "expired" }];
+        return r.fulfill({ json: { open: stop !== "closed", commands } });
+      }
+      queueReads += 1;
+      if (stop === "unknown-busy" && sent.length > 1) return refusedWith(r, 409, "DEAD_LETTERS_BUSY");
+      return stop === "busy" && queueReads === 1 ? refusedWith(r, 409, "DEAD_LETTERS_BUSY") : r.fulfill({ json: { queue: "synthetic", readAt: at(0), letters } });
+    }
+    const body = r.request().postDataJSON();
+    sent.push([step, body]);
+    if (step === "/commands") {
+      if (stop === "signed-out") return endSessionWith(r);
+      if (stop === "changed") { letters = [financial]; return refusedWith(r, 409, "DEAD_LETTER_CHANGED"); }
+      commands = [{ ...request(body.reason), ...(stop === "deadline" ? { confirmBy: new Date(Date.now() + 1000).toISOString() } : {}) }, ...commands];
+      return stop === "request-unknown" ? refusedWith(r, 504, "COMMAND_OUTCOME_UNKNOWN") : r.fulfill({ json: commands[0] });
+    }
+    if (stop === "confirm-signed-out") return endSessionWith(r);
+    if (stop === "expired") { commands = [{ ...commands[0], state: "expired" }]; return refusedWith(r, 409, "DEAD_LETTER_COMMAND_EXPIRED"); }
+    if (stop === "not-applied") { ended("refused", false); return refusedWith(r, 409, "DEAD_LETTER_NOT_APPLIED"); }
+    if (stop === "of-another") return refusedWith(r, 409, "DEAD_LETTER_COMMAND_OF_ANOTHER");
+    if (stop === "unknown-busy") { ended("unknown", false); return refusedWith(r, 504, "COMMAND_OUTCOME_UNKNOWN"); }
+    if (stop === "unknown") { ended("unknown", false); return refusedWith(r, 503, "DEAD_LETTER_OUTCOME_UNKNOWN"); }
+    ended({ already: "already_applied", "no-effect": "no_effect" }[stop] ?? "applied", stop !== "stays");
+    return r.fulfill({ json: commands[0] });
+  });
+  const main = page.locator("main");
+  const panel = main.locator('[role="tabpanel"]:visible');
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  await admin(DEAD_PAGE)(page);
+  await main.locator(`[data-replay="${stop === "closed" ? "closed" : "open"}"]`).waitFor();
+  if (stop === "closed") {
+    await main.getByText(/روی این سرور خاموش است/).first().waitFor();
+    return check(queueReads === 0 && (await panel.locator("details, textarea").count()) === 0, "a closed server's queue is not read");
+  }
+  if (stop === "empty") return main.getByText("رویداد ناموفقی در صف نیست.").waitFor();
+  if (stop === "busy") {
+    await main.getByText(/همین حالا مشغول است و خوانده نشد/).waitFor();
+    return check(queueReads === 1, "a busy queue is not asked again by itself");
+  }
+  const entries = panel.locator("details");
+  await entries.nth(1).locator("summary").click();
+  await entries.nth(1).getByText("رویداد مالی هرگز دوباره اجرا نمی‌شود.").waitFor();
+  check((await entries.nth(1).getByRole("button").count()) === 0, "no way to apply a financial event again");
+  await entries.nth(0).locator("summary").click();
+  if (stop === "not-checked") {
+    await entries.nth(0).getByText(/اکنون نمی‌توان بررسی کرد/).waitFor();
+    return check((await entries.nth(0).getByRole("button").count()) === 0, "nothing to choose while it could not be checked");
+  }
+  await button("انتخاب این رویداد").click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes("پایان رقابت بدون برنده"));
+  await panel.locator("textarea").fill("کوتاه");
+  await button("ثبت درخواست").click();
+  await panel.getByText("دلیل را در ۱۰ تا ۲۰۰۰ نویسه بنویسید.").waitFor();
+  check(sent.length === 0, "nothing sent with a short reason");
+  await panel.locator("textarea").fill(TYPED);
+  if (stop === "form") return;
+  await button("ثبت درخواست").dblclick();
+  const first = ["/commands", { eventId: event.eventId, sha256: event.sha256, reason: TYPED }];
+  if (stop === "signed-out") return heldWithoutRecords(page, panel.locator("textarea"));
+  if (stop === "changed") {
+    await main.getByText(/دیگر به شکلی که دیده بودید در صف نیست/).waitFor();
+    await panel.getByText(/دیگر به همان شکل در صف نیست/).waitFor();
+    check((await panel.locator("textarea").inputValue()) === TYPED && (await button("ثبت درخواست").count()) === 0, "the typed reason kept, and nothing to send");
+    return check(JSON.stringify(sent) === JSON.stringify([first]), `sent once, got ${JSON.stringify(sent)}`);
+  }
+  if (stop === "request-unknown") {
+    // It was recorded although no answer came: the form says so, leads to it and offers no second one.
+    await panel.getByText(/یک درخواست منتظر تأیید است/).waitFor();
+    check((await panel.locator("textarea").inputValue()) === TYPED && (await button("ثبت درخواست").count()) === 0, "the typed reason kept, and no second request");
+    return check(JSON.stringify(sent) === JSON.stringify([first]), `sent once, got ${JSON.stringify(sent)}`);
+  }
+  if (stop === "deadline") {
+    // Nobody does anything: the page reads the requests once more when the time to confirm is over.
+    await panel.locator("summary").getByText("مهلت تأیید گذشت", { exact: true }).waitFor();
+    return check(waitingReads === 2 && queueReads === 1 && (await button("تأیید و اجرا").count()) === 0, "one reading at the deadline, and none of the queue");
+  }
+  await button("تأیید و اجرا").waitFor();
+  await main.getByText(/هنوز چیزی اجرا نشده است/).first().waitFor();
+  check(page.url().includes("tab=requests") && sent.length === 1, "the request waits for its confirmation");
+  if (stop === "again") await panel.getByText(/نتیجهٔ اجرای پیشین این رویداد روشن نیست/).first().waitFor();
+  if (stop === "asked" || stop === "again") return;
+  await button("تأیید و اجرا").dblclick();
+  if (stop === "confirm-signed-out") {
+    await page.locator('[data-command-hold="signed_out"]').waitFor();
+    await recordsHidden(page);
+  } else if (stop === "of-another") {
+    await panel.getByText(/فقط همان کسی که درخواست را ثبت کرده/).waitFor();
+  } else if (stop === "unknown-busy") {
+    // The answer was lost and the service may still be at work: a busy queue is no proof that nothing was applied.
+    await panel.locator("summary").getByText("نتیجه نامشخص", { exact: true }).waitFor();
+    await main.getByRole("tab", { name: /^رویدادها/ }).click();
+    await panel.getByText(/همین حالا مشغول است و خوانده نشد/).waitFor();
+    await panel.getByText(/نتیجهٔ اجرای پیشین این رویداد روشن نیست/).first().waitFor();
+    check(!/چیزی اجرا نشد|اجرا نکرد/.test(await main.innerText()), "no word that nothing was applied");
+  } else {
+    const state = { applied: "اجرا شد", stays: "اجرا شد", already: "پیش‌تر اجرا شده بود", "no-effect": "بی‌اثر بود", "not-applied": "اجرا نشد", expired: "مهلت تأیید گذشت", unknown: "نتیجه نامشخص" }[stop];
+    await panel.locator("summary").getByText(state, { exact: true }).waitFor();
+    if (stop === "unknown") await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+    await panel.locator("summary").click();
+    await panel.getByText({
+      applied: /پیام از صف برداشته شد/, stays: /پیام هنوز در صف است/, already: /رویداد دوباره اجرا نشد/, "no-effect": /چیزی در فرصت عوض نشد/, "not-applied": /پیام در صف مانده است/, expired: /درخواست تازه‌ای لازم است/, unknown: /وضعیت فرصت را ببینید/,
+    }[stop]).waitFor();
+    check((await button("تأیید و اجرا").count()) === 0, "it cannot be confirmed again");
+    if (stop === "unknown") {
+      // The queue answers as before: the event looks as if it could be applied again, and the page still says where to look first.
+      check(queueReads > 1, "the queue read again after the unknown result");
+      await main.getByRole("tab", { name: /^رویدادها/ }).click();
+      await entries.nth(0).locator("summary").getByText("نتیجه نامشخص", { exact: true }).waitFor();
+      await panel.getByText(/نتیجهٔ اجرای پیشین این رویداد روشن نیست/).first().waitFor();
+      check((await entries.nth(0).getByRole("link", { name: "وضعیت فرصت" }).getAttribute("href")).endsWith(OPPORTUNITY), "the way to the opportunity");
+    }
+  }
+  check(JSON.stringify(sent) === JSON.stringify([first, [`/commands/${id}/confirm`, {}]]), `each step sent once, got ${JSON.stringify(sent)}`);
+};
+/** Another operator who opens the address gets one sentence, and nothing is asked for. */
+const deadLettersNotAllowed = async (page) => {
+  let reads = 0;
+  await page.route(/\/api\/marketplace\/dead-letters/, (r) => { reads += 1; return r.fulfill({ status: 403, json: { code: "SUPER_ADMIN_ONLY" } }); });
+  await page.route("**/api/auth/me", async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), isSuperAdmin: false } }));
+  await admin(DEAD_PAGE)(page);
+  await page.locator("main").getByText("این بخش فقط برای مدیر ارشد است.").first().waitFor();
+  check(reads === 0 && (await page.locator(RECORDS).count()) === 0, "no list and no request for it");
+};
+/** The requests alone: the queue is not read for them. */
+const deadLetterRequests = async (page) => {
+  let queueReads = 0;
+  await page.route(/\/api\/marketplace\/dead-letters(\?|$)/, (r) => { queueReads += 1; return r.fallback(); });
+  await admin(`${DEAD_PAGE}?tab=requests`)(page);
+  await page.locator("main details:visible").nth(5).waitFor();
+  await page.locator("main summary:visible").nth(3).click();
+  check(queueReads === 0, "the queue is not read for the requests");
+};
+
 const RECEIPTS_PAGE = "/finance/receipts";
 const RECEIPT_INVOICE = "00000000-0000-4000-8000-000000000b09";
 const paymentState = ({ invoice = {}, ...over } = {}) => ({
@@ -5001,6 +5159,10 @@ const SURFACES = {
     ["test-account-add", testAccounts("add")], ["test-account-listed", testAccounts("listed")],
     ...["empty", "added", "refused", "closed", "question", "verified", "ended", "changed", "unknown", "signed-out", "add-signed-out"].map((stop) => [`test-account-${stop}`, testAccounts(stop), DEEP_WIDTHS]),
     ["test-accounts-not-allowed", testAccountsNotAllowed, DEEP_WIDTHS],
+    ["dead-letters", async (page) => { await admin(DEAD_PAGE)(page); await page.locator("main details").nth(5).waitFor(); await page.locator("main summary").nth(2).click(); }],
+    ["dead-letters-requests", deadLetterRequests], ["dead-letter-form", deadLetters("form")], ["dead-letter-asked", deadLetters("asked")],
+    ...["empty", "closed", "busy", "changed", "applied", "stays", "already", "no-effect", "not-applied", "expired", "deadline", "of-another", "not-checked", "again", "unknown", "unknown-busy", "request-unknown", "signed-out", "confirm-signed-out"].map((stop) => [`dead-letter-${stop}`, deadLetters(stop), DEEP_WIDTHS]),
+    ["dead-letters-not-allowed", deadLettersNotAllowed, DEEP_WIDTHS],
     ["identity-tests", async (page) => { await admin(IDENTITY_TEST_PAGE)(page); await page.locator('[data-identity-test="current"]').waitFor(); }],
     ["identity-tests-ended", identityTestsEnded], ["identity-test-open", identityTests("open")],
     ...["empty", "opened", "refused", "off", "running", "returned", "expired", "open-unknown", "closed", "question", "ended", "changed", "unknown", "signed-out", "open-signed-out"].map((stop) => [`identity-test-${stop}`, identityTests(stop), DEEP_WIDTHS]),

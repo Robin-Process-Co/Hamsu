@@ -130,7 +130,7 @@ assert.equal(both.includes("/security/permissions"), false);
 assert.equal(both.includes("/system/external-services/finnotech"), false);
 
 const grants = hrefs(ready([], true));
-assert.deepEqual(grants, ["/", "/identity/privacy-requests", "/identity/category-corrections", "/identity/test-accounts", "/identity/identity-tests", "/security/permissions", "/security/approvals"]);
+assert.deepEqual(grants, ["/", "/identity/privacy-requests", "/identity/category-corrections", "/identity/test-accounts", "/identity/identity-tests", "/security/permissions", "/security/approvals", "/system/dead-letters"]);
 
 const all = hrefs(
   ready(["registration_email_delivery:view", "smtp:manage", "finnotech:manage"], true),
@@ -146,11 +146,12 @@ assert.deepEqual(all, [
   "/security/permissions",
   "/security/approvals",
   "/system/external-services/finnotech",
+  "/system/dead-letters",
 ]);
 
 // D-149, D-191, D-192: each marketplace screen appears only with the key its own read needs, whoever asks.
 assert.deepEqual(hrefs(ready(["catalog:view"], false)), ["/", "/marketplace/catalog"]);
-assert.deepEqual(hrefs(ready(["catalog:manage", "catalog:publish", "opportunity_document:review"], true)), ["/", "/identity/privacy-requests", "/identity/category-corrections", "/identity/test-accounts", "/identity/identity-tests", "/security/permissions", "/security/approvals"]);
+assert.deepEqual(hrefs(ready(["catalog:manage", "catalog:publish", "opportunity_document:review"], true)), ["/", "/identity/privacy-requests", "/identity/category-corrections", "/identity/test-accounts", "/identity/identity-tests", "/security/permissions", "/security/approvals", "/system/dead-letters"]);
 assert.equal(buildNavTree(ready(["catalog:view"], false)).groups.find((group) => group.items.some((item) => item.href === "/marketplace/catalog")).id, "marketplace");
 assert.deepEqual(hrefs(ready(["opportunity:review"], false)), ["/", "/marketplace/opportunities"]);
 assert.deepEqual(hrefs(ready(["competition:monitor"], false)), ["/", "/marketplace/competitions"]);
@@ -162,8 +163,8 @@ assert.deepEqual(hrefs(ready(["opportunity:cancel", "opportunity:approve", "oppo
 
 // D-071: the audit records need their own key, the Super Admin's session included.
 assert.deepEqual(hrefs(ready(["audit:view"], false)), ["/", "/audit/search"]);
-assert.deepEqual(hrefs(ready(["audit:export"], true)), ["/", "/identity/privacy-requests", "/identity/category-corrections", "/identity/test-accounts", "/identity/identity-tests", "/security/permissions", "/security/approvals"]);
-assert.deepEqual(hrefs(ready(["audit:view"], true)), ["/", "/identity/privacy-requests", "/identity/category-corrections", "/identity/test-accounts", "/identity/identity-tests", "/security/permissions", "/security/approvals", "/audit/search"]);
+assert.deepEqual(hrefs(ready(["audit:export"], true)), ["/", "/identity/privacy-requests", "/identity/category-corrections", "/identity/test-accounts", "/identity/identity-tests", "/security/permissions", "/security/approvals", "/system/dead-letters"]);
+assert.deepEqual(hrefs(ready(["audit:view"], true)), ["/", "/identity/privacy-requests", "/identity/category-corrections", "/identity/test-accounts", "/identity/identity-tests", "/security/permissions", "/security/approvals", "/audit/search", "/system/dead-letters"]);
 // D-206.
 assert.deepEqual(hrefs(ready(["system_monitoring:view"], false)), ["/", "/system/malware-scanner"]);
 // D-347: reading opens the list; writing or publishing alone does not.
@@ -185,6 +186,9 @@ assert.equal(parentDestination("/identity/test-accounts/synthetic", buildNavTree
 
 // The limited time for a real identity check: the same.
 assert.equal(hrefs(ready(["kyc:queue:view", "kyc:decide", "identity:users:view"], false)).includes("/identity/identity-tests"), false);
+
+// D-208: the same.
+assert.equal(hrefs(ready(["system_monitoring:view", "config:view", "opportunity:review"], false)).includes("/system/dead-letters"), false);
 
 // D-318, D-356: either key opens the page, and being the Super Admin alone does not.
 for (const key of ["kyc:evidence_policy:prepare", "kyc:evidence_policy:approve"]) assert.deepEqual(hrefs(ready([key], false)), ["/", "/identity/evidence-policies"]);
@@ -217,12 +221,12 @@ assert.deepEqual(tree.groups[0].items.map((item) => item.href), ["/identity/priv
 assert.equal(tree.groups.some((group) => group.id === "overview"), false);
 assert.equal(tree.groups[1].id, "communications");
 assert.equal(tree.groups[2].id, "security");
-assert.equal(tree.groups.some((group) => group.id === "system"), false);
+assert.deepEqual(tree.groups.find((group) => group.id === "system").items.map((item) => item.href), ["/system/dead-letters"]);
 
 const treeWithFinnotech = buildNavTree(
   ready(["smtp:manage", "registration_email_delivery:view", "finnotech:manage"], true),
 );
-assert.equal(treeWithFinnotech.groups.some((group) => group.id === "system"), true);
+assert.equal(treeWithFinnotech.groups.find((group) => group.id === "system").items[0].href, "/system/external-services/finnotech");
 
 assert.equal(isDestinationActive("/", "/"), true);
 assert.equal(isDestinationActive("/communications/providers/smtp", "/"), false);
@@ -310,7 +314,7 @@ assert.equal(helpFor("/").path, "/");
 assert.equal(helpFor(CASE).path, "/identity/kyc/cases");
 assert.equal(helpFor("/identity/kyc/queues/").path, "/identity/kyc/queues");
 assert.equal(helpFor("/no-such-page"), null);
-for (const id of ["sms-providers", "message-templates", "recipients", "incident-log", "delivery-log", "audit-search", "malware-scanner", "approval-mode", "legal-documents", "confirmation-reviews", "privacy-requests", "category-corrections", "test-accounts", "identity-tests", "evidence-policies"]) {
+for (const id of ["sms-providers", "message-templates", "recipients", "incident-log", "delivery-log", "audit-search", "malware-scanner", "dead-letters", "approval-mode", "legal-documents", "confirmation-reviews", "privacy-requests", "category-corrections", "test-accounts", "identity-tests", "evidence-policies"]) {
   const { href } = ADMIN_DESTINATIONS.find((item) => item.id === id);
   assert.equal(helpFor(href).path, href);
 }

@@ -78,6 +78,7 @@ export type AdminDestination = {
     | "incident-log"
     | "delivery-log"
     | "malware-scanner"
+    | "dead-letters"
     | "legal-documents";
   href: string;
   label: string;
@@ -361,6 +362,16 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     icon: "scanner",
     groupId: "system",
     access: { type: "permission", key: "system_monitoring:view" },
+  },
+  {
+    // D-208: the Super Admin only, without a key.
+    id: "dead-letters",
+    href: "/system/dead-letters",
+    label: "رویدادهای ناموفق",
+    description: "رویدادهایی که سرویس اجرا نکرده است و اجرای دوبارهٔ آن‌ها.",
+    icon: "services",
+    groupId: "system",
+    access: { type: "singletonSuperAdmin" },
   },
   {
     // D-347. One page for each text opens from the list.
