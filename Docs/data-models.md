@@ -955,6 +955,15 @@ Append-only record of who holds a finalized allocation, built from `allocation.f
 - `opportunity_id` UUID FK → `opportunity`; `party_id` UUID; `allocation_id` UUID — PRIMARY KEY together
 - `finalized_at` TIMESTAMPTZ NOT NULL; `source_event_id` UUID NOT NULL; `recorded_at` TIMESTAMPTZ NOT NULL
 
+### 3.14 `dead_letter_command` and `dead_letter_command_step` (D-208, migration `V10`)
+
+The same two tables stand in `PG-competition` for the dead letters of `competition-service` (migration `V26`).
+
+Append-only record of the replay of one dead letter (`operations-runbooks.md` §3.4). It names the message and never holds its content.
+
+- `dead_letter_command`: `command_id` UUID PK; `queue`; `event_id`, `event_type`, `aggregate_id`, `event_time`; `message_sha256`; `reason` (10 to 2000 characters, no personal data); `requested_by`; `requested_at`
+- `dead_letter_command_step`: `command_id` FK and `step` (`started`, `applied`, `no_effect`, `already_applied`, `refused`, `unknown`, `removed`) — PRIMARY KEY together; one end (`applied`, `no_effect`, `already_applied`, `refused`, `unknown`) per command; `recorded_by`; `recorded_at`
+
 ---
 
 ## 4. `PG-competition` (`competition-service`, including billing)

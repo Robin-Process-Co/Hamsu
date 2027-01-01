@@ -29,10 +29,12 @@ services:
     environment:
       HAMSU_APP_ENV: production
       STAGE_OPPORTUNITY_REVIEW_ENABLED: "false" # Stage only
+      DEAD_LETTER_REPLAY_ENABLED: "false" # Stage only
   competition-service:
     <<: *one-copy
     environment:
       HAMSU_APP_ENV: production
+      DEAD_LETTER_REPLAY_ENABLED: "false" # Stage only
   contract-service:
     <<: *one-copy
     environment:

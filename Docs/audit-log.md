@@ -388,6 +388,7 @@ Store: `admin_panel_audit`, append-only by privilege and trigger. A refused atte
 | opportunity | Catalog changes | `catalog_audit` with value before and after |
 | opportunity | Download of a document | `document_access_log` |
 | opportunity | Publication quota used and given back | `publication_quota_use`, `publication_quota_restoration` |
+| opportunity | Replay of a dead letter: request, reason, confirmation and outcome | `dead_letter_command`, `dead_letter_command_step` |
 | competition | Offers and their versions, refused offers, closure, allocation | `offer_version`, `offer_submission_rejection`, `competition_closure_record`, `allocation` |
 | competition | Invoices, issuance switch, release cause, volume ledger and its corrections, fee debts | `invoice_status_transition`, `invoice_issuance_change`, `allocation_release_cause`, `party_volume_entry`, `volume_correction`, `fee_debt_revision` |
 | contract | Payment confirmed or withdrawn, receipt reviewed, transaction established | `payment_confirmation`, `payment_confirmation_withdrawal`, `payment_receipt_review`, `allocation_transaction` |

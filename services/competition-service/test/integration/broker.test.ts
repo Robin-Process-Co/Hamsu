@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "crypto";
-import { keepConsumer } from "@hamsu/shared";
+import { createHash } from "node:crypto";
+import { keepConsumer, readDeadLetters } from "@hamsu/shared";
 import { createPublisher, outboxSender, startConsumer } from "../../src/infra/amqp";
 import { getPool } from "../../src/infra/db";
 import { enqueueEvent, publishPending, type Envelope } from "../../src/infra/outbox";
@@ -246,5 +247,79 @@ test("outbox sender, real broker: an event no queue is bound for is not marked s
     for (const queue of [late, inbox, `${inbox}.dlq`]) await admin.deleteQueue(queue).catch(() => undefined);
     await connection.close().catch(() => undefined);
     if (savedTtl === undefined) delete process.env.EVENT_DEDUP_TTL_SECONDS; else process.env.EVENT_DEDUP_TTL_SECONDS = savedTtl;
+  }
+});
+
+test("dead letters, real broker: a reading names every event in order, shows no content and leaves the queue as it was", async () => {
+  assert.ok(process.env.RABBITMQ_URL, "RABBITMQ_URL is required: this test needs a real broker");
+  const source = `competition-service.inbox.test-${randomUUID()}`;
+  const queue = `${source}.dlq`;
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const amqp = require("amqplib");
+  const connection = await amqp.connect(process.env.RABBITMQ_URL);
+  connection.on("error", () => undefined);
+  const admin = await connection.createConfirmChannel();
+  admin.on("error", () => undefined);
+  const access = { url: process.env.RABBITMQ_URL, exchange: "hamsu.domain", connect: amqp.connect };
+  // The messages come back a moment after the reading closed its channel.
+  const back = async (n: number) => {
+    for (let i = 0; i < 100; i++) {
+      if ((await admin.checkQueue(queue)).messageCount === n) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail(`the queue does not hold ${n} messages`);
+  };
+  const event = (type: string) => ({ event_id: randomUUID(), event_type: type, timestamp: "2027-01-01T10:00:00.000Z", aggregate_id: randomUUID(), payload: { note: "content-not-shown" } });
+  const first = event("opportunity.published");
+  const second = event("opportunity.cancelled");
+  const bodies = [JSON.stringify(first), JSON.stringify(second), "not an event"];
+  try {
+    await admin.assertQueue(queue, { durable: true });
+    assert.deepEqual(await readDeadLetters(access, queue), []);
+    // The first one dies as a consumer's message does; the others are put there.
+    await admin.assertQueue(source, { durable: true, arguments: { "x-dead-letter-exchange": "", "x-dead-letter-routing-key": queue } });
+    admin.sendToQueue(source, Buffer.from(bodies[0]));
+    await admin.waitForConfirms();
+    const taken = await admin.get(source, { noAck: false });
+    assert.ok(taken);
+    admin.reject(taken, false);
+    await back(1);
+    for (const body of bodies.slice(1)) admin.sendToQueue(queue, Buffer.from(body));
+    await admin.waitForConfirms();
+
+    const letters = await readDeadLetters(access, queue);
+    assert.deepEqual(letters.map((l) => [l.eventId, l.eventType, l.aggregateId, l.eventTime]), [
+      [first.event_id, first.event_type, first.aggregate_id, first.timestamp],
+      [second.event_id, second.event_type, second.aggregate_id, second.timestamp],
+      [null, null, null, null],
+    ]);
+    assert.deepEqual(letters.map((l) => l.sha256), bodies.map((body) => createHash("sha256").update(body).digest("hex")));
+    assert.deepEqual([letters[0].deadReason, letters[1].deadReason], ["rejected", null]);
+    assert.ok(Math.abs(Date.parse(letters[0].deadAt ?? "") - Date.now()) < 300_000);
+    assert.equal(JSON.stringify(letters).includes("content-not-shown"), false);
+
+    await back(3);
+    assert.deepEqual(await readDeadLetters(access, queue), letters);
+    await back(3);
+    await assert.rejects(readDeadLetters(access, queue, { max: 2 }), /DEAD_LETTERS_TOO_MANY/);
+    await assert.rejects(readDeadLetters(access, source), /DEAD_LETTER_QUEUE_EXPECTED/);
+    await assert.rejects(readDeadLetters(access, `missing-${randomUUID()}.dlq`), /DEAD_LETTER_QUEUE_ABSENT/);
+    assert.equal((await admin.checkQueue(queue)).messageCount, 3);
+    // A field that has not its form is not shown, whatever it holds, and a reading declares nothing.
+    admin.sendToQueue(queue, Buffer.from(JSON.stringify({ event_id: "content-not-shown", event_type: "Content Not Shown", aggregate_id: 7, timestamp: "content-not-shown" })));
+    await admin.waitForConfirms();
+    await back(4);
+    const exchange = `missing-${randomUUID()}`;
+    const last = (await readDeadLetters({ ...access, exchange }, queue)).slice(-1)[0];
+    assert.deepEqual([last.eventId, last.eventType, last.aggregateId, last.eventTime], [null, null, null, null]);
+    const probe = await connection.createChannel();
+    probe.on("error", () => undefined);
+    await assert.rejects(probe.checkExchange(exchange));
+    await back(4);
+    await assert.rejects(readDeadLetters(access, queue, { readMs: -1 }), /DEAD_LETTERS_INCOMPLETE/);
+    await back(4);
+  } finally {
+    for (const name of [source, queue]) await admin.deleteQueue(name).catch(() => undefined);
+    await connection.close().catch(() => undefined);
   }
 });
