@@ -1,4 +1,6 @@
 name: deploy-vps
+# stage-window.py reads the target and the commit of a release from here.
+run-name: deploy-vps ${{ inputs.target }} ${{ inputs.commit_sha }}
 
 # Shared VPS deployment is independent of merge.
 # Ordinary pushes to main/master do not deploy.
@@ -30,6 +32,23 @@ on:
         required: false
         default: false
         type: boolean
+  # The two regular windows of the stage host (stage-window.yml): the same gates and the same steps.
+  workflow_call:
+    inputs:
+      commit_sha:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+      first_start:
+        required: false
+        default: false
+        type: boolean
+      postgres_upgrade_authorized:
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: deploy-vps
@@ -44,12 +63,30 @@ permissions:
 jobs:
   authorize:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Read-only: the earlier releases, for a regular window.
+      actions: read
     outputs:
       sha: ${{ steps.check.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      # Asked again now that no other release can begin: one may have been started and ended since.
+      - name: The window still has this commit to release
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          STAGE_WINDOW: ${{ vars.STAGE_WINDOW }}
+          WINDOW_SHA: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          answer="$(python3 infra/scripts/stage-window.py)" || { echo "$answer"; exit 1; }
+          echo "$answer"
+          [[ "$answer" == "release $WINDOW_SHA" ]] || { echo "FAIL: nothing is released"; exit 1; }
 
       - name: Require an exact main commit SHA
         id: check

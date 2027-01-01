@@ -320,6 +320,8 @@ jobs:
           python3 -m py_compile infra/scripts/network-hardening-manifest.py infra/scripts/network-hardening-ports.py
       - name: Which finished checks a release may use
         run: python3 infra/scripts/deploy-evidence.test.py
+      - name: When a regular window releases the stage host
+        run: python3 infra/scripts/stage-window.test.py
       - name: Synthetic two-instance backup and restore
         run: bash infra/scripts/network-hardening-backup.test.sh
       - name: Sign in to the private registry (pull only)
