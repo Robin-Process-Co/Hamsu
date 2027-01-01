@@ -880,6 +880,7 @@
     "issuedAt": "Issued",
     "settledAt": "Settled",
     "testNotice": "This is a test invoice and creates no real debt. Do not transfer money for it.",
+    "testUnread": "Your account details could not be read, so we cannot tell whether this invoice is a test or real. Open the page again before you transfer money.",
     "howToPay": "Transfer the amount to Hamsu's official account, then send the receipt here. This page does not show the payment deadline.",
     "back": "All invoices",
     "stale": "The latest state could not be read. What you see may be out of date.",

@@ -50,6 +50,18 @@ test("the mark follows the invoice, and a test invoice never asks for a transfer
   assert.match(show(InvoiceNotice, { syntheticTest: false }, account), /market:finance\.howToPay/);
 });
 
+test("while the account is unread and the invoice has no mark of its own, no transfer is asked for", () => {
+  const show = (over: Partial<PayerInvoiceDetail>, state: Partial<SessionMeState>) => renderToStaticMarkup(
+    createElement(SessionMeProvider, { value: { me: null, ...state } as SessionMeState, children: createElement(InvoiceNotice, { invoice: { ...invoice, ...over } }) }));
+  for (const state of [{ failed: true }, { offline: true }]) {
+    assert.match(show({}, state), /market:finance\.testUnread/);
+    assert.equal(/howToPay/.test(show({}, state)), false);
+    assert.equal(show({ outstanding: false }, state), "");
+    assert.match(show({ syntheticTest: false }, state), /market:finance\.howToPay/);
+    assert.equal(/testUnread/.test(show({ syntheticTest: true }, state)), false);
+  }
+});
+
 test("a withdrawn confirmation is explained, with the way to support, in place of the request to pay (D-179)", () => {
   const notice = (over: Partial<PayerInvoiceDetail>) => renderToStaticMarkup(createElement(InvoiceNotice, { invoice: { ...invoice, ...over } }));
   const withdrawn = notice({ statusNotice: "payment_confirmation_withdrawn" });

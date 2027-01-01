@@ -41,9 +41,11 @@ const subjectOf = (invoice: PayerInvoice) => (invoice.opportunityTitle
  */
 export function InvoiceNotice({ invoice }: { invoice: PayerInvoice }) {
   const { t } = useTranslation("market");
-  const { me } = useSessionMe();
+  const { me, failed, offline } = useSessionMe();
   const withdrawn = confirmationWithdrawn(invoice);
   const test = invoice.outstanding && isTestInvoice(invoice, me);
+  // Neither the invoice nor the account says whether this is a test: no request to pay, which would read as a real one.
+  const unread = invoice.outstanding && invoice.syntheticTest === undefined && !me && Boolean(failed || offline);
   return (
     <>
       {withdrawn ? (
@@ -52,7 +54,8 @@ export function InvoiceNotice({ invoice }: { invoice: PayerInvoice }) {
         </Alert>
       ) : null}
       {test ? <p className={styles.note}><strong>{t("market:finance.testNotice")}</strong></p> : null}
-      {invoice.outstanding && !withdrawn && !test ? <p className={styles.note}>{t("market:finance.howToPay")}</p> : null}
+      {unread ? <Alert tone="warning">{t("market:finance.testUnread")}</Alert> : null}
+      {invoice.outstanding && !withdrawn && !test && !unread ? <p className={styles.note}>{t("market:finance.howToPay")}</p> : null}
     </>
   );
 }

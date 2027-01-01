@@ -21,6 +21,16 @@ import styles from "./Field.module.css";
 import pickerStyles from "./DateField.module.css";
 
 /**
+ * The value for what a person typed: the ISO day, empty, or the text itself when it is no day of the calendar.
+ * `1370-07-31` is no Jalali day but reads as an ISO day of the year 1370, so such a text is given back with slashes.
+ */
+export function typedDate(raw: string, calendar: CalendarSystem): string {
+  const parsed = parseDateInput(raw, calendar);
+  if (parsed.kind === "valid") return parsed.iso;
+  return raw.trim().replace(/-/g, "/");
+}
+
+/**
  * Text the date field needs from the page's translations.
  * Keys live in `common.json` under `date.*`.
  */
@@ -167,8 +177,7 @@ export function DateField({
   }, [calendar, min, max]);
 
   const commitText = (raw: string) => {
-    const parsed = parseDateInput(raw, calendar);
-    const next = parsed.kind === "empty" ? "" : parsed.kind === "valid" ? parsed.iso : raw.trim();
+    const next = typedDate(raw, calendar);
     typed.current = `${locale} ${calendar} ${next}`;
     onChange(next);
   };

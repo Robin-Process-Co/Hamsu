@@ -2717,6 +2717,13 @@ const identityConsent = (lang, stop) => async (page) => {
     check(/^(۱۳۷۰\/۰۱\/۱۵|1370\/01\/15|1991\/04\/14)$/.test(await page.locator("#birth-date").inputValue()), "the date as it was typed");
     await page.locator("#card-serial").fill("SYNTHETIC9");
     await video.setInputFiles({ name: "sample.mp4", mimeType: "video/mp4", buffer: Buffer.from("synthetic") });
+    // With dashes a day that does not exist looks like an ISO day; it must be refused and never sent.
+    const birthDay = await page.locator("#birth-date").inputValue();
+    await page.locator("#birth-date").fill(lang === "fa" ? "1370-07-31" : "1991-02-30");
+    await page.getByRole("button", { name: words.send, exact: true }).click();
+    await page.locator('#birth-date[aria-invalid="true"]').waitFor();
+    check(videos === 0, "a day that does not exist is not sent");
+    await page.locator("#birth-date").fill(birthDay);
     await page.getByRole("button", { name: words.send, exact: true }).click();
     await box.waitFor();
     check(videos === 1 && (await video.count()) === 0 && !(await box.isChecked()), "the form closed and an empty box after the refusal");
