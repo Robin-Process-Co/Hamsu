@@ -70,7 +70,7 @@ c = json.load(open(sys.argv[1])); service, name = sys.argv[2].split(":"); values
 values.pop(name) if len(sys.argv) < 4 else values.update({name: sys.argv[3]}); print(json.dumps(c))' "$DIR/$1.json" "${@:2}" | python3 infra/security/check-release-compose.py "$1"; }
 # The switches for stage alone: the word that opens each there is refused in production, any other on both.
 for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-service:FEE_DEBT_SYNC_ENABLED=comparison \
-  opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true; do
+  competition-service:PARTY_RESTRICTION_SYNC_ENABLED=true opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true; do
   switch=${entry%=*} word=${entry#*=} name=${entry#*:}; name=${name%=*}
   pass "$switch opened on stage" setting stage "$switch" "$word"
   refused "$switch opened in production" "$name is missing or holds" setting prod "$switch" "$word"
@@ -101,12 +101,13 @@ refused "a consumer while participation is open (TD-006)" "competition-service: 
 # Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do
   render "$target" >"$DIR/plain.json"
-  SYNTHETIC_PARTICIPATION_ENABLED=host FEE_DEBT_SYNC_ENABLED=host STAGE_OPPORTUNITY_REVIEW_ENABLED=host EVENT_DEDUP_TTL_SECONDS=604800 render "$target" >"$DIR/host.json"
+  SYNTHETIC_PARTICIPATION_ENABLED=host FEE_DEBT_SYNC_ENABLED=host STAGE_OPPORTUNITY_REVIEW_ENABLED=host PARTY_RESTRICTION_SYNC_ENABLED=host EVENT_DEDUP_TTL_SECONDS=604800 render "$target" >"$DIR/host.json"
   pass "the host changes no switch on $target" python3 -c '
 import json, sys
 plain, host = ([json.load(open(path))["services"][name]["environment"][key] for name, key in
                 (("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"), ("identity-service", "FEE_DEBT_SYNC_ENABLED"),
                  ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"), ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"),
+                 ("competition-service", "PARTY_RESTRICTION_SYNC_ENABLED"),
                  ("opportunity-service", "EVENT_DEDUP_TTL_SECONDS"), ("competition-service", "EVENT_DEDUP_TTL_SECONDS"))] for path in sys.argv[1:3])
 assert plain == host
 assert sys.argv[3] != "dev" or set(plain) == {"false", ""}' "$DIR/plain.json" "$DIR/host.json" "$target"
@@ -156,8 +157,9 @@ assert notification["NOTIFICATION_ACCESS_CODE_CLIENTS"] == identity["SERVICE_CLI
 assert notification["NOTIFICATION_ACCESS_CODE_AUDIENCE"] == "hamsu-notification-sms", "NOTIFICATION_ACCESS_CODE_AUDIENCE"
 assert identity["NOTIFICATION_INTERNAL_URL"] == "http://notification-service:" + notification["PORT"], "NOTIFICATION_INTERNAL_URL"
 debts = services["competition-service"]["environment"]
-for name in ("RESULT_CONFIRMATION_ENABLED", "PARTY_RESTRICTION_SYNC_ENABLED"):
-    assert debts[name] == "false", name
+assert debts["RESULT_CONFIRMATION_ENABLED"] == "false", "RESULT_CONFIRMATION_ENABLED"
+# The copy of the party restrictions runs on stage only, and before identity sends its first event (checked above).
+assert debts["PARTY_RESTRICTION_SYNC_ENABLED"] == sys.argv[2], "PARTY_RESTRICTION_SYNC_ENABLED"
 contract = services["contract-service"]["environment"]
 for name in ("ALLOCATION_RECORD_CONSUMER_ENABLED", "COUNTERPARTY_READ_ENABLED"):
     assert contract[name] == "false", name

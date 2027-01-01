@@ -31,6 +31,7 @@ services:
     <<: *one-copy
     environment:
       HAMSU_APP_ENV: production
+      PARTY_RESTRICTION_SYNC_ENABLED: "false" # the stage file switches it on
   contract-service:
     <<: *one-copy
     environment:
