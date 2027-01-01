@@ -76,7 +76,7 @@ Base: `/internal/finance/payments`. Caller: the Admin backend with both tokens o
 
 **Permissions.** `payment:confirm` is an existing catalog key (rbac.md §15, D-005). `invoice:view` is approved by name (D-185 item 4) and is registered in the catalog with this change, without any grant. Technical resolution by MasterAgent (2027-01-01), citing D-005: `payment:confirm` guards the Admin's decision on payment evidence, which is the review of a receipt and the confirmation. The Super Admin holds the keys by D-189; nothing is granted by this service, a seed or a migration. Nobody confirms their own payment: an operator of the Admin realm is never a Main party, the operator comes only from the verified token, and the payer's routes cannot confirm.
 
-**Audit.** Each authorized command writes one structured log line (command, permission, operator, session, client, correlation id; never a token). Every review step and every confirmation is an append-only row with its operator and the Admin client it came through. An Admin-side audit record of reads does not exist yet.
+**Audit.** Each authorized command writes one structured log line (command, permission, operator, session, client, correlation id; never a token). Every review step and every confirmation is an append-only row with its operator and the Admin client it came through. The Admin backend records every read (`admin.finance.receipts.list`, `.view`, `.download`) before it passes the answer on; if the record cannot be stored it answers `503 AUDIT_UNAVAILABLE` and shows nothing. It also records the outcome of every command (`admin.finance.receipts.review`, `admin.finance.payment.confirm`).
 
 ## 5. Invoice read between the services
 
@@ -89,5 +89,5 @@ Base: `/internal/finance/payments`. Caller: the Admin backend with both tokens o
 1. Storage bucket and key of contract-service, and a scanner (Agent1; no scanner exists for the Iran environment today, so every upload there is refused).
 2. Kong route for the upload with a 6 MiB body limit (Agent1). Internal routes get no Kong route.
 3. The scope `hamsu-competition-invoice-read` for `svc-contract-service`, and the `COMPETITION_INVOICE_READ_*` settings of competition-service (Agent1).
-4. The Admin clients for `hamsu-contract-finance-read` and `hamsu-contract-command` with their settings (Agent1), and the Admin screens (Agent4).
+4. The Admin clients for `hamsu-contract-finance-read` and `hamsu-contract-command` with their settings (Agent1). The Admin backend reads, for the reads, `CONTRACT_FINANCE_READ_CLIENT_ID`, `CONTRACT_FINANCE_READ_AUDIENCE` and `CONTRACT_FINANCE_READ_CLIENT_SECRET_FILE`; for the commands the same three names with `CONTRACT_COMMAND`; and `CONTRACT_COMMAND_BASE_URL` for both. Each may name another token address with `_TOKEN_URL`. While one is missing, or repeats the client or audience of another command client, every call answers `503 FINANCIAL_COMMAND_DISABLED` and nothing is sent. The Admin screens exist (`Docs/admin-menu.md` §3.4.1, §3.4.2) and show no invoice number or amount, because no Admin read of an invoice exists yet.
 5. The Owner's activation for the environment (D-213) before any switch is set.

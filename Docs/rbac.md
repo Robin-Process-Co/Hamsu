@@ -908,7 +908,7 @@ Every identifier falls into exactly one category:
 - The singleton restriction, explicit audited grants, no self-grant, and Super-Admin-only grant administration are unchanged. For anyone but the Super Admin (D-189), no key becomes effective without a grant.
 - **Open grant workflows (owner input needed, not settled here):**
   - The grant and revoke interface for `audit:view`, `audit:export`, `opportunity:cancel`, `organizer:clear_under_review`, `organizer:reset_self_cancel_count`, `payment:confirm`, `invoice:view` and `system_monitoring:view`.
-  - The `finance` day-one default of `payment:confirm`; the Admin plane has no `finance` role model and no payment surface yet. contract-service has internal reads that require `invoice:view` and internal commands that require `payment:confirm` (`Docs/proposals/payment-receipt-routes.md`); they grant nothing, and no Admin screen calls them yet. The Super Admin holds the keys by Decision D-189; no other holder exists, and no seed, migration or default grants one.
+  - The `finance` day-one default of `payment:confirm`; the Admin plane has no `finance` role model yet. contract-service has internal reads that require `invoice:view` and internal commands that require `payment:confirm` (`Docs/proposals/payment-receipt-routes.md`); they grant nothing. The Admin screens for them (`Docs/admin-menu.md` §3.4.1, §3.4.2) are built and closed while their clients are set up on no host. The Super Admin holds the keys by Decision D-189; no other holder exists, and no seed, migration or default grants one.
 - A test checks that every registered key is named in this section. This is supplementary consistency evidence, not the authorization source.
 
 ### Legal texts (Decisions D-347 and D-352)
@@ -988,7 +988,7 @@ Ticket and organization access is checked on every request, independently of the
 - **Description:** Read of fee invoices and of the payment evidence recorded for them (receipts with their review record and file) in the Admin plane. Approved by name in Decision D-185 item 4 and registered without grants.
 - **Day-one default:** none. The Super Admin holds it by Decision D-189; granted to nobody by seed, migration or default.
 - **Prerequisites:** none. It confirms nothing: the review of a receipt and the confirmation of a payment need `payment:confirm`.
-- **Audit:** The service writes one log line for each authorized read (operator, session, client). An Admin-side audit record of reads of payment evidence does not exist yet and is required before the routes open (`Docs/proposals/payment-receipt-routes.md`); grant/revoke audited.
+- **Audit:** The service writes one log line for each authorized read (operator, session, client). The Admin backend stores an audit record of every read of payment evidence before it shows anything, and shows nothing when that record cannot be stored (`Docs/proposals/payment-receipt-routes.md`); grant/revoke audited.
 
 ### `kyc:decide`
 
