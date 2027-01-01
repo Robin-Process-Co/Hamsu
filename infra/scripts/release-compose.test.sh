@@ -57,6 +57,17 @@ for pair in sys.argv[2:]:
     service, name = pair.split(":"); assert c["services"][service]["environment"][name] == "false", name
     c["services"][service]["environment"][name] = "true"
 print(json.dumps(c))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
+cut_short() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1])); del c["services"][sys.argv[2]]["stop_grace_period"]; print(json.dumps(c))' "$DIR/stage.json" "$1" | python3 infra/security/check-release-compose.py stage; }
+for name in identity-service opportunity-service competition-service contract-service audit-service; do
+  refused "$name without its stop grace period" "$name: has no stop grace period of 30 s" cut_short "$name"
+done
+test_accounts() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1])); c["services"]["identity-service"]["environment"]["SYNTHETIC_PARTICIPATION_ENABLED"] = "true"; print(json.dumps(c))' "$DIR/$1.json" | python3 infra/security/check-release-compose.py "$1"; }
+refused "test accounts in production" "SYNTHETIC_PARTICIPATION_ENABLED is not switched off" test_accounts prod
+pass "test accounts on stage" test_accounts stage
 unnamed() { python3 -c '
 import json, sys
 c = json.load(open(sys.argv[1])); del c["services"]["identity-service"]["environment"]["HAMSU_APP_ENV"]; print(json.dumps(c))' "$DIR/$1.json" | python3 infra/security/check-release-compose.py "$1"; }
@@ -89,7 +100,7 @@ services = json.load(open(sys.argv[1]))["services"]
 notification, identity = (services[name]["environment"] for name in ("notification-service", "identity-service"))
 for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED"), (notification, "TEMPLATE_PUBLICATION_ENABLED"), (notification, "CONTACT_VERIFICATION_ENABLED")):
     assert owner[name] == sys.argv[2], name
-for name in ("UNDERTAKING_CODE_SMS_ENABLED", "RESULT_CONFIRMATION_SMS_ENABLED", "FEE_DEBT_SYNC_ENABLED", "PARTY_RESTRICTION_EVENTS_ENABLED", "UNDERTAKING_DUE_EVENTS_ENABLED", "IDENTITY_NOTICE_EVENTS_ENABLED", "MALWARE_SCAN_ALERTS_ENABLED"):
+for name in ("UNDERTAKING_CODE_SMS_ENABLED", "RESULT_CONFIRMATION_SMS_ENABLED", "FEE_DEBT_SYNC_ENABLED", "PARTY_RESTRICTION_EVENTS_ENABLED", "UNDERTAKING_DUE_EVENTS_ENABLED", "IDENTITY_NOTICE_EVENTS_ENABLED", "MALWARE_SCAN_ALERTS_ENABLED", "SYNTHETIC_PARTICIPATION_ENABLED"):
     assert identity[name] == "false", name
 # The second SMS provider (D-351) is off everywhere until its live gates are met.
 assert notification["FINNOTECH_SMS_ENABLED"] == "false", "FINNOTECH_SMS_ENABLED"

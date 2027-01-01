@@ -447,12 +447,16 @@ const configurationGroups = async (page) => {
   await admin("/system/configuration?tab=drafts")(page);
   await page.getByRole("tab", { name: /^تنظیمات/ }).click();
   const groups = page.getByRole("group", { name: "گروه تنظیم‌ها" });
+  // The address changes first and the page marks the choice with its next rendering, so both are awaited.
+  const chosen = async (group) => {
+    await page.waitForURL(new RegExp(`group=${group}`));
+    await page.waitForFunction((value) => document.activeElement?.matches(`input[name="config-group"][value="${value}"]:checked`), group);
+  };
   await groups.getByRole("radio", { checked: true }).focus();
   await page.keyboard.press("ArrowDown");
-  await page.waitForURL(/group=competition/);
+  await chosen("competition");
   await page.keyboard.press("ArrowDown");
-  await page.waitForURL(/group=fees/);
-  check(await groups.getByRole("radio", { name: /^کارمزد/ }).evaluate((el) => el.checked && el === document.activeElement), "the focus on the chosen group");
+  await chosen("fees");
   await page.goBack();
   await page.waitForURL(/tab=drafts/);
   await page.goForward();

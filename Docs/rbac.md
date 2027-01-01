@@ -890,7 +890,7 @@ Every identifier falls into exactly one category:
 
 | Category | Keys | Effective |
 |---|---|---|
-| Delegable | `catalog:view`, `catalog:manage`, `catalog:publish`, `opportunity_document:review` (D-149), `config:view`, `config:manage`, `config:approve`, `config:publish` (D-154), `legal_text:view`, `legal_text:manage`, `legal_text:publish` (D-347), `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review`, `kyc:decide` (D-076) (grant interface available); `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `opportunity:review` (D-191), `competition:monitor` (D-192), `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend` (D-323), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005), `system_monitoring:view` (D-206; the malware scan page) (no grant interface yet); 11 of the 12 `communications:*` and `support:*` keys (D-173; `communications:delivery_retry` is awaiting; grant interface only where `COMMUNICATION_GRANTS_ENABLED=true`) | For `super_admin`, or through an active explicit grant |
+| Delegable | `catalog:view`, `catalog:manage`, `catalog:publish`, `opportunity_document:review` (D-149), `config:view`, `config:manage`, `config:approve`, `config:publish` (D-154), `legal_text:view`, `legal_text:manage`, `legal_text:publish` (D-347), `kyc:evidence_policy:prepare`, `kyc:evidence_policy:approve` (D-318, D-356), `smtp:manage`, `finnotech:manage`, `registration_email_delivery:view`, `identity:users:view`, `identity:organizations:view`, `kyc:queue:view`, `kyc:preliminary:review`, `kyc:decide` (D-076) (grant interface available); `audit:view` and `audit:export` (D-071), `opportunity:cancel` (D-075), `opportunity:review` (D-191), `competition:monitor` (D-192), `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend` (D-323), `organizer:clear_under_review`, `organizer:reset_self_cancel_count` (D-081), `payment:confirm` (D-005), `system_monitoring:view` (D-206; the malware scan page) (no grant interface yet); 11 of the 12 `communications:*` and `support:*` keys (D-173; `communications:delivery_retry` is awaiting; grant interface only where `COMMUNICATION_GRANTS_ENABLED=true`) | For `super_admin`, or through an active explicit grant |
 | Restricted | `fx:resolve_hold`: the singleton `super_admin` only (D-078) | For the singleton only; never through a grant |
 | Awaiting | Approved names whose function is not released: `communications:delivery_retry` (D-173, no approved retry policy), `opportunity:approve`, `opportunity:reject` (D-191); for `super_admin` only, never delegable: `system_monitoring:configure` (D-206), `system:maintenance` (D-204), `financial:invoice_issuance` (D-205) | Never, until the function is released |
 | Disabled | `offer:invalidate` (D-192) | Never, `super_admin` included |
@@ -922,6 +922,17 @@ Three independent keys for the terms, the privacy policy and the consent texts. 
 | `legal_text:publish` | Publish or return a submitted draft, with the references to the owner's approval and the legal review | Publishing a draft that the same account wrote a revision of or submitted; the `super_admin` may, while the approval mode is one (D-352) |
 
 Audit: `admin.legal.*`, one record for each operation and refusal. Where two accounts are required, the system does not prove that they belong to two people.
+
+### Evidence policy for foreign parties (Decisions D-318 and D-356)
+
+Two independent keys. No role holds one by default except the `super_admin` (D-189), and none is granted by their registration. Either key also allows reading every version with its history. The Admin backend checks the key of each operation and identity-service checks the stated key again.
+
+| Key | Allows | Does not allow |
+|---|---|---|
+| `kyc:evidence_policy:prepare` | Record the next version as a draft | Approving |
+| `kyc:evidence_policy:approve` | Put the newest draft in force; end the version in force with a reason | Approving a version that the same account prepared; the `super_admin` may, while the approval mode of `evidence_policy` is one (D-356) |
+
+An approved version decides which documents a reviewer may accept. It opens no review queue, approves nobody and permits no trading. Audit: `admin.evidence_policy.*`, one record for each operation and refusal.
 
 ### Communications and support keys (Decision D-173)
 

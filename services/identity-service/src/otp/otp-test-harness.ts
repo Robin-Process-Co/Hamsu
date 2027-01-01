@@ -41,6 +41,8 @@ export async function resetIdentitySchemaForTests(): Promise<void> {
     DROP TABLE IF EXISTS undertaking_acceptance CASCADE;
     DROP TABLE IF EXISTS undertaking_acceptance_request CASCADE;
     DROP TABLE IF EXISTS approval_mode_change CASCADE;
+    DROP TABLE IF EXISTS synthetic_test_account CASCADE;
+    DROP FUNCTION IF EXISTS synthetic_test_account_guard CASCADE;
     DROP TABLE IF EXISTS undertaking_due_notice CASCADE;
     DROP TABLE IF EXISTS party_disclosure_access CASCADE;
     DROP TABLE IF EXISTS undertaking_version CASCADE;

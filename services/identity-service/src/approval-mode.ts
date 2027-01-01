@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 import { query, withTransaction } from "./db";
 
 /** Processes whose approval the Super Admin sets to one or two people (D-352): only the ones that this service enforces. */
-export const APPROVAL_PROCESSES = ["company_approval", "legal_text"] as const;
+export const APPROVAL_PROCESSES = ["company_approval", "legal_text", "evidence_policy"] as const;
 export type ApprovalProcess = (typeof APPROVAL_PROCESSES)[number];
 export type Approvers = 1 | 2;
 

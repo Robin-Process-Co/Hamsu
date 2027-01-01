@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import { query } from "../db";
 import { feeDebtReason } from "./fee-debt";
 import { restrictionReasons } from "./party-restriction";
+import { testStanding } from "./synthetic-account";
 import { dueLegalTexts } from "../legal/legal-text";
 
 export type RoleDecision = { allowed: boolean; reasons: string[] };
@@ -19,14 +20,16 @@ export type ParticipationContext = {
   organizationId: string | null;
   representative: { required: boolean; authorized: boolean };
   verified: boolean;
+  /** A listed test account on Stage (D-299, D-362); `verified` may then rest on a test verification. Never true elsewhere. */
+  syntheticTest: boolean;
   organizer: RoleDecision;
   participant: RoleDecision;
 };
 
 /**
  * D-138 is not activated, and identity has no source yet for manual restrictions or the
- * organizer's Under Review state (kyc-eligibility.md §12). Both reasons apply to everyone,
- * so no role is ever allowed. Removing them is a code change that needs an owner decision.
+ * organizer's Under Review state (kyc-eligibility.md §12). Both reasons apply to everyone except a
+ * listed test account on Stage. Removing them is a code change that needs an owner decision.
  */
 const CLOSED_FOR_EVERYONE = ["ELIGIBILITY_CHECKS_INCOMPLETE", "PARTICIPATION_NOT_ACTIVATED"];
 
@@ -64,18 +67,19 @@ export class ParticipationContextService {
 
     const accountActive = account.status === "active" && ["active", "active_restricted"].includes(account.registration_lifecycle);
     const legal = account.account_category === "legal_entity_operator";
+    const test = await testStanding(userAccountId, on);
     const resolved = !accountActive
       ? nothing("ACCOUNT_NOT_ACTIVE")
       : legal
         ? await this.company(userAccountId, on)
-        : await this.person(userAccountId, on);
+        : await this.person(userAccountId, on, test.verified);
     // D-289: an overdue fee debt closes both roles until every overdue one is closed.
     const debt = resolved.partyId ? await feeDebtReason(resolved.partyId, on) : null;
     // D-221, D-222: no new activity after a passport expired or the verification was revoked.
     const restricted = resolved.partyId ? await restrictionReasons(resolved.partyId, on) : [];
     // D-347: a text in force that this account has not accepted. Nothing is asked while nothing is published.
     const unread = (await dueLegalTexts(userAccountId, on)).length > 0 ? ["LEGAL_TEXT_NOT_ACCEPTED"] : [];
-    const reasons = [...resolved.reasons, ...restricted, ...(debt ? [debt] : []), ...unread, ...CLOSED_FOR_EVERYONE];
+    const reasons = [...resolved.reasons, ...restricted, ...(debt ? [debt] : []), ...unread, ...(test.listed ? [] : CLOSED_FOR_EVERYONE)];
     const decision = (): RoleDecision => ({ allowed: reasons.length === 0, reasons: [...reasons] });
     return {
       contractVersion: 1,
@@ -86,13 +90,14 @@ export class ParticipationContextService {
       organizationId: resolved.organizationId,
       representative: { required: legal, authorized: legal && resolved.authorized },
       verified: resolved.verified,
+      syntheticTest: test.listed,
       organizer: decision(),
       participant: decision(),
     };
   }
 
   /** The same rule for every nationality; only the case that proves the identity differs. */
-  private async person(userAccountId: string, on: typeof query): Promise<Resolved> {
+  private async person(userAccountId: string, on: typeof query, testVerified: boolean): Promise<Resolved> {
     const { rows } = await on<{ trading_party_id: string | null; superseded: boolean; case_status: string | null }>(
       `SELECT u.trading_party_id, ${SUPERSEDED("u")},
               (SELECT c.status FROM verification_case c
@@ -102,7 +107,7 @@ export class ParticipationContextService {
        FROM user_account u WHERE u.user_account_id = $1`,
       [userAccountId],
     );
-    return resolvedParty(rows[0]?.trading_party_id ?? null, null, rows[0]?.case_status === "approved", rows[0]?.superseded ?? false);
+    return resolvedParty(rows[0]?.trading_party_id ?? null, null, testVerified || rows[0]?.case_status === "approved", rows[0]?.superseded ?? false);
   }
 
   /**

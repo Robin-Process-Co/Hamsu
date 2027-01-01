@@ -324,6 +324,7 @@ services:
       - kong
 
   identity-service:
+    stop_grace_period: 30s # TD-004 item 5: longer than the drain of its events
     build:
       context: .
       dockerfile: services/identity-service/Dockerfile
@@ -392,6 +393,8 @@ services:
       IDENTITY_NOTICE_EVENTS_ENABLED: "false"
       # The alerts of the malware scanner (D-343). A literal: turned on by a reviewed change once a scanner is configured.
       MALWARE_SCAN_ALERTS_ENABLED: "false"
+      # Test accounts for acceptance sessions (D-299, D-362). A literal: turned on by a reviewed change in the stage file only.
+      SYNTHETIC_PARTICIPATION_ENABLED: "false"
       # Its waiting marketplace files, read over the same identity.
       OPPORTUNITY_INTERNAL_URL: http://opportunity-service:3002
       # Questions to the identity provider per account and step within 24 hours (D-344).
@@ -454,6 +457,7 @@ services:
         condition: service_started
 
   opportunity-service:
+    stop_grace_period: 30s
     build:
       context: .
       dockerfile: services/opportunity-service/Dockerfile
@@ -505,6 +509,7 @@ services:
         condition: service_healthy
 
   competition-service:
+    stop_grace_period: 30s
     build:
       context: .
       dockerfile: services/competition-service/Dockerfile
@@ -567,6 +572,7 @@ services:
         condition: service_healthy
 
   contract-service:
+    stop_grace_period: 30s
     build:
       context: .
       dockerfile: services/contract-service/Dockerfile
@@ -658,6 +664,7 @@ services:
         condition: service_healthy
 
   audit-service:
+    stop_grace_period: 30s
     build:
       context: .
       dockerfile: services/audit-service/Dockerfile
