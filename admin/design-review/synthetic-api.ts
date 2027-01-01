@@ -509,6 +509,9 @@ const receipt = (n: number, invoice: number, reviewStatus: string, hours: number
   receiptId: `00000000-0000-4000-8000-000000000b1${n}`, invoiceId: `00000000-0000-4000-8000-000000000b0${invoice}`, transactionReference: `TRX-SYN-${n}`, reviewStatus, uploadedAt: at(hours),
   rejectionReason: null, uploaderPartyId: `00000000-0000-4000-8000-00000000010${invoice}`, contentType: "image/jpeg", sizeBytes: 412_300, sameReferenceCount: 0, reviews: [] as ReturnType<typeof receiptStep>[], ...more,
 });
+const SETTING_BY = { enteredBy: "reviewer.synthetic", enteredAt: at(-30) };
+const ACCOUNT_TEXT = { versionNo: 2, text: "متن ساختگی برای نمایش\nبانک نمونه، حساب آزمایشی", testContent: true, ...SETTING_BY };
+const REASON_TEXT = { versionNo: 4, fa: "تصویر رسید واضح نیست. عکس روشن‌تری بفرستید.", en: null, ...SETTING_BY };
 const RECEIPTS = [
   receipt(1, 1, "rejected", -72, { rejectionReason: "unreadable", reviews: [receiptStep("uploaded", "under_review", -70, null), receiptStep("under_review", "rejected", -69, "شمارهٔ تراکنش در تصویر دیده نمی‌شود (ساختگی).")] }),
   receipt(2, 1, "under_review", -48, { sameReferenceCount: 1, reviews: [receiptStep("uploaded", "under_review", -20, null)] }),
@@ -749,6 +752,14 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
   ],
   ["GET", /^finance\/receipts$/, (_m, req) => [200, { items: RECEIPTS.filter((r) => r.reviewStatus === req.query.reviewStatus), nextAfter: null }]],
   ["GET", /^finance\/invoices\/([0-9a-f-]+)\/receipts$/, (m) => [200, { invoiceId: m[1], receipts: RECEIPTS.filter((r) => r.invoiceId === m[1]) }]],
+  ["GET", /^finance\/invoice-issuance$/, () => [200, {
+    state: { enabled: false, changedAt: at(-20), changedBy: "reviewer.synthetic" }, enableAvailable: true, testInvoicesOnly: true,
+    history: [[2, false, -20], [1, true, -44]].map(([n, enabled, hours]) => ({ changeId: `00000000-0000-4000-8000-000000000c0${n}`, enabled: Boolean(enabled), previousEnabled: !enabled, actorId: "reviewer.synthetic", changedAt: at(Number(hours)) })),
+  }]],
+  ["GET", /^finance\/fee-account-text$/, () => [200, { inForce: ACCOUNT_TEXT, versions: [ACCOUNT_TEXT, { ...ACCOUNT_TEXT, versionNo: 1, text: null }], testContentOnly: true }]],
+  ["GET", /^finance\/rejection-reason-texts$/, () => [200, {
+    items: ["unreadable", "wrong_invoice", "amount_mismatch", "payment_not_found", "duplicate", "other"].map((code) => (code === "unreadable" ? { code, inForce: REASON_TEXT, versions: [REASON_TEXT] } : { code, inForce: null, versions: [] })),
+  }]],
   ["GET", /^finance\/released-allocations$/, (_m, req) => [200, {
     items: req.query.earlierRuleOnly ? RELEASED.filter((r) => r.underEarlierRule) : RELEASED,
     nextAfter: null,

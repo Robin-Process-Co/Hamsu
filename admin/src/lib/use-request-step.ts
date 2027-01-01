@@ -19,7 +19,7 @@ export type RequestStep = {
 export function useRequestStep({ url, staleCode, errorOf, onSend, onDone, onStale, onRefused }: RequestStep) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  async function send(name: string, body: Record<string, string | number>, done: string): Promise<boolean> {
+  async function send(name: string, body: Record<string, string | number | boolean | null>, done: string): Promise<boolean> {
     setBusy(true);
     setError(null);
     onSend();

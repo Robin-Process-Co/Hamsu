@@ -15,15 +15,15 @@ const OTHERS = ["MARKET_COMMAND", "COMPETITION_FINANCE_COMMAND"];
 
 export type ReceiptCall = {
   session: AdminSession;
-  /** The catalog key that was verified for this operator. The service compares it with its own. */
-  permission: string;
+  /** The catalog key that was verified for this operator. The service compares it with its own. Null: the Super Admin only, no key. */
+  permission: string | null;
   /** Built by the server from validated identifiers. */
   path: string;
   requestId: string;
 };
 export type ReceiptFile = { bytes: Buffer; contentType: string; disposition: string };
 
-async function request(call: ReceiptCall, kind: "read" | "file" | "command", body?: unknown): Promise<Response> {
+async function request(call: ReceiptCall, kind: "read" | "file" | "command", body?: unknown, method: "POST" | "PUT" = "POST"): Promise<Response> {
   const command = kind === "command";
   const s = financeClientSettings(command ? COMMAND : READ, "CONTRACT_COMMAND_BASE_URL", [...OTHERS, command ? READ : COMMAND]);
   const token = await serviceToken(s);
@@ -31,13 +31,13 @@ async function request(call: ReceiptCall, kind: "read" | "file" | "command", bod
   const operator = await operatorToken(call.session, { audience: s.audience, scope: `${s.audience}-aud`, fresh: kind !== "read" });
   try {
     return await fetch(`${s.baseUrl}/internal/finance/payments${call.path}`, {
-      method: command ? "POST" : "GET",
+      method: command ? method : "GET",
       redirect: "manual", // A redirect could resend the command or its tokens elsewhere.
       headers: {
         Accept: kind === "file" ? "*/*" : "application/json",
         Authorization: `Bearer ${token}`,
         "x-admin-operator-token": operator,
-        "x-admin-permission": call.permission,
+        ...(call.permission === null ? {} : { "x-admin-permission": call.permission }),
         "x-request-id": call.requestId,
         ...(command ? { "Content-Type": "application/json" } : {}),
       },
@@ -58,7 +58,7 @@ async function answerOf(response: Response, command: boolean): Promise<{ status:
 }
 
 export const readReceipts = async (call: ReceiptCall) => answerOf(await request(call, "read"), false);
-export const sendReceiptCommand = async (call: ReceiptCall, body: unknown) => answerOf(await request(call, "command", body), true);
+export const sendReceiptCommand = async (call: ReceiptCall, body: unknown, method: "POST" | "PUT" = "POST") => answerOf(await request(call, "command", body, method), true);
 
 /** The stored file, or the refusal of the service. */
 export async function readReceiptFile(call: ReceiptCall): Promise<{ status: number; body: unknown; file: ReceiptFile | null }> {
