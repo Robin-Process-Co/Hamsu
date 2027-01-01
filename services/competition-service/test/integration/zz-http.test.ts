@@ -18,7 +18,7 @@ import { query } from "../../src/infra/db";
 import { setIdentityPort, type IdentityPort, type ParticipationContext } from "../../src/infra/identity";
 import { httpPartyDisclosurePort, setPartyDisclosurePort, type PartyDisclosure, type PartyDisclosureReason } from "../../src/infra/party-disclosure-port";
 import { test } from "../harness";
-import { actor, at, confirmAsWinner, confirmSetAsOrganizer, count, DEFAULT_CONFIG, END, lapseUnconfirmed, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
+import { actor, at, confirmAsWinner, confirmSetAsOrganizer, count, DEFAULT_CONFIG, END, establishAll, lapseUnconfirmed, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
 /** Identity test double: cookie `s=<name>` is a session; contexts are set per test. */
 const accounts = new Map<string, { accountId: string; context: ParticipationContext }>();
@@ -1007,6 +1007,85 @@ test("http confirmation review D-323: four separate keys of the marketplace comm
     const unknown = await call(`${BASE}/${randomUUID()}`, { headers: headers(KEYS[0]) });
     assert.deepEqual([unknown.status, unknown.body.code], [404, "NOT_FOUND"]);
   } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
+test("http invoice facts: a service read for contract-service under its own audience; closed until configured, and no session or operator opens it", async () => {
+  await start();
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const published = await publish();
+  await submitOffer(actor(), offerBody(published.opportunityId, "1300", "100"), at(START + 60_000));
+  await runCompetitionEnd(await lease(END_JOB, published.opportunityId), "w1", at(END));
+  await establishAll(published.opportunityId, END + 3_600_000);
+  const invoices = await query<{ invoice_id: string; allocation_id: string; liable_party_id: string; amount: string; currency: string; status: string }>(
+    "SELECT invoice_id, allocation_id, liable_party_id, fee_amount_irr::text AS amount, currency, status FROM invoice ORDER BY liable_side");
+  assert.equal(invoices.length, 2);
+
+  const PATH = (id: string) => `/internal/finance/invoices/${id}/facts`;
+  const NAMES = ["COMPETITION_INVOICE_READ_OIDC_ISSUER", "COMPETITION_INVOICE_READ_JWKS_URL", "COMPETITION_INVOICE_READ_AUDIENCE", "COMPETITION_INVOICE_READ_CLIENTS"];
+  const saved = NAMES.map((name) => [name, process.env[name]] as const);
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const keys = createServer((_req, res) => {
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "invoice-facts-test" }] }));
+  });
+  await new Promise<void>((resolve) => keys.listen(0, "127.0.0.1", resolve));
+  const issuer = `http://127.0.0.1:${(keys.address() as AddressInfo).port}`;
+  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const bearer = (claims: object = {}) => {
+    const client = "svc-contract-service";
+    const data = `${part({ alg: "RS256", kid: "invoice-facts-test" })}.${part({
+      iss: issuer, aud: "hamsu-competition-invoice-read", azp: client, exp: Math.floor(Date.now() / 1000) + 60, preferred_username: `service-account-${client}`, ...claims,
+    })}`;
+    return { authorization: `Bearer ${data}.${sign("RSA-SHA256", Buffer.from(data), privateKey).toString("base64url")}` };
+  };
+  try {
+    for (const name of NAMES) delete process.env[name];
+    // Not configured: closed, also for a token that would be valid.
+    const closed = await call(PATH(invoices[0].invoice_id), { headers: bearer() });
+    assert.deepEqual([closed.status, closed.body?.code, closed.body?.liable_party_id], [503, "SERVICE_CALLER_UNCONFIGURED", undefined]);
+    Object.assign(process.env, {
+      COMPETITION_INVOICE_READ_OIDC_ISSUER: issuer, COMPETITION_INVOICE_READ_JWKS_URL: `${issuer}/certs`,
+      COMPETITION_INVOICE_READ_AUDIENCE: "hamsu-competition-invoice-read", COMPETITION_INVOICE_READ_CLIENTS: "svc-contract-service",
+    });
+
+    for (const invoice of invoices) {
+      const open = await call(PATH(invoice.invoice_id), { headers: bearer() });
+      assert.deepEqual([open.status, open.headers.get("cache-control")], [200, "no-store"]);
+      // Exactly the six facts: no rate, tariff, number or name.
+      assert.deepEqual(open.body, { ...invoice });
+      assert.ok(/^(0|[1-9]\d*)(\.\d+)?$/.test(open.body.amount), open.body.amount);
+    }
+    const unknown = await call(PATH(randomUUID()), { headers: bearer() });
+    assert.deepEqual([unknown.status, unknown.body?.code], [404, "NOT_FOUND"]);
+    const bad = await call(PATH("x"), { headers: bearer() });
+    assert.equal(bad.status, 400);
+
+    // No token, a Main session, a token for another audience, another service, an operator's claims.
+    account("alice");
+    const other = "svc-identity-service";
+    const refusals: Array<[CallOptions, number]> = [
+      [{}, 401],
+      [{ session: "alice" }, 401],
+      [{ headers: { authorization: "Bearer not-a-token" } }, 401],
+      [{ headers: bearer({ aud: "hamsu-allocation-disclosure-read" }) }, 401],
+      [{ headers: bearer({ azp: other, preferred_username: `service-account-${other}` }) }, 403],
+      [{ headers: bearer({ preferred_username: "operator-7", realm_access: { roles: ["super_admin"] } }) }, 403],
+    ];
+    for (const [attempt, status] of refusals) {
+      const res = await call(PATH(invoices[0].invoice_id), attempt);
+      assert.equal(res.status, status, JSON.stringify([attempt.headers ? Object.keys(attempt.headers) : attempt, res.body?.code]));
+      assert.equal(res.body?.liable_party_id, undefined);
+    }
+    // A read only: no invoice changed.
+    assert.deepEqual(await query("SELECT invoice_id, status FROM invoice ORDER BY liable_side"), invoices.map((i) => ({ invoice_id: i.invoice_id, status: i.status })));
+  } finally {
+    accounts.clear();
+    await new Promise((resolve) => keys.close(resolve));
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
