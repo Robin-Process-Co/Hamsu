@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 # New advisories appear daily, so an older result is not used (D-132).
 MAX_AGE = timedelta(hours=24)
@@ -43,7 +44,26 @@ def newest_run(listing, repository, workflow, sha):
         and r["path"] == f".github/workflows/{workflow}"
     ]
     need(runs, "no main run for this commit")
-    return max(runs, key=lambda r: (when(r["created_at"]), r["id"]))
+    # Not created_at: a rerun keeps that one.
+    return max(runs, key=lambda r: (when(r["run_started_at"]), r["id"]))
+
+
+def check_exceptions(files, now):
+    """An exception that ended after the scan would fail a scan of today, so the older result is not used."""
+    def dates(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "expires_at":
+                    yield value
+                else:
+                    yield from dates(value)
+        elif isinstance(node, list):
+            for value in node:
+                yield from dates(value)
+
+    for name, content in files:
+        need("expires_at" in content, f"{name} names no end")
+        need(all(when(value) > now for value in dates(content)), f"an exception in {name} has ended")
 
 
 def check_run(run, jobs, artifacts, wanted, now):
@@ -63,9 +83,10 @@ def check_run(run, jobs, artifacts, wanted, now):
     return run["id"]
 
 
-def decide(get, repository, workflow, sha, workflow_sha, wanted, now):
+def decide(get, repository, workflow, sha, workflow_sha, wanted, now, exceptions=()):
     # An older commit would be tested with other workflow files than those of its own run.
     need(sha == workflow_sha, "the commit is not the head of main")
+    check_exceptions(exceptions, now)
     run = newest_run(get(f"actions/workflows/{workflow}/runs?head_sha={sha}&per_page=100"), repository, workflow, sha)
     jobs = get(f"actions/runs/{run['id']}/jobs?filter=latest&per_page=100")
     artifacts = get(f"actions/runs/{run['id']}/artifacts?per_page=100") if wanted else {"artifacts": []}
@@ -81,7 +102,9 @@ def main():
         return json.loads(answer.stdout)
 
     try:
-        found = decide(get, repository, workflow, os.environ["RELEASE_SHA"], os.environ["GITHUB_SHA"], wanted, datetime.now(timezone.utc))
+        security = Path(__file__).resolve().parents[1] / "security"
+        exceptions = [(f.name, json.loads(f.read_text(encoding="utf-8"))) for f in sorted(security.glob("*exception*.json"))]
+        found = decide(get, repository, workflow, os.environ["RELEASE_SHA"], os.environ["GITHUB_SHA"], wanted, datetime.now(timezone.utc), exceptions)
         print(f"proven {int(found)}")
     except NotProven as reason:
         print(f"run {reason}")

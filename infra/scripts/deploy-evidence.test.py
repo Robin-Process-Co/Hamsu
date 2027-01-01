@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 import itertools
+import json
 import re
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -21,7 +22,7 @@ stamp = lambda hours: (NOW - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S
 
 def run(**changes):
     return {"id": 7, "head_sha": SHA, "head_branch": "main", "event": "push", "path": ".github/workflows/ci.yml", "status": "completed",
-            "conclusion": "success", "created_at": stamp(2), "head_repository": {"full_name": REPO}, **changes}
+            "conclusion": "success", "run_started_at": stamp(2), "head_repository": {"full_name": REPO}, **changes}
 
 
 def job(name="build", conclusion="success", hours=1, status="completed"):
@@ -39,7 +40,7 @@ class Evidence(unittest.TestCase):
             "artifacts": {"artifacts": artifacts},
         }
         get = lambda path: copy.deepcopy(next(v for k, v in answers.items() if f"/{k}" in path.split("?")[0]))
-        return evidence.decide(get, REPO, "ci.yml", SHA, changes.get("workflow_sha", SHA), ["jar"], NOW)
+        return evidence.decide(get, REPO, "ci.yml", SHA, changes.get("workflow_sha", SHA), ["jar"], NOW, changes.get("exceptions", ()))
 
     def refused(self, text, **case):
         with self.assertRaisesRegex(evidence.NotProven, text):
@@ -56,9 +57,9 @@ class Evidence(unittest.TestCase):
         self.refused("no main run", runs=[])
 
     def test_the_newest_run_decides(self):
-        self.assertEqual(self.decide(runs=[run(id=5, conclusion="failure", created_at=stamp(3)), run()]), 7)
-        self.refused("did not succeed", runs=[run(), run(id=9, event="schedule", conclusion="failure", created_at=stamp(1))])
-        self.refused("not finished", runs=[run(), run(id=9, status="in_progress", conclusion=None, created_at=stamp(1))])
+        self.assertEqual(self.decide(runs=[run(id=5, conclusion="failure", run_started_at=stamp(3)), run()]), 7)
+        self.refused("did not succeed", runs=[run(), run(id=9, event="schedule", conclusion="failure", run_started_at=stamp(1))])
+        self.refused("not finished", runs=[run(), run(id=9, status="in_progress", conclusion=None, run_started_at=stamp(1))])
 
     def test_every_job_must_have_succeeded(self):
         for bad in (job(conclusion="failure"), job(conclusion="cancelled"), job(conclusion="skipped"), job(conclusion="neutral"), job(conclusion=None, status="in_progress")):
@@ -78,6 +79,21 @@ class Evidence(unittest.TestCase):
     def test_artifact(self):
         self.refused("artifact jar", artifacts=[])
         self.refused("artifact jar", artifacts=[{"name": "jar", "expired": True}])
+
+    def test_an_exception_that_has_ended(self):
+        ends = lambda hours, **more: [("x.json", {"expires_at": stamp(hours), **more})]
+        self.assertEqual(self.decide(exceptions=ends(-1)), 7)
+        self.refused("x.json has ended", exceptions=ends(0))
+        self.refused("x.json has ended", exceptions=ends(-1, allowed_findings=[{"cve": "one"}, {"cve": "two", "expires_at": stamp(1)}]))
+        self.refused("names no end", exceptions=[("x.json", {})])
+
+    def test_the_exceptions_of_this_repository_can_be_read(self):
+        files = sorted((HERE.parent / "security").glob("*exception*.json"))
+        for file in files:
+            content = json.loads(file.read_text(encoding="utf-8"))
+            evidence.check_exceptions([(file.name, content)], evidence.when(content["expires_at"]) - timedelta(days=1))
+            with self.assertRaises(evidence.NotProven):
+                evidence.check_exceptions([(file.name, content)], evidence.when(content["expires_at"]))
 
     def test_an_older_commit_is_tested_in_full(self):
         self.refused("not the head of main", workflow_sha="b" * 40)
@@ -108,6 +124,16 @@ class Conditions(unittest.TestCase):
             # Whatever is not proven is run.
             self.assertEqual(self.holds("ci", values, cancelled), ok and not (found == "success" and ci_run), values)
             self.assertEqual(self.holds("security", values, cancelled), ok and not (found == "success" and security_run), values)
+
+    def test_the_provider_file_comes_from_the_run_that_passed(self):
+        steps = [s for s in self.jobs["deploy"]["steps"] if "download-artifact" in s.get("uses", "")]
+        self.assertEqual([s["if"] for s in steps], ["needs.ci.result == 'success'", "needs.ci.result == 'skipped'"])
+        self.assertNotIn("run-id", steps[0]["with"])
+        self.assertEqual(steps[1]["with"]["run-id"], "${{ needs.evidence.outputs.ci_run }}")
+
+    def test_the_rights_of_the_jobs(self):
+        self.assertEqual(self.jobs["evidence"]["permissions"], {"contents": "read", "actions": "read"})
+        self.assertEqual(self.jobs["deploy"]["permissions"], {"contents": "read", "deployments": "read", "packages": "read", "actions": "read"})
 
     def test_the_jobs_wait_for_what_they_read(self):
         for name in ("ci", "security", "approval-gate", "deploy"):

@@ -215,6 +215,25 @@ jobs:
             exit 1
           fi
 
+      # Asked again directly before the release: a repeated part of an older run keeps its first answer.
+      - name: The finished runs still prove this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_SHA: ${{ needs.authorize.outputs.sha }}
+          CI_RUN: ${{ needs.ci.result == 'skipped' && needs.evidence.outputs.ci_run || '' }}
+          SECURITY_RUN: ${{ needs.security.result == 'skipped' && needs.evidence.outputs.security_run || '' }}
+        run: |
+          set -euo pipefail
+          still() {
+            local run="$1" answer; shift
+            [[ -n "$run" ]] || return 0
+            answer="$(python3 infra/scripts/deploy-evidence.py "$@")"
+            [[ "$answer" == "proven $run" ]] || { echo "FAIL: $1: $answer; dispatch the release again"; exit 1; }
+          }
+          still "$CI_RUN" ci.yml keycloak-login-provider
+          still "$SECURITY_RUN" dependency-security.yml
+
       - name: Fetch the Keycloak login provider built by CI for this SHA
         if: needs.ci.result == 'success'
         uses: actions/download-artifact@v4
