@@ -91,16 +91,17 @@ jobs:
           echo "sha=${REQUESTED_SHA}" >> "${GITHUB_OUTPUT}"
           echo "authorized_sha=${REQUESTED_SHA}"
 
-  # A finished main run of CI for exactly this commit, not older than 24 hours and with every job successful, is
-  # not repeated. Whatever is missing or unclear leaves the output empty, and CI runs in full. The dependency
+  # A finished run of CI for exactly the files of this commit (on main or of the merged pull request), not older than
+  # 24 hours and with every job successful, is not repeated. Whatever is missing or unclear leaves the output empty, and CI runs in full. The dependency
   # checks always run with the release: their result changes with the advisories, not only with the commit.
   evidence:
     needs: authorize
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # Read-only: the runs, jobs and artifacts of this repository.
+      # Read-only: the runs, jobs and artifacts of this repository, and where its pull requests came from.
       actions: read
+      pull-requests: read
     outputs:
       ci_run: ${{ steps.check.outputs.ci_run }}
     steps:
@@ -132,7 +133,7 @@ jobs:
       ref: ${{ needs.authorize.outputs.sha }}
     secrets: inherit
 
-  # CI is either successful in this run or proven by its finished main run.
+  # CI is either successful in this run or proven by its finished run.
   approval-gate:
     needs: [authorize, evidence, ci, security]
     if: >-
@@ -196,8 +197,9 @@ jobs:
       contents: read
       deployments: read
       packages: read
-      # Read-only: the provider file of the finished CI run.
+      # Read-only: the provider file of the finished CI run, and the same question once more.
       actions: read
+      pull-requests: read
     environment: ${{ inputs.target == 'stage' && 'vps-stage' || 'vps-development' }}
     steps:
       - uses: actions/checkout@v4
