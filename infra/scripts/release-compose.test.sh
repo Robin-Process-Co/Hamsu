@@ -95,6 +95,14 @@ plain, host = ([json.load(open(path))["services"][name]["environment"][key] for 
 assert plain == host
 assert sys.argv[3] != "dev" or set(plain) == {"false"}' "$DIR/plain.json" "$DIR/host.json" "$target"
 done
+# The value that starts the event consumers: empty for each service, whatever the host sets.
+for target in dev stage prod; do
+  EVENT_DEDUP_TTL_SECONDS=600 render "$target" >"$DIR/host.json"
+  pass "the host starts no event consumer on $target" python3 -c '
+import json, sys
+services = json.load(open(sys.argv[1]))["services"]
+for name in ("opportunity-service", "competition-service"): assert services[name]["environment"]["EVENT_DEDUP_TTL_SECONDS"] == "", name' "$DIR/host.json"
+done
 # The pages of marketplace commands are built for stage only (D-299), whatever the host sets.
 for pair in "dev 0" "stage 1" "prod 0"; do
   read -r target expected <<<"$pair"
