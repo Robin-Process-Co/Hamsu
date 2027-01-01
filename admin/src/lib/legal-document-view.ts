@@ -57,7 +57,7 @@ export const EVENT_LABELS: Record<DraftEvent["action"], string> = { submitted: "
 export const isTestKind = (kind: LegalKind): boolean => kind === "test_terms" || kind === "test_privacy";
 export const isConsentKind = (kind: LegalKind): boolean => kind !== "terms" && kind !== "privacy" && !isTestKind(kind);
 export const TEST_TEXT_NOTE =
-  "این متن فقط برای آزمون است و هیچ متن واقعی را تأیید نمی‌کند. آن را فقط کسی می‌بیند که با نشانی آزمایشی ثبت‌نام می‌کند و در صفحه‌های عمومی نشان داده نمی‌شود. نخستین عنوان فارسی با «[آزمایشی]» و نخستین عنوان انگلیسی با «[TEST]» شروع می‌شود.";
+  "این متن فقط برای آزمون است و هیچ متن واقعی را تأیید نمی‌کند. آن را فقط کسی می‌بیند که با نشانی آزمایشی ثبت‌نام می‌کند یا کرده است و در صفحه‌های عمومی نشان داده نمی‌شود. نخستین عنوان فارسی با «[آزمایشی]» و نخستین عنوان انگلیسی با «[TEST]» شروع می‌شود.";
 export const isConsentText = (content: LegalContent): content is ConsentText => "textFa" in content;
 export const readKind = (value: unknown): LegalKind | null => LEGAL_KINDS.find((kind) => kind === value) ?? null;
 export const faNumber = (value: number | string): string => Number(value).toLocaleString("fa-IR", { useGrouping: false });
