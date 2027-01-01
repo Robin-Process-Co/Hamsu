@@ -13,8 +13,8 @@ const COMMANDS = "admin.marketplace.dead_letter.commands";
 const REQUEST = "admin.marketplace.dead_letter.request";
 const CONFIRM = "admin.marketplace.dead_letter.confirm";
 
-/** The services that answer these routes. Another one is added with its own part. */
-const SERVICES: readonly MarketService[] = ["opportunity"];
+/** The services that answer these routes. */
+const SERVICES: readonly MarketService[] = ["opportunity", "competition"];
 const serviceOf = (value: unknown): MarketService | null => SERVICES.find((service) => service === value) ?? null;
 
 /** States to the service what was checked here. It is not a permission key: nobody can be granted it. */

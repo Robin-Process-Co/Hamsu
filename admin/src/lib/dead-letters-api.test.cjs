@@ -32,7 +32,7 @@ const secretFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "dead-letters
 fs.writeFileSync(secretFile, "synthetic-secret\n");
 Object.assign(process.env, {
   MARKET_COMMAND_CLIENT_ID: "market-client", MARKET_COMMAND_AUDIENCE: "market-audience", MARKET_COMMAND_CLIENT_SECRET_FILE: secretFile,
-  OPPORTUNITY_COMMAND_BASE_URL: "http://opportunity.invalid/", ADMIN_OIDC_ISSUER: "http://idp.invalid/realms/admin",
+  OPPORTUNITY_COMMAND_BASE_URL: "http://opportunity.invalid/", COMPETITION_COMMAND_BASE_URL: "http://competition.invalid/", ADMIN_OIDC_ISSUER: "http://idp.invalid/realms/admin",
 });
 global.fetch = async (url, init) => {
   if (String(url).endsWith("/token")) return { ok: true, json: async () => ({ access_token: "service-token" }) };
@@ -76,7 +76,7 @@ async function call([, handler, method], changes = {}, request = {}) {
       if (status !== 503) assert.deepEqual(audits.map((a) => [a.action, a.status]), [[`${action}.denied`, "denied"]]);
     }
     // Only a service that has this part is asked.
-    for (const service of [undefined, "competition", "constructor", ["opportunity"], "../x"]) {
+    for (const service of [undefined, "contract", "constructor", ["opportunity"], "../x"]) {
       assert.equal((await call(route, {}, { query: { service, commandId: ID } })).status, 400, `${name} ${service}`);
       assert.equal(calls.length, 0);
     }
@@ -86,6 +86,8 @@ async function call([, handler, method], changes = {}, request = {}) {
     assert.equal(operatorRequests[0].fresh, method === "POST", "a command takes a new operator token");
     assert.deepEqual(audits.map((a) => [a.action, a.status, a.detail.service]), [[action, "success", "opportunity"]]);
     assert.equal(JSON.stringify(audits).includes(BODY.reason), false);
+    const other = await call(route, {}, { query: { service: "competition", commandId: ID } });
+    assert.deepEqual([other.status, calls.length, calls[0].url, audits.map((a) => a.detail.service)], [200, 1, `http://competition.invalid/internal/marketplace${target}`, ["competition"]]);
   }
   const [, , request, confirmation] = ROUTES;
   assert.equal((await call(ROUTES[0], {}, { method: "POST" })).status, 405);
