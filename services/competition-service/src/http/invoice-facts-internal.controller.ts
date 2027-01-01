@@ -1,7 +1,7 @@
 import { Controller, Get, Header, Headers, Param } from "@nestjs/common";
 import { shownFeeAccountText } from "../competition/fee-account-text";
+import { readInvoiceFacts } from "../competition/invoice-facts";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
-import { getPool } from "../infra/db";
 import { notFound, requireUuid } from "../infra/errors";
 import { requireServiceCaller } from "../infra/service-caller";
 
@@ -37,15 +37,8 @@ export class InternalInvoiceFactsController {
       authorization,
     );
     const id = requireUuid(invoiceId, "invoiceId");
-    const found = await getPool().query<{ invoice_id: string; invoice_number: string; allocation_id: string; liable_party_id: string; amount: string; currency: string; status: string; synthetic_test: boolean; due_at: Date | null; restriction_paused: boolean | null }>(
-      `SELECT i.invoice_id, i.invoice_number, i.allocation_id, i.liable_party_id, i.fee_amount_irr::text AS amount, i.currency, i.status, i.synthetic_test,
-              CASE WHEN d.closed_as IS NULL THEN d.due_at END AS due_at, CASE WHEN d.closed_as IS NULL THEN d.restriction_paused END AS restriction_paused
-         FROM invoice i LEFT JOIN fee_debt d ON d.allocation_id = i.allocation_id AND d.liable_side = i.liable_side
-        WHERE i.invoice_id = $1`,
-      [id],
-    );
-    if (!found.rows[0]) throw notFound("Invoice not found");
-    const row = found.rows[0];
+    const row = await readInvoiceFacts(id);
+    if (!row) throw notFound("Invoice not found");
     // The text that tells the payer where the fee is paid, while the invoice is open: { text, test } or null.
     const account = row.status === "settled" || row.status === "voided" ? null : await shownFeeAccountText(row.synthetic_test);
     return { ...row, due_at: row.due_at ? row.due_at.toISOString() : null, fee_account_text: account };

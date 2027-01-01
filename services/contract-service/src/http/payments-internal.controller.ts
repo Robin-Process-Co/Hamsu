@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res } from "@nestjs/common";
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiProperty, ApiResponse, ApiTags } from "@nestjs/swagger";
 import type { HeaderBag } from "@hamsu/shared";
 import { authorizeCommand } from "../infra/admin-command";
 import { badRequest, notFound, requireUuid } from "../infra/errors";
@@ -31,6 +31,52 @@ const optionalText = (value: unknown, name: string, max = 1000): string | null =
  * nobody confirms their own payment. Withdrawal of a confirmation and the reconciliation of a
  * period have no route; the comparison of one invoice with its payment record is a read.
  */
+/** The answer of `readInvoicePaymentState`, described for OpenAPI; the values come from `invoicePaymentState`. */
+export class PaymentStateInvoiceDto {
+  @ApiProperty({ type: String, nullable: true, example: "INV-1405-000001", description: "The invoice number as its owner states it; null when it states none." })
+  number!: string | null;
+  @ApiProperty({ description: "The status as the owner states it at this moment, for example issued, settled, voided." })
+  status!: string;
+  @ApiProperty({ description: "Exact decimal as text." })
+  amount!: string;
+  @ApiProperty({ example: "IRR" })
+  currency!: string;
+  @ApiProperty({ description: "true: a test invoice (D-362 item 4)." })
+  syntheticTest!: boolean;
+  @ApiProperty({ type: String, format: "date-time", nullable: true, description: "The payment deadline of the open, running debt; null when none is stated, while it is paused and once the debt is closed." })
+  dueAt!: string | null;
+}
+export class PaymentStateConfirmationDto {
+  @ApiProperty({ description: "Order of recording, from 1. No identifier, reason, evidence or operator is stated (D-179)." })
+  position!: number;
+  @ApiProperty({ format: "date-time" })
+  paidAt!: string;
+  @ApiProperty({ format: "date-time" })
+  confirmedAt!: string;
+  @ApiProperty({ description: "Exact decimal as text." })
+  amount!: string;
+  @ApiProperty()
+  currency!: string;
+  @ApiProperty({ type: Boolean, nullable: true, description: "Whether the event of this confirmation left the outbox; null when that cannot be said." })
+  eventPublished!: boolean | null;
+  @ApiProperty({ type: String, format: "date-time", nullable: true })
+  withdrawnAt!: string | null;
+  @ApiProperty({ type: Boolean, nullable: true, description: "null for a confirmation that was not withdrawn." })
+  withdrawalEventPublished!: boolean | null;
+}
+export class InvoicePaymentStateDto {
+  @ApiProperty({ format: "uuid" })
+  invoiceId!: string;
+  @ApiProperty({ type: PaymentStateInvoiceDto })
+  invoice!: PaymentStateInvoiceDto;
+  @ApiProperty({ type: [PaymentStateConfirmationDto] })
+  confirmations!: PaymentStateConfirmationDto[];
+  @ApiProperty({ description: "A confirmation that was not withdrawn exists here." })
+  confirmationInForce!: boolean;
+  @ApiProperty({ enum: ["consistent", "confirmation_not_applied", "withdrawal_not_applied", "settled_without_confirmation", "settled_unverified_after_withdrawal", "confirmation_on_voided_invoice"] })
+  state!: string;
+}
+
 @ApiTags("internal-payments")
 @ApiBearerAuth("bearer")
 @Controller("internal/finance/payments")
@@ -56,6 +102,12 @@ export class InternalPaymentsController {
 
   @Get("invoices/:invoiceId/payment-state")
   @ApiOperation({ operationId: "readInvoicePaymentState", summary: "One invoice for an operator: number, amount, status, and whether its payment record agrees with its owner (invoice:view)", description: "Audience: internal (hamsu-contract-finance-read). 200 { invoiceId, invoice { number, status, amount, currency, syntheticTest, dueAt }, confirmations[], confirmationInForce, state }; the invoice is what its owner states at that moment, and the two reads are not one snapshot: read again before acting. Never cached. state is consistent, confirmation_not_applied, withdrawal_not_applied, settled_without_confirmation, settled_unverified_after_withdrawal or confirmation_on_voided_invoice. A confirmation is referred to by its position and carries paidAt, confirmedAt, amount, currency, eventPublished, withdrawnAt and withdrawalEventPublished: no identifier, reason, evidence, justification or operator. It changes and sends nothing. 404 when the owner knows no such invoice; 503 INVOICE_SOURCE_UNAVAILABLE when the owner cannot be read: never answered as consistent then." })
+  @ApiOkResponse({ type: InvoicePaymentStateDto, description: "The invoice at its owner and the confirmations recorded here, read at this moment and not as one snapshot: read again before acting." })
+  @ApiResponse({ status: 400, description: "VALIDATION_FAILED: invoiceId is not a UUID" })
+  @ApiResponse({ status: 401, description: "COMMAND_AUTH_REQUIRED or OPERATOR_TOKEN_INVALID: no valid client token or operator token for the read audience" })
+  @ApiResponse({ status: 403, description: "PERMISSION_KEY_NOT_APPROVED or COMMAND_CLIENT_REJECTED: the call was not authorized with invoice:view, or the client is not a read client of this API" })
+  @ApiResponse({ status: 404, description: "NOT_FOUND: the owner knows no such invoice" })
+  @ApiResponse({ status: 503, description: "ADMIN_COMMAND_UNCONFIGURED while the read client is not configured; INVOICE_SOURCE_UNAVAILABLE when the owner of the invoice cannot be read: nothing is answered as consistent without it" })
   async paymentState(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string, @Res({ passthrough: true }) res: Reply) {
     const id = requireUuid(invoiceId, "invoiceId");
     await authorizeCommand(headers, "invoice.payment_state", "read");
