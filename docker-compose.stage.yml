@@ -42,7 +42,10 @@ services:
       # Who may register here (D-362). Private: deploy-vps writes it into .env. Empty means nobody.
       REGISTRATION_TEST_MAILBOXES: ${REGISTRATION_TEST_MAILBOXES:-}
       ACCESS_CODE_SMS_ENABLED: "true"
-  opportunity-service: *production-mode
+  opportunity-service:
+    environment:
+      NODE_ENV: production
+      HAMSU_APP_ENV: stage
   competition-service: *production-mode
   contract-service: *production-mode
   # Magfa may be called on stage only (D-139, D-271). Nothing leaves without the credentials and the sender

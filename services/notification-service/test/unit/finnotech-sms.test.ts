@@ -82,6 +82,7 @@ test("finnotech sms: each answer has one outcome, and a doubtful one is never a 
     [[401, "{}"], "unavailable", "FINNOTECH_ACCESS_REFUSED"],
     [[403, "<html>"], "unavailable", "FINNOTECH_ACCESS_REFUSED"],
     [[500, "{}"], "unknown", "FINNOTECH_NO_ANSWER"],
+    [[500, '{"status":"FAILED","error":{"code":"SERVER_ERROR"}}'], "unknown", "FINNOTECH_NO_ANSWER"],
     [[200, "<html>"], "unknown", "FINNOTECH_NO_ANSWER"],
     [new Error(`timeout ${accessToken} ${message.to}`), "unknown", "FINNOTECH_NO_ANSWER"],
     [Object.assign(new Error("x"), { cause: { code: "ECONNREFUSED" } }), "refused", "FINNOTECH_UNREACHABLE"],

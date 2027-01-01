@@ -26,6 +26,7 @@ import { FileField, fileFieldLabels } from "@/components/ui/FileField";
 import { dateFieldLabels } from "@/components/ui/dateFieldLabels";
 import { isoToJalaliText, isoToParts, todayIso } from "@/lib/date/calendar";
 import { IconArrowForward, IconCheck, IconRefresh } from "@/components/icons/MaterialIcon";
+import { testAccountState } from "../dashboard/dashboardModel";
 import { buildJourney, formatCount, type Journey, type JourneyStep, type StepId } from "./journeyModel";
 import { ConsentGate } from "./ConsentGate";
 import { EMPTY_FOREIGN_DRAFT, ForeignCompanyPanel, hasDraft, type ForeignCompanyDraft } from "./ForeignCompanyPanel";
@@ -125,6 +126,7 @@ export function VerificationJourney() {
   const index = journey.steps.indexOf(step);
   const previous = journey.steps[index - 1] ?? null;
   const following = journey.steps[index + 1] ?? null;
+  const test = testAccountState(me);
   // The summary of these two steps asks for details, so it is left out when there are none to enter.
   const noDetailsToEnter = step.fileNeeded || ((step.id === "foreign_company" || step.id === "foreign_ceo") && !step.actionable);
 
@@ -141,6 +143,12 @@ export function VerificationJourney() {
       {session.stale ? (
         <Alert tone="warning" title={t("dashboard:staleTitle")}>
           <p>{t("dashboard:staleBody")}</p>
+        </Alert>
+      ) : null}
+
+      {test ? (
+        <Alert tone="info" title={`${t("dashboard:testAccount.label")}: ${t(`dashboard:testAccount.${test}`)}`}>
+          <p>{t("dashboard:testAccount.body")}</p>
         </Alert>
       ) : null}
 

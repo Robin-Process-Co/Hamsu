@@ -84,6 +84,7 @@ for (const [file, labels] of [
   ["pages/identity/parties/users/[userAccountId].tsx", ["ثبت‌نام و هویت", "احراز هویت", "شرکت‌ها"]],
   ["pages/identity/parties/organizations/[organizationId].tsx", ["اطلاعات ثبت", "احراز شرکت", "افراد مرتبط"]],
   ["pages/communications/recipients.tsx", ["گیرندگان", "گروه‌ها", "مسیر هشدارها"]],
+  ["pages/identity/test-accounts/index.tsx", ["جاری", "پایان‌یافته", "افزودن حساب"]],
   ["pages/communications/sms-providers.tsx", ["سرویس‌دهنده", "اعتبارنامه", "پیامک آزمایشی"]],
 ]) {
   const text = read(file);
@@ -96,7 +97,7 @@ assert.ok(read("components/config/ConfigScreen.tsx").includes("useUnsavedChanges
 
 // Pages whose tabs hold forms of their own mark the edited tab and warn before leaving.
 assert.match(read("lib/use-page-tab.ts"), /useUnsavedChangesGuard\(Object\.values\(edited\)/);
-for (const file of ["pages/communications/recipients.tsx", "pages/communications/sms-providers.tsx"]) assert.ok(read(file).includes("useEditedTabs()"), file);
+for (const file of ["pages/communications/recipients.tsx", "pages/communications/sms-providers.tsx", "pages/identity/test-accounts/index.tsx"]) assert.ok(read(file).includes("useEditedTabs()"), file);
 
 // Every page or screen with tabs keeps the open one in the address.
 for (const file of [...walk(path.join(__dirname, "../pages")), ...walk(path.join(__dirname, "../components"))]) {

@@ -37,6 +37,17 @@ const PRIVACY_REQUESTS = [
   { id: privacyId(3), reference: "PR-SYNTHETIC3", type: "copy", status: "answered", createdAt: at(-200) },
   { id: privacyId(4), reference: "PR-SYNTHETIC4", type: "account_closure", status: "declined", createdAt: at(-300) },
 ];
+const TEST_ACCOUNT = {
+  current: true, addedBy: "00000000-0000-4000-8000-0000000000a1", testVerifiedBy: null, testVerifiedAt: null, testVerifyReason: null, endedBy: null, endedAt: null, endReason: null,
+};
+const TEST_ACCOUNTS = [
+  { ...TEST_ACCOUNT, id: "00000000-0000-4000-8000-0000000009e1", userAccountId: "00000000-0000-4000-8000-000000000101", reason: "برگزارکنندهٔ ساختگی برای دیدن چیدمان صفحه.", addedAt: at(-50), endsAt: at(118),
+    testVerifiedBy: TEST_ACCOUNT.addedBy, testVerifiedAt: at(-49), testVerifyReason: "دلیل ساختگی." },
+  { ...TEST_ACCOUNT, id: "00000000-0000-4000-8000-0000000009e2", userAccountId: "00000000-0000-4000-8000-000000000102", reason: "شرکت‌کنندهٔ ساختگی.", addedAt: at(-60), endsAt: at(108) },
+  { ...TEST_ACCOUNT, id: "00000000-0000-4000-8000-0000000009e3", userAccountId: "00000000-0000-4000-8000-000000000104", reason: "شرکت‌کنندهٔ ساختگی.", current: false, addedAt: at(-400), endsAt: at(-232),
+    endedBy: TEST_ACCOUNT.addedBy, endedAt: at(-300), endReason: "پایان آزمون ساختگی." },
+  { ...TEST_ACCOUNT, id: "00000000-0000-4000-8000-0000000009e4", userAccountId: "00000000-0000-4000-8000-000000000105", reason: "شرکت‌کنندهٔ ساختگی.", current: false, addedAt: at(-500), endsAt: at(-476) },
+];
 const CATEGORY_REQUESTS = [
   { id: "00000000-0000-4000-8000-0000000009c1", reference: "CC-SYNTHETIC1", status: "received", currentCategory: "iranian_individual", targetCategory: "non_iranian_individual", createdAt: at(-50) },
   { id: "00000000-0000-4000-8000-0000000009c2", reference: "CC-SYNTHETIC2", status: "in_review", currentCategory: "non_iranian_individual", targetCategory: "iranian_individual", createdAt: at(-26) },
@@ -152,7 +163,7 @@ function partyPage<T extends { createdAt: string }>(rows: readonly T[], req: Nex
 }
 
 const QUEUE = [
-  { verificationCaseId: "00000000-0000-4000-8000-000000000301", caseKind: "iranian_individual_kyc", status: "under_review", applicantName: "کاربر نمونه دو", emailMasked: "u***2@example.test", createdAt: at(-26), updatedAt: at(-6) },
+  { verificationCaseId: "00000000-0000-4000-8000-000000000301", caseKind: "iranian_individual_kyc", status: "under_review", syntheticTest: true, applicantName: "کاربر نمونه دو", emailMasked: "u***2@example.test", createdAt: at(-26), updatedAt: at(-6) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000302", caseKind: "company_kyb", status: "under_review", applicantName: "شرکت نمونه پالایش آرین", emailMasked: "o***3@example.test", createdAt: at(-50), updatedAt: at(-20) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000303", caseKind: "ceo_kyc", status: "correction_required", applicantName: "مدیرعامل نمونه", emailMasked: "o***3@example.test", createdAt: at(-50), updatedAt: at(-4) },
   { verificationCaseId: "00000000-0000-4000-8000-000000000304", caseKind: "authority", status: "under_review", applicantName: "نماینده نمونه", emailMasked: "o***3@example.test", createdAt: at(-48), updatedAt: at(-10) },
@@ -185,6 +196,7 @@ function caseDetail(id: string) {
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
       decisionReason: null,
+      syntheticTest: item === QUEUE[0],
       applicant: { userAccountId: USERS[corporate ? 2 : 1].userAccountId, accountCategory: corporate ? "legal_entity_operator" : "iranian_individual", name: item.applicantName, emailMasked: item.emailMasked },
       checks: corporate
         ? [
@@ -612,6 +624,7 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
     const found = privacyDetail(m[1]);
     return found ? [200, found] : [404, { code: "PRIVACY_REQUEST_NOT_FOUND" }];
   }],
+  ["GET", /^identity\/test-accounts$/, () => [200, { open: true, maxDays: 30, entries: TEST_ACCOUNTS }]],
   ["GET", /^category-corrections$/, (_m, req) => {
     const requests = CATEGORY_REQUESTS.filter((entry) => (entry.status === "approved") === (req.query.state === "closed"));
     return [200, { total: requests.length, requests }];

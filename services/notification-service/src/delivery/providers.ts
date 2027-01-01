@@ -2,6 +2,13 @@
  * Channel adapter boundary (proposals/T15-communications.md §3A.6). An
  * adapter translates and reports exactly one outcome; it holds no business rule.
  */
+/** Refusals of the number itself, or by its holder: another provider is not asked. */
+const RECIPIENT_REFUSED = new Set(["MAGFA_1", "MAGFA_27", "MAGFA_28", "MAGFA_33", "FINNOTECH_NUMBER_REFUSED"]);
+
+/** Whether a second provider may try (D-358): the first definitely did not take the message. */
+export const secondMayTry = (result: SendResult): boolean =>
+  result.outcome === "unavailable" || (result.outcome === "refused" && !RECIPIENT_REFUSED.has(result.errorCode));
+
 export type SendResult =
   /** The provider took the message. Not proof of delivery. */
   | { outcome: "accepted"; providerMessageId: string | null }
@@ -35,4 +42,9 @@ export type ChannelProvider = {
   report?(ref: { providerMessageId: string | null; messageKey: string }): Promise<DeliveryReport>;
 };
 
-export type Providers = { sms: ChannelProvider; email: ChannelProvider };
+export type Providers = {
+  sms: ChannelProvider;
+  email: ChannelProvider;
+  /** Set only while an SMS may go to the second provider after a definite failure (D-358). */
+  smsFallback?: ChannelProvider | null;
+};

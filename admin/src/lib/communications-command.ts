@@ -29,6 +29,7 @@ const ROUTES = [
   write("communications:channels_manage", "sms-tests", true),
   write("communications:channels_manage", `sms-tests/${ID}/check`),
   read("communications:view", "sms-providers"),
+  write("communications:channels_manage", "sms-failover", true),
   write("communications:channels_manage", `sms-providers/${KEY}`, true),
   read("communications:channels_manage", `sms-providers/${KEY}/balance`),
   read("communications:view", "contacts"),

@@ -57,10 +57,44 @@ for pair in sys.argv[2:]:
     service, name = pair.split(":"); assert c["services"][service]["environment"][name] == "false", name
     c["services"][service]["environment"][name] = "true"
 print(json.dumps(c))' "$DIR/stage.json" "$@" | python3 infra/security/check-release-compose.py stage; }
-unnamed() { python3 -c '
+cut_short() { python3 -c '
 import json, sys
-c = json.load(open(sys.argv[1])); del c["services"]["identity-service"]["environment"]["HAMSU_APP_ENV"]; print(json.dumps(c))' "$DIR/$1.json" | python3 infra/security/check-release-compose.py "$1"; }
-refused "an identity-service that does not know it is on stage" "identity-service: HAMSU_APP_ENV is not stage" unnamed stage
+c = json.load(open(sys.argv[1])); del c["services"][sys.argv[2]]["stop_grace_period"]; print(json.dumps(c))' "$DIR/stage.json" "$1" | python3 infra/security/check-release-compose.py stage; }
+for name in identity-service opportunity-service competition-service contract-service audit-service; do
+  refused "$name without its stop grace period" "$name: has no stop grace period of 30 s" cut_short "$name"
+done
+# One setting of a rendered file changed, or taken out without a value; then the check.
+setting() { python3 -c '
+import json, sys
+c = json.load(open(sys.argv[1])); service, name = sys.argv[2].split(":"); values = c["services"][service]["environment"]; assert name in values, name
+values.pop(name) if len(sys.argv) < 4 else values.update({name: sys.argv[3]}); print(json.dumps(c))' "$DIR/$1.json" "${@:2}" | python3 infra/security/check-release-compose.py "$1"; }
+# The switches for stage alone: the word that opens each there is refused in production, any other on both.
+for entry in identity-service:SYNTHETIC_PARTICIPATION_ENABLED=true identity-service:FEE_DEBT_SYNC_ENABLED=comparison \
+  opportunity-service:STAGE_OPPORTUNITY_REVIEW_ENABLED=true admin-panel:STAGE_OPPORTUNITY_REVIEW_ENABLED=true; do
+  switch=${entry%=*} word=${entry#*=} name=${entry#*:}; name=${name%=*}
+  pass "$switch opened on stage" setting stage "$switch" "$word"
+  refused "$switch opened in production" "$name is missing or holds" setting prod "$switch" "$word"
+  for target in stage prod; do
+    refused "$switch missing on $target" "$name is missing or holds" setting "$target" "$switch"
+    refused "$switch with another word on $target" "$name is missing or holds" setting "$target" "$switch" TRUE
+  done
+done
+refused "the fee-debt consumer on stage" "FEE_DEBT_SYNC_ENABLED is missing or holds" setting stage identity-service:FEE_DEBT_SYNC_ENABLED true
+for name in identity-service opportunity-service; do
+  refused "$name that does not know it is on stage" "$name: HAMSU_APP_ENV is not stage" setting stage "$name:HAMSU_APP_ENV"
+done
+# Literals: a host variable changes none of them, and the development file holds them all off.
+for target in dev stage prod; do
+  render "$target" >"$DIR/plain.json"
+  SYNTHETIC_PARTICIPATION_ENABLED=host FEE_DEBT_SYNC_ENABLED=host STAGE_OPPORTUNITY_REVIEW_ENABLED=host render "$target" >"$DIR/host.json"
+  pass "the host changes no switch on $target" python3 -c '
+import json, sys
+plain, host = ([json.load(open(path))["services"][name]["environment"][key] for name, key in
+                (("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"), ("identity-service", "FEE_DEBT_SYNC_ENABLED"),
+                 ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"), ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"))] for path in sys.argv[1:3])
+assert plain == host
+assert sys.argv[3] != "dev" or set(plain) == {"false"}' "$DIR/plain.json" "$DIR/host.json" "$target"
+done
 # The pages of marketplace commands are built for stage only (D-299), whatever the host sets.
 for pair in "dev 0" "stage 1" "prod 0"; do
   read -r target expected <<<"$pair"
@@ -89,7 +123,7 @@ services = json.load(open(sys.argv[1]))["services"]
 notification, identity = (services[name]["environment"] for name in ("notification-service", "identity-service"))
 for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED"), (notification, "TEMPLATE_PUBLICATION_ENABLED"), (notification, "CONTACT_VERIFICATION_ENABLED")):
     assert owner[name] == sys.argv[2], name
-for name in ("UNDERTAKING_CODE_SMS_ENABLED", "RESULT_CONFIRMATION_SMS_ENABLED", "FEE_DEBT_SYNC_ENABLED", "PARTY_RESTRICTION_EVENTS_ENABLED", "UNDERTAKING_DUE_EVENTS_ENABLED", "IDENTITY_NOTICE_EVENTS_ENABLED", "MALWARE_SCAN_ALERTS_ENABLED"):
+for name in ("UNDERTAKING_CODE_SMS_ENABLED", "RESULT_CONFIRMATION_SMS_ENABLED", "PARTY_RESTRICTION_EVENTS_ENABLED", "UNDERTAKING_DUE_EVENTS_ENABLED", "IDENTITY_NOTICE_EVENTS_ENABLED", "MALWARE_SCAN_ALERTS_ENABLED"):
     assert identity[name] == "false", name
 # The second SMS provider (D-351) is off everywhere until its live gates are met.
 assert notification["FINNOTECH_SMS_ENABLED"] == "false", "FINNOTECH_SMS_ENABLED"

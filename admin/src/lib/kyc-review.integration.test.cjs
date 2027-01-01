@@ -548,6 +548,36 @@ async function run() {
     assert.equal((await send(saSession, "GET")).statusCode, 200);
   }
 
+  // Test accounts: the Super Admin only, only the known steps and fields, and the reason stays out of the audit record.
+  {
+    const handler = require("../pages/api/identity/test-accounts/[[...path]]").default;
+    const send = async (sessionId, method, path = [], body = undefined, origin = undefined) => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await handler(mockReq({ sessionId, method, query: { path }, body, ...(origin === false ? { origin } : {}) }), res);
+      return res;
+    };
+    const entry = "5f0c1f4e-6a4b-4a51-9a63-0a4b5a1f7c11";
+    const added = { userAccountId: entry, days: 5, reason: "Synthetic words" };
+    assert.deepEqual([(await send(undefined, "GET")).statusCode, (await send(opSession, "GET")).body.code], [401, "SUPER_ADMIN_ONLY"]);
+    assert.deepEqual([(await send(opSession, "POST", [], added)).statusCode, (await send(saSession, "POST", [], added, false)).statusCode, identityCalls.length], [403, 403, 0]);
+    assert.deepEqual([(await send(saSession, "POST", [entry, "approve"], added)).statusCode, (await send(saSession, "POST", ["x", "end"], added)).statusCode,
+      (await send(saSession, "GET", [entry, "end"])).statusCode, (await send(saSession, "DELETE")).statusCode, identityCalls.length], [404, 404, 405, 405, 0]);
+    identityReply = { status: 200, body: { id: entry } };
+    for (const [path, body, url, code] of [
+      [[], added, "/internal/identity/test-accounts", "admin.kyc.test_account.add"],
+      [[entry, "verify"], { reason: "Synthetic words" }, `/internal/identity/test-accounts/${entry}/verify`, "admin.kyc.test_account.verify"],
+      [[entry, "end"], { reason: "Synthetic words" }, `/internal/identity/test-accounts/${entry}/end`, "admin.kyc.test_account.end"],
+    ]) {
+      assert.equal((await send(saSession, "POST", path, { ...body, operatorId: "forged" })).statusCode, 200, url);
+      const sent = identityCalls[identityCalls.length - 1];
+      assert.ok(sent.url.endsWith(url), sent.url);
+      assert.deepEqual(JSON.parse(sent.init.body), body);
+      assert.equal(await adminAuditCount(code, "success"), 1, code);
+    }
+    assert.equal((await send(saSession, "GET")).statusCode, 200);
+  }
+
   // Privacy requests: the Super Admin only, only the known steps and fields, and nothing written goes into the audit record.
   {
     const privacyHandler = require("../pages/api/privacy-requests/[[...path]]").default;
@@ -624,6 +654,33 @@ async function run() {
     assert.equal(sent.init.headers["x-admin-permission"], "legal_text:publish");
     assert.deepEqual(JSON.parse(sent.init.body), { draftId: cases.kyb, revision: 2, approvalReference: "a", legalReviewReference: "b" });
     assert.equal(await adminAuditCount("admin.legal.publish", "failure"), 1);
+  }
+
+  // Evidence policy for foreign parties: two keys, each command has its own, either one may read, and only known fields pass.
+  {
+    const policyHandler = require("../pages/api/identity/evidence-policies/[[...path]]").default;
+    const send = async (sessionId, method, path, body) => {
+      identityCalls.length = 0;
+      const res = mockRes();
+      await policyHandler(mockReq({ sessionId, method, query: { path }, body }), res);
+      return res;
+    };
+    identityReply = { status: 200, body: { newest: 0, inForce: null, versions: [] } };
+    assert.deepEqual([(await send(undefined, "GET")).statusCode, (await send(prelimSession, "GET")).statusCode, (await send(prelimSession, "POST", ["prepare"], {})).statusCode], [401, 403, 403]);
+    for (const [method, path] of [["GET", ["prepare"]], ["GET", ["0"]], ["GET", ["1", "x"]], ["POST", ["1"]], ["POST", undefined], ["POST", ["constructor"]]]) {
+      assert.equal((await send(saSession, method, path, {})).statusCode, 404, `${method} ${path}`);
+    }
+    assert.equal(identityCalls.length, 0);
+    assert.deepEqual((await send(saSession, "GET")).body, { newest: 0, inForce: null, versions: [], mayPrepare: true, mayApprove: true, approvesAlone: true });
+    assert.equal(identityCalls.at(-1).init.headers["x-admin-permission"], "kyc:evidence_policy:prepare");
+    await send(saSession, "GET", ["3"]);
+    assert.ok(identityCalls.at(-1).url.endsWith("/internal/identity/evidence-policies/3"));
+    identityReply = { status: 409, body: { code: "SECOND_PERSON_REQUIRED" } };
+    const own = await send(saSession, "POST", ["approve"], { version: 3, approvalReference: "a", operatorId: "forged" });
+    assert.deepEqual([own.statusCode, own.body], [409, { code: "SECOND_PERSON_REQUIRED" }]);
+    assert.equal(identityCalls.at(-1).init.headers["x-admin-permission"], "kyc:evidence_policy:approve");
+    assert.deepEqual(JSON.parse(identityCalls.at(-1).init.body), { version: 3, approvalReference: "a" });
+    assert.equal(await adminAuditCount("admin.evidence_policy.approve", "failure"), 1);
   }
 
   // Checking an approved representative again: kyc:decide only, own internal path.

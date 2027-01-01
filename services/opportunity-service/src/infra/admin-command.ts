@@ -1,6 +1,7 @@
 import { type AdminCommandCaller, consumeOperatorToken, headerValue, type HeaderBag, requireAdminCommandCaller } from "@hamsu/shared";
 import { getPool } from "./db";
 import { badRequest, forbidden } from "./errors";
+import { stageReviewOpen } from "./stage-review";
 
 /**
  * Internal marketplace commands of the Admin Panel (Decisions D-141, D-149, D-161, D-163).
@@ -30,7 +31,20 @@ const APPROVED_KEYS: Record<string, string> = {
 };
 
 /**
- * Report reads (Decisions D-357, D-361): the two read keys are in the map above. The two export
+ * Decision D-362 item 1: the two decisions on publishing a submitted opportunity, released for the
+ * Super Admin on the Iranian Test/Stage server only. They are usable only while `stageReviewOpen()`
+ * holds; on every other server, and on Stage without the setting, they are absent like any
+ * command without an approved key. Their other uses (D-255, D-330) are not released.
+ */
+const STAGE_REVIEW_KEYS: Record<string, string> = {
+  "opportunity.approve": "opportunity:approve",
+  "opportunity.reject": "opportunity:reject",
+};
+const own = (map: Record<string, string>, key: string): string | undefined => (Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined);
+const stageReviewCommand = (command: string): boolean => own(STAGE_REVIEW_KEYS, command) !== undefined;
+
+/**
+ * Report reads (Decisions D-357, D-361): the read key is in the map above. The export
  * keys are approved by name only and have no entry, so every export read is refused for everyone
  * until the Admin-side export controls exist (D-361 item 4, D-192 item 3). The service gives no
  * role a way past the key: who holds it is decided by the central authorization of the Admin plane.
@@ -41,11 +55,12 @@ const APPROVED_KEYS: Record<string, string> = {
  * accepts the command only when that is the approved key for this command.
  *
  * Commands whose key is still OPEN are refused for everyone. A key becomes usable only
- * through a recorded owner decision and a change to the map above: no environment variable,
- * header or stored value can add one or move a command to another key.
+ * through a recorded owner decision and a change to the maps above: no environment variable,
+ * header or stored value can add one or move a command to another key. The one setting that
+ * exists opens exactly the two commands of D-362, on Stage only.
  */
 export function requireCommandPermission(command: string, statedPermission: unknown): string {
-  const required = Object.prototype.hasOwnProperty.call(APPROVED_KEYS, command) ? APPROVED_KEYS[command] : undefined;
+  const required = own(APPROVED_KEYS, command) ?? (stageReviewOpen() ? own(STAGE_REVIEW_KEYS, command) : undefined);
   if (!required) {
     throw forbidden("PERMISSION_KEY_NOT_APPROVED", "No approved permission exists for this command");
   }
@@ -73,6 +88,11 @@ export async function authorizeCommand(headers: HeaderBag, command: string, kind
     clientIds: process.env.MARKET_COMMAND_CLIENT_ID,
   });
   const permission = requireCommandPermission(command, headerValue(headers, "x-admin-permission"));
+  // D-362 releases these two for the Super Admin only: proven by the realm role inside the verified
+  // operator token (D-161), never by anything the caller states.
+  if (stageReviewCommand(command) && !caller.realmRoles.includes("super_admin")) {
+    throw forbidden("SUPER_ADMIN_ONLY", "This command is limited to the Super Admin");
+  }
   if (kind === "sensitive") {
     await consumeOperatorToken(caller, async (sql, params) => (await getPool().query(sql, params as never[])).rowCount ?? 0);
   }

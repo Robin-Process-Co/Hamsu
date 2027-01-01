@@ -38,6 +38,8 @@ type CaseDetail = {
   createdAt: string;
   updatedAt: string;
   decisionReason: string | null;
+  /** Listed as a test account now or before (D-362): nothing about it is sent to a provider. */
+  syntheticTest?: boolean;
   applicant: {
     userAccountId: string | null;
     accountCategory: string | null;
@@ -275,6 +277,7 @@ export default function KycCasePage() {
                 <Strip>
                   <Term label="وضعیت"><Status tone={STATUS_TONES[detail.status] ?? "unsure"}>{label(KYC_STATUS_LABELS, detail.status)}</Status></Term>
                   <Term label="نوع پرونده">{label(KYC_KIND_LABELS, detail.caseKind)}</Term>
+                  <Term label="نوع حساب">{detail.syntheticTest ? "حساب آزمایشی" : null}</Term>
                   <Term label="ایمیل متقاضی" code>{detail.applicant.emailMasked.split("@").map((part, n) => <Fragment key={n}>{n ? <>@<wbr /></> : null}{part}</Fragment>)}</Term>
                   <Term label="آخرین تغییر">{formatSince(detail.updatedAt)}<span className={styles.exact}>{formatAdminTs(detail.updatedAt)}</span></Term>
                   {detail.representative ? (

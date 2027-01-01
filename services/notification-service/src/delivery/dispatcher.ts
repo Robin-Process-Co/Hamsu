@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { query, withTransaction } from "../infra/db";
 import { openContact } from "../contacts/crypto";
 import { cancelObsoleteAlerts, RECOVERY_EVENTS } from "../alerts/incidents";
-import type { Providers, SendResult } from "./providers";
+import { secondMayTry, type Providers, type SendResult } from "./providers";
 
 /** Decision D-094: five attempts including the first, within the record's 24-hour TTL. */
 export const MAX_ATTEMPTS = 5;
@@ -24,11 +24,12 @@ type Claimed = {
   incident_id: string | null;
   locale: string;
   template_version: number;
+  failover_to: string | null;
 };
 
 /**
  * A send interrupted by a restart may have reached the provider, so it becomes `unknown`
- * and is not sent again (no blind resend, no failover).
+ * and is not sent again (no blind resend, and no failover: the outcome is unknown).
  */
 export async function settleAbandoned(): Promise<void> {
   await withTransaction(async (db) => {
@@ -65,7 +66,7 @@ async function claimOne(providers: Providers): Promise<Claimed | undefined> {
   return withTransaction(async (db) => (await query<Claimed>(
     `UPDATE notification_record SET status = 'sending', claimed_at = clock_timestamp(),
             attempt_count = attempt_count + 1, updated_at = clock_timestamp(),
-            claimed_provider = CASE channel WHEN 'sms' THEN $2 ELSE $3 END
+            claimed_provider = CASE WHEN channel <> 'sms' THEN $3 ELSE COALESCE(failover_to, $2::text) END
       WHERE notification_id = (
         SELECT notification_id FROM notification_record
          WHERE status = 'pending' AND channel = ANY($1)
@@ -73,7 +74,7 @@ async function claimOne(providers: Providers): Promise<Claimed | undefined> {
          ORDER BY next_attempt_at, created_at
          LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING notification_id, channel, contact_id, subject, body, attempt_count,
-        event_type, COALESCE(template_key, event_type) AS template_key, route_event_type, incident_id, locale, template_version`,
+        event_type, COALESCE(template_key, event_type) AS template_key, route_event_type, incident_id, locale, template_version, failover_to`,
     [openChannels(providers), providers.sms.name, providers.email.name], db,
   ))[0]);
 }
@@ -128,7 +129,11 @@ async function send(item: Claimed, providers: Providers): Promise<Sent> {
   }
   // International SMS is not activated: no provider document supports it yet.
   if (item.channel === "sms" && !to.startsWith("+98")) return stop("INTERNATIONAL_SMS_DISABLED");
-  const provider = providers[item.channel];
+  // A record that already failed over never returns to the first provider: without the second one it waits.
+  const provider = item.channel === "sms" && item.failover_to
+    ? [providers.sms, providers.smsFallback].find((p) => p?.name === item.failover_to)
+    : providers[item.channel];
+  if (!provider) return { provider: null, result: { outcome: "unavailable", errorCode: "FAILOVER_PROVIDER_UNAVAILABLE" } };
   try {
     const result = await provider.send({ to, subject: item.subject, text: item.body, messageKey: item.notification_id });
     return { provider: provider.name, result };
@@ -138,22 +143,35 @@ async function send(item: Claimed, providers: Providers): Promise<Sent> {
   }
 }
 
-async function record(item: Claimed, { provider, result, final, cancel }: Sent): Promise<void> {
+/**
+ * The second provider, when the first definitely did not take the message: it refused it, or no
+ * call was made. Never after an unknown outcome, and only once for a record.
+ */
+function failoverTarget(item: Claimed, { provider, result, final }: Sent, providers: Providers): string | null {
+  const second = providers.smsFallback?.name;
+  return item.channel === "sms" && secondMayTry(result) && !final && !item.failover_to && provider === providers.sms.name
+    && second && second !== provider && item.attempt_count < MAX_ATTEMPTS ? second : null;
+}
+
+async function record(item: Claimed, sent: Sent, providers: Providers): Promise<void> {
+  const { provider, result, final, cancel } = sent;
+  const failoverTo = failoverTarget(item, sent, providers);
   let status: string;
   if (result.outcome === "accepted" || result.outcome === "unknown") status = result.outcome;
   else status = cancel ? "cancelled" : final || item.attempt_count >= MAX_ATTEMPTS ? "failed" : "pending";
   const errorCode = result.outcome === "accepted" ? null : result.errorCode;
-  const delay = BACKOFF_SECONDS[Math.min(item.attempt_count, BACKOFF_SECONDS.length) - 1];
+  const delay = failoverTo ? 0 : BACKOFF_SECONDS[Math.min(item.attempt_count, BACKOFF_SECONDS.length) - 1];
   await withTransaction(async (db) => {
     // Only the claim's owner settles it: a settled-abandoned record is left as it is.
     const settled = await query(
       `UPDATE notification_record
           SET status = $2, failure_code = $3, claimed_at = NULL, updated_at = clock_timestamp(),
               cancelled_at = CASE WHEN $2 = 'cancelled' THEN clock_timestamp() END,
-              next_attempt_at = clock_timestamp() + make_interval(secs => $4)
+              next_attempt_at = clock_timestamp() + make_interval(secs => $4),
+              failover_to = COALESCE($6, failover_to), failover_reason = COALESCE($7, failover_reason)
         WHERE notification_id = $1 AND status = 'sending' AND attempt_count = $5
         RETURNING notification_id`,
-      [item.notification_id, status, errorCode, delay, item.attempt_count], db,
+      [item.notification_id, status, errorCode, delay, item.attempt_count, failoverTo, failoverTo ? errorCode : null], db,
     );
     // A cancellation before any provider call is no delivery attempt.
     if (!settled.length || status === "cancelled") return;
@@ -179,7 +197,7 @@ export async function dispatchDue(providers: Providers, limit = 20): Promise<num
   while (handled < limit) {
     const item = await claimOne(providers);
     if (!item) break;
-    await record(item, await send(item, providers));
+    await record(item, await send(item, providers), providers);
     handled++;
   }
   return handled;

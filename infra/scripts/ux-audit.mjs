@@ -447,12 +447,16 @@ const configurationGroups = async (page) => {
   await admin("/system/configuration?tab=drafts")(page);
   await page.getByRole("tab", { name: /^تنظیمات/ }).click();
   const groups = page.getByRole("group", { name: "گروه تنظیم‌ها" });
+  // The address changes first and the page marks the choice with its next rendering, so both are awaited.
+  const chosen = async (group) => {
+    await page.waitForURL(new RegExp(`group=${group}`));
+    await page.waitForFunction((value) => document.activeElement?.matches(`input[name="config-group"][value="${value}"]:checked`), group);
+  };
   await groups.getByRole("radio", { checked: true }).focus();
   await page.keyboard.press("ArrowDown");
-  await page.waitForURL(/group=competition/);
+  await chosen("competition");
   await page.keyboard.press("ArrowDown");
-  await page.waitForURL(/group=fees/);
-  check(await groups.getByRole("radio", { name: /^کارمزد/ }).evaluate((el) => el.checked && el === document.activeElement), "the focus on the chosen group");
+  await chosen("fees");
   await page.goBack();
   await page.waitForURL(/tab=drafts/);
   await page.goForward();
@@ -1657,6 +1661,82 @@ const adminCategory = (stop) => async (page) => {
   const wanted = refusal ? ["decline", { answer: TYPED }] : ["approve", { answer: TYPED, evidenceCheck: TYPED }];
   check(JSON.stringify(sent) === JSON.stringify([["take", {}], wanted]), `each step sent once, got ${JSON.stringify(sent)}`);
 };
+const TEST_PAGE = "/identity/test-accounts";
+const TEST_ENTRY = "00000000-0000-4000-8000-0000000009e9";
+/** The list of test accounts (D-362): a small server in memory, every answer SIMULATED. */
+const testAccounts = (stop) => async (page) => {
+  const sent = [];
+  const operator = "00000000-0000-4000-8000-0000000000a1";
+  const fresh = (id, reason) => ({
+    id, userAccountId: "00000000-0000-4000-8000-000000000101", reason, current: true, addedBy: operator, addedAt: at(-2), endsAt: at(166),
+    testVerifiedBy: null, testVerifiedAt: null, testVerifyReason: null, endedBy: null, endedAt: null, endReason: null,
+  });
+  const adds = ["empty", "add", "added", "refused"].includes(stop);
+  let entries = adds ? [] : [fresh(TEST_ENTRY, "شرکت‌کنندهٔ ساختگی.")];
+  await page.route(/\/api\/identity\/test-accounts(\/|$)/, (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { open: stop !== "closed", maxDays: 30, entries } });
+    const step = new URL(r.request().url()).pathname.split("/test-accounts")[1];
+    const body = r.request().postDataJSON();
+    sent.push([step, body]);
+    if (stop === "refused") return r.fulfill({ status: 409, json: { code: "TEST_ACCOUNT_REFUSED" } });
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    const ending = { endedBy: operator, endedAt: at(0), endReason: body.reason, current: false };
+    if (stop === "changed") { entries = [{ ...entries[0], ...ending }]; return r.fulfill({ status: 409, json: { code: "TEST_ACCOUNT_ENDED" } }); }
+    if (step === "") entries = [fresh(TEST_ENTRY, body.reason)];
+    else entries = [{ ...entries[0], ...(step.endsWith("/verify") ? { testVerifiedBy: operator, testVerifiedAt: at(0), testVerifyReason: body.reason } : ending) }];
+    return r.fulfill({ json: entries[0] });
+  });
+  const main = page.locator("main");
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  const asked = (text) => page.waitForFunction((words) => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes(words), text);
+  if (adds) {
+    await admin(stop === "empty" ? TEST_PAGE : `${TEST_PAGE}?tab=add`)(page);
+    if (stop === "empty") return main.getByText("حساب آزمایشی جاری وجود ندارد.").waitFor();
+    await button("افزودن حساب").click();
+    await main.getByText("شناسهٔ کامل حساب را وارد کنید؛ ۳۶ نویسه با خط تیره.").waitFor();
+    const account = "00000000-0000-4000-8000-000000000101";
+    await main.locator('[role="tabpanel"]:visible input').fill(account);
+    await main.locator('[role="tabpanel"]:visible textarea').fill(TYPED);
+    await button("افزودن حساب").click();
+    await asked("برای ۷ روز آزمایشی شود؟");
+    check(sent.length === 0, "nothing sent before the question");
+    if (stop === "add") return;
+    await button("آزمایشی شود").dblclick();
+    if (stop === "refused") {
+      await main.getByText(/ایمیل‌های آزمایشی این سرور نیست، یا/).waitFor();
+      check((await main.locator('[role="tabpanel"]:visible textarea').inputValue()) === TYPED, "the typed reason kept");
+    } else {
+      await main.getByText(/به فهرست آزمایشی اضافه شد/).waitFor();
+      await main.locator("table").waitFor();
+      check(!page.url().includes("tab=add"), "the list is open again");
+    }
+    check(JSON.stringify(sent) === JSON.stringify([["", { userAccountId: account, days: 7, reason: TYPED }]]), `sent once, got ${JSON.stringify(sent)}`);
+    return;
+  }
+  await admin(`${TEST_PAGE}/${TEST_ENTRY}`)(page);
+  const state = (name) => main.locator(`[data-test-account="${name}"]`).waitFor();
+  await state("listed");
+  if (stop === "closed") {
+    await main.getByText(/روی این سرور بسته است/).waitFor();
+    check((await button("ثبت تأیید آزمایشی").count()) === 0 && (await button("پایان دادن به این مورد").count()) === 1, "on a closed server an entry can only be ended");
+    return;
+  }
+  if (stop === "listed") return;
+  const end = stop === "ended";
+  const sheet = main.locator("section", { has: page.getByRole("heading", { name: end ? "پایان دادن" : "تأیید آزمایشی", exact: true }) });
+  await sheet.locator("textarea").fill(TYPED);
+  await button(end ? "پایان دادن به این مورد" : "ثبت تأیید آزمایشی").click();
+  await asked(end ? "پایان داده شود؟" : "تأیید آزمایشی این حساب ثبت شود؟");
+  check(sent.length === 0, "nothing sent before the question");
+  if (stop === "question") return;
+  await button(end ? "پایان داده شود" : "تأیید آزمایشی ثبت شود").dblclick();
+  if (stop === "unknown") {
+    await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+    check((await sheet.locator("textarea").inputValue()) === TYPED, "the typed reason kept");
+  } else await state(stop === "verified" ? "verified" : "ended");
+  if (stop === "changed") await main.getByText(/پیش‌تر پایان یافته است/).waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([[`/${TEST_ENTRY}/${end ? "end" : "verify"}`, { reason: TYPED }]]), `sent once, got ${JSON.stringify(sent)}`);
+};
 const LEGAL_PAGE = "/system/legal-documents";
 const legalServer = async (page, { status = "draft", author = false, alone = false, lost = false, overtaken = false } = {}) => {
   const id = "00000000-0000-4000-8000-00000000a001";
@@ -2325,11 +2405,31 @@ const opportunityPaused = (lang) => async (page) => {
   const text = await page.locator("main").first().innerText();
   check(!(lang === "fa" ? /ورود به رقابت|رقابت باز است/ : /Enter the competition|The competition is open/).test(text), "no invitation into a paused competition");
 };
-/** No account may act yet: every marketplace page says so first, and no sentence below blames the account or invites it. */
+/** What a current test account with a test verification gets (D-362), SIMULATED. */
+const TEST_ACCOUNT = () => ({ syntheticTest: { current: true, endsAt: at(100), testVerifiedAt: at(-5) } });
+/** Such an account is named as one and is not told that nothing is accepted; a refusal does not point to verification. */
+const marketTestAccount = (lang) => async (page) => {
+  const [name, refused, wrong] = lang === "fa" ? ["حساب آزمایشی", "حساب شما اکنون نمی‌تواند در معامله شرکت کند.", /برای حساب شما فعال نیست|وضعیت احراز هویت را ببینید/]
+    : ["Test account", "Your account cannot take part in transactions now.", /not active for your account|See your verification status/];
+  await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`, (pathname) =>
+    pathname === `/api/v1/opportunities/${OPPORTUNITY}` ? listed(1, { opportunityId: OPPORTUNITY })
+      : pathname.endsWith("/documents") ? { items: [] }
+      : pathname === `/api/v1/competitions/${OPPORTUNITY}` ? { ...simulatedCompetition("1"), viewerCanParticipate: false } : null, TEST_ACCOUNT());
+  await page.locator("main").getByText(name, { exact: true }).waitFor();
+  await page.locator("main").getByText(refused, { exact: true }).waitFor();
+  check(!wrong.test(await page.locator("main").first().innerText()), "no sentence against the notice");
+};
+/** The verification page names a test account and keeps the real status below. */
+const verificationTestAccount = (lang) => async (page) => {
+  await mainForm(page, lang, "/verification", () => null, TEST_ACCOUNT());
+  await page.getByText(lang === "fa" ? "حساب آزمایشی: جاری، با تأیید آزمایشی" : "Test account: Current, with a test verification").waitFor();
+  await page.locator("#journey-status-title").waitFor();
+};
+/** An account that may not act: every marketplace page says so first, and no sentence below blames the account or invites it. */
 const marketNotActive = (lang) => async (page) => {
   const [title, closed, wrong] = lang === "fa"
-    ? ["ثبت هنوز برای هیچ حسابی فعال نیست", "شرکت در رقابت فعلاً ممکن نیست.", /رقابت باز است|وضعیت احراز هویت را ببینید/]
-    : ["Submitting is not active for any account yet", "Taking part is not possible for now.", /The competition is open|See your verification status/];
+    ? ["ثبت برای حساب شما فعال نیست", "شرکت در رقابت فعلاً ممکن نیست.", /رقابت باز است|وضعیت احراز هویت را ببینید/]
+    : ["Submitting is not active for your account", "Taking part is not possible for now.", /The competition is open|See your verification status/];
   await mainForm(page, lang, `/market/${OPPORTUNITY}`, (pathname) =>
     pathname === `/api/v1/opportunities/${OPPORTUNITY}` ? listed(1, { opportunityId: OPPORTUNITY })
       : pathname.endsWith("/documents") ? { items: [] }
@@ -3578,6 +3678,8 @@ const SURFACES = {
     ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs), ...both("competition-paused", competitionPaused), ...both("competition-paused-first", competitionPausedFirst),
     ...both("opportunity-paused", opportunityPaused), ...both("offers-paused", offersPaused),
     ...both("market-not-active", marketNotActive).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...both("market-test-account", marketTestAccount).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...both("verification-test-account", verificationTestAccount).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...[
       ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
       ["draft-signed-out", draftSignedOut], ["offer-revoked", offerRevoked], ["offer-rules-changed-fa", offerRulesChanged("fa")], ["offer-rules-changed-en", offerRulesChanged("en")], ["offer-lost", offerLost], ["offer-lost-recorded", offerLostRecorded],
@@ -3682,6 +3784,10 @@ const SURFACES = {
     ["category-list-closed", async (page) => { await admin(`${CATEGORY_PAGE}?tab=closed`)(page); await page.locator("main table").waitFor(); }, DEEP_WIDTHS],
     ["category-received", adminCategory("received")], ["category-question", adminCategory("question")],
     ...["approved", "declined", "changed", "moved", "iranian", "unknown"].map((stop) => [`category-${stop}`, adminCategory(stop), DEEP_WIDTHS]),
+    ["test-accounts", async (page) => { await admin(TEST_PAGE)(page); await page.locator("main table").first().waitFor(); }],
+    ["test-accounts-ended", async (page) => { await admin(`${TEST_PAGE}?tab=ended`)(page); await page.locator("main table:visible").waitFor(); }, DEEP_WIDTHS],
+    ["test-account-add", testAccounts("add")], ["test-account-listed", testAccounts("listed")],
+    ...["empty", "added", "refused", "closed", "question", "verified", "ended", "changed", "unknown"].map((stop) => [`test-account-${stop}`, testAccounts(stop), DEEP_WIDTHS]),
     ["approval-mode-question", approvalMode("question")],
     ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],

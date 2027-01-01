@@ -34,7 +34,7 @@ export class ParticipationContextController {
   @ApiOkResponse({
     schema: {
       type: "object",
-      required: ["contractVersion", "userAccountId", "accountActive", "partyType", "partyId", "organizationId", "representative", "verified", "organizer", "participant"],
+      required: ["contractVersion", "userAccountId", "accountActive", "partyType", "partyId", "organizationId", "representative", "verified", "syntheticTest", "organizer", "participant"],
       properties: {
         contractVersion: { type: "integer", enum: [1] },
         userAccountId: { type: "string", format: "uuid" },
@@ -44,6 +44,7 @@ export class ParticipationContextController {
         organizationId: { type: "string", format: "uuid", nullable: true },
         representative: { type: "object", required: ["required", "authorized"], properties: { required: { type: "boolean" }, authorized: { type: "boolean" } } },
         verified: { type: "boolean" },
+        syntheticTest: { type: "boolean", description: "A listed test account on Stage; false everywhere else (D-299, D-362)" },
         organizer: role,
         participant: role,
       },
@@ -183,7 +184,7 @@ export class ParticipationContextController {
   @ApiOkResponse({
     schema: {
       type: "object",
-      required: ["party_id", "party_kind", "name", "company_name", "representative_name", "contact_mobile"],
+      required: ["party_id", "party_kind", "name", "company_name", "representative_name", "contact_mobile", "synthetic_test"],
       properties: {
         party_id: { type: "string", format: "uuid", description: "The id that was asked for" },
         party_kind: { type: "string", enum: ["person", "company"] },
@@ -191,6 +192,7 @@ export class ParticipationContextController {
         company_name: { type: "string", nullable: true, description: "Null for a person" },
         representative_name: { type: "string", nullable: true, description: "Null for a person and for a company without a representative now" },
         contact_mobile: { type: "string", nullable: true, description: "E.164" },
+        synthetic_test: { type: "boolean", description: "A test account of Test/Stage (D-362); to be shown to the other side" },
       },
     },
   })

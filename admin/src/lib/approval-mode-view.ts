@@ -9,11 +9,13 @@ export type ApprovalMode = { process: string; approvers: Approvers; isDefault: b
 export const APPROVAL_PROCESS_LABELS: Record<string, string> = {
   company_approval: "تأیید نهایی شرکت و نمایندهٔ آن",
   legal_text: "انتشار متن‌های حقوقی",
+  evidence_policy: "تأیید سیاست مدارک هویتی خارجی",
 };
 /** What the setting covers, and what it leaves as it is. */
 export const APPROVAL_PROCESS_SCOPES: Record<string, string> = {
   company_approval: "پرونده‌های شرکت، مدیرعامل و حق امضا، فعال‌سازی و جایگزینی نماینده را در بر می‌گیرد. رد، بازگشت برای اصلاح و غیرفعال کردن نماینده همیشه یک نفر می‌خواهد.",
   legal_text: "انتشار شرایط استفاده، سیاست حریم خصوصی و متن‌های رضایت را در بر می‌گیرد. نفر دوم کسی است که متن را ننوشته و نفرستاده باشد. بازگرداندن برای اصلاح همیشه یک نفر می‌خواهد.",
+  evidence_policy: "به‌کار افتادن هر نسخهٔ سیاست مدارک اشخاص و شرکت‌های خارجی را در بر می‌گیرد. نفر دوم کسی است که آن نسخه را تهیه نکرده باشد. پایان دادن به نسخهٔ جاری همیشه یک نفر می‌خواهد.",
 };
 export const APPROVERS_LABELS: Record<Approvers, string> = { 1: "مدیر ارشد به‌تنهایی", 2: "دو نفر" };
 /** What each choice means, in the words shown before it is sent. */
