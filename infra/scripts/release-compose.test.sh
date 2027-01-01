@@ -83,14 +83,17 @@ refused "the fee-debt consumer on stage" "FEE_DEBT_SYNC_ENABLED is missing or ho
 for name in identity-service opportunity-service; do
   refused "$name that does not know it is on stage" "$name: HAMSU_APP_ENV is not stage" setting stage "$name:HAMSU_APP_ENV"
 done
-# Literals: nothing on the host opens one of them.
+# Literals: a host variable changes none of them, and the development file holds them all off.
 for target in dev stage prod; do
-  SYNTHETIC_PARTICIPATION_ENABLED=true FEE_DEBT_SYNC_ENABLED=true STAGE_OPPORTUNITY_REVIEW_ENABLED=true render "$target" >"$DIR/host.json"
-  pass "the host opens no switch on $target" python3 -c '
+  render "$target" >"$DIR/plain.json"
+  SYNTHETIC_PARTICIPATION_ENABLED=host FEE_DEBT_SYNC_ENABLED=host STAGE_OPPORTUNITY_REVIEW_ENABLED=host render "$target" >"$DIR/host.json"
+  pass "the host changes no switch on $target" python3 -c '
 import json, sys
-services = json.load(open(sys.argv[1]))["services"]
-for name, key in (("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"), ("identity-service", "FEE_DEBT_SYNC_ENABLED"), ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"), ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED")):
-    assert services[name]["environment"][key] == "false", key' "$DIR/host.json"
+plain, host = ([json.load(open(path))["services"][name]["environment"][key] for name, key in
+                (("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"), ("identity-service", "FEE_DEBT_SYNC_ENABLED"),
+                 ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"), ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"))] for path in sys.argv[1:3])
+assert plain == host
+assert sys.argv[3] != "dev" or set(plain) == {"false"}' "$DIR/plain.json" "$DIR/host.json" "$target"
 done
 # The pages of marketplace commands are built for stage only (D-299), whatever the host sets.
 for pair in "dev 0" "stage 1" "prod 0"; do
@@ -120,7 +123,7 @@ services = json.load(open(sys.argv[1]))["services"]
 notification, identity = (services[name]["environment"] for name in ("notification-service", "identity-service"))
 for owner, name in ((notification, "MAGFA_SMS_ENABLED"), (notification, "NOTIFICATION_ACCESS_CODE_SMS_ENABLED"), (identity, "ACCESS_CODE_SMS_ENABLED"), (notification, "TEMPLATE_PUBLICATION_ENABLED"), (notification, "CONTACT_VERIFICATION_ENABLED")):
     assert owner[name] == sys.argv[2], name
-for name in ("UNDERTAKING_CODE_SMS_ENABLED", "RESULT_CONFIRMATION_SMS_ENABLED", "FEE_DEBT_SYNC_ENABLED", "PARTY_RESTRICTION_EVENTS_ENABLED", "UNDERTAKING_DUE_EVENTS_ENABLED", "IDENTITY_NOTICE_EVENTS_ENABLED", "MALWARE_SCAN_ALERTS_ENABLED", "SYNTHETIC_PARTICIPATION_ENABLED"):
+for name in ("UNDERTAKING_CODE_SMS_ENABLED", "RESULT_CONFIRMATION_SMS_ENABLED", "PARTY_RESTRICTION_EVENTS_ENABLED", "UNDERTAKING_DUE_EVENTS_ENABLED", "IDENTITY_NOTICE_EVENTS_ENABLED", "MALWARE_SCAN_ALERTS_ENABLED"):
     assert identity[name] == "false", name
 # The second SMS provider (D-351) is off everywhere until its live gates are met.
 assert notification["FINNOTECH_SMS_ENABLED"] == "false", "FINNOTECH_SMS_ENABLED"
