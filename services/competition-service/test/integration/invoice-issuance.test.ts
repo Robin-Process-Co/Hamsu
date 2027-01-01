@@ -286,17 +286,29 @@ test("test invoices D-362 item 4: where only test accounts may act, the establis
   const marks = async (opportunityId: string) =>
     (await query<{ synthetic_test: boolean }>("SELECT synthetic_test FROM invoice WHERE opportunity_id = $1 ORDER BY liable_side", [opportunityId])).map((r) => r.synthetic_test);
   const openObligations = (opportunityId: string) => count("invoice_obligation WHERE opportunity_id = $1 AND invoice_id IS NULL", [opportunityId]);
+  const establishedMark = async (opportunityId: string) => (await events("allocation.established", opportunityId)).map((e) => e.synthetic_test);
   const announced = async (opportunityId: string) => (await events("fee.invoice_issued")).filter((e) => e.opportunity_id === opportunityId);
   try {
     // Stage, an environment without a name and one with an unknown name: the same rule.
     for (const name of ["stage", undefined, "other"]) {
       if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
-      // Disabled: nobody is asked and nothing is issued.
+      // Disabled: nothing is issued. The listing is still read, for the mark of the establishment alone.
       await setInvoiceIssuance(SUPER_ADMIN, false, at(START));
       listed = "all";
       asked.length = 0;
       const off = await established();
-      assert.deepEqual([await marks(off.opportunityId), await openObligations(off.opportunityId), asked.length], [[], 2, 0], String(name));
+      assert.deepEqual([await marks(off.opportunityId), await openObligations(off.opportunityId), [...new Set(asked)].sort()], [[], 2, [off.bidder.partyId, off.organizerPartyId].sort()], String(name));
+      assert.deepEqual(await establishedMark(off.opportunityId), [true], String(name));
+      // The same with issuance disabled: one side listed is a "no", an unreadable identity is "not known", never a "no".
+      for (const answer of ["winner", "organizer", "down"] as const) {
+        const c = await withOffer();
+        listed = answer === "down" ? "down" : new Set([answer === "winner" ? c.bidder.partyId : c.organizerPartyId]);
+        await end(c.opportunityId);
+        const [allocation] = await query<{ allocation_id: string }>("SELECT allocation_id FROM allocation WHERE opportunity_id = $1", [c.opportunityId]);
+        await confirmAsWinner(c.bidder, c.opportunityId, allocation.allocation_id, END + HOUR);
+        await confirmSetAsOrganizer(c.opportunityId, END + HOUR);
+        assert.deepEqual([await establishedMark(c.opportunityId), await marks(c.opportunityId)], [[answer === "down" ? null : false], []], `${name} disabled ${answer}`);
+      }
 
       await setInvoiceIssuance(SUPER_ADMIN, true, at(START));
       // Nobody listed, only one side listed, identity unreadable: the transaction is established with its debts, and no invoice exists.
@@ -312,6 +324,7 @@ test("test invoices D-362 item 4: where only test accounts may act, the establis
             await marks(c.opportunityId), await openObligations(c.opportunityId), await count("fee_debt WHERE allocation_id = $1", [allocation.allocation_id]),
             (await announced(c.opportunityId)).length],
           ["finalized", [], 2, 2, 0], `${name} ${answer}`);
+        assert.deepEqual(await establishedMark(c.opportunityId), [answer === "down" ? null : false], `${name} ${answer}`);
         // Without the answer read before the transaction nothing is issued either, whatever identity would say.
         listed = "all";
         assert.deepEqual(await withTransaction((db) => issueEstablishedInvoices(db, allocation.allocation_id, { ms: BigInt(END + 2 * HOUR), iso: new Date(END + 2 * HOUR).toISOString() })), []);
