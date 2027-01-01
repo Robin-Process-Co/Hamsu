@@ -150,7 +150,7 @@ Baseline identifiers are those listed in `architecture.md` §3.3. Identifiers ma
 | `fee.invoice_issued` | `invoice_id`, `invoice_number` (D-180, added on PR #44), `allocation_id`, `opportunity_id`, `liable_party_id`, `liable_side` (`organizer`/`winning_participant`), `fee_amount_irr`, `fee_basis_amount`, `fee_rate_percent`, `tariff_model`, `tariff_config_version_id` |
 | `fee.invoice_issuance_changed` **new** (D-205) | `change_id`, `enabled`, `previous_enabled`, `changed_at`; envelope `actor_id` is the operator. One per recorded change of the invoice issuance state; nothing consumes it yet |
 | `competition.closed_allocated` **new** | `opportunity_id`, `allocated_quantity`, `remaining_quantity`, `winner_count`, `decided_at` |
-| `competition.closed_no_winner` **new** | `opportunity_id`, `organizer_party_id`, `reason` (a closure code such as `no_valid_offer`, `minimum_total_not_met`, `full_completion_not_met`, `reserves_exhausted`), `decided_at` |
+| `competition.closed_no_winner` **new** | `opportunity_id`, `organizer_party_id`, `reason` (a closure code such as `no_valid_offer`, `minimum_total_not_met`, `full_completion_not_met`, `reserves_exhausted`, or `organizer_not_confirmed` when quantity was left unallocated under D-353), `decided_at` |
 | `competition.remainder_requested` **new** | `opportunity_id`, `remaining_quantity` — internal to the two market services; not a notification trigger |
 
 Not emitted: a rank-change event per participant. Live rank is delivered to open workspaces over SSE (D-074). A "you were outbid" notification (`notifications.md` §4) therefore has no event today; whether it should exist, and its rate limit, is an owner decision.

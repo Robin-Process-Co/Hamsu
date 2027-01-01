@@ -6,8 +6,8 @@ import { badRequest, conflict, notFound, unavailable } from "../infra/errors";
 import { cancelPendingJobs, deferJob, finishJob, scheduleJob, type Job } from "../infra/jobs";
 import { enqueueEvent } from "../infra/outbox";
 import { resultConfirmationPort } from "../infra/result-confirmation-port";
-import { RESERVATION_JOB } from "./closure";
-import { bumpLock, dbClock, lockCompetition, type Clock, type ClockFn } from "./store";
+import { ORGANIZER_NOT_CONFIRMED_RELEASE, releaseAllocation, RESERVATION_JOB, resumeDelaySeconds } from "./closure";
+import { bumpLock, dbClock, loadCompetition, lockCompetition, type Clock, type ClockFn } from "./store";
 
 /**
  * Review of a result confirmation that ended in silence (Decision D-323; contract:
@@ -18,22 +18,15 @@ import { bumpLock, dbClock, lockCompetition, type Clock, type ClockFn } from "./
  * a reason. Nothing here confirms for a party, establishes a transaction, records a debt or lifts an
  * identity hold. Other allocations of the competition are not touched.
  *
- * Closing a case releases the winner, by a reviewer's cancellation or at the limit. Whether the
- * freed quantity is then offered to a reserve is not decided, so neither path releases anything yet:
- * see `REVIEW_RELEASE_DECIDED`.
+ * Closing a case releases the winner, by a reviewer's cancellation or at the limit. A case in
+ * review is always one whose organizer did not confirm, so its close follows Decision D-353: no
+ * reserve is invited and the quantity stays unallocated (`closeCase`).
  */
 export const REVIEW_LIMIT_JOB = "confirmation_review_limit";
 
 /** The limits of Decision D-323. The published values may be lower and never higher. */
 export const REVIEW_LIMIT_MAX_HOURS = 48;
 export const REVIEW_EXTENSION_MAX_HOURS = 24;
-
-/**
- * False until it is decided what follows the release of a case for the freed quantity. While false
- * the cancellation is refused and the limit only records that it passed; the case stays open.
- * A constant, not a setting: no environment value or stored row can open the release.
- */
-export const REVIEW_RELEASE_DECIDED = false;
 
 type SuspensionReason = "organizer_not_confirmed" | "both_not_confirmed";
 export type ReviewOperator = { operatorId: string };
@@ -238,24 +231,47 @@ export async function extendReviewCase(operator: ReviewOperator, allocationId: s
   return getReviewCase(allocationId, clockFn);
 }
 
-const releaseNotDecided = () => unavailable("REVIEW_CLOSE_NOT_AVAILABLE", "A review case cannot be closed yet");
-
 /**
- * Administrative cancellation of a case (D-323 item 4). The input and the state are checked, and
- * then the command is refused while `REVIEW_RELEASE_DECIDED` is false: nothing is released and
- * nothing is recorded.
+ * Releases the suspended allocation of a case (Decisions D-323 items 4, 6 and 7, D-353). The
+ * organizer did not confirm, so no reserve is invited and the quantity stays unallocated; no
+ * transaction is established, no party is disclosed and no fee or penalty follows. Other
+ * allocations of the competition are not touched.
  */
-export async function cancelReviewCase(_operator: ReviewOperator, allocationId: string, body: unknown): Promise<never> {
-  requireText((body as Record<string, unknown> | null)?.reason, "REASON_REQUIRED");
-  const row = await load(getPool(), allocationId);
-  if (row.status !== "provisional" || !row.confirmation_suspended_at) throw conflict("REVIEW_NOT_OPEN", "This allocation is not in review");
-  throw releaseNotDecided();
+async function closeCase(db: PoolClient, row: CaseRow, clock: Clock, actorId: string): Promise<void> {
+  const competition = (await loadCompetition(db, row.opportunity_id))!;
+  const [allocation] = await query<{
+    allocation_id: string; offer_id: string; participant_party_id: string; accepted_quantity: string; status: "provisional";
+    is_reserve_invitation: boolean; reservation_expires_at: Date | null; confirmed_at: Date | null;
+  }>(
+    `SELECT allocation_id, offer_id, participant_party_id, accepted_quantity::text, status, is_reserve_invitation, reservation_expires_at, confirmed_at
+       FROM allocation WHERE allocation_id = $1 AND status = 'provisional'`, [row.allocation_id], db);
+  await releaseAllocation(db, competition, allocation, ORGANIZER_NOT_CONFIRMED_RELEASE, clock, actorId);
 }
 
 /**
- * The limit of a case (D-323 items 6 and 7). While `REVIEW_RELEASE_DECIDED` is false it records
- * once that the limit passed while the allocation was unresolved, and releases nothing: the case
- * stays open and takes no extension any more.
+ * Administrative cancellation of a case (D-323 item 4), with a reason that stays in the record.
+ * Only a case in review is cancelled: while an extended window runs, its end decides.
+ */
+export async function cancelReviewCase(operator: ReviewOperator, allocationId: string, body: unknown, clockFn: ClockFn = dbClock) {
+  const reason = requireText((body as Record<string, unknown> | null)?.reason, "REASON_REQUIRED");
+  const opportunityId = (await load(getPool(), allocationId)).opportunity_id;
+  await withTransaction(async (db) => {
+    if (!(await lockCompetition(db, opportunityId))) throw notFound("Review case not found");
+    const clock = await clockFn(db);
+    const row = await load(db, allocationId);
+    if (row.status !== "provisional" || !row.confirmation_suspended_at) throw conflict("REVIEW_NOT_OPEN", "This allocation is not in review");
+    await step(db, row.allocation_id, "cancelled", operator.operatorId, clock, reason, { released: true });
+    await cancelPendingJobs(db, REVIEW_LIMIT_JOB, opportunityId, { allocation_id: row.allocation_id });
+    await closeCase(db, row, clock, operator.operatorId);
+  });
+  return getReviewCase(allocationId, clockFn);
+}
+
+/**
+ * The limit of a case (D-323 items 6 and 7). A case still in review is closed: the passing of the
+ * limit is recorded once and the allocation is released without a reserve (D-353). While a window
+ * of the extension is still open or held at the limit, its own end decides first (a confirmation
+ * given inside it stands), so the job waits and comes back; both confirmations in place need nothing.
  */
 export async function runReviewLimit(job: Job, workerId: string, clockFn: ClockFn = dbClock): Promise<void> {
   const opportunityId = job.aggregateId!;
@@ -266,10 +282,14 @@ export async function runReviewLimit(job: Job, workerId: string, clockFn: ClockF
     const row = (await query<CaseRow>(`${CASES} WHERE r.allocation_id = $1`, [allocationId], db))[0];
     if (row && clock.ms < BigInt(row.limit_at.getTime())) return deferJob(db, job, workerId, row.limit_at);
     const unresolved = !!row && row.status === "provisional" && !(row.confirmed_at && row.organizer_confirmed_at);
-    if (row && unresolved && !row.limit_passed_at) {
-      await query("UPDATE confirmation_review SET limit_passed_at = $2 WHERE allocation_id = $1", [allocationId, clock.iso], db);
-      await step(db, allocationId, "limit_passed", "system", clock, null, { released: REVIEW_RELEASE_DECIDED });
-      await bumpLock(db, opportunityId);
+    if (row && unresolved && !row.confirmation_suspended_at) {
+      return deferJob(db, job, workerId, new Date(Number(clock.ms) + resumeDelaySeconds() * 1000).toISOString());
+    }
+    if (row && unresolved) {
+      // A limit recorded earlier without a release stays as it was written; the release follows now.
+      if (!row.limit_passed_at) await query("UPDATE confirmation_review SET limit_passed_at = $2 WHERE allocation_id = $1", [allocationId, clock.iso], db);
+      await step(db, allocationId, "limit_passed", "system", clock, null, { released: true });
+      await closeCase(db, row, clock, "system");
     }
     await finishJob(db, job, workerId);
   });
