@@ -25,6 +25,22 @@ export type ReplayRequest = {
 };
 export type ReplayRequestList = { open: boolean; commands: ReplayRequest[] };
 
+/** The services with such a queue. Each has its own queue, its own requests and its own setting. */
+export const DEAD_LETTER_SERVICES = ["opportunity", "competition"] as const;
+export type DeadLetterService = (typeof DEAD_LETTER_SERVICES)[number];
+/** What an event of the service is applied to, and where its state is seen. Both pages have the id of the opportunity in their address. */
+export const PLACES: Record<DeadLetterService, { service: string; record: string; path: string }> = {
+  opportunity: { service: "فرصت‌ها", record: "فرصت", path: "/marketplace/opportunities" },
+  competition: { service: "رقابت‌ها", record: "رقابت", path: "/marketplace/competitions" },
+};
+
+/**
+ * The competitions know a cancellation only when its event reached them. Before an event that opens a competition is
+ * applied again, the opportunity itself has to be looked at.
+ */
+export const needsOpportunityLook = (service: DeadLetterService, eventType: string): boolean =>
+  service === "competition" && (eventType === "opportunity.published" || eventType === "opportunity.activated");
+
 /** The service returns no more requests than this, newest first. */
 export const REQUEST_LIMIT = 50;
 export const REASON_MIN = 10;
@@ -76,10 +92,15 @@ const EVENTS = new Map<string, string>([
   ["competition.closed_no_winner", "پایان رقابت بدون برنده"],
   ["competition.closed_allocated", "پایان رقابت با تخصیص"],
   ["competition.remainder_requested", "درخواست انتشار مقدار باقی‌مانده"],
+  ["opportunity.published", "انتشار فرصت"],
+  ["opportunity.activated", "فعال شدن فرصت"],
+  ["opportunity.cancelled", "لغو فرصت"],
+  ["opportunity.participant_compliance_changed", "تغییر وضعیت احراز شرکت‌کننده"],
   ["config.published", "انتشار پیکربندی"],
 ]);
 /** The types whose record is an opportunity, when the service could read it. */
-const OF_OPPORTUNITY = ["competition.allocation_started", "competition.closed_no_winner", "competition.closed_allocated"];
+const OF_OPPORTUNITY = ["competition.allocation_started", "competition.closed_no_winner", "competition.closed_allocated",
+  "opportunity.published", "opportunity.activated", "opportunity.cancelled", "opportunity.participant_compliance_changed"];
 export const isOfOpportunity = (letter: Pick<DeadLetter, "eventType" | "refusal">): boolean =>
   letter.eventType !== null && OF_OPPORTUNITY.includes(letter.eventType) && letter.refusal !== "DEAD_LETTER_UNREADABLE";
 export const eventName = (eventType: string | null): string => (eventType === null ? "پیام ناخوانا" : EVENTS.get(eventType) ?? "رویداد دیگر");
@@ -108,16 +129,17 @@ export const refusalText = (refusal: string): string =>
 export const refusalState = (refusal: string): { text: string; tone: StatusTone } =>
   refusal === NOT_CHECKED ? { text: "بررسی نشد", tone: "unsure" } : { text: "اجرا نمی‌شود", tone: "plain" };
 
-export function requestState(entry: Pick<ReplayRequest, "state" | "removed">): { text: string; tone: StatusTone; meaning: string } {
+/** `record`: what the service applies its events to, in words. */
+export function requestState(entry: Pick<ReplayRequest, "state" | "removed">, record: string): { text: string; tone: StatusTone; meaning: string } {
   const queue = entry.removed ? "پیام از صف برداشته شد." : "پیام هنوز در صف است و ماندن آن زیانی ندارد.";
   switch (entry.state) {
     case "requested": return { text: "منتظر تأیید", tone: "wait", meaning: "هنوز چیزی اجرا نشده است." };
     case "expired": return { text: "مهلت تأیید گذشت", tone: "plain", meaning: "با این درخواست چیزی اجرا نشد. برای اجرا درخواست تازه‌ای لازم است." };
     case "applied": return { text: "اجرا شد", tone: "good", meaning: `سرویس رویداد را اجرا کرد. ${queue}` };
     case "already_applied": return { text: "پیش‌تر اجرا شده بود", tone: "plain", meaning: `رویداد دوباره اجرا نشد. ${queue}` };
-    case "no_effect": return { text: "بی‌اثر بود", tone: "plain", meaning: `سرویس رویداد را پذیرفت، ولی چیزی در فرصت عوض نشد؛ مثلاً چون پیش‌تر لغو یا بسته شده بود. ${queue}` };
+    case "no_effect": return { text: "بی‌اثر بود", tone: "plain", meaning: `سرویس رویداد را پذیرفت، ولی چیزی در ${record} عوض نشد؛ مثلاً چون پیش‌تر لغو یا بسته شده بود. ${queue}` };
     case "refused": return { text: "اجرا نشد", tone: "bad", meaning: "رویداد اجرا نشد. پیام در صف مانده است." };
-    default: return { text: "نتیجه نامشخص", tone: "unsure", meaning: "اجرا آغاز شد، ولی پایان آن روشن نیست. شاید تغییر انجام شده باشد. پیش از هر کار دیگری وضعیت فرصت را ببینید." };
+    default: return { text: "نتیجه نامشخص", tone: "unsure", meaning: `اجرا آغاز شد، ولی پایان آن روشن نیست. شاید تغییر انجام شده باشد. پیش از هر کار دیگری وضعیت ${record} را ببینید.` };
   }
 }
 

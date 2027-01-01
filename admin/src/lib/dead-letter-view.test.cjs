@@ -34,10 +34,12 @@ for (const [states, unknown] of [[["unknown"], true], [["requested", "unknown"],
 }
 assert.equal(view.endUnknown(letter, [{ ...request, sha256: "b", state: "unknown" }]), false);
 
-const states = ["requested", "expired", "applied", "already_applied", "no_effect", "refused", "unknown"].map((state) => view.requestState({ state, removed: true }));
+const states = ["requested", "expired", "applied", "already_applied", "no_effect", "refused", "unknown"].map((state) => view.requestState({ state, removed: true }, "رقابت"));
 assert.equal(new Set(states.map((state) => state.text)).size, 7);
 assert.deepEqual(states.filter((state) => state.tone === "good").map((state) => state.text), ["اجرا شد"], "only an applied event is good news");
-assert.match(view.requestState({ state: "applied", removed: false }).meaning, /هنوز در صف است/);
+assert.match(view.requestState({ state: "applied", removed: false }, "فرصت").meaning, /هنوز در صف است/);
+
+assert.match(view.requestState({ state: "unknown", removed: false }, "رقابت").meaning, /وضعیت رقابت را ببینید/);
 
 const refusals = ["UNREADABLE", "FINANCIAL", "NOT_ALLOWED", "AMBIGUOUS", "ORDER", "TOO_LATE", "NOT_CHECKED"].map((name) => `DEAD_LETTER_${name}`);
 assert.equal(new Set([...refusals, "OTHER"].map(view.refusalText)).size, 8);
@@ -53,6 +55,11 @@ assert.ok([...view.READ_CODES.values()].every(Boolean) && view.READ_CODES.size =
 assert.ok([...view.READ_CODES.values()].every((text) => !/اجرا/.test(text)), "a failed reading says nothing about a command");
 assert.deepEqual(["DEAD_LETTERS_BUSY", "DEAD_LETTER_COMMAND_OF_ANOTHER", "DEAD_LETTER_NOT_CHECKED", null, "DEAD_LETTER_NOT_APPLIED", "DEAD_LETTER_FINANCIAL", "DEAD_LETTER_COMMAND_USED"].map(view.staysAsShown), [true, true, true, true, false, false, false]);
 
+assert.equal(view.isOfOpportunity({ ...letter, eventType: "opportunity.published", refusal: "DEAD_LETTER_ORDER" }), true);
+const named = ["opportunity.published", "opportunity.activated", "opportunity.cancelled", "opportunity.participant_compliance_changed", letter.eventType].map(view.eventName);
+assert.equal(new Set([...named, view.eventName("other")]).size, 6);
+assert.deepEqual([["competition", "opportunity.published"], ["competition", "opportunity.activated"], ["competition", "opportunity.cancelled"], ["opportunity", "opportunity.published"]].map((pair) => view.needsOpportunityLook(...pair)), [true, true, false, false]);
+assert.deepEqual(Object.keys(view.PLACES), [...view.DEAD_LETTER_SERVICES]);
 assert.equal(view.eventName(null), "پیام ناخوانا");
 assert.equal(view.eventName("constructor"), "رویداد دیگر");
 assert.deepEqual([letter, { ...letter, refusal: "DEAD_LETTER_UNREADABLE" }, { ...letter, eventType: "config.published", refusal: "DEAD_LETTER_NOT_ALLOWED" }, unreadable].map(view.isOfOpportunity), [true, false, false, false]);

@@ -83,6 +83,12 @@ const REPLAYS = ["applied", "already_applied", "refused", "unknown", "expired", 
   ...REPLAY, commandId: `00000000-0000-4000-8000-0000000009b${i + 1}`, eventId: `00000000-0000-4000-8000-0000000009a${i + 1}`, state, removed: i < 2 || i === 5,
   ...(state === "unknown" ? { endedAt: null } : state === "expired" ? { confirmedAt: null, endedAt: null } : {}),
 }));
+/** The same for the competitions: the two refusals that only occur there. */
+const COMPETITION_LETTERS = [
+  { ...DEAD_LETTER, eventId: "00000000-0000-4000-8000-0000000009c1", eventType: "opportunity.cancelled" },
+  { ...DEAD_LETTER, eventId: "00000000-0000-4000-8000-0000000009c2", eventType: "opportunity.published", sha256: "b".repeat(64), refusal: "DEAD_LETTER_ORDER" },
+  { ...DEAD_LETTER, eventId: "00000000-0000-4000-8000-0000000009c3", eventType: "opportunity.activated", sha256: "c".repeat(64), refusal: "DEAD_LETTER_TOO_LATE" },
+];
 /** The evidence policy for foreign parties: invented rules, one version in each state. */
 const EVIDENCE_RULE = { jurisdiction: "", issuingAuthority: "", characters: "letters_digits", canEstablishParty: true };
 const EVIDENCE_RULES = [
@@ -697,8 +703,8 @@ const ROUTES: Array<[string, RegExp, (m: RegExpMatchArray, req: NextApiRequest) 
   }],
   ["GET", /^identity\/test-accounts$/, () => [200, { open: true, maxDays: 30, entries: TEST_ACCOUNTS }]],
   ["GET", /^identity\/identity-tests$/, () => [200, { open: true, maxHours: 24, steps: ["mobile_match", "identity_video", "identity_inquiry"], entries: IDENTITY_TESTS }]],
-  ["GET", /^marketplace\/dead-letters$/, () => [200, { queue: "synthetic.dlq", readAt: at(0), letters: DEAD_LETTERS }]],
-  ["GET", /^marketplace\/dead-letters\/commands$/, () => [200, { open: true, commands: REPLAYS }]],
+  ["GET", /^marketplace\/dead-letters$/, (_m, req) => [200, { queue: "synthetic.dlq", readAt: at(0), letters: req.query.service === "competition" ? COMPETITION_LETTERS : DEAD_LETTERS }]],
+  ["GET", /^marketplace\/dead-letters\/commands$/, (_m, req) => [200, { open: true, commands: req.query.service === "competition" ? [] : REPLAYS }]],
   ["GET", /^identity\/evidence-policies$/, () => [200, { ...EVIDENCE_RIGHTS, newest: 3, inForce: 2, versions: EVIDENCE_VERSIONS }]],
   ["GET", /^identity\/evidence-policies\/(\d+)$/, (m) => {
     const found = EVIDENCE_VERSIONS.find((entry) => String(entry.version) === m[1]);

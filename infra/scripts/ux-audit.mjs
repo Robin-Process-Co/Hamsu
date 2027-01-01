@@ -2272,6 +2272,49 @@ const deadLettersNotAllowed = async (page) => {
   await page.locator("main").getByText("این بخش فقط برای مدیر ارشد است.").first().waitFor();
   check(reads === 0 && (await page.locator(RECORDS).count()) === 0, "no list and no request for it");
 };
+/** The other service: read only when it is chosen, and every command goes to it. Typed text keeps the choice closed. */
+const deadLettersCompetition = async (page) => {
+  const reads = [];
+  const sent = [];
+  await page.route(/\/api\/marketplace\/dead-letters(\/|\?|$)/, (r) => {
+    const url = new URL(r.request().url());
+    if (r.request().method() === "GET") { reads.push(url.searchParams.get("service")); return r.fallback(); }
+    sent.push([url.pathname.split("/dead-letters")[1], url.searchParams.get("service")]);
+    return r.fulfill({ status: 409, json: { code: "DEAD_LETTERS_BUSY" } });
+  });
+  await admin(DEAD_PAGE)(page);
+  const main = page.locator("main");
+  const entries = main.locator("details:visible");
+  await entries.nth(5).waitFor();
+  check(!reads.includes("competition"), "the other service not read before it is chosen");
+  await main.locator("select").selectOption("competition");
+  await entries.getByText("لغو فرصت", { exact: true }).waitFor();
+  check((await entries.count()) === 3 && page.url().includes("group=competition"), "the events of the chosen service, kept in the address");
+  for (const [entry, text] of [[1, /باید پیش از این اجرا شود/], [2, /معنا داشت گذشته است/]]) {
+    await entries.nth(entry).locator("summary").click();
+    await entries.nth(entry).getByText(text).waitFor();
+    check((await entries.nth(entry).getByRole("button").count()) === 0, "no button beside a refusal");
+  }
+  await entries.nth(0).locator("summary").click();
+  check((await entries.nth(0).getByRole("link").getAttribute("href")) === `/marketplace/competitions/${OPPORTUNITY}`, "the way to the competition");
+  await main.getByRole("button", { name: "انتخاب این رویداد", exact: true }).click();
+  await main.locator("textarea").fill(TYPED);
+  check(await main.locator("select").isDisabled(), "the choice closed while text is typed");
+  await main.getByRole("button", { name: "ثبت درخواست", exact: true }).click();
+  await main.getByText(/این تلاش چیزی را اجرا نکرد/).waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([["/commands", "competition"]]) && (await main.locator("textarea").inputValue()) === TYPED, `sent once to the chosen service, got ${JSON.stringify(sent)}`);
+};
+/** A publication that waits for its confirmation there: the opportunity itself is to be looked at first. */
+const deadLetterPublication = async (page) => {
+  await page.route(/\/api\/marketplace\/dead-letters\/commands/, (r) => r.fulfill({ json: { open: true, commands: [{
+    commandId: "00000000-0000-4000-8000-0000000009b1", eventId: "00000000-0000-4000-8000-0000000009c2", eventType: "opportunity.published", aggregateId: OPPORTUNITY, eventTime: at(-5), sha256: "b".repeat(64),
+    reason: "دلیل ساختگی.", requestedBy: "00000000-0000-4000-8000-0000000000a1", requestedAt: at(0), confirmBy: at(0.25), confirmedAt: null, state: "requested", endedAt: null, removed: false,
+  }] } }));
+  await admin(`${DEAD_PAGE}?group=competition&tab=requests`)(page);
+  const main = page.locator("main");
+  await main.getByText(/اگر فرصت لغو شده است، این رویداد را اجرا نکنید/).waitFor();
+  check((await main.getByRole("link", { name: "صفحهٔ فرصت", exact: true }).getAttribute("href")) === `/marketplace/opportunities/${OPPORTUNITY}`, "the way to the opportunity");
+};
 /** The requests alone: the queue is not read for them. */
 const deadLetterRequests = async (page) => {
   let queueReads = 0;
@@ -5160,7 +5203,7 @@ const SURFACES = {
     ...["empty", "added", "refused", "closed", "question", "verified", "ended", "changed", "unknown", "signed-out", "add-signed-out"].map((stop) => [`test-account-${stop}`, testAccounts(stop), DEEP_WIDTHS]),
     ["test-accounts-not-allowed", testAccountsNotAllowed, DEEP_WIDTHS],
     ["dead-letters", async (page) => { await admin(DEAD_PAGE)(page); await page.locator("main details").nth(5).waitFor(); await page.locator("main summary").nth(2).click(); }],
-    ["dead-letters-requests", deadLetterRequests], ["dead-letter-form", deadLetters("form")], ["dead-letter-asked", deadLetters("asked")],
+    ["dead-letters-requests", deadLetterRequests], ["dead-letters-competition", deadLettersCompetition], ["dead-letter-publication", deadLetterPublication, DEEP_WIDTHS], ["dead-letter-form", deadLetters("form")], ["dead-letter-asked", deadLetters("asked")],
     ...["empty", "closed", "busy", "changed", "applied", "stays", "already", "no-effect", "not-applied", "expired", "deadline", "of-another", "not-checked", "again", "unknown", "unknown-busy", "request-unknown", "signed-out", "confirm-signed-out"].map((stop) => [`dead-letter-${stop}`, deadLetters(stop), DEEP_WIDTHS]),
     ["dead-letters-not-allowed", deadLettersNotAllowed, DEEP_WIDTHS],
     ["identity-tests", async (page) => { await admin(IDENTITY_TEST_PAGE)(page); await page.locator('[data-identity-test="current"]').waitFor(); }],
