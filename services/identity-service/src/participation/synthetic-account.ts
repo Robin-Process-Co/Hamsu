@@ -34,6 +34,20 @@ export async function testStanding(userAccountId: string, on: typeof query = que
   return { listed: rows.length > 0, verified: rows[0]?.verified === true };
 }
 
+/**
+ * Whether the one person who holds this party is a listed test account now. For a command that names a party and not a
+ * session: only `true` lets it go on where it is for test data alone. False for a company, a joined or unknown party and
+ * a holder that is not active or not clear; a failed read throws.
+ */
+export async function isTestParty(partyId: string): Promise<boolean> {
+  if (!syntheticParticipationOpen()) return false;
+  const { rows } = await query<{ id: string; status: string }>(
+    `SELECT u.user_account_id AS id, u.status FROM user_account u
+     JOIN trading_party p ON p.trading_party_id = u.trading_party_id AND p.party_type = 'natural_person'
+     WHERE u.trading_party_id = $1 AND NOT EXISTS (SELECT 1 FROM trading_party_mapping m WHERE m.recorded_id = p.trading_party_id)`, [partyId]);
+  return rows.length === 1 && rows[0].status === "active" && (await testStanding(rows[0].id)).listed;
+}
+
 /** Listed now or ever, whatever the switch says: nothing about such an account is ever sent to an identity provider. */
 export async function isTestAccount(userAccountId: string, on: typeof query = query): Promise<boolean> {
   const { rows } = await on<{ known: boolean }>(
