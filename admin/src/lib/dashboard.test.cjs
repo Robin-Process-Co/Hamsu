@@ -63,11 +63,13 @@ const list = (state, cut = false) => ({ area: "identity", cut, source: { state: 
 const counted = (n, ...lists) => d.countWords(d.listsState(lists), n);
 assert.deepEqual([counted(25, list("ready", true)), counted(25, list("ready")), counted(0, list("ready"))], ["۲۵+", "۲۵", "۰"]);
 assert.deepEqual([counted(0, list("ready", true)), counted(0, list("failed")), counted(0, list("ready"), list("failed")), counted(2, list("ready"), list("failed"))], ["—", "—", "—", "۲+"]);
+assert.deepEqual([counted(0, list("ready"), list("loading")), counted(2, list("ready"), list("loading"))], ["—", "۲+"], "a list that is still being read is not a zero");
 const empty = (...lists) => d.emptyWords(d.listsState(lists), true);
 assert.equal(empty(list("ready")), "در این بخش کاری منتظر اقدام نیست.");
 assert.equal(empty(list("failed")), "این بخش خوانده نشد.");
 for (const other of [list("stale"), list("failed"), list("ready", true)]) assert.doesNotMatch(empty(list("ready"), other), /در این بخش کاری منتظر اقدام نیست/);
 assert.match(empty(list("stale")), /در خواندن قبلی/);
+assert.match(empty(list("stale"), list("failed")), /قبلی.*خوانده نشد/, "an old list does not hide one that was never read");
 
 // The time over the page is that of the oldest answer it shows.
 assert.equal(d.oldestRead([{ data: {}, readAt: 20 }, { data: {}, readAt: 10 }, { data: null, readAt: 5 }, { data: {}, readAt: null }]), 10);
@@ -126,5 +128,9 @@ assert.equal(d.elapsed("2026-12-20T00:00:00Z", "2026-12-21T00:00:00Z", now), 50)
 assert.equal(d.elapsed("2026-12-21T00:00:00Z", "2026-12-22T00:00:00Z", now), 0);
 assert.equal(d.untilWords("2026-12-20T11:00:00Z", now), null);
 assert.equal(d.untilWords("2026-12-20T15:30:00Z", now), "۳ ساعت");
+const run = (opportunityId, endTime, status = "open") => ({ opportunityId, endTime, status });
+const runs = [run("past", "2026-12-20T11:00:00Z"), run("late", "2026-12-22T00:00:00Z"), run("ended", "2026-12-20T10:00:00Z", "ended"), run("next", "2026-12-20T15:00:00Z")];
+assert.deepEqual(d.runningFirst(runs, now).map((item) => item.opportunityId), ["next", "late", "past"], "one past its end comes after every live one");
+assert.deepEqual(d.runningFirst(runs, now + 4 * 3_600_000).map((item) => item.opportunityId), ["late", "past", "next"], "the order follows the clock");
 
 console.log("dashboard.test.cjs: ok");

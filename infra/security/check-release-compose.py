@@ -16,6 +16,8 @@ APPLICATION = ("identity-service", "opportunity-service", "competition-service",
                "notification-service", "audit-service", "config-service")
 # Alone on their queues, or events are applied out of order (operations-runbooks.md 3.4).
 ONE_COPY = ("opportunity-service", "competition-service", "contract-service")
+# They finish the event in progress before they end (TD-004 item 5); Docker would cut them after 10 s.
+DRAINS = ("identity-service", "opportunity-service", "competition-service", "contract-service", "audit-service")
 # Placeholders that this repository publishes.
 PLACEHOLDER = re.compile(r"change[-_]?me|(?:^|[:=/@ ])(?:dev|test|local)[-_][a-z]", re.IGNORECASE)
 PUBLIC = {"identity-service": ("PUBLIC_APP_URL", "KEYCLOAK_PUBLIC_BASE_URL", "KEYCLOAK_ISSUER", "OIDC_REDIRECT_URI",
@@ -37,6 +39,14 @@ INTERNAL = {**{(name, "ADMIN_OIDC_ISSUER"): ADMIN_ISSUER for name in
 RECORD = ("contract-service", "ALLOCATION_RECORD_CONSUMER_ENABLED")
 NEEDS = {("competition-service", "RESULT_CONFIRMATION_ENABLED"): RECORD, ("contract-service", "COUNTERPARTY_READ_ENABLED"): RECORD}
 
+# Switched on for stage alone, each by a reviewed change of the stage file (D-299, D-362), with the words it
+# may hold there. Production holds "false", and a missing setting is refused on both.
+STAGE_SWITCHES = {("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"): ("false", "true"),
+                  # The comparison of fee debts without the event consumer; "true" would start both.
+                  ("identity-service", "FEE_DEBT_SYNC_ENABLED"): ("false", "comparison"),
+                  ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true"),
+                  ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true")}
+
 
 def problems(services: dict, target: str) -> list[str]:
     found = []
@@ -56,6 +66,15 @@ def problems(services: dict, target: str) -> list[str]:
             found.append(f"{name}: HAMSU_APP_ENV is not {expected}")
         if environment(name).get("ADMIN_BOOTSTRAP_DEV_CREDENTIALS") != "false":
             found.append(f"{name}: development sign-in is not switched off")
+    for name in ("identity-service", "opportunity-service"):
+        if environment(name).get("HAMSU_APP_ENV") != expected:
+            found.append(f"{name}: HAMSU_APP_ENV is not {expected}")
+    for (name, key), words in STAGE_SWITCHES.items():
+        if environment(name).get(key) not in (words if target == "stage" else ("false",)):
+            found.append(f"{name}: {key} is missing or holds a word that is not allowed on {target}")
+    for name in DRAINS:
+        if (services.get(name) or {}).get("stop_grace_period") != "30s":
+            found.append(f"{name}: has no stop grace period of 30 s")
     for name in (*APPLICATION, "kong"):
         copies = 2 if target == "prod" and name not in ONE_COPY else 1
         if ((services.get(name, {}).get("deploy") or {}).get("replicas") or 1) != copies:
@@ -65,6 +84,10 @@ def problems(services: dict, target: str) -> list[str]:
             addresses = (environment(name).get(key) or "").split(",")
             if not all(re.match(r"https://(?!localhost|127\.)[^/]", address.strip()) for address in addresses):
                 found.append(f"{name}: {key} is not an HTTPS address")
+    # Pages that send marketplace commands are approved for stage only (D-299).
+    pages = ((services.get("frontend") or {}).get("build") or {}).get("args") or {}
+    if target == "prod" and pages.get("NEXT_PUBLIC_MARKET_PREVIEW") != "0":
+        found.append("frontend: NEXT_PUBLIC_MARKET_PREVIEW is not 0")
     for (name, key), address in INTERNAL.items():
         if environment(name).get(key) != address:
             found.append(f"{name}: {key} is not the internal address of the Admin identity server")
@@ -73,6 +96,8 @@ def problems(services: dict, target: str) -> list[str]:
             found.append(f"{name}: {key} is on without {needed}")
     for name, service in services.items():
         for key, value in environment(name).items():
+            if key == "REGISTRATION_TEST_MAILBOXES":
+                continue  # Addresses, and "test-" or "dev_" is a usual beginning of one.
             if PLACEHOLDER.search(str(value or "")):
                 found.append(f"{name}: {key} holds a published placeholder")
         for part in ("command", "entrypoint"):

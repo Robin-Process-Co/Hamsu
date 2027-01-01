@@ -324,6 +324,7 @@ services:
       - kong
 
   identity-service:
+    stop_grace_period: 30s # TD-004 item 5: longer than the drain of its events
     build:
       context: .
       dockerfile: services/identity-service/Dockerfile
@@ -333,6 +334,7 @@ services:
     environment:
       NODE_ENV: development
       SERVICE_NAME: identity-service
+      HAMSU_APP_ENV: ${HAMSU_APP_ENV:-development}
       PORT: "3001"
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/identity
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/0
@@ -391,6 +393,8 @@ services:
       IDENTITY_NOTICE_EVENTS_ENABLED: "false"
       # The alerts of the malware scanner (D-343). A literal: turned on by a reviewed change once a scanner is configured.
       MALWARE_SCAN_ALERTS_ENABLED: "false"
+      # Test accounts for acceptance sessions (D-299, D-362). A literal: turned on by a reviewed change in the stage file only.
+      SYNTHETIC_PARTICIPATION_ENABLED: "false"
       # Its waiting marketplace files, read over the same identity.
       OPPORTUNITY_INTERNAL_URL: http://opportunity-service:3002
       # Questions to the identity provider per account and step within 24 hours (D-344).
@@ -453,6 +457,7 @@ services:
         condition: service_started
 
   opportunity-service:
+    stop_grace_period: 30s
     build:
       context: .
       dockerfile: services/opportunity-service/Dockerfile
@@ -462,7 +467,10 @@ services:
     <<: *service-common
     environment:
       NODE_ENV: development
+      HAMSU_APP_ENV: ${HAMSU_APP_ENV:-development}
       SERVICE_NAME: opportunity-service
+      # Publishing decisions of the Super Admin (D-362). A literal: turned on by a reviewed change in the stage file only.
+      STAGE_OPPORTUNITY_REVIEW_ENABLED: "false"
       PORT: "3002"
       DATABASE_URL: postgres://hamsu:${POSTGRES_PASSWORD:-dev-postgres-change-me}@postgres:5432/opportunity
       REDIS_URL: redis://:${REDIS_PASSWORD:-dev-redis-change-me}@redis:6379/1
@@ -504,6 +512,7 @@ services:
         condition: service_healthy
 
   competition-service:
+    stop_grace_period: 30s
     build:
       context: .
       dockerfile: services/competition-service/Dockerfile
@@ -566,6 +575,7 @@ services:
         condition: service_healthy
 
   contract-service:
+    stop_grace_period: 30s
     build:
       context: .
       dockerfile: services/contract-service/Dockerfile
@@ -657,6 +667,7 @@ services:
         condition: service_healthy
 
   audit-service:
+    stop_grace_period: 30s
     build:
       context: .
       dockerfile: services/audit-service/Dockerfile
@@ -710,6 +721,8 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_MARKET_PREVIEW: "0" # read-only marketplace (D-195); the stage file opens it
       labels:
         org.opencontainers.image.revision: ${HAMSU_DEPLOYED_REVISION:-unknown}
     restart: unless-stopped
@@ -738,6 +751,7 @@ services:
       # Override container hostname so Next listens on all dual-network interfaces.
       HOSTNAME: "0.0.0.0"
       HAMSU_APP_ENV: ${HAMSU_APP_ENV:-development}
+      STAGE_OPPORTUNITY_REVIEW_ENABLED: "false" # as in opportunity-service
       # The panel's login of its own database cannot change an audit record (D-190). It is a delivered
       # file (Vault); the owner's password never reaches this container. Empty fails closed.
       ADMIN_DB_URL_FILE: ${ADMIN_DB_URL_FILE:-}

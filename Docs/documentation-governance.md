@@ -3012,6 +3012,7 @@ This section records explicit product-owner decisions that amend documentation a
   - Not determined, owner authority: competition monitoring (`competition:monitor`), offer invalidation (`offer:invalidate`), financial exports (`invoice:export`, `payment_correction:export`), and whether an administrator may view participant evidence at all. These stay closed. A definition alone activates nothing.
 - **Affected documents:** `rbac.md`; `proposals/permission-matrix.md`; `admin-panel.md`; TASK 17 documentation; this Decision Log.
 - **Effect:** Governance and names. Registers, grants and deploys nothing by itself.
+- **Amendment (2027-01-01):** D-362 makes a narrow exception for the Iranian Test/Stage server with synthetic data.
 
 ### D-192 — Competition monitoring, offer invalidation, financial exports, participant evidence
 
@@ -3370,6 +3371,7 @@ This section records explicit product-owner decisions that amend documentation a
   4. Real invoice issuance, payments and financial obligations need a separate owner activation approval.
 - **Affected documents:** release records; this Decision Log.
 - **Effect:** Authorizes a technical release. Activates nothing. Merge, deployment and verification are tracked separately.
+- **Amendment (2027-01-01):** D-362 makes a narrow exception for the Iranian Test/Stage server with synthetic data.
 
 ### D-214 — Permanent documentation governance authority
 
@@ -4728,6 +4730,7 @@ This section records explicit product-owner decisions that amend documentation a
 - **Decision:** Marketplace commands may be opened on the Iranian Test/Stage server with synthetic data only, with no real commitment and no financial effect.
 - **Affected documents:** this Decision Log. The switches and their order are in `operations-runbooks.md`.
 - **Effect:** Authorizes acceptance sessions on Test/Stage. Financial and sending switches stay off (D-213). No public commercial activation.
+- **Amendment (2027-01-01):** D-362 makes a narrow exception for the Iranian Test/Stage server with synthetic data.
 
 ### D-300 — Bank transfer receipts
 
@@ -4948,6 +4951,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. They are used by two different people.
   3. Every policy is versioned.
 - **Effect:** Approved, not yet implemented. The owner names the two people; approval of foreign identities stays closed until then. No permission is granted by this entry.
+- **Amendment (2027-01-01):** for the Super Admin, item 2 is replaced by D-356.
 
 ### D-319 — Viewing foreign identity images
 
@@ -5006,6 +5010,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   8. Other allocations of the same competition are independent and are not touched.
   9. Reporting, validating, reviewing, extending and cancelling are separate permissions of the existing access control. None is granted automatically.
 - **Effect:** Partly implemented in `competition-service`, not deployed: the case with its limit, the notes, the one extension and the reads (`Docs/proposals/result-confirmation.md` §10, which also states what is not built). Keys: `result_confirmation:view`, `result_confirmation:review`, `result_confirmation:extend`, `result_confirmation:cancel` (`rbac.md`). Sets the time limit that D-291 left open for a suspended allocation.
+- **Amendment (2027-01-01):** no reserve participant is invited after a cancellation caused by the organizer not confirming (D-353).
 
 ### D-324 — Fields disclosed to the counterparty
 
@@ -5032,6 +5037,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. The parties are notified of the extension.
   6. No permission is granted automatically.
 - **Effect:** Approved, not yet implemented. Keys: `confirmation_disruption:report`, `confirmation_disruption:validate` (`rbac.md`).
+- **Amendment (2027-01-01):** for the Super Admin, item 1 is replaced by D-356.
 
 ### D-326 — Invoices are created at establishment
 
@@ -5345,6 +5351,7 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   2. There is no automatic failover and no automatic resend.
   3. No live send before the SMS scope is confirmed active and the existing gates are met. Credentials only through the secure settings, never in the repository or chat.
 - **Effect:** Extends D-171, which keeps both providers.
+- **Amendment (2027-01-01):** item 2 is replaced by D-358.
 
 ### D-352 — One or two approvers is a setting of the Super Admin
 
@@ -5359,3 +5366,125 @@ Scope of every entry below: the Iran Test/Stage environment only. None of them a
   5. A change of the setting decides nothing: decided cases stay, and an approval that waits is completed by a person.
   6. Unchanged: the policy for evidence of foreign persons (D-318), the confirmation of a disruption, and every other rule for two people. Legal review and the owner's approval of a text are still required before it is published.
 - **Effect:** Amends D-341 item 2, D-345 item 4 (two accounts for the two stages) and, in D-347 item 4, the independent approval: they hold while two people are set, and for everybody but the Super Admin. Texts of notifications are delivered by `notification-service` in their own change, legal texts with their publication.
+- **Amendment (2027-01-01):** item 6 is amended by D-356 for the evidence policy of foreign persons and the confirmation of a disruption.
+- **Amendment (2027-01-01):** D-362 makes a narrow exception for the Iranian Test/Stage server with synthetic data.
+
+### D-353 — No reserve invitation after the organizer did not confirm
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2027-01-01; reserve allocation under D-323)
+- **Decision:**
+  1. If an allocation is cancelled because the organizer did not confirm within the deadline, no reserve participant is invited for it.
+  2. The affected quantity remains unallocated.
+  3. Other valid allocations and transaction records are kept.
+  4. Where mutual disclosure has not happened, no transaction is established and no transaction fee is charged.
+- **Effect:** Approved, not yet implemented. Applies to D-323 cases in which the organizer did not confirm, whether the winner confirmed or not. A silent winner alone keeps the approved reallocation rules. Open: whether that quantity enters the automatic remainder of D-203 item 2; until the owner answers, this entry decides neither way.
+
+### D-354 — Legal texts and privacy policy are prepared in full before approval
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2027-01-01; OD-124 and OD-127)
+- **Decision:**
+  1. Complete Persian and English texts are prepared: terms of use, identity verification consent, disclosures about processing by providers, and the privacy policy.
+  2. The privacy policy covers the responsible company and its contact, data categories, purpose and scope, identity, SMS, e-mail and CDN providers, processing locations and disclosures, retention and deletion, user rights and requests, security and access restrictions.
+  3. Each text is shown at its stage of the user journey, with versions, acceptance records and publication control.
+  4. The complete texts go to the owner and to legal review. Technical work does not wait for that approval.
+  5. An unapproved text is not published and authorizes no processing of real personal data.
+  6. Company facts, provider commitments and contractual guarantees are never invented; what is missing is asked of the owner once.
+- **Effect:** Adds to D-347 and D-350. No text is approved by this entry.
+- **Amendment (2027-01-01):** D-362 makes a narrow exception for the Iranian Test/Stage server with synthetic data.
+
+### D-355 — Proposed retention periods as the initial configurable policy
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2027-01-01; OD-127)
+- **Decision:**
+  1. Identity verification videos: not stored by Hamsu.
+  2. Evidence of undertaking acceptance and transaction confirmation: 5 years.
+  3. OTP operational records: 90 days, not counting required confirmation evidence. Readable codes are never kept.
+  4. Expired or ended user sessions: 90 days. Notification history: 180 days. Support tickets: 24 months. Technical application logs: 30 days. Quarantined malicious files: 30 days.
+  5. Audit records: 1 year online, then encrypted archive. Daily backups: 35 days. Monthly backups: 12 months.
+  6. Identity, financial and commercial documents: as approved legal requirements set them.
+  7. Periods are set in the Admin Panel without a code change or a release. Operational logs are kept apart from legally significant audit and transaction evidence; the minimum evidence of a confirmation is kept.
+  8. Legal holds apply; records in a dispute or investigation are preserved. Backups and external providers are taken into account.
+  9. New automatic deletion stays off until final legal approval and an explicit execution authorization. No existing real identity data is deleted. This entry authorizes no manual deletion of backups either.
+- **Effect:** Approved as initial values, subject to final legal approval. Not yet implemented as one configurable policy; earlier implemented periods are unchanged.
+
+### D-356 — The Super Admin may act alone on the foreign evidence policy and on disruptions
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2027-01-01; OD-096 and OD-103)
+- **Decision:**
+  1. The Super Admin alone may prepare, approve and publish a version of the evidence policy for foreign identities.
+  2. The Super Admin alone may confirm a documented platform or SMS disruption.
+  3. A two-person approval flow is configurable for delegated administrative roles for both operations. Only the Super Admin's two-person requirement is replaced, so a delegate still needs a second, different operator.
+  4. Versions, effective dates, evidence, reasons and audit history are kept.
+  5. Because of a disruption a deadline is extended only by the verified overlap with it. No arbitrary extension and no unsupported declaration. The reviewer's extension of D-323 item 3 is a different matter and is unchanged.
+  6. No permission is granted by this decision.
+- **Effect:** Approved, not yet implemented. Replaces the two-person requirement of D-318 item 2, D-325 item 1 and D-352 item 6 for these two operations when the Super Admin performs them. Conflict-of-interest rules and independent approval for other operations are unchanged. D-320 is unchanged. The naming of two people under D-318 is not needed for a policy of the Super Admin; approval of foreign identities still needs a published policy and D-320.
+
+### D-357 — Management and operational reports are built while the figures are reviewed
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2027-01-01; OD-078)
+- **Decision:**
+  1. Reports cover registrations and accounts; individual and company verification; opportunities, tenders, auctions and competitions; offers, allocations and reserves; established transactions; platform fees, debts and overdue debts; invoices, payments and receipts; support tickets and response performance; system health, security, availability and incidents.
+  2. They have date and status filters, charts, detail records and PDF and Excel export.
+  3. One KPI definition document (calculation, source, period, filters) goes to the owner for review.
+  4. The reporting infrastructure is built while that review runs.
+- **Effect:** Approved, not yet implemented. Extends D-312. Creates no financial activation.
+
+### D-358 — Automatic SMS failover only after a definite failure
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (directive of 2027-01-01; SMS providers)
+- **Decision:**
+  1. Magfa is the first provider and Finnotech the second. Choice, order and failover are set in the Admin Panel.
+  2. Failover happens only after a definite failure of the first provider or a confirmed non-delivery that makes another send safe.
+  3. A timeout with unknown result or an unknown delivery state is not a failure.
+  4. No duplicate message, no second code and no needless charge. Validity, expiry, rate limits and security of codes are the same with both providers.
+  5. Provider choice, delivery state, failure reason and failover result are recorded without codes or credentials.
+  6. Finnotech is enabled as a live fallback only after service availability, contract and technical fit are verified. No paid service or expenditure is authorized.
+- **Effect:** Approved, not yet implemented; nothing is switched on. Replaces D-351 item 2.
+
+### D-359 — Contact verification is switched on for Test/Stage
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (statement of 2027-01-01 in the MasterAgent session: «بله، روشن شود»; relayed by MasterAgent)
+- **Decision:**
+  1. `CONTACT_VERIFICATION_ENABLED` is `true` on Test/Stage only. A real SMS with a verification code is sent to a team number that an administrator enters.
+  2. E-mail sending and the malware scanner alerts stay off. Every other environment stays off.
+- **Effect:** Amends D-178 (delivery of team-contact verification stays off) for Test/Stage only.
+
+### D-361 — Permissions for the market and finance reports
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (answer to the coordinator's question of 2027-01-01, on the report reads of D-357)
+- **Decision:**
+  1. Four permissions are approved: `report_market:view`, `report_market:export`, `report_finance:view`, `report_finance:export`.
+  2. They are for the Super Admin only, who holds them by D-189. No other holder is approved now and nothing is granted automatically.
+  3. They go through the existing central authorization and registry (D-189 item 3). No service gets a role bypass.
+  4. No existing export control is loosened, D-192 item 3 included.
+- **Effect:** Approved, not yet implemented. Extends D-357. Creates no financial activation.
+
+### D-362 — Synthetic end-to-end transaction on the Iranian Test/Stage server
+
+- **Date:** 2027-01-01
+- **Status:** Confirmed
+- **Approver:** Product owner (answer to the coordinator's four questions of 2027-01-01, all four approved)
+- **Scope:** the Iranian Test/Stage server only, synthetic data and listed test accounts only. No real user, money, obligation or provider call. Nothing here applies to any other environment.
+- **Decision:**
+  1. `opportunity:approve` and `opportunity:reject` are released for the Super Admin, for the decision on publishing a submitted opportunity only; their other uses (D-255, D-330) are not released by this entry. D-018 stands, and multi-factor authentication and audit stay. This releases, on this server, the closure recorded under D-191; D-345 already removed the linkage of an operator to a person as a software requirement.
+  2. A listed synthetic account may receive a verification marked as a test, through the Super Admin review, with no provider call. It is shown as a test everywhere, is worth nothing once the switch is off and is no acceptance evidence for identity verification. This is an exception, for this server and these accounts only, to the rule that no identity is approved unverified (D-344 item 5) and that verification is never simulated as successful.
+  3. Terms of use and privacy texts clearly labelled as test texts may be published there. This is an exception, for these test texts on this server only, to D-354 item 5 (an unapproved text is not published) and to the legal review required before publication by D-352 item 6. They approve no real text and authorize no processing of real personal data.
+  4. Synthetic invoices and a synthetic payment through settlement are allowed there. This is an exception, for this server and synthetic records only, to D-213 item 3 (all financial activation switches stay off) and widens D-299 accordingly. A synthetic payment may be confirmed without receipt of funds, as an exception to `fees-invoices-payment.md` §1. D-213 item 4 is not met by this entry: real invoices, payments and obligations still need a separate activation approval. The invoice issuance control of D-205 stays a Super Admin command.
+- **Not covered:** live SMS or e-mail, any provider call, notification switches, starting event consumers, Production and commercial activation.
+- **Effect:** Approved, not yet implemented or switched on. Amends, for this server only, D-191, D-213, D-299, D-352 and D-354.

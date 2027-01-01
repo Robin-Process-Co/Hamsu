@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 image_of() { grep -oE "$1@sha256:[0-9a-f]{64}" "$ROOT/$2" | sort -u | head -1; }
 KEYCLOAK_IMAGE=$(image_of 'ghcr.io/robin-process-co/hamsu-keycloak' docker-compose.dev.yml)
-VAULT_IMAGE=$(image_of 'hashicorp/vault:[0-9.]+' docker-compose.vault.yml)
+VAULT_IMAGE=$(image_of 'ghcr.io/robin-process-co/hamsu-vault:[0-9.]+' docker-compose.vault.yml)
 POSTGRES_IMAGE=postgres:16.16-alpine@sha256:a21b89cba8b1d2fde2c32d6bf5b50d540ab370ac05e93dfc63ad36a8893341ae
 P="hamsu-sid-$$"
 WORK=$(mktemp -d)

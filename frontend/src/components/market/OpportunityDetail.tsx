@@ -9,7 +9,8 @@ import { TextAreaField } from "@/components/ui/TextField";
 import { marketApi } from "@/lib/market/api";
 import { labelOf } from "@/lib/market/catalog";
 import { formatInteger } from "@/lib/market/decimal";
-import { MARKET_COMMANDS_ENABLED } from "@/lib/market/flag";
+import { useSessionMe } from "@/lib/auth/useSessionMe";
+import { MARKET_COMMANDS_ENABLED, participationActivated } from "@/lib/market/flag";
 import { isPaused } from "@/lib/market/rules";
 import type { CompetitionState, DocumentLimits, MarketDocument, Opportunity } from "@/lib/market/types";
 import { useLoad } from "@/lib/market/useLoad";
@@ -56,6 +57,7 @@ type Props = {
 
 export function OpportunityDetail({ opportunityId, manage }: Props) {
   const { t } = useTranslation("market");
+  const { me } = useSessionMe();
   const { locale = "fa" } = useRouter();
   const { data, error, loading, reload } = useLoad<Opportunity>(() => marketApi.getOpportunity(opportunityId), [opportunityId]);
   const documentLoad = useLoad<{ items: MarketDocument[]; limits?: DocumentLimits }>(() => marketApi.listDocuments(opportunityId), [opportunityId]);
@@ -259,7 +261,7 @@ export function OpportunityDetail({ opportunityId, manage }: Props) {
         <Alert tone="info" title={t("market:eligibility.title")}>
           <span className={styles.eligibility}>
             <span>
-              {t(!MARKET_COMMANDS_ENABLED ? "market:readOnly.participation"
+              {t(!MARKET_COMMANDS_ENABLED || !participationActivated(me) ? "market:readOnly.participation"
                 : item.viewerIsOrganizer ? "market:errors.ORGANIZER_CANNOT_PARTICIPATE"
                 : item.state === "Published" ? "market:detail.notStarted" : "market:eligibility.open")}
             </span>

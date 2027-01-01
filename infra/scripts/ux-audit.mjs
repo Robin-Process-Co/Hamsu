@@ -425,16 +425,57 @@ const scannerUnread = async (page) => {
   await page.getByText("از خواندن قبلی است").waitFor();
   check(await page.getByText("1.5.5").isVisible(), "the last reading kept");
 };
+/** The reason for a refusal is asked for right below its draft; nothing is sent without one. */
+const configurationRefusal = async (page) => {
+  await configurationDrafts(page);
+  const sent = [];
+  await page.route("**/api/config/drafts/*/reject", (r) => { sent.push(r.request().url()); return r.fulfill({ json: {} }); });
+  await page.getByRole("button", { name: "رد", exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.matches("main form textarea"));
+  await page.getByRole("button", { name: "ثبت رد", exact: true }).click();
+  await page.locator("main form textarea[aria-invalid='true']").waitFor();
+  check(sent.length === 0, "no refusal without a reason");
+};
 /** A version opens in its line and shows who wrote and approved the change. */
 const configurationVersion = async (page) => {
   await configurationTab("versions", "نسخهٔ ۲")(page);
   await page.locator("main summary").first().click();
   await page.locator("main").getByText("تأییدکنندهٔ نمونه").first().waitFor();
 };
+/** The arrow keys choose a group of settings and keep it in the address; Back leaves the tab, not one group after the other. */
+const configurationGroups = async (page) => {
+  await admin("/system/configuration?tab=drafts")(page);
+  await page.getByRole("tab", { name: /^تنظیمات/ }).click();
+  const groups = page.getByRole("group", { name: "گروه تنظیم‌ها" });
+  // The address changes first and the page marks the choice with its next rendering, so both are awaited.
+  const chosen = async (group) => {
+    await page.waitForURL(new RegExp(`group=${group}`));
+    await page.waitForFunction((value) => document.activeElement?.matches(`input[name="config-group"][value="${value}"]:checked`), group);
+  };
+  await groups.getByRole("radio", { checked: true }).focus();
+  await page.keyboard.press("ArrowDown");
+  await chosen("competition");
+  await page.keyboard.press("ArrowDown");
+  await chosen("fees");
+  await page.goBack();
+  await page.waitForURL(/tab=drafts/);
+  await page.goForward();
+  await page.waitForURL(/group=fees/);
+  await page.getByText("fees.synthetic_tariff").waitFor();
+};
+/** The tiered tariff beside its comparison: every field whole, and a further tier in its place. */
+const configurationTariff = async (page) => {
+  await admin("/system/configuration?group=fees")(page);
+  await page.getByRole("row", { name: /تعرفهٔ پله‌ای نمونه/ }).getByRole("button", { name: "پیشنهاد مقدار" }).click();
+  await page.getByRole("button", { name: "استفاده از مقدار مستند" }).click();
+  await page.getByRole("button", { name: "افزودن پله" }).click();
+  check((await page.locator("main form fieldset [role=group]").count()) === 4, "four tiers");
+  check(await page.locator("main form fieldset").evaluate((el) => el.scrollWidth <= el.clientWidth), "the tiers to fit their frame");
+};
 /** One setting opened for a change: the editor takes the focus and shows both values. */
 const configurationEditor = async (page) => {
   await admin("/system/configuration")(page);
-  await page.getByLabel("گروه تنظیم‌ها").selectOption("competition");
+  await page.getByRole("group", { name: "گروه تنظیم‌ها" }).getByRole("radio", { name: /^رقابت/ }).click();
   await page.waitForURL(/group=competition/);
   await page.getByRole("button", { name: /^پیشنهاد/ }).first().click();
   await page.waitForFunction(() => document.activeElement?.matches("main form"));
@@ -500,7 +541,7 @@ const unknownElsewhere = async (page) => {
   await send();
   await page.locator('[data-command-hold="review"]').waitFor();
   // Leaving with typed text asks first (D-292): refused, the page and the text stay; accepted, it leaves.
-  const leave = page.locator('main a[href="/marketplace/competitions"]');
+  const leave = page.locator('main a[href="/marketplace/opportunities"]');
   const asked = [];
   page.once("dialog", (d) => { asked.push(d.message()); return d.dismiss(); });
   await leave.click();
@@ -509,7 +550,7 @@ const unknownElsewhere = async (page) => {
   check((await page.getByLabel(/^دلیل/).inputValue()) === TYPED, "the typed text to be kept after staying");
   page.once("dialog", (d) => d.accept());
   await leave.click();
-  await page.waitForURL(/\/marketplace\/competitions$/);
+  await page.waitForURL(/\/marketplace\/opportunities$/);
   const box = page.locator('[data-command-hold="unknown"]');
   await box.getByText("تا وضعیت همان صفحه بررسی نشود، درخواست تازه‌ای ارسال نمی‌شود.").waitFor();
   check((await box.getByRole("button").count()) === 0, "no way to confirm the outcome from another page");
@@ -751,6 +792,30 @@ const caseHistory = async (page) => {
   check((await page.getByLabel("دلیل").inputValue()) === "بررسی نمونه", "the typed reason after a tab switch");
   check(await page.getByRole("button", { name: "تأیید نهایی", exact: true }).isEnabled(), "the decision beside the open tab");
 };
+/** The users: the open tab is one sheet with its list, the tools stay low, and the whole of a row opens the record. */
+const partyUsers = async (page) => {
+  await admin("/identity/parties")(page);
+  const table = page.getByRole("region", { name: "جدول کاربران" });
+  await table.waitFor();
+  const phone = page.viewportSize().width <= 720;
+  const row = table.getByRole("row").filter({ hasText: "کاربر نمونه یک" });
+  await row.scrollIntoViewIfNeeded();
+  const box = await row.boundingBox();
+  await page.mouse.click(box.x + box.width / 4, box.y + box.height - 6);
+  await page.waitForURL("**/identity/parties/users/*");
+  await page.mouse.move(0, 0);
+  await admin("/identity/parties")(page);
+  await table.waitFor();
+  const tab = await page.getByRole("tab", { name: "کاربران" }).boundingBox();
+  const panel = await page.getByRole("tabpanel").boundingBox();
+  check(Math.abs(tab.y + tab.height - panel.y) <= 1, "no gap between the open tab and its list");
+  const tools = (await table.boundingBox()).y - panel.y;
+  check(page.viewportSize().width < 1280 || tools <= 110, `search, filters and count in two low lines, got ${Math.round(tools)}px`);
+  if (phone) {
+    const tallest = Math.max(...await table.locator("tbody tr").evaluateAll((rows) => rows.map((el) => el.getBoundingClientRect().height)));
+    check(tallest <= (page.viewportSize().width < 390 ? 120 : 100), `at most three lines for an account, got ${Math.round(tallest)}px`);
+  }
+};
 /** The companies in the directory. On a phone the filters open on request. */
 const partyOrganizations = async (page) => {
   await admin("/identity/parties")(page);
@@ -759,6 +824,156 @@ const partyOrganizations = async (page) => {
   const toggle = page.getByRole("button", { name: "فیلترها" });
   if (await toggle.isVisible()) await toggle.click();
   await page.getByLabel("محل ثبت").waitFor();
+};
+/** A filter narrows at once and stands in the address; what was searched for does not. Each choice has its own way back. */
+const partyFilters = async (page) => {
+  await admin("/identity/parties")(page);
+  const table = page.getByRole("region", { name: "جدول کاربران" });
+  await table.waitFor();
+  const toggle = page.getByRole("button", { name: /^فیلترها/ });
+  if (await toggle.isVisible()) await toggle.click();
+  await page.getByRole("combobox", { name: "وضعیت حساب" }).selectOption("disabled");
+  await page.waitForURL((url) => url.search === "?status=disabled");
+  await page.getByRole("button", { name: "پاک کردن همه" }).click();
+  await page.waitForURL((url) => url.search === "");
+  // Two choices before the address has followed the first one: both have to count.
+  await page.evaluate((choices) => {
+    for (const [name, value] of choices) {
+      const select = [...document.querySelectorAll("select")].find((el) => el.labels[0]?.textContent.trim() === name);
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }, [["نوع حساب", "iranian_individual"], ["وضعیت حساب", "active"]]);
+  await page.getByText("۲ کاربر").waitFor();
+  check(new URL(page.url()).search === "?type=iranian_individual&status=active", `both filters in the address, got ${new URL(page.url()).search}`);
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByText("۲ کاربر").waitFor();
+  await page.getByLabel("جست‌وجوی کاربر").fill("کاربر");
+  await page.getByRole("button", { name: "جست‌وجو", exact: true }).click();
+  await page.getByText("۱ کاربر").waitFor();
+  check(!decodeURIComponent(page.url()).includes("کاربر"), "nothing searched for in the address");
+  await page.getByRole("button", { name: /^برداشتن وضعیت حساب/ }).click();
+  await page.waitForURL((url) => url.search === "?type=iranian_individual");
+  await page.getByRole("button", { name: /^برداشتن نوع حساب/ }).waitFor();
+};
+/** Nothing found says so beside the choices that led there, and one button takes them all back. */
+const partyNone = async (page) => {
+  await admin("/identity/parties?tab=organizations&status=disabled")(page);
+  await page.getByText("موردی با این جست‌وجو و فیلترها نیست").waitFor();
+  await page.getByRole("button", { name: "پاک کردن همه" }).click();
+  await page.getByText("۳ شرکت").waitFor();
+  check(new URL(page.url()).search === "?tab=organizations", "only the tab is left in the address");
+  await admin("/identity/parties?tab=organizations&status=disabled")(page);
+  await page.getByText("موردی با این جست‌وجو و فیلترها نیست").waitFor();
+};
+/** Several pages, with the longest words a record can bring. */
+const partyMany = async (page) => {
+  await page.route("**/api/identity/parties/users?*", (r) => {
+    const query = new URL(r.request().url()).searchParams;
+    const offset = Number(query.get("offset"));
+    const items = Array.from({ length: 25 }, (_, i) => ({
+      userAccountId: `00000000-0000-4000-8000-0000000${String(10000 + offset + i)}`, accountCategory: i % 3 ? "iranian_individual" : "legal_entity_operator",
+      displayName: i % 4 ? `کاربر نمونهٔ ${offset + i}` : "نام نمونهٔ بسیار بلند برای کاربری با چند نام خانوادگی پیوسته که باید کامل خوانده شود",
+      emailMasked: `u***${offset + i}@long-synthetic-company-name.example.test`, registrationLifecycle: "active_restricted", status: "active", emailVerified: i % 5 !== 0,
+      passwordConfigured: true, kycCaseStatus: i % 2 ? "correction_required" : "technical_failure", createdAt: "2026-12-20T07:30:00.000Z",
+    }));
+    return r.fulfill({ json: { items: items.slice(0, 137 - offset), total: 137, limit: 25, offset } });
+  });
+  await admin("/identity/parties")(page);
+  await page.getByText("۱ تا ۲۵ از ۱۳۷").waitFor();
+  await page.getByRole("button", { name: "بعدی" }).click();
+  await page.getByText("۲۶ تا ۵۰ از ۱۳۷").waitFor();
+  check(new URL(page.url()).search === "?page=2", "the page in the address");
+};
+/** Until its own answer comes, a choice shows no number, no range and no word about nothing found; and it is asked for once. */
+const partyWaits = async (page) => {
+  const asked = [];
+  let gate = Promise.resolve();
+  let release = () => {};
+  const hold = () => { gate = new Promise((done) => { release = done; }); };
+  await page.route("**/api/identity/parties/users?*", async (r) => {
+    const query = new URL(r.request().url()).searchParams;
+    asked.push(query);
+    await gate;
+    const offset = Number(query.get("offset"));
+    const total = query.get("status") === "disabled" ? 0 : 137;
+    const items = Array.from({ length: Math.min(25, Math.max(0, total - offset)) }, (_, i) => ({
+      userAccountId: `00000000-0000-4000-8000-0000000${String(10000 + offset + i)}`, accountCategory: "iranian_individual", displayName: `کاربر نمونهٔ ${offset + i}`, emailMasked: `u***${offset + i}@example.test`,
+      registrationLifecycle: "active", status: "active", emailVerified: true, passwordConfigured: true, kycCaseStatus: "approved", createdAt: "2026-12-20T07:30:00.000Z",
+    }));
+    // A request that the page itself gave up has nobody to answer.
+    await r.fulfill({ json: { items, total, limit: 25, offset } }).catch(() => {});
+  });
+  await admin("/identity/parties")(page);
+  const status = page.getByRole("tabpanel").getByRole("status");
+  const next = page.getByRole("button", { name: "بعدی" });
+  const quiet = async (what) => {
+    await status.filter({ hasText: "در حال بارگذاری…" }).waitFor();
+    const said = await page.getByRole("tabpanel").innerText();
+    check(!/۱۳۷|۰ کاربر|هنوز کاربری|موردی با این/.test(said), `${what}: nothing of the earlier answer is said about the new choice`);
+  };
+  await page.getByText("۱ تا ۲۵ از ۱۳۷").waitFor();
+  hold();
+  await next.press("Enter");
+  await quiet("the next page");
+  check(await next.isDisabled() && await next.evaluate((button) => button === document.activeElement), "closed meanwhile, and the keyboard stays on it");
+  release();
+  await page.getByText("۲۶ تا ۵۰ از ۱۳۷").waitFor();
+  // A search from the second page goes back to the first one in the same request.
+  asked.length = 0;
+  hold();
+  await page.getByLabel("جست‌وجوی کاربر").fill("کاربر");
+  await page.getByLabel("جست‌وجوی کاربر").press("Enter");
+  await quiet("a search");
+  release();
+  await status.filter({ hasText: "۱۳۷ کاربر با این انتخاب" }).waitFor();
+  await page.waitForURL((url) => url.search === "");
+  const toggle = page.getByRole("button", { name: /^فیلترها/ });
+  if (await toggle.isVisible()) await toggle.click();
+  hold();
+  await page.getByRole("combobox", { name: "وضعیت حساب" }).selectOption("disabled");
+  await quiet("a filter");
+  release();
+  await status.filter({ hasText: "۰ کاربر با این انتخاب" }).waitFor();
+  await page.waitForURL((url) => url.search === "?status=disabled");
+  hold();
+  await page.getByRole("button", { name: "پاک کردن همه" }).press("Enter");
+  await quiet("all choices taken back");
+  check(await status.evaluate((line) => line === document.activeElement), "the keyboard goes to the count when its button leaves");
+  release();
+  await status.filter({ hasText: "۱۳۷ کاربر" }).waitFor();
+  await page.waitForURL((url) => url.search === "");
+  // The other list and the way back: its search does not follow.
+  await page.getByRole("tab", { name: "شرکت‌ها" }).click();
+  await status.filter({ hasText: "۳ شرکت" }).waitFor();
+  check(asked.length === 3, `one request for each choice, got ${asked.length}`);
+  await page.getByLabel("جست‌وجوی شرکت").fill("شرکت");
+  await page.getByLabel("جست‌وجوی شرکت").press("Enter");
+  await page.getByRole("button", { name: /^برداشتن جست‌وجو/ }).waitFor();
+  await page.goBack();
+  await status.filter({ hasText: "۱۳۷ کاربر" }).waitFor();
+  check(asked.length === 4 && !asked[3].has("q"), "the search for a company is not applied to the users");
+  check(await page.getByRole("button", { name: /^برداشتن/ }).count() === 0 && await page.getByLabel("جست‌وجوی کاربر").inputValue() === "", "nor shown there");
+  hold();
+  await next.click();
+  await quiet("the picture");
+};
+/** A list that was not read is neither empty nor zero. */
+const partyFailed = async (page) => {
+  await page.route("**/api/identity/parties/users?*", (r) => r.fulfill({ status: 503, json: { code: "SYNTHETIC" } }));
+  await admin("/identity/parties")(page);
+  await page.getByText("خواندن فهرست ممکن نشد").waitFor();
+  await page.getByRole("button", { name: "تلاش مجدد" }).waitFor();
+  check(await page.getByText("هنوز کاربری ثبت نشده است").count() === 0 && await page.getByText("۰ کاربر").count() === 0, "no word that nobody is there");
+};
+/** An account that may see only the companies gets that list alone, and nothing asks for the other. */
+const partyOneList = async (page) => {
+  const asked = [];
+  page.on("request", (r) => { if (r.url().includes("/parties/users")) asked.push(r.url()); });
+  await page.route("**/api/auth/me", (r) => r.fulfill({ json: { username: "reviewer.synthetic", state: "active", setupComplete: true, isSuperAdmin: false, permissions: ["identity:organizations:view"] } }));
+  await admin("/identity/parties?tab=users")(page);
+  await page.getByRole("region", { name: "جدول شرکت‌ها" }).waitFor();
+  check(await page.getByRole("tab").count() === 0 && asked.length === 0, "one list, and no request for the other");
 };
 /** Revoking asks first: the focus goes to the question and comes back when it is dropped; nothing is sent. */
 const revokeQuestion = async (page) => {
@@ -960,11 +1175,15 @@ const dashboardRetry = async (page) => {
   const before = await time.getAttribute("datetime");
   let answer = null;
   const held = [];
-  await page.route(/\/api\/(identity|marketplace)\//, (r) => (answer ? r.fulfill(answer) : void held.push(r)));
+  let reads = 0;
+  await page.route(/\/api\/(identity|marketplace)\//, (r) => {
+    reads += 1;
+    return answer ? r.fulfill(answer) : void held.push(r);
+  });
   const down = { status: 503, json: { code: "SYNTHETIC" } };
   const again = page.getByRole("button", { name: "خواندن دوباره" });
   await again.click();
-  await page.getByRole("button", { name: "در حال خواندن…" }).waitFor();
+  await page.getByRole("button", { name: "در حال خواندن…" }).first().waitFor();
   answer = down;
   await Promise.all(held.splice(0).map((r) => r.fulfill(down)));
   await page.getByText("فهرست کارها تازه نیست").waitFor();
@@ -972,9 +1191,54 @@ const dashboardRetry = async (page) => {
   check(await time.getAttribute("datetime") === before, "a failed reading does not move the time of reading");
   answer = null;
   await again.click();
-  await page.getByRole("button", { name: "در حال خواندن…" }).waitFor();
+  await page.getByRole("button", { name: "در حال خواندن…" }).first().waitFor();
   check(await page.getByText("فهرست کارها تازه نیست").isVisible(), "not calmer while the answer is awaited");
   check(await page.getByText("کاری منتظر اقدام نیست").count() === 0, "nor in the queue");
+  answer = down;
+  await Promise.all(held.splice(0).map((r) => r.fulfill(down)));
+  const retry = work(page).getByRole("button", { name: "تلاش مجدد" });
+  await retry.waitFor();
+  check(await page.getByText("فهرست کارها تازه نیست").isVisible() && await time.getAttribute("datetime") === before, "a second failure changes neither the words nor the time");
+  answer = null;
+  const earlier = reads;
+  await retry.press("Enter");
+  const busy = work(page).getByRole("button", { name: "در حال خواندن…" });
+  await busy.waitFor();
+  check(await busy.isDisabled(), "closed while an answer is awaited");
+  await busy.press("Enter");
+  await page.getByText("خواندن دوباره آغاز شد.").waitFor({ state: "attached" });
+  answer = down;
+  await Promise.all(held.splice(0).map((r) => r.fulfill(down)));
+  await retry.waitFor();
+  check(reads === earlier + 3, `the three lists are read once, got ${reads - earlier}`);
+  check(await retry.evaluate((button) => button === document.activeElement), "the keyboard stays on the button");
+  await page.getByText("خواندن دوباره تمام شد؛ ۳ بخش بی‌پاسخ ماند.").waitFor({ state: "attached" });
+};
+/** The keyboard keeps a place when a good answer takes the button away, and an open page keeps counting without a read. */
+const dashboardOpen = async (page) => {
+  await page.clock.install();
+  await dashboardPage()(page);
+  await work(page).locator("li a").first().waitFor();
+  let fails = true;
+  let reads = 0;
+  await page.route(/\/api\/(identity|marketplace)\//, (r) => {
+    reads += 1;
+    return fails ? r.fulfill({ status: 503, json: { code: "SYNTHETIC" } }) : r.fallback();
+  });
+  await page.getByRole("button", { name: "خواندن دوباره" }).click();
+  const retry = work(page).getByRole("button", { name: "تلاش مجدد" });
+  await retry.waitFor();
+  fails = false;
+  await retry.press("Enter");
+  await retry.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.tagName === "H2" && document.activeElement.textContent === "کارهای منتظر اقدام");
+  const rows = page.getByRole("region", { name: "رقابت‌های در جریان" }).locator("li");
+  await rows.first().getByText("۱۱ ساعت تا پایان").waitFor();
+  const earlier = reads;
+  await page.clock.fastForward("13:00:00");
+  await rows.last().getByText("زمان پایان رسیده است").waitFor();
+  await rows.first().getByText("۱۷ ساعت تا پایان").waitFor();
+  check(reads === earlier, "counting the time reads nothing");
 };
 /** More cases wait than the list gives: the filter says so, as the count above it does. */
 const dashboardCut = async (page) => {
@@ -1005,7 +1269,11 @@ const dashboardSession = async (page) => {
   fails = false;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await work(page).locator("li a").first().waitFor();
-  check(reads() === before, `no read repeated, got ${reads() - before} more`);
+  // A read asked for now comes after every one that the returned rows could have started.
+  const last = page.waitForResponse("**/api/audit/search");
+  await page.getByRole("button", { name: "خواندن سوابق" }).click();
+  await last;
+  check(reads() === before + 1, `no read repeated, got ${reads() - before - 1} more`);
 };
 /** A count opens a list of exactly what it counts. */
 const dashboardFigure = async (page) => {
@@ -1393,6 +1661,82 @@ const adminCategory = (stop) => async (page) => {
   const wanted = refusal ? ["decline", { answer: TYPED }] : ["approve", { answer: TYPED, evidenceCheck: TYPED }];
   check(JSON.stringify(sent) === JSON.stringify([["take", {}], wanted]), `each step sent once, got ${JSON.stringify(sent)}`);
 };
+const TEST_PAGE = "/identity/test-accounts";
+const TEST_ENTRY = "00000000-0000-4000-8000-0000000009e9";
+/** The list of test accounts (D-362): a small server in memory, every answer SIMULATED. */
+const testAccounts = (stop) => async (page) => {
+  const sent = [];
+  const operator = "00000000-0000-4000-8000-0000000000a1";
+  const fresh = (id, reason) => ({
+    id, userAccountId: "00000000-0000-4000-8000-000000000101", reason, current: true, addedBy: operator, addedAt: at(-2), endsAt: at(166),
+    testVerifiedBy: null, testVerifiedAt: null, testVerifyReason: null, endedBy: null, endedAt: null, endReason: null,
+  });
+  const adds = ["empty", "add", "added", "refused"].includes(stop);
+  let entries = adds ? [] : [fresh(TEST_ENTRY, "شرکت‌کنندهٔ ساختگی.")];
+  await page.route(/\/api\/identity\/test-accounts(\/|$)/, (r) => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { open: stop !== "closed", maxDays: 30, entries } });
+    const step = new URL(r.request().url()).pathname.split("/test-accounts")[1];
+    const body = r.request().postDataJSON();
+    sent.push([step, body]);
+    if (stop === "refused") return r.fulfill({ status: 409, json: { code: "TEST_ACCOUNT_REFUSED" } });
+    if (stop === "unknown") return r.fulfill({ status: 504, json: { code: "COMMAND_OUTCOME_UNKNOWN" } });
+    const ending = { endedBy: operator, endedAt: at(0), endReason: body.reason, current: false };
+    if (stop === "changed") { entries = [{ ...entries[0], ...ending }]; return r.fulfill({ status: 409, json: { code: "TEST_ACCOUNT_ENDED" } }); }
+    if (step === "") entries = [fresh(TEST_ENTRY, body.reason)];
+    else entries = [{ ...entries[0], ...(step.endsWith("/verify") ? { testVerifiedBy: operator, testVerifiedAt: at(0), testVerifyReason: body.reason } : ending) }];
+    return r.fulfill({ json: entries[0] });
+  });
+  const main = page.locator("main");
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  const asked = (text) => page.waitForFunction((words) => document.activeElement?.tagName === "P" && document.activeElement.textContent.includes(words), text);
+  if (adds) {
+    await admin(stop === "empty" ? TEST_PAGE : `${TEST_PAGE}?tab=add`)(page);
+    if (stop === "empty") return main.getByText("حساب آزمایشی جاری وجود ندارد.").waitFor();
+    await button("افزودن حساب").click();
+    await main.getByText("شناسهٔ کامل حساب را وارد کنید؛ ۳۶ نویسه با خط تیره.").waitFor();
+    const account = "00000000-0000-4000-8000-000000000101";
+    await main.locator('[role="tabpanel"]:visible input').fill(account);
+    await main.locator('[role="tabpanel"]:visible textarea').fill(TYPED);
+    await button("افزودن حساب").click();
+    await asked("برای ۷ روز آزمایشی شود؟");
+    check(sent.length === 0, "nothing sent before the question");
+    if (stop === "add") return;
+    await button("آزمایشی شود").dblclick();
+    if (stop === "refused") {
+      await main.getByText(/ایمیل‌های آزمایشی این سرور نیست، یا/).waitFor();
+      check((await main.locator('[role="tabpanel"]:visible textarea').inputValue()) === TYPED, "the typed reason kept");
+    } else {
+      await main.getByText(/به فهرست آزمایشی اضافه شد/).waitFor();
+      await main.locator("table").waitFor();
+      check(!page.url().includes("tab=add"), "the list is open again");
+    }
+    check(JSON.stringify(sent) === JSON.stringify([["", { userAccountId: account, days: 7, reason: TYPED }]]), `sent once, got ${JSON.stringify(sent)}`);
+    return;
+  }
+  await admin(`${TEST_PAGE}/${TEST_ENTRY}`)(page);
+  const state = (name) => main.locator(`[data-test-account="${name}"]`).waitFor();
+  await state("listed");
+  if (stop === "closed") {
+    await main.getByText(/روی این سرور بسته است/).waitFor();
+    check((await button("ثبت تأیید آزمایشی").count()) === 0 && (await button("پایان دادن به این مورد").count()) === 1, "on a closed server an entry can only be ended");
+    return;
+  }
+  if (stop === "listed") return;
+  const end = stop === "ended";
+  const sheet = main.locator("section", { has: page.getByRole("heading", { name: end ? "پایان دادن" : "تأیید آزمایشی", exact: true }) });
+  await sheet.locator("textarea").fill(TYPED);
+  await button(end ? "پایان دادن به این مورد" : "ثبت تأیید آزمایشی").click();
+  await asked(end ? "پایان داده شود؟" : "تأیید آزمایشی این حساب ثبت شود؟");
+  check(sent.length === 0, "nothing sent before the question");
+  if (stop === "question") return;
+  await button(end ? "پایان داده شود" : "تأیید آزمایشی ثبت شود").dblclick();
+  if (stop === "unknown") {
+    await page.getByText(/نتیجه.* مشخص نیست/).first().waitFor();
+    check((await sheet.locator("textarea").inputValue()) === TYPED, "the typed reason kept");
+  } else await state(stop === "verified" ? "verified" : "ended");
+  if (stop === "changed") await main.getByText(/پیش‌تر پایان یافته است/).waitFor();
+  check(JSON.stringify(sent) === JSON.stringify([[`/${TEST_ENTRY}/${end ? "end" : "verify"}`, { reason: TYPED }]]), `sent once, got ${JSON.stringify(sent)}`);
+};
 const LEGAL_PAGE = "/system/legal-documents";
 const legalServer = async (page, { status = "draft", author = false, alone = false, lost = false, overtaken = false } = {}) => {
   const id = "00000000-0000-4000-8000-00000000a001";
@@ -1582,6 +1926,27 @@ const openDocument = async (page) => {
   await page.waitForURL(/tab=documents/);
   await page.getByRole("tabpanel").locator("summary").first().click();
   await page.getByRole("button", { name: "رد سند" }).waitFor();
+};
+/** On a phone one step leads from the top of the record to the decision below it. */
+const opportunityDecision = async (page) => {
+  await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")(page);
+  await page.getByRole("button", { name: "رفتن به تصمیم", exact: true }).click();
+  const heading = page.getByRole("heading", { name: "تصمیم دربارهٔ این فرصت" });
+  check(await heading.evaluate((el) => el === document.activeElement && el.getBoundingClientRect().top < window.innerHeight), "the focus and the view on the decision");
+};
+/** A reviewer who may only read is led to no decision. */
+const opportunityReadOnly = async (page) => {
+  await page.route("**/api/marketplace/capabilities", (r) => r.fulfill({ json: { commands: { "opportunity.review": { keyApproved: true, granted: true } } } }));
+  await admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")(page);
+  await page.getByText("در این وضعیت و با مجوزهای شما، اقدامی در دسترس نیست.").waitFor();
+  check((await page.getByRole("button", { name: "رفتن به تصمیم", exact: true }).count()) === 0, "no step to a decision that is not open");
+};
+/** The same step on an identity case. */
+const kycDecision = async (page) => {
+  await admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")(page);
+  await page.getByRole("button", { name: "رفتن به اقدام بازبین", exact: true }).click();
+  const heading = page.getByRole("heading", { name: "اقدام بازبین", exact: true });
+  check(await heading.evaluate((el) => el === document.activeElement && el.getBoundingClientRect().top < window.innerHeight), "the focus and the view on the decision");
 };
 /** The tab is in the address: it opens directly, survives a reload, and the keyboard moves between tabs. */
 const opportunityRecords = async (page) => {
@@ -2039,6 +2404,44 @@ const opportunityPaused = (lang) => async (page) => {
   await page.locator("#opportunity-paused").waitFor();
   const text = await page.locator("main").first().innerText();
   check(!(lang === "fa" ? /ورود به رقابت|رقابت باز است/ : /Enter the competition|The competition is open/).test(text), "no invitation into a paused competition");
+};
+/** What a current test account with a test verification gets (D-362), SIMULATED. */
+const TEST_ACCOUNT = () => ({ syntheticTest: { current: true, endsAt: at(100), testVerifiedAt: at(-5) } });
+/** Such an account is named as one and is not told that nothing is accepted; a refusal does not point to verification. */
+const marketTestAccount = (lang) => async (page) => {
+  const [name, refused, wrong] = lang === "fa" ? ["حساب آزمایشی", "حساب شما اکنون نمی‌تواند در معامله شرکت کند.", /برای حساب شما فعال نیست|وضعیت احراز هویت را ببینید/]
+    : ["Test account", "Your account cannot take part in transactions now.", /not active for your account|See your verification status/];
+  await mainForm(page, lang, `/market/${OPPORTUNITY}/compete`, (pathname) =>
+    pathname === `/api/v1/opportunities/${OPPORTUNITY}` ? listed(1, { opportunityId: OPPORTUNITY })
+      : pathname.endsWith("/documents") ? { items: [] }
+      : pathname === `/api/v1/competitions/${OPPORTUNITY}` ? { ...simulatedCompetition("1"), viewerCanParticipate: false } : null, TEST_ACCOUNT());
+  await page.locator("main").getByText(name, { exact: true }).waitFor();
+  await page.locator("main").getByText(refused, { exact: true }).waitFor();
+  check(!wrong.test(await page.locator("main").first().innerText()), "no sentence against the notice");
+};
+/** The verification page names a test account and keeps the real status below. */
+const verificationTestAccount = (lang) => async (page) => {
+  await mainForm(page, lang, "/verification", () => null, TEST_ACCOUNT());
+  await page.getByText(lang === "fa" ? "حساب آزمایشی: جاری، با تأیید آزمایشی" : "Test account: Current, with a test verification").waitFor();
+  await page.locator("#journey-status-title").waitFor();
+};
+/** An account that may not act: every marketplace page says so first, and no sentence below blames the account or invites it. */
+const marketNotActive = (lang) => async (page) => {
+  const [title, closed, wrong] = lang === "fa"
+    ? ["ثبت برای حساب شما فعال نیست", "شرکت در رقابت فعلاً ممکن نیست.", /رقابت باز است|وضعیت احراز هویت را ببینید/]
+    : ["Submitting is not active for your account", "Taking part is not possible for now.", /The competition is open|See your verification status/];
+  await mainForm(page, lang, `/market/${OPPORTUNITY}`, (pathname) =>
+    pathname === `/api/v1/opportunities/${OPPORTUNITY}` ? listed(1, { opportunityId: OPPORTUNITY })
+      : pathname.endsWith("/documents") ? { items: [] }
+      : pathname === `/api/v1/competitions/${OPPORTUNITY}` ? { ...simulatedCompetition("1"), viewerCanParticipate: false } : null);
+  const said = async () => {
+    await page.locator("main").getByText(title, { exact: true }).waitFor();
+    await page.locator("main").getByText(closed, { exact: true }).waitFor();
+    check(!wrong.test(await page.locator("main").first().innerText()), "no sentence against the notice");
+  };
+  await said();
+  await page.goto(`${page.url()}/compete`, { waitUntil: "load" });
+  await said();
 };
 /** Of two running offers only the one in the paused competition says so. */
 const offersPaused = (lang) => async (page) => {
@@ -2977,12 +3380,12 @@ const notFound = (lang) => async (page) => {
 };
 
 /** The legal texts come from identity-service. Links and registration wait for both; the words here are samples (SIMULATED). */
-const legalTexts = (page, versions) => page.route("**/api/v1/auth/legal-text*", (r) => {
+const legalTexts = (page, versions, testRegistrationOnly = false) => page.route("**/api/v1/auth/legal-text*", (r) => {
   const kind = new URL(r.request().url()).searchParams.get("kind");
   if (versions === null) return r.fulfill({ status: 503, json: { code: "UNAVAILABLE" } });
   const section = (words) => [{ title: words, paragraphs: [words] }];
   const version = versions[kind] ? { version: versions[kind], validFrom: "2026-12-21", sections: { fa: section("متن نمونه"), en: section("Sample text") } } : null;
-  return r.fulfill({ json: { kind, version } });
+  return r.fulfill({ json: { kind, version, testRegistrationOnly } });
 });
 const legalPage = (lang, stop) => async (page) => {
   const prefix = lang === "en" ? "/en" : "";
@@ -3059,6 +3462,29 @@ const legalRestart = (lang) => async (page) => {
   await page.getByText(lang === "fa" ? "ثبت‌نام را از ابتدا انجام دهید" : "register again from the start").waitFor();
   await page.locator("#reg-question").waitFor();
   check(sent === 1 && (await page.locator("#reg-password").count()) === 0, "one request, and no way back to the password step");
+};
+
+/** A test environment (D-362): the notice before anything is typed, and the refusal at the e-mail field with the values kept. SIMULATED. */
+const registrationTestOnly = (lang, stop) => async (page) => {
+  await legalTexts(page, { terms: "1", privacy: "1" }, true);
+  await open(lang === "en" ? "/en/auth/register" : "/auth/register")(page);
+  const notice = page.getByText(lang === "fa" ? "اطلاعات واقعی وارد نکنید" : "Do not enter real information");
+  await page.locator("#reg-question").waitFor();
+  await notice.waitFor();
+  if (stop === "notice") return;
+  let sent = 0;
+  await page.route("**/api/v1/auth/register/start", (r) => {
+    sent += 1;
+    return r.fulfill({ status: 403, json: { code: "REGISTRATION_TEST_ONLY", message: "synthetic" } });
+  });
+  for (const choice of [0, 1]) await page.locator('[role="group"][aria-labelledby="reg-question"]').getByRole("button").nth(choice).click();
+  await page.locator("#reg-nationality").selectOption("DE");
+  await page.locator("#reg-email").fill("synthetic@example.test");
+  await page.locator("#reg-terms").check();
+  await page.locator('form button[type="submit"]').click();
+  await page.locator("#reg-email-error").waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === "reg-email");
+  check(sent === 1 && (await page.locator("#reg-email").inputValue()) === "synthetic@example.test" && (await notice.count()) === 1, "one request, the typed value and the notice kept");
 };
 
 /** Without the texts nobody is asked to accept them: no choice, no form, no request (OD-124). SIMULATED. */
@@ -3191,7 +3617,7 @@ const SURFACES = {
     ["home", "/"], ["register", "/auth/register"], ["recover-password", "/auth/recover/password"],
     ["recover-username", "/auth/recover/username"], ["access-support", "/auth/support"],
   ].flatMap(([name, route]) => both(name, (lang) => open(lang === "en" ? `/en${route === "/" ? "" : route}` : route))).concat(
-    both("not-found", notFound), ["closed", "open", "failed"].flatMap((stop) => both(`legal-${stop}`, (lang) => legalPage(lang, stop))).map(([name, go]) => [name, go, new Set([390])]), ["message", "sent"].flatMap((stop) => both(`register-legal-${stop}`, (lang) => legalChanged(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("register-legal-restart", legalRestart).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["closed", "failed"].flatMap((stop) => both(`register-${stop}`, (lang) => registrationClosed(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
+    both("not-found", notFound), ["closed", "open", "failed"].flatMap((stop) => both(`legal-${stop}`, (lang) => legalPage(lang, stop))).map(([name, go]) => [name, go, new Set([390])]), ["message", "sent"].flatMap((stop) => both(`register-legal-${stop}`, (lang) => legalChanged(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["notice", "refused"].flatMap((stop) => both(`register-test-only-${stop}`, (lang) => registrationTestOnly(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("register-legal-restart", legalRestart).map(([name, go]) => [name, go, DEEP_WIDTHS]), ["closed", "failed"].flatMap((stop) => both(`register-${stop}`, (lang) => registrationClosed(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]), both("signed-out-visit", (lang) => signedOutVisit(lang, "/dashboard")),
     ...[["market-list", "/market"], ["market-detail", `/market/${LISTED[0].opportunityId}`], ["market-my-opportunities", "/opportunities"], ["market-my-offers", "/offers"]]
       .map(([name, route]) => both(name, (lang) => readOnlyMarket(lang, route))),
     [
@@ -3251,6 +3677,9 @@ const SURFACES = {
     ...["alone", "unavailable", "closed", "failed"].flatMap((stop) => both(`counterparty-${stop}`, (lang) => counterparty(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("offer-held", (lang) => offerHeld(lang, false)), ...both("competition-rules", workspaceTabs), ...both("competition-paused", competitionPaused), ...both("competition-paused-first", competitionPausedFirst),
     ...both("opportunity-paused", opportunityPaused), ...both("offers-paused", offersPaused),
+    ...both("market-not-active", marketNotActive).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...both("market-test-account", marketTestAccount).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...both("verification-test-account", verificationTestAccount).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...[
       ["draft-resumed-fa", draftResumed("fa")], ["draft-resumed-en", draftResumed("en")], ["draft-other-account", draftOtherAccount],
       ["draft-signed-out", draftSignedOut], ["offer-revoked", offerRevoked], ["offer-rules-changed-fa", offerRulesChanged("fa")], ["offer-rules-changed-en", offerRulesChanged("en")], ["offer-lost", offerLost], ["offer-lost-recorded", offerLostRecorded],
@@ -3273,11 +3702,12 @@ const SURFACES = {
   ],
   "admin-review": () => [
     ["login", open("/login")], ["login-secret", loginSecret], ["setup-secrets", setupSecrets], ["smtp-secret", smtpSecret], ["secret-tab", secretTab, DEEP_WIDTHS], ["menu-current", menuCurrent, new Set([1440])],
-    ["dashboard", dashboardReady], ["dashboard-filter", dashboardFilter, DEEP_WIDTHS], ["dashboard-empty", dashboardEmpty], ["dashboard-partial", dashboardPartial], ["dashboard-gap", dashboardGap], ["dashboard-stale", dashboardStale], ["dashboard-retry", dashboardRetry, DEEP_WIDTHS], ["dashboard-cut", dashboardCut, DEEP_WIDTHS], ["dashboard-session", dashboardSession, new Set([1440])],
+    ["dashboard", dashboardReady], ["dashboard-filter", dashboardFilter, DEEP_WIDTHS], ["dashboard-empty", dashboardEmpty], ["dashboard-partial", dashboardPartial], ["dashboard-gap", dashboardGap], ["dashboard-stale", dashboardStale], ["dashboard-retry", dashboardRetry, DEEP_WIDTHS], ["dashboard-open", dashboardOpen, new Set([1440])], ["dashboard-cut", dashboardCut, DEEP_WIDTHS], ["dashboard-session", dashboardSession, new Set([1440])],
     ["dashboard-figure", dashboardFigure, DEEP_WIDTHS],
     ["dashboard-unread", dashboardUnread, DEEP_WIDTHS], ["dashboard-limited", dashboardLimited], ["dashboard-no-work", dashboardNoWork, DEEP_WIDTHS], ["dashboard-loading", dashboardLoading, DEEP_WIDTHS],
-    ["parties", admin("/identity/parties")],
-    ["parties-organizations", partyOrganizations],
+    ["parties", partyUsers],
+    ["parties-organizations", partyOrganizations], ["parties-filters", partyFilters], ["parties-none", partyNone, DEEP_WIDTHS], ["parties-many", partyMany, new Set([320, 390, 768, 1440])],
+    ["parties-failed", partyFailed, DEEP_WIDTHS], ["parties-waits", partyWaits, DEEP_WIDTHS], ["parties-one-list", partyOneList, DEEP_WIDTHS],
     ["user-record", admin("/identity/parties/users/00000000-0000-4000-8000-000000000103")],
     ["user-record-verification", recordTab("/identity/parties/users/00000000-0000-4000-8000-000000000103", "verification", "احراز هویت")],
     ["user-record-companies", recordTab("/identity/parties/users/00000000-0000-4000-8000-000000000103", "companies", "شرکت‌ها")],
@@ -3285,6 +3715,7 @@ const SURFACES = {
     ["kyc-case-history", caseHistory],
     ["organization-record", admin("/identity/parties/organizations/00000000-0000-4000-8000-000000000201")],
     ["kyc-queues", admin("/identity/kyc/queues")],
+    ["kyc-case-decision", kycDecision, new Set([390])],
     ["kyc-case", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000301")],
     ["kyc-case-company", admin("/identity/kyc/cases/00000000-0000-4000-8000-000000000302")],
     ["kyc-queues-approved", queueApproved],
@@ -3303,7 +3734,7 @@ const SURFACES = {
     ["competitions", admin("/marketplace/competitions")], ["competition", competition], ["competition-paused", competitionPausedAdmin],
     ["review-list", admin("/marketplace/result-confirmations")], ["review-list-closed", admin("/marketplace/result-confirmations?tab=closed"), DEEP_WIDTHS], ["review-limit", reviewLimit], ["review-question", reviewCase("question")],
     ...["note", "sent", "overtaken", "hours", "unknown", "locked"].map((stop) => [`review-${stop}`, reviewCase(stop), DEEP_WIDTHS]),
-    ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument],
+    ["market-opportunity", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501")], ["market-opportunity-document", openDocument], ["market-opportunity-decision", opportunityDecision, new Set([390])], ["market-opportunity-read-only", opportunityReadOnly, new Set([390])],
     ["market-opportunity-terms", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000501?tab=terms")], ["market-opportunity-records", opportunityRecords],
     ["market-opportunity-cancelled", admin("/marketplace/opportunities/00000000-0000-4000-8000-000000000509")], ["catalog-template-editor", templateEditor],
     ["catalog", admin("/marketplace/catalog")], ["catalog-units", catalogEntry], ["catalog-audit", catalogTab("سوابق تغییر")], ["catalog-duplicates", catalogDuplicates],
@@ -3318,7 +3749,8 @@ const SURFACES = {
     ["command-unknown-market", unknownOutcome(MARKET_FORM, (_s, _json, r) => r.abort()), DEEP_WIDTHS],
     ["command-unknown-kyc", unknownOutcome(KYC_FORM, (_s, json) => json(504, { code: "COMMAND_OUTCOME_UNKNOWN" })), DEEP_WIDTHS],
     ["command-unknown-elsewhere", unknownElsewhere, DEEP_WIDTHS], ["command-operator-refused", operatorRefused, DEEP_WIDTHS], ["command-not-sent", notSent, DEEP_WIDTHS],
-    ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts], ["configuration-editor", configurationEditor],
+    ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts], ["configuration-refusal", configurationRefusal, DEEP_WIDTHS], ["configuration-editor", configurationEditor],
+    ["configuration-groups", configurationGroups, DEEP_WIDTHS], ["configuration-tariff", configurationTariff, new Set([390, 768, 1280, 1440])],
     ["configuration-versions", configurationVersion], ["configuration-audit", configurationTab("audit", "انتشار نسخه")], ["configuration-sync", configurationTab("sync", "همگام‌سازی")],
     ["configuration-publication-unknown", publicationUnknown, DEEP_WIDTHS],
     ["configuration-hours-refused", weeklyHours("refused")], ["configuration-hours-filled", weeklyHours("filled")],
@@ -3352,6 +3784,10 @@ const SURFACES = {
     ["category-list-closed", async (page) => { await admin(`${CATEGORY_PAGE}?tab=closed`)(page); await page.locator("main table").waitFor(); }, DEEP_WIDTHS],
     ["category-received", adminCategory("received")], ["category-question", adminCategory("question")],
     ...["approved", "declined", "changed", "moved", "iranian", "unknown"].map((stop) => [`category-${stop}`, adminCategory(stop), DEEP_WIDTHS]),
+    ["test-accounts", async (page) => { await admin(TEST_PAGE)(page); await page.locator("main table").first().waitFor(); }],
+    ["test-accounts-ended", async (page) => { await admin(`${TEST_PAGE}?tab=ended`)(page); await page.locator("main table:visible").waitFor(); }, DEEP_WIDTHS],
+    ["test-account-add", testAccounts("add")], ["test-account-listed", testAccounts("listed")],
+    ...["empty", "added", "refused", "closed", "question", "verified", "ended", "changed", "unknown"].map((stop) => [`test-account-${stop}`, testAccounts(stop), DEEP_WIDTHS]),
     ["approval-mode-question", approvalMode("question")],
     ...["sent", "unchanged", "unknown"].map((stop) => [`approval-mode-${stop}`, approvalMode(stop), DEEP_WIDTHS]), ["approval-mode-unread", approvalModeUnread, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],

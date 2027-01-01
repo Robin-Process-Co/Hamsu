@@ -7,6 +7,8 @@ import { AllocationPanel } from "./AllocationPanel";
 import { CounterpartyTerms } from "./Counterparty";
 import { RankingTable } from "./CompetitionWorkspace";
 import { RejectionNotice, StateBadge } from "./MarketParts";
+import { SessionMeProvider, type SessionMeState } from "@/lib/auth/useSessionMe";
+import { MarketNotice } from "./MarketNotice";
 import { OpportunityCard } from "./MarketplaceList";
 import { OfferCard } from "./MyLists";
 import { initialValues } from "@/lib/market/draft";
@@ -42,6 +44,28 @@ test("ranking table shows aliases in rank order and marks only the viewer's row"
   assert.match(html, /title="۹۴٫۱۶۶۶۶۶۶۶۶۶۶۶"/);
   assert.match(html, /aria-pressed="false"/);
   assert.equal(html.includes("…"), false);
+});
+
+test("a build with the command pages says that it is a test environment and that nothing is accepted yet (D-299)", () => {
+  const html = renderToStaticMarkup(createElement(MarketNotice));
+  assert.match(html, /market:testEnvironment/);
+  assert.match(html, /market:testNotActive\.title/);
+  assert.match(html, /market:testNotActive\.body/);
+  assert.equal(html.includes("market:readOnly"), false);
+});
+
+test("only a current test account with a test verification is not told that nothing is accepted (D-362)", () => {
+  const at = "2027-01-01T10:00:00.000Z";
+  const notice = (syntheticTest: unknown) => renderToStaticMarkup(createElement(SessionMeProvider, { value: { me: { syntheticTest } } as SessionMeState, children: createElement(MarketNotice) }));
+  const verified = notice({ current: true, endsAt: at, testVerifiedAt: at });
+  assert.match(verified, /market:testAccount/);
+  assert.match(verified, /market:testEnvironment/);
+  assert.equal(verified.includes("testNotActive"), false);
+  for (const other of [undefined, null, {}, { current: true, endsAt: at, testVerifiedAt: null }, { current: false, endsAt: at, testVerifiedAt: at }]) {
+    const html = notice(other);
+    assert.match(html, /market:testNotActive\.title/, JSON.stringify(other));
+    assert.equal(html.includes("market:testAccount"), false);
+  }
 });
 
 test("ranking table has an explicit empty state", () => {

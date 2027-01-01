@@ -14,6 +14,13 @@
   "accountType": "Account type",
   "accountStatus": "Registration status",
   "accountMobile": "Mobile",
+  "testAccount": {
+    "label": "Test account",
+    "verified": "Current, with a test verification",
+    "listed": "Current, without a test verification",
+    "inactive": "Not active now",
+    "body": "This account is for testing the platform. No identity check is sent for it, and a test verification does not replace identity verification."
+  },
   "mobileNotRecorded": "Not recorded",
   "guidanceTitle": "Good to know",
   "guidance": {
