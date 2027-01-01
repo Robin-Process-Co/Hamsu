@@ -9,9 +9,10 @@
 #
 # What counts is what runs: the environment of the processes in every container of every application
 # service, containers left over from an earlier release included, not only the intended configuration.
-# "Off" means that no FINANCIAL_* value is set, "false" and the synthetic payment of stage excepted (D-362 item 4: three
-# exact settings, and only in a process whose own HAMSU_APP_ENV is "stage"; the same list as in check-financial-switches.py), and no EVENT_DEDUP_TTL_SECONDS, except the
+# "Off" means that no FINANCIAL_* value is set, "false" excepted, and no EVENT_DEDUP_TTL_SECONDS, except the
 # approved 604800 in the two services it is approved for (TD-004): event consumers move no money by themselves.
+# One more exception, the payment of a synthetic invoice (D-362 item 4): three exact settings, and only in a process
+# whose own HAMSU_APP_ENV is "stage". The list is the one of check-financial-switches.py.
 #
 # Containing a service stops its containers and nothing else: no container, record, message or queue is
 # removed, nothing is replayed, and "restart: unless-stopped" keeps it stopped. Work it had not finished
