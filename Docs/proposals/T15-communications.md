@@ -697,4 +697,6 @@ stays unpublished until it is. These approvals are recorded as D-363.
   test account identity allows only a listed test mailbox; the mail carries the test
   mark and at most `NOTIFICATION_TEST_EMAIL_DAILY_LIMIT` leave in 24 hours (unset:
   none). `NOTIFICATION_EMAIL_ENABLED` stays off on Stage until both sides exist.
+- The Stage bound is 40 a day (MasterAgent, 2027-01-01), set only in the later
+  reviewed change that opens e-mail.
 
