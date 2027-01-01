@@ -200,27 +200,6 @@ test("receipt routes: closed until the switch is on; the payer sends a receipt o
     assert.deepEqual([row.uploader_party_id, row.content_type, row.size_bytes, stored.get(row.object_key)?.bytes.equals(PDF)], [payer, "application/pdf", String(PDF.length), true]);
     assert.ok(row.object_key.startsWith(`receipts/${own}/${key}-`));
 
-    // D-362: where only test accounts may act, the payer's own upload is refused unless the account is listed now,
-    // and nothing is stored; the payer still reads. Another party learns nothing from the refusal.
-    const environment = process.env.HAMSU_APP_ENV;
-    try {
-      for (const name of ["stage", undefined, "other"]) {
-        if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
-        const refused = await call(receipts(own), { session: "payer", file: PDF, key: randomUUID() });
-        assert.deepEqual([refused.status, refused.body.code], [403, "SYNTHETIC_ACCOUNT_REQUIRED"], String(name));
-        assert.equal((await call(receipts(own), { session: "other", file: PDF, key: randomUUID() })).status, 404);
-        assert.equal((await call(receipts(own), { session: "payer" })).status, 200);
-      }
-      assert.deepEqual([await count("payment_receipt"), stored.size], [1, 1]);
-      process.env.HAMSU_APP_ENV = "stage";
-      listed.add("payer");
-      assert.equal((await call(receipts(own), { session: "payer", file: PDF, key: randomUUID() })).status, 201);
-      listed.delete("payer");
-      assert.equal((await call(receipts(own), { session: "payer", file: PDF, key: randomUUID() })).body.code, "SYNTHETIC_ACCOUNT_REQUIRED");
-    } finally {
-      if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
-    }
-
     // A retry answers the first record; the same key with another file is refused and replaces nothing.
     const again = await call(receipts(own), { session: "payer", file: PDF, key, headers: { "x-transaction-reference": "TRX-77" } });
     assert.deepEqual([again.status, again.body.receiptId], [201, sent.body.receiptId]);
@@ -260,6 +239,46 @@ test("receipt routes: closed until the switch is on; the payer sends a receipt o
     const fullList = await call(receipts(full), { session: "payer" });
     assert.deepEqual([fullList.body.receipts.length, fullList.body.upload], [RECEIPTS_PER_INVOICE, { open: false, reason: "limit_reached" }]);
   } finally {
+    await stop();
+  }
+});
+
+test("receipt routes D-362: where only test accounts may act, the payer's own upload is refused unless the account is listed now; reads stay", async () => {
+  await fresh();
+  await start();
+  const environment = process.env.HAMSU_APP_ENV;
+  const routes = process.env.PAYMENT_RECEIPT_ROUTES_ENABLED;
+  try {
+    stored.clear();
+    listed.clear();
+    const payer = randomUUID();
+    parties.set("payer", payer);
+    parties.set("other", randomUUID());
+    const own = invoice(payer);
+    process.env.PAYMENT_RECEIPT_ROUTES_ENABLED = "true";
+    // Stage, an environment without a name and one with an unknown name: the same rule.
+    for (const name of ["stage", undefined, "other"]) {
+      if (name === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = name;
+      const refused = await call(receipts(own), { session: "payer", file: PDF });
+      assert.deepEqual([refused.status, refused.body.code], [403, "SYNTHETIC_ACCOUNT_REQUIRED"], String(name));
+      // Another party learns nothing from the refusal, and the payer still reads.
+      assert.equal((await call(receipts(own), { session: "other", file: PDF })).status, 404);
+      assert.equal((await call(receipts(own), { session: "payer" })).status, 200);
+    }
+    assert.deepEqual([await count("payment_receipt"), stored.size], [0, 0]);
+    process.env.HAMSU_APP_ENV = "stage";
+    listed.add("payer");
+    assert.equal((await call(receipts(own), { session: "payer", file: PDF })).status, 201);
+    // The listing ended: the next upload is refused.
+    listed.delete("payer");
+    assert.equal((await call(receipts(own), { session: "payer", file: PDF })).body.code, "SYNTHETIC_ACCOUNT_REQUIRED");
+    assert.deepEqual([await count("payment_receipt"), stored.size], [1, 1]);
+    // Where the environment's own gates decide, this rule adds nothing.
+    process.env.HAMSU_APP_ENV = "production";
+    assert.equal((await call(receipts(own), { session: "payer", file: PDF })).status, 201);
+  } finally {
+    if (environment === undefined) delete process.env.HAMSU_APP_ENV; else process.env.HAMSU_APP_ENV = environment;
+    if (routes === undefined) delete process.env.PAYMENT_RECEIPT_ROUTES_ENABLED; else process.env.PAYMENT_RECEIPT_ROUTES_ENABLED = routes;
     await stop();
   }
 });
