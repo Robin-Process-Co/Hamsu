@@ -62,9 +62,9 @@ test("reports D-357: allocations, reserves, established transactions, invoices a
     [range.from, range.to, "Asia/Tehran", { mode: null }, "draft", { threshold: 5, status: "proposal" }]);
   // Every group here is made of one party: the group is named, its count reads "<5" and no other number is shown.
   assert.deepEqual(report.selected.map((s) => [s.status, s.reserveInvitation, s.count, s.quantity]),
-    [["finalized", false, "<5", "<5"], ["provisional", true, "<5", "<5"], ["released", false, "<5", "<5"]]);
-  assert.deepEqual(report.released.map((r) => [r.reason, r.count, r.quantity]), [["response_deadline_expired", "<5", "<5"]]);
-  assert.deepEqual(report.established.map((e) => [e.currency, e.count, e.quantity, e.value]), [["IRR", "<5", "<5", "<5"]]);
+    [["finalized", false, "<5", "hidden"], ["provisional", true, "<5", "hidden"], ["released", false, "<5", "hidden"]]);
+  assert.deepEqual(report.released.map((r) => [r.reason, r.count, r.quantity]), [["response_deadline_expired", "<5", "hidden"]]);
+  assert.deepEqual(report.established.map((e) => [e.currency, e.count, e.quantity, e.value]), [["IRR", "<5", "hidden", "hidden"]]);
   assert.deepEqual(report.reviewCases, []);
   assert.deepEqual([...new Set(report.days.map((d) => d.measure))].sort(), ["established", "released", "selected"]);
   assert.ok(report.days.every((d) => d.count === "<5"));
@@ -94,9 +94,9 @@ test("reports D-357: allocations, reserves, established transactions, invoices a
   assert.ok(debts >= 2);
   assert.deepEqual([finance.currency, finance.paymentsConfirmed.count, finance.confirmationsWithdrawn.count, finance.definition], ["IRR", 0, 0, "draft"]);
   // Two liable parties: a small group. The state is named and no number of it is shown.
-  assert.ok(finance.debts.length >= 1 && finance.debts.every((d) => ["outstanding", "overdue"].includes(d.state) && d.count === "<5" && [null, "<5"].includes(d.feeAmount) && d.withoutInvoice === "<5"));
-  assert.ok(finance.invoicesIssued.every((i) => i.count === "<5" && i.feeAmount === "<5"));
-  assert.equal(invoices === 0 ? finance.invoicesOpen.count : "<5", finance.invoicesOpen.count);
+  assert.ok(finance.debts.length >= 1 && finance.debts.every((d) => ["outstanding", "overdue"].includes(d.state) && ["<5", "hidden"].includes(String(d.count)) && [null, "hidden"].includes(d.feeAmount) && d.withoutInvoice === "hidden"));
+  assert.ok(finance.invoicesIssued.every((i) => ["<5", "hidden"].includes(String(i.count)) && i.feeAmount === "hidden"));
+  assert.ok(invoices === 0 ? finance.invoicesOpen.count === 0 : ["<5", "hidden"].includes(String(finance.invoicesOpen.count)));
   assert.deepEqual([(await debtRecords(range, false)).rows.length, (await debtRecords({ ...range, liableSide: "organizer" }, true)).rows.length, (await invoiceRecords(range, false)).rows.length],
     [debts, 1, invoices]);
 
@@ -106,7 +106,7 @@ test("reports D-357: allocations, reserves, established transactions, invoices a
   assert.equal(/party|alias|unit_?price|offerId|offer_id/i.test(everything), false);
 });
 
-test("reports D-357: a group of five parties or more shows its numbers; when a single small group appears beside it, both are hidden so that nothing can be subtracted", async () => {
+test("reports D-357: a group of five parties or more shows its exact numbers beside a small group, which reads \"<5\" for its count and \"hidden\" for its other numbers", async () => {
   await resetDb();
   await setConfig(DEFAULT_CONFIG);
   const c = await publish();
@@ -127,8 +127,8 @@ test("reports D-357: a group of five parties or more shows its numbers; when a s
     "SELECT allocation_id FROM allocation WHERE opportunity_id = $1 ORDER BY rank_at_selection DESC LIMIT 1", [c.opportunityId]);
   await lapseUnconfirmed(c.opportunityId, last, END + HOUR);
   const after = await allocationReport(range);
-  assert.deepEqual(after.selected.map((s) => [s.status, s.count, s.quantity]), [["provisional", "<5", "<5"], ["released", "<5", "<5"]]);
-  assert.deepEqual(after.released.map((r) => [r.reason, r.count, r.quantity]), [["response_deadline_expired", "<5", "<5"]]);
+  assert.deepEqual(after.selected.map((s) => [s.status, s.count, s.quantity === "hidden" ? s.quantity : Number(s.quantity)]), [["provisional", 5, 90], ["released", "<5", "hidden"]]);
+  assert.deepEqual(after.released.map((r) => [r.reason, r.count, r.quantity]), [["response_deadline_expired", "<5", "hidden"]]);
   // The day figure of the six selections stays: it is one group of six parties and names no status.
   assert.deepEqual(after.days.filter((d) => d.measure === "selected").map((d) => d.count), [6]);
   // A filter does not open a small group.

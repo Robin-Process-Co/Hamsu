@@ -65,39 +65,25 @@ async function head(range: ReportRange, db: Db) {
 
 /**
  * KPI rule 6, a proposal to be confirmed with the definitions: a group made of one to four organizers
- * shows no number, also under a filter, so that a breakdown never singles a party out. The text
- * "<5" stands in place of each of its numbers (a time becomes null). An empty group is zero. The
- * form is the one the report reads of `notification-service` use.
+ * shows no number, also under a filter. Its count reads "<5" only when the count itself is one to
+ * four; every other number of the group reads "hidden" (a time becomes null), so that "<5" is never
+ * a false statement. An empty group is zero and every other group is exact. This does not make a
+ * small group impossible to work out from other figures or periods; the contract says so.
  */
 export const REPORT_SMALL_GROUP = 5;
 export const SMALL = "<5";
-type Figure<T> = { [K in keyof T]: T[K] | typeof SMALL | null };
+export const HIDDEN = "hidden";
+type Figure<T> = { [K in keyof T]: T[K] | typeof SMALL | typeof HIDDEN | null };
 const DECIMAL = /^-?\d+(\.\d+)?$/;
-const concealed = (value: unknown) => (typeof value === "number" || (typeof value === "string" && DECIMAL.test(value)) ? SMALL : null);
 function figure<T extends { count: number }>(parties: string | number, values: T): Figure<T> {
   const n = Number(parties);
-  if (!(n > 0 && n < REPORT_SMALL_GROUP)) return values as Figure<T>;
+  if (!(n > 0 && n < REPORT_SMALL_GROUP)) return values;
   const out = {} as Record<string, unknown>;
-  for (const [key, value] of Object.entries(values)) out[key] = key === "count" ? SMALL : concealed(value);
-  return out as Figure<T>;
-}
-
-/**
- * No total is answered, but a reader may know one from another breakdown. So a hidden group never
- * stands alone: when exactly one group of a breakdown is hidden, the shown group with the fewest
- * parties is hidden as well, and the single number cannot be worked out by subtraction. `part`
- * splits a list into the breakdowns it holds (the days of one measure, for instance).
- */
-function breakdown<T extends { count: unknown }>(items: T[], parties: Array<string | number>, numbers: string[], part: (item: T) => string = () => ""): T[] {
-  const parts = new Map<string, number[]>();
-  items.forEach((item, i) => parts.set(part(item), [...(parts.get(part(item)) ?? []), i]));
-  for (const indexes of parts.values()) {
-    if (indexes.length < 2 || indexes.filter((i) => items[i].count === SMALL).length !== 1) continue;
-    const next = indexes.filter((i) => items[i].count !== SMALL).sort((a, b) => Number(parties[a]) - Number(parties[b]) || a - b)[0];
-    const target = items[next] as Record<string, unknown>;
-    for (const key of numbers) target[key] = key === "count" ? SMALL : concealed(target[key]);
+  for (const [key, value] of Object.entries(values)) {
+    if (key === "count") out[key] = values.count < REPORT_SMALL_GROUP ? SMALL : HIDDEN;
+    else out[key] = typeof value === "number" || (typeof value === "string" && DECIMAL.test(value)) ? HIDDEN : null;
   }
-  return items;
+  return out as Figure<T>;
 }
 
 }
@@ -140,12 +126,12 @@ export async function opportunityReport(input: Input) {
     ...(await head(range, db)),
     filters: { mode, categoryId: category },
     /** Changes of state in the range. A resubmission after a rejection counts again. */
-    stateChanges: breakdown(changes.map((r) => ({ fromState: r.from_state, toState: r.to_state, mode: r.mode, remainder: r.remainder, ...figure(r.parties, { count: Number(r.n) }) })), changes.map((r) => r.parties), ["count"]),
+    stateChanges: changes.map((r) => ({ fromState: r.from_state, toState: r.to_state, mode: r.mode, remainder: r.remainder, ...figure(r.parties, { count: Number(r.n) }) })),
     /** Competitions that started in the range: count and offered quantity, one line per mode, unit and currency. */
-    started: breakdown(offered.map((r) => ({ mode: r.mode, quantityUnit: r.unit, currency: r.currency, ...figure(r.parties, { count: Number(r.n), offeredQuantity: r.quantity }) })), offered.map((r) => r.parties), ["count", "offeredQuantity"]),
-    closedWithoutWinner: breakdown(noWinner.map((r) => ({ reason: r.reason, ...figure(r.parties, { count: Number(r.n) }) })), noWinner.map((r) => r.parties), ["count"]),
-    cancelled: breakdown(cancelled.map((r) => ({ cause: r.cause, quotaRestoration: r.quota, ...figure(r.parties, { count: Number(r.n) }) })), cancelled.map((r) => r.parties), ["count"]),
-    days: breakdown(days.map((r) => ({ day: r.day, toState: r.to_state, ...figure(r.parties, { count: Number(r.n) }) })), days.map((r) => r.parties), ["count"], (x) => String((x as { measure?: string; toState?: string }).measure ?? (x as { toState?: string }).toState)),
+    started: offered.map((r) => ({ mode: r.mode, quantityUnit: r.unit, currency: r.currency, ...figure(r.parties, { count: Number(r.n), offeredQuantity: r.quantity }) })),
+    closedWithoutWinner: noWinner.map((r) => ({ reason: r.reason, ...figure(r.parties, { count: Number(r.n) }) })),
+    cancelled: cancelled.map((r) => ({ cause: r.cause, quotaRestoration: r.quota, ...figure(r.parties, { count: Number(r.n) }) })),
+    days: days.map((r) => ({ day: r.day, toState: r.to_state, ...figure(r.parties, { count: Number(r.n) }) })),
   };
 }
 

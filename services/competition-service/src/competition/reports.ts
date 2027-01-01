@@ -87,39 +87,25 @@ function page<T>(rows: T[], forExport: boolean, limit: number, offset: number) {
 
 /**
  * KPI rule 6, a proposal to be confirmed with the definitions: a group made of one to four parties
- * shows no number, also under a filter, so that a breakdown never singles a party out. The text
- * "<5" stands in place of each of its numbers (a time becomes null). An empty group is zero. The
- * form is the one the report reads of `notification-service` use.
+ * shows no number, also under a filter. Its count reads "<5" only when the count itself is one to
+ * four; every other number of the group reads "hidden" (a time becomes null), so that "<5" is never
+ * a false statement. An empty group is zero and every other group is exact. This does not make a
+ * small group impossible to work out from other figures or periods; the contract says so.
  */
 export const REPORT_SMALL_GROUP = 5;
 export const SMALL = "<5";
-type Figure<T> = { [K in keyof T]: T[K] | typeof SMALL | null };
+export const HIDDEN = "hidden";
+type Figure<T> = { [K in keyof T]: T[K] | typeof SMALL | typeof HIDDEN | null };
 const DECIMAL = /^-?\d+(\.\d+)?$/;
-const concealed = (value: unknown) => (typeof value === "number" || (typeof value === "string" && DECIMAL.test(value)) ? SMALL : null);
 function figure<T extends { count: number }>(parties: string | number, values: T): Figure<T> {
   const n = Number(parties);
-  if (!(n > 0 && n < REPORT_SMALL_GROUP)) return values as Figure<T>;
+  if (!(n > 0 && n < REPORT_SMALL_GROUP)) return values;
   const out = {} as Record<string, unknown>;
-  for (const [key, value] of Object.entries(values)) out[key] = key === "count" ? SMALL : concealed(value);
-  return out as Figure<T>;
-}
-
-/**
- * No total is answered, but a reader may know one from another breakdown. So a hidden group never
- * stands alone: when exactly one group of a breakdown is hidden, the shown group with the fewest
- * parties is hidden as well, and the single number cannot be worked out by subtraction. `part`
- * splits a list into the breakdowns it holds (the days of one measure, for instance).
- */
-function breakdown<T extends { count: unknown }>(items: T[], parties: Array<string | number>, numbers: string[], part: (item: T) => string = () => ""): T[] {
-  const parts = new Map<string, number[]>();
-  items.forEach((item, i) => parts.set(part(item), [...(parts.get(part(item)) ?? []), i]));
-  for (const indexes of parts.values()) {
-    if (indexes.length < 2 || indexes.filter((i) => items[i].count === SMALL).length !== 1) continue;
-    const next = indexes.filter((i) => items[i].count !== SMALL).sort((a, b) => Number(parties[a]) - Number(parties[b]) || a - b)[0];
-    const target = items[next] as Record<string, unknown>;
-    for (const key of numbers) target[key] = key === "count" ? SMALL : concealed(target[key]);
+  for (const [key, value] of Object.entries(values)) {
+    if (key === "count") out[key] = values.count < REPORT_SMALL_GROUP ? SMALL : HIDDEN;
+    else out[key] = typeof value === "number" || (typeof value === "string" && DECIMAL.test(value)) ? HIDDEN : null;
   }
-  return items;
+  return out as Figure<T>;
 }
 
 }
@@ -172,15 +158,15 @@ export async function allocationReport(input: Input, clockFn: ClockFn = dbClock)
     ...(await head(range, clockFn, db)),
     filters: { mode },
     /** Allocations selected in the range, by their status as read. */
-    selected: breakdown(created.map((r) => ({ status: r.status, reserveInvitation: r.reserve, ...figure(r.parties, { count: Number(r.n), quantity: r.quantity }) })), created.map((r) => r.parties), ["count", "quantity"]),
+    selected: created.map((r) => ({ status: r.status, reserveInvitation: r.reserve, ...figure(r.parties, { count: Number(r.n), quantity: r.quantity }) })),
     /** Allocations released in the range. `organizer_not_confirmed` is quantity left unallocated (D-353). */
-    released: breakdown(released.map((r) => ({ reason: r.reason, ...figure(r.parties, { count: Number(r.n), quantity: r.quantity }) })), released.map((r) => r.parties), ["count", "quantity"]),
+    released: released.map((r) => ({ reason: r.reason, ...figure(r.parties, { count: Number(r.n), quantity: r.quantity }) })),
     /** Transactions established in the range; value is price times quantity, one line per currency. */
-    established: breakdown(established.map((r) => ({ currency: r.currency, ...figure(r.parties, { count: Number(r.n), quantity: r.quantity, value: r.value }) })), established.map((r) => r.parties), ["count", "quantity", "value"]),
+    established: established.map((r) => ({ currency: r.currency, ...figure(r.parties, { count: Number(r.n), quantity: r.quantity, value: r.value }) })),
     /** Review cases opened in the range, by their state as read. */
-    reviewCases: breakdown(reviews.map((r) => ({ openingReason: r.reason, state: r.state, ...figure(r.parties, { count: Number(r.n) }) })), reviews.map((r) => r.parties), ["count"]),
+    reviewCases: reviews.map((r) => ({ openingReason: r.reason, state: r.state, ...figure(r.parties, { count: Number(r.n) }) })),
     /** Per day and measure (`selected`, `established`, `released`). */
-    days: breakdown(days.map((r) => ({ day: r.day, measure: r.measure, ...figure(r.parties, { count: Number(r.n) }) })), days.map((r) => r.parties), ["count"], (x) => String((x as { measure?: string; toState?: string }).measure ?? (x as { toState?: string }).toState)),
+    days: days.map((r) => ({ day: r.day, measure: r.measure, ...figure(r.parties, { count: Number(r.n) }) })),
   };
 }
 
@@ -270,7 +256,7 @@ export async function financeReport(input: Input, clockFn: ClockFn = dbClock) {
     filters: { liableSide: side },
     currency: "IRR",
     /** Invoices issued in the range, by side, tariff model and status as read. */
-    invoicesIssued: breakdown(issued.map((r) => ({ liableSide: r.liable_side, tariffModel: r.tariff_model, status: r.status, ...figure(r.parties, { count: Number(r.n), feeAmount: r.amount }) })), issued.map((r) => r.parties), ["count", "feeAmount"]),
+    invoicesIssued: issued.map((r) => ({ liableSide: r.liable_side, tariffModel: r.tariff_model, status: r.status, ...figure(r.parties, { count: Number(r.n), feeAmount: r.amount }) })),
     /** Invoices issued up to the end of the range and not settled or voided, as read. */
     invoicesOpen: figure(open.parties, { count: Number(open.n), feeAmount: money(open.amount), oldestIssuedAt: iso(open.oldest) }),
     /** Payment confirmations made in the range that are still in force. */
@@ -278,9 +264,9 @@ export async function financeReport(input: Input, clockFn: ClockFn = dbClock) {
     /** Payment confirmations withdrawn in the range. No reason and no operator. */
     confirmationsWithdrawn: figure(withdrawn.parties, { count: Number(withdrawn.n), feeAmount: money(withdrawn.amount) }),
     /** Debts of transactions established in the range, by their state as read. */
-    debts: breakdown(debts.map((r) => ({ state: r.state, ...figure(r.parties, { count: Number(r.n), feeAmount: r.amount, withoutInvoice: Number(r.without_invoice) }) })), debts.map((r) => r.parties), ["count", "feeAmount", "withoutInvoice"]),
+    debts: debts.map((r) => ({ state: r.state, ...figure(r.parties, { count: Number(r.n), feeAmount: r.amount, withoutInvoice: Number(r.without_invoice) }) })),
     /** Per day and measure (`invoicesIssued`, `paymentsConfirmed`). */
-    days: breakdown(days.map((r) => ({ day: r.day, measure: r.measure, ...figure(r.parties, { count: Number(r.n), feeAmount: r.amount }) })), days.map((r) => r.parties), ["count", "feeAmount"], (x) => String((x as { measure?: string; toState?: string }).measure ?? (x as { toState?: string }).toState)),
+    days: days.map((r) => ({ day: r.day, measure: r.measure, ...figure(r.parties, { count: Number(r.n), feeAmount: r.amount }) })),
   };
 }
 
