@@ -634,8 +634,8 @@ test("invoice D-177: the settlement status is recomputed from the confirmations 
   );
   // The announcement states whether the fee is outstanding (D-017, D-032): the debt owner applies its existing rules.
   assert.deepEqual(
-    (await events("fee.invoice_settlement_changed", invoiceId)).map((e) => [e.resulting_status, e.fee_outstanding, e.trading_party_id]),
-    [["settled", false], ["issued", true], ["settled", false], ["debt_posted", true], ["settled", false]].map((x) => [...x, party.partyId]),
+    (await events("fee.invoice_settlement_changed", invoiceId)).map((e) => [e.resulting_status, e.fee_outstanding, e.trading_party_id, e.synthetic_test]),
+    [["settled", false], ["issued", true], ["settled", false], ["debt_posted", true], ["settled", false]].map((x) => [...x, party.partyId, false]),
   );
   // Three confirmations and two withdrawals are all still there; nothing was overwritten.
   assert.deepEqual(

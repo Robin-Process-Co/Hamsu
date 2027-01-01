@@ -250,6 +250,9 @@ async function establishOrWait(db: PoolClient, competition: Competition, row: Ro
           allocation_id: row.allocation_id, opportunity_id: competition.opportunityId, established_at: clock.iso,
           // Decision D-151: the owning service discloses delivery details to this counterparty only.
           participant_party_id: row.participant_party_id, organizer_party_id: competition.organizerPartyId,
+          // D-362: true when this transaction was established where only test accounts may act and both parties
+          // were reported as listed test accounts at that moment, the rule that also marks its invoices. Always stated.
+          synthetic_test: hold.test !== null && parties.every((partyId) => hold.test!.has(partyId)),
         },
       });
       await db.query("RELEASE SAVEPOINT establishment");

@@ -167,8 +167,8 @@ export type SettlementState = { status: string; settledAt: string | null };
  * The caller holds the competition lock.
  */
 export async function recomputeInvoiceSettlement(db: PoolClient, invoiceId: string, clock: Clock, why: SettlementCause): Promise<{ changed: boolean; previous: SettlementState; resulting: SettlementState }> {
-  const invoice = (await query<{ status: string; settled_at: Date | null; debt_posted_at: Date | null; liable_party_id: string; allocation_id: string; liable_side: Side }>(
-    "SELECT status, settled_at, debt_posted_at, liable_party_id, allocation_id, liable_side FROM invoice WHERE invoice_id = $1 FOR UPDATE", [invoiceId], db,
+  const invoice = (await query<{ status: string; settled_at: Date | null; debt_posted_at: Date | null; liable_party_id: string; allocation_id: string; liable_side: Side; synthetic_test: boolean }>(
+    "SELECT status, settled_at, debt_posted_at, liable_party_id, allocation_id, liable_side, synthetic_test FROM invoice WHERE invoice_id = $1 FOR UPDATE", [invoiceId], db,
   ))[0];
   if (!invoice) throw new Error("Invoice is not known yet");
   const previous: SettlementState = { status: invoice.status, settledAt: invoice.settled_at?.toISOString() ?? null };
@@ -208,6 +208,8 @@ export async function recomputeInvoiceSettlement(db: PoolClient, invoiceId: stri
       correction_id: why.correctionId,
       // Decisions D-017 and D-032: the fee is outstanding until the invoice is fully settled.
       fee_outstanding: resulting.status !== "settled",
+      // The invoice's own mark, which never changes (D-362 item 4). Always stated.
+      synthetic_test: invoice.synthetic_test === true,
     },
   });
   // Decision D-289: the debt of this invoice, when one was recorded, closes and opens with it.
