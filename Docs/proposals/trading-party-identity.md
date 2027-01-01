@@ -390,6 +390,18 @@ The standing (section 4.5) and the participation context give the reasons `IDENT
 - `days_left` is the real number on the day of the notice. It differs from `step` when the check could not run on the day itself; only the step that is due now is told.
 - A day is a day in Tehran, and the last day of a passport is still valid (D-229).
 
+### 4.10 Whether a party is a test account now, version 1 (D-362)
+
+`GET /internal/identity/party-test-standing/{partyId}`, for the callers and with the audience of the participation context. For a command that names a party and not a session, where only test data may be touched.
+
+```json
+{ "contractVersion": 1, "partyId": "22222222-2222-4222-8222-222222222222", "syntheticTest": true }
+```
+
+- `true` only on Test/Stage with the switch on, for a party held by exactly one active person whose entry in the list of test accounts is current. It is false for a company, for a party that was joined to another one and for an unknown one.
+- Only `true` lets the command go on. False, any other answer and no answer stop it. It is read for every command and not cached.
+- It differs from `synthetic_test` of section 4.8, which also stays true after the entry has ended and is a label only.
+
 ## 5. Lifecycle and revocation
 
 | Change | `partyId` | Permission |
