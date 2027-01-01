@@ -6,49 +6,106 @@ import { query } from "../../src/infra/db";
 import { messageFigures, supportFigures } from "../../src/reports/figures";
 
 const DAY = { from: "2026-03-02", to: "2026-03-02" };
+const NOON = "2026-03-02T10:00:00Z";
+const clean = () => query("TRUNCATE customer_ticket, sms_access_code_send, in_app_inbox_item, delivery_attempt, notification_record CASCADE");
 
-async function ticket(createdAt: string, due: string | null, responded: string | null): Promise<void> {
-  await query(
-    `INSERT INTO customer_ticket (ticket_id, creator_account_id, subject, status, client_key, priority, created_at,
-       first_response_due_at, first_responded_at)
-     VALUES ($1, $2, 'synthetic', 'new', $3, 'high', $4, $5, $6)`,
-    [randomUUID(), randomUUID(), randomUUID(), createdAt, due, responded],
-  );
-}
-
-test("report figures: days are Tehran days, a ticket without a deadline is counted apart, and a bad period is refused", async () => {
-  await query("TRUNCATE customer_ticket, sms_access_code_send, in_app_inbox_item, delivery_attempt, notification_record CASCADE");
-  // 2026-03-02 in Tehran starts at 2026-03-01T20:30Z.
-  await ticket("2026-03-01T20:30:00Z", "2026-03-01T22:00:00Z", "2026-03-01T21:00:00Z");
-  await ticket("2026-03-02T10:00:00Z", "2026-03-02T11:00:00Z", "2026-03-02T12:00:00Z");
-  await ticket("2026-03-02T10:00:00Z", null, null);
-  await ticket("2026-03-01T20:29:59Z", null, null);
-  const figures = await supportFigures(DAY);
-  assert.deepEqual(figures.opened, [{ priority: "high", category: null, count: 3 }]);
-  assert.deepEqual(figures.response, { due: 2, onTime: 1, withoutDeadline: 1 });
-  assert.equal(figures.waiting.reduce((sum, w) => sum + w.count, 0), 4);
-  assert.deepEqual((await supportFigures({ ...DAY, priority: "low" })).opened, []);
-
-  for (const [status, delivery] of [["accepted", null], ["accepted", "failed"], ["accepted", "delivered"]]) {
+async function tickets(n: number, over: { createdAt?: string; status?: string; priority?: string; due?: string; responded?: string } = {}) {
+  const ids: string[] = [];
+  for (let i = 0; i < n; i++) {
     const id = randomUUID();
     await query(
-      `INSERT INTO notification_record (notification_id, class, event_type, dedupe_key, recipient_kind, channel, locale,
-         template_version, body, status, delivery_state, expires_at, created_at)
-       VALUES ($1, 'critical', 'synthetic', $4, 'none', 'sms', 'fa-IR', 1, 'synthetic text', $2, $3, now(), '2026-03-02T10:00:00Z')`,
-      [id, status, delivery, id],
+      `INSERT INTO customer_ticket (ticket_id, creator_account_id, subject, status, client_key, priority, created_at,
+         first_response_due_at, first_responded_at)
+       VALUES ($1, $2, 'synthetic', $3, $4, $5, $6, $7, $8)`,
+      [id, randomUUID(), over.status ?? "new", randomUUID(), over.priority ?? "high", over.createdAt ?? NOON, over.due ?? null, over.responded ?? null],
     );
+    ids.push(id);
+  }
+  return ids;
+}
+const moved = (id: string, action: string, from: string, to: string, at: string) => query(
+  `INSERT INTO customer_ticket_history (history_id, ticket_id, action, actor_kind, actor_id, from_status, to_status, occurred_at)
+   VALUES ($1, $2, $3, 'operator', $4, $5, $6, $7)`, [randomUUID(), id, action, randomUUID(), from, to, at],
+);
+const counts = (rows: { count: number | string }[]) => rows.map((r) => r.count);
+
+test("report figures: days are Tehran days, and a count from one to four is never exact", async () => {
+  await clean();
+  // 2026-03-02 in Tehran runs from 2026-03-01T20:30Z to just before 2026-03-02T20:30Z.
+  await tickets(3, { createdAt: "2026-03-01T20:30:00Z" });
+  await tickets(2, { createdAt: "2026-03-02T20:29:59Z" });
+  await tickets(6, { createdAt: "2026-03-01T20:29:59Z" });
+  await tickets(6, { createdAt: "2026-03-02T20:30:00Z" });
+  assert.deepEqual(counts((await supportFigures(DAY)).opened), [5]);
+  await tickets(4, { priority: "low" });
+  const figures = await supportFigures(DAY);
+  assert.deepEqual(figures.opened.map((r) => [r.priority, r.count]), [["high", 5], ["low", "<5"]]);
+  assert.deepEqual(figures.smallGroups, { threshold: 5, status: "proposal" });
+  assert.deepEqual(counts((await supportFigures({ ...DAY, priority: "low" })).opened), ["<5"]);
+});
+
+test("report figures: a status filter cannot give a hidden count away", async () => {
+  await clean();
+  await tickets(6);
+  await tickets(2, { status: "closed" });
+  assert.deepEqual(counts((await supportFigures(DAY)).opened), [8]);
+  assert.deepEqual(counts((await supportFigures({ ...DAY, status: "closed" })).opened), ["<5"]);
+  // Shown exactly, the six would leave the two as eight minus six.
+  assert.deepEqual(counts((await supportFigures({ ...DAY, status: "new" })).opened), ["<5"]);
+});
+
+test("report figures: late responses cannot be worked out from those on time", async () => {
+  await clean();
+  await tickets(6, { due: "2026-03-02T11:00:00Z", responded: "2026-03-02T10:30:00Z" });
+  await tickets(2, { due: "2026-03-02T11:00:00Z" });
+  assert.deepEqual((await supportFigures(DAY)).response.map((r) => [r.due, r.onTime, r.withoutDeadline]), [[8, "<5", 0]]);
+});
+
+test("report figures: every closure and every reopening counts, whoever reopened", async () => {
+  await clean();
+  const ids = await tickets(5);
+  for (const id of ids) {
+    await moved(id, "status", "resolved", "closed", "2026-03-02T11:00:00Z");
+    await moved(id, "status", "resolved", "in_progress", "2026-03-02T12:00:00Z");
+    await moved(id, "status", "resolved", "closed", "2026-03-03T11:00:00Z");
+    await moved(id, "reopen", "closed", "new", "2026-03-03T12:00:00Z");
+  }
+  for (const day of ["2026-03-02", "2026-03-03"]) {
+    const figures = await supportFigures({ from: day, to: day });
+    assert.deepEqual([counts(figures.closed), counts(figures.reopened)], [[5], [5]]);
+  }
+});
+
+test("report figures: messages and codes", async () => {
+  await clean();
+  for (const [status, delivery, n] of [["accepted", null, 5], ["accepted", "failed", 2], ["accepted", "delivered", 5]] as const) {
+    for (let i = 0; i < n; i++) {
+      const id = randomUUID();
+      await query(
+        `INSERT INTO notification_record (notification_id, class, event_type, dedupe_key, recipient_kind, channel, locale,
+           template_version, body, status, delivery_state, expires_at, created_at)
+         VALUES ($1, 'critical', 'synthetic', $4, 'none', 'sms', 'fa-IR', 1, 'synthetic text', $2, $3, now(), $5)`,
+        [id, status, delivery, id, NOON],
+      );
+    }
   }
   await query(
-    "INSERT INTO sms_access_code_send (message_key, recipient_masked, kind, outcome, created_at) VALUES ($1, '+98******0000', 'access_code', 'accepted', '2026-03-02T10:00:00Z')",
-    [randomUUID()],
+    "INSERT INTO sms_access_code_send (message_key, recipient_masked, kind, outcome, created_at) VALUES ($1, '+98******0000', 'access_code', 'sending', $2)",
+    [randomUUID(), NOON],
   );
   const messages = await messageFigures(DAY);
-  assert.deepEqual(messages.messages.map((m) => [m.outcome, m.count]), [["accepted", 1], ["delivered", 1], ["failed", 1]]);
-  assert.deepEqual(messages.codes, [{ kind: "access_code", outcome: "accepted", count: 1 }]);
-  assert.doesNotMatch(JSON.stringify(messages), /synthetic text|0000/);
-  assert.deepEqual((await messageFigures({ ...DAY, channel: "email" })).messages, []);
+  assert.deepEqual(messages.messages.map((m) => [m.outcome, m.count]), [["accepted", 5], ["delivered", 5], ["failed", "<5"]]);
+  assert.deepEqual(messages.codes, [{ kind: "access_code", outcome: "unknown", count: "<5" }]);
+  assert.doesNotMatch(JSON.stringify(messages), /synthetic text|0000\*|\*\*0000/);
+  const email = await messageFigures({ ...DAY, channel: "email" });
+  assert.deepEqual([email.messages, email.codes], [[], null]);
+});
 
-  for (const bad of [{}, { from: "2026-03-02", to: "2026-03-01" }, { from: "2026-02-30", to: "2026-03-02" }, { from: "2025-01-01", to: "2026-03-02" }]) {
+test("report figures: a bad period or filter is refused", async () => {
+  // 366 days are taken, 367 are not.
+  await supportFigures({ from: "2028-01-01", to: "2028-12-31" });
+  for (const bad of [{}, { from: "2026-03-02", to: "2026-03-01" }, { from: "2026-02-30", to: "2026-03-02" },
+    { from: "2028-01-01", to: "2029-01-01" }, { from: "0000-01-01", to: "0000-01-02" }, { ...DAY, category: "a\u0000b" }]) {
     await assert.rejects(supportFigures(bad), (e: { code?: string }) => e.code === "VALIDATION_FAILED");
   }
 });
