@@ -39,13 +39,16 @@ INTERNAL = {**{(name, "ADMIN_OIDC_ISSUER"): ADMIN_ISSUER for name in
 RECORD = ("contract-service", "ALLOCATION_RECORD_CONSUMER_ENABLED")
 NEEDS = {("competition-service", "RESULT_CONFIRMATION_ENABLED"): RECORD, ("contract-service", "COUNTERPARTY_READ_ENABLED"): RECORD}
 
-# Switched on for stage alone, each by a reviewed change of the stage file (D-299, D-362), with the words it
+# Switched on for stage alone, each by a reviewed change of the stage file (D-299, D-362, D-363), with the words it
 # may hold there. Production holds "false", and a missing setting is refused on both.
 STAGE_SWITCHES = {("identity-service", "SYNTHETIC_PARTICIPATION_ENABLED"): ("false", "true"),
                   # The comparison of fee debts without the event consumer; "true" would start both.
                   ("identity-service", "FEE_DEBT_SYNC_ENABLED"): ("false", "comparison"),
                   ("opportunity-service", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true"),
-                  ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true")}
+                  ("admin-panel", "STAGE_OPPORTUNITY_REVIEW_ENABLED"): ("false", "true"),
+                  # The result codes go to one test number, so production never has them on this way.
+                  ("identity-service", "RESULT_CONFIRMATION_SMS_ENABLED"): ("false", "true"),
+                  ("notification-service", "NOTIFICATION_RESULT_CONFIRMATION_SMS_ENABLED"): ("false", "true")}
 # The clients of the financial calls: named on stage only (D-362 item 4), and there by exactly these names on both
 # sides. Without them a service refuses every such call.
 FINANCE_CLIENTS = {"COMPETITION_FINANCE_COMMAND": ("competition-service", "competition-finance-command"),
