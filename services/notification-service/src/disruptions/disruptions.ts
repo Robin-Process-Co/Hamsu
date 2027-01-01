@@ -33,7 +33,7 @@ function id(value: unknown, field: string): string {
 
 export async function listDisruptions(status?: "reported") {
   return query(
-    `SELECT disruption_id AS "disruptionId", scope, started_at AS "startedAt", ended_at AS "endedAt", evidence, status,
+    `SELECT disruption_id AS "disruptionId", scope, started_at AS "startedAt", ended_at AS "endedAt", evidence, reason, status,
             reported_by AS "reportedBy", reported_at AS "reportedAt", decided_by AS "decidedBy", decided_at AS "decidedAt",
             decision_reason AS "decisionReason"
        FROM confirmation_disruption WHERE $1::text IS NULL OR status = $1 ORDER BY reported_at DESC LIMIT 100`,
@@ -42,7 +42,7 @@ export async function listDisruptions(status?: "reported") {
 }
 
 export async function reportDisruption(
-  operator: Operator, input: { scope?: unknown; startedAt?: unknown; endedAt?: unknown; evidence?: unknown; clientKey?: unknown },
+  operator: Operator, input: { scope?: unknown; startedAt?: unknown; endedAt?: unknown; evidence?: unknown; reason?: unknown; clientKey?: unknown },
 ): Promise<{ disruptionId: string }> {
   const { scope } = input;
   if (scope !== "platform" && scope !== "sms") throw badRequest("VALIDATION_FAILED", "scope must be platform or sms");
@@ -53,19 +53,22 @@ export async function reportDisruption(
     throw badRequest("VALIDATION_FAILED", "endedAt must be after startedAt and in the past");
   }
   const evidence = text(input.evidence, "evidence");
+  const reason = text(input.reason, "reason");
   const clientKey = id(input.clientKey, "clientKey");
   return withTransaction(async (db) => {
     const disruptionId = randomUUID();
     const added = await query(
-      `INSERT INTO confirmation_disruption (disruption_id, scope, started_at, ended_at, evidence, client_key, reported_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (reported_by, client_key) DO NOTHING RETURNING disruption_id`,
-      [disruptionId, scope, startedAt, endedAt, evidence, clientKey, operator.operatorId], db,
+      `INSERT INTO confirmation_disruption (disruption_id, scope, started_at, ended_at, evidence, reason, client_key, reported_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (reported_by, client_key) DO NOTHING RETURNING disruption_id`,
+      [disruptionId, scope, startedAt, endedAt, evidence, reason, clientKey, operator.operatorId], db,
     );
     if (!added.length) {
-      const [known] = await query<{ id: string }>(
-        "SELECT disruption_id AS id FROM confirmation_disruption WHERE reported_by = $1 AND client_key = $2",
-        [operator.operatorId, clientKey], db,
+      const [known] = await query<{ id: string; same: boolean }>(
+        `SELECT disruption_id AS id, (scope, started_at, ended_at, evidence, reason) = ($3, $4::timestamptz, $5::timestamptz, $6, $7) AS same
+           FROM confirmation_disruption WHERE reported_by = $1 AND client_key = $2`,
+        [operator.operatorId, clientKey, scope, startedAt, endedAt, evidence, reason], db,
       );
+      if (!known.same) throw conflict("CLIENT_KEY_REUSED", "clientKey was used for another report");
       return { disruptionId: known.id };
     }
     await audit(db, operator.operatorId, "disruption.report", "confirmation_disruption", disruptionId, { scope });

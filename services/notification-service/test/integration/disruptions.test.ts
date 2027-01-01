@@ -8,19 +8,20 @@ import { decideDisruption, DISRUPTION_VALIDATED, listDisruptions, reportDisrupti
 
 const code = (expected: string) => (err: { code?: string }) => err.code === expected;
 const report = (over: Record<string, unknown> = {}) => ({
-  scope: "sms", startedAt: "2026-03-02T10:00:00Z", endedAt: "2026-03-02T11:00:00+00:00", evidence: "synthetic", clientKey: randomUUID(), ...over,
+  scope: "sms", startedAt: "2026-03-02T10:00:00Z", endedAt: "2026-03-02T11:00:00+00:00", evidence: "synthetic", reason: "synthetic cause", clientKey: randomUUID(), ...over,
 });
 
 test("disruptions: a delegated operator needs another one, the Super Admin may confirm alone, a decision is final", async () => {
   await query("TRUNCATE confirmation_disruption, outbox_message");
   const one = { operatorId: randomUUID() };
   for (const bad of [{ scope: "other" }, { startedAt: "2026-03-02T10:00:00" }, { endedAt: "2026-03-02T09:00:00Z" },
-    { endedAt: new Date(Date.now() + 60_000).toISOString() }, { evidence: " " }]) {
+    { endedAt: new Date(Date.now() + 60_000).toISOString() }, { evidence: " " }, { reason: "" }]) {
     await assert.rejects(reportDisruption(one, report(bad)), code("VALIDATION_FAILED"));
   }
   const input = report();
   const { disruptionId } = await reportDisruption(one, input);
   assert.equal((await reportDisruption(one, input)).disruptionId, disruptionId);
+  await assert.rejects(reportDisruption(one, { ...input, reason: "another cause" }), code("CLIENT_KEY_REUSED"));
   await assert.rejects(decideDisruption(one, disruptionId, "validated", { reason: "r" }), code("SECOND_OPERATOR_REQUIRED"));
   await decideDisruption({ operatorId: randomUUID() }, disruptionId, "validated", { reason: "r" });
   await assert.rejects(decideDisruption({ operatorId: randomUUID() }, disruptionId, "rejected", { reason: "r" }), code("DISRUPTION_ALREADY_DECIDED"));

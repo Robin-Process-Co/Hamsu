@@ -6,6 +6,7 @@ CREATE TABLE confirmation_disruption (
   started_at TIMESTAMPTZ NOT NULL,
   ended_at TIMESTAMPTZ NOT NULL CHECK (ended_at > started_at),
   evidence TEXT NOT NULL,
+  reason TEXT NOT NULL,
   client_key UUID NOT NULL,
   status TEXT NOT NULL DEFAULT 'reported' CHECK (status IN ('reported', 'validated', 'rejected')),
   reported_by UUID NOT NULL,
