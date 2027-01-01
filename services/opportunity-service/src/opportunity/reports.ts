@@ -20,7 +20,8 @@ export type ReportRange = { from: string; to: string };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 function day(value: unknown, name: string): string {
-  if (typeof value !== "string" || !DAY.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)) ||
+  // From 2000 on: an earlier day reports nothing here, and a year the database cannot hold is not passed to it.
+  if (typeof value !== "string" || !DAY.test(value) || value < "2000-01-01" || Number.isNaN(Date.parse(`${value}T00:00:00Z`)) ||
       new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value) {
     throw badRequest("REPORT_RANGE_REQUIRED", `"${name}" must be a calendar day written as YYYY-MM-DD`);
   }
@@ -77,7 +78,7 @@ type Figure<T> = { [K in keyof T]: T[K] | typeof SMALL | typeof HIDDEN | null };
 const DECIMAL = /^-?\d+(\.\d+)?$/;
 function figure<T extends { count: number }>(parties: string | number, values: T): Figure<T> {
   const n = Number(parties);
-  if (!(n > 0 && n < REPORT_SMALL_GROUP)) return values;
+  if (!(n > 0 && n < REPORT_SMALL_GROUP)) return values as Figure<T>;
   const out = {} as Record<string, unknown>;
   for (const [key, value] of Object.entries(values)) {
     if (key === "count") out[key] = values.count < REPORT_SMALL_GROUP ? SMALL : HIDDEN;
@@ -86,14 +87,16 @@ function figure<T extends { count: number }>(parties: string | number, values: T
   return out as Figure<T>;
 }
 
-}
-
 const MODES = ["auction", "tender"] as const;
 const STATES = ["Draft", "Pending approval", "Published", "Active", "Ended", "Allocating", "Closed, allocated", "Closed, no winner", "Cancelled"] as const;
 
 /**
  * Opportunities of a range: every change of state that happened in it, the volume offered by the
  * competitions that started, closures without a winner by reason and cancellations by cause.
+ *
+ * The history also holds rows that record an event without a change of state (a refused
+ * activation, for instance); they are left out. Everything is counted by the time of the change
+ * in the history; mode, category, unit and quantity are read from the opportunity as it is now.
  */
 export async function opportunityReport(input: Input) {
   const db = getPool();
@@ -103,24 +106,25 @@ export async function opportunityReport(input: Input) {
   const args = [range.from, range.to, mode, category];
   const FILTER = "($3::text IS NULL OR o.competition_mode = $3) AND ($4::uuid IS NULL OR o.category_id = $4)";
   const HISTORY = "FROM opportunity_state_history h JOIN opportunity o ON o.opportunity_id = h.opportunity_id";
+  const CHANGED = "h.from_state IS DISTINCT FROM h.to_state";
 
   const PARTIES = "count(DISTINCT o.organizer_party_id)::text AS parties";
   const changes = await query<{ from_state: string | null; to_state: string; mode: string | null; remainder: boolean; n: string; parties: string }>(
     `SELECT h.from_state, h.to_state, o.competition_mode AS mode, o.is_remainder AS remainder, count(*)::text AS n, ${PARTIES}
-       ${HISTORY} WHERE ${within("h.occurred_at")} AND ${FILTER} GROUP BY 1, 2, 3, 4 ORDER BY 2, 1, 3, 4`, args, db);
+       ${HISTORY} WHERE ${CHANGED} AND ${within("h.occurred_at")} AND ${FILTER} GROUP BY 1, 2, 3, 4 ORDER BY 2, 1, 3, 4`, args, db);
   const offered = await query<{ mode: string | null; unit: string | null; currency: string; n: string; quantity: string; parties: string }>(
     `SELECT o.competition_mode AS mode, o.quantity_unit AS unit, o.transaction_currency AS currency, count(*)::text AS n, sum(o.qcap)::text AS quantity, ${PARTIES}
-       ${HISTORY} WHERE h.to_state = 'Active' AND ${within("h.occurred_at")} AND ${FILTER} GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`, args, db);
+       ${HISTORY} WHERE ${CHANGED} AND h.to_state = 'Active' AND ${within("h.occurred_at")} AND ${FILTER} GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`, args, db);
   const noWinner = await query<{ reason: string | null; n: string; parties: string }>(
     `SELECT o.closure_reason AS reason, count(*)::text AS n, ${PARTIES}
-       ${HISTORY} WHERE h.to_state = 'Closed, no winner' AND ${within("h.occurred_at")} AND ${FILTER} GROUP BY 1 ORDER BY 1`, args, db);
+       ${HISTORY} WHERE ${CHANGED} AND h.to_state = 'Closed, no winner' AND ${within("h.occurred_at")} AND ${FILTER} GROUP BY 1 ORDER BY 1`, args, db);
   const cancelled = await query<{ cause: string; quota: string; n: string; parties: string }>(
     `SELECT c.cause, c.quota_restoration AS quota, count(*)::text AS n, ${PARTIES}
        FROM opportunity_cancellation c JOIN opportunity o ON o.opportunity_id = c.opportunity_id
       WHERE ${within("c.cancelled_at")} AND ${FILTER} GROUP BY 1, 2 ORDER BY 1, 2`, args, db);
   const days = await query<{ day: string; to_state: string; n: string; parties: string }>(
     `SELECT ${tehranDay("h.occurred_at")} AS day, h.to_state, count(*)::text AS n, ${PARTIES}
-       ${HISTORY} WHERE ${within("h.occurred_at")} AND ${FILTER} GROUP BY 1, 2 ORDER BY 1, 2`, args, db);
+       ${HISTORY} WHERE ${CHANGED} AND NOT o.is_remainder AND ${within("h.occurred_at")} AND ${FILTER} GROUP BY 1, 2 ORDER BY 1, 2`, args, db);
 
   return {
     ...(await head(range, db)),
@@ -131,6 +135,7 @@ export async function opportunityReport(input: Input) {
     started: offered.map((r) => ({ mode: r.mode, quantityUnit: r.unit, currency: r.currency, ...figure(r.parties, { count: Number(r.n), offeredQuantity: r.quantity }) })),
     closedWithoutWinner: noWinner.map((r) => ({ reason: r.reason, ...figure(r.parties, { count: Number(r.n) }) })),
     cancelled: cancelled.map((r) => ({ cause: r.cause, quotaRestoration: r.quota, ...figure(r.parties, { count: Number(r.n) }) })),
+    /** Changes of state per day, without remainder opportunities. */
     days: days.map((r) => ({ day: r.day, toState: r.to_state, ...figure(r.parties, { count: Number(r.n) }) })),
   };
 }
@@ -167,7 +172,7 @@ export async function opportunityRecords(input: Input, forExport: boolean) {
             o.is_remainder, s.submitted_in_range, o.published_at, o.start_time, o.end_time, o.closure_reason
        FROM opportunity o
        JOIN (SELECT h.opportunity_id, min(h.occurred_at) AS submitted_in_range FROM opportunity_state_history h
-              WHERE h.to_state = 'Pending approval' AND ${within("h.occurred_at")} GROUP BY 1) s ON s.opportunity_id = o.opportunity_id
+              WHERE h.to_state = 'Pending approval' AND h.from_state IS DISTINCT FROM h.to_state AND ${within("h.occurred_at")} GROUP BY 1) s ON s.opportunity_id = o.opportunity_id
       WHERE ($3::text IS NULL OR o.competition_mode = $3)
         AND ($4::uuid IS NULL OR o.category_id = $4) AND ($5::text IS NULL OR o.state = $5)
       ORDER BY s.submitted_in_range, o.opportunity_id LIMIT $6 OFFSET $7`, [range.from, range.to, mode, category, state, limit, offset], db);

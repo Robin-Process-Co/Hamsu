@@ -1178,7 +1178,7 @@ Six keys are approved by name. The four `result_confirmation` keys are checked b
 
 ### Reports (Decision D-357) — proposed names
 
-Four names are **proposed** and wait for the owner's confirmation with the review of `Docs/proposals/kpi-definitions.md`. They are not registered, are held by nobody, the Super Admin included, and no screen states them. The report reads of `competition-service` check them (`Docs/proposals/report-reads.md`); until a name is confirmed and registered, every request to those reads is refused.
+Four names are **proposed** and wait for the owner's confirmation with the review of `Docs/proposals/kpi-definitions.md`. They are new permissions that no recorded owner decision approves yet (Decision D-357 approves the reports only). They are not registered, are held by nobody, the Super Admin included, and no screen states them. The report reads of `competition-service` and `opportunity-service` know them as proposed names outside their approved keys (`Docs/proposals/report-reads.md`), so every request to those reads is refused until a name is approved by a recorded decision and moved into the approved keys by a change of code.
 
 | Key (proposed) | Allows |
 |---|---|

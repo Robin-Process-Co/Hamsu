@@ -25,7 +25,8 @@ type Input = Record<string, unknown>;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 function day(value: unknown, name: string): string {
-  if (typeof value !== "string" || !DAY.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)) ||
+  // From 2000 on: an earlier day reports nothing here, and a year the database cannot hold is not passed to it.
+  if (typeof value !== "string" || !DAY.test(value) || value < "2000-01-01" || Number.isNaN(Date.parse(`${value}T00:00:00Z`)) ||
       new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value) {
     throw badRequest("REPORT_RANGE_REQUIRED", `"${name}" must be a calendar day written as YYYY-MM-DD`);
   }
@@ -99,15 +100,13 @@ type Figure<T> = { [K in keyof T]: T[K] | typeof SMALL | typeof HIDDEN | null };
 const DECIMAL = /^-?\d+(\.\d+)?$/;
 function figure<T extends { count: number }>(parties: string | number, values: T): Figure<T> {
   const n = Number(parties);
-  if (!(n > 0 && n < REPORT_SMALL_GROUP)) return values;
+  if (!(n > 0 && n < REPORT_SMALL_GROUP)) return values as Figure<T>;
   const out = {} as Record<string, unknown>;
   for (const [key, value] of Object.entries(values)) {
     if (key === "count") out[key] = values.count < REPORT_SMALL_GROUP ? SMALL : HIDDEN;
     else out[key] = typeof value === "number" || (typeof value === "string" && DECIMAL.test(value)) ? HIDDEN : null;
   }
   return out as Figure<T>;
-}
-
 }
 
 // ------------------------------------------------------------------------------- market
@@ -117,8 +116,9 @@ const MODES = ["auction", "tender"] as const;
 
 /**
  * Allocations, reserves, established transactions and review cases (figures S-05 to S-07, S-10,
- * T-01, T-02, T-05). Quantities are summed over the allocations of the range without a unit: the
- * unit of an opportunity is not stored in this service, so a reader composes units elsewhere.
+ * T-01, T-02). A quantity is never added across units: every line that carries a quantity is one
+ * quantity unit of the opportunity, and null stands for a competition published without its unit.
+ * Mode and unit are read from the competition as it is now; the times of the range are written once.
  */
 export async function allocationReport(input: Input, clockFn: ClockFn = dbClock) {
   const db = getPool();
@@ -129,16 +129,16 @@ export async function allocationReport(input: Input, clockFn: ClockFn = dbClock)
   const FROM = "FROM allocation a JOIN competition_opportunity c ON c.opportunity_id = a.opportunity_id";
 
   const PARTIES = "count(DISTINCT a.participant_party_id)::text AS parties";
-  const created = await query<{ status: string; reserve: boolean; n: string; quantity: string; parties: string }>(
-    `SELECT a.status, a.is_reserve_invitation AS reserve, count(*)::text AS n, sum(a.accepted_quantity)::text AS quantity, ${PARTIES}
-       ${FROM} WHERE ${within("a.created_at")} AND ${MODE} GROUP BY 1, 2 ORDER BY 1, 2`, args, db);
-  const released = await query<{ reason: string | null; n: string; quantity: string; parties: string }>(
-    `SELECT a.release_reason AS reason, count(*)::text AS n, sum(a.accepted_quantity)::text AS quantity, ${PARTIES}
-       ${FROM} WHERE a.status = 'released' AND ${within("a.released_at")} AND ${MODE} GROUP BY 1 ORDER BY 1`, args, db);
-  const established = await query<{ currency: string; n: string; quantity: string; value: string; parties: string }>(
-    `SELECT c.transaction_currency AS currency, count(*)::text AS n, sum(a.accepted_quantity)::text AS quantity,
+  const created = await query<{ status: string; reserve: boolean; unit: string | null; n: string; quantity: string; parties: string }>(
+    `SELECT a.status, a.is_reserve_invitation AS reserve, c.quantity_unit AS unit, count(*)::text AS n, sum(a.accepted_quantity)::text AS quantity, ${PARTIES}
+       ${FROM} WHERE ${within("a.created_at")} AND ${MODE} GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`, args, db);
+  const released = await query<{ reason: string | null; unit: string | null; n: string; quantity: string; parties: string }>(
+    `SELECT a.release_reason AS reason, c.quantity_unit AS unit, count(*)::text AS n, sum(a.accepted_quantity)::text AS quantity, ${PARTIES}
+       ${FROM} WHERE a.status = 'released' AND ${within("a.released_at")} AND ${MODE} GROUP BY 1, 2 ORDER BY 1, 2`, args, db);
+  const established = await query<{ currency: string; unit: string | null; n: string; quantity: string; value: string; parties: string }>(
+    `SELECT c.transaction_currency AS currency, c.quantity_unit AS unit, count(*)::text AS n, sum(a.accepted_quantity)::text AS quantity,
             sum(a.accepted_quantity * a.unit_price)::text AS value, ${PARTIES}
-       ${FROM} WHERE a.established_at IS NOT NULL AND ${within("a.established_at")} AND ${MODE} GROUP BY 1 ORDER BY 1`, args, db);
+       ${FROM} WHERE a.established_at IS NOT NULL AND ${within("a.established_at")} AND ${MODE} GROUP BY 1, 2 ORDER BY 1, 2`, args, db);
   const reviews = await query<{ reason: string; state: string; n: string; parties: string }>(
     `SELECT r.opening_reason AS reason,
             CASE WHEN a.status = 'finalized' THEN 'established' WHEN a.status <> 'provisional' THEN 'released'
@@ -158,12 +158,12 @@ export async function allocationReport(input: Input, clockFn: ClockFn = dbClock)
     ...(await head(range, clockFn, db)),
     filters: { mode },
     /** Allocations selected in the range, by their status as read. */
-    selected: created.map((r) => ({ status: r.status, reserveInvitation: r.reserve, ...figure(r.parties, { count: Number(r.n), quantity: r.quantity }) })),
+    selected: created.map((r) => ({ status: r.status, reserveInvitation: r.reserve, quantityUnit: r.unit, ...figure(r.parties, { count: Number(r.n), quantity: r.quantity }) })),
     /** Allocations released in the range. `organizer_not_confirmed` is quantity left unallocated (D-353). */
-    released: released.map((r) => ({ reason: r.reason, ...figure(r.parties, { count: Number(r.n), quantity: r.quantity }) })),
-    /** Transactions established in the range; value is price times quantity, one line per currency. */
-    established: established.map((r) => ({ currency: r.currency, ...figure(r.parties, { count: Number(r.n), quantity: r.quantity, value: r.value }) })),
-    /** Review cases opened in the range, by their state as read. */
+    released: released.map((r) => ({ reason: r.reason, quantityUnit: r.unit, ...figure(r.parties, { count: Number(r.n), quantity: r.quantity }) })),
+    /** Transactions established in the range; value is price times quantity, one line per currency and quantity unit. */
+    established: established.map((r) => ({ currency: r.currency, quantityUnit: r.unit, ...figure(r.parties, { count: Number(r.n), quantity: r.quantity, value: r.value }) })),
+    /** Review cases opened in the range, by their state as read (not figure T-05, which counts cases by their close). */
     reviewCases: reviews.map((r) => ({ openingReason: r.reason, state: r.state, ...figure(r.parties, { count: Number(r.n) }) })),
     /** Per day and measure (`selected`, `established`, `released`). */
     days: days.map((r) => ({ day: r.day, measure: r.measure, ...figure(r.parties, { count: Number(r.n) }) })),
@@ -179,10 +179,10 @@ export async function allocationRecords(input: Input, forExport: boolean, clockF
   const reserve = oneOf(input.reserve, ["true", "false"] as const, "reserve");
   const { limit, offset } = paging(input, forExport);
   const rows = await query<{
-    allocation_id: string; opportunity_id: string; competition_mode: string; status: string; is_reserve_invitation: boolean; quantity: string;
+    allocation_id: string; opportunity_id: string; competition_mode: string; quantity_unit: string | null; status: string; is_reserve_invitation: boolean; quantity: string;
     created_at: Date; established_at: Date | null; released_at: Date | null; release_reason: string | null;
   }>(
-    `SELECT a.allocation_id, a.opportunity_id, c.competition_mode, a.status, a.is_reserve_invitation, a.accepted_quantity::text AS quantity,
+    `SELECT a.allocation_id, a.opportunity_id, c.competition_mode, c.quantity_unit, a.status, a.is_reserve_invitation, a.accepted_quantity::text AS quantity,
             a.created_at, a.established_at, a.released_at, a.release_reason
        FROM allocation a JOIN competition_opportunity c ON c.opportunity_id = a.opportunity_id
       WHERE ${within("a.created_at")} AND ($3::text IS NULL OR c.competition_mode = $3) AND ($4::text IS NULL OR a.status = $4)
@@ -194,7 +194,7 @@ export async function allocationRecords(input: Input, forExport: boolean, clockF
     filters: { mode, status, reserve: reserve === null ? null : reserve === "true" },
     ...page(rows.map((r) => ({
       allocationId: r.allocation_id, opportunityId: r.opportunity_id, mode: r.competition_mode, status: r.status,
-      reserveInvitation: r.is_reserve_invitation, quantity: r.quantity, selectedAt: r.created_at.toISOString(),
+      reserveInvitation: r.is_reserve_invitation, quantity: r.quantity, quantityUnit: r.quantity_unit, selectedAt: r.created_at.toISOString(),
       establishedAt: iso(r.established_at), releasedAt: iso(r.released_at), releaseReason: r.status === "released" ? r.release_reason : null,
     })), forExport, limit, offset),
   };
@@ -207,13 +207,20 @@ const SIDES = ["organizer", "winning_participant"] as const;
 const INVOICE_STATUS = ["issued", "debt_posted", "settled", "voided"] as const;
 const DEBT_STATE = ["outstanding", "overdue", "settled", "cancelled"] as const;
 const UNWITHDRAWN = "NOT EXISTS (SELECT 1 FROM volume_correction v WHERE v.payment_confirmation_id = s.payment_confirmation_id)";
+// An invoice may hold more than one confirmation (volume-ledger.ts keeps a second one). It is one
+// payment of one fee: each invoice counts once, on the day of its first confirmation of the range
+// that is still in force. `$1`, `$2` are the days.
+const CONFIRMED = `(SELECT s.invoice_id, min(s.confirmed_at) AS confirmed_at FROM invoice_settlement s
+  WHERE ${within("s.confirmed_at")} AND ${UNWITHDRAWN} GROUP BY s.invoice_id)`;
 const DEBT_STATE_SQL = `CASE WHEN d.closed_as IS NOT NULL THEN d.closed_as
   WHEN d.due_at IS NOT NULL AND NOT d.restriction_paused AND d.due_at <= clock_timestamp() THEN 'overdue' ELSE 'outstanding' END`;
 
 /**
  * Fees, invoices, payment confirmations and debts (figures F-01, F-02, F-04, IV-01 to IV-04,
- * IV-06, DB-01, DB-02, DB-05). Amounts are IRR, as exact decimal text. A debt carries no amount of
- * its own: its amount is that of the invoice of the same allocation and side, when one exists.
+ * IV-06). Amounts are IRR, as exact decimal text. A debt carries no amount of its own: its amount
+ * is that of the invoice of the same allocation and side, when one exists, and is absent otherwise.
+ * `debts` are the debts of the transactions established in the range by their state as read; the
+ * debts open at the end of a past period (DB-01, DB-02) are not rebuilt here.
  */
 export async function financeReport(input: Input, clockFn: ClockFn = dbClock) {
   const db = getPool();
@@ -232,12 +239,13 @@ export async function financeReport(input: Input, clockFn: ClockFn = dbClock) {
         AND $1::date IS NOT NULL`, args, db);
   const [confirmed] = await query<{ n: string; amount: string | null; parties: string }>(
     `SELECT count(*)::text AS n, sum(i.fee_amount_irr)::text AS amount, ${LIABLE}
-       FROM invoice_settlement s JOIN invoice i ON i.invoice_id = s.invoice_id
-      WHERE ${within("s.confirmed_at")} AND ${UNWITHDRAWN} AND ${SIDE("i")}`, args, db);
+       FROM ${CONFIRMED} s JOIN invoice i ON i.invoice_id = s.invoice_id
+      WHERE ${SIDE("i")}`, args, db);
   const [withdrawn] = await query<{ n: string; amount: string | null; parties: string }>(
     `SELECT count(*)::text AS n, sum(i.fee_amount_irr)::text AS amount, ${LIABLE}
-       FROM volume_correction v JOIN invoice i ON i.invoice_id = v.invoice_id
-      WHERE ${within("v.withdrawn_at")} AND ${SIDE("i")}`, args, db);
+       FROM (SELECT v.invoice_id FROM volume_correction v WHERE ${within("v.withdrawn_at")} GROUP BY v.invoice_id) v
+       JOIN invoice i ON i.invoice_id = v.invoice_id
+      WHERE ${SIDE("i")}`, args, db);
   const debts = await query<{ state: string; n: string; amount: string | null; without_invoice: string; parties: string }>(
     `SELECT ${DEBT_STATE_SQL} AS state, count(*)::text AS n, sum(i.fee_amount_irr)::text AS amount,
             count(*) FILTER (WHERE i.invoice_id IS NULL)::text AS without_invoice, count(DISTINCT d.liable_party_id)::text AS parties
@@ -246,8 +254,8 @@ export async function financeReport(input: Input, clockFn: ClockFn = dbClock) {
   const days = await query<{ day: string; measure: string; n: string; amount: string; parties: string }>(
     `SELECT day, measure, count(*)::text AS n, sum(amount)::text AS amount, count(DISTINCT party)::text AS parties FROM (
        SELECT ${tehranDay("i.issued_at")} AS day, 'invoicesIssued' AS measure, i.fee_amount_irr AS amount, i.liable_party_id AS party FROM invoice i WHERE ${within("i.issued_at")} AND ${SIDE("i")}
-       UNION ALL SELECT ${tehranDay("s.confirmed_at")}, 'paymentsConfirmed', i.fee_amount_irr, i.liable_party_id FROM invoice_settlement s JOIN invoice i ON i.invoice_id = s.invoice_id
-        WHERE ${within("s.confirmed_at")} AND ${UNWITHDRAWN} AND ${SIDE("i")}
+       UNION ALL SELECT ${tehranDay("s.confirmed_at")}, 'paymentsConfirmed', i.fee_amount_irr, i.liable_party_id FROM ${CONFIRMED} s JOIN invoice i ON i.invoice_id = s.invoice_id
+        WHERE ${SIDE("i")}
      ) x GROUP BY day, measure ORDER BY day, measure`, args, db);
 
   const money = (value: string | null) => value ?? "0";
@@ -259,9 +267,9 @@ export async function financeReport(input: Input, clockFn: ClockFn = dbClock) {
     invoicesIssued: issued.map((r) => ({ liableSide: r.liable_side, tariffModel: r.tariff_model, status: r.status, ...figure(r.parties, { count: Number(r.n), feeAmount: r.amount }) })),
     /** Invoices issued up to the end of the range and not settled or voided, as read. */
     invoicesOpen: figure(open.parties, { count: Number(open.n), feeAmount: money(open.amount), oldestIssuedAt: iso(open.oldest) }),
-    /** Payment confirmations made in the range that are still in force. */
+    /** Invoices with a payment confirmation made in the range that is still in force; each invoice once. */
     paymentsConfirmed: figure(confirmed.parties, { count: Number(confirmed.n), feeAmount: money(confirmed.amount) }),
-    /** Payment confirmations withdrawn in the range. No reason and no operator. */
+    /** Invoices with a payment confirmation withdrawn in the range; each invoice once. No reason and no operator. */
     confirmationsWithdrawn: figure(withdrawn.parties, { count: Number(withdrawn.n), feeAmount: money(withdrawn.amount) }),
     /** Debts of transactions established in the range, by their state as read. */
     debts: debts.map((r) => ({ state: r.state, ...figure(r.parties, { count: Number(r.n), feeAmount: r.amount, withoutInvoice: Number(r.without_invoice) }) })),

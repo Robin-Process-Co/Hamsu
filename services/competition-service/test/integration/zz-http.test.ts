@@ -17,6 +17,7 @@ import { runReservationExpiry } from "../../src/competition/result-confirmation"
 import { query } from "../../src/infra/db";
 import { setIdentityPort, type IdentityPort, type ParticipationContext } from "../../src/infra/identity";
 import { httpPartyDisclosurePort, setPartyDisclosurePort, type PartyDisclosure, type PartyDisclosureReason } from "../../src/infra/party-disclosure-port";
+import { openProposedKeysForTest } from "../../src/infra/admin-command";
 import { test } from "../harness";
 import { actor, at, confirmAsWinner, confirmSetAsOrganizer, count, DEFAULT_CONFIG, END, lapseUnconfirmed, lease, offerBody, publish, resetDb, setConfig, START } from "./helpers";
 
@@ -1035,6 +1036,12 @@ test("http reports D-357: market and finance reads take their own keys, and an e
   ];
   try {
     Object.assign(process.env, realm.environment, { MARKET_COMMAND_AUDIENCE: aud, MARKET_COMMAND_CLIENT_ID: client.client_id });
+    // The names are proposed, not approved: as the service runs, every route refuses even its own name.
+    for (const [path, key] of routes) {
+      const closed = await call(path, { headers: headers(key) });
+      assert.deepEqual([closed.status, closed.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `closed ${path}`);
+    }
+    openProposedKeysForTest(true);
     for (const [path, key] of routes) {
       // Not another report key, not a wildcard, not the Super Admin role by itself, and never without the tokens.
       for (const permission of [undefined, ...KEYS.filter((k) => k !== key), "competition:monitor", "invoice:view", "*", "super_admin"]) {
@@ -1052,6 +1059,7 @@ test("http reports D-357: market and finance reads take their own keys, and an e
     // Only reads: no route of the group takes a write.
     assert.equal((await call(`${BASE}/allocations?${Q}`, { method: "POST", headers: headers(KEYS[0]), body: {} })).status, 404);
   } finally {
+    openProposedKeysForTest(false);
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }

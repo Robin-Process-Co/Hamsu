@@ -25,12 +25,27 @@ const APPROVED_KEYS: Record<string, string> = {
   "result_confirmation.review": "result_confirmation:review",
   "result_confirmation.extend": "result_confirmation:extend",
   "result_confirmation.cancel": "result_confirmation:cancel",
-  // Decision D-357: report reads. Proposed names, held by nobody until the owner confirms them (rbac.md).
+};
+
+/**
+ * Names proposed for the report reads. Decision D-357 approves the reports, not these keys: no
+ * recorded owner decision approves them, so they are not in the map above and every request for
+ * these commands is refused. A name opens only by moving into that map after such a decision.
+ */
+const PROPOSED_KEYS: Record<string, string> = {
   "report_market.view": "report_market:view",
   "report_market.export": "report_market:export",
   "report_finance.view": "report_finance:view",
   "report_finance.export": "report_finance:export",
 };
+let proposedKeysOpen = false;
+/**
+ * Tests only. Lets the integration tests exercise the report reads under the proposed names.
+ * Nothing in the service calls it, and no setting, header or stored value reaches it.
+ */
+export function openProposedKeysForTest(open: boolean): void {
+  proposedKeysOpen = open;
+}
 
 /**
  * The Admin backend states which permission it verified for the operator. The service
@@ -41,7 +56,8 @@ const APPROVED_KEYS: Record<string, string> = {
  * header or stored value can add one or move a command to another key.
  */
 export function requireCommandPermission(command: string, statedPermission: unknown): string {
-  const required = Object.prototype.hasOwnProperty.call(APPROVED_KEYS, command) ? APPROVED_KEYS[command] : undefined;
+  const has = (map: Record<string, string>) => Object.prototype.hasOwnProperty.call(map, command);
+  const required = has(APPROVED_KEYS) ? APPROVED_KEYS[command] : proposedKeysOpen && has(PROPOSED_KEYS) ? PROPOSED_KEYS[command] : undefined;
   if (!required) {
     throw forbidden("PERMISSION_KEY_NOT_APPROVED", "No approved permission exists for this command");
   }

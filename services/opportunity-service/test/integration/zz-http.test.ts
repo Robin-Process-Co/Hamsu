@@ -14,6 +14,7 @@ import { approveOpportunity } from "../../src/opportunity/review";
 import { query } from "../../src/infra/db";
 import { DomainError } from "../../src/infra/errors";
 import { setIdentityPort, type ParticipationContext } from "../../src/infra/identity";
+import { openProposedKeysForTest } from "../../src/infra/admin-command";
 import { test } from "../harness";
 import { count, DEFAULT_CONFIG, draftInput, events, memoryStorage, PDF, resetDb, setConfig, state } from "./helpers";
 
@@ -507,6 +508,12 @@ test("http reports D-357: figures and records of opportunities take the report k
   const Q = `from=${tehran(Date.now() - 86_400_000)}&to=${tehran(Date.now() + 86_400_000)}`;
   const BASE = "/internal/marketplace/reports/opportunities";
   const routes: Array<[string, string]> = [[`${BASE}?${Q}`, "report_market:view"], [`${BASE}/records?${Q}`, "report_market:view"], [`${BASE}/records?${Q}&export=true`, "report_market:export"]];
+  // The names are proposed, not approved: as the service runs, every route refuses even its own name.
+  for (const [path, key] of routes) {
+    const closed = await call(path, { headers: admin(key) });
+    assert.deepEqual([closed.status, closed.body.code], [403, "PERMISSION_KEY_NOT_APPROVED"], `closed ${path}`);
+  }
+  openProposedKeysForTest(true);
   for (const [path, key] of routes) {
     for (const permission of ["report_market:view", "report_market:export", "report_finance:view", "opportunity:review", "*", "super_admin"].filter((k) => k !== key)) {
       const refused = await call(path, { headers: admin(permission) });
@@ -533,11 +540,15 @@ test("http reports D-357: figures and records of opportunities take the report k
     "SELECT organizer_party_id, created_by_account_id, title FROM opportunity WHERE opportunity_id = $1", [id]);
   const everything = JSON.stringify([figures, records, exported]);
   assert.equal([stored.organizer_party_id, stored.created_by_account_id, ...(stored.title ? [stored.title] : [])].some((hidden) => everything.includes(hidden)), false);
+  // The longest range is 366 days; a year the database cannot hold is not a day.
+  assert.equal((await call(`${BASE}?from=2026-01-01&to=2027-01-01`, { headers: admin("report_market:view") })).status, 200);
   for (const [path, codeName] of [[`${BASE}?from=2026-03-01`, "REPORT_RANGE_REQUIRED"], [`${BASE}?from=2026-03-02&to=2026-03-01`, "REPORT_RANGE_INVALID"],
+    [`${BASE}?from=2026-01-01&to=2027-01-02`, "REPORT_RANGE_INVALID"], [`${BASE}/records?from=0000-01-01&to=0000-01-02`, "REPORT_RANGE_REQUIRED"],
     [`${BASE}/records?${Q}&state=Unknown`, "REPORT_FILTER_INVALID"], [`${BASE}/records?${Q}&limit=0`, "REPORT_FILTER_INVALID"], [`${BASE}?${Q}&categoryId=x`, "REPORT_FILTER_INVALID"]]) {
     const refused = await call(path, { headers: admin("report_market:view") });
     assert.deepEqual([refused.status, refused.body.code], [400, codeName], path);
   }
+  openProposedKeysForTest(false);
 });
 
 test("http: shutdown", async () => {

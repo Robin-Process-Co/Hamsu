@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { END_JOB, runCompetitionEnd } from "../../src/competition/closure";
 import { submitOffer } from "../../src/competition/offers";
 import { allocationRecords, allocationReport, debtRecords, financeReport, invoiceRecords, REPORT_MAX_DAYS, reportRange } from "../../src/competition/reports";
@@ -7,7 +8,7 @@ import { DomainError } from "../../src/infra/errors";
 import type { Actor } from "../../src/infra/identity";
 import { test } from "../harness";
 import {
-  actor, at, confirmAsWinner, confirmSetAsOrganizer, count, DEFAULT_CONFIG, END, lapseUnconfirmed, lease, offerBody, publish, resetDb, setConfig, START,
+  actor, at, confirmAsWinner, confirmSetAsOrganizer, count, DEFAULT_CONFIG, END, establishAll, lapseUnconfirmed, lease, offerBody, publish, resetDb, setConfig, START,
 } from "./helpers";
 
 // Decision D-357 (Docs/proposals/report-reads.md). Synthetic data only.
@@ -143,8 +144,9 @@ test("reports D-357: the last moment of a Tehran day is inside that day and the 
   const nextDay = (Math.floor((END + OFFSET) / (24 * HOUR)) + 1) * 24 * HOUR - OFFSET;
   const [dayOne, dayTwo] = [tehranDay(nextDay - 1), tehranDay(nextDay)];
   assert.notEqual(dayOne, dayTwo);
-  for (const selectedAt of [nextDay - 1, nextDay]) {
-    const c = await publish();
+  // The two competitions have different quantity units: their quantities are never added together.
+  for (const [selectedAt, unit] of [[nextDay - 1, "tonne"], [nextDay, "litre"]] as const) {
+    const c = await publish({ quantity_unit: unit });
     const result = await submitOffer(actor(), offerBody(c.opportunityId, "1400", "60"), at(START + 60_000));
     assert.equal((result.body as { status?: string }).status, "accepted", JSON.stringify(result.body));
     await runCompetitionEnd(await lease(END_JOB, c.opportunityId), "w1", at(selectedAt));
@@ -153,6 +155,9 @@ test("reports D-357: the last moment of a Tehran day is inside that day and the 
   const selected = async (from: string, to: string) => (await allocationReport({ from, to })).days.filter((d) => d.measure === "selected").map((d) => d.day);
   assert.deepEqual([await selected(dayOne, dayOne), await selected(dayTwo, dayTwo), await selected(dayOne, dayTwo)], [[dayOne], [dayTwo], [dayOne, dayTwo]]);
   assert.deepEqual([(await allocationRecords({ from: dayOne, to: dayOne }, false)).rows.length, (await allocationRecords({ from: dayTwo, to: dayTwo }, false)).rows.length], [1, 1]);
+  assert.deepEqual((await allocationReport({ from: dayOne, to: dayTwo })).selected.map((s) => s.quantityUnit).sort(), ["litre", "tonne"]);
+  assert.deepEqual((await allocationRecords({ from: dayOne, to: dayTwo }, false)).rows.map((r) => r.quantityUnit), ["tonne", "litre"]);
+  assert.equal(code(() => reportRange({ from: "0000-01-01", to: "0000-01-02" })), "REPORT_RANGE_REQUIRED");
 
   // The longest range: 366 days are answered, one day more is refused, by the figures and by the records.
   const plus = (days: number) => new Date(Date.parse(`${dayOne}T00:00:00Z`) + days * 24 * HOUR).toISOString().slice(0, 10);
@@ -162,4 +167,46 @@ test("reports D-357: the last moment of a Tehran day is inside that day and the 
   for (const work of [() => allocationReport({ from: dayOne, to: plus(366) }), () => financeReport({ from: dayOne, to: plus(366) }), () => allocationRecords({ from: dayOne, to: plus(366) }, false)]) {
     await assert.rejects(work, (e: DomainError) => e.code === "REPORT_RANGE_INVALID");
   }
+});
+
+test("reports D-357: an invoice with two confirmations is one payment; a withdrawal stops it counting only when no confirmation of it is left in force", async () => {
+  await resetDb();
+  await setConfig(DEFAULT_CONFIG);
+  const c = await publish();
+  for (const [i, [price, quantity]] of [["1500", "20"], ["1450", "20"], ["1400", "20"], ["1350", "20"], ["1300", "10"], ["1250", "10"]].entries()) {
+    const result = await submitOffer(actor(), offerBody(c.opportunityId, price, quantity), at(START + 60_000 + i));
+    assert.equal((result.body as { status?: string }).status, "accepted", JSON.stringify(result.body));
+  }
+  await runCompetitionEnd(await lease(END_JOB, c.opportunityId), "w1", at(END));
+  await establishAll(c.opportunityId, END + HOUR);
+  // Six winners, each liable for one invoice: a group large enough to show its numbers.
+  const invoices = await query<{ invoice_id: string; fee: string }>(
+    "SELECT invoice_id, fee_amount_irr::text AS fee FROM invoice WHERE liable_side = 'winning_participant' ORDER BY issued_at, invoice_id");
+  assert.equal(invoices.length, 6);
+  const total = invoices.reduce((sum, i) => sum + Number(i.fee), 0);
+  const confirmedAt = new Date(END + 2 * HOUR).toISOString();
+  for (const [i, invoice] of invoices.entries()) {
+    for (const n of [1, 2]) {
+      await query("INSERT INTO invoice_settlement (payment_confirmation_id, invoice_id, confirmed_at, source) VALUES ($1, $2, $3, 'import')", [`pc-${i}-${n}`, invoice.invoice_id, confirmedAt]);
+    }
+  }
+  const range = { from: tehranDay(START), to: tehranDay(END + 48 * HOUR), liableSide: "winning_participant" };
+  const confirmed = async () => {
+    const f = await financeReport(range);
+    const days = f.days.filter((d) => d.measure === "paymentsConfirmed");
+    return [f.paymentsConfirmed.count, Number(f.paymentsConfirmed.feeAmount), days.length, days[0]?.count, Number(days[0]?.feeAmount), f.confirmationsWithdrawn.count];
+  };
+  assert.deepEqual(await confirmed(), [6, total, 1, 6, total, 0]);
+
+  const withdraw = (confirmation: string) => query(
+    `INSERT INTO volume_correction (correction_id, withdrawal_id, payment_confirmation_id, invoice_id, actor_id, withdrawn_at, confirmation_known, before_state)
+     VALUES ($1, $2, $3, $4, 'operator-1', $5, TRUE, '{}'::jsonb)`, [randomUUID(), `w-${confirmation}`, confirmation, invoices[0].invoice_id, new Date(END + 3 * HOUR).toISOString()]);
+  // One of the two confirmations of the first invoice is withdrawn: the other is in force and the invoice still counts.
+  await withdraw("pc-0-1");
+  assert.deepEqual(await confirmed(), [6, total, 1, 6, total, "<5"]);
+  // Both withdrawn: five invoices are left, and the withdrawn invoice is one, not two.
+  await withdraw("pc-0-2");
+  const rest = total - Number(invoices[0].fee);
+  assert.deepEqual(await confirmed(), [5, rest, 1, 5, rest, "<5"]);
+  assert.equal((await financeReport(range)).confirmationsWithdrawn.feeAmount, "hidden");
 });
