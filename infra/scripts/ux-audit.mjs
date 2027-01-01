@@ -2131,6 +2131,7 @@ const invoiceSettings = (tab, stop) => async (page) => {
     }
     if (name === "fee-account-text") { enter(account, { text: body.text, testContent: body.testContent }); return r.fulfill({ json: account.inForce }); }
     const item = reasons.find((reason) => name.endsWith(`/${reason.code}`));
+    if (body.expectedVersionNo !== (item.inForce?.versionNo ?? null)) return r.fulfill({ status: 409, json: { code: "REASON_TEXT_CHANGED" } });
     enter(item, { fa: body.fa, en: body.en });
     return r.fulfill({ json: item.inForce });
   });
@@ -2212,6 +2213,15 @@ const invoiceSettings = (tab, stop) => async (page) => {
   await page.waitForURL(/group=duplicate/);
   await panel.locator('[data-code="duplicate"]:visible').waitFor();
   check((await typed.inputValue()) === "", "a field of its own for each reason");
+  if (stop === "overtaken") {
+    // A colleague writes the first reason; saving the second one reads that, and the draft still knows what it began with.
+    enter(reasons[0], { fa: "متن ساختگی همکار", en: null });
+    await typed.fill("این رسید تکراری است.");
+    await button("ثبت متن").click();
+    await asked("این رسید تکراری است.");
+    await button("متن ثبت شود").click();
+    await panel.locator('[data-code="duplicate"] [data-reason="entered"]').waitFor();
+  }
   await chosen.selectOption("unreadable");
   await panel.locator('[data-code="unreadable"]:visible').waitFor();
   check((await typed.inputValue()) === "تصویر رسید واضح نیست.", "the typed text kept");
@@ -2219,6 +2229,19 @@ const invoiceSettings = (tab, stop) => async (page) => {
   await asked("The receipt is not readable.");
   check(sent.length === 0, "nothing sent before the question");
   if (stop === "question") return;
+  if (stop === "overtaken") {
+    const first = panel.locator('[data-code="unreadable"]');
+    await first.getByText("متن ساختگی همکار").first().waitFor();
+    await button("متن ثبت شود").click();
+    await first.getByText(/متن دیگری ثبت شده و متن شما ثبت نشد/).waitFor();
+    check((await typed.inputValue()) === "تصویر رسید واضح نیست.", "the typed text kept beside the colleague's");
+    await button("ثبت متن").click();
+    await asked("تصویر رسید واضح نیست.");
+    await button("متن ثبت شود").click();
+    await first.getByText("متن این دلیل ثبت شد.").waitFor();
+    const versions = JSON.stringify(sent.map(([name, body]) => [name.split("/").at(-1), body.expectedVersionNo]));
+    return check(versions === '[["duplicate",null],["unreadable",null],["unreadable",1]]', `the version of each draft, got ${versions}`);
+  }
   await button("متن ثبت شود").dblclick();
   await panel.locator('[data-reason="entered"]:visible').waitFor();
   return sentOnce("rejection-reason-texts/unreadable", { fa: "تصویر رسید واضح نیست.", en: null, expectedVersionNo: null });
@@ -4347,7 +4370,7 @@ const SURFACES = {
     ["invoice-issuance-question", invoiceSettings("issuance", "question")], ["invoice-account-question", invoiceSettings("account", "question")], ["invoice-reasons-question", invoiceSettings("reasons", "question")],
     ...["closed", "unavailable", "on", "off"].map((stop) => [`invoice-issuance-${stop}`, invoiceSettings("issuance", stop), DEEP_WIDTHS]),
     ...["closed", "empty", "real", "hidden", "entered", "removed", "changed", "unknown", "signed-out"].map((stop) => [`invoice-account-${stop}`, invoiceSettings("account", stop), DEEP_WIDTHS]),
-    ...["closed", "entered"].map((stop) => [`invoice-reasons-${stop}`, invoiceSettings("reasons", stop), DEEP_WIDTHS]), ["invoice-settings-not-allowed", invoiceSettingsNotAllowed, DEEP_WIDTHS],
+    ...["closed", "entered", "overtaken"].map((stop) => [`invoice-reasons-${stop}`, invoiceSettings("reasons", stop), DEEP_WIDTHS]), ["invoice-settings-not-allowed", invoiceSettingsNotAllowed, DEEP_WIDTHS],
     ["released-allocations", releasedList], ["released-record", async (page) => { await admin(RELEASED_PAGE)(page); await page.locator("main summary").nth(1).click(); }],
     ["released-earlier", releasedEarlier], ["released-missing", releaseMissing], ["released-final", releaseFinal(false)], ["released-recorded", releaseFinal(true), DEEP_WIDTHS],
     ["released-changed", releaseChanged, DEEP_WIDTHS], ["released-disabled", releaseDisabled, DEEP_WIDTHS],

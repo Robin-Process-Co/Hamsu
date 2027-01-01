@@ -23,15 +23,35 @@ import { StatusBanner } from "../ui/StatusBanner";
 type Mark = (name: string, edited: boolean) => void;
 const by = (id: string): ReactNode => <bdi dir="ltr" title={id}>{shortId(id)}</bdi>;
 
+/** Somebody else entered a text meanwhile. What they wrote is read and shown before the next attempt. */
+const CHANGED_CODES: ReadonlyArray<string | null> = ["FEE_ACCOUNT_TEXT_CHANGED", "REASON_TEXT_CHANGED"];
+
+/**
+ * The version in force when the draft began. Another read, for example after a different text was saved, does not
+ * replace it, or a colleague's text would be overwritten without a word. Only a reported conflict does.
+ */
+function useDraftVersion(current: number | null, edited: boolean) {
+  const began = useRef<number | null | undefined>(undefined);
+  useEffect(() => { if (!edited) began.current = undefined; });
+  return {
+    begin: () => { if (began.current === undefined) began.current = current; },
+    forget: () => { began.current = undefined; },
+    expected: () => (began.current === undefined ? current : began.current),
+  };
+}
+
 /** One command of this page: where its result is said, and the read that follows it. */
-function useSetting(reload: () => void) {
+function useSetting(reload: () => void, onConflict?: () => void) {
   const [notice, setNotice] = useState<string | null>(null);
   const step = useRequestStep({
     url: "/api/finance", staleCode: [], errorOf: settingsError, onStale: () => undefined,
     onSend: () => setNotice(null),
     onDone: (text) => { setNotice(text); reload(); },
     // The form and its text stay; what is in force beside them may be newer than what was shown.
-    onRefused: reload,
+    onRefused: (code) => {
+      if (CHANGED_CODES.includes(code)) onConflict?.();
+      reload();
+    },
   });
   return { ...step, notice };
 }
@@ -93,21 +113,24 @@ function IssuanceBody({ data, reload }: { data: Issuance; reload: () => void }) 
         <Said text={notice} />
         <Terms>
           <Term label="وضعیت"><Status tone={enabled ? "good" : "plain"}>{enabled ? "روشن" : "خاموش"}</Status></Term>
+          <Term label="Invoice issuance"><bdi lang="en" dir="ltr">{enabled ? "Enabled" : "Disabled"}</bdi></Term>
           <Term label="آخرین تغییر">{changedAt ? <>{formatAdminDateTime(changedAt)}{changedBy ? <>، {by(changedBy)}</> : null}</> : "هنوز تغییری ثبت نشده است"}</Term>
-          <Term label="نوع صورتحساب">{data.testInvoicesOnly ? "فقط آزمایشی، برای حساب‌های آزمایشی" : null}</Term>
+          <Term label="نوع صورتحساب">{data.testInvoicesOnly ? "فقط آزمایشی، وقتی همهٔ پرداخت‌کنندگان کارمزد حساب آزمایشی داشته باشند" : null}</Term>
         </Terms>
       </Group>
       <Group title={enabled ? "خاموش کردن صدور" : "روشن کردن صدور"}>
         <div className={styles.fields}>
           {enabled || data.enableAvailable ? (
-            <p>صدور به معامله‌هایی مربوط است که پس از روشن شدن آن برقرار می‌شوند. برای بدهی‌های ثبت‌شده در زمان خاموش بودن، بعداً هم صورتحسابی صادر نمی‌شود.</p>
+            <p>صدور به معامله‌هایی مربوط است که پس از روشن شدن آن برقرار می‌شوند. روشن کردن آن برای بدهی‌های ثبت‌شده در زمان خاموش بودن، خودبه‌خود صورتحساب صادر نمی‌کند. آن بدهی‌ها ثبت‌شده می‌مانند و صدور صورتحسابشان مرحلهٔ جدایی است.</p>
           ) : <StatusBanner tone="info">صدور صورتحساب را هنوز نمی‌شود روی این سرور روشن کرد، چون پیش‌نیازهای آن کامل نشده است.</StatusBanner>}
           {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
           {!enabled && !data.enableAvailable ? null : asking ? (
             <Question name={enabled ? "خاموش کردن صدور صورتحساب" : "روشن کردن صدور صورتحساب"} yes={enabled ? "خاموش شود" : "روشن شود"} danger={enabled} busy={busy} onBack={() => setAsking(false)} onYes={() => void set(!enabled)}>
               {enabled
                 ? <><strong>صدور صورتحساب خاموش شود؟</strong> برای معامله‌های تازه صورتحسابی صادر نمی‌شود. صورتحساب‌های صادرشده می‌مانند.</>
-                : <><strong>صدور صورتحساب روشن شود؟</strong> از این پس با برقراری هر معامله، صورتحساب کارمزد {data.testInvoicesOnly ? "آزمایشی " : ""}صادر می‌شود.</>}
+                : <><strong>صدور صورتحساب روشن شود؟</strong> {data.testInvoicesOnly
+                  ? "از این پس با برقراری معامله‌ای که همهٔ پرداخت‌کنندگان کارمزد آن حساب آزمایشی دارند، صورتحساب کارمزد آزمایشی صادر می‌شود."
+                  : "از این پس با برقراری هر معامله، صورتحساب کارمزد صادر می‌شود."}</>}
             </Question>
           ) : <div><Button variant={enabled ? "secondary" : "primary"} onClick={() => setAsking(true)}>{enabled ? "خاموش کردن" : "روشن کردن"}</Button></div>}
         </div>
@@ -131,10 +154,11 @@ function AccountBody({ data, reload, onEdited }: { data: AccountText; reload: ()
   const [invented, setInvented] = useState(false);
   const [asking, setAsking] = useState<"enter" | "remove" | null>(null);
   const [checked, setChecked] = useState(false);
-  const { busy, error, notice, send } = useSetting(reload);
   const signedOut = useCommandHold().phase === "signed_out";
   const text = typed ?? inForce ?? "";
   const edited = typed !== null && plainText(typed) !== (inForce ?? "");
+  const version = useDraftVersion(data.inForce?.versionNo ?? null, edited);
+  const { busy, error, notice, send } = useSetting(reload, version.forget);
   const problems = checked ? accountProblems({ text, invented }) : {};
   useKeepsTypedText(edited);
   useEffect(() => onEdited("account", edited), [onEdited, edited]);
@@ -144,7 +168,7 @@ function AccountBody({ data, reload, onEdited }: { data: AccountText; reload: ()
     if (Object.keys(accountProblems({ text, invented })).length === 0) setAsking("enter");
   }
   async function enter(next: string | null, done: string) {
-    const sent = await send("fee-account-text", { text: next, testContent: true, expectedVersionNo: data.inForce?.versionNo ?? null }, done);
+    const sent = await send("fee-account-text", { text: next, testContent: true, expectedVersionNo: version.expected() }, done);
     setAsking(null);
     setInvented(false);
     setChecked(false);
@@ -171,7 +195,7 @@ function AccountBody({ data, reload, onEdited }: { data: AccountText; reload: ()
         <Group title="ثبت متن تازه">
           <div className={styles.fields}>
             <TextArea label="متن حساب کارمزد" requirement="required" rows={5} maxLength={ACCOUNT_LIMIT} value={text} error={problems.text} disabled={asking !== null || busy}
-              hint="متن ساده، همان‌طور که با سطرهایش نوشته می‌شود. شمارهٔ حساب، کارت یا شبای واقعی ننویسید." onChange={(event) => setTyped(event.target.value)} />
+              hint="متن ساده، همان‌طور که با سطرهایش نوشته می‌شود. شمارهٔ حساب، کارت یا شبای واقعی ننویسید." onChange={(event) => { version.begin(); setTyped(event.target.value); }} />
             <CheckField label="این متن ساختگی است و هیچ حساب واقعی در آن نیست" checked={invented} disabled={asking !== null || busy} onChange={setInvented} />
             {problems.invented ? <StatusBanner tone="error">{problems.invented}</StatusBanner> : null}
             {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
@@ -212,17 +236,18 @@ function ReasonBody({ item, reload, onEdited }: { item: ReasonText; reload: () =
   const own = OWN_TEXTS[item.code];
   const [typed, setTyped] = useState<{ fa?: string; en?: string }>({});
   const [asking, setAsking] = useState(false);
-  const { busy, error, notice, send } = useSetting(reload);
   const signedOut = useCommandHold().phase === "signed_out";
   const form = { ...inForce, ...typed };
   const edited = LANGUAGES.some(({ id }) => plainText(form[id]) !== inForce[id]);
+  const version = useDraftVersion(item.inForce?.versionNo ?? null, edited);
+  const { busy, error, notice, send } = useSetting(reload, version.forget);
   const hidden = LANGUAGES.some(({ id }) => hiddenCharacters(form[id]) !== null);
   const shown = (language: "fa" | "en") => plainText(form[language]) || own[language];
   useKeepsTypedText(edited);
   useEffect(() => onEdited(item.code, edited), [onEdited, item.code, edited]);
 
   async function enter() {
-    const sent = await send(`rejection-reason-texts/${item.code}`, reasonBody(form, item.inForce?.versionNo ?? null), "متن این دلیل ثبت شد.");
+    const sent = await send(`rejection-reason-texts/${item.code}`, reasonBody(form, version.expected()), "متن این دلیل ثبت شد.");
     setAsking(false);
     if (sent) setTyped({});
   }
@@ -244,7 +269,7 @@ function ReasonBody({ item, reload, onEdited }: { item: ReasonText; reload: () =
             {LANGUAGES.map(({ id, label, dir }) => (
               <TextArea key={id} label={`متن ${label}`} requirement="optional" rows={2} lang={id} dir={dir} maxLength={REASON_TEXT_LIMIT} value={form[id]} error={hiddenCharacters(form[id])} disabled={asking || busy}
                 hint={id === "fa" ? "خالی بماند، متن خود برنامه نشان داده می‌شود. نام یا اطلاعات کسی را ننویسید؛ این متن برای همه یکی است." : undefined}
-                onChange={(event) => setTyped({ ...typed, [id]: event.target.value })} />
+                onChange={(event) => { version.begin(); setTyped({ ...typed, [id]: event.target.value }); }} />
             ))}
             {error ? <StatusBanner tone="error">{error}</StatusBanner> : null}
             {asking ? (
