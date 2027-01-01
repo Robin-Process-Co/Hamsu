@@ -65,6 +65,10 @@ function publicParameters(c: Competition) {
  * account already knows or can act on. Every other code, a restriction and a code this service does
  * not know included, is shown as `RESTRICTED`, so that a code identity adds later discloses nothing
  * by accident (technical decision of MasterAgent, 2027-01-01; a wider disclosure is the owner's).
+ *
+ * To be looked at again whenever identity changes what a code covers: `ELIGIBILITY_CHECKS_INCOMPLETE`
+ * passes today because it names no cause. If a manual restriction or Under Review is ever reported
+ * under it, it has to leave this list.
  */
 const SHOWN_REASONS = new Set([
   "ACCOUNT_NOT_ACTIVE", "IDENTITY_NOT_VERIFIED", "TRADING_PARTY_NOT_ESTABLISHED", "TRADING_PARTY_SUPERSEDED",

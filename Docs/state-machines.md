@@ -756,6 +756,8 @@ Offer submission requires the applicable approved verification and representativ
 
 A published, active, or `Closed, allocated` opportunity status does not override an actor's ineligibility, and opportunity closure does not clear debt.
 
+The competition state tells a signed-in viewer whether it may take part (`viewerCanParticipate`) and, when not, why (`viewerParticipationReasons`), as fixed codes about the viewer's own account only: `OWN_COMPETITION` for the organizer of that competition, otherwise the codes of the identity decision that name something the account already knows or can act on. Every restriction, and every code the service does not know, is shown as the single code `RESTRICTED`, which names no cause. Both fields are feedback for the page: every offer command applies the gate again.
+
 ### 12.2 Representative Change
 
 A proposed representative does not acquire submission authority before verification approval.

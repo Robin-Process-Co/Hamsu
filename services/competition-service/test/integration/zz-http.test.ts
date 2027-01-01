@@ -367,13 +367,13 @@ test("http: viewerCanParticipate follows the identity decision, and offer comman
   // Why not, for the viewer's own account only, as fixed codes. A code the account may read goes through in
   // identity's order; a restriction, and a code this service does not know, are one code that says no more.
   assert.deepEqual([alice.viewerParticipationReasons, organizer.viewerParticipationReasons, debtor.viewerParticipationReasons], [[], ["OWN_COMPETITION"], ["RESTRICTED"]]);
-  const refused = async (reasons: string[]) => {
+  const reasonsFor = async (reasons: string[]) => {
     accounts.get("debtor")!.context.participant = { allowed: false, reasons };
     return (await view("debtor")).viewerParticipationReasons;
   };
-  assert.deepEqual(await refused(["LEGAL_TEXT_NOT_ACCEPTED", "FEE_DEBT_UNKNOWN"]), ["LEGAL_TEXT_NOT_ACCEPTED", "FEE_DEBT_UNKNOWN"]);
-  assert.deepEqual(await refused(["FEE_DEBT_OVERDUE", "IDENTITY_REVOKED", "IDENTITY_EXPIRED", "A_LATER_CODE"]), ["FEE_DEBT_OVERDUE", "RESTRICTED"]);
-  assert.deepEqual(await refused(["IDENTITY_REVOKED"]), ["RESTRICTED"]);
+  assert.deepEqual(await reasonsFor(["LEGAL_TEXT_NOT_ACCEPTED", "FEE_DEBT_UNKNOWN"]), ["LEGAL_TEXT_NOT_ACCEPTED", "FEE_DEBT_UNKNOWN"]);
+  assert.deepEqual(await reasonsFor(["FEE_DEBT_OVERDUE", "IDENTITY_REVOKED", "IDENTITY_EXPIRED", "A_LATER_CODE"]), ["FEE_DEBT_OVERDUE", "RESTRICTED"]);
+  assert.deepEqual(await reasonsFor(["IDENTITY_REVOKED"]), ["RESTRICTED"]);
   // The organizer's own reasons as a participant elsewhere are not shown on its own competition.
   accounts.get("org")!.context.participant = { allowed: false, reasons: ["FEE_DEBT_OVERDUE"] };
   assert.deepEqual((await view("org")).viewerParticipationReasons, ["OWN_COMPETITION"]);

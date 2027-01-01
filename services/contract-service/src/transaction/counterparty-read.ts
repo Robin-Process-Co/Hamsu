@@ -7,7 +7,7 @@ import { identityPort } from "../infra/identity";
  * What a party of an established allocation reads about the other side (Decision D-291;
  * `Docs/proposals/result-confirmation.md` §6.2).
  *
- * `counterparty` holds the fields of Decision D-324 and no other: for a person the name, for a company
+ * `counterparty` holds the fields of Decision D-324 and the test mark of Decision D-362, and no other: for a person the name, for a company
  * its name and the name of the representative who is active at the time of the read, and that
  * person's verified mobile number. competition-service reads them from identity for every request;
  * this service keeps and logs none of them. No party id leaves this service.

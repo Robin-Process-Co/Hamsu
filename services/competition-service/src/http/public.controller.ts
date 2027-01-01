@@ -132,7 +132,10 @@ export class OffersController {
 @Controller("api/v1/competitions")
 export class CompetitionsController {
   @Get(":id")
-  @ApiOperation({ summary: "Competition parameters, state and server time", description: SESSION_NOTE })
+  @ApiOperation({
+    summary: "Competition parameters, state and server time",
+    description: `${SESSION_NOTE} viewerCanParticipate and viewerParticipationReasons are feedback for the page; every offer command decides again. viewerParticipationReasons is a list of codes about the viewer's own account, empty when it can take part: OWN_COMPETITION on the organizer's own competition; otherwise, in identity's order, ACCOUNT_NOT_ACTIVE, IDENTITY_NOT_VERIFIED, TRADING_PARTY_NOT_ESTABLISHED, TRADING_PARTY_SUPERSEDED, REPRESENTATIVE_NOT_AUTHORIZED, REPRESENTED_PARTY_AMBIGUOUS, FEE_DEBT_UNKNOWN, FEE_DEBT_OVERDUE, LEGAL_TEXT_NOT_ACCEPTED, ELIGIBILITY_CHECKS_INCOMPLETE, PARTICIPATION_NOT_ACTIVATED, or RESTRICTED. RESTRICTED stands for every restriction and for any other code and names no cause. Never another party's reasons.`,
+  })
   async state(@Headers() headers: HeaderBag, @Param("id") id: string) {
     const { viewer, context } = await requireViewer(headers);
     return getCompetitionState(requireUuid(id, "id"), viewer.partyId, context.participant.allowed, context.participant.reasons);
