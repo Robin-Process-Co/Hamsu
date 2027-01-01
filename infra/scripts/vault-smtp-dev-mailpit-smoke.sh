@@ -2,10 +2,22 @@
 # Controlled synthetic SMTP delivery smoke via Mailpit (development host).
 # Does not use the Admin browser session. Never touches the live SMTP settings file or the
 # stored password: the smoke uses its own temporary overlay outside the identity mount.
+#   vault-smtp-dev-mailpit-smoke.sh image   only fetch the image; a release calls this before its first change
 set -euo pipefail
 
 ROOT="${HAMSU_ROOT:-/opt/hamsu}"
 cd "$ROOT"
+# The same pinned image as the lab in CI, so that there is one pin to keep.
+MAILPIT_IMAGE="$(grep -oE 'axllent/mailpit:[0-9a-z.]+@sha256:[0-9a-f]{64}' infra/vault/lab/docker-compose.vault-smtp-lab.yml)" \
+  || { echo "FAIL: no pinned mailpit image"; exit 1; }
+case "${1:-}" in
+  "") ;;
+  image)
+    docker image inspect "$MAILPIT_IMAGE" >/dev/null 2>&1 || timeout -k 10 120 docker pull -q "$MAILPIT_IMAGE" >/dev/null 2>&1 </dev/null \
+      || { echo "mailpit_image: not fetched"; exit 1; }
+    echo "mailpit_image: present"; exit 0 ;;
+  *) echo "FAIL: usage: vault-smtp-dev-mailpit-smoke.sh [image]"; exit 1 ;;
+esac
 compose_files="$(HAMSU_ROOT="$ROOT" bash "$ROOT/infra/scripts/compose-files.sh")"
 read -ra COMPOSE <<<"$compose_files"
 SETTINGS_HOST="$(mktemp /tmp/hamsu-mailpit-smoke.XXXXXX.json)"
@@ -19,9 +31,8 @@ fail() { echo "FAIL: $*"; exit 1; }
 
 # Start ephemeral Mailpit on the compose backend network.
 docker rm -f hamsu-mailpit-smoke >/dev/null 2>&1 || true
-MAILPIT_IMAGE="axllent/mailpit:v1.27.10"
-docker pull "$MAILPIT_IMAGE" >/dev/null 2>&1 || MAILPIT_IMAGE="axllent/mailpit:latest"
-docker run -d --name hamsu-mailpit-smoke \
+# Never pulled here: services are stopped while this runs, and a registry may take minutes not to answer.
+docker run -d --pull never --name hamsu-mailpit-smoke \
   -p 127.0.0.1:11025:1025 \
   -p 127.0.0.1:18025:8025 \
   "$MAILPIT_IMAGE" >/dev/null || fail "mailpit start"
