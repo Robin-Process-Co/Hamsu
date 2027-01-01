@@ -46,6 +46,7 @@ async function run() {
   });
   await new Promise<void>((done) => keys.listen(0, "127.0.0.1", done));
   Object.assign(process.env, {
+    HAMSU_APP_ENV: "development", REGISTRATION_TEST_MAILBOXES: "",
     PARTICIPATION_OIDC_ISSUER: ISSUER, PARTICIPATION_JWKS_URL: `http://127.0.0.1:${(keys.address() as AddressInfo).port}/certs`,
     ACCOUNT_CONTACT_AUDIENCE: AUDIENCE, ACCOUNT_CONTACT_CLIENTS: "svc-notification-service",
   });
@@ -82,9 +83,16 @@ async function run() {
     // The asked channel only, and an unverified number is not given out.
     const answer = await post(email);
     assert.deepEqual([answer.status, answer.cache, answer.body], [200, "no-store", { channel: "email", verified: true, address: EMAIL }]);
-    assert.deepEqual((await post(sms)).body, { channel: "sms", verified: false, address: null });
+    assert.deepEqual((await post(sms)).body, { channel: "sms", verified: false, address: null, smsAllowed: true });
     await query(`UPDATE mobile_contact SET access_verified_at = NOW() WHERE user_account_id = $1`, [account]);
-    assert.deepEqual((await post(sms)).body, { channel: "sms", verified: true, address: MOBILE });
+    assert.deepEqual((await post(sms)).body, { channel: "sms", verified: true, address: MOBILE, smsAllowed: true });
+    // On Stage no SMS goes to an account of a test mailbox, and to nobody while the list is empty.
+    process.env.HAMSU_APP_ENV = "stage";
+    for (const [list, allowed] of [["", false], [EMAIL, false], ["another@example.test", true]] as const) {
+      process.env.REGISTRATION_TEST_MAILBOXES = list;
+      assert.equal((await post(sms)).body.smsAllowed, allowed, list);
+    }
+    process.env.HAMSU_APP_ENV = "development";
     await query(`UPDATE user_account SET email_verified_at = NULL WHERE user_account_id = $1`, [account]);
     assert.deepEqual((await post(email)).body, { channel: "email", verified: false, address: null });
 

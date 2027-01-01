@@ -175,6 +175,7 @@ A party may be joined later, so the final party of an id can change. A consumer 
 ```
 
 - The answer is `{ "channel", "verified", "address" }`. `address` is null exactly when `verified` is false: an address that is not verified is not given out. There is one account and one channel in each call and no list.
+- For `sms` the answer also has `smsAllowed`. It is false for a test account (D-362), whose number is invented and may belong to somebody else. The caller sends only when it is exactly `true`.
 - `purpose` is the key of the template: lower-case parts joined by dots, at most 100 characters. Its form is checked, not its meaning.
 - An unknown and a closed account get the same answer, `404 ACCOUNT_NOT_AVAILABLE`.
 - The read is recorded with caller, account, channel, purpose and outcome, and without the address. The caller neither stores nor logs the address.
