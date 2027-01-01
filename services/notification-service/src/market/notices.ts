@@ -225,7 +225,8 @@ export async function applyMarketEvent(envelope: unknown, recipients: Recipients
     // Where the event says nothing about a test, the recipients are asked about, all at once.
     if (payload.synthetic_test === undefined && testAccountsMayAct()) {
       const all = [...new Set(addressed.flatMap((notice) => notice.accounts))];
-      const testers = all.length ? (await recipients.testAccountsOf?.(all)) ?? [] : [];
+      // identity-service answers ids in lower case.
+      const testers = (all.length ? (await recipients.testAccountsOf?.(all)) ?? [] : []).map((id) => id.toLowerCase());
       for (const notice of addressed) notice.testers = testers;
     }
   } catch (err) {
@@ -256,7 +257,7 @@ export async function applyMarketEvent(envelope: unknown, recipients: Recipients
 async function record(db: PoolClient, eventId: string, eventType: string, notice: Notice & { accounts: string[] }): Promise<void> {
   const rendered = await renderTemplate(db, notice.template, "in_app", notice.variables ?? {});
   for (const account of notice.accounts.length ? notice.accounts : [null]) {
-    const test = notice.test || (!!account && !!notice.testers?.includes(account));
+    const test = notice.test || (!!account && !!notice.testers?.includes(account.toLowerCase()));
     const message = labelled(rendered, test);
     const failure = !account ? "NO_RECIPIENT" : !message ? "TEMPLATE_NOT_APPROVED" : null;
     const notificationId = randomUUID();
