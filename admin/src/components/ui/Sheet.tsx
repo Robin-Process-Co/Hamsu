@@ -21,6 +21,11 @@ export function SheetBody(props: { children: ReactNode }) {
   return <div className={styles.body}>{props.children}</div>;
 }
 
+/** The room inside a sheet or a tab for a table: it runs to both edges, and its cells keep the distance instead. */
+export function Flush(props: { children: ReactNode }) {
+  return <div className={styles.flush}>{props.children}</div>;
+}
+
 /** The row of tabs and the open panel in one frame: `Tabs` first, then its panels. */
 export function Folder(props: { children: ReactNode }) {
   return <div className={styles.folder}>{props.children}</div>;

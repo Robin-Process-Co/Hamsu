@@ -426,6 +426,17 @@ const scannerUnread = async (page) => {
   check(await page.getByText("1.5.5").isVisible(), "the last reading kept");
 };
 /** A version opens in its line and shows who wrote and approved the change. */
+/** The reason for a refusal is asked for right below its draft; nothing is sent without one. */
+const configurationRefusal = async (page) => {
+  await configurationDrafts(page);
+  const sent = [];
+  await page.route("**/api/config/drafts/*/reject", (r) => { sent.push(r.request().url()); return r.fulfill({ json: {} }); });
+  await page.getByRole("button", { name: "رد", exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.matches("main form textarea"));
+  await page.getByRole("button", { name: "ثبت رد", exact: true }).click();
+  await page.locator("main form textarea[aria-invalid='true']").waitFor();
+  check(sent.length === 0, "no refusal without a reason");
+};
 const configurationVersion = async (page) => {
   await configurationTab("versions", "نسخهٔ ۲")(page);
   await page.locator("main summary").first().click();
@@ -434,7 +445,7 @@ const configurationVersion = async (page) => {
 /** One setting opened for a change: the editor takes the focus and shows both values. */
 const configurationEditor = async (page) => {
   await admin("/system/configuration")(page);
-  await page.getByLabel("گروه تنظیم‌ها").selectOption("competition");
+  await page.getByRole("group", { name: "گروه تنظیم‌ها" }).getByRole("radio", { name: /^رقابت/ }).click();
   await page.waitForURL(/group=competition/);
   await page.getByRole("button", { name: /^پیشنهاد/ }).first().click();
   await page.waitForFunction(() => document.activeElement?.matches("main form"));
@@ -3325,7 +3336,7 @@ const SURFACES = {
     ["command-unknown-market", unknownOutcome(MARKET_FORM, (_s, _json, r) => r.abort()), DEEP_WIDTHS],
     ["command-unknown-kyc", unknownOutcome(KYC_FORM, (_s, json) => json(504, { code: "COMMAND_OUTCOME_UNKNOWN" })), DEEP_WIDTHS],
     ["command-unknown-elsewhere", unknownElsewhere, DEEP_WIDTHS], ["command-operator-refused", operatorRefused, DEEP_WIDTHS], ["command-not-sent", notSent, DEEP_WIDTHS],
-    ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts], ["configuration-editor", configurationEditor],
+    ["configuration", admin("/system/configuration")], ["configuration-drafts", configurationDrafts], ["configuration-refusal", configurationRefusal, DEEP_WIDTHS], ["configuration-editor", configurationEditor],
     ["configuration-versions", configurationVersion], ["configuration-audit", configurationTab("audit", "انتشار نسخه")], ["configuration-sync", configurationTab("sync", "همگام‌سازی")],
     ["configuration-publication-unknown", publicationUnknown, DEEP_WIDTHS],
     ["configuration-hours-refused", weeklyHours("refused")], ["configuration-hours-filled", weeklyHours("filled")],

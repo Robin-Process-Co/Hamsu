@@ -46,6 +46,42 @@
   margin: 0;
 }
 
+.flush {
+  min-width: 0;
+  overflow: hidden;
+  border-end-start-radius: calc(var(--radius-panel) - var(--border-width));
+  border-end-end-radius: calc(var(--radius-panel) - var(--border-width));
+}
+
+.flush > [role="region"]:focus-visible {
+  outline-offset: calc(-1 * var(--focus-outline-width));
+}
+
+.flush table tbody tr:last-child,
+.flush table tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+@media (min-width: 721px) {
+  .flush table th {
+    background: var(--surface-page);
+  }
+
+  .flush table :is(th, td):first-child {
+    padding-inline-start: var(--space-5);
+  }
+
+  .flush table :is(th, td):last-child {
+    padding-inline-end: var(--space-5);
+  }
+}
+
+@media (max-width: 720px) {
+  .flush table tbody tr {
+    padding-inline: var(--space-4);
+  }
+}
+
 /* The open tab is the same white sheet as the panel below it; the others stay on the grey strip behind. */
 .folder > [role="tablist"] {
   gap: 0;
