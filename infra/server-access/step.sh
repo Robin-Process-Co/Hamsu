@@ -1,12 +1,15 @@
-# Can this host fetch the scanner's signatures with the official updater? Smallest database only, in a container that is removed afterwards.
+# Read-only look: are the pinned images here, and how does the public registry answer. Nothing is pulled, removed or changed.
 set -uo pipefail
 export LC_ALL=C
 date -u '+now %F %T'
-IMG=clamav/clamav:1.5.5_base@sha256:ee425afd8686954aa1cb6588d92d38ede7b26323e8a1c16b4a9fa1d05032463a
-CONF='mkdir /tmp/db; printf "DatabaseDirectory /tmp/db\nDatabaseMirror database.clamav.net\nMaxAttempts 1\nForeground yes\n" >/tmp/f.conf'
-RUN='freshclam --version; freshclam --config-file=/tmp/f.conf --stdout --verbose --update-db=bytecode 2>&1 | grep -vE "^\* (  |ALPN|\[HTTP|SSL|Server cert| )" | tail -25; echo "files:"; ls -l /tmp/db | tail -3'
-echo "-- the same updater from the distribution's packages"
-A="$(docker images --format '{{.Repository}}:{{.Tag}} {{.ID}}' </dev/null | grep -iE 'redis|alpine' | head -1)"; echo "base: ${A% *}"
-timeout 150 docker run --rm --name hamsu-look-signatures --memory 512m --user root --tmpfs /tmp:size=64m,mode=1777 --entrypoint sh "${A##* }" -c "apk add -q --no-cache freshclam >/dev/null 2>&1; echo \"package exit \$?\"; $CONF; chown -R clamav /tmp/db; $RUN" </dev/null 2>&1 | cut -c1-240 | tail -40
-echo "left: $(docker ps -aq --filter name=hamsu-look-signatures </dev/null | wc -l)"
+for i in hashicorp/vault:2.2.3@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820 hashicorp/vault:2.2.2@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4 node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33; do
+  docker image inspect "$i" >/dev/null 2>&1 </dev/null && echo "here: $i" || echo "NOT here by this digest: $i"; done
+echo "other tags of the same names: $(docker images --digests --format '{{.Repository}}:{{.Tag}} {{.Digest}}' </dev/null | grep -E '^(hashicorp/vault|node):' | cut -c1-110 | xargs)"
+echo "build cache: $(docker builder du </dev/null 2>/dev/null | tail -3 | xargs)"
+echo "registry mirrors configured: $(docker info -f '{{len .RegistryConfig.Mirrors}}' </dev/null 2>/dev/null)"
+for n in 1 2 3 4 5; do curl -s -o /dev/null -m 20 -w "registry-1 %{http_code} exit %{exitcode} name %{time_namelookup}s connect %{time_connect}s tls %{time_appconnect}s total %{time_total}s\n" https://registry-1.docker.io/v2/ </dev/null; done
+for n in 1 2 3; do curl -s -o /dev/null -m 20 -w "auth %{http_code} exit %{exitcode} total %{time_total}s\n" "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/node:pull" </dev/null; done
+for i in hashicorp/vault@sha256:e72199e73da8a01306465791ab879b7793136c05c02cac6ed991b6ef3f621820 node@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33; do
+  timeout 60 docker manifest inspect "$i" </dev/null >/tmp/hamsu-look.$$ 2>&1; echo "manifest ${i%%@*}: exit $? $(grep -iE 'error|timeout|denied|toomany|refused|EOF|no such' /tmp/hamsu-look.$$ | head -1 | sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/<ip>/g' | cut -c1-400)"; rm -f "/tmp/hamsu-look.$$"; done
+echo "daemon, last pull errors:"; journalctl -u docker --since '4 hours ago' --no-pager -o cat 2>/dev/null | grep -iE 'registry-1|docker.io' | grep -oE '(net/http: [^"\\]*|TLS handshake timeout|i/o timeout|connection (reset|refused)[^"\\]*|toomanyrequests[^"\\]*|no such host|EOF|context (canceled|deadline exceeded)|4[0-9][0-9] [A-Z][a-z]+)' | sort | uniq -c | sort -rn | head
 echo "== end"
