@@ -272,6 +272,7 @@ test("publish D-193/D-199: the Super Admin publishes what only they wrote and ap
   const stored = await getVersion(version.versionNo);
   const kinds = Object.fromEntries((stored.approvalEvidence as Array<{ settingKey: string; approval: string }>).map((e) => [e.settingKey, e.approval]));
   assert.deepEqual(kinds, { "fees.tariff_model": "independent", "fees.fixed_percent": "self" });
+  assert.equal((stored.publicationAuth as { superAdmin: boolean }).superAdmin, true, "the ground of the approval is stored with the version");
 });
 
 test("publish D-158: the approved initial values form one consistent first version", async () => {
@@ -312,7 +313,7 @@ test("publish D-161: an operator token is used once; a replay publishes nothing;
   const both = await Promise.all([code(publish(body("8", 2), "operator-1", auth("jti-c"))), code(publish(body("9", 2), "operator-1", auth("jti-c")))]);
   assert.deepEqual(both.sort(), ["409 OPERATOR_TOKEN_REPLAYED", "ok"]);
   const stored = await getVersion(1);
-  assert.deepEqual(stored!.publicationAuth, { clientId: "hamsu-admin-config-command", operatorId: "operator-1", sessionId: "sess-9", permission: "config:publish", requestId: "req-1" });
+  assert.deepEqual(stored!.publicationAuth, { clientId: "hamsu-admin-config-command", operatorId: "operator-1", sessionId: "sess-9", permission: "config:publish", superAdmin: false, requestId: "req-1" });
   assert.equal(stored!.publishedBy, "operator-1");
   assert.equal(JSON.stringify(stored).includes("jti-a"), false, "no token id is exposed with the version");
   await assert.rejects(query("UPDATE published_config_version SET publication_auth = '{}'::jsonb WHERE version_no = 1"));

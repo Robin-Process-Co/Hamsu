@@ -1426,7 +1426,7 @@ Also: `outbox_message`, `scheduled_job` (deadlines, reserve expiry), optional `c
 - `publication_id` UUID NOT NULL UNIQUE — the Admin backend's publication request; a repeated request returns this version (D-153)
 - `approval_evidence` JSONB NOT NULL — per change, as stated by the Admin backend (D-153, D-160): setting, draft, original author, every contributor, approver, publisher, approved draft revision and time, previous and new value, and the draft's action history
 - `changed_keys` JSONB NOT NULL — per change: setting, previous value, new value
-- `publication_auth` JSONB NULL — how the publisher was authenticated: command client, operator subject, identity-provider session, permission, correlation id. Never a token. NULL only for a version published before the operator-token contract
+- `publication_auth` JSONB NULL — how the publisher was authenticated: command client, operator subject, identity-provider session, permission, whether the publisher was proven to be the Super Admin (D-193), correlation id. Never a token. NULL only for a version published before the operator-token contract
 
 Partial UNIQUE: at most one row with `is_current` = TRUE.
 Indexes: `(published_at DESC)`.

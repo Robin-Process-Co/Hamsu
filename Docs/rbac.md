@@ -1145,10 +1145,10 @@ Possession of a general support role, ticket access, or document view does **not
 |---|---|
 | `config:view` | Read the settings registry, published values, drafts, published versions, the configuration audit history and consumer synchronization status |
 | `config:manage` | Create, edit, submit and withdraw configuration drafts |
-| `config:approve` | Approve or reject a configuration draft written by someone else |
+| `config:approve` | Approve or reject a configuration draft written by someone else; the Super Admin also an own one (D-193) |
 | `config:publish` | Publish approved drafts as a new configuration version |
 
-**Decision D-154:** the four keys are catalogued and independent; no key implies another. The Super Admin holds them without a grant (D-189); any other operator needs an explicit, audited grant (§12.1). **Decision D-153:** an operator who created or edited a draft cannot approve or reject it, whatever keys that operator holds, and an approval is void once the draft is edited. **Decision D-193** (approved, not implemented) lets the Super Admin write, approve and publish platform configuration alone and replaces the fixed rule for others by a workflow that only the Super Admin sets (§12.2).
+**Decision D-154:** the four keys are catalogued and independent; no key implies another. The Super Admin holds them without a grant (D-189); any other operator needs an explicit, audited grant (§12.1). **Decision D-153:** an operator who created or edited a draft cannot approve or reject it, whatever keys that operator holds, and an approval is void once the draft is edited. **Decision D-193** lets the Super Admin write, approve and publish platform configuration alone (implemented) and replaces the fixed rule for others by a workflow that only the Super Admin sets (not implemented; §12.2).
 
 The Super Admin approves and publishes their own draft alone (D-193 item 1, D-199). `config-service` accepts that only with the role in the verified operator token together with the statement of the Admin backend, and only when the approver publishes in person. The version and the audit then say `self`, otherwise `independent`. Nobody else approves a draft that they wrote or edited (TD-007).
 

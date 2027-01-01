@@ -25,7 +25,7 @@ Short references:
 
 These answers are the same for all 22 settings:
 
-- **Permission (column "Perm." = P).** Draft, edit, submit, withdraw: `config:manage`. Approve or reject: `config:approve`, by someone who neither wrote nor edited the draft. Publish: `config:publish`. Seeing the screen: `config:view`. No key implies another. Sources: D-154, D-153 item 8, `admin/src/lib/config-admin-policy.ts:22-24,48-51`.
+- **Permission (column "Perm." = P).** Draft, edit, submit, withdraw: `config:manage`. Approve or reject: `config:approve`, by someone who neither wrote nor edited the draft, or by the Super Admin (D-193). Publish: `config:publish`. Seeing the screen: `config:view`. No key implies another. Sources: D-154, D-153 item 8, `admin/src/lib/config-admin-policy.ts:22-24,48-51`.
 - **Place in the Admin Panel.** System Configuration → Operational configuration (`/system/configuration`), for all 22 settings.
 - **Workflow.** Super Admin: alone, marked as self-approved. Others: independent approval until the Super Admin sets another workflow (D-193, D-199, TD-007, TD-010; `rbac.md` §12.2). The part for the Super Admin is implemented, other workflows are not.
 - **Default = none.** No service contains a fallback value. The registry only repeats the documented value so that the screen can fill a draft with it (D-153 item 6; `opp/infra/config.ts:11-13`; `comp/infra/config.ts:11-12`).

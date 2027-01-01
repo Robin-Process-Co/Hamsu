@@ -228,7 +228,7 @@ export async function publish(input: PublicationInput, operatorId: string, auth?
           previous: changedKeys.find((k) => k.settingKey === c.settingKey)?.previous ?? null, value: c.value, history: c.history,
         }))),
         JSON.stringify(changedKeys),
-        auth ? JSON.stringify({ clientId: auth.clientId, operatorId, sessionId: auth.sessionId, permission: auth.permission, requestId: auth.requestId }) : null,
+        auth ? JSON.stringify({ clientId: auth.clientId, operatorId, sessionId: auth.sessionId, permission: auth.permission, superAdmin: auth.superAdmin, requestId: auth.requestId }) : null,
       ],
       db,
     );

@@ -76,6 +76,6 @@ export type ConfigVersionDetail = ConfigVersionHead & {
   entries: ConfigEntry[];
   approvalEvidence: ConfigEvidence[];
   /** How the publisher was authenticated (Decision D-161); null for versions published before it. Never a token. */
-  publicationAuth?: { clientId: string; operatorId: string; sessionId: string; permission: string; requestId: string | null } | null;
+  publicationAuth?: { clientId: string; operatorId: string; sessionId: string; permission: string; superAdmin?: boolean; requestId: string | null } | null;
 };
 export type ConfigAuditEntry = { at: string; actorId: string; action: string; status: string; target: string | null; detail: Record<string, unknown> | null };
