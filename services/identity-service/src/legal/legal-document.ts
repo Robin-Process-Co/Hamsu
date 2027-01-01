@@ -3,14 +3,15 @@ import type { PoolClient } from "pg";
 import { approvesAlone } from "../approval-mode";
 import { query, queryOn, withTransaction } from "../db";
 import { IDENTITY_CONSENT_KINDS, type IdentityConsentKind } from "./identity-consent";
-import { LEGAL_TEXT_IN_FORCE, LEGAL_TEXT_KINDS, type LegalText, type LegalTextKind } from "./legal-text";
+import { LEGAL_TEXT_IN_FORCE, LEGAL_TEXT_KINDS, TEST_TEXT_IN_FORCE, testTextsOpen, type LegalText, type LegalTextKind } from "./legal-text";
 
 /**
  * Writing and publishing the terms, the privacy policy and the consent texts (D-347). Several people may write a draft;
  * somebody who wrote none of it publishes it, or the Super Admin alone while that is the setting (D-352), with a
  * reference to the owner's approval and to the legal review.
  */
-export const LEGAL_DOCUMENT_KINDS = [...LEGAL_TEXT_KINDS, ...IDENTITY_CONSENT_KINDS] as const;
+const TEST_TEXT_KINDS = ["test_privacy", "test_terms"] as const;
+export const LEGAL_DOCUMENT_KINDS = [...LEGAL_TEXT_KINDS, ...IDENTITY_CONSENT_KINDS, ...TEST_TEXT_KINDS] as const;
 export type LegalDocumentKind = (typeof LEGAL_DOCUMENT_KINDS)[number];
 type ConsentText = { textFa: string; textEn: string; checkboxFa: string; checkboxEn: string };
 export type LegalDocumentContent = LegalText["sections"] | ConsentText;
@@ -36,6 +37,16 @@ const MAX_CONTENT = 200_000;
 const TODAY = "(NOW() AT TIME ZONE 'Asia/Tehran')::date";
 const CONSENT_FIELDS = ["textFa", "textEn", "checkboxFa", "checkboxEn"] as const;
 const isConsent = (kind: LegalDocumentKind): kind is IdentityConsentKind => (IDENTITY_CONSENT_KINDS as readonly string[]).includes(kind);
+
+/** Texts of the test on Test/Stage (D-362 item 3): written and published the same way, kept in a table of their own. */
+const isTest = (kind: LegalDocumentKind): boolean => (TEST_TEXT_KINDS as readonly string[]).includes(kind);
+const tableOf = (kind: LegalDocumentKind) =>
+  isConsent(kind) ? "identity_consent_version" : isTest(kind) ? "test_legal_text_version" : "legal_text_version";
+/** The kind as that table names it. */
+const storedKind = (kind: LegalDocumentKind) => kind.replace(/^test_/, "");
+const requireOpen = (kind: LegalDocumentKind): void => {
+  if (isTest(kind) && !testTextsOpen()) throw conflict("TEST_TEXTS_CLOSED", "Test texts exist on Test/Stage only");
+};
 
 const conflict = (code: string, message: string) => new ConflictException({ code, message });
 const invalid = (field: string) => new BadRequestException({ code: "VALIDATION", message: "The value is invalid", field });
@@ -114,6 +125,7 @@ async function authorsOf(draftId: string, on: typeof query = query): Promise<str
 
 /** Saves a new revision. A submitted draft becomes a draft again, so what is approved is always what was submitted. */
 export async function saveDraft(operatorId: string, input: DraftInput): Promise<{ draftId: string; revision: number; status: "draft" }> {
+  requireOpen(input.kind);
   const content = readContent(input.kind, input.content);
   const validFrom = readDate(input.validFrom);
   const note = words(input.changeNote, "changeNote");
@@ -151,16 +163,20 @@ async function move(client: PoolClient, draft: DraftRow, status: DraftRow["statu
 
 /** The checks that submitting and publishing share; days may have passed between the two. */
 async function assertPublishable(client: PoolClient, draft: DraftRow): Promise<RevisionRow & { valid_from: string }> {
+  requireOpen(draft.kind);
   const { rows: [text] } = await client.query<RevisionRow>(`${REVISION} AND revision = $2`, [draft.draft_id, draft.revision]);
   if (!text.valid_from || !isComplete(text.content)) {
     throw conflict("DRAFT_INCOMPLETE", "Both languages and the first day are needed, with nothing left empty");
+  }
+  if (isTest(draft.kind) && !("textFa" in text.content) && !(text.content.fa[0].title.startsWith("[آزمایشی]") && text.content.en[0].title.startsWith("[TEST]"))) {
+    throw conflict("TEST_LABEL_MISSING", "The first title of a test text begins with [آزمایشی] in Persian and [TEST] in English");
   }
   const { rows: [{ passed }] } = await client.query<{ passed: boolean }>(`SELECT $1::date < ${TODAY} AS passed`, [text.valid_from]);
   if (passed) throw conflict("VALID_FROM_PASSED", "The first day has passed. Choose today or a later day.");
   const newest = isConsent(draft.kind)
     ? `SELECT to_char(effective_at AT TIME ZONE 'Asia/Tehran', 'YYYY-MM-DD') AS day FROM identity_consent_version WHERE kind = $1 ORDER BY version_number DESC LIMIT 1`
-    : `SELECT to_char(valid_from, 'YYYY-MM-DD') AS day FROM legal_text_version WHERE kind = $1 ORDER BY version_number DESC LIMIT 1`;
-  const { rows: [earlier] } = await client.query<{ day: string }>(newest, [draft.kind]);
+    : `SELECT to_char(valid_from, 'YYYY-MM-DD') AS day FROM ${tableOf(draft.kind)} WHERE kind = $1 ORDER BY version_number DESC LIMIT 1`;
+  const { rows: [earlier] } = await client.query<{ day: string }>(newest, [storedKind(draft.kind)]);
   if (earlier && text.valid_from < earlier.day) {
     throw conflict("VALID_FROM_TOO_EARLY", "A published version starts later than this one. Choose that day or a later one.");
   }
@@ -185,6 +201,7 @@ export async function returnDraft(operatorId: string, input: { draftId: string; 
   if (!reason) throw invalid("reason");
   return withTransaction(async (client) => {
     const draft = await held(client, input.draftId, input.revision);
+    requireOpen(draft.kind);
     if (draft.status !== "submitted") throw conflict("DRAFT_NOT_SUBMITTED", "Only a submitted draft is returned");
     await move(client, draft, "returned", operatorId, "returned", { reason });
     return { draftId: draft.draft_id, revision: draft.revision, status: "returned" as const };
@@ -205,9 +222,9 @@ export async function publishDraft(operatorId: string, input: { draftId: string;
       throw conflict("SECOND_PERSON_REQUIRED", "Somebody who neither wrote nor submitted this draft has to publish it");
     }
     const text = await assertPublishable(client, draft);
-    const table = isConsent(draft.kind) ? "identity_consent_version" : "legal_text_version";
+    const table = tableOf(draft.kind);
     const { rows: [{ number }] } = await client.query<{ number: number }>(
-      `SELECT COALESCE(max(version_number), 0) + 1 AS number FROM ${table} WHERE kind = $1`, [draft.kind]);
+      `SELECT COALESCE(max(version_number), 0) + 1 AS number FROM ${table} WHERE kind = $1`, [storedKind(draft.kind)]);
     if ("textFa" in text.content) {
       // The policy that is in force on the first day of the text. One that starts later needs a new text of its own.
       const { rows: [privacy] } = await client.query<{ id: string }>(
@@ -221,9 +238,9 @@ export async function publishDraft(operatorId: string, input: { draftId: string;
           operatorId, approvalReference]);
     } else {
       await client.query(
-        `INSERT INTO legal_text_version (kind, version_number, sections, valid_from, requires_acceptance, published_by, approval_reference)
+        `INSERT INTO ${table} (kind, version_number, sections, valid_from, requires_acceptance, published_by, approval_reference)
          VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [draft.kind, number, JSON.stringify(text.content), text.valid_from, text.requires_acceptance, operatorId, approvalReference]);
+        [storedKind(draft.kind), number, JSON.stringify(text.content), text.valid_from, text.requires_acceptance, operatorId, approvalReference]);
     }
     await move(client, draft, "published", operatorId, "published", { approvalReference, legalReviewReference, versionNumber: number, soleApproval: own });
     return { draftId: draft.draft_id, revision: draft.revision, status: "published" as const, version: String(number), validFrom: text.valid_from };
@@ -236,12 +253,16 @@ const VERSIONS = `
     (SELECT count(*) FROM legal_text_acceptance a WHERE a.legal_text_version_id = v.legal_text_version_id)::int AS accepted
   FROM legal_text_version v
   UNION ALL
+  SELECT 'test_' || kind, version_number, valid_from, valid_from <= ${TODAY}, requires_acceptance, published_by, published_at, NULL::int,
+    (SELECT count(*) FROM test_legal_text_acceptance a WHERE a.legal_text_version_id = v.legal_text_version_id)::int
+  FROM test_legal_text_version v
+  UNION ALL
   SELECT v.kind, v.version_number, (v.effective_at AT TIME ZONE 'Asia/Tehran')::date, v.effective_at <= NOW(), TRUE, v.published_by, v.published_at,
     p.version_number,
     (SELECT count(*) FROM identity_consent_acceptance a WHERE a.identity_consent_version_id = v.identity_consent_version_id)::int
   FROM identity_consent_version v JOIN legal_text_version p ON p.legal_text_version_id = v.privacy_version_id`;
 
-/** Every document with its open draft and the version that people see now. */
+/** Every document with its open draft and the version that people see now. The test texts are listed on Stage only. */
 export async function legalDocuments(operatorId: string) {
   const drafts = await query<DraftRow & { updated_at: Date; author: boolean }>(
     `SELECT d.draft_id, d.kind, d.status, d.revision, d.updated_at,
@@ -251,9 +272,10 @@ export async function legalDocuments(operatorId: string) {
   const versions = await query<{ kind: LegalDocumentKind; version_number: number; day: string; started: boolean; privacy_number: number | null }>(
     `SELECT kind, version_number, to_char(valid_from, 'YYYY-MM-DD') AS day, started, privacy_number FROM (${VERSIONS}) v ORDER BY version_number DESC`);
   const policy = await query<{ number: number }>(`SELECT version_number AS number FROM (${LEGAL_TEXT_IN_FORCE}) t WHERE kind = 'privacy'`);
+  const tests = await query(`SELECT 1 FROM (${TEST_TEXT_IN_FORCE}) t`);
   const shown = (row?: (typeof versions.rows)[number]) => (row ? { version: String(row.version_number), validFrom: row.day } : null);
   return {
-    documents: LEGAL_DOCUMENT_KINDS.map((kind) => {
+    documents: LEGAL_DOCUMENT_KINDS.filter((kind) => !isTest(kind) || testTextsOpen()).map((kind) => {
       const own = versions.rows.filter((row) => row.kind === kind);
       const current = own.find((row) => row.started);
       const draft = drafts.rows.find((row) => row.kind === kind);
@@ -262,7 +284,7 @@ export async function legalDocuments(operatorId: string) {
         current: shown(current),
         next: shown(own.filter((row) => !row.started && row.version_number > (current?.version_number ?? 0)).slice(-1)[0]),
         /** Whether people are asked for it: terms and privacy count together, a consent only with the policy that it names. */
-        inEffect: Boolean(current && policy.rows[0] && (!isConsent(kind) || current.privacy_number === policy.rows[0].number)),
+        inEffect: isTest(kind) ? tests.rows.length > 0 : Boolean(current && policy.rows[0] && (!isConsent(kind) || current.privacy_number === policy.rows[0].number)),
         draft: draft
           ? { draftId: draft.draft_id, status: draft.status, revision: draft.revision, updatedAt: draft.updated_at.toISOString(), isAuthor: draft.author }
           : null,
@@ -324,7 +346,7 @@ export async function legalDocumentText(kind: LegalDocumentKind, version: string
       `SELECT jsonb_build_object('textFa', text_fa, 'textEn', text_en, 'checkboxFa', checkbox_fa, 'checkboxEn', checkbox_en) AS content
        FROM identity_consent_version WHERE kind = $1 AND version_number = $2::int`, [kind, version])
     : await query<{ content: LegalDocumentContent }>(
-      `SELECT sections AS content FROM legal_text_version WHERE kind = $1 AND version_number = $2::int`, [kind as LegalTextKind, version]);
+      `SELECT sections AS content FROM ${tableOf(kind)} WHERE kind = $1 AND version_number = $2::int`, [storedKind(kind), version]);
   if (!rows[0]) throw missing();
   return { kind, version, content: rows[0].content };
 }

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useRef, useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
-import { SUPER_ADMIN_ONLY } from "../../../components/RequestLists";
+import { SIGNED_OUT_NOTE, SUPER_ADMIN_ONLY } from "../../../components/RequestLists";
 import styles from "../../../components/legal/legal.module.css";
 import { Button } from "../../../components/ui/Button";
 import { SelectInput, TextArea } from "../../../components/ui/Field";
@@ -11,7 +11,7 @@ import { Entries, Fact, Facts, Openable, RecordSection, Settings } from "../../.
 import records from "../../../components/ui/Records.module.css";
 import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
-import { useKeepsTypedText } from "../../../lib/admin-command";
+import { useCommandHold, useKeepsTypedText } from "../../../lib/admin-command";
 import { formatAdminDateTime } from "../../../lib/admin-date";
 import {
   accountMoved, ANSWER_LIMIT, CATEGORY_STATUS_LABELS, CATEGORY_STATUS_TONES, CHECK_LIMIT, categoryError, categoryProblems, categoryWord, changeWords, feeWord, parseCategoryDetail, restrictionWord,
@@ -145,6 +145,7 @@ function Request({ id }: { id: string }) {
   const url = `/api/category-corrections/${encodeURIComponent(id)}`;
   const { data, failed, load } = useAdminRead(url, parseCategoryDetail, WORDS);
   const [notice, setNotice] = useState<{ tone: "success" | "warning"; text: string } | null>(null);
+  const signedOut = useCommandHold().phase === "signed_out";
   const step: RequestStep = {
     url, staleCode: "CATEGORY_REQUEST_CHANGED", errorOf: categoryError,
     onSend: () => setNotice(null),
@@ -164,29 +165,33 @@ function Request({ id }: { id: string }) {
       {!data && !failed ? <p role="status">در حال بارگذاری…</p> : null}
       {data ? (
         <>
-          <Facts summary>
-            <Fact label="تغییر">{changeWords(data)}</Fact>
-            <Fact label="وضعیت"><Status tone={CATEGORY_STATUS_TONES[data.status]}><span data-category-status={data.status}>{CATEGORY_STATUS_LABELS[data.status]}</span></Status></Fact>
-            <Fact label="شمارهٔ پیگیری" code="short">{data.reference}</Fact>
-            <Fact label="زمان ثبت">{formatAdminDateTime(data.createdAt)}</Fact>
-          </Facts>
-          <RecordSection title="نوشتهٔ کاربر">
-            <Facts>
-              <Fact label="چرا نادرست است"><bdi className={styles.written}>{data.reason}</bdi></Fact>
-              <Fact label="مدرکی که نام برده"><bdi className={styles.written}>{data.evidence}</bdi></Fact>
-              {data.details.nationality ? <Fact label="ملیت">{country.of(data.details.nationality)}</Fact> : (
-                <>
-                  <Fact label="نام"><bdi>{data.details.firstName} {data.details.lastName}</bdi></Fact>
-                  <Fact label="کد ملی" code="short">{data.details.nationalIdMasked}</Fact>
-                  <Fact label="موبایل" code="short">{data.details.mobileMasked}</Fact>
-                </>
-              )}
-            </Facts>
-          </RecordSection>
-          <Account data={data} />
+          {signedOut ? <p>{SIGNED_OUT_NOTE}</p> : (
+            <>
+              <Facts summary>
+                <Fact label="تغییر">{changeWords(data)}</Fact>
+                <Fact label="وضعیت"><Status tone={CATEGORY_STATUS_TONES[data.status]}><span data-category-status={data.status}>{CATEGORY_STATUS_LABELS[data.status]}</span></Status></Fact>
+                <Fact label="شمارهٔ پیگیری" code="short">{data.reference}</Fact>
+                <Fact label="زمان ثبت">{formatAdminDateTime(data.createdAt)}</Fact>
+              </Facts>
+              <RecordSection title="نوشتهٔ کاربر">
+                <Facts>
+                  <Fact label="چرا نادرست است"><bdi className={styles.written}>{data.reason}</bdi></Fact>
+                  <Fact label="مدرکی که نام برده"><bdi className={styles.written}>{data.evidence}</bdi></Fact>
+                  {data.details.nationality ? <Fact label="ملیت">{country.of(data.details.nationality)}</Fact> : (
+                    <>
+                      <Fact label="نام"><bdi>{data.details.firstName} {data.details.lastName}</bdi></Fact>
+                      <Fact label="کد ملی" code="short">{data.details.nationalIdMasked}</Fact>
+                      <Fact label="موبایل" code="short">{data.details.mobileMasked}</Fact>
+                    </>
+                  )}
+                </Facts>
+              </RecordSection>
+              <Account data={data} />
+            </>
+          )}
           {data.status === "received" ? <Take {...step} /> : null}
           {data.status === "in_review" ? <Decide {...step} request={data} /> : null}
-          <History events={data.events} />
+          {signedOut ? null : <History events={data.events} />}
         </>
       ) : null}
     </Settings>

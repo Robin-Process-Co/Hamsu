@@ -1,12 +1,14 @@
-import { Body, Controller, Get, Headers, Post, Query, Req, Res } from "@nestjs/common";
+import { Body, Controller, Get, Header, Headers, HttpCode, Post, Query, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiForbiddenResponse,
   ApiHeader,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiServiceUnavailableResponse,
   ApiTags,
 } from "@nestjs/swagger";
 import {
@@ -16,6 +18,7 @@ import {
 import { IdentityErrorBodyDto } from "./dto/auth.dto";
 import {
   DuplicateIdentifierErrorDto,
+  RegistrationTextsDto,
   SetRegistrationPasswordDto,
   StartRegistrationDto,
   StartRegistrationResponseDto,
@@ -38,6 +41,22 @@ import { RegistrationService } from "./registration.service";
 @Controller("api/v1/auth/register")
 export class RegisterController {
   constructor(private readonly registration: RegistrationService) {}
+
+  @Post("texts")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({
+    summary: "The test texts for a test mailbox, on Test/Stage only (D-362)",
+    description: "A POST, so the address stands in no URL. The address is neither stored nor looked up. Its versions are the ones that `start` needs.",
+  })
+  @ApiOkResponse({ description: "{ test: true, terms: { version, validFrom, sections }, privacy: { version, validFrom, sections } }" })
+  @ApiBadRequestResponse({ type: IdentityErrorBodyDto })
+  @ApiForbiddenResponse({ type: IdentityErrorBodyDto, description: "REGISTRATION_TEST_ONLY" })
+  @ApiNotFoundResponse({ type: IdentityErrorBodyDto, description: "LEGAL_TEXT_NOT_FOUND: not Test/Stage" })
+  @ApiServiceUnavailableResponse({ type: IdentityErrorBodyDto, description: "LEGAL_TEXT_NOT_PUBLISHED: the two test texts are not both in force" })
+  texts(@Body() body: RegistrationTextsDto) {
+    return this.registration.texts(body.email);
+  }
 
   @Post("start")
   @ApiOperation({

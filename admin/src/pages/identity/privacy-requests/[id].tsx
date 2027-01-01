@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useRef, useState } from "react";
 import { AdminShell } from "../../../components/AdminShell";
+import { SIGNED_OUT_NOTE } from "../../../components/RequestLists";
 import styles from "../../../components/legal/legal.module.css";
 import { Button } from "../../../components/ui/Button";
 import { SelectInput, TextArea } from "../../../components/ui/Field";
@@ -10,7 +11,7 @@ import { Fact, Facts, Openable, RecordSection, Settings } from "../../../compone
 import records from "../../../components/ui/Records.module.css";
 import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
-import { useKeepsTypedText } from "../../../lib/admin-command";
+import { useCommandHold, useKeepsTypedText } from "../../../lib/admin-command";
 import { formatAdminDateTime } from "../../../lib/admin-date";
 import {
   ANSWER_LIMIT, CHECK_LIMIT, PRIVACY_STATUS_LABELS, PRIVACY_STATUS_TONES, PRIVACY_TYPE_LABELS, parsePrivacyDetail, privacyError, privacyProblems,
@@ -110,6 +111,7 @@ function Request({ id }: { id: string }) {
   const url = `/api/privacy-requests/${encodeURIComponent(id)}`;
   const { data, failed, load } = useAdminRead(url, parsePrivacyDetail, WORDS);
   const [notice, setNotice] = useState<{ tone: "success" | "warning"; text: string } | null>(null);
+  const signedOut = useCommandHold().phase === "signed_out";
   const step: RequestStep = {
     url, staleCode: "PRIVACY_REQUEST_CHANGED", errorOf: privacyError,
     onSend: () => setNotice(null),
@@ -128,19 +130,23 @@ function Request({ id }: { id: string }) {
       {!data && !failed ? <p role="status">در حال بارگذاری…</p> : null}
       {data ? (
         <>
-          <Facts summary>
-            <Fact label="نوع">{PRIVACY_TYPE_LABELS[data.type]}</Fact>
-            <Fact label="وضعیت"><Status tone={PRIVACY_STATUS_TONES[data.status]}><span data-privacy-status={data.status}>{PRIVACY_STATUS_LABELS[data.status]}</span></Status></Fact>
-            <Fact label="شمارهٔ پیگیری" code="short">{data.reference}</Fact>
-            <Fact label="زمان ثبت">{formatAdminDateTime(data.createdAt)}</Fact>
-          </Facts>
-          <RecordSection title="نوشتهٔ کاربر">
-            <p>{data.description ? <bdi className={styles.written}>{data.description}</bdi> : "توضیحی نوشته نشده است."}</p>
-            <div><Link href={`/identity/parties/users/${data.userAccountId}`}>حساب این کاربر</Link></div>
-          </RecordSection>
+          {signedOut ? <p>{SIGNED_OUT_NOTE}</p> : (
+            <>
+              <Facts summary>
+                <Fact label="نوع">{PRIVACY_TYPE_LABELS[data.type]}</Fact>
+                <Fact label="وضعیت"><Status tone={PRIVACY_STATUS_TONES[data.status]}><span data-privacy-status={data.status}>{PRIVACY_STATUS_LABELS[data.status]}</span></Status></Fact>
+                <Fact label="شمارهٔ پیگیری" code="short">{data.reference}</Fact>
+                <Fact label="زمان ثبت">{formatAdminDateTime(data.createdAt)}</Fact>
+              </Facts>
+              <RecordSection title="نوشتهٔ کاربر">
+                <p>{data.description ? <bdi className={styles.written}>{data.description}</bdi> : "توضیحی نوشته نشده است."}</p>
+                <div><Link href={`/identity/parties/users/${data.userAccountId}`}>حساب این کاربر</Link></div>
+              </RecordSection>
+            </>
+          )}
           {data.status === "received" ? <Take {...step} /> : null}
           {data.status === "in_review" ? <Answer {...step} /> : null}
-          <History events={data.events} />
+          {signedOut ? null : <History events={data.events} />}
         </>
       ) : null}
     </Settings>

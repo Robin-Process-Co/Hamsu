@@ -9,7 +9,9 @@ import records from "../../../components/ui/Records.module.css";
 import { Status } from "../../../components/ui/Status";
 import { StatusBanner } from "../../../components/ui/StatusBanner";
 import { formatAdminDate } from "../../../lib/admin-date";
-import { DRAFT_LABELS, KIND_LABELS, faNumber, forceState, isConsentKind, parseList, parseReport, type VersionRef } from "../../../lib/legal-document-view";
+import {
+  DRAFT_LABELS, KIND_LABELS, TEST_TEXT_NOTE, faNumber, forceState, isConsentKind, isTestKind, parseList, parseReport, type LegalDocument, type VersionRef,
+} from "../../../lib/legal-document-view";
 
 const TITLE = "متن‌های حقوقی";
 const versionText = (ref: VersionRef) => `نسخهٔ ${faNumber(ref.version)}، از ${formatAdminDate(ref.validFrom)}`;
@@ -39,9 +41,46 @@ function Acceptance() {
   );
 }
 
+function DocumentTable({ label, documents }: { label: string; documents: LegalDocument[] }) {
+  return (
+    <div className={records.wrap}>
+      <table className={records.table} role="table" aria-label={label}>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" scope="col">متن</th>
+            <th role="columnheader" scope="col">نسخهٔ کنونی</th>
+            <th role="columnheader" scope="col">نسخهٔ بعدی</th>
+            <th role="columnheader" scope="col">پیش‌نویس</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {documents.map((document) => {
+            const state = forceState(document);
+            return (
+              <tr key={document.kind} role="row" className={records.row}>
+                <td role="cell"><Link className={records.name} href={`/system/legal-documents/${document.kind}`}>{KIND_LABELS[document.kind]}</Link></td>
+                <td role="cell">
+                  <span className={records.phoneLabel}>نسخهٔ کنونی: </span>
+                  <Status tone={state.tone}>{state.label}</Status>
+                  {document.current ? <span className={records.sub}>{versionText(document.current)}</span> : null}
+                </td>
+                <td role="cell"><span className={records.phoneLabel}>نسخهٔ بعدی: </span>{document.next ? versionText(document.next) : "ندارد"}</td>
+                <td role="cell"><span className={records.phoneLabel}>پیش‌نویس: </span>{document.draft ? DRAFT_LABELS[document.draft.status] : "ندارد"}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function Documents() {
   const { data, failed, load } = useLegalRead("", parseList);
-  const closed = data?.documents.some((document) => !isConsentKind(document.kind) && !document.inEffect);
+  const tests = data?.documents.filter((document) => isTestKind(document.kind)) ?? [];
+  const real = data?.documents.filter((document) => !isTestKind(document.kind)) ?? [];
+  // Where there are test texts, people register with those and not with the real ones.
+  const closed = (tests.length > 0 ? tests : real).some((document) => !isConsentKind(document.kind) && !document.inEffect);
   return (
     <div className={styles.stack}>
       {failed ? (
@@ -53,36 +92,13 @@ function Documents() {
       {!data && !failed ? <p role="status">در حال بارگذاری…</p> : null}
       {data ? (
         <>
-          {closed ? <StatusBanner tone="warning">تا شرایط استفاده و سیاست حریم خصوصی هر دو منتشر و شروع نشوند، ثبت‌نام بسته است.</StatusBanner> : null}
-          <div className={records.wrap}>
-            <table className={records.table} role="table" aria-label={TITLE}>
-              <thead role="rowgroup">
-                <tr role="row">
-                  <th role="columnheader" scope="col">متن</th>
-                  <th role="columnheader" scope="col">نسخهٔ کنونی</th>
-                  <th role="columnheader" scope="col">نسخهٔ بعدی</th>
-                  <th role="columnheader" scope="col">پیش‌نویس</th>
-                </tr>
-              </thead>
-              <tbody role="rowgroup">
-                {data.documents.map((document) => {
-                  const state = forceState(document);
-                  return (
-                    <tr key={document.kind} role="row" className={records.row}>
-                      <td role="cell"><Link className={records.name} href={`/system/legal-documents/${document.kind}`}>{KIND_LABELS[document.kind]}</Link></td>
-                      <td role="cell">
-                        <span className={records.phoneLabel}>نسخهٔ کنونی: </span>
-                        <Status tone={state.tone}>{state.label}</Status>
-                        {document.current ? <span className={records.sub}>{versionText(document.current)}</span> : null}
-                      </td>
-                      <td role="cell"><span className={records.phoneLabel}>نسخهٔ بعدی: </span>{document.next ? versionText(document.next) : "ندارد"}</td>
-                      <td role="cell"><span className={records.phoneLabel}>پیش‌نویس: </span>{document.draft ? DRAFT_LABELS[document.draft.status] : "ندارد"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          {closed ? <StatusBanner tone="warning">{tests.length > 0 ? "اینجا فقط با نشانی آزمایشی و متن‌های آزمایشی ثبت‌نام می‌شود. تا هر دو متن آزمایشی منتشر و شروع نشوند، ثبت‌نام بسته است." : "تا شرایط استفاده و سیاست حریم خصوصی هر دو منتشر و شروع نشوند، ثبت‌نام بسته است."}</StatusBanner> : null}
+          <DocumentTable label={TITLE} documents={real} />
+          {tests.length > 0 ? (
+            <RecordSection title="متن‌های آزمایشی" note={TEST_TEXT_NOTE}>
+              <DocumentTable label="متن‌های آزمایشی" documents={tests} />
+            </RecordSection>
+          ) : null}
           <Acceptance />
         </>
       ) : null}

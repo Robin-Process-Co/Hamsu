@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
-import { query, withTransaction } from "../db";
+import { query, queryOn, withTransaction } from "../db";
+import { registeredWithTestTexts } from "../legal/legal-text";
 import { mayRegister } from "../registration-limit";
 
 export const MAX_TEST_DAYS = 30;
@@ -81,7 +82,7 @@ export async function testAccounts() {
 
 /**
  * Lists an account. Only one whose mailbox is a test mailbox of this server, as for registration: any other may belong to
- * a real person, also when it was registered before that limit. One that has begun a verification, was asked about at a
+ * a real person, also when it was registered before that limit. It was also registered with the test texts. One that has begun a verification, was asked about at a
  * provider or consented to it is refused too, unless it was listed before.
  */
 export async function addTestAccount(operatorId: string, input: { userAccountId: string; days: number; reason: string }) {
@@ -103,6 +104,9 @@ export async function addTestAccount(operatorId: string, input: { userAccountId:
     if (state.current) throw new ConflictException({ code: "TEST_ACCOUNT_LISTED", message: "This account is already listed" });
     if (!mayRegister(account.rows[0].email)) {
       throw new ConflictException({ code: "TEST_ACCOUNT_REFUSED", message: "The mailbox of this account is not a test mailbox of this server" });
+    }
+    if (!(await registeredWithTestTexts(input.userAccountId, queryOn(client)))) {
+      throw new ConflictException({ code: "TEST_ACCOUNT_REFUSED", message: "This account was not registered with the test texts" });
     }
     if (!state.listed && state.real) {
       throw new ConflictException({ code: "TEST_ACCOUNT_REFUSED", message: "This account has begun an identity verification and may belong to a real person" });

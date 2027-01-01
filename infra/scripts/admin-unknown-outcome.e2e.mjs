@@ -133,21 +133,25 @@ const market = (reads) => ({
   [`GET ${OPP}`]: reads,
   [`POST ${OPP}/approve`]: [[504, { code: "COMMAND_OUTCOME_UNKNOWN" }]],
 });
+/** Approves: the question first, then `use` on its confirmation. A double press may have left the question open. */
+const approve = async ({ page }, use = (button) => button.click()) => {
+  const yes = page.getByRole("button", { name: "تأیید شود", exact: true });
+  if (!(await yes.isVisible())) await page.getByRole("button", { name: "تأیید انتشار", exact: true }).click();
+  await use(yes);
+};
 await scenario("marketplace: the warning survives a failed read", `/marketplace/opportunities/${ID}`,
   // With the right to the list, the path of the page leads back to it.
   { ...market([opportunity, [503, { code: "MARKET_COMMAND_UNAVAILABLE" }]]), "GET /api/auth/me": [[200, { ...ME, permissions: ["opportunity:review"] }]] },
   async (t) => {
-    await t.page.getByRole("button", { name: "تأیید انتشار" }).click();
+    await approve(t);
     await t.sees("وضعیت تازه خوانده نشد");
     await t.sees(UNKNOWN);
     expect(!NOTHING_CHANGED.test(await t.text()), "no claim that nothing changed");
     // The form stays, so that typed text is not lost (D-181). No way of using it sends anything.
-    const button = t.page.getByRole("button", { name: "تأیید انتشار" });
-    await button.click();
-    await button.dblclick();
-    await button.press("Enter");
-    await button.press("Space");
-    await button.evaluate((el) => { el.click(); el.closest("form")?.requestSubmit(); });
+    for (const use of [(b) => b.click(), (b) => b.dblclick(), (b) => b.press("Enter"), (b) => b.press("Space"), (b) => b.evaluate((el) => { const form = el.closest("form"); el.click(); form?.requestSubmit(); })]) {
+      await approve(t, use);
+    }
+    await t.sees("این درخواست ارسال نشد");
     // Neither does another page of the panel.
     await t.page.locator('main a[href="/marketplace/opportunities"]').click();
     await t.page.getByRole("link", { name: "رفتن به همان صفحه" }).click();
@@ -163,7 +167,7 @@ await scenario("marketplace: the warning survives a failed read", `/marketplace/
   await scenario("KYC: a slow command of another page blocks one attempt, says so, and does not lock the page", `/marketplace/opportunities/${ID}`,
     { ...market([opportunity]), [`POST ${OPP}/approve`]: [() => slow], [`GET ${KYC}`]: [kycCase("under_review")], [`POST ${KYC}/decision`]: [[200, {}]] },
     async (t) => {
-      await t.page.getByRole("button", { name: "تأیید انتشار" }).click();
+      await approve(t);
       await t.page.evaluate((url) => window.next.router.push(url), `/identity/kyc/cases/${ID}`); // the page is left, not reloaded
       await t.sees("s***@example.invalid");
       await decide(t);
@@ -242,10 +246,9 @@ const signInAgain = async (t, answers) => {
   const answers = market([opportunity]);
   answers[`POST ${OPP}/approve`] = [endedSession(answers)];
   await scenario("marketplace: without a session and typed text the page shows only the notice", `/marketplace/opportunities/${ID}`, answers, async (t) => {
-    const approve = t.page.getByRole("button", { name: "تأیید انتشار" });
-    await approve.click();
+    await approve(t);
     await t.page.locator('[data-command-hold="signed_out"]').waitFor();
-    await approve.waitFor({ state: "hidden" });
+    await t.page.getByRole("button", { name: "تأیید انتشار" }).waitFor({ state: "hidden" });
     expect(!(await t.text()).includes("Synthetic"), "no record");
   });
 }
@@ -269,7 +272,7 @@ const publishDraft = async ({ page }) => {
 };
 for (const [name, url, answers, send] of [
   ["KYC", `/identity/kyc/cases/${ID}`, (refusal) => ({ [`GET ${KYC}`]: [kycCase("under_review"), refusal, kycCase("approved")], [`POST ${KYC}/decision`]: ["lost"] }), decide],
-  ["marketplace", `/marketplace/opportunities/${ID}`, (refusal) => market([opportunity, refusal, opportunity]), (t) => t.page.getByRole("button", { name: "تأیید انتشار" }).click()],
+  ["marketplace", `/marketplace/opportunities/${ID}`, (refusal) => market([opportunity, refusal, opportunity]), (t) => approve(t)],
   ["configuration", "/system/configuration?tab=drafts", (refusal) => ({ [`GET ${CONFIG}`]: [configuration, refusal, configuration], [`POST ${PUBLISH}`]: ["lost"] }), (t) => publishDraft(t)],
 ]) {
   for (const status of [403, 404]) {
@@ -289,16 +292,16 @@ for (const [name, url, answers, send] of [
 await scenario("marketplace: after a successful read the warning stays and a repeat is the operator's choice", `/marketplace/opportunities/${ID}`,
   market([opportunity]),
   async (t) => {
-    await t.page.getByRole("button", { name: "تأیید انتشار" }).click();
+    await approve(t);
     await t.sees(UNKNOWN);
     await t.page.waitForTimeout(500);
     expect(t.count(`POST ${OPP}/approve`) === 1, "nothing is sent again by itself");
     expect(t.count(`GET ${OPP}`) >= 2, "the state was read again");
-    await t.page.getByRole("button", { name: "تأیید انتشار" }).click();
+    await approve(t);
     await t.page.waitForTimeout(500);
     expect(t.count(`POST ${OPP}/approve`) === 1, "not before the operator confirmed the review");
     await t.page.getByRole("button", { name: "بررسی کردم" }).click();
-    await t.page.getByRole("button", { name: "تأیید انتشار" }).dblclick();
+    await approve(t, (button) => button.dblclick());
     await t.page.waitForTimeout(500);
     expect(t.count(`POST ${OPP}/approve`) === 2, "the operator may repeat, once per decision");
   });
