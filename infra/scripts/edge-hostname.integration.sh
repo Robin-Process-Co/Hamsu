@@ -162,6 +162,19 @@ check "another path below the callback is not exempt" 403 "$(code reqs -H 'Origi
 direct="$(docker exec "$P-apps" curl -s -o /dev/null -D - -H 'Origin: https://example.com' http://kong:8000/api/v1/auth/session | tr -d '\r' | awk 'tolower($1)=="access-control-allow-origin:" {print $2}')"
 check "Kong itself does not echo a foreign origin" 1 "$([[ "$direct" != "*" && "$direct" != "https://example.com" ]] && echo 1)"
 
+echo "== requests that send a code"
+# The checks above used two of the eleven at once. The rest and more go to all routes together.
+SEND=(register/start Login/Start/ challenge/resend recovery/password recovery/username)
+statuses=""
+for i in $(seq 0 14); do statuses+="$(code reqs -X POST "https://$MAIN/api/v1/auth/${SEND[i % 5]}") "; done
+check "the first ones pass" 200 "${statuses%% *}"
+check "and then the sender is refused, whatever the route" 429 "$(awk '{print $NF}' <<<"$statuses")"
+check "also on the other name of the registration route" 429 "$(code reqs -X POST "https://$MAIN/api/v1/registration/start")"
+check "with an answer that the pages know" RATE_LIMITED "$(reqs -X POST "https://$MAIN/api/v1/auth/register/start" | grep -o RATE_LIMITED)"
+check "a refused one is not framed either" DENY "$(header x-frame-options reqs -X POST "https://$MAIN/api/v1/auth/register/start")"
+check "checking a code is not counted" 200 "$(code reqs -X POST "https://$MAIN/api/v1/auth/register/verify-email-otp")"
+check "nor is any other path" 200 "$(code reqs "$API")"
+
 echo "== framing"
 for path in /login / /health /robots.txt; do
   check "Admin $path: frame-ancestors none" 1 "$(header content-security-policy reqs "https://$ADMIN$path" | grep -c "frame-ancestors 'none'")"
@@ -203,6 +216,10 @@ behind_cdn "$gateway/32" 198.51.100.0/24
 for url in "https://$MAIN/seen-address" "https://$ADMIN/seen-address"; do
   check "the address that the CDN states is used: $url" 203.0.113.7 "$(body reqs -H 'X-Real-IP: 203.0.113.7' -H 'X-Forwarded-For: 192.0.2.1' "$url")"
 done
+# Each address that the CDN states has its own count.
+for _ in $(seq 1 13); do last="$(code reqs -X POST -H 'X-Real-IP: 203.0.113.8' "https://$MAIN/api/v1/auth/register/start")"; done
+check "one sender behind the CDN is refused" 429 "$last"
+check "another one is not" 200 "$(code reqs -X POST -H 'X-Real-IP: 203.0.113.9' "https://$MAIN/api/v1/auth/register/start")"
 check "Main answers through the CDN" MAIN-APP "$(body reqs "https://$MAIN/")"
 check "HTTP-01 answers through the CDN" acme-ok "$(body req "http://$MAIN/.well-known/acme-challenge/probe")"
 for url in "https://$MAIN/" "https://$MAIN/api/v1/auth/session" "https://$ADMIN/login"; do

@@ -253,7 +253,11 @@ Resending shall not reset failed-attempt counters or active restrictions.
 
 Codes shall be bound to the relevant account or registration request, purpose, and challenge. A code for one purpose shall not be accepted for another.
 
-Additional destination-based and network-address-based throttling shall apply. **Numerical limits and exact enforcement parameters for destination-based and network-address-based throttling remain unresolved and unapproved** (do not invent values; implemented challenge limits in §5.2 table above are distinct from these still-OPEN parameters).
+Additional destination-based and network-address-based throttling applies. The values are technical, determined by MasterAgent on 2027-01-01 (D-182):
+
+- **Registration codes by destination:** the limits above also hold for one email address over all its registration requests. All `+tag` forms of an address together get at most 20 codes per hour and 50 per 24 hours. While one is being sent, the next request for the same mailbox is refused.
+- **By network address:** the Main edge accepts 10 requests per minute, with a burst of 10, from one client address over all public routes that send a code or a link. The answer is 429 `RATE_LIMITED`.
+- **SMS by destination number** over several accounts has no value yet; each account has the limits above.
 
 Code values shall not be written to application logs or audit records.
 
@@ -1193,7 +1197,7 @@ Acceptance criteria in this document describe expected behavior and future verif
 | Limited dashboard + session `X-Session-Id` (DB `auth_session`, idle/absolute checks) | **Implemented** | Session load rejects revoked/expired/idle rows; does not accept unverified Keycloak claims as product session proof |
 | Iranian ownership-match / SMS access / Visual KYC handoff displays | **Handoff status only** | `GET /api/v1/auth/session/me` + PWA `/verification`; Finnotech not executed without credentials/enablement |
 | §10 incomplete-registration deactivation | **Blocked / unavailable** | Always `DEACTIVATION_UNAVAILABLE` until obligation/contract/finance eligibility + D-124 key enforceable; Admin UI does not offer a successful-action form; Admin scenarios unwritten |
-| Destination-based / network-address OTP throttling parameters | **Unresolved / unapproved** | Spec requires them (§5.2); no approved numeric policy |
+| Destination-based / network-address OTP throttling parameters | **Email and network address: implemented** with technical values (§5.2). SMS by number: open | §5.2 |
 | Admin support command JWT authenticity | **Fail-closed** | Requires `ADMIN_OIDC_ISSUER` + `ADMIN_OIDC_JWKS_URL`; unsigned decode is not accepted; JWKS verify wiring still pending (`ADMIN_TOKEN_VERIFY_UNAVAILABLE`) |
 | Development deployment on push to `main` | **Authorized for development server** per architecture §9.2 and owner scope | Observing a green push is not by itself proof that a specific deploy finished—check the deploy workflow run |
 

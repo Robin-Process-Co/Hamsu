@@ -253,6 +253,13 @@ async function run() {
   );
   assert.equal(firstStatus.rows[0].status, "superseded");
 
+  // Requests at the same moment send one link.
+  const atOnce = await seedUserAccount("atonce");
+  await query(`UPDATE user_account SET email = 'atonce@example.test', email_verified_at = NOW() WHERE user_account_id = $1`, [atOnce.userAccountId]);
+  const linksBefore = recorded.links.length;
+  await Promise.all(Array.from({ length: 6 }, () => recovery.requestPasswordReset("atonce@example.test")));
+  assert.equal(recorded.links.length, linksBefore + 1);
+
   const revokeUser = await seedUserAccount("revokefail");
   await query(
     `UPDATE user_account SET email = $1, email_verified_at = NOW() WHERE user_account_id = $2`,

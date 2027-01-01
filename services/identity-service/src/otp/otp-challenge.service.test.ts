@@ -649,6 +649,58 @@ async function run() {
     }
   }
 
+  // --- Registration codes are limited by mailbox, over all registration requests (§5.2) ---
+  {
+    // Sent before at `minutesAgo`, each for a request of its own.
+    const sentBefore = async (email: string, count: number, minutesAgo: number) => {
+      for (let i = 0; i < count; i += 1) {
+        const { registrationRequestId } = await seedRegistrationRequest("limit");
+        await query(`UPDATE registration_request SET email = $2 WHERE registration_request_id = $1`, [registrationRequestId, email]);
+        await insertOpenChallengeFixture({ purpose: PURPOSE, registrationRequestId, plaintextCode: "555555", issuedAt: new Date(Date.now() - minutesAgo * 60_000) });
+      }
+    };
+    /** Whether a new request for the address gets past the limits. Rolled back, so it does not count. */
+    const allowed = async (email: string) => {
+      const { registrationRequestId } = await seedRegistrationRequest("limit-new");
+      await query(`UPDATE registration_request SET email = $2 WHERE registration_request_id = $1`, [registrationRequestId, email]);
+      const done = new Error("rolled back");
+      try {
+        await withTransaction(async (client) => {
+          await otp.insertChallengeInTransaction(client, { purpose: PURPOSE, registrationRequestId, deliveryAddress: email }, "test");
+          throw done;
+        });
+      } catch (err) {
+        if (err === done) return true;
+        assert.ok(isHttp(err, 429, "RATE_LIMITED"), String(err));
+      }
+      return false;
+    };
+    await sentBefore("hour@example.test", 4, 5);
+    assert.equal(await allowed("hour@example.test"), true);
+    await sentBefore("Hour@Example.test", 1, 5);
+    assert.equal(await allowed("hour@example.test"), false, "five in an hour, whatever the request");
+    assert.equal(await allowed("hour+tag@example.test"), true, "another address of the mailbox has its own five");
+    assert.equal(await allowed("other@example.test"), true);
+    assert.equal(await allowed("hour@example.test.invalid"), true);
+
+    await sentBefore("day@example.test", 10, 120);
+    assert.equal(await allowed("day@example.test"), false, "ten in a day");
+    await sentBefore("yesterday@example.test", 10, 25 * 60);
+    assert.equal(await allowed("yesterday@example.test"), true);
+
+    for (let i = 0; i < 5; i += 1) await sentBefore(`tags+${i}@example.test`, 4, 5);
+    assert.equal(await allowed("tags+new@example.test"), false, "twenty in an hour for the mailbox");
+    for (let i = 0; i < 5; i += 1) await sentBefore(`tagday+${i}@example.test`, 10, 120);
+    assert.equal(await allowed("tagday@example.test"), false, "fifty in a day for the mailbox");
+
+    // While one message to the mailbox is being sent, the next request is refused at once.
+    await withTransaction(async (client) => {
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext('registration_mailbox'), hashtext('busy@example.test'))`);
+      assert.equal(await allowed("busy+1@example.test"), false);
+    });
+    assert.equal(await allowed("busy+1@example.test"), true);
+  }
+
   // eslint-disable-next-line no-console
   console.log("identity-service otp-challenge.service (§5.2 persistence) tests passed");
   await closePool();
