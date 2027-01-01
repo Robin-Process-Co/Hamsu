@@ -1826,7 +1826,11 @@ const receiptReview = (stop) => async (page) => {
     await evidence.focus();
     check((await day.inputValue()) === "۱۴۰۵/۰۹/۲۹" && (await time.inputValue()) === "۰۹:۱۵", `the day and the time in Persian digits, got ${await day.inputValue()} ${await time.inputValue()}`);
     if (stop === "confirm-calendar") {
-      const focused = (name) => page.waitForFunction((label) => document.activeElement?.getAttribute("aria-label") === label, name);
+      // A failure names what holds the focus instead: nothing, the calendar that opened again, or another element.
+      const focused = (name) => page.waitForFunction((label) => document.activeElement?.getAttribute("aria-label") === label, name).catch(async (cause) => {
+        const now = await page.evaluate(() => `${document.activeElement?.outerHTML.slice(0, 200)}; calendars open: ${document.querySelectorAll('[role="dialog"]').length}`);
+        throw new Error(`the focus is not on "${name}" but on ${now}; the day is ${await day.inputValue()}`, { cause });
+      });
       await button("باز کردن تقویم").click();
       await focused("۲۹ آذر ۱۴۰۵");
       await page.keyboard.press("ArrowRight");
