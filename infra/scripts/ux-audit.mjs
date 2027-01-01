@@ -3946,6 +3946,8 @@ const identityConsent = (lang, stop) => async (page) => {
 
 /** The provider refused the details, or is closed for the night: no rejection, the typed values stay, and unchanged details are not sent again. Every answer is SIMULATED. */
 const videoAnswer = (lang, code) => async (page) => {
+  const lost = code === "LOST"; // the CDN gave up first: a page of its own, and the video may have been sent on
+  if (lost) await page.clock.install();
   const kase = (caseKind, status) => ({ caseKind, status, correctionReason: null, updatedAt: at(-3) });
   await mainForm(page, lang, "/verification", (pathname) => (pathname === CONSENT_PATH ? consentOf("identity_video", 1, at(-1)) : null), {
     accountCategory: "legal_entity_operator", companyIdentifiersRecorded: true, representative: { boardListingFinished: true, identityEvidenceRecorded: false },
@@ -3955,9 +3957,10 @@ const videoAnswer = (lang, code) => async (page) => {
   let videos = 0;
   await page.route("**/verification/iranian/visual-kyc", (r) => {
     videos += 1;
+    if (lost) return r.fulfill({ status: 504, contentType: "text/html", body: "<html><body><h1>504 Gateway Time-out</h1></body></html>" });
     return r.fulfill({ status: code === "VISUAL_KYC_NOT_COMPARED" ? 422 : 503, json: { code, message: "synthetic" } });
   });
-  const answer = page.getByText(code === "VISUAL_KYC_NOT_COMPARED" ? (lang === "fa" ? /مقایسه‌ای انجام نداد/ : /made no comparison/) : lang === "fa" ? /حدوداً از ساعت ۲۳/ : /from about 23:00/);
+  const answer = page.getByText(lost ? (lang === "fa" ? /پاسخی دریافت نشد و نتیجه معلوم نیست/ : /No answer was received and the result is not known/) : code === "VISUAL_KYC_NOT_COMPARED" ? (lang === "fa" ? /مقایسه‌ای انجام نداد/ : /made no comparison/) : lang === "fa" ? /حدوداً از ساعت ۲۳/ : /from about 23:00/);
   const send = page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true });
   await page.locator("#birth-date").fill(lang === "fa" ? "1370/01/15" : "1991/04/04");
   await page.locator("#card-serial").fill("SYNTHETIC9");
@@ -3965,6 +3968,14 @@ const videoAnswer = (lang, code) => async (page) => {
   await send.click();
   await answer.waitFor();
   check((await page.locator("#card-serial").inputValue()) === "SYNTHETIC9" && videos === 1, "typed values kept after one request");
+  if (lost) {
+    await page.getByText(lang === "fa" ? /ارسال دوباره تا حدود دو دقیقه بسته است/ : /sending again is closed for about two minutes/).waitFor();
+    await page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true, disabled: true }).waitFor();
+    await page.locator("#card-serial").press("Enter");
+    await page.clock.fastForward(121_000);
+    await page.getByRole("button", { name: lang === "fa" ? "ارسال برای بررسی" : "Submit for review", exact: true, disabled: false }).waitFor();
+    return check(videos === 1, `nothing sent while it was closed, nor by itself afterwards, got ${videos}`);
+  }
   if (code !== "VISUAL_KYC_NOT_COMPARED") return;
   await send.click();
   await answer.waitFor();
@@ -5139,6 +5150,7 @@ const SURFACES = {
     ...both("representative-number", (lang) => representative(lang, "number")),
     ...both("representative-video", (lang) => representative(lang, "video")),
     ...both("video-not-compared", (lang) => videoAnswer(lang, "VISUAL_KYC_NOT_COMPARED")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
+    ...both("video-lost-answer", (lang) => videoAnswer(lang, "LOST")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...both("video-closed-hours", (lang) => videoAnswer(lang, "VISUAL_KYC_CLOSED_HOURS")).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["live", "counting", "done", "dark", "hidden", "chosen", "chosen-large", "denied", "file-only"].flatMap((stop) => both(`selfie-${stop}`, (lang) => selfie(lang, stop))).map(([name, go]) => [name, go, DEEP_WIDTHS]),
     ...["list", "sent"].flatMap((stop) => both(`privacy-requests-${stop}`, (lang) => privacyRequests(lang, stop))),

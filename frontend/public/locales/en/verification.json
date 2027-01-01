@@ -121,6 +121,7 @@
     "videoHelp": "Record a video of a few seconds with the front camera, in MP4 or WebM, at most 5 MB and 60 seconds. MOV, which iPhone cameras usually record, is not accepted at the moment.",
     "videoTooLarge": "The video is larger than 5 MB. Record a shorter video or lower the recording quality of your phone camera (for example 720p).",
     "submit": "Submit for review",
+    "held": "The result of the last submission is not known, so sending again is closed for about two minutes.",
     "temporarilyUnavailable": "Visual verification is temporarily unavailable. This is not a rejection. Try again later.",
     "privacy": "The video is sent to the verification provider to check your identity."
   },
