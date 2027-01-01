@@ -77,7 +77,7 @@ export const FINNOTECH_CONTRACTED_SCOPES: readonly string[] = [
   "kyc:foreigner-id-inquiry:get",
   "kyb:board-members:get",
   "kyb:company-info:get",
-  // Confirmed 2027-01-01 (D-140 amendment of that day).
+  // D-140 amendment 2027-01-01.
   "facility:shahkar:get",
 ];
 
