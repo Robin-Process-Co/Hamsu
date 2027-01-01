@@ -312,6 +312,8 @@ async function establishOrWait(db: PoolClient, competition: Competition, row: Ro
       payload: {
         allocation_id: row.allocation_id, opportunity_id: competition.opportunityId, reason: "party_held", identity_reason: identityReason, referred_at: clock.iso,
         participant_party_id: row.participant_party_id, organizer_party_id: competition.organizerPartyId,
+        // D-362: the mark as on allocation.established; null where only test accounts may act and it is not known.
+        synthetic_test: testMarkOf(hold === null ? undefined : hold.listing, parties),
       },
     });
     await bumpLock(db, competition.opportunityId);
@@ -649,12 +651,14 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
     }
   }
 
+  // For the mark of what the end of this window sends: asked before the transaction, and it decides nothing.
+  const endListing = await listingFor([competitionBefore?.organizerPartyId, before?.participant_party_id]);
   await withTransaction(async (db) => {
     if (!(await lockCompetition(db, opportunityId))) return finishJob(db, job, workerId);
     const competition = (await loadCompetition(db, opportunityId))!;
     const clock = await clockFn(db);
     for (const found of closed) {
-      await applyVerified(db, competition, found.side, found.confirmationId, found.partyId, found.verified, null, clock, null);
+      await applyVerified(db, competition, found.side, found.confirmationId, found.partyId, found.verified, null, clock, null, endListing);
     }
     const row = (await loadRows(db, opportunityId)).find((r) => r.allocation_id === allocationId);
     // Stale job: established, released, suspended or given another window meanwhile.
@@ -662,9 +666,9 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
       if (row.confirmed_at && row.organizer_confirmed_at) {
         // Both confirmed in time; only the establishment waits (hold). The window end changes nothing.
       } else if (row.organizer_confirmed_at) {
-        await releaseAllocation(db, competition, row, "response_deadline_expired", clock, "system");
+        await releaseAllocation(db, competition, row, "response_deadline_expired", clock, "system", endListing);
       } else {
-        await suspendForReview(db, opportunityId, competition.organizerPartyId, row, clock);
+        await suspendForReview(db, opportunityId, competition.organizerPartyId, row, clock, endListing);
       }
     }
     await finishJob(db, job, workerId);
@@ -675,7 +679,7 @@ export async function runReservationExpiry(job: Job, workerId: string, clockFn: 
  * Suspends an allocation whose window ended without the organizer's confirmation. The suspension is
  * the review case of D-323: opened with its limit now, or returned to review after the one extension.
  */
-async function suspendForReview(db: PoolClient, opportunityId: string, organizerPartyId: string, row: Row, clock: Clock): Promise<void> {
+async function suspendForReview(db: PoolClient, opportunityId: string, organizerPartyId: string, row: Row, clock: Clock, listing?: TestListing | null): Promise<void> {
   const reason = row.confirmed_at ? "organizer_not_confirmed" : "both_not_confirmed";
   await reviewAtSuspension(db, opportunityId, row.allocation_id, reason, clock);
   await query(
@@ -689,6 +693,7 @@ async function suspendForReview(db: PoolClient, opportunityId: string, organizer
     payload: {
       allocation_id: row.allocation_id, opportunity_id: opportunityId, reason, suspended_at: clock.iso,
       participant_party_id: row.participant_party_id, organizer_party_id: organizerPartyId,
+      synthetic_test: testMarkOf(listing, [organizerPartyId, row.participant_party_id]),
     },
   });
   await bumpLock(db, opportunityId);
