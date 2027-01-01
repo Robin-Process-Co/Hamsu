@@ -77,7 +77,9 @@ const MIN_REASON = 10;
 const MAX_REASON = 2000;
 
 /**
- * What a command came to. `no_effect`: the handler accepted the event and the record is as it was. `unknown`: it was begun and its end was never recorded, or the failure does not say.
+ * What a command came to. `no_effect`: the handler accepted the event and the record is as it was.
+ * `applied`: it accepted the event and the record is another than before; the two looks are outside its transaction, so a
+ * change by someone else in between counts too. `unknown`: it was begun and its end was never recorded, or the failure does not say.
  */
 export type ReplayState = "requested" | "expired" | "applied" | "no_effect" | "already_applied" | "refused" | "unknown";
 
@@ -259,6 +261,7 @@ export function deadLetterReplay<E>(options: DeadLetterReplayOptions<E>) {
         if (!started) throw refused("DEAD_LETTER_COMMAND_USED", "This request was already confirmed. It does not run again.");
         let end: "applied" | "no_effect" | "already_applied" | null = null;
         let begun = false;
+        let handled = false;
         let late = false;
         const applyMs = options.applyMs ?? 6_000;
         // `late` first: a handler that is no longer waited for changes nothing that is recorded here.
@@ -268,6 +271,7 @@ export function deadLetterReplay<E>(options: DeadLetterReplayOptions<E>) {
             const before = await options.stateOf(given);
             begun = true;
             await handler(given);
+            handled = true;
             const after = await options.stateOf(given);
             if (!late) end = before === after ? "no_effect" : "applied";
           }), applyMs, "applying a dead letter");
@@ -275,7 +279,8 @@ export function deadLetterReplay<E>(options: DeadLetterReplayOptions<E>) {
         } catch (err) {
           // With an end, the event was applied and only the marker could not be written: the record says what happened.
           if (!end) {
-            const unclear = late || (begun && dependencyUnavailable(err));
+            // Once the handler has returned, no later failure may say that nothing was applied.
+            const unclear = late || handled || (begun && dependencyUnavailable(err));
             options.log("dead_letter_replay_failed", { commandId, eventType: asked.eventType, outcome: unclear ? "unknown" : "refused", cause: late ? "TIMEOUT" : causeOf(err) });
             await step(commandId, unclear ? "unknown" : "refused", operatorId);
             if (unclear) throw new DeadLetterError("DEAD_LETTER_OUTCOME_UNKNOWN", "The event may have been applied. The message is still in the queue.", 503);

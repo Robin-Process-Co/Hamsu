@@ -201,8 +201,31 @@ test("dead letters, over HTTP with a real broker: the Super Admin only; a reques
         assert.deepEqual(codeOf(await confirm(old)), [409, "DEAD_LETTER_COMMAND_EXPIRED"]);
         assert.equal(await state(second), "Active");
 
+        // ---- a handler that waits longer than the limit and commits later: a second command changes nothing twice ----
+        const holder = await getPool().connect();
+        try {
+          await holder.query("BEGIN");
+          await holder.query("SELECT 1 FROM opportunity WHERE opportunity_id = $1 FOR UPDATE", [second]);
+          const waits = await send("/commands", { eventId: early.event_id, sha256: hashes[3], reason: REASON });
+          assert.deepEqual(codeOf(await confirm(waits.body.commandId)), [503, "DEAD_LETTER_OUTCOME_UNKNOWN"]);
+          assert.equal(await state(second), "Active");
+          const next = await send("/commands", { eventId: early.event_id, sha256: hashes[3], reason: REASON });
+          assert.equal(next.status, 200, "the lock and the message are free again");
+          await holder.query("COMMIT");
+          for (let i = 0; i < 100 && (await state(second)) !== "Allocating"; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+          const version = async () => (await query<{ v: string }>("SELECT row_version::text AS v FROM opportunity WHERE opportunity_id = $1", [second]))[0].v;
+          const before = await version();
+          const late = await confirm(next.body.commandId);
+          // Whether the first one has written its marker by now is open; that the event works once is not.
+          assert.ok(late.status === 200 && ["no_effect", "already_applied"].includes(late.body.state) && late.body.removed, JSON.stringify(late.body));
+          assert.deepEqual([await state(second), await version()], ["Allocating", before]);
+        } finally {
+          await holder.query("ROLLBACK").catch(() => undefined);
+          holder.release();
+        }
+
         const { body: record } = await send("/commands");
-        assert.deepEqual([record.open, record.commands.map((c: { state: string }) => c.state)], [true, ["already_applied", "no_effect", "applied", "expired"]]);
+        assert.deepEqual([record.open, record.commands.slice(1).map((c: { state: string }) => c.state)], [true, ["unknown", "already_applied", "no_effect", "applied", "expired"]]);
         // The record can only grow, and it holds no content.
         for (const table of ["dead_letter_command", "dead_letter_command_step"]) {
           for (const change of [`UPDATE ${table} SET command_id = command_id`, `DELETE FROM ${table}`]) await assert.rejects(query(change), /./);
@@ -223,13 +246,14 @@ test("dead letters, real broker: a refusing handler leaves the message, a failur
     let once = async (_: string, event: Envelope, run: (event: Envelope) => Promise<void>) => { await run(event); return true; };
     let busy = false;
     let version = 0;
+    let look = async (): Promise<string | null> => String(version);
     const logged: Array<[string, Record<string, string | null>]> = [];
     let rule: () => ReturnType<ReplayRule> = () => null;
     const replay = deadLetterReplay<Envelope>({
       queue: INBOX, access: brokerAccess, rules: { "test.replayed": () => rule(), "test.unhandled": allowed }, handlers: { "test.replayed": () => handler() },
       once: (...given) => once(...given), query: (sql, params) => query(sql, params) as Promise<never[]>,
       alone: async (work) => (busy ? null : { value: await work() }),
-      stateOf: async () => String(version), log: (event, detail) => { logged.push([event, detail]); }, applyMs: 500,
+      stateOf: () => look(), log: (event, detail) => { logged.push([event, detail]); }, applyMs: 500,
     });
     const code = (work: Promise<unknown>) => work.then(() => "ok", (err: { code?: string; message: string }) => err.code ?? err.message);
     const asked = async () => {
@@ -268,22 +292,31 @@ test("dead letters, real broker: a refusing handler leaves the message, a failur
     assert.deepEqual([await code(replay.confirm("sa", cut)), await outcome(cut)], ["DEAD_LETTER_COMMAND_USED", ["unknown", false]]);
     await settled(3);
 
+    // The look after the handler fails: the event was applied, so the record does not say that it was refused.
+    const usual = look;
+    handler = async () => { version++; look = async () => { throw new Error("no answer"); }; };
+    const unseen = await asked();
+    assert.deepEqual([await code(replay.confirm("sa", unseen)), await outcome(unseen)], ["DEAD_LETTER_OUTCOME_UNKNOWN", ["unknown", false]]);
+    look = usual;
+    handler = async () => { version++; };
+    await settled(4);
+
     once = async (_, event, run) => { await run(event); throw new Error("redis timeout"); };
     const marked = await asked();
     assert.deepEqual([await code(replay.confirm("sa", marked)), await outcome(marked)], ["ok", ["applied", true]]);
-    await settled(3);
+    await settled(4);
 
     const unhandled = envelope("test.unhandled", { opportunity_id: randomUUID() });
     const [sha256] = await queue.put(unhandled);
     const none = await replay.request("sa", { eventId: unhandled.event_id, sha256, reason: REASON });
     assert.deepEqual([await code(replay.confirm("sa", none.commandId)), await outcome(none.commandId)], ["DEAD_LETTER_NOT_ALLOWED", ["requested", false]]);
-    await settled(4);
+    await settled(5);
 
     // A rule may read a database: its answer is waited for, asked again at the confirmation, and its failure begins nothing.
     const ruled = await asked();
     rule = async () => "DEAD_LETTER_TOO_LATE";
     assert.deepEqual([await code(replay.confirm("sa", ruled)), await outcome(ruled)], ["DEAD_LETTER_TOO_LATE", ["requested", false]]);
-    assert.equal((await replay.list()).letters.filter((letter) => letter.refusal === "DEAD_LETTER_TOO_LATE").length, 4);
+    assert.equal((await replay.list()).letters.filter((letter) => letter.refusal === "DEAD_LETTER_TOO_LATE").length, 5);
     rule = async () => { throw new Error("database"); };
     assert.deepEqual([await code(replay.confirm("sa", ruled)), await outcome(ruled)], ["DEAD_LETTER_NOT_CHECKED", ["requested", false]]);
     assert.equal((await replay.list()).letters.find((letter) => letter.eventType === "test.unhandled")!.refusal, null, "a failing rule holds back its own letters only");
@@ -293,15 +326,15 @@ test("dead letters, real broker: a refusing handler leaves the message, a failur
     handler = () => new Promise(() => undefined);
     const slow = await asked();
     assert.deepEqual([await code(replay.confirm("sa", slow)), await outcome(slow), logged[logged.length - 1][1].cause], ["DEAD_LETTER_OUTCOME_UNKNOWN", ["unknown", false], "TIMEOUT"]);
-    await settled(6);
+    await settled(7);
     handler = normal;
     assert.deepEqual([await code(replay.confirm("sa", ruled)), await outcome(ruled)], ["ok", ["applied", true]]);
-    await settled(5);
+    await settled(6);
 
     busy = true;
     assert.equal(await code(replay.list()), "DEAD_LETTERS_BUSY");
     busy = false;
-    assert.equal((await replay.list()).letters.length, 5);
+    assert.equal((await replay.list()).letters.length, 6);
   });
   // Without the queue nothing is created by a reading.
   const replay = deadLetterReplay<Envelope>({
