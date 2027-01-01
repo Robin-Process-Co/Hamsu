@@ -24,27 +24,9 @@ done
 for f in /opt/hamsu/var/backups/recovery-*.tar.gpg; do echo "set $(basename "$f" | cut -c10-25) $(stat -c %s "$f") $(sha256sum "$f" | cut -c1-8)"; done
 echo "disk: $(df -h --output=pcent,avail /opt/hamsu | tail -1 | xargs)"
 echo "containers: $(docker ps -q </dev/null | wc -l) running, $(docker ps -q --filter health=unhealthy </dev/null | wc -l) unhealthy, $(docker ps -q --filter status=restarting </dev/null | wc -l) restarting"
-# Read-only look: how fast two public registries deliver the start of a large file. Nothing is kept or changed.
-W="$(mktemp -d)"; trap 'rm -rf -- "$W"' EXIT
-T='code %{http_code} exit %{exitcode} first %{time_starttransfer} total %{time_total} bytes %{size_download} speed %{speed_download}\n'
-AC='Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json'
-probe() { # name, token address, repository address, reference
-  curl -s -m 15 -o "$W/token" "$2" </dev/null
-  python3 -c 'import json,sys; print("header = \"Authorization: Bearer "+json.load(open(sys.argv[1]))["token"]+"\"")' "$W/token" >"$W/auth" 2>/dev/null || { echo "$1: no token"; return; }
-  curl -s -m 15 -K "$W/auth" -H "$AC" -o "$W/m" "$3/manifests/$4" </dev/null
-  M="$(python3 -c 'import json,sys
-m=json.load(open(sys.argv[1]))
-print(next((x["digest"] for x in m.get("manifests",[]) if x["platform"]["architecture"]=="amd64"),""))' "$W/m" 2>/dev/null)"
-  [ -z "$M" ] || curl -s -m 15 -K "$W/auth" -H "$AC" -o "$W/m" "$3/manifests/$M" </dev/null
-  B="$(python3 -c 'import json,sys
-l=max(json.load(open(sys.argv[1]))["layers"],key=lambda l:l["size"]); print(l["digest"],l["size"])' "$W/m" 2>/dev/null)"
-  echo "$1: largest layer ${B#* } bytes"
-  for n in 1 2 3 4 5; do
-    curl -s -m 15 -K "$W/auth" -o /dev/null -D "$W/h" "$3/blobs/${B%% *}" </dev/null
-    L="$(tr -d '\r' <"$W/h" | sed -n 's/^[Ll]ocation: //p' | head -1)"; [ -n "$L" ] || { echo "$1: no redirect"; continue; }
-    printf 'url = "%s"\n' "$L" >"$W/url"
-    curl -s -m 20 -r 0-20971519 -K "$W/url" -o /dev/null -w "$1, first 20 MB $T" </dev/null
-  done
-}
-probe github "https://ghcr.io/token?service=ghcr.io&scope=repository:aquasecurity/trivy:pull" https://ghcr.io/v2/aquasecurity/trivy latest
 echo "== end"
+echo "distinct vault images in use: $(docker ps -q </dev/null | xargs docker inspect -f '{{.Config.Image}}' | grep vault | sort | uniq -c | xargs)"
+echo "agents: $(docker ps --filter label=com.docker.compose.service --format '{{.Label "com.docker.compose.service"}}' </dev/null | grep -c '^vault-agent')"
+echo "former image still here: $(docker image inspect hashicorp/vault@sha256:18c03dcc5589b1a67eb3c7bd74d6982747f0d835a285516b87e3992f085de5a4 >/dev/null 2>&1 </dev/null && echo yes || echo no)"
+echo "vault log since start, error lines: $(docker logs hamsu-dev-vault-1 2>&1 </dev/null | grep -c '\[ERROR\]')"
+echo "== end2"
