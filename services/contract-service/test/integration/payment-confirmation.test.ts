@@ -604,8 +604,10 @@ test("payment state of one invoice (step 15): the record here and the invoice at
   const stored = invoices.get(inv.invoiceId)!;
   // Nothing confirmed.
   assert.deepEqual(await invoicePaymentState(inv.invoiceId), {
-    invoiceId: inv.invoiceId, invoice: { status: "issued", amount: "600", currency: "IRR" }, confirmations: [], confirmationInForce: false, state: "consistent",
+    invoiceId: inv.invoiceId, invoice: { number: null, status: "issued", amount: "600", currency: "IRR", syntheticTest: false, dueAt: null }, confirmations: [], confirmationInForce: false, state: "consistent",
   });
+  Object.assign(stored, { invoiceNumber: "INV-1405-000007", syntheticTest: true, dueAt: "2027-03-13T08:30:00.000Z" });
+  assert.deepEqual((await invoicePaymentState(inv.invoiceId)).invoice, { number: "INV-1405-000007", status: "issued", amount: "600", currency: "IRR", syntheticTest: true, dueAt: "2027-03-13T08:30:00.000Z" });
   stored.status = "settled";
   assert.equal(await state(), "settled_without_confirmation");
   stored.status = "issued";
@@ -641,7 +643,9 @@ test("payment state of one invoice (step 15): the record here and the invoice at
   for (const secret of [confirmed.paymentConfirmationId, "operator-1", "corr-1", inv.liablePartyId, inv.allocationId]) assert.equal(text.includes(secret), false, secret);
   assert.equal(/reason|evidence|justification|actor|operator|requestId|request_id/i.test(text), false);
   // The read wrote nothing.
-  assert.deepEqual([await count("payment_confirmation"), await count("payment_confirmation_withdrawal")], [before[0] + 1, before[1] + 1]);
+  const outboxBefore = await count("outbox_message");
+  await invoicePaymentState(inv.invoiceId);
+  assert.deepEqual([await count("payment_confirmation"), await count("payment_confirmation_withdrawal"), await count("outbox_message")], [before[0] + 1, before[1] + 1, outboxBefore]);
 
   // An invoice the owner does not know, and an owner that cannot be read.
   assert.equal(await code(invoicePaymentState(randomUUID())), "NOT_FOUND");

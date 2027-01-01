@@ -55,10 +55,11 @@ export class InternalPaymentsController {
   }
 
   @Get("invoices/:invoiceId/payment-state")
-  @ApiOperation({ operationId: "readInvoicePaymentState", summary: "Whether the payment record of one invoice and the invoice at its owner agree (invoice:view)", description: "Audience: internal (hamsu-contract-finance-read). 200 { invoiceId, invoice { status, amount, currency }, confirmations[], confirmationInForce, state }; state is consistent, confirmation_not_applied, withdrawal_not_applied or settled_without_confirmation. A confirmation is referred to by its position and carries paidAt, confirmedAt, amount, currency, eventPublished, withdrawnAt and withdrawalEventPublished: no identifier, reason, evidence, justification or operator. It changes and sends nothing. 404 when the owner knows no such invoice; 503 INVOICE_SOURCE_UNAVAILABLE when the owner cannot be read: never answered as consistent then." })
-  async paymentState(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string) {
+  @ApiOperation({ operationId: "readInvoicePaymentState", summary: "One invoice for an operator: number, amount, status, and whether its payment record agrees with its owner (invoice:view)", description: "Audience: internal (hamsu-contract-finance-read). 200 { invoiceId, invoice { number, status, amount, currency, syntheticTest, dueAt }, confirmations[], confirmationInForce, state }; the invoice is what its owner states at that moment, and the two reads are not one snapshot: read again before acting. Never cached. state is consistent, confirmation_not_applied, withdrawal_not_applied or settled_without_confirmation. A confirmation is referred to by its position and carries paidAt, confirmedAt, amount, currency, eventPublished, withdrawnAt and withdrawalEventPublished: no identifier, reason, evidence, justification or operator. It changes and sends nothing. 404 when the owner knows no such invoice; 503 INVOICE_SOURCE_UNAVAILABLE when the owner cannot be read: never answered as consistent then." })
+  async paymentState(@Headers() headers: HeaderBag, @Param("invoiceId") invoiceId: string, @Res({ passthrough: true }) res: Reply) {
     const id = requireUuid(invoiceId, "invoiceId");
     await authorizeCommand(headers, "invoice.payment_state", "read");
+    res.set({ "Cache-Control": "private, no-store" });
     return invoicePaymentState(id);
   }
 

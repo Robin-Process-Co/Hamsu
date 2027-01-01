@@ -48,6 +48,8 @@ export type InvoiceFacts = {
   amount: string;
   currency: string;
   status: string;
+  /** The internal reference `INV-<year>-<number>` (D-180). Absent when the owner does not state it. Never a credential. */
+  invoiceNumber?: string | null;
   /** True for a test invoice of a listed test account (D-362 item 4). Absent when the owner does not state it. */
   syntheticTest?: boolean;
   /** Payment deadline of the fee debt, ISO-8601; null while none is recorded or the restriction is paused (D-289). */

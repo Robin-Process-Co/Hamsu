@@ -336,7 +336,9 @@ test("invoice read adapter: the test mark and the deadline are taken as the owne
     assert.deepEqual(await read(), [false, null, true]);
     answer = { ...six, synthetic_test: false, due_at: null, restriction_paused: null };
     assert.deepEqual(await read(), [false, null, null]);
-    for (const wrong of [{ synthetic_test: "true" }, { synthetic_test: 1 }, { synthetic_test: null }, { due_at: "soon" }, { due_at: 7 }, { restriction_paused: "no" }]) {
+    answer = { ...six, invoice_number: "INV-1405-000007" };
+    assert.equal((await httpInvoiceRead.invoice(id))?.invoiceNumber, "INV-1405-000007");
+    for (const wrong of [{ invoice_number: "7" }, { invoice_number: 7 }, { synthetic_test: "true" }, { synthetic_test: 1 }, { synthetic_test: null }, { due_at: "soon" }, { due_at: 7 }, { restriction_paused: "no" }]) {
       answer = { ...six, ...wrong };
       await assert.rejects(httpInvoiceRead.invoice(id), undefined, JSON.stringify(wrong));
     }
@@ -460,6 +462,8 @@ test("receipt routes: the Admin commands need both tokens of their own audience 
       assert.equal((await call(paymentState, { headers: reads(permission) })).status, 403, String(permission));
     }
     const compared = await call(paymentState, { headers: reads("invoice:view") });
+    assert.equal(compared.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(Object.keys(compared.body.invoice).sort(), ["amount", "currency", "dueAt", "number", "status", "syntheticTest"]);
     assert.deepEqual([compared.status, compared.body.invoiceId, compared.body.confirmations, compared.body.confirmationInForce, compared.body.state], [200, own, [], false, "consistent"]);
     assert.equal((await call(`${BASE}/invoices/${randomUUID()}/payment-state`, { headers: reads("invoice:view") })).status, 404);
     assert.equal((await call(`${BASE}/invoices/not-an-id/payment-state`, { headers: reads("invoice:view") })).status, 400);

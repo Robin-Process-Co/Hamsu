@@ -87,7 +87,8 @@ export async function listPaymentRecords(input: { from: string; before: string; 
  */
 export type InvoicePaymentState = {
   invoiceId: string;
-  invoice: { status: string; amount: string; currency: string };
+  /** As the owner states it at this moment. `number`, `dueAt` are null and `syntheticTest` false when it states none. */
+  invoice: { number: string | null; status: string; amount: string; currency: string; syntheticTest: boolean; dueAt: string | null };
   /** In the order they were recorded. Referred to by position: no identifier, reason, evidence, justification or operator (D-179). */
   confirmations: Array<{
     position: number; paidAt: string; confirmedAt: string; amount: string; currency: string; eventPublished: boolean | null;
@@ -100,6 +101,8 @@ export type InvoicePaymentState = {
 /**
  * The comparison for one invoice. The invoice is read from its owner at this moment: when that
  * read fails the error goes to the caller, and nothing is ever answered as consistent without it.
+ * The owner's answer and the records here are two reads, not one snapshot: an operator reads
+ * again before acting on a difference.
  */
 export async function invoicePaymentState(invoiceId: string): Promise<InvoicePaymentState> {
   const id = requireUuid(invoiceId, "invoiceId");
@@ -124,7 +127,10 @@ export async function invoicePaymentState(invoiceId: string): Promise<InvoicePay
   const settled = facts.status === "settled";
   return {
     invoiceId: id,
-    invoice: { status: facts.status, amount: facts.amount, currency: facts.currency },
+    invoice: {
+      number: facts.invoiceNumber ?? null, status: facts.status, amount: facts.amount, currency: facts.currency,
+      syntheticTest: facts.syntheticTest === true, dueAt: facts.dueAt ?? null,
+    },
     confirmations: rows.map((r, index) => ({
       position: index + 1, paidAt: r.paid_at.toISOString(), confirmedAt: r.confirmed_at.toISOString(), amount: r.amount, currency: r.currency,
       eventPublished: published(r.event_status),

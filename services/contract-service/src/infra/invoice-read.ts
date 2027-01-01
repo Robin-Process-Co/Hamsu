@@ -30,13 +30,14 @@ export const httpInvoiceRead: InvoiceReadPort = {
     if (res.status === 401) serviceTokens.forget(SCOPE);
     if (res.status === 404) return null;
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    const { invoice_id, allocation_id, liable_party_id, amount, currency, status, synthetic_test, due_at, restriction_paused } = body ?? {};
+    const { invoice_id, allocation_id, liable_party_id, amount, currency, status, synthetic_test, due_at, restriction_paused, invoice_number } = body ?? {};
     // The three later fields may be absent (an owner of an earlier release); stated, they must be of the contract.
     const absent = (value: unknown) => value === undefined || value === null;
     if (
       res.status !== 200 || typeof invoice_id !== "string" || invoice_id.toLowerCase() !== invoiceId.toLowerCase() ||
       typeof allocation_id !== "string" || !UUID.test(allocation_id) || typeof liable_party_id !== "string" || !UUID.test(liable_party_id) ||
       typeof amount !== "string" || !DECIMAL.test(amount) || typeof currency !== "string" || !currency || typeof status !== "string" || !status ||
+      (!absent(invoice_number) && (typeof invoice_number !== "string" || !/^INV-\d{4}-\d{6,}$/.test(invoice_number))) ||
       (synthetic_test !== undefined && typeof synthetic_test !== "boolean") ||
       (!absent(due_at) && (typeof due_at !== "string" || !Number.isFinite(Date.parse(due_at)))) ||
       (!absent(restriction_paused) && typeof restriction_paused !== "boolean")
@@ -44,6 +45,7 @@ export const httpInvoiceRead: InvoiceReadPort = {
       throw down();
     }
     return { invoiceId: invoice_id.toLowerCase(), allocationId: allocation_id.toLowerCase(), liablePartyId: liable_party_id.toLowerCase(), amount, currency, status,
+      invoiceNumber: typeof invoice_number === "string" ? invoice_number : null,
       syntheticTest: synthetic_test === true,
       dueAt: typeof due_at === "string" ? new Date(due_at).toISOString() : null,
       restrictionPaused: typeof restriction_paused === "boolean" ? restriction_paused : null,
